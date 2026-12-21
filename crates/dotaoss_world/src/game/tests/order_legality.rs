@@ -13,13 +13,18 @@ use dotaoss_proto::{
 const SEED: u64 = 0x194b_70d3_18ff_2105;
 
 fn send(local: &mut LocalMatch, order: Order, seq: u32) -> Vec<ServerMsg> {
-    let given = OutgoingOrder {
+    let given = OutgoingOrder::unit(
         seq,
-        unit: None,
+        None,
         order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seen: dotaoss_proto::Tick::new(local.tick()),
-    };
+        dotaoss_proto::Tick::new(local.tick()),
+        dotaoss_proto::QueueMode::Now,
+    );
+    local.step(&[&[given], &[]]).expect("step").remove(0)
+}
+
+fn send_cheat(local: &mut LocalMatch, cheat: Cheat, seq: u32) -> Vec<ServerMsg> {
+    let given = OutgoingOrder::cheat(seq, None, cheat, dotaoss_proto::Tick::new(local.tick()));
     local.step(&[&[given], &[]]).expect("step").remove(0)
 }
 
@@ -61,16 +66,14 @@ fn base_on(
     .into_iter()
     .enumerate()
     {
-        let stream = send(&mut local, Order::cheat(cheat), index as u32 + 1);
+        let stream = send_cheat(&mut local, cheat, index as u32 + 1);
         assert!(!is_rejected(&stream), "cheat {cheat:?}");
     }
-    for slot in 0..6 {
+    for slot in (0..6u8).filter_map(AbilitySlot::new) {
         send(
             &mut local,
-            Order::Learn {
-                slot: AbilitySlot(slot),
-            },
-            20 + u32::from(slot),
+            Order::Learn { slot },
+            20 + u32::from(slot.index()),
         );
     }
     let hero = local.hero_of(0).expect("hero");
@@ -125,16 +128,16 @@ fn compare_for(
     let player = view
         .players
         .iter()
-        .find(|p| p.slot == SlotId(0))
+        .find(|p| p.slot == SlotId::of::<0>())
         .expect("player");
-    let verdict = ctx(&local, &view, player, true).admit(unit, order.clone(), queue);
-    let given = OutgoingOrder {
-        seq: 1000,
+    let verdict = ctx(&local, &view, player, true).admit(unit, order, queue);
+    let given = OutgoingOrder::unit(
+        1000,
         unit,
-        order: order.clone(),
+        order,
+        dotaoss_proto::Tick::new(local.tick()),
         queue,
-        seen: dotaoss_proto::Tick::new(local.tick()),
-    };
+    );
     let stream = local.step(&[&[given], &[]]).expect("step").remove(0);
     let refusal = stream.iter().find_map(|msg| match msg {
         ServerMsg::OrderRejected { seq: 1000, reason } => Some(*reason),
@@ -174,12 +177,16 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
             .find(|unit| Some(unit.id) == player.unit)
             .expect("hero");
         let order = Order::Cast {
-            slot: AbilitySlot(if index == 0 { 5 } else { 0 }),
+            slot: if index == 0 {
+                AbilitySlot::of::<5>()
+            } else {
+                AbilitySlot::of::<0>()
+            },
             target: Target::None,
         };
         ledger.give(
             200 + index as u32,
-            IssuedOrder::hero(order.clone()),
+            IssuedOrder::hero(order),
             view.tick.index(),
             body,
         );
@@ -196,17 +203,17 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
     let view = snapshot(&mut local);
     let context = ctx(&local, &view, &view.players[0], true);
     let cast = Order::Cast {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
         target: Target::None,
     };
     assert_eq!(
-        context.admit(None, cast.clone(), dotaoss_proto::QueueMode::Now),
+        context.admit(None, cast, dotaoss_proto::QueueMode::Now),
         Verdict::Unknown(UnknownReason::QueueState)
     );
     let owed = ledger.owed(ControlledUnit::Hero);
     assert!(owed.casts_waiting());
     assert!(owed.len() >= dotaoss_core::rules::MAX_QUEUED_ORDERS);
-    let verdict = match context.admit(None, cast.clone(), dotaoss_proto::QueueMode::Now) {
+    let verdict = match context.admit(None, cast, dotaoss_proto::QueueMode::Now) {
         Verdict::Unknown(UnknownReason::QueueState)
             if dotaoss_core::order_is_cast(&cast)
                 && owed.casts_waiting()
@@ -246,7 +253,14 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
     unit.abilities[0].mana_cost = Some(i32::MAX);
     assert!(ability_readiness(unit, &unit.abilities[0]).is_illegal());
     unit.items[0].as_mut().expect("item").mana_cost = i32::MIN;
-    assert!(!item_readiness(unit, ItemSlot(0), unit.items[0].as_ref().expect("item")).is_legal());
+    assert!(
+        !item_readiness(
+            unit,
+            ItemSlot::of::<0>(),
+            unit.items[0].as_ref().expect("item")
+        )
+        .is_legal()
+    );
     let reservations = Reservations::of(unit, &Default::default());
     assert!(!reservations.allows_cast(unit.mana, unit.abilities[0].id, i32::MAX, false));
     assert!(!reservations.names(usize::MAX));
@@ -256,7 +270,7 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
         context.admit(
             None,
             Order::Move {
-                target: Target::None
+                target: dotaoss_proto::NavTarget::None
             },
             dotaoss_proto::QueueMode::Now
         ),
@@ -266,11 +280,7 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
     view.units
         .resize(dotaoss_proto::limits::MAX_VIEW_UNITS + 1, template);
     assert_eq!(
-        ctx(&local, &view, &view.players[0], true).admit(
-            None,
-            Order::Glyph,
-            dotaoss_proto::QueueMode::Now
-        ),
+        ctx(&local, &view, &view.players[0], true).admit_seat(dotaoss_proto::SeatOrder::Glyph),
         Verdict::Unknown(UnknownReason::MalformedView)
     );
 }
@@ -283,7 +293,8 @@ fn order_legality_keeps_fractional_and_exact_one_mana_admission_distinct_from_th
         .inventory
         .get_mut(hero)
         .expect("bag")
-        .slots[5] = crate::game::ItemStack::bought(ItemId::TOWN_PORTAL_SCROLL, SlotId(0), 0);
+        .slots[5] =
+        crate::game::ItemStack::bought(ItemId::TOWN_PORTAL_SCROLL, SlotId::of::<0>(), 0);
     fraction.world_mut().seats[0].item_clocks.clear();
     fraction
         .world_mut()
@@ -314,22 +325,18 @@ fn order_legality_keeps_fractional_and_exact_one_mana_admission_distinct_from_th
         .expect("fountain")
         .id;
     let order = Order::Use {
-        slot: ItemSlot(5),
+        slot: ItemSlot::of::<5>(),
         target: Target::Unit(fountain),
     };
     assert_eq!(
-        compare(
-            fraction.clone(),
-            order.clone(),
-            dotaoss_proto::QueueMode::Now
-        ),
+        compare(fraction.clone(), order, dotaoss_proto::QueueMode::Now),
         Verdict::Unknown(UnknownReason::RoundedMana)
     );
     assert_eq!(
-        compare(exact.clone(), order.clone(), dotaoss_proto::QueueMode::Now),
+        compare(exact.clone(), order, dotaoss_proto::QueueMode::Now),
         Verdict::Unknown(UnknownReason::RoundedMana)
     );
-    let refused = send(&mut fraction, order.clone(), 6000);
+    let refused = send(&mut fraction, order, 6000);
     assert!(refused.iter().any(|msg| matches!(
         msg,
         ServerMsg::OrderRejected {
@@ -368,23 +375,19 @@ fn order_legality_does_not_infer_an_empty_mana_capacity_from_a_rounded_zero_maxi
         assert_eq!((unit.mana, unit.max_mana), (0, 0));
     }
     let order = Order::Use {
-        slot: ItemSlot(0),
+        slot: ItemSlot::of::<0>(),
         target: Target::None,
     };
     let unknown = Verdict::Unknown(UnknownReason::RoundedMana);
     assert_eq!(
-        compare(
-            has_pool.clone(),
-            order.clone(),
-            dotaoss_proto::QueueMode::Now
-        ),
+        compare(has_pool.clone(), order, dotaoss_proto::QueueMode::Now),
         unknown
     );
     assert_eq!(
-        compare(empty.clone(), order.clone(), dotaoss_proto::QueueMode::Now),
+        compare(empty.clone(), order, dotaoss_proto::QueueMode::Now),
         unknown
     );
-    let accepted = send(&mut has_pool, order.clone(), 7000);
+    let accepted = send(&mut has_pool, order, 7000);
     assert!(!is_rejected(&accepted));
     let refused = send(&mut empty, order, 7000);
     assert!(refused.iter().any(|msg| matches!(
@@ -399,22 +402,21 @@ fn order_legality_does_not_infer_an_empty_mana_capacity_from_a_rounded_zero_maxi
 #[test]
 fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
     let (mut stale, caster) = base(HeroId::SHADOW_FIEND);
-    let off = OutgoingOrder {
-        seq: 8000,
-        unit: None,
-        seen: dotaoss_proto::Tick::new(stale.tick()),
-        queue: dotaoss_proto::QueueMode::Now,
-        order: Order::cheat(Cheat::AllVision { on: false }),
-    };
-    let stop = OutgoingOrder {
-        seq: 8000,
-        unit: None,
-        seen: dotaoss_proto::Tick::new(stale.tick()),
-        queue: dotaoss_proto::QueueMode::Now,
-        order: Order::Move {
-            target: Target::None,
+    let off = OutgoingOrder::cheat(
+        8000,
+        None,
+        Cheat::AllVision { on: false },
+        dotaoss_proto::Tick::new(stale.tick()),
+    );
+    let stop = OutgoingOrder::unit(
+        8000,
+        None,
+        Order::Move {
+            target: dotaoss_proto::NavTarget::None,
         },
-    };
+        dotaoss_proto::Tick::new(stale.tick()),
+        dotaoss_proto::QueueMode::Now,
+    );
     stale
         .step(&[&[off], &[stop]])
         .expect("normal vision and both spawn protections ended");
@@ -467,14 +469,14 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
         "the cached hostility visibility is absent from the snapshot"
     );
     let order = Order::Cast {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
         target: Target::Unit(target),
     };
-    let before = compare(stale.clone(), order.clone(), dotaoss_proto::QueueMode::Now);
-    let after = compare(fresh.clone(), order.clone(), dotaoss_proto::QueueMode::Now);
+    let before = compare(stale.clone(), order, dotaoss_proto::QueueMode::Now);
+    let after = compare(fresh.clone(), order, dotaoss_proto::QueueMode::Now);
     assert!(matches!(before, Verdict::Unknown(_)));
     assert_eq!(before, after);
-    let refused = send(&mut stale, order.clone(), 8001);
+    let refused = send(&mut stale, order, 8001);
     assert!(refused.iter().any(|msg| matches!(
         msg,
         ServerMsg::OrderRejected {
@@ -495,12 +497,13 @@ fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldo
     let tick = local.tick();
     let bag = local.world_mut().inventory.get_mut(hero).expect("bag");
     for slot in [0, 1] {
-        bag.slots[slot] = crate::game::ItemStack::bought(ItemId::BLOOD_GRENADE, SlotId(0), tick);
+        bag.slots[slot] =
+            crate::game::ItemStack::bought(ItemId::BLOOD_GRENADE, SlotId::of::<0>(), tick);
     }
     let at = local.world().transform.get(hero).expect("hero").pos + Vec2::from_ints(300, 0);
     super::support::face_toward(local.world_mut(), hero, at);
     let throw = |slot| Order::Use {
-        slot: ItemSlot(slot),
+        slot: ItemSlot::new(slot).expect("slot fits"),
         target: Target::Pos(at),
     };
     let hero_view = |view: &WorldView| {
@@ -531,7 +534,7 @@ fn a_use_waiting_behind_an_identical_items_cast_point_is_not_reserved_off_cooldo
         "the other stack shows no cooldown yet"
     );
     let owing = Reservations::of(&body, ledger.owed(ControlledUnit::Hero));
-    let reserved = owing.allows_use(body.mana, ItemSlot(0), other);
+    let reserved = owing.allows_use(body.mana, ItemSlot::of::<0>(), other);
     let mut stream = send(&mut local, throw(0), 301);
     let mut refusal = None;
     for _ in 0..64 {
@@ -599,7 +602,7 @@ fn projected_action_control_agrees_with_server_for_each_visible_control() {
     local.world_mut().kill_by_hp_removal(hero, hero);
     assert!(local.world().action_control(hero).dead);
     let walk = Order::Move {
-        target: Target::None,
+        target: dotaoss_proto::NavTarget::None,
     };
     assert_eq!(
         compare(local, walk, dotaoss_proto::QueueMode::Now),
@@ -610,18 +613,16 @@ fn projected_action_control_agrees_with_server_for_each_visible_control() {
 fn learn_rejection(
     local: &mut LocalMatch,
     unit: Option<EntityId>,
-    slot: u8,
+    slot: AbilitySlot,
     seq: u32,
 ) -> Option<dotaoss_proto::RejectReason> {
-    let given = OutgoingOrder {
+    let given = OutgoingOrder::unit(
         seq,
         unit,
-        order: Order::Learn {
-            slot: AbilitySlot(slot),
-        },
-        queue: dotaoss_proto::QueueMode::Now,
-        seen: dotaoss_proto::Tick::new(local.tick()),
-    };
+        Order::Learn { slot },
+        dotaoss_proto::Tick::new(local.tick()),
+        dotaoss_proto::QueueMode::Now,
+    );
     local
         .step(&[&[given], &[]])
         .expect("step")
@@ -641,40 +642,41 @@ fn server_learn_rejects_empty_hidden_cancel_and_unraisable_slots() {
     let (mut local, _) = LocalMatch::new(&cfg, &[OrderDelay::NONE]).expect("match");
     let hero = local.hero_of(0).expect("hero");
 
+    assert_eq!(AbilitySlot::new(20), None);
     assert_eq!(
-        learn_rejection(&mut local, None, 20, 1),
+        learn_rejection(&mut local, None, AbilitySlot::of::<7>(), 1),
         Some(dotaoss_proto::RejectReason::EmptySlot)
     );
     assert_eq!(
-        learn_rejection(&mut local, None, 5, 2),
+        learn_rejection(&mut local, None, AbilitySlot::of::<5>(), 2),
         Some(dotaoss_proto::RejectReason::CannotLearn)
     );
 
     local.world_mut().abilities.get_mut(hero).unwrap().slots[1].id =
         dotaoss_proto::AbilityId::CAPTURE;
     assert_eq!(
-        local.world().validate_resolved_order(
-            SlotId(0),
+        local.world().validate_resolved_unit_order(
+            SlotId::of::<0>(),
             None,
-            &Order::Learn {
-                slot: AbilitySlot(1),
+            &crate::game::ResolvedOrder::Learn {
+                slot: crate::game::BookSlot::new(1),
             },
         ),
         Err(dotaoss_proto::RejectReason::EmptySlot)
     );
     assert_eq!(
-        learn_rejection(&mut local, None, 5, 3),
+        learn_rejection(&mut local, None, AbilitySlot::of::<5>(), 3),
         Some(dotaoss_proto::RejectReason::EmptySlot)
     );
 
     local.world_mut().abilities.get_mut(hero).unwrap().slots[1].id =
         dotaoss_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL;
     assert_eq!(
-        local.world().validate_resolved_order(
-            SlotId(0),
+        local.world().validate_resolved_unit_order(
+            SlotId::of::<0>(),
             None,
-            &Order::Learn {
-                slot: AbilitySlot(1),
+            &crate::game::ResolvedOrder::Learn {
+                slot: crate::game::BookSlot::new(1),
             },
         ),
         Err(dotaoss_proto::RejectReason::CannotLearn)

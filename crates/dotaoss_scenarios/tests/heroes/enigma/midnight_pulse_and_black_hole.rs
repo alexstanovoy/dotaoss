@@ -11,7 +11,7 @@ use super::{enigma_passive_vs_pudge, fx};
 fn midnight_pulse_rank_sweep_mana_cd_current_hp_dot_l20r_radius_gleipnir_and_bkb() {
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 65 / 90 / 115 / 140, CD = 40 / 35 / 30 / 25s, cast_point = 0.1s, range = 700,
-    // radius = 600 (+200 L20R TalentSlot(5) -> 800, +60 Gleipnir -> 860),
+    // radius = 600 (+200 L20R TalentSlot::of::<5>() -> 800, +60 Gleipnir -> 860),
     // Magical DPS = base (5/10/15/20) + (4/6/8/10)% current HP, ticked every 0.5s,
     // duration = 9/10/11/12s, pierces BKB (mitigated by 60% BKB MR)!
     for (rank, mana_cost, cd_s, base_dps, hp_pct) in [
@@ -57,7 +57,7 @@ fn midnight_pulse_rank_sweep_mana_cd_current_hp_dot_l20r_radius_gleipnir_and_bkb
             ));
     }
 
-    // L20R TalentSlot(5) (+200 radius -> 800) + Gleipnir (+60 -> 860) + BKB (pierces with 60% MR):
+    // L20R TalentSlot::of::<5>() (+200 radius -> 800) + Gleipnir (+60 -> 860) + BKB (pierces with 60% MR):
     let (mut s2, [e2, f2]) = enigma_passive_vs_pudge(20, &[(Ab::MIDNIGHT_PULSE, 4)], 830);
     s2.hero(f2).item(ItemId::HEART).item("item_black_king_bar");
     s2.advance(100.ms());
@@ -74,7 +74,7 @@ fn midnight_pulse_rank_sweep_mana_cd_current_hp_dot_l20r_radius_gleipnir_and_bkb
 
     // L20R (800 + 24 = 824) + Gleipnir (+60 -> 884) hits 830u through BKB!
     s2.hero(e2)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .item("item_gungir")
         .refresh_hero(true, true);
     s2.hero(f2).use_item("item_black_king_bar").until_cast();
@@ -223,7 +223,7 @@ fn black_hole_rank_sweep_mana_cd_1s_pulses_statuses_pull_l10l_bkb_scepter_gleipn
         Seat::rad(HeroId::ENIGMA)
             .level(18)
             .learn(Ab::BLACK_HOLE, 3)
-            .talent(TalentSlot(0))
+            .talent(TalentSlot::of::<0>())
             .scepter()
             .item("item_gungir"),
         Seat::dire(HeroId::PUDGE)

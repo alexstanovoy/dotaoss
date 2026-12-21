@@ -102,7 +102,7 @@ fn showcase_player(entities: &Entities, resource: &Entity, seat: &SeatInfo) -> D
         (kind > 0).then_some((kind, data))
     });
     DotaShowcasePlayer {
-        slot: seat.slot.0,
+        slot: seat.slot.index(),
         hero: seat.hero.0,
         hero_badge_xp,
         accolades,
@@ -149,7 +149,7 @@ fn equipped(
                 continue;
             };
             let wearable = Some(Wearable {
-                slot: seat.slot.0,
+                slot: seat.slot.index(),
                 equip_slot,
                 item_def,
                 style: item.style,

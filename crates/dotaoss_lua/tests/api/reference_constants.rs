@@ -20,7 +20,7 @@ fn every_reference_constant_is_defined_with_its_exact_value() {
     source.push_str("end");
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for (index, session) in sessions.iter().enumerate() {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut team = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         team.add_script(
             slot,
@@ -72,7 +72,7 @@ fn every_private_mode_index_reports_the_reference_public_mode_id() {
         let public = &constants[&format!("BOT_MODE_{name}")];
         let mut team = support::seat_team(
             Team::Radiant,
-            SlotId(0),
+            SlotId::of::<0>(),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             support::DEFAULT_KEYS,
@@ -81,7 +81,7 @@ fn every_private_mode_index_reports_the_reference_public_mode_id() {
             "function GetDesire() return 1 end; function Think() assert(GetBot():GetActiveMode()=={public}, 'BOT_MODE_{name}') end"
         );
         team.add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Mode(private),
             name,
             script.as_bytes(),
@@ -97,12 +97,12 @@ fn public_mode_ids_are_not_private_scheduler_indices() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut team = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    team.add_script(SlotId(0), ScriptKind::Mode(8), "mid_push", b"function GetDesire() return 1 end; function Think() assert(GetBot():GetActiveMode()==BOT_MODE_PUSH_TOWER_MID and BOT_MODE_PUSH_TOWER_MID==9) end").unwrap();
+    team.add_script(SlotId::of::<0>(), ScriptKind::Mode(8), "mid_push", b"function GetDesire() return 1 end; function Think() assert(GetBot():GetActiveMode()==BOT_MODE_PUSH_TOWER_MID and BOT_MODE_PUSH_TOWER_MID==9) end").unwrap();
     let turn = team.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
 }
@@ -111,7 +111,7 @@ fn public_mode_ids_are_not_private_scheduler_indices() {
 fn reference_constants_are_writable_globals_without_changing_host_facts() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for (index, session) in sessions.iter().enumerate() {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut team = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         team.add_script(
             slot,

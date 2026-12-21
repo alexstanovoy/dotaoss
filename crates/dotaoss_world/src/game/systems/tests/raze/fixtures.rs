@@ -11,8 +11,8 @@ pub(super) const TARGET: Vec2 = Vec2::from_ints(5450, 5000);
 
 pub(super) fn fixture() -> (World, Entity, Entity) {
     let mut world = World::new();
-    let caster = hero(&mut world, Team::Radiant, ORIGIN, SlotId(0));
-    let target = hero(&mut world, Team::Dire, TARGET, SlotId(1));
+    let caster = hero(&mut world, Team::Radiant, ORIGIN, SlotId::of::<0>());
+    let target = hero(&mut world, Team::Dire, TARGET, SlotId::of::<1>());
     world.settle();
     reveal(&mut world, caster);
     reveal(&mut world, target);

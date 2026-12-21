@@ -160,7 +160,9 @@ fn enchantress_natures_attendants_talents_ms_heal_and_wisps() {
     ])
     .build();
 
-    s.hero(e).talent(TalentSlot(0)).talent(TalentSlot(2));
+    s.hero(e)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>());
     s.observe(e).move_speed.assert_eq(fx(320));
     s.set_hp(ally, 100);
     s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
@@ -177,7 +179,9 @@ fn enchantress_natures_attendants_talents_ms_heal_and_wisps() {
         .assert_false();
     s.observe(e).move_speed.assert_eq(fx(320));
 
-    s.hero(e).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(e)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
     s.set_hp(ally, 100);
     s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
     s.advance(600.ms());
@@ -707,7 +711,7 @@ fn enchantress_untouchable_rank_sweep_l25_talent_and_applied_on_attack_start() {
     s.observe_damage_since(m_r3, e).by_attack().assert_gt(0);
 
     s.advance(4.5.s());
-    s.hero(e).talent(TalentSlot(6));
+    s.hero(e).talent(TalentSlot::of::<6>());
     let m_l25 = s.checkpoint();
     s.hero(foe).attack(e);
     s.advance(1.5.s());

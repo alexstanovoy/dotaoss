@@ -159,10 +159,10 @@ fn battle_hunger_facing_slow_and_axe_death_behavior() {
 #[test]
 #[ignore = "pv3 RED: Battle Hunger snapshots spell amp at cast instead of updating dynamically when Kaya is dropped (live Dota 7029: 64 Pure after drop, dotaoss: 68 Pure)"]
 fn battle_hunger_kaya_spell_amp_updates_dynamically_on_drop() {
-    // L15R TalentSlot(3) (+8 DPS -> R4 24 + 8 = 32 Pure DPS = 16/tick).
+    // L15R TalentSlot::of::<3>() (+8 DPS -> R4 24 + 8 = 32 Pure DPS = 16/tick).
     // Kaya (+6% spell amp): 16 * 1.06 = 16.96 -> 17/tick (68 over 4 ticks).
     let (mut s, [axe, sven]) = axe_passive_vs_sven(15, &[(Ab::BATTLE_HUNGER, 4)], 400);
-    s.hero(axe).talent(TalentSlot(3)).item("item_kaya");
+    s.hero(axe).talent(TalentSlot::of::<3>()).item("item_kaya");
     s.hero(sven).item(ItemId::HEART);
     s.advance(100.ms());
     // In-test control: L15 INT 40 + 16 Kaya = 56 -> 747 max_mana; steady 2.0s window with Kaya = 68 Pure in both engines.
@@ -196,14 +196,14 @@ fn battle_hunger_kaya_spell_amp_updates_dynamically_on_drop() {
 
 #[test]
 fn battle_hunger_l10l_move_speed_multi_unit_and_kill_clear() {
-    // L10L TalentSlot(0) (`special_bonus_unique_axe_8`): +8% MS per affected unit (315 * 1.08 = 340.2).
+    // L10L TalentSlot::of::<0>() (`special_bonus_unique_axe_8`): +8% MS per affected unit (315 * 1.08 = 340.2).
     // Test: 1 hero (+8%), 2 heroes (+16% = 365.4), non-Shard recast refreshes (24 over 1.0s steady),
     // kill clears BH and drops Axe MS back to +8%, dispel clears Pudge BH and Axe MS back to 315.
     let (mut s, [axe, sven, pudge]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
             .level(10)
             .learn(Ab::BATTLE_HUNGER, 4)
-            .talent(TalentSlot(0))
+            .talent(TalentSlot::of::<0>())
             .held()
             .no_auto_attack(),
         Seat::dire(HeroId::SVEN)
@@ -282,7 +282,7 @@ fn battle_hunger_shard_stacking_probe_owned_before_both_casts() {
         Seat::rad(HeroId::AXE)
             .level(10)
             .learn(Ab::BATTLE_HUNGER, 4)
-            .talent(TalentSlot(0))
+            .talent(TalentSlot::of::<0>())
             .shard(),
         Seat::dire(HeroId::SVEN).east(350).item(ItemId::HEART),
     ])

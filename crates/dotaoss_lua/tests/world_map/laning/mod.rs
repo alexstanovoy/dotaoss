@@ -39,9 +39,9 @@ fn teleport(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, at
         sessions,
         seat,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+            IssuedOrder::cheat(Cheat::Teleport { at }),
             IssuedOrder::hero(Order::Attack {
-                target: Target::None,
+                target: dotaoss_proto::AttackTarget::None,
             }),
         ],
     );
@@ -67,9 +67,7 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
             &mut local,
             &mut sessions,
             seat,
-            &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: OPEN_MID,
-            }))],
+            &[IssuedOrder::cheat(Cheat::Teleport { at: OPEN_MID })],
         );
         assert!(
             sessions[seat].current().expect("view").game_tick().index()
@@ -80,11 +78,14 @@ fn pregame_laning_moves_without_attacking_for_either_side() {
                     .pregame_ticks
                     .count()
         );
-        let sent = orders(&mut laning(side, SlotId(seat as u8), ""), &sessions[seat]);
+        let sent = orders(
+            &mut laning(side, SlotId::new(seat as u8).expect("slot"), ""),
+            &sessions[seat],
+        );
         assert_eq!(
             sent,
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(target(&sessions[seat], side))
+                target: dotaoss_proto::NavTarget::Pos(target(&sessions[seat], side))
             })]
         );
         advance(&mut local, &mut sessions, seat, &sent);
@@ -98,9 +99,9 @@ fn the_native_controller_retries_a_dropped_move_and_clears_its_own_action_at_arr
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         teleport(&mut local, &mut sessions, seat, OPEN_MID);
         let goal = target(&sessions[seat], side);
-        let mut team = laning(side, SlotId(seat as u8), "");
+        let mut team = laning(side, SlotId::new(seat as u8).expect("slot"), "");
         let moving = vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(goal),
+            target: dotaoss_proto::NavTarget::Pos(goal),
         })];
         assert_eq!(orders(&mut team, &sessions[seat]), moving);
         for _ in 1..dotaoss_core::rules::TICKS_PER_SECOND {
@@ -114,7 +115,7 @@ fn the_native_controller_retries_a_dropped_move_and_clears_its_own_action_at_arr
         assert_eq!(orders(&mut team, &sessions[seat]), moving);
         teleport(&mut local, &mut sessions, seat, goal);
         let stopped = vec![IssuedOrder::hero(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         })];
         assert_eq!(orders(&mut team, &sessions[seat]), stopped);
         advance(&mut local, &mut sessions, seat, &stopped);
@@ -133,7 +134,7 @@ fn pregame_laning_arrival_is_inclusive_at_one_hundred_units() {
                 support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
             teleport(&mut local, &mut sessions, seat, OPEN_MID);
             let goal = target(&sessions[seat], side);
-            let mut team = laning(side, SlotId(seat as u8), "");
+            let mut team = laning(side, SlotId::new(seat as u8).expect("slot"), "");
             let _ = orders(&mut team, &sessions[seat]);
             teleport(
                 &mut local,
@@ -146,7 +147,7 @@ fn pregame_laning_arrival_is_inclusive_at_one_hundred_units() {
                 assert_eq!(
                     sent,
                     vec![IssuedOrder::hero(Order::Move {
-                        target: Target::None
+                        target: dotaoss_proto::NavTarget::None
                     })],
                     "side={side:?} distance={distance}"
                 );
@@ -161,7 +162,7 @@ fn pregame_laning_arrival_is_inclusive_at_one_hundred_units() {
                 assert_eq!(
                     orders(&mut team, &sessions[seat]),
                     vec![IssuedOrder::hero(Order::Move {
-                        target: Target::Pos(goal)
+                        target: dotaoss_proto::NavTarget::Pos(goal)
                     })]
                 );
             }
@@ -176,7 +177,13 @@ fn an_idle_controller_at_the_lane_goal_does_not_issue_a_stop() {
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let goal = target(&sessions[seat], side);
         teleport(&mut local, &mut sessions, seat, goal);
-        assert!(orders(&mut laning(side, SlotId(seat as u8), ""), &sessions[seat]).is_empty());
+        assert!(
+            orders(
+                &mut laning(side, SlotId::new(seat as u8).expect("slot"), ""),
+                &sessions[seat]
+            )
+            .is_empty()
+        );
     }
 }
 
@@ -184,24 +191,24 @@ fn an_idle_controller_at_the_lane_goal_does_not_issue_a_stop() {
 fn startgame_leaves_the_pregame_slice_using_the_public_game_clock() {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    let mut team = laning(Team::Radiant, SlotId(0), "");
+    let mut team = laning(Team::Radiant, SlotId::of::<0>(), "");
     assert!(matches!(
-        orders(&mut team, &sessions[0])[0].order,
-        Order::Move { .. }
+        orders(&mut team, &sessions[0])[0].unit_order(),
+        Some(Order::Move { .. })
     ));
     advance(
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::cheat(Cheat::StartGame))],
+        &[IssuedOrder::cheat(Cheat::StartGame)],
     );
     advance(
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::cheat(Cheat::KillCreeps {
+        &[IssuedOrder::cheat(Cheat::KillCreeps {
             which: dotaoss_proto::CreepSide::All,
-        }))],
+        })],
     );
     assert!(
         !sessions[0]
@@ -225,9 +232,9 @@ fn startgame_leaves_the_pregame_slice_using_the_public_game_clock() {
     assert!(
         matches!(
             sent.as_slice(),
-            [IssuedOrder {
+            [IssuedOrder::Unit {
                 order: Order::Attack {
-                    target: Target::Pos(_)
+                    target: dotaoss_proto::AttackTarget::Pos(_)
                 },
                 ..
             }]
@@ -245,10 +252,10 @@ fn pregame_creeps_keep_the_unported_dynamic_front_path_on_the_existing_fallback(
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
+        &[IssuedOrder::cheat(Cheat::CreateCreeps {
             enemy: false,
             at: Vec2::from_ints(7000, 7000),
-        }))],
+        })],
     );
     assert!(
         sessions[0]
@@ -259,12 +266,15 @@ fn pregame_creeps_keep_the_unported_dynamic_front_path_on_the_existing_fallback(
             .any(|unit| { unit.team == Team::Radiant && dotaoss_core::kind_def(unit.kind).creep }),
         "the server spawned the scope-boundary condition"
     );
-    let sent = orders(&mut laning(Team::Radiant, SlotId(0), ""), &sessions[0]);
+    let sent = orders(
+        &mut laning(Team::Radiant, SlotId::of::<0>(), ""),
+        &sessions[0],
+    );
     let middle = dotaoss_core::rules::MAP_SIZE / 2;
     assert_eq!(
         sent,
         vec![IssuedOrder::hero(Order::Attack {
-            target: Target::Pos(Vec2::from_ints(middle, middle)),
+            target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(middle, middle)),
         })],
         "the existing approximation is not relabelled as the recovered no-creep slice"
     );
@@ -280,18 +290,18 @@ fn removed_creeps_in_client_history_do_not_disable_the_no_creep_slice() {
             &mut local,
             &mut sessions,
             seat,
-            &[IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
+            &[IssuedOrder::cheat(Cheat::CreateCreeps {
                 enemy: false,
                 at: Vec2::from_ints(7000, 7000),
-            }))],
+            })],
         );
         advance(
             &mut local,
             &mut sessions,
             seat,
-            &[IssuedOrder::hero(Order::cheat(Cheat::KillCreeps {
+            &[IssuedOrder::cheat(Cheat::KillCreeps {
                 which: dotaoss_proto::CreepSide::All,
-            }))],
+            })],
         );
         assert!(
             !sessions[seat]
@@ -310,11 +320,14 @@ fn removed_creeps_in_client_history_do_not_disable_the_no_creep_slice() {
             }),
             "the fixture retains the last observed creep in client history"
         );
-        let sent = orders(&mut laning(side, SlotId(seat as u8), ""), &sessions[seat]);
+        let sent = orders(
+            &mut laning(side, SlotId::new(seat as u8).expect("slot"), ""),
+            &sessions[seat],
+        );
         assert_eq!(
             sent,
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(target(&sessions[seat], side)),
+                target: dotaoss_proto::NavTarget::Pos(target(&sessions[seat], side)),
             })]
         );
         advance(&mut local, &mut sessions, seat, &sent);
@@ -330,18 +343,19 @@ fn an_invoked_laning_think_consumes_native_actions_even_when_returning_false() {
             &mut local,
             &mut sessions,
             0,
-            &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-                at: OPEN_MID,
-            }))],
+            &[IssuedOrder::cheat(Cheat::Teleport { at: OPEN_MID })],
         );
         assert_eq!(
-            orders(&mut laning(Team::Radiant, SlotId(0), ""), &sessions[0]),
+            orders(
+                &mut laning(Team::Radiant, SlotId::of::<0>(), ""),
+                &sessions[0]
+            ),
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(target(&sessions[0], Team::Radiant)),
+                target: dotaoss_proto::NavTarget::Pos(target(&sessions[0], Team::Radiant)),
             })],
             "the identical missing-hook case must reach the new movement slice"
         );
-        let turn = laning(Team::Radiant, SlotId(0), think)
+        let turn = laning(Team::Radiant, SlotId::of::<0>(), think)
             .think(&sessions[0])
             .expect("override");
         support::assert_ran_clean(&turn);
@@ -358,23 +372,23 @@ fn laning_move_orders_are_lease_bounded_over_six_hundred_ticks() {
         let (mut local, mut sessions) =
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         teleport(&mut local, &mut sessions, seat, OPEN_MID);
-        let mut team = laning(side, SlotId(seat as u8), "");
+        let mut team = laning(side, SlotId::new(seat as u8).expect("slot"), "");
         let goal = target(&sessions[seat], side);
         let mut moves = Vec::new();
         let mut stops = 0;
         for frame in 0..600 {
             let sent = orders(&mut team, &sessions[seat]);
             for command in &sent {
-                match &command.order {
-                    Order::Move {
-                        target: Target::Pos(at),
-                    } => {
+                match command.unit_order() {
+                    Some(Order::Move {
+                        target: dotaoss_proto::NavTarget::Pos(at),
+                    }) => {
                         assert_eq!(*at, goal);
                         moves.push(frame);
                     }
-                    Order::Move {
-                        target: Target::None,
-                    } => stops += 1,
+                    Some(Order::Move {
+                        target: dotaoss_proto::NavTarget::None,
+                    }) => stops += 1,
                     other => panic!("unexpected laning command: {other:?}"),
                 }
             }
@@ -416,11 +430,14 @@ fn a_hero_already_past_the_goal_moves_back_to_it() {
             .2;
         let ahead = dotaoss_core::point_along(goal, front, dotaoss_proto::Fixed::from_int(110));
         teleport(&mut local, &mut sessions, seat, ahead);
-        let sent = orders(&mut laning(side, SlotId(seat as u8), ""), &sessions[seat]);
+        let sent = orders(
+            &mut laning(side, SlotId::new(seat as u8).expect("slot"), ""),
+            &sessions[seat],
+        );
         assert_eq!(
             sent,
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(goal)
+                target: dotaoss_proto::NavTarget::Pos(goal)
             })]
         );
         advance(&mut local, &mut sessions, seat, &sent);

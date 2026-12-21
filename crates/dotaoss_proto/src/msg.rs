@@ -1,9 +1,9 @@
 //! The messages themselves, and the lobby types they carry.
 
 use crate::{
-    AbilityDraftSnapshot, AbilityId, AbilitySlot, DraftChoice, EntityId, EventKind, Fixed,
+    AbilityDraftSnapshot, AbilityId, AbilitySlot, Cheat, DraftChoice, EntityId, EventKind, Fixed,
     GameSpan, Heard, HeroId, ItemId, ItemSlot, Line, MapId, MatchRules, Order, PlayerId, QueueMode,
-    SayRefusal, SeatKey, SeatSlot, SlotId, Team, Tick, Ticks, Vec2, WorldView,
+    SayRefusal, SeatKey, SeatOrder, SeatSlot, SlotId, Team, Tick, Ticks, Vec2, WorldView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -316,16 +316,15 @@ pub enum RejectReason {
     ItemRestricted,
     /// Every component of the requested recipe is already owned.
     NothingToBuy,
-    /// A [`Buyback`](crate::Order::Buyback) while the seat's hero stands, or
+    /// A [`Buyback`](crate::SeatOrder::Buyback) while the seat's hero stands, or
     /// while it is rising by a reincarnation: Dota's
     /// `CANT_BUYBACK_UNIT_NOT_DEAD`.
     HeroAlive,
-    /// A [`Buyback`](crate::Order::Buyback) naming a unit of the seat that is
-    /// not its hero: Dota's `CANT_BUYBACK_UNIT_NOT_A_HERO`.
+    /// An order or cheat naming a unit that is not a real hero.
     NotAHero,
     BadVersion,
     VersionNotAllowed,
-    /// A [`Scan`](crate::Order::Scan) while the side holds no charge of it, or while as many of
+    /// A [`Scan`](crate::SeatOrder::Scan) while the side holds no charge of it, or while as many of
     /// its scans as one side may have are looking: Dota's "Cannot Radar currently".
     NoScanCharge,
     /// Neutral item crafting is disabled in this match.
@@ -403,6 +402,75 @@ pub struct MatchReport {
     pub stats: MatchStats,
 }
 
+/// The payload of one accepted order carried in [`SlotOrder`] and [`OutgoingOrder`]:
+/// a unit order, a seat-level order, or a cheat command.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum RecordedOrder {
+    /// An order addressed to a unit (or the seat's own hero when `unit` is `None`).
+    Unit {
+        unit: Option<EntityId>,
+        order: Order,
+        queue: QueueMode,
+    },
+    /// A seat-wide or team-wide order (`Glyph`, `Buyback`, `Scan`, `EjectFromStash`).
+    Seat(SeatOrder),
+    /// A cheat command addressed to `unit` (or the seat's own hero when `unit` is `None`).
+    Cheat {
+        unit: Option<EntityId>,
+        cheat: Box<Cheat>,
+    },
+}
+
+impl RecordedOrder {
+    pub const fn unit(unit: Option<EntityId>, order: Order, queue: QueueMode) -> Self {
+        Self::Unit { unit, order, queue }
+    }
+
+    pub const fn seat(order: SeatOrder) -> Self {
+        Self::Seat(order)
+    }
+
+    pub fn cheat(unit: Option<EntityId>, cheat: Cheat) -> Self {
+        Self::Cheat {
+            unit,
+            cheat: Box::new(cheat),
+        }
+    }
+
+    pub const fn selector(&self) -> Option<EntityId> {
+        match self {
+            Self::Unit { unit, .. } | Self::Cheat { unit, .. } => *unit,
+            Self::Seat(_) => None,
+        }
+    }
+
+    pub fn visit_spots(&mut self, visit: &mut dyn FnMut(&mut Vec2)) {
+        match self {
+            Self::Unit { order, .. } => order.visit_spots(visit),
+            Self::Seat(_) => {}
+            Self::Cheat { cheat, .. } => cheat.visit_spots(visit),
+        }
+    }
+
+    pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
+        match self {
+            Self::Unit { unit, order, .. } => {
+                if let Some(id) = unit {
+                    visit(id);
+                }
+                order.visit_ids(visit);
+            }
+            Self::Seat(_) => {}
+            Self::Cheat { unit, cheat } => {
+                if let Some(id) = unit {
+                    visit(id);
+                }
+                cheat.visit_ids(visit);
+            }
+        }
+    }
+}
+
 /// One accepted order, as it is told to whoever may know of it.
 ///
 /// Ability-slot orders (`Cast`, `Learn`, `ToggleAuto`, `ConsumeEdda`, and
@@ -413,40 +481,102 @@ pub struct MatchReport {
 pub struct SlotOrder {
     /// Which seat gave it.
     pub slot: SlotId,
-    /// Which unit it was for. Absent means the seat's own hero.
-    pub unit: Option<EntityId>,
-    /// The order itself.
-    pub order: Order,
-    /// How the order interacts with the unit's current action and pending queue. Last on the wire.
-    pub queue: QueueMode,
+    /// The accepted order payload.
+    pub order: RecordedOrder,
 }
 
-/// An order as a client sends it: the fields of [`ClientMsg::Order`], with the
-/// tick it was decided on always told.
+impl SlotOrder {
+    pub const fn unit(
+        slot: SlotId,
+        unit: Option<EntityId>,
+        order: Order,
+        queue: QueueMode,
+    ) -> Self {
+        Self {
+            slot,
+            order: RecordedOrder::Unit { unit, order, queue },
+        }
+    }
+
+    pub const fn seat(slot: SlotId, order: SeatOrder) -> Self {
+        Self {
+            slot,
+            order: RecordedOrder::Seat(order),
+        }
+    }
+
+    pub fn cheat(slot: SlotId, unit: Option<EntityId>, cheat: Cheat) -> Self {
+        Self {
+            slot,
+            order: RecordedOrder::cheat(unit, cheat),
+        }
+    }
+}
+
+/// An order as a client sends it, with the snapshot tick it was decided on always told.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutgoingOrder {
     /// Above every sequence number before it; a rejection carries it back.
     pub seq: u32,
-    /// Which unit it is for. Absent means the seat's own hero.
-    pub unit: Option<EntityId>,
-    /// What to do.
-    pub order: Order,
     /// The tick of the snapshot it was decided on, from which the server
     /// measures the order delay.
     pub seen: Tick,
-    /// How it interacts with the unit's current action and pending queue.
-    pub queue: QueueMode,
+    /// The order payload to send.
+    pub order: RecordedOrder,
 }
 
 impl OutgoingOrder {
+    pub const fn unit(
+        seq: u32,
+        unit: Option<EntityId>,
+        order: Order,
+        seen: Tick,
+        queue: QueueMode,
+    ) -> Self {
+        Self {
+            seq,
+            seen,
+            order: RecordedOrder::Unit { unit, order, queue },
+        }
+    }
+
+    pub const fn seat(seq: u32, order: SeatOrder, seen: Tick) -> Self {
+        Self {
+            seq,
+            seen,
+            order: RecordedOrder::Seat(order),
+        }
+    }
+
+    pub fn cheat(seq: u32, unit: Option<EntityId>, cheat: Cheat, seen: Tick) -> Self {
+        Self {
+            seq,
+            seen,
+            order: RecordedOrder::cheat(unit, cheat),
+        }
+    }
+
     /// The message that carries it.
     pub fn message(self) -> ClientMsg {
-        ClientMsg::Order {
-            seq: self.seq,
-            unit: self.unit,
-            order: self.order,
-            seen: Some(self.seen),
-            queue: self.queue,
+        match self.order {
+            RecordedOrder::Unit { unit, order, queue } => ClientMsg::Order {
+                seq: self.seq,
+                unit,
+                order,
+                seen: Some(self.seen),
+                queue,
+            },
+            RecordedOrder::Seat(order) => ClientMsg::SeatOrder {
+                seq: self.seq,
+                order,
+                seen: Some(self.seen),
+            },
+            RecordedOrder::Cheat { unit, cheat } => ClientMsg::Cheat {
+                seq: self.seq,
+                unit,
+                cheat,
+                seen: Some(self.seen),
+            },
         }
     }
 }
@@ -477,6 +607,8 @@ pub enum MatchAction {
     Unpause,
     /// Permanently leave the match (cancels during draft/strategy; abandons & checks forfeit in-match).
     Leave,
+    /// Request a debug pause (accepted only from bot seats).
+    DebugPause,
 }
 
 /// Fog-filtered, handle-aliased atomic tick record for one team side.
@@ -697,6 +829,26 @@ pub enum ClientMsg {
     Probe { id: u32 },
     /// Report the camera for this seat's recording. It never changes the match or another view.
     Camera(CameraTarget),
+    /// Issue a seat-level or team-level order (`Glyph`, `Buyback`, `Scan`, `EjectFromStash`).
+    SeatOrder {
+        /// Chosen by the sender. A [`ServerMsg::OrderRejected`] names the order by this.
+        seq: u32,
+        /// The seat-level order to execute.
+        order: SeatOrder,
+        /// The tick of the view the order was given on.
+        seen: Option<Tick>,
+    },
+    /// Issue a cheat command (honoured only when the match was started with cheats enabled).
+    Cheat {
+        /// Chosen by the sender. A [`ServerMsg::OrderRejected`] names the order by this.
+        seq: u32,
+        /// Which unit it is for. Absent means the seat's own hero.
+        unit: Option<EntityId>,
+        /// The cheat payload.
+        cheat: Box<Cheat>,
+        /// The tick of the view the order was given on.
+        seen: Option<Tick>,
+    },
 }
 
 /// How a connection's stream is compressed.
@@ -978,11 +1130,11 @@ pub struct WorkshopCastability {
 
 impl WorkshopCastability {
     pub fn ability(self, slot: AbilitySlot) -> bool {
-        self.abilities & 1u8.checked_shl(u32::from(slot.0)).unwrap_or(0) != 0
+        self.abilities & 1u8.checked_shl(u32::from(slot.index())).unwrap_or(0) != 0
     }
 
     pub fn item(self, slot: ItemSlot) -> bool {
-        self.items & 1u32.checked_shl(u32::from(slot.0)).unwrap_or(0) != 0
+        self.items & 1u32.checked_shl(u32::from(slot.index())).unwrap_or(0) != 0
     }
 }
 

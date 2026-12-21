@@ -30,8 +30,8 @@ use dotaoss_bot_sdk::{
 };
 use dotaoss_client::IssuedOrder;
 use dotaoss_proto::{
-    AbilityView, EntityId, Fixed, ItemId, ItemSlot, ItemView, Order, SlotId, StatusFlags, Target,
-    Team, UnitKind, UnitView, Vec2,
+    AbilityView, EntityId, Fixed, ItemId, ItemSlot, ItemView, Order, SlotId, StatusFlags, Team,
+    UnitKind, UnitView, Vec2,
 };
 pub use workshop::baseline_lane_desires;
 
@@ -233,7 +233,7 @@ impl Seat<'_> {
         self.snapshot?.ability_book(id)
     }
     fn item(&self, id: EntityId, slot: ItemSlot) -> Option<ItemView> {
-        self.snapshot?.item(id, slot, self.workshop_layout)
+        self.snapshot?.item(id, slot.index(), self.workshop_layout)
     }
     fn controller_body(&self, id: EntityId) -> Option<usize> {
         self.bot
@@ -272,7 +272,7 @@ impl Seat<'_> {
             self.bot.actions[0].clear(false);
             self.orders
                 .push(IssuedOrder::hero(dotaoss_proto::Order::Move {
-                    target: dotaoss_proto::Target::None,
+                    target: dotaoss_proto::NavTarget::None,
                 }));
         }
         Some(pending)
@@ -286,31 +286,34 @@ impl Seat<'_> {
         if self.orders.len() + self.bot.actions.pending(None) >= MAX_ORDERS {
             return Err("order limit exceeded");
         }
-        let source = order.unit.or_else(|| self.own_id());
-        let replaces_action = order.queue == dotaoss_proto::QueueMode::Now
-            && self.breaks_once(source, order.order.clone());
-        let body = order
-            .unit
-            .map_or(Some(0), |unit| self.controller_body(unit));
-        if order.queue != dotaoss_proto::QueueMode::Now
-            && let Some(body) = body
-            && self.bot.actions[body].needs_start()
+        if let IssuedOrder::Unit {
+            unit,
+            order: ref unit_order,
+            queue,
+        } = order
         {
-            self.flush_body_action(body, source);
-        } else if replaces_action && let Some(body) = body {
-            self.bot.reset_body_continuations(body, true);
-            let action = source
-                .and_then(|source| self.unit(source))
-                .and_then(|unit| {
-                    dotaoss_bot_sdk::bot_actions::BotAction::ordinary(order.order.clone(), unit)
+            let source = unit.or_else(|| self.own_id());
+            let replaces_action =
+                queue == dotaoss_proto::QueueMode::Now && self.breaks_once(source, *unit_order);
+            let body = unit.map_or(Some(0), |u| self.controller_body(u));
+            if queue != dotaoss_proto::QueueMode::Now
+                && let Some(body) = body
+                && self.bot.actions[body].needs_start()
+            {
+                self.flush_body_action(body, source);
+            } else if replaces_action && let Some(body) = body {
+                self.bot.reset_body_continuations(body, true);
+                let action = source.and_then(|source| self.unit(source)).and_then(|u| {
+                    dotaoss_bot_sdk::bot_actions::BotAction::ordinary(*unit_order, u)
                 });
-            let tick = self.snapshot.map_or(0, |snapshot| snapshot.tick);
-            let controller = &mut self.bot.actions[body];
-            controller.bind(source);
-            if let Some(action) = action {
-                controller.adopt(action, tick);
-            } else {
-                controller.clear(false);
+                let tick = self.snapshot.map_or(0, |snapshot| snapshot.tick);
+                let controller = &mut self.bot.actions[body];
+                controller.bind(source);
+                if let Some(action) = action {
+                    controller.adopt(action, tick);
+                } else {
+                    controller.clear(false);
+                }
             }
         }
         self.orders.push(order);
@@ -346,7 +349,7 @@ impl Seat<'_> {
                 self.orders.len() < MAX_ORDERS,
                 "controller publication reserved at request time"
             );
-            self.orders.push(IssuedOrder {
+            self.orders.push(IssuedOrder::Unit {
                 unit: if body == 0 { None } else { source },
                 order,
                 queue: if controller
@@ -370,7 +373,7 @@ impl Seat<'_> {
             | Order::Take { .. }
             | Order::Put { .. } => true,
             Order::Cast { slot, .. } => source
-                .and_then(|id| self.ability_book(id)?.get(usize::from(slot.0)))
+                .and_then(|id| self.ability_book(id)?.get(usize::from(slot.index())))
                 .and_then(|ability| dotaoss_core::ability_def(ability.id))
                 .is_none_or(|ability| !ability.immediate()),
             Order::Use { slot, .. } => source
@@ -415,7 +418,14 @@ pub(crate) fn is_blocked(unit: &UnitView) -> bool {
 
 pub(crate) fn pending_cast_or_use(state: &Seat<'_>) -> bool {
     state.orders.iter().any(|order| {
-        order.unit.is_none() && matches!(order.order, Order::Cast { .. } | Order::Use { .. })
+        matches!(
+            order,
+            IssuedOrder::Unit {
+                unit: None,
+                order: Order::Cast { .. } | Order::Use { .. },
+                ..
+            }
+        )
     })
 }
 
@@ -516,7 +526,7 @@ pub fn mode<B: Budget>(
     }
     let once_target = if once
         && let Order::Attack {
-            target: Target::Unit(target),
+            target: dotaoss_proto::AttackTarget::Unit(target),
         } = order
     {
         Some(target)
@@ -595,7 +605,10 @@ fn decision(
     if mode == "retreat" {
         return Ok((
             Order::Move {
-                target: Target::Pos(dotaoss_core::fountain_pos(snapshot.map, own.team)),
+                target: dotaoss_proto::NavTarget::Pos(dotaoss_core::fountain_pos(
+                    snapshot.map,
+                    own.team,
+                )),
             },
             false,
         ));
@@ -608,14 +621,14 @@ fn decision(
     if let Some((target, once)) = target {
         return Ok((
             Order::Attack {
-                target: Target::Unit(target.id),
+                target: dotaoss_proto::AttackTarget::Unit(target.id),
             },
             once,
         ));
     }
     Ok((
         Order::Attack {
-            target: Target::Pos(lane_goal(snapshot, own)),
+            target: dotaoss_proto::AttackTarget::Pos(lane_goal(snapshot, own)),
         },
         false,
     ))

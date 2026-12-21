@@ -52,7 +52,7 @@ fn psi_blades_rank_sweep_range_pure_bkb_spill_meld_spill_illusions_and_break() {
         Seat::rad(HeroId::TEMPLAR_ASSASSIN)
             .level(25)
             .skills(&[(Ab::MELD, 1), (Ab::PSI_BLADES, 4)])
-            .talent(TalentSlot(7)) // L25R 0.8s Meld bash (primary ONLY, not spilled!)
+            .talent(TalentSlot::of::<7>()) // L25R 0.8s Meld bash (primary ONLY, not spilled!)
             .item("item_manta"),
         Seat::dire(HeroId::LION).east(350).item(ItemId::HEART),
         Seat::dire(HeroId::SVEN).east(520).item(ItemId::HEART),
@@ -155,7 +155,7 @@ fn psi_blades_meld_spill_applies_l25r_bash_to_spill_targets() {
         Seat::rad(HeroId::TEMPLAR_ASSASSIN)
             .level(25)
             .skills(&[(Ab::MELD, 1), (Ab::PSI_BLADES, 4)])
-            .talent(TalentSlot(7)), // L25R 0.8s Meld bash
+            .talent(TalentSlot::of::<7>()), // L25R 0.8s Meld bash
         Seat::dire(HeroId::LION).east(350).item(ItemId::HEART),
         Seat::dire(HeroId::SVEN).east(520).item(ItemId::HEART),
         Seat::dire(HeroId::AXE).east(700).item(ItemId::HEART),

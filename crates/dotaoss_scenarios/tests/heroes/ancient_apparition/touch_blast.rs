@@ -88,7 +88,9 @@ fn chilling_touch_l10r_l15l_scepter_evasion_dispel_and_bkb() {
     s.advance(100.ms());
 
     // L10R (+300 range -> 1125) + L15L (+65 dmg -> 225 Magical): hits Sven at 1050u without moving!
-    s.hero(aa).talent(TalentSlot(1)).talent(TalentSlot(2));
+    s.hero(aa)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     let m0 = s.checkpoint();
     s.hero(aa)
@@ -277,7 +279,9 @@ fn ice_blast_release_while_silenced_path_bkb_antiheal_undispellable_and_l25l_sha
     ])
     .passive()
     .build();
-    s.hero(aa).talent(TalentSlot(5)).talent(TalentSlot(6)); // L20R +4s dur (16s), L25L +4% shatter (18%)
+    s.hero(aa)
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>()); // L20R +4s dur (16s), L25L +4% shatter (18%)
     s.advance(100.ms());
 
     s.hero(path_bkb_foe)
@@ -336,7 +340,7 @@ fn ice_blast_l20r_16s_duration_timeline() {
     ])
     .passive()
     .build();
-    s.hero(aa).talent(TalentSlot(5)); // L20R +4s dur -> 16s!
+    s.hero(aa).talent(TalentSlot::of::<5>()); // L20R +4s dur -> 16s!
     s.advance(100.ms());
 
     s.hero(aa)

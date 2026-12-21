@@ -69,10 +69,10 @@ fn time_walk_rank_sweep_mana_cd_range_and_backtrack_window() {
         830..=980,
     ));
 
-    // With L10L TalentSlot(0) (+0.5s -> 2.5s window): 2.2s-old damage IS backtracked to full HP!
+    // With L10L TalentSlot::of::<0>() (+0.5s -> 2.5s window): 2.2s-old damage IS backtracked to full HP!
     s2.hero(fv2)
         .at(ARENA_WEST)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true);
     s2.hero(lina2).refresh_hero(true, true);
     s2.advance(100.ms());
@@ -92,10 +92,12 @@ fn time_walk_rank_sweep_mana_cd_range_and_backtrack_window() {
 
 #[test]
 fn time_walk_talents_l15l_range_l20l_cd_ice_blast_root_and_scepter_reverse() {
-    // 1. L15L TalentSlot(2) (+125 range -> 925 at R4) + L20L TalentSlot(4) (-1s CD -> 5s at R4)
+    // 1. L15L TalentSlot::of::<2>() (+125 range -> 925 at R4) + L20L TalentSlot::of::<4>() (-1s CD -> 5s at R4)
     //    + Root disables Time Walk!
     let (mut s, [fv, _sven]) = fv_passive_vs(20, &[(Ab::TIME_WALK, 4)], HeroId::SVEN, 600);
-    s.hero(fv).talent(TalentSlot(2)).talent(TalentSlot(4));
+    s.hero(fv)
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>());
     s.advance(100.ms());
 
     // Root disables Time Walk!

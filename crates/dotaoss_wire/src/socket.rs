@@ -301,6 +301,8 @@ impl Outgoing {
         if matches!(
             msg,
             ClientMsg::Order { .. }
+                | ClientMsg::SeatOrder { .. }
+                | ClientMsg::Cheat { .. }
                 | ClientMsg::Draft(
                     dotaoss_proto::DraftAction::PickHero(_)
                         | dotaoss_proto::DraftAction::SetReady(_)

@@ -135,8 +135,10 @@ impl TeamCall {
     /// Whether numeric fields are within their protocol bounds.
     pub fn fits(self) -> bool {
         match self {
-            Self::AbilityStatus { slot, .. } => usize::from(slot.0) < crate::MAX_ABILITY_SLOTS,
-            Self::ItemStatus { slot, .. } => slot.0 <= ItemSlot::NEUTRAL.0,
+            Self::AbilityStatus { slot, .. } => {
+                usize::from(slot.index()) < crate::MAX_ABILITY_SLOTS
+            }
+            Self::ItemStatus { slot, .. } => slot.index() <= ItemSlot::NEUTRAL.index(),
             Self::Reply { .. } => true,
             _ => true,
         }

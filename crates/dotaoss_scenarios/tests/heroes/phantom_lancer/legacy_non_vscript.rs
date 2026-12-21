@@ -171,7 +171,7 @@ fn juxtapose_l20l_reduces_decoy_damage_taken_from_600_to_530_pct() {
 
     s.advance(8.5.s());
     s.hero(pl)
-        .talent(dotaoss_proto::TalentSlot(4))
+        .talent(dotaoss_proto::TalentSlot::of::<4>())
         .refresh_hero(true, true)
         .cast(Ab::JUXTAPOSE)
         .until_cast();

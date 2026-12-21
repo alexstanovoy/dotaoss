@@ -92,7 +92,7 @@ fn slardar_base_stats_every_level_1_to_30_attack_range_and_l10l_hp() {
 
     // L10L (+175 HP): L30 STR = 21 + floor(29*3.4) = 119 -> max_hp = 2580 -> +175 = 2755.
     s.observe(sl).max_hp.assert_eq(2580);
-    s.hero(sl).talent(TalentSlot(0));
+    s.hero(sl).talent(TalentSlot::of::<0>());
     s.observe(sl).max_hp.assert_eq(2755);
 }
 
@@ -261,7 +261,7 @@ fn slardar_seaborn_sentinel_river_damage_pct_preserves_fraction_and_l20l() {
 
     // Level to 20 (STR = 85 + 240 = 325 -> dry avg 359) + L20L (+16% -> 39.4%):
     // 359 * 1.394 = 500.45 -> 500 (dotaoss 355 + 138 + 5 = 498)!
-    s.hero(sl).level(20).talent(TalentSlot(4));
+    s.hero(sl).level(20).talent(TalentSlot::of::<4>());
     s.advance(0.15.s());
     s.observe(sl).attack_damage.assert_eq(500);
 }
@@ -342,7 +342,9 @@ fn slardar_guardian_sprint_ranks_burst_fade_tp_dispel_and_l10r() {
     // Wait out Shrapnel + Sprint, test L10R (+2s duration -> 12s) and IGNORE_CHANNEL during TP Scroll!
     s.advance(6.s());
     s.observe(sl).has_effect(Ef::SLARDAR_SPRINT).assert_false();
-    s.hero(sl).talent(TalentSlot(1)).refresh_hero(true, true);
+    s.hero(sl)
+        .talent(TalentSlot::of::<1>())
+        .refresh_hero(true, true);
     s.hero(sl).use_item_on("item_tpscroll", arena_east(1500));
     s.advance(0.3.s());
     s.hero(sl)
@@ -426,8 +428,8 @@ fn slardar_slithereen_crush_ranks_talents_bkb_tp_puddle_and_haze_preserve() {
 
     // L15R (-1.5s CD -> 5.5s) + L20R (+125 Crush damage -> 425 * 0.8475 = 361 Physical) + TP cancel!
     s.hero(sl)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.dispel(foe, true, false);
     s.hero(foe).use_item_on("item_tpscroll", arena_east(1500));
@@ -562,7 +564,7 @@ fn slardar_bash_of_the_deep_4th_hit_bkb_l25r_and_break() {
 
     // L25R (+200 Bash damage -> +400 raw -> ~443 total!).
     s.wait_for_status_end(foe, StatusFlags::STUNNED, 1.5.s());
-    s.hero(sl).talent(TalentSlot(7));
+    s.hero(sl).talent(TalentSlot::of::<7>());
     for _ in 0..3 {
         land_one_attack(&mut s, sl, foe);
         s.observe(foe).stunned.assert_false();
@@ -772,8 +774,8 @@ fn slardar_corrosive_haze_ranks_bkb_puddle_trail_talents_linkens_and_lotus() {
     s.wait_for_status_end(foe, StatusFlags::DEBUFF_IMMUNE, 9.5.s());
     s.dispel(foe, false, false);
     s.hero(sl)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(sl)
         .cast_on(Ab::CORROSIVE_HAZE, foe)

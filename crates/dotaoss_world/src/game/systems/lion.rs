@@ -647,7 +647,8 @@ impl World {
             })
             .collect();
         for (lion, slot) in lions {
-            let assisted = slot.0 < 16 && (assists_mask & (1u16 << u32::from(slot.0))) != 0;
+            let assisted =
+                slot.index() < 16 && (assists_mask & (1u16 << u32::from(slot.index()))) != 0;
             if credited_hero != Some(lion) && !assisted {
                 continue;
             }

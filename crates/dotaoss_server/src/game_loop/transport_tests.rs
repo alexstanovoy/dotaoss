@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 use dotaoss_client::{Ingested, IssuedOrder, Seat, Seated, SessionOptions};
-use dotaoss_proto::{FrameReader, Order, SkippedTick, Target};
+use dotaoss_proto::{AttackTarget, FrameReader, Order, SkippedTick};
 
 use super::*;
 use crate::net::{ControlledInput, ControlledStream};
@@ -379,7 +379,7 @@ impl Bot {
                         }
                         let enemy = dotaoss_core::fountain_pos(session.map(), session.enemy());
                         let order = IssuedOrder::hero(Order::Attack {
-                            target: Target::Pos(enemy),
+                            target: AttackTarget::Pos(enemy),
                         });
                         let mut ready = session.seated().unwrap();
                         let seen = ready.latest();
@@ -672,7 +672,7 @@ mod launcher {
         lobby_send(&mut server, fresh, hello("fresh", KEYS[0]));
         assert_eq!(
             output(&server, fresh).iter().find_map(seated).unwrap().slot,
-            SlotId(0)
+            SlotId::of::<0>()
         );
     }
 
@@ -691,7 +691,7 @@ mod launcher {
         );
         assert!(matches!(
             server.expire_lobby(due, start_by, &mut abandon_by),
-            Some(Lobby::Abandoned { absent }) if absent == [SlotId(1)]
+            Some(Lobby::Abandoned { absent }) if absent == [SlotId::of::<1>()]
         ));
         assert!(output(&server, first).into_iter().all(|msg| !matches!(
             msg,

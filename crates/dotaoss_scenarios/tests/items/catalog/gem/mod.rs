@@ -9,7 +9,7 @@
 
 mod legacy_non_vscript;
 
-use dotaoss_proto::{DamageKind, Order, Target};
+use dotaoss_proto::{DamageKind, Order};
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::Interval;
 
@@ -70,7 +70,7 @@ fn gem_passive_true_sight_radius_and_break_mute() {
     s.advance(0.8.s());
     let m_out = s.checkpoint();
     s.hero(spotter).order(Order::Attack {
-        target: Target::Pos(arena_east(625)),
+        target: dotaoss_proto::AttackTarget::Pos(arena_east(625)),
     });
     s.advance(0.9.s());
     s.hero(spotter).stop();
@@ -100,7 +100,7 @@ fn gem_passive_true_sight_widened_by_aoe_bonus() {
     // Bare 900u True Sight cannot see foe at 925u -> spotter attack-moving deals 0 damage.
     let m_bare = s.checkpoint();
     s.hero(spotter).order(Order::Attack {
-        target: Target::Pos(arena_east(625)),
+        target: dotaoss_proto::AttackTarget::Pos(arena_east(625)),
     });
     s.advance(0.9.s());
     s.hero(spotter).stop();

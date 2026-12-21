@@ -95,7 +95,7 @@ fn culling_blade_bypasses_shallow_grave_borrowed_time_bkb_ethereal_and_barrier()
         Seat::rad(HeroId::AXE)
             .level(25)
             .learn(Ab::CULLING_BLADE, 3)
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<6>()),
         Seat::dire(HeroId::SVEN)
             .east(120)
             .item("item_black_king_bar")
@@ -145,13 +145,13 @@ fn culling_blade_bypasses_shallow_grave_borrowed_time_bkb_ethereal_and_barrier()
 #[test]
 fn culling_blade_boost_aoe_gleipnir_l10r_duration_dispel_and_break_persistence() {
     // 1. Boost AoE = 900 bare (ally at 940u misses), widened by Gleipnir (+60 -> 960, ally at 940u gets boost!).
-    // 2. L10R TalentSlot(1) (+3s boost duration: 6s -> 9s).
+    // 2. L10R TalentSlot::of::<1>() (+3s boost duration: 6s -> 9s).
     // 3. Permanent armor persists through Break, and basic dispel removes boost from ally.
     let (mut s, [axe, ally, foe1, foe2]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
             .level(10)
             .learn(Ab::CULLING_BLADE, 1)
-            .talent(TalentSlot(1)), // L10R +3s boost duration -> 9s
+            .talent(TalentSlot::of::<1>()), // L10R +3s boost duration -> 9s
         Seat::rad(HeroId::SVEN).east(940),
         Seat::dire(HeroId::PUDGE).east(120),
         Seat::dire(HeroId::LION).offset(0, 120),

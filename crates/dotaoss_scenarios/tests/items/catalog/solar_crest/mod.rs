@@ -171,7 +171,8 @@ fn solar_crest_shared_cd_backpack_mute_silence_and_enemy_refuse() {
         .assert_eq_10hz(15_800.ms());
 
     // 3. Backpack 0.5x CD tick rate (~15.8s -> 4.0s in backpack -> ~13.8s left).
-    s.hero(lion).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(4.s());
     s.observe(lion)
         .item("item_solar_crest")
@@ -180,7 +181,8 @@ fn solar_crest_shared_cd_backpack_mute_silence_and_enemy_refuse() {
             "Solar Crest backpack 0.5x CD (~13.8s)",
             13.3.s()..=14.3.s(),
         ));
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.2.s());
 
     // 4. Mute blocks Solar Crest; Silence allows Solar Crest.

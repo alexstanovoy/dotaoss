@@ -41,7 +41,7 @@ fn blinker(hero_id: HeroId, degrees: f64) -> (World, Entity, Vec2) {
 
 fn blink_order(spot: Vec2) -> Order {
     Order::Use {
-        slot: ItemSlot(0),
+        slot: ItemSlot::of::<0>(),
         target: Target::Pos(spot),
     }
 }

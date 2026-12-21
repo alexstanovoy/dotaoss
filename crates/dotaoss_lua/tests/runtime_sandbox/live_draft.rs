@@ -178,7 +178,7 @@ fn first_team_turn(address: &str, side: Team, reservations: &[ReservedSeat]) -> 
         worker
             .seats()
             .windows(2)
-            .all(|pair| pair[0].slot.0 < pair[1].slot.0)
+            .all(|pair| pair[0].slot.index() < pair[1].slot.index())
     );
     let (link, seated) = &mut links[0];
     let mut seat = Seat::new(*seated, Default::default());

@@ -7,8 +7,8 @@ use super::fx;
 
 #[test]
 fn morphling_waveform_rank_sweep_invuln_l15r_l25r_octarine_kaya_bkb_root_and_aoe() {
-    // Waveform (Q): mana 115, CD 21/18/15/12s (-40% L25R `TalentSlot(7)` = 7.2s, +Octarine -20% = 5.76s),
-    // range 700/775/850/925 (+250 L15R `TalentSlot(3)` = 1175), speed 1250, width 200 (+60 Gleipnir),
+    // Waveform (Q): mana 115, CD 21/18/15/12s (-40% L25R `TalentSlot::of::<7>()` = 7.2s, +Octarine -20% = 5.76s),
+    // range 700/775/850/925 (+250 L15R `TalentSlot::of::<3>()` = 1175), speed 1250, width 200 (+60 Gleipnir),
     // Magical damage 75/150/225/300 -> L1 Sven (0.73x): 54.75 / 109.5 / 164.25 / 219.0.
     // +Kaya (+6%): 300 * 0.7738 = 232.14; vs BKB: 300 * 0.30952 = 92.86.
     // Invulnerable during dash (disjoints tracking projectiles!), ROOT_DISABLES.
@@ -79,8 +79,8 @@ fn morphling_waveform_rank_sweep_invuln_l15r_l25r_octarine_kaya_bkb_root_and_aoe
     s.hero(morph)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(morph)
         .cast_on(Ab::WAVEFORM, arena_east(1400))
@@ -151,7 +151,7 @@ fn morphling_waveform_rank_sweep_invuln_l15r_l25r_octarine_kaya_bkb_root_and_aoe
 
 #[test]
 fn morphling_adaptive_strike_rank_sweep_agi_vs_str_l20r_sr_linkens_lotus_dispel_bkb_and_disjoint() {
-    // Adaptive Strike (W): mana 40/50/60/70, CD 17/14/11/8s (-3s L20R `TalentSlot(5)` = 5s at R4),
+    // Adaptive Strike (W): mana 40/50/60/70, CD 17/14/11/8s (-3s L20R `TalentSlot::of::<5>()` = 5s at R4),
     // range 600/675/750/825, proj speed 1150 (disjointable), Magical:
     //   damage_base = 50/70/90/110 + (0.5 .. 1.0/1.5/2.0/2.5) * AGI (ratio AGI/STR in [0.5, 1.5])
     //   stun = 0.5 .. 1.4/1.8/2.2/2.6s, knockback = 50 .. 350 over 0.5s (ratio STR/AGI in [0.5, 1.5]).
@@ -242,9 +242,11 @@ fn morphling_adaptive_strike_rank_sweep_agi_vs_str_l20r_sr_linkens_lotus_dispel_
         }
     }
 
-    // 3. L20R (`TalentSlot(5)` -3s CD -> 5s at R4) + Lotus Orb reflection onto Morphling!
+    // 3. L20R (`TalentSlot::of::<5>()` -3s CD -> 5s at R4) + Lotus Orb reflection onto Morphling!
     s.hero(foe).at(arena_east(450)).hold();
-    s.hero(morph).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(morph)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
     let m_ref = s.checkpoint();
     s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_cast();

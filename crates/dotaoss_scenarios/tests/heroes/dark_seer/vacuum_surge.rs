@@ -63,9 +63,9 @@ fn vacuum_ranks_1_to_4_damage_mana_cd_pull_duration_and_l15r_talent() {
         s.hero(d).destroy(creep);
     }
 
-    // L15R (TalentSlot(3)): -4s Vacuum CD (26s -> 22s).
+    // L15R (TalentSlot::of::<3>()): -4s Vacuum CD (26s -> 22s).
     s.hero(d)
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true)
         .cast_on(Ab::VACUUM, center)
         .until_cast();
@@ -235,12 +235,12 @@ fn surge_ranks_1_to_4_haste_phased_unslowable_bkb_dispel_l15l_and_l25l_aoe() {
     s.observe(ally).move_speed.assert_eq(fx(550));
     s.dispel(ally, true, true);
 
-    // L15L (TalentSlot(2)): -1.5s Surge CD (9.0s -> 7.5s), + L25L (TalentSlot(6)): 350 AoE point cast!
+    // L15L (TalentSlot::of::<2>()): -1.5s Surge CD (9.0s -> 7.5s), + L25L (TalentSlot::of::<6>()): 350 AoE point cast!
     // Cast at ally (east 300): ally (0u away) gets Surge; Dark Seer moved to east(-200) (500u away) does NOT!
     s.hero(d)
         .at(arena_east(-200))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(d).cast_on(Ab::SURGE, arena_east(300)).until_cast();
     s.observe(d)
@@ -331,7 +331,7 @@ fn dark_seer_backpack_octarine_and_vacuum_interrupts_enemy_tp_scroll() {
 
     s.hero(d)
         .refresh_hero(true, true)
-        .move_item_to(ItemId::OCTARINE_CORE, ItemSlot(6));
+        .move_item_to(ItemId::OCTARINE_CORE, ItemSlot::of::<6>());
     s.advance(100.ms());
     s.hero(d).cast_on(Ab::VACUUM, arena_east(200)).until_cast();
     s.observe(d)

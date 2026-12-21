@@ -29,16 +29,10 @@ impl Act {
             }
             Order::Buy { .. }
             | Order::Sell { .. }
-            | Order::EjectFromStash { .. }
             | Order::ChooseUpgrade { .. }
             | Order::Swap { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
-            | Order::Cheat { .. }
-            | Order::Glyph
-            | Order::DebugPause
-            | Order::Scan { .. }
-            | Order::Buyback
             | Order::CraftNeutral { .. } => Self::SeatOrder,
         }
     }

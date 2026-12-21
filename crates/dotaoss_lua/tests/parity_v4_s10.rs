@@ -4,7 +4,7 @@ mod support;
 
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, ModuleBank, ScriptKind};
-use dotaoss_proto::{Cheat, Order, SlotId, Team, Vec2};
+use dotaoss_proto::{Cheat, SlotId, Team, Vec2};
 
 /// S10-21: An invalidated Workshop unit handle (enemy entered fog -> `IsNull() == true`,
 /// backed by `INVALID_UNIT`) must be treated as a null handle by `Action_AttackUnit`
@@ -19,17 +19,15 @@ fn retired_workshop_unit_handle_does_not_clobber_active_bot_action() {
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-            at: arena,
-        }))],
+        &[IssuedOrder::cheat(Cheat::Teleport { at: arena })],
     );
     support::step_issued(
         &mut local,
         &mut sessions,
         1,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        &[IssuedOrder::cheat(Cheat::Teleport {
             at: arena + Vec2::from_ints(300, 0),
-        }))],
+        })],
     );
 
     let mut lua = support::sf_team();
@@ -57,7 +55,7 @@ fn retired_workshop_unit_handle_does_not_clobber_active_bot_action() {
         end
     "#;
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "retired_unit_handle",
         source.as_bytes(),
@@ -75,9 +73,9 @@ fn retired_workshop_unit_handle_does_not_clobber_active_bot_action() {
         &mut local,
         &mut sessions,
         1,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        &[IssuedOrder::cheat(Cheat::Teleport {
             at: Vec2::from_ints(14000, 14000),
-        }))],
+        })],
     );
     support::advance_sessions(&mut local, &mut sessions, 2);
 

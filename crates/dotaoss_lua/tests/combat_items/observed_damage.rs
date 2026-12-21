@@ -14,13 +14,18 @@ fn advance(
 fn check_own(session: &BotSession, source: &[u8]) {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "observed_damage", source)
-        .unwrap();
+    lua.add_script(
+        SlotId::of::<0>(),
+        ScriptKind::Takeover,
+        "observed_damage",
+        source,
+    )
+    .unwrap();
     let turn = lua.think(session).unwrap();
     support::assert_ran_clean(&turn);
 }
@@ -31,23 +36,20 @@ fn creep_encounter() -> (LocalMatch, Vec<BotSession>) {
     let at = line[line.len() / 2];
     let mut commands = [Vec::new(), Vec::new()];
     for order in [
-        Order::cheat(Cheat::StartGame),
-        Order::cheat(Cheat::Teleport { at }),
-        Order::cheat(Cheat::ClearModifiers {
+        IssuedOrder::cheat(Cheat::StartGame),
+        IssuedOrder::cheat(Cheat::Teleport { at }),
+        IssuedOrder::cheat(Cheat::ClearModifiers {
             target: Target::None,
         }),
-        Order::Move {
-            target: Target::Pos(at),
-        },
-        Order::cheat(Cheat::CreateCreeps {
+        IssuedOrder::hero(Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(at),
+        }),
+        IssuedOrder::cheat(Cheat::CreateCreeps {
             enemy: true,
             at: at + Vec2::from_ints(80, 0),
         }),
     ] {
-        commands[0].push(crate::support::issue(
-            &mut sessions[0],
-            IssuedOrder::hero(order),
-        ));
+        commands[0].push(crate::support::issue(&mut sessions[0], order));
     }
     advance(&mut local, &mut sessions, &commands);
     (local, sessions)
@@ -114,7 +116,7 @@ fn hidden_caster(observer: usize) -> (LocalMatch, Vec<BotSession>, EntityId, usi
     let enemy_id = sessions[observer]
         .current()
         .unwrap()
-        .player(SlotId(enemy as u8))
+        .player(SlotId::new(enemy as u8).expect("slot"))
         .unwrap()
         .unit
         .unwrap();
@@ -152,13 +154,13 @@ fn fork_hidden_damage(observer: usize) -> (Vec<BotSession>, Vec<BotSession>, Ent
     commands[enemy].push(crate::support::issue(
         &mut sb[enemy],
         IssuedOrder::hero(Order::Learn {
-            slot: dotaoss_proto::AbilitySlot(slot as u8),
+            slot: dotaoss_proto::AbilitySlot::new(slot as u8).expect("slot"),
         }),
     ));
     commands[enemy].push(crate::support::issue(
         &mut sb[enemy],
         IssuedOrder::hero(Order::Cast {
-            slot: dotaoss_proto::AbilitySlot(slot as u8),
+            slot: dotaoss_proto::AbilitySlot::new(slot as u8).expect("slot"),
             target: Target::None,
         }),
     ));
@@ -218,7 +220,7 @@ fn observed_tower_hits_update_the_tower_damage_query_only() {
             target: Target::None,
         },
     ]
-    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::cheat(cheat))))
+    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::cheat(cheat)))
     .to_vec();
     advance(&mut local, &mut sessions, &[commands, vec![]]);
     for _ in 0..150 {

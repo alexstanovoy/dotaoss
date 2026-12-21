@@ -10,8 +10,8 @@ use super::{fx, ld_passive_vs_pudge, summon_bear_bound};
 #[test]
 fn savage_roar_rank_sweep_mana_cd_fear_speed_creeps_l15r_l20r_gleipnir_bkb_and_shard() {
     // Ranks 1..4 (Dota 7.42a build 7029):
-    // Mana = 50, CD = 29 / 26 / 23 / 20s (-4s L15R TalentSlot(3) -> 16s), cast_point = 0.1s,
-    // radius = 350 (+125 L20R TalentSlot(5) -> 475, +60 Gleipnir -> 535),
+    // Mana = 50, CD = 29 / 26 / 23 / 20s (-4s L15R TalentSlot::of::<3>() -> 16s), cast_point = 0.1s,
+    // radius = 350 (+125 L20R TalentSlot::of::<5>() -> 475, +60 Gleipnir -> 535),
     // fear duration = 1.1 / 1.4 / 1.7 / 2.0s, +20% MS on feared enemies (Pudge 280 -> 336),
     // respects BKB, basic-dispellable, spares lane creeps!
     for (rank, cd_s, dur_ms) in [
@@ -68,8 +68,8 @@ fn savage_roar_rank_sweep_mana_cd_fear_speed_creeps_l15r_l20r_gleipnir_bkb_and_s
         Seat::rad(HeroId::LONE_DRUID)
             .level(20)
             .learn(Ab::LONE_DRUID_SAVAGE_ROAR, 4)
-            .talent(TalentSlot(3)) // L15R -4s CD -> 16s
-            .talent(TalentSlot(5)) // L20R +125 AoE -> 475
+            .talent(TalentSlot::of::<3>()) // L15R -4s CD -> 16s
+            .talent(TalentSlot::of::<5>()) // L20R +125 AoE -> 475
             .shard()
             .item("item_gungir"), // +60 AoE -> 535
         Seat::rad(HeroId::SVEN).east(180),
@@ -181,7 +181,7 @@ fn bear_savage_roar_uses_druids_29s_cd_and_shares_it() {
 fn true_form_rank_sweep_transform_stun_bonuses_full_hp_add_l10r_duration_and_l25r_slow_resist() {
     // Ranks 1..3 (Dota 7.42a build 7029):
     // Mana = 80, CD = 60 / 55 / 50s, transform = 1.933s (self-stunned during transform),
-    // duration = 25s (+5s L10R TalentSlot(1) -> 30s),
+    // duration = 25s (+5s L10R TalentSlot::of::<1>() -> 30s),
     // +500 / 1000 / 1500 HP (added to BOTH current & max HP, current HP NOT removed on expiry!),
     // +10 / 15 / 20 armor, +50 / 90 / 130 bonus damage, undispellable!
     for (rank, cd_s, hp_b, armor_b, dmg_b) in [
@@ -235,8 +235,8 @@ fn true_form_rank_sweep_transform_stun_bonuses_full_hp_add_l10r_duration_and_l25
         Seat::rad(HeroId::LONE_DRUID)
             .level(25)
             .learn(Ab::LONE_DRUID_TRUE_FORM, 3)
-            .talent(TalentSlot(1)) // L10R +5s duration -> 30s
-            .talent(TalentSlot(7)), // L25R +70% slow resistance
+            .talent(TalentSlot::of::<1>()) // L10R +5s duration -> 30s
+            .talent(TalentSlot::of::<7>()), // L25R +70% slow resistance
         Seat::dire(HeroId::SPECTRE)
             .east(300)
             .learn(Ab::SPECTRAL_DAGGER, 4), // 22% slow -> with 70% slow resist -> 6.6% -> ~280 MS!

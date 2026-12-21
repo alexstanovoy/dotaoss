@@ -11,8 +11,8 @@ use super::{dazzle_passive_vs_axe, fx, use_bkb};
 #[test]
 fn dazzle_shallow_grave_all_ranks_mana_cd_duration_and_talents() {
     // Shallow Grave R1..R4:
-    // mana: 90/100/110/120, cd: 30/26/22/18 (-3s L20R TalentSlot(5) -> 15s),
-    // duration: 4.0/4.5/5.0/5.5s (+1.0s L25L TalentSlot(6) -> 6.5s).
+    // mana: 90/100/110/120, cd: 30/26/22/18 (-3s L20R TalentSlot::of::<5>() -> 15s),
+    // duration: 4.0/4.5/5.0/5.5s (+1.0s L25L TalentSlot::of::<6>() -> 6.5s).
     // L25 Dazzle max_mana = 75 + floor(23 + 24*3.5)*12 = 75 + 107*12 = 1359.
     let (mut s, [dazzle, _foe]) = dazzle_passive_vs_axe(25, &[], 600);
     s.observe(dazzle).max_mana.assert_eq(1359);
@@ -56,8 +56,8 @@ fn dazzle_shallow_grave_all_ranks_mana_cd_duration_and_talents() {
 
     // L20R (-3s CD -> 15s) + L25L (+1.0s duration -> 6.5s).
     s.hero(dazzle)
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(dazzle)

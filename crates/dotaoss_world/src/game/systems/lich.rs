@@ -793,7 +793,7 @@ impl World {
     pub(crate) fn cast_during_scepter_gaze(
         &mut self,
         unit: Entity,
-        slot: dotaoss_proto::AbilitySlot,
+        slot: crate::game::BookSlot,
         target: Target,
         events: &mut Vec<Event>,
     ) -> bool {

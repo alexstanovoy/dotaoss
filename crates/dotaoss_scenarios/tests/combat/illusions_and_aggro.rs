@@ -4,7 +4,7 @@
 use dotaoss_core::DOTA_ID;
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Order,
-    StatusFlags, TalentSlot, Target, Team, UnitActionPhase, UnitKind, Vec2,
+    StatusFlags, TalentSlot, Team, UnitActionPhase, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
@@ -198,7 +198,7 @@ fn visible_illusion_masks_fogged_hero_actions_levels_talents_and_keeps_own_phase
     s.hero(rad)
         .level(15)
         .learn(AbilityId::RAZE_NEAR, 1)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .cast(AbilityId::RAZE_NEAR);
 
     let ill_seen = s
@@ -746,7 +746,7 @@ fn attacking_allied_observer_ward_does_not_deaggro_tower() {
     let ward = s.observer_wards(axe, Team::Radiant)[0];
     s.hero(axe)
         .try_order(Order::Attack {
-            target: Target::Unit(ward.id()),
+            target: dotaoss_proto::AttackTarget::Unit(ward.id()),
         })
         .allow_rejected();
     s.advance(200.ms());

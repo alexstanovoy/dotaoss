@@ -194,7 +194,7 @@ impl MatchRng {
     /// A fresh stream that holds back one seat's orders in flight. Apart
     /// from every stream of the simulation itself.
     pub fn for_order_delay(&self, slot: SlotId) -> Stream {
-        open_stream(self.seed, ORDER_DELAY_BIT | u64::from(slot.0))
+        open_stream(self.seed, ORDER_DELAY_BIT | u64::from(slot.index()))
     }
 
     /// A fresh stream for one seat's neutral crafting offer at `craft_step` (0 for Tier 1,
@@ -204,7 +204,7 @@ impl MatchRng {
             self.seed,
             ((Purpose::NeutralOffer as u64) << PURPOSE_SHIFT)
                 | (u64::from(craft_step) << UNIT_SHIFT)
-                | u64::from(slot.0),
+                | u64::from(slot.index()),
         )
     }
 

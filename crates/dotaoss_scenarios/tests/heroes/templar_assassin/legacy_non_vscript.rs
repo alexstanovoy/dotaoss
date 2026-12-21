@@ -39,7 +39,7 @@ fn psionic_trap_learn_order_spends_one_point_for_parent_and_link() {
     assert!(
         !s.hero(hero)
             .try_order(Order::Learn {
-                slot: AbilitySlot(slot as u8)
+                slot: AbilitySlot::new(slot as u8).expect("slot")
             })
             .is_accepted()
     );
@@ -72,7 +72,7 @@ fn trap_cursor_cast_and_self_detonation_target_the_selected_traps() {
     assert!(s.try_unit_view(far_trap).is_none() && s.try_unit_view(near).is_some());
 
     s.unit(near).order(Order::Cast {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
         target: Target::None,
     });
     s.wait_gone(near);

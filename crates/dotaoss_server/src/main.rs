@@ -406,7 +406,7 @@ fn departure(end: &MatchEnd, result_version: u16) -> (Vec<String>, u8) {
             if !leaves.is_empty() {
                 let facts = leaves
                     .iter()
-                    .map(|left| format!("{}@{}", left.slot.0, left.tick.index()))
+                    .map(|left| format!("{}@{}", left.slot.index(), left.tick.index()))
                     .collect::<Vec<_>>()
                     .join(",");
                 line.push_str(&format!(" leaves={facts}"));
@@ -414,7 +414,7 @@ fn departure(end: &MatchEnd, result_version: u16) -> (Vec<String>, u8) {
             if !absent.is_empty() {
                 let slots = absent
                     .iter()
-                    .map(|slot| slot.0.to_string())
+                    .map(|slot| slot.index().to_string())
                     .collect::<Vec<_>>()
                     .join(",");
                 line.push_str(&format!(" absent={slots}"));
@@ -1017,7 +1017,7 @@ mod aborted_tests {
     fn a_match_with_absent_seats_names_them_on_one_line_and_exits_3() {
         let end = MatchEnd::Abandoned {
             leaves: Vec::new(),
-            absent: vec![SlotId(1), SlotId(3)],
+            absent: vec![SlotId::of::<1>(), SlotId::of::<3>()],
         };
         assert_eq!(
             departure(&end, 3),
@@ -1029,10 +1029,10 @@ mod aborted_tests {
     fn leavers_and_absent_seats_share_one_abandoned_line() {
         let end = MatchEnd::Abandoned {
             leaves: vec![dotaoss_proto::MatchLeave {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 tick: dotaoss_proto::Tick::ZERO,
             }],
-            absent: vec![SlotId(1)],
+            absent: vec![SlotId::of::<1>()],
         };
         assert_eq!(
             departure(&end, 3),

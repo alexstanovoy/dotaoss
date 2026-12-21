@@ -4,7 +4,7 @@
 /// All protocol-observable 7.42a Glyph E2E tests live in `crates/dotaoss_scenarios/tests/vision_lanes_modes/glyph_and_scan.rs`.
 mod glyph {
     use dotaoss_core::{map_of, rules};
-    use dotaoss_proto::{MapId, Order, RejectReason, SlotId, Team, Vec2};
+    use dotaoss_proto::{MapId, RejectReason, SlotId, Team, Vec2};
 
     use crate::game::World;
 
@@ -25,16 +25,16 @@ mod glyph {
         seat_hero(&mut world, 0, Team::Radiant, Vec2::from_ints(3000, 3000));
         let ready = world.schedule().glyph_first_use();
         run_to(&mut world, ready);
-        let order = Order::Glyph;
+        let order = dotaoss_proto::SeatOrder::Glyph;
         let fall = |world: &mut World, at: Vec2| {
             let it = structure_at(world, at);
             world.refresh_glyph_after_fall(it);
             world.bury(vec![(it, None)], &mut Vec::new());
         };
         let spend = |world: &mut World| {
-            seat_order(world, order.clone());
+            seat_seat_order(world, order);
             assert_eq!(
-                world.validate_order(SlotId(0), None, &order),
+                world.validate_seat_order(SlotId::of::<0>(), order),
                 Err(RejectReason::OnCooldown)
             );
         };
@@ -52,7 +52,7 @@ mod glyph {
             let after = world.tick + rules::TICKS_PER_SECOND + 1;
             run_to(&mut world, after);
             assert_eq!(
-                world.validate_order(SlotId(0), None, &order),
+                world.validate_seat_order(SlotId::of::<0>(), order),
                 Ok(()),
                 "fall {n}"
             );
@@ -65,7 +65,7 @@ mod glyph {
         let after = world.tick + rules::TICKS_PER_SECOND + 1;
         run_to(&mut world, after);
         assert_eq!(
-            world.validate_order(SlotId(0), None, &order),
+            world.validate_seat_order(SlotId::of::<0>(), order),
             Err(RejectReason::OnCooldown)
         );
     }
@@ -75,7 +75,7 @@ mod glyph {
 /// All protocol-observable Scan E2E tests live in `crates/dotaoss_scenarios/tests/vision_lanes_modes/glyph_and_scan.rs`.
 mod scan {
     use dotaoss_core::DOTA_ID;
-    use dotaoss_proto::{Order, RejectReason, SlotId, Vec2};
+    use dotaoss_proto::{RejectReason, SlotId};
 
     use super::super::local::mid_config;
     use super::super::support::run;
@@ -101,11 +101,10 @@ mod scan {
         let ready = world.schedule().scan_first_charge();
         run_to(&mut world, ready);
         assert_eq!(
-            world.validate_order(
-                SlotId(9),
-                None,
-                &Order::Scan {
-                    at: Vec2::from_ints(1, 1)
+            world.validate_seat_order(
+                SlotId::of::<9>(),
+                dotaoss_proto::SeatOrder::Scan {
+                    at: dotaoss_proto::MapPos::from_ints(1, 1).expect("in map"),
                 }
             ),
             Err(RejectReason::HeroDead)

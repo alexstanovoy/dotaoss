@@ -89,7 +89,7 @@ fn slark_essence_shift_innate_level_is_1() {
 #[test]
 fn essence_shift_steals_through_bkb_undispellable_break_talents_and_permanent_agi_steal() {
     // 1. Essence Shift pierces BKB (+3 AGI/hit -> +3 attack dmg on Slark, -1 all stats -> -20 max_hp on Sven),
-    //    L25L TalentSlot(6) adds +1 AGI -> +4 AGI/hit, undispellable by Basic/Strong dispel, suppressed by Break!
+    //    L25L TalentSlot::of::<6>() adds +1 AGI -> +4 AGI/hit, undispellable by Basic/Strong dispel, suppressed by Break!
     let (mut s, [slark, sven]) = TestServer::arena([
         Seat::rad(HeroId::SLARK).level(25),
         Seat::dire(HeroId::SVEN)
@@ -100,7 +100,7 @@ fn essence_shift_steals_through_bkb_undispellable_break_talents_and_permanent_ag
     ])
     .passive()
     .build();
-    s.hero(slark).talent(TalentSlot(6)); // L25L +1 AGI -> +4 AGI/hit!
+    s.hero(slark).talent(TalentSlot::of::<6>()); // L25L +1 AGI -> +4 AGI/hit!
     s.hero(sven).use_item("item_black_king_bar").until_cast();
     s.advance(100.ms());
     // L25 Slark base avg attack dmg = 95!

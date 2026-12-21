@@ -55,15 +55,19 @@ pub(super) struct AggroTracker {
 impl AggroTracker {
     pub(super) fn observe_orders(&mut self, tick: u32, view: &WorldView, orders: &[SlotOrder]) {
         for slot_order in orders {
-            let actor = slot_order
-                .unit
-                .or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
+            let dotaoss_proto::RecordedOrder::Unit {
+                unit, ref order, ..
+            } = slot_order.order
+            else {
+                continue;
+            };
+            let actor = unit.or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
             let Some(actor_id) = actor else {
                 continue;
             };
-            match slot_order.order {
+            match *order {
                 Order::Attack {
-                    target: Target::Unit(target),
+                    target: dotaoss_proto::AttackTarget::Unit(target),
                 } if target != actor_id => {
                     let engaged = self
                         .by_unit
@@ -83,7 +87,7 @@ impl AggroTracker {
                 Order::Move { .. }
                 | Order::MoveDirection { .. }
                 | Order::Attack {
-                    target: Target::None,
+                    target: dotaoss_proto::AttackTarget::None,
                 } => {
                     self.by_unit.remove(&actor_id);
                 }
@@ -870,9 +874,14 @@ pub(super) struct RecentCastPointTracker {
 impl RecentCastPointTracker {
     pub(super) fn observe_orders(&mut self, tick: u32, view: &WorldView, orders: &[SlotOrder]) {
         for slot_order in orders {
-            let Order::Cast {
-                slot: ab_slot,
-                target,
+            let dotaoss_proto::RecordedOrder::Unit {
+                unit: order_unit,
+                order:
+                    Order::Cast {
+                        slot: ab_slot,
+                        target,
+                    },
+                ..
             } = slot_order.order
             else {
                 continue;
@@ -882,16 +891,14 @@ impl RecentCastPointTracker {
                 Target::Vector { start, .. } => start,
                 _ => continue,
             };
-            let actor = slot_order
-                .unit
-                .or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
+            let actor = order_unit.or_else(|| view.player(slot_order.slot).and_then(|p| p.unit));
             let Some(actor_id) = actor else {
                 continue;
             };
             let Some(unit) = view.unit(actor_id) else {
                 continue;
             };
-            let Some(ab) = unit.abilities.get(usize::from(ab_slot.0)) else {
+            let Some(ab) = unit.abilities.get(usize::from(ab_slot.index())) else {
                 continue;
             };
             self.by_unit_ability

@@ -6,7 +6,7 @@ fn check(source: &str) {
     for (index, session) in sessions.iter().enumerate() {
         let mut lua = support::seat_team(
             session.team(),
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             Keys {
@@ -15,7 +15,7 @@ fn check(source: &str) {
             },
         );
         lua.add_script(
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             ScriptKind::Takeover,
             "environment",
             source.as_bytes(),
@@ -63,13 +63,10 @@ fn no_current_item_is_sold_from_a_side_shop() {
 #[test]
 fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, Order};
+    use dotaoss_proto::Cheat;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    let command = crate::support::issue(
-        &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::StartGame)),
-    );
+    let command = crate::support::issue(&mut sessions[0], IssuedOrder::cheat(Cheat::StartGame));
     let streams = local.step(&[&[command], &[]]).unwrap();
     for (session, stream) in sessions.iter_mut().zip(streams) {
         support::fold(session, stream);
@@ -77,7 +74,7 @@ fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
     for (index, session) in sessions.iter().enumerate() {
         let mut lua = support::seat_team(
             session.team(),
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             Keys {
@@ -86,7 +83,7 @@ fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
             },
         );
         lua.add_script(
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             ScriptKind::Takeover,
             "started",
             b"function Think() assert(GetGameState()==GAME_STATE_GAME_IN_PROGRESS) end",
@@ -100,17 +97,14 @@ fn game_state_changes_on_startgame_without_waiting_for_the_horn() {
 fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
     use dotaoss_bot_sdk::BotSession;
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, Order};
+    use dotaoss_proto::Cheat;
     let (base, sessions) = support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut a = base.clone();
     let mut b = base;
     let mut sa = sessions.clone();
     let mut sb = sessions;
     let item = dotaoss_core::item_by_key("item_gloves").expect("registered gloves");
-    let command = crate::support::issue(
-        &mut sb[1],
-        IssuedOrder::hero(Order::cheat(Cheat::Item { item })),
-    );
+    let command = crate::support::issue(&mut sb[1], IssuedOrder::cheat(Cheat::Item { item }));
     for (session, stream) in sa.iter_mut().zip(a.step(&[&[], &[]]).unwrap()) {
         support::fold(session, stream);
     }
@@ -134,7 +128,7 @@ fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
     fn query(session: &BotSession) -> Vec<IssuedOrder> {
         let mut lua = support::seat_team(
             Team::Radiant,
-            SlotId(0),
+            SlotId::of::<0>(),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             Keys {
@@ -142,7 +136,7 @@ fn hidden_enemy_inventory_changes_do_not_change_query_answers() {
                 random: 3,
             },
         );
-        lua.add_script(SlotId(0),ScriptKind::Takeover,"fog",br#"function Think()
+        lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"fog",br#"function Think()
     local bot=GetBot(); local p=GetShopLocation(GetTeam(),SHOP_HOME)
     assert(GetCourier(0):GetTeam()==GetTeam()); assert(GetCourier(99)==nil)
     assert(GetGameState()==GAME_STATE_PRE_GAME); assert(bot:NumQueuedActions()==0)

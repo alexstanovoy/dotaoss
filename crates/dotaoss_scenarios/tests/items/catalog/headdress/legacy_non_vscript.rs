@@ -48,7 +48,7 @@ fn headdress_recipe_cost_auto_combine_disassemble_window_and_sellback() {
     s.advance(11.s());
     s.hero(pudge)
         .try_order(dotaoss_proto::Order::Disassemble {
-            slot: dotaoss_proto::ItemSlot(0),
+            slot: dotaoss_proto::ItemSlot::of::<0>(),
         })
         .expect_rejected(dotaoss_proto::RejectReason::NotDisassemblable);
     assert!(s.view(pudge).has_item("item_headdress"));

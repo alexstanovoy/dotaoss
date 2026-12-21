@@ -56,7 +56,9 @@ fn monkey_king_bar_recipe_cost_standalone_recipe_lock_disassemble_and_sellback()
     // 4. After 10s grace window: not disassemblable, 50% sellback (2500g).
     s.advance(11.s());
     s.hero(hero)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g3 = s.player(hero).gold();
     s.hero(hero).sell("item_monkey_king_bar");

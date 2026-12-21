@@ -50,12 +50,14 @@ fn energy_booster_mana_stacking_backpack_drop_and_status_immunity() {
     }
 
     // Move slot 0 copy to backpack (slot 6) -> immediate -250 (553); wait 5.5s before return.
-    s.hero(lion).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(lion).max_mana.assert_eq(553);
 
     // Unbackpack slot 6 -> slot 0 outside shop -> muted for 6s (stays 553 at 3s, restores 803 after 6s).
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(lion).max_mana.assert_eq(553);
     s.advance(3.2.s());
@@ -145,24 +147,28 @@ fn energy_booster_manual_active_to_backpack_swap_incurs_six_second_mute() {
     s.hero(lion).item("item_energy_booster");
     s.advance(100.ms());
     s.observe(lion).max_mana.assert_eq(303);
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(100.ms());
     s.observe(lion).max_mana.assert_eq(553);
     s.advance(3.s());
     s.observe(lion).max_mana.assert_eq(553);
 
     // Free inventory slot 1, so a second booster arrives there, not in the backpack.
-    s.hero(lion).move_item(ItemSlot(1), ItemSlot(7));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<1>(), ItemSlot::of::<7>());
     s.advance(100.ms());
     s.hero(lion).item("item_energy_booster");
     s.advance(100.ms());
     s.observe(lion).max_mana.assert_eq(803);
 
     // Probe: inventory slot 1 -> backpack slot 8 -> slot 1 within 0.1 s still mutes it for 6 s.
-    s.hero(lion).move_item(ItemSlot(1), ItemSlot(8));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<1>(), ItemSlot::of::<8>());
     s.advance(100.ms());
     s.observe(lion).max_mana.assert_eq(553);
-    s.hero(lion).move_item(ItemSlot(8), ItemSlot(1));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<8>(), ItemSlot::of::<1>());
     s.advance(3.s());
     s.observe(lion).max_mana.assert_eq(553);
     s.advance(3.2.s());

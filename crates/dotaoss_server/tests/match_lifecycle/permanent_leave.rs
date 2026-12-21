@@ -131,9 +131,9 @@ impl Transport for WatchHostLeft {
     fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
         let msg = self.link.recv()?;
         if let Some(ServerMsg::ParticipantLeft {
-            slot: Some(dotaoss_proto::SlotId(0)),
-            ..
+            slot: Some(slot), ..
         }) = &msg
+            && *slot == dotaoss_proto::SlotId::of::<0>()
             && let Some(tx) = self.tx.take()
         {
             let _notified = tx.send(());
@@ -280,7 +280,7 @@ fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
             .stats
             .leaves
             .iter()
-            .map(|left| (left.slot.0, left.tick.index()))
+            .map(|left| (left.slot.index(), left.tick.index()))
             .collect();
         assert!(
             !reported.is_empty(),

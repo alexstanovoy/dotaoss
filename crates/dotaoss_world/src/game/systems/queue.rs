@@ -4,7 +4,7 @@
 use dotaoss_core::rules::MAX_QUEUED_ORDERS;
 
 use crate::game::{
-    ActionState, Command, Entity, Errand, Event, Queued, RefusedOrder, UnitOrder, World, wire_id,
+    ActionState, Entity, Errand, Event, Queued, RefusedOrder, UnitOrder, World, wire_id,
 };
 
 impl World {
@@ -70,14 +70,20 @@ impl World {
 
     /// Puts a queued order last in its unit's queue, or refuses it when the
     /// queue is full.
-    pub(crate) fn enqueue(&mut self, unit: Entity, giver: dotaoss_proto::SlotId, cmd: &Command) {
-        debug_assert_eq!(cmd.queue, dotaoss_proto::QueueMode::Append);
-        debug_assert!(cmd.queued());
+    pub(crate) fn enqueue(
+        &mut self,
+        unit: Entity,
+        giver: dotaoss_proto::SlotId,
+        slot: dotaoss_proto::SlotId,
+        seq: u32,
+        order: &crate::game::ResolvedOrder,
+    ) {
+        debug_assert!(order.queues());
         let queued = Queued {
-            order: cmd.order.clone(),
-            seq: cmd.seq,
-            giver: (giver != cmd.slot).then_some(giver),
-            layout_epoch: self.ability_order_epoch(unit, &cmd.order),
+            order: *order,
+            seq,
+            giver: (giver != slot).then_some(giver),
+            layout_epoch: self.ability_order_epoch(unit, order),
         };
         let room = match self.queue.get_mut(unit) {
             Some(queue) => queue.push(queued),
@@ -91,7 +97,7 @@ impl World {
         if !room {
             self.refused.push(RefusedOrder {
                 slot: giver,
-                seq: cmd.seq,
+                seq,
                 reason: dotaoss_proto::RejectReason::QueueFull,
             });
         }
@@ -102,15 +108,16 @@ impl World {
         &mut self,
         unit: Entity,
         giver: dotaoss_proto::SlotId,
-        cmd: &Command,
+        slot: dotaoss_proto::SlotId,
+        seq: u32,
+        order: &crate::game::ResolvedOrder,
     ) {
-        debug_assert_eq!(cmd.queue, dotaoss_proto::QueueMode::ReplaceQueued);
-        debug_assert!(cmd.queued());
+        debug_assert!(order.queues());
         let queued = Queued {
-            order: cmd.order.clone(),
-            seq: cmd.seq,
-            giver: (giver != cmd.slot).then_some(giver),
-            layout_epoch: self.ability_order_epoch(unit, &cmd.order),
+            order: *order,
+            seq,
+            giver: (giver != slot).then_some(giver),
+            layout_epoch: self.ability_order_epoch(unit, order),
         };
         match self.queue.get_mut(unit) {
             Some(queue) => queue.replace_with(queued),
@@ -136,7 +143,9 @@ impl World {
         let giver = next.giver.unwrap_or(slot);
         let valid = self
             .check_ability_epoch(unit, &next.order, next.layout_epoch)
-            .and_then(|()| self.validate_resolved_order(giver, Some(wire_id(unit)), &next.order));
+            .and_then(|()| {
+                self.validate_resolved_unit_order(giver, Some(wire_id(unit)), &next.order)
+            });
         match valid {
             Ok(()) => self.carry_out(slot, giver, unit, next.order, next.seq, events),
             Err(reason) => self.refused.push(RefusedOrder {

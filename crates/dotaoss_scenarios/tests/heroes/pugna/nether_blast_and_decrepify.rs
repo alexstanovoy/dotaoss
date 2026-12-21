@@ -7,9 +7,9 @@ use super::fx;
 
 #[test]
 fn pugna_nether_blast_rank_sweep_delay_gleipnir_kaya_decrepify_bkb_l10r_l25r_and_owner_death() {
-    // Nether Blast (Q): mana 100/115/130/145, CD 5s (-1s L10R `TalentSlot(1)` = 4s),
+    // Nether Blast (Q): mana 100/115/130/145, CD 5s (-1s L10R `TalentSlot::of::<1>()` = 4s),
     // cast point 0.2s, delay 0.8s, radius 400 (+60 Gleipnir = 460),
-    // Magical dmg 95/170/245/320 (+200 L25R `TalentSlot(7)` = 520).
+    // Magical dmg 95/170/245/320 (+200 L25R `TalentSlot::of::<7>()` = 520).
     // On L1 Sven (0.73x):
     //   R1: 69.35 | R2: 124.1 | R3: 178.85 | R4: 233.6
     //   R4 + L25R (520) + Kaya (0.7738x): 402.4
@@ -84,8 +84,8 @@ fn pugna_nether_blast_rank_sweep_delay_gleipnir_kaya_decrepify_bkb_l10r_l25r_and
     // L10R (-1s -> 4s CD) + L25R (+200 -> 520 dmg) + Kaya (+6% -> 402 dmg) + Gleipnir (+60 AoE -> 460u hits edge_foe at 430u!)
     // + R4 Decrepify (-40% MR on foe -> 563 dmg on foe, 402 on edge_foe)!
     s.hero(pugna)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<7>())
         .item("item_kaya")
         .item("item_gungir")
         .refresh_hero(true, true);
@@ -137,11 +137,11 @@ fn pugna_nether_blast_rank_sweep_delay_gleipnir_kaya_decrepify_bkb_l10r_l25r_and
 #[test]
 fn pugna_decrepify_rank_sweep_enemy_ally_heal_amp_dispel_sr_linkens_lotus_bkb_l15r_and_l20l() {
     // Decrepify (W): mana 50/60/70/80, CD 16/13/10/7s, range 550/600/650/700,
-    // duration 3.5s (+1.5s L20L `TalentSlot(4)` = 5.0s; S&Y 16% SR -> 2.94s),
+    // duration 3.5s (+1.5s L20L `TalentSlot::of::<4>()` = 5.0s; S&Y 16% SR -> 2.94s),
     // Enemy: ethereal + disarmed, slow -45/-50/-55/-60% (L1 Sven 325 -> 178.75/162.5/146.25/130),
     //   MR cut -16/-24/-32/-40%, Basic-dispellable (Lotus), Linken's block, Lotus reflect.
     // Ally: ethereal, NO MR penalty, +10/15/20/25% heal amp (R4 Purification 300 * 1.25 = 375),
-    //   +30% MS with L15R `TalentSlot(3)` (L1 Sven 325 -> 422.5), BKB overrides ethereal/disarm!
+    //   +30% MS with L15R `TalentSlot::of::<3>()` (L1 Sven 325 -> 422.5), BKB overrides ethereal/disarm!
     let (mut s, [pugna, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA)
             .level(20)
@@ -233,11 +233,11 @@ fn pugna_decrepify_rank_sweep_enemy_ally_heal_amp_dispel_sr_linkens_lotus_bkb_l1
     s.advance(600.ms());
     s.observe(foe).ethereal.assert_false();
 
-    // 5. Ally Decrepify: L15R (`TalentSlot(3)` +30% MS on Omni 310 -> 403), L20L (`TalentSlot(4)` +1.5s -> 5.0s),
+    // 5. Ally Decrepify: L15R (`TalentSlot::of::<3>()` +30% MS on Omni 310 -> 403), L20L (`TalentSlot::of::<4>()` +1.5s -> 5.0s),
     //    AND +25% heal amp (Omni R4 Purification 300 * 1.25 = 375)!
     s.hero(pugna)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.set_hp(ally, 400);
     s.hero(pugna).cast_on(Ab::DECREPIFY, ally).until_cast();

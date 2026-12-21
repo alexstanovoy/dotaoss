@@ -70,10 +70,12 @@ fn vanguard_auto_combine_hp_regen_timeline_stacking_backpack_and_drop() {
     s.advance(1.1.s());
 
     // Backpack slot 0 -> slot 6: loses +250 HP immediately (810); wait 5.5s -> return -> 6s mute.
-    s.hero(lion).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(lion).max_hp.assert_eq(810);
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(lion).max_hp.assert_eq(810);
     s.advance(3.2.s());

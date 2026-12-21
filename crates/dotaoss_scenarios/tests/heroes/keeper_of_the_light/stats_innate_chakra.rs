@@ -228,8 +228,8 @@ fn kotl_chakra_magic_rank_sweep_self_bonus_basic_only_and_bkb() {
 
 #[test]
 fn kotl_chakra_magic_l25r_strong_dispel_removes_stun_and_control_does_not() {
-    // Control without L25R (`TalentSlot(7)`): Chakra Magic does NOT remove Sven Storm Bolt stun from ally.
-    // With L25R (`TalentSlot(7)`): Chakra Magic Strong-dispels the stun immediately!
+    // Control without L25R (`TalentSlot::of::<7>()`): Chakra Magic does NOT remove Sven Storm Bolt stun from ally.
+    // With L25R (`TalentSlot::of::<7>()`): Chakra Magic Strong-dispels the stun immediately!
     // Ally stands at east(400) while KotL stands at ARENA_WEST (> 255u Storm Bolt AoE so KotL is not stunned).
     let (mut s, [kotl, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
@@ -256,7 +256,9 @@ fn kotl_chakra_magic_l25r_strong_dispel_removes_stun_and_control_does_not() {
 
     // Wait stun off, learn L25R, stun ally again -> Chakra Magic Strong-dispels stun immediately!
     s.wait_status_end(ally, dotaoss_proto::StatusFlags::STUNNED);
-    s.hero(kotl).talent(TalentSlot(7)).refresh_hero(true, true);
+    s.hero(kotl)
+        .talent(TalentSlot::of::<7>())
+        .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.hero(foe)
         .cast_on(Ab::STORM_BOLT, ally)

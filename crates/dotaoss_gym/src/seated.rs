@@ -302,11 +302,11 @@ impl<A: Access> Seated<A> {
                 if self.session(slot)?.team() != team {
                     return Err(GymError::Config("a bot cannot control both teams"));
                 }
-                if std::mem::replace(&mut used[usize::from(slot.0)], true) {
+                if std::mem::replace(&mut used[usize::from(slot.index())], true) {
                     return Err(GymError::Config("bot seats overlap"));
                 }
             }
-            let seed = seat_seed(self.seed, usize::from(slots[0].0));
+            let seed = seat_seed(self.seed, usize::from(slots[0].index()));
             controllers.push(Controller {
                 commands,
                 rng: BotRng::new(seed),
@@ -515,7 +515,7 @@ mod tests {
     fn local_view_fanout_keeps_only_the_current_and_previous_team_frames() {
         let picks = (0..10)
             .map(|slot| Pick {
-                slot: SlotId(slot),
+                slot: SlotId::new(slot).expect("slot"),
                 team: if slot < 5 { Team::Radiant } else { Team::Dire },
                 hero: HeroId::PUDGE,
             })

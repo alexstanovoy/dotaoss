@@ -950,7 +950,7 @@ fn emit_rust_order(
         OrderIr::SwapItems { from_slot, to_slot } => {
             writeln!(
                 out,
-                "    s.{actor_method}({actor}).move_item(ItemSlot({from_slot}), ItemSlot({to_slot}));"
+                "    s.{actor_method}({actor}).move_item(ItemSlot::of::<{from_slot}>(), ItemSlot::of::<{to_slot}>());"
             ).expect("write to String");
         }
         OrderIr::GiveItem { item_key, target } => {

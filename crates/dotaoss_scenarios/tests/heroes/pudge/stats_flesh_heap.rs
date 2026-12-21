@@ -39,7 +39,7 @@ fn pudge_base_stats_l1_to_l30_and_l10r_armor() {
     s.observe(p).max_mana.assert_eq(459);
     s.observe(p).attack_damage.assert_eq(100);
     // L10 AGI = 13 + 9*1.4 = 25.6 -> armor 25.6/6 = 4.267; + L10R (+5 armor) = 9.267!
-    s.hero(p).talent(TalentSlot(1));
+    s.hero(p).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.observe(p)
         .armor
@@ -153,10 +153,10 @@ fn flesh_heap_innate_stacking_range_credited_kill_aegis_break_l25l_retroactive_a
     s.wait_status_end(p, dotaoss_proto::StatusFlags::BROKEN);
 
     s.hero(p)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>());
     s.advance(100.ms());
     s.observe(p).attack_damage.assert_eq(151);
 
@@ -242,10 +242,10 @@ fn meat_shield_ranks_block_duration_rot_mitigation_dispel_l25l_and_ignore_channe
     // 4. L25L (1.5x -> 39 block) vs enemy Dagon 1 (400 Magical):
     //    First measure baseline Dagon 1 damage without Meat Shield, then with L25L Meat Shield!
     s.hero(p)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());

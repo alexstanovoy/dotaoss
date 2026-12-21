@@ -316,7 +316,7 @@ impl crate::engine::Specimen for ItemWaveCState {
                 affected: vec![crate::engine::Specimen::high()],
             }],
             attack_proc_waits: vec![(crate::engine::Specimen::high(), ItemId::MAELSTROM, 6)],
-            gem_scans: vec![(crate::engine::Specimen::high(), SlotId(1))],
+            gem_scans: vec![(crate::engine::Specimen::high(), SlotId::of::<1>())],
             echo_cooldowns: vec![(crate::engine::Specimen::high(), 150)],
             spell_proc_cooldowns: vec![(crate::engine::Specimen::high(), 240, 120)],
             hidden_entities: vec![crate::engine::Specimen::high()],

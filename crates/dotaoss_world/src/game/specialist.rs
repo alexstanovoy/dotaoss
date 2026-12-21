@@ -1910,7 +1910,7 @@ impl World {
                 let serial = u64::from(*self.illusion_prd_serial.get(body)?);
                 return Some(
                     (1 << 59)
-                        | (u64::from(seat.0) << 48)
+                        | (u64::from(seat.index()) << 48)
                         | (u64::from(source_ability.0) << 32)
                         | serial,
                 );
@@ -1918,7 +1918,7 @@ impl World {
             None if self.main_hero_of(body) == Some(body) => (0, 0),
             None => return None,
         };
-        Some((role << 40) | (u64::from(seat.0) << 32) | u64::from(instance))
+        Some((role << 40) | (u64::from(seat.index()) << 32) | u64::from(instance))
     }
 
     #[inline(never)]

@@ -147,8 +147,8 @@ fn firestorm_talents_kaya_aoe_gleipnir_and_cast_cancel() {
     // Wait out storm, add L15L (-5s CD -> 8s), L20R (+0.6% burn -> 3.6%), Kaya (+10% amp), Gleipnir (+60 AoE):
     s.advance(7.5.s());
     s.hero(ul)
-        .talent(TalentSlot(2)) // L15L -5s CD
-        .talent(TalentSlot(5)) // L20R +0.6% burn
+        .talent(TalentSlot::of::<2>()) // L15L -5s CD
+        .talent(TalentSlot::of::<5>()) // L20R +0.6% burn
         .item(ItemId::KAYA)
         .item("item_gungir")
         .refresh_hero(true, true);
@@ -607,8 +607,8 @@ fn pit_of_malice_talents_sny_dispel_aoe_gleipnir_and_invis() {
     s.advance(100.ms());
 
     s.hero(ul)
-        .talent(TalentSlot(3)) // L15R -20% MS slow
-        .talent(TalentSlot(7)); // L25R +0.4s root -> 2.2s!
+        .talent(TalentSlot::of::<3>()) // L15R -20% MS slow
+        .talent(TalentSlot::of::<7>()); // L25R +0.4s root -> 2.2s!
     s.hero(nyx).cast(Ab::VENDETTA).until_cast();
     s.advance(100.ms());
     s.observe(nyx).invisible.assert_true();

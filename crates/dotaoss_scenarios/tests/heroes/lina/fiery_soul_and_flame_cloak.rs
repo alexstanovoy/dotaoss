@@ -8,7 +8,7 @@ use super::{fx, lina_passive_vs_axe};
 #[test]
 fn lina_fiery_soul_per_target_stacks_fractional_ms_l20l_break_and_items() {
     // Fiery Soul R4: +28 AS and +2.5% MS per stack (max 7 stacks -> +17.5% MS: 290 * 1.175 = 340.75).
-    // L20L TalentSlot(4): +10 AS & +1% MS per stack (38 AS, 3.5% MS -> 7 stacks = +24.5% MS: 290 * 1.245 = 361.05).
+    // L20L TalentSlot::of::<4>(): +10 AS & +1% MS per stack (38 AS, 3.5% MS -> 7 stacks = +24.5% MS: 290 * 1.245 = 361.05).
     // Grants 1 stack PER enemy unit hit by a Lina ability; items (Dagon) and 0-target casts grant 0 stacks!
     // Silver Edge Break caps MS at 200 and prevents gaining new Fiery Soul stacks!
     let (mut s, [lina, foe1, _foe2]) = TestServer::arena([
@@ -86,8 +86,8 @@ fn lina_fiery_soul_per_target_stacks_fractional_ms_l20l_break_and_items() {
         fx(340)..=fx(341),
     ));
 
-    // 5. Learn L20L TalentSlot(4) (+1% MS/stack -> 7 * 3.5% = +24.5% -> 290 * 1.245 = 361.05)!
-    s.hero(lina).talent(TalentSlot(4));
+    // 5. Learn L20L TalentSlot::of::<4>() (+1% MS/stack -> 7 * 3.5% = +24.5% -> 290 * 1.245 = 361.05)!
+    s.hero(lina).talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(lina).move_speed.assert_in(Interval::data(
         "L20L 7 stacks (+24.5% MS: 361.05)",

@@ -8,8 +8,8 @@ use super::fx;
 #[test]
 fn pl_doppelganger_all_ranks_cd_vanish_dispel_illusions_and_talents() {
     // Doppelganger R1..R4:
-    // mana: 70, cd: 22/18/14/10 (-3s L25R TalentSlot(7) -> 7s),
-    // cast_range: 575 (+125 L10L TalentSlot(0) -> 700), target_aoe: 325, delay: 1.0s,
+    // mana: 70, cd: 22/18/14/10 (-3s L25R TalentSlot::of::<7>() -> 7s),
+    // cast_range: 575 (+125 L10L TalentSlot::of::<0>() -> 700), target_aoe: 325, delay: 1.0s,
     // Basic Dispel + 1.0s vanish (invulnerable=true, stunned=true, ethereal=true),
     // spawns 2 illusions: bright (100% dmg taken) + fragile (600% dmg taken)!
     let (mut s, [pl, ns]) = TestServer::arena([
@@ -87,8 +87,8 @@ fn pl_doppelganger_all_ranks_cd_vanish_dispel_illusions_and_talents() {
     s.hero(pl)
         .at(start_south)
         .hold()
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(pl)

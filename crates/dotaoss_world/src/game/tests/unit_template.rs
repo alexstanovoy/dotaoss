@@ -1,7 +1,7 @@
 //! Which unit of Dota's a body is, as the snapshot of a viewer and the replay of a side tell it.
 
 use dotaoss_core::{MELEE_CREEP, SENTRY_WARD};
-use dotaoss_proto::{AbilitySlot, HeroId, Target, Team, UnitTemplateId, UnitView, Vec2};
+use dotaoss_proto::{HeroId, Target, Team, UnitTemplateId, UnitView, Vec2};
 
 use super::support::{HeroTestFixture, full_mana};
 use super::support::{replay_view, shown};
@@ -20,7 +20,7 @@ fn a_druid_with_her_bear(enemy_offset: i32) -> (HeroTestFixture, Entity) {
     full_mana(&mut fx.world, fx.hero);
     assert!(
         fx.world
-            .begin_ability(fx.hero, AbilitySlot(3), Target::None)
+            .begin_ability(fx.hero, crate::game::BookSlot::new(3), Target::None)
     );
     fx.step(20);
     let bear = fx.world.spirit_bear_of(fx.hero).expect("a bear is called");
@@ -343,7 +343,7 @@ fn spawned_n1_units_carry_vpk_bound_and_respect_collision_at_runtime() {
         fx.order(
             0,
             dotaoss_proto::Order::Move {
-                target: Target::Pos(dest),
+                target: dotaoss_proto::NavTarget::Pos(dest),
             },
         );
         fx.step(30);

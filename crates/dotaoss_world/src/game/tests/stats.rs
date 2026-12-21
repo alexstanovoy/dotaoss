@@ -350,7 +350,7 @@ fn assert_cross_owner_spectre_illusion_tracks_template(
     };
     world.flush_dirty_stats();
     let before = amps(world);
-    let talent = TalentSlot(7);
+    let talent = TalentSlot::of::<7>();
     assert_eq!(
         world.abilities.get(spectre).unwrap().talent_key(talent),
         Some("special_bonus_unique_spectre_4")
@@ -443,7 +443,7 @@ fn map2_stat_flush_skips_most_bodies_in_lane_play() {
 
     let mut config = config_with_rules(MapId(0), dotaoss_proto::RulePreset::SoloMid);
     config.picks.push(Pick {
-        slot: SlotId(1),
+        slot: SlotId::of::<1>(),
         team: Team::Dire,
         hero: HeroId::SHADOW_FIEND,
     });
@@ -530,7 +530,7 @@ fn beastmaster_talent_updates_a_neutral_dominated_by_the_helm() {
     let mut fixture = HeroTestFixture::new(HeroId::BEASTMASTER, 400);
     let world = &mut fixture.world;
     let helm = ItemId::HELM_OF_THE_DOMINATOR;
-    give_item(world, fixture.hero, SlotId(0), helm);
+    give_item(world, fixture.hero, SlotId::of::<0>(), helm);
     let creep = world.spawn_neutral(
         NeutralKind::Kobold,
         fixture.mid + Vec2::from_ints(200, 0),
@@ -559,7 +559,7 @@ fn learn_stat_test_talent(world: &mut World, hero: crate::game::Entity, key: &st
 
     let book = world.abilities.get_mut(hero).unwrap();
     let talent = (0..TalentSlot::COUNT)
-        .map(TalentSlot)
+        .filter_map(TalentSlot::new)
         .find(|&slot| book.talent_key(slot) == Some(key))
         .expect("talent in current ability book");
     book.talents = book.talents.with(talent).expect("valid talent slot");
@@ -832,7 +832,12 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
     );
 
     // 2. Slow Resistance reduces flat negative move_speed penalties (Sange and Yasha: 30% SR, +10% MS).
-    super::support::give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::SANGE_AND_YASHA);
+    super::support::give_item(
+        &mut fx.world,
+        fx.hero,
+        SlotId::of::<0>(),
+        ItemId::SANGE_AND_YASHA,
+    );
     fx.step(2);
     assert_eq!(fx.world.stats.get(fx.hero).unwrap().slow_resist_bp, 3000);
     fx.world.put_modifier(
@@ -859,7 +864,7 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
     );
 
     // 3. Multiple incoming damage reductions stack additively (-30% + -30% = 40% taken, not 49%).
-    super::support::give_item(&mut fx.world, fx.hero, SlotId(0), ItemId::HEART);
+    super::support::give_item(&mut fx.world, fx.hero, SlotId::of::<0>(), ItemId::HEART);
     for id in [EffectId(3), EffectId(4)] {
         fx.world.put_modifier(
             fx.hero,

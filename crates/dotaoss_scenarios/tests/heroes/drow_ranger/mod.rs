@@ -118,7 +118,7 @@ fn drow_ranger_base_stats_precision_aura_innate_ally_aura_break_and_l15r_range()
     ));
     s.observe(ally_sniper).attack_damage.assert_eq(43);
 
-    // Wait for Break to end, then verify L15R TalentSlot(3) (+75 attack range: 625 -> 700) behaviorally:
+    // Wait for Break to end, then verify L15R TalentSlot::of::<3>() (+75 attack range: 625 -> 700) behaviorally:
     // Enemy at east(710) is outside 625 + 48 hull = 673 (Drow must walk east >25u) before L15R,
     // and inside 700 + 48 = 748 (Drow attacks from ARENA_WEST without moving) after L15R!
     s.advance(1.6.s());
@@ -129,7 +129,7 @@ fn drow_ranger_base_stats_precision_aura_innate_ally_aura_break_and_l15r_range()
     s.hero(drow).hold();
     s.observe(drow).pos.assert_outside(ARENA_WEST, fx(25));
 
-    s.hero(drow).at(ARENA_WEST).talent(TalentSlot(3));
+    s.hero(drow).at(ARENA_WEST).talent(TalentSlot::of::<3>());
     s.advance(200.ms());
     let m_rng = s.checkpoint();
     s.hero(drow).attack(foe).until_hit_on(foe);

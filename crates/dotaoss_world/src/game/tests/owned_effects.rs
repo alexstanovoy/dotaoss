@@ -471,7 +471,7 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
             assert!(fixture.world.despawn(owner));
         } else {
             fixture.world.cheats = true;
-            fixture.order(0, Order::cheat(Cheat::ResetHero));
+            fixture.cheat(0, Cheat::ResetHero);
             assert!(fixture.world.alive(owner));
         }
         assert!(fixture.world.owned_effects.records.blood_rites.is_empty());
@@ -543,7 +543,7 @@ fn migrated_effect_stream(hero: HeroId, ability: Option<AbilityId>) -> u64 {
     } else {
         hand_item(&mut fixture.world, fixture.hero, ItemId::METEOR_HAMMER, 1);
         Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target,
         }
     };
@@ -552,13 +552,13 @@ fn migrated_effect_stream(hero: HeroId, ability: Option<AbilityId>) -> u64 {
     let hp = fixture.hp(fixture.foe);
     let mut digest = Fnv::new();
     let mut saw_record = false;
-    let mut commands = &[Command {
-        slot: SlotId(0),
-        unit: None,
-        order: order.clone(),
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }][..];
+    let mut commands = &[Command::unit(
+        SlotId::of::<0>(),
+        None,
+        order,
+        dotaoss_proto::QueueMode::Now,
+        0,
+    )][..];
     for _ in 0..120 {
         let events = fixture.world.advance_trusted(commands);
         assert!(fixture.world.refused.is_empty(), "{order:?} was refused");

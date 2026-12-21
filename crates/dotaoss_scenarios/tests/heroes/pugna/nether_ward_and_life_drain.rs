@@ -6,7 +6,7 @@ use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena
 #[test]
 fn pugna_nether_ward_rank_sweep_zap_l25l_decrepify_bkb_lethal_before_cast_shard_and_death() {
     // Nether Ward (E): mana 75/100/125/150, CD 40s, range 175 (Shard = 375), radius 1400,
-    // zap Magical dmg = base (50/70/90/110) + mana_spent * mult (1.0/1.2/1.4/1.6; +1.9 L25L `TalentSlot(6)` = 3.5!).
+    // zap Magical dmg = base (50/70/90/110) + mana_spent * mult (1.0/1.2/1.4/1.6; +1.9 L25L `TalentSlot::of::<6>()` = 3.5!).
     // Enemy L7 Lion casting R4 Earth Spike (150 mana, L7 Lion INT = 40 -> MR = 30.0% -> 0.70x):
     //   R1: (50 + 150*1.0) = 200 * 0.70 = 140.0 dmg
     //   R4: (110 + 150*1.6) = 350 * 0.70 = 245.0 dmg
@@ -65,7 +65,7 @@ fn pugna_nether_ward_rank_sweep_zap_l25l_decrepify_bkb_lethal_before_cast_shard_
     s.hero(pugna)
         .learn(Ab::NETHER_WARD, 3)
         .shard()
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.set_mana(pugna, 300);
     s.hero(pugna)
@@ -187,8 +187,8 @@ fn pugna_nether_ward_amplifies_with_kaya_spell_amp() {
 
 #[test]
 fn pugna_life_drain_rank_sweep_enemy_ally_linkens_lotus_break_distance_l15l_l20r_and_bkb() {
-    // Life Drain (R): mana 100/150/200, CD 7s (-3s L15L `TalentSlot(2)` = 4s), range 700,
-    // break distance 700 + 200 = 900u, DPS 150/250/350 (+50 L20R `TalentSlot(5)` = 400),
+    // Life Drain (R): mana 100/150/200, CD 7s (-3s L15L `TalentSlot::of::<2>()` = 4s), range 700,
+    // break distance 700 + 200 = 900u, DPS 150/250/350 (+50 L20R `TalentSlot::of::<5>()` = 400),
     // tick_rate 0.25s, health_to_mana_rate = 0 (draining full-HP ally transfers 0 mana & deals 0 self-dmg;
     // draining damaged ally transfers HP & damages Pugna). Linken's blocks; Lotus reflects non-channeled!
     let (mut s, [pugna, ally, foe]) = TestServer::arena([
@@ -256,10 +256,10 @@ fn pugna_life_drain_rank_sweep_enemy_ally_linkens_lotus_break_distance_l15l_l20r
         s.observe(pugna).hp.assert_gt(680);
     }
 
-    // 3. L15L (`TalentSlot(2)` -3s -> 4s CD) + L20R (`TalentSlot(5)` +50 -> 400 DPS) + break distance (900u)!
+    // 3. L15L (`TalentSlot::of::<2>()` -3s -> 4s CD) + L20R (`TalentSlot::of::<5>()` +50 -> 400 DPS) + break distance (900u)!
     s.hero(pugna)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
     s.observe(pugna)

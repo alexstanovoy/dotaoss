@@ -108,7 +108,7 @@ fn luna_lunar_blessing_day_vs_night_gleipnir_l25r_night_vision_and_break() {
     s.advance(300.ms());
     s.observe(ally).attack_damage.assert_eq(90);
     s.observe(luna).attack_damage.assert_eq(179);
-    s.hero(luna).talent(TalentSlot(7));
+    s.hero(luna).talent(TalentSlot::of::<7>());
     s.advance(300.ms());
     s.observe(ally).attack_damage.assert_eq(115);
     s.observe(luna).attack_damage.assert_eq(229);

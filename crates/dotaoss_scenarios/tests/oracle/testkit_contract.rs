@@ -142,10 +142,10 @@ fn without_handles_normalizes_entity_ids_but_catches_all_world_and_player_field_
     let mut q1 = base.clone();
     let mut q2 = base.clone();
     q1.units[0].queue.push(Order::Attack {
-        target: Target::Unit(EntityId::new(1, 1)),
+        target: dotaoss_proto::AttackTarget::Unit(EntityId::new(1, 1)),
     });
     q2.units[0].queue.push(Order::Attack {
-        target: Target::Unit(EntityId::new(42, 9)),
+        target: dotaoss_proto::AttackTarget::Unit(EntityId::new(42, 9)),
     });
     assert_eq!(without_handles(&q1), without_handles(&q2));
     assert_ne!(without_handles(&base), without_handles(&q1));
@@ -465,7 +465,7 @@ fn causal_game_clock_advance_day_night_and_into_talent_and_config_wrappers() {
                 ..ModifierSpec::NOMINAL
             },
         )])
-        .economy_events(vec![EconomyEvent::gold(SlotId(0), 0.2.s(), 250)])
+        .economy_events(vec![EconomyEvent::gold(SlotId::of::<0>(), 0.2.s(), 250)])
         .seats([
             SeatSpec::radiant(HeroId::SVEN)
                 .at(ARENA_WEST)
@@ -476,7 +476,7 @@ fn causal_game_clock_advance_day_night_and_into_talent_and_config_wrappers() {
                 .at(ARENA_EAST)
                 .level(15)
                 .talent("special_bonus_intelligence_12")
-                .talent(TalentSlot(2)),
+                .talent(TalentSlot::of::<2>()),
         ])
         .build();
 
@@ -486,7 +486,7 @@ fn causal_game_clock_advance_day_night_and_into_talent_and_config_wrappers() {
         s.view_of(cm)
             .has_talent(cm, "special_bonus_intelligence_12")
     );
-    assert!(s.view_of(cm).has_talent(cm, TalentSlot(2)));
+    assert!(s.view_of(cm).has_talent(cm, TalentSlot::of::<2>()));
 
     // Also test ActorCmd::talent with dotaoss_core::Talent.
     s.hero(sven).talent(Talent::WarcryDuration);
@@ -541,7 +541,7 @@ fn replay_parity_and_spectator_and_simultaneous_seat_orders_and_wire_legality() 
     // Live try_order_with_parity checks client OrderContext and executes on the live server.
     let lina_id = s.entity_of(axe, lina).expect("Axe sees Lina");
     let (verdict, outcome) = s.hero(axe).try_order_with_parity(Order::Cast {
-        slot: AbilitySlot(1),
+        slot: AbilitySlot::of::<1>(),
         target: Target::Unit(lina_id),
     });
     assert_eq!(verdict, Verdict::Illegal(RejectReason::NotLearned));
@@ -549,7 +549,7 @@ fn replay_parity_and_spectator_and_simultaneous_seat_orders_and_wire_legality() 
 
     let (wrong_target_verdict, wrong_target_outcome) =
         s.hero(axe).try_order_with_parity(Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::Pos(ARENA_EAST),
         });
     assert_eq!(
@@ -564,13 +564,13 @@ fn replay_parity_and_spectator_and_simultaneous_seat_orders_and_wire_legality() 
         (
             axe,
             IssuedOrder::hero(Order::Move {
-                target: Target::Pos(ARENA_WEST + Vec2::from_ints(0, 100)),
+                target: dotaoss_proto::NavTarget::Pos(ARENA_WEST + Vec2::from_ints(0, 100)),
             }),
         ),
         (
             lina,
             IssuedOrder::hero(Order::Move {
-                target: Target::Pos(ARENA_EAST + Vec2::from_ints(0, -100)),
+                target: dotaoss_proto::NavTarget::Pos(ARENA_EAST + Vec2::from_ints(0, -100)),
             }),
         ),
     ]);
@@ -579,21 +579,25 @@ fn replay_parity_and_spectator_and_simultaneous_seat_orders_and_wire_legality() 
     // Shift-queued refusal preserves standing move on real ClientSession resume.
     let queued_rej = s.step_seat_orders_raw(&[(
         axe,
-        IssuedOrder {
-            unit: None,
-            order: Order::Cast {
-                slot: AbilitySlot(1),
-                target: Target::Unit(lina_id),
-            },
-            queue: dotaoss_proto::QueueMode::Append,
-        },
+        IssuedOrder::hero(Order::Cast {
+            slot: AbilitySlot::of::<1>(),
+            target: Target::Unit(lina_id),
+        })
+        .queued(),
     )]);
     assert!(queued_rej[axe.index()].contains(&RejectReason::NotLearned));
-    let resumed: Vec<Order> = s.resume_seat(axe).into_iter().map(|o| o.order).collect();
+    let resumed: Vec<Order> = s
+        .resume_seat(axe)
+        .into_iter()
+        .filter_map(|o| match o.order {
+            dotaoss_proto::RecordedOrder::Unit { order, .. } => Some(order),
+            _ => None,
+        })
+        .collect();
     assert_eq!(
         resumed,
         vec![Order::Move {
-            target: Target::Pos(ARENA_WEST + Vec2::from_ints(0, 100)),
+            target: dotaoss_proto::NavTarget::Pos(ARENA_WEST + Vec2::from_ints(0, 100)),
         }]
     );
 
@@ -748,10 +752,10 @@ fn face_toward_is_instant_via_set_facing_and_rejects_zero_delta() {
     assert_ne!(s.view(axe).facing, west_facing);
     let cur_pos = s.view(axe).pos;
     s.hero(axe)
-        .try_order(Order::cheat(Cheat::SetFacing {
+        .try_cheat(Cheat::SetFacing {
             target: Target::None,
             toward: cur_pos,
-        }))
+        })
         .expect_rejected(RejectReason::BadCheat);
     let _ = lina;
 }
@@ -823,8 +827,10 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
     assert_eq!(s.view(sven).item("item_ogre_axe").locked, Some(true));
     s.hero(sven).set_combine_lock("item_ogre_axe", false);
     assert_eq!(s.view(sven).item("item_ogre_axe").locked, Some(false));
-    s.hero(sven)
-        .move_item(dotaoss_proto::ItemSlot(0), dotaoss_proto::ItemSlot(1));
+    s.hero(sven).move_item(
+        dotaoss_proto::ItemSlot::of::<0>(),
+        dotaoss_proto::ItemSlot::of::<1>(),
+    );
     assert!(s.view(sven).items[1].is_some_and(|i| i.id == ItemId::OGRE_AXE));
     s.hero(sven).drop_item("item_ogre_axe", Target::None);
     s.hero(sven).buy("item_branches");

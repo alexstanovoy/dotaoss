@@ -71,7 +71,7 @@ fn a_ground_attack(
     discarded: bool,
 ) -> (crate::game::World, crate::game::Entity, crate::game::Entity) {
     use crate::game::{ActionState, ItemStack};
-    use dotaoss_proto::{ItemId, Order, Target, Vec2};
+    use dotaoss_proto::{ItemId, Order, Vec2};
     let (mut world, hero) = match_hero();
     world.creeps_halted = true;
     let spot = an_empty_spot(&world);
@@ -87,7 +87,7 @@ fn a_ground_attack(
     seat_order(
         &mut world,
         Order::Attack {
-            target: Target::Unit(wire_id(target)),
+            target: dotaoss_proto::AttackTarget::Unit(wire_id(target)),
         },
     );
     let mut reached = false;

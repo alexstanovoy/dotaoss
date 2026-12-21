@@ -92,10 +92,10 @@ fn paralyzing_cask_ranks_bounces_non_disjointable_l15r_l25r_linkens_lotus_and_fa
     s.hero(wd)
         .level(25)
         .learn(Ab::PARALYZING_CASK, 3)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>())
         .refresh();
     s.hero(foe1).refresh();
     s.hero(foe2).refresh();
@@ -297,9 +297,9 @@ fn voodoo_restoration_heals_allies_and_creeps_linger_talents_zero_mana_ice_blast
 
     // 2. L10R (-25% mana upkeep) + L20L (+1% max HP/s) + auto-toggle OFF at 0 mana.
     s.hero(wd)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
         .refresh();
     s.advance(100.ms());
     s.hero(wd).cast(Ab::VOODOO_RESTORATION);

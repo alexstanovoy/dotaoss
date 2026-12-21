@@ -235,8 +235,7 @@ impl World {
         if let Some(book) = self.abilities.get(unit)
             && book.has_tree()
         {
-            for slot in 0..TalentSlot::COUNT {
-                let t_slot = TalentSlot(slot);
+            for t_slot in (0..TalentSlot::COUNT).filter_map(TalentSlot::new) {
                 if book.talents.has(t_slot)
                     && let Some(key) = book.talent_key(t_slot)
                     && let Some(StatTalent::AttackBaseDamage(v)) = stat_talent(key)

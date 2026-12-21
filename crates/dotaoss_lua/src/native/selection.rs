@@ -54,7 +54,7 @@ pub fn prepare_team_lobby(
         .freeze(config.limits)
         .map_err(setup)
         .map_err(io::Error::other)?;
-    config.seats.sort_unstable_by_key(|seat| seat.slot.0);
+    config.seats.sort_unstable_by_key(|seat| seat.slot.index());
     let carry_draft = sources.prepare && config.hero_selection == HeroSelection::Pack;
     let (info, drafts) = std::thread::scope(|scope| {
         let draft_sources = sources.clone();
@@ -89,7 +89,7 @@ pub fn prepare_team_lobby(
             .map_err(|_| io::Error::other(NativeError::Panicked))?
     })?;
     config.seats = confirmed_seats(&mut connections, &info, config.team)?;
-    config.seats.sort_unstable_by_key(|seat| seat.slot.0);
+    config.seats.sort_unstable_by_key(|seat| seat.slot.index());
     config.hero_selection = HeroSelection::Fixed;
     let draft = (carry_draft && !drafts.is_empty())
         .then(|| super::worker::DraftReplay::new(info.map, info.rules.preset, drafts));
@@ -145,7 +145,7 @@ mod tests {
         let config = NativeConfig::new(
             Team::Radiant,
             vec![BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
             crate::test_support::DEFAULT_KEYS,
@@ -158,7 +158,7 @@ mod tests {
         let mut lobby = Lobby::default();
         for (index, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
             lobby.slots.push(LobbySlot {
-                slot: SlotId(index as u8),
+                slot: SlotId::new(index as u8).expect("slot"),
                 team,
                 name: String::new(),
                 role: None,
@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(
             proposals,
             vec![BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::PUDGE,
             }],
             "explicit --map dota without --rules must select Default (mode 1), not SoloMid (mode 21)"
@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(
             guessed,
             vec![BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
             "omitting both --map and --rules in a 2-slot lobby guesses SoloMid (mode 21)"

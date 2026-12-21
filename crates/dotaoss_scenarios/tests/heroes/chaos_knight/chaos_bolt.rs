@@ -67,9 +67,11 @@ fn chaos_bolt_rank_sweep_mana_cd_damage_and_stun_bounds() {
 
 #[test]
 fn chaos_bolt_talents_l15r_cd_l20r_stun_and_kaya_spell_amp() {
-    // 1. L15R TalentSlot(3) (-3s CD -> 7s at R4) + L20R TalentSlot(5) (+0.6s stun -> min 2.6s, max 3.85s)!
+    // 1. L15R TalentSlot::of::<3>() (-3s CD -> 7s at R4) + L20R TalentSlot::of::<5>() (+0.6s stun -> min 2.6s, max 3.85s)!
     let (mut s, [ck, pudge]) = ck_passive_vs_pudge(20, &[(Ab::CHAOS_BOLT, 4)], 450);
-    s.hero(ck).talent(TalentSlot(3)).talent(TalentSlot(5));
+    s.hero(ck)
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>());
     s.hero(pudge).item(ItemId::HEART);
     s.advance(100.ms());
 

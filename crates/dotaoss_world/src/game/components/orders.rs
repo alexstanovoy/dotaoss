@@ -3,10 +3,10 @@
 use std::collections::VecDeque;
 
 use dotaoss_core::rules::MAX_QUEUED_ORDERS;
-use dotaoss_proto::{Angle, EntityId, Order, SlotId, Vec2};
+use dotaoss_proto::{Angle, EntityId, SlotId, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::{Entity, PendingCast};
+use crate::game::{Entity, PendingCast, ResolvedOrder};
 
 /// The standing order an entity is following.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
@@ -97,8 +97,8 @@ pub struct Orders {
 /// One order waiting its turn in a unit's queue.
 #[derive(Clone, Debug, PartialEq, Eq, Specimen)]
 pub struct Queued {
-    /// The order, in the simulation's handles.
-    pub order: Order,
+    /// The order, in the simulation's handles and internal ability-book coordinates.
+    pub order: ResolvedOrder,
     /// The number its seat gave it, to answer a refusal with when it comes
     /// up.
     pub seq: u32,
@@ -158,7 +158,7 @@ impl OrderQueue {
     pub fn drop_aimed_at(&mut self, target: EntityId) {
         self.waiting.retain(|queued| {
             let mut named = false;
-            let mut order = queued.order.clone();
+            let mut order = queued.order;
             order.visit_ids(&mut |id| named |= *id == target);
             !named
         });

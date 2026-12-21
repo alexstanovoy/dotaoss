@@ -114,7 +114,7 @@ fn chasm_stone_aoe_boundary_non_stacking_gleipnir_max_mute_break_backpack_and_dr
     // -> muted at +3s (misses), active at +6.5s (hits)!
     s.hero(lina)
         .refresh_hero(true, true)
-        .move_item(ItemSlot(6), ItemSlot(0));
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.hero(lina)
         .cast_on(Ab::LIGHT_STRIKE_ARRAY, center)

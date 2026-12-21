@@ -184,8 +184,8 @@ fn lunar_orbit_gleipnir_ignored_and_talents_boost_damage() {
     // L15R (+1 glaive) + L20L (+50% speed & collision damage) boosts 2.5s damage.
     s.wait_effect_end(luna, Ef::LUNAR_ORBIT);
     s.hero(luna)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     let m_tal = s.checkpoint();
     s.hero(luna)

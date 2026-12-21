@@ -37,6 +37,9 @@ impl ItemUses {
         }
     }
     pub fn record(&mut self, sequence: u32, seen: u32, issued: IssuedOrder, source: EntityId) {
+        let IssuedOrder::Unit { order, .. } = issued else {
+            return;
+        };
         let Some(index) = self.bodies.iter().position(|&body| body == Some(source)) else {
             return;
         };
@@ -44,7 +47,7 @@ impl ItemUses {
             sequence,
             source,
             issued_at: seen,
-            order: issued.order,
+            order,
         });
         self.refused[index] = None;
     }
@@ -58,7 +61,7 @@ impl ItemUses {
                     sequence,
                     source: request.source,
                     issued_at: request.issued_at,
-                    order: request.order.clone(),
+                    order: request.order,
                     reason,
                 });
             }
@@ -77,14 +80,13 @@ mod tests {
         EntityId::new(index, 0)
     }
     fn issued(unit: Option<EntityId>) -> IssuedOrder {
-        IssuedOrder {
+        IssuedOrder::unit(
             unit,
-            order: Order::Use {
-                slot: ItemSlot(0),
+            Order::Use {
+                slot: ItemSlot::of::<0>(),
                 target: Target::None,
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        }
+        )
     }
     #[test]
     fn only_the_correlated_request_can_be_refused_and_a_new_body_replaces_old_facts() {

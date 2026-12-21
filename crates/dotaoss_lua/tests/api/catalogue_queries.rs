@@ -8,7 +8,7 @@ use dotaoss_proto::{HeroId, SlotId, Team};
 fn run(source: &[u8]) {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for (index, session) in sessions.iter().enumerate() {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut lua = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         lua.add_script(slot, ScriptKind::Takeover, "catalogue_queries", source)
             .unwrap();

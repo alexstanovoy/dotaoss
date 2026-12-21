@@ -87,7 +87,7 @@ fn respawn_now(s: &mut TestServer, hero: SeatHandle) {
 fn award_sum(awards: &[GoldAward], slot: u8) -> i32 {
     awards
         .iter()
-        .filter(|a| a.recipient == SlotId(slot))
+        .filter(|a| a.recipient == SlotId::new(slot).expect("slot"))
         .map(|a| a.amount)
         .sum()
 }
@@ -241,12 +241,12 @@ fn flagbearer_bonus_radius_xp_and_enemy_privacy() {
         .iter()
         .filter(|a| a.kind == Gak::FlagbearerBonus)
         .collect();
-    assert_eq!((kill_aw.recipient, bonus.len()), (SlotId(0), 2));
+    assert_eq!((kill_aw.recipient, bonus.len()), (SlotId::of::<0>(), 2));
     assert!(
-        bonus.iter().any(|a| a.recipient == SlotId(0))
-            && bonus.iter().any(|a| a.recipient == SlotId(1))
+        bonus.iter().any(|a| a.recipient == SlotId::of::<0>())
+            && bonus.iter().any(|a| a.recipient == SlotId::of::<1>())
     );
-    assert!(!bonus.iter().any(|a| matches!(a.recipient, SlotId(2 | 3))));
+    assert!(!bonus.iter().any(|a| matches!(a.recipient.index(), 2 | 3)));
     let bonus_amt = bonus[0].amount;
     // 10 gold plus 100% of the flagbearer's own bounty, drawn from the melee 34..=39.
     assert!((44..=49).contains(&bonus_amt), "bonus={bonus_amt}");
@@ -593,7 +593,9 @@ fn kill_credit_scaled_assist_gold_and_team_award_privacy() {
     let assist_for = |slot| {
         awards
             .iter()
-            .find(|aw| aw.recipient == SlotId(slot) && aw.kind == Gak::AssistGold)
+            .find(|aw| {
+                aw.recipient == SlotId::new(slot).expect("slot") && aw.kind == Gak::AssistGold
+            })
             .unwrap()
             .amount
     };
@@ -841,7 +843,7 @@ fn ten_hero_fight_event_budget_survives_frame_roundtrip() {
         critical: false,
     };
     let aw = GoldAward {
-        recipient: SlotId(0),
+        recipient: SlotId::of::<0>(),
         team: Team::Radiant,
         kind: Gak::AssistGold,
         amount: 1,
@@ -933,7 +935,7 @@ fn enemy_fountain_kill_awards_enemy_team_kill_gold() {
 fn late_pick_gold_penalty_clamps_to_zero_without_panicking() {
     let (mut s, [rad, dire]) = TestServer::builder()
         .arena_defaults()
-        .starting_gold_lost(vec![(SlotId(0), 602)])
+        .starting_gold_lost(vec![(SlotId::of::<0>(), 602)])
         .seats([Seat::rad(HeroId::AXE), Seat::dire(HeroId::LION).east(500)])
         .build();
     assert_eq!(s.player(rad).gold(), 0);

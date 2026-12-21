@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use dotaoss_proto::{AbilitySlot, Cheat, ItemSlot, Order, Target, Vec2};
+use dotaoss_proto::{Cheat, ItemSlot, Order, Target, Vec2};
 
 use crate::{ActorRef, Checkpoint, DurationExt, ScenarioBuilder, Seat, TestServer, UnitSnap};
 
@@ -467,26 +467,28 @@ fn apply_ir_order(
         OrderIr::AttackUnit { target } => {
             if let Some(&rune_id) = runes.get(target) {
                 server.actor(actor).try_order(Order::Attack {
-                    target: Target::Unit(rune_id),
+                    target: dotaoss_proto::AttackTarget::Unit(rune_id),
                 })
             } else {
                 let tgt = resolve_actor(target)?;
-                let Some(target) =
+                let Some(Target::Unit(id)) =
                     try_resolve_actor_target(server, actor.controller().index(), tgt)
                 else {
                     return Ok(true);
                 };
-                server.actor(actor).try_order(Order::Attack { target })
+                server.actor(actor).try_order(Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Unit(id),
+                })
             }
         }
         OrderIr::AttackMove { pos } => server.actor(actor).try_order(Order::Attack {
-            target: Target::Pos(pos.to_vec2()),
+            target: dotaoss_proto::AttackTarget::Pos(pos.to_vec2()),
         }),
         OrderIr::Stop => server.actor(actor).try_order(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         }),
         OrderIr::Hold => server.actor(actor).try_order(Order::Attack {
-            target: Target::None,
+            target: dotaoss_proto::AttackTarget::None,
         }),
         OrderIr::CastNoTarget { ability_key } | OrderIr::ToggleAbility { ability_key } => {
             let ab = resolve_ability_key(ability_key)
@@ -671,7 +673,7 @@ fn apply_ir_order(
             };
             server.actor(actor).try_order(Order::Put {
                 slot,
-                target: Target::Pos(pos.to_vec2()),
+                target: dotaoss_proto::PutTarget::Pos(pos.to_vec2()),
             })
         }
         OrderIr::GiveItem { item_key, target } => {
@@ -686,13 +688,16 @@ fn apply_ir_order(
             };
             server.actor(actor).try_order(Order::Put {
                 slot,
-                target: Target::Unit(id),
+                target: dotaoss_proto::PutTarget::Unit(id),
             })
         }
-        OrderIr::SwapItems { from_slot, to_slot } => server.actor(actor).try_order(Order::Swap {
-            from: ItemSlot(*from_slot),
-            to: ItemSlot(*to_slot),
-        }),
+        OrderIr::SwapItems { from_slot, to_slot } => {
+            let (Some(from), Some(to)) = (ItemSlot::new(*from_slot), ItemSlot::new(*to_slot))
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Swap { from, to })
+        }
     };
     Ok(!res.is_accepted())
 }
@@ -825,12 +830,12 @@ fn apply_ir_cheat(
             let a = get(actors, actor)?;
             let ab = resolve_ability_key(ability_key)
                 .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
-            if let Some(AbilitySlot(slot)) = server
+            if let Some(slot) = server
                 .try_actor_view(a)
                 .and_then(|u| u.try_ability_slot(ab))
             {
                 server.actor(a).cheat(Cheat::LearnAbility {
-                    slot: dotaoss_proto::AbilityListIndex::new(slot)
+                    slot: dotaoss_proto::AbilityListIndex::new(slot.index())
                         .expect("ability slot within ability list bounds"),
                 });
             }

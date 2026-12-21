@@ -77,7 +77,7 @@ fn vengeance_aura_ranks_1_to_4_self_scepter_l25r_heroes_only_break_gleipnir_and_
         .has_effect(Ef::VENGEANCE_AURA)
         .assert_true();
 
-    s.hero(vs).talent(TalentSlot(7));
+    s.hero(vs).talent(TalentSlot::of::<7>());
     s.advance(600.ms());
     s.observe(ally).attack_damage.assert_in(Interval::data(
         "L25R Vengeance Aura +41% ally (141)",
@@ -195,12 +195,12 @@ fn drafted_vengeance_illusion_from_clone_death_belongs_to_main_and_sets_respawn(
         .facing_each_other()
         .ability_draft(vec![
             DraftedKit::from_picks(
-                SlotId(0),
+                SlotId::of::<0>(),
                 [Ab::MAGIC_MISSILE, Ab::WAVE_OF_TERROR, Ab::VENGEANCE_AURA],
                 Ab::DIVIDED_WE_STAND,
             ),
             DraftedKit::from_picks(
-                SlotId(1),
+                SlotId::of::<1>(),
                 [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
                 Ab::DISMEMBER,
             ),

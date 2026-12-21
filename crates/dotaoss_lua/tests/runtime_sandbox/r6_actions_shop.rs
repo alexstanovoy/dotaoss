@@ -25,7 +25,7 @@ fn combine_locked_stackables_still_merge_charges_while_blocking_recipes_and_ward
 
     let mut lock_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -60,7 +60,7 @@ fn combine_locked_stackables_still_merge_charges_while_blocking_recipes_and_ward
 
     let mut check_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -95,16 +95,16 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
     );
     let away = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: support::OPEN_MID,
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[buy, away], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let mut sell_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -126,14 +126,14 @@ fn workshop_sell_item_away_from_shop_does_not_mark_or_auto_sell_on_return() {
         dotaoss_core::fountain_pos(sessions[0].map(), Team::Radiant) + Vec2::from_ints(300, 300);
     let home = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: home_spot })),
+        IssuedOrder::cheat(Cheat::Teleport { at: home_spot }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[home], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let mut check_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -155,9 +155,9 @@ fn linear_projectiles_expose_nonzero_velocity_real_radius_and_handle_lookup() {
     );
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 2 })),
-        IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+        IssuedOrder::cheat(Cheat::Levels { count: 2 }),
+        IssuedOrder::cheat(Cheat::MaxAbilities),
+        IssuedOrder::cheat(Cheat::Teleport { at }),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
@@ -175,7 +175,7 @@ fn linear_projectiles_expose_nonzero_velocity_real_radius_and_handle_lookup() {
     let cast = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(arrow_slot),
+            slot: AbilitySlot::new(arrow_slot).expect("slot"),
             target: Target::Pos(at + Vec2::from_ints(1200, 0)),
         }),
     );
@@ -204,7 +204,7 @@ fn linear_projectiles_expose_nonzero_velocity_real_radius_and_handle_lookup() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::MIRANA,
         "function Think()
             local projs = GetLinearProjectiles()
@@ -236,7 +236,7 @@ fn dead_allied_courier_reports_numeric_secret_shop_and_fountain_distances() {
     );
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::LINA,
         r#"
         local seen_alive, alive_sec, alive_fnt = false, nil, nil
@@ -281,11 +281,13 @@ fn dead_allied_courier_reports_numeric_secret_shop_and_fountain_distances() {
         .expect("dire view")
         .units
         .iter()
-        .find(|unit| unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId(0)))
+        .find(|unit| {
+            unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId::of::<0>())
+        })
         .expect("radiant courier visible to dire")
         .id;
     let attack = IssuedOrder::hero(Order::Attack {
-        target: Target::Unit(seen),
+        target: dotaoss_proto::AttackTarget::Unit(seen),
     });
     support::step_issued(&mut local, &mut sessions, 1, &[attack]);
     let mut fell = false;
@@ -313,7 +315,7 @@ fn actions_accept_off_map_and_nan_locations_without_raising() {
     let learn = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Learn {
-            slot: dotaoss_proto::AbilitySlot(0),
+            slot: dotaoss_proto::AbilitySlot::of::<0>(),
         }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
@@ -321,7 +323,7 @@ fn actions_accept_off_map_and_nan_locations_without_raising() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::LINA,
         r#"
         function Think()

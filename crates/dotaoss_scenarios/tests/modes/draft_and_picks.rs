@@ -13,13 +13,13 @@ use dotaoss_scenarios::helpers::{base_setup, submit};
 fn two_seats(bots: bool) -> Vec<DraftSeat> {
     vec![
         DraftSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             bot: bots,
             dummy: false,
         },
         DraftSeat {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             team: Team::Dire,
             bot: bots,
             dummy: false,
@@ -51,13 +51,13 @@ fn all_pick_7029_timings_and_late_gold_penalty() {
 
     submit(
         &mut m,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     )
     .expect("slot 0 pick");
     submit(
         &mut m,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::SetReady(true)),
     )
     .expect("slot 0 ready");
@@ -92,7 +92,7 @@ fn all_pick_7029_timings_and_late_gold_penalty() {
     // Picking during Late immediately locks and readies the seat; all seats ready -> next step spawns.
     submit(
         &mut m,
-        SlotId(1),
+        SlotId::of::<1>(),
         MatchCommand::Draft(DraftAction::PickHero(HeroId::PUDGE)),
     )
     .expect("slot 1 late pick");
@@ -104,14 +104,14 @@ fn all_pick_7029_timings_and_late_gold_penalty() {
     let rad_gold = m
         .side(Side::Radiant)
         .view
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .expect("slot 0")
         .gold
         .expect("own gold");
     let dire_gold = m
         .side(Side::Dire)
         .view
-        .player(SlotId(1))
+        .player(SlotId::of::<1>())
         .expect("slot 1")
         .gold
         .expect("own gold");
@@ -133,7 +133,7 @@ fn all_pick_strategy_phase_runs_for_humans_and_skips_for_bots() {
         &secrets,
     )
     .expect("bot ap");
-    for slot in [SlotId(0), SlotId(1)] {
+    for slot in [SlotId::of::<0>(), SlotId::of::<1>()] {
         submit(
             &mut bots,
             slot,
@@ -162,7 +162,7 @@ fn all_pick_strategy_phase_runs_for_humans_and_skips_for_bots() {
         &secrets,
     )
     .expect("human ap");
-    for slot in [SlotId(0), SlotId(1)] {
+    for slot in [SlotId::of::<0>(), SlotId::of::<1>()] {
         submit(
             &mut human,
             slot,
@@ -202,7 +202,7 @@ fn all_pick_rules_enforce_allowed_pool_uniqueness_and_lock_on_ready() {
     assert_eq!(
         submit(
             &mut m,
-            SlotId(0),
+            SlotId::of::<0>(),
             MatchCommand::Draft(DraftAction::SetReady(true))
         ),
         Err(SubmitError::Draft(DraftSubmitError::NoHeroPicked))
@@ -210,7 +210,7 @@ fn all_pick_rules_enforce_allowed_pool_uniqueness_and_lock_on_ready() {
     assert_eq!(
         submit(
             &mut m,
-            SlotId(0),
+            SlotId::of::<0>(),
             MatchCommand::Draft(DraftAction::PickHero(HeroId::AXE))
         ),
         Err(SubmitError::Draft(DraftSubmitError::HeroNotAllowed(
@@ -219,20 +219,20 @@ fn all_pick_rules_enforce_allowed_pool_uniqueness_and_lock_on_ready() {
     );
     submit(
         &mut m,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::PickHero(HeroId::PUDGE)),
     )
     .expect("pick pudge");
     submit(
         &mut m,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     )
     .expect("switch to sf before ready");
     assert_eq!(
         submit(
             &mut m,
-            SlotId(1),
+            SlotId::of::<1>(),
             MatchCommand::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND))
         ),
         Err(SubmitError::Draft(DraftSubmitError::HeroTaken(
@@ -241,20 +241,20 @@ fn all_pick_rules_enforce_allowed_pool_uniqueness_and_lock_on_ready() {
     );
     submit(
         &mut m,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::SetReady(true)),
     )
     .expect("ready");
     submit(
         &mut m,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::SetReady(false)),
     )
     .expect("unready");
     assert_eq!(
         submit(
             &mut m,
-            SlotId(0),
+            SlotId::of::<0>(),
             MatchCommand::Draft(DraftAction::PickHero(HeroId::PUDGE))
         ),
         Err(SubmitError::Draft(DraftSubmitError::PickLocked))
@@ -298,7 +298,10 @@ fn all_pick_timeout_autofill_is_deterministic_and_respects_constraints() {
     let single = run_timeout(79, true, Some(vec![HeroId::PUDGE]));
     assert_eq!(
         single,
-        vec![(SlotId(0), HeroId::PUDGE), (SlotId(1), HeroId::PUDGE)]
+        vec![
+            (SlotId::of::<0>(), HeroId::PUDGE),
+            (SlotId::of::<1>(), HeroId::PUDGE)
+        ]
     );
 }
 

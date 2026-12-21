@@ -61,11 +61,13 @@ fn magic_wand_shop_cost_460_disassemble_preserves_charges_and_sellback() {
     s.advance(100.ms());
     // Unlock the second Iron Branch if still locked.
     for slot_idx in 0..6 {
-        if let Some(st) = s.view(hero).item_in(dotaoss_proto::ItemSlot(slot_idx))
+        if let Some(st) = s
+            .view(hero)
+            .item_in(dotaoss_proto::ItemSlot::new(slot_idx).expect("slot"))
             && st.locked == Some(true)
         {
             s.hero(hero).order(Order::SetCombineLock {
-                slot: dotaoss_proto::ItemSlot(slot_idx),
+                slot: dotaoss_proto::ItemSlot::new(slot_idx).expect("slot"),
                 locked: false,
             });
         }

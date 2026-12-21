@@ -7,7 +7,7 @@ fn run(measured: bool, source: &[u8]) -> dotaoss_lua::TeamTurn {
     let mut team = LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
@@ -15,8 +15,13 @@ fn run(measured: bool, source: &[u8]) -> dotaoss_lua::TeamTurn {
         measured,
     )
     .unwrap();
-    team.add_script(SlotId(0), ScriptKind::Takeover, "undefined_reads", source)
-        .unwrap();
+    team.add_script(
+        SlotId::of::<0>(),
+        ScriptKind::Takeover,
+        "undefined_reads",
+        source,
+    )
+    .unwrap();
     team.think(&sessions[0]).unwrap()
 }
 #[test]

@@ -40,12 +40,12 @@ fn counter_helix_rank_sweep_trigger_attacks_and_pure_damage() {
 #[test]
 fn counter_helix_radius_boundary_gleipnir_l20l_and_kaya() {
     // Radius = 275 (+24 hull -> 299; test bystander at 320 outside; with Gleipnir +60 -> 335 + 24 = 359 ->
-    // hits at 345, misses at 380). L20L TalentSlot(4) (+40 -> 200 Pure), Kaya (+6% -> 212 Pure).
+    // hits at 345, misses at 380). L20L TalentSlot::of::<4>() (+40 -> 200 Pure), Kaya (+6% -> 212 Pure).
     let (mut s, [axe, sven, bystander]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
             .level(20)
             .learn(Ab::COUNTER_HELIX, 4)
-            .talent(TalentSlot(4))
+            .talent(TalentSlot::of::<4>())
             .item(ItemId::HEART)
             .item("item_kaya")
             .held()
@@ -109,7 +109,7 @@ fn counter_helix_is_reflected_by_blade_mail() {
         Seat::rad(HeroId::AXE)
             .level(20)
             .learn(Ab::COUNTER_HELIX, 4)
-            .talent(TalentSlot(4))
+            .talent(TalentSlot::of::<4>())
             .item(ItemId::HEART)
             .item("item_kaya")
             .held()

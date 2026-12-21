@@ -2740,7 +2740,10 @@ impl Converter {
                             .class_of(item_ent)
                             .and_then(|class| catalogue().item_by_name(class.name()))
                     })?;
-                Some((ItemSlot(slot_idx as u8), item_id))
+                Some((
+                    u8::try_from(slot_idx).ok().and_then(ItemSlot::new)?,
+                    item_id,
+                ))
             };
         let secret_shop_pos = |slot: SlotId, enemy: bool| -> Vec2 {
             let team = seats
@@ -3766,7 +3769,7 @@ impl Converter {
                         neutral_offer: None,
                     })
                     .collect();
-                players.sort_by_key(|p| p.slot.0);
+                players.sort_by_key(|p| p.slot.index());
                 WorldView {
                     tick,
                     players,
@@ -3817,12 +3820,12 @@ impl Converter {
         for pick in &self.active_picks {
             let name = if self.anonymize_names {
                 match pick.team {
-                    Team::Radiant => format!("Radiant {}", pick.slot.0 + 1),
-                    Team::Dire => format!("Dire {}", pick.slot.0.saturating_sub(4)),
-                    Team::Neutral | Team::Demo => format!("Seat {}", pick.slot.0 + 1),
+                    Team::Radiant => format!("Radiant {}", pick.slot.index() + 1),
+                    Team::Dire => format!("Dire {}", pick.slot.index().saturating_sub(4)),
+                    Team::Neutral | Team::Demo => format!("Seat {}", pick.slot.index() + 1),
                 }
             } else {
-                format!("Player {}", pick.slot.0 + 1)
+                format!("Player {}", pick.slot.index() + 1)
             };
             writer.record(&ReplayRecord::SeatName {
                 slot: pick.slot,
@@ -3876,11 +3879,13 @@ impl Converter {
                 && Some(view) != *previous
             {
                 *previous = Some(view);
-                writer.record(&ReplayRecord::Camera {
-                    tick: tick_val,
-                    slot: SlotId(slot as u8),
-                    view,
-                });
+                if let Some(slot) = u8::try_from(slot).ok().and_then(SlotId::new) {
+                    writer.record(&ReplayRecord::Camera {
+                        tick: tick_val,
+                        slot,
+                        view,
+                    });
+                }
             }
         }
         // Keep the projection facts beside the snapshot they describe.
@@ -4103,8 +4108,11 @@ impl Converter {
         });
         let mut seats = Vec::with_capacity(rad.len() + dire.len());
         for (i, (ts, pid, hero, hero_handle)) in rad.into_iter().enumerate() {
+            let Some(slot) = SlotId::new(if canonical_slots { ts } else { i } as u8) else {
+                continue;
+            };
             seats.push(SeatInfo {
-                slot: SlotId(if canonical_slots { ts } else { i } as u8),
+                slot,
                 player_id: pid,
                 team: Team::Radiant,
                 team_slot: ts.min(TEAM_DATA_SLOTS - 1),
@@ -4114,12 +4122,15 @@ impl Converter {
         }
         let rad_len = seats.len();
         for (i, (ts, pid, hero, hero_handle)) in dire.into_iter().enumerate() {
+            let Some(slot) = SlotId::new(if canonical_slots {
+                TEAM_DATA_SLOTS + ts
+            } else {
+                rad_len + i
+            } as u8) else {
+                continue;
+            };
             seats.push(SeatInfo {
-                slot: SlotId(if canonical_slots {
-                    TEAM_DATA_SLOTS + ts
-                } else {
-                    rad_len + i
-                } as u8),
+                slot,
                 player_id: pid,
                 team: Team::Dire,
                 team_slot: ts.min(TEAM_DATA_SLOTS - 1),
@@ -4507,8 +4518,7 @@ impl Converter {
                 .prev_talents
                 .insert(slot, (tv.learned, tv.attribute_bonus, may_learn_attr))
             {
-                for idx in 0..TalentSlot::COUNT {
-                    let ts = TalentSlot(idx);
+                for ts in (0..TalentSlot::COUNT).filter_map(TalentSlot::new) {
                     if tv.learned.has(ts) && !prev_learned.has(ts) {
                         self.orders
                             .push_synthetic(slot, Order::LearnTalent { talent: ts });
@@ -4597,14 +4607,14 @@ impl Converter {
     ) {
         self.bag_sale_marks.clear();
         for (&(actor_index, item_index), &(slot, _)) in &self.unit_item_entity_map {
-            if usize::from(slot.0) >= dotaoss_core::BAG_SLOTS {
+            if usize::from(slot.index()) >= dotaoss_core::BAG_SLOTS {
                 continue;
             }
             let Some((_, _, unit_index)) = unit_indices.get(&actor_index) else {
                 continue;
             };
             let unit = &units[*unit_index];
-            let Some(item) = unit.items.get(usize::from(slot.0)).copied().flatten() else {
+            let Some(item) = unit.items.get(usize::from(slot.index())).copied().flatten() else {
                 continue;
             };
             let Some(marked) = item.selling else { continue };
@@ -5944,7 +5954,7 @@ mod tests {
     #[test]
     fn level_gain_and_talent_training_in_one_source_packet_emits_the_train_order() {
         let mut converter = Converter::new(&ConvertOptions::default());
-        let slot = SlotId(0);
+        let slot = SlotId::of::<0>();
         let mut talents = dotaoss_proto::TalentView {
             slot,
             learned: Talents::default(),
@@ -5955,7 +5965,7 @@ mod tests {
         converter.synthesize_talent_orders(&BTreeMap::from([(slot, talents)]));
         talents.learned = talents
             .learned
-            .with(TalentSlot(0))
+            .with(TalentSlot::of::<0>())
             .expect("valid talent slot");
         talents.attribute_bonus = 2;
         talents.may_learn_attribute_bonus = Some(false);
@@ -5964,13 +5974,16 @@ mod tests {
             .orders
             .drain_tick()
             .into_iter()
-            .map(|o| o.order)
+            .filter_map(|o| match o.order {
+                dotaoss_proto::RecordedOrder::Unit { order, .. } => Some(order),
+                _ => None,
+            })
             .collect();
         assert_eq!(
             orders,
             [
                 Order::LearnTalent {
-                    talent: TalentSlot(0)
+                    talent: TalentSlot::of::<0>()
                 },
                 Order::LearnAttributeBonus,
                 Order::LearnAttributeBonus,
@@ -5986,7 +5999,7 @@ mod tests {
     #[test]
     fn a_level_gained_while_dead_is_not_emitted_on_respawn() {
         let mut levels = FxHashMap::default();
-        let slot = SlotId(0);
+        let slot = SlotId::of::<0>();
         let hero = EntityId::new(10, 1);
         let mut events = Vec::new();
         for (level, standing) in [(3, true), (4, false), (4, true), (5, true)] {
@@ -6026,7 +6039,7 @@ mod tests {
         assert!(should_read_controllable_unit_kit(
             ClassKind::LaneCreep,
             Team::Radiant,
-            Some(SlotId(0)),
+            Some(SlotId::of::<0>()),
             0
         ));
         // Enemy lane creep infested by Radiant Lifestealer has owner == None (team mismatch)
@@ -6040,7 +6053,7 @@ mod tests {
         assert!(should_read_controllable_unit_kit(
             ClassKind::SiegeCreep,
             Team::Radiant,
-            Some(SlotId(3)),
+            Some(SlotId::of::<3>()),
             1 << 3
         ));
     }
@@ -6054,15 +6067,15 @@ mod tests {
             .ability_by_key("lycan_summon_wolves_hightail")
             .expect("hightail ability");
         // Wolf A (#100) owns hightail entity #101; Wolf B (#200) owns hightail entity #201.
-        unit_ab_map.insert((100, 101), (AbilitySlot(0), false));
-        unit_ab_map.insert((200, 201), (AbilitySlot(0), false));
-        unit_ab_id_map.insert((100, hightail), (AbilitySlot(0), false));
-        unit_ab_id_map.insert((200, hightail), (AbilitySlot(0), false));
+        unit_ab_map.insert((100, 101), (AbilitySlot::of::<0>(), false));
+        unit_ab_map.insert((200, 201), (AbilitySlot::of::<0>(), false));
+        unit_ab_id_map.insert((100, hightail), (AbilitySlot::of::<0>(), false));
+        unit_ab_id_map.insert((200, hightail), (AbilitySlot::of::<0>(), false));
 
         // Multi-unit order sends actor=Wolf A (#100) with ability_id=Wolf B's entity (#201).
         assert_eq!(
             resolve_unit_ability_slot(
-                SlotId(0),
+                SlotId::of::<0>(),
                 Some(100),
                 201,
                 Some(hightail),
@@ -6070,12 +6083,12 @@ mod tests {
                 &unit_ab_id_map,
                 &ab_map,
             ),
-            Some((AbilitySlot(0), false))
+            Some((AbilitySlot::of::<0>(), false))
         );
         // Unrelated unit without that ability must NOT falsely match.
         assert_eq!(
             resolve_unit_ability_slot(
-                SlotId(0),
+                SlotId::of::<0>(),
                 Some(300),
                 201,
                 Some(hightail),
@@ -6302,7 +6315,7 @@ mod tests {
     #[test]
     fn project_pings_filters_off_map_spots_and_handles_non_unit_targets_safely() {
         let mut converter = Converter::new(&ConvertOptions::default());
-        converter.player_id_to_slot.insert(0, SlotId(0));
+        converter.player_id_to_slot.insert(0, SlotId::of::<0>());
         // Reserve entity indices 10 (visible enemy), 11 (fogged enemy), 12 (shop non-unit).
         converter.slot_serial.resize(16, None);
         converter.slot_generation.resize(16, 0);
@@ -6317,7 +6330,7 @@ mod tests {
             ..Default::default()
         };
         view.players
-            .push(test_player_view(SlotId(0), Team::Radiant));
+            .push(test_player_view(SlotId::of::<0>(), Team::Radiant));
         view.units.push(test_unit_view(
             vis_id,
             Team::Dire,
@@ -6846,7 +6859,7 @@ mod tests {
             &mut pools,
             &units,
             &[(
-                SlotId(0),
+                SlotId::of::<0>(),
                 Some(hero_id),
                 Some(Vec2::from_ints(1550, 12050)),
                 1,
@@ -6890,27 +6903,27 @@ mod tests {
     fn a8_pause_retains_pause_legal_orders_and_emits_enter_exit() {
         let mut dec = OrderDecoder::new();
         dec.push_synthetic(
-            SlotId(0),
+            SlotId::of::<0>(),
             Order::Buy {
                 item: ItemId::TANGO,
             },
         );
         dec.push_synthetic(
-            SlotId(0),
+            SlotId::of::<0>(),
             Order::Learn {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
             },
         );
         dec.push_synthetic(
-            SlotId(0),
+            SlotId::of::<0>(),
             Order::Move {
-                target: dotaoss_proto::Target::Pos(Vec2::from_ints(1000, 1000)),
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(1000, 1000)),
             },
         );
         dec.push_synthetic(
-            SlotId(0),
+            SlotId::of::<0>(),
             Order::Attack {
-                target: dotaoss_proto::Target::Pos(Vec2::from_ints(2000, 2000)),
+                target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(2000, 2000)),
             },
         );
         dec.retain_pause_legal();
@@ -6920,14 +6933,26 @@ mod tests {
             2,
             "retain_pause_legal must keep Buy + Learn and drop Move + Attack: {kept:?}"
         );
-        assert!(matches!(kept[0].order, Order::Buy { .. }));
-        assert!(matches!(kept[1].order, Order::Learn { .. }));
+        assert!(matches!(
+            kept[0].order,
+            dotaoss_proto::RecordedOrder::Unit {
+                order: Order::Buy { .. },
+                ..
+            }
+        ));
+        assert!(matches!(
+            kept[1].order,
+            dotaoss_proto::RecordedOrder::Unit {
+                order: Order::Learn { .. },
+                ..
+            }
+        ));
 
         // Verify Converter::emit_pause_changed buffers pregame pause enter + exit in order and
         // flushes both after MatchStart (and ClientSession validates both cleanly).
         let mut conv = Converter::new(&ConvertOptions::default());
         conv.active_picks = vec![Pick {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: HeroId::AXE,
         }];
@@ -6936,7 +6961,7 @@ mod tests {
         let mut writer = ReplayWriter::create(&path, None).expect("create replay");
         let base_view = WorldView {
             tick: Tick::new(10),
-            players: vec![test_player_view(SlotId(0), Team::Radiant)],
+            players: vec![test_player_view(SlotId::of::<0>(), Team::Radiant)],
             ..Default::default()
         };
         conv.admit_tick(
@@ -7032,7 +7057,7 @@ mod tests {
             ..ConvertOptions::default()
         });
         conv.active_picks = vec![Pick {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: HeroId::AXE,
         }];
@@ -7309,7 +7334,7 @@ mod tests {
             &mut pools,
             &units,
             &[(
-                SlotId(0),
+                SlotId::of::<0>(),
                 Some(hero_id),
                 Some(Vec2::from_ints(2000, 12000)),
                 1,
@@ -7378,7 +7403,7 @@ mod tests {
         let orig = Handle::new(42, 5);
         let recycled = Handle::new(42, 6);
         let seat = SeatInfo {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             player_id: 0,
             team: Team::Radiant,
             team_slot: 0,

@@ -171,8 +171,8 @@ fn marci_rebound_vector_landing_all_ranks_shard_l10l_l20r_gleipnir_and_abort() {
     s.hero(marci)
         .at(arena_east(0))
         .shard()
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<5>())
         .item("item_gungir")
         .refresh_hero(true, true);
     s.hero(foe).at(arena_east(995)).dispel(true, false);

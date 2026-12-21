@@ -213,9 +213,9 @@ fn monkey_king_jingu_mastery_talents_l15l_l20r_l25r_dispel_and_break() {
 
     // 3. Learn L15L (+110 -> +290), L20R (undispellable), L25R (3 required hits).
     s.hero(mk)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(7));
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<7>());
     for _ in 0..2 {
         s.hero(mk).attack(lion).until_hit_on(lion);
         s.hero(mk).stop();

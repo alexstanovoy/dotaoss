@@ -12,12 +12,12 @@ use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 fn echo_stomp_draft_without_astral_spirit_fires_both_damage_types() {
     let kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [Ab::ECHO_STOMP, Ab::NATURAL_ORDER, Ab::BREATHE_FIRE],
             Ab::EARTH_SPLITTER,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
             Ab::DISMEMBER,
         ),
@@ -63,12 +63,12 @@ fn echo_stomp_draft_without_astral_spirit_fires_both_damage_types() {
 fn a_drafted_meepo_clone_carries_its_own_natural_order() {
     let kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [Ab::ECHO_STOMP, Ab::ANCESTRAL_SPIRIT, Ab::NATURAL_ORDER],
             Ab::DIVIDED_WE_STAND,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
             Ab::DISMEMBER,
         ),

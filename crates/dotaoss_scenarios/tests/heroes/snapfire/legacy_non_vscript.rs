@@ -14,12 +14,12 @@ fn me() -> Seat {
 fn ability_draft_mortimer_kisses_scepter_grants_gobble_up_and_spit_creep_within_max_slots() {
     let kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [Ab::SCATTERBLAST, Ab::FIRESNAP_COOKIE, Ab::LIL_SHREDDER],
             Ab::MORTIMER_KISSES,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY],
             Ab::GODS_STRENGTH,
         ),

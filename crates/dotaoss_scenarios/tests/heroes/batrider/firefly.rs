@@ -64,11 +64,13 @@ fn firefly_rank_sweep_mana_cd_dps_and_ms_ramp_timeline() {
 
 #[test]
 fn firefly_talents_l10r_ms_and_l15r_dps_and_napalm_synergy() {
-    // L10R TalentSlot(1) (`special_bonus_unique_batrider_3`, +5% Firefly MS -> 35% at R4)
-    // AND L15R TalentSlot(3) (`special_bonus_unique_batrider_4`, +30 DPS -> 110 DPS = 55/tick at R4).
+    // L10R TalentSlot::of::<1>() (`special_bonus_unique_batrider_3`, +5% Firefly MS -> 35% at R4)
+    // AND L15R TalentSlot::of::<3>() (`special_bonus_unique_batrider_4`, +30 DPS -> 110 DPS = 55/tick at R4).
     let (mut s, [bat, axe]) =
         bat_passive_vs_axe(15, &[(Ab::STICKY_NAPALM, 4), (Ab::FIREFLY, 4)], 150);
-    s.hero(bat).talent(TalentSlot(1)).talent(TalentSlot(3));
+    s.hero(bat)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>());
     s.hero(axe).item(ItemId::HEART).item(ItemId::HEART);
 
     // Apply 1 stack of R4 Sticky Napalm (+24 raw per Firefly burn tick!).

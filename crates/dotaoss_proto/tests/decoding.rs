@@ -220,7 +220,7 @@ fn a_full_frame_of_death_awards_fits_the_same_decoded_memory_budget() {
     use dotaoss_proto::{EntityId, GoldAward, GoldAwardKind, MAX_DEATH_GOLD_AWARDS, SlotId, Team};
     let _turn = TURN.lock().unwrap();
     let award = GoldAward {
-        recipient: SlotId(0),
+        recipient: SlotId::of::<0>(),
         team: Team::Radiant,
         kind: GoldAwardKind::FlagbearerBonus,
         amount: 49,

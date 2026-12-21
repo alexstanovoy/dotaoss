@@ -32,7 +32,7 @@ fn press(fx: &mut HeroTestFixture, hud: u8, target: Target) {
     fx.order(
         0,
         Order::Cast {
-            slot: AbilitySlot(hud),
+            slot: AbilitySlot::new(hud).expect("slot fits"),
             target,
         },
     );
@@ -71,7 +71,7 @@ fn a_drafted_echo_slash_works_without_a_discipline() {
         .for_each(|h| h.level = 1);
     let slot = fx.draft_slot(Ab::ECHO_SLASH);
     fx.draft_order(Order::Cast {
-        slot: AbilitySlot(slot),
+        slot: AbilitySlot::new(slot).expect("slot fits"),
         target: Target::None,
     });
     fx.step(10);

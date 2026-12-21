@@ -97,13 +97,13 @@ fn frostbite_creep_4x_talents_l15r_l25r_dispel_linkens_lotus_sr_and_tp_interrupt
             12.s()..=14.s(),
         ));
 
-    // 3. L15R TalentSlot(3) (+100 range -> 700) + L25R TalentSlot(7) (+1.0s -> 4.0s):
+    // 3. L15R TalentSlot::of::<3>() (+100 range -> 700) + L25R TalentSlot::of::<7>() (+1.0s -> 4.0s):
     //    Casts from ARENA_WEST onto 650u without walking; Lotus reflects onto CM (basic dispel clears CM)!
     //    SnY (16% SR) on Sven shortens 4.0s to 3.36s (active at 3.0s, gone at 3.7s)!
     s.hero(cm)
         .at(ARENA_WEST)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true)
         .hold();
     s.hero(sven)
@@ -147,7 +147,7 @@ fn frostbite_kaya_spell_amp_updates_dynamically_on_drop() {
     // L25R (4.0s = 16 ticks at 0.25s) on L1 Sven (27% MR):
     // With Kaya (+6%): 20/tick; without Kaya: 19/tick.
     let (mut s, [cm, sven]) = cm_passive_vs_sven(25, &[(Ab::FROSTBITE, 4)], 400);
-    s.hero(cm).talent(TalentSlot(7)).item("item_kaya");
+    s.hero(cm).talent(TalentSlot::of::<7>()).item("item_kaya");
     s.hero(sven).item(ItemId::HEART);
     s.advance(100.ms());
 

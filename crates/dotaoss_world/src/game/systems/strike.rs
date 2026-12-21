@@ -2055,7 +2055,7 @@ impl World {
             return;
         };
         let learned = (0..TalentSlot::COUNT)
-            .map(TalentSlot)
+            .filter_map(TalentSlot::new)
             .any(|slot| book.talents.has(slot) && book.talent_key(slot) == Some(def.key));
         if let Some(dotaoss_core::StatTalent::Cleave(pct)) = learned
             .then(|| dotaoss_core::stat_talent(def.key))

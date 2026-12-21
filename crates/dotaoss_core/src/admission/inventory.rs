@@ -1,7 +1,7 @@
 //! Inventory, stash, put, and take admission over snapshot views.
 
 use dotaoss_proto::{
-    EntityId, ItemId, ItemSlot, ItemView, Kit, RejectReason, SlotId, Target, Ticks, UnitKind,
+    ItemId, ItemSlot, ItemView, Kit, PutTarget, RejectReason, SlotId, TakeTarget, Ticks, UnitKind,
     UnitView,
 };
 
@@ -12,7 +12,7 @@ use super::readiness::{copied_bag, has_bag, has_hero_bag, illusion, item_in};
 use super::{Facts, UnknownReason, Verdict};
 
 fn stash(slot: ItemSlot) -> bool {
-    in_stash(usize::from(slot.0))
+    in_stash(usize::from(slot.index()))
 }
 
 fn item_facts(item: &ItemView) -> OrderItemFacts {
@@ -40,14 +40,7 @@ impl Facts<'_> {
         .copying(copied)
     }
 
-    pub(super) fn stash_ejection(
-        &self,
-        named: Option<EntityId>,
-        slot: dotaoss_proto::StashSlot,
-    ) -> Verdict {
-        if named.is_some_and(|named| self.player.unit != Some(named)) {
-            return Verdict::Illegal(RejectReason::NotYourUnit);
-        }
+    pub(super) fn stash_ejection(&self, slot: dotaoss_proto::StashSlot) -> Verdict {
         let at = usize::from(slot.index());
         let Some(stash) = self.player.stash.as_deref() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
@@ -58,27 +51,24 @@ impl Facts<'_> {
         crate::stash_ejection_refusal(at, held.map(item_facts)).into()
     }
 
-    pub(super) fn put(&self, body: &UnitView, slot: ItemSlot, target: Target) -> Verdict {
+    pub(super) fn put(&self, body: &UnitView, slot: ItemSlot, target: PutTarget) -> Verdict {
         if !observed_control(body).allows(Act::Transfer) {
             return Verdict::Illegal(RejectReason::Disabled);
         }
-        if usize::from(slot.0) == dotaoss_proto::NEUTRAL_SLOT {
+        if usize::from(slot.index()) == dotaoss_proto::NEUTRAL_SLOT {
             return Verdict::Illegal(RejectReason::ItemRestricted);
         }
         if let Err(reason) = crate::put_item_refusal(
-            usize::from(slot.0),
+            usize::from(slot.index()),
             copied_bag(self.view, body),
             item_in(body, slot).map(item_facts),
         ) {
             return Verdict::Illegal(reason);
         }
         match target {
-            Target::Vector { .. } | Target::VectorUnit { .. } => {
-                Verdict::Illegal(RejectReason::WrongTargetKind)
-            }
-            Target::None => Verdict::Legal,
-            Target::Pos(_) => Verdict::Unknown(UnknownReason::DynamicGround),
-            Target::Unit(id) => {
+            PutTarget::None => Verdict::Legal,
+            PutTarget::Pos(_) => Verdict::Unknown(UnknownReason::DynamicGround),
+            PutTarget::Unit(id) => {
                 if !self.seen(id) {
                     return Verdict::Illegal(RejectReason::UnknownTarget);
                 }
@@ -105,20 +95,18 @@ impl Facts<'_> {
     pub(super) fn receives_stack(&self, body: &UnitView, item: &ItemView) -> bool {
         self.receives(body, item.id)
             || (item.id == ItemId::RAPIER
-                && item.owner != SlotId(u8::MAX)
+                && !item.owner.is_unowned()
                 && has_bag(body)
                 && !copied_bag(self.view, body)
                 && body.kind == UnitKind::Courier
                 && body.owner == Some(item.owner))
     }
 
-    pub(super) fn take(&self, body: &UnitView, target: Target) -> Verdict {
+    pub(super) fn take(&self, body: &UnitView, target: TakeTarget) -> Verdict {
         if !observed_control(body).allows(Act::Transfer) {
             return Verdict::Illegal(RejectReason::Disabled);
         }
-        let Target::Unit(id) = target else {
-            return Verdict::Illegal(RejectReason::WrongTargetKind);
-        };
+        let id = target.entity();
         if !self.seen(id) {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
@@ -209,11 +197,13 @@ impl<'a> InventoryContext<'a> {
 
     fn held(&self, slot: ItemSlot) -> Option<&ItemView> {
         if stash(slot) {
-            self.stash?.get(usize::from(slot.0) - BAG_SLOTS)?.as_ref()
+            self.stash?
+                .get(usize::from(slot.index()) - BAG_SLOTS)?
+                .as_ref()
         } else if slot == ItemSlot::TOWN_PORTAL {
             self.town_portal.and_then(|slot| slot.as_ref())
         } else {
-            self.items.get(usize::from(slot.0))?.as_ref()
+            self.items.get(usize::from(slot.index()))?.as_ref()
         }
     }
 
@@ -223,7 +213,7 @@ impl<'a> InventoryContext<'a> {
 
     pub fn switch(&self, slot: ItemSlot) -> Verdict {
         let held = self.held(slot).map(|item| item.id);
-        crate::switch_refusal(usize::from(slot.0), held, self.copied).into()
+        crate::switch_refusal(usize::from(slot.index()), held, self.copied).into()
     }
 
     pub fn swap(&self, from: ItemSlot, to: ItemSlot) -> Verdict {
@@ -234,8 +224,8 @@ impl<'a> InventoryContext<'a> {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
         crate::swap_refusal(
-            usize::from(from.0),
-            usize::from(to.0),
+            usize::from(from.index()),
+            usize::from(to.index()),
             self.held(from).map(item_facts),
             self.held(to).map(item_facts),
             SwapConditions {
@@ -256,13 +246,14 @@ impl<'a> InventoryContext<'a> {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
         let held = self.held(slot);
-        let bit_sellable =
-            |mask: u32| u32::from(slot.0) < u32::BITS && (mask & (1_u32 << slot.0)) != 0;
+        let bit_sellable = |mask: u32| {
+            u32::from(slot.index()) < u32::BITS && (mask & (1_u32 << slot.index())) != 0
+        };
         let at_shop = self.shops.base
             || self.shops.secret
             || (self.fallen_hero && self.dead_sellable_slots.is_some_and(bit_sellable));
         let checked: Verdict = crate::sale_refusal(
-            usize::from(slot.0),
+            usize::from(slot.index()),
             self.copied,
             held.map(item_facts),
             self.owner,
@@ -336,7 +327,7 @@ impl<'a> InventoryContext<'a> {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
         crate::owned_item(
-            usize::from(slot.0),
+            usize::from(slot.index()),
             self.copied,
             self.held(slot).map(item_facts),
             self.owner,

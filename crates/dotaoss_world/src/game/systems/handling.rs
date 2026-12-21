@@ -2,7 +2,7 @@
 //! ground.
 
 use dotaoss_core::rules;
-use dotaoss_proto::{EntityId, EventKind, Target, Team, Vec2};
+use dotaoss_proto::{EntityId, EventKind, Team, Vec2};
 
 use crate::game::{
     AreaQuery, BAG_SLOTS, Entity, Event, EventVisibility, Handling, ItemStack, Loot, Pierce,
@@ -35,7 +35,7 @@ impl World {
     pub(crate) fn may_receive_stack(&self, unit: Entity, stack: &ItemStack) -> bool {
         self.may_receive_item(unit, stack.id)
             || (stack.id == dotaoss_proto::ItemId::RAPIER
-                && stack.owner != dotaoss_proto::SlotId(u8::MAX)
+                && stack.owner != dotaoss_proto::SlotId::UNOWNED
                 && self.physical_inventory(unit)
                 && self
                     .seat_of_courier(unit)
@@ -50,7 +50,6 @@ impl World {
     pub(crate) fn stash_ejection_seat(
         &self,
         slot: dotaoss_proto::SlotId,
-        named: Option<EntityId>,
         at: usize,
     ) -> Result<usize, dotaoss_proto::RejectReason> {
         use dotaoss_proto::RejectReason;
@@ -60,9 +59,6 @@ impl World {
             .iter()
             .position(|seat| seat.slot == slot)
             .ok_or(RejectReason::HeroDead)?;
-        if named.is_some_and(|named| self.seats[seat].unit.map(wire_id) != Some(named)) {
-            return Err(RejectReason::NotYourUnit);
-        }
         if !dotaoss_core::in_stash(at) {
             return Err(RejectReason::NotInBag);
         }
@@ -72,10 +68,9 @@ impl World {
     pub(crate) fn stashed_item_for_ejection(
         &self,
         slot: dotaoss_proto::SlotId,
-        named: Option<EntityId>,
         at: usize,
     ) -> Result<usize, dotaoss_proto::RejectReason> {
-        let seat = self.stash_ejection_seat(slot, named, at)?;
+        let seat = self.stash_ejection_seat(slot, at)?;
         let held = self.seats[seat]
             .stash
             .slot(at - BAG_SLOTS)
@@ -85,13 +80,8 @@ impl World {
         Ok(seat)
     }
 
-    pub(crate) fn eject_from_stash(
-        &mut self,
-        slot: dotaoss_proto::SlotId,
-        named: Option<EntityId>,
-        at: usize,
-    ) {
-        let Ok(seat) = self.stashed_item_for_ejection(slot, named, at) else {
+    pub(crate) fn eject_from_stash(&mut self, slot: dotaoss_proto::SlotId, at: usize) {
+        let Ok(seat) = self.stashed_item_for_ejection(slot, at) else {
             return;
         };
         let home = dotaoss_core::fountain_landing_aim(self.map, self.seats[seat].team);
@@ -114,20 +104,24 @@ impl World {
     /// Aimed at a point the item will be laid there; aimed at nothing, at the
     /// unit's own feet; aimed at an allied unit with a bag, handed into it.
     /// The walking and the doing live with [`World::tick_handling`].
-    pub fn put_item(&mut self, unit: Entity, slot: usize, target: Target) -> bool {
+    pub fn put_item(
+        &mut self,
+        unit: Entity,
+        slot: usize,
+        target: dotaoss_proto::PutTarget,
+    ) -> bool {
         if slot >= BAG_SLOTS || !self.may_put_item(unit, slot) {
             return false;
         }
         let errand = match target {
-            Target::None => {
+            dotaoss_proto::PutTarget::None => {
                 let Some(pos) = self.pos(unit) else {
                     return false;
                 };
                 Handling::PutAt { slot, pos }
             }
-            Target::Pos(pos) => Handling::PutAt { slot, pos },
-            Target::Vector { .. } | Target::VectorUnit { .. } => return false,
-            Target::Unit(target) => {
+            dotaoss_proto::PutTarget::Pos(pos) => Handling::PutAt { slot, pos },
+            dotaoss_proto::PutTarget::Unit(target) => {
                 let Some(to) = self.of_wire(target) else {
                     return false;
                 };
@@ -402,7 +396,7 @@ impl World {
                 .ticks();
             stack.cooldown = stack.cooldown.max(cooldown);
         }
-        if stack.owner == dotaoss_proto::SlotId(u8::MAX) {
+        if stack.owner == dotaoss_proto::SlotId::UNOWNED {
             if let Some(owner) = self.owner.get(unit).copied() {
                 stack.owner = owner;
             }

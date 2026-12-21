@@ -110,8 +110,8 @@ fn axe_base_stats_level_1_to_30_growth_and_l20r_strength() {
         }
     }
 
-    // L20R TalentSlot(5) (`special_bonus_strength_15`): +15 STR -> +300 HP, +15 dmg.
-    s.hero(axe).talent(TalentSlot(5));
+    // L20R TalentSlot::of::<5>() (`special_bonus_strength_15`): +15 STR -> +300 HP, +15 dmg.
+    s.hero(axe).talent(TalentSlot::of::<5>());
     s.advance(100.ms());
     s.observe(axe).max_hp.assert_eq(2560);
     s.observe(axe).attack_damage.assert_eq(151);

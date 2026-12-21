@@ -820,7 +820,7 @@ impl World {
         if stack.id != ItemId::RAPIER {
             return stack;
         }
-        if stack.owner != SlotId(u8::MAX) {
+        if stack.owner != SlotId::UNOWNED {
             let owner_team = self
                 .seats
                 .iter()
@@ -828,7 +828,7 @@ impl World {
                 .map(|s| s.team);
             let picker_team = self.team.get(unit).copied();
             if owner_team.is_some() && picker_team.is_some() && owner_team != picker_team {
-                stack.owner = SlotId(u8::MAX);
+                stack.owner = SlotId::UNOWNED;
             }
         }
         stack

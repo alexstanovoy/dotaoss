@@ -64,9 +64,9 @@ fn magic_missile_ranks_1_to_4_talents_dispel_bkb_dormant_lotus_and_manta_caduceu
     s.hero(foe).at(arena_east(730)).hold();
     s.advance(100.ms());
     s.hero(vs)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true)
         .root_self(3.s());
     s.hero(vs).cast_on(Ab::MAGIC_MISSILE, foe).until_cast();

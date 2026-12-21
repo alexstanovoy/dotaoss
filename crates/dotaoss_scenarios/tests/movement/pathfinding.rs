@@ -13,7 +13,6 @@ use dotaoss_proto::Fixed;
 use dotaoss_proto::HeroId;
 use dotaoss_proto::ItemId;
 use dotaoss_proto::Order;
-use dotaoss_proto::Target;
 use dotaoss_proto::Team;
 use dotaoss_proto::Vec2;
 use dotaoss_scenarios::helpers::find_flat_isolated_tree;
@@ -264,7 +263,7 @@ fn side_graze_slides_past_unit_and_follow_stops_around_100u() {
     s.hero(sven).at(arena_east(400));
     let sven_id = s.view(sven).id;
     s.hero(axe).order(Order::Move {
-        target: Target::Unit(sven_id),
+        target: dotaoss_proto::NavTarget::Unit(sven_id),
     });
     s.advance(3.s());
     assert!((s.view(sven).pos.x - s.view(axe).pos.x).to_int().abs() >= 85);

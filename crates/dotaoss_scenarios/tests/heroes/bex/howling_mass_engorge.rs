@@ -71,7 +71,7 @@ fn bex_howling_mass_all_ranks_barrier_duration_cd_l15l_and_undispellable() {
     // 3. R3 + L15L (-15s CD -> 75s): mana 350, barrier 1800 absorbs 1700 Pure, remaining CD ~60.5s after 14.5s!
     s.hero(bex)
         .learn(Ab::BEX_HOWLING_MASS, 2)
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     s.hero(bex).set_pools(100, 100);
     s.advance(100.ms());
@@ -515,7 +515,7 @@ fn bex_engorge_r1_swallow_bkb_skip_mana_and_knockback() {
 
 #[test]
 fn bex_engorge_l20l_shield_per_hero_and_mass_extension() {
-    // L20L TalentSlot(4): +350 shield per swallowed enemy hero (creeps excluded).
+    // L20L TalentSlot::of::<4>(): +350 shield per swallowed enemy hero (creeps excluded).
     // R1 Mass base 600 + 2 heroes * 350 = 1300 barrier (absorbs 1200 Pure -> 0 HP lost!)
     // AND extends Howling Mass by +2.0s (12.5s -> 14.5s: still active at 13.3s!).
     let (mut s, [bex, _axe, _sven]) = TestServer::arena([
@@ -535,7 +535,7 @@ fn bex_engorge_l20l_shield_per_hero_and_mass_extension() {
     .build();
     let creep = s.spawn_demo_melee_creep(bex, Team::Dire, offset(ARENA_WEST, -200, 0));
     s.hero(bex).stun(creep, 20.s());
-    s.hero(bex).talent(TalentSlot(4));
+    s.hero(bex).talent(TalentSlot::of::<4>());
     s.advance(100.ms());
 
     s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();

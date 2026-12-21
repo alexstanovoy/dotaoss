@@ -103,7 +103,7 @@ fn phantom_assassin_immaterial_evasion_break_and_bloodthorn_true_strike() {
         Seat::rad(HeroId::PHANTOM_ASSASSIN)
             .level(15)
             .learn(Ab::IMMATERIAL, 4)
-            .talent(TalentSlot(3))
+            .talent(TalentSlot::of::<3>())
             .items([ItemId::BUTTERFLY, ItemId::HEART, ItemId::HEART])
             .held()
             .no_auto_attack(),

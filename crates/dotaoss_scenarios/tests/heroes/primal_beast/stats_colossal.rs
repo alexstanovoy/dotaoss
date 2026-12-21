@@ -48,7 +48,7 @@ fn primal_beast_base_stats_level_1_and_growth_through_l30() {
     obs30.attack_damage.assert_eq(192);
 
     // L10R: +25 Attack Damage (192 -> 217).
-    s.hero(pb).talent(TalentSlot(1));
+    s.hero(pb).talent(TalentSlot::of::<1>());
     s.observe(pb).attack_damage.assert_eq(217);
 }
 
@@ -169,7 +169,7 @@ fn primal_beast_colossal_percentage_aoe_and_l25r_doubles_during_trample() {
     s.hero(pb)
         .dispel(false, false)
         .dispel(false, true)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.hero(pb).cast(Ab::TRAMPLE).until_cast();

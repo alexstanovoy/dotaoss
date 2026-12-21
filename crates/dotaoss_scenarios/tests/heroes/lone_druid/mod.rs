@@ -99,13 +99,13 @@ fn lone_druid_base_stats_level_1_to_30_growth_and_stat_talents() {
         }
     }
 
-    // L15L TalentSlot(2) (+12 AGI -> +12 dmg, +2.0 armor)!
+    // L15L TalentSlot::of::<2>() (+12 AGI -> +12 dmg, +2.0 armor)!
     let l30_agi = (220 + 28 * 29) / 10; // 103
-    s.hero(ld).talent(TalentSlot(2));
+    s.hero(ld).talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.observe(ld).attack_damage.assert_eq(24 + l30_agi + 12);
-    // L20L TalentSlot(4) (+55 AS): accepted cleanly!
-    s.hero(ld).talent(TalentSlot(4));
+    // L20L TalentSlot::of::<4>() (+55 AS): accepted cleanly!
+    s.hero(ld).talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(ld).alive.assert_true();
 }

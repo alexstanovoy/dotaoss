@@ -90,7 +90,8 @@ fn boots_of_bearing_aura_radius_linger_and_no_double_stack() {
     s.observe(ally_out).move_speed.assert_eq(fx(285));
 
     // Backpacking Boots of Bearing on carrier removes aura on ally_in after 0.5s linger!
-    s.hero(carrier).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(carrier)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(1.0.s());
     s.observe(ally_in)
         .has_effect(Ef::BOOTS_OF_BEARING_AURA)
@@ -100,7 +101,8 @@ fn boots_of_bearing_aura_radius_linger_and_no_double_stack() {
     // Restore carrier's Boots (wait > 6s mute) and equip a 2nd Boots of Bearing on ally_in:
     // does NOT double-stack the +15 aura MS (Lina: 290 + 65 + 15 = 370, NOT 385).
     s.advance(5.0.s());
-    s.hero(carrier).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(carrier)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.5.s());
     s.hero(ally_in).item("item_boots_of_bearing");
     s.advance(200.ms());

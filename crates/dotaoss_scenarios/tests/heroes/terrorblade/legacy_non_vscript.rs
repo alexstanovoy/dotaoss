@@ -2,7 +2,7 @@
 //! `.with_fog()`, `.with_spectator()`, `.with_replay_parity()`, `Order::Move` rejection
 //! (`RejectReason::NotYourUnit`), enemy `view_of()` snapshot inspection, and `Cheat::ResetHero`.
 
-use dotaoss_proto::{Order, RejectReason, Target};
+use dotaoss_proto::{Order, RejectReason};
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {
@@ -29,7 +29,7 @@ fn reflection_has_no_player_authority_or_shared_vision_and_shows_only_its_own_sh
     // Neither player can manually command the Reflection illusion.
     s.unit(refl)
         .try_order(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         })
         .expect_rejected(RejectReason::NotYourUnit);
 

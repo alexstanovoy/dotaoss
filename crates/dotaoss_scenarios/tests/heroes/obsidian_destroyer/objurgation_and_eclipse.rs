@@ -11,7 +11,7 @@ use super::{fx, od_passive_vs_axe, od_vs_axe, use_bkb};
 fn od_objurgation_passive_mana_active_barrier_stacking_break_dispel_and_l20r() {
     // Objurgation R1..R4:
     // bonus_mana passive: +80/160/240/320 (Break suppresses!),
-    // active: 175 mana, cd: 36/33/30/27 (-7s L20R TalentSlot(5) -> 20s), duration 10s,
+    // active: 175 mana, cd: 36/33/30/27 (-7s L20R TalentSlot::of::<5>() -> 20s), duration 10s,
     // All-damage barrier: 150/200/250/300 + 9/10/11/12% max_mana, stacks across recasts (Refresher),
     // Basic-dispellable by enemy Eul's Cyclone!
     // L20 OD base max_mana = 1383 + 320 (R4 Objurgation) = 1703!
@@ -72,7 +72,7 @@ fn od_objurgation_passive_mana_active_barrier_stacking_break_dispel_and_l20r() {
         .has_effect(Ef::OBJURGATION_BARRIER)
         .assert_false();
     s.hero(od)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true)
         .cast(Ab::OBJURGATION)
         .until_cast();
@@ -203,7 +203,7 @@ fn od_objurgation_immediate_does_not_cancel_tp_scroll() {
 #[test]
 fn od_sanity_eclipse_all_ranks_mana_diff_astral_hit_bkb_gleipnir_and_l25l() {
     // Sanity's Eclipse R1..R3:
-    // mana: 200/300/400, cd: 140/130/120 (-60s L25L TalentSlot(6) -> 60s),
+    // mana: 200/300/400, cd: 140/130/120 (-60s L25L TalentSlot::of::<6>() -> 60s),
     // radius: 500/525/550 (+60 Gleipnir -> 610),
     // damage: (180/270/360) + 0.35 * (caster_max_mp - target_max_mp).max(0) Magical!
     // Hits enemies inside Astral Imprisonment; mitigated 60% by BKB!
@@ -267,7 +267,9 @@ fn od_sanity_eclipse_all_ranks_mana_diff_astral_hit_bkb_gleipnir_and_l25l() {
 
     // L25L (-60s CD -> 60s) + hits enemy currently banished in Astral Imprisonment!
     // R4 Astral steals 25% of 291 = 73 max_mana (OD 1955+73=2028, Axe 291-73=218 -> diff=1810 -> bonus=633.5 -> raw 993.5 -> ~723)!
-    s.hero(od).talent(TalentSlot(6)).refresh_hero(true, true);
+    s.hero(od)
+        .talent(TalentSlot::of::<6>())
+        .refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.advance(100.ms());
     s.hero(od)

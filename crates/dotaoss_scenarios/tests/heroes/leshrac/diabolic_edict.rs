@@ -91,8 +91,8 @@ fn leshrac_diabolic_edict_all_ranks_mana_cd_pure_timeline_and_bkb() {
 
 #[test]
 fn leshrac_diabolic_edict_talents_l20r_50_explosions_and_l25r_two_targets() {
-    // L20R TalentSlot(5): +10 explosions (40 -> 50 -> 1500 Pure over 8.0s).
-    // L25R TalentSlot(7): +1 target (1 -> 2): with 2 enemies in radius, BOTH take full 1500 Pure!
+    // L20R TalentSlot::of::<5>(): +10 explosions (40 -> 50 -> 1500 Pure over 8.0s).
+    // L25R TalentSlot::of::<7>(): +1 target (1 -> 2): with 2 enemies in radius, BOTH take full 1500 Pure!
     let (mut s, [lesh, foe1, foe2]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC)
             .level(25)
@@ -112,7 +112,7 @@ fn leshrac_diabolic_edict_talents_l20r_50_explosions_and_l25r_two_targets() {
     .build();
 
     // 1. L20R only on solo foe1 (50 explosions = 1500 Pure):
-    s.hero(lesh).talent(TalentSlot(5));
+    s.hero(lesh).talent(TalentSlot::of::<5>());
     s.hero(foe2).at(arena_east(1400)).hold();
     s.advance(100.ms());
     let m_l20 = s.checkpoint();
@@ -126,7 +126,9 @@ fn leshrac_diabolic_edict_talents_l20r_50_explosions_and_l25r_two_targets() {
         ));
 
     // 2. Add L25R (+1 target -> 2 targets per explosion): BOTH foes inside radius take full 1500 Pure!
-    s.hero(lesh).talent(TalentSlot(7)).refresh_hero(true, true);
+    s.hero(lesh)
+        .talent(TalentSlot::of::<7>())
+        .refresh_hero(true, true);
     s.hero(foe1).set_pools(100, 100);
     s.hero(foe2)
         .at(offset(ARENA_WEST, 200, 140))

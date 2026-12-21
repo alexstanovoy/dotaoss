@@ -594,7 +594,7 @@ fn helm_of_the_hivemind_counts_spirit_bear_copy() {
     s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
     s.wait_spawn(ld, "Spirit Bear spawns with copied Helm", |u| {
         u.kind == UnitKind::CreepHero
-            && u.owner == Some(SlotId(0))
+            && u.owner == Some(SlotId::of::<0>())
             && u.neutral.is_some_and(|n| n.artifact == helm)
     });
     s.advance(0.6.s());
@@ -779,7 +779,7 @@ fn helm_of_the_hivemind_does_not_count_tempest_double() {
     s.wait_spawn(aw, "Tempest Double spawns with Hivemind", |u| {
         u.id != aw_id
             && u.kind == UnitKind::Hero
-            && u.owner == Some(SlotId(aw.index() as u8))
+            && u.owner == Some(SlotId::new(aw.index() as u8).expect("slot"))
             && u.neutral.is_some_and(|n| n.artifact == helm)
     });
     assert_eq!(s.view(aw).max_hp, before);

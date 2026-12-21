@@ -72,9 +72,9 @@ fn spectre_spectral_dagger_ranks_damage_cd_talents_haste_slow_bkb_linkens_lotus_
     //    Cast on Lotus'd foe: foe takes ~204 dmg + slowed 32% (290 * 0.68 = 197.2), Spectre gets
     //    +32% haste (295 * 1.32 = 389.4) + phased, and Lotus does NOT reflect onto Spectre!
     s.hero(spec)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
     let m_t = s.checkpoint();

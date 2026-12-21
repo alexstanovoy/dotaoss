@@ -38,7 +38,7 @@ fn config(roster: &[(Team, HeroId); 10], side: Team) -> NativeConfig {
             .enumerate()
             .filter(|(_, (team, _))| *team == side)
             .map(|(slot, _)| BotSeat {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("slot"),
                 hero: HeroId::SHADOW_FIEND,
             })
             .collect(),
@@ -54,7 +54,7 @@ fn config(roster: &[(Team, HeroId); 10], side: Team) -> NativeConfig {
                 .enumerate()
                 .rev()
                 .map(|(slot, &(team, _))| LobbySlot {
-                    slot: SlotId(slot as u8),
+                    slot: SlotId::new(slot as u8).expect("slot"),
                     team,
                     name: String::new(),
                     role: Some(Role::Bot),
@@ -305,11 +305,16 @@ impl Observed {
         pending: &mut [Vec<dotaoss_proto::OutgoingOrder>],
     ) {
         for (slot, issued) in turn {
-            let index = usize::from(slot.0);
+            let index = usize::from(slot.index());
             let session = &mut sessions[index];
             for order in issued {
-                if order.unit.is_some() && matches!(order.order, Order::Cast { .. }) {
-                    assert_eq!(order.unit, session.own_courier().map(|courier| courier.id));
+                if order.unit_selector().is_some()
+                    && matches!(order.unit_order().cloned(), Some(Order::Cast { .. }))
+                {
+                    assert_eq!(
+                        order.unit_selector(),
+                        session.own_courier().map(|courier| courier.id)
+                    );
                     self.courier_casts[index] = true;
                 }
                 if !session.ledger().repeats(order.clone()) {
@@ -335,7 +340,7 @@ fn observe_opening(
         .map(|(slot, &(_, hero))| {
             BotSession::seat(
                 statics.clone(),
-                SlotId(slot as u8),
+                SlotId::new(slot as u8).expect("slot"),
                 Some(hero),
                 Default::default(),
             )
@@ -411,12 +416,12 @@ fn alternating_full_map_teams_draft_play_and_refeed_all_five_seats() {
     for host in &hosts {
         assert_eq!(host.seats().len(), 5);
         for seat in host.seats() {
-            assert_eq!(seat.hero, roster[usize::from(seat.slot.0)].1);
+            assert_eq!(seat.hero, roster[usize::from(seat.slot.index())].1);
         }
     }
     let (tapes, expected) = observe_opening(&roster, &mut hosts);
     for (side, (tape, config)) in tapes.into_iter().zip(configs).enumerate() {
-        let slot = SlotId(side as u8);
+        let slot = SlotId::new(side as u8).expect("slot");
         let mut replayed = vec![];
         let result = refeed_team(
             ReplayPlayer::from_reader(Cursor::new(tape.clone())),
@@ -457,7 +462,7 @@ fn every_registered_hero_loads_its_named_takeover_on_the_full_map() {
         };
         let mut session = BotSession::seat(
             MatchStatic::new(info).unwrap(),
-            SlotId(0),
+            SlotId::of::<0>(),
             Some(group[0].id),
             Default::default(),
         )
@@ -471,7 +476,7 @@ fn every_registered_hero_loads_its_named_takeover_on_the_full_map() {
                 "function Think() local me = GetBot() assert(me:GetUnitName() == {:?}) me:Action_MoveToLocation(Vector({},0,0)) end",
                 hero.key, hero.id.0
             ));
-            BotSeat { slot: SlotId(slot as u8), hero: hero.id }
+            BotSeat { slot: SlotId::new(slot as u8).expect("slot"), hero: hero.id }
         }).collect();
         let mut config = NativeConfig::new(Team::Radiant, seats, KEYS);
         config.hero_selection = dotaoss_lua::native::HeroSelection::Fixed;
@@ -484,7 +489,7 @@ fn every_registered_hero_loads_its_named_takeover_on_the_full_map() {
             assert_eq!(
                 bot.orders,
                 [IssuedOrder::hero(Order::Move {
-                    target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(
+                    target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(
                         9216 + i32::from(hero.id.0),
                         9216
                     )),
@@ -499,9 +504,10 @@ fn every_registered_hero_loads_its_named_takeover_on_the_full_map() {
 #[test]
 fn lane_callback_failure_preserves_the_previous_assignment_and_is_reported_once() {
     let (mut game, mut sessions) = super::support::local_on_map(&[Team::Radiant, Team::Dire], MAP);
-    let mut lua = super::support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua =
+        super::support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         dotaoss_lua::ScriptKind::HeroSelection,
         "lanes",
         br#"
@@ -515,7 +521,7 @@ fn lane_callback_failure_preserves_the_previous_assignment_and_is_reported_once(
     )
     .unwrap();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         dotaoss_lua::ScriptKind::Takeover,
         "check_lanes",
         br#"
@@ -595,7 +601,7 @@ fn recorded_public_draft_frames_restore_team_module_state_before_five_seat_refee
         let mut observed = Vec::new();
         let result = dotaoss_lua::native::refeed_fixed_team(
             ReplayPlayer::from_reader(Cursor::new(tape.clone())),
-            SlotId(0),
+            SlotId::of::<0>(),
             bank(),
             KEYS,
             |tick, turn| observed.push((tick, orders(turn))),

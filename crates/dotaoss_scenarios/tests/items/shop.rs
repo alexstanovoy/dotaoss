@@ -159,8 +159,14 @@ fn buying_mango_spends_unreliable_first_stacks_to_cap_and_overflows_bag_and_stas
     for _ in 0..3 {
         s.hero(hero).buy(ItemId::MANGO);
     }
-    assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().charges, Some(3));
-    assert_eq!(s.view(hero).item_in(ItemSlot(1)).unwrap().charges, Some(1));
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges,
+        Some(3)
+    );
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<1>()).unwrap().charges,
+        Some(1)
+    );
 
     s.set_game_time(1200);
     s.hero(hero).at(ARENA_WEST);
@@ -190,13 +196,19 @@ fn purchase_merge_preserves_touched_mute_cooldown_and_skips_foreign_or_marked_st
         .use_item(ItemId::MANGO)
         .until_cast();
     assert_eq!(
-        s.view(hero).item_in(ItemSlot(0)).unwrap().sell_price,
+        s.view(hero)
+            .item_in(ItemSlot::of::<0>())
+            .unwrap()
+            .sell_price,
         Some(32)
     );
     s.hero(hero).buy(ItemId::MANGO);
     assert_eq!(s.view(hero).item_charges(ItemId::MANGO), 2);
     assert_eq!(
-        s.view(hero).item_in(ItemSlot(0)).unwrap().sell_price,
+        s.view(hero)
+            .item_in(ItemSlot::of::<0>())
+            .unwrap()
+            .sell_price,
         Some(65)
     );
 
@@ -221,10 +233,10 @@ fn purchase_merge_preserves_touched_mute_cooldown_and_skips_foreign_or_marked_st
     s.wait_until(3.s(), "hero receives ally Mango", |s| {
         s.view(hero).count_item(ItemId::MANGO) == 2
     });
-    s.hero(hero).sell_slot(ItemSlot(0));
+    s.hero(hero).sell_slot(ItemSlot::of::<0>());
     assert_eq!(
         s.view(hero).try_item(ItemId::MANGO).unwrap().owner,
-        SlotId(1)
+        SlotId::of::<1>()
     );
     s.hero(hero).buy(ItemId::MANGO);
     assert_eq!(s.view(hero).count_item(ItemId::MANGO), 2);
@@ -235,8 +247,8 @@ fn purchase_merge_preserves_touched_mute_cooldown_and_skips_foreign_or_marked_st
         .iter()
         .enumerate()
         .find_map(|(i, v)| {
-            v.filter(|st| st.id == ItemId::MANGO && st.owner == SlotId(0))
-                .map(|_| ItemSlot(i as u8))
+            v.filter(|st| st.id == ItemId::MANGO && st.owner == SlotId::of::<0>())
+                .map(|_| ItemSlot::new(i as u8).expect("slot"))
         })
         .unwrap();
     s.hero(hero).at(ARENA_WEST).sell_slot(own_slot);
@@ -345,7 +357,7 @@ fn sell_price_aegis_gem_window_and_remote_stash_sale() {
 
     s.hero(hero)
         .buy(ItemId::GEM_OF_TRUE_SIGHT)
-        .move_item_to(ItemId::GEM_OF_TRUE_SIGHT, ItemSlot(3));
+        .move_item_to(ItemId::GEM_OF_TRUE_SIGHT, ItemSlot::of::<3>());
     assert_eq!(
         s.view(hero)
             .try_item(ItemId::GEM_OF_TRUE_SIGHT)
@@ -611,9 +623,9 @@ fn composite_buy_credits_owned_parts_skips_foreign_marked_and_checks_room() {
         })
         .expect_rejected(RejectReason::InventoryFull);
     s.hero(hero)
-        .sell_slot(ItemSlot(0))
+        .sell_slot(ItemSlot::of::<0>())
         .at(ARENA_WEST)
-        .sell_slot(ItemSlot(HERO_ITEM_SLOTS as u8))
+        .sell_slot(ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot"))
         .try_order(Order::Buy {
             item: item("item_power_treads"),
         })
@@ -702,7 +714,10 @@ fn item_transfer_reach_full_bag_and_backpack_mute_across_ground() {
     s.hero(hero).put_item(ItemId::BOOTS, ally);
     s.wait_for_item(ally, ItemId::BOOTS, 1.s());
     assert_eq!(s.view(hero).pos, hpos);
-    assert_eq!(s.view(ally).slot_of(ItemId::BOOTS), Some(ItemSlot(0)));
+    assert_eq!(
+        s.view(ally).slot_of(ItemId::BOOTS),
+        Some(ItemSlot::of::<0>())
+    );
 
     for _ in 0..8 {
         s.hero(ally).item(ItemId::IRON_BRANCH);
@@ -755,10 +770,22 @@ fn stash_to_bag_and_backpack_swaps_and_catalogue_buy_smoke() {
     );
     s.hero(hero)
         .at(home)
-        .move_item(ItemSlot(HERO_ITEM_SLOTS as u8), ItemSlot(0))
-        .move_item(ItemSlot(HERO_ITEM_SLOTS as u8 + 1), ItemSlot(6));
-    assert_eq!(s.view(hero).slot_of(ItemId::BOOTS), Some(ItemSlot(0)));
-    assert_eq!(s.view(hero).slot_of("item_gloves"), Some(ItemSlot(6)));
+        .move_item(
+            ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot"),
+            ItemSlot::of::<0>(),
+        )
+        .move_item(
+            ItemSlot::new(HERO_ITEM_SLOTS as u8 + 1).expect("slot"),
+            ItemSlot::of::<6>(),
+        );
+    assert_eq!(
+        s.view(hero).slot_of(ItemId::BOOTS),
+        Some(ItemSlot::of::<0>())
+    );
+    assert_eq!(
+        s.view(hero).slot_of("item_gloves"),
+        Some(ItemSlot::of::<6>())
+    );
 
     s.set_game_time(20 * 60);
     s.hero(hero).set_gold(1_000_000);
@@ -815,7 +842,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
         .enumerate()
         .find_map(|(i, v)| {
             v.filter(|st| st.id == ItemId::MANGO)
-                .map(|_| ItemSlot(i as u8))
+                .map(|_| ItemSlot::new(i as u8).expect("slot"))
         })
         .unwrap();
     assert!(!s.player(hero).dead_slot_sellable(mango_slot));
@@ -838,7 +865,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
         .enumerate()
         .find_map(|(i, v)| {
             v.filter(|st| st.id == item("item_gloves"))
-                .map(|_| ItemSlot(i as u8))
+                .map(|_| ItemSlot::new(i as u8).expect("slot"))
         })
         .unwrap();
     assert!(s.player(hero).dead_slot_sellable(gloves_slot));
@@ -855,7 +882,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     // Pre-death stash unsellable; full dead bag + full stash rejects further buys.
     s.hero(hero)
         .try_order(Order::Sell {
-            slot: ItemSlot(HERO_ITEM_SLOTS as u8),
+            slot: ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot"),
         })
         .expect_rejected(RejectReason::HeroDead);
     while s
@@ -876,12 +903,14 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
         .expect_rejected(RejectReason::InventoryFull);
 
     // Dead hero swap survives respawn; pre-death Mango drops to half price.
-    let swap_dst = ItemSlot(HERO_ITEM_SLOTS as u8);
+    let swap_dst = ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot");
     let bag0 = s.player(hero).kit.as_ref().unwrap().items[0].unwrap().id;
     let st0 = s.player(hero).stash_slot(0).unwrap().id;
-    s.hero(hero).move_item(ItemSlot(0), swap_dst).respawn();
+    s.hero(hero)
+        .move_item(ItemSlot::of::<0>(), swap_dst)
+        .respawn();
     s.wait_for_respawn(hero, 1.s());
-    assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().id, st0);
+    assert_eq!(s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().id, st0);
     assert_eq!(s.player(hero).stash_slot(0).unwrap().id, bag0);
     assert!(
         s.view(hero).has_item("item_power_treads")
@@ -928,10 +957,10 @@ fn dead_seat_blocks_selling_pre_death_stash_and_courier_cargo() {
         .enumerate()
         .find_map(|(i, v)| {
             v.filter(|st| st.id == item("item_gloves"))
-                .map(|_| ItemSlot(i as u8))
+                .map(|_| ItemSlot::new(i as u8).expect("slot"))
         })
         .unwrap();
-    let empty_stash = ItemSlot(HERO_ITEM_SLOTS as u8 + 1);
+    let empty_stash = ItemSlot::new(HERO_ITEM_SLOTS as u8 + 1).expect("slot");
     s.hero(hero)
         .move_item(gl_slot, empty_stash)
         .try_order(Order::Sell { slot: empty_stash })
@@ -1000,7 +1029,7 @@ fn dead_seat_unmarks_pre_fall_cargo_sells_post_fall_and_protects_second_death() 
     assert!(!s.unit_view(cour).has_item(ItemId::BELT));
 
     s.hero(hero)
-        .sell_slot(ItemSlot(0))
+        .sell_slot(ItemSlot::of::<0>())
         .buy(ItemId::BAND)
         .put_item(ItemId::BAND, cour);
     s.wait_until(2.s(), "courier holds Band", |s| {
@@ -1040,8 +1069,8 @@ fn enemy_base_shop_buys_sells_settles_assembles_reaches_stash_and_rejects_free_t
         .buy(ItemId::BOOTS)
         .at(sec)
         .try_order(Order::Swap {
-            from: ItemSlot(HERO_ITEM_SLOTS as u8),
-            to: ItemSlot(3),
+            from: ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot"),
+            to: ItemSlot::of::<3>(),
         })
         .expect_rejected(RejectReason::NotAtShop);
 
@@ -1436,43 +1465,56 @@ fn same_tick_swaps_duplicate_sell_and_gold_double_spend_rejection() {
         hero,
         &[
             IssuedOrder::hero(Order::Swap {
-                from: ItemSlot(0),
-                to: ItemSlot(2),
+                from: ItemSlot::of::<0>(),
+                to: ItemSlot::of::<2>(),
             }),
             IssuedOrder::hero(Order::Swap {
-                from: ItemSlot(2),
-                to: ItemSlot(4),
+                from: ItemSlot::of::<2>(),
+                to: ItemSlot::of::<4>(),
             }),
         ],
     );
-    assert_eq!(s.view(hero).slot_of(ItemId::BOOTS), Some(ItemSlot(4)));
+    assert_eq!(
+        s.view(hero).slot_of(ItemId::BOOTS),
+        Some(ItemSlot::of::<4>())
+    );
 
     // Duplicate sell in same tick fails on updated bag.
-    let o1 = s.issue(hero, IssuedOrder::hero(Order::Sell { slot: ItemSlot(4) }));
-    let o2 = s.issue(hero, IssuedOrder::hero(Order::Sell { slot: ItemSlot(4) }));
+    let o1 = s.issue(
+        hero,
+        IssuedOrder::hero(Order::Sell {
+            slot: ItemSlot::of::<4>(),
+        }),
+    );
+    let o2 = s.issue(
+        hero,
+        IssuedOrder::hero(Order::Sell {
+            slot: ItemSlot::of::<4>(),
+        }),
+    );
     assert_eq!(
         s.step_orders_raw(&[&[o1, o2], &[]])[0],
         vec![RejectReason::EmptySlot]
     );
 
-    // Deferred validation rejects foreign unit and out-of-range slot.
+    // Deferred validation rejects foreign unit and empty slot (out-of-range slots fail decode).
+    assert_eq!(ItemSlot::new(99), None);
     let foe_id = s.entity_of(hero, foe).unwrap();
     let bad_unit = s.issue(
         hero,
-        IssuedOrder {
-            unit: Some(foe_id),
-            order: Order::Swap {
-                from: ItemSlot(0),
-                to: ItemSlot(1),
+        IssuedOrder::unit(
+            Some(foe_id),
+            Order::Swap {
+                from: ItemSlot::of::<0>(),
+                to: ItemSlot::of::<1>(),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        },
+        ),
     );
     let bad_slot = s.issue(
         hero,
         IssuedOrder::hero(Order::Swap {
-            from: ItemSlot(99),
-            to: ItemSlot(0),
+            from: ItemSlot::of::<6>(),
+            to: ItemSlot::of::<0>(),
         }),
     );
     assert_eq!(
@@ -1514,7 +1556,7 @@ fn same_tick_buy_use_mana_scaling_swap_drop_and_learn_cast() {
                 item: ItemId::MANGO,
             }),
             IssuedOrder::hero(Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::None,
             }),
         ],
@@ -1538,7 +1580,7 @@ fn same_tick_buy_use_mana_scaling_swap_drop_and_learn_cast() {
                 item: item("item_staff_of_wizardry"),
             }),
             IssuedOrder::hero(Order::Cast {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
                 target: Target::Unit(foe_ent),
             }),
         ],
@@ -1558,12 +1600,12 @@ fn same_tick_buy_use_mana_scaling_swap_drop_and_learn_cast() {
         hero,
         &[
             IssuedOrder::hero(Order::Swap {
-                from: ItemSlot(0),
-                to: ItemSlot(3),
+                from: ItemSlot::of::<0>(),
+                to: ItemSlot::of::<3>(),
             }),
             IssuedOrder::hero(Order::Put {
-                slot: ItemSlot(3),
-                target: Target::Pos(drop_at),
+                slot: ItemSlot::of::<3>(),
+                target: dotaoss_proto::PutTarget::Pos(drop_at),
             }),
         ],
     );
@@ -1576,10 +1618,10 @@ fn same_tick_buy_use_mana_scaling_swap_drop_and_learn_cast() {
         hero,
         &[
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(2),
+                slot: AbilitySlot::of::<2>(),
             }),
             IssuedOrder::hero(Order::Cast {
-                slot: AbilitySlot(2),
+                slot: AbilitySlot::of::<2>(),
                 target: Target::None,
             }),
         ],
@@ -1600,7 +1642,7 @@ fn eject_from_stash_drops_item_at_home_fountain_from_afar() {
         .buy(ItemId::BOOTS);
     assert!(s.player(hero).stash_item_ids().contains(&ItemId::BOOTS));
     s.hero(hero)
-        .eject_from_stash(ItemSlot(HERO_ITEM_SLOTS as u8));
+        .eject_from_stash(ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot"));
     assert!(s.player(hero).stash_item_ids().is_empty());
     let loot = s.view_of(hero).loot_of(ItemId::BOOTS).unwrap();
     assert!(loot.pos.within(home, Fixed::from_int(350)));
@@ -1648,15 +1690,15 @@ fn flagbearer_player_kill_pays_bounty_and_ally_bonus_and_hides_from_enemy() {
     };
     let kill_award = awards
         .iter()
-        .find(|a| a.recipient == SlotId(0) && a.kind == GoldAwardKind::KillBounty)
+        .find(|a| a.recipient == SlotId::of::<0>() && a.kind == GoldAwardKind::KillBounty)
         .unwrap();
     let bonus_k = awards
         .iter()
-        .find(|a| a.recipient == SlotId(0) && a.kind == GoldAwardKind::FlagbearerBonus)
+        .find(|a| a.recipient == SlotId::of::<0>() && a.kind == GoldAwardKind::FlagbearerBonus)
         .unwrap();
     let bonus_a = awards
         .iter()
-        .find(|a| a.recipient == SlotId(2) && a.kind == GoldAwardKind::FlagbearerBonus)
+        .find(|a| a.recipient == SlotId::of::<2>() && a.kind == GoldAwardKind::FlagbearerBonus)
         .unwrap();
     assert_eq!(bonus_k.amount, bonus_a.amount);
     // Melee flagbearer bounty drawn from 34..=39; the bonus is 10 plus the same bounty.
@@ -1665,7 +1707,7 @@ fn flagbearer_player_kill_pays_bounty_and_ally_bonus_and_hides_from_enemy() {
     assert_eq!(
         *bonus_a,
         GoldAward {
-            recipient: SlotId(2),
+            recipient: SlotId::of::<2>(),
             team: Team::Radiant,
             kind: GoldAwardKind::FlagbearerBonus,
             amount: bonus_k.amount,
@@ -1829,7 +1871,7 @@ fn item_shareability_and_ally_cannot_attack_dropped_item() {
     let loot_id = s.wait_for_loot(sven, ItemId::BOOTS, 1.s());
     s.hero(sven)
         .try_order(Order::Attack {
-            target: Target::Unit(loot_id),
+            target: dotaoss_proto::AttackTarget::Unit(loot_id),
         })
         .expect_any_rejected();
     assert!(s.view_of(axe).loot_of(ItemId::BOOTS).is_some());
@@ -1882,7 +1924,7 @@ fn dropped_cheese_exits_net_worth_and_hexed_hero_cannot_drop_items() {
     s.hero(axe)
         .try_order(Order::Put {
             slot: br_slot,
-            target: Target::Pos(arena_east(-40)),
+            target: dotaoss_proto::PutTarget::Pos(arena_east(-40)),
         })
         .allow_rejected();
     s.advance(200.ms());

@@ -14,7 +14,7 @@ use dotaoss_core::{
     Among, CastRule, NeutralAbility, NeutralKind, Pick, Spell, UnitTargets, When, Within, kind_def,
     rules,
 };
-use dotaoss_proto::{AbilitySlot, Aim, Target, Team, Vec2};
+use dotaoss_proto::{Aim, Target, Team, Vec2};
 
 use crate::game::{
     AbilityState, ActionState, AreaQuery, Entity, PendingCast, Pierce, Purpose, UnitOrder, World,
@@ -53,7 +53,7 @@ impl World {
                 self.wanted_cast(caster)
             };
             if let Some((slot, target)) = wanted {
-                let slot = AbilitySlot(slot as u8);
+                let slot = crate::game::BookSlot::new(slot as u8);
                 let id = self.ability_in(caster, slot);
                 if !controlled && !self.follows_through(caster, id) {
                     continue;
@@ -65,7 +65,7 @@ impl World {
                 let immediate = self
                     .abilities
                     .get(caster)
-                    .and_then(|b| b.slots.get(usize::from(slot.0)))
+                    .and_then(|b| b.slots.get(usize::from(slot.index())))
                     .and_then(|s| dotaoss_core::ability_def(s.id))
                     .is_some_and(|d| d.immediate());
                 if immediate {
@@ -359,7 +359,7 @@ impl World {
         } else {
             dotaoss_core::point_along(from, there, range)
         };
-        let slot = AbilitySlot(slot as u8);
+        let slot = crate::game::BookSlot::new(slot as u8);
         let target = Target::Pos(spot);
         self.order_cast(mate, PendingCast::Ability { slot, target });
     }

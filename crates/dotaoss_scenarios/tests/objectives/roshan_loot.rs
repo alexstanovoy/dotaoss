@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use dotaoss_core::{DOTA_ID, item_by_key, map_of, rules};
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, HeroId, ItemId, ItemSlot, Order, RulePreset, Target, Team,
-    UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, HeroId, ItemId, ItemSlot, Order, RulePreset, Team, UnitKind,
+    Vec2,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer,
@@ -56,7 +56,7 @@ fn pickup_loot(s: &mut TestServer, seat: SeatHandle, item: ItemId) {
     let loot_id = s.loot_id(seat, item).expect("loot visible to picker");
     s.hero(seat)
         .try_order(Order::Take {
-            target: Target::Unit(loot_id),
+            target: dotaoss_proto::TakeTarget(loot_id),
         })
         .expect_accepted();
     s.wait_until(3.s(), &format!("hero picks up {item:?}"), |s| {
@@ -245,7 +245,7 @@ fn an_aegis_cannot_be_dropped_sold_or_put_in_a_backpack() {
     s.hero(rad)
         .try_order(Order::Put {
             slot,
-            target: Target::Pos(pos + Vec2::from_ints(50, 0)),
+            target: dotaoss_proto::PutTarget::Pos(pos + Vec2::from_ints(50, 0)),
         })
         .expect_any_rejected();
     s.hero(rad)
@@ -254,7 +254,7 @@ fn an_aegis_cannot_be_dropped_sold_or_put_in_a_backpack() {
     s.hero(rad)
         .try_order(Order::Swap {
             from: slot,
-            to: ItemSlot(6),
+            to: ItemSlot::of::<6>(),
         })
         .expect_any_rejected();
     assert!(s.view(rad).has_item(ItemId::AEGIS));
@@ -274,7 +274,7 @@ fn an_attack_can_deny_a_ground_aegis_without_a_creep_bounty_or_last_hit() {
     let cs0 = cs(&s);
     s.hero(rad)
         .try_order(Order::Attack {
-            target: Target::Unit(aegis_id),
+            target: dotaoss_proto::AttackTarget::Unit(aegis_id),
         })
         .expect_accepted();
     s.wait_until(4.s(), "ground Aegis denied", |s| {
@@ -382,9 +382,9 @@ fn swapping_aegis_into_an_in_flight_item_errand_cannot_drop_or_share_it() {
             s.unit(courier)
                 .at(ARENA_WEST + Vec2::from_ints(700, 0))
                 .stop();
-            Target::Unit(s.unit_view(courier).id)
+            dotaoss_proto::PutTarget::Unit(s.unit_view(courier).id)
         } else {
-            Target::Pos(ARENA_WEST + Vec2::from_ints(700, 0))
+            dotaoss_proto::PutTarget::Pos(ARENA_WEST + Vec2::from_ints(700, 0))
         };
         s.hero(rad)
             .try_order(Order::Put {
@@ -438,7 +438,7 @@ fn refresher_copies_share_the_use_cooldown_and_pause_it_in_the_backpack() {
     s.hero(rad)
         .try_order(Order::Swap {
             from: orb_slot,
-            to: ItemSlot(6),
+            to: ItemSlot::of::<6>(),
         })
         .expect_accepted();
     let cd0 = s.view(rad).item_cooldown(orb);
@@ -470,7 +470,7 @@ fn a_banner_preserves_its_level_when_picked_up_dropped_and_taken_again() {
 
     s.hero(rad1)
         .try_order(Order::Take {
-            target: Target::Unit(ground_l2.id),
+            target: dotaoss_proto::TakeTarget(ground_l2.id),
         })
         .expect_accepted();
     s.wait_until(3.s(), "rad1 picks up L2 Banner", |s| {
@@ -483,7 +483,7 @@ fn a_banner_preserves_its_level_when_picked_up_dropped_and_taken_again() {
     s.hero(rad1)
         .try_order(Order::Put {
             slot,
-            target: Target::Pos(ARENA_WEST + Vec2::from_ints(60, 0)),
+            target: dotaoss_proto::PutTarget::Pos(ARENA_WEST + Vec2::from_ints(60, 0)),
         })
         .expect_accepted();
     s.wait_until(2.s(), "Banner dropped on ground", |s| {
@@ -546,7 +546,7 @@ fn cheese_from_two_separate_ground_pickups_combines_into_one_charged_stack() {
         .expect("second ground Cheese");
     s.hero(rad)
         .try_order(Order::Take {
-            target: Target::Unit(cheese2),
+            target: dotaoss_proto::TakeTarget(cheese2),
         })
         .expect_accepted();
     s.wait_until(3.s(), "second Cheese combines into 2 charges", |s| {
@@ -594,7 +594,7 @@ fn physical_inventory_aegis_recipient_eligibility_is_enforced_by_direct_pickup_a
     s.unit(courier).at(pit + Vec2::from_ints(-60, 0)).stop();
     s.unit(courier)
         .try_order(Order::Take {
-            target: Target::Unit(aegis_id),
+            target: dotaoss_proto::TakeTarget(aegis_id),
         })
         .expect_any_rejected();
     assert!(s.loot_id(rad, ItemId::AEGIS).is_some());
@@ -602,7 +602,7 @@ fn physical_inventory_aegis_recipient_eligibility_is_enforced_by_direct_pickup_a
     let ill = s.spawn_manta_illusions(rad)[0];
     s.unit(ill)
         .try_order(Order::Take {
-            target: Target::Unit(aegis_id),
+            target: dotaoss_proto::TakeTarget(aegis_id),
         })
         .expect_any_rejected();
 
@@ -612,13 +612,13 @@ fn physical_inventory_aegis_recipient_eligibility_is_enforced_by_direct_pickup_a
     s.hero(rad)
         .try_order(Order::Put {
             slot,
-            target: Target::Unit(courier_id),
+            target: dotaoss_proto::PutTarget::Unit(courier_id),
         })
         .expect_any_rejected();
     s.hero(rad)
         .try_order(Order::Put {
             slot,
-            target: Target::Unit(ill.id()),
+            target: dotaoss_proto::PutTarget::Unit(ill.id()),
         })
         .expect_any_rejected();
     assert!(s.view(rad).has_item(ItemId::AEGIS));
@@ -639,13 +639,13 @@ fn physical_inventory_an_illusion_cannot_turn_copied_inventory_into_ground_items
     s.unit(ill)
         .try_order(Order::Put {
             slot: boots_slot,
-            target: Target::Pos(ill_pos + Vec2::from_ints(40, 0)),
+            target: dotaoss_proto::PutTarget::Pos(ill_pos + Vec2::from_ints(40, 0)),
         })
         .expect_any_rejected();
     s.unit(ill)
         .try_order(Order::Swap {
             from: boots_slot,
-            to: ItemSlot(9),
+            to: ItemSlot::of::<9>(),
         })
         .expect_any_rejected();
     s.unit(ill)
@@ -667,7 +667,7 @@ fn physical_inventory_an_illusion_cannot_receive_a_real_item_or_charge() {
     s.hero(rad)
         .try_order(Order::Put {
             slot: boots_slot,
-            target: Target::Unit(ill.id()),
+            target: dotaoss_proto::PutTarget::Unit(ill.id()),
         })
         .expect_any_rejected();
     assert!(s.view(rad).has_item(ItemId::BOOTS));
@@ -675,7 +675,7 @@ fn physical_inventory_an_illusion_cannot_receive_a_real_item_or_charge() {
     s.hero(rad)
         .try_order(Order::Put {
             slot: boots_slot,
-            target: Target::Pos(ARENA_WEST + Vec2::from_ints(50, 0)),
+            target: dotaoss_proto::PutTarget::Pos(ARENA_WEST + Vec2::from_ints(50, 0)),
         })
         .expect_accepted();
     s.wait_until(2.s(), "Boots on ground", |s| {
@@ -684,7 +684,7 @@ fn physical_inventory_an_illusion_cannot_receive_a_real_item_or_charge() {
     let ground_boots = s.loot_id(rad, ItemId::BOOTS).unwrap();
     s.unit(ill)
         .try_order(Order::Take {
-            target: Target::Unit(ground_boots),
+            target: dotaoss_proto::TakeTarget(ground_boots),
         })
         .expect_any_rejected();
     assert!(s.loot_id(rad, ItemId::BOOTS).is_some());
@@ -743,7 +743,6 @@ fn roshan_scepter_auto_consumes_on_full_bag_and_stays_dropped_when_blessed() {
     use dotaoss_proto::HeroId;
     use dotaoss_proto::ItemId;
     use dotaoss_proto::Order;
-    use dotaoss_proto::Target;
     use dotaoss_testkit::ARENA_WEST;
     use dotaoss_testkit::DurationExt;
     use dotaoss_testkit::Seat;
@@ -776,7 +775,7 @@ fn roshan_scepter_auto_consumes_on_full_bag_and_stays_dropped_when_blessed() {
     let loot2 = drop_and_find(&mut s);
     s.hero(r)
         .try_order(Order::Take {
-            target: Target::Unit(loot2),
+            target: dotaoss_proto::TakeTarget(loot2),
         })
         .allow_rejected();
     s.advance(500.ms());

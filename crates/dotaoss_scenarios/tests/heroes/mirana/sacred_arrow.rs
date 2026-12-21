@@ -160,7 +160,7 @@ fn mirana_sacred_arrow_creep_instakill_and_fatal_bonds_zero_overkill() {
 fn mirana_sacred_arrow_scepter_starstorm_and_l25r_triple_arrows() {
     // Scepter: primary arrow releases Starstorm (100% R4 = 300 -> ~218) on enemies within 500u along path,
     // AND releases 75% Starstorm (225 -> ~164) on the impact victim!
-    // L25R TalentSlot(7): fires +2 extra arrows at ±25°!
+    // L25R TalentSlot::of::<7>(): fires +2 extra arrows at ±25°!
     // Place passerby north of flight path at (450, 350) (within 500u scepter_radius, outside 115u arrow width),
     // center target at (900, 0), and +25° side target at (700, 326) (tan(25°)*700 = 326)!
     let (mut s, [mirana, center, flanker]) = TestServer::arena([
@@ -203,14 +203,14 @@ fn mirana_sacred_arrow_scepter_starstorm_and_l25r_triple_arrows() {
             376..=388,
         ));
 
-    // 2. Learn L25R TalentSlot(7) (+2 arrows at ±25°): place flanker at (550, 256) (tan(25°)*550 = 256) -> side arrow hits & stuns!
+    // 2. Learn L25R TalentSlot::of::<7>() (+2 arrows at ±25°): place flanker at (550, 256) (tan(25°)*550 = 256) -> side arrow hits & stuns!
     s.hero(center).dispel(true, false).set_pools(100, 100);
     s.hero(flanker)
         .at(offset(ARENA_WEST, 550, 256))
         .hold()
         .set_pools(100, 100);
     s.hero(mirana)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.advance(100.ms());
 

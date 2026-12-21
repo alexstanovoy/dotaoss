@@ -107,14 +107,14 @@ fn sand_king_caustic_finale_innate_level_is_1() {
 fn caustic_finale_explosion_scaling_radius_l10l_gleipnir_dispel_and_break() {
     // Caustic Finale (Innate, Dota 7.42a build 7029):
     // Applied on hero attacks (4.5s duration, basic-dispellable, respects Break).
-    // On victim death: explodes in 400u (+100 L10L TalentSlot(0) -> 500u, +60 Gleipnir -> 560u)
+    // On victim death: explodes in 400u (+100 L10L TalentSlot::of::<0>() -> 500u, +60 Gleipnir -> 560u)
     // for Magical dmg = (17 + 3*lvl) + (2.5 + 0.5*lvl)% of victim max HP!
     // L10 SK: flat = 17 + 30 = 47, pct = 2.5 + 5.0 = 7.5%!
     // Target L1 Sven (640 max HP): 47 + 48 = 95 raw -> vs L1 Pudge (27% MR): 95 * 0.73 = 69.35 -> 69..70!
     let (mut s, [sk, sven, pudge]) = TestServer::arena([
         Seat::rad(HeroId::SAND_KING)
             .level(10)
-            .talent(TalentSlot(0)) // L10L +100 Caustic radius -> 500u
+            .talent(TalentSlot::of::<0>()) // L10L +100 Caustic radius -> 500u
             .item("item_dagon_5"),
         Seat::dire(HeroId::SVEN).east(130),
         Seat::dire(HeroId::PUDGE).east(600).item(ItemId::HEART), // 470u from Sven (>400 bare, <500 L10L)!

@@ -31,17 +31,17 @@ fn wisp_crowded_ability_draft_keeps_sub_abilities_castable_and_resets() {
         .facing_each_other()
         .ability_draft(vec![
             DraftedKit::from_picks(
-                SlotId(0),
+                SlotId::of::<0>(),
                 [Ab::WISP_TETHER, Ab::WISP_SPIRITS, Ab::RAZE_NEAR],
                 Ab::FALSE_PROMISE,
             ),
             DraftedKit::from_picks(
-                SlotId(1),
+                SlotId::of::<1>(),
                 [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
                 Ab::DISMEMBER,
             ),
             DraftedKit::from_picks(
-                SlotId(2),
+                SlotId::of::<2>(),
                 [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY],
                 Ab::GODS_STRENGTH,
             ),
@@ -85,12 +85,12 @@ fn wisp_mutual_tether_with_tempest_double_does_not_loop() {
         .facing_each_other()
         .ability_draft(vec![
             DraftedKit::from_picks(
-                SlotId(0),
+                SlotId::of::<0>(),
                 [Ab::WISP_TETHER, Ab::FIREBLAST, Ab::FADE_BOLT],
                 Ab::TEMPEST_DOUBLE,
             ),
             DraftedKit::from_picks(
-                SlotId(1),
+                SlotId::of::<1>(),
                 [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
                 Ab::DISMEMBER,
             ),
@@ -99,7 +99,7 @@ fn wisp_mutual_tether_with_tempest_double_does_not_loop() {
             me().at(ARENA_WEST)
                 .level(30)
                 .skills(&[(Ab::WISP_TETHER, 1), (Ab::TEMPEST_DOUBLE, 1)])
-                .talent(TalentSlot(6)),
+                .talent(TalentSlot::of::<6>()),
             pudge_at(250).level(30).passive(),
         ])
         .build();

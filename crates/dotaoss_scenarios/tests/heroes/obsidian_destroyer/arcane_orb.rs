@@ -9,7 +9,7 @@ use super::{od_passive_vs_axe, use_bkb};
 fn od_arcane_orb_all_ranks_cd_mana_spend_pure_dmg_bkb_l25r_and_magic_stick() {
     // Arcane Orb R1..R4:
     // cd: 4.5 / 3.0 / 1.5 / 0.0s, mana_cost_percentage: 20% current mana,
-    // mana_pool_damage_pct: 9 / 10 / 11 / 12% (+1.5% L25R TalentSlot(7) -> 13.5%) of remaining mana as Pure!
+    // mana_pool_damage_pct: 9 / 10 / 11 / 12% (+1.5% L25R TalentSlot::of::<7>() -> 13.5%) of remaining mana as Pure!
     // Does NOT charge enemy Magic Stick; blocked by BKB (non-piercing Pure)!
     // Break OD with Silver Edge during exact mana/dmg checks so Essence Flux (30%) cannot randomly proc!
     let (mut s, [od, foe]) = TestServer::arena([
@@ -78,8 +78,10 @@ fn od_arcane_orb_all_ranks_cd_mana_spend_pure_dmg_bkb_l25r_and_magic_stick() {
         .charges
         .assert_eq(0);
 
-    // L25R TalentSlot(7): +1.5% (12% -> 13.5% of 1308 = ~176 Pure)!
-    s.hero(od).talent(TalentSlot(7)).refresh_hero(true, true);
+    // L25R TalentSlot::of::<7>(): +1.5% (12% -> 13.5% of 1308 = ~176 Pure)!
+    s.hero(od)
+        .talent(TalentSlot::of::<7>())
+        .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(foe).use_item(ItemId::SILVER_EDGE).until_cast();

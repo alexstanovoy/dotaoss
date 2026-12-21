@@ -47,12 +47,12 @@
 use core::marker::PhantomData;
 
 use dotaoss_proto::{
-    EntityId, Line, MatchStats, OutgoingOrder, ReplayRecord, ServerMsg, Team, Tick, TickMode,
-    WorldView,
+    EntityId, Line, MatchStats, OutgoingOrder, RecordedOrder, ReplayRecord, ServerMsg, SlotOrder,
+    Team, Tick, TickMode, WorldView,
 };
 use dotaoss_replay::meta::{Meta, Recorder};
 use dotaoss_world::local::{LocalError, LocalMatch, LocalMessage, LocalSharedStep, wire_streams};
-use dotaoss_world::{Command, Event, MatchConfig};
+use dotaoss_world::{Event, MatchConfig};
 
 use crate::GymError;
 use crate::spec::{MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT, MatchSpec};
@@ -276,10 +276,11 @@ impl<A: Access> Game<A> {
         for (index, setup) in spec.setup.iter().enumerate() {
             given[setup.seat].push(OutgoingOrder {
                 seq: SETUP_SEQ + index as u32,
-                unit: None,
-                order: dotaoss_proto::Order::cheat(setup.cheat),
+                order: RecordedOrder::Cheat {
+                    unit: None,
+                    cheat: Box::new(setup.cheat),
+                },
                 seen,
-                queue: dotaoss_proto::QueueMode::Now,
             });
         }
         let empty: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seats];
@@ -561,13 +562,18 @@ impl Game<Privileged> {
     }
 
     /// Like [`Self::advance_batches`], with the world events and orders released each tick.
-    /// Ability-slot orders in the released [`Command`] slice use HUD/view slot numbering matching
+    /// Ability-slot orders in the released [`SlotOrder`] slice use HUD/view slot numbering matching
     /// the projected bar on the preceding tick (`tick - 1`), not internal ability-book indices.
     pub fn advance_with_facts<E: From<GymError>>(
         &mut self,
         orders: &[&[OutgoingOrder]],
         ticks: u32,
-        mut each_tick: impl FnMut(Vec<Vec<ServerMsg>>, Truth<'_>, &[Event], &[Command]) -> Result<(), E>,
+        mut each_tick: impl FnMut(
+            Vec<Vec<ServerMsg>>,
+            Truth<'_>,
+            &[Event],
+            &[SlotOrder],
+        ) -> Result<(), E>,
     ) -> Result<Advance, E> {
         self.advance_ticks(orders, &[], ticks, |step, local| {
             let streams = on_the_wire(local, step.streams);
@@ -576,7 +582,7 @@ impl Game<Privileged> {
     }
 
     /// Like [`Self::advance_with_facts`], with each tick's streams as [`Self::step_shared`] tells
-    /// them, and each seat's lines on the first tick. Released [`Command`] ability-slot orders
+    /// them, and each seat's lines on the first tick. Released [`SlotOrder`] ability-slot orders
     /// carry HUD/view slot numbering matching tick `tick - 1`. The streams are lent: what `each_tick`
     /// leaves in them goes back to the match to be reused, so clone a message (a snapshot's is
     /// one reference count) or take it out to keep it.
@@ -589,7 +595,7 @@ impl Game<Privileged> {
             &mut [Vec<LocalMessage>],
             Truth<'_>,
             &[Event],
-            &[Command],
+            &[SlotOrder],
         ) -> Result<(), E>,
     ) -> Result<Advance, E> {
         self.advance_ticks(orders, lines, ticks, |mut step, local| {
@@ -902,7 +908,7 @@ mod tests {
     ) -> MatchSpec {
         let picks = (0..10)
             .map(|slot| dotaoss_proto::Pick {
-                slot: dotaoss_proto::SlotId(slot),
+                slot: dotaoss_proto::SlotId::new(slot).expect("slot"),
                 team: if slot < 5 { Team::Radiant } else { Team::Dire },
                 hero: dotaoss_proto::HeroId(u16::from(slot)),
             })
@@ -1076,12 +1082,12 @@ mod tests {
     fn a_seats_handles_name_the_entities_the_truth_gives_them() {
         let picks = vec![
             dotaoss_proto::Pick {
-                slot: dotaoss_proto::SlotId(0),
+                slot: dotaoss_proto::SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: dotaoss_proto::HeroId::SHADOW_FIEND,
             },
             dotaoss_proto::Pick {
-                slot: dotaoss_proto::SlotId(1),
+                slot: dotaoss_proto::SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: dotaoss_proto::HeroId::PUDGE,
             },
@@ -1118,12 +1124,12 @@ mod tests {
     fn a_stream_out_of_its_contract_is_refused() {
         let picks = vec![
             dotaoss_proto::Pick {
-                slot: dotaoss_proto::SlotId(0),
+                slot: dotaoss_proto::SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: dotaoss_proto::HeroId::SHADOW_FIEND,
             },
             dotaoss_proto::Pick {
-                slot: dotaoss_proto::SlotId(1),
+                slot: dotaoss_proto::SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: dotaoss_proto::HeroId::PUDGE,
             },

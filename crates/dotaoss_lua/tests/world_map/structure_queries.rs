@@ -1,11 +1,11 @@
 use crate::support;
 
 use dotaoss_lua::{GcStress, ScriptKind};
-use dotaoss_proto::{HeroId, Order, ServerMsg, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, ServerMsg, SlotId, Team, Vec2};
 
 fn destination(order: Order) -> Vec2 {
     let Order::Move {
-        target: Target::Pos(position),
+        target: dotaoss_proto::NavTarget::Pos(position),
     } = order
     else {
         panic!("query-derived move expected")
@@ -18,7 +18,7 @@ fn structure_queries_return_received_barracks_and_ancients_from_both_sides() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut teams = Vec::new();
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         lua.add_script(slot, ScriptKind::Takeover,"structure_queries",br#"
@@ -74,7 +74,7 @@ fn structure_queries_return_received_barracks_and_ancients_from_both_sides() {
                 assert!(orders.is_empty(), "withheld structures return no target");
             } else {
                 assert_eq!(orders.len(), 1, "one query-derived movement per callback");
-                let at = destination(orders[0].order.clone());
+                let at = destination(*orders[0].unit_order().expect("unit order"));
                 match query {
                     0..=5 => observed[index][phase].push(at),
                     6 => assert_eq!(at, sessions[index].map().ancients[index].unwrap()),

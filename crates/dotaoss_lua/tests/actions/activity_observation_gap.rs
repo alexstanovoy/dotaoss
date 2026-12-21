@@ -115,7 +115,7 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<BotSession>) {
     let place_ward = support::issue(
         &mut sessions[observer],
         IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::Pos(actual_actor_pos),
         }),
     );
@@ -145,23 +145,23 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<BotSession>) {
     );
     let retreat = support::issue(
         &mut sessions[observer],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: observer_home })),
+        IssuedOrder::cheat(Cheat::Teleport { at: observer_home }),
     );
     let stop = support::issue(
         &mut sessions[observer],
         IssuedOrder::hero(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         }),
     );
     let fog_on = support::issue(
         &mut sessions[observer],
-        IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: false })),
+        IssuedOrder::cheat(Cheat::AllVision { on: false }),
     );
     let return_actor = support::issue(
         &mut sessions[actor],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: actual_actor_pos,
-        })),
+        }),
     );
     let mut commands = [Vec::new(), Vec::new()];
     commands[observer].extend([retreat, stop, fog_on]);
@@ -170,7 +170,7 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<BotSession>) {
     let attack = support::issue(
         &mut sessions[actor],
         IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(neutral_id),
+            target: dotaoss_proto::AttackTarget::Unit(neutral_id),
         }),
     );
     let mut commands = [Vec::new(), Vec::new()];
@@ -200,7 +200,7 @@ fn hidden_attack(observer: usize) -> (LocalMatch, Vec<BotSession>) {
 
 fn reader(observer: usize) -> LuaTeam {
     let actor = 1 - observer;
-    let slot = SlotId(observer as u8);
+    let slot = SlotId::new(observer as u8).expect("slot");
     let mut reader = crate::support::default_team(team(observer), slot, HeroId::SHADOW_FIEND);
     reader.set_gc_stress(GcStress::Full);
     let mut modules = ModuleBank::new(Limits::DEFAULT);
@@ -358,9 +358,9 @@ fn both_animation_getters_observe_a_hidden_target_windup_and_return_sentinels_af
         }
         let return_order = support::issue(
             &mut sessions[actor],
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+            IssuedOrder::cheat(Cheat::Teleport {
                 at: observed_position,
-            })),
+            }),
         );
         let mut commands = [Vec::new(), Vec::new()];
         commands[actor].push(return_order);

@@ -170,14 +170,14 @@ fn unstable_concoction_partial_brew_snapshots_on_throw_not_flight() {
 
 #[test]
 fn unstable_concoction_l20l_max_damage_l10l_radius_and_heroes_only_splash() {
-    // R4 + L20L TalentSlot(4) (+400 max dmg -> 760 raw * 0.8475 = 644 dmg on L1 Sven).
-    // Bare radius = 250 (+24 hull -> misses bystander at 320u); L10L TalentSlot(0) (+150 -> 400) hits 320u!
+    // R4 + L20L TalentSlot::of::<4>() (+400 max dmg -> 760 raw * 0.8475 = 644 dmg on L1 Sven).
+    // Bare radius = 250 (+24 hull -> misses bystander at 320u); L10L TalentSlot::of::<0>() (+150 -> 400) hits 320u!
     // Splash affects enemy heroes only (lane creep at 120u is NOT stunned!).
     let (mut s, [alch, primary, bystander]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
             .level(20)
             .skills(&[(Ab::UNSTABLE_CONCOCTION, 4)])
-            .talent(TalentSlot(4)),
+            .talent(TalentSlot::of::<4>()),
         Seat::dire(HeroId::SVEN)
             .level(1)
             .east(300)
@@ -211,7 +211,9 @@ fn unstable_concoction_l20l_max_damage_l10l_radius_and_heroes_only_splash() {
 
     // Learn L10L (+150 radius -> 400u): now bystander at 320u IS hit and stunned!
     s.wait_status_end(primary, StatusFlags::STUNNED);
-    s.hero(alch).talent(TalentSlot(0)).refresh_hero(true, true);
+    s.hero(alch)
+        .talent(TalentSlot::of::<0>())
+        .refresh_hero(true, true);
     s.hero(alch)
         .cast(Ab::UNSTABLE_CONCOCTION)
         .until_effect(alch, Ef::UNSTABLE_CONCOCTION_BREW);
@@ -513,7 +515,7 @@ fn corrosive_weaponry_base_damage_only_l10r_fresh_hit_and_expiry() {
     s.observe(foe).attack_damage.assert_eq(462);
 
     // Learn L10R (+1% -> 5%/stack) and apply a fresh attack (2 stacks = 10% slow -> 325 * 0.90 = 292.5).
-    s.hero(alch).talent(TalentSlot(1));
+    s.hero(alch).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.hero(alch).attack(foe).until_hit_on(foe);
     s.hero(alch).stop();
@@ -705,7 +707,7 @@ fn unstable_concoction_throw_l10l_radius_uses_throw_kv() {
         Seat::rad(HeroId::ALCHEMIST)
             .level(20)
             .skills(&[(Ab::UNSTABLE_CONCOCTION, 4)])
-            .talent(TalentSlot(0)),
+            .talent(TalentSlot::of::<0>()),
         Seat::dire(HeroId::SVEN)
             .level(1)
             .east(500)

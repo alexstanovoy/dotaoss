@@ -191,7 +191,8 @@ fn aghanims_shard_roshan_can_be_backpacked_and_dropped() {
     .passive()
     .build();
 
-    s.hero(sniper).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(sniper)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(100.ms());
     s.observe(sniper)
         .item("item_aghanims_shard_roshan")

@@ -308,7 +308,7 @@ fn spirits_scepter_backpack_probe() {
     // Let 4 passive spirits spawn over 4.5s, then backpack Scepter, then move Pudge to 425u!
     s.advance(4.5.s());
     s.hero(io)
-        .move_item_to("item_ultimate_scepter", ItemSlot(6));
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(200.ms());
     s.hero(pudge).at(arena_east(425)).hold();
     let m_bp = s.checkpoint();

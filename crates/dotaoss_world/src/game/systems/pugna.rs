@@ -5,8 +5,7 @@ use dotaoss_core::heroes::pugna::NETHER_WARD_UNIT;
 use dotaoss_core::heroes::pugna::data::PUGNA_LIFE_DRAIN;
 use dotaoss_core::{GoldRange, ModFlags, ModifierKind, kind_def, rules};
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, Inflictor, ItemSlot, Target, Team,
-    UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemSlot, Target, Team, UnitKind, Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
@@ -141,7 +140,7 @@ impl World {
     pub(crate) fn cast_during_oblivion_drain(
         &mut self,
         unit: Entity,
-        slot: AbilitySlot,
+        slot: crate::game::BookSlot,
         target: Target,
         events: &mut Vec<Event>,
     ) -> bool {
@@ -168,7 +167,7 @@ impl World {
         {
             return false;
         }
-        let went = self.use_item(unit, usize::from(slot.0), target, events);
+        let went = self.use_item(unit, usize::from(slot.index()), target, events);
         events.append(&mut self.events);
         went
     }

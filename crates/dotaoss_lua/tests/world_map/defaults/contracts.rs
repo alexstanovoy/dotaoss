@@ -28,14 +28,17 @@ fn takeover_and_mode_plus_native_defaults_enforce_the_same_64_order_cap() {
         if immediate == 63 {
             assert!(turn.failures.is_empty(), "{:?}", turn.failures);
             assert_eq!(turn.bots[0].orders.len(), 64);
-            assert!(matches!(turn.bots[0].orders[63].order, Order::Move { .. }));
+            assert!(matches!(
+                turn.bots[0].orders[63].unit_order().cloned(),
+                Some(Order::Move { .. })
+            ));
         } else {
             assert_order_limit(&turn);
             assert!(
                 turn.bots[0]
                     .orders
                     .iter()
-                    .all(|issued| matches!(issued.order, Order::Swap { .. }))
+                    .all(|issued| matches!(issued.unit_order().cloned(), Some(Order::Swap { .. })))
             );
         }
     }
@@ -47,16 +50,19 @@ fn takeover_and_mode_plus_native_defaults_enforce_the_same_64_order_cap() {
         let turn=team(&[("mode_laning_generic",&source),("bot_nevermore","function MinionThink(unit) local b=GetBot();b:Action_MoveDirectly(b:GetLocation()+Vector(128,0,0)) end")]).think(&sessions[0]).expect("mode");
         assert_eq!(turn.bots[0].orders.len(), 64);
         assert!(matches!(
-            turn.bots[0].orders[immediate].order,
-            Order::Learn { .. }
+            turn.bots[0].orders[immediate].unit_order().cloned(),
+            Some(Order::Learn { .. })
         ));
         assert!(matches!(
-            turn.bots[0].orders[immediate + 1].order,
-            Order::Buy { .. }
+            turn.bots[0].orders[immediate + 1].unit_order().cloned(),
+            Some(Order::Buy { .. })
         ));
         if immediate == 61 {
             assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-            assert!(matches!(turn.bots[0].orders[63].order, Order::Move { .. }));
+            assert!(matches!(
+                turn.bots[0].orders[63].unit_order().cloned(),
+                Some(Order::Move { .. })
+            ));
         } else {
             assert_order_limit(&turn);
         }
@@ -87,8 +93,14 @@ fn mode_desires_reject_boundary_values_and_accept_signed_zero() {
             2,
             "the failed mode callback does not suppress native auxiliary hooks"
         );
-        assert!(matches!(turn.bots[0].orders[0].order, Order::Learn { .. }));
-        assert!(matches!(turn.bots[0].orders[1].order, Order::Buy { .. }));
+        assert!(matches!(
+            turn.bots[0].orders[0].unit_order().cloned(),
+            Some(Order::Learn { .. })
+        ));
+        assert!(matches!(
+            turn.bots[0].orders[1].unit_order().cloned(),
+            Some(Order::Buy { .. })
+        ));
         assert!(
             matches!(&turn.failures[0].error,luagee::Error::Runtime{message,..} if message.contains("finite number between zero and one")),
             "{:?}",
@@ -118,7 +130,7 @@ fn native_purchase_survives_method_metatable_and_coroutine_tampering() {
         let purchases: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .filter(|order| matches!(order.order, Order::Buy { .. }))
+            .filter(|order| matches!(order.unit_order().cloned(), Some(Order::Buy { .. })))
             .collect();
         assert_eq!(
             purchases,
@@ -138,7 +150,7 @@ fn separate_teams_do_not_share_globals_or_standard_library_tables() {
     )]);
     let mut right = team_for(
         Team::Dire,
-        SlotId(1),
+        SlotId::of::<1>(),
         &[(
             "bot_nevermore",
             "function Think() assert(shared_marker==nil) assert(string.shared_marker==nil) GetBot():Action_MoveToLocation(Vector(1,0,0)) end",
@@ -174,7 +186,7 @@ fn remembered_enemy_heroes_and_neutrals_never_receive_native_attack_orders() {
         enemy.team = Team::Dire;
         support::redact_enemy_unit(&mut enemy);
         enemy.owner = if kind == UnitKind::Hero {
-            Some(SlotId(1))
+            Some(SlotId::of::<1>())
         } else {
             None
         };
@@ -197,7 +209,7 @@ fn remembered_enemy_heroes_and_neutrals_never_receive_native_attack_orders() {
         assert!(visible.failures.is_empty(), "{:?}", visible.failures);
         assert!(
             visible.bots[0].orders.iter().any(
-                |order| matches!(order.order,Order::Attack{target:Target::Unit(id)} if id==target)
+                |order| matches!(order.unit_order().cloned(), Some(Order::Attack{target:dotaoss_proto::AttackTarget::Unit(id)}) if id==target)
             ),
             "positive control {kind:?}"
         );
@@ -214,7 +226,7 @@ fn remembered_enemy_heroes_and_neutrals_never_receive_native_attack_orders() {
         assert!(hidden.failures.is_empty(), "{:?}", hidden.failures);
         assert!(
             !hidden.bots[0].orders.iter().any(
-                |order| matches!(order.order,Order::Attack{target:Target::Unit(id)} if id==target)
+                |order| matches!(order.unit_order().cloned(), Some(Order::Attack{target:dotaoss_proto::AttackTarget::Unit(id)}) if id==target)
             ),
             "remembered {kind:?} must be filtered"
         );
@@ -239,10 +251,13 @@ fn native_retreat_health_products_do_not_wrap_at_large_observed_values() {
         let turn = team(&[]).think(&session).expect("turn");
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
         assert_eq!(
-            turn.bots[0].orders.iter().any(|order| order.order
-                == Order::Move {
-                    target: Target::Pos(dotaoss_core::fountain_pos(session.map(), Team::Radiant))
-                }),
+            turn.bots[0].orders.iter().any(|order| order.unit_order()
+                == Some(&Order::Move {
+                    target: dotaoss_proto::NavTarget::Pos(dotaoss_core::fountain_pos(
+                        session.map(),
+                        Team::Radiant
+                    ))
+                })),
             expected_retreat
         );
     }
@@ -292,7 +307,7 @@ fn native_once_waits_without_respamming_then_recovers_a_rejected_or_dropped_atta
             let attack = first.bots[0]
                 .orders
                 .iter()
-                .find(|order| matches!(order.order, Order::Attack { target: Target::Unit(id) } if id == target))
+                .find(|order| matches!(order.unit_order().cloned(), Some(Order::Attack { target: dotaoss_proto::AttackTarget::Unit(id) }) if id == target))
                 .cloned()
                 .expect("native once");
             if rejected {

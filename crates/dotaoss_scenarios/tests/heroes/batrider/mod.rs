@@ -192,9 +192,11 @@ fn smoldering_resin_timeline_damage_and_l10l_extra_tick() {
         .by_ability(Ab::SMOLDERING_RESIN)
         .assert_eq(0);
 
-    // L10L TalentSlot(0) (`special_bonus_unique_batrider_smoldering_resin_ticks`, +1 tick -> 3 ticks).
+    // L10L TalentSlot::of::<0>() (`special_bonus_unique_batrider_smoldering_resin_ticks`, +1 tick -> 3 ticks).
     let (mut s2, [bat2, axe2]) = bat_vs_axe(10, &[], 250);
-    s2.hero(bat2).talent(TalentSlot(0)).item("item_relic");
+    s2.hero(bat2)
+        .talent(TalentSlot::of::<0>())
+        .item("item_relic");
     s2.hero(axe2).item(ItemId::HEART);
     s2.advance(100.ms());
 

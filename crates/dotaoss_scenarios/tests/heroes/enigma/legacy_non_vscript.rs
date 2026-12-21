@@ -28,7 +28,9 @@ fn enigma_duel(
 fn enigma_demonic_conversion_summons_split_cap_talents_and_reset() {
     let (mut s, [enigma, foe]) =
         enigma_duel(25, &[(Ab::DEMONIC_CONVERSION, 4)], HeroId::PUDGE, 350);
-    s.hero(enigma).talent(TalentSlot(1)).talent(TalentSlot(4));
+    s.hero(enigma)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<4>());
     s.hero(foe).level(25);
 
     s.hero(enigma)
@@ -53,7 +55,7 @@ fn enigma_demonic_conversion_summons_split_cap_talents_and_reset() {
         s.summons_of(enigma).len() == 4
     });
 
-    s.hero(enigma).talent(TalentSlot(6));
+    s.hero(enigma).talent(TalentSlot::of::<6>());
     for _ in 0..4 {
         s.hero(enigma)
             .refresh()

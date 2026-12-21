@@ -64,7 +64,7 @@ fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
     let statics = MatchStatic::new(&info).expect("valid statics");
     let mut seat = ClientSession::seat(
         statics,
-        SlotId(0),
+        SlotId::of::<0>(),
         Some(HeroId::PUDGE),
         SessionOptions::default(),
     )
@@ -101,7 +101,9 @@ fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
 }
 
 fn tick_records(tick: u32) -> Vec<ReplayRecord> {
-    use dotaoss_proto::{EventKind, Order, SlotId, SlotOrder, Target, Team};
+    use dotaoss_proto::{
+        EventKind, NavTarget, Order, QueueMode, RecordedOrder, SlotId, SlotOrder, Team,
+    };
 
     vec![
         ReplayRecord::Msg(ServerMsg::Spectate(Box::new(FullRecord::new(
@@ -119,12 +121,14 @@ fn tick_records(tick: u32) -> Vec<ReplayRecord> {
         ReplayRecord::Orders {
             tick: Tick::new(tick),
             orders: vec![SlotOrder {
-                slot: SlotId(0),
-                unit: None,
-                order: Order::Move {
-                    target: Target::None,
+                slot: SlotId::of::<0>(),
+                order: RecordedOrder::Unit {
+                    unit: None,
+                    order: Order::Move {
+                        target: NavTarget::None,
+                    },
+                    queue: QueueMode::Now,
                 },
-                queue: dotaoss_proto::QueueMode::Now,
             }],
         },
     ]

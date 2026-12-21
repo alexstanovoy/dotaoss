@@ -1,7 +1,7 @@
 //! World geometry, visibility, clock, catalogue, match metadata, glyph, camps, and ground loot.
 
 use dotaoss_core::{CampKind, StorageClass};
-use dotaoss_proto::{Order, Vec2};
+use dotaoss_proto::Vec2;
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
@@ -562,7 +562,7 @@ fn glyph_cooldown(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usiz
 fn activate_glyph(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
     let id = context.receiver(vm, args)?;
-    context.issue_hero(vm, id, Order::Glyph)?;
+    context.issue_seat(vm, id, dotaoss_proto::SeatOrder::Glyph)?;
     Ok(0)
 }
 

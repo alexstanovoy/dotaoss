@@ -11,7 +11,7 @@ use super::fx;
 fn wheel_of_wonder_rank_sweep_mana_cd_sideways_knockback_mesmerize_phased_aura_explosion_and_bkb() {
     // Ranks 1..3 (Dota 7.42a build 7029):
     // Mana = 150 / 225 / 300, CD = 90 / 80 / 70s, cast_point = 0.2s, min_range = 700,
-    // radius = 500 (+150 L25R TalentSlot(7) -> 650), aura DPS = 50 / 70 / 90 + -50% slow,
+    // radius = 500 (+150 L25R TalentSlot::of::<7>() -> 650), aura DPS = 50 / 70 / 90 + -50% slow,
     // mesmerize after 0.5s facing (silenced + muted + disarmed + phased, NOT stunned),
     // explosion = 275 / 425 / 575 Magical!
     // (Note: Ef::RINGMASTER_WHEEL_MESMERIZE maps to wrong modifier name in dotaoss_core vs live 7029,
@@ -92,12 +92,12 @@ fn wheel_of_wonder_rank_sweep_mana_cd_sideways_knockback_mesmerize_phased_aura_e
         Interval::data("Wheel knocks Sven sideways (+Y 100u)", fx(0)..=fx(2)),
     );
 
-    // BKB blocks Wheel slow & mesmerize, while L25R TalentSlot(7) (+150 radius -> 650u) reaches 580u away!
+    // BKB blocks Wheel slow & mesmerize, while L25R TalentSlot::of::<7>() (+150 radius -> 650u) reaches 580u away!
     let (mut s3, [rm3, p3, far_foe]) = TestServer::arena([
         Seat::rad(HeroId::RINGMASTER)
             .level(25)
             .learn(Ab::WHEEL_OF_WONDER, 3)
-            .talent(TalentSlot(7)), // L25R +150 Wheel radius -> 650u
+            .talent(TalentSlot::of::<7>()), // L25R +150 Wheel radius -> 650u
         Seat::dire(HeroId::PUDGE)
             .east(600)
             .facing(arena_east(900))

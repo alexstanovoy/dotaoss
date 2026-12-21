@@ -472,7 +472,7 @@ pub type TalentTree = [Talent; TalentSlot::COUNT as usize];
 /// [`rules::TALENT_SECOND_LEVELS`]. Invalid slots have an unreachable floor.
 #[inline]
 pub fn talent_floor(slot: TalentSlot, learned: Talents) -> u8 {
-    if slot.0 >= TalentSlot::COUNT {
+    if slot.index() >= TalentSlot::COUNT {
         return u8::MAX;
     }
     let tier = usize::from(slot.tier());
@@ -625,7 +625,7 @@ pub fn has_talent_key_in(
 ) -> bool {
     keys.iter()
         .enumerate()
-        .any(|(at, held)| *held == key && learned.has(TalentSlot(at as u8)))
+        .any(|(at, held)| *held == key && TalentSlot::new(at as u8).is_some_and(|s| learned.has(s)))
 }
 
 /// Whether `hero` with `learned` talents has learned the talent whose Dota key is `key`,
@@ -638,17 +638,17 @@ pub fn has_talent_key_of(hero: HeroId, learned: Talents, key: &str) -> bool {
 /// Whether a hero with a tree has learned the talent whose Dota key is `key`.
 #[inline]
 pub fn has_talent_key(tree: &TalentTree, learned: Talents, key: &str) -> bool {
-    tree.iter()
-        .enumerate()
-        .any(|(at, held)| held.key() == key && learned.has(TalentSlot(at as u8)))
+    tree.iter().enumerate().any(|(at, held)| {
+        held.key() == key && TalentSlot::new(at as u8).is_some_and(|s| learned.has(s))
+    })
 }
 
 /// Whether a hero with a tree has learned a talent.
 #[inline]
 pub fn has_talent(tree: &TalentTree, learned: Talents, talent: Talent) -> bool {
-    tree.iter()
-        .enumerate()
-        .any(|(at, held)| *held == talent && learned.has(TalentSlot(at as u8)))
+    tree.iter().enumerate().any(|(at, held)| {
+        *held == talent && TalentSlot::new(at as u8).is_some_and(|s| learned.has(s))
+    })
 }
 
 #[cfg(test)]
@@ -763,9 +763,9 @@ mod tests {
         let cm_keys = hero_talent_keys(HeroId::CRYSTAL_MAIDEN).expect("CM talent keys");
         assert_eq!(cm_keys[0], "special_bonus_intelligence_12");
         let learned = Talents::default()
-            .with(TalentSlot(0))
+            .with(TalentSlot::of::<0>())
             .expect("valid talent slot")
-            .with(TalentSlot(6))
+            .with(TalentSlot::of::<6>())
             .expect("valid talent slot");
         assert!(has_talent_key_of(
             HeroId::CRYSTAL_MAIDEN,

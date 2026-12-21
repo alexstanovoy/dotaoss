@@ -119,7 +119,7 @@ fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
     let place = support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::Pos(ward_pos),
         }),
     );
@@ -145,7 +145,7 @@ fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
         .iter()
         .position(|a| a.id == AbilityId::DISMEMBER)
         .expect("dismember slot");
-    let slot = AbilitySlot(slot as u8);
+    let slot = AbilitySlot::new(slot as u8).expect("slot");
     let learn = crate::support::issue(&mut sessions[1], IssuedOrder::hero(Order::Learn { slot }));
     step(&mut local, &mut sessions, &[&[], &[learn]]);
     if resist != 0 {

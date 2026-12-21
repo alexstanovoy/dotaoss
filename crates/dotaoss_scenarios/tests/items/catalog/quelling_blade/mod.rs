@@ -131,7 +131,8 @@ fn quelling_blade_melee_and_ranged_creep_bonus_non_stacking_heroes_denies_and_ba
             41..=44,
         ));
     s.advance(5500.ms());
-    s.hero(techies).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(techies)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.5.s());
     s.hero(techies)
         .drop_item("item_quelling_blade", arena_east(520));

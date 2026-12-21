@@ -37,7 +37,9 @@ fn nullifier_implicit_recipe_secret_shop_lock_disassemble_and_sellback() {
     // 3. After 10s grace window: not disassemblable, 50% sellback (2175g).
     s.advance(11.s());
     s.hero(hero)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g1 = s.player(hero).gold();
     s.hero(hero).sell("item_nullifier");

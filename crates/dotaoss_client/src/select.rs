@@ -33,9 +33,9 @@ pub fn group(
         .iter()
         .enumerate()
         .filter(|(at, id)| !units[..*at].contains(id))
-        .map(|(_, &id)| IssuedOrder {
+        .map(|(_, &id)| IssuedOrder::Unit {
             unit: Some(id),
-            order: order.clone(),
+            order,
             queue,
         })
         .collect())
@@ -46,14 +46,18 @@ mod tests {
     use super::*;
     use crate::session::tests::{test_match_info, unit_row, view_at};
     use crate::{MatchStatic, SessionOptions};
-    use dotaoss_proto::{SlotId, Target, Team, UnitKind};
+    use dotaoss_proto::{AttackTarget, SlotId, Team, UnitKind};
 
     #[test]
     fn driven_uses_the_current_control_mask_and_observers_drive_nothing() {
         let statics = MatchStatic::new(&test_match_info()).unwrap();
-        let mut seat =
-            ClientSession::seat(statics.clone(), SlotId(0), None, SessionOptions::default())
-                .unwrap();
+        let mut seat = ClientSession::seat(
+            statics.clone(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .unwrap();
         let mut spectator = ClientSession::spectator(statics, SessionOptions::default());
         let hero = unit_row(1, UnitKind::Hero, 600);
         let courier = unit_row(2, UnitKind::Courier, 100);
@@ -84,14 +88,14 @@ mod tests {
         let a = EntityId::new(1, 2);
         let b = EntityId::new(1, 3);
         let order = Order::Attack {
-            target: Target::None,
+            target: AttackTarget::None,
         };
-        let issued = group(&[b, a, b], order.clone(), QueueMode::Append).unwrap();
+        let issued = group(&[b, a, b], order, QueueMode::Append).unwrap();
         assert_eq!(
             issued,
-            [b, a].map(|id| IssuedOrder {
+            [b, a].map(|id| IssuedOrder::Unit {
                 unit: Some(id),
-                order: order.clone(),
+                order,
                 queue: QueueMode::Append
             })
         );

@@ -34,7 +34,7 @@ fn void_spirit_intrinsic_edge_as_aether_remnant_shard_truesight_sny_and_reset() 
     let (mut s, [vs, foe]) = duel(
         me().level(15)
             .learn(Ab::AETHER_REMNANT, 4)
-            .talent(TalentSlot(2)),
+            .talent(TalentSlot::of::<2>()),
         pudge_at(400).item(Item::TOWN_PORTAL_SCROLL),
     );
     s.hero(vs).control(vs, ControlKind::Root, 15.s());
@@ -188,8 +188,8 @@ fn void_spirit_dissimilate_steering_pulse_origin_quill_spray_astral_unseen_and_a
     let (mut s, [vs, foe]) = arena_facing([
         me().level(25)
             .learn(Ab::DISSIMILATE, 4)
-            .talent(TalentSlot(5))
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<5>())
+            .talent(TalentSlot::of::<6>()),
         pudge_at(520),
     ]);
     s.disarm_all(&[vs, foe], 15.s());

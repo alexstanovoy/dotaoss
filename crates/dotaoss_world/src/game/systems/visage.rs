@@ -6,9 +6,7 @@ use dotaoss_core::heroes::visage::{
     VISAGE_CLOAK_STONE_FORM_V, VISAGE_FAMILIAR_UNITS, VISAGE_SUMMON_FAMILIARS_RECALL_DURATION,
 };
 use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
-use dotaoss_proto::{
-    AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -513,12 +511,10 @@ impl World {
                 {
                     return None;
                 }
-                Some((position.distance_squared(aim), unit, slot.0))
+                Some((position.distance_squared(aim), unit, slot))
             })
             .min();
-        nearest.is_some_and(|(_, unit, slot)| {
-            self.begin_ability(unit, AbilitySlot(slot), Target::None)
-        })
+        nearest.is_some_and(|(_, unit, slot)| self.begin_ability(unit, slot, Target::None))
     }
 
     pub(crate) fn familiar_stone_form_aim(&self, caster: Entity, target: Target) -> Option<Vec2> {
@@ -552,14 +548,14 @@ impl World {
             .unwrap_or(0)
     }
 
-    fn familiar_ability_slot(&self, unit: Entity, id: AbilityId) -> Option<AbilitySlot> {
+    fn familiar_ability_slot(&self, unit: Entity, id: AbilityId) -> Option<crate::game::BookSlot> {
         let index = self
             .abilities
             .get(unit)?
             .slots
             .iter()
             .position(|slot| slot.id == id)?;
-        Some(AbilitySlot(index as u8))
+        Some(crate::game::BookSlot::new(index as u8))
     }
 
     fn familiar_owner(&self, unit: Entity) -> Option<Entity> {

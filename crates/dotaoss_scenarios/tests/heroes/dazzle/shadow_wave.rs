@@ -12,7 +12,7 @@ use super::{dazzle_passive_vs_axe, dazzle_vs_axe, fx, use_bkb};
 #[test]
 fn dazzle_shadow_wave_all_ranks_mana_cd_heal_damage_and_l15l_talent() {
     // Shadow Wave R1..R4:
-    // mana: 90, cd: 10/9/8/7s, heal/damage: 85/105/125/145 (+45 L15L TalentSlot(2) -> 190).
+    // mana: 90, cd: 10/9/8/7s, heal/damage: 85/105/125/145 (+45 L15L TalentSlot::of::<2>() -> 190).
     // L15 Dazzle max_mana = 939; Weave = -2.5 armor on L1 Axe (3.0 -> 0.5 armor -> mult 1/1.03 = 0.97087).
     // Exact Physical damage after L15 Weave: 85->83, 105->102, 125->121..122, 145->141, 190->184..185.
     let (mut s, [dazzle, foe]) = dazzle_passive_vs_axe(15, &[], 120);
@@ -64,9 +64,9 @@ fn dazzle_shadow_wave_all_ranks_mana_cd_heal_damage_and_l15l_talent() {
             .assert_false();
     }
 
-    // L15L TalentSlot(2): +45 Shadow Wave heal/damage (145 -> 190).
+    // L15L TalentSlot::of::<2>(): +45 Shadow Wave heal/damage (145 -> 190).
     s.hero(dazzle)
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     s.set_hp(dazzle, 200);
     s.advance(100.ms());
@@ -84,7 +84,7 @@ fn dazzle_shadow_wave_all_ranks_mana_cd_heal_damage_and_l15l_talent() {
 
 #[test]
 fn dazzle_shadow_wave_cast_range_and_l10l_talent() {
-    // Bare cast_range = 800; L10L TalentSlot(0) adds +100 -> 900.
+    // Bare cast_range = 800; L10L TalentSlot::of::<0>() adds +100 -> 900.
     let (mut s, [dazzle, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DAZZLE)
             .level(10)
@@ -104,7 +104,7 @@ fn dazzle_shadow_wave_cast_range_and_l10l_talent() {
     s.hero(dazzle)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(dazzle).cast_on(Ab::SHADOW_WAVE, ally).until_cast();

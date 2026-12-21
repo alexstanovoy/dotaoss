@@ -92,7 +92,8 @@ fn bloodstone_auto_combine_stats_spell_lifesteal_active_backpack_and_pure_exclus
 
     // 3. Moving Bloodstone to backpack mid-Bloodpact: modifier remains present, and backpack suppresses
     // spell lifesteal (check 0% lifesteal while backpacked!) while CD ticks at 0.5x rate!
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(100.ms());
     s.observe(lina)
         .has_effect(Ef::BLOODSTONE_ACTIVE)

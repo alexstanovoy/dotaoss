@@ -57,7 +57,8 @@ fn tiara_of_selemene_mana_regen_stacking_kaya_amp_mute_break_backpack_and_drop()
 
     // Unbackpack (past 5s grace) -> muted for 6s (still 5.95/s during first 3s -> +17.85 from 50 = 67),
     // restored after 6.5s (+10.95/s -> +109 in 10s).
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.set_mana(lion, 50);
     s.advance(3.s());
     s.observe(lion).mana.assert_eq(68);

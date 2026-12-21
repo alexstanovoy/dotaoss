@@ -45,10 +45,12 @@ fn relic_bonus_damage_stacking_backpack_drop_and_hit() {
     s.observe(axe).attack_damage.assert_eq(169);
 
     // Backpack slot 0 -> slot 6: immediate loss (-55 -> 114); wait 5.5s, return slot 6 -> slot 0: 6s mute then 169.
-    s.hero(axe).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(axe)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(axe).attack_damage.assert_eq(114);
-    s.hero(axe).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(axe)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(axe).attack_damage.assert_eq(114);
     s.advance(3.2.s());

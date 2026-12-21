@@ -276,10 +276,10 @@ fn summon_raptor_ranks_spawn_interval_dive_damage_root_l20r_and_bkb() {
         (axe_l1_magic(190) * 2 - 2)..=(axe_l1_magic(190) * 2 + 2),
     ));
 
-    // L20R TalentSlot(5) adds +30 dive damage -> 220 raw Magical (160 per dive, 2 dives = 320).
+    // L20R TalentSlot::of::<5>() adds +30 dive damage -> 220 raw Magical (160 per dive, 2 dives = 320).
     s.hero(axe).at(arena_east(1500)).hold();
     s.advance(3.5.s());
-    s.hero(bm).talent(TalentSlot(5));
+    s.hero(bm).talent(TalentSlot::of::<5>());
     s.advance(100.ms());
     let m2 = s.checkpoint();
     s.hero(axe).at(arena_east(260)).hold();

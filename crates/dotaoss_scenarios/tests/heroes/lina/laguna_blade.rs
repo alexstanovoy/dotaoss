@@ -9,7 +9,7 @@ use super::{fx, lina_passive_vs_axe, lina_vs_axe, use_bkb};
 #[test]
 fn lina_laguna_blade_all_ranks_mana_cd_delay_l20r_and_shard_supercharged() {
     // Laguna Blade R1..R3:
-    // mana: 150/300/450, cd: 70/60/50 (-20s L20R TalentSlot(5) -> 30s), damage: 360/525/690 Magical,
+    // mana: 150/300/450, cd: 70/60/50 (-20s L20R TalentSlot::of::<5>() -> 30s), damage: 360/525/690 Magical,
     // delay: 0.25s. Shard: grants 5.0s Supercharged + immediately sets Fiery Soul to 12 stacks (trims to 7 on expiry!).
     // L20 Lina INT = 28 + 19*4 = 104 -> max_mana = 75 + 104*12 = 1323.
     // L1 Axe (18 INT -> 27.25% MR -> 0.7275): R1 262, R2 382, R3 502.
@@ -60,7 +60,7 @@ fn lina_laguna_blade_all_ranks_mana_cd_delay_l20r_and_shard_supercharged() {
 
     // L20R (-20s CD -> 30s) + Shard Supercharged (12 Fiery Soul stacks -> +30% MS: 290*1.30 = 377 -> trims to 7 stacks = 340.75 after 5s!):
     s.hero(lina)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .shard()
         .refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);

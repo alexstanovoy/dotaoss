@@ -9,8 +9,8 @@ use super::local::mid_config;
 use super::support::run;
 use crate::game::{Command, Entity, Event, World};
 
-pub(super) const RADIANT: SlotId = SlotId(0);
-pub(super) const DIRE: SlotId = SlotId(1);
+pub(super) const RADIANT: SlotId = SlotId::of::<0>();
+pub(super) const DIRE: SlotId = SlotId::of::<1>();
 
 pub(super) fn duel_world(enabled: bool, stream: u64) -> World {
     let mut cfg = mid_config();
@@ -23,13 +23,7 @@ pub(super) fn duel_world(enabled: bool, stream: u64) -> World {
 }
 
 fn cmd(slot: SlotId, order: Order) -> Command {
-    Command {
-        slot,
-        unit: None,
-        order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }
+    Command::unit(slot, None, order, dotaoss_proto::QueueMode::Now, 0)
 }
 
 pub(super) fn give(world: &mut World, slot: SlotId, order: Order) -> Vec<Event> {
@@ -42,7 +36,8 @@ pub(super) fn hero_of(world: &World, slot: SlotId) -> Entity {
 }
 
 pub(super) fn cheat(world: &mut World, slot: SlotId, cheat: Cheat) -> Vec<Event> {
-    give(world, slot, Order::cheat(cheat))
+    assert_eq!(world.validate_cheat(slot, None, &cheat), Ok(()));
+    world.advance_trusted(&[Command::cheat(slot, None, cheat, 0)])
 }
 
 pub(super) fn start_game(world: &mut World) {
@@ -555,7 +550,7 @@ fn a_craft_for_an_unknown_seat_is_not_reported_as_a_dead_hero() {
     let mut world = duel_world(true, 7);
     start_game(&mut world);
     assert_eq!(
-        world.check_craft_neutral(SlotId(9), 0, 0),
+        world.check_craft_neutral(SlotId::of::<9>(), 0, 0),
         Err(RejectReason::NotYourUnit)
     );
 }

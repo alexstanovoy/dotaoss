@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use dotaoss_client::IssuedOrder;
 use dotaoss_core::admission::{UnknownReason, Verdict};
 use dotaoss_core::{DOTA_ID, DOTA_TWIN_GATES, map_of, max_channel_ticks, rules};
 use dotaoss_proto::{
@@ -66,7 +65,7 @@ fn channel_arena(
     }
     let (mut s, seats) = b.seats_vec(specs).build();
     for t in 0..TalentSlot::COUNT {
-        s.hero(seats[0]).talent(TalentSlot(t));
+        s.hero(seats[0]).talent(TalentSlot::new(t).expect("slot"));
     }
     s.hero(seats[0]).refresh();
     (s, seats)
@@ -84,7 +83,10 @@ fn observe_channel(
     s.hero(caster).order(Order::Cast { slot, target });
     let hides = matches!(ab, Ab::TRICKS_OF_THE_TRADE | Ab::PHASE_SHIFT);
     let max_dur = (f64::from(max_channel_ticks(ab).min(600)) / 30.0 + 2.0).s();
-    let (start_t, c_slot) = (s.game_time(), SlotId(caster.index() as u8));
+    let (start_t, c_slot) = (
+        s.game_time(),
+        SlotId::new(caster.index() as u8).expect("slot"),
+    );
     let (mut max_own, mut max_enemy, mut started) = (0u32, 0u32, false);
     while s.game_time() - start_t < max_dur {
         s.advance(50.ms());
@@ -180,7 +182,7 @@ fn channels_outpost_teleport_and_fiends_gate_warp() {
     });
     let portal_id = s.unit_view(portal).id;
     s.hero(st[0]).order(Order::Move {
-        target: Target::Unit(portal_id),
+        target: dotaoss_proto::NavTarget::Unit(portal_id),
     });
     let (mut max_warp, start) = (0u32, s.game_time());
     while s.game_time() - start < 3.6.s() {
@@ -740,7 +742,7 @@ fn forced_motion_mk_shard_huskar_tusk_mars_and_snapfire_validate() {
             s.hero(c)
                 .level(30)
                 .max_abilities()
-                .talent(TalentSlot(4))
+                .talent(TalentSlot::of::<4>())
                 .refresh()
                 .cast_on(Ab::SCATTERBLAST, offset(MID, 650, 0));
         }),
@@ -800,10 +802,10 @@ fn forced_motion_brewmaster_spirits_and_invoker_tornado_validate() {
 fn forced_motion_invoker_tornado_validates() {
     let (mut s, [inv, _]) = prep_forced_duel(HeroId::INVOKER);
     for slot in [
-        AbilitySlot(1),
-        AbilitySlot(1),
-        AbilitySlot(0),
-        AbilitySlot(5),
+        AbilitySlot::of::<1>(),
+        AbilitySlot::of::<1>(),
+        AbilitySlot::of::<0>(),
+        AbilitySlot::of::<5>(),
     ] {
         s.hero(inv).order(Order::Cast {
             slot,
@@ -1034,10 +1036,16 @@ fn assert_clicks_as(
     tgt: EntityId,
     want: Verdict,
 ) {
-    let t = Target::Unit(tgt);
-    for order in [Order::Attack { target: t }, Order::Move { target: t }] {
+    for order in [
+        Order::Attack {
+            target: dotaoss_proto::AttackTarget::Unit(tgt),
+        },
+        Order::Move {
+            target: dotaoss_proto::NavTarget::Unit(tgt),
+        },
+    ] {
         assert_eq!(
-            s.assert_exact_parity(seat, unit, order.clone(), dotaoss_proto::QueueMode::Now),
+            s.assert_exact_parity(seat, unit, order, dotaoss_proto::QueueMode::Now),
             want,
             "{order:?}"
         );
@@ -1053,8 +1061,14 @@ fn assert_disabled(s: &TestServer, seat: SeatHandle, tgt: EntityId) {
 }
 
 fn assert_clicks_root_unknown(s: &TestServer, seat: SeatHandle, tgt: EntityId) {
-    let t = Target::Unit(tgt);
-    for order in [Order::Attack { target: t }, Order::Move { target: t }] {
+    for order in [
+        Order::Attack {
+            target: dotaoss_proto::AttackTarget::Unit(tgt),
+        },
+        Order::Move {
+            target: dotaoss_proto::NavTarget::Unit(tgt),
+        },
+    ] {
         assert_eq!(
             s.assert_order_parity(seat, None, order),
             Verdict::Unknown(UnknownReason::RootState)
@@ -1065,9 +1079,15 @@ fn assert_clicks_root_unknown(s: &TestServer, seat: SeatHandle, tgt: EntityId) {
 fn dream_coil_leash(s: &mut TestServer, puck: SeatHandle, victim: SeatHandle, gate: EntityId) {
     let spot = s.view(victim).pos;
     s.hero(puck).cast_on(Ab::DREAM_COIL, spot);
-    let t = Target::Unit(gate);
     s.wait_until(3.s(), "Dream Coil leashes without stun", |srv| {
-        for order in [Order::Attack { target: t }, Order::Move { target: t }] {
+        for order in [
+            Order::Attack {
+                target: dotaoss_proto::AttackTarget::Unit(gate),
+            },
+            Order::Move {
+                target: dotaoss_proto::NavTarget::Unit(gate),
+            },
+        ] {
             assert_ne!(
                 srv.assert_order_parity(victim, None, order),
                 Verdict::Unknown(UnknownReason::MalformedView)
@@ -1694,12 +1714,12 @@ fn summon_lifetimes_serpent_wards_and_leviathans_catch() {
 
     let (mut s, [th, foe]) = summon_arena(HeroId::TIDEHUNTER, false);
     let foe_id = s.entity_of(th, foe).unwrap();
-    let destroy = IssuedOrder::hero(Order::cheat(Cheat::Destroy {
+    let destroy = dotaoss_client::IssuedOrder::cheat(Cheat::Destroy {
         target: Target::Unit(foe_id),
-    }));
-    let tp = IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+    });
+    let tp = dotaoss_client::IssuedOrder::cheat(Cheat::Teleport {
         at: offset(ARENA_WEST, -600, 0),
-    }));
+    });
     s.step_seat_orders(&[(th, destroy), (th, tp)]);
     assert_summon_expiry(&mut s, th, foe, Ab::LEVIATHANS_CATCH, 900, 1);
 }
@@ -1720,7 +1740,7 @@ fn summon_lifetimes_permanent_companions_bear_familiars_meepo() {
             u.team == Team::Radiant
                 && u.kind == kind
                 && u.id != orig
-                && u.owner == Some(SlotId(own.index() as u8))
+                && u.owner == Some(SlotId::new(own.index() as u8).expect("slot"))
         };
         s.wait_until(3.s(), "companions spawn", |srv| {
             srv.find_units(own, is_comp).len() == expected
@@ -1773,7 +1793,12 @@ fn snapshot_skipped_ticks_respects_max_decoded_bytes_cap() {
     let (s, [axe, _]) = TestServer::arena_duel_held(HeroId::AXE, HeroId::LION, 250);
     let mut view = (*s.view_of(axe)).clone();
     view.skipped_ticks.clear();
-    let evs = vec![EventKind::BoughtBack { slot: SlotId(0) }; 1_045_000];
+    let evs = vec![
+        EventKind::BoughtBack {
+            slot: SlotId::of::<0>()
+        };
+        1_045_000
+    ];
     view.skipped_ticks = vec![
         SkippedTick {
             tick: dotaoss_proto::Tick::new(view.tick.index().saturating_sub(2)),

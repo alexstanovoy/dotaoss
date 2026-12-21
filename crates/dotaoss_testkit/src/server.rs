@@ -12,10 +12,11 @@ use dotaoss_core::NeutralKind;
 use dotaoss_core::admission::Verdict;
 use dotaoss_core::rules::MatchSchedule;
 use dotaoss_proto::{
-    AbilityId, Cheat, CreepSide, DraftedKit, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
-    Inflictor, ItemId, Line, MatchInfo, MatchStats, Order, OutgoingOrder, PlayerView, QueueMode,
-    RejectReason, ReplayRecord, RuneKind, ServerMsg, SlotId, StatusFlags, Target, Team, Tick,
-    TickRate, Ticks, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AttackTarget, Cheat, CreepSide, DraftedKit, EffectId, EntityId, EventKind, Fixed,
+    Heard, HeroId, Inflictor, ItemId, Line, MatchInfo, MatchStats, NavTarget, Order, OutgoingOrder,
+    PlayerView, PutTarget, QueueMode, RecordedOrder, RejectReason, ReplayRecord, RuneKind,
+    SeatOrder, ServerMsg, SlotId, StatusFlags, Target, Team, Tick, TickRate, Ticks, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 use dotaoss_world::local::LocalMatch;
 use dotaoss_world::{MatchConfig, OrderDelay};
@@ -129,13 +130,8 @@ impl SeatFeed {
     }
 
     #[track_caller]
-    fn issue_raw(
-        &mut self,
-        unit: Option<EntityId>,
-        order: Order,
-        queue: QueueMode,
-    ) -> OutgoingOrder {
-        issue_session_order(&mut self.0, IssuedOrder { unit, order, queue })
+    fn issue_recorded(&mut self, order: RecordedOrder) -> OutgoingOrder {
+        issue_session_order(&mut self.0, IssuedOrder::from(order))
     }
 }
 
@@ -204,22 +200,11 @@ impl SeatFeed {
         }
     }
 
-    fn issue_raw(
-        &mut self,
-        unit: Option<EntityId>,
-        order: Order,
-        queue: QueueMode,
-    ) -> OutgoingOrder {
+    fn issue_recorded(&mut self, order: RecordedOrder) -> OutgoingOrder {
         let seq = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1).max(1);
         let seen = self.current.as_ref().map_or(Tick::ZERO, |v| v.tick);
-        OutgoingOrder {
-            seq,
-            unit,
-            order,
-            seen,
-            queue,
-        }
+        OutgoingOrder { seq, order, seen }
     }
 }
 
@@ -959,6 +944,16 @@ impl TestServer {
     pub fn step_issued(&mut self, seat: SeatHandle, orders: &[IssuedOrder]) {
         let pairs: Vec<_> = orders.iter().map(|o| (seat, o.clone())).collect();
         self.step_seat_orders(&pairs);
+    }
+
+    #[cfg(feature = "parity")]
+    #[track_caller]
+    pub fn match_action(&mut self, seat: SeatHandle, action: dotaoss_proto::MatchAction) {
+        let slot = SlotId::new(seat.seat).expect("seat slot");
+        let streams = self.local.match_action(slot, action).unwrap_or_else(|err| {
+            panic!("dotaoss_testkit: match_action({action:?}) for seat {seat:?} failed: {err:?}")
+        });
+        let _ = self.ingest_streams(streams);
     }
 
     #[cfg(feature = "parity")]
@@ -1796,7 +1791,7 @@ impl TestServer {
         controller: SeatHandle,
         ability: AbilityId,
     ) -> UnitHandle {
-        let owner = SlotId(controller.seat);
+        let owner = SlotId::new(controller.seat).expect("seat slot");
         self.require_unit(controller, |u| {
             u.owner == Some(owner) && u.abilities.iter().any(|r| r.id == ability)
         })
@@ -1981,7 +1976,7 @@ impl TestServer {
         self.note_raw_read(|| "server admission probe".into());
         let idx = seat.index();
         let mut cloned = self.sessions[idx].clone();
-        let outgoing = cloned.issue_raw(unit, order, queue);
+        let outgoing = cloned.issue_recorded(RecordedOrder::Unit { unit, order, queue });
         let (seq, single) = (outgoing.seq, [outgoing]);
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[idx] = &single;
@@ -2013,8 +2008,8 @@ impl TestServer {
             .session()
             .admission_facts()
             .expect("Facts")
-            .admit(unit, order.clone(), queue);
-        let admitted = self.server_admission(seat, unit, order.clone(), queue);
+            .admit(unit, order, queue);
+        let admitted = self.server_admission(seat, unit, order, queue);
         let bad = match verdict {
             Verdict::Legal if admitted.is_err() => Some("Verdict::Legal but wire rejected"),
             Verdict::Illegal(_) if admitted.is_ok() => Some("Verdict::Illegal but wire accepted"),
@@ -2060,12 +2055,164 @@ impl TestServer {
         order: Order,
         queue: QueueMode,
     ) -> Verdict {
-        let (checked, admitted) = self.order_parity(seat, unit, order.clone(), queue);
+        let (checked, admitted) = self.order_parity(seat, unit, order, queue);
         let verdict = checked.unwrap_or_else(|c| panic!("{c}"));
         assert_eq!(
             verdict,
             Verdict::from(admitted),
             "seat {} unit {unit:?} order {order:?} queue={queue:?}: client {verdict:?}, wire {admitted:?}",
+            seat.seat
+        );
+        verdict
+    }
+
+    #[cfg(feature = "parity")]
+    #[track_caller]
+    pub fn server_seat_admission(
+        &self,
+        seat: SeatHandle,
+        order: SeatOrder,
+    ) -> Result<(), RejectReason> {
+        self.note_raw_read(|| "server admission probe".into());
+        let idx = seat.index();
+        let mut cloned = self.sessions[idx].clone();
+        let outgoing = cloned.issue_recorded(RecordedOrder::Seat(order));
+        let (seq, single) = (outgoing.seq, [outgoing]);
+        let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
+        batches[idx] = &single;
+        let streams = self
+            .local
+            .clone()
+            .step(&batches)
+            .expect("dotaoss_testkit: LocalMatch::step failed");
+        match streams[idx].iter().find_map(|m| match *m {
+            ServerMsg::OrderRejected { seq: g, reason } if g == seq => Some(reason),
+            _ => None,
+        }) {
+            Some(reason) => Err(reason),
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(feature = "parity")]
+    #[track_caller]
+    pub fn assert_seat_order_parity(&self, seat: SeatHandle, order: SeatOrder) -> Verdict {
+        let idx = seat.index();
+        let verdict = self.sessions[idx]
+            .session()
+            .admission_facts()
+            .expect("Facts")
+            .admit_seat(order);
+        let admitted = self.server_seat_admission(seat, order);
+        match (verdict, admitted) {
+            (Verdict::Unknown(_), _) => {}
+            _ => assert_eq!(
+                verdict,
+                Verdict::from(admitted),
+                "seat {} seat_order {order:?}: client {verdict:?}, wire {admitted:?}",
+                seat.seat
+            ),
+        }
+        verdict
+    }
+
+    #[cfg(feature = "parity")]
+    #[track_caller]
+    pub fn assert_exact_seat_parity(&self, seat: SeatHandle, order: SeatOrder) -> Verdict {
+        let idx = seat.index();
+        let verdict = self.sessions[idx]
+            .session()
+            .admission_facts()
+            .expect("Facts")
+            .admit_seat(order);
+        let admitted = self.server_seat_admission(seat, order);
+        assert_eq!(
+            verdict,
+            Verdict::from(admitted),
+            "seat {} seat_order {order:?}: client {verdict:?}, wire {admitted:?}",
+            seat.seat
+        );
+        verdict
+    }
+
+    #[cfg(feature = "parity")]
+    #[track_caller]
+    pub fn server_cheat_admission(
+        &self,
+        seat: SeatHandle,
+        unit: Option<EntityId>,
+        cheat: Cheat,
+    ) -> Result<(), RejectReason> {
+        self.note_raw_read(|| "server admission probe".into());
+        let idx = seat.index();
+        let mut cloned = self.sessions[idx].clone();
+        let outgoing = cloned.issue_recorded(RecordedOrder::Cheat {
+            unit,
+            cheat: Box::new(cheat),
+        });
+        let (seq, single) = (outgoing.seq, [outgoing]);
+        let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
+        batches[idx] = &single;
+        let streams = self
+            .local
+            .clone()
+            .step(&batches)
+            .expect("dotaoss_testkit: LocalMatch::step failed");
+        match streams[idx].iter().find_map(|m| match *m {
+            ServerMsg::OrderRejected { seq: g, reason } if g == seq => Some(reason),
+            _ => None,
+        }) {
+            Some(reason) => Err(reason),
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(feature = "parity")]
+    #[track_caller]
+    pub fn assert_cheat_parity(
+        &self,
+        seat: SeatHandle,
+        unit: Option<EntityId>,
+        cheat: Cheat,
+    ) -> Verdict {
+        let idx = seat.index();
+        let verdict = self.sessions[idx]
+            .session()
+            .admission_facts()
+            .expect("Facts")
+            .admit_cheat(unit, &cheat);
+        let admitted = self.server_cheat_admission(seat, unit, cheat);
+        match (verdict, admitted) {
+            (Verdict::Unknown(_), _) => {}
+            _ => assert_eq!(
+                verdict,
+                Verdict::from(admitted),
+                "seat {} unit {unit:?} cheat {cheat:?}: client {verdict:?}, wire {admitted:?}",
+                seat.seat
+            ),
+        }
+        verdict
+    }
+
+    #[cfg(feature = "parity")]
+    #[track_caller]
+    pub fn assert_exact_cheat_parity(
+        &self,
+        seat: SeatHandle,
+        unit: Option<EntityId>,
+        cheat: Cheat,
+    ) -> Verdict {
+        let idx = seat.index();
+        let verdict = self.sessions[idx]
+            .session()
+            .admission_facts()
+            .expect("Facts")
+            .admit_cheat(unit, &cheat);
+        let admitted = self.server_cheat_admission(seat, unit, cheat);
+        assert_eq!(
+            verdict,
+            Verdict::from(admitted),
+            "seat {} unit {unit:?} cheat {cheat:?}: client {verdict:?}, wire {admitted:?}",
             seat.seat
         );
         verdict
@@ -2111,12 +2258,13 @@ impl TestServer {
         self.sessions[seat].own_hero()
     }
     pub(crate) fn own_attribute_bonus(&self, seat: usize) -> u8 {
+        let slot = SlotId::new(seat as u8).expect("seat slot");
         self.sessions[seat]
             .current()
             .and_then(|v| {
                 v.talents
                     .iter()
-                    .find(|t| t.slot == SlotId(seat as u8))
+                    .find(|t| t.slot == slot)
                     .map(|t| t.attribute_bonus)
             })
             .unwrap_or(0)
@@ -2131,7 +2279,7 @@ impl TestServer {
         target: SeatHandle,
     ) -> Option<EntityId> {
         let view = self.raw_view(viewer);
-        view.unit(view.player(SlotId(target.seat))?.unit?)
+        view.unit(view.player(SlotId::new(target.seat)?)?.unit?)
             .map(|u| u.id)
     }
 
@@ -2228,18 +2376,44 @@ impl TestServer {
         order: Order,
         queue: QueueMode,
     ) -> Vec<RejectReason> {
-        self.issue_raw_impl(seat, unit, order, queue, true)
+        self.issue_recorded_impl(seat, RecordedOrder::Unit { unit, order, queue }, true)
     }
 
-    pub(crate) fn issue_raw_impl(
+    pub(crate) fn issue_seat_raw(&mut self, seat: usize, order: SeatOrder) -> Vec<RejectReason> {
+        self.issue_recorded_impl(seat, RecordedOrder::Seat(order), true)
+    }
+
+    pub(crate) fn issue_cheat_raw(
         &mut self,
         seat: usize,
         unit: Option<EntityId>,
-        order: Order,
-        queue: QueueMode,
+        cheat: Cheat,
+    ) -> Vec<RejectReason> {
+        self.issue_recorded_impl(
+            seat,
+            RecordedOrder::Cheat {
+                unit,
+                cheat: Box::new(cheat),
+            },
+            true,
+        )
+    }
+
+    pub(crate) fn issue_recorded_impl(
+        &mut self,
+        seat: usize,
+        recorded: RecordedOrder,
         was_try: bool,
     ) -> Vec<RejectReason> {
         let tick_before = self.current_tick();
+        let unit = match &recorded {
+            RecordedOrder::Unit { unit, .. } | RecordedOrder::Cheat { unit, .. } => *unit,
+            RecordedOrder::Seat(_) => None,
+        };
+        let queue = match &recorded {
+            RecordedOrder::Unit { queue, .. } => *queue,
+            RecordedOrder::Seat(_) | RecordedOrder::Cheat { .. } => QueueMode::Now,
+        };
         let pre_snapshot =
             (!self.is_recording_suppressed() && self.recorder.is_some()).then(|| {
                 let actor_name: Option<String> = match unit {
@@ -2254,27 +2428,30 @@ impl TestServer {
                     Some(id) => self.raw_view(seat).unit(id).cloned(),
                     None => self.own_hero_view(seat).cloned(),
                 };
-                let target_entity = match &order {
-                    Order::Attack {
-                        target: Target::Unit(id),
-                    }
-                    | Order::Cast {
-                        target: Target::Unit(id),
-                        ..
-                    }
-                    | Order::Cast {
-                        target: Target::VectorUnit { unit: id, .. },
-                        ..
-                    }
-                    | Order::Use {
-                        target: Target::Unit(id),
-                        ..
-                    }
-                    | Order::Put {
-                        target: Target::Unit(id),
-                        ..
-                    } => Some(*id),
-                    Order::Cheat { cheat } => match *cheat.as_ref() {
+                let target_entity = match &recorded {
+                    RecordedOrder::Unit { order, .. } => match order {
+                        Order::Attack {
+                            target: AttackTarget::Unit(id),
+                        }
+                        | Order::Cast {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Order::Cast {
+                            target: Target::VectorUnit { unit: id, .. },
+                            ..
+                        }
+                        | Order::Use {
+                            target: Target::Unit(id),
+                            ..
+                        }
+                        | Order::Put {
+                            target: PutTarget::Unit(id),
+                            ..
+                        } => Some(*id),
+                        _ => None,
+                    },
+                    RecordedOrder::Cheat { cheat, .. } => match *cheat.as_ref() {
                         Cheat::SetVitals {
                             target: Target::Unit(id),
                             ..
@@ -2312,14 +2489,14 @@ impl TestServer {
                         } => Some(id),
                         _ => None,
                     },
-                    _ => None,
+                    RecordedOrder::Seat(_) => None,
                 };
                 let resolved_target =
                     target_entity.and_then(|id| self.resolve_actor_name_for_entity(seat, id));
                 (actor_name, actor_view, target_entity, resolved_target)
             });
 
-        let outgoing = self.sessions[seat].issue_raw(unit, order.clone(), queue);
+        let outgoing = self.sessions[seat].issue_recorded(recorded.clone());
         let single = [outgoing];
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[seat] = &single;
@@ -2348,7 +2525,7 @@ impl TestServer {
                 tick_after,
                 &actor_name,
                 actor_view.as_ref(),
-                order,
+                recorded,
                 &|eid| {
                     if target_entity == Some(eid) {
                         resolved_target.clone()
@@ -2373,7 +2550,8 @@ impl TestServer {
         queue: QueueMode,
     ) {
         let (seq, time) = (self.current_seq(), self.game_time());
-        let rejected = self.issue_raw_impl(seat, unit, order.clone(), queue, false);
+        let rejected =
+            self.issue_recorded_impl(seat, RecordedOrder::Unit { unit, order, queue }, false);
         if !rejected.is_empty() {
             self.fail_diag(
                 &format!(
@@ -2388,8 +2566,40 @@ impl TestServer {
     }
 
     #[track_caller]
+    pub(crate) fn seat_order_raw(&mut self, seat: usize, order: SeatOrder) {
+        let (seq, time) = (self.current_seq(), self.game_time());
+        let rejected = self.issue_recorded_impl(seat, RecordedOrder::Seat(order), false);
+        if !rejected.is_empty() {
+            self.fail_diag(
+                &format!("seat order {order:?} for seat {seat} rejected: {rejected:?}"),
+                Some(seat),
+                None,
+                seq,
+                time,
+            );
+        }
+    }
+
+    #[track_caller]
     pub(crate) fn cheat_raw(&mut self, seat: usize, unit: Option<EntityId>, cheat: Cheat) {
-        self.order_raw(seat, unit, Order::cheat(cheat), QueueMode::Now);
+        let (seq, time) = (self.current_seq(), self.game_time());
+        let rejected = self.issue_recorded_impl(
+            seat,
+            RecordedOrder::Cheat {
+                unit,
+                cheat: Box::new(cheat),
+            },
+            false,
+        );
+        if !rejected.is_empty() {
+            self.fail_diag(
+                &format!("cheat {cheat:?} for seat {seat} rejected: {rejected:?}"),
+                Some(seat),
+                unit,
+                seq,
+                time,
+            );
+        }
     }
 
     /// Places all seats of a team in the same tick (then stops them on the next tick, matching
@@ -2401,11 +2611,10 @@ impl TestServer {
         }
         let mut per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
         for &(seat, pos) in placements {
-            let tp = self.sessions[seat].issue_raw(
-                None,
-                Order::cheat(Cheat::Teleport { at: pos }),
-                QueueMode::Now,
-            );
+            let tp = self.sessions[seat].issue_recorded(RecordedOrder::Cheat {
+                unit: None,
+                cheat: Box::new(Cheat::Teleport { at: pos }),
+            });
             per_seat[seat].push(tp);
         }
         let slices: Vec<&[OutgoingOrder]> = per_seat.iter().map(Vec::as_slice).collect();
@@ -2418,13 +2627,13 @@ impl TestServer {
         }
         let mut stop_per_seat: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seat_count()];
         for &(seat, _) in placements {
-            let stop = self.sessions[seat].issue_raw(
-                None,
-                Order::Move {
-                    target: Target::None,
+            let stop = self.sessions[seat].issue_recorded(RecordedOrder::Unit {
+                unit: None,
+                order: Order::Move {
+                    target: NavTarget::None,
                 },
-                QueueMode::Now,
-            );
+                queue: QueueMode::Now,
+            });
             stop_per_seat[seat].push(stop);
         }
         let stop_slices: Vec<&[OutgoingOrder]> = stop_per_seat.iter().map(Vec::as_slice).collect();
@@ -2505,7 +2714,10 @@ impl TestServer {
         for viewer in 0..n {
             let view = self.raw_view(viewer);
             let obs: Vec<_> = (0..n)
-                .filter_map(|t| Some((t, view.player(SlotId(self.seats[t].seat))?.unit?)))
+                .filter_map(|t| {
+                    let slot = SlotId::new(self.seats[t].seat)?;
+                    Some((t, view.player(slot)?.unit?))
+                })
                 .collect();
             for (t, id) in obs {
                 let known = &mut self.known_seat_entities[viewer][t];

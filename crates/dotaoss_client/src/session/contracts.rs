@@ -47,7 +47,7 @@ fn accept(view: WorldView) -> Result<(), SessionError> {
 #[test]
 fn an_unrostered_owner_breaks_the_stream() {
     let mut stray = unit_row(1, UnitKind::Hero, 600);
-    stray.owner = Some(SlotId(7));
+    stray.owner = Some(SlotId::of::<7>());
     let unit = stray.id;
     assert_eq!(
         accept(view(vec![stray])),
@@ -58,7 +58,7 @@ fn an_unrostered_owner_breaks_the_stream() {
 #[test]
 fn duplicate_teleports_break_the_stream() {
     let teleport = dotaoss_proto::TeleportView {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         team: Team::Radiant,
         building: EntityId::new(9, 1),
         destination: Vec2::ZERO,
@@ -253,7 +253,7 @@ fn only_a_seat_with_a_snapshot_in_an_open_match_can_submit() {
     assert!(matches!(watcher.seated(), Err(IssueError::NotSeated)));
     let statics = MatchStatic::new(&test_match_info()).unwrap();
     let mut player =
-        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
     assert!(matches!(player.seated(), Err(IssueError::NoBaseline)));
     player
         .ingest_tick(
@@ -285,7 +285,7 @@ fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
     use dotaoss_proto::{Order, RejectReason, Target, Tick};
     let statics = MatchStatic::new(&test_match_info()).unwrap();
     let mut player =
-        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
     player
         .ingest_tick(
             side_record(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)])),
@@ -294,7 +294,7 @@ fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
         .unwrap();
     let seen = Tick::new(1);
     let unowned = IssuedOrder::hero(Order::Use {
-        slot: dotaoss_proto::ItemSlot(0),
+        slot: dotaoss_proto::ItemSlot::of::<0>(),
         target: Target::None,
     });
     assert_eq!(
@@ -309,7 +309,7 @@ fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
         )))
     );
     let walk = IssuedOrder::hero(Order::Move {
-        target: Target::Pos(Vec2::from_ints(900, 900)),
+        target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(900, 900)),
     });
     let mut attempted = None;
     assert_eq!(
@@ -332,7 +332,7 @@ fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
     assert_eq!(sent, attempted);
     assert_eq!(sent.unwrap().seen, Tick::new(1));
     assert_eq!(player.ledger().standing(None), Some((1, walk)));
-    let glyph = IssuedOrder::hero(Order::Glyph);
+    let glyph = IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph);
     let mut seat = player.seated().unwrap();
     assert_eq!(
         seat.check(&glyph),
@@ -345,15 +345,14 @@ fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
 fn a_settlement_releases_capacity_for_another_order() {
     use crate::{ClientSession, IssueError, IssuedOrder, MatchStatic, SubmitError};
     use dotaoss_proto::{
-        MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK, Order, OrderDelayView, OrderSettlement, Target,
-        Tick,
+        MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK, Order, OrderDelayView, OrderSettlement, Tick,
     };
     let statics = MatchStatic::new(&test_match_info()).unwrap();
     let mut player =
-        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
     let hero = unit_row(1, UnitKind::Hero, 600);
     let order = IssuedOrder::hero(Order::Move {
-        target: Target::None,
+        target: dotaoss_proto::NavTarget::None,
     });
     let mut last = None;
     for tick in 0..=MAX_ORDER_DELAY_TICKS {
@@ -383,7 +382,7 @@ fn a_settlement_releases_capacity_for_another_order() {
     let last = last.unwrap();
     let mut snapshot = view_at(last.seen.index() + 1, vec![hero]);
     snapshot.order_delays.push(OrderDelayView {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         ticks: Ticks::ZERO,
         settled: Some(OrderSettlement {
             connection: None,
@@ -406,10 +405,10 @@ fn a_settlement_releases_capacity_for_another_order() {
 #[test]
 fn issue_refuses_future_or_stale_seen() {
     use crate::{ClientSession, IssueError, IssuedOrder, MAX_SEEN_LAG, MatchStatic, SubmitError};
-    use dotaoss_proto::{Order, Target, Tick};
+    use dotaoss_proto::{Order, Tick};
     let statics = MatchStatic::new(&test_match_info()).unwrap();
     let mut player =
-        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
     let latest_tick = MAX_SEEN_LAG + 10;
     player
         .ingest_tick(
@@ -419,7 +418,7 @@ fn issue_refuses_future_or_stale_seen() {
         .unwrap();
     let latest = Tick::new(latest_tick);
     let order = IssuedOrder::hero(Order::Move {
-        target: Target::None,
+        target: dotaoss_proto::NavTarget::None,
     });
 
     let future = Tick::new(latest_tick + 1);
@@ -476,7 +475,7 @@ fn issue_sends_and_records_exact_seen() {
     };
     let statics = MatchStatic::new(&test_match_info()).unwrap();
     let mut player =
-        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
     let mut hero = unit_row(1, UnitKind::Hero, 600);
     hero.items = vec![Some(ItemView {
         expires_in: None,
@@ -489,7 +488,7 @@ fn issue_sends_and_records_exact_seen() {
         mana_cost: 0,
         range: 0,
         aim: Some(dotaoss_proto::Aim::Own),
-        owner: SlotId(0),
+        owner: SlotId::of::<0>(),
         selling: Some(false),
         dispenser: None,
         locked: Some(false),
@@ -503,7 +502,7 @@ fn issue_sends_and_records_exact_seen() {
 
     let seen = Tick::new(45);
     let use_phase = IssuedOrder::hero(Order::Use {
-        slot: ItemSlot(0),
+        slot: ItemSlot::of::<0>(),
         target: Target::None,
     });
     let mut sent = None;
@@ -522,7 +521,7 @@ fn issue_sends_and_records_exact_seen() {
     // Confirmations must match the recorded `seen` (45), not the latest tick (50).
     let mut wrong_seen = view_at(51, vec![hero.clone()]);
     wrong_seen.order_delays.push(OrderDelayView {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         ticks: Ticks::ZERO,
         settled: Some(OrderSettlement {
             connection: None,
@@ -538,7 +537,7 @@ fn issue_sends_and_records_exact_seen() {
 
     let mut exact_seen = view_at(52, vec![hero]);
     exact_seen.order_delays.push(OrderDelayView {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         ticks: Ticks::ZERO,
         settled: Some(OrderSettlement {
             connection: None,
@@ -569,7 +568,7 @@ fn session_tracks_seat_identity() {
     seat.ingest(
         lobby_msg(vec![
             LobbySlot {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 name: "Alice".into(),
                 role: Some(Role::Player),
@@ -577,7 +576,7 @@ fn session_tracks_seat_identity() {
                 ready: true,
             },
             LobbySlot {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 name: "BotOne".into(),
                 role: Some(Role::Bot),
@@ -585,7 +584,7 @@ fn session_tracks_seat_identity() {
                 ready: true,
             },
             LobbySlot {
-                slot: SlotId(2),
+                slot: SlotId::of::<2>(),
                 team: Team::Radiant,
                 name: "Transient".into(),
                 role: Some(Role::Player),
@@ -597,14 +596,15 @@ fn session_tracks_seat_identity() {
     )
     .unwrap();
     assert_eq!(
-        seat.seat_identity(SlotId(2)).map(|id| id.name.as_str()),
+        seat.seat_identity(SlotId::of::<2>())
+            .map(|id| id.name.as_str()),
         Some("Transient")
     );
     // An empty-name LobbySlot clears a vacated pre-start seat while preserving occupied seats.
     seat.ingest(
         lobby_msg(vec![
             LobbySlot {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 name: "Alice".into(),
                 role: Some(Role::Player),
@@ -612,7 +612,7 @@ fn session_tracks_seat_identity() {
                 ready: true,
             },
             LobbySlot {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 name: "BotOne".into(),
                 role: Some(Role::Bot),
@@ -620,7 +620,7 @@ fn session_tracks_seat_identity() {
                 ready: true,
             },
             LobbySlot {
-                slot: SlotId(2),
+                slot: SlotId::of::<2>(),
                 team: Team::Radiant,
                 name: String::new(),
                 role: None,
@@ -631,21 +631,21 @@ fn session_tracks_seat_identity() {
         &mut (),
     )
     .unwrap();
-    assert_eq!(seat.seat_identity(SlotId(2)), None);
+    assert_eq!(seat.seat_identity(SlotId::of::<2>()), None);
 
     let bot_id = SeatIdentity {
-        slot: SlotId(1),
+        slot: SlotId::of::<1>(),
         name: "BotOne".into(),
         bot: true,
         version: Some("v2.1".into()),
     };
     seat.ingest(ServerMsg::SeatIdentity(bot_id.clone()), &mut ())
         .unwrap();
-    assert_eq!(seat.seat_identity(SlotId(1)), Some(&bot_id));
+    assert_eq!(seat.seat_identity(SlotId::of::<1>()), Some(&bot_id));
 
     let mut info = test_match_info();
     info.picks.push(dotaoss_proto::Pick {
-        slot: SlotId(1),
+        slot: SlotId::of::<1>(),
         team: Team::Dire,
         hero: dotaoss_proto::HeroId::SHADOW_FIEND,
     });
@@ -658,20 +658,20 @@ fn session_tracks_seat_identity() {
     .unwrap();
     let session = seat.session_mut().unwrap();
     assert_eq!(
-        session.seat_identity(SlotId(0)),
+        session.seat_identity(SlotId::of::<0>()),
         Some(&SeatIdentity {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             name: "Alice".into(),
             bot: false,
             version: None,
         })
     );
-    assert_eq!(session.seat_identity(SlotId(1)), Some(&bot_id));
-    assert_eq!(session.seat_identity(SlotId(9)), None);
+    assert_eq!(session.seat_identity(SlotId::of::<1>()), Some(&bot_id));
+    assert_eq!(session.seat_identity(SlotId::of::<9>()), None);
 
     // An explicit post-start SeatIdentity updates the session's tracked record.
     let updated_alice = SeatIdentity {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         name: "Alice".into(),
         bot: false,
         version: Some("v3.0".into()),
@@ -679,13 +679,16 @@ fn session_tracks_seat_identity() {
     session
         .ingest(ServerMsg::SeatIdentity(updated_alice.clone()), &mut ())
         .unwrap();
-    assert_eq!(session.seat_identity(SlotId(0)), Some(&updated_alice));
+    assert_eq!(
+        session.seat_identity(SlotId::of::<0>()),
+        Some(&updated_alice)
+    );
 
     // A matching post-start LobbyState preserves the already-announced version.
     session
         .ingest(
             lobby_msg(vec![LobbySlot {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 name: "Alice".into(),
                 role: Some(Role::Player),
@@ -695,23 +698,26 @@ fn session_tracks_seat_identity() {
             &mut (),
         )
         .unwrap();
-    assert_eq!(session.seat_identity(SlotId(0)), Some(&updated_alice));
+    assert_eq!(
+        session.seat_identity(SlotId::of::<0>()),
+        Some(&updated_alice)
+    );
 
     // ParticipantLeft and empty-name post-start LobbySlot clear vacated identities.
     session
         .ingest(
             ServerMsg::ParticipantLeft {
                 player_id: PlayerId(2),
-                slot: Some(SlotId(1)),
+                slot: Some(SlotId::of::<1>()),
             },
             &mut (),
         )
         .unwrap();
-    assert_eq!(session.seat_identity(SlotId(1)), None);
+    assert_eq!(session.seat_identity(SlotId::of::<1>()), None);
     session
         .ingest(
             lobby_msg(vec![LobbySlot {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 name: String::new(),
                 role: None,
@@ -721,13 +727,13 @@ fn session_tracks_seat_identity() {
             &mut (),
         )
         .unwrap();
-    assert_eq!(session.seat_identity(SlotId(0)), None);
+    assert_eq!(session.seat_identity(SlotId::of::<0>()), None);
 
     // 2. Seated client: identity survives reconnect (Welcome + MatchStart -> Resumed)
     // and refreshes on re-announced SeatIdentity after ParticipantLeft.
     let seated = crate::Seated {
         player: PlayerId(1),
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         tick_rate: 30,
         mode: TickMode::Lockstep,
         hero: Some(info.picks[0].hero),
@@ -738,7 +744,7 @@ fn session_tracks_seat_identity() {
         .ingest(
             lobby_msg(vec![
                 LobbySlot {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     team: Team::Radiant,
                     name: "Alice".into(),
                     role: Some(Role::Player),
@@ -746,7 +752,7 @@ fn session_tracks_seat_identity() {
                     ready: true,
                 },
                 LobbySlot {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     team: Team::Dire,
                     name: "BotOne".into(),
                     role: Some(Role::Bot),
@@ -768,24 +774,27 @@ fn session_tracks_seat_identity() {
             &mut (),
         )
         .unwrap();
-    assert_eq!(seated_stream.seat_identity(SlotId(0)), Some(&updated_alice));
+    assert_eq!(
+        seated_stream.seat_identity(SlotId::of::<0>()),
+        Some(&updated_alice)
+    );
 
     // Peer departs, then client reconnects on a fresh Welcome + MatchStart.
     seated_stream
         .ingest(
             ServerMsg::ParticipantLeft {
                 player_id: PlayerId(2),
-                slot: Some(SlotId(1)),
+                slot: Some(SlotId::of::<1>()),
             },
             &mut (),
         )
         .unwrap();
-    assert_eq!(seated_stream.seat_identity(SlotId(1)), None);
+    assert_eq!(seated_stream.seat_identity(SlotId::of::<1>()), None);
     seated_stream
         .ingest(
             ServerMsg::Welcome {
                 player_id: PlayerId(3),
-                slot: Some(SlotId(0)),
+                slot: Some(SlotId::of::<0>()),
                 tick_rate: 30,
                 mode: TickMode::Lockstep,
                 rejoin: SeatKey([0; 32]),
@@ -804,12 +813,18 @@ fn session_tracks_seat_identity() {
             .unwrap(),
         crate::Ingested::Resumed { .. }
     ));
-    assert_eq!(seated_stream.seat_identity(SlotId(0)), Some(&updated_alice));
-    assert_eq!(seated_stream.seat_identity(SlotId(1)), None);
+    assert_eq!(
+        seated_stream.seat_identity(SlotId::of::<0>()),
+        Some(&updated_alice)
+    );
+    assert_eq!(seated_stream.seat_identity(SlotId::of::<1>()), None);
     seated_stream
         .ingest(ServerMsg::SeatIdentity(bot_id.clone()), &mut ())
         .unwrap();
-    assert_eq!(seated_stream.seat_identity(SlotId(1)), Some(&bot_id));
+    assert_eq!(
+        seated_stream.seat_identity(SlotId::of::<1>()),
+        Some(&bot_id)
+    );
 }
 
 #[test]
@@ -826,7 +841,7 @@ fn fuzz_session_ingest_seeds_decode_and_ingest_cleanly() {
             Seat::new(
                 crate::Seated {
                     player: PlayerId(1),
-                    slot: SlotId((mode >> 4) & 0x0f),
+                    slot: SlotId::new((mode >> 4) & 0x0f).unwrap_or(SlotId::UNOWNED),
                     tick_rate: 30,
                     mode: if mode & 2 != 0 {
                         TickMode::Realtime
@@ -862,7 +877,7 @@ fn fuzz_session_ingest_seeds_decode_and_ingest_cleanly() {
 #[test]
 fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect() {
     use crate::{ClientSession, IssuedOrder, MatchStatic};
-    use dotaoss_core::admission::{UnknownReason, Verdict, admit};
+    use dotaoss_core::admission::{UnknownReason, Verdict};
     use dotaoss_proto::{
         GlyphView, Order, OrderDelayView, OrderSettlement, PlayerId, RejectReason, Target, Team,
         Tick,
@@ -870,7 +885,8 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
 
     let statics = MatchStatic::new(&test_match_info()).expect("statics");
     let mut session =
-        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).expect("seat");
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default())
+            .expect("seat");
     assert!(session.bind_connection(PlayerId(7)));
 
     let fountain = session.map().fountains[0];
@@ -887,7 +903,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         });
         if settled.is_some() {
             view.order_delays.push(OrderDelayView {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 ticks: Ticks::ZERO,
                 settled,
             });
@@ -903,7 +919,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
     // Ready Glyph is Legal before issuance.
     let facts = session.admission_facts().expect("facts");
     assert_eq!(
-        admit(&facts, None, Order::Glyph, dotaoss_proto::QueueMode::Now),
+        dotaoss_core::admission::admit_seat(&facts, dotaoss_proto::SeatOrder::Glyph),
         Verdict::Legal
     );
 
@@ -913,10 +929,14 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
     let seq1 = session
         .seated()
         .expect("seated")
-        .issue(IssuedOrder::hero(Order::Glyph), Tick::new(1), |o| {
-            sent.push(o.clone());
-            Ok::<_, ()>(())
-        })
+        .issue(
+            IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph),
+            Tick::new(1),
+            |o| {
+                sent.push(o.clone());
+                Ok::<_, ()>(())
+            },
+        )
         .expect("issue glyph");
     assert_eq!(seq1, 1);
     assert_eq!(session.pending_orders().len(), 1);
@@ -924,7 +944,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         session
             .seated()
             .expect("seated")
-            .check(&IssuedOrder::hero(Order::Glyph)),
+            .check(&IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph)),
         Ok(Verdict::Unknown(UnknownReason::QueueState))
     );
 
@@ -946,7 +966,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         )
         .expect("issue buy");
     let empty_use = IssuedOrder::hero(Order::Use {
-        slot: dotaoss_proto::ItemSlot(0),
+        slot: dotaoss_proto::ItemSlot::of::<0>(),
         target: Target::None,
     });
     assert_eq!(
@@ -962,7 +982,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         session
             .seated()
             .expect("seated")
-            .check(&IssuedOrder::hero(Order::Glyph)),
+            .check(&IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph)),
         Ok(Verdict::Legal)
     );
 
@@ -971,10 +991,14 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
     let seq2 = session
         .seated()
         .expect("seated")
-        .issue(IssuedOrder::hero(Order::Glyph), Tick::new(1), |o| {
-            sent.push(o.clone());
-            Ok::<_, ()>(())
-        })
+        .issue(
+            IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph),
+            Tick::new(1),
+            |o| {
+                sent.push(o.clone());
+                Ok::<_, ()>(())
+            },
+        )
         .expect("issue glyph 2");
     assert_eq!(session.pending_orders().len(), 1);
     session
@@ -984,7 +1008,7 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
         session
             .seated()
             .expect("seated")
-            .check(&IssuedOrder::hero(Order::Glyph)),
+            .check(&IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph)),
         Ok(Verdict::Illegal(RejectReason::OnCooldown)),
         "conflicting pending Glyph must never mask snapshot OnCooldown refusal"
     );
@@ -1014,10 +1038,14 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
     let _seq3 = session
         .seated()
         .expect("seated")
-        .issue(IssuedOrder::hero(Order::Glyph), Tick::new(3), |o| {
-            sent.push(o.clone());
-            Ok::<_, ()>(())
-        })
+        .issue(
+            IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph),
+            Tick::new(3),
+            |o| {
+                sent.push(o.clone());
+                Ok::<_, ()>(())
+            },
+        )
         .expect("issue glyph 3");
     assert_eq!(session.pending_orders().len(), 1);
     assert!(session.bind_connection(PlayerId(8)));

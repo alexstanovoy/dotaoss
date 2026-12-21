@@ -296,7 +296,7 @@ fn beastmaster_stat_and_unit_damage_talents_l10r_l15r_l20l_l20r() {
     s.observe_unit(raptor).max_hp.assert_eq(200);
 
     // L10R (+4 armor): L20 BM armor 9.45 -> 13.45 (span Q16.16 drift pinned in L11 armor RED).
-    s.hero(bm).talent(TalentSlot(1));
+    s.hero(bm).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.observe(bm).armor.assert_in(Interval::data(
         "L20 BM armor with L10R +4 (9.45 + 4 = 13.45)",
@@ -304,13 +304,13 @@ fn beastmaster_stat_and_unit_damage_talents_l10r_l15r_l20l_l20r() {
     ));
 
     // L15R (+15 MS): BM 305 -> 320; Boar 350 -> 365.
-    s.hero(bm).talent(TalentSlot(3));
+    s.hero(bm).talent(TalentSlot::of::<3>());
     s.advance(100.ms());
     s.observe(bm).move_speed.assert_eq(fx(320));
     s.observe_unit(boar).move_speed.assert_eq(fx(365));
 
     // L20L (+300 HP): BM 1780 -> 2080; Boar 750 -> 1050.
-    s.hero(bm).talent(TalentSlot(4));
+    s.hero(bm).talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(bm).max_hp.assert_eq(2080);
     s.observe_unit(boar).max_hp.assert_eq(1050);
@@ -320,7 +320,7 @@ fn beastmaster_stat_and_unit_damage_talents_l10r_l15r_l20l_l20r() {
     // pinned in `beastmaster_l20r_does_not_retroactively_buff_existing_summons`).
     s.hero(bm)
         .level(29)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.observe(bm).attack_damage.assert_in(Interval::data(
@@ -347,7 +347,7 @@ fn beastmaster_l20r_damage_talent_survives_break() {
         111..=112,
     ));
 
-    s.hero(bm).talent(TalentSlot(5));
+    s.hero(bm).talent(TalentSlot::of::<5>());
     s.advance(100.ms());
     s.observe(bm).attack_damage.assert_in(Interval::data(
         "control: L20 BM with L20R +30 before Break (141 live / 142 dotaoss)",
@@ -379,7 +379,7 @@ fn beastmaster_l20r_damage_talent_manta_illusion_and_newly_summoned_thunderhide(
     s.observe_unit(ill).attack_damage.assert_eq(132);
 
     // Take L20R (+30 damage): Manta illusion stays 132; fresh Thunderhide spawns at 120.
-    s.hero(bm).talent(TalentSlot(5));
+    s.hero(bm).talent(TalentSlot::of::<5>());
     s.advance(100.ms());
     s.observe_unit(ill).attack_damage.assert_eq(132);
     s.hero(bm).cast(Ab::SUMMON_THUNDERHIDE).until_cast();
@@ -422,7 +422,9 @@ fn beastmaster_l20r_does_not_retroactively_buff_existing_summons() {
     s.observe_unit(old_boar).attack_damage.assert_eq(75);
     s.observe_unit(old_hide).attack_damage.assert_eq(90);
 
-    s.hero(bm).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(bm)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
     s.advance(100.ms());
     // Control: newly summoned Boar gets +30 (105) in both engines.
     s.hero(bm).cast(Ab::SUMMON_RAZORBACK).until_cast();

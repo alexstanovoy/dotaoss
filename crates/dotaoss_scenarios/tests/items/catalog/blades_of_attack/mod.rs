@@ -60,12 +60,14 @@ fn blades_of_attack_bonus_damage_stacking_backpack_drop_and_hit() {
 
     // Move slot 0 copy to backpack (slot 6) -> immediate loss of 9 damage (avg 68).
     // Wait 5.5s in backpack (past dotaoss's spurious first-entry grace; immediate swap pinned by RED in energy_booster).
-    s.hero(axe).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(axe)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(axe).attack_damage.assert_eq(68);
 
     // Return slot 6 to slot 0 outside shop -> muted for 6s (68 at 3s, restores 77 after 6s).
-    s.hero(axe).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(axe)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(axe).attack_damage.assert_eq(68);
     s.advance(3.2.s());

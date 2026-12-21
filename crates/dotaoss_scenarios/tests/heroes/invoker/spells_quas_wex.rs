@@ -9,7 +9,7 @@ use super::{E, Q, W, fx, invoke_orbs, invoker_passive_vs, press_invoke, press_or
 
 #[test]
 fn invoker_cold_snap_rank_scaling_timeline_threshold_and_l15l_cd() {
-    // Cold Snap (QQQ): 100 mana, 19s CD (13s with L15L `TalentSlot(2)`), 1000 range.
+    // Cold Snap (QQQ): 100 mana, 19s CD (13s with L15L `TalentSlot::of::<2>()`), 1000 range.
     // L1 Sven MR = 27.0% (0.73x). Q1: 28 magic (20..=21), 3.0s dur, 0.4s freeze, 0.8s freeze CD.
     // Q8: 84 magic (61..=62), 5.8s dur, 0.4s freeze, 0.59s freeze CD.
     // Trigger threshold: strictly > 10 post-reduction damage (tested with real Q1/E1 Ice Wall ticks:
@@ -81,11 +81,11 @@ fn invoker_cold_snap_rank_scaling_timeline_threshold_and_l15l_cd() {
     s.wait_effect_end(foe, Ef::COLD_SNAP);
     s.advance(2.5.s()); // let 3s Ice Wall expire
 
-    // Q8 + L15L (`TalentSlot(2)` -6s CD -> 13s): drop Cloak, 84 * 0.73 = 61.32, 5.8s duration.
+    // Q8 + L15L (`TalentSlot::of::<2>()` -6s CD -> 13s): drop Cloak, 84 * 0.73 = 61.32, 5.8s duration.
     s.hero(foe).drop_item(ItemId::CLOAK, arena_east(200));
     s.hero(inv)
         .skills(&[(Q, 7)])
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     let m8 = s.checkpoint();
     s.hero(inv)
@@ -302,7 +302,7 @@ fn invoker_ghost_walk_scaling_aura_linger_invis_break_true_sight_and_aoe_immunit
 
 #[test]
 fn invoker_tornado_rank_scaling_dispel_landing_damage_l10l_cd_and_aoe() {
-    // Tornado (WWQ): 140 mana, 27s CD (22s with L10L `TalentSlot(0)`), 200 AoE (+60 Gleipnir).
+    // Tornado (WWQ): 140 mana, 27s CD (22s with L10L `TalentSlot::of::<0>()`), 200 AoE (+60 Gleipnir).
     // Q1/W1: 1.2s lift, 95 * 0.73 = 69.35 (69..=70); Q8/W8 + Kaya: 410 * 1.06 * 0.73 = 317.26 (317..=318), 2.6s lift.
     let (mut s, [inv, foe]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)
@@ -358,10 +358,10 @@ fn invoker_tornado_rank_scaling_dispel_landing_damage_l10l_cd_and_aoe() {
         .by_ability(Ab::TORNADO)
         .assert_in(Interval::data("Q1/W1 Tornado 95 * 0.73 = 69.35", 69..=70));
 
-    // Q8/W8 + L10L (`TalentSlot(0)` -5s CD -> 22s) + Kaya (+6%): 410 * 1.06 * 0.73 = 317.26, lift 2.6s.
+    // Q8/W8 + L10L (`TalentSlot::of::<0>()` -5s CD -> 22s) + Kaya (+6%): 410 * 1.06 * 0.73 = 317.26, lift 2.6s.
     s.hero(inv)
         .skills(&[(Q, 7), (W, 7)])
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .item("item_kaya")
         .refresh_hero(true, true);
     let m8 = s.checkpoint();
@@ -677,7 +677,7 @@ fn invoker_emp_does_not_hit_target_cycloned_by_tornado() {
 #[test]
 fn invoker_alacrity_rank_scaling_l15r_duration_dispel_bkb_and_ally_or_spirit() {
     // Alacrity (WWE): 75 mana, 15s CD, 9.0s dur, pierces BKB, Basic dispellable.
-    // W1/E1: +10 AS & +10 dmg. W8/E8: +94 AS & +94 dmg. L15R (`TalentSlot(3)`): +25 AS & +25 dmg (+119).
+    // W1/E1: +10 AS & +10 dmg. W8/E8: +94 AS & +94 dmg. L15R (`TalentSlot::of::<3>()`): +25 AS & +25 dmg (+119).
     // Works on self, BKB'd ally hero, and Forged Spirit.
     let (mut s, [inv, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)
@@ -716,10 +716,10 @@ fn invoker_alacrity_rank_scaling_l15r_duration_dispel_bkb_and_ally_or_spirit() {
     s.observe(ally).has_effect(Ef::ALACRITY).assert_false();
     s.observe(ally).attack_damage.assert_eq(65);
 
-    // W8/E8 + L15R (`TalentSlot(3)` +25 -> +119 dmg) pierces ally BKB (Sven + BKB = 101 -> 220).
+    // W8/E8 + L15R (`TalentSlot::of::<3>()` +25 -> +119 dmg) pierces ally BKB (Sven + BKB = 101 -> 220).
     s.hero(inv)
         .skills(&[(Q, 7), (W, 7), (E, 7)])
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true);
     s.hero(ally)
         .item("item_black_king_bar")

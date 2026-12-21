@@ -105,7 +105,9 @@ pub fn draft_arena<const N: usize>(
     let drafted = kits
         .into_iter()
         .enumerate()
-        .map(|(i, (basics, ult))| DraftedKit::from_picks(SlotId(i as u8), basics, ult))
+        .map(|(i, (basics, ult))| {
+            DraftedKit::from_picks(SlotId::new(i as u8).expect("slot"), basics, ult)
+        })
         .collect();
     TestServer::builder()
         .arena_defaults()
@@ -229,7 +231,7 @@ pub fn duel_vs_pudge(
 #[must_use]
 pub fn pudge_kit(slot: u8) -> DraftedKit {
     DraftedKit::new(
-        SlotId(slot),
+        SlotId::new(slot).expect("slot"),
         vec![Ab::ROT, Ab::FLESH_HEAP, Ab::MEAT_HOOK, Ab::DISMEMBER],
     )
 }
@@ -243,7 +245,10 @@ pub fn ad_duel(
 ) -> (TestServer, [SeatHandle; 2]) {
     let mut b = TestServer::builder()
         .arena_defaults()
-        .ability_draft(vec![DraftedKit::new(SlotId(0), rad_kit), pudge_kit(1)])
+        .ability_draft(vec![
+            DraftedKit::new(SlotId::of::<0>(), rad_kit),
+            pudge_kit(1),
+        ])
         .facing_each_other()
         .seats([rad_seat.at(ARENA_WEST), Seat::dire(HeroId::PUDGE).east(dx)]);
     if passive {

@@ -356,7 +356,7 @@ mod tests {
         CombatUnit {
             id: id(idx),
             role,
-            owner: owner.map(SlotId),
+            owner: owner.and_then(SlotId::new),
         }
     }
 
@@ -428,8 +428,8 @@ mod tests {
                 None,
             )
         };
-        assert_eq!(pick(Some(SlotId(4))).map(|u| u.id), Some(id(7)));
-        assert_eq!(pick(Some(SlotId(8))).map(|u| u.id), Some(id(9)));
+        assert_eq!(pick(Some(SlotId::of::<4>())).map(|u| u.id), Some(id(7)));
+        assert_eq!(pick(Some(SlotId::of::<8>())).map(|u| u.id), Some(id(9)));
         assert_eq!(
             pick(None).map(|u| u.id),
             Some(id(9)),

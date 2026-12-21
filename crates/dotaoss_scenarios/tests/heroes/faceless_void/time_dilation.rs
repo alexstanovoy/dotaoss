@@ -94,7 +94,7 @@ fn time_dilation_rank_sweep_mana_cd_duration_slow_cd_slow_and_dot() {
 #[test]
 fn time_dilation_live_cds_cd_slow_l10r_shard_fading_chrono_pause_dispel_recast_and_gleipnir() {
     // 1. Live CD tracking (0 CDs -> 1 stack; casting spell mid-debuff increases DoT)
-    //    + L10R TalentSlot(1) (+6 dmg/stack -> 18 at R4)
+    //    + L10R TalentSlot::of::<1>() (+6 dmg/stack -> 18 at R4)
     //    + Shard (+5% slow / +13 AS slow, fading self-buff: +20 AS at start -> +10 at midpoint -> 0 at end)
     //    + Chronosphere pauses BOTH enemy debuff AND Shard self-buff duration while DoT still ticks!
     let (mut s, [fv, lina]) = TestServer::arena([
@@ -110,7 +110,7 @@ fn time_dilation_live_cds_cd_slow_l10r_shard_fading_chrono_pause_dispel_recast_a
     ])
     .passive()
     .build();
-    s.hero(fv).talent(TalentSlot(1)); // L10R +6 dmg/stack -> 18/stack
+    s.hero(fv).talent(TalentSlot::of::<1>()); // L10R +6 dmg/stack -> 18/stack
     s.advance(100.ms());
 
     // 0 CDs -> 1 base stack -> 18 raw/s (~12..14 post-MR on L6 Lina) + Shard self-buff (+12% MS -> 336 at cast)!

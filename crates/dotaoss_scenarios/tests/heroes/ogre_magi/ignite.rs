@@ -70,7 +70,9 @@ fn ignite_ranks_1_to_4_impact_tick_full_duration_timeline_secondary_and_l10r() {
     }
 
     // L10R (+10 burn DPS -> 65 * 0.70 = 45.5/tick -> 8 ticks = ~364).
-    s.hero(ogre).talent(TalentSlot(1)).refresh_hero(true, true);
+    s.hero(ogre)
+        .talent(TalentSlot::of::<1>())
+        .refresh_hero(true, true);
     let m_tal = s.checkpoint();
     s.hero(ogre)
         .cast_on(Ab::IGNITE, foe)

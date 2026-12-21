@@ -55,7 +55,7 @@ fn bfury_recipe_cost_standalone_recipe_lock_disassemble_and_sellback() {
     assert!(s.view(hero).has_item("item_quelling_blade"));
     assert!(s.view(hero).has_item("item_recipe_bfury"));
     for idx in 0..6 {
-        let slot = ItemSlot(idx);
+        let slot = ItemSlot::new(idx).expect("slot");
         if s.view(hero)
             .item_in(slot)
             .is_some_and(|it| it.locked == Some(true))
@@ -73,7 +73,9 @@ fn bfury_recipe_cost_standalone_recipe_lock_disassemble_and_sellback() {
     // 4. After 10s grace window: not disassemblable, 50% sellback (1950g).
     s.advance(11.s());
     s.hero(hero)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g3 = s.player(hero).gold();
     s.hero(hero).sell("item_bfury");

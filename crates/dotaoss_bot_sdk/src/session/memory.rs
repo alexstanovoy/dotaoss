@@ -290,38 +290,38 @@ mod tests {
             tick: Tick::new(10),
             viewer: Some(Team::Radiant),
             units: vec![
-                hero_unit(5, SlotId(0), Team::Radiant, true),
-                hero_unit(10, SlotId(0), Team::Radiant, false),
+                hero_unit(5, SlotId::of::<0>(), Team::Radiant, true),
+                hero_unit(10, SlotId::of::<0>(), Team::Radiant, false),
             ],
-            players: vec![player(SlotId(0), Team::Radiant, Some(main_id))],
+            players: vec![player(SlotId::of::<0>(), Team::Radiant, Some(main_id))],
             ..Default::default()
         });
-        assert_eq!(mem.hero_of(SlotId(0)), Some(main_id));
+        assert_eq!(mem.hero_of(SlotId::of::<0>()), Some(main_id));
 
         // Tick 20: real hero dies/leaves view while illusion (id 5) remains in view.
         mem.fold(&WorldView {
             tick: Tick::new(20),
             viewer: Some(Team::Radiant),
-            units: vec![hero_unit(5, SlotId(0), Team::Radiant, true)],
-            players: vec![player(SlotId(0), Team::Radiant, Some(main_id))],
+            units: vec![hero_unit(5, SlotId::of::<0>(), Team::Radiant, true)],
+            players: vec![player(SlotId::of::<0>(), Team::Radiant, Some(main_id))],
             ..Default::default()
         });
         assert!(
             mem.get(main_id).is_some(),
             "canonical hero body stays remembered"
         );
-        assert_eq!(mem.hero_of(SlotId(0)), Some(main_id));
+        assert_eq!(mem.hero_of(SlotId::of::<0>()), Some(main_id));
 
         // Tick 30: illusion also leaves view; hero_of still resolves canonical main hero, never illusion.
         mem.fold(&WorldView {
             tick: Tick::new(30),
             viewer: Some(Team::Radiant),
             units: Vec::new(),
-            players: vec![player(SlotId(0), Team::Radiant, None)],
+            players: vec![player(SlotId::of::<0>(), Team::Radiant, None)],
             ..Default::default()
         });
-        assert_eq!(mem.hero_of(SlotId(0)), Some(main_id));
-        assert_ne!(mem.hero_of(SlotId(0)), Some(ill_id));
+        assert_eq!(mem.hero_of(SlotId::of::<0>()), Some(main_id));
+        assert_ne!(mem.hero_of(SlotId::of::<0>()), Some(ill_id));
     }
 
     fn courier_unit(idx: u32, slot: SlotId, team: Team) -> UnitView {
@@ -340,23 +340,30 @@ mod tests {
             tick: Tick::new(tick),
             viewer: Some(Team::Radiant),
             units,
-            players: vec![player(SlotId(0), Team::Radiant, None)],
+            players: vec![player(SlotId::of::<0>(), Team::Radiant, None)],
             ..Default::default()
         };
-        mem.fold(&view(10, vec![courier_unit(30, SlotId(0), Team::Radiant)]));
-        assert_eq!(mem.courier_of(SlotId(0)), Some(courier), "in view");
+        mem.fold(&view(
+            10,
+            vec![courier_unit(30, SlotId::of::<0>(), Team::Radiant)],
+        ));
+        assert_eq!(mem.courier_of(SlotId::of::<0>()), Some(courier), "in view");
 
         // The courier falls: no view shows it for the whole wait, however long.
         mem.fold(&view(10_000, Vec::new()));
-        assert_eq!(mem.courier_of(SlotId(0)), Some(courier), "lying dead");
-        assert_eq!(mem.courier_of(SlotId(1)), None, "another seat's");
+        assert_eq!(
+            mem.courier_of(SlotId::of::<0>()),
+            Some(courier),
+            "lying dead"
+        );
+        assert_eq!(mem.courier_of(SlotId::of::<1>()), None, "another seat's");
 
         let fresh = EntityId::new(31, 1);
         mem.fold(&view(
             20_000,
-            vec![courier_unit(31, SlotId(0), Team::Radiant)],
+            vec![courier_unit(31, SlotId::of::<0>(), Team::Radiant)],
         ));
-        assert_eq!(mem.courier_of(SlotId(0)), Some(fresh), "replaced");
+        assert_eq!(mem.courier_of(SlotId::of::<0>()), Some(fresh), "replaced");
     }
 
     #[test]
@@ -368,26 +375,26 @@ mod tests {
         mem.fold(&WorldView {
             tick: Tick::new(10),
             viewer: Some(Team::Radiant),
-            units: vec![hero_unit(20, SlotId(1), Team::Dire, false)],
-            players: vec![player(SlotId(1), Team::Dire, Some(real_enemy))],
+            units: vec![hero_unit(20, SlotId::of::<1>(), Team::Dire, false)],
+            players: vec![player(SlotId::of::<1>(), Team::Dire, Some(real_enemy))],
             ..Default::default()
         });
         // Enemy spawns illusions so PlayerView.unit is None and EffectId::ILLUSION is withheld.
         mem.fold(&WorldView {
             tick: Tick::new(20),
             viewer: Some(Team::Radiant),
-            units: vec![hero_unit(25, SlotId(1), Team::Dire, false)],
-            players: vec![player(SlotId(1), Team::Dire, None)],
+            units: vec![hero_unit(25, SlotId::of::<1>(), Team::Dire, false)],
+            players: vec![player(SlotId::of::<1>(), Team::Dire, None)],
             ..Default::default()
         });
         mem.fold(&WorldView {
             tick: Tick::new(30),
             viewer: Some(Team::Radiant),
             units: Vec::new(),
-            players: vec![player(SlotId(1), Team::Dire, None)],
+            players: vec![player(SlotId::of::<1>(), Team::Dire, None)],
             ..Default::default()
         });
-        assert_eq!(mem.hero_of(SlotId(1)), Some(real_enemy));
-        assert_ne!(mem.hero_of(SlotId(1)), Some(disguised_copy));
+        assert_eq!(mem.hero_of(SlotId::of::<1>()), Some(real_enemy));
+        assert_ne!(mem.hero_of(SlotId::of::<1>()), Some(disguised_copy));
     }
 }

@@ -13,7 +13,7 @@ fn team(usage: Option<&[u8]>) -> LuaTeam {
     }
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
@@ -37,14 +37,14 @@ fn missing_auxiliary_hooks_learn_and_cast_through_real_orders() {
                 turn.bots[0]
                     .orders
                     .iter()
-                    .any(|order| matches!(order.order, Order::Learn { .. })),
+                    .any(|order| matches!(order.unit_order().cloned(), Some(Order::Learn { .. }))),
                 "default skill point must be spent"
             );
         }
         requested_cast |= turn.bots[0]
             .orders
             .iter()
-            .any(|order| matches!(order.order, Order::Cast { .. }));
+            .any(|order| matches!(order.unit_order().cloned(), Some(Order::Cast { .. })));
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
@@ -53,7 +53,7 @@ fn missing_auxiliary_hooks_learn_and_cast_through_real_orders() {
         let opponent = crate::support::issue(
             &mut sessions[1],
             IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(Vec2::from_ints(9216, 9216)),
+                target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(9216, 9216)),
             }),
         );
         let mut ended = false;
@@ -87,8 +87,16 @@ fn explicit_empty_auxiliary_hooks_remain_authoritative() {
     ));
     let turn = lua.think(&sessions[0]).expect("turn");
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    assert!(!turn.bots[0].orders.iter().any(|order| order.unit.is_none()
-        && matches!(order.order, Order::Learn { .. } | Order::Cast { .. })));
+    assert!(
+        !turn.bots[0]
+            .orders
+            .iter()
+            .any(|order| order.unit_selector().is_none()
+                && matches!(
+                    order.unit_order().cloned(),
+                    Some(Order::Learn { .. } | Order::Cast { .. })
+                ))
+    );
 }
 
 #[test]
@@ -111,7 +119,7 @@ fn default_items_use_ready_carried_regeneration_without_repeating_its_active_eff
     let mut walk = Some(crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(9216, 9216)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9216, 9216)),
         }),
     ));
     for tick in 0..250 {
@@ -131,7 +139,7 @@ fn default_items_use_ready_carried_regeneration_without_repeating_its_active_eff
     let use_item = first.bots[0]
         .orders
         .iter()
-        .find(|order| matches!(order.order, Order::Use { .. }))
+        .find(|order| matches!(order.unit_order().cloned(), Some(Order::Use { .. })))
         .expect("regeneration use");
     let issued = crate::support::issue(&mut sessions[0], use_item.clone());
     for (session, stream) in sessions
@@ -158,7 +166,7 @@ fn default_items_use_ready_carried_regeneration_without_repeating_its_active_eff
         !second.bots[0]
             .orders
             .iter()
-            .any(|order| matches!(order.order, Order::Use { .. }))
+            .any(|order| matches!(order.unit_order().cloned(), Some(Order::Use { .. })))
     );
 }
 
@@ -176,12 +184,12 @@ fn missing_purchase_hooks_equip_the_bot_without_rebuying_completed_starting_goal
         let purchases: Vec<_> = turn.bots[0]
             .orders
             .iter()
-            .filter(|order| matches!(order.order, Order::Buy { .. }))
+            .filter(|order| matches!(order.unit_order().cloned(), Some(Order::Buy { .. })))
             .collect();
         if tick == 0 {
             assert_eq!(purchases.len(), 1, "an unoverridden bot must equip itself");
         }
-        branch_buys += purchases.iter().filter(|order| matches!(order.order, Order::Buy { item } if dotaoss_core::item_by_key("item_branches") == Some(item))).count();
+        branch_buys += purchases.iter().filter(|order| matches!(order.unit_order().cloned(), Some(Order::Buy { item }) if dotaoss_core::item_by_key("item_branches") == Some(item))).count();
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
@@ -266,13 +274,13 @@ fn upgraded_equipment_satisfies_its_component_goals() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|order| order.order == Order::Buy { item: wand })
+            .any(|order| order.unit_order() == Some(&Order::Buy { item: wand }))
     );
     assert!(
         !turn.bots[0]
             .orders
             .iter()
-            .any(|order| order.order == Order::Buy { item: boots })
+            .any(|order| order.unit_order() == Some(&Order::Buy { item: boots }))
     );
 }
 
@@ -338,7 +346,7 @@ fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
         if let Some(kit) = view
             .players
             .iter_mut()
-            .find(|player| player.slot == SlotId(0))
+            .find(|player| player.slot == SlotId::of::<0>())
             .expect("player")
             .kit
             .as_mut()
@@ -362,11 +370,11 @@ fn native_casting_requires_zero_cooldown_and_enough_observed_mana() {
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
         assert_eq!(
             turn.bots[0].orders.iter().any(|order| matches!(
-                order.order,
-                Order::Cast {
-                    slot: dotaoss_proto::AbilitySlot(0),
+                order.unit_order(),
+                Some(Order::Cast {
+                    slot,
                     target: Target::None
-                }
+                }) if *slot == dotaoss_proto::AbilitySlot::of::<0>()
             )),
             expected,
             "cooldown={cooldown}, enough={enough}"
@@ -399,7 +407,7 @@ fn an_exhausted_equipment_projection_keeps_the_scripted_body_order() {
     let template = *view
         .players
         .iter()
-        .find(|player| player.slot == SlotId(0))
+        .find(|player| player.slot == SlotId::of::<0>())
         .expect("player")
         .stash
         .as_ref()
@@ -437,7 +445,7 @@ fn an_exhausted_equipment_projection_keeps_the_scripted_body_order() {
     let player = view
         .players
         .iter_mut()
-        .find(|player| player.slot == SlotId(0))
+        .find(|player| player.slot == SlotId::of::<0>())
         .expect("player");
     if let Some(kit) = &mut player.kit {
         kit.items = bag;
@@ -446,7 +454,9 @@ fn an_exhausted_equipment_projection_keeps_the_scripted_body_order() {
     let courier = view
         .units
         .iter_mut()
-        .find(|unit| unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId(0)))
+        .find(|unit| {
+            unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId::of::<0>())
+        })
         .expect("courier");
     courier.items = vec![Some(item(heavy)); dotaoss_proto::limits::COURIER_ITEM_SLOTS];
     view.tick = session
@@ -456,9 +466,9 @@ fn an_exhausted_equipment_projection_keeps_the_scripted_body_order() {
         .saturating_add(dotaoss_proto::Ticks::new(1));
     support::ingest_tick(&mut session, view, Vec::new());
     let mut lua=team(Some(b"function AbilityUsageThink() end function AbilityLevelUpThink() end function ItemUsageThink() end"));
-    lua.add_script(SlotId(0),dotaoss_lua::ScriptKind::Mode(1),"equipment_projection",b"function GetDesire() return 1 end function Think() GetBot():Action_MoveToLocation(Vector(1,2,0)) end").expect("mode");
+    lua.add_script(SlotId::of::<0>(),dotaoss_lua::ScriptKind::Mode(1),"equipment_projection",b"function GetDesire() return 1 end function Think() GetBot():Action_MoveToLocation(Vector(1,2,0)) end").expect("mode");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         dotaoss_lua::ScriptKind::Minion,
         "explicit_courier",
         b"function MinionThink(unit) end",
@@ -469,7 +479,7 @@ fn an_exhausted_equipment_projection_keeps_the_scripted_body_order() {
     assert_eq!(
         turn.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(9217, 9218))
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9217, 9218))
         })]
     );
 }

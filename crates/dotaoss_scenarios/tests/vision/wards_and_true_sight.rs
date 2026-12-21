@@ -34,7 +34,7 @@ fn plant(s: &mut TestServer, seat: SeatHandle, it: ItemId, at: Vec2) {
     s.hero(seat).use_item_on(it, at).until_cast();
 }
 
-const BP: ItemSlot = ItemSlot(rules::INVENTORY_SLOTS as u8);
+const BP: ItemSlot = ItemSlot::new(rules::INVENTORY_SLOTS as u8).expect("slot");
 
 fn disp_view(observers: u8, sentries: u8, sentry_active: bool) -> DispenserView {
     DispenserView {
@@ -157,13 +157,8 @@ fn ward_placement_rejected_in_exclusions_and_unwalkable_terrain() {
 
     s.hero(rad).item(SEN);
     let can_tp = |s: &TestServer, at: Vec2| {
-        s.server_admission(
-            rad,
-            None,
-            Order::cheat(Cheat::Teleport { at }),
-            dotaoss_proto::QueueMode::Now,
-        )
-        .is_ok()
+        s.server_cheat_admission(rad, None, Cheat::Teleport { at })
+            .is_ok()
     };
     let (stand, wall) = (0..180)
         .flat_map(|x| (0..180).map(move |y| Vec2::from_ints(x * 100, y * 100)))
@@ -379,10 +374,14 @@ fn ward_dispenser_shop_stacking_selling_switching_and_transfer() {
         .try_order(Order::Buy { item: OBS })
         .expect_any_rejected();
     s.hero(rad)
-        .try_order(Order::SwitchWard { slot: ItemSlot(0) })
+        .try_order(Order::SwitchWard {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(Rj::NotCastable);
     s.hero(rad)
-        .try_order(Order::SwitchWard { slot: ItemSlot(3) })
+        .try_order(Order::SwitchWard {
+            slot: ItemSlot::of::<3>(),
+        })
         .expect_rejected(Rj::EmptySlot);
     s.hero(rad)
         .try_order(Order::Buy { item: DISP })
@@ -414,7 +413,7 @@ fn ward_dispenser_shop_stacking_selling_switching_and_transfer() {
 
     for slot in 0..9u8 {
         if s.view(rad).items[usize::from(slot)].is_some() {
-            s.hero(rad).sell_slot(ItemSlot(slot));
+            s.hero(rad).sell_slot(ItemSlot::new(slot).expect("slot"));
         }
     }
     s.hero(rad).item(OBS).buy(SEN);
@@ -539,11 +538,17 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
         Verdict::Illegal(Rj::EmptySlot)
     );
 
-    for (from, to) in [(ItemSlot(0), BP), (BP, ItemSlot(0)), (ItemSlot(0), BP)] {
+    for (from, to) in [
+        (ItemSlot::of::<0>(), BP),
+        (BP, ItemSlot::of::<0>()),
+        (ItemSlot::of::<0>(), BP),
+    ] {
         s.hero(rad).move_item(from, to);
     }
     assert_eq!(
-        s.view(rad).items[usize::from(BP.0)].unwrap().mute_left,
+        s.view(rad).items[usize::from(BP.index())]
+            .unwrap()
+            .mute_left,
         dotaoss_proto::Ticks::ZERO
     );
 
@@ -551,16 +556,14 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
     let bp_ord = use_bp(plant_at);
     let illu = s.spawn_rune_illusions(rad)[0];
     s.unit(illu)
-        .try_order(bp_ord.clone())
+        .try_order(bp_ord)
         .expect_rejected(Rj::NotCastable);
     s.hero(rad).destroy(illu).stun(rad, 0.3.s());
-    s.hero(rad)
-        .try_order(bp_ord.clone())
-        .expect_rejected(Rj::Disabled);
+    s.hero(rad).try_order(bp_ord).expect_rejected(Rj::Disabled);
     s.wait_status_end(rad, Sf::STUNNED);
 
     assert_eq!(
-        s.assert_exact_parity(rad, None, bp_ord.clone(), dotaoss_proto::QueueMode::Now),
+        s.assert_exact_parity(rad, None, bp_ord, dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
     s.hero(rad).order(bp_ord);
@@ -633,7 +636,7 @@ fn roshans_banner_obstacle_fragile_pip_health_and_dead_hero_rejection() {
 
     s.hero(rad)
         .item(BANNER)
-        .move_item(ItemSlot(0), BP)
+        .move_item(ItemSlot::of::<0>(), BP)
         .suicide();
     s.hero(rad)
         .try_order(use_bp(ARENA_WEST))

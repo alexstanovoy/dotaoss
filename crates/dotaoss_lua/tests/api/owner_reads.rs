@@ -9,13 +9,13 @@ use dotaoss_proto::{AbilityId, HeroId, SlotId, TalentSlot, Team};
 fn run(session: &BotSession, source: &str) {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "owner_reads",
         source.as_bytes(),
@@ -36,7 +36,7 @@ fn has_scepter_reads_the_scepter_in_effect_for_its_own_seat() {
         let own = view
             .players
             .iter_mut()
-            .find(|player| player.slot == SlotId(0));
+            .find(|player| player.slot == SlotId::of::<0>());
         own.expect("own seat").scepter_active = Some(true);
     });
     run(
@@ -64,9 +64,15 @@ fn special_values_include_the_owners_learned_talents() {
             .0
             / 1000;
     support::advance(&mut sessions[0], |view| {
-        let own = view.talents.iter_mut().find(|row| row.slot == SlotId(0));
+        let own = view
+            .talents
+            .iter_mut()
+            .find(|row| row.slot == SlotId::of::<0>());
         let own = own.expect("own talents");
-        own.learned = own.learned.with(TalentSlot(1)).expect("valid talent slot");
+        own.learned = own
+            .learned
+            .with(TalentSlot::of::<1>())
+            .expect("valid talent slot");
     });
     run(
         &sessions[0],

@@ -1,7 +1,5 @@
 use super::guard_tests::{Rig, add_body, treads_item};
-use dotaoss_proto::{
-    EffectId, EffectView, Order, RuneKind, RuneView, SeenBy, Target, Team, UnitKind,
-};
+use dotaoss_proto::{EffectId, EffectView, Order, RuneKind, RuneView, SeenBy, Team, UnitKind};
 
 #[test]
 fn workshop_geometry_projects_lanes_and_reports_passable_ground() {
@@ -173,7 +171,7 @@ fn workshop_runes_expose_only_currently_observed_availability_and_type() {
     .unwrap();
     let mut state = rig.state.borrow_mut();
     assert!(
-        matches!(state.orders[0].order, Order::Take { target: Target::Unit(id) } if id.index() == 999)
+        matches!(state.orders[0].unit_order(), Some(Order::Take { target: dotaoss_proto::TakeTarget(id) }) if id.index() == 999)
     );
     let snapshot = state.snapshot.as_mut().unwrap();
     snapshot.runes.clear();

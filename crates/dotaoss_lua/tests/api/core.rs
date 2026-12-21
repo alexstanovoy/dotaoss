@@ -8,7 +8,7 @@ fn engine_api_reads_filtered_state_and_issues_purchase_and_learning_orders() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
@@ -20,7 +20,7 @@ fn engine_api_reads_filtered_state_and_issues_purchase_and_learning_orders() {
     let source =
         include_str!("../scripts/api_contract.lua").replace("__ITEM_COST__", &cost.to_string());
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "api_contract",
         source.as_bytes(),
@@ -32,13 +32,13 @@ fn engine_api_reads_filtered_state_and_issues_purchase_and_learning_orders() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|issued| matches!(issued.order, Order::Buy { .. }))
+            .any(|issued| matches!(issued.unit_order().cloned(), Some(Order::Buy { .. })))
     );
     assert!(
         turn.bots[0]
             .orders
             .iter()
-            .any(|issued| matches!(issued.order, Order::Learn { .. }))
+            .any(|issued| matches!(issued.unit_order().cloned(), Some(Order::Learn { .. })))
     );
     let orders: Vec<_> = turn.bots[0]
         .orders
@@ -63,13 +63,13 @@ fn vectors_are_typed_immutable_and_round_trip_through_an_order() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "vector_contract",
         br#"
@@ -99,9 +99,12 @@ fn vectors_are_typed_immutable_and_round_trip_through_an_order() {
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
     assert_eq!(
-        turn.bots[0].orders[0].order,
+        turn.bots[0].orders[0]
+            .unit_order()
+            .cloned()
+            .expect("unit order"),
         Order::Move {
-            target: dotaoss_proto::Target::Pos(sessions[0].own_hero().expect("hero").pos)
+            target: dotaoss_proto::NavTarget::Pos(sessions[0].own_hero().expect("hero").pos)
         }
     );
 }
@@ -111,13 +114,13 @@ fn visible_queries_and_casts_use_the_filtered_session_and_real_order_path() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "query_cast_contract",
         br#"
@@ -156,7 +159,7 @@ fn visible_queries_and_casts_use_the_filtered_session_and_real_order_path() {
         cast |= turn.bots[0]
             .orders
             .iter()
-            .any(|issued| matches!(issued.order, Order::Cast { .. }));
+            .any(|issued| matches!(issued.unit_order().cloned(), Some(Order::Cast { .. })));
         let orders: Vec<_> = turn.bots[0]
             .orders
             .iter()
@@ -176,12 +179,12 @@ fn estimated_attack_damage_uses_visible_mitigation_and_rejects_nonfinite_time() 
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"estimate",b"function Think() local b=GetBot() assert(b:GetEstimatedDamageToTarget(true,b,0,DAMAGE_TYPE_ALL)==0) local d=b:GetEstimatedDamageToTarget(true,b,1,DAMAGE_TYPE_PHYSICAL) assert(d>0 and d<math.huge) assert(not pcall(b.GetEstimatedDamageToTarget,b,true,b,math.huge,DAMAGE_TYPE_ALL)) end").expect("script");
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"estimate",b"function Think() local b=GetBot() assert(b:GetEstimatedDamageToTarget(true,b,0,DAMAGE_TYPE_ALL)==0) local d=b:GetEstimatedDamageToTarget(true,b,1,DAMAGE_TYPE_PHYSICAL) assert(d>0 and d<math.huge) assert(not pcall(b.GetEstimatedDamageToTarget,b,true,b,math.huge,DAMAGE_TYPE_ALL)) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
 }
@@ -191,13 +194,13 @@ fn innate_ability_lookup_is_stable_and_never_creates_a_cast_or_learning_slot() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "innate_lookup",
         br#"
@@ -229,7 +232,7 @@ fn innate_ability_lookup_is_stable_and_never_creates_a_cast_or_learning_slot() {
             turn.bots[0]
                 .orders
                 .iter()
-                .all(|issued| matches!(issued.order, Order::Move { .. }))
+                .all(|issued| matches!(issued.unit_order().cloned(), Some(Order::Move { .. })))
         );
         let orders: Vec<_> = turn.bots[0]
             .orders
@@ -285,13 +288,13 @@ fn valve_lane_and_tower_ids_select_the_corresponding_core_locations() {
     checks.push_str("assert(GetTower(TEAM_RADIANT,-1) == nil) assert(GetTower(TEAM_RADIANT,11) == nil) GetBot():Action_MoveToLocation(GetLocationAlongLane(LANE_MID,0.5)) end");
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "map_ids",
         checks.as_bytes(),
@@ -325,13 +328,13 @@ fn legacy_immediate_action_names_issue_the_same_purchase_and_learning_orders() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "legacy_actions",
         br#"
@@ -349,13 +352,13 @@ fn legacy_immediate_action_names_issue_the_same_purchase_and_learning_orders() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|issued| matches!(issued.order, Order::Learn { .. }))
+            .any(|issued| matches!(issued.unit_order().cloned(), Some(Order::Learn { .. })))
     );
     assert!(
         turn.bots[0]
             .orders
             .iter()
-            .any(|issued| matches!(issued.order, Order::Buy { .. }))
+            .any(|issued| matches!(issued.unit_order().cloned(), Some(Order::Buy { .. })))
     );
     let orders: Vec<_> = turn.bots[0]
         .orders
@@ -382,11 +385,11 @@ fn owned_talents_resolve_by_core_names_and_learning_uses_a_talent_order() {
         let talent = view
             .talents
             .iter_mut()
-            .find(|talent| talent.slot == SlotId(0))
+            .find(|talent| talent.slot == SlotId::of::<0>())
             .expect("talent view");
         talent.may_learn = Some(
             dotaoss_proto::Talents::default()
-                .with(dotaoss_proto::TalentSlot(0))
+                .with(dotaoss_proto::TalentSlot::of::<0>())
                 .expect("valid talent slot"),
         );
     });
@@ -400,13 +403,13 @@ fn owned_talents_resolve_by_core_names_and_learning_uses_a_talent_order() {
     ));
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "talents",
         source.as_bytes(),
@@ -415,10 +418,8 @@ fn owned_talents_resolve_by_core_names_and_learning_uses_a_talent_order() {
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
     assert!(turn.bots[0].orders.iter().any(|issued| matches!(
-        issued.order,
-        Order::LearnTalent {
-            talent: dotaoss_proto::TalentSlot(0)
-        }
+        issued.unit_order(),
+        Some(Order::LearnTalent { talent }) if *talent == dotaoss_proto::TalentSlot::of::<0>()
     )));
 }
 
@@ -427,14 +428,14 @@ fn damage_estimate_availability_flag_does_not_disable_ordinary_attacks() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     // Shadow Fiend averages 44 attack damage, deals 80% through 25/6 armor,
     // and attacks every 1.28 s. The API truncates the final one-second estimate.
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "damage_availability", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "damage_availability", br#"
         function Think()
             local bot = GetBot()
             local available = bot:GetEstimatedDamageToTarget(true, bot, 1, DAMAGE_TYPE_PHYSICAL)
@@ -451,12 +452,12 @@ fn learned_spells_contribute_to_estimates_and_availability_excludes_cooldowns() 
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "spell_estimate", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "spell_estimate", br#"
         local turn=0
         function Think()
             turn=turn+1

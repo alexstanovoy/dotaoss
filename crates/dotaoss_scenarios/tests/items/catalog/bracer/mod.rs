@@ -179,11 +179,13 @@ fn bracer_backpack_drop_ally_mute_break_and_illusion_inheritance() {
     s.advance(2.2.s());
 
     // Backpack removes +150 HP; wait > 5s then return for 6s mute.
-    s.hero(shaker).move_item(ItemSlot(1), ItemSlot(6));
+    s.hero(shaker)
+        .move_item(ItemSlot::of::<1>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(shaker).max_hp.assert_eq(1500);
 
-    s.hero(shaker).move_item(ItemSlot(6), ItemSlot(1));
+    s.hero(shaker)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<1>());
     s.advance(2.s());
     s.observe(shaker).max_hp.assert_eq(1500);
     s.advance(4.5.s());

@@ -49,7 +49,9 @@ fn ring_of_basilius_recipe_cost_standalone_recipe_lock_disassemble_and_sellback(
     // After 10s grace window, disassembly is forbidden and sellback is floor(425 / 2) = 212g.
     s.advance(11.s());
     s.hero(hero)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g3 = s.player(hero).gold();
     s.hero(hero).sell("item_ring_of_basilius");

@@ -218,7 +218,8 @@ fn blade_mail_active_vs_bkb_attacker_and_backpack_cd() {
         .assert_eq(170);
 
     // Backpack 0.5x CD tick rate: ~24.8s left -> 4.0s in backpack ticks only 2.0s (~22.8s left).
-    s.hero(axe).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(axe)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(4.s());
     s.observe(axe)
         .item("item_blade_mail")
@@ -227,7 +228,8 @@ fn blade_mail_active_vs_bkb_attacker_and_backpack_cd() {
             "Blade Mail backpack 0.5x CD tick rate (~22.8s)",
             22.3.s()..=23.2.s(),
         ));
-    s.hero(axe).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(axe)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.2.s());
 
     // BKB (Debuff Immunity) blocks BOTH active and passive Blade Mail damage return in Dota 7.42a (0 dmg).

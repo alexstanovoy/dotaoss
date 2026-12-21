@@ -144,7 +144,7 @@ fn a_full_threaded_inbox_keeps_its_connection_past_the_idle_bound() {
 #[test]
 fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
     use super::{FrameSink, Shared};
-    use dotaoss_proto::{LEN_PREFIX, Order, Target, decode_payload};
+    use dotaoss_proto::{LEN_PREFIX, Order, decode_payload};
 
     struct Sink(mpsc::Sender<ClientMsg>);
 
@@ -191,7 +191,7 @@ fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
                 seq,
                 unit: None,
                 order: Order::Move {
-                    target: Target::None,
+                    target: dotaoss_proto::NavTarget::None,
                 },
                 seen: Some(dotaoss_proto::Tick::new(1)),
                 queue: dotaoss_proto::QueueMode::Now,
@@ -225,7 +225,7 @@ fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
 #[test]
 fn broken_sink_queues_reconnect_orders_instead_of_writing_to_dead_channel() {
     use super::{FrameSink, REDIALING, Shared};
-    use dotaoss_proto::{LEN_PREFIX, Order, decode_payload};
+    use dotaoss_proto::{LEN_PREFIX, decode_payload};
 
     struct LiveChannelSink(mpsc::Sender<ClientMsg>);
 
@@ -258,12 +258,10 @@ fn broken_sink_queues_reconnect_orders_instead_of_writing_to_dead_channel() {
         .state
         .store(REDIALING, std::sync::atomic::Ordering::Release);
 
-    let queued_order = ClientMsg::Order {
+    let queued_order = ClientMsg::SeatOrder {
         seq: 77,
-        unit: None,
-        order: Order::Glyph,
+        order: dotaoss_proto::SeatOrder::Glyph,
         seen: Some(dotaoss_proto::Tick::new(3)),
-        queue: dotaoss_proto::QueueMode::Now,
     };
     shared
         .lock()
@@ -463,7 +461,7 @@ fn link_reconnect_clears_stale_broken_after_seat_held_drain() {
         let ping = encode_frame_to_vec(&ServerMsg::Ping).expect("encode ping");
         let welcome = encode_frame_to_vec(&ServerMsg::Welcome {
             player_id: PlayerId(1),
-            slot: Some(SlotId(0)),
+            slot: Some(SlotId::of::<0>()),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             rejoin: SeatKey([7; 32]),

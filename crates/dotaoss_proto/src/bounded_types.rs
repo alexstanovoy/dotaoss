@@ -9,11 +9,14 @@ use serde::de::{Error as DeError, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
-    HERO_ITEM_SLOTS, ItemSlot, MAX_CHEAT_EXPERIENCE, MAX_CHEAT_GAME_TIME_SECS,
+    Fixed, HERO_ITEM_SLOTS, ItemSlot, MAX_CHEAT_EXPERIENCE, MAX_CHEAT_GAME_TIME_SECS,
     MAX_CHEAT_HIT_DAMAGE, MAX_CHEAT_MADSTONE, MAX_CHEAT_VITALS, MAX_MODIFIER_TICKS,
     MAX_NEUTRAL_ARTIFACTS, MAX_NEUTRAL_ENCHANTMENTS, MAX_SEATS, ModifierSpec, STASH_SLOTS, SlotId,
-    Ticks, UnitKind, modifier_ticks_bounded,
+    Ticks, UnitKind, Vec2, modifier_ticks_bounded,
 };
+
+/// Maximum coordinate along either map axis, in world units (`0..=MAP_EXTENT`).
+pub const MAP_EXTENT: i32 = 18_432;
 
 /// Maximum absolute gold delta accepted by [`crate::Cheat::Gold`] and [`crate::Cheat::ReliableGold`].
 pub const MAX_CHEAT_GOLD: i32 = 99_999;
@@ -416,7 +419,7 @@ impl SeatSlot {
     }
 
     pub const fn slot(self) -> SlotId {
-        SlotId(self.0)
+        SlotId::from_raw(self.0)
     }
 }
 
@@ -510,7 +513,7 @@ impl StashSlot {
     }
 
     pub const fn item_slot(self) -> ItemSlot {
-        ItemSlot(self.0)
+        ItemSlot::from_raw(self.0)
     }
 
     /// Zero-based index into the 6-slot stash array (`0..STASH_SLOTS`).
@@ -883,6 +886,84 @@ impl<'de> Deserialize<'de> for LaneCreepKind {
             deserializer,
             "LaneCreepKind",
             "a lane creep UnitKind",
+            Self::new,
+        )
+    }
+}
+
+/// A world position guaranteed to lie within `0..=MAP_EXTENT` on both axes.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MapPos(Vec2);
+
+impl MapPos {
+    const MAX_RAW: i32 = Fixed::from_int(MAP_EXTENT).raw;
+
+    pub const fn new(pos: Vec2) -> Option<Self> {
+        if pos.x.raw >= 0
+            && pos.x.raw <= Self::MAX_RAW
+            && pos.y.raw >= 0
+            && pos.y.raw <= Self::MAX_RAW
+        {
+            Some(Self(pos))
+        } else {
+            None
+        }
+    }
+
+    pub const fn from_ints(x: i32, y: i32) -> Option<Self> {
+        if x >= 0 && x <= MAP_EXTENT && y >= 0 && y <= MAP_EXTENT {
+            Some(Self(Vec2::from_ints(x, y)))
+        } else {
+            None
+        }
+    }
+
+    const fn clamp_axis(raw: i32) -> i32 {
+        if raw < 0 {
+            0
+        } else if raw > Self::MAX_RAW {
+            Self::MAX_RAW
+        } else {
+            raw
+        }
+    }
+
+    pub const fn clamped(pos: Vec2) -> Self {
+        Self(Vec2 {
+            x: Fixed {
+                raw: Self::clamp_axis(pos.x.raw),
+            },
+            y: Fixed {
+                raw: Self::clamp_axis(pos.y.raw),
+            },
+        })
+    }
+
+    pub const fn pos(self) -> Vec2 {
+        self.0
+    }
+}
+
+impl TryFrom<Vec2> for MapPos {
+    type Error = OutOfBoundsError;
+
+    fn try_from(value: Vec2) -> Result<Self, Self::Error> {
+        Self::new(value).ok_or(OutOfBoundsError::new("MapPos"))
+    }
+}
+
+impl From<MapPos> for Vec2 {
+    fn from(value: MapPos) -> Self {
+        value.0
+    }
+}
+
+impl<'de> Deserialize<'de> for MapPos {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserialize_validated_newtype(
+            deserializer,
+            "MapPos",
+            "a map position within 0..=18432 on both axes",
             Self::new,
         )
     }

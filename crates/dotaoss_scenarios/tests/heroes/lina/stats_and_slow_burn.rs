@@ -12,7 +12,7 @@ fn lina_base_stats_levels_1_to_30_and_l15r_damage_talent() {
     // Lina 7.42a build 7029 (Intelligence):
     // STR 21 (+2.4), AGI 21 (+2.6), INT 28 (+4.0), base armor 0, base dmg 21..29 (avg 25),
     // base HP 200 (20/STR), base mana 75 (12/INT), MS 290, attack_range 670.
-    // L15R TalentSlot(3): +30 Attack Damage.
+    // L15R TalentSlot::of::<3>(): +30 Attack Damage.
     let (mut s, [lina, _foe]) = lina_passive_vs_axe(1, &[], 500);
     s.observe(lina).move_speed.assert_eq(fx(290));
     s.observe(lina).ability(Ab::FLAME_CLOAK).level.assert_eq(0);
@@ -51,8 +51,8 @@ fn lina_base_stats_levels_1_to_30_and_l15r_damage_talent() {
             .assert_in(Interval::data("L1-30 AGI armor", lo_armor..=hi_armor));
     }
 
-    // L15R TalentSlot(3): +30 Attack Damage (L30 base avg 25 + 144 = 169 -> 199).
-    s.hero(lina).talent(TalentSlot(3));
+    // L15R TalentSlot::of::<3>(): +30 Attack Damage (L30 base avg 25 + 144 = 169 -> 199).
+    s.hero(lina).talent(TalentSlot::of::<3>());
     s.advance(100.ms());
     s.observe(lina).attack_damage.assert_in(Interval::data(
         "L15R +30 bonus attack damage at L30 (169 -> 199)",
@@ -146,8 +146,8 @@ fn lina_slow_burn_damage_formula_timeline_stacking_dispels_and_break() {
 #[test]
 fn lina_slow_burn_independent_stacking_pipe_barrier_and_l25_talents() {
     // 1. Pipe barrier absorbs initial hit yet STILL applies Slow Burn and grants Fiery Soul!
-    // 2. L25L TalentSlot(6): attacks against Slow-Burning target deal 150% guaranteed crit!
-    // 3. L25R TalentSlot(7): extends Slow Burn to 5.0s and 80% total burn!
+    // 2. L25L TalentSlot::of::<6>(): attacks against Slow-Burning target deal 150% guaranteed crit!
+    // 3. L25R TalentSlot::of::<7>(): extends Slow Burn to 5.0s and 80% total burn!
     // 4. Two distinct spells (Dragon Slave + Light Strike Array) stack Slow Burn independently!
     // Use ranged L1 Lion (no melee innate 16-damage block!) with 2 Hearts + Pipe (0 armor from items).
     let (mut s, [lina, foe]) = TestServer::arena([
@@ -180,7 +180,9 @@ fn lina_slow_burn_independent_stacking_pipe_barrier_and_l25_talents() {
         ));
 
     // Learn BOTH L25L (150% crit on Slow Burn) + L25R (5s / 80% burn) at L30!
-    s.hero(lina).talent(TalentSlot(6)).talent(TalentSlot(7));
+    s.hero(lina)
+        .talent(TalentSlot::of::<6>())
+        .talent(TalentSlot::of::<7>());
     s.advance(100.ms());
 
     // Activate Pipe barrier on foe, cast Dragon Slave -> still grants Fiery Soul (+2.5% MS = 297.25) & Slow Burn!

@@ -46,8 +46,8 @@ fn broodmother_incapacitating_bite_rank_sweep_slow_duration_and_talents() {
         s.observe(foe).move_speed.assert_eq(fx(325));
     }
 
-    // L15R talent (`TalentSlot(2)`): -30% - 15% = -45% slow -> 178.75 MS.
-    s.hero(b).talent(TalentSlot(2));
+    // L15R talent (`TalentSlot::of::<2>()`): -30% - 15% = -45% slow -> 178.75 MS.
+    s.hero(b).talent(TalentSlot::of::<2>());
     land_hits(&mut s, b, foe, 1);
     s.observe(foe)
         .move_speed
@@ -58,7 +58,7 @@ fn broodmother_incapacitating_bite_rank_sweep_slow_duration_and_talents() {
 fn broodmother_incapacitating_bite_bonus_damage_on_brood_spiderling_and_ally_plus_l15_talent() {
     // Ranged Lion (0 melee block, armor 2.5 -> 0.87x phys).
     // L1 Sven damage = 63..65 -> ~55 on unbitten Lion.
-    // R4 Incapacitating Bite + L15L (`TalentSlot(3)`) = +17 bonus attack damage -> (64+17)*0.87 = ~69..71!
+    // R4 Incapacitating Bite + L15L (`TalentSlot::of::<3>()`) = +17 bonus attack damage -> (64+17)*0.87 = ~69..71!
     // Keep Spiderling far (-350) while Sven attacks so Spiderling never auto-attacks Lion!
     let (mut s, [b, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::BROODMOTHER)
@@ -93,7 +93,7 @@ fn broodmother_incapacitating_bite_bonus_damage_on_brood_spiderling_and_ally_plu
     let sp = spawn_single_spiderling(&mut s, b, arena_offset(-200, 0), 1, 0);
     s.unit(sp).at(arena_offset(-200, 0)).hold();
 
-    s.hero(b).talent(TalentSlot(3)); // L15L +5 -> +17 bonus damage on bitten target
+    s.hero(b).talent(TalentSlot::of::<3>()); // L15L +5 -> +17 bonus damage on bitten target
     land_hits(&mut s, b, foe, 1);
     s.observe(foe)
         .has_effect(Ef::INCAPACITATING_BITE)

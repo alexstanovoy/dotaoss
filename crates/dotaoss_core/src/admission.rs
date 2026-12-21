@@ -41,8 +41,8 @@ use std::sync::OnceLock;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, AbilityView, Aim, Cheat, EffectId, EntityId, Fixed, HeroUpgrades,
     ItemId, ItemSlot, ItemView, LootView, MatchRules, NeutralOfferView, Order, PlayerView,
-    QueueMode, RejectReason, RuneView, ScanView, SlotId, StatusFlags, TalentSlot, Target, Ticks,
-    UnitKind, UnitView, UpgradeKind, WorldView,
+    QueueMode, RecordedOrder, RejectReason, RuneView, ScanView, SeatOrder, SlotId, StatusFlags,
+    TalentSlot, Target, Ticks, UnitKind, UnitView, UpgradeKind, WorldView,
 };
 
 use crate::control::{Act, ActionControl, Admission, observed_control};
@@ -162,7 +162,7 @@ impl Verdict {
     }
 }
 
-/// What observed Scan facts prove about admission of [`Order::Scan`] for a side:
+/// What observed Scan facts prove about admission of [`SeatOrder::Scan`] for a side:
 /// it needs no body and no point (every point is clamped onto the map), only a charge and
 /// fewer than [`dotaoss_proto::MAX_SCAN_RADARS`] active radars. Without the fact, admission is
 /// [`UnknownReason::HiddenState`].
@@ -244,17 +244,19 @@ fn may_ignore_taunt(body: &UnitView, order: &Order) -> bool {
     let &Order::Cast { slot, .. } = order else {
         return false;
     };
-    body.abilities.get(usize::from(slot.0)).is_some_and(|ab| {
-        crate::ability_def(ab.id).is_some_and(|def| def.cast_while_stunned)
-            || matches!(
-                ab.id,
-                AbilityId::OVERWHELMING_ODDS
-                    | AbilityId::URSA_ENRAGE
-                    | AbilityId::REFRACTION
-                    | AbilityId::BATTLE_TRANCE
-            )
-            || targeting::uncertain_book_slot(body, slot, ab.id)
-    })
+    body.abilities
+        .get(usize::from(slot.index()))
+        .is_some_and(|ab| {
+            crate::ability_def(ab.id).is_some_and(|def| def.cast_while_stunned)
+                || matches!(
+                    ab.id,
+                    AbilityId::OVERWHELMING_ODDS
+                        | AbilityId::URSA_ENRAGE
+                        | AbilityId::REFRACTION
+                        | AbilityId::BATTLE_TRANCE
+                )
+                || targeting::uncertain_book_slot(body, slot, ab.id)
+        })
 }
 
 fn command_control(body: &UnitView, order: &Order) -> Verdict {
@@ -280,7 +282,7 @@ fn command_control(body: &UnitView, order: &Order) -> Verdict {
                 Order::Cast { slot, .. }
                     if body
                         .abilities
-                        .get(usize::from(slot.0))
+                        .get(usize::from(slot.index()))
                         .is_some_and(|a| a.id == AbilityId::CONSUME)
             );
             if !consume {
@@ -474,9 +476,24 @@ impl<'a> Facts<'a> {
         self.player.neutral_offer.as_ref()
     }
 
-    /// Checks one order against these facts (shorthand for [`admit`]).
+    /// Checks one unit order against these facts (shorthand for [`admit`]).
     pub fn admit(&self, unit: Option<EntityId>, order: Order, queue: QueueMode) -> Verdict {
         admit(self, unit, order, queue)
+    }
+
+    /// Checks one seat-level order against these facts (shorthand for [`admit_seat`]).
+    pub fn admit_seat(&self, order: SeatOrder) -> Verdict {
+        admit_seat(self, order)
+    }
+
+    /// Checks one cheat command against these facts (shorthand for [`admit_cheat`]).
+    pub fn admit_cheat(&self, unit: Option<EntityId>, cheat: &Cheat) -> Verdict {
+        admit_cheat(self, unit, cheat)
+    }
+
+    /// Checks a [`RecordedOrder`] (unit order, seat order, or cheat) against these facts.
+    pub fn admit_recorded(&self, order: &RecordedOrder) -> Verdict {
+        admit_recorded(self, order)
     }
 
     /// Checks the acting body's equipped neutral artifact from the current snapshot, honoring
@@ -510,7 +527,7 @@ impl<'a> Facts<'a> {
         body.controllable_by.map_or(
             body.team == self.player.team && body.owner == Some(self.player.slot),
             |mask| {
-                1u16.checked_shl(u32::from(self.player.slot.0))
+                1u16.checked_shl(u32::from(self.player.slot.index()))
                     .is_some_and(|bit| mask & bit != 0)
                     && (body.team == self.player.team || self.cheats)
             },
@@ -645,25 +662,49 @@ impl<'a> Facts<'a> {
         }
     }
 
-    fn seat_order(
-        &self,
-        unit: Option<EntityId>,
-        order: &Order,
-        queue: QueueMode,
-    ) -> Option<Verdict> {
-        match *order {
-            Order::Glyph => Some(self.glyph().and(self.pending.pending_glyph())),
-            Order::Buyback => Some(self.buyback(unit).and(self.pending.pending_buyback())),
-            Order::DebugPause => Some(Verdict::from_check(
-                unit.is_none() && queue == QueueMode::Now,
-                RejectReason::WrongTargetKind,
-            )),
-            Order::EjectFromStash { slot } => Some(self.stash_ejection(unit, slot)),
-            Order::Scan { .. } => {
-                Some(self.scan().and(self.pending.pending_scan(self.scan_view())))
-            }
-            _ => None,
+    pub(super) fn admit_seat_bounded(&self, order: SeatOrder) -> Verdict {
+        if self
+            .view
+            .viewer
+            .is_some_and(|side| side != self.player.team)
+        {
+            return Verdict::Unknown(UnknownReason::HiddenState);
         }
+        match order {
+            SeatOrder::Glyph => self.glyph().and(self.pending.pending_glyph()),
+            SeatOrder::Buyback => self.buyback().and(self.pending.pending_buyback()),
+            SeatOrder::EjectFromStash { slot } => self.stash_ejection(slot),
+            SeatOrder::Scan { .. } => self.scan().and(self.pending.pending_scan(self.scan_view())),
+        }
+    }
+
+    pub(super) fn admit_cheat_bounded(&self, unit: Option<EntityId>, cheat: &Cheat) -> Verdict {
+        if self
+            .view
+            .viewer
+            .is_some_and(|side| side != self.player.team)
+        {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        }
+        let body = self.resolve_body(unit);
+        if self.player.respawn_left > Ticks::ZERO
+            && unit.is_none_or(|named| self.player.unit == Some(named))
+        {
+            return self.cheat(*cheat, false);
+        }
+        let Some(body) = body else {
+            return self.missing_body_verdict(unit);
+        };
+        if !self.controls(body) {
+            if self.cheats && body.team != self.player.team && body.owner.is_some() {
+                return Verdict::Unknown(UnknownReason::HiddenState);
+            }
+            return Verdict::Illegal(RejectReason::NotYourUnit);
+        }
+        if body.hp <= 0 {
+            return Verdict::Illegal(RejectReason::HeroDead);
+        }
+        self.cheat(*cheat, true)
     }
 
     pub(super) fn admit_bounded(
@@ -678,9 +719,6 @@ impl<'a> Facts<'a> {
             .is_some_and(|side| side != self.player.team)
         {
             return Verdict::Unknown(UnknownReason::HiddenState);
-        }
-        if let Some(verdict) = self.seat_order(unit, order, queue) {
-            return verdict;
         }
         let body = self.resolve_body(unit);
         if self.player.respawn_left > Ticks::ZERO
@@ -702,7 +740,6 @@ impl<'a> Facts<'a> {
         }
         let mut verdict = if let Some(owner) = body.owner.and_then(|slot| self.view.player(slot))
             && owner.slot != self.player.slot
-            && !matches!(order, Order::Cheat { .. })
         {
             let delegated = self.delegate(owner);
             if !delegated.bounded() {
@@ -776,7 +813,7 @@ impl<'a> Facts<'a> {
     }
 
     fn learn_in_abilities(abilities: &[AbilityView], slot: AbilitySlot) -> Verdict {
-        let Some(ability) = abilities.get(usize::from(slot.0)) else {
+        let Some(ability) = abilities.get(usize::from(slot.index())) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
         if ability.id == AbilityId::EMPTY {
@@ -805,7 +842,7 @@ impl<'a> Facts<'a> {
         | &Order::ConsumeEdda { slot } = order
             && body
                 .abilities
-                .get(usize::from(slot.0))
+                .get(usize::from(slot.index()))
                 .is_some_and(|ability| ability.id == AbilityId::EMPTY)
         {
             return Verdict::Illegal(RejectReason::EmptySlot);
@@ -815,8 +852,8 @@ impl<'a> Facts<'a> {
             return ctrl;
         }
         let verdict = match order {
-            &Order::Move { target } => self.navigation(body, target, false),
-            &Order::Attack { target } => self.navigation(body, target, true),
+            &Order::Move { target } => self.navigation(body, target.to_target(), false),
+            &Order::Attack { target } => self.navigation(body, target.to_target(), true),
             Order::MoveDirection { .. } | Order::Patrol { .. } => Verdict::Legal,
             &Order::Learn { slot } => self.learn(body, slot),
             &Order::Cast { slot, target } => self.cast(body, slot, target),
@@ -841,23 +878,16 @@ impl<'a> Facts<'a> {
             &Order::LearnTalent { talent } => self.talent(body, talent),
             Order::LearnAttributeBonus => self.attribute_bonus(body),
             &Order::ChooseUpgrade { upgrade, option } => self.upgrade_choice(body, upgrade, option),
-            Order::Cheat { cheat } => self.cheat(**cheat, true),
             &Order::CraftNeutral {
                 artifact,
                 enchantment,
             } => self.craft_neutral(artifact, enchantment),
-            // Seat-scoped orders are handled before body resolution in `seat_order`.
-            Order::EjectFromStash { .. }
-            | Order::Glyph
-            | Order::Buyback
-            | Order::DebugPause
-            | Order::Scan { .. } => Verdict::Unknown(UnknownReason::MalformedView),
         };
         ctrl.and(verdict)
     }
 
     fn consume_edda(&self, body: &UnitView, slot: AbilitySlot) -> Verdict {
-        let index = usize::from(slot.0);
+        let index = usize::from(slot.index());
         let Some(ability) = body.abilities.get(index) else {
             return if body.abilities.is_empty() || index >= dotaoss_proto::limits::MAX_ABILITY_SLOTS
             {
@@ -892,7 +922,7 @@ impl<'a> Facts<'a> {
             .flatten()
             .find(|item| {
                 item.id == ItemId::ELDWURMS_EDDA
-                    && (item.owner == SlotId(u8::MAX)
+                    && (item.owner.is_unowned()
                         || body.owner.is_none_or(|holder| holder == item.owner))
             });
         let Some(edda) = edda else {
@@ -954,7 +984,7 @@ impl<'a> Facts<'a> {
     }
 
     fn cast(&self, body: &UnitView, slot: AbilitySlot, target: Target) -> Verdict {
-        let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
+        let Some(ability) = body.abilities.get(usize::from(slot.index())) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
         let Some((blocked, mana)) = self.cast_blocked_and_mana(body, slot, ability) else {
@@ -1321,7 +1351,7 @@ impl<'a> Facts<'a> {
     }
 
     fn use_item(&self, body: &UnitView, slot: ItemSlot, target: Target) -> Verdict {
-        let at = usize::from(slot.0);
+        let at = usize::from(slot.index());
         if !crate::valid_item_slot(at) || crate::in_stash(at) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
@@ -1359,7 +1389,7 @@ impl<'a> Facts<'a> {
         item: &ItemView,
         id: EntityId,
     ) -> Verdict {
-        if !crate::in_inventory(usize::from(slot.0)) {
+        if !crate::in_inventory(usize::from(slot.index())) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
         if self.item_muted_by_owner(body, item) {
@@ -1413,7 +1443,7 @@ impl<'a> Facts<'a> {
         let Some(def) = item_def(item.id) else {
             return Verdict::Illegal(RejectReason::EmptySlot);
         };
-        if !crate::can_use_item_slot(usize::from(slot.0), def) {
+        if !crate::can_use_item_slot(usize::from(slot.index()), def) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
         if self.item_muted_by_owner(body, item) {
@@ -1562,17 +1592,7 @@ impl<'a> Facts<'a> {
     /// A buyback by what the seat's own row tells: whether the hero lies
     /// dead, its gold, the cost, the cooldown, and from what the dead hero
     /// left whether it is rising by a reincarnation.
-    fn buyback(&self, named: Option<EntityId>) -> Verdict {
-        if let Some(named) = named.filter(|named| self.player.unit != Some(*named)) {
-            return match self.view.unit(named).map(|unit| unit.owner) {
-                Some(owner) if owner == Some(self.player.slot) => {
-                    Verdict::Illegal(RejectReason::NotAHero)
-                }
-                Some(_) => Verdict::Illegal(RejectReason::NotYourUnit),
-                None if self.is_omniscient() => Verdict::Illegal(RejectReason::NotYourUnit),
-                None => Verdict::Unknown(UnknownReason::HiddenState),
-            };
-        }
+    fn buyback(&self) -> Verdict {
         let (Some(gold), Some(buyback)) = (self.player.gold, self.player.buyback) else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
@@ -1613,7 +1633,7 @@ impl<'a> Facts<'a> {
             .find(|talent| talent.slot == self.player.slot)
             .and_then(|talent| talent.may_learn)
             .map_or(Verdict::Unknown(UnknownReason::HiddenState), |slots| {
-                crate::learning_refusal(slot.0 < TalentSlot::COUNT && slots.has(slot)).into()
+                crate::learning_refusal(slot.index() < TalentSlot::COUNT && slots.has(slot)).into()
             })
     }
 
@@ -1719,9 +1739,6 @@ impl<'a> Facts<'a> {
                 .craft_neutral(artifact, enchantment)
                 .and(self.pending.pending_craft_neutral());
         }
-        if let Order::Cheat { cheat } = order {
-            return self.cheat(**cheat, false);
-        }
         if !(ActionControl {
             dead: true,
             ..ActionControl::default()
@@ -1789,8 +1806,8 @@ fn item_target_fits(
     }
 }
 
-/// Checks one order against `facts`, validating bounds and consulting [`Facts::pending`] and
-/// [`Facts::scan_view`] with zero steady-state heap allocations.
+/// Checks one unit order against `facts`, validating bounds and consulting [`Facts::pending`]
+/// with zero steady-state heap allocations.
 pub fn admit(facts: &Facts<'_>, unit: Option<EntityId>, order: Order, queue: QueueMode) -> Verdict {
     if !facts.bounded() {
         return Verdict::Unknown(UnknownReason::MalformedView);
@@ -1798,9 +1815,34 @@ pub fn admit(facts: &Facts<'_>, unit: Option<EntityId>, order: Order, queue: Que
     facts.admit_bounded(unit, &order, queue)
 }
 
+/// Checks one seat-level order against `facts`.
+pub fn admit_seat(facts: &Facts<'_>, order: SeatOrder) -> Verdict {
+    if !facts.bounded() {
+        return Verdict::Unknown(UnknownReason::MalformedView);
+    }
+    facts.admit_seat_bounded(order)
+}
+
+/// Checks one cheat command against `facts`.
+pub fn admit_cheat(facts: &Facts<'_>, unit: Option<EntityId>, cheat: &Cheat) -> Verdict {
+    if !facts.bounded() {
+        return Verdict::Unknown(UnknownReason::MalformedView);
+    }
+    facts.admit_cheat_bounded(unit, cheat)
+}
+
+/// Checks a [`RecordedOrder`] (unit order, seat order, or cheat) against `facts`.
+pub fn admit_recorded(facts: &Facts<'_>, order: &RecordedOrder) -> Verdict {
+    match order {
+        RecordedOrder::Unit { unit, order, queue } => admit(facts, *unit, *order, *queue),
+        RecordedOrder::Seat(order) => admit_seat(facts, *order),
+        RecordedOrder::Cheat { unit, cheat } => admit_cheat(facts, *unit, cheat),
+    }
+}
+
 fn check_player_bounded(player: &PlayerView) -> bool {
     use dotaoss_proto::limits::*;
-    usize::from(player.slot.0) < MAX_SEATS
+    usize::from(player.slot.index()) < MAX_SEATS
         && player
             .stash
             .as_ref()

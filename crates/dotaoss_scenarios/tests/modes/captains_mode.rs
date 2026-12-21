@@ -14,7 +14,7 @@ use dotaoss_scenarios::helpers::{base_setup, submit};
 fn ten_seats() -> Vec<DraftSeat> {
     (0..10u8)
         .map(|i| DraftSeat {
-            slot: SlotId(i),
+            slot: SlotId::new(i).expect("slot"),
             team: if i % 2 == 0 {
                 Team::Radiant
             } else {
@@ -68,7 +68,7 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     assert_eq!(
         submit(
             &mut m,
-            SlotId(0),
+            SlotId::of::<0>(),
             MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<1>()))
         ),
         Err(SubmitError::Draft(DraftSubmitError::NotApplicable))
@@ -76,7 +76,7 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     assert_eq!(
         submit(
             &mut m,
-            SlotId(0),
+            SlotId::of::<0>(),
             MatchCommand::Draft(DraftAction::Ban(HeroId(0)))
         ),
         Err(SubmitError::Draft(DraftSubmitError::NotApplicable))
@@ -84,13 +84,13 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
 
     submit(
         &mut m,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<0>())),
     )
     .expect("rad captain");
     submit(
         &mut m,
-        SlotId(1),
+        SlotId::of::<1>(),
         MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<1>())),
     )
     .expect("dire captain");
@@ -120,9 +120,9 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     for (step_idx, step_def) in CM_DRAFT_ORDER.iter().enumerate() {
         let active_team = step_def.side.team(Team::Radiant);
         let (cap, wrong_cap, non_cap) = if active_team == Team::Radiant {
-            (SlotId(0), SlotId(1), SlotId(2))
+            (SlotId::of::<0>(), SlotId::of::<1>(), SlotId::of::<2>())
         } else {
-            (SlotId(1), SlotId(0), SlotId(3))
+            (SlotId::of::<1>(), SlotId::of::<0>(), SlotId::of::<3>())
         };
         let hero = HeroId(step_idx as u16);
 
@@ -209,7 +209,7 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     assert!(
         submit(
             &mut m,
-            SlotId(0),
+            SlotId::of::<0>(),
             MatchCommand::Draft(DraftAction::PickHero(expected_bans[0]))
         )
         .is_err()
@@ -217,7 +217,7 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     assert!(
         submit(
             &mut m,
-            SlotId(0),
+            SlotId::of::<0>(),
             MatchCommand::Draft(DraftAction::PickHero(expected_dire[0]))
         )
         .is_err()
@@ -225,7 +225,7 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     assert!(
         submit(
             &mut m,
-            SlotId(0),
+            SlotId::of::<0>(),
             MatchCommand::Draft(DraftAction::PickHero(HeroId(90)))
         )
         .is_err()
@@ -233,14 +233,14 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
 
     submit(
         &mut m,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::PickHero(expected_rad[0])),
     )
     .expect("assign rad 0");
     assert!(
         submit(
             &mut m,
-            SlotId(2),
+            SlotId::of::<2>(),
             MatchCommand::Draft(DraftAction::PickHero(expected_rad[0]))
         )
         .is_err()
@@ -248,7 +248,7 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     for (i, &hero) in expected_rad.iter().enumerate().skip(1) {
         submit(
             &mut m,
-            SlotId((i * 2) as u8),
+            SlotId::new((i * 2) as u8).expect("slot"),
             MatchCommand::Draft(DraftAction::PickHero(hero)),
         )
         .expect("assign rad");
@@ -256,7 +256,7 @@ fn captains_mode_7029_full_draft_enforces_order_roles_and_reserve() {
     for (i, &hero) in expected_dire.iter().enumerate() {
         submit(
             &mut m,
-            SlotId((i * 2 + 1) as u8),
+            SlotId::new((i * 2 + 1) as u8).expect("slot"),
             MatchCommand::Draft(DraftAction::PickHero(hero)),
         )
         .expect("assign dire");

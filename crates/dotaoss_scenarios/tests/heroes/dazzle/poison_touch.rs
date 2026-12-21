@@ -432,15 +432,15 @@ fn dazzle_poison_touch_missed_attack_does_not_refresh_or_slow() {
 
 #[test]
 fn dazzle_poison_touch_talents_l10r_l15r_l25r_and_dispels() {
-    // L10R TalentSlot(1): -15% slow (R4 -22% -> -37%, 315 * 0.63 = 198.45).
-    // L15R TalentSlot(3): +50 DPS (R4 52 -> 102 Physical DPS; at L25 Weave -3.5 -> -0.5 armor -> 105/tick).
-    // L25R TalentSlot(7): undispellable (survives Basic Lotus and Strong Press the Attack).
+    // L10R TalentSlot::of::<1>(): -15% slow (R4 -22% -> -37%, 315 * 0.63 = 198.45).
+    // L15R TalentSlot::of::<3>(): +50 DPS (R4 52 -> 102 Physical DPS; at L25 Weave -3.5 -> -0.5 armor -> 105/tick).
+    // L25R TalentSlot::of::<7>(): undispellable (survives Basic Lotus and Strong Press the Attack).
     let (mut s, [dazzle, foe, lc]) = TestServer::arena([
         Seat::rad(HeroId::DAZZLE)
             .level(25)
             .skills(&[(Ab::POISON_TOUCH, 4)])
-            .talent(TalentSlot(1))
-            .talent(TalentSlot(3)),
+            .talent(TalentSlot::of::<1>())
+            .talent(TalentSlot::of::<3>()),
         Seat::dire(HeroId::AXE)
             .east(350)
             .level(1)
@@ -479,7 +479,7 @@ fn dazzle_poison_touch_talents_l10r_l15r_l25r_and_dispels() {
 
     // Learn L25R: neither Basic dispel (Lotus) nor Strong dispel (Press the Attack) removes Poison Touch.
     s.hero(dazzle)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());

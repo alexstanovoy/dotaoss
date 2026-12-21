@@ -86,8 +86,8 @@ fn bane_base_stats_level_1_to_30_growth_and_l20l_move_speed() {
         }
     }
 
-    // L20L TalentSlot(4) (`special_bonus_movement_speed_30`): +30 MS (305 -> 335).
-    s.hero(bane).talent(TalentSlot(4));
+    // L20L TalentSlot::of::<4>() (`special_bonus_movement_speed_30`): +30 MS (305 -> 335).
+    s.hero(bane).talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(bane).move_speed.assert_eq(fx(335));
 }

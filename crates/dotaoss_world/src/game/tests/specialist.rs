@@ -242,18 +242,20 @@ fn a_hidden_charged_entry_keeps_its_streak_and_a_regrant_starts_full() {
         book.set_hud_slots([Some(entry), None, None, None, None, None, None, None])
     }));
     let full = f.world.remaining_charges(f.hero, Ab::FIRE_REMNANT).unwrap();
-    assert!(
-        f.world
-            .begin_ability(f.hero, AbilitySlot(entry), Target::Pos(f.mid))
-    );
+    assert!(f.world.begin_ability(
+        f.hero,
+        crate::game::BookSlot::new(entry),
+        Target::Pos(f.mid)
+    ));
     assert!(
         f.world
             .edit_ability_book(f.hero, |book| book.set_hud_slots([None; MAX_ABILITY_SLOTS]))
     );
-    assert!(
-        !f.world
-            .begin_ability(f.hero, AbilitySlot(entry), Target::Pos(f.mid))
-    );
+    assert!(!f.world.begin_ability(
+        f.hero,
+        crate::game::BookSlot::new(entry),
+        Target::Pos(f.mid)
+    ));
     f.world.step();
     assert_eq!(
         f.world.remaining_charges(f.hero, Ab::FIRE_REMNANT),
@@ -325,16 +327,16 @@ fn a_delayed_click_and_a_new_click_on_the_old_view_are_refused() {
     let mut f = HeroTestFixture::new(HeroId::AXE, 300);
     swappable_book(&mut f.world, f.hero);
     let mut line = DelayLine::new(&cfg, &[OrderDelay { base: 2, jitter: 0 }]).unwrap();
-    let cmd = Command {
-        slot: SlotId(0),
-        unit: None,
-        seq: 1,
-        queue: dotaoss_proto::QueueMode::Now,
-        order: Order::Cast {
-            slot: AbilitySlot(0),
+    let cmd = Command::unit(
+        SlotId::of::<0>(),
+        None,
+        Order::Cast {
+            slot: AbilitySlot::of::<0>(),
             target: Target::None,
         },
-    };
+        dotaoss_proto::QueueMode::Now,
+        1,
+    );
     f.world.step();
     let seen = f.world.tick;
     line.give(&f.world, cmd.clone(), Some(seen)).unwrap();
@@ -372,16 +374,16 @@ fn a_command_phase_edit_rejects_the_previous_view_and_accepts_unstamped_orders()
     let seen = f.world.tick;
     swap_hud(&mut f.world, f.hero);
     f.world.step();
-    let cmd = Command {
-        slot: SlotId(0),
-        unit: None,
-        seq: 1,
-        queue: dotaoss_proto::QueueMode::Now,
-        order: Order::Cast {
-            slot: AbilitySlot(0),
+    let cmd = Command::unit(
+        SlotId::of::<0>(),
+        None,
+        Order::Cast {
+            slot: AbilitySlot::of::<0>(),
             target: Target::None,
         },
-    };
+        dotaoss_proto::QueueMode::Now,
+        1,
+    );
     assert_eq!(
         line.give(&f.world, cmd.clone(), Some(seen)),
         Err(RejectReason::EmptySlot)
@@ -437,7 +439,11 @@ fn a_dormant_stance_passive_leaves_the_carrier_index_until_mounted_again() {
     let carrier = crate::game::carriers::Carrier::Ability(passive);
     assert_eq!(f.world.carried_level(f.hero, passive), 0);
     assert!(!f.world.snapshot_carrier(carrier, false).contains(&f.hero));
-    assert!(f.world.ability_state(f.hero, AbilitySlot(entry)).is_none());
+    assert!(
+        f.world
+            .ability_state(f.hero, crate::game::BookSlot::new(entry))
+            .is_none()
+    );
     f.world.step();
     assert!(f.world.edit_ability_book(f.hero, |book| {
         book.set_hud_slots([Some(entry), None, None, None, None, None, None, None])
@@ -446,7 +452,7 @@ fn a_dormant_stance_passive_leaves_the_carrier_index_until_mounted_again() {
     assert!(f.world.snapshot_carrier(carrier, false).contains(&f.hero));
     assert_eq!(
         f.world
-            .ability_state(f.hero, AbilitySlot(entry))
+            .ability_state(f.hero, crate::game::BookSlot::new(entry))
             .unwrap()
             .cooldown,
         41
@@ -458,16 +464,16 @@ fn a_shift_queued_cast_cannot_jump_to_the_replacement() {
     let mut f = HeroTestFixture::new(HeroId::AXE, 300);
     swappable_book(&mut f.world, f.hero);
     f.world.set_order(f.hero, UnitOrder::Hold);
-    let cmd = Command {
-        slot: SlotId(0),
-        unit: None,
-        seq: 1,
-        queue: dotaoss_proto::QueueMode::Append,
-        order: Order::Cast {
-            slot: AbilitySlot(0),
+    let cmd = Command::unit(
+        SlotId::of::<0>(),
+        None,
+        Order::Cast {
+            slot: AbilitySlot::of::<0>(),
             target: Target::None,
         },
-    };
+        dotaoss_proto::QueueMode::Append,
+        1,
+    );
     f.world.advance_checked(&[cmd]);
     assert!(f.world.has_queued(f.hero));
     swap_hud(&mut f.world, f.hero);
@@ -480,7 +486,7 @@ fn a_shift_queued_cast_cannot_jump_to_the_replacement() {
 fn linked_clone(f: &mut HeroTestFixture, clone_index: u8) -> Entity {
     let body = f
         .world
-        .spawn_hero(Team::Radiant, f.mid, SlotId(0), HeroId::AXE);
+        .spawn_hero(Team::Radiant, f.mid, SlotId::of::<0>(), HeroId::AXE);
     assert!(f.world.set_hero_body_role(
         body,
         HeroBodyRole::MeepoClone {
@@ -595,7 +601,7 @@ fn double_starts_refresher_on_cooldown_and_midas_pays_the_main() {
     let mut f = HeroTestFixture::new(HeroId::AXE, 300);
     let double = f
         .world
-        .spawn_hero(Team::Radiant, f.mid, SlotId(0), HeroId::AXE);
+        .spawn_hero(Team::Radiant, f.mid, SlotId::of::<0>(), HeroId::AXE);
     assert!(f.world.set_hero_body_role(
         double,
         HeroBodyRole::TempestDouble {
@@ -606,7 +612,7 @@ fn double_starts_refresher_on_cooldown_and_midas_pays_the_main() {
     f.world.inventory.remove(double);
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::AXE, (0, 100));
     let artifact = give_item_key(&mut f.world, f.hero, 2, "item_blink");
-    let mut neutral = crate::game::ItemStack::granted(artifact, SlotId(0), f.world.tick, 0);
+    let mut neutral = crate::game::ItemStack::granted(artifact, SlotId::of::<0>(), f.world.tick, 0);
     neutral.cooldown = 93;
     f.world.inventory.get_mut(f.hero).unwrap().neutral = Some(crate::game::NeutralSlot {
         artifact: neutral,
@@ -765,7 +771,10 @@ fn inventory_role_refuses_to_replace_physical_stacks() {
     let mut f = HeroTestFixture::new(HeroId::AXE, 300);
     let clone = linked_clone(&mut f, 0);
     let mut bag = Inventory::empty(crate::game::BAG_SLOTS);
-    bag.slots[0] = Some(crate::game::ItemStack::free_scroll(SlotId(0), f.world.tick));
+    bag.slots[0] = Some(crate::game::ItemStack::free_scroll(
+        SlotId::of::<0>(),
+        f.world.tick,
+    ));
     f.world.inventory.insert(clone, bag.clone());
     assert!(
         !f.world
@@ -802,7 +811,7 @@ fn bear_bag_assembles_and_its_property_counts_toward_owner_wealth() {
     let phase = dotaoss_core::item_by_key("item_phase_boots").unwrap();
     assert!(bag.held().any(|stack| stack.id == phase));
     assert_eq!(
-        f.world.driven_by(SlotId(0), Some(wire_id(bear))),
+        f.world.driven_by(SlotId::of::<0>(), Some(wire_id(bear))),
         Some(bear)
     );
 }
@@ -907,7 +916,10 @@ fn persuasion_preserves_the_entity_bounty_and_mana_and_detaches_former_ai() {
     assert!(f.world.persuade_unit(f.hero, centaur, persuasion()));
     assert_eq!(f.world.of_wire(id), Some(centaur));
     assert_eq!(f.world.team.get(centaur), Some(&Team::Radiant));
-    assert_eq!(f.world.driven_by(SlotId(0), Some(id)), Some(centaur));
+    assert_eq!(
+        f.world.driven_by(SlotId::of::<0>(), Some(id)),
+        Some(centaur)
+    );
     assert!(!f.world.neutral_ai.contains(centaur) && !f.world.camp_home.contains(centaur));
     assert!(!f.world.route.contains(centaur));
     assert_eq!(f.world.bounty.get(centaur).copied(), bounty);
@@ -1023,8 +1035,12 @@ fn reset_tears_down_the_substitution_army_inventory_roles_and_prd() {
     let neutral = f.world.spawn_neutral(NeutralKind::CentaurKhan, f.mid, 0, 0);
     f.world.settle();
     assert!(f.world.persuade_unit(f.hero, neutral, persuasion()));
-    f.world
-        .cheat(SlotId(0), Some(f.hero), Cheat::ResetHero, &mut Vec::new());
+    f.world.cheat(
+        SlotId::of::<0>(),
+        Some(f.hero),
+        Cheat::ResetHero,
+        &mut Vec::new(),
+    );
     assert!(f.world.specialist.is_idle());
     assert!(f.world.hero_body_role.is_empty() && f.world.inventory_role.is_empty());
     assert!(!f.world.entities.contains(clone) && !f.world.entities.contains(neutral));
@@ -1197,7 +1213,7 @@ fn a_substituted_seat_earns_one_xp_share_through_one_or_two_nearby_spirits() {
 fn specialist_illusion(f: &mut HeroTestFixture) -> Entity {
     let unit = f
         .world
-        .spawn_hero(Team::Radiant, f.mid, SlotId(0), HeroId::AXE);
+        .spawn_hero(Team::Radiant, f.mid, SlotId::of::<0>(), HeroId::AXE);
     assert!(f.world.set_hero_body_role(
         unit,
         HeroBodyRole::Illusion {
@@ -1352,11 +1368,15 @@ fn removing_a_created_seat_skips_bodies_already_despawned_with_its_main() {
             members: vec![clone]
         }
     ));
-    f.world
-        .cheat(SlotId(1), Some(f.hero), Cheat::RemoveHero, &mut Vec::new());
+    f.world.cheat(
+        SlotId::of::<1>(),
+        Some(f.hero),
+        Cheat::RemoveHero,
+        &mut Vec::new(),
+    );
     assert!(!f.world.entities.contains(f.hero) && !f.world.entities.contains(clone));
     assert!(f.world.specialist.is_idle());
-    assert!(f.world.seat(SlotId(0)).is_none());
+    assert!(f.world.seat(SlotId::of::<0>()).is_none());
 }
 
 // A body without a seat reads its own scrolls
@@ -1369,7 +1389,10 @@ fn a_tempest_double(with_boots: bool) -> (HeroTestFixture, Entity) {
         give_item_key(&mut fx.world, fx.hero, 0, "item_travel_boots");
     }
     let at = Target::Pos(fx.mid + Vec2::from_ints(300, 0));
-    assert!(fx.world.begin_ability(fx.hero, AbilitySlot(4), at));
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, crate::game::BookSlot::new(4), at)
+    );
     for _ in 0..60 {
         if !fx.world.arc_warden.doubles.is_empty() {
             break;
@@ -1400,7 +1423,7 @@ fn a_spirit_bear() -> (HeroTestFixture, Entity) {
     super::support::full_mana(&mut fx.world, fx.hero);
     assert!(
         fx.world
-            .begin_ability(fx.hero, AbilitySlot(3), Target::None)
+            .begin_ability(fx.hero, crate::game::BookSlot::new(3), Target::None)
     );
     fx.step(20);
     let bear = fx.world.spirit_bear_of(fx.hero).expect("a bear");
@@ -1438,18 +1461,18 @@ fn reads_to_a_tower(
     let order = Order::Use { slot, target };
     assert_eq!(
         fx.world
-            .validate_order(SlotId(0), Some(wire_id(body)), &order),
+            .validate_order(SlotId::of::<0>(), Some(wire_id(body)), &order),
         Ok(()),
         "{:?} {slot:?}",
         fx.world.hero_body_role.get(body)
     );
-    fx.world.advance_trusted(&[Command {
-        slot: SlotId(0),
-        unit: Some(wire_id(body)),
+    fx.world.advance_trusted(&[Command::unit(
+        SlotId::of::<0>(),
+        Some(wire_id(body)),
         order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }]);
+        dotaoss_proto::QueueMode::Now,
+        0,
+    )]);
     let mut shown = false;
     for _ in 0..200 {
         shown |= fx
@@ -1457,7 +1480,7 @@ fn reads_to_a_tower(
             .view(Team::Radiant)
             .teleports
             .iter()
-            .any(|view| view.slot == SlotId(0));
+            .any(|view| view.slot == SlotId::of::<0>());
         fx.step(1);
         if fx.pos(body).within(at, rules::units(600)) {
             break;
@@ -1480,7 +1503,7 @@ fn tempest_double_and_meepo_clone_can_channel_tp_scroll_and_bot() {
     reads_to_a_tower(&mut fx, clone, dotaoss_proto::ItemSlot::TOWN_PORTAL, false);
 
     let (mut fx, bear) = a_spirit_bear();
-    reads_to_a_tower(&mut fx, bear, dotaoss_proto::ItemSlot(0), false);
+    reads_to_a_tower(&mut fx, bear, dotaoss_proto::ItemSlot::of::<0>(), false);
 }
 
 /// A body's teleport row goes with it: a double that falls mid-channel leaves none behind.
@@ -1500,13 +1523,13 @@ fn a_tempest_double_that_falls_mid_channel_leaves_no_teleport_behind() {
         slot: dotaoss_proto::ItemSlot::TOWN_PORTAL,
         target: Target::Pos(fx.world.pos(tower).expect("standing") + Vec2::from_ints(300, 0)),
     };
-    fx.world.advance_trusted(&[Command {
-        slot: SlotId(0),
-        unit: Some(wire_id(double)),
+    fx.world.advance_trusted(&[Command::unit(
+        SlotId::of::<0>(),
+        Some(wire_id(double)),
         order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }]);
+        dotaoss_proto::QueueMode::Now,
+        0,
+    )]);
     fx.step(10);
     assert!(fx.world.body_teleport.get(double).is_some_and(|t| t.live));
     fx.world.push_hit(

@@ -76,11 +76,11 @@ fn soul_assumption_rank_sweep_stack_limits_talents_and_kaya() {
             ));
     }
 
-    // L10R TalentSlot(1) (-1s CD: 4 -> 3s) + L20R TalentSlot(5) (+30/charge: 70 -> 100/charge):
+    // L10R TalentSlot::of::<1>() (-1s CD: 4 -> 3s) + L20R TalentSlot::of::<5>() (+30/charge: 70 -> 100/charge):
     // 6 charges = 20 + 600 = 620 raw * 0.7185 = 445.5 (444..=447).
     s.hero(vis)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(sven).refresh_hero(true, true);
     s.hero(sven)
@@ -134,8 +134,8 @@ fn soul_assumption_l15l_multi_target_bkb_no_self_recharge_and_expiry() {
         vis_hero()
             .level(20)
             .learn(Ab::SOUL_ASSUMPTION, 4)
-            .talent(TalentSlot(2)) // L15L target_count = 3
-            .talent(TalentSlot(5)) // L20R +30/charge -> 100/charge
+            .talent(TalentSlot::of::<2>()) // L15L target_count = 3
+            .talent(TalentSlot::of::<5>()) // L20R +30/charge -> 100/charge
             .item("item_heart"),
         pudge_foe(500)
             .level(1)

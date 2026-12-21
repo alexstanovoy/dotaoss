@@ -27,7 +27,7 @@ fn antimage_legacy_bat_mr_formula_shard_cap_reset_and_lotus_hit_count() {
 
     s.hero(a).level(25).max_abilities();
     let l4_mr = s.view(a).magic_resist_bp();
-    s.hero(a).talent(TalentSlot(2));
+    s.hero(a).talent(TalentSlot::of::<2>());
     let tal_mr = s.view(a).magic_resist_bp();
     s.break_passives(a, 5.s());
     let brk_mr = s.view(a).magic_resist_bp();

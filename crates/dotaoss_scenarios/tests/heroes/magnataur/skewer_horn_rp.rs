@@ -81,8 +81,8 @@ fn skewer_ranks_cd_slow_shard_range_talents_and_root() {
     s.advance(10.s()); // wait past full 9s first-use BKB
     s.hero(magnus)
         .shard()
-        .talent(TalentSlot(0)) // +1.25s slow duration
-        .talent(TalentSlot(2)) // -5s Skewer CD
+        .talent(TalentSlot::of::<0>()) // +1.25s slow duration
+        .talent(TalentSlot::of::<2>()) // -5s Skewer CD
         .at(arena_offset(-400, 0))
         .refresh();
     s.hero(foe).at(arena_offset(-280, 0)).refresh();
@@ -385,8 +385,8 @@ fn reverse_polarity_ranks_bkb_tp_interrupt_gleipnir_l15r_recast_and_l25l() {
     //   a BKB'd TP Scroll channel!
     // - Strong dispel (LC Press the Attack) removes RP stun.
     // - Gleipnir (+60 AoE) widens pull_radius 430 -> 490 (hits hero at east(485); bare misses).
-    // - L15R (TalentSlot(3)): +14 all stats per hero hit for 20s; Refresher recast stacks to +28!
-    // - L25L (TalentSlot(6)): +0.8s stun (4.3s at R3: still stunned at +3.7s, ends by +4.6s).
+    // - L15R (TalentSlot::of::<3>()): +14 all stats per hero hit for 20s; Refresher recast stacks to +28!
+    // - L25L (TalentSlot::of::<6>()): +0.8s stun (4.3s at R3: still stunned at +3.7s, ends by +4.6s).
     let (mut s, [magnus, foe, far_foe, dire_lc]) = TestServer::arena([
         Seat::rad(HeroId::MAGNATAUR)
             .level(25)
@@ -455,10 +455,10 @@ fn reverse_polarity_ranks_bkb_tp_interrupt_gleipnir_l15r_recast_and_l25l() {
     // 3. BKB-piercing RP interrupts BKB'd enemy TP Scroll, grants L15R +14 all stats (+280 HP) &
     //    Refresher recast stacks +28 all stats (+560 HP), and L25L extends stun to 4.3s!
     s.hero(magnus)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3)) // +14 all stats per hero hit for 20s
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6)) // +0.8s RP stun (4.3s at R3)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>()) // +14 all stats per hero hit for 20s
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>()) // +0.8s RP stun (4.3s at R3)
         .refresh();
     s.hero(foe).at(arena_east(350)).refresh();
     s.hero(far_foe).at(arena_east(900)).refresh();

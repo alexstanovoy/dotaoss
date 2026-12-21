@@ -8,8 +8,8 @@ use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer};
 #[test]
 fn wrath_of_nature_rank_sweep_mana_cd_ramping_bounces_l10l_l20r_and_scepter_root() {
     // Ranks 1..3 (Dota 7.42a build 7029):
-    // Mana = 130 / 160 / 190, CD = 85s (-20s L20R TalentSlot(5) -> 65s), cast_point = 0.5s,
-    // base Magical damage = 100 / 140 / 180 (+30 L10L TalentSlot(0) -> 210),
+    // Mana = 130 / 160 / 190, CD = 85s (-20s L20R TalentSlot::of::<5>() -> 65s), cast_point = 0.5s,
+    // base Magical damage = 100 / 140 / 180 (+30 L10L TalentSlot::of::<0>() -> 210),
     // +10% compounding per bounce (`jump_delay = 0.15s`), Scepter root 1.5s..3.0s!
     for (rank, mana_cost, base_dmg) in [(1u8, 130, 100), (2, 160, 140), (3, 190, 180)] {
         let (mut s, [np, f1, f2]) = TestServer::arena([
@@ -56,8 +56,8 @@ fn wrath_of_nature_rank_sweep_mana_cd_ramping_bounces_l10l_l20r_and_scepter_root
         Seat::rad(HeroId::FURION)
             .level(20)
             .learn(Ab::WRATH_OF_NATURE, 3)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(5))
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<5>())
             .scepter(),
         Seat::dire(HeroId::PUDGE).east(450).item(ItemId::HEART),
         Seat::dire(HeroId::SVEN).east(850).item(ItemId::HEART),

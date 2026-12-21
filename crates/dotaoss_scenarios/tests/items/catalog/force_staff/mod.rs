@@ -110,7 +110,8 @@ fn force_staff_auto_combine_stats_push_timeline_enemy_range_and_shared_cd() {
             "Hurricane Pike shares 19.0s `force` CD",
             18.6.s()..=19.0.s(),
         ));
-    s.hero(lion).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(4.s());
     s.observe(lion)
         .item("item_force_staff")

@@ -80,7 +80,7 @@ fn icarus_dive_ranks_1_to_4_hp_cost_1hp_floor_burn_timeline_slow_l10r_l25l_stop_
 
     // Timeline mid-beat reads at R4 (80 raw DPS -> ~56.6/s) + L10R (+25% slow -> 50% -> 140 MS).
     s.hero(phoenix)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .at(ARENA_WEST)
         .hold()
         .refresh_hero(true, true);
@@ -148,7 +148,7 @@ fn icarus_dive_ranks_1_to_4_hp_cost_1hp_floor_burn_timeline_slow_l10r_l25l_stop_
         .assert_false();
 
     s.hero(phoenix)
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .at(ARENA_WEST)
         .hold()
         .refresh_hero(true, true);

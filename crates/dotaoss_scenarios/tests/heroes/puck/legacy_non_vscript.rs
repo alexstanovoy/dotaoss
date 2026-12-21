@@ -97,7 +97,7 @@ fn puck_curved_vector_orb_persistence_alt_cast_straight_and_pulse_positions() {
             Seat::rad(HeroId::PUCK)
                 .level(10)
                 .learn(Ab::ILLUSORY_ORB, 4)
-                .talent(TalentSlot(1)),
+                .talent(TalentSlot::of::<1>()),
             Seat::dire(HeroId::SVEN).east(distance),
         ]);
         dmg_amounts_by(&mut sp, pk, sven, Ab::ILLUSORY_ORB, |s| {

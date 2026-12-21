@@ -128,7 +128,7 @@ fn morphling_attribute_shift_rates_hp_floor_mana_shard_stun_skadi_and_death_pers
 
 #[test]
 fn morphling_morph_rank_sweep_toggle_l10l_linkens_lotus_dispel_and_scepter_echoes() {
-    // Morph (R): mana 50, CD 125/90/55s, range 700/850/1000, duration 24s (+12s L10L `TalentSlot(0)` = 36s),
+    // Morph (R): mana 50, CD 125/90/55s, range 700/850/1000, duration 24s (+12s L10L `TalentSlot::of::<0>()` = 36s),
     // toggle CD 2s, undispellable, blocked by Linken's on cast, NOT reflected by Lotus Orb.
     // Copies target's basic abilities at their ranks; Scepter echoes copied unit-target spells twice
     // (+0.2s at 50% dmg, +0.4s at 25% dmg -> 175% total Storm Bolt dmg!).
@@ -233,7 +233,7 @@ fn morphling_morph_rank_sweep_toggle_l10l_linkens_lotus_dispel_and_scepter_echoe
             8000.ms()..=10500.ms(),
         ));
 
-    // 4. L10L (`TalentSlot(0)` +12s Morph duration -> 36s vs 24s base): alive at 26s, expired at 37s!
+    // 4. L10L (`TalentSlot::of::<0>()` +12s Morph duration -> 36s vs 24s base): alive at 26s, expired at 37s!
     let _ = bystander;
     s.hero(morph).suicide();
     s.wait_death(morph);
@@ -242,7 +242,7 @@ fn morphling_morph_rank_sweep_toggle_l10l_linkens_lotus_dispel_and_scepter_echoe
     s.hero(morph)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true);
     s.hero(sven).at(arena_east(400)).hold();
     s.hero(morph)

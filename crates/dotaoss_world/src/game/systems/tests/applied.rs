@@ -50,7 +50,7 @@ fn amplified_requiem(ticks: u32) -> (World, Entity, Entity) {
     let caster = world.spawn_hero(
         Team::Radiant,
         Vec2::from_ints(5000, 5000),
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
     );
     let target = world.spawn_unit(&MELEE_CREEP, Team::Dire, Vec2::from_ints(5300, 5000));

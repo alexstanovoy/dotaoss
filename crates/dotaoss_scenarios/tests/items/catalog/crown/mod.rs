@@ -106,13 +106,15 @@ fn crown_backpack_mute_drop_ally_mute_and_break_mute_invariance() {
     s.advance(2.2.s());
 
     // Backpack removes +4 all stats immediately; wait > 5s then return to trigger 6s mute.
-    s.hero(shaker).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(shaker)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(shaker).max_hp.assert_eq(640);
     s.observe(shaker).max_mana.assert_eq(291);
     s.observe(shaker).armor.assert_eq(fx(4));
 
-    s.hero(shaker).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(shaker)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(2.s());
     s.observe(shaker).max_hp.assert_eq(640);
     s.advance(4.5.s());

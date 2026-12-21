@@ -264,7 +264,7 @@ impl World {
             target: dotaoss_proto::Target::None,
         } = pending
             && self
-                .item_def_in(entity, usize::from(slot.0))
+                .item_def_in(entity, usize::from(slot.index()))
                 .is_some_and(|def| def.scroll().is_some())
         {
             return Some(dotaoss_core::fountain_pos(
@@ -604,7 +604,7 @@ impl World {
             }
             PendingCast::Item { slot, target } => {
                 if self
-                    .held_in_bag(entity, usize::from(slot.0))
+                    .held_in_bag(entity, usize::from(slot.index()))
                     .is_some_and(|s| s.id == dotaoss_core::SCEPTER_ITEM)
                     && self
                         .unit_aimed_at(target)
@@ -612,7 +612,7 @@ impl World {
                 {
                     return 0;
                 }
-                let Some(def) = self.item_def_in(entity, usize::from(slot.0)) else {
+                let Some(def) = self.item_def_in(entity, usize::from(slot.index())) else {
                     return 0;
                 };
                 if matches!(def.effect, dotaoss_core::UseSpec::ForcePush(_))
@@ -1413,7 +1413,7 @@ impl World {
         entity: Entity,
         action: &mut Action,
         target: Entity,
-        orb: Option<dotaoss_proto::AbilitySlot>,
+        orb: Option<crate::game::BookSlot>,
         cycle: u32,
         carry: u32,
     ) {
@@ -1435,10 +1435,7 @@ impl World {
         }
     }
 
-    fn pending_manual_orb(
-        &self,
-        entity: Entity,
-    ) -> Option<(dotaoss_proto::AbilitySlot, PendingCast)> {
+    fn pending_manual_orb(&self, entity: Entity) -> Option<(crate::game::BookSlot, PendingCast)> {
         let pending @ PendingCast::Ability { slot, .. } = self.pending_cast(entity)? else {
             return None;
         };
@@ -1449,7 +1446,7 @@ impl World {
     pub(crate) fn is_repeating_manual_orb(
         &self,
         entity: Entity,
-        slot: dotaoss_proto::AbilitySlot,
+        slot: crate::game::BookSlot,
         target: dotaoss_proto::Target,
     ) -> bool {
         self.action.get(entity).is_some_and(|action| {
@@ -1461,14 +1458,14 @@ impl World {
         })
     }
 
-    fn has_attack_windup(&self, entity: Entity, slot: dotaoss_proto::AbilitySlot) -> bool {
+    fn has_attack_windup(&self, entity: Entity, slot: crate::game::BookSlot) -> bool {
         ability_def(self.ability_in(entity, slot)).is_some_and(|def| {
             dotaoss_core::cast_plan::cast_plan(def).class
                 == dotaoss_core::cast_plan::CastClass::AttackModifier
         })
     }
 
-    fn manual_orb_silenced(&self, entity: Entity, slot: dotaoss_proto::AbilitySlot) -> bool {
+    fn manual_orb_silenced(&self, entity: Entity, slot: crate::game::BookSlot) -> bool {
         self.silenced(entity)
             && ability_def(self.ability_in(entity, slot))
                 .is_none_or(|def| !def.cast_while_silenced())
@@ -1479,7 +1476,7 @@ impl World {
         entity: Entity,
         action: &mut Action,
         stats: &Stats,
-        slot: dotaoss_proto::AbilitySlot,
+        slot: crate::game::BookSlot,
         pending: PendingCast,
         carry: u32,
     ) -> bool {
@@ -1941,7 +1938,7 @@ impl World {
             PendingCast::Item { slot, .. } => self
                 .inventory
                 .get(entity)
-                .and_then(|bag| bag.usable_stack(usize::from(slot.0)))
+                .and_then(|bag| bag.usable_stack(usize::from(slot.index())))
                 .is_some_and(|stack| {
                     stack.rune.is_some()
                         || item_def(stack.id).is_some_and(|def| {
@@ -1972,7 +1969,7 @@ impl World {
                 self.begin_ability_outcome(entity, slot, target)
             }
             PendingCast::Item { slot, target } => {
-                if self.begin_item(entity, usize::from(slot.0), target) {
+                if self.begin_item(entity, usize::from(slot.index()), target) {
                     super::cast::CastOutcome::Applied
                 } else {
                     super::cast::CastOutcome::Refused
@@ -2025,7 +2022,7 @@ impl World {
                 slot: prev_slot,
                 target,
                 phase: ActionPhase::During { .. },
-            }) if usize::from(prev_slot.0) != slot => Some(PendingCast::Item {
+            }) if usize::from(prev_slot.index()) != slot => Some(PendingCast::Item {
                 slot: prev_slot,
                 target,
             }),
@@ -2037,7 +2034,7 @@ impl World {
                 self.finish_channel(entity, prev, ChannelEnd::Interrupted);
             }
             let what = PendingCast::Item {
-                slot: ItemSlot(slot as u8),
+                slot: ItemSlot::new(slot as u8).expect("item cast slot is within ItemSlot bounds"),
                 target,
             };
             self.occupy(
@@ -2108,7 +2105,7 @@ impl World {
                 )
             }
             PendingCast::Item { slot, target } => {
-                let def = self.active_item_def(entity, usize::from(slot.0))?;
+                let def = self.active_item_def(entity, usize::from(slot.index()))?;
                 let duration = if let dotaoss_core::UseSpec::Teleport(scroll) = def.effect {
                     self.teleport_channel_ticks(entity, target, scroll, def.duration)
                 } else {
@@ -2270,7 +2267,7 @@ impl World {
                 (hooks.on_during)(self, entity, target)
             }
             PendingCast::Item { slot, .. } => {
-                let at = usize::from(slot.0);
+                let at = usize::from(slot.index());
                 let Some(def) = self.active_item_def(entity, at) else {
                     return false;
                 };
@@ -2295,7 +2292,7 @@ impl World {
                 }
             }
             PendingCast::Item { slot, .. } => {
-                let at = usize::from(slot.0);
+                let at = usize::from(slot.index());
                 if let Some(def) = self.active_item_def(entity, at) {
                     match end {
                         ChannelEnd::Interrupted => self.use_breaks_off(entity, at, def),
@@ -3347,7 +3344,7 @@ impl World {
         attacker: Entity,
         target: Entity,
         stats: &Stats,
-        orb: Option<dotaoss_proto::AbilitySlot>,
+        orb: Option<crate::game::BookSlot>,
     ) -> Fixed {
         let reach = self.swing_range(attacker, target, stats);
         orb.map_or(reach, |slot| {

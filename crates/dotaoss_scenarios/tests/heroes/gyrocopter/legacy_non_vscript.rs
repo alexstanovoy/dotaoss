@@ -83,17 +83,17 @@ fn melee_hero_with_drafted_flak_cannon_and_split_shot_fires_secondary_targets() 
     for ability in [Ab::FLAK_CANNON, Ab::SPLIT_SHOT] {
         let kits = vec![
             DraftedKit::from_picks(
-                SlotId(0),
+                SlotId::of::<0>(),
                 [ability, Ab::STORM_BOLT, Ab::WARCRY],
                 Ab::GODS_STRENGTH,
             ),
             DraftedKit::from_picks(
-                SlotId(1),
+                SlotId::of::<1>(),
                 [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
                 Ab::FINGER_OF_DEATH,
             ),
             DraftedKit::from_picks(
-                SlotId(2),
+                SlotId::of::<2>(),
                 [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
                 Ab::DISMEMBER,
             ),

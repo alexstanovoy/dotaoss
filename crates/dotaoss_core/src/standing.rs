@@ -30,21 +30,16 @@ pub fn ends_standing_order(
 }
 
 /// Whether `order` needs the hero standing when it names no unit: all but buying, selling (from
-/// the stash), taking an item apart, locking it against combining, the Glyph, Scan, a buyback and a
-/// cheat (as Dota's `-respawn`), which a seat whose hero lies dead may still give.
+/// the stash), taking an item apart, locking it against combining, and crafting neutral items,
+/// which a seat whose hero lies dead may still give.
 pub const fn order_needs_body(order: &Order) -> bool {
     !matches!(
         order,
         Order::Buy { .. }
             | Order::Sell { .. }
-            | Order::EjectFromStash { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
-            | Order::Glyph
-            | Order::Buyback
-            | Order::Scan { .. }
             | Order::CraftNeutral { .. }
-            | Order::Cheat { .. }
     )
 }
 
@@ -81,20 +76,14 @@ pub const fn order_queues(order: &Order) -> bool {
         | Order::Patrol { .. } => true,
         Order::Buy { .. }
         | Order::Sell { .. }
-        | Order::EjectFromStash { .. }
         | Order::ChooseUpgrade { .. }
         | Order::Swap { .. }
         | Order::Learn { .. }
-        | Order::Cheat { .. }
         | Order::LearnTalent { .. }
         | Order::LearnAttributeBonus
         | Order::SwitchWard { .. }
         | Order::Disassemble { .. }
         | Order::SetCombineLock { .. }
-        | Order::Glyph
-        | Order::DebugPause
-        | Order::Buyback
-        | Order::Scan { .. }
         | Order::CraftNeutral { .. }
         | Order::ToggleAuto { .. }
         | Order::ConsumeEdda { .. } => false,
@@ -106,9 +95,9 @@ pub const fn order_halts(order: &Order) -> bool {
     matches!(
         order,
         Order::Move {
-            target: dotaoss_proto::Target::None
+            target: dotaoss_proto::NavTarget::None
         } | Order::Attack {
-            target: dotaoss_proto::Target::None
+            target: dotaoss_proto::AttackTarget::None
         }
     )
 }
@@ -126,14 +115,14 @@ mod tests {
 
     const KEPT_BY_A_RETAINED_BODY: [Order; 4] = [
         Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(6),
+            from: ItemSlot::of::<0>(),
+            to: ItemSlot::of::<6>(),
         },
         Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         },
         Order::LearnTalent {
-            talent: TalentSlot(0),
+            talent: TalentSlot::of::<0>(),
         },
         Order::LearnAttributeBonus,
     ];
@@ -155,7 +144,7 @@ mod tests {
     #[test]
     fn a_dead_hero_still_waits_to_move() {
         let walk = Order::Move {
-            target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::ZERO),
+            target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::ZERO),
         };
         assert!(order_waits_for_hero(&walk, true));
     }

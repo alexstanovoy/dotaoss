@@ -43,7 +43,7 @@ fn mirana_scepter_arrow_only_storms_visible_enemies_along_the_primary_path() {
             &[(Ab::STARFALL, 4), (Ab::SACRED_ARROW, 4)],
         )
         .scepter()
-        .talent(TalentSlot(7)),
+        .talent(TalentSlot::of::<7>()),
         Seat::dire(HeroId::PUDGE).east(400),
         Seat::dire(HeroId::PUDGE)
             .offset(200, 350)

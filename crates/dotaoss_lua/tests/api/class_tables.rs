@@ -6,7 +6,7 @@ fn run(source: &[u8]) {
     for (index, session) in sessions.iter().enumerate() {
         let mut lua = support::seat_team(
             session.team(),
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             Keys {
@@ -14,8 +14,13 @@ fn run(source: &[u8]) {
                 random: 3,
             },
         );
-        lua.add_script(SlotId(index as u8), ScriptKind::Takeover, "classes", source)
-            .unwrap();
+        lua.add_script(
+            SlotId::new(index as u8).expect("slot"),
+            ScriptKind::Takeover,
+            "classes",
+            source,
+        )
+        .unwrap();
         let turn = lua.think(session).unwrap();
         support::assert_ran_clean(&turn);
     }
@@ -55,20 +60,23 @@ fn class_overrides_are_team_wide_but_never_cross_vm_boundaries() {
     };
     let seats = [
         BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         },
         BotSeat {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             hero: HeroId::SHADOW_FIEND,
         },
     ];
     let mut team = LuaTeam::new(Team::Radiant, &seats, Limits::DEFAULT, keys).unwrap();
-    team.add_script(SlotId(0),ScriptKind::Takeover,"writer",b"function Think() CDOTA_Bot_Script.GetTeam=function() return 99 end; CDOTABaseAbility_BotScript.GetLevel=function() return 77 end end").unwrap();
-    team.add_script(SlotId(1),ScriptKind::Takeover,"reader",b"function Think() assert(GetBot():GetTeam()==99); assert(GetBot():GetAbilityByName('nevermore_shadowraze1'):GetLevel()==77) end").unwrap();
+    team.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"writer",b"function Think() CDOTA_Bot_Script.GetTeam=function() return 99 end; CDOTABaseAbility_BotScript.GetLevel=function() return 77 end end").unwrap();
+    team.add_script(SlotId::of::<1>(),ScriptKind::Takeover,"reader",b"function Think() assert(GetBot():GetTeam()==99); assert(GetBot():GetAbilityByName('nevermore_shadowraze1'):GetLevel()==77) end").unwrap();
     let turn = team.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
-    for (session, slot) in [(&sessions[0], SlotId(0)), (&sessions[2], SlotId(2))] {
+    for (session, slot) in [
+        (&sessions[0], SlotId::of::<0>()),
+        (&sessions[2], SlotId::of::<2>()),
+    ] {
         let mut separate = crate::support::seat_team(
             session.team(),
             slot,
@@ -86,7 +94,7 @@ fn replacing_every_script_method_cannot_replace_host_fallback_dispatch() {
     let execute = |overrides| {
         let mut lua = support::seat_team(
             Team::Radiant,
-            SlotId(0),
+            SlotId::of::<0>(),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             Keys {
@@ -95,7 +103,7 @@ fn replacing_every_script_method_cannot_replace_host_fallback_dispatch() {
             },
         );
         if overrides {
-            lua.add_script(SlotId(0),ScriptKind::TeamDesires,"patch_classes",b"function TeamThink() for _,class in ipairs({CDOTA_Bot_Script,CDOTABaseAbility_BotScript}) do for key,value in pairs(class) do if type(value)=='function' then class[key]=function() error('script override reached by host') end end end end end").unwrap();
+            lua.add_script(SlotId::of::<0>(),ScriptKind::TeamDesires,"patch_classes",b"function TeamThink() for _,class in ipairs({CDOTA_Bot_Script,CDOTABaseAbility_BotScript}) do for key,value in pairs(class) do if type(value)=='function' then class[key]=function() error('script override reached by host') end end end end end").unwrap();
         }
         lua.think(&sessions[0]).unwrap()
     };

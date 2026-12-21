@@ -1,19 +1,19 @@
 use crate::support;
 
 use dotaoss_lua::{Limits, ScriptKind};
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, SlotId, Team, Vec2};
 
 #[test]
 fn min_and_max_compare_two_engine_floats_and_reject_operands_that_are_not_numbers() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "math_queries", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "math_queries", br#"
         function Think()
             assert(type(Min) == 'function' and type(Max) == 'function')
             assert(not pcall(Min,'1',2) and not pcall(Max,'-3',-2))
@@ -46,9 +46,12 @@ fn min_and_max_compare_two_engine_floats_and_reject_operands_that_are_not_number
     support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
     assert_eq!(
-        turn.bots[0].orders[0].order,
+        turn.bots[0].orders[0]
+            .unit_order()
+            .cloned()
+            .expect("unit order"),
         Order::Move {
-            target: Target::Pos(Vec2::from_ints(9339, 9672))
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9339, 9672))
         }
     );
 }

@@ -152,7 +152,8 @@ fn wraith_band_stacking_as_backpack_drop_mute_break_and_manta_illusion() {
     s.observe(am).attack_damage.assert_eq(87);
     // Wait past 5s first-entry grace, then unbackpack slot 6 -> slot 1 -> 6s mute (860 at +3s, 900 after +6.5s).
     s.advance(5500.ms());
-    s.hero(am).move_item(ItemSlot(6), ItemSlot(1));
+    s.hero(am)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<1>());
     s.advance(3.s());
     s.observe(am).max_hp.assert_eq(860);
     s.advance(3.5.s());

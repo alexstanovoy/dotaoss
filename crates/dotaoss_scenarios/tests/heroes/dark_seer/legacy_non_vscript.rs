@@ -62,7 +62,7 @@ fn wall_of_replica_fog_privacy_illusion_rune_and_reset_hero() {
     s.all_vision(false);
     s.hero(sven).at(arena_offset(4500, 4500)).hold();
     s.advance(200.ms());
-    s.hero(sven).level(15).talent(TalentSlot(0));
+    s.hero(sven).level(15).talent(TalentSlot::of::<0>());
     let sven_pos = s.view(sven).pos;
     pickup_rune(&mut s, sven, RuneKind::Illusion, sven_pos);
     s.hero(sven).at(arena_offset(4500, 4500)).hold();
@@ -98,10 +98,10 @@ fn dark_seer_surge_alt_cast_order_parity_and_trail_disable() {
         .position(|a| a.id == Ab::SURGE)
         .unwrap() as u8;
     let toggle = Order::ToggleAuto {
-        slot: AbilitySlot(slot),
+        slot: AbilitySlot::new(slot).expect("slot"),
     };
     assert_eq!(
-        s.hero(d).assert_exact_parity(toggle.clone()),
+        s.hero(d).assert_exact_parity(toggle),
         Verdict::Illegal(RejectReason::NotCastable)
     );
     s.hero(d).shard();

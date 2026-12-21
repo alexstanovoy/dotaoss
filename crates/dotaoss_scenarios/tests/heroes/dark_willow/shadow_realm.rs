@@ -144,7 +144,8 @@ fn shadow_realm_ramping_damage_timeline_range_and_scepter_backpack_swap() {
         ));
 
     // Backpacking Scepter mid-Shadow Realm -> next attack now ENDS Shadow Realm!
-    s.hero(d).move_item_to("item_ultimate_scepter", ItemSlot(6));
+    s.hero(d)
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(100.ms());
     s.hero(d).attack(foe).until_hit_on(foe);
     s.hero(d).hold();

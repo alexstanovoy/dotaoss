@@ -58,7 +58,7 @@ fn fireblast_ranks_1_to_4_mana_cd_stun_l20l_scepter_kaya_bkb_linkens_lotus_and_d
 
     // L20L (+125 dmg -> 375 * 0.70 = 262.5 -> 263) + Scepter (-1s CD: 8s -> 7s) + Kaya (+6% -> 278)!
     s.hero(ogre)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .scepter()
         .item("item_kaya")
         .refresh_hero(true, true);

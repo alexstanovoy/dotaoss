@@ -58,7 +58,7 @@ fuzz_target!(|data: &[u8]| {
     let mut lua = LuaTeam::new(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         limits,
@@ -90,7 +90,7 @@ fuzz_target!(|data: &[u8]| {
     } else {
         ScriptKind::Mode(1)
     };
-    if lua.add_script(SlotId(0), kind, "fuzz", &source).is_err() {
+    if lua.add_script(SlotId::of::<0>(), kind, "fuzz", &source).is_err() {
         return;
     }
     lua.set_gc_stress(match data[1] % 3 {

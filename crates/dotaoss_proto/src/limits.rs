@@ -243,8 +243,8 @@ const _: () = {
 const _: () = {
     assert!(MAX_CLIENT_PAYLOAD_LEN <= MAX_PAYLOAD_LEN);
     assert!(TOWN_PORTAL_SLOT == INVENTORY_SLOTS + BACKPACK_SLOTS + STASH_SLOTS);
-    assert!(TOWN_PORTAL_SLOT == crate::ItemSlot::TOWN_PORTAL.0 as usize);
-    assert!(crate::game_limits::NEUTRAL_SLOT == crate::ItemSlot::NEUTRAL.0 as usize);
+    assert!(TOWN_PORTAL_SLOT == crate::ItemSlot::TOWN_PORTAL.index() as usize);
+    assert!(crate::game_limits::NEUTRAL_SLOT == crate::ItemSlot::NEUTRAL.index() as usize);
     assert!(crate::TickRate::DOTA.ticks(crate::PAUSE_RESUME).count() <= u16::MAX as u32);
     assert!(
         crate::TickRate::DOTA

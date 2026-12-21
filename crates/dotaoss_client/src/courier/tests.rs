@@ -23,8 +23,13 @@ fn ability(id: AbilityId, level: u8) -> AbilityView {
 }
 
 fn session_with_courier(statics: &std::sync::Arc<MatchStatic>, courier: UnitView) -> ClientSession {
-    let mut session =
-        ClientSession::seat(statics.clone(), SlotId(0), None, SessionOptions::default()).unwrap();
+    let mut session = ClientSession::seat(
+        statics.clone(),
+        SlotId::of::<0>(),
+        None,
+        SessionOptions::default(),
+    )
+    .unwrap();
     let hero = unit_row(1, UnitKind::Hero, 600);
     session
         .ingest_tick(side_record(view_at(1, vec![hero, courier])), &mut ())
@@ -60,7 +65,7 @@ fn cast_commands_resolve_a_reordered_live_courier_book() {
             Some(IssuedOrder::courier(
                 id,
                 Order::Cast {
-                    slot: AbilitySlot(slot),
+                    slot: AbilitySlot::new(slot).expect("courier slot fits"),
                     target: Target::None
                 },
             ))
@@ -85,7 +90,7 @@ fn secret_shop_command_moves_to_the_announced_shop_nearest_home() {
         Some(IssuedOrder::courier(
             id,
             Order::Move {
-                target: Target::Pos(near.pos)
+                target: dotaoss_proto::NavTarget::Pos(near.pos)
             },
         ))
     );

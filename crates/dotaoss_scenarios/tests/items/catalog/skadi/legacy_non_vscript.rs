@@ -38,7 +38,7 @@ fn skadi_shop_implicit_recipe_cost_sellback_and_disassemble_window() {
     // Unlock all 3 component slots by index (since two Ultimate Orbs share key) -> re-combines!
     for i in 0..3 {
         s.hero(lion).order(Order::SetCombineLock {
-            slot: ItemSlot(i),
+            slot: ItemSlot::new(i).expect("slot"),
             locked: false,
         });
     }
@@ -46,7 +46,9 @@ fn skadi_shop_implicit_recipe_cost_sellback_and_disassemble_window() {
 
     s.advance(11.s());
     s.hero(lion)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g_sell = s.player(lion).gold();
     s.hero(lion).sell("item_skadi");

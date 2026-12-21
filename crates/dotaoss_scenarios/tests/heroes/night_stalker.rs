@@ -63,11 +63,11 @@ fn night_stalker_base_stats_l1_to_l30_day_and_l20l_str() {
     s.observe(ns).max_hp.assert_eq(1800);
     s.observe(ns).attack_damage.assert_eq(122);
 
-    // L20L (TalentSlot(4)): +15 STR -> +300 max HP, +15 damage.
+    // L20L (TalentSlot::of::<4>()): +15 STR -> +300 max HP, +15 damage.
     s.hero(ns)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(ns).max_hp.assert_eq(2100);
     s.observe(ns).attack_damage.assert_eq(137);
@@ -107,7 +107,7 @@ fn hunter_in_the_night_scaling_scepter_backpack_break_and_l15l_status_resist() {
     //              L15: 34% -> 395.3, L30: 44% -> 424.8).
     //   Scepter:   +15% night MS (L1: 295*1.39 = 410.05), +70 night AS (removed on backpack).
     //   Break:     suppresses night MS back to 295.0.
-    //   L15L (TalentSlot(2)): +20% status resistance at Night ONLY (Scythe of Vyse 2.8s Hex ->
+    //   L15L (TalentSlot::of::<2>()): +20% status resistance at Night ONLY (Scythe of Vyse 2.8s Hex ->
     //                         2.24s at Night, full 2.80s in Day).
     let (mut s, [ns, foe]) = TestServer::arena([
         Seat::rad(HeroId::NIGHT_STALKER).level(1),
@@ -167,7 +167,9 @@ fn hunter_in_the_night_scaling_scepter_backpack_break_and_l15l_status_resist() {
         .assert_ratio(3953, 10, "L15 Night Hunter MS = 295 * 1.34");
 
     // L15L (+20% Night status resistance): Scythe of Vyse 2.8s Hex -> 2.24s at Night!
-    s.hero(ns).talent(TalentSlot(0)).talent(TalentSlot(2));
+    s.hero(ns)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.hero(foe).use_item_on("item_sheepstick", ns).until_cast();
     s.advance(1.9.s());
@@ -431,7 +433,7 @@ fn void_ranks_day_vs_night_damage_slow_ministun_tp_cancel_kaya_aether_and_l10r()
 
     // 5. L10R (-1s CD -> 7s), Kaya (+6% spell amp -> 243 dmg), Aether Lens (+200 range -> 680u!).
     s.hero(ns)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .item("item_kaya")
         .item("item_aether_lens")
         .refresh_hero(true, true);
@@ -732,9 +734,9 @@ fn crippling_fear_ranks_day_vs_night_timeline_dps_radius_talents_and_dispel() {
     // 3. Nighttime duration (6.0s at R4) + L10L (+15 DPS -> 55 DPS) + L20R (+75 radius -> 425u hits 400u!).
     s.time_of_day(true);
     s.hero(ns)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(foe_in).refresh_hero(true, true);
     s.hero(foe_edge).refresh_hero(true, true);
@@ -880,7 +882,7 @@ fn crippling_fear_linger_continues_dealing_dps_outside_aura() {
 
 #[test]
 fn midnight_feast_ranks_passive_heal_day_vs_night_l25r_creep_and_break() {
-    // Midnight Feast passive: attack_heal 12/16/20/24 (+100 L25R TalentSlot(7) -> 124), breakable.
+    // Midnight Feast passive: attack_heal 12/16/20/24 (+100 L25R TalentSlot::of::<7>() -> 124), breakable.
     // Creep heal is 60% of hero heal (124 * 0.6 = 74.4 + regen = ~80 in both live Dota 7029 & dotaoss).
     let (mut s, [ns, foe]) = TestServer::arena([
         Seat::rad(HeroId::NIGHT_STALKER)
@@ -923,10 +925,10 @@ fn midnight_feast_ranks_passive_heal_day_vs_night_l25r_creep_and_break() {
     // 2. L25R (+100 -> 124 heal) at Night vs Break!
     s.time_of_day(true);
     s.hero(ns)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>());
     s.set_hp(ns, 500);
     s.advance(100.ms());
     let hp_tal = s.observe(ns).hp;
@@ -1146,10 +1148,10 @@ fn dark_ascension_ranks_forced_night_damage_flying_talents_dispel_and_death_aegi
     // 4. L15R (+25 bonus dmg -> +175 = 312) and L25L (-35s CD -> 95s) on a fresh cast!
     s.advance(30.5.s());
     s.hero(ns)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(ns).cast(Ab::DARK_ASCENSION).until_cast();
@@ -1211,7 +1213,7 @@ fn night_stalker_legacy_ability_draft_vision_reset_and_roshan_shard() {
     // Ability Draft: Hunter in the Night + Void on Axe.
     let kits = vec![
         DraftedKit::new(
-            SlotId(0),
+            SlotId::of::<0>(),
             vec![
                 Ab::VOID,
                 Ab::HUNTER_IN_THE_NIGHT,

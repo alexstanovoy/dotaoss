@@ -2,7 +2,7 @@
 //! enemy items.
 
 use dotaoss_core::{NeutralAbility, ability_def, at_base_shop};
-use dotaoss_proto::{AbilityId, AbilitySlot, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_proto::{AbilityId, Inflictor, Target, UnitKind, Vec2};
 
 use crate::game::{CastOrigin, Entity, World, ability_hooks};
 
@@ -174,7 +174,12 @@ impl World {
     /// False when it did not go off, and then nothing was spent: the ability
     /// must be active and learned, the cooldown run out, the mana be there,
     /// and the ability itself must have found something to do.
-    pub fn begin_ability(&mut self, entity: Entity, slot: AbilitySlot, target: Target) -> bool {
+    pub fn begin_ability(
+        &mut self,
+        entity: Entity,
+        slot: crate::game::BookSlot,
+        target: Target,
+    ) -> bool {
         self.begin_ability_outcome(entity, slot, target).went()
     }
 
@@ -209,7 +214,7 @@ impl World {
     pub(crate) fn begin_ability_outcome(
         &mut self,
         entity: Entity,
-        slot: AbilitySlot,
+        slot: crate::game::BookSlot,
         target: Target,
     ) -> CastOutcome {
         let Some(ability) = self.ability_state(entity, slot) else {
@@ -223,10 +228,10 @@ impl World {
     fn begin_ability_outcome_as_acting(
         &mut self,
         entity: Entity,
-        slot: AbilitySlot,
+        slot: crate::game::BookSlot,
         target: Target,
     ) -> CastOutcome {
-        let at = usize::from(slot.0);
+        let at = usize::from(slot.index());
         let Some(ability) = self.ability_state(entity, slot) else {
             return CastOutcome::Refused;
         };
@@ -282,10 +287,10 @@ impl World {
     pub(super) fn release_impetus_attack(
         &mut self,
         caster: Entity,
-        slot: AbilitySlot,
+        slot: crate::game::BookSlot,
         victim: Entity,
     ) -> Option<crate::game::HitEffect> {
-        let at = usize::from(slot.0);
+        let at = usize::from(slot.index());
         let held = *self.abilities.get(caster)?.slot(at)?;
         if held.id != AbilityId::IMPETUS
             || held.level == 0
@@ -362,7 +367,7 @@ impl World {
 
     /// Which ability sits in one of an entity's slots; `AbilityId(u16::MAX)`
     /// when there is none.
-    pub fn ability_in(&self, entity: Entity, slot: AbilitySlot) -> AbilityId {
+    pub fn ability_in(&self, entity: Entity, slot: crate::game::BookSlot) -> AbilityId {
         self.ability_state(entity, slot)
             .map_or(AbilityId(u16::MAX), |held| held.id)
     }
@@ -370,7 +375,7 @@ impl World {
     pub(crate) fn ability_state(
         &self,
         entity: Entity,
-        slot: AbilitySlot,
+        slot: crate::game::BookSlot,
     ) -> Option<crate::game::AbilityState> {
         if slot == super::objective::FIENDS_GATE_SLOT
             && self.kind.get(entity) == Some(&UnitKind::Hero)
@@ -383,7 +388,7 @@ impl World {
             });
         }
         let book = self.abilities.get(entity)?;
-        let index = usize::from(slot.0);
+        let index = usize::from(slot.index());
         book.slot(index)
             .filter(|_| book.is_entry_active(index))
             .copied()

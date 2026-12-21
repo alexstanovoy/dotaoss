@@ -60,23 +60,15 @@ fn random_orders(
     let mut world = match_heroes([HeroId::SHADOW_FIEND; 2], false);
     let seat = usize::from(team == Team::Dire);
     let other = 1 - seat;
+    issue(&mut world, seat, Cheat::CreepSpawning { on: false });
     issue(
         &mut world,
         seat,
-        Order::cheat(Cheat::CreepSpawning { on: false }),
-    );
-    issue(
-        &mut world,
-        seat,
-        Order::cheat(Cheat::KillCreeps {
+        Cheat::KillCreeps {
             which: dotaoss_proto::CreepSide::All,
-        }),
+        },
     );
-    issue(
-        &mut world,
-        seat,
-        Order::cheat(Cheat::AllVision { on: true }),
-    );
+    issue(&mut world, seat, Cheat::AllVision { on: true });
     let home = world
         .pos(world.seats[seat].unit.expect("hero"))
         .expect("fountain");
@@ -97,7 +89,7 @@ fn random_orders(
     issue(
         &mut world,
         other,
-        Order::cheat(Cheat::ApplyModifier {
+        Cheat::ApplyModifier {
             target: Target::None,
             spec: dotaoss_proto::BoundedModifierSpec::new(dotaoss_proto::ModifierSpec {
                 max_hp: 40000,
@@ -105,16 +97,11 @@ fn random_orders(
             })
             .expect("bounded spec"),
             ticks: dotaoss_proto::ModifierTicks::of::<600>(),
-        }),
+        },
     );
     world.settle();
     let start = random_start(&world, unit, centre, state);
-    issue_to(
-        &mut world,
-        seat,
-        Some(unit),
-        Order::cheat(Cheat::Teleport { at: start }),
-    );
+    issue_to(&mut world, seat, Some(unit), Cheat::Teleport { at: start });
     let ally = world.spawn_unit(
         &dotaoss_core::MELEE_CREEP,
         team,
@@ -137,22 +124,22 @@ fn random_orders(
                 &mut world,
                 seat,
                 Some(ally),
-                Order::cheat(Cheat::Teleport { at: ally_at }),
+                Cheat::Teleport { at: ally_at },
             );
             check_step(&world, unit, centre, vertical, team != owner, &mut previous);
             issue(
                 &mut world,
                 other,
-                Order::cheat(Cheat::Teleport {
+                Cheat::Teleport {
                     at: centre + offset(state, 450),
-                }),
+                },
             );
             check_step(&world, unit, centre, vertical, team != owner, &mut previous);
             issue(
                 &mut world,
                 other,
                 Order::Move {
-                    target: Target::None,
+                    target: dotaoss_proto::NavTarget::None,
                 },
             );
             check_step(&world, unit, centre, vertical, team != owner, &mut previous);
@@ -161,20 +148,20 @@ fn random_orders(
             seen[choice] += 1;
             let order = match choice {
                 0 => Order::Move {
-                    target: Target::Pos(target),
+                    target: dotaoss_proto::NavTarget::Pos(target),
                 },
                 1 => Order::MoveDirection { toward: target },
                 2 => Order::Attack {
-                    target: Target::Pos(target),
+                    target: dotaoss_proto::AttackTarget::Pos(target),
                 },
                 3 => Order::Attack {
-                    target: Target::Unit(crate::game::wire_id(ally)),
+                    target: dotaoss_proto::AttackTarget::Unit(crate::game::wire_id(ally)),
                 },
                 4 => Order::Move {
-                    target: Target::Unit(crate::game::wire_id(ally)),
+                    target: dotaoss_proto::NavTarget::Unit(crate::game::wire_id(ally)),
                 },
                 _ => Order::Attack {
-                    target: Target::Unit(crate::game::wire_id(enemy)),
+                    target: dotaoss_proto::AttackTarget::Unit(crate::game::wire_id(enemy)),
                 },
             };
             issue_to(&mut world, seat, Some(unit), order);

@@ -51,6 +51,9 @@ variant Aim 4 Building
 variant Aim 5 Vector
 field Angle 0 brads: u16
 newtype ArtifactIndex u8
+variant AttackTarget 0 None
+variant AttackTarget 1 Pos(Vec2)
+variant AttackTarget 2 Unit(EntityId)
 variant Attribute 0 Strength
 variant Attribute 1 Agility
 variant Attribute 2 Intelligence
@@ -264,6 +267,15 @@ variant ClientMsg 8 Compress(Codec)
 variant ClientMsg 9 Probe {}
 field ClientMsg::Probe 0 id: u32
 variant ClientMsg 10 Camera(CameraTarget)
+variant ClientMsg 11 SeatOrder {}
+field ClientMsg::SeatOrder 0 seq: u32
+field ClientMsg::SeatOrder 1 order: SeatOrder
+field ClientMsg::SeatOrder 2 seen: Option<Tick>
+variant ClientMsg 12 Cheat {}
+field ClientMsg::Cheat 0 seq: u32
+field ClientMsg::Cheat 1 unit: Option<EntityId>
+field ClientMsg::Cheat 2 cheat: Cheat
+field ClientMsg::Cheat 3 seen: Option<Tick>
 field ClockShift 0 game: Ticks
 field ClockShift 1 day: Ticks
 variant Codec 0 Deflate
@@ -619,6 +631,7 @@ variant LotusTier 0 Healing
 variant LotusTier 1 Great
 variant LotusTier 2 Greater
 newtype MapId u16
+newtype MapPos Vec2
 variant MapRuleSource 0 FountainAura
 variant MapRuleSource 1 TowerGuard
 variant MapRuleSource 2 BackdoorProtection
@@ -627,6 +640,7 @@ variant MapRuleSource 4 OutpostGuard
 variant MatchAction 0 Pause
 variant MatchAction 1 Unpause
 variant MatchAction 2 Leave
+variant MatchAction 3 DebugPause
 field MatchInfo 0 match_id: u64
 field MatchInfo 1 map: MapId
 field MatchInfo 2 tick_rate: u16
@@ -683,6 +697,9 @@ field ModifierSpec 9 max_mana: i32
 field ModifierSpec 10 gold_income: i32
 field ModifierSpec 11 attack_speed: i32
 newtype ModifierTicks Ticks
+variant NavTarget 0 None
+variant NavTarget 1 Pos(Vec2)
+variant NavTarget 2 Unit(EntityId)
 field NeutralEnchantmentView 0 item: ItemId
 field NeutralEnchantmentView 1 level: u8
 field NeutralEquipmentView 0 artifact: ItemId
@@ -710,9 +727,9 @@ field ObjectiveReadiness 0 radiant: bool
 field ObjectiveReadiness 1 dire: bool
 field ObjectiveSet 0 bits: u16
 variant Order 0 Move {}
-field Order::Move 0 target: Target
+field Order::Move 0 target: NavTarget
 variant Order 1 Attack {}
-field Order::Attack 0 target: Target
+field Order::Attack 0 target: AttackTarget
 variant Order 2 Cast {}
 field Order::Cast 0 slot: AbilitySlot
 field Order::Cast 1 target: Target
@@ -721,9 +738,9 @@ field Order::Use 0 slot: ItemSlot
 field Order::Use 1 target: Target
 variant Order 4 Put {}
 field Order::Put 0 slot: ItemSlot
-field Order::Put 1 target: Target
+field Order::Put 1 target: PutTarget
 variant Order 5 Take {}
-field Order::Take 0 target: Target
+field Order::Take 0 target: TakeTarget
 variant Order 6 Buy {}
 field Order::Buy 0 item: ItemId
 variant Order 7 Sell {}
@@ -733,39 +750,30 @@ field Order::Swap 0 from: ItemSlot
 field Order::Swap 1 to: ItemSlot
 variant Order 9 Learn {}
 field Order::Learn 0 slot: AbilitySlot
-variant Order 10 Cheat {}
-field Order::Cheat 0 cheat: Cheat
-variant Order 11 LearnTalent {}
+variant Order 10 LearnTalent {}
 field Order::LearnTalent 0 talent: TalentSlot
-variant Order 12 LearnAttributeBonus
-variant Order 13 Glyph
-variant Order 14 SwitchWard {}
+variant Order 11 LearnAttributeBonus
+variant Order 12 SwitchWard {}
 field Order::SwitchWard 0 slot: ItemSlot
-variant Order 15 MoveDirection {}
+variant Order 13 MoveDirection {}
 field Order::MoveDirection 0 toward: Vec2
-variant Order 16 Disassemble {}
+variant Order 14 Disassemble {}
 field Order::Disassemble 0 slot: ItemSlot
-variant Order 17 SetCombineLock {}
+variant Order 15 SetCombineLock {}
 field Order::SetCombineLock 0 slot: ItemSlot
 field Order::SetCombineLock 1 locked: bool
-variant Order 18 Buyback
-variant Order 19 Scan {}
-field Order::Scan 0 at: Vec2
-variant Order 20 CraftNeutral {}
+variant Order 16 CraftNeutral {}
 field Order::CraftNeutral 0 artifact: ArtifactIndex
 field Order::CraftNeutral 1 enchantment: EnchantmentIndex
-variant Order 21 ToggleAuto {}
+variant Order 17 ToggleAuto {}
 field Order::ToggleAuto 0 slot: AbilitySlot
-variant Order 22 ConsumeEdda {}
+variant Order 18 ConsumeEdda {}
 field Order::ConsumeEdda 0 slot: AbilitySlot
-variant Order 23 Patrol {}
+variant Order 19 Patrol {}
 field Order::Patrol 0 to: Vec2
-variant Order 24 EjectFromStash {}
-field Order::EjectFromStash 0 slot: StashSlot
-variant Order 25 ChooseUpgrade {}
+variant Order 20 ChooseUpgrade {}
 field Order::ChooseUpgrade 0 upgrade: UpgradeKind
 field Order::ChooseUpgrade 1 option: u8
-variant Order 26 DebugPause
 field OrderDelayView 0 slot: SlotId
 field OrderDelayView 1 ticks: Ticks
 field OrderDelayView 2 settled: Option<OrderSettlement>
@@ -852,6 +860,9 @@ field ProjectileView 7 seen_by: Option<SeenBy>
 field ProjectileView 8 model: Option<ProjectileModel>
 field ProjectileView 9 disjointable: bool
 field ProjectileView 10 homing: bool
+variant PutTarget 0 None
+variant PutTarget 1 Pos(Vec2)
+variant PutTarget 2 Unit(EntityId)
 variant QueueMode 0 Now
 variant QueueMode 1 Append
 variant QueueMode 2 ReplaceQueued
@@ -872,6 +883,14 @@ field RecapRow 0 attacker: RecapAttacker
 field RecapRow 1 attack: i32
 field RecapRow 2 entries: Vec<RecapEntry>
 field RecapRow 3 total: i32
+variant RecordedOrder 0 Unit {}
+field RecordedOrder::Unit 0 unit: Option<EntityId>
+field RecordedOrder::Unit 1 order: Order
+field RecordedOrder::Unit 2 queue: QueueMode
+variant RecordedOrder 1 Seat(SeatOrder)
+variant RecordedOrder 2 Cheat {}
+field RecordedOrder::Cheat 0 unit: Option<EntityId>
+field RecordedOrder::Cheat 1 cheat: Cheat
 variant RejectReason 0 HeroDead
 variant RejectReason 1 UnknownTarget
 variant RejectReason 2 WrongTargetKind
@@ -998,6 +1017,12 @@ field SeatIdentity 1 name: String
 field SeatIdentity 2 bot: bool
 field SeatIdentity 3 version: Option<String>
 newtype SeatKey [u8; 32]
+variant SeatOrder 0 Glyph
+variant SeatOrder 1 Buyback
+variant SeatOrder 2 Scan {}
+field SeatOrder::Scan 0 at: MapPos
+variant SeatOrder 3 EjectFromStash {}
+field SeatOrder::EjectFromStash 0 slot: StashSlot
 newtype SeatSlot u8
 field SeenBy 0 radiant: bool
 field SeenBy 1 dire: bool
@@ -1070,9 +1095,7 @@ field SkippedTick 0 tick: Tick
 field SkippedTick 1 events: Vec<EventKind>
 newtype SlotId u8
 field SlotOrder 0 slot: SlotId
-field SlotOrder 1 unit: Option<EntityId>
-field SlotOrder 2 order: Order
-field SlotOrder 3 queue: QueueMode
+field SlotOrder 1 order: RecordedOrder
 field SlotStats 0 slot: SlotId
 field SlotStats 1 kills: u16
 field SlotStats 2 deaths: u16
@@ -1096,6 +1119,7 @@ field StoredRune 0 kind: RuneKind
 field StoredRune 1 ticks_left: Option<Ticks>
 field SwingView 0 target: EntityId
 field SwingView 1 strike_in: Ticks
+newtype TakeTarget EntityId
 newtype TalentSlot u8
 field TalentView 0 slot: SlotId
 field TalentView 1 learned: Talents

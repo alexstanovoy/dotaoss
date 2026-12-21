@@ -50,24 +50,24 @@ impl Pair {
 
     /// The hero seat 1 stands up on its own side with the panel's ALLY, a created hero of Dire.
     fn dire_creates_an_ally(&mut self) -> EntityId {
-        self.give(
+        self.give_cheat(
             1,
             None,
-            Order::cheat(Cheat::CreateHero {
+            Cheat::CreateHero {
                 hero: HeroId::PUDGE,
                 enemy: false,
                 at: rules::DEMO_LANE_CORNERS[2],
-            }),
+            },
         );
         assert_eq!(self.rejected[1], []);
         let row = self.view(1).players.last().expect("the created seat");
-        assert!(row.slot.0 >= 2 && row.team == Team::Dire, "{row:?}");
+        assert!(row.slot.index() >= 2 && row.team == Team::Dire, "{row:?}");
         row.unit.expect("its hero")
     }
 
     /// Reveals the last created hero to seat 0 and returns seat 0's wire handle for it.
     fn seat0_handle_of_last(&mut self) -> EntityId {
-        self.give(0, None, Order::cheat(Cheat::AllVision { on: true }));
+        self.give_cheat(0, None, Cheat::AllVision { on: true });
         self.view(0)
             .players
             .last()
@@ -79,28 +79,34 @@ impl Pair {
 
 #[test]
 fn every_order_names_whose_it_is_and_only_a_heros_doing_reaches_a_controlled_hero() {
+    use crate::game::WorldOrder;
     use crate::game::systems::{Reach, order_reach};
-    let none = Target::None;
     let unit = [
-        Order::Move { target: none },
-        Order::Attack { target: none },
-        Order::Cast {
-            slot: AbilitySlot(0),
-            target: none,
-        },
-        Order::Buy {
+        WorldOrder::from_hud(Order::Move {
+            target: dotaoss_proto::NavTarget::None,
+        }),
+        WorldOrder::from_hud(Order::Attack {
+            target: dotaoss_proto::AttackTarget::None,
+        }),
+        WorldOrder::from_hud(Order::Cast {
+            slot: AbilitySlot::of::<0>(),
+            target: Target::None,
+        }),
+        WorldOrder::from_hud(Order::Buy {
             item: ItemId::BLINK_DAGGER,
-        },
-        Order::Learn {
-            slot: AbilitySlot(0),
-        },
-        Order::LearnAttributeBonus,
+        }),
+        WorldOrder::from_hud(Order::Learn {
+            slot: AbilitySlot::of::<0>(),
+        }),
+        WorldOrder::from_hud(Order::LearnAttributeBonus),
     ];
     let seat = [
-        Order::Glyph,
-        Order::Buyback,
-        Order::Scan { at: Vec2::ZERO },
-        Order::cheat(Cheat::Refresh),
+        WorldOrder::Seat(dotaoss_proto::SeatOrder::Glyph),
+        WorldOrder::Seat(dotaoss_proto::SeatOrder::Buyback),
+        WorldOrder::Seat(dotaoss_proto::SeatOrder::Scan {
+            at: dotaoss_proto::MapPos::clamped(Vec2::ZERO),
+        }),
+        WorldOrder::Cheat(Box::new(Cheat::Refresh)),
     ];
     assert!(unit.iter().all(|order| order_reach(order) == Reach::Unit));
     assert!(seat.iter().all(|order| order_reach(order) == Reach::Seat));
@@ -117,7 +123,7 @@ fn with_cheats_off_nobody_controls_a_created_hero_through_the_same_door() {
         0,
         Some(pudge0),
         Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         },
     );
     assert_eq!(pair.rejected[0], [RejectReason::NotYourUnit]);
@@ -125,7 +131,7 @@ fn with_cheats_off_nobody_controls_a_created_hero_through_the_same_door() {
         1,
         Some(pudge1),
         Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         },
     );
     assert_eq!(pair.rejected[1], [RejectReason::NotYourUnit]);
@@ -167,7 +173,7 @@ fn with_cheats_off_a_created_hero_of_the_other_side_is_told_as_an_enemys_again()
         (None, None, false)
     );
     assert!(
-        pair.view(0).talents.iter().all(|row| row.slot.0 < 2),
+        pair.view(0).talents.iter().all(|row| row.slot.index() < 2),
         "the created hero's talents are its side's again"
     );
 }

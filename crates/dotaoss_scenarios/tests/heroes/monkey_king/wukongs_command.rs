@@ -229,7 +229,7 @@ fn monkey_king_wukongs_command_soldiers_preserve_jingu_and_l25l_third_ring() {
 
     // L25L third ring reaches Lion at 900u and keeps arena active while MK stands at 1050u.
     s.hero(mk)
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .at(ARENA_WEST)
         .stop()
         .refresh_hero(true, true);

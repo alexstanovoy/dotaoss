@@ -14,9 +14,9 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    Audience, Body, ClientMsg, DraftAction, FrameReader, HeroId, Line, Order, PlayerId,
-    RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, Target, Team, Tick, TickMode,
-    Vec2, WorldView,
+    Audience, Body, ClientMsg, DraftAction, FrameReader, HeroId, Line, NavTarget, Order, PlayerId,
+    RejectReason, ReplayRecord, Role, SeatKey, ServerMsg, SlotId, Team, Tick, TickMode, Vec2,
+    WorldView,
 };
 use dotaoss_testkit::host::{
     MemoryHost, ReservedSeat, ServerOpts, VersionSource, default_opts, drain_replies,
@@ -73,7 +73,7 @@ pub(crate) fn move_order_seen(seq: u32, x: i32, y: i32, seen: Option<u32>) -> Cl
         seq,
         unit: None,
         order: Order::Move {
-            target: Target::Pos(Vec2::from_ints(x, y)),
+            target: NavTarget::Pos(Vec2::from_ints(x, y)),
         },
         seen: seen.map(Tick::new),
         queue: dotaoss_proto::QueueMode::Now,

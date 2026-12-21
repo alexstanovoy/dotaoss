@@ -102,7 +102,7 @@ fn pl_illusory_armaments_innate_level_is_1_at_spawn() {
 fn pl_illusory_armaments_outgoing_floor_duration_l25l_and_unbreakable() {
     // Illusory Armaments (Innate, 7.42a build 7029):
     // 1. Raises illusion outgoing damage floor to (15 + 2 * floor(lvl/3))% of base damage
-    //    for 3.0s (5.0s with L25L TalentSlot(6)) — at L25: 31% floor vs Spirit Lance's 15% base!
+    //    for 3.0s (5.0s with L25L TalentSlot::of::<6>()) — at L25: 31% floor vs Spirit Lance's 15% base!
     // 2. Unbreakable: Silver Edge Break on PL does NOT prevent Illusory Armaments!
     // Use ranged L1 Lion (18 AGI -> 3.0 armor -> ~0.847 physical factor, 0 melee block):
     //   L25 PL bare base avg dmg = 31 + 102 = 133:
@@ -153,8 +153,10 @@ fn pl_illusory_armaments_outgoing_floor_duration_l25l_and_unbreakable() {
 
     // Wait for ill0 (8.0s) to expire so it doesn't disguise PL from Lion!
     s.advance(5.2.s());
-    // L25L TalentSlot(6): +2s duration (3s -> 5s), AND unbreakable under Silver Edge!
-    s.hero(pl).talent(TalentSlot(6)).refresh_hero(true, true);
+    // L25L TalentSlot::of::<6>(): +2s duration (3s -> 5s), AND unbreakable under Silver Edge!
+    s.hero(pl)
+        .talent(TalentSlot::of::<6>())
+        .refresh_hero(true, true);
     s.hero(foe).at(offset(ARENA_WEST, 140, 0)).hold();
     s.advance(100.ms());
     s.hero(foe).use_item(ItemId::SILVER_EDGE).until_cast();

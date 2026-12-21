@@ -124,7 +124,7 @@ fn bone_chill_str_loss_scepter_l15r_slow_neutrals_and_independent_stacks() {
     // L15 + Scepter: 1.5 STR/stack; L1 Sven + Heart = 64 STR (1480 HP):
     //   1 stack -> 62.5 STR -> floor 62 -> 1440 HP (live) / 1450 (dotaoss);
     //   2 stacks -> 61.0 STR -> 1420 HP!
-    // L15R (`TalentSlot(3)`): +2% MS slow per stack (-2% = 318.5, -4% = 312.0), and applies to neutrals!
+    // L15R (`TalentSlot::of::<3>()`): +2% MS slow per stack (-2% = 318.5, -4% = 312.0), and applies to neutrals!
     let (mut s, [aa, sven]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)
             .level(15)
@@ -156,7 +156,7 @@ fn bone_chill_str_loss_scepter_l15r_slow_neutrals_and_independent_stacks() {
 
     // Learn L15R (+2% MS slow per Bone Chill stack): now neutral gets Bone Chill on subsequent ticks!
     s.observe(sven).max_hp.assert_eq(1480);
-    s.hero(aa).talent(TalentSlot(3));
+    s.hero(aa).talent(TalentSlot::of::<3>());
     s.advance(700.ms());
     s.observe_unit(centaur)
         .has_effect(Ef::BONE_CHILL_DEBUFF)

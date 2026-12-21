@@ -8,8 +8,8 @@ use super::{mirana_passive_vs_axe, mirana_vs_axe, use_bkb};
 #[test]
 fn mirana_starstorm_all_ranks_mana_cd_timeline_talents_and_bkb() {
     // Starstorm R1..R4:
-    // mana: 80/90/100/110, cd: 12s (-2s L10R TalentSlot(1) -> 10s),
-    // primary dmg: 75/150/225/300 (+150 L20R TalentSlot(5) -> 450),
+    // mana: 80/90/100/110, cd: 12s (-2s L10R TalentSlot::of::<1>() -> 10s),
+    // primary dmg: 75/150/225/300 (+150 L20R TalentSlot::of::<5>() -> 450),
     // secondary dmg: 80% of primary (60/120/180/240; L20R 360),
     // primary lands at ~0.53s, secondary lands at ~1.33s.
     // L20 Mirana INT = 58 -> max_mana = 75 + 58*12 = 771.
@@ -71,8 +71,8 @@ fn mirana_starstorm_all_ranks_mana_cd_timeline_talents_and_bkb() {
 
     // L10R (-2s CD -> 10s) + L20R (+150 dmg -> 450 primary + 360 secondary) vs BKB (60% MR -> ~236)!
     s.hero(mirana)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.advance(100.ms());

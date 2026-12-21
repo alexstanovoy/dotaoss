@@ -18,7 +18,7 @@ fn team_with_limits(source: &str, limits: Limits) -> LuaTeam {
     let mut lua = LuaTeam::new(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         limits,
@@ -26,14 +26,14 @@ fn team_with_limits(source: &str, limits: Limits) -> LuaTeam {
     )
     .expect("team");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::TeamDesires,
         "=team_desires",
         source.as_bytes(),
     )
     .expect("script");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "=idle",
         b"function Think() end",
@@ -110,7 +110,7 @@ fn malformed_team_desires_preserve_callback_orders_without_partial_desire_update
         let mut lua = LuaTeam::new(
             Team::Radiant,
             &[BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
             Limits::DEFAULT,
@@ -118,14 +118,14 @@ fn malformed_team_desires_preserve_callback_orders_without_partial_desire_update
         )
         .expect("team");
         lua.add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::TeamDesires,
             "=team_desires",
             source.as_bytes(),
         )
         .expect("team script");
         lua.add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Takeover,
             "=move",
             b"function Think() GetBot():Action_MoveToLocation(Vector(0,0,0)) end",
@@ -151,7 +151,9 @@ fn malformed_team_desires_preserve_callback_orders_without_partial_desire_update
             rejected.bots[0].orders,
             vec![dotaoss_client::IssuedOrder::hero(
                 dotaoss_proto::Order::Move {
-                    target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216)),
+                    target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(
+                        9216, 9216
+                    )),
                 }
             )],
             "the seat Think callback's order still commits after a malformed team desire: {bad}"
@@ -282,11 +284,11 @@ fn malformed_team_desires_preserve_each_configured_seats_callback_orders() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Radiant, Team::Dire]);
     let seats = [
         BotSeat {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             hero: HeroId::SHADOW_FIEND,
         },
         BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         },
     ];
@@ -297,7 +299,7 @@ fn malformed_team_desires_preserve_each_configured_seats_callback_orders() {
         support::DEFAULT_KEYS,
     )
     .expect("two seats");
-    lua.add_script(SlotId(1),ScriptKind::TeamDesires,"=bad_team_desires",b"function UpdatePushLaneDesires() return {0,0.5,1} end function UpdateDefendLaneDesires() return false end").expect("team hooks");
+    lua.add_script(SlotId::of::<1>(),ScriptKind::TeamDesires,"=bad_team_desires",b"function UpdatePushLaneDesires() return {0,0.5,1} end function UpdateDefendLaneDesires() return false end").expect("team hooks");
     for seat in seats {
         lua.add_script(
             seat.slot,
@@ -311,24 +313,24 @@ fn malformed_team_desires_preserve_each_configured_seats_callback_orders() {
     assert_eq!(turn.failures.len(), 1);
     assert_eq!(
         turn.failures[0].slot,
-        SlotId(1),
+        SlotId::of::<1>(),
         "the first configured seat need not be wire slot zero"
     );
-    assert_eq!(turn.bots[0].slot, SlotId(1));
+    assert_eq!(turn.bots[0].slot, SlotId::of::<1>());
     assert_eq!(
         turn.bots[0].orders,
         vec![dotaoss_client::IssuedOrder::hero(
             dotaoss_proto::Order::Move {
-                target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9313, 9216)),
+                target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9313, 9216)),
             }
         )],
         "the first seat's later Think callback still runs and commits its order"
     );
-    assert_eq!(turn.bots[1].slot, SlotId(0));
-    assert!(turn.bots[1].orders.iter().any(|order| order.order
-        == dotaoss_proto::Order::Move {
-            target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9313, 9216))
-        }));
+    assert_eq!(turn.bots[1].slot, SlotId::of::<0>());
+    assert!(turn.bots[1].orders.iter().any(|order| order.unit_order()
+        == Some(&dotaoss_proto::Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9313, 9216))
+        })));
     assert_eq!(
         lua.state.borrow().team_desires,
         crate::state::TeamDesires::default()
@@ -360,7 +362,7 @@ fn restarted_teams_query_empty_desires_after_the_previous_interpreter_published(
     drop(previous);
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (_, fresh_sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut restarted = LuaTeam::new(
             side,
             &[BotSeat {
@@ -380,7 +382,9 @@ fn restarted_teams_query_empty_desires_after_the_previous_interpreter_published(
             turn.bots[0].orders,
             vec![dotaoss_client::IssuedOrder::hero(
                 dotaoss_proto::Order::Move {
-                    target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9277, 9216))
+                    target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(
+                        9277, 9216
+                    ))
                 }
             )]
         );
@@ -511,7 +515,7 @@ fn lane_getters_require_exactly_the_bare_call_and_a_two_fuel_read_charge() {
             let mut lua = LuaTeam::new(
                 Team::Radiant,
                 &[BotSeat {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     hero: HeroId::SHADOW_FIEND,
                 }],
                 Limits::DEFAULT.with_fuel_per_tick(budget),

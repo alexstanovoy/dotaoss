@@ -95,8 +95,8 @@ fn storm_bolt_ranks_1_to_4_gleipnir_l20r_l25l_dispel_blink_bkb_and_lotus() {
 
     // L20R (-25% CD 12->9s & mana 110->82) + L25L (+1s stun -> 2.75s).
     s.hero(sven)
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(sven).set_vitals(None, Some(1000));
     s.hero(sven).cast_on(Ab::STORM_BOLT, foe).until_cast();

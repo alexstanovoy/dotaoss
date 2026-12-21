@@ -43,13 +43,13 @@ fn preloaded_modules_use_distinct_roots_and_need_no_files_during_think() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.set_modules(modules).expect("modules");
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "preloaded", b"function Think() assert(require('bots/game/shared') == 17) assert(require('game/shared') == 29) assert(dofile('game/shared') == 29) end").expect("script");
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "preloaded", b"function Think() assert(require('bots/game/shared') == 17) assert(require('game/shared') == 29) assert(dofile('game/shared') == 29) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
 }
@@ -184,7 +184,7 @@ fn invalid_auxiliary_lua_filename_is_skipped_without_opening_its_source() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         limits,
         support::DEFAULT_KEYS,
@@ -226,7 +226,7 @@ fn file_pack_runs_metered_chunk_factories_and_delegates_missing_full_map_laning(
     let modules = dotaoss_lua::native::load_modules(pack.path(), None, limits).unwrap();
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         limits,
         support::DEFAULT_KEYS,
@@ -235,10 +235,8 @@ fn file_pack_runs_metered_chunk_factories_and_delegates_missing_full_map_laning(
     lua.load_pack().unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
-    assert!(
-        turn.bots[0]
-            .orders
-            .iter()
-            .any(|issued| matches!(issued.order, dotaoss_proto::Order::Move { .. }))
-    );
+    assert!(turn.bots[0].orders.iter().any(|issued| matches!(
+        issued.unit_order().cloned(),
+        Some(dotaoss_proto::Order::Move { .. })
+    )));
 }

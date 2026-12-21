@@ -8,14 +8,14 @@
 use dotaoss_bot_sdk::{PlayError, play_link};
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::fountain_pos;
-use dotaoss_proto::{HeroId, Order, Target};
+use dotaoss_proto::{AttackTarget, HeroId, Order};
 
 fn main() -> Result<(), PlayError> {
     let address = std::env::args().nth(1).unwrap_or("127.0.0.1:4455".into());
     let outcome = play_link(&address, "attack-move", HeroId::SHADOW_FIEND, |session| {
         let enemy = fountain_pos(session.map(), session.enemy());
         Some(IssuedOrder::hero(Order::Attack {
-            target: Target::Pos(enemy),
+            target: AttackTarget::Pos(enemy),
         }))
     })?;
     println!("{outcome:?}");

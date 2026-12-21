@@ -198,7 +198,7 @@ fn key_from_geometry(statics: &MatchGeometry) -> ProjectionKey {
     let mut mix =
         u64::from(statics.map().0) ^ (u64::from(statics.rules().pregame_ticks.count()) << 16);
     for pick in statics.roster() {
-        mix = mix.rotate_left(7) ^ (u64::from(pick.slot.0) << 16) ^ u64::from(pick.hero.0);
+        mix = mix.rotate_left(7) ^ (u64::from(pick.slot.index()) << 16) ^ u64::from(pick.hero.0);
     }
     ProjectionKey::from_seed(mix)
 }

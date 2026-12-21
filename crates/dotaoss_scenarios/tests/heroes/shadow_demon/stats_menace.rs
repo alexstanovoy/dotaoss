@@ -35,11 +35,11 @@ fn shadow_demon_base_stats_l1_to_l30_l10l_str_and_l15r_ms() {
     s.observe(sd).max_hp.assert_eq(1120);
     s.observe(sd).max_mana.assert_eq(723);
     s.observe(sd).attack_damage.assert_eq(85);
-    s.hero(sd).talent(TalentSlot(0));
+    s.hero(sd).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(sd).max_hp.assert_eq(1280);
 
-    s.hero(sd).level(15).talent(TalentSlot(3));
+    s.hero(sd).level(15).talent(TalentSlot::of::<3>());
     s.advance(100.ms());
     s.observe(sd).move_speed.assert_eq(fx(310));
 

@@ -601,7 +601,7 @@ impl World {
                 return None;
             }
             let learnable = (0..TalentSlot::COUNT)
-                .map(TalentSlot)
+                .filter_map(TalentSlot::new)
                 .filter(|slot| self.can_learn_talent(source, *slot))
                 .fold(Talents::default(), |acc, slot| {
                     acc.with(slot).unwrap_or(acc)
@@ -1584,11 +1584,10 @@ impl World {
         });
         view.queue.clear();
         if own_side && let Some(queue) = self.queue.get(entity) {
-            view.queue.extend(
-                queue.iter().filter_map(|queued| {
-                    self.map_ability_order(entity, queued.order.clone(), false)
-                }),
-            );
+            view.queue.extend(queue.iter().filter_map(|queued| {
+                self.map_resolved_ability_order(entity, queued.order, false)
+                    .and_then(crate::game::ResolvedOrder::try_into_hud)
+            }));
         }
     }
 
@@ -1736,7 +1735,7 @@ impl World {
                 self.seats
                     .iter()
                     .filter(|seat| !seat.created && !seat.abandoned)
-                    .fold(0, |mask, seat| mask | (1u16 << seat.slot.0)),
+                    .fold(0, |mask, seat| mask | (1u16 << seat.slot.index())),
             );
         }
         let owner = view.owner?;
@@ -1751,13 +1750,13 @@ impl World {
                 (seat.team == view.team || viewer == Some(seat.team))
                     && self.controlled_seat(seat.slot, wire_id(entity)).is_some()
             })
-            .fold(0u16, |mask, seat| mask | (1u16 << seat.slot.0));
+            .fold(0u16, |mask, seat| mask | (1u16 << seat.slot.index()));
         let mask = if owner_seat.abandoned {
             mask
         } else {
-            mask | (1u16 << owner.0)
+            mask | (1u16 << owner.index())
         };
-        (mask != 1u16 << owner.0).then_some(mask)
+        (mask != 1u16 << owner.index()).then_some(mask)
     }
 
     fn project_neutral(&self, entity: Entity) -> Option<dotaoss_proto::NeutralEquipmentView> {
@@ -1874,7 +1873,7 @@ impl World {
             .zip(town_portal)
             .is_some_and(castable)
         {
-            ready |= 1 << dotaoss_proto::ItemSlot::TOWN_PORTAL.0;
+            ready |= 1 << dotaoss_proto::ItemSlot::TOWN_PORTAL.index();
         }
         if view
             .neutral
@@ -1885,7 +1884,7 @@ impl World {
                     && mana >= neutral.mana_cost.unwrap_or(0)
             })
         {
-            ready |= 1 << dotaoss_proto::ItemSlot::NEUTRAL.0;
+            ready |= 1 << dotaoss_proto::ItemSlot::NEUTRAL.index();
         }
         ready
     }
@@ -3138,32 +3137,62 @@ impl World {
 
     /// Orders for Tree Throw and Sharpshooter Release use the same numbering as the view.
     /// The queue keeps book indices so a linked slot appearing or disappearing cannot retarget it.
-    pub(crate) fn map_ability_order(
+    pub(crate) fn map_world_ability_order(
         &self,
         entity: Entity,
-        mut order: Order,
+        mut order: crate::game::WorldOrder,
         to_book: bool,
-    ) -> Option<Order> {
-        let casting = matches!(order, Order::Cast { .. });
+    ) -> Option<crate::game::WorldOrder> {
+        match &mut order {
+            crate::game::WorldOrder::Unit(unit_order) => {
+                *unit_order = self.map_resolved_ability_order(entity, *unit_order, to_book)?;
+                Some(order)
+            }
+            crate::game::WorldOrder::Cheat(cheat) => {
+                if let dotaoss_proto::Cheat::LearnAbility { slot } = cheat.as_mut() {
+                    let mapped_u8 =
+                        self.map_ability_slot_index(entity, slot.index(), false, false, to_book)?;
+                    *slot = dotaoss_proto::AbilityListIndex::new(mapped_u8)?;
+                }
+                Some(order)
+            }
+            crate::game::WorldOrder::Seat(_) => Some(order),
+        }
+    }
+
+    pub(crate) fn map_resolved_ability_order(
+        &self,
+        entity: Entity,
+        mut order: crate::game::ResolvedOrder,
+        to_book: bool,
+    ) -> Option<crate::game::ResolvedOrder> {
+        let casting = matches!(order, crate::game::ResolvedOrder::Cast { .. });
         let unit_target_cast = matches!(
             order,
-            Order::Cast {
+            crate::game::ResolvedOrder::Cast {
                 target: dotaoss_proto::Target::Unit(_),
                 ..
             }
         );
-        let slot_index = match &mut order {
-            Order::Cheat { cheat } => match cheat.as_ref() {
-                dotaoss_proto::Cheat::LearnAbility { slot } => slot.index(),
-                _ => return Some(order),
-            },
-            other => match crate::game::order_ability_slot(other) {
-                Some(slot) => slot.index(),
-                None => return Some(order),
-            },
-        };
-        let Some(book) = self.abilities.get(entity) else {
+        let Some(slot) = order.ability_slot_mut() else {
             return Some(order);
+        };
+        let mapped_u8 =
+            self.map_ability_slot_index(entity, slot.index(), casting, unit_target_cast, to_book)?;
+        *slot = crate::game::BookSlot::new(mapped_u8);
+        Some(order)
+    }
+
+    fn map_ability_slot_index(
+        &self,
+        entity: Entity,
+        slot_index: u8,
+        casting: bool,
+        unit_target_cast: bool,
+        to_book: bool,
+    ) -> Option<u8> {
+        let Some(book) = self.abilities.get(entity) else {
+            return Some(slot_index);
         };
         let index = usize::from(slot_index);
         let mapped = if let Some(hud) = book.explicit_hud() {
@@ -3182,20 +3211,7 @@ impl World {
         };
         let mapped =
             Self::remap_courier_transfer_slot(book, index, mapped, to_book, unit_target_cast);
-        let mapped_u8 = u8::try_from(mapped).ok()?;
-        match &mut order {
-            Order::Cheat { cheat } => {
-                if let dotaoss_proto::Cheat::LearnAbility { slot } = cheat.as_mut() {
-                    *slot = dotaoss_proto::AbilityListIndex::new(mapped_u8)?;
-                }
-            }
-            other => {
-                if let Some(slot) = crate::game::order_ability_slot(other) {
-                    slot.0 = mapped_u8;
-                }
-            }
-        }
-        Some(order)
+        u8::try_from(mapped).ok()
     }
 
     fn map_contextual_hud(
@@ -3261,8 +3277,12 @@ impl World {
     }
 
     #[cfg(test)]
-    pub(crate) fn book_order(&self, unit: Entity, order: Order) -> Option<Order> {
-        self.map_ability_order(unit, order, true)
+    pub(crate) fn book_order(
+        &self,
+        unit: Entity,
+        order: Order,
+    ) -> Option<crate::game::ResolvedOrder> {
+        self.map_resolved_ability_order(unit, crate::game::ResolvedOrder::from_hud(order), true)
     }
 
     pub(super) fn linked_command_active(&self, entity: Entity, id: AbilityId) -> bool {
@@ -3794,7 +3814,7 @@ impl World {
                 phase: ActionPhase::Before { progress },
                 ..
             } => {
-                let def = self.item_def_in(entity, usize::from(slot.0));
+                let def = self.item_def_in(entity, usize::from(slot.index()));
                 (None, def.map_or(0, |def| def.point), progress)
             }
             _ => return None,
@@ -4210,13 +4230,13 @@ mod ground_sight_tests {
         let ls = world.spawn_hero(
             Team::Radiant,
             spot,
-            dotaoss_proto::SlotId(0),
+            dotaoss_proto::SlotId::of::<0>(),
             dotaoss_proto::HeroId::LIFE_STEALER,
         );
         let muerta = world.spawn_hero(
             Team::Radiant,
             spot + dotaoss_proto::Vec2::from_ints(120, 0),
-            dotaoss_proto::SlotId(1),
+            dotaoss_proto::SlotId::of::<1>(),
             dotaoss_proto::HeroId::MUERTA,
         );
         let creep = world.spawn_unit(

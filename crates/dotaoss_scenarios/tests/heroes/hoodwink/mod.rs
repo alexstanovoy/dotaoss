@@ -97,7 +97,9 @@ fn hoodwink_base_stats_level_1_to_30_and_stat_talents() {
     }
 
     // L10L (+200 HP) and L15L (+15 AGI -> +15 dmg, +2.5 armor).
-    s.hero(hw).talent(TalentSlot(0)).talent(TalentSlot(2));
+    s.hero(hw)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>());
     s.observe(hw).max_hp.assert_eq(1880);
     s.observe(hw).attack_damage.assert_eq(169);
     let lo_t = Fixed::from_ratio(1264 + 150, 60) - Fixed { raw: 3 };
@@ -449,9 +451,9 @@ fn hoodwink_acorn_shot_point_alt_cast_bounces_slow_boundary_and_talents() {
         ));
 
     s.hero(hw)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>());
     s.hero(near_foe).refresh_hero(true, true);
     s.hero(far_foe).refresh_hero(true, true);
     s.hero(hw).refresh_hero(true, true);
@@ -467,7 +469,7 @@ fn hoodwink_acorn_shot_point_alt_cast_bounces_slow_boundary_and_talents() {
         ));
 
     // 4. L25L (+2 Acorn Shot charges): wait 10.5s for natural full 2-charge recharge, cast twice!
-    s.hero(hw).talent(TalentSlot(6));
+    s.hero(hw).talent(TalentSlot::of::<6>());
     s.advance(10.5.s());
     s.observe(hw)
         .ability(Ab::HOODWINK_ACORN_SHOT)
@@ -849,7 +851,9 @@ fn hoodwink_bushwhack_timeline_l10r_and_status_resist() {
     s.hero(hw).destroy(creep);
     let creep2 = s.spawn_demo_melee_creep(hw, Team::Dire, arena_offset(360, 80));
     s.unit(creep2).disarm_self(60.s()).root_self(60.s());
-    s.hero(hw).talent(TalentSlot(1)).refresh_hero(true, true);
+    s.hero(hw)
+        .talent(TalentSlot::of::<1>())
+        .refresh_hero(true, true);
     let m2 = s.checkpoint();
     s.hero(hw)
         .cast_on(Ab::HOODWINK_BUSHWHACK, arena_east(360))
@@ -1033,7 +1037,9 @@ fn hoodwink_scurry_rank_sweep_charges_ms_phased_recast_dispel_and_l15r() {
         .assert_false();
 
     // L15R (+1 Scurry charge -> 3 max charges after 25s restore).
-    s.hero(hw).talent(TalentSlot(0)).talent(TalentSlot(3));
+    s.hero(hw)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>());
     s.advance(25.0.s());
     s.observe(hw)
         .ability(Ab::HOODWINK_SCURRY)
@@ -1428,10 +1434,10 @@ fn hoodwink_sharpshooter_rank_sweep_misfire_creep_pierce_l25r_and_recoil() {
 
     // 3. L25R (+350 -> 1550 raw -> ~1132 on Pudge) + pierces creep for half (775 -> lethal) + recoil.
     s.hero(hw)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>());
     s.hero(hw).at(ARENA_WEST).hold().refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     let creep = s.spawn_demo_melee_creep(hw, Team::Dire, arena_east(260));
@@ -1545,9 +1551,9 @@ fn hoodwink_sharpshooter_flags_recoil_and_rooted_no_recoil() {
     s.hero(hw)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(hw).root_self(5.s());
     s.hero(hw)

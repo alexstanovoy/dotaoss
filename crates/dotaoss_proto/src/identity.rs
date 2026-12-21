@@ -70,7 +70,7 @@ mod tests {
         for byte in 0..=255u8 {
             let version = format!("a{}b", char::from(byte));
             let identity = SeatIdentity {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 name: "engine".into(),
                 bot: true,
                 version: Some(version.clone()),
@@ -90,7 +90,7 @@ mod tests {
             "v1 ".into(),
         ] {
             let identity = SeatIdentity {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 name: "engine".into(),
                 bot: true,
                 version: Some(version),

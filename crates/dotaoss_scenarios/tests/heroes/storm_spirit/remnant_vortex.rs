@@ -56,8 +56,8 @@ fn static_remnant_ranks_1_to_4_arming_point_walk_l15l_l20l_and_bkb() {
     // L15L (+60 dmg -> 340 raw -> ~238) + L20L (-1.25s CD -> 2.25s) + point-targeted walking remnant to 650u.
     s.hero(foe).at(arena_east(650)).hold();
     s.hero(storm)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     let m_walk = s.checkpoint();
     s.hero(storm)
@@ -254,7 +254,7 @@ fn electric_vortex_ranks_1_to_4_pull_stun_phased_l20r_dispel_bkb_scepter_linkens
     // 3. L20R (+0.2s duration -> 2.2s at R4): still stunned at 2.05s, ended by 2.45s.
     s.hero(foe).at(arena_east(260)).hold();
     s.hero(storm)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true)
         .cast_on(Ab::ELECTRIC_VORTEX, foe)
         .until_effect(foe, Ef::ELECTRIC_VORTEX_PULL);

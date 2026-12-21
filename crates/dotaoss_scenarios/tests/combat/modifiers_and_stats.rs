@@ -305,18 +305,18 @@ fn talent_level_gates_free_points_attribute_bonus_privacy_and_level_27_unlock() 
 
     s.hero(sf)
         .try_order(Order::LearnTalent {
-            talent: TalentSlot(0),
+            talent: TalentSlot::of::<0>(),
         })
         .expect_rejected(RejectReason::CannotLearn);
 
     // Level 10: talents cost 0 skill points; allies see them, enemies do not; sibling locked until 27.
-    s.hero(sf).level(10).talent(TalentSlot(0));
-    assert!(s.view_of(sf).has_talent(sf, TalentSlot(0)));
-    assert!(s.view_of(ally).has_talent(sf, TalentSlot(0)));
-    assert!(!s.view_of(dire).has_talent(sf, TalentSlot(0)));
+    s.hero(sf).level(10).talent(TalentSlot::of::<0>());
+    assert!(s.view_of(sf).has_talent(sf, TalentSlot::of::<0>()));
+    assert!(s.view_of(ally).has_talent(sf, TalentSlot::of::<0>()));
+    assert!(!s.view_of(dire).has_talent(sf, TalentSlot::of::<0>()));
     s.hero(sf)
         .try_order(Order::LearnTalent {
-            talent: TalentSlot(1),
+            talent: TalentSlot::of::<1>(),
         })
         .expect_rejected(RejectReason::CannotLearn);
 
@@ -326,7 +326,7 @@ fn talent_level_gates_free_points_attribute_bonus_privacy_and_level_27_unlock() 
     s.hero(sf).cast(AbilityId::RAZE_NEAR);
     s.advance(100.ms());
     assert!(s.view(sf).cast.is_some());
-    s.hero(sf).talent(TalentSlot(2));
+    s.hero(sf).talent(TalentSlot::of::<2>());
     assert!(s.view(sf).cast.is_some());
     s.wait_until(1.s(), "Shadowraze finishes after mid-cast talent", |s| {
         s.events_for(sf)
@@ -340,10 +340,10 @@ fn talent_level_gates_free_points_attribute_bonus_privacy_and_level_27_unlock() 
     let hp_pre = s.view(sf).max_hp;
     s.hero(sf).level_attribute();
     assert_eq!(s.view(sf).max_hp, hp_pre + 40);
-    s.hero(sf).level(27).talent(TalentSlot(1));
-    assert!(s.view_of(sf).has_talent(sf, TalentSlot(1)));
+    s.hero(sf).level(27).talent(TalentSlot::of::<1>());
+    assert!(s.view_of(sf).has_talent(sf, TalentSlot::of::<1>()));
     s.hero(sf).suicide();
-    assert!(s.view_of(ally).has_talent(sf, TalentSlot(0)));
+    assert!(s.view_of(ally).has_talent(sf, TalentSlot::of::<0>()));
 }
 
 #[test]

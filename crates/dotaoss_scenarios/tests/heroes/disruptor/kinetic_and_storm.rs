@@ -11,7 +11,7 @@ use super::{disruptor_passive_vs_axe, fx, use_bkb};
 fn disruptor_kinetic_field_all_ranks_mana_cd_formation_duration_l20r_and_gleipnir() {
     // Kinetic Field R1..R4:
     // mana: 70, cd: 20/18/16/14, cast_range: 900, radius: 350 (+60 Gleipnir = 410),
-    // formation_time: 1.0s, duration: 2.6/3.2/3.8/4.4s (+1.0s L20R TalentSlot(5) -> 5.4s).
+    // formation_time: 1.0s, duration: 2.6/3.2/3.8/4.4s (+1.0s L20R TalentSlot::of::<5>() -> 5.4s).
     // L20 Disruptor max_mana = 75 + floor(21 + 19*2.9)*12 = 75 + 76*12 = 987.
     let (mut s, [disr, foe]) = disruptor_passive_vs_axe(20, &[], 350);
     s.observe(disr).max_mana.assert_eq(987);
@@ -39,7 +39,9 @@ fn disruptor_kinetic_field_all_ranks_mana_cd_formation_duration_l20r_and_gleipni
 
     // 2. Formation time (1.0s) & R4 + L20R duration (4.4 + 1.0 = 5.4s):
     s.advance(6.0.s());
-    s.hero(disr).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(disr)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
     s.hero(foe).at(arena_east(350)).hold();
     s.advance(100.ms());
     s.hero(disr)
@@ -264,7 +266,7 @@ fn disruptor_shard_kinetic_fence_vector_orientation_and_touch_damage() {
 #[test]
 fn disruptor_static_storm_ranks_mana_cd_silence_and_radius_talents() {
     // Static Storm R1..R3:
-    // mana: 125/175/225, cd: 100/85/70, radius: 550 (+75 L20L TalentSlot(4) -> 625, +60 Gleipnir -> 685),
+    // mana: 125/175/225, cd: 100/85/70, radius: 550 (+75 L20L TalentSlot::of::<4>() -> 625, +60 Gleipnir -> 685),
     // duration: 6.0s, silences (does NOT mute without Scepter).
     // (Ramping damage over-damage bug in dotaoss is pinned in `disruptor_static_storm_ramping_damage_all_ranks_and_l15l`.)
     let (mut s, [disr, foe]) = disruptor_passive_vs_axe(20, &[], 350);
@@ -306,7 +308,9 @@ fn disruptor_static_storm_ranks_mana_cd_silence_and_radius_talents() {
 
     // L20L (+75 -> 625u radius): foe at 665u from center (east(1015)) is outside 625+24=649u bare,
     // and INSIDE 625+60+24=709u with Gleipnir!
-    s.hero(disr).talent(TalentSlot(4)).refresh_hero(true, true);
+    s.hero(disr)
+        .talent(TalentSlot::of::<4>())
+        .refresh_hero(true, true);
     s.hero(foe).at(arena_east(1015)).hold().set_pools(100, 100); // 665u from east(350)
     s.advance(100.ms());
     s.hero(disr)
@@ -388,7 +392,9 @@ fn disruptor_static_storm_ramping_damage_all_ranks_and_l15l() {
     }
 
     // L15L (+60 -> 410 damage_max): full damage = 718 on live vs ~941 in dotaoss!
-    s.hero(disr).talent(TalentSlot(2)).refresh_hero(true, true);
+    s.hero(disr)
+        .talent(TalentSlot::of::<2>())
+        .refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.advance(100.ms());
     let m_l15 = s.checkpoint();

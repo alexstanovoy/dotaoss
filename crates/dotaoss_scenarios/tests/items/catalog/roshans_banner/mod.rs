@@ -79,7 +79,8 @@ fn roshans_banner_usable_from_backpack_and_fully_shareable() {
 
     // Move Roshan's Banner to Lina's backpack (slot 6) and plant directly from backpack:
     // ItemCanBeUsedWithoutInventory permits use directly from backpack!
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(200.ms());
     s.hero(lina)
         .use_item_on("item_roshans_banner", arena_east(200))

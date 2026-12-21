@@ -95,7 +95,8 @@ fn stout_shield_backpack_drop_and_break_mute_invariance() {
     .passive()
     .build();
 
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(100.ms());
     s.observe(lina).item("item_stout_shield").has.assert_true();
 

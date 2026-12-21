@@ -586,12 +586,16 @@ mod tests {
         view.skipped_ticks = vec![
             SkippedTick {
                 tick: Tick::new(8),
-                events: vec![EventKind::BoughtBack { slot: SlotId(0) }],
+                events: vec![EventKind::BoughtBack {
+                    slot: SlotId::of::<0>(),
+                }],
             },
             SkippedTick {
                 tick: Tick::new(9),
                 events: vec![
-                    EventKind::BoughtBack { slot: SlotId(1) },
+                    EventKind::BoughtBack {
+                        slot: SlotId::of::<1>(),
+                    },
                     EventKind::MegaCreeps {
                         team: Team::Radiant,
                     },
@@ -610,7 +614,9 @@ mod tests {
 
     #[test]
     fn skipped_ticks_rejects_oversized_cumulative_events_and_accepts_bound() {
-        let event = EventKind::BoughtBack { slot: SlotId(0) };
+        let event = EventKind::BoughtBack {
+            slot: SlotId::of::<0>(),
+        };
         let first = MAX_EVENTS_PER_BATCH / 2;
         let second = MAX_EVENTS_PER_BATCH - first;
 
@@ -698,7 +704,7 @@ mod tests {
         // Under MAX_EVENTS_PER_BATCH events, nested heap allocations past MAX_DECODED_BYTES are
         // still rejected by the aggregate byte budget.
         let award = GoldAward {
-            recipient: SlotId(0),
+            recipient: SlotId::of::<0>(),
             team: Team::Radiant,
             kind: GoldAwardKind::FlagbearerBonus,
             amount: 49,

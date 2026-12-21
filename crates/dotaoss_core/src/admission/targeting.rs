@@ -15,7 +15,7 @@ pub(super) fn uncertain_book_slot(body: &UnitView, slot: AbilitySlot, shown: Abi
     // The normal and drafted books map projected slots differently. A hidden innate
     // before this index can shift the projected slot without a wire mapping.
     body.hero.and_then(crate::hero_def).is_some_and(|hero| {
-        let index = usize::from(slot.0);
+        let index = usize::from(slot.index());
         hero.abilities.get(index).is_some_and(|&id| id != shown)
             && hero.abilities[..=index]
                 .iter()
@@ -31,11 +31,8 @@ pub(super) fn toggle_auto(
     if !observed_control(body).allows(Act::Toggle) {
         return Verdict::Illegal(RejectReason::Disabled);
     }
-    let index = usize::from(slot.0);
+    let index = usize::from(slot.index());
     let Some(ability) = body.abilities.get(index) else {
-        if slot.0 == u8::MAX && body.kind == UnitKind::Hero {
-            return Verdict::Unknown(UnknownReason::HiddenState);
-        }
         return if body.abilities.is_empty() || index >= dotaoss_proto::limits::MAX_ABILITY_SLOTS {
             Verdict::Illegal(RejectReason::EmptySlot)
         } else {

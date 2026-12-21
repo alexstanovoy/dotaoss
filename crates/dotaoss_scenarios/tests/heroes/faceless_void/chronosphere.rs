@@ -1,4 +1,4 @@
-//! Section E: R — Chronosphere (`faceless_void_chronosphere`) & L25R Backtrack (`TalentSlot(7)`).
+//! Section E: R — Chronosphere (`faceless_void_chronosphere`) & L25R Backtrack (`TalentSlot::of::<7>()`).
 
 use std::time::Duration;
 
@@ -47,7 +47,7 @@ fn chronosphere_rank_sweep_mana_cd_duration_haste_and_talents_l20r_l25l_gleipnir
         s.observe(sven).stunned.assert_false();
     }
 
-    // L20R TalentSlot(5) (+80 AS inside Chrono) + L25L TalentSlot(6) (+125 AoE -> 625) + Gleipnir (+60 -> 685)!
+    // L20R TalentSlot::of::<5>() (+80 AS inside Chrono) + L25L TalentSlot::of::<6>() (+125 AoE -> 625) + Gleipnir (+60 -> 685)!
     // Measure L20R +80 AS behaviorally via total attack damage dealt on adjacent ranged Lina over 4.0s inside Chrono:
     //   Base L25 FV (203 AS, BAT 1.7 -> 0.837s/atk): ~4 hits * 114 = ~456 dmg
     //   With L20R (+80 -> 283 AS -> 0.601s/atk):     ~6..7 hits * 114 = ~684..798 dmg!
@@ -85,8 +85,8 @@ fn chronosphere_rank_sweep_mana_cd_duration_haste_and_talents_l20r_l25l_gleipnir
     // and 3.6s attacking Lina deals ~6 hits (~684)!
     s2.advance(1.5.s());
     s2.hero(fv2)
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s2.hero(lina2).refresh_hero(true, true);
     let m_l20 = s2.checkpoint();
@@ -234,7 +234,7 @@ fn chronosphere_freezes_ally_and_bkb_spares_enemy_void_preserves_evasion_blocks_
 
 #[test]
 fn l25r_backtrack_negates_damage_linkens_blocks_first_and_break_suppresses() {
-    // L25R TalentSlot(7): 20% chance to negate any damage instance.
+    // L25R TalentSlot::of::<7>(): 20% chance to negate any damage instance.
     // 1. Linken's Sphere blocks targeted spell BEFORE Backtrack rolls (pops Linken's CD, 0 dmg).
     // 2. Under Break: Backtrack is completely suppressed -> 10 Dagon 1 hits deal 100% full damage (10 * ~285 = ~2850)!
     // 3. Without Break: across 30 Dagon 1 hits, Backtrack negates a non-zero fraction (strictly < 30 hits, > 15 hits)!
@@ -248,7 +248,7 @@ fn l25r_backtrack_negates_damage_linkens_blocks_first_and_break_suppresses() {
     ])
     .passive()
     .build();
-    s.hero(fv).talent(TalentSlot(7));
+    s.hero(fv).talent(TalentSlot::of::<7>());
     s.advance(100.ms());
 
     // Linken's pops before Backtrack!

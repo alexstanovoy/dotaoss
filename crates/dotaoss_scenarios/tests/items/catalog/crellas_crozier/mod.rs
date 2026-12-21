@@ -318,7 +318,8 @@ fn crellas_crozier_active_survives_moving_the_crozier_to_the_backpack() {
     s.hero(lina).use_item("item_crellas_crozier").until_cast();
     s.advance(100.ms());
     s.observe(lina).ethereal.assert_true();
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(500.ms());
     // Control: the backpacked Crozier no longer grants +450 HP / +6 STR (L1 Lina's own 620 HP).
     s.observe(lina).max_hp.assert_eq(620);

@@ -17,11 +17,11 @@ use crate::game::{
 
 fn issue_cheat(fx: &mut HeroTestFixture, slot: u8, cheat: Cheat) {
     fx.world.cheats = true;
-    fx.order(slot, Order::cheat(cheat));
+    fx.cheat(slot, cheat);
 }
 
 fn give_item_slot(fx: &mut HeroTestFixture, item: ItemId) -> usize {
-    give_item(&mut fx.world, fx.hero, SlotId(0), item);
+    give_item(&mut fx.world, fx.hero, SlotId::of::<0>(), item);
     fx.world
         .inventory
         .get(fx.hero)
@@ -96,14 +96,14 @@ fn reset_hero_cleans_up_death_ward_exorcism_static_link_manta_and_armlet() {
     fx.order(
         0,
         Order::Use {
-            slot: ItemSlot(armlet_slot as u8),
+            slot: ItemSlot::new(armlet_slot as u8).expect("slot fits"),
             target: Target::None,
         },
     );
     fx.order(
         0,
         Order::Use {
-            slot: ItemSlot(manta_slot as u8),
+            slot: ItemSlot::new(manta_slot as u8).expect("slot fits"),
             target: Target::None,
         },
     );
@@ -154,7 +154,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
         .expect("bag")
         .receive(crate::game::ItemStack::granted(
             ItemId::AEGIS,
-            SlotId(0),
+            SlotId::of::<0>(),
             fx.world.tick,
             1,
         ));
@@ -164,7 +164,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
     fx.order(
         0,
         Order::Use {
-            slot: ItemSlot(armlet_slot as u8),
+            slot: ItemSlot::new(armlet_slot as u8).expect("slot fits"),
             target: Target::None,
         },
     );
@@ -230,7 +230,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
         .expect("bag")
         .receive(crate::game::ItemStack::granted(
             ItemId::AEGIS,
-            SlotId(0),
+            SlotId::of::<0>(),
             fx2.world.tick,
             1,
         ));
@@ -238,7 +238,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
     fx2.order(
         0,
         Order::Use {
-            slot: ItemSlot(manta_slot2 as u8),
+            slot: ItemSlot::new(manta_slot2 as u8).expect("slot fits"),
             target: Target::None,
         },
     );
@@ -527,14 +527,14 @@ fn assert_dust_and_fow_viewer_caps() {
         fx.order(
             0,
             Order::Use {
-                slot: ItemSlot(dust_slot as u8),
+                slot: ItemSlot::new(dust_slot as u8).expect("slot fits"),
                 target: Target::None,
             },
         );
         fx.order(
             0,
             Order::Use {
-                slot: ItemSlot(gem_slot as u8),
+                slot: ItemSlot::new(gem_slot as u8).expect("slot fits"),
                 target: Target::Pos(fx.mid + Vec2::from_ints(100, 0)),
             },
         );
@@ -779,7 +779,7 @@ fn same_tick_neutral_trade_credits_the_despawned_summons_owner() {
     let summon = fx
         .world
         .spawn_unit(&dotaoss_core::MELEE_CREEP, Team::Radiant, fx.mid);
-    fx.world.owner.insert(summon, SlotId(0));
+    fx.world.owner.insert(summon, SlotId::of::<0>());
     fx.world.settle();
     for unit in [summon, neutral] {
         fx.world.health.get_mut(unit).expect("health").hp = dotaoss_proto::Fixed::ZERO;
@@ -892,7 +892,7 @@ fn earlier_despawned_summon_still_credits_its_owner_for_the_camp() {
     let killer = fx
         .world
         .spawn_unit(&dotaoss_core::RANGED_CREEP, Team::Radiant, fx.mid);
-    fx.world.owner.insert(killer, SlotId(0));
+    fx.world.owner.insert(killer, SlotId::of::<0>());
     kill_on_a_later_tick(&mut fx, killer, neutral);
 
     assert_eq!(
@@ -1078,13 +1078,12 @@ fn timed_summon_eviction_and_remove_hero_leave_zero_table_rows() {
         .expect("created seat")
         .unit
         .expect("created hero");
-    fx.world.advance_trusted(&[crate::game::Command {
-        slot: SlotId(0),
-        unit: Some(wire_id(created)),
-        order: Order::cheat(Cheat::RemoveHero),
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }]);
+    fx.world.advance_trusted(&[crate::game::Command::cheat(
+        SlotId::of::<0>(),
+        Some(wire_id(created)),
+        Cheat::RemoveHero,
+        0,
+    )]);
     assert_no_tables_hold(&fx.world, created, "removed created hero");
 }
 
@@ -1398,7 +1397,7 @@ fn demo_swap_tinker_keeps_warp_grenade_stats_active_on_enemy() {
     let mut unswapped = fx.world.clone();
     let mut swapped = fx.world.clone();
     swapped.cheat(
-        SlotId(0),
+        SlotId::of::<0>(),
         None,
         dotaoss_proto::Cheat::DemoChangeHero { hero: HeroId::AXE },
         &mut Vec::new(),

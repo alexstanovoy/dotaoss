@@ -5,7 +5,7 @@ use crate::game::tests::support::fresh_stack;
 use crate::game::{BAG_SLOTS, Entity, ItemStack, Seat, World};
 
 pub(super) const MANGO: ItemId = ItemId::MANGO;
-pub(super) const OWNER: SlotId = SlotId(0);
+pub(super) const OWNER: SlotId = SlotId::of::<0>();
 pub(super) const AWAY: Vec2 = Vec2::from_ints(8000, 8000);
 
 pub(super) fn fixture() -> (World, Entity) {

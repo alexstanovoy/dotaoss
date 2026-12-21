@@ -73,7 +73,7 @@ fn rot_ranks_timeline_slow_linger_non_lethal_scepter_backpack_bkb_and_ignore_cha
         .hold()
         .refresh_hero(true, true);
     s.hero(p)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .item("item_ultimate_scepter");
     s.advance(100.ms());
     let mk_scep = s.checkpoint();
@@ -188,7 +188,7 @@ fn rot_linger_continues_dealing_burn_damage_outside_radius() {
 #[test]
 fn dismember_ranks_damage_heal_pull_phased_talents_strong_dispel_and_shard_no_ally_swallow() {
     // Dismember: 80/100/120 + 0.3/0.5/0.7*STR Magical DPS, 6 ticks over 2.75s
-    // (L20R TalentSlot(5): +0.75s -> 3.5s & +2 ticks -> 8 ticks; L25R TalentSlot(7): 1.5x dmg+heal),
+    // (L20R TalentSlot::of::<5>(): +0.75s -> 3.5s & +2 ticks -> 8 ticks; L25R TalentSlot::of::<7>(): 1.5x dmg+heal),
     // mana 100/130/170, CD 30/25/20s, range 200 (+200 Aether Lens), pulls at 75 u/s to 125u (phased),
     // Strong dispellable (Basic dispel does NOT end it), Shard does NOT swallow allies in 7.42a!
     let (mut s, [p, ally, foe]) = TestServer::arena([
@@ -292,10 +292,10 @@ fn dismember_ranks_damage_heal_pull_phased_talents_strong_dispel_and_shard_no_al
     //    Total raw = 187.9 * 1.5 * 3.5 = 986.5 -> on 0.285 MR Lina = 705.3!
     //    Still stunned at t=3.1s (proving +0.75s!), gone by t=3.8s!
     s.hero(p)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(foe)
         .at(arena_east(190))

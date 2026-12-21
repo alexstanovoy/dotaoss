@@ -12,12 +12,12 @@ use dotaoss_testkit::{
 fn edda_wyvern(q: Ab) -> (TestServer, [SeatHandle; 2]) {
     let kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [q, Ab::SPLINTER_BLAST, Ab::COLD_EMBRACE],
             Ab::WINTERS_CURSE,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
             Ab::DISMEMBER,
         ),

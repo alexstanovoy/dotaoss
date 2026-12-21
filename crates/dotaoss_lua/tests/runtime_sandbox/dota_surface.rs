@@ -17,7 +17,7 @@ fn assert_dazzle_body_completes(body: &str) {
         Vec::new(),
     );
     let source = format!("function Think()\n local bot = GetBot()\n {body}\nend");
-    let mut lua = workshop_team(Team::Radiant, SlotId(0), HeroId::DAZZLE, &source);
+    let mut lua = workshop_team(Team::Radiant, SlotId::of::<0>(), HeroId::DAZZLE, &source);
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("think"));
 }
 
@@ -304,25 +304,25 @@ fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() 
     );
     support::set_gold(&mut local, &mut sessions, 0, 5000);
     let setup: Vec<_> = [
-        Order::Buy {
+        IssuedOrder::hero(Order::Buy {
             item: ItemId::TANGO,
-        },
-        Order::Buy {
+        }),
+        IssuedOrder::hero(Order::Buy {
             item: ItemId::MANGO,
-        },
-        Order::cheat(Cheat::Item {
+        }),
+        IssuedOrder::cheat(Cheat::Item {
             item: ItemId::RAPIER,
         }),
     ]
     .into_iter()
-    .map(|order| crate::support::issue(&mut sessions[0], IssuedOrder::hero(order)))
+    .map(|order| crate::support::issue(&mut sessions[0], order))
     .collect();
     support::step_accepted(&mut local, &mut sessions, &[&setup, &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let mut lock_lua = super::dota_conformance::workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -371,7 +371,7 @@ fn workshop_combine_lock_works_on_any_item_and_still_merges_same_item_charges() 
 
     let mut check_lua = super::dota_conformance::workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -406,9 +406,9 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
     let away = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: support::OPEN_MID,
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[away], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -417,7 +417,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     // and unsold when returning to fountain; calling it again at the fountain sells immediately.
     let mut sell_lua = super::dota_conformance::workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -459,7 +459,7 @@ fn workshop_sell_item_away_from_shop_leaves_unmarked_and_sells_only_at_shop() {
     let fountain = dotaoss_core::fountain_pos(sessions[0].map(), Team::Radiant);
     let home = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: fountain })),
+        IssuedOrder::cheat(Cheat::Teleport { at: fountain }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[home], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);

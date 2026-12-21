@@ -152,16 +152,7 @@ fn multi_reserved_seat_hero_demo_startup_enforces_cheats_and_lobby_cheats() {
     );
 }
 
-fn send_order(
-    link: &mut Link,
-    session: &mut dotaoss_client::ClientSession,
-    unit: Option<dotaoss_proto::EntityId>,
-    order: Order,
-) {
-    let issued = IssuedOrder {
-        unit,
-        ..IssuedOrder::hero(order)
-    };
+fn send_order(link: &mut Link, session: &mut dotaoss_client::ClientSession, issued: IssuedOrder) {
     let mut ready = session.seated().expect("seated");
     let seen = ready.latest();
     ready
@@ -175,7 +166,7 @@ fn probe_departed_hero_orders(
     address: &str,
     name: &str,
     key: u8,
-    orders: &[Order],
+    orders: &[fn(dotaoss_proto::EntityId) -> IssuedOrder],
     ready_rx: std::sync::mpsc::Receiver<()>,
     done_tx: std::sync::mpsc::Sender<()>,
 ) -> Vec<RejectReason> {
@@ -209,17 +200,14 @@ fn probe_departed_hero_orders(
                 let session = seat.session_mut().expect("started");
                 let departed = session
                     .current()
-                    .and_then(|v| v.player(SlotId(1)))
+                    .and_then(|v| v.player(SlotId::of::<1>()))
                     .and_then(|p| p.unit);
                 if ready
                     && let Some(departed) = departed
                     && !waiting
                     && sent < orders.len()
                 {
-                    let issued = IssuedOrder {
-                        unit: Some(departed),
-                        ..IssuedOrder::hero(orders[sent].clone())
-                    };
+                    let issued = orders[sent](departed);
                     let mut ready = session.seated().expect("seated");
                     let seen = ready.latest();
                     if ready
@@ -278,7 +266,7 @@ fn spawn_leaver(address: String) -> thread::JoinHandle<()> {
 
 #[test]
 fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on() {
-    use dotaoss_proto::{ClientMsg, SeatKey, Target, Team};
+    use dotaoss_proto::{ClientMsg, NavTarget, SeatKey, Team};
 
     let make_seat = |key: u8, name: &str, team: Team| ReservedSeat {
         version: dotaoss_server::lobby::VersionSource::Client,
@@ -302,12 +290,17 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let addr_enemy = address.clone();
     let enemy = thread::spawn(move || {
-        let enemy_orders = [
-            Order::Move {
-                target: Target::None,
+        let enemy_orders: [fn(dotaoss_proto::EntityId) -> IssuedOrder; 3] = [
+            |unit| {
+                IssuedOrder::unit(
+                    Some(unit),
+                    Order::Move {
+                        target: NavTarget::None,
+                    },
+                )
             },
-            Order::cheat(Cheat::RemoveHero),
-            Order::cheat(Cheat::Suicide),
+            |unit| IssuedOrder::cheat_on(Some(unit), Cheat::RemoveHero),
+            |unit| IssuedOrder::cheat_on(Some(unit), Cheat::Suicide),
         ];
         probe_departed_hero_orders(&addr_enemy, "enemy", 3, &enemy_orders, departed_rx, done_tx)
     });
@@ -323,9 +316,9 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     // An allied teammate inherits unit control of an abandoned ally, but cheats remain refused on
     // another real player's hero.
     let orders = [
-        Order::cheat(Cheat::RemoveHero),
-        Order::cheat(Cheat::Suicide),
-        Order::cheat(Cheat::Levels { count: 1 }),
+        Cheat::RemoveHero,
+        Cheat::Suicide,
+        Cheat::Levels { count: 1 },
     ];
     let (mut leaver_gone, mut forwarded, mut all_vision, mut enemy_done) =
         (false, false, false, false);
@@ -345,9 +338,9 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                 if matches!(
                     *boxed,
                     ServerMsg::ParticipantLeft {
-                        slot: Some(SlotId(1)),
+                        slot: Some(slot),
                         ..
-                    }
+                    } if slot == SlotId::of::<1>()
                 ) {
                     leaver_gone = true;
                 }
@@ -363,13 +356,12 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                     send_order(
                         &mut link,
                         session,
-                        None,
-                        Order::cheat(Cheat::AllVision { on: true }),
+                        IssuedOrder::cheat(Cheat::AllVision { on: true }),
                     );
                     all_vision = true;
                 } else if leaver_gone && !waiting && sent < orders.len() {
                     let departed_hero = view
-                        .player(SlotId(1))
+                        .player(SlotId::of::<1>())
                         .and_then(|p| p.unit)
                         .expect("departed");
                     if !forwarded {
@@ -379,8 +371,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                     send_order(
                         &mut link,
                         session,
-                        Some(departed_hero),
-                        orders[sent].clone(),
+                        IssuedOrder::cheat_on(Some(departed_hero), orders[sent]),
                     );
                     sent += 1;
                     waiting = true;
@@ -402,7 +393,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
     );
     let view = last_view.expect("a snapshot");
     assert!(
-        view.player(SlotId(1))
+        view.player(SlotId::of::<1>())
             .is_some_and(|p| p.respawn_left.is_zero()),
         "departed player's hero stayed in the match and alive"
     );

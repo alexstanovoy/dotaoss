@@ -846,10 +846,10 @@ impl World {
             };
             self.seats[seat].assists += 1;
             assert!(
-                u32::from(slot.0) < u16::BITS,
+                u32::from(slot.index()) < u16::BITS,
                 "a seat's bit is in an assist mask"
             );
-            bits |= 1 << slot.0;
+            bits |= 1 << slot.index();
         }
         bits
     }

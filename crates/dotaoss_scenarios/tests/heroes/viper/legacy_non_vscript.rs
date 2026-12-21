@@ -5,7 +5,7 @@
 //! 4. Eul's Cyclone interrupts Mirana Leap (carried over from legacy `viper.rs` combined test).
 
 use dotaoss_core::NeutralKind;
-use dotaoss_proto::{Order, RejectReason, Target};
+use dotaoss_proto::{Order, RejectReason};
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {
@@ -66,7 +66,7 @@ fn predator_does_not_add_damage_against_a_wounded_neutral_creep() {
     let log = s.measure(viper, |s| {
         let mark = s.checkpoint();
         s.hero(viper).order(Order::Attack {
-            target: Target::Unit(cid),
+            target: dotaoss_proto::AttackTarget::Unit(cid),
         });
         s.wait_until(1.5.s(), "Viper hits Centaur", |s| {
             s.events_for(viper)

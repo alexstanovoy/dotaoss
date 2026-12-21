@@ -1,7 +1,7 @@
 use crate::support;
 
 use dotaoss_lua::{BotSeat, GcStress, Limits, LuaTeam, ModuleBank, ScriptKind};
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team};
+use dotaoss_proto::{HeroId, Order, SlotId, Team};
 
 #[test]
 fn modules_share_one_team_cache_while_dofile_is_uncached_and_scopes_survive_gc() {
@@ -22,11 +22,11 @@ fn modules_share_one_team_cache_while_dofile_is_uncached_and_scopes_survive_gc()
             .expect("module");
         let seats = [
             BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             },
             BotSeat {
-                slot: SlotId(2),
+                slot: SlotId::of::<2>(),
                 hero: HeroId::SHADOW_FIEND,
             },
         ];
@@ -40,7 +40,7 @@ fn modules_share_one_team_cache_while_dofile_is_uncached_and_scopes_survive_gc()
         lua.set_modules(modules).expect("bounded modules");
         for slot in [0, 2] {
             lua.add_script(
-                SlotId(slot),
+                SlotId::new(slot).expect("slot"),
                 ScriptKind::Takeover,
                 "module_scope",
                 br#"
@@ -61,9 +61,9 @@ fn modules_share_one_team_cache_while_dofile_is_uncached_and_scopes_survive_gc()
             let turn = lua.think(&sessions[0]).expect("think");
             support::assert_ran_clean(&turn);
             for (index, bot) in turn.bots.iter().enumerate() {
-                let Order::Move {
-                    target: Target::Pos(position),
-                } = bot.orders[0].order
+                let Some(Order::Move {
+                    target: dotaoss_proto::NavTarget::Pos(position),
+                }) = bot.orders[0].unit_order().cloned()
                 else {
                     panic!("move")
                 };
@@ -123,7 +123,7 @@ fn module_bank_rejects_traversal_and_source_resource_overflows() {
 fn importing_a_bot_transitively_binds_the_module_to_the_active_seat() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant]);
     let seats = [0, 2].map(|slot| BotSeat {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).expect("slot"),
         hero: HeroId::SHADOW_FIEND,
     });
     let mut lua = LuaTeam::new(
@@ -168,7 +168,7 @@ fn module_scope_rejects_traversal_before_resolving_dotted_names() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
@@ -176,7 +176,7 @@ fn module_scope_rejects_traversal_before_resolving_dotted_names() {
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.insert("sub/value", b"return 17").unwrap();
     lua.set_modules(bank).unwrap();
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "names", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "names", br#"
         function Think()
             assert(require('bots.sub.value') == 17)
             assert(dofile('bots/sub/value.lua') == 17)
@@ -195,7 +195,7 @@ fn chat_delivery_replaces_a_seat_callback_and_bounds_its_filtered_input() {
     use dotaoss_proto::{Audience, Body, Heard, Line, LobbySlot, MapId, Speaker};
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
@@ -206,7 +206,7 @@ fn chat_delivery_replaces_a_seat_callback_and_bounds_its_filtered_input() {
             .into_iter()
             .enumerate()
             .map(|(i, team)| LobbySlot {
-                slot: SlotId(i as u8),
+                slot: SlotId::new(i as u8).expect("slot"),
                 team,
                 name: String::new(),
                 role: None,
@@ -220,7 +220,7 @@ fn chat_delivery_replaces_a_seat_callback_and_bounds_its_filtered_input() {
     };
     lua.set_selection_lobby(MapId(0), dotaoss_proto::RulePreset::Default, &lobby)
         .unwrap();
-    lua.add_script(SlotId(0), ScriptKind::HeroSelection, "chat", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::HeroSelection, "chat", br#"
         local count = 0
         function Think()
             if count == 0 then
@@ -237,7 +237,7 @@ fn chat_delivery_replaces_a_seat_callback_and_bounds_its_filtered_input() {
     "#).unwrap();
     let line = |slot, text: String| Heard {
         tick: None,
-        from: Speaker::Seat(SlotId(slot)),
+        from: Speaker::Seat(SlotId::new(slot).expect("slot")),
         line: Line {
             to: Audience::Team,
             body: Body::Text(text),

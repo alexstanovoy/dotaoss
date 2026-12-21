@@ -414,7 +414,8 @@ fn eye_of_the_storm_scepter_backpack_mid_cloud_drops_to_one_target() {
         ));
 
     // Move Scepter to backpack: lower-HP Axe still struck (2 strikes = 175), 2nd target Pudge = 0!
-    s.hero(r).move_item_to("item_ultimate_scepter", ItemSlot(6));
+    s.hero(r)
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(150.ms());
     let m2 = s.checkpoint();
     s.advance(0.65.s());

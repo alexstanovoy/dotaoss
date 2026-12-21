@@ -1,7 +1,7 @@
 //! Check one request against a seat's view and commit it only after enqueue.
 use core::fmt;
 
-use dotaoss_core::admission::{PendingOrder, Verdict, admit};
+use dotaoss_core::admission::{PendingOrder, Verdict, admit_recorded};
 use dotaoss_proto::{Order, OutgoingOrder, RejectReason, Tick};
 
 use super::{ClientSession, IssuedOrder};
@@ -92,10 +92,8 @@ impl ClientSession {
     pub(super) fn prepare(&self, order: &IssuedOrder, seen: Tick) -> Option<OutgoingOrder> {
         Some(OutgoingOrder {
             seq: self.ledger.last_seq().unwrap_or(0).checked_add(1)?,
-            unit: order.unit,
-            order: order.order.clone(),
             seen,
-            queue: order.queue,
+            order: order.to_recorded(),
         })
     }
 
@@ -106,16 +104,17 @@ impl ClientSession {
         order: IssuedOrder,
     ) -> Result<(), IssueError> {
         let ends = crate::ends_body(self, order.clone());
-        let is_learning = order.unit.is_none()
-            && matches!(
-                order.order,
-                Order::LearnTalent { .. } | Order::LearnAttributeBonus
-            );
+        let is_learning = matches!(
+            order,
+            IssuedOrder::Unit {
+                unit: None,
+                order: Order::LearnTalent { .. } | Order::LearnAttributeBonus,
+                ..
+            }
+        );
         let pending = PendingOrder {
             seq,
-            unit: order.unit,
-            order: order.order.clone(),
-            queue: order.queue,
+            order: order.to_recorded(),
         };
         self.ledger
             .record(seq, order, ends)
@@ -144,12 +143,7 @@ impl ReadySeat<'_> {
             .session
             .admission_facts()
             .ok_or(IssueError::NoBaseline)?;
-        Ok(admit(
-            &facts,
-            command.unit,
-            command.order.clone(),
-            command.queue,
-        ))
+        Ok(admit_recorded(&facts, &command.to_recorded()))
     }
 
     fn validate_seen(&self, seen: Tick) -> Result<(), IssueError> {

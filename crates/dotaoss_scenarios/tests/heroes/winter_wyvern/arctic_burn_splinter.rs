@@ -22,8 +22,8 @@ fn lina_at(x: i32) -> Seat {
 fn arctic_burn_rank_sweep_cd_mana_range_slow_timeline_talents_and_dispel() {
     // Arctic Burn R1..R4: mana 100/105/110/115, CD 29/26/23/20s, duration 7/8/9/10s,
     // bonus range +250/275/300/325 (base 450 -> 700/725/750/775),
-    // slow -15/20/25/30% (+10% L20R TalentSlot(5) -> -40%),
-    // DoT 4/6/8/10% current HP/s over 3s (0.5s ticks, +3s L15R TalentSlot(3) -> 6s),
+    // slow -15/20/25/30% (+10% L20R TalentSlot::of::<5>() -> -40%),
+    // DoT 4/6/8/10% current HP/s over 3s (0.5s ticks, +3s L15R TalentSlot::of::<3>() -> 6s),
     // non-lethal, Basic dispellable debuff, flight buff undispellable.
     let (mut s, [hero, lina, oracle]) = TestServer::arena([
         ww().level(20),
@@ -96,8 +96,8 @@ fn arctic_burn_rank_sweep_cd_mana_range_slow_timeline_talents_and_dispel() {
 
     // L15R (+3s burn duration -> 6s) + L20R (+10% slow -> -40% = 174 MS) + DoT timeline + Basic dispel.
     s.hero(hero)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(lina).refresh_hero(true, true);
     s.advance(100.ms());
@@ -299,9 +299,9 @@ fn arctic_burn_scepter_grants_25pct_ms_and_backpack_removes_ms_bonus() {
 
 #[test]
 fn splinter_blast_ranks_ally_primary_talents_kaya_dispel_and_tp_cancel() {
-    // Splinter Blast R1..R4: mana 105/115/125/135, CD 6s, split radius 500 (+175 L15L TalentSlot(2) = 675),
-    // dmg 80/160/240/320 (+90 L20L TalentSlot(4) = 410), slow -27/30/33/36% 4s (Basic dispellable),
-    // L25L (TalentSlot(6)) +1s stun (cancels TP Scroll), primary takes 0 dmg/slow, ally valid primary!
+    // Splinter Blast R1..R4: mana 105/115/125/135, CD 6s, split radius 500 (+175 L15L TalentSlot::of::<2>() = 675),
+    // dmg 80/160/240/320 (+90 L20L TalentSlot::of::<4>() = 410), slow -27/30/33/36% 4s (Basic dispellable),
+    // L25L (TalentSlot::of::<6>()) +1s stun (cancels TP Scroll), primary takes 0 dmg/slow, ally valid primary!
     // On L1 Lina (0.715 MR, 290 MS):
     //   R1: 57.2 dmg, -27% -> 211.7 MS; R2: 114.4, -30% -> 203.0;
     //   R3: 171.6, -33% -> 194.3; R4: 228.8, -36% -> 185.6;
@@ -400,9 +400,9 @@ fn splinter_blast_ranks_ally_primary_talents_kaya_dispel_and_tp_cancel() {
 
     // L15L (+175 radius -> 675 hits sec_far at 600u!), L20L (+90 dmg -> 410), L25L (+1s stun cancels TP!), Kaya +6%!
     s.hero(hero)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .item("item_kaya")
         .refresh_hero(true, true);
     s.hero(sec_in).refresh_hero(true, true);
@@ -443,8 +443,8 @@ fn splinter_blast_secondary_bkb_does_not_stun_or_slow_and_takes_40pct_dmg() {
     let (mut s, [hero, primary, sec_normal, sec_bkb]) = TestServer::arena([
         ww().level(25)
             .learn(Ab::SPLINTER_BLAST, 4)
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>()),
         lina_at(450).item("item_vitality_booster"),
         lina_at(650).item("item_vitality_booster"),
         Seat::dire(HeroId::LINA)

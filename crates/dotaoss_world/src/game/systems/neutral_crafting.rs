@@ -41,7 +41,10 @@ impl World {
         cmd: &crate::game::Command,
         seen: u32,
     ) -> Result<(), RejectReason> {
-        if !matches!(cmd.order, dotaoss_proto::Order::CraftNeutral { .. }) {
+        if !matches!(
+            cmd.order,
+            crate::game::WorldOrder::Unit(crate::game::ResolvedOrder::CraftNeutral { .. })
+        ) {
             return Ok(());
         }
         let slot = self.acting_seat(cmd.slot, cmd.unit, &cmd.order);
@@ -149,7 +152,7 @@ impl World {
                 self.distribute_madstone(*camp, camp_def.kind, *seat, *team, seconds);
             } else {
                 let mut bundle =
-                    ItemStack::granted(ItemId::MADSTONE_BUNDLE, SlotId(u8::MAX), self.tick, 1);
+                    ItemStack::granted(ItemId::MADSTONE_BUNDLE, SlotId::UNOWNED, self.tick, 1);
                 bundle.level = *camp;
                 bundle.life = 20 * rules::TICKS_PER_SECOND;
                 self.lay_loot(bundle, at);

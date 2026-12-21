@@ -2,28 +2,14 @@
 //! out a cooldown, and the hero's next death lasts longer.
 
 use dotaoss_core::{buyback_cost, buyback_refusal, rules};
-use dotaoss_proto::{BuybackView, EntityId, EventKind, RejectReason, SlotId};
+use dotaoss_proto::{BuybackView, EventKind, RejectReason, SlotId};
 
 use crate::game::{Event, EventVisibility, Seat, World};
 
 impl World {
-    /// Whether a seat may buy its hero back now. The order is the seat's: it
-    /// names nobody, or the seat's own hero.
-    pub fn check_buyback(&self, slot: SlotId, named: Option<EntityId>) -> Result<(), RejectReason> {
+    /// Whether a seat may buy its hero back now.
+    pub fn check_buyback(&self, slot: SlotId) -> Result<(), RejectReason> {
         let seat = self.seat(slot).ok_or(RejectReason::HeroDead)?;
-        if let Some(named) = named {
-            let unit = self
-                .driven_by(slot, Some(named))
-                .ok_or(RejectReason::NotYourUnit)?;
-            if seat.unit != Some(unit) {
-                // A hero the seat controls is still another seat's to buy back.
-                return Err(if self.controlled_seat(slot, named).is_some() {
-                    RejectReason::NotYourUnit
-                } else {
-                    RejectReason::NotAHero
-                });
-            }
-        }
         buyback_refusal(
             seat.dead(),
             seat.gold,
@@ -38,13 +24,8 @@ impl World {
     /// where a respawn stands it (its fountain, or where it fell on a map that
     /// raises heroes so), the cooldown starts and the hero's next death owes
     /// its penalty. Everyone is told.
-    pub(crate) fn buy_back(
-        &mut self,
-        slot: SlotId,
-        named: Option<EntityId>,
-        events: &mut Vec<Event>,
-    ) {
-        if self.check_buyback(slot, named).is_err() {
+    pub(crate) fn buy_back(&mut self, slot: SlotId, events: &mut Vec<Event>) {
+        if self.check_buyback(slot).is_err() {
             return;
         }
         let Some(index) = self.seats.iter().position(|seat| seat.slot == slot) else {

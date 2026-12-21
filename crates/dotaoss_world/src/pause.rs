@@ -69,7 +69,7 @@ impl MatchPause {
         early_banned: bool,
         host_tick: u64,
     ) -> bool {
-        let Some(ready_at) = self.next_pause.get_mut(usize::from(slot.0)) else {
+        let Some(ready_at) = self.next_pause.get_mut(usize::from(slot.index())) else {
             return false;
         };
         if early_banned || self.active.is_some() || sim_tick < *ready_at {
@@ -235,21 +235,24 @@ mod tests {
     fn pause_cooldown_is_per_seat_and_inclusive_at_9000_ticks() {
         let mut pause = MatchPause::default();
         let now = 100;
-        assert!(!pause.start(SlotId(0), Team::Radiant, 1, true, now));
-        assert!(pause.start(SlotId(0), Team::Radiant, 1, false, now));
-        assert!(!pause.start(SlotId(1), Team::Dire, 1, false, now));
+        assert!(!pause.start(SlotId::of::<0>(), Team::Radiant, 1, true, now));
+        assert!(pause.start(SlotId::of::<0>(), Team::Radiant, 1, false, now));
+        assert!(!pause.start(SlotId::of::<1>(), Team::Dire, 1, false, now));
         pause.clear_immediate();
-        assert!(!pause.start(SlotId(0), Team::Radiant, 9000, false, now));
-        assert!(pause.start(SlotId(1), Team::Dire, 9000, false, now));
+        assert!(!pause.start(SlotId::of::<0>(), Team::Radiant, 9000, false, now));
+        assert!(pause.start(SlotId::of::<1>(), Team::Dire, 9000, false, now));
         pause.clear_immediate();
-        assert!(pause.start(SlotId(0), Team::Radiant, 9001, false, now));
+        assert!(pause.start(SlotId::of::<0>(), Team::Radiant, 9001, false, now));
     }
 
     #[test]
     fn a_slot_past_the_seats_a_match_holds_never_pauses() {
         let mut pause = MatchPause::default();
-        let slot = SlotId(u8::try_from(MAX_SEATS).expect("the seats fit a slot"));
-        assert!(!pause.start(slot, Team::Radiant, 1, false, 0));
+        assert_eq!(
+            SlotId::new(u8::try_from(MAX_SEATS).expect("the seats fit a slot")),
+            None
+        );
+        assert!(!pause.start(SlotId::UNOWNED, Team::Radiant, 1, false, 0));
         assert!(!pause.is_active());
     }
 
@@ -258,7 +261,7 @@ mod tests {
         let mut pause = MatchPause::default();
         let now = 100;
         let after_min = now + u64::from(PAUSE_MIN_TICKS);
-        assert!(pause.start(SlotId(0), Team::Radiant, 1, false, now));
+        assert!(pause.start(SlotId::of::<0>(), Team::Radiant, 1, false, now));
         // 1s minimum pause duration blocks immediate unpause even by an ally.
         assert!(!pause.request_resume(Team::Radiant, true, now));
         assert!(!pause.request_resume(Team::Dire, true, now));
@@ -287,12 +290,12 @@ mod tests {
     fn normal_pause_locks_enemy_for_five_seconds_and_auto_resumes_at_300s() {
         let mut pause = MatchPause::default();
         let now = 500;
-        assert!(pause.start(SlotId(0), Team::Radiant, 6000, false, now));
+        assert!(pause.start(SlotId::of::<0>(), Team::Radiant, 6000, false, now));
         assert!(!pause.request_resume(Team::Dire, false, now + 149));
         assert!(pause.request_resume(Team::Dire, false, now + 150));
 
         let mut pause2 = MatchPause::default();
-        assert!(pause2.start(SlotId(0), Team::Radiant, 6000, false, now));
+        assert!(pause2.start(SlotId::of::<0>(), Team::Radiant, 6000, false, now));
         pause2.auto_resume_if_expired(now + u64::from(PAUSE_MAX_TICKS) - 1);
         assert_eq!(pause2.ticks_until_resume(now), None);
         pause2.auto_resume_if_expired(now + u64::from(PAUSE_MAX_TICKS));
@@ -306,7 +309,7 @@ mod tests {
     fn the_enemy_can_resume_exactly_thirty_seconds_after_disconnect() {
         let mut pause = MatchPause::default();
         let now = 200;
-        assert!(pause.start(SlotId(0), Team::Radiant, 1, false, now));
+        assert!(pause.start(SlotId::of::<0>(), Team::Radiant, 1, false, now));
         pause.observe_disconnect(now);
         assert!(!pause.request_resume(Team::Dire, true, now + 899));
         assert!(pause.request_resume(Team::Dire, true, now + 900));
@@ -316,7 +319,7 @@ mod tests {
     fn same_tick_teammate_pauses_share_disconnect_lock_until_new_disconnect() {
         let mut pause = MatchPause::default();
         let now = 100;
-        assert!(pause.start(SlotId(0), Team::Radiant, 5, false, now));
+        assert!(pause.start(SlotId::of::<0>(), Team::Radiant, 5, false, now));
         pause.observe_disconnect(now);
         let at_30s = now + 900;
         assert!(pause.request_resume(Team::Dire, true, at_30s));
@@ -325,7 +328,7 @@ mod tests {
         // Resuming advances the real simulation tick (5 -> 6). A teammate re-pausing on tick 6
         // during the same disconnect episode shares the expired episode lock (only 5s normal lock remains).
         let at_33s = at_30s + 90;
-        assert!(pause.start(SlotId(2), Team::Radiant, 6, false, at_33s));
+        assert!(pause.start(SlotId::of::<2>(), Team::Radiant, 6, false, at_33s));
         pause.observe_disconnect(at_33s);
         let at_38s = at_33s + 150;
         assert_eq!(
@@ -341,7 +344,7 @@ mod tests {
         // episode occurs does the team receive a fresh 30s lock.
         pause.clear_immediate();
         pause.sync_team_disconnect(Team::Radiant, false);
-        assert!(pause.start(SlotId(4), Team::Radiant, 7, false, at_38s));
+        assert!(pause.start(SlotId::of::<4>(), Team::Radiant, 7, false, at_38s));
         pause.observe_disconnect(at_38s);
         assert_eq!(
             pause
@@ -367,7 +370,7 @@ mod tests {
     fn mid_pause_reconnect_then_drop_does_not_rearm_fresh_lock() {
         let mut pause = MatchPause::default();
         let now = 50;
-        assert!(pause.start(SlotId(0), Team::Radiant, 1, false, now));
+        assert!(pause.start(SlotId::of::<0>(), Team::Radiant, 1, false, now));
         pause.observe_disconnect(now);
         assert_eq!(
             pause.view([true, false], now).expect("paused").unpause_lock,

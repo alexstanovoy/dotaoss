@@ -43,7 +43,7 @@ impl SelectionLobby {
             return Err(invalid);
         }
         let mut slots: Vec<_> = lobby.slots.iter().collect();
-        slots.sort_unstable_by_key(|row| row.slot.0);
+        slots.sort_unstable_by_key(|row| row.slot.index());
         let mut seen = [false; 10];
         let mut players = [None; 10];
         let mut counts = [0; 2];
@@ -54,7 +54,7 @@ impl SelectionLobby {
                 _ => return Err(invalid),
             };
             let seen = seen
-                .get_mut(usize::from(row.slot.0))
+                .get_mut(usize::from(row.slot.index()))
                 .ok_or(BindingError::Configuration("invalid Lua selection lobby"))?;
             if *seen || counts[side] >= 5 {
                 return Err(invalid);
@@ -249,11 +249,12 @@ pub(crate) fn bot_declarations(slots: &[SlotId]) -> Result<[bool; 10], BindingEr
     }
     let mut declared = [false; 10];
     for slot in slots {
-        let value = declared
-            .get_mut(usize::from(slot.0))
-            .ok_or(BindingError::Configuration(
-                "declared bot slot is outside 0..10",
-            ))?;
+        let value =
+            declared
+                .get_mut(usize::from(slot.index()))
+                .ok_or(BindingError::Configuration(
+                    "declared bot slot is outside 0..10",
+                ))?;
         if *value {
             return Err(BindingError::Configuration(
                 "declared bot slots must be distinct",
@@ -274,7 +275,7 @@ pub(super) fn engine_id(snapshot: &Snapshot, slot: SlotId) -> Option<i32> {
     let rank = snapshot
         .players
         .iter()
-        .filter(|other| other.team == player.team && other.slot.0 < slot.0)
+        .filter(|other| other.team == player.team && other.slot.index() < slot.index())
         .count();
     (rank < 5).then_some(base + rank as i32)
 }
@@ -338,7 +339,7 @@ pub(super) fn selection_index(state: &State, id: i32) -> Option<usize> {
         if !state
             .seats
             .iter()
-            .any(|seat| usize::from(seat.slot.0) == lower)
+            .any(|seat| usize::from(seat.slot.index()) == lower)
         {
             return None;
         }
@@ -346,7 +347,7 @@ pub(super) fn selection_index(state: &State, id: i32) -> Option<usize> {
     let index = state
         .seats
         .iter()
-        .position(|seat| usize::from(seat.slot.0) == rank)?;
+        .position(|seat| usize::from(seat.slot.index()) == rank)?;
     Some(index)
 }
 

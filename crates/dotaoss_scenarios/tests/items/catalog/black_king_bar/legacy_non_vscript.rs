@@ -47,7 +47,9 @@ fn black_king_bar_recipe_cost_auto_combine_disassemble_and_sellback() {
 
     s.advance(11.s());
     s.hero(pudge)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     assert!(s.view(pudge).has_item("item_black_king_bar"));
 

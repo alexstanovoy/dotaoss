@@ -37,7 +37,7 @@ fn spectre_base_stats_level_1_and_growth_through_l30() {
     ));
 
     // L20R (+300 Health) -> 1960 + 300 = 2260 HP.
-    s.hero(spec).talent(TalentSlot(5));
+    s.hero(spec).talent(TalentSlot::of::<5>());
     s.observe(spec).max_hp.assert_eq(2260);
 }
 
@@ -129,7 +129,7 @@ fn spectre_desolate_scaling_l10l_isolation_bkb_windrun_and_break() {
         .assert_eq(25);
 
     // 2. L10 + L10L (+10 -> 48.5 Pure) with ally at 410u (isolated) -> 48..49 Pure, pierces BKB!
-    s.hero(spec).level(10).talent(TalentSlot(0));
+    s.hero(spec).level(10).talent(TalentSlot::of::<0>());
     s.hero(ally).at(arena_east(530)).stop(); // 530 - 120 = 410u
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     let m2 = s.checkpoint();

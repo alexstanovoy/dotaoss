@@ -85,8 +85,8 @@ fn poison_attack_ranks_manual_autocast_stacks_slow_mr_shred_shard_l15l_dispel_bk
     // Shard + L15L (+15% dmg/slow, 8 max stacks, -1 armor/stack -> L15 Lion 6.9667 - 8 = -1.03333!).
     s.hero(viper)
         .shard()
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
         .refresh();
     s.hero(foe).refresh();
     s.advance(100.ms());
@@ -261,10 +261,10 @@ fn nethertoxin_ranks_ramp_timeline_gleipnir_bkb_l15r_and_l25r_expanding_radius()
     // -> initially outside 400u radius, then expanding pool reaches foe within ~2.5s!
     s.hero(viper)
         .level(25)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>())
         .refresh();
     s.hero(foe).refresh().at(arena_east(480));
     s.advance(100.ms());

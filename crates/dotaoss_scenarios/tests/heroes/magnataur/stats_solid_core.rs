@@ -248,7 +248,7 @@ fn solid_core_slow_resist_force_staff_concussive_grenade_and_break() {
 
 #[test]
 fn magnataur_l10r_mana_regen_talent_increases_mana_recovery() {
-    // L10R (TalentSlot(1)) grants +1.5 MP/s regen: compare same Magnus before vs after taking L10R!
+    // L10R (TalentSlot::of::<1>()) grants +1.5 MP/s regen: compare same Magnus before vs after taking L10R!
     let (mut s, [magnus, _]) = TestServer::arena([
         Seat::rad(HeroId::MAGNATAUR)
             .level(10)
@@ -269,7 +269,7 @@ fn magnataur_l10r_mana_regen_talent_increases_mana_recovery() {
     ));
 
     // 2. Take L10R (+1.5 MP/s -> 3.9/s), refresh, spend 100 mana, wait 4.0s -> ~447 mana (+6 more)!
-    s.hero(magnus).talent(TalentSlot(1)).refresh();
+    s.hero(magnus).talent(TalentSlot::of::<1>()).refresh();
     s.hero(magnus)
         .cast_on(Ab::SHOCKWAVE, arena_offset(400, 0))
         .until_cast();

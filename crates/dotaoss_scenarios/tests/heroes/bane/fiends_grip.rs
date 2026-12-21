@@ -73,12 +73,12 @@ fn fiends_grip_rank_sweep_mana_cd_channel_pure_damage_and_mana_drain() {
 
 #[test]
 fn fiends_grip_talents_l15l_mana_drain_l25l_duration_strong_dispel_and_status_resist() {
-    // 1. L15L TalentSlot(2) (+5% mana drain -> 10%/s = 5%/tick) + L25L TalentSlot(6) (+3s -> 8.75s at R3).
+    // 1. L15L TalentSlot::of::<2>() (+5% mana drain -> 10%/s = 5%/tick) + L25L TalentSlot::of::<6>() (+3s -> 8.75s at R3).
     //    Basic dispel does NOT remove Fiend's Grip; Strong dispel DOES!
     let (mut s, [bane, sven]) = bane_passive_vs_sven(25, &[(Ab::FIENDS_GRIP, 3)], 400);
     s.hero(bane)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<6>())
         .set_vitals(None, Some(600));
     // L1 Sven (267 mana) + Point Booster (+175 mana) + Mystic Staff (+300 mana) = 742 max mana.
     s.hero(sven)

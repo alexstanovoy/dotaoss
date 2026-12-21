@@ -15,7 +15,7 @@ use dotaoss_scenarios::helpers::{pudge_kit, rad};
 
 fn largo_frost_kit() -> DraftedKit {
     DraftedKit::new(
-        SlotId(0),
+        SlotId::of::<0>(),
         vec![
             Ab::FROST_SHIELD,
             Ab::FROGSTOMP,
@@ -44,7 +44,7 @@ fn encore_shard_repeats_a_drafted_friendly_buff_to_the_nearest_ally() {
         largo_frost_kit(),
         pudge_kit(1),
         DraftedKit::new(
-            SlotId(2),
+            SlotId::of::<2>(),
             vec![
                 Ab::STORM_BOLT,
                 Ab::GREAT_CLEAVE,
@@ -53,7 +53,7 @@ fn encore_shard_repeats_a_drafted_friendly_buff_to_the_nearest_ally() {
             ],
         ),
         DraftedKit::new(
-            SlotId(3),
+            SlotId::of::<3>(),
             vec![
                 Ab::DRAGON_SLAVE,
                 Ab::LIGHT_STRIKE_ARRAY,

@@ -15,7 +15,7 @@ use dotaoss_client::{Ingested, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_core::{Catalogue, DOTA_ID, ITEM_DEBUFF_IMMUNITY_EFFECT, rules, rules_for};
 use dotaoss_proto::{
     AbilityId, DamageKind, Fixed, HeroId, MapId, Order, Pick, ReplayRecord, RulePreset, ServerMsg,
-    SlotId, StatusFlags, Target, Team, TickMode, Ticks, UnitKind, Vec2,
+    SlotId, StatusFlags, Team, TickMode, Ticks, UnitKind, Vec2,
 };
 use dotaoss_replay::{reader::ReplayPlayer, writer::ReplayWriter};
 use dotaoss_world::{MatchConfig, OrderDelay, local::LocalMatch};
@@ -35,7 +35,7 @@ fn open_match(
             .iter()
             .enumerate()
             .map(|(slot, &(team, hero))| Pick {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("slot fits"),
                 team,
                 hero,
             })
@@ -92,7 +92,7 @@ impl Bot for RngStepBot {
         out.push(
             self.seats[0],
             IssuedOrder::hero(Order::Move {
-                target: Target::Pos(target),
+                target: dotaoss_proto::NavTarget::Pos(target),
             }),
         )
         .map_err(BotError::new)
@@ -105,10 +105,10 @@ fn same_seed_same_commands() {
     let run = |seeds| {
         let (mut game, sessions, _) = open_match(&roster, DOTA_ID, RulePreset::SoloMid);
         let mut rad = RngStepBot {
-            seats: vec![SlotId(0)],
+            seats: vec![SlotId::of::<0>()],
         };
         let mut dire = RngStepBot {
-            seats: vec![SlotId(1)],
+            seats: vec![SlotId::of::<1>()],
         };
         run_match_with_bots(
             &mut game,
@@ -146,15 +146,15 @@ fn replay_stream_reproduces_sdk_bot_commands() {
     }
 
     let mut radiant_bot = RngStepBot {
-        seats: vec![SlotId(0)],
+        seats: vec![SlotId::of::<0>()],
     };
     let mut dire_bot = RngStepBot {
-        seats: vec![SlotId(1)],
+        seats: vec![SlotId::of::<1>()],
     };
     let mut radiant_rng = BotRng::new(77);
     let mut dire_rng = BotRng::new(88);
-    let mut radiant_out = Commands::for_seats(&[SlotId(0)]).unwrap();
-    let mut dire_out = Commands::for_seats(&[SlotId(1)]).unwrap();
+    let mut radiant_out = Commands::for_seats(&[SlotId::of::<0>()]).unwrap();
+    let mut dire_out = Commands::for_seats(&[SlotId::of::<1>()]).unwrap();
     let mut live_log = Vec::new();
     const TICKS: usize = 180;
 
@@ -224,10 +224,10 @@ fn replay_stream_reproduces_sdk_bot_commands() {
     let mut player = ReplayPlayer::from_reader(Cursor::new(replay_bytes));
     let mut replay_session: Option<BotSession> = None;
     let mut replay_bot = RngStepBot {
-        seats: vec![SlotId(0)],
+        seats: vec![SlotId::of::<0>()],
     };
     let mut replay_rng = BotRng::new(77);
-    let mut replay_out = Commands::for_seats(&[SlotId(0)]).unwrap();
+    let mut replay_out = Commands::for_seats(&[SlotId::of::<0>()]).unwrap();
     let mut replay_log = Vec::new();
     let mut replay_ticks = 0usize;
 
@@ -242,7 +242,7 @@ fn replay_stream_reproduces_sdk_bot_commands() {
                 replay_session = Some(
                     BotSession::seat(
                         statics,
-                        SlotId(0),
+                        SlotId::of::<0>(),
                         Some(HeroId::SHADOW_FIEND),
                         SessionOptions::default(),
                     )

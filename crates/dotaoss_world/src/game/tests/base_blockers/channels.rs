@@ -35,11 +35,11 @@ fn scroll_near_field(centre: Vec2, vertical: bool, owner: Team, flight_expires: 
     issue(
         &mut world,
         seat,
-        Order::cheat(Cheat::Item {
+        Cheat::Item {
             item: ItemId::TOWN_PORTAL_SCROLL,
-        }),
+        },
     );
-    issue(&mut world, seat, Order::cheat(Cheat::Refresh));
+    issue(&mut world, seat, Cheat::Refresh);
     issue(
         &mut world,
         seat,
@@ -108,16 +108,12 @@ fn twin_gate_completion_revalidates_an_exit_beside_each_enemy_field() {
         let partner = world.gate.get(gate).expect("pair").partner;
         world.gate.get_mut(partner).expect("exit").exit = centre;
         let entrance = world.pos(gate).expect("entrance") + Vec2::from_ints(0, -170);
-        issue(
-            &mut world,
-            seat,
-            Order::cheat(Cheat::Teleport { at: entrance }),
-        );
+        issue(&mut world, seat, Cheat::Teleport { at: entrance });
         issue(
             &mut world,
             seat,
             Order::Attack {
-                target: Target::Unit(crate::game::wire_id(gate)),
+                target: dotaoss_proto::AttackTarget::Unit(crate::game::wire_id(gate)),
             },
         );
         let mut channelled = false;
@@ -146,36 +142,32 @@ fn dismember_release(centre: Vec2, vertical: bool, owner: Team, interrupted: boo
     let mut world = match_heroes(heroes, false);
     let caster = world.seats[caster_seat].unit.expect("Pudge");
     let victim = world.seats[victim_seat].unit.expect("victim");
-    issue(
-        &mut world,
-        caster_seat,
-        Order::cheat(Cheat::Levels { count: 8 }),
-    );
+    issue(&mut world, caster_seat, Cheat::Levels { count: 8 });
     issue(
         &mut world,
         caster_seat,
         Order::Learn {
-            slot: AbilitySlot(3),
+            slot: AbilitySlot::of::<3>(),
         },
     );
     issue(
         &mut world,
         caster_seat,
-        Order::cheat(Cheat::Teleport {
+        Cheat::Teleport {
             at: centre + perpendicular(vertical, 100),
-        }),
+        },
     );
     issue(
         &mut world,
         victim_seat,
-        Order::cheat(Cheat::Teleport {
+        Cheat::Teleport {
             at: centre - perpendicular(vertical, 70),
-        }),
+        },
     );
     issue(
         &mut world,
         victim_seat,
-        Order::cheat(Cheat::ApplyModifier {
+        Cheat::ApplyModifier {
             target: Target::None,
             spec: dotaoss_proto::BoundedModifierSpec::new(dotaoss_proto::ModifierSpec {
                 max_hp: 40000,
@@ -183,14 +175,14 @@ fn dismember_release(centre: Vec2, vertical: bool, owner: Team, interrupted: boo
             })
             .expect("bounded spec"),
             ticks: dotaoss_proto::ModifierTicks::of::<600>(),
-        }),
+        },
     );
-    issue(&mut world, caster_seat, Order::cheat(Cheat::Refresh));
+    issue(&mut world, caster_seat, Cheat::Refresh);
     issue(
         &mut world,
         caster_seat,
         Order::Cast {
-            slot: AbilitySlot(3),
+            slot: AbilitySlot::of::<3>(),
             target: Target::Unit(crate::game::wire_id(victim)),
         },
     );
@@ -215,7 +207,7 @@ fn dismember_release(centre: Vec2, vertical: bool, owner: Team, interrupted: boo
                 &mut world,
                 caster_seat,
                 Order::Move {
-                    target: Target::None,
+                    target: dotaoss_proto::NavTarget::None,
                 },
             );
             stopped = true;

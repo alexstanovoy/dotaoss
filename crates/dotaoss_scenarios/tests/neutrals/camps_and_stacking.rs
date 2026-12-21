@@ -8,7 +8,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{
     AbilityId, Cheat, ControlKind, DamageKind, EffectId, EntityId, EventKind, Fixed, HeroId,
-    ItemId, MapId, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2,
+    ItemId, MapId, StatusFlags, Target, Team, UnitKind, UnitView, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, item,
@@ -351,10 +351,7 @@ fn a_ward_blocks_to_the_edge_of_the_box_and_not_past_it() {
         let (mut s, [rad]) = dry_world([Seat::rad(HeroId::AXE)]);
         for (in_pt, out_pt) in pts {
             let ok = |s: &mut TestServer, at| {
-                s.hero(rad)
-                    .try_order(Order::cheat(Cheat::Teleport { at }))
-                    .is_accepted()
-                    && s.view(rad).pos == at
+                s.hero(rad).try_cheat(Cheat::Teleport { at }).is_accepted() && s.view(rad).pos == at
             };
             if ok(&mut s, in_pt) && ok(&mut s, out_pt) {
                 return (in_pt, out_pt);

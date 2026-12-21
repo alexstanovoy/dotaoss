@@ -24,35 +24,75 @@ fn match_heroes(heroes: [HeroId; 2], immortal: bool) -> World {
         .into_iter()
         .enumerate()
         .map(|(i, team)| Pick {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot fits"),
             team,
             hero: heroes[i],
         })
         .collect();
     let mut world = World::for_match(&cfg, cfg.rng());
-    issue(&mut world, 0, Order::cheat(Cheat::StartGame));
+    issue(&mut world, 0, Cheat::StartGame);
     world
 }
 
-fn issue(world: &mut World, seat: usize, order: Order) {
+enum BlockerOrder {
+    Unit(Order),
+    Seat(dotaoss_proto::SeatOrder),
+    Cheat(Cheat),
+}
+
+impl From<Order> for BlockerOrder {
+    fn from(order: Order) -> Self {
+        Self::Unit(order)
+    }
+}
+
+impl From<dotaoss_proto::SeatOrder> for BlockerOrder {
+    fn from(order: dotaoss_proto::SeatOrder) -> Self {
+        Self::Seat(order)
+    }
+}
+
+impl From<Cheat> for BlockerOrder {
+    fn from(cheat: Cheat) -> Self {
+        Self::Cheat(cheat)
+    }
+}
+
+fn issue(world: &mut World, seat: usize, order: impl Into<BlockerOrder>) {
     issue_to(world, seat, None, order);
 }
 
-fn issue_to(world: &mut World, seat: usize, unit: Option<Entity>, order: Order) {
+fn issue_to(world: &mut World, seat: usize, unit: Option<Entity>, order: impl Into<BlockerOrder>) {
     let slot = world.seats[seat].slot;
     let named = unit.map(crate::game::wire_id);
-    assert_eq!(
-        world.validate_order(slot, named, &order),
-        Ok(()),
-        "{order:?}"
-    );
-    world.advance_trusted(&[Command {
-        slot,
-        unit: named,
-        order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }]);
+    match order.into() {
+        BlockerOrder::Unit(order) => {
+            assert_eq!(
+                world.validate_order(slot, named, &order),
+                Ok(()),
+                "{order:?}"
+            );
+            world.advance_trusted(&[Command::unit(
+                slot,
+                named,
+                order,
+                dotaoss_proto::QueueMode::Now,
+                0,
+            )]);
+        }
+        BlockerOrder::Seat(order) => {
+            assert_eq!(world.validate_seat_order(slot, order), Ok(()), "{order:?}");
+            world.advance_trusted(&[Command::seat(slot, order, 0)]);
+        }
+        BlockerOrder::Cheat(cheat) => {
+            assert_eq!(
+                world.validate_cheat(slot, named, &cheat),
+                Ok(()),
+                "{cheat:?}"
+            );
+            world.advance_trusted(&[Command::cheat(slot, named, cheat, 0)]);
+        }
+    }
 }
 
 fn at(world: &World, unit: Entity) -> Vec2 {
@@ -135,16 +175,16 @@ fn a_dominated_creep_cannot_walk_through_the_enemy_defender_gate() {
         issue(
             &mut world,
             seat,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: centre - across - across,
-            }),
+            },
         );
         issue(
             &mut world,
             seat,
-            Order::cheat(Cheat::Item {
+            Cheat::Item {
                 item: dotaoss_proto::ItemId::HELM_OF_THE_DOMINATOR,
-            }),
+            },
         );
         let creep =
             world.spawn_neutral_home(dotaoss_core::NeutralKind::Kobold, centre - across, None, 0);
@@ -153,7 +193,7 @@ fn a_dominated_creep_cannot_walk_through_the_enemy_defender_gate() {
             &mut world,
             seat,
             Order::Use {
-                slot: dotaoss_proto::ItemSlot(0),
+                slot: dotaoss_proto::ItemSlot::of::<0>(),
                 target: Target::Unit(crate::game::wire_id(creep)),
             },
         );
@@ -170,7 +210,7 @@ fn a_dominated_creep_cannot_walk_through_the_enemy_defender_gate() {
             seat,
             Some(creep),
             Order::Move {
-                target: Target::Pos(centre + across),
+                target: dotaoss_proto::NavTarget::Pos(centre + across),
             },
         );
         let mut previous = at(&world, creep);
@@ -206,15 +246,15 @@ fn enemy_ground_orders_never_cross_any_of_the_four_base_fields() {
         issue(
             &mut world,
             seat,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: centre - across,
-            }),
+            },
         );
         issue(
             &mut world,
             seat,
             Order::Move {
-                target: Target::Pos(centre + across),
+                target: dotaoss_proto::NavTarget::Pos(centre + across),
             },
         );
         let mut previous = at(&world, unit);
@@ -249,15 +289,15 @@ fn allied_heroes_walk_both_ways_through_all_four_base_fields() {
             issue(
                 &mut world,
                 seat,
-                Order::cheat(Cheat::Teleport {
+                Cheat::Teleport {
                     at: centre - across,
-                }),
+                },
             );
             issue(
                 &mut world,
                 seat,
                 Order::Move {
-                    target: Target::Pos(destination),
+                    target: dotaoss_proto::NavTarget::Pos(destination),
                 },
             );
             for _ in 0..180 {
@@ -304,22 +344,22 @@ fn phased_directional_walks_stop_at_every_enemy_base_field() {
         issue(
             &mut world,
             seat,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: centre - across,
-            }),
+            },
         );
         issue(
             &mut world,
             seat,
-            Order::cheat(Cheat::Item {
+            Cheat::Item {
                 item: dotaoss_proto::ItemId::PHASE_BOOTS,
-            }),
+            },
         );
         issue(
             &mut world,
             seat,
             Order::Use {
-                slot: dotaoss_proto::ItemSlot(0),
+                slot: dotaoss_proto::ItemSlot::of::<0>(),
                 target: Target::None,
             },
         );
@@ -384,9 +424,9 @@ fn bounded_random_ground_orders_never_cross_enemy_base_fields() {
             issue(
                 &mut world,
                 seat,
-                Order::cheat(Cheat::Teleport {
+                Cheat::Teleport {
                     at: centre - across,
-                }),
+                },
             );
             let mut previous = at(&world, unit);
             for step in 0..160 {
@@ -398,7 +438,7 @@ fn bounded_random_ground_orders_never_cross_enemy_base_fields() {
                         );
                     let order = if random() & 1 == 0 {
                         Order::Move {
-                            target: Target::Pos(target),
+                            target: dotaoss_proto::NavTarget::Pos(target),
                         }
                     } else {
                         Order::MoveDirection { toward: target }
@@ -430,7 +470,7 @@ fn base_field_sight_is_grounded_700_for_its_side_day_and_night_in_server_and_cli
     let statics = MatchStatic::new(&cfg.info()).expect("map statics");
     for night in [false, true] {
         let mut world = match_world();
-        issue(&mut world, 0, Order::cheat(Cheat::TimeOfDay { night }));
+        issue(&mut world, 0, Cheat::TimeOfDay { night });
         let entities: Vec<_> = world.entities.iter().collect();
         for entity in entities {
             world.despawn(entity);
@@ -579,14 +619,14 @@ fn solo_mid_lane_routes_ignore_disabled_base_blockers() {
 fn rune_copy(world: &mut World, seat: usize) -> Entity {
     let hero = world.seats[seat].unit.expect("hero");
     let rune = world.map.rune_spots[0].at;
-    issue(world, seat, Order::cheat(Cheat::Teleport { at: rune }));
+    issue(world, seat, Cheat::Teleport { at: rune });
     issue(
         world,
         seat,
-        Order::cheat(Cheat::SpawnRune {
+        Cheat::SpawnRune {
             kind: dotaoss_proto::RuneKind::Illusion,
             at: rune,
-        }),
+        },
     );
     world.settle();
     let lying: Vec<_> = world
@@ -600,7 +640,7 @@ fn rune_copy(world: &mut World, seat: usize) -> Entity {
         world,
         seat,
         Order::Take {
-            target: Target::Unit(lying[0].id),
+            target: dotaoss_proto::TakeTarget(lying[0].id),
         },
     );
     for _ in 0..5 {
@@ -635,12 +675,7 @@ fn ground_couriers_and_rune_illusions_obey_their_own_teams_at_all_four_base_fiel
                 };
                 let start = centre - across;
                 let finish = centre + across;
-                issue_to(
-                    &mut world,
-                    seat,
-                    Some(unit),
-                    Order::cheat(Cheat::Teleport { at: start }),
-                );
+                issue_to(&mut world, seat, Some(unit), Cheat::Teleport { at: start });
                 assert!(
                     !world.stats.get(unit).expect("stats").flies,
                     "ground fixture"
@@ -662,7 +697,7 @@ fn ground_couriers_and_rune_illusions_obey_their_own_teams_at_all_four_base_fiel
                     seat,
                     Some(unit),
                     Order::Move {
-                        target: Target::Pos(finish),
+                        target: dotaoss_proto::NavTarget::Pos(finish),
                     },
                 );
                 let mut reached = false;
@@ -756,23 +791,23 @@ fn blink_crosses_base_fields_but_cannot_land_inside_an_enemy_field() {
                 issue(
                     &mut world,
                     seat,
-                    Order::cheat(Cheat::Teleport {
+                    Cheat::Teleport {
                         at: centre - across,
-                    }),
+                    },
                 );
                 issue(
                     &mut world,
                     seat,
-                    Order::cheat(Cheat::Item {
+                    Cheat::Item {
                         item: dotaoss_proto::ItemId::BLINK_DAGGER,
-                    }),
+                    },
                 );
                 super::support::face_toward(&mut world, unit, target);
                 issue(
                     &mut world,
                     seat,
                     Order::Use {
-                        slot: dotaoss_proto::ItemSlot(0),
+                        slot: dotaoss_proto::ItemSlot::of::<0>(),
                         target: Target::Pos(target),
                     },
                 );
@@ -817,9 +852,9 @@ fn flying_couriers_cross_enemy_fields_and_can_stop_over_them() {
         issue(
             &mut world,
             seat,
-            Order::cheat(Cheat::Levels {
+            Cheat::Levels {
                 count: rules::COURIER_FLYING_LEVEL - 1,
-            }),
+            },
         );
         let courier = world.seats[seat].courier.expect("courier");
         assert!(
@@ -835,9 +870,9 @@ fn flying_couriers_cross_enemy_fields_and_can_stop_over_them() {
             &mut world,
             seat,
             Some(courier),
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: centre - across,
-            }),
+            },
         );
         for destination in [centre, centre + across] {
             issue_to(
@@ -845,7 +880,7 @@ fn flying_couriers_cross_enemy_fields_and_can_stop_over_them() {
                 seat,
                 Some(courier),
                 Order::Move {
-                    target: Target::Pos(destination),
+                    target: dotaoss_proto::NavTarget::Pos(destination),
                 },
             );
             for _ in 0..90 {
@@ -931,9 +966,9 @@ fn shared_push_and_arc_controllers_cross_fields_but_clear_grounded_release_hulls
                     issue(
                         &mut world,
                         seat,
-                        Order::cheat(Cheat::Teleport {
+                        Cheat::Teleport {
                             at: centre - across,
-                        }),
+                        },
                     );
                     begin_motion(&mut world, unit, destination, arc);
                     let mut passed_field = false;
@@ -979,30 +1014,26 @@ fn hook_case(centre: Vec2, vertical: bool, owner: Team, into_field: bool) {
         Vec2::from_ints(0, 70)
     };
     let home = if into_field { centre } else { centre - across };
-    issue(
-        &mut world,
-        shooter,
-        Order::cheat(Cheat::Teleport { at: home }),
-    );
+    issue(&mut world, shooter, Cheat::Teleport { at: home });
     issue(
         &mut world,
         victim,
-        Order::cheat(Cheat::Teleport {
+        Cheat::Teleport {
             at: centre + across,
-        }),
+        },
     );
     issue(
         &mut world,
         shooter,
         Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         },
     );
     issue(
         &mut world,
         shooter,
         Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::Pos(centre + across),
         },
     );
@@ -1061,16 +1092,16 @@ fn actual_ranged_attacks_fire_and_damage_targets_across_every_base_field() {
         issue(
             &mut world,
             0,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: centre - across,
-            }),
+            },
         );
         issue(
             &mut world,
             1,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: centre + across,
-            }),
+            },
         );
         let shooter = world.seats[0].unit.expect("shooter");
         let target = world.seats[1].unit.expect("target");
@@ -1080,7 +1111,7 @@ fn actual_ranged_attacks_fire_and_damage_targets_across_every_base_field() {
             &mut world,
             0,
             Order::Attack {
-                target: Target::Unit(target),
+                target: dotaoss_proto::AttackTarget::Unit(target),
             },
         );
         let mut fired = false;
@@ -1181,19 +1212,15 @@ fn actual_town_portal_channels_jump_across_enemy_fields_to_their_own_fountain() 
             }),
             "the teleport fixture must span the gate field"
         );
+        issue(&mut world, seat, Cheat::Teleport { at: start });
         issue(
             &mut world,
             seat,
-            Order::cheat(Cheat::Teleport { at: start }),
-        );
-        issue(
-            &mut world,
-            seat,
-            Order::cheat(Cheat::Item {
+            Cheat::Item {
                 item: ItemId::TOWN_PORTAL_SCROLL,
-            }),
+            },
         );
-        issue(&mut world, seat, Order::cheat(Cheat::Refresh));
+        issue(&mut world, seat, Cheat::Refresh);
         let aim = dotaoss_core::point_along(fountain, at(&world, unit), rules::units(214));
         let destination = world
             .open_landing_for(unit, aim)
@@ -1237,23 +1264,23 @@ fn body_overlap_corrections_never_push_an_enemy_hull_inside_a_base_field() {
         issue(
             &mut world,
             enemy,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: centre - across * rules::units(54),
-            }),
+            },
         );
         issue(
             &mut world,
             enemy,
             Order::Move {
-                target: Target::None,
+                target: dotaoss_proto::NavTarget::None,
             },
         );
         issue(
             &mut world,
             ally,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: centre - across * rules::units(70),
-            }),
+            },
         );
         let collider = world.seats[ally].unit.expect("other hero");
         assert!(
@@ -1272,9 +1299,9 @@ fn fields_remain_team_conditional_after_glyph_building_loss_and_late_night() {
     use dotaoss_proto::UnitKind;
     for (centre, vertical, owner) in GATES {
         let mut world = match_world();
-        issue(&mut world, 0, Order::cheat(Cheat::Refresh));
-        issue(&mut world, 0, Order::Glyph);
-        issue(&mut world, 1, Order::Glyph);
+        issue(&mut world, 0, Cheat::Refresh);
+        issue(&mut world, 0, dotaoss_proto::SeatOrder::Glyph);
+        issue(&mut world, 1, dotaoss_proto::SeatOrder::Glyph);
         let buildings: Vec<_> = world
             .entities
             .iter()
@@ -1290,11 +1317,7 @@ fn fields_remain_team_conditional_after_glyph_building_loss_and_late_night() {
         }
         world.clock_shift.game =
             dotaoss_proto::Ticks::new(world.schedule().at_minute(60).saturating_sub(world.tick));
-        issue(
-            &mut world,
-            0,
-            Order::cheat(Cheat::TimeOfDay { night: true }),
-        );
+        issue(&mut world, 0, Cheat::TimeOfDay { night: true });
         let enemy = usize::from(owner == Team::Radiant);
         let unit = world.seats[enemy].unit.expect("hero");
         let across = if vertical {
@@ -1305,16 +1328,16 @@ fn fields_remain_team_conditional_after_glyph_building_loss_and_late_night() {
         issue(
             &mut world,
             enemy,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: centre - across,
-            }),
+            },
         );
         let mut previous = at(&world, unit);
         issue(
             &mut world,
             enemy,
             Order::Move {
-                target: Target::Pos(centre + across),
+                target: dotaoss_proto::NavTarget::Pos(centre + across),
             },
         );
         for _ in 0..120 {

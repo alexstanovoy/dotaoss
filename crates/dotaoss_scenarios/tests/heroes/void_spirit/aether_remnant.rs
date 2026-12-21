@@ -84,7 +84,9 @@ fn void_spirit_aether_remnant_rank_sweep_l15l_bkb_and_silence() {
     }
 
     // 2. L15L +65 impact damage -> 305 Magical (~222 on L1 Lion).
-    s.hero(vs).talent(TalentSlot(2)).refresh_hero(true, true);
+    s.hero(vs)
+        .talent(TalentSlot::of::<2>())
+        .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());
     let m_l15 = s.checkpoint();

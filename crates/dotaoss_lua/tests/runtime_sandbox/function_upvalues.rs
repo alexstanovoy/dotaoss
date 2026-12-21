@@ -14,7 +14,7 @@ fn config() -> NativeConfig {
     let mut config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,

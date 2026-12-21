@@ -31,13 +31,13 @@ fn purchase_failures_report_missing_names_gold_and_received_stock_without_orders
     );
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "purchase_refusals",
         source.as_bytes(),
@@ -49,7 +49,7 @@ fn purchase_failures_report_missing_names_gold_and_received_stock_without_orders
         !turn.bots[0]
             .orders
             .iter()
-            .any(|issued| matches!(issued.order, Order::Buy { .. }))
+            .any(|issued| matches!(issued.unit_order().cloned(), Some(Order::Buy { .. })))
     );
 }
 
@@ -70,7 +70,7 @@ fn town_portal_and_stash_slots_resolve_without_becoming_active_bag_slots() {
         let order = crate::support::issue(
             &mut sessions[0],
             dotaoss_client::IssuedOrder::hero(Order::Move {
-                target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216)),
+                target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216)),
             }),
         );
         let streams = local.step(&[&[order], &[]]).expect("step");
@@ -89,12 +89,12 @@ fn town_portal_and_stash_slots_resolve_without_becoming_active_bag_slots() {
     }
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "scroll_slot", b"function Think() local b=GetBot() local s=b:GetItemInSlot(15) assert(s~=nil and s:GetName()=='item_tpscroll') local stash=b:GetItemInSlot(9) assert(stash~=nil and stash:GetName()=='item_branches' and not stash:IsFullyCastable()) assert(b:GetItemInSlot(-1)==nil and b:GetItemInSlot(16)==nil) end").expect("script");
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "scroll_slot", b"function Think() local b=GetBot() local s=b:GetItemInSlot(15) assert(s~=nil and s:GetName()=='item_tpscroll') local stash=b:GetItemInSlot(9) assert(stash~=nil and stash:GetName()=='item_branches' and not stash:IsFullyCastable()) assert(b:GetItemInSlot(-1)==nil and b:GetItemInSlot(16)==nil) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
 }
@@ -186,21 +186,19 @@ fn purchases_in_one_think_reserve_the_last_inventory_space() {
         let unit = view
             .units
             .iter_mut()
-            .find(|unit| unit.owner == Some(SlotId(0)) && unit.hero.is_some())
+            .find(|unit| unit.owner == Some(SlotId::of::<0>()) && unit.hero.is_some())
             .expect("hero");
         let item = unit.items[0];
         unit.items = vec![item; 9];
         unit.items[8] = None;
-        if let Some(courier) = view
-            .units
-            .iter_mut()
-            .find(|u| u.kind == dotaoss_proto::UnitKind::Courier && u.owner == Some(SlotId(0)))
-        {
+        if let Some(courier) = view.units.iter_mut().find(|u| {
+            u.kind == dotaoss_proto::UnitKind::Courier && u.owner == Some(SlotId::of::<0>())
+        }) {
             courier.items = vec![item; dotaoss_proto::limits::COURIER_ITEM_SLOTS];
         }
         view.players
             .iter_mut()
-            .find(|player| player.slot == SlotId(0))
+            .find(|player| player.slot == SlotId::of::<0>())
             .expect("player")
             .stash = Some(vec![item; 6]);
     });
@@ -226,11 +224,11 @@ fn a_callback_error_keeps_its_purchase_reserved_for_the_allied_bot() {
         Team::Radiant,
         &[
             BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             },
             BotSeat {
-                slot: SlotId(2),
+                slot: SlotId::of::<2>(),
                 hero: HeroId::SHADOW_FIEND,
             },
         ],
@@ -245,14 +243,14 @@ fn a_callback_error_keeps_its_purchase_reserved_for_the_allied_bot() {
         "function Think() assert(GetBot():ActionImmediate_PurchaseItem('{item}')==PURCHASE_ITEM_OUT_OF_STOCK,'issued purchase stays reserved') end"
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "failed_purchase",
         failing.as_bytes(),
     )
     .expect("script");
     lua.add_script(
-        SlotId(2),
+        SlotId::of::<2>(),
         ScriptKind::Takeover,
         "allied_purchase",
         allied.as_bytes(),
@@ -273,12 +271,12 @@ fn a_callback_error_keeps_its_purchase_reserved_for_the_allied_bot() {
 fn run_script(session: &dotaoss_bot_sdk::BotSession, source: &[u8]) -> dotaoss_lua::TeamTurn {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "shop", source)
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "shop", source)
         .expect("script");
     lua.think(session).expect("think")
 }
@@ -293,13 +291,14 @@ fn down_shopper(
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let courier = sessions[0].own_courier().expect("owned courier").clone();
-    let take_stash_slot = AbilitySlot(
+    let take_stash_slot = AbilitySlot::new(
         courier
             .abilities
             .iter()
             .position(|ab| ab.id == AbilityId::TAKE_STASH)
             .expect("courier take stash slot") as u8,
-    );
+    )
+    .expect("slot");
     // Teleport away from fountain so Buy goes to stash.
     // Put Aegis in main inventory slot 0 first when reincarnating (backpack Aegis does not trigger),
     // then fill 8 remaining slots with Quelling Blades so exactly 1 carried slot is open after death.
@@ -398,10 +397,10 @@ fn normal_respawn_purchases_reserve_the_saved_kit_before_reporting_success() {
     support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
     assert!(matches!(
-        turn.bots[0].orders[0].order,
-        Order::Buy {
+        turn.bots[0].orders[0].unit_order().cloned(),
+        Some(Order::Buy {
             item: ItemId::BOOTS
-        }
+        })
     ));
     let orders: Vec<_> = turn.bots[0]
         .orders
@@ -486,7 +485,7 @@ fn an_item_no_shop_sells_returns_the_disallowed_item_id_and_issues_no_order() {
         .expect("a registered item no shop sells");
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
@@ -496,7 +495,7 @@ fn an_item_no_shop_sells_returns_the_disallowed_item_id_and_issues_no_order() {
         unsold.key
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "unsold_purchase",
         source.as_bytes(),
@@ -526,7 +525,7 @@ fn a_recipe_waits_for_the_stock_of_each_component_it_buys() {
         let own = view
             .players
             .iter_mut()
-            .find(|player| player.slot == SlotId(0));
+            .find(|player| player.slot == SlotId::of::<0>());
         own.expect("own seat").gold = Some(99_999);
         let shelf = view
             .stock

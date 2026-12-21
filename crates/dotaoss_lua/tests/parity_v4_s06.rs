@@ -14,8 +14,13 @@ fn workshop_team(source: &str, name: &str) -> dotaoss_lua::LuaTeam {
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.prepare_workshop();
     lua.set_modules(bank).expect("Workshop bindings");
-    lua.add_script(SlotId(0), ScriptKind::Takeover, name, source.as_bytes())
-        .expect("script registered");
+    lua.add_script(
+        SlotId::of::<0>(),
+        ScriptKind::Takeover,
+        name,
+        source.as_bytes(),
+    )
+    .expect("script registered");
     lua
 }
 
@@ -37,17 +42,17 @@ fn workshop_retires_enemy_ability_and_item_handles_when_enemy_enters_fog() {
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: mid }))],
+        &[IssuedOrder::cheat(Cheat::Teleport { at: mid })],
     );
     support::step_issued(
         &mut local,
         &mut sessions,
         1,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+            IssuedOrder::cheat(Cheat::Teleport {
                 at: mid + Vec2::from_ints(300, 0),
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::Item { item: phase })),
+            }),
+            IssuedOrder::cheat(Cheat::Item { item: phase }),
         ],
     );
 
@@ -83,9 +88,7 @@ fn workshop_retires_enemy_ability_and_item_handles_when_enemy_enters_fog() {
         &mut local,
         &mut sessions,
         1,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
-            at: dire_spawn,
-        }))],
+        &[IssuedOrder::cheat(Cheat::Teleport { at: dire_spawn })],
     );
     support::step_issued(&mut local, &mut sessions, 0, &[]);
 
@@ -103,13 +106,13 @@ fn action_queue_pickup_rune_emits_after_move_and_preserves_order_sequence() {
         &mut sessions,
         0,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+            IssuedOrder::cheat(Cheat::Teleport {
                 at: spot + Vec2::from_ints(150, 0),
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::SpawnRune {
+            }),
+            IssuedOrder::cheat(Cheat::SpawnRune {
                 kind: RuneKind::Haste,
                 at: spot,
-            })),
+            }),
         ],
     );
     support::step_issued(&mut local, &mut sessions, 0, &[]);
@@ -133,13 +136,13 @@ fn action_queue_pickup_rune_emits_after_move_and_preserves_order_sequence() {
         "fixture: expected 2 emitted orders (Move then queued Take), got {orders:?}"
     );
     assert!(
-        matches!(orders[0].order, Order::Move { .. })
-            && orders[0].queue == dotaoss_proto::QueueMode::Now,
+        matches!(orders[0].unit_order().cloned(), Some(Order::Move { .. }))
+            && orders[0].queue_mode() == dotaoss_proto::QueueMode::Now,
         "first emitted order must be unqueued Move, got {orders:?}"
     );
     assert!(
-        matches!(orders[1].order, Order::Take { .. })
-            && orders[1].queue == dotaoss_proto::QueueMode::Append,
+        matches!(orders[1].unit_order().cloned(), Some(Order::Take { .. }))
+            && orders[1].queue_mode() == dotaoss_proto::QueueMode::Append,
         "second emitted order must be queued Take (not emitted before Move), got {orders:?}"
     );
 }
@@ -153,15 +156,15 @@ fn workshop_courier_cannot_bypass_attack_restriction_via_action_queue_attack_uni
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: mid }))],
+        &[IssuedOrder::cheat(Cheat::Teleport { at: mid })],
     );
     support::step_issued(
         &mut local,
         &mut sessions,
         1,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        &[IssuedOrder::cheat(Cheat::Teleport {
             at: mid + Vec2::from_ints(250, 0),
-        }))],
+        })],
     );
 
     let script = r#"

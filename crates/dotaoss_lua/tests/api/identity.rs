@@ -10,7 +10,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
     let orders: Vec<_> = [
         Order::Buy { item },
         Order::Learn {
-            slot: dotaoss_proto::AbilitySlot(0),
+            slot: dotaoss_proto::AbilitySlot::of::<0>(),
         },
     ]
     .into_iter()
@@ -22,7 +22,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
     }
     let mut lua = team(&[0]);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "dead_kit",
         br#"
@@ -59,7 +59,7 @@ fn cached_ability_and_item_handles_read_the_owned_kit_after_death_and_track_expi
     let player = view
         .players
         .iter_mut()
-        .find(|player| player.slot == SlotId(0))
+        .find(|player| player.slot == SlotId::of::<0>())
         .expect("player");
     player.respawn_left = dotaoss_proto::Ticks::new(600);
     player.level = 7;
@@ -84,7 +84,7 @@ fn team(slots: &[u8]) -> LuaTeam {
         &slots
             .iter()
             .map(|&slot| BotSeat {
-                slot: SlotId(slot),
+                slot: SlotId::new(slot).expect("slot"),
                 hero: HeroId::SHADOW_FIEND,
             })
             .collect::<Vec<_>>(),
@@ -105,13 +105,13 @@ fn a_cached_item_cannot_activate_a_replacement_in_its_old_slot() {
         }
     }
     let mut lua = team(&[0]);
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "stale_item", b"local item function Think() if item == nil then item=GetBot():GetItemInSlot(0) assert(item~=nil) else GetBot():Action_UseAbility(item) end end").expect("script");
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "stale_item", b"local item function Think() if item == nil then item=GetBot():GetItemInSlot(0) assert(item~=nil) else GetBot():Action_UseAbility(item) end end").expect("script");
     assert!(lua.think(&sessions[0]).expect("cache").failures.is_empty());
     let swap = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(1),
+            from: ItemSlot::of::<0>(),
+            to: ItemSlot::of::<1>(),
         }),
     );
     let streams = local.step(&[&[swap], &[]]).expect("step");
@@ -142,7 +142,7 @@ fn bot_state_getters_read_the_receiver_instead_of_the_executing_seat() {
         assert(a:GetActiveModeDesire()==0.25 and b:GetActiveModeDesire()==0.75) end end"#
         );
         lua.add_script(
-            SlotId(slot),
+            SlotId::new(slot).expect("slot"),
             ScriptKind::Mode(mode),
             "receiver",
             source.as_bytes(),
@@ -164,14 +164,14 @@ fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
         let hero = view
             .units
             .iter()
-            .find(|unit| unit.owner == Some(SlotId(0)) && unit.hero.is_some())
+            .find(|unit| unit.owner == Some(SlotId::of::<0>()) && unit.hero.is_some())
             .expect("hero")
             .clone();
         view.units.retain(|unit| unit.id != hero.id);
         let player = view
             .players
             .iter_mut()
-            .find(|player| player.slot == SlotId(0))
+            .find(|player| player.slot == SlotId::of::<0>())
             .expect("player");
         player.respawn_left = dotaoss_proto::Ticks::new(600);
         player.kit = Some(Kit {
@@ -187,7 +187,7 @@ fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
         });
     });
     let mut lua = team(&[0]);
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"respawn",b"function Think() assert(not GetBot():IsAlive()) assert(GetBot():GetRespawnTime()==20) end").expect("script");
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"respawn",b"function Think() assert(not GetBot():IsAlive()) assert(GetBot():GetRespawnTime()==20) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
 }
@@ -196,7 +196,7 @@ fn respawn_time_converts_six_hundred_protocol_ticks_to_twenty_seconds() {
 fn bot_state_survives_the_dead_heros_unit_track_expiring() {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = team(&[0]);
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"remember",b"local saved function Think() local b=GetBot() if saved==nil then saved=b b:SetTarget(b) b:SetNextItemPurchaseValue(17) else assert(b==saved) assert(b:GetTarget()==b) assert(b:GetNextItemPurchaseValue()==17) assert(not b:IsNull()) end end").expect("script");
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"remember",b"local saved function Think() local b=GetBot() if saved==nil then saved=b b:SetTarget(b) b:SetNextItemPurchaseValue(17) else assert(b==saved) assert(b:GetTarget()==b) assert(b:GetNextItemPurchaseValue()==17) assert(not b:IsNull()) end end").expect("script");
     assert!(lua.think(&sessions[0]).expect("first").failures.is_empty());
     let mut view = sessions[0].current().expect("view").clone();
     view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(
@@ -205,14 +205,14 @@ fn bot_state_survives_the_dead_heros_unit_track_expiring() {
     let hero = view
         .units
         .iter()
-        .find(|unit| unit.owner == Some(SlotId(0)) && unit.hero.is_some())
+        .find(|unit| unit.owner == Some(SlotId::of::<0>()) && unit.hero.is_some())
         .expect("hero")
         .clone();
     view.units.retain(|unit| unit.id != hero.id);
     let player = view
         .players
         .iter_mut()
-        .find(|player| player.slot == SlotId(0))
+        .find(|player| player.slot == SlotId::of::<0>())
         .expect("player");
     player.respawn_left = dotaoss_proto::Ticks::new(600);
     player.kit = Some(Kit {

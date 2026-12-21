@@ -94,12 +94,12 @@ fn wraith_king_base_stats_growth_vampiric_spirit_lifesteal_wraith_delay_and_scep
         s.observe(wk).max_mana.assert_eq(mana);
     }
     s.observe(wk).attack_damage.assert_eq(144);
-    s.hero(wk).talent(TalentSlot(2)); // L15L +300 HP
+    s.hero(wk).talent(TalentSlot::of::<2>()); // L15L +300 HP
     s.advance(100.ms());
     s.observe(wk).max_hp.assert_eq(2560);
 
     // 4. Vampiric Spirit L30 + L10R (+8% -> 43% lifesteal) heals on attack!
-    s.hero(wk).talent(TalentSlot(1));
+    s.hero(wk).talent(TalentSlot::of::<1>());
     s.hero(foe)
         .at(arena_east(120))
         .hold()
@@ -196,7 +196,7 @@ fn vampiric_spirit_lifesteal_is_not_breakable() {
     .facing_each_other()
     .passive()
     .build();
-    s.hero(wk).talent(TalentSlot(1)); // L10R +8% lifesteal -> 40.5% at L25
+    s.hero(wk).talent(TalentSlot::of::<1>()); // L10R +8% lifesteal -> 40.5% at L25
     s.advance(200.ms());
 
     // Apply real Silver Edge Break to WK (positive control: Mortal Strike IS disabled -> CD stays 0!).
@@ -338,8 +338,8 @@ fn wraithfire_blast_ranks_talents_dispel_disjoint_linkens_lotus_bkb_and_tp() {
     // 2. L10L (+2s DoT = 4.0s) + L15R (+0.4s stun = 2.2s): stunned at +1.9s (past bare 1.8s!),
     //    unstunned at +2.5s, DoT deals 4 ticks = 216 over 6.6s and expires!
     s.hero(wk)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.hero(wk)
@@ -581,11 +581,11 @@ fn bone_guard_zero_charge_cast_mana_cd_charges_break_l20l_and_invis_acquisition(
     s.advance(2.0.s());
     s.observe_damage_since(m_brk, foe).assert_eq(0);
 
-    // 3. L20L (`TalentSlot(4)` min_skeleton_spawn = +5) spawns 5 skeletons at 0 charges;
+    // 3. L20L (`TalentSlot::of::<4>()` min_skeleton_spawn = +5) spawns 5 skeletons at 0 charges;
     //    skeletons do NOT attack invisible hero (Shadow Blade) until Dust reveals them!
     s.advance(1.5.s());
     s.hero(wk)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .item(ItemId::DUST_OF_APPEARANCE)
         .refresh_hero(true, true);
     s.hero(foe).use_item("item_invis_sword").until_cast();
@@ -688,7 +688,7 @@ fn mortal_strike_ranks_cd_l20r_l25r_break_shard_curse_dispel_bkb_creep_and_lifes
         140..=190,
     ));
 
-    s.hero(wk).talent(TalentSlot(5)); // L20R +40 AS
+    s.hero(wk).talent(TalentSlot::of::<5>()); // L20R +40 AS
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());
     let m_as1 = s.checkpoint();
@@ -705,7 +705,7 @@ fn mortal_strike_ranks_cd_l20r_l25r_break_shard_curse_dispel_bkb_creep_and_lifes
     //    + Vampiric Spirit 38% lifesteal on BOTH crit and Shard curse pop!
     s.hero(wk)
         .learn(Ab::MORTAL_STRIKE, 4)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.hero(foe).hit(wk, 1000, Dk::Pure);
@@ -772,10 +772,10 @@ fn mortal_strike_ranks_cd_l20r_l25r_break_shard_curse_dispel_bkb_creep_and_lifes
         .by_ability(Ab::MORTAL_STRIKE)
         .assert_eq(0);
 
-    // 4. Mortal Strike & Shard Pure curse PIERCE BKB! + L25R (`TalentSlot(7)` -2s CD -> 3.0s).
+    // 4. Mortal Strike & Shard Pure curse PIERCE BKB! + L25R (`TalentSlot::of::<7>()` -2s CD -> 3.0s).
     s.hero(wk)
         .level(25)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(foe)
         .refresh_hero(true, true)
@@ -872,7 +872,7 @@ fn reincarnation_ranks_scepter_gleipnir_self_cast_aegis_l25l_break_and_magic_sti
     ])
     .passive()
     .build();
-    s.hero(wk).talent(TalentSlot(6)); // L25L Reincarnation casts Wraithfire Blast
+    s.hero(wk).talent(TalentSlot::of::<6>()); // L25L Reincarnation casts Wraithfire Blast
     s.advance(200.ms());
 
     // 1. Passive Reincarnation works while Broken, triggers BEFORE Aegis (Aegis stays in inventory!),
@@ -969,7 +969,7 @@ fn reincarnation_low_mana_skips_to_wraith_delay_and_unlearned_q_bg_skip_riders()
         .hold()
         .level(25)
         .learn(Ab::REINCARNATION, 2)
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());

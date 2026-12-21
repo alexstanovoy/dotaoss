@@ -56,7 +56,9 @@ fn falcon_blade_shop_recipe_cost_sellback_disassemble_window_and_combine_lock() 
     s.hero(lion).buy("item_falcon_blade");
     s.advance(11.s());
     s.hero(lion)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     assert!(s.view(lion).has_item("item_falcon_blade"));
     let before_half = s.player(lion).gold();

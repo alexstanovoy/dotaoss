@@ -2,9 +2,9 @@
 
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::admission::{UnknownReason, Verdict, scan_legality};
-use dotaoss_core::{DOTA_ID, fountain_landing_aim, map_of, order_on_map, rules};
+use dotaoss_core::{DOTA_ID, fountain_landing_aim, map_of, rules};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Order, RejectReason as Rj,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, RejectReason as Rj,
     ReplayRecord, RulePreset, RuneKind, ServerMsg, StatusFlags as Sf, Team, UnitKind as Uk, Vec2,
     encode_frame_to_vec,
 };
@@ -53,13 +53,15 @@ fn fog_sf_duel(at_secs: u32) -> (TestServer, [SeatHandle; 2]) {
 
 fn reject_glyph(s: &mut TestServer, seat: SeatHandle) {
     s.hero(seat)
-        .try_order(Order::Glyph)
+        .try_seat_order(dotaoss_proto::SeatOrder::Glyph)
         .expect_rejected(Rj::OnCooldown);
 }
 
 fn reject_scan(s: &mut TestServer, seat: SeatHandle, at: Vec2) {
     s.hero(seat)
-        .try_order(Order::Scan { at })
+        .try_seat_order(dotaoss_proto::SeatOrder::Scan {
+            at: dotaoss_proto::MapPos::clamped(at),
+        })
         .expect_rejected(Rj::NoScanCharge);
 }
 
@@ -305,13 +307,11 @@ fn glyphed_creep_tanks_tower_dive_until_hero_attacks_enemy() {
 
 #[test]
 fn scan_charges_schedule_shared_pool_dead_caster_spam_clamping_refresh_and_legality_parity() {
-    let Order::Scan { at } = order_on_map(Order::Scan {
-        at: Vec2::from_ints(-20_000, 30_000),
-    }) else {
-        panic!()
-    };
+    let off_map = Vec2::from_ints(-20_000, 30_000);
+    assert_eq!(dotaoss_proto::MapPos::new(off_map), None);
+    let clamped = dotaoss_proto::MapPos::clamped(off_map).pos();
     assert_eq!(
-        (at.x, at.y),
+        (clamped.x, clamped.y),
         (Fixed::ZERO, Fixed::from_int(rules::MAP_SIZE))
     );
     assert_eq!(
@@ -330,23 +330,17 @@ fn scan_charges_schedule_shared_pool_dead_caster_spam_clamping_refresh_and_legal
         ])
         .build();
     let spot = Vec2::from_ints(8000, 8000);
+    let scan_spot = dotaoss_proto::SeatOrder::Scan {
+        at: dotaoss_proto::MapPos::clamped(spot),
+    };
     let check_parity = |s: &TestServer, seat, team: Team, want: Verdict| {
         let client = scan_legality(s.view_of(seat).as_view().scan(team));
         let via_facts = s
             .session(seat)
             .admission_facts()
             .expect("admission facts")
-            .admit(
-                None,
-                Order::Scan { at: spot },
-                dotaoss_proto::QueueMode::Now,
-            );
-        let server = s.server_admission(
-            seat,
-            None,
-            Order::Scan { at: spot },
-            dotaoss_proto::QueueMode::Now,
-        );
+            .admit_seat(scan_spot);
+        let server = s.server_seat_admission(seat, scan_spot);
         assert_eq!(client, want);
         assert_eq!(via_facts, want);
         match (client, server) {
@@ -403,8 +397,8 @@ fn scan_charges_schedule_shared_pool_dead_caster_spam_clamping_refresh_and_legal
         .map(|n| {
             (
                 rad_a,
-                IssuedOrder::hero(Order::Scan {
-                    at: Vec2::from_ints(8000 + 10 * n, 8000),
+                IssuedOrder::seat(dotaoss_proto::SeatOrder::Scan {
+                    at: dotaoss_proto::MapPos::clamped(Vec2::from_ints(8000 + 10 * n, 8000)),
                 }),
             )
         })
@@ -564,7 +558,12 @@ fn scan_privacy_spectator_visibility_replay_determinism_and_zero_leak_to_scanned
         let before_len = s.history(rad).len();
         if let Some(d) = off {
             let at = s.view(dire).pos + d;
-            s.step_seat_orders_raw(&[(rad, IssuedOrder::hero(Order::Scan { at }))]);
+            s.step_seat_orders_raw(&[(
+                rad,
+                IssuedOrder::seat(dotaoss_proto::SeatOrder::Scan {
+                    at: dotaoss_proto::MapPos::clamped(at),
+                }),
+            )]);
         } else {
             s.step_seat_orders_raw(&[]);
         }
@@ -670,7 +669,6 @@ fn a_second_glyph_in_one_tick_is_refused_against_the_first_glyphs_cooldown() {
     use dotaoss_client::IssuedOrder;
     use dotaoss_proto::HeroId;
     use dotaoss_proto::MapId;
-    use dotaoss_proto::Order;
     use dotaoss_proto::RejectReason;
     use dotaoss_proto::Team;
     use dotaoss_testkit::DurationExt;
@@ -693,7 +691,7 @@ fn a_second_glyph_in_one_tick_is_refused_against_the_first_glyphs_cooldown() {
     };
     s.wait_until(550.s(), "2 Glyph charges", |s| rad_charges(s) == Some(2));
 
-    let glyph = IssuedOrder::hero(Order::Glyph);
+    let glyph = IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph);
     assert_eq!(
         s.step_seat_orders_raw(&[(rad, glyph.clone()), (rad, glyph.clone())])[0],
         [RejectReason::OnCooldown]

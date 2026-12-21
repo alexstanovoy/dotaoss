@@ -48,8 +48,8 @@ fn plague_ward_l25l_stats_debuff_immune_and_wtf_cap() {
     let (mut s, [v, _foe]) = arena_facing([
         me().level(25)
             .learn(Ab::PLAGUE_WARD, 4)
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>()),
         pudge_at(350).passive(),
     ]);
     let spot = arena_east(150);
@@ -89,12 +89,12 @@ fn venomancer_abilities_work_on_drafted_non_venomancer_body() {
         .facing_each_other()
         .ability_draft(vec![
             DraftedKit::from_picks(
-                SlotId(0),
+                SlotId::of::<0>(),
                 [Ab::SNAKEBITE, Ab::VENOMOUS_GALE, Ab::PLAGUE_WARD],
                 Ab::NOXIOUS_PLAGUE,
             ),
             DraftedKit::from_picks(
-                SlotId(1),
+                SlotId::of::<1>(),
                 [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
                 Ab::DISMEMBER,
             ),

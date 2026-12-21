@@ -68,7 +68,7 @@ fn invoker_legacy_hud_empty_slot_rejection_and_stale_queued_click() {
     let foe_wire = s.entity_of(inv, foe).unwrap();
     s.hero(inv)
         .try_order(Order::Cast {
-            slot: AbilitySlot(3),
+            slot: AbilitySlot::of::<3>(),
             target: Target::Unit(foe_wire),
         })
         .expect_rejected(RejectReason::EmptySlot);
@@ -79,7 +79,7 @@ fn invoker_legacy_hud_empty_slot_rejection_and_stale_queued_click() {
     let foe_wire_q = sq.entity_of(inv_q, foe_q).unwrap();
     sq.hero(inv_q).move_to(arena_offset(-100, 0));
     sq.hero(inv_q).order_queued(Order::Cast {
-        slot: AbilitySlot(3),
+        slot: AbilitySlot::of::<3>(),
         target: Target::Unit(foe_wire_q),
     });
     invoke_orbs_legacy(&mut sq, inv_q, [W, W, W]);
@@ -104,10 +104,7 @@ fn invoker_legacy_alacrity_on_forged_spirit_order_parity() {
         slot: s.view(inv).ability_slot(Ab::ALACRITY),
         target: Target::Unit(spirit.id()),
     };
-    assert_eq!(
-        s.assert_order_parity(inv, None, alac_order.clone()),
-        Verdict::Legal
-    );
+    assert_eq!(s.assert_order_parity(inv, None, alac_order), Verdict::Legal);
     s.hero(inv).order(alac_order);
     s.advance(150.ms());
     assert_eq!(s.unit_view(spirit).attack_speed - spirit_as0, 82);
@@ -134,9 +131,9 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
         upgrade: UpgradeKind::Shard,
         option: core::num::NonZeroU8::new(1).expect("nonzero"),
     };
-    for ord in [choose_s1.clone(), choose_sh1.clone()] {
+    for ord in [choose_s1, choose_sh1] {
         assert_eq!(
-            s.assert_order_parity(inv, None, ord.clone()),
+            s.assert_order_parity(inv, None, ord),
             Verdict::Illegal(RejectReason::NoUpgradeToChoose)
         );
         s.hero(inv)
@@ -147,10 +144,7 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
     s.hero(inv).buy(SHARD_ITEM);
     assert!(s.view(inv).has_item(SHARD_ITEM) && !s.player(inv).upgrades.unwrap().shard);
     assert_eq!(s.player(inv).upgrades.unwrap().shard_option, 0);
-    assert_eq!(
-        s.assert_order_parity(inv, None, choose_sh1.clone()),
-        Verdict::Legal
-    );
+    assert_eq!(s.assert_order_parity(inv, None, choose_sh1), Verdict::Legal);
     assert_eq!(
         s.assert_order_parity(inv, None, Order::Buy { item: SHARD_ITEM }),
         Verdict::Illegal(RejectReason::ItemRestricted)
@@ -159,7 +153,7 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
         .try_order(Order::Buy { item: SHARD_ITEM })
         .expect_rejected(RejectReason::ItemRestricted);
     s.hero(inv)
-        .try_order(choose_s1.clone())
+        .try_order(choose_s1)
         .expect_rejected(RejectReason::NoUpgradeToChoose);
 
     s.hero(inv).item(SCEPTER_ITEM);
@@ -191,10 +185,10 @@ fn invoker_legacy_scepter_and_shard_purchase_choice_validation_and_non_invoker_r
         [(Some(7), 8), (Some(7), 8), (Some(8), 9)]
     );
     assert_eq!(
-        s.assert_order_parity(inv, None, choose_s1.clone()),
+        s.assert_order_parity(inv, None, choose_s1),
         Verdict::Illegal(RejectReason::NoUpgradeToChoose)
     );
-    for ord in [choose_s1.clone(), choose_sh1.clone()] {
+    for ord in [choose_s1, choose_sh1] {
         s.hero(inv)
             .try_order(ord)
             .expect_rejected(RejectReason::NoUpgradeToChoose);
@@ -242,7 +236,7 @@ fn invoker_legacy_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs
         .expect("dropped Scepter")
         .id;
     s.hero(inv).order(Order::Take {
-        target: Target::Unit(loot_id),
+        target: dotaoss_proto::TakeTarget(loot_id),
     });
     s.wait_until(2.s(), "Invoker picks up Scepter", |s| {
         s.view(inv).has_item(SCEPTER_ITEM)
@@ -503,12 +497,12 @@ fn invoker_legacy_ability_draft_rubick_snapshot_melting_cap_and_bonus_skill_poin
     // 1. Ability Draft: drafted Quas + Invoke works on Axe and casts Cold Snap.
     let kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [Q, Ab::BERSERKERS_CALL, Ab::BATTLE_HUNGER],
             Ab::INVOKE,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [Ab::EARTH_SPIKE, Ab::HEX, Ab::MANA_DRAIN],
             Ab::FINGER_OF_DEATH,
         ),
@@ -572,7 +566,7 @@ fn invoker_legacy_ability_draft_rubick_snapshot_melting_cap_and_bonus_skill_poin
 
     // 3. Melting Strike caps at 20 stacks.
     let (mut sm, [inv_m, axe_m]) = invoker_max(30, HeroId::AXE, 400);
-    sm.hero(inv_m).talent(dotaoss_proto::TalentSlot(4));
+    sm.hero(inv_m).talent(dotaoss_proto::TalentSlot::of::<4>());
     sm.hero(axe_m)
         .level(30)
         .max_abilities()

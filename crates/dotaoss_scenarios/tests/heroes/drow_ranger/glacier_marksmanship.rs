@@ -193,7 +193,7 @@ fn marksmanship_disable_range_illusion_exemption_break_and_true_strike() {
             .no_auto_attack(),
     ])
     .build();
-    s.hero(drow).talent(TalentSlot(7)); // L25R +8% -> 48%!
+    s.hero(drow).talent(TalentSlot::of::<7>()); // L25R +8% -> 48%!
     s.advance(200.ms());
 
     // (a) Active at 550u: True Strike pierces 100% Windrun evasion!

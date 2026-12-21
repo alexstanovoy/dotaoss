@@ -545,25 +545,25 @@ mod tests {
         let (m10_no_pts, a10_no_pts) =
             kit::compute_talent_eligibility(HeroId::AXE, Talents::default(), 0, 10, 0, true);
         assert!(
-            m10_no_pts.has(TalentSlot(0)) && m10_no_pts.has(TalentSlot(1)),
+            m10_no_pts.has(TalentSlot::of::<0>()) && m10_no_pts.has(TalentSlot::of::<1>()),
             "Dota 7.40+ tier talents do not spend m_iAbilityPoints"
         );
         assert!(!a10_no_pts);
 
         let (m10, _) =
             kit::compute_talent_eligibility(HeroId::AXE, Talents::default(), 0, 10, 1, true);
-        assert!(m10.has(TalentSlot(0)) && m10.has(TalentSlot(1)));
-        assert!(!m10.has(TalentSlot(2)));
+        assert!(m10.has(TalentSlot::of::<0>()) && m10.has(TalentSlot::of::<1>()));
+        assert!(!m10.has(TalentSlot::of::<2>()));
 
         let learned0 = Talents::default()
-            .with(TalentSlot(0))
+            .with(TalentSlot::of::<0>())
             .expect("valid talent slot");
         let (m10_after, _) = kit::compute_talent_eligibility(HeroId::AXE, learned0, 0, 10, 1, true);
         assert_eq!(m10_after, Talents::default());
 
         let (m27, _) = kit::compute_talent_eligibility(HeroId::AXE, learned0, 0, 27, 1, true);
         assert!(
-            m27.has(TalentSlot(1)),
+            m27.has(TalentSlot::of::<1>()),
             "level 27 unlocks remaining tier-0 talent"
         );
     }
@@ -586,7 +586,7 @@ mod tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            owner: SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: Some(false),
             dispenser: None,
             locked: Some(false),

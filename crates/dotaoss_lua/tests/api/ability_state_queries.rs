@@ -18,7 +18,7 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
         );
     }
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut view = sessions[index].current().expect("view").clone();
         let own = sessions[index].own_hero().expect("hero").id;
         let key =
@@ -125,10 +125,13 @@ fn ability_and_item_reads_follow_received_mana_cooldowns_charges_and_item_remova
             support::assert_ran_clean(&turn);
             assert_eq!(turn.bots[0].orders.len(), 1);
             assert_eq!(
-                turn.bots[0].orders[0].order,
+                turn.bots[0].orders[0]
+                    .unit_order()
+                    .cloned()
+                    .expect("unit order"),
                 Order::Swap {
-                    from: dotaoss_proto::ItemSlot(phase as u8),
-                    to: dotaoss_proto::ItemSlot(phase as u8)
+                    from: dotaoss_proto::ItemSlot::new(phase as u8).expect("slot"),
+                    to: dotaoss_proto::ItemSlot::new(phase as u8).expect("slot")
                 }
             );
         }
@@ -163,7 +166,7 @@ fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visi
     let order = crate::support::issue(
         &mut sessions[1],
         IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::None,
         }),
     );
@@ -202,7 +205,7 @@ fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visi
         dotaoss_proto::Ticks::ZERO
     );
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         lua.add_script(slot, ScriptKind::Takeover, "unobserved_item_cooldown", br#"
@@ -228,9 +231,12 @@ fn enemy_item_cooldown_and_castability_are_unobserved_even_when_the_item_is_visi
         support::assert_ran_clean(&turn);
         assert_eq!(turn.bots[0].orders.len(), 1);
         assert_eq!(
-            turn.bots[0].orders[0].order,
+            turn.bots[0].orders[0]
+                .unit_order()
+                .cloned()
+                .expect("unit order"),
             Order::Move {
-                target: Target::Pos(Vec2::from_ints(9339, 9672))
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9339, 9672))
             }
         );
     }
@@ -242,9 +248,9 @@ fn charge_queries_follow_the_received_pool_and_restore_timer() {
     let session = &mut sessions[0];
     let own = session.own_hero().unwrap().id;
     let mut view = session.current().unwrap().clone();
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "ability_charges",
         br#"
@@ -279,7 +285,7 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
         (Team::Dire, HeroId::SHADOW_FIEND),
     ];
     let (mut local, mut sessions) = support::local_for_heroes_with_cheats(&heroes);
-    let seat = SlotId(0);
+    let seat = SlotId::of::<0>();
     let ability = AbilityId::FIRE_REMNANT;
     support::apply_cheats(
         &mut local,
@@ -288,12 +294,13 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
         &[Cheat::Levels { count: 5 }, Cheat::AllVision { on: true }],
     );
     let hero = sessions[0].own_hero().unwrap();
-    let slot = AbilitySlot(
+    let slot = AbilitySlot::new(
         hero.abilities
             .iter()
             .position(|row| row.id == ability)
             .unwrap() as u8,
-    );
+    )
+    .expect("slot");
     let aim = hero.pos + Vec2::from_ints(300, 0);
     let target = Target::Pos(aim);
     support::face_toward(&mut local, &mut sessions, 0, aim);
@@ -304,7 +311,7 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
         &[IssuedOrder::hero(Order::Learn { slot })],
     );
     assert_eq!(
-        sessions[0].own_hero().unwrap().abilities[usize::from(slot.0)].charges,
+        sessions[0].own_hero().unwrap().abilities[usize::from(slot.index())].charges,
         3
     );
     support::step_issued(
@@ -316,13 +323,13 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
     support::advance_sessions(&mut local, &mut sessions, 15);
 
     let own = sessions[0].own_hero().unwrap();
-    let spent = own.abilities[usize::from(slot.0)];
+    let spent = own.abilities[usize::from(slot.index())];
     assert_eq!(spent.charges, 2);
     // AbilityChargeRestoreTime 35 s = 1050 ticks, 15 ticks after the cast.
     assert_eq!(spent.charge_restore_left, dotaoss_proto::Ticks::new(1035));
     let enemy_view = sessions[1].current().unwrap();
     let seen_id = enemy_view.player(seat).unwrap().unit.unwrap();
-    let hidden = enemy_view.unit(seen_id).unwrap().abilities[usize::from(slot.0)];
+    let hidden = enemy_view.unit(seen_id).unwrap().abilities[usize::from(slot.index())];
     assert_eq!(
         (hidden.charges, hidden.charge_restore_left),
         (0, dotaoss_proto::Ticks::ZERO)
@@ -331,7 +338,7 @@ fn fire_remnant_projects_live_charges_and_withholds_them_from_enemies() {
     check_fire_remnant_lua(
         &sessions[1],
         heroes[1],
-        SlotId(1),
+        SlotId::of::<1>(),
         "GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]",
         hidden,
     );

@@ -6,14 +6,14 @@
 //!
 //! ```
 //! use dotaoss_client::{ClientSession, IssuedOrder, SubmitError};
-//! use dotaoss_proto::{Order, OutgoingOrder, Target};
+//! use dotaoss_proto::{NavTarget, Order, OutgoingOrder};
 //!
 //! fn stop(session: &mut ClientSession, out: &mut Vec<OutgoingOrder>)
 //!     -> Result<u32, SubmitError<()>> {
 //!     let mut seat = session.seated().map_err(SubmitError::Issue)?;
 //!     let seen = seat.latest();
 //!     seat.issue(
-//!         IssuedOrder::hero(Order::Move { target: Target::None }),
+//!         IssuedOrder::hero(Order::Move { target: NavTarget::None }),
 //!         seen,
 //!         |sent| {
 //!             out.push(sent.clone());

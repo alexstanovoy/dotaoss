@@ -58,6 +58,11 @@ pub fn play_team_recorded<T: Transport>(
                     for order in bot.orders {
                         commands.push(bot.slot, order).map_err(io::Error::other)?;
                     }
+                    for action in bot.actions {
+                        commands
+                            .action(bot.slot, action)
+                            .map_err(io::Error::other)?;
+                    }
                 }
             }
             Ok(worker.retired())
@@ -86,7 +91,7 @@ fn decide(
                 if failure.report {
                     tracing::warn!(
                         pack = "lua",
-                        slot = failure.slot.0,
+                        slot = failure.slot.index(),
                         tick,
                         suppressed_team_errors = turn.hook_activity.suppressed_team_errors,
                         suppressed_callback_errors = turn.hook_activity.suppressed_callback_errors,

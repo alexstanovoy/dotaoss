@@ -93,8 +93,8 @@ fn lycan_shapeshift_all_ranks_mana_cd_transform_stun_hp_unslowable_speed_and_tal
     // (20% CDR -> 56s) + L20R (+7s duration: 25 -> 32s)!
     s.wait_for_effect_end(lycan, Ef::SHAPESHIFT, 27.s());
     s.hero(lycan)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .item(ItemId::OCTARINE_CORE)
         .refresh_hero(true, true)
         .cast(Ab::SHAPESHIFT)
@@ -218,7 +218,7 @@ fn lycan_wolf_bite_scepter_transforms_ranged_ally_bkb_aether_range_backpack_and_
 
     // Backpacking Scepter AFTER cast keeps ally's Wolf Bite active (still 550 MS & 1205 HP)!
     s.hero(lycan)
-        .move_item_to("item_ultimate_scepter", ItemSlot(6));
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(300.ms());
     s.observe(ally).move_speed.assert_eq(fx(550));
     s.observe(ally).max_hp.assert_eq(780 + 425);

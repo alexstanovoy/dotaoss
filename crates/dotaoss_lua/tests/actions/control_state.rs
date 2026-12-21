@@ -6,7 +6,7 @@ fn seen_unit(session: &dotaoss_bot_sdk::BotSession, slot: usize) -> dotaoss_prot
     session
         .current()
         .unwrap()
-        .player(SlotId(slot as u8))
+        .player(SlotId::new(slot as u8).expect("slot"))
         .unwrap()
         .unit
         .unwrap()
@@ -17,12 +17,12 @@ fn control_queries_read_the_visible_rule_facts() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"controls",b"function Think() local bot=GetBot(); assert(not bot:IsSilenced()); assert(not bot:IsRooted()); assert(not bot:IsDisarmed()) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"controls",b"function Think() local bot=GetBot(); assert(not bot:IsSilenced()); assert(not bot:IsRooted()); assert(not bot:IsDisarmed()) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
 }
@@ -40,7 +40,7 @@ fn step(
 #[test]
 fn bounded_control_cheats_project_all_three_states_and_expire_through_real_orders() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, ControlKind, Order, Target};
+    use dotaoss_proto::{Cheat, ControlKind, Target};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     for (control, bit) in [
@@ -50,11 +50,11 @@ fn bounded_control_cheats_project_all_three_states_and_expire_through_real_order
     ] {
         let order = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::Control {
+            IssuedOrder::cheat(Cheat::Control {
                 target: Target::None,
                 control,
                 ticks: dotaoss_proto::ModifierTicks::of::<3>(),
-            })),
+            }),
         );
         let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
         assert!(
@@ -79,7 +79,7 @@ fn bounded_control_cheats_project_all_three_states_and_expire_through_real_order
 #[test]
 fn control_cheats_reject_zero_or_unbounded_ticks_and_rated_matches() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, ControlKind, ModifierTicks, Order, RejectReason, Target};
+    use dotaoss_proto::{Cheat, ControlKind, ModifierTicks, RejectReason, Target};
     for bad_ticks in [0u32, dotaoss_proto::MAX_MODIFIER_TICKS + 1] {
         assert_eq!(ModifierTicks::new(bad_ticks), None);
         let raw = dotaoss_proto::encode_frame_to_vec(&(
@@ -97,11 +97,11 @@ fn control_cheats_reject_zero_or_unbounded_ticks_and_rated_matches() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let order = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Control {
+        IssuedOrder::cheat(Cheat::Control {
             target: Target::None,
             control: ControlKind::Silence,
             ticks: ModifierTicks::of::<3>(),
-        })),
+        }),
     );
     let streams = step(&mut local, &mut sessions, &[vec![order], vec![]]);
     assert!(
@@ -135,7 +135,7 @@ fn a_real_basic_dispel_clears_the_projected_silence_state() {
         },
     ]
     .into_iter()
-    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::cheat(cheat))))
+    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::cheat(cheat)))
     .collect();
     step(&mut local, &mut sessions, &[commands, vec![]]);
     assert!(dotaoss_client::unit_state::is_silenced(
@@ -144,7 +144,7 @@ fn a_real_basic_dispel_clears_the_projected_silence_state() {
     let use_item = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::None,
         }),
     );
@@ -167,7 +167,7 @@ fn fog_reader(side: Team, slot: SlotId) -> LuaTeam {
 #[test]
 fn hidden_control_changes_never_change_the_other_seats_script_results() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, ControlKind, Fixed, Order, Target, Vec2};
+    use dotaoss_proto::{Cheat, ControlKind, Fixed, Target, Vec2};
     for observer in 0..2 {
         let enemy = 1 - observer;
         let (mut local, mut sessions) =
@@ -181,7 +181,7 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
         for index in 0..2 {
             commands[index].push(crate::support::issue(
                 &mut sessions[index],
-                IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+                IssuedOrder::cheat(Cheat::Teleport { at }),
             ));
         }
         step(&mut local, &mut sessions, &commands);
@@ -190,8 +190,14 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
         let mut b = local;
         let mut sa = sessions.clone();
         let mut sb = sessions;
-        let mut la = fog_reader(sa[observer].team(), SlotId(observer as u8));
-        let mut lb = fog_reader(sb[observer].team(), SlotId(observer as u8));
+        let mut la = fog_reader(
+            sa[observer].team(),
+            SlotId::new(observer as u8).expect("slot"),
+        );
+        let mut lb = fog_reader(
+            sb[observer].team(),
+            SlotId::new(observer as u8).expect("slot"),
+        );
         assert!(la.think(&sa[observer]).unwrap().failures.is_empty());
         assert!(lb.think(&sb[observer]).unwrap().failures.is_empty());
         let mut ca = [vec![], vec![]];
@@ -204,7 +210,7 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
             let at = dotaoss_core::hero_start_pos(session.map(), session.team());
             commands.push(crate::support::issue(
                 session,
-                IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+                IssuedOrder::cheat(Cheat::Teleport { at }),
             ));
         }
         step(&mut a, &mut sa, &ca);
@@ -215,11 +221,11 @@ fn hidden_control_changes_never_change_the_other_seats_script_results() {
         for control in [ControlKind::Silence, ControlKind::Root, ControlKind::Disarm] {
             hidden[enemy].push(crate::support::issue(
                 &mut sb[enemy],
-                IssuedOrder::hero(Order::cheat(Cheat::Control {
+                IssuedOrder::cheat(Cheat::Control {
                     target: Target::None,
                     control,
                     ticks: dotaoss_proto::ModifierTicks::of::<300>(),
-                })),
+                }),
             ));
         }
         step(&mut a, &mut sa, &[vec![], vec![]]);
@@ -246,15 +252,15 @@ fn ethereal_item_use_sets_the_cannot_attack_fact_for_every_client() {
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let give = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Item {
+        IssuedOrder::cheat(Cheat::Item {
             item: ItemId::GHOST_SCEPTER,
-        })),
+        }),
     );
     step(&mut local, &mut sessions, &[vec![give], vec![]]);
     let cast = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::None,
         }),
     );
@@ -265,13 +271,13 @@ fn ethereal_item_use_sets_the_cannot_attack_fact_for_every_client() {
     assert!(dotaoss_client::unit_state::is_disarmed(received));
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "ethereal_state",
         b"function Think() assert(GetBot():IsDisarmed()) end",

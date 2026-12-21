@@ -43,7 +43,7 @@ fn item(key: &str) -> ItemView {
         mana_cost: 0,
         range: 0,
         aim: None,
-        owner: SlotId(0),
+        owner: SlotId::of::<0>(),
         selling: None,
         dispenser: None,
         locked: None,

@@ -29,7 +29,7 @@ fn grisgris_unpurchasable_passive_gold_death_gold_capture_and_consume_payout() {
     s.hero(wd)
         .try_order(Order::Put {
             slot,
-            target: dotaoss_proto::Target::Pos(home),
+            target: dotaoss_proto::PutTarget::Pos(home),
         })
         .expect_rejected(RejectReason::ItemRestricted);
 

@@ -309,7 +309,7 @@ fn mango_mana_enables_raze_and_dropped_mango_preserves_charges() {
         .expect("dropped Mango")
         .id;
     s.hero(sf).order(Order::Take {
-        target: Target::Unit(loot_id),
+        target: dotaoss_proto::TakeTarget(loot_id),
     });
     s.wait_until(1.s(), "SF picks up Mango stack", |s| {
         s.view(sf).has_item(ItemId::MANGO)
@@ -465,13 +465,14 @@ fn raze_zero_vs_sub_one_damage_and_failed_casts_preserve_stacks() {
         .stun_self(1.s())
         .try_cast(Ab::RAZE_MID)
         .expect_rejected(RejectReason::Disabled);
-    let raze_mid_slot = AbilitySlot(
+    let raze_mid_slot = AbilitySlot::new(
         s.view(sf)
             .abilities
             .iter()
             .position(|a| a.id == Ab::RAZE_MID)
             .unwrap() as u8,
-    );
+    )
+    .expect("slot");
     s.hero(sf).suicide();
     s.wait_death(sf);
     s.hero(sf)

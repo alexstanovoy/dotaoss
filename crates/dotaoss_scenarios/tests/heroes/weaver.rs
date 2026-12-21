@@ -104,7 +104,10 @@ fn weaver_threads_of_fate_setup_distance_cancel_and_establish() {
 #[test]
 fn weaver_threads_of_fate_talent_break_distance_and_break() {
     let (mut s, [w, foe]) = arena_facing([
-        me().level(10).talent(TalentSlot(0)).held().no_auto_attack(),
+        me().level(10)
+            .talent(TalentSlot::of::<0>())
+            .held()
+            .no_auto_attack(),
         lina_at(400).passive(),
     ]);
     // L10 base avg dmg 86. With L10L (+15%): 86 + floor(86*15/100) = 86 + 12 = 98.
@@ -152,7 +155,10 @@ fn weaver_threads_of_fate_talent_break_distance_and_break() {
 #[ignore = "pv3 RED: Break destroys established Threads of Fate and drops damage in dotaoss (existing thread persists in Dota 7029)"]
 fn weaver_threads_of_fate_existing_thread_persists_through_break() {
     let (mut s, [w, foe]) = arena_facing([
-        me().level(10).talent(TalentSlot(0)).held().no_auto_attack(),
+        me().level(10)
+            .talent(TalentSlot::of::<0>())
+            .held()
+            .no_auto_attack(),
         lina_at(400).passive(),
     ]);
     // Control (passes in both engines): established L10+L10L thread gives 98 avg damage.
@@ -321,7 +327,7 @@ fn weaver_threads_of_fate_talent_snapshots_on_establish() {
     s.observe(w).attack_damage.assert_eq(94);
 
     // Learning L10L mid-thread keeps 94 in live Dota 7029 for the rest of the thread (dotaoss jumps to 98).
-    s.hero(w).talent(TalentSlot(0));
+    s.hero(w).talent(TalentSlot::of::<0>());
     s.advance(0.2.s());
     s.observe(w).attack_damage.assert_eq(94);
     s.advance(1.5.s());
@@ -432,8 +438,8 @@ fn weaver_the_swarm_talents_armor_reduction_and_destroy_attacks() {
     let (mut s, [w, foe, hitter]) = arena_facing([
         me().level(20)
             .learn(Ab::THE_SWARM, 4)
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(4))
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>())
             .passive(),
         pudge_at(200).passive(),
         // Start hitter behind Weaver so no second Swarm beetle latches onto hitter.
@@ -694,9 +700,9 @@ fn weaver_shukuchi_speed_unslowable_cap_and_talents() {
 
     // Learn L10R (+50 Shukuchi MS), L15R (+90 dmg), and L25R (-3s CD), then cast Shukuchi.
     s.hero(w)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());
@@ -725,7 +731,7 @@ fn weaver_shukuchi_l10r_talent_snapshots_on_cast() {
 
     // Learning L10R mid-Shukuchi keeps 550 in live Dota 7029 for the rest of the 4s buff
     // (dotaoss jumps to 600).
-    s.hero(w).talent(TalentSlot(1));
+    s.hero(w).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.observe(w).move_speed.assert_eq(fixed!(550));
     s.advance(1.5.s());
@@ -977,8 +983,8 @@ fn weaver_geminate_attack_talents_bonus_damage_and_extra_attack() {
     let (mut s, [w, foe]) = arena_facing([
         me().level(25)
             .learn(Ab::GEMINATE_ATTACK, 4)
-            .talent(TalentSlot(5))
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<5>())
+            .talent(TalentSlot::of::<6>())
             .held()
             .no_auto_attack(),
         lina_at(300).item("item_heart").passive(),

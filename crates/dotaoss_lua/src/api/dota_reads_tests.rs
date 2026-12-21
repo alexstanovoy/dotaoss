@@ -196,7 +196,7 @@ fn attribute_bonus_is_an_ability_after_the_talents_that_levels_by_name() {
             .borrow()
             .orders
             .iter()
-            .any(|issued| issued.order == Order::LearnAttributeBonus),
+            .any(|issued| issued.unit_order() == Some(&Order::LearnAttributeBonus)),
         "leveling the Attribute Bonus by name issues its order"
     );
 }

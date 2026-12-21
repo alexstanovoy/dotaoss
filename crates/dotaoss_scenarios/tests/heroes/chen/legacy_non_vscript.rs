@@ -57,7 +57,12 @@ fn rank_four_persuasion_takes_the_same_centaur_like_the_b17_control() {
     let cv = s.unit_view(centaur);
     assert_eq!(
         (cv.owner, cv.max_hp, cv.hp, cv.mana),
-        (Some(SlotId(c.index() as u8)), 450, 450, mana0)
+        (
+            Some(SlotId::new(c.index() as u8).expect("slot")),
+            450,
+            450,
+            mana0
+        )
     );
     assert_eq!(s.player(c).xp, xp0);
     assert!(s.player(c).unreliable_gold().unwrap() > unrel0);

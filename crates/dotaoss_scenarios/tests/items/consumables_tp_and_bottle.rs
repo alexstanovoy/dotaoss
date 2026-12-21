@@ -80,14 +80,13 @@ fn mango_regen_scaling_inactive_slots_and_consumption() {
     s.hero(hero).item(ItemId::MANGO).backpack(ItemId::MANGO, 0);
     assert_eq!(s.view(hero).hp_regen, base_regen);
     let bp_slot = s.view(hero).slot_of(ItemId::MANGO).unwrap();
-    for slot in [bp_slot, ItemSlot(99)] {
-        s.hero(hero)
-            .try_order(Order::Use {
-                slot,
-                target: Target::None,
-            })
-            .expect_any_rejected();
-    }
+    s.hero(hero)
+        .try_order(Order::Use {
+            slot: bp_slot,
+            target: Target::None,
+        })
+        .expect_any_rejected();
+    assert_eq!(ItemSlot::new(99), None);
     s.advance(5.2.s());
     s.hero(hero).unbackpack(ItemId::MANGO, 0);
     assert!(s.view(hero).item_mute(ItemId::MANGO) > 4.s());
@@ -392,13 +391,13 @@ fn bottle_stored_rune_redaction_lock_second_rune_and_release() {
     s.hero(hero)
         .try_order(Order::Put {
             slot: bslot,
-            target: Target::Pos(rpos),
+            target: dotaoss_proto::PutTarget::Pos(rpos),
         })
         .expect_any_rejected();
     s.hero(hero)
         .try_order(Order::Swap {
             from: bslot,
-            to: ItemSlot(6),
+            to: ItemSlot::of::<6>(),
         })
         .expect_any_rejected();
 

@@ -35,7 +35,7 @@ fn open_match(
             .iter()
             .enumerate()
             .map(|(slot, &(team, hero))| Pick {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("slot"),
                 team,
                 hero,
             })
@@ -72,13 +72,13 @@ fn run_stock_match(
         .iter()
         .enumerate()
         .filter(|(_, (team, _))| *team == Team::Radiant)
-        .map(|(idx, _)| SlotId(idx as u8))
+        .map(|(idx, _)| SlotId::new(idx as u8).expect("slot"))
         .collect();
     let dire_slots: Vec<SlotId> = heroes
         .iter()
         .enumerate()
         .filter(|(_, (team, _))| *team == Team::Dire)
-        .map(|(idx, _)| SlotId(idx as u8))
+        .map(|(idx, _)| SlotId::new(idx as u8).expect("slot"))
         .collect();
     let mut radiant = StockBot::new(radiant_slots).expect("radiant StockBot");
     let mut dire = StockBot::new(dire_slots).expect("dire StockBot");
@@ -139,12 +139,12 @@ fn survives_recorded_corpus() {
         writer.record(&ReplayRecord::Msg(msg.clone()));
     }
 
-    let mut radiant_bot = StockBot::new(vec![SlotId(0)]).unwrap();
-    let mut dire_bot = StockBot::new(vec![SlotId(1)]).unwrap();
+    let mut radiant_bot = StockBot::new(vec![SlotId::of::<0>()]).unwrap();
+    let mut dire_bot = StockBot::new(vec![SlotId::of::<1>()]).unwrap();
     let mut radiant_rng = BotRng::new(77);
     let mut dire_rng = BotRng::new(88);
-    let mut radiant_out = Commands::for_seats(&[SlotId(0)]).unwrap();
-    let mut dire_out = Commands::for_seats(&[SlotId(1)]).unwrap();
+    let mut radiant_out = Commands::for_seats(&[SlotId::of::<0>()]).unwrap();
+    let mut dire_out = Commands::for_seats(&[SlotId::of::<1>()]).unwrap();
     let mut live_log = Vec::new();
     let mut lane_creeps_seen = 0usize;
 
@@ -224,9 +224,9 @@ fn survives_recorded_corpus() {
 
     let mut player = ReplayPlayer::from_reader(Cursor::new(replay_bytes));
     let mut replay_session: Option<BotSession> = None;
-    let mut replay_bot = StockBot::new(vec![SlotId(0)]).unwrap();
+    let mut replay_bot = StockBot::new(vec![SlotId::of::<0>()]).unwrap();
     let mut replay_rng = BotRng::new(77);
-    let mut replay_out = Commands::for_seats(&[SlotId(0)]).unwrap();
+    let mut replay_out = Commands::for_seats(&[SlotId::of::<0>()]).unwrap();
     let mut replay_log = Vec::new();
 
     let mut replay_ticks = 0usize;
@@ -241,7 +241,7 @@ fn survives_recorded_corpus() {
                 replay_session = Some(
                     BotSession::seat(
                         statics,
-                        SlotId(0),
+                        SlotId::of::<0>(),
                         Some(HeroId::SHADOW_FIEND),
                         SessionOptions::default(),
                     )
@@ -305,14 +305,14 @@ fn stock_bot_solo_mid_and_5v5_digests_are_pinned() {
     // (hashing every IssuedOrder's unit, queue, and order plus final world hash).
     assert_eq!(
         (solo.digest, solo.world_hash),
-        (0x8854_dd1a_c917_c050, 0xc3aa_1c43_a0e8_5b8f),
+        (0xfda7_e322_918d_71eb, 0xc3aa_1c43_a0e8_5b8f),
         "solo digest=0x{:016x} world_hash=0x{:016x}",
         solo.digest,
         solo.world_hash
     );
     assert_eq!(
         (five.digest, five.world_hash),
-        (0x4fd6_b74e_6136_39d3, 0x3048_f69f_7307_f2e2),
+        (0x274b_bdbe_9a7d_5f14, 0x3048_f69f_7307_f2e2),
         "5v5 digest=0x{:016x} world_hash=0x{:016x}",
         five.digest,
         five.world_hash

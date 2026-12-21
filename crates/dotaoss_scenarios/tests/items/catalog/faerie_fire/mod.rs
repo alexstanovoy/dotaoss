@@ -161,11 +161,13 @@ fn faerie_fire_backpack_drop_and_ally_mute() {
     s.observe(lina).attack_damage.assert_eq(55);
 
     // Backpack removes +2 dmg; wait > 5s then return for 6s mute.
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(lina).attack_damage.assert_eq(53);
 
-    s.hero(lina).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(2.s());
     s.observe(lina).attack_damage.assert_eq(53);
     s.advance(4.5.s());

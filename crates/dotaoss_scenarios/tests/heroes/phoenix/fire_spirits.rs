@@ -85,7 +85,7 @@ fn fire_spirits_ranks_1_to_4_hp_cost_charges_burn_timeline_refresh_as_slow_l15r_
 
     // L15R (+20 DPS -> 100 DPS = 400 raw -> ~287 on L15 Sven): timeline + refresh without stacking.
     s.hero(phoenix)
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true);
     s.hero(phoenix)
         .cast(Ab::FIRE_SPIRITS)

@@ -4,7 +4,7 @@
 
 use dotaoss_core::{ModFlags, ModifierKind, StatDelta, rules};
 use dotaoss_proto::{
-    AbilityId, Angle, Cheat, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, Order, SlotId,
+    AbilityId, Angle, Cheat, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, SlotId,
     Target, Team, Vec2,
 };
 
@@ -457,7 +457,7 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
         book.slots
             .retain(|s| s.id != dotaoss_core::NeutralAbility::SpellBlock.id());
     }
-    give_item(&mut f.world, f.foe, SlotId(1), ItemId::LOTUS_ORB);
+    give_item(&mut f.world, f.foe, SlotId::of::<1>(), ItemId::LOTUS_ORB);
     f.use_item(1, 0, Target::Unit(wire_id(f.foe)));
     f.step(1);
     assert!(f.world.has_echo_shell(f.foe));
@@ -722,7 +722,7 @@ fn assert_ground_zone_fifo_and_reset(f: &mut HeroTestFixture) {
     );
 
     f.world.cheats = true;
-    f.order(0, Order::cheat(Cheat::ResetHero));
+    f.cheat(0, Cheat::ResetHero);
     assert!(
         f.world.owned_effects.records.ground_zones.is_empty(),
         "ResetHero must clean up all GroundZones owned by the hero"
@@ -840,7 +840,7 @@ fn assert_ground_wave_cap_and_reset(f: &mut HeroTestFixture) {
     assert_eq!(f.world.ground_wave.iter().count(), MAX_GROUND_WAVES);
 
     f.world.cheats = true;
-    f.order(0, Order::cheat(Cheat::ResetHero));
+    f.cheat(0, Cheat::ResetHero);
     assert!(
         f.world.ground_wave.is_empty(),
         "ResetHero must clean up all active GroundWaves owned by the hero"
@@ -950,7 +950,7 @@ fn spawn_chain_cast_bounce_ordering_damage_decay_and_source_death_lifecycle() {
 
     // 4. `ChainLife::Outlives` continues bouncing even after source dies.
     f.world.cheats = true;
-    f.order(0, Order::cheat(Cheat::Respawn));
+    f.cheat(0, Cheat::Respawn);
     assert!(f.world.alive(f.hero));
     assert!(f.world.spawn_chain_cast(
         f.hero,
@@ -1089,7 +1089,7 @@ fn spawn_timed_summon_owner_cap_fifo_eviction_hit_count_health_timed_life_and_re
     );
     assert!(f.world.alive(s4));
     f.world.cheats = true;
-    f.order(0, Order::cheat(Cheat::ResetHero));
+    f.cheat(0, Cheat::ResetHero);
     assert!(
         !f.world.alive(s4) && f.world.timed_summons.is_empty(),
         "ResetHero must despawn all active timed summons of the reset hero"
@@ -1313,7 +1313,7 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
     let near = Vec2::from_ints(4000, 4000);
     let far = Vec2::from_ints(13000, 13000);
     let observer = super::support::hero_at(&mut world, near);
-    let foe = world.spawn_hero(Team::Dire, far, SlotId(1), HeroId::PUDGE);
+    let foe = world.spawn_hero(Team::Dire, far, SlotId::of::<1>(), HeroId::PUDGE);
     world.settle();
     assert!(world.can_see_point(Team::Radiant, near));
     assert!(!world.can_see_point(Team::Radiant, far));
@@ -1397,11 +1397,15 @@ fn ground_zone_views_bound_only_the_authorized_zones() {
 #[test]
 fn enchantress_enchant_rejects_ancient_creeps_and_refreshes_vision_on_capture() {
     use dotaoss_core::NeutralKind;
-    use dotaoss_proto::AbilitySlot;
 
     let mut world = crate::game::World::new();
     let origin = Vec2::from_ints(5000, 5000);
-    let hero = world.spawn_hero(Team::Radiant, origin, SlotId(0), HeroId::ENCHANTRESS);
+    let hero = world.spawn_hero(
+        Team::Radiant,
+        origin,
+        SlotId::of::<0>(),
+        HeroId::ENCHANTRESS,
+    );
     if let Some(book) = world.abilities.get_mut(hero) {
         book.slots[1].level = 4;
     }
@@ -1419,7 +1423,11 @@ fn enchantress_enchant_rejects_ancient_creeps_and_refreshes_vision_on_capture() 
     world.settle();
 
     assert!(
-        !world.begin_ability(hero, AbilitySlot(1), Target::Unit(wire_id(dragon))),
+        !world.begin_ability(
+            hero,
+            crate::game::BookSlot::new(1),
+            Target::Unit(wire_id(dragon)),
+        ),
         "Enchant must refuse Ancient neutral creeps"
     );
     assert_eq!(world.team.get(dragon), Some(&Team::Neutral));
@@ -1427,7 +1435,11 @@ fn enchantress_enchant_rejects_ancient_creeps_and_refreshes_vision_on_capture() 
     let beyond_hero_vision = kobold_pos + Vec2::from_ints(650, 0);
     assert!(!world.can_see_point(Team::Radiant, beyond_hero_vision));
     assert!(
-        world.begin_ability(hero, AbilitySlot(1), Target::Unit(wire_id(kobold))),
+        world.begin_ability(
+            hero,
+            crate::game::BookSlot::new(1),
+            Target::Unit(wire_id(kobold)),
+        ),
         "Enchant must capture eligible non-ancient neutral creep"
     );
     assert_eq!(world.team.get(kobold), Some(&Team::Radiant));
@@ -1512,7 +1524,7 @@ fn flaming_lasso_primal_roar_and_nether_strike_emit_non_piercing_magical_hits() 
         );
         fx.world.refresh_stats();
         // `begin_ability` takes a book place, which is not the bar button of a hero whose bar hides an upgrade's ability.
-        let slot = dotaoss_proto::AbilitySlot(
+        let slot = crate::game::BookSlot::new(
             fx.world
                 .abilities
                 .get(fx.hero)

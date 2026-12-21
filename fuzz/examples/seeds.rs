@@ -5,19 +5,18 @@
 use std::path::Path;
 
 use dotaoss_proto::{
-    AbilitySlot, Audience, Body, CameraTarget, Cheat, ClientMsg, Codec, DraftAction, EntityId,
-    EventKind, Fixed, FullRecord, HeroId, ItemId, ItemSlot, Line, LobbySlot, MatchAction,
-    MatchInfo, MatchReport, MatchStats, Order, Pick, PickPhase, PlayerId, RejectReason,
-    ReplayRecord, Role, RulePreset, SeatIdentity, SeatKey, ServerMsg, ShopEntry, SideRecord,
-    SkippedTick, SlotId, SlotOrder, Target, Team, Tick, TickMode, Ticks, Vec2, WorldView,
-    encode_frame_to_vec, encode_match_report,
+    AbilitySlot, AttackTarget, Audience, Body, CameraTarget, Cheat, ClientMsg, Codec, DraftAction,
+    EntityId, EventKind, Fixed, FullRecord, HeroId, ItemId, ItemSlot, Line, LobbySlot, MapPos,
+    MatchAction, MatchInfo, MatchReport, MatchStats, NavTarget, Order, Pick, PickPhase, PlayerId,
+    QueueMode, RecordedOrder, RejectReason, ReplayRecord, Role, RulePreset, SeatIdentity, SeatKey,
+    SeatOrder, ServerMsg, ShopEntry, SideRecord, SkippedTick, SlotId, SlotOrder, Target, Team,
+    Tick, TickMode, Ticks, Vec2, WorldView, encode_frame_to_vec, encode_match_report,
 };
 
 const MAX_COMMITTED_SEED_BYTES: usize = 4 * 1024;
 
-/// One piece: the connection, then the message's payload.
-fn piece(conn: u8, msg: &ClientMsg) -> Vec<u8> {
-    let body = &encode_frame_to_vec(msg).expect("encodes")[4..];
+/// One piece from raw already-encoded payload bytes.
+fn piece_raw(conn: u8, body: &[u8]) -> Vec<u8> {
     let mut out = u16::try_from(body.len() + 1)
         .expect("small")
         .to_le_bytes()
@@ -25,6 +24,12 @@ fn piece(conn: u8, msg: &ClientMsg) -> Vec<u8> {
     out.push(conn);
     out.extend_from_slice(body);
     out
+}
+
+/// One piece: the connection, then the message's payload.
+fn piece(conn: u8, msg: &ClientMsg) -> Vec<u8> {
+    let body = &encode_frame_to_vec(msg).expect("encodes")[4..];
+    piece_raw(conn, body)
 }
 
 fn u16_frame(payload: &[u8]) -> Vec<u8> {
@@ -69,6 +74,15 @@ fn order(seq: u32, order: Order) -> ClientMsg {
     }
 }
 
+fn cheat_msg(seq: u32, cheat: Cheat) -> ClientMsg {
+    ClientMsg::Cheat {
+        seq,
+        unit: None,
+        cheat: Box::new(cheat),
+        seen: Some(Tick::new(seq)),
+    }
+}
+
 fn compact_match_info() -> MatchInfo {
     let rules = dotaoss_core::rules_for(dotaoss_core::DEMO_ID, RulePreset::HeroDemo);
     MatchInfo {
@@ -82,12 +96,12 @@ fn compact_match_info() -> MatchInfo {
         mode: TickMode::Lockstep,
         picks: vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::SHADOW_FIEND,
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: HeroId::PUDGE,
             },
@@ -101,7 +115,7 @@ fn compact_match_info() -> MatchInfo {
         }],
         fountains: [Vec2::from_ints(500, 500), Vec2::from_ints(3500, 3500)],
         cheats: true,
-        catalogue: dotaoss_core::Catalogue::FULL.items() as u16,
+        catalogue: dotaoss_core::Catalogue::FULL.items(),
         secret_shops: Vec::new(),
         neutral_items: true,
         rules,
@@ -112,7 +126,7 @@ fn compact_lobby_state() -> ServerMsg {
     ServerMsg::LobbyState {
         slots: vec![
             LobbySlot {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 name: "Alice".into(),
                 role: Some(Role::Player),
@@ -120,7 +134,7 @@ fn compact_lobby_state() -> ServerMsg {
                 ready: true,
             },
             LobbySlot {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 name: "BotOne".into(),
                 role: Some(Role::Bot),
@@ -170,7 +184,7 @@ fn proto_decode_seeds() {
                 seq: 1,
                 unit: None,
                 order: Order::Cast {
-                    slot: AbilitySlot(0),
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::Pos(Vec2::from_ints(7000, 7000)),
                 },
                 seen: Some(Tick::new(10)),
@@ -188,7 +202,7 @@ fn proto_decode_seeds() {
             "seed-server-welcome",
             payload_of(&ServerMsg::Welcome {
                 player_id: PlayerId(1),
-                slot: Some(SlotId(0)),
+                slot: Some(SlotId::of::<0>()),
                 tick_rate: 30,
                 mode: TickMode::Lockstep,
                 rejoin: SeatKey([3; 32]),
@@ -203,7 +217,9 @@ fn proto_decode_seeds() {
                     tick: Tick::new(2),
                     skipped_ticks: vec![SkippedTick {
                         tick: Tick::new(1),
-                        events: vec![EventKind::BoughtBack { slot: SlotId(0) }],
+                        events: vec![EventKind::BoughtBack {
+                            slot: SlotId::of::<0>(),
+                        }],
                     }],
                     ..WorldView::default()
                 },
@@ -217,17 +233,15 @@ fn proto_decode_seeds() {
             payload_of(&ReplayRecord::Orders {
                 tick: Tick::new(5),
                 orders: vec![SlotOrder {
-                    slot: SlotId(0),
-                    unit: None,
-                    order: Order::Glyph,
-                    queue: dotaoss_proto::QueueMode::Now,
+                    slot: SlotId::of::<0>(),
+                    order: RecordedOrder::Seat(SeatOrder::Glyph),
                 }],
             }),
         ),
         (
             "seed-seat-identity",
             payload_of(&SeatIdentity {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 name: "engine".into(),
                 bot: true,
                 version: Some("v1.0".into()),
@@ -254,7 +268,7 @@ fn proto_decode_seeds() {
 fn client_stream_seeds() {
     let lobby = compact_lobby_state();
     let ident = ServerMsg::SeatIdentity(SeatIdentity {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         name: "Alice".into(),
         bot: false,
         version: None,
@@ -277,7 +291,9 @@ fn client_stream_seeds() {
                 tick: Tick::new(1),
                 ..WorldView::default()
             },
-            events: vec![EventKind::BoughtBack { slot: SlotId(0) }],
+            events: vec![EventKind::BoughtBack {
+                slot: SlotId::of::<0>(),
+            }],
         })),
         over.clone(),
     ];
@@ -325,12 +341,14 @@ fn client_replay_seeds() {
         ReplayRecord::Orders {
             tick: Tick::new(1),
             orders: vec![SlotOrder {
-                slot: SlotId(0),
-                unit: None,
-                order: Order::Move {
-                    target: Target::Pos(Vec2::from_ints(1500, 1500)),
+                slot: SlotId::of::<0>(),
+                order: RecordedOrder::Unit {
+                    unit: None,
+                    order: Order::Move {
+                        target: NavTarget::Pos(Vec2::from_ints(1500, 1500)),
+                    },
+                    queue: QueueMode::Now,
                 },
-                queue: dotaoss_proto::QueueMode::Now,
             }],
         },
         ReplayRecord::Msg(ServerMsg::MatchOver {
@@ -364,11 +382,9 @@ fn client_replay_seeds() {
 }
 
 fn server_session_seeds() {
-    let at = |x: i32, y: i32| {
-        Target::Pos(Vec2 {
-            x: Fixed { raw: x << 16 },
-            y: Fixed { raw: y << 16 },
-        })
+    let pos = |x: i32, y: i32| Vec2 {
+        x: Fixed { raw: x << 16 },
+        y: Fixed { raw: y << 16 },
     };
     let script = [
         (0, ClientMsg::hello(Role::Player, "one", None)),
@@ -398,7 +414,7 @@ fn server_session_seeds() {
             order(
                 1,
                 Order::Move {
-                    target: at(8000, 8000),
+                    target: NavTarget::Pos(pos(8000, 8000)),
                 },
             ),
         ),
@@ -407,20 +423,20 @@ fn server_session_seeds() {
             order(
                 1,
                 Order::Attack {
-                    target: at(100, 100),
+                    target: AttackTarget::Pos(pos(100, 100)),
                 },
             ),
         ),
         // The neutral slot: start past pregame so Tier 1 unlocks, grant Madstone, craft,
-        // use the equipped neutral artifact, and send an invalid slot byte past the bag.
-        (0, order(2, Order::cheat(Cheat::StartGame))),
+        // and use the equipped neutral artifact.
+        (0, cheat_msg(2, Cheat::StartGame)),
         (
             0,
-            order(
+            cheat_msg(
                 3,
-                Order::cheat(Cheat::Madstone {
+                Cheat::Madstone {
                     amount: dotaoss_proto::CheatMadstone::of::<6>(),
-                }),
+                },
             ),
         ),
         (
@@ -443,32 +459,48 @@ fn server_session_seeds() {
                 },
             ),
         ),
-        (
-            0,
-            order(
-                6,
-                Order::Use {
-                    slot: ItemSlot(200),
-                    target: Target::None,
-                },
-            ),
-        ),
         (0, ClientMsg::Ack { tick: Tick::new(3) }),
         (
             1,
             order(
                 2,
                 Order::Attack {
-                    target: Target::Unit(EntityId::new(1, 1)),
+                    target: AttackTarget::Unit(EntityId::new(1, 1)),
                 },
             ),
         ),
         (0, ClientMsg::Pong),
     ];
-    let input: Vec<u8> = script
+    let mut input: Vec<u8> = script
         .iter()
         .flat_map(|(conn, msg)| piece(*conn, msg))
         .collect();
+    // Append a raw out-of-domain ItemSlot(200) wire frame (matching full ClientMsg::Order layout
+    // including the trailing QueueMode field) so the fuzzer exercises decode failure.
+    let bad_slot_body = payload_of(&(
+        3u8,
+        6u32,
+        None::<EntityId>,
+        (3u8, 200u8, Target::None),
+        Some(Tick::new(6)),
+        QueueMode::Now,
+    ));
+    let valid_slot_body = payload_of(&ClientMsg::Order {
+        seq: 6,
+        unit: None,
+        order: Order::Use {
+            slot: ItemSlot::of::<0>(),
+            target: Target::None,
+        },
+        seen: Some(Tick::new(6)),
+        queue: QueueMode::Now,
+    });
+    assert_eq!(
+        bad_slot_body.len(),
+        valid_slot_body.len(),
+        "raw bad-slot ClientMsg::Order seed must match full frame length including QueueMode"
+    );
+    input.extend_from_slice(&piece_raw(0, &bad_slot_body));
     write_seed("server_session", "seed-match", &input);
     write_seed(
         "server_session",
@@ -509,6 +541,9 @@ fn server_session_seeds() {
                 distance: Fixed::from_int(1134),
             }),
         ),
+        (0, ClientMsg::Match(MatchAction::DebugPause)),
+        (1, ClientMsg::Match(MatchAction::DebugPause)),
+        (1, ClientMsg::Match(MatchAction::Unpause)),
         (0, ClientMsg::Match(MatchAction::Pause)),
         (0, ClientMsg::Match(MatchAction::Unpause)),
         (0, ClientMsg::Match(MatchAction::Leave)),
@@ -524,11 +559,21 @@ fn server_session_seeds() {
 /// artifact, and exercise `Order::Use` on `ItemSlot::NEUTRAL` and an invalid slot byte — both
 /// with `neutral_items` enabled (`0x12`) and disabled (`0x02`) — plus combat/shop/delay orders.
 fn neutral_order_seeds() {
-    let slot_order = |order| SlotOrder {
-        slot: SlotId(0),
-        unit: None,
-        order,
-        queue: dotaoss_proto::QueueMode::Now,
+    let unit_order = |order| SlotOrder {
+        slot: SlotId::of::<0>(),
+        order: RecordedOrder::Unit {
+            unit: None,
+            order,
+            queue: QueueMode::Now,
+        },
+    };
+    let seat_order = |order| SlotOrder {
+        slot: SlotId::of::<0>(),
+        order: RecordedOrder::Seat(order),
+    };
+    let cheat_order = |cheat| SlotOrder {
+        slot: SlotId::of::<0>(),
+        order: RecordedOrder::cheat(None, cheat),
     };
     let frame = |tick, orders: Vec<SlotOrder>| {
         let body = &encode_frame_to_vec(&ReplayRecord::Orders {
@@ -547,15 +592,15 @@ fn neutral_order_seeds() {
         frame(
             1,
             vec![
-                slot_order(Order::cheat(Cheat::StartGame)),
-                slot_order(Order::cheat(Cheat::Madstone {
+                cheat_order(Cheat::StartGame),
+                cheat_order(Cheat::Madstone {
                     amount: dotaoss_proto::CheatMadstone::of::<6>(),
-                })),
+                }),
             ],
         ),
         frame(
             2,
-            vec![slot_order(Order::CraftNeutral {
+            vec![unit_order(Order::CraftNeutral {
                 artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
                 enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
             })],
@@ -563,16 +608,16 @@ fn neutral_order_seeds() {
         frame(
             3,
             vec![
-                slot_order(Order::Use {
+                unit_order(Order::Use {
                     slot: ItemSlot::NEUTRAL,
                     target: Target::None,
                 }),
-                slot_order(Order::Use {
+                unit_order(Order::Use {
                     slot: ItemSlot::NEUTRAL,
                     target: Target::Unit(EntityId::new(0, 1)),
                 }),
-                slot_order(Order::Use {
-                    slot: ItemSlot(200),
+                unit_order(Order::Use {
+                    slot: ItemSlot::of::<16>(),
                     target: Target::None,
                 }),
             ],
@@ -590,27 +635,27 @@ fn neutral_order_seeds() {
         frame(
             1,
             vec![
-                slot_order(Order::Learn {
-                    slot: AbilitySlot(0),
+                unit_order(Order::Learn {
+                    slot: AbilitySlot::of::<0>(),
                 }),
-                slot_order(Order::Buy {
+                unit_order(Order::Buy {
                     item: ItemId::BOOTS,
                 }),
-                slot_order(Order::Move {
-                    target: Target::Pos(Vec2::from_ints(7000, 7000)),
+                unit_order(Order::Move {
+                    target: NavTarget::Pos(Vec2::from_ints(7000, 7000)),
                 }),
             ],
         ),
         frame(
             3,
             vec![
-                slot_order(Order::Cast {
-                    slot: AbilitySlot(0),
+                unit_order(Order::Cast {
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::None,
                 }),
-                slot_order(Order::Glyph),
-                slot_order(Order::Scan {
-                    at: Vec2::from_ints(8000, 8000),
+                seat_order(SeatOrder::Glyph),
+                seat_order(SeatOrder::Scan {
+                    at: MapPos::clamped(Vec2::from_ints(8000, 8000)),
                 }),
             ],
         ),
@@ -625,30 +670,24 @@ fn neutral_order_seeds() {
         frame(
             1,
             vec![
-                slot_order(Order::Cheat {
-                    cheat: Box::new(Cheat::StartGame),
+                cheat_order(Cheat::StartGame),
+                cheat_order(Cheat::Gold {
+                    amount: dotaoss_proto::CheatGold::of::<2000>(),
                 }),
-                slot_order(Order::Cheat {
-                    cheat: Box::new(Cheat::Gold {
-                        amount: dotaoss_proto::CheatGold::of::<2000>(),
-                    }),
-                }),
-                slot_order(Order::Cheat {
-                    cheat: Box::new(Cheat::Levels { count: 5 }),
-                }),
+                cheat_order(Cheat::Levels { count: 5 }),
             ],
         ),
         frame(
             4,
             vec![
-                slot_order(Order::Buy {
+                unit_order(Order::Buy {
                     item: ItemId::BOOTS,
                 }),
-                slot_order(Order::Swap {
-                    from: ItemSlot(0),
-                    to: ItemSlot(1),
+                unit_order(Order::Swap {
+                    from: ItemSlot::of::<0>(),
+                    to: ItemSlot::of::<1>(),
                 }),
-                slot_order(Order::Buyback),
+                seat_order(SeatOrder::Buyback),
             ],
         ),
     ]
@@ -743,7 +782,7 @@ fn profile_seeds() {
             info: Box::new(compact_match_info()),
         }),
         ReplayRecord::Msg(ServerMsg::SeatIdentity(SeatIdentity {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             name: "Alice".into(),
             bot: false,
             version: None,
@@ -787,12 +826,12 @@ fn session_ingest_seeds() {
         stream: 1,
         picks: vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::SHADOW_FIEND,
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: HeroId::PUDGE,
             },
@@ -817,7 +856,7 @@ fn session_ingest_seeds() {
         ServerMsg::LobbyState {
             slots: vec![
                 LobbySlot {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     team: Team::Radiant,
                     name: "Alice".into(),
                     role: Some(Role::Player),
@@ -825,7 +864,7 @@ fn session_ingest_seeds() {
                     ready: true,
                 },
                 LobbySlot {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     team: Team::Dire,
                     name: "BotOne".into(),
                     role: Some(Role::Bot),
@@ -838,7 +877,7 @@ fn session_ingest_seeds() {
             heroes: Vec::new(),
         },
         ServerMsg::SeatIdentity(SeatIdentity {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             name: "Alice".into(),
             bot: false,
             version: Some("v1".into()),

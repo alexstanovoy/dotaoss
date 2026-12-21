@@ -66,7 +66,8 @@ fn wind_lace_move_speed_non_stacking_upgrade_stacking_backpack_and_drop() {
     s.hero(lion).backpack("item_wind_lace", 0);
     s.advance(5.5.s());
     s.observe(lion).move_speed.assert_eq(fx(380));
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(5));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<5>());
     s.advance(3.s());
     s.observe(lion).move_speed.assert_eq(fx(380));
     s.advance(3.2.s());

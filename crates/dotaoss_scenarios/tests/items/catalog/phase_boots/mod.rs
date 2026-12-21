@@ -222,7 +222,8 @@ fn phase_boots_ignore_channel_mid_tp_controls_stacking_backpack_and_manta_illusi
     s.hero(es).backpack("item_phase_boots", 0);
     s.observe(es).armor.assert_eq(Fixed::from_ratio(37, 3));
     s.advance(5500.ms());
-    s.hero(es).move_item(ItemSlot(6), ItemSlot(1));
+    s.hero(es)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<1>());
     s.advance(6.5.s());
     s.observe(es).armor.assert_eq(Fixed::from_ratio(49, 3));
 

@@ -62,9 +62,9 @@ fn reality_rift_rank_sweep_mana_cd_pull_distance_armor_reduction_and_duration() 
 
 #[test]
 fn reality_rift_l10l_pull_distance_illusion_radius_and_l20l_bkb_pierce() {
-    // 1. L10L TalentSlot(0) (+225 pull distance -> 675 at R4): pulls Pudge from east(700) to near east(25)!
+    // 1. L10L TalentSlot::of::<0>() (+225 pull distance -> 675 at R4): pulls Pudge from east(700) to near east(25)!
     let (mut s, [ck, pudge]) = ck_passive_vs_pudge(10, &[(Ab::REALITY_RIFT, 4)], 700);
-    s.hero(ck).talent(TalentSlot(0));
+    s.hero(ck).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.hero(ck).cast_on(Ab::REALITY_RIFT, pudge).until_cast();
     s.observe(pudge).pos.assert_within(
@@ -87,7 +87,7 @@ fn reality_rift_l10l_pull_distance_illusion_radius_and_l20l_bkb_pierce() {
         Interval::data("Reality Rift pulls illusion adjacent", fx(0)..=fx(175)),
     );
 
-    // 3. L20L TalentSlot(4) (`pierces_immunity = 1`): pulls BKB'd Sven 450u west and reduces armor by -7!
+    // 3. L20L TalentSlot::of::<4>() (`pierces_immunity = 1`): pulls BKB'd Sven 450u west and reduces armor by -7!
     let (mut s3, [ck3, sven3]) = TestServer::arena([
         Seat::rad(HeroId::CHAOS_KNIGHT)
             .level(20)
@@ -96,7 +96,7 @@ fn reality_rift_l10l_pull_distance_illusion_radius_and_l20l_bkb_pierce() {
     ])
     .passive()
     .build();
-    s3.hero(ck3).talent(TalentSlot(4));
+    s3.hero(ck3).talent(TalentSlot::of::<4>());
     s3.hero(sven3).item("item_black_king_bar");
     s3.hero(sven3).use_item("item_black_king_bar").until_cast();
     s3.advance(100.ms());

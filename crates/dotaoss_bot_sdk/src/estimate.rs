@@ -251,7 +251,7 @@ fn item_damage(
             if available
                 && (!fully_castable(dotaoss_core::admission::item_readiness(
                     actor,
-                    dotaoss_proto::ItemSlot(slot as u8),
+                    dotaoss_proto::ItemSlot::new(slot as u8)?,
                     item,
                 )) || !budget_readiness(actor, mana, item.mana_cost).is_legal())
             {

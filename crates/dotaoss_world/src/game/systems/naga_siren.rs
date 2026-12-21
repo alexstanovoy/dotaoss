@@ -276,7 +276,7 @@ impl World {
         self.order_cast(
             caster,
             crate::game::PendingCast::Ability {
-                slot: dotaoss_proto::AbilitySlot(index as u8),
+                slot: crate::game::BookSlot::new(index as u8),
                 target: Target::None,
             },
         );

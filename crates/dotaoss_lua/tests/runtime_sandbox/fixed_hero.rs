@@ -20,7 +20,7 @@ fn a_fixed_hero_runs_its_pack_without_executing_the_draft_or_foreign_hero() {
         .expect("foreign");
     modules.insert("bot_nevermore", b"function Think() local b=GetBot() assert(b:GetUnitName()=='npc_dota_hero_nevermore') b:Action_MoveToLocation(Vector(0,0,0)) end").expect("configured");
     let seat = BotSeat {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         hero: HeroId::SHADOW_FIEND,
     };
     let mut config = NativeConfig::new(Team::Radiant, vec![seat], support::DEFAULT_KEYS);

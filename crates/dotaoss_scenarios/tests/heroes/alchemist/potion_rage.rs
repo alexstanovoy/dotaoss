@@ -131,7 +131,7 @@ fn berserk_potion_does_not_dispel_stun_on_ally() {
 #[test]
 fn chemical_rage_ranks_1_to_3_mana_cd_ms_regen_and_l25_talents() {
     // Chemical Rage: CD 60s, mana 50/75/100 (L30 Alch INT 77 -> max_mana 999), duration 30s,
-    // transform 0.35s, MS +20/30/40 (+50 L25R TalentSlot(7)), HP regen +50/85/120 (+50 L25L TalentSlot(6)).
+    // transform 0.35s, MS +20/30/40 (+50 L25R TalentSlot::of::<7>()), HP regen +50/85/120 (+50 L25L TalentSlot::of::<6>()).
     // Base L30 Alchemist: STR 101 -> base regen = 0.25 + 10.1 = 10.35/s, MS 290.
     let (mut s, [alch, _]) = alch_vs_sven(30, &[(Ab::CHEMICAL_RAGE, 1)], 600);
     s.advance(100.ms());
@@ -170,11 +170,11 @@ fn chemical_rage_ranks_1_to_3_mana_cd_ms_regen_and_l25_talents() {
 
     // L30 allows learning both L25L (+50 regen -> 170) & L25R (+50 MS -> 380).
     s.hero(alch)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.set_hp(alch, 200);
     s.hero(alch).cast(Ab::CHEMICAL_RAGE).until_cast();
@@ -200,10 +200,10 @@ fn chemical_rage_l25r_snapshots_movespeed_at_cast() {
         .until_effect(alch, Ef::CHEMICAL_RAGE);
     s.observe(alch).move_speed.assert_eq(fx(330));
     s.hero(alch)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>());
     s.advance(100.ms());
     s.observe(alch).move_speed.assert_eq(fx(330));
 
@@ -349,7 +349,7 @@ fn chemical_rage_bat_and_l20r_talent_recast_increase_attack_throughput() {
     // L20 Alchemist vs high-HP Sven over 4.0s attacking:
     //   - Normal BAT 1.7s -> ~3-4 hits (~310..395 dmg)
     //   - R3 Chemical Rage BAT 1.0s -> ~5-6 hits (~470..560 dmg)
-    //   - R3 + L20R TalentSlot(5) (-0.1s BAT -> 0.9s) RECAST -> ~6-7 hits (~550..660 dmg).
+    //   - R3 + L20R TalentSlot::of::<5>() (-0.1s BAT -> 0.9s) RECAST -> ~6-7 hits (~550..660 dmg).
     let (mut s, [alch, foe]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
             .level(20)
@@ -385,9 +385,9 @@ fn chemical_rage_bat_and_l20r_talent_recast_increase_attack_throughput() {
 
     // Learn L20R (-0.1s BAT -> 0.9s) and recast Chemical Rage so talent applies cleanly.
     s.hero(alch)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(alch).cast(Ab::CHEMICAL_RAGE).until_cast();
     s.advance(450.ms());

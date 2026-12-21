@@ -14,7 +14,7 @@ fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     let state = Shared::new(State::new(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
     ));
@@ -622,7 +622,7 @@ mod pins {
                 .iter_mut()
                 .find(|known| known.unit.id.index() == 70_002)
                 .unwrap();
-            enemy.unit.owner = Some(SlotId(1));
+            enemy.unit.owner = Some(SlotId::of::<1>());
             enemy.unit.hero = Some(HeroId::SHADOW_FIEND);
             enemy.unit.items = vec![Some(treads_item(Some(dotaoss_proto::Attribute::Agility)))];
             let enemy_id = enemy.unit.id;
@@ -908,7 +908,7 @@ fn solo_mid_side_lane_front_does_not_pay_mid_lane_fuel() {
         let state = Shared::new(State::new(
             Team::Radiant,
             &[BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
         ));

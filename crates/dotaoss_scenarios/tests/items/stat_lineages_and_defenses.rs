@@ -436,12 +436,21 @@ fn infused_raindrops_threshold_sequential_block_physical_and_illusion() {
     let mp_reg0 = s.view(hero).mana_regen;
     s.hero(hero).items(&[ItemId::INFUSED_RAINDROP; 2]);
     assert!((s.view(hero).mana_regen - mp_reg0).to_f32() > 1.1);
-    assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().charges, Some(6));
-    assert_eq!(s.view(hero).item_in(ItemSlot(1)).unwrap().charges, Some(6));
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges,
+        Some(6)
+    );
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<1>()).unwrap().charges,
+        Some(6)
+    );
 
     // Below 75 threshold does not proc Raindrops.
     s.hero(foe).damage_on(hero, 74, DamageKind::Magical);
-    assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().charges, Some(6));
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges,
+        Some(6)
+    );
 
     // Dragon Slave procs slot 0 only (slot 1 untouched), next blow procs slot 1, third is unblocked.
     let dmg_blocked = s
@@ -450,23 +459,31 @@ fn infused_raindrops_threshold_sequential_block_physical_and_illusion() {
                 .cast_on(AbilityId::DRAGON_SLAVE, hero)
                 .until_cast();
             s.wait_until(2.s(), "first Raindrops procs", |srv| {
-                srv.view(hero).item_in(ItemSlot(0)).unwrap().charges == Some(5)
+                srv.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges == Some(5)
             });
         })
         .damaged(hero)
         .by_ability(AbilityId::DRAGON_SLAVE)
         .total();
     assert!(
-        s.ticks_to_dur(s.view(hero).item_in(ItemSlot(0)).unwrap().cooldown_left) > Duration::ZERO
+        s.ticks_to_dur(
+            s.view(hero)
+                .item_in(ItemSlot::of::<0>())
+                .unwrap()
+                .cooldown_left
+        ) > Duration::ZERO
     );
-    assert_eq!(s.view(hero).item_in(ItemSlot(1)).unwrap().charges, Some(6));
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<1>()).unwrap().charges,
+        Some(6)
+    );
 
     s.hero(foe)
         .refresh_hero(true, true)
         .cast_on(AbilityId::DRAGON_SLAVE, hero)
         .until_cast();
     s.wait_until(2.s(), "second Raindrops procs", |srv| {
-        srv.view(hero).item_in(ItemSlot(1)).unwrap().charges == Some(5)
+        srv.view(hero).item_in(ItemSlot::of::<1>()).unwrap().charges == Some(5)
     });
 
     s.hero(foe).refresh_hero(true, true);
@@ -481,9 +498,12 @@ fn infused_raindrops_threshold_sequential_block_physical_and_illusion() {
 
     // Physical attack does not consume Raindrops; illusion takes unblocked magic damage.
     s.hero(hero).refresh().item(ItemId::MANTA);
-    let chg0 = s.view(hero).item_in(ItemSlot(0)).unwrap().charges;
+    let chg0 = s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges;
     s.hero(foe).attack(hero).until_hit();
-    assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().charges, chg0);
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges,
+        chg0
+    );
 
     let ill = s.spawn_manta_illusions(hero)[0];
     s.measure(hero, |s| {
@@ -772,7 +792,7 @@ fn soul_ring_overflow_mana_survives_max_mana_drop() {
     assert_eq!(s.view(axe).mana, max_m0 + 170);
     s.hero(axe).order(Order::Swap {
         from: eb_slot,
-        to: ItemSlot(6),
+        to: ItemSlot::of::<6>(),
     });
     s.advance(67.ms());
     assert_eq!(s.view(axe).max_mana, max_m0 - 250);

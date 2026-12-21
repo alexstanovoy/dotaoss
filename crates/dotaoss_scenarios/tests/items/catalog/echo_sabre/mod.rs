@@ -84,7 +84,8 @@ fn echo_sabre_auto_combine_stats_melee_double_strike_slow_and_ranged_noop() {
 
     // 3. Backpack CD tick rate (0.5x): Echo Sabre has ~4.05s left; hold in backpack for 4.0s ->
     // only 2.0s ticks off (~2.05s remaining, NOT ready!).
-    s.hero(axe).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(axe)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(4.s());
     s.observe(axe)
         .item("item_echo_sabre")

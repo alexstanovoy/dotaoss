@@ -9,10 +9,10 @@ use super::{fx, rm_passive_vs_pudge};
 fn impalement_arts_rank_sweep_impact_bleed_hero_vs_creep_slow_l15r_penetrate_l20r_dur_dispel_and_bkb()
  {
     // Ranks 1..4 (Dota 7.42a build 7029):
-    // Mana = 50, 3 charges (+1 L10R TalentSlot(1)), 17s restore, cast_point = 0.3s,
+    // Mana = 50, 3 charges (+1 L10R TalentSlot::of::<1>()), 17s restore, cast_point = 0.3s,
     // impact = 20 / 40 / 60 / 80 Magical, bleed = 3 / 4 / 5 / 6% max HP/s on heroes (60/75/90/105 on creeps)
-    // for 4s (+2s L20R TalentSlot(5) -> 6s), 100% slow for 0.5/0.6/0.7/0.8s (+2s L20R),
-    // L15R TalentSlot(3) penetrates +1 target, basic-dispellable, respects BKB!
+    // for 4s (+2s L20R TalentSlot::of::<5>() -> 6s), 100% slow for 0.5/0.6/0.7/0.8s (+2s L20R),
+    // L15R TalentSlot::of::<3>() penetrates +1 target, basic-dispellable, respects BKB!
     for (rank, impact, pct) in [(1u8, 20, 3), (2, 40, 4), (3, 60, 5), (4, 80, 6)] {
         let (mut s, [rm, pudge]) = rm_passive_vs_pudge(7, &[(Ab::IMPALEMENT_ARTS, rank)], 400);
         s.hero(rm).set_vitals(None, Some(300));
@@ -60,9 +60,9 @@ fn impalement_arts_rank_sweep_impact_bleed_hero_vs_creep_slow_l15r_penetrate_l20
     // basic dispel removes bleed, BKB blocks bleed & slow!
     let (mut s2, [rm2, p2]) = rm_passive_vs_pudge(20, &[(Ab::IMPALEMENT_ARTS, 4)], 650);
     s2.hero(rm2)
-        .talent(TalentSlot(1)) // L10R +1 charge
-        .talent(TalentSlot(3)) // L15R penetrate
-        .talent(TalentSlot(5)); // L20R +2s bleed & slow
+        .talent(TalentSlot::of::<1>()) // L10R +1 charge
+        .talent(TalentSlot::of::<3>()) // L15R penetrate
+        .talent(TalentSlot::of::<5>()); // L20R +2s bleed & slow
     s2.hero(p2).item(ItemId::HEART).item("item_black_king_bar");
     let creep = s2.spawn_demo_lane_creep(
         rm2,
@@ -107,7 +107,7 @@ fn impalement_bleed_kaya_drop_updates_dynamically_probe() {
     // Probe: R4 + L20R (6s bleed) Impalement on 2300 HP Pudge (6% = 138 raw/s; +6% Kaya = 106.8/s vs 100.7/s),
     // drop Kaya after 1.5s -> check remaining 4 ticks (~403 dynamic vs ~427 snap)!
     let (mut s, [rm, pudge]) = rm_passive_vs_pudge(20, &[(Ab::IMPALEMENT_ARTS, 4)], 350);
-    s.hero(rm).talent(TalentSlot(5)).item("item_kaya");
+    s.hero(rm).talent(TalentSlot::of::<5>()).item("item_kaya");
     s.hero(pudge).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());
 

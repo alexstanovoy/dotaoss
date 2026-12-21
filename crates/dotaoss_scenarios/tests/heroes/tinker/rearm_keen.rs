@@ -10,7 +10,7 @@ use super::fx;
 #[test]
 fn rearm_rank_sweep_mana_cd_channel_cancel_l25l_and_refreshes_abilities_not_items() {
     // Ranks 1..3 (Dota 7.42a build 7029):
-    // Mana = 100 / 150 / 200, CD = 5.5 / 5.0 / 4.5s, channel = 2.75 / 2.0 / 1.25s (-0.25s L25L TalentSlot(6)).
+    // Mana = 100 / 150 / 200, CD = 5.5 / 5.0 / 4.5s, channel = 2.75 / 2.0 / 1.25s (-0.25s L25L TalentSlot::of::<6>()).
     // Refreshes abilities (Laser) ONLY, NOT items (Blink Dagger)!
     for (rank, mana_cost, chan_ms) in [(1u8, 100, 2750u64), (2, 150, 2000), (3, 200, 1250)] {
         let (mut s, [tinker, sven]) = TestServer::arena([
@@ -63,7 +63,7 @@ fn rearm_rank_sweep_mana_cd_channel_cancel_l25l_and_refreshes_abilities_not_item
             ));
     }
 
-    // 2. Cancelling Rearm mid-channel does NOT refresh Laser; L25L TalentSlot(6) cuts R3 channel 1.25s -> 1.0s!
+    // 2. Cancelling Rearm mid-channel does NOT refresh Laser; L25L TalentSlot::of::<6>() cuts R3 channel 1.25s -> 1.0s!
     let (mut s2, [tinker2, sven2]) = TestServer::arena([
         Seat::rad(HeroId::TINKER)
             .level(25)
@@ -72,7 +72,7 @@ fn rearm_rank_sweep_mana_cd_channel_cancel_l25l_and_refreshes_abilities_not_item
     ])
     .passive()
     .build();
-    s2.hero(tinker2).talent(TalentSlot(6));
+    s2.hero(tinker2).talent(TalentSlot::of::<6>());
     s2.hero(tinker2).cast_on(Ab::LASER, sven2).until_cast();
     s2.hero(tinker2).cast(Ab::REARM).until_cast();
     s2.advance(0.4.s());
@@ -122,7 +122,7 @@ fn keen_conveyance_ready_immediately_when_learning_rearm() {
 #[test]
 fn keen_conveyance_l20l_channel_global_under_warp_flare_and_root_disable() {
     // R3 Keen Conveyance teleports globally to allied hero even under Warp Flare (-40% cast range),
-    // L20L TalentSlot(4) cuts channel 3.0s -> 2.5s, and Root disables Keen Conveyance!
+    // L20L TalentSlot::of::<4>() cuts channel 3.0s -> 2.5s, and Root disables Keen Conveyance!
     let (mut s2, [tinker2, enemy_tinker, ally]) = TestServer::arena([
         Seat::rad(HeroId::TINKER).level(20).learn(Ab::REARM, 3),
         Seat::dire(HeroId::TINKER).east(250).shard(),
@@ -131,7 +131,7 @@ fn keen_conveyance_l20l_channel_global_under_warp_flare_and_root_disable() {
     .passive()
     .build();
     s2.hero(tinker2)
-        .talent(TalentSlot(4)) // L20L -0.5s channel -> 2.5s!
+        .talent(TalentSlot::of::<4>()) // L20L -0.5s channel -> 2.5s!
         .refresh_hero(true, true);
     s2.advance(100.ms());
 

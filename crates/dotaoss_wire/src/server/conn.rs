@@ -472,7 +472,9 @@ impl Receiver {
             }
             other => {
                 let order = match other {
-                    ClientMsg::Order { seq, .. } => Some(seq),
+                    ClientMsg::Order { seq, .. }
+                    | ClientMsg::SeatOrder { seq, .. }
+                    | ClientMsg::Cheat { seq, .. } => Some(seq),
                     _ => None,
                 };
                 Ok(Some((other, order)))

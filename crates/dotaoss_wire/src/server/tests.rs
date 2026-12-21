@@ -153,7 +153,7 @@ fn preamble_mismatch_on_memory_link_reports_both_build_ids() {
 
 use crate::client::{self, Delivery};
 use crate::{Greeting, Transport};
-use dotaoss_proto::{HeroId, Order, SlotId, TickMode};
+use dotaoss_proto::{HeroId, SlotId, TickMode};
 use std::io;
 
 /// Reliable transport. Lost packets stall until the retransmission, so
@@ -221,7 +221,7 @@ impl Network {
             self.server.seat();
             self.server.send(&ServerMsg::Welcome {
                 player_id: id,
-                slot: Some(SlotId(1)),
+                slot: Some(SlotId::of::<1>()),
                 tick_rate: 30,
                 mode: TickMode::Realtime,
                 rejoin: SeatKey([0x77; 32]),
@@ -288,7 +288,7 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
             agent: Some("v1".into()),
         };
         let seat = build.join(&mut net, hello, hero).unwrap();
-        assert_eq!(seat.slot, SlotId(1), "seed {seed}");
+        assert_eq!(seat.slot, SlotId::of::<1>(), "seed {seed}");
         assert_eq!(
             net.actions[1..],
             [
@@ -301,12 +301,10 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
             .unwrap();
         let probe = net.client.probe(net.elapsed).unwrap();
         net.send(&probe).unwrap();
-        net.send(&ClientMsg::Order {
+        net.send(&ClientMsg::SeatOrder {
             seq: 1,
             seen: None,
-            unit: None,
-            order: Order::Glyph,
-            queue: dotaoss_proto::QueueMode::Now,
+            order: dotaoss_proto::SeatOrder::Glyph,
         })
         .unwrap();
         for tick in 1..=4 {
@@ -651,7 +649,7 @@ fn async_tokio_client_speaks_to_async_tokio_server_driver() {
                 })
                 .await
                 .expect("async greet");
-            assert_eq!(welcome.slot, Some(SlotId(0)));
+            assert_eq!(welcome.slot, Some(SlotId::of::<0>()));
             let echo = link.recv().await.expect("recv echo");
             assert_eq!(echo, Some(ServerMsg::Echo { id: 99 }));
             let eof = link.recv().await.expect("recv clean close");
@@ -684,7 +682,7 @@ fn async_tokio_client_speaks_to_async_tokio_server_driver() {
     conn.seat();
     conn.send(&ServerMsg::Welcome {
         player_id: PlayerId(1),
-        slot: Some(SlotId(0)),
+        slot: Some(SlotId::of::<0>()),
         tick_rate: 30,
         mode: TickMode::Realtime,
         rejoin: SeatKey([0x55; 32]),
@@ -731,7 +729,7 @@ fn async_tokio_client_compresses_and_answers_compressed_pings() {
                 })
                 .await
                 .expect("async greet");
-            assert_eq!(welcome.slot, Some(SlotId(0)));
+            assert_eq!(welcome.slot, Some(SlotId::of::<0>()));
             link.send(&ClientMsg::Compress(dotaoss_proto::Codec::Deflate))
                 .await
                 .expect("send compress");
@@ -767,7 +765,7 @@ fn async_tokio_client_compresses_and_answers_compressed_pings() {
     conn.seat();
     conn.send(&ServerMsg::Welcome {
         player_id: PlayerId(1),
-        slot: Some(SlotId(0)),
+        slot: Some(SlotId::of::<0>()),
         tick_rate: 30,
         mode: TickMode::Realtime,
         rejoin: SeatKey([0x77; 32]),

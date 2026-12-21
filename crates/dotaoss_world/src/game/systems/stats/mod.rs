@@ -789,8 +789,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if !book.has_tree() {
             return;
         }
-        for index in 0..TalentSlot::COUNT {
-            let slot = TalentSlot(index);
+        for slot in (0..TalentSlot::COUNT).filter_map(TalentSlot::new) {
             if book.talents.has(slot)
                 && let Some(bonus) = book.talent_key(slot).and_then(stat_talent)
             {

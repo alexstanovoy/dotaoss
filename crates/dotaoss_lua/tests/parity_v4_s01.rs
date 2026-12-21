@@ -59,7 +59,8 @@ fn get_linear_projectiles_reports_nonzero_velocity_and_actual_radius_for_sacred_
     let learn = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(u8::try_from(arrow_slot).expect("fixture: ability slot")),
+            slot: AbilitySlot::new(u8::try_from(arrow_slot).expect("fixture: ability slot"))
+                .expect("slot"),
         }),
     );
     step(&mut local, &mut sessions, &[&[learn], &[]]);
@@ -67,7 +68,8 @@ fn get_linear_projectiles_reports_nonzero_velocity_and_actual_radius_for_sacred_
     let cast = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(u8::try_from(arrow_slot).expect("fixture: ability slot")),
+            slot: AbilitySlot::new(u8::try_from(arrow_slot).expect("fixture: ability slot"))
+                .expect("slot"),
             target: Target::Pos(support::OPEN_MID + Vec2::from_ints(1200, 0)),
         }),
     );
@@ -92,12 +94,12 @@ fn get_linear_projectiles_reports_nonzero_velocity_and_actual_radius_for_sacred_
         "fixture: Mirana Sacred Arrow must be active as a linear projectile"
     );
 
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::MIRANA);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::MIRANA);
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.prepare_workshop();
     lua.set_modules(bank).expect("fixture: workshop bindings");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "sacred_arrow_velocity",
         br#"

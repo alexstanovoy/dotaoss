@@ -161,7 +161,7 @@ fn player_death_cost_and_death_time_match_economy_rules() {
 
     let replay = convert_and_validate(m.build());
     let view = &replay.snapshots[0];
-    let rad = view.player(SlotId(0)).expect("Radiant seat");
+    let rad = view.player(SlotId::of::<0>()).expect("Radiant seat");
     let dire = view
         .players
         .iter()
@@ -509,7 +509,7 @@ fn unit_action_phase_active_item_and_activity_reflect_combat_and_movement() {
         .expect("Lina");
     let am = view.units.iter().find(|u| u.id.index() == 11).expect("AM");
 
-    assert_eq!(lina.active_item, Some(ItemSlot(15)));
+    assert_eq!(lina.active_item, Some(ItemSlot::of::<15>()));
     assert_eq!(
         lina.action_phase.map(|p| p.phase),
         Some(UnitActionPhase::Channel)
@@ -743,7 +743,7 @@ fn ability_cast_event_populates_spatial_details_and_pause_tracks_pauser() {
     // Tick 2: player 0 sends ChatEvent PAUSED and game enters pause.
     let chat_paused = pb_msg(&[
         pb_varint(1, 34), // CHAT_MESSAGE_PAUSED
-        pb_sint32(3, 0),  // playerid_1 = 0 -> SlotId(0)
+        pb_sint32(3, 0),  // playerid_1 = 0 -> SlotId::of::<0>()
     ]);
     m.extra_ticks.push(ExtraTick {
         server_tick: 100 * 30 + 2,
@@ -811,12 +811,12 @@ fn ability_cast_event_populates_spatial_details_and_pause_tracks_pauser() {
     );
     assert_eq!(
         replay.pauses[0].1.paused_by,
-        Some(SlotId(0)),
+        Some(SlotId::of::<0>()),
         "pause entry must attribute paused_by from CHAT_MESSAGE_PAUSED"
     );
     assert_eq!(
         replay.pauses[1].1.paused_by,
-        Some(SlotId(0)),
+        Some(SlotId::of::<0>()),
         "pause resume must preserve paused_by"
     );
 }
@@ -829,7 +829,7 @@ fn pre_tick_pause_before_first_snapshot_is_preserved() {
     m.start_paused = true;
     let chat_paused = pb_msg(&[
         pb_varint(1, 34), // CHAT_MESSAGE_PAUSED
-        pb_sint32(3, 0),  // SlotId(0)
+        pb_sint32(3, 0),  // SlotId::of::<0>()
     ]);
     m.tick1_msgs.push((DOTA_UM_CHAT_EVENT, chat_paused));
     // Unpause on the next tick so a real tick snapshot follows the pre-tick pause.
@@ -1030,8 +1030,13 @@ fn decode_drp_bytes_and_validate(bytes: &[u8]) -> (Vec<ReplayRecord>, usize) {
                     SessionOptions::default(),
                 ));
                 team_sessions = Some([
-                    ClientSession::seat(st.clone(), SlotId(0), None, SessionOptions::default())
-                        .expect("rad seat"),
+                    ClientSession::seat(
+                        st.clone(),
+                        SlotId::of::<0>(),
+                        None,
+                        SessionOptions::default(),
+                    )
+                    .expect("rad seat"),
                     ClientSession::seat(st, dire_slot, None, SessionOptions::default())
                         .expect("dire seat"),
                 ]);
@@ -1312,7 +1317,7 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
         .map(|b| format!("{b:02x}"))
         .collect();
     const EXPECTED_GAMEPLAY_DIGEST: &str =
-        "1001f24a23eb8843e0d76fd2e4630252ddaf72ba2f3b72b8ec4528d1813f91b4";
+        "e59f7e9cd0dd32a04583a8b70cfb21f55940f97ae9401a162ae2b8bd9c51a187";
     assert_eq!(
         digest, EXPECTED_GAMEPLAY_DIGEST,
         "canonical gameplay stream digest must match identically under minimal and viewer builds (viewer_cameras={viewer_cameras})"

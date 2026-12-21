@@ -110,10 +110,10 @@ fn shockwave_ranks_pull_slow_dispel_bkb_gleipnir_l20r_and_l25r_return() {
     s.advance(10.s()); // wait past 9s first-use BKB
     s.hero(foe).at(arena_east(400)).refresh();
     s.hero(magnus)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5)) // +125 Shockwave damage
-        .talent(TalentSlot(7)) // Shockwave return wave (+200 bonus return distance)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>()) // +125 Shockwave damage
+        .talent(TalentSlot::of::<7>()) // Shockwave return wave (+200 bonus return distance)
         .refresh();
     let m_ret = s.checkpoint();
     s.hero(magnus)
@@ -421,7 +421,7 @@ fn reverse_polarity_l15r_ignores_enemy_illusions_and_is_basic_dispellable() {
         Seat::rad(HeroId::MAGNATAUR)
             .level(15)
             .learn(Ab::REVERSE_POLARITY, 2)
-            .talent(TalentSlot(3)), // +14 all stats per hero hit
+            .talent(TalentSlot::of::<3>()), // +14 all stats per hero hit
         Seat::dire(HeroId::PUDGE)
             .east(300)
             .item("item_manta")

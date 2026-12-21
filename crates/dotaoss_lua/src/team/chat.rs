@@ -47,7 +47,7 @@ impl LuaTeam {
         let (Speaker::Seat(slot), Body::Text(text)) = (&heard.from, &heard.line.body) else {
             return false;
         };
-        if slot.0 >= 10
+        if slot.index() >= 10
             || heard.line.to == Audience::Spectators
             || inbox.inputs.len() >= MAX_CHAT_LINES
             || text.len() > dotaoss_proto::MAX_CHAT_BYTES
@@ -82,7 +82,7 @@ impl LuaTeam {
                 self.call_script(
                     dispatch,
                     &[
-                        Value::Number(f64::from(line.slot.0)),
+                        Value::Number(f64::from(line.slot.index())),
                         text,
                         Value::Boolean(line.team_only),
                     ],

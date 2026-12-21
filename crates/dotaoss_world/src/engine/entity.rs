@@ -75,8 +75,8 @@ impl StateHash for DeathAttribution {
     fn state_hash(&self, fnv: &mut Fnv) {
         self.team.state_hash(fnv);
         self.kind.state_hash(fnv);
-        self.owner.map(|slot| slot.0).state_hash(fnv);
-        self.combat_owner.map(|slot| slot.0).state_hash(fnv);
+        self.owner.map(|slot| slot.index()).state_hash(fnv);
+        self.combat_owner.map(|slot| slot.index()).state_hash(fnv);
     }
 }
 

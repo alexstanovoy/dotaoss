@@ -12,7 +12,7 @@ fn meld_rank_sweep_mana_cd_invis_phased_armor_before_dmg_stacking_true_strike_an
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 35 / 40 / 45 / 50, CD = 11 / 9 / 7 / 5s,
     // bonus Physical damage = 50 / 100 / 150 / 200,
-    // armor cut = -2 / -4 / -6 / -8 (-4 L20L TalentSlot(4) -> -12) for 6.0s (+1.5s L10R TalentSlot(1) -> 7.5s),
+    // armor cut = -2 / -4 / -6 / -8 (-4 L20L TalentSlot::of::<4>() -> -12) for 6.0s (+1.5s L10R TalentSlot::of::<1>() -> 7.5s),
     // invis + phased, breaks on movement, True Strike vs Windrun, L15R +225 range, L25R 0.8s bash!
     for (rank, mana_cost, cd_s, armor_cut) in [
         (1u8, 35, 11u64, 2),
@@ -72,10 +72,10 @@ fn meld_rank_sweep_mana_cd_invis_phased_armor_before_dmg_stacking_true_strike_an
         Seat::rad(HeroId::TEMPLAR_ASSASSIN)
             .level(25)
             .learn(Ab::MELD, 4)
-            .talent(TalentSlot(1)) // L10R +1.5s Meld duration -> 7.5s
-            .talent(TalentSlot(3)) // L15R +225 Meld attack range -> 475u
-            .talent(TalentSlot(4)) // L20L -4 Meld armor -> -12
-            .talent(TalentSlot(7)) // L25R 0.8s Meld bash
+            .talent(TalentSlot::of::<1>()) // L10R +1.5s Meld duration -> 7.5s
+            .talent(TalentSlot::of::<3>()) // L15R +225 Meld attack range -> 475u
+            .talent(TalentSlot::of::<4>()) // L20L -4 Meld armor -> -12
+            .talent(TalentSlot::of::<7>()) // L25R 0.8s Meld bash
             .item("item_refresher"),
         Seat::dire(HeroId::WINDRUNNER)
             .east(220)

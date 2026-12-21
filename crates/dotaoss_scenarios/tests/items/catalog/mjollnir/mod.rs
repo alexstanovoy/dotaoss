@@ -236,7 +236,8 @@ fn mjollnir_static_charge_survives_moving_mjollnir_to_the_backpack() {
     s.hero(es).use_item_on(ItemId::MJOLLNIR, es).until_cast();
     s.advance(100.ms());
     s.observe(es).has_effect(static_ef).assert_true();
-    s.hero(es).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(es)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(500.ms());
     // Control: the backpacked Mjollnir no longer grants its bonus damage (L1 Earthshaker's own 56).
     s.observe(es).attack_damage.assert_eq(56);

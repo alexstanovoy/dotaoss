@@ -19,7 +19,7 @@ fn lina_at(x: i32) -> Seat {
 #[test]
 fn cold_embrace_ranks_heal_l10r_phys_immune_magic_vulnerable_undispellable_tp_and_shard() {
     // Cold Embrace R1..R4: mana 50/60/70/80, CD 24/21/18/15s (Shard -4s -> 11s), duration 4s,
-    // heal 32/40/48/56 (+15 L10R TalentSlot(1) -> 71) + 1.5/2.5/3.5/4.5% max_hp/s over 4s.
+    // heal 32/40/48/56 (+15 L10R TalentSlot::of::<1>() -> 71) + 1.5/2.5/3.5/4.5% max_hp/s over 4s.
     // On L10 WW (max_hp = 200+20*(22+22.5)=1080):
     //   R1 (32 + 1.5%*1080 = 48.2/s -> 4s = 192.8); R4+L10R (71 + 4.5%*1080 = 119.6/s -> 4s = 478.4).
     // Stuns ally (cancels ally TP Scroll), 100% Physical immune, takes full Magical damage (Dagon 1),
@@ -62,7 +62,7 @@ fn cold_embrace_ranks_heal_l10r_phys_immune_magic_vulnerable_undispellable_tp_an
     // R4 + L10R (+15 heal/s) + Shard (-4s CD -> 11s, +60% base dmg buff on expiry):
     // L10 WW base dmg = 19.5 + 58 = 77.5 (77); +60% = 77 + 46.5 = 123..124!
     s.hero(hero)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .shard()
         .refresh_hero(true, true);
     s.advance(100.ms());
@@ -347,7 +347,7 @@ fn winters_curse_linkens_lotus_tp_cancel_l25r_and_primary_death_ends_taunt() {
     let (mut s, [hero, ww_ally, primary, taunted]) = TestServer::arena([
         ww().level(25)
             .learn(Ab::WINTERS_CURSE, 3)
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .items(["item_dagon_5", "item_energy_booster"]),
         Seat::rad(HeroId::SVEN).at(arena_offset(-150, 0)),
         lina_at(450).items([

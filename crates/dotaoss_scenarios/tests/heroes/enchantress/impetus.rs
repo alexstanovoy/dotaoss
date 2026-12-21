@@ -8,7 +8,7 @@ use super::ench_vs;
 #[test]
 fn enchantress_impetus_rank_sweep_mana_cd_distance_pct_and_l25_talent() {
     // Build 7029: mana 40/45/50/55, CD 6/4/2/0s, distance_damage_pct 5/10/15/20% Pure,
-    // L25R talent (TalentSlot(7)) +6.5% -> 26.5%. At 500u: 25/50/75/100 -> 132 Pure.
+    // L25R talent (TalentSlot::of::<7>()) +6.5% -> 26.5%. At 500u: 25/50/75/100 -> 132 Pure.
     let (mut s, [e, foe]) = ench_vs(HeroId::LION, 500, 25, &[]);
     s.hero(foe).level(15).item(ItemId::HEART);
     s.observe(e).max_mana.assert_eq(1491);
@@ -47,7 +47,9 @@ fn enchantress_impetus_rank_sweep_mana_cd_distance_pct_and_l25_talent() {
     }
 
     // L25R (+6.5% -> 26.5% of 500u = 132.5 -> 132 Pure).
-    s.hero(e).talent(TalentSlot(7)).refresh_hero(true, true);
+    s.hero(e)
+        .talent(TalentSlot::of::<7>())
+        .refresh_hero(true, true);
     let m_tal = s.checkpoint();
     s.hero(e).cast_on(Ab::IMPETUS, foe).until_cast();
     s.wait_for_damage_on(e, foe, 1.5.s());

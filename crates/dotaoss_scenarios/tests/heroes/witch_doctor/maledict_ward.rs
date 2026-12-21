@@ -15,9 +15,9 @@ fn maledict_ranks_burst_undispellable_ignores_status_resist_gleipnir_and_l15l_l2
         Seat::rad(HeroId::WITCH_DOCTOR)
             .level(20)
             .learn(Ab::MALEDICT, 4)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(5))
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<5>())
             .item("item_dagon_2"),
         Seat::dire(HeroId::AXE)
             .east(300)
@@ -99,9 +99,9 @@ fn maledict_l20r_spread_projectile_is_disjointable_by_blink() {
         Seat::rad(HeroId::WITCH_DOCTOR)
             .level(20)
             .learn(Ab::MALEDICT, 4)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(5))
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<5>())
             .item("item_dagon_2"),
         Seat::dire(HeroId::AXE)
             .east(200)
@@ -160,9 +160,9 @@ fn maledict_l20r_spread_burst_damage_matches_live_7029() {
         Seat::rad(HeroId::WITCH_DOCTOR)
             .level(20)
             .learn(Ab::MALEDICT, 4)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(5))
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<5>())
             .item("item_dagon_2"),
         Seat::dire(HeroId::AXE).east(200).level(15),
         Seat::dire(HeroId::LION).east(-450).level(15),
@@ -378,10 +378,10 @@ fn death_ward_pure_bkb_range_ethereal_scepter_bounce_l25l_and_switcheroo() {
         .level(25)
         .learn(Ab::DEATH_WARD, 2)
         .scepter()
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .refresh();
     s.hero(foe1).refresh().at(arena_east(330));
     s.advance(100.ms());
@@ -444,10 +444,10 @@ fn voodoo_switcheroo_invulnerable_and_fires_mini_death_ward_shots() {
             .level(25)
             .shard()
             .learn(Ab::DEATH_WARD, 3)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>()),
         Seat::dire(HeroId::CRYSTAL_MAIDEN)
             .east(300)
             .level(15)

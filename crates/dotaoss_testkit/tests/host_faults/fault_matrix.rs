@@ -34,9 +34,9 @@ fn fault_1_rst_mid_lobby_and_mid_match_preserves_healthy_peer() {
     assert!(!host.is_connected(p0));
 
     let (p1, slot1, rejoin1) = join_bot(&mut host, "alpha", None, HeroId::SHADOW_FIEND, true);
-    assert_eq!(slot1, SlotId(0), "RST in lobby freed seat 0");
+    assert_eq!(slot1, SlotId::of::<0>(), "RST in lobby freed seat 0");
     let (p2, slot2, _) = join_bot(&mut host, "beta", None, HeroId::PUDGE, true);
-    assert_eq!(slot2, SlotId(1));
+    assert_eq!(slot2, SlotId::of::<1>());
 
     let opening = start_lockstep_match(&mut host, &[p1, p2]);
     assert_eq!(last_snapshot(&opening[0]).expect("t1").tick, Tick::new(1));
@@ -48,16 +48,19 @@ fn fault_1_rst_mid_lobby_and_mid_match_preserves_healthy_peer() {
     assert!(msgs2.iter().any(|m| matches!(
         m,
         ServerMsg::ParticipantLeft {
-            slot: Some(SlotId(0)),
+            slot: Some(slot),
             ..
-        }
+        } if *slot == SlotId::of::<0>()
     )));
     assert_eq!(last_snapshot(&msgs2).expect("t2").tick, Tick::new(2));
 
     // Seat 0 reclaims cleanly on a fresh pipe with server-minted rejoin key.
     let returned = connect_and_hello(&mut host, Role::Bot, "alpha", Some(rejoin1));
     let ret_msgs = drain_replies(&mut host, returned);
-    assert_eq!(extract_welcome(&ret_msgs), Some((Some(SlotId(0)), rejoin1)));
+    assert_eq!(
+        extract_welcome(&ret_msgs),
+        Some((Some(SlotId::of::<0>()), rejoin1))
+    );
     assert!(
         ret_msgs
             .iter()
@@ -82,7 +85,10 @@ fn fault_2_split_and_coalesced_frames_both_directions() {
     }
     assert!(host.pump_all(p0));
     let r0 = drain_replies(&mut host, p0);
-    assert_eq!(extract_welcome(&r0).map(|(s, _)| s), Some(Some(SlotId(0))));
+    assert_eq!(
+        extract_welcome(&r0).map(|(s, _)| s),
+        Some(Some(SlotId::of::<0>()))
+    );
 
     // Now coalesce 3 frames into one upstream buffer and pump in 7-byte chunks.
     {
@@ -204,9 +210,9 @@ fn fault_3_virtual_stall_idle_timeout_and_hello_deadline() {
     assert!(p1_msgs.iter().any(|m| matches!(
         m,
         ServerMsg::ParticipantLeft {
-            slot: Some(SlotId(0)),
+            slot: Some(slot),
             ..
-        }
+        } if *slot == SlotId::of::<0>()
     )));
 
     // Now reclaim succeeds immediately!
@@ -214,7 +220,7 @@ fn fault_3_virtual_stall_idle_timeout_and_hello_deadline() {
     let back_msgs = drain_replies(&mut host, back);
     assert_eq!(
         extract_welcome(&back_msgs),
-        Some((Some(SlotId(0)), rejoin0))
+        Some((Some(SlotId::of::<0>()), rejoin0))
     );
 }
 
@@ -225,7 +231,7 @@ fn fault_4_malformed_truncated_and_bad_preamble_drop_offender_alone() {
     let staying = connect_and_hello(&mut host, Role::Bot, "staying", None);
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, staying)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
 
     // 4a. Bad build ID & bad magic preambles close peer cleanly with server's 40-byte preamble.
@@ -267,7 +273,7 @@ fn fault_4_malformed_truncated_and_bad_preamble_drop_offender_alone() {
     let bad = connect_and_hello(&mut host, Role::Bot, "bad", None);
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, bad)).map(|(s, _)| s),
-        Some(Some(SlotId(1)))
+        Some(Some(SlotId::of::<1>()))
     );
     let payload = [0xFFu8, 0xFF, 0xFF, 0xFF, 0x0F];
     let mut undecodable = (payload.len() as u32).to_le_bytes().to_vec();
@@ -286,7 +292,7 @@ fn fault_4_malformed_truncated_and_bad_preamble_drop_offender_alone() {
     let trunc = connect_and_hello(&mut host, Role::Bot, "trunc", None);
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, trunc)).map(|(s, _)| s),
-        Some(Some(SlotId(1)))
+        Some(Some(SlotId::of::<1>()))
     );
     host.pipe_mut(trunc)
         .expect("trunc")
@@ -318,7 +324,7 @@ fn fault_4_malformed_truncated_and_bad_preamble_drop_offender_alone() {
     let fresh = connect_and_hello(&mut host, Role::Bot, "fresh", None);
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, fresh)).map(|(s, _)| s),
-        Some(Some(SlotId(1)))
+        Some(Some(SlotId::of::<1>()))
     );
 }
 
@@ -376,14 +382,14 @@ fn fault_6_flood_oversize_and_deflate_bomb_rejected() {
     let staying = connect_and_hello(&mut host, Role::Bot, "staying", None);
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, staying)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
 
     // 6a. Oversized length prefix rejected before reading payload bytes.
     let over = connect_and_hello(&mut host, Role::Bot, "over", None);
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, over)).map(|(s, _)| s),
-        Some(Some(SlotId(1)))
+        Some(Some(SlotId::of::<1>()))
     );
     let bad_len = (MAX_CLIENT_PAYLOAD_LEN as u32 + 1).to_le_bytes();
     host.pipe_mut(over).expect("over").queue_raw_up(&bad_len);
@@ -400,7 +406,7 @@ fn fault_6_flood_oversize_and_deflate_bomb_rejected() {
     let flooder = connect_and_hello(&mut host, Role::Bot, "flooder", None);
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, flooder)).map(|(s, _)| s),
-        Some(Some(SlotId(1)))
+        Some(Some(SlotId::of::<1>()))
     );
     {
         let pipe = host.pipe_mut(flooder).expect("flooder");
@@ -581,7 +587,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     let client_chosen = SeatKey([0x55; 32]);
     let p0 = connect_and_hello(&mut host, Role::Bot, "alpha", Some(client_chosen));
     let (slot0, minted) = extract_welcome(&drain_replies(&mut host, p0)).expect("welcome");
-    assert_eq!(slot0, Some(SlotId(0)));
+    assert_eq!(slot0, Some(SlotId::of::<0>()));
     assert_ne!(minted, client_chosen);
     assert_ne!(minted, SeatKey([0; 32]));
     send_msg(
@@ -625,26 +631,24 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
         send_msg(
             &mut host,
             p0,
-            &ClientMsg::Order {
+            &ClientMsg::Cheat {
                 seq,
                 unit: None,
-                order: Order::cheat(cheat),
+                cheat: Box::new(cheat),
                 seen: None,
-                queue: dotaoss_proto::QueueMode::Now,
             },
         );
     }
     send_msg(
         &mut host,
         p1,
-        &ClientMsg::Order {
+        &ClientMsg::Cheat {
             seq: 1,
             unit: None,
-            order: Order::cheat(dotaoss_proto::Cheat::Madstone {
+            cheat: Box::new(dotaoss_proto::Cheat::Madstone {
                 amount: dotaoss_proto::CheatMadstone::of::<6>(),
             }),
             seen: None,
-            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     for tick in 1..=5u32 {
@@ -677,7 +681,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     let back_welcome = drain_replies(&mut host, back);
     assert_eq!(
         extract_welcome(&back_welcome),
-        Some((Some(SlotId(0)), minted))
+        Some((Some(SlotId::of::<0>()), minted))
     );
     assert!(
         back_welcome
@@ -691,11 +695,11 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     let rad_view9 = last_snapshot(&back_tick9).expect("t9");
     assert_eq!(rad_view9.tick, Tick::new(9));
     let has_rad_neutral = rad_view9
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .and_then(|p| p.neutral_offer.as_ref())
         .is_some_and(|v| v.crafted_tier == 1);
     let has_dire_neutral = rad_view9
-        .player(SlotId(1))
+        .player(SlotId::of::<1>())
         .and_then(|p| p.neutral_offer.as_ref())
         .is_some();
     assert!(
@@ -709,7 +713,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     assert!(
         last_snapshot(&step8[0])
             .expect("dire t9")
-            .player(SlotId(0))
+            .player(SlotId::of::<0>())
             .and_then(|p| p.neutral_offer.as_ref())
             .is_none(),
         "Dire never sees Radiant's neutral offer"
@@ -720,14 +724,14 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     assert!(
         last_snapshot(&step9[0])
             .expect("rad t10")
-            .player(SlotId(0))
+            .player(SlotId::of::<0>())
             .and_then(|p| p.neutral_offer.as_ref())
             .is_some_and(|v| v.crafted_tier == 1)
     );
     assert!(
         last_snapshot(&step9[0])
             .expect("rad t10")
-            .player(SlotId(1))
+            .player(SlotId::of::<1>())
             .and_then(|p| p.neutral_offer.as_ref())
             .is_none()
     );
@@ -764,7 +768,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
     let w_msgs = drain_replies(&mut h3, watcher);
     assert!(w_msgs.iter().any(|m| matches!(
         m,
-        ServerMsg::SeatIdentity(id) if id.slot == SlotId(0) && id.bot
+        ServerMsg::SeatIdentity(id) if id.slot == SlotId::of::<0>() && id.bot
     )));
 }
 

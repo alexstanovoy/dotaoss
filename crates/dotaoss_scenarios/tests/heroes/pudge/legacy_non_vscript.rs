@@ -1135,10 +1135,10 @@ fn scepter_bag_backpack_blessing_and_buying_shard_while_dead() {
     assert_eq!(s.player(p).scepter_active, Some(false));
     s.hero(p).item(scepter);
     assert_eq!(s.player(p).scepter_active, Some(true));
-    s.hero(p).move_item_to(scepter, ItemSlot(6));
+    s.hero(p).move_item_to(scepter, ItemSlot::of::<6>());
     s.advance(100.ms());
     assert_eq!(s.player(p).scepter_active, Some(false));
-    s.hero(p).move_item_to(scepter, ItemSlot(0));
+    s.hero(p).move_item_to(scepter, ItemSlot::of::<0>());
     s.advance(100.ms());
 
     let (g0, nw0) = (
@@ -1175,7 +1175,7 @@ fn scepter_blessing_parts_in_stash_assemble_on_shop_return() {
     let home = s.view(p).pos;
     s.hero(p)
         .item(scepter)
-        .move_item_to(scepter, ItemSlot(9))
+        .move_item_to(scepter, ItemSlot::of::<9>())
         .at(HOME);
     s.advance(50.ms());
     s.hero(p).buy(blessing_recipe);
@@ -1229,7 +1229,7 @@ fn pudge_talent_learn_order_armor_and_rot_slow() {
     let (mut s, [p, _]) = arena([pudge().level(10), sf(3000)]);
     let armor_pre = s.view(p).armor;
     s.hero(p).order(Order::LearnTalent {
-        talent: TalentSlot(1), // special_bonus_armor_5
+        talent: TalentSlot::of::<1>(), // special_bonus_armor_5
     });
     s.advance(50.ms());
     assert_eq!(s.view(p).armor - armor_pre, fx(5));

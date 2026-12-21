@@ -55,7 +55,7 @@ fn monkey_king_tree_dance_perch_disarm_phased_l10r_range_and_rank_cooldowns() {
 
     // L10R (+200 range: 1000 -> 1200) casts to 1150u tree without walking first.
     s.hero(mk)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .at(ARENA_WEST)
         .stop()
         .refresh_hero(true, true);
@@ -370,7 +370,7 @@ fn monkey_king_primal_spring_rank_sweep_early_release_and_l15r_zero_cd() {
 
     // Early release at ~50% channel (0.875s of 1.75s) + L15R (0s Primal Spring CD).
     s.hero(mk)
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<3>())
         .at(ARENA_WEST)
         .stop()
         .refresh_hero(true, true);

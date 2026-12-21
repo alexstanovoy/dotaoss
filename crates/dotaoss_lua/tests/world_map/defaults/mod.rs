@@ -2,10 +2,10 @@ use crate::support;
 
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, LuaTeam, ModuleBank};
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, SlotId, Team, Vec2};
 
 fn team(files: &[(&str, &str)]) -> LuaTeam {
-    team_for(Team::Radiant, SlotId(0), files)
+    team_for(Team::Radiant, SlotId::of::<0>(), files)
 }
 
 fn team_for(side: Team, slot: SlotId, files: &[(&str, &str)]) -> LuaTeam {
@@ -20,10 +20,12 @@ fn team_for(side: Team, slot: SlotId, files: &[(&str, &str)]) -> LuaTeam {
 }
 
 fn body(order: &IssuedOrder) -> bool {
-    order.unit.is_none()
+    order.unit_selector().is_none()
         && matches!(
-            order.order,
-            Order::Move { .. } | Order::Attack { .. } | Order::Cast { .. } | Order::Use { .. }
+            order.unit_order().cloned(),
+            Some(
+                Order::Move { .. } | Order::Attack { .. } | Order::Cast { .. } | Order::Use { .. }
+            )
         )
 }
 
@@ -83,7 +85,7 @@ fn default_denies_are_strictly_below_the_core_health_boundary() {
         observation(&mut session, view);
         let turn = team(&[]).think(&session).expect("turn");
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-        assert_eq!(turn.bots[0].orders.iter().any(|order| matches!(order.order, Order::Attack { target: Target::Unit(id) } if id == target)), expected, "observed health {hp}/{max_hp}");
+        assert_eq!(turn.bots[0].orders.iter().any(|order| matches!(order.unit_order().cloned(), Some(Order::Attack { target: dotaoss_proto::AttackTarget::Unit(id) }) if id == target)), expected, "observed health {hp}/{max_hp}");
     }
 }
 
@@ -124,7 +126,7 @@ fn out_of_range_observations_are_rejected_without_retiring_the_interpreter() {
         rejected.bots[0].orders,
         vec![
             IssuedOrder::hero(Order::Learn {
-                slot: dotaoss_proto::AbilitySlot(0)
+                slot: dotaoss_proto::AbilitySlot::of::<0>()
             }),
             IssuedOrder::hero(Order::Buy {
                 item: dotaoss_proto::ItemId::IRON_BRANCH
@@ -154,10 +156,10 @@ fn default_retreat_supersedes_an_unlaunched_once_request() {
     let target = first.bots[0]
         .orders
         .iter()
-        .find_map(|order| match order.order {
-            Order::Attack {
-                target: Target::Unit(id),
-            } => Some(id),
+        .find_map(|order| match order.unit_order() {
+            Some(Order::Attack {
+                target: dotaoss_proto::AttackTarget::Unit(id),
+            }) => Some(*id),
             _ => None,
         })
         .expect("once target");
@@ -198,10 +200,13 @@ fn default_retreat_supersedes_an_unlaunched_once_request() {
     observation(&mut sessions[0], view);
     let turn = lua.think(&sessions[0]).expect("retreat");
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    assert!(turn.bots[0].orders.iter().any(|order| order.order
-        == Order::Move {
-            target: Target::Pos(dotaoss_core::fountain_pos(sessions[0].map(), Team::Radiant))
-        }));
+    assert!(turn.bots[0].orders.iter().any(|order| order.unit_order()
+        == Some(&Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(dotaoss_core::fountain_pos(
+                sessions[0].map(),
+                Team::Radiant
+            ))
+        })));
 }
 
 #[test]
@@ -235,17 +240,17 @@ fn lane_waypoints_stay_behind_the_friendly_front_for_both_sides() {
         }
         assert!(selected, "friendly wave");
         observation(&mut session, view);
-        let turn = team_for(side, SlotId(index as u8), &[])
+        let turn = team_for(side, SlotId::new(index as u8).expect("slot"), &[])
             .think(&session)
             .expect("turn");
         assert!(turn.failures.is_empty(), "{:?}", turn.failures);
         let goal = turn.bots[0]
             .orders
             .iter()
-            .find_map(|order| match order.order {
-                Order::Attack {
-                    target: Target::Pos(goal),
-                } if order.unit.is_none() => Some(goal),
+            .find_map(|order| match order.unit_order() {
+                Some(Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Pos(goal),
+                }) if order.unit_selector().is_none() => Some(*goal),
                 _ => None,
             })
             .expect("lane waypoint");
@@ -269,13 +274,13 @@ fn default_laning_moves_behind_its_mid_tower_before_creeps_spawn() {
         turn.bots[0].orders,
         vec![
             IssuedOrder::hero(Order::Move {
-                target: Target::Pos(support::pregame_laning_goal(
+                target: dotaoss_proto::NavTarget::Pos(support::pregame_laning_goal(
                     sessions[0].map(),
                     Team::Radiant
                 )),
             }),
             IssuedOrder::hero(Order::Learn {
-                slot: dotaoss_proto::AbilitySlot(0)
+                slot: dotaoss_proto::AbilitySlot::of::<0>()
             }),
             IssuedOrder::hero(Order::Buy {
                 item: dotaoss_proto::ItemId::IRON_BRANCH
@@ -306,10 +311,10 @@ fn missing_or_nil_mode_hooks_use_defaults_and_partial_think_still_overrides() {
     )]);
     let turn = lua.think(&sessions[0]).expect("turn");
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    assert!(turn.bots[0].orders.iter().any(|order| order.order
-        == Order::Move {
-            target: Target::Pos(Vec2::from_ints(9316, 9416))
-        }));
+    assert!(turn.bots[0].orders.iter().any(|order| order.unit_order()
+        == Some(&Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9316, 9416))
+        })));
 }
 
 #[test]
@@ -335,7 +340,7 @@ fn default_callbacks_share_the_tick_fuel_and_each_report_exhaustion() {
         .with_fuel_per_tick(8);
     let mut lua = crate::support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         limits,
         support::DEFAULT_KEYS,
@@ -375,7 +380,7 @@ fn an_unoverridden_sf_bot_plays_to_match_end_through_ordinary_orders() {
         let opponent = crate::support::issue(
             &mut sessions[1],
             IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(Vec2::from_ints(9216, 9216)),
+                target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(9216, 9216)),
             }),
         );
         for (session, stream) in sessions
@@ -404,15 +409,15 @@ fn a_minion_only_hero_file_preserves_modes_and_auxiliary_defaults() {
     ]);
     let turn = lua.think(&sessions[0]).expect("turn");
     assert!(turn.failures.is_empty(), "{:?}", turn.failures);
-    assert!(turn.bots[0].orders.iter().any(|order| order.order
-        == Order::Move {
-            target: Target::Pos(Vec2::from_ints(9316, 9416))
-        }));
+    assert!(turn.bots[0].orders.iter().any(|order| order.unit_order()
+        == Some(&Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9316, 9416))
+        })));
     assert!(
         turn.bots[0]
             .orders
             .iter()
-            .any(|order| matches!(order.order, Order::Learn { .. })),
+            .any(|order| matches!(order.unit_order().cloned(), Some(Order::Learn { .. }))),
         "a minion hook does not replace hero skill learning"
     );
 }
@@ -452,7 +457,7 @@ fn lazy_mode_setup_preserves_the_active_turn_fuel_budget() {
         .expect("purchase source");
     let mut lua = crate::support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         limits,
         support::DEFAULT_KEYS,

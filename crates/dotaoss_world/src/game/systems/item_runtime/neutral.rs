@@ -2335,7 +2335,7 @@ impl World {
         }
         for seat in 0..self.seats.len() {
             let slot = self.seats[seat].slot;
-            if (assists & (1u16 << slot.0)) != 0
+            if (assists & (1u16 << slot.index())) != 0
                 && let Some(hero) = self.seats[seat].unit
                 && Some(hero) != credited_hero
                 && self.equipped_neutral_artifact(hero) == Some(RED_LEDGER)

@@ -59,7 +59,7 @@ fn puck_illusory_orb_ranks_damage_mana_cd_l10r_kaya_and_gleipnir_aoe() {
 
     // L10R (+35 dmg -> 315) + Kaya (+6% -> 334 raw -> ~243) + Gleipnir (+60 AoE -> 285+24=309 > 275 -> hits side_foe!).
     s.hero(puck)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .item(ItemId::KAYA)
         .item("item_gungir")
         .refresh_hero(true, true);

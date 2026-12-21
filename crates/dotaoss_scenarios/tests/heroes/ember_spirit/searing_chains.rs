@@ -55,7 +55,7 @@ fn searing_chains_rank_sweep_mana_cd_duration_and_dot_timeline() {
 
 #[test]
 fn searing_chains_talents_l15l_duration_l20l_dps_kaya_dispel_sr_invis_and_gleipnir() {
-    // 1. L15L TalentSlot(2) (+0.8s -> 3.55s at R4) + L20L TalentSlot(4) (+50 DPS -> 150 DPS = 75/tick)
+    // 1. L15L TalentSlot::of::<2>() (+0.8s -> 3.55s at R4) + L20L TalentSlot::of::<4>() (+50 DPS -> 150 DPS = 75/tick)
     //    + Kaya (+6% spell amp) + skips invisible Nyx to chain both visible enemies!
     let (mut s, [ember, invis_nyx, vis1, vis2]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
@@ -75,7 +75,9 @@ fn searing_chains_talents_l15l_duration_l20l_dps_kaya_dispel_sr_invis_and_gleipn
     ])
     .passive()
     .build();
-    s.hero(ember).talent(TalentSlot(2)).talent(TalentSlot(4));
+    s.hero(ember)
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>());
     s.hero(invis_nyx).cast(Ab::VENDETTA).until_cast();
     s.advance(150.ms());
 

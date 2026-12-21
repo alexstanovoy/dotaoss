@@ -4,7 +4,7 @@
 //! This file keeps only tests that construct isolated single-bot internal `MarchBench` geometry to
 //! verify sub-radius unwidened collision/splash invariants unreachable over the network protocol.
 
-use dotaoss_proto::{AbilitySlot, EffectId, Fixed, HeroId, ItemId, Target, Team, Vec2};
+use dotaoss_proto::{EffectId, Fixed, HeroId, ItemId, Target, Team, Vec2};
 
 use crate::game::Entity;
 
@@ -46,7 +46,7 @@ impl MarchBench {
         let world = &mut self.fx.world;
         world.abilities.get_mut(hero).expect("book").slots[usize::from(MARCH)].cooldown = 0;
         full_mana(world, hero);
-        assert!(world.begin_ability(hero, AbilitySlot(MARCH), Target::Pos(aim)));
+        assert!(world.begin_ability(hero, crate::game::BookSlot::new(MARCH), Target::Pos(aim)));
         while world.tinker.march_bots.is_empty() {
             world.advance_trusted(&[]);
         }

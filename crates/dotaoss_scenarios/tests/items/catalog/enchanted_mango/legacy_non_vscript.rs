@@ -27,8 +27,14 @@ fn enchanted_mango_shop_cost_stock_4_restock_120s_stack_cap_3_and_sellback() {
 
     // 4th Mango buys into a separate slot (stack max 3) and exhausts stock (initial=4, max=4).
     s.hero(hero).buy("item_enchanted_mango");
-    assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().charges, Some(3));
-    assert_eq!(s.view(hero).item_in(ItemSlot(1)).unwrap().charges, Some(1));
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges,
+        Some(3)
+    );
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<1>()).unwrap().charges,
+        Some(1)
+    );
     s.hero(hero)
         .try_order(Order::Buy {
             item: item("item_enchanted_mango"),
@@ -38,13 +44,19 @@ fn enchanted_mango_shop_cost_stock_4_restock_120s_stack_cap_3_and_sellback() {
     // After 11s, 3-stack sells at 50% (floor(195/2) = 97).
     s.advance(11.s());
     assert_eq!(
-        s.view(hero).item_in(ItemSlot(0)).unwrap().sell_price,
+        s.view(hero)
+            .item_in(ItemSlot::of::<0>())
+            .unwrap()
+            .sell_price,
         Some(97)
     );
-    s.hero(hero).sell_slot(ItemSlot(0));
+    s.hero(hero).sell_slot(ItemSlot::of::<0>());
 
     // After 120s total from first buy, 1 stock restocks so buying succeeds again!
     s.advance(110.s());
     s.hero(hero).buy("item_enchanted_mango");
-    assert_eq!(s.view(hero).item_in(ItemSlot(1)).unwrap().charges, Some(2));
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<1>()).unwrap().charges,
+        Some(2)
+    );
 }

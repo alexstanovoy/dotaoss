@@ -1,12 +1,12 @@
 use crate::support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{BotSeat, Limits, LuaTeam, ScriptKind};
-use dotaoss_proto::{HeroId, ItemId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, ItemId, Order, SlotId, Team, Vec2};
 fn host() -> LuaTeam {
     LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
@@ -17,7 +17,7 @@ fn host() -> LuaTeam {
 }
 fn movement(x: i32) -> IssuedOrder {
     IssuedOrder::hero(Order::Move {
-        target: Target::Pos(Vec2::from_ints(9216 + x, 9216)),
+        target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9216 + x, 9216)),
     })
 }
 #[test]
@@ -25,14 +25,14 @@ fn callback_errors_keep_issued_orders_and_do_not_skip_later_callbacks() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = host();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "main",
         b"function Think() GetBot():Action_MoveToLocation(Vector(1,0,0)) end",
     )
     .unwrap();
-    lua.add_script(SlotId(0),ScriptKind::AbilityItemUsage,"usage",b"function AbilityUsageThink() GetBot():Action_MoveToLocation(Vector(2,0,0)); error('ability callback failed') end function ItemUsageThink() GetBot():Action_MoveToLocation(Vector(3,0,0)) end").unwrap();
-    lua.add_script(SlotId(0),ScriptKind::ItemPurchase,"purchase",b"function ItemPurchaseThink() assert(GetBot():ActionImmediate_PurchaseItem('item_branches')==PURCHASE_ITEM_SUCCESS); error('purchase callback failed') end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::AbilityItemUsage,"usage",b"function AbilityUsageThink() GetBot():Action_MoveToLocation(Vector(2,0,0)); error('ability callback failed') end function ItemUsageThink() GetBot():Action_MoveToLocation(Vector(3,0,0)) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::ItemPurchase,"purchase",b"function ItemPurchaseThink() assert(GetBot():ActionImmediate_PurchaseItem('item_branches')==PURCHASE_ITEM_SUCCESS); error('purchase callback failed') end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
     for expected in ["ability callback failed", "purchase callback failed"] {
         assert!(
@@ -80,14 +80,14 @@ fn a_team_callback_error_does_not_cancel_the_heros_think() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = host();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::TeamDesires,
         "team",
         b"function TeamThink() assert(GetBot() == nil); error('team callback failed') end",
     )
     .unwrap();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "main",
         b"function Think() GetBot():Action_MoveToLocation(Vector(2,0,0)) end",
@@ -107,7 +107,7 @@ fn mode_on_start_sees_committed_mode_and_desire_even_before_raising() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = host();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Mode(1),
         "laning",
         br#"
@@ -150,7 +150,7 @@ fn callback_error_summaries_are_bounded_without_losing_the_failure_count() {
     let (_, sessions) = support::local(&teams);
     let seats: Vec<_> = (0..5)
         .map(|slot| BotSeat {
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
@@ -164,7 +164,7 @@ fn callback_error_summaries_are_bounded_without_losing_the_failure_count() {
     for slot in 0..5 {
         for mode in 1..=15 {
             lua.add_script(
-                SlotId(slot),
+                SlotId::new(slot).expect("slot"),
                 ScriptKind::Mode(mode),
                 "failing_mode",
                 b"function GetDesire() error('mode failed') end",
@@ -190,14 +190,14 @@ fn a_retained_callback_error_does_not_keep_the_scripts_large_string_allocation()
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = host();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "large_error",
         b"function Think() error(string.rep('x',65536)) end",
     )
     .unwrap();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::AbilityItemUsage,
         "after_error",
         b"function ItemUsageThink() GetBot():Action_MoveToLocation(Vector(1,0,0)) end",
@@ -263,7 +263,7 @@ fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
         .expect("nearby tree with walkable endpoints and a blocked straight segment");
     let teleport = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: from })),
+        IssuedOrder::cheat(Cheat::Teleport { at: from }),
     );
     for (session, stream) in sessions
         .iter_mut()
@@ -278,7 +278,7 @@ fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
         to.y.to_int() - 9216
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "direct_move",
         source.as_bytes(),
@@ -289,7 +289,7 @@ fn a_direct_move_uses_unit_pathfinding_around_a_tree_and_arrives() {
     assert_eq!(
         turn.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(to)
+            target: dotaoss_proto::NavTarget::Pos(to)
         })]
     );
     let outgoing: Vec<_> = turn.bots[0]
@@ -324,7 +324,7 @@ fn the_first_visibility_query_fits_the_production_callback_budget() {
     let limits = dotaoss_lua::native::NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
@@ -332,12 +332,12 @@ fn the_first_visibility_query_fits_the_production_callback_budget() {
     .limits;
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         limits,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"first_visibility",b"function Think() assert(IsLocationVisible(GetBot():GetLocation())); GetBot():Action_MoveDirectly(Vector(1,0,0)) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"first_visibility",b"function Think() assert(IsLocationVisible(GetBot():GetLocation())); GetBot():Action_MoveDirectly(Vector(1,0,0)) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders, vec![movement(1)]);

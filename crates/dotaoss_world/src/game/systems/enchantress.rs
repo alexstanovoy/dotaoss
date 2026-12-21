@@ -142,7 +142,7 @@ impl World {
     pub(super) fn start_impetus_attack(
         &mut self,
         caster: Entity,
-        slot: dotaoss_proto::AbilitySlot,
+        slot: crate::game::BookSlot,
         target: Target,
     ) -> bool {
         let Some(on) = self.unit_aimed_at(target) else {

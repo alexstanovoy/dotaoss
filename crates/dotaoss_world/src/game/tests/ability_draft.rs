@@ -40,7 +40,12 @@ fn projected_abilities(world: &World, unit: crate::game::Entity) -> Vec<AbilityI
 
 fn seats_5v5() -> Vec<(SlotId, Team)> {
     (0..10u8)
-        .map(|i| (SlotId(i), if i < 5 { Team::Radiant } else { Team::Dire }))
+        .map(|i| {
+            (
+                SlotId::new(i).expect("slot fits"),
+                if i < 5 { Team::Radiant } else { Team::Dire },
+            )
+        })
         .collect()
 }
 
@@ -105,16 +110,16 @@ fn snake_draft_5v5_pool_rounds_quotas_and_reproducibility() {
     assert_eq!(session_a.total_turns(), 50);
     // Base order alternates Radiant and Dire: R0(0), D0(5), R1(1), D1(6), R2(2), D2(7), R3(3), D3(8), R4(4), D4(9)
     let expected_base = [
-        SlotId(0),
-        SlotId(5),
-        SlotId(1),
-        SlotId(6),
-        SlotId(2),
-        SlotId(7),
-        SlotId(3),
-        SlotId(8),
-        SlotId(4),
-        SlotId(9),
+        SlotId::of::<0>(),
+        SlotId::of::<5>(),
+        SlotId::of::<1>(),
+        SlotId::of::<6>(),
+        SlotId::of::<2>(),
+        SlotId::of::<7>(),
+        SlotId::of::<3>(),
+        SlotId::of::<8>(),
+        SlotId::of::<4>(),
+        SlotId::of::<9>(),
     ];
     for round in 0..usize::from(AD_DRAFT_ROUNDS) {
         for step in 0..10 {
@@ -132,7 +137,7 @@ fn snake_draft_5v5_pool_rounds_quotas_and_reproducibility() {
         }
     }
 
-    // Also verify radiant_first = false starts with Dire (SlotId(5), SlotId(0), ...).
+    // Also verify radiant_first = false starts with Dire (SlotId::of::<5>(), SlotId::of::<0>(), ...).
     let mut rng_dire = MatchRng::new(&[0x77; 32], 11);
     let session_dire = AbilityDraftSession::new(
         &mut rng_dire,
@@ -143,13 +148,13 @@ fn snake_draft_5v5_pool_rounds_quotas_and_reproducibility() {
         },
     )
     .expect("dire-first session");
-    assert_eq!(session_dire.slot_for_turn(0), Some(SlotId(5)));
-    assert_eq!(session_dire.slot_for_turn(1), Some(SlotId(0)));
-    assert_eq!(session_dire.slot_for_turn(10), Some(SlotId(4)));
-    assert_eq!(session_dire.slot_for_turn(19), Some(SlotId(5)));
+    assert_eq!(session_dire.slot_for_turn(0), Some(SlotId::of::<5>()));
+    assert_eq!(session_dire.slot_for_turn(1), Some(SlotId::of::<0>()));
+    assert_eq!(session_dire.slot_for_turn(10), Some(SlotId::of::<4>()));
+    assert_eq!(session_dire.slot_for_turn(19), Some(SlotId::of::<5>()));
 
-    // 3. Arbitrary pick order: Turn 0 (SlotId(0)) picks an ULTIMATE ability first,
-    //    Turn 1 (SlotId(5)) picks a HERO body first, Turn 2 (SlotId(1)) picks a BASIC ability first.
+    // 3. Arbitrary pick order: Turn 0 (SlotId::of::<0>()) picks an ULTIMATE ability first,
+    //    Turn 1 (SlotId::of::<5>()) picks a HERO body first, Turn 2 (SlotId::of::<1>()) picks a BASIC ability first.
     let first_ult = session_a
         .pool()
         .abilities
@@ -168,60 +173,63 @@ fn snake_draft_5v5_pool_rounds_quotas_and_reproducibility() {
 
     // Out-of-turn rejection
     assert_eq!(
-        session_a.submit_pick(SlotId(5), DraftChoice::Hero(first_hero)),
+        session_a.submit_pick(SlotId::of::<5>(), DraftChoice::Hero(first_hero)),
         Err(DraftError::OutOfTurn {
-            expected: SlotId(0),
-            got: SlotId(5)
+            expected: SlotId::of::<0>(),
+            got: SlotId::of::<5>()
         })
     );
     // Unknown seat rejection
+    assert_eq!(SlotId::new(99), None);
     assert_eq!(
-        session_a.submit_pick(SlotId(99), DraftChoice::Hero(first_hero)),
-        Err(DraftError::UnknownSeat { slot: SlotId(99) })
+        session_a.submit_pick(SlotId::UNOWNED, DraftChoice::Hero(first_hero)),
+        Err(DraftError::UnknownSeat {
+            slot: SlotId::UNOWNED
+        })
     );
 
-    // Turn 0: SlotId(0) drafts an ultimate in Round 1!
+    // Turn 0: SlotId::of::<0>() drafts an ultimate in Round 1!
     let ev0 = session_a
-        .submit_pick(SlotId(0), DraftChoice::Ability(first_ult))
+        .submit_pick(SlotId::of::<0>(), DraftChoice::Ability(first_ult))
         .expect("slot 0 ult pick in round 1");
-    assert_eq!(ev0.slot, SlotId(0));
+    assert_eq!(ev0.slot, SlotId::of::<0>());
     assert_eq!(ev0.round, 0);
     assert_eq!(ev0.turn, 0);
     assert!(!ev0.auto_picked);
     let _ = session_b
-        .submit_pick(SlotId(0), DraftChoice::Ability(first_ult))
+        .submit_pick(SlotId::of::<0>(), DraftChoice::Ability(first_ult))
         .unwrap();
 
-    // Turn 1: SlotId(5) tries to take the same ultimate -> AbilityAlreadyTaken!
+    // Turn 1: SlotId::of::<5>() tries to take the same ultimate -> AbilityAlreadyTaken!
     assert_eq!(
-        session_a.submit_pick(SlotId(5), DraftChoice::Ability(first_ult)),
+        session_a.submit_pick(SlotId::of::<5>(), DraftChoice::Ability(first_ult)),
         Err(DraftError::AbilityAlreadyTaken {
             ability: first_ult,
-            by: SlotId(0),
+            by: SlotId::of::<0>(),
         })
     );
-    // Turn 1: SlotId(5) drafts a hero body!
+    // Turn 1: SlotId::of::<5>() drafts a hero body!
     session_a
-        .submit_pick(SlotId(5), DraftChoice::Hero(first_hero))
+        .submit_pick(SlotId::of::<5>(), DraftChoice::Hero(first_hero))
         .expect("slot 5 hero pick");
     session_b
-        .submit_pick(SlotId(5), DraftChoice::Hero(first_hero))
+        .submit_pick(SlotId::of::<5>(), DraftChoice::Hero(first_hero))
         .unwrap();
 
-    // Turn 2: SlotId(1) tries to take the same hero -> HeroAlreadyTaken!
+    // Turn 2: SlotId::of::<1>() tries to take the same hero -> HeroAlreadyTaken!
     assert_eq!(
-        session_a.submit_pick(SlotId(1), DraftChoice::Hero(first_hero)),
+        session_a.submit_pick(SlotId::of::<1>(), DraftChoice::Hero(first_hero)),
         Err(DraftError::HeroAlreadyTaken {
             hero: first_hero,
-            by: SlotId(5),
+            by: SlotId::of::<5>(),
         })
     );
-    // Turn 2: SlotId(1) drafts a basic ability!
+    // Turn 2: SlotId::of::<1>() drafts a basic ability!
     session_a
-        .submit_pick(SlotId(1), DraftChoice::Ability(first_basic))
+        .submit_pick(SlotId::of::<1>(), DraftChoice::Ability(first_basic))
         .expect("slot 1 basic pick");
     session_b
-        .submit_pick(SlotId(1), DraftChoice::Ability(first_basic))
+        .submit_pick(SlotId::of::<1>(), DraftChoice::Ability(first_basic))
         .unwrap();
 
     // Premature finish() before all 50 turns complete is rejected.
@@ -255,7 +263,7 @@ fn snake_draft_5v5_pool_rounds_quotas_and_reproducibility() {
     assert_eq!(rest_a, rest_b);
     assert!(session_a.is_complete());
     assert_eq!(
-        session_a.submit_pick(SlotId(0), DraftChoice::Hero(first_hero)),
+        session_a.submit_pick(SlotId::of::<0>(), DraftChoice::Hero(first_hero)),
         Err(DraftError::DraftComplete)
     );
 
@@ -290,7 +298,10 @@ fn snake_draft_5v5_pool_rounds_quotas_and_reproducibility() {
 #[test]
 fn snake_draft_quota_enforcement_and_1v1_2v2_scaling() {
     // 1v1 session (2 seats -> 4 heroes, 16 abilities, 10 turns).
-    let seats_1v1 = vec![(SlotId(0), Team::Radiant), (SlotId(1), Team::Dire)];
+    let seats_1v1 = vec![
+        (SlotId::of::<0>(), Team::Radiant),
+        (SlotId::of::<1>(), Team::Dire),
+    ];
     let mut rng = MatchRng::new(&[0x11; 32], 3);
     let mut s1 = AbilityDraftSession::new(
         &mut rng,
@@ -326,53 +337,63 @@ fn snake_draft_quota_enforcement_and_1v1_2v2_scaling() {
         .collect();
 
     // Round 0: Turn 0 (Slot 0) picks h0; Turn 1 (Slot 1) picks ults[0]
-    s1.submit_pick(SlotId(0), DraftChoice::Hero(h0)).unwrap();
-    s1.submit_pick(SlotId(1), DraftChoice::Ability(ults[0]))
+    s1.submit_pick(SlotId::of::<0>(), DraftChoice::Hero(h0))
+        .unwrap();
+    s1.submit_pick(SlotId::of::<1>(), DraftChoice::Ability(ults[0]))
         .unwrap();
 
     // Round 1 (snake reversed): Turn 2 is Slot 1! Slot 1 tries to pick a second ultimate -> UltimateQuotaFull!
     assert_eq!(
-        s1.submit_pick(SlotId(1), DraftChoice::Ability(ults[1])),
-        Err(DraftError::UltimateQuotaFull { slot: SlotId(1) })
+        s1.submit_pick(SlotId::of::<1>(), DraftChoice::Ability(ults[1])),
+        Err(DraftError::UltimateQuotaFull {
+            slot: SlotId::of::<1>()
+        })
     );
     // Slot 1 picks basics[0] instead.
-    s1.submit_pick(SlotId(1), DraftChoice::Ability(basics[0]))
+    s1.submit_pick(SlotId::of::<1>(), DraftChoice::Ability(basics[0]))
         .unwrap();
 
     // Turn 3 is Slot 0! Slot 0 tries to pick a second hero -> HeroQuotaFull!
     assert_eq!(
-        s1.submit_pick(SlotId(0), DraftChoice::Hero(h2)),
-        Err(DraftError::HeroQuotaFull { slot: SlotId(0) })
+        s1.submit_pick(SlotId::of::<0>(), DraftChoice::Hero(h2)),
+        Err(DraftError::HeroQuotaFull {
+            slot: SlotId::of::<0>()
+        })
     );
     // Slot 0 picks basics[1].
-    s1.submit_pick(SlotId(0), DraftChoice::Ability(basics[1]))
+    s1.submit_pick(SlotId::of::<0>(), DraftChoice::Ability(basics[1]))
         .unwrap();
 
     // Round 2: Turn 4 is Slot 0 (picks basics[2]), Turn 5 is Slot 1 (picks basics[3])
-    s1.submit_pick(SlotId(0), DraftChoice::Ability(basics[2]))
+    s1.submit_pick(SlotId::of::<0>(), DraftChoice::Ability(basics[2]))
         .unwrap();
-    s1.submit_pick(SlotId(1), DraftChoice::Ability(basics[3]))
+    s1.submit_pick(SlotId::of::<1>(), DraftChoice::Ability(basics[3]))
         .unwrap();
 
     // Round 3 (snake reversed): Turn 6 is Slot 1 (picks basics[4]), Turn 7 is Slot 0 (picks basics[5])
-    s1.submit_pick(SlotId(1), DraftChoice::Ability(basics[4]))
+    s1.submit_pick(SlotId::of::<1>(), DraftChoice::Ability(basics[4]))
         .unwrap();
-    s1.submit_pick(SlotId(0), DraftChoice::Ability(basics[5]))
+    s1.submit_pick(SlotId::of::<0>(), DraftChoice::Ability(basics[5]))
         .unwrap();
 
     // Round 4: Turn 8 is Slot 0 (already has 3 basics! Tries to pick basics[6] -> BasicQuotaFull!)
     assert_eq!(
-        s1.submit_pick(SlotId(0), DraftChoice::Ability(basics[6])),
-        Err(DraftError::BasicQuotaFull { slot: SlotId(0) })
+        s1.submit_pick(SlotId::of::<0>(), DraftChoice::Ability(basics[6])),
+        Err(DraftError::BasicQuotaFull {
+            slot: SlotId::of::<0>()
+        })
     );
     // Slot 0 picks ults[1], Turn 9 is Slot 1 (already has 1 ult + 3 basics, tries basic -> BasicQuotaFull, then picks h1).
-    s1.submit_pick(SlotId(0), DraftChoice::Ability(ults[1]))
+    s1.submit_pick(SlotId::of::<0>(), DraftChoice::Ability(ults[1]))
         .unwrap();
     assert_eq!(
-        s1.submit_pick(SlotId(1), DraftChoice::Ability(basics[6])),
-        Err(DraftError::BasicQuotaFull { slot: SlotId(1) })
+        s1.submit_pick(SlotId::of::<1>(), DraftChoice::Ability(basics[6])),
+        Err(DraftError::BasicQuotaFull {
+            slot: SlotId::of::<1>()
+        })
     );
-    s1.submit_pick(SlotId(1), DraftChoice::Hero(h1)).unwrap();
+    s1.submit_pick(SlotId::of::<1>(), DraftChoice::Hero(h1))
+        .unwrap();
     assert!(s1.is_complete());
     let (picks_1v1, kits_1v1) = s1.finish().expect("1v1 finish");
     assert_eq!(picks_1v1.len(), 2);
@@ -380,10 +401,10 @@ fn snake_draft_quota_enforcement_and_1v1_2v2_scaling() {
 
     // 2v2 session (4 seats -> 6 heroes, 24 abilities, 20 turns).
     let seats_2v2 = vec![
-        (SlotId(0), Team::Radiant),
-        (SlotId(1), Team::Radiant),
-        (SlotId(2), Team::Dire),
-        (SlotId(3), Team::Dire),
+        (SlotId::of::<0>(), Team::Radiant),
+        (SlotId::of::<1>(), Team::Radiant),
+        (SlotId::of::<2>(), Team::Dire),
+        (SlotId::of::<3>(), Team::Dire),
     ];
     let mut s2 = AbilityDraftSession::new(
         &mut rng,
@@ -410,18 +431,23 @@ fn snake_draft_quota_enforcement_and_1v1_2v2_scaling() {
     assert_eq!(
         AbilityDraftSession::new(
             &mut rng,
-            &[(SlotId(0), Team::Radiant), (SlotId(0), Team::Dire)],
+            &[
+                (SlotId::of::<0>(), Team::Radiant),
+                (SlotId::of::<0>(), Team::Dire)
+            ],
             AbilityDraftConfig {
                 seat_count: 2,
                 ..AbilityDraftConfig::default()
             }
         ),
-        Err(AbilityDraftError::DuplicateSeat { slot: SlotId(0) })
+        Err(AbilityDraftError::DuplicateSeat {
+            slot: SlotId::of::<0>()
+        })
     );
     assert_eq!(
         AbilityDraftSession::new(
             &mut rng,
-            &[(SlotId(0), Team::Radiant)],
+            &[(SlotId::of::<0>(), Team::Radiant)],
             AbilityDraftConfig {
                 seat_count: 1,
                 pick_timeout_ticks: 0,
@@ -436,12 +462,12 @@ fn snake_draft_quota_enforcement_and_1v1_2v2_scaling() {
 fn world_and_local_match_reject_invalid_drafted_kits() {
     let picks = vec![
         Pick {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: HeroId::AXE,
         },
         Pick {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             team: Team::Dire,
             hero: HeroId::LION,
         },
@@ -464,13 +490,15 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
         World::new_ability_draft(
             &cfg,
             &[
-                DraftedKit::new(SlotId(0), vec![AbilityId::EARTH_SPIKE]),
-                DraftedKit::new(SlotId(9), vec![AbilityId::HEX]),
+                DraftedKit::new(SlotId::of::<0>(), vec![AbilityId::EARTH_SPIKE]),
+                DraftedKit::new(SlotId::of::<9>(), vec![AbilityId::HEX]),
             ]
         )
         .err(),
         Some(MatchConfigError::DraftedKit {
-            error: DraftKitError::UnknownSeat { slot: SlotId(9) }
+            error: DraftKitError::UnknownSeat {
+                slot: SlotId::of::<9>()
+            }
         })
     );
 
@@ -479,13 +507,15 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
         World::new_ability_draft(
             &cfg,
             &[
-                DraftedKit::new(SlotId(0), vec![AbilityId::EARTH_SPIKE]),
-                DraftedKit::new(SlotId(0), vec![AbilityId::HEX]),
+                DraftedKit::new(SlotId::of::<0>(), vec![AbilityId::EARTH_SPIKE]),
+                DraftedKit::new(SlotId::of::<0>(), vec![AbilityId::HEX]),
             ]
         )
         .err(),
         Some(MatchConfigError::DraftedKit {
-            error: DraftKitError::DuplicateSeat { slot: SlotId(0) }
+            error: DraftKitError::DuplicateSeat {
+                slot: SlotId::of::<0>()
+            }
         })
     );
 
@@ -494,13 +524,15 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
         World::new_ability_draft(
             &cfg,
             &[
-                DraftedKit::new(SlotId(0), vec![]),
-                DraftedKit::new(SlotId(1), vec![AbilityId::HEX]),
+                DraftedKit::new(SlotId::of::<0>(), vec![]),
+                DraftedKit::new(SlotId::of::<1>(), vec![AbilityId::HEX]),
             ]
         )
         .err(),
         Some(MatchConfigError::DraftedKit {
-            error: DraftKitError::EmptyKit { slot: SlotId(0) }
+            error: DraftKitError::EmptyKit {
+                slot: SlotId::of::<0>()
+            }
         })
     );
 
@@ -512,14 +544,14 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
         World::new_ability_draft(
             &cfg,
             &[
-                DraftedKit::new(SlotId(0), too_many),
-                DraftedKit::new(SlotId(1), vec![AbilityId::HEX]),
+                DraftedKit::new(SlotId::of::<0>(), too_many),
+                DraftedKit::new(SlotId::of::<1>(), vec![AbilityId::HEX]),
             ]
         )
         .err(),
         Some(MatchConfigError::DraftedKit {
             error: DraftKitError::TooManyAbilities {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 count: MAX_AD_KIT_ABILITIES + 1
             }
         })
@@ -530,14 +562,14 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
         World::new_ability_draft(
             &cfg,
             &[
-                DraftedKit::new(SlotId(0), vec![AbilityId::HEX, AbilityId::HEX]),
-                DraftedKit::new(SlotId(1), vec![AbilityId::EARTH_SPIKE]),
+                DraftedKit::new(SlotId::of::<0>(), vec![AbilityId::HEX, AbilityId::HEX]),
+                DraftedKit::new(SlotId::of::<1>(), vec![AbilityId::EARTH_SPIKE]),
             ]
         )
         .err(),
         Some(MatchConfigError::DraftedKit {
             error: DraftKitError::DuplicateAbility {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 ability: AbilityId::HEX
             }
         })
@@ -548,14 +580,14 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
         World::new_ability_draft(
             &cfg,
             &[
-                DraftedKit::new(SlotId(0), vec![AbilityId(9999)]),
-                DraftedKit::new(SlotId(1), vec![AbilityId::EARTH_SPIKE]),
+                DraftedKit::new(SlotId::of::<0>(), vec![AbilityId(9999)]),
+                DraftedKit::new(SlotId::of::<1>(), vec![AbilityId::EARTH_SPIKE]),
             ]
         )
         .err(),
         Some(MatchConfigError::DraftedKit {
             error: DraftKitError::InvalidAbility {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 ability: AbilityId(9999)
             }
         })
@@ -569,14 +601,14 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
             World::new_ability_draft(
                 &cfg,
                 &[
-                    DraftedKit::new(SlotId(0), vec![sub]),
-                    DraftedKit::new(SlotId(1), vec![AbilityId::EARTH_SPIKE]),
+                    DraftedKit::new(SlotId::of::<0>(), vec![sub]),
+                    DraftedKit::new(SlotId::of::<1>(), vec![AbilityId::EARTH_SPIKE]),
                 ]
             )
             .err(),
             Some(MatchConfigError::DraftedKit {
                 error: DraftKitError::InvalidAbility {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     ability: sub
                 }
             })
@@ -586,7 +618,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
     // 8. Valid LocalMatch::new_ability_draft creation and stepping
     let valid_kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [
                 AbilityId::EARTH_SPIKE,
                 AbilityId::HEX,
@@ -595,7 +627,7 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
             AbilityId::FINGER_OF_DEATH,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [
                 AbilityId::BERSERKERS_CALL,
                 AbilityId::BATTLE_HUNGER,
@@ -616,12 +648,12 @@ fn world_and_local_match_reject_invalid_drafted_kits() {
 fn auto_ability_draft_replaces_cfg_picks_with_drafted_hero_bodies() {
     let initial_picks = vec![
         Pick {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: HeroId::PUDGE,
         },
         Pick {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             team: Team::Dire,
             hero: HeroId::PUDGE,
         },
@@ -630,7 +662,10 @@ fn auto_ability_draft_replaces_cfg_picks_with_drafted_hero_bodies() {
 
     // Run independent session with the isolated draft RNG stream to know the expected drafted hero bodies.
     let mut expected_rng = cfg.draft_rng();
-    let seats = vec![(SlotId(0), Team::Radiant), (SlotId(1), Team::Dire)];
+    let seats = vec![
+        (SlotId::of::<0>(), Team::Radiant),
+        (SlotId::of::<1>(), Team::Dire),
+    ];
     let mut session = AbilityDraftSession::new(
         &mut expected_rng,
         &seats,
@@ -666,19 +701,19 @@ fn projected_address(world: &World, hero: crate::game::Entity, id: AbilityId) ->
         .iter()
         .position(|ability| ability.id == id)
         .expect("projected ability");
-    AbilitySlot(position as u8)
+    AbilitySlot::new(position as u8).expect("slot fits")
 }
 
 fn spectre_bane_draft(basics: [AbilityId; 3], ultimate: AbilityId) -> (World, MatchConfig) {
     let cfg = ad_match_config(
         vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::PHANTOM_ASSASSIN,
                 team: Team::Radiant,
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 hero: HeroId::AXE,
                 team: Team::Dire,
             },
@@ -686,9 +721,9 @@ fn spectre_bane_draft(basics: [AbilityId; 3], ultimate: AbilityId) -> (World, Ma
         true,
     );
     let kits = [
-        DraftedKit::from_picks(SlotId(0), basics, ultimate),
+        DraftedKit::from_picks(SlotId::of::<0>(), basics, ultimate),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [
                 AbilityId::EARTH_SPIKE,
                 AbilityId::HEX,
@@ -701,23 +736,23 @@ fn spectre_bane_draft(basics: [AbilityId; 3], ultimate: AbilityId) -> (World, Ma
     world.all_vision = true;
     let hero = world.seats[0].unit.unwrap();
     world.level.insert(hero, Level(30));
-    order_for(&mut world, 0, Order::cheat(Cheat::MaxAbilities));
+    super::support::cheat_for(&mut world, 0, Cheat::MaxAbilities);
     for slot in 0..=1_u8 {
-        order_for(
+        super::support::cheat_for(
             &mut world,
             slot,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: Vec2::from_ints(9000 + 300 * i32::from(slot), 9000),
-            }),
+            },
         );
     }
-    order_for(
+    super::support::cheat_for(
         &mut world,
         0,
-        Order::cheat(Cheat::RefreshHero {
+        Cheat::RefreshHero {
             spells: true,
             health: true,
-        }),
+        },
     );
     (world, cfg)
 }
@@ -742,7 +777,7 @@ fn rng_drawing_heroes(seed: &[u8; 32], count: usize, required: &[HeroId]) -> Mat
 
 #[test]
 fn snake_draft_rejects_a_pick_that_would_require_nine_slots() {
-    let seat = SlotId(0);
+    let seat = SlotId::of::<0>();
     let config = AbilityDraftConfig {
         seat_count: 1,
         extra_heroes: 11,
@@ -783,9 +818,9 @@ fn snake_draft_rejects_a_pick_that_would_require_nine_slots() {
 #[test]
 fn snake_draft_reserves_a_legal_ultimate_for_the_other_seats() {
     let seats = [
-        (SlotId(0), Team::Radiant),
-        (SlotId(1), Team::Dire),
-        (SlotId(2), Team::Radiant),
+        (SlotId::of::<0>(), Team::Radiant),
+        (SlotId::of::<1>(), Team::Dire),
+        (SlotId::of::<2>(), Team::Radiant),
     ];
     let config = AbilityDraftConfig {
         seat_count: 3,
@@ -810,10 +845,10 @@ fn snake_draft_reserves_a_legal_ultimate_for_the_other_seats() {
         (0, DraftChoice::Hero(HeroId::TEMPLAR_ASSASSIN)),
     ] {
         session
-            .submit_pick(SlotId(seat), choice)
+            .submit_pick(SlotId::new(seat).expect("slot fits"), choice)
             .expect("legal setup pick");
     }
-    let seat = SlotId(1);
+    let seat = SlotId::of::<1>();
     assert_eq!(
         session.submit_pick(seat, DraftChoice::Ability(AbilityId::DREAM_COIL)),
         Err(DraftError::AbilitySlotBudget { slot: seat }),
@@ -831,7 +866,7 @@ fn snake_draft_reserves_a_legal_ultimate_for_the_other_seats() {
 fn a_draft_kit_cannot_overbook_simultaneous_buttons() {
     use AbilityId as Ab;
     let pick = Pick {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         team: Team::Radiant,
         hero: HeroId::AXE,
     };
@@ -1039,16 +1074,16 @@ fn a_press_from_before_x_marks_return_appeared_is_refused_and_never_returns() {
             .is_some_and(|&id| id != AbilityId::KUNKKA_RETURN),
         "the button held another spell in the view the press was given on: {before:?} then {after:?}"
     );
-    let press = Command {
-        slot: SlotId(0),
-        unit: None,
-        seq: 7,
-        queue: dotaoss_proto::QueueMode::Now,
-        order: Order::Cast {
-            slot: AbilitySlot(button as u8),
+    let press = Command::unit(
+        SlotId::of::<0>(),
+        None,
+        Order::Cast {
+            slot: AbilitySlot::new(button as u8).expect("HUD button fits"),
             target: Target::None,
         },
-    };
+        dotaoss_proto::QueueMode::Now,
+        7,
+    );
     let mut line = DelayLine::new(&cfg, &[]).unwrap();
     assert_eq!(
         line.give(&world, press.clone(), Some(seen)),
@@ -1081,7 +1116,8 @@ fn draft_pool_offers_only_waveform_and_adaptive_strike_for_morphling() {
         .find_map(|seed| {
             let mut rng = MatchRng::new(&[0x77; 32], seed);
             let session =
-                AbilityDraftSession::new(&mut rng, &[(SlotId(0), Team::Radiant)], cfg).unwrap();
+                AbilityDraftSession::new(&mut rng, &[(SlotId::of::<0>(), Team::Radiant)], cfg)
+                    .unwrap();
             (session.pool().heroes[0].hero == HeroId::MORPHLING).then_some((session, rng))
         })
         .expect("a deterministic Morphling draw");
@@ -1128,8 +1164,8 @@ fn reduced_pool_completion_handles_multiple_reduced_seats_without_duplicates() {
         let (heroes, abilities) =
             super::super::ability_draft::test_draft_pool_with_reduced(&deck, 2, extra, reduced_of);
         let seats = [
-            super::super::ability_draft::test_empty_seat(SlotId(0), Team::Radiant),
-            super::super::ability_draft::test_empty_seat(SlotId(1), Team::Dire),
+            super::super::ability_draft::test_empty_seat(SlotId::of::<0>(), Team::Radiant),
+            super::super::ability_draft::test_empty_seat(SlotId::of::<1>(), Team::Dire),
         ];
         let completed = super::super::ability_draft::test_initial_completion_with_reduced(
             &seats, &heroes, &abilities, reduced_of,

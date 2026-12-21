@@ -8,7 +8,7 @@ fn match_spec() -> MatchSpec {
         .into_iter()
         .enumerate()
         .map(|(slot, team)| Pick {
-            slot: SlotId(slot as u8),
+            slot: SlotId::new(slot as u8).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
             team,
         })
@@ -25,7 +25,7 @@ struct Probe {
 impl Probe {
     fn single(slot: u8) -> Self {
         Self {
-            seats: vec![SlotId(slot)],
+            seats: vec![SlotId::new(slot).expect("slot")],
             draws: vec![],
             fail: false,
         }
@@ -60,7 +60,7 @@ fn invalid_ownership_is_refused_before_any_policy_runs() {
     ));
     assert!(left.draws.is_empty());
     assert!(right.draws.is_empty());
-    left.seats.push(SlotId(1));
+    left.seats.push(SlotId::of::<1>());
     assert!(matches!(
         game.step_with(&mut [&mut left]),
         Err(GymError::Config("a bot cannot control both teams"))
@@ -71,13 +71,13 @@ fn invalid_ownership_is_refused_before_any_policy_runs() {
 #[test]
 fn failed_bot_discards_the_turn_and_ends_the_episode() {
     let mut game = Seated::<Player>::new(&match_spec()).unwrap();
-    let before = game.session(SlotId(0)).unwrap().clone();
-    let mut stock = StockBot::new(vec![SlotId(0)]).unwrap();
+    let before = game.session(SlotId::of::<0>()).unwrap().clone();
+    let mut stock = StockBot::new(vec![SlotId::of::<0>()]).unwrap();
     let mut right = Probe::single(1);
     right.fail = true;
     let error = game.step_with(&mut [&mut stock, &mut right]).unwrap_err();
     assert!(error.to_string().contains("turn refused"));
-    assert_eq!(game.session(SlotId(0)).unwrap(), &before);
+    assert_eq!(game.session(SlotId::of::<0>()).unwrap(), &before);
     assert_eq!(game.step().unwrap_err(), GymError::Poisoned);
 }
 
@@ -100,8 +100,8 @@ fn controller_sequences_fork_with_the_match_and_remain_independent() {
 
 #[test]
 fn a_match_cap_has_no_fictitious_draw() {
-    let mut left = StockBot::new(vec![SlotId(0)]).unwrap();
-    let mut right = StockBot::new(vec![SlotId(1)]).unwrap();
+    let mut left = StockBot::new(vec![SlotId::of::<0>()]).unwrap();
+    let mut right = StockBot::new(vec![SlotId::of::<1>()]).unwrap();
     assert_eq!(
         play_match(&match_spec(), &mut [&mut left, &mut right]).unwrap_err(),
         GymError::TickLimit {
@@ -116,15 +116,19 @@ fn sparse_slots_send_orders_to_their_own_session() {
     use dotaoss_client::IssuedOrder;
     use dotaoss_proto::{ItemId, Order};
     let mut spec = match_spec();
-    spec.picks[0].slot = SlotId(2);
-    spec.picks[1].slot = SlotId(7);
+    spec.picks[0].slot = SlotId::of::<2>();
+    spec.picks[1].slot = SlotId::of::<7>();
     let mut game = Seated::<Player>::new(&spec).unwrap();
     let item = ItemId::IRON_BRANCH;
-    game.issue(SlotId(7), IssuedOrder::hero(Order::Buy { item }))
+    game.issue(SlotId::of::<7>(), IssuedOrder::hero(Order::Buy { item }))
         .unwrap();
     game.step().unwrap();
     for (slot, held) in [(2, false), (7, true)] {
-        let hero = game.session(SlotId(slot)).unwrap().own_hero().unwrap();
+        let hero = game
+            .session(SlotId::new(slot).expect("slot"))
+            .unwrap()
+            .own_hero()
+            .unwrap();
         assert_eq!(hero.items.iter().flatten().any(|row| row.id == item), held);
     }
     let mut bots = [Probe::single(2), Probe::single(7)];

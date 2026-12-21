@@ -553,14 +553,16 @@ fn bristleback_scepter_barrage_stun_dispel_death_and_backpack_swap() {
     // 2. Backpacking Scepter prevents casting Bristleback active.
     s.advance(17.s());
     s.hero(b).refresh_hero(true, true);
-    s.hero(b).move_item_to("item_ultimate_scepter", ItemSlot(6));
+    s.hero(b)
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(100.ms());
     s.hero(b)
         .try_cast_on(Ab::BRISTLEBACK, arena_east(300))
         .expect_any_rejected();
 
     // 3. Move Scepter back, cast, die after spray 1 -> remaining sprays cancelled.
-    s.hero(b).move_item_to("item_ultimate_scepter", ItemSlot(0));
+    s.hero(b)
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<0>());
     s.advance(6.2.s());
     let m2 = s.checkpoint();
     s.hero(b)

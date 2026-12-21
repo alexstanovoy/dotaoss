@@ -55,7 +55,7 @@ fn phoenix_base_stats_every_level_1_to_30_and_l15l_hp_regen() {
     ));
 
     s.hero(phoenix)
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<2>())
         .set_vitals(Some(1000), None);
     s.advance(3.0.s());
     s.observe(phoenix).hp.assert_in(Interval::data(
@@ -126,7 +126,7 @@ fn dying_light_missing_hp_timeline_l10l_break_bkb_and_gleipnir() {
         ));
 
     // L10L (+1% missing HP -> 4.5%): ~1000 missing HP -> 45 raw DPS -> 6.37 -> ~64..70 over 2s (10 ticks).
-    s.hero(phoenix).talent(TalentSlot(0));
+    s.hero(phoenix).talent(TalentSlot::of::<0>());
     s.hero(phoenix).set_vitals(Some(580), None);
     let m_tal = s.checkpoint();
     s.advance(2.0.s());

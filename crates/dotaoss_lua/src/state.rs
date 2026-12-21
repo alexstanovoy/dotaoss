@@ -1,5 +1,5 @@
 use dotaoss_client::IssuedOrder;
-use dotaoss_proto::{AbilityView, EntityId, HeroId, ItemSlot, ItemView, SlotId, Team, UnitView};
+use dotaoss_proto::{AbilityView, EntityId, HeroId, ItemView, SlotId, Team, UnitView};
 use luagee::{LuaError, TableId, Value, Vm};
 
 use crate::{BindingError, BotSeat};
@@ -58,6 +58,7 @@ pub(crate) struct State {
     pub sight_lit: std::cell::RefCell<Option<Vec<u64>>>,
     pub sight_lit_ready: std::cell::Cell<bool>,
     pub orders: Vec<IssuedOrder>,
+    pub actions: Vec<dotaoss_proto::MatchAction>,
     pub chat: Vec<dotaoss_proto::Line>,
     pub chat_callbacks: Option<TableId>,
     pub workshop_callbacks: Option<crate::api::callbacks::Callbacks>,
@@ -118,6 +119,7 @@ impl State {
             sight_lit: std::cell::RefCell::new(None),
             sight_lit_ready: std::cell::Cell::new(false),
             orders: Vec::with_capacity(MAX_ORDERS),
+            actions: Vec::new(),
             chat: Vec::new(),
             chat_callbacks: None,
             workshop_callbacks: None,
@@ -211,7 +213,7 @@ impl State {
         self.seat_index(slot).is_some()
             || self
                 .declared_bots
-                .get(usize::from(slot.0))
+                .get(usize::from(slot.index()))
                 .copied()
                 .unwrap_or(false)
     }
@@ -384,13 +386,13 @@ impl State {
     pub fn ability_book(&self, id: EntityId) -> Option<&[AbilityView]> {
         self.snapshot.as_ref()?.ability_book(id)
     }
-    pub fn item(&self, id: EntityId, slot: ItemSlot) -> Option<ItemView> {
+    pub fn item(&self, id: EntityId, slot: u8) -> Option<ItemView> {
         self.snapshot.as_ref()?.item(id, slot, self.workshop_layout)
     }
     pub fn item_on(
         player: Option<&Player>,
         unit: Option<&UnitView>,
-        slot: ItemSlot,
+        slot: u8,
         workshop: bool,
     ) -> Option<ItemView> {
         Snapshot::item_on(player, unit, slot, workshop)
@@ -491,20 +493,12 @@ impl State {
         }
     }
 
-    pub(crate) fn request_debug_pause(&mut self, vm: &mut Vm) -> Result<(), LuaError> {
-        let pause = dotaoss_proto::Order::DebugPause;
-        if self.snapshot.is_none() || self.orders.iter().any(|issued| issued.order == pause) {
+    pub(crate) fn request_debug_pause(&mut self, _vm: &mut Vm) -> Result<(), LuaError> {
+        let pause = dotaoss_proto::MatchAction::DebugPause;
+        if self.snapshot.is_none() || self.actions.contains(&pause) {
             return Ok(());
         }
-        if self.orders.len()
-            + self
-                .active_bot_index()
-                .map_or(0, |index| self.bots[index].actions.pending(None))
-            >= MAX_ORDERS
-        {
-            return Err(vm.error("order limit exceeded"));
-        }
-        self.orders.push(IssuedOrder::hero(pause));
+        self.actions.push(pause);
         Ok(())
     }
 
@@ -644,7 +638,7 @@ impl State {
         self.bots[index].actions[body] = next;
         self.bots[index].reset_body_continuations(body, true);
         if let Some(order) = order {
-            self.orders.push(IssuedOrder {
+            self.orders.push(IssuedOrder::Unit {
                 unit: if body == 0 { None } else { Some(id) },
                 order,
                 queue: dotaoss_proto::QueueMode::Now,
@@ -719,12 +713,12 @@ mod tests {
         let own_player = own
             .players
             .iter()
-            .find(|player| player.slot == SlotId(0))
+            .find(|player| player.slot == SlotId::of::<0>())
             .expect("own player");
         let hidden_player = enemy
             .players
             .iter()
-            .find(|player| player.slot == SlotId(0))
+            .find(|player| player.slot == SlotId::of::<0>())
             .expect("opposing player");
         assert!(own_player.gold.is_some());
         assert!(own_player.stash.is_some());
@@ -736,13 +730,13 @@ mod tests {
             !enemy
                 .units
                 .iter()
-                .any(|known| known.unit.owner == Some(SlotId(0)))
+                .any(|known| known.unit.owner == Some(SlotId::of::<0>()))
         );
     }
 
     #[test]
     fn last_visible_motion_freezes_when_an_enemy_walks_into_fog() {
-        use dotaoss_proto::{Order, Target, UnitKind, Vec2};
+        use dotaoss_proto::{NavTarget, Order, UnitKind, Vec2};
         let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let home = dotaoss_core::fountain_pos(sessions[0].map(), Team::Radiant);
         let middle = Vec2::from_ints(9216, 9216);
@@ -752,13 +746,13 @@ mod tests {
             let radiant = crate::test_support::issue(
                 &mut sessions[0],
                 IssuedOrder::hero(Order::Move {
-                    target: Target::Pos(if last_seen.is_some() { home } else { middle }),
+                    target: NavTarget::Pos(if last_seen.is_some() { home } else { middle }),
                 }),
             );
             let dire = crate::test_support::issue(
                 &mut sessions[1],
                 IssuedOrder::hero(Order::Move {
-                    target: Target::Pos(middle),
+                    target: NavTarget::Pos(middle),
                 }),
             );
             let streams = local.step(&[&[radiant], &[dire]]).expect("step");
@@ -767,7 +761,7 @@ mod tests {
             }
             let snapshot = Snapshot::capture(&sessions[1]).expect("opposing snapshot");
             let Some(known) = snapshot.units.iter().find(|known| {
-                known.unit.owner == Some(SlotId(0)) && known.unit.kind == UnitKind::Hero
+                known.unit.owner == Some(SlotId::of::<0>()) && known.unit.kind == UnitKind::Hero
             }) else {
                 continue;
             };
@@ -791,7 +785,7 @@ mod tests {
     #[test]
     fn talent_capture_keeps_only_the_receiving_teams_talents() {
         let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-        for (index, slot) in [(0, SlotId(0)), (1, SlotId(1))] {
+        for (index, slot) in [(0, SlotId::of::<0>()), (1, SlotId::of::<1>())] {
             let snapshot = Snapshot::capture(&sessions[index]).expect("snapshot");
             assert!(!snapshot.talents.is_empty());
             assert!(snapshot.talents.iter().all(|talents| talents.slot == slot));

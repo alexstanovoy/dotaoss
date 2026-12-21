@@ -18,8 +18,8 @@ use dotaoss_client::{
 };
 use dotaoss_core::{DOTA_ID, map_of, rules_for};
 use dotaoss_proto::{
-    HeroId, Order, OutgoingOrder, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId, Target, Team,
-    TickMode, Vec2,
+    AttackTarget, HeroId, Order, OutgoingOrder, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId,
+    Team, TickMode, Vec2,
 };
 use dotaoss_server::replay::ReplayWriter;
 use dotaoss_server::{MatchConfig, OrderDelay, local::LocalMatch};
@@ -45,7 +45,7 @@ fn main() {
         }
     }
     let pick = |slot, team| Pick {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).expect("slot"),
         team,
         hero: HeroId::SHADOW_FIEND,
     };
@@ -118,7 +118,7 @@ fn main() {
             // given again every twenty seconds: a hero that fell and came back
             // walks again.
             let order = IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(middle),
+                target: AttackTarget::Pos(middle),
             });
             let due = (view.tick.index() <= 1 || view.tick.index() % 600 == 1)
                 && session.own_hero().is_some();
@@ -169,7 +169,7 @@ fn sessions(opening: &[Vec<ServerMsg>]) -> Vec<ClientSession> {
         let statics = MatchStatic::new(info).expect("valid terms");
         let session = ClientSession::seat(
             statics,
-            SlotId(slot as u8),
+            SlotId::new(slot as u8).expect("slot"),
             Some(HeroId::SHADOW_FIEND),
             options,
         )

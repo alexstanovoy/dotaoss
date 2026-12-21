@@ -250,7 +250,7 @@ fn switch_discipline_scepter_backpack_mid_window_and_l10r_probe() {
 
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast(); // Sai + Scepter window
     s.hero(kez)
-        .move_item_to("item_ultimate_scepter", ItemSlot(6));
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(100.ms());
     s.hero(kez).cast(Ab::FALCON_RUSH).until_cast();
     s.observe(kez)

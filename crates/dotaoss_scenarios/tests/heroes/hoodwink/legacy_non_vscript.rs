@@ -39,7 +39,7 @@ fn hoodwink_sharpshooter_release_slot_l20_vision_and_rooted_no_recoil() {
         Seat::rad(HeroId::HOODWINK)
             .level(20)
             .learn(Ab::HOODWINK_SHARPSHOOTER, 3)
-            .talent(TalentSlot(5)),
+            .talent(TalentSlot::of::<5>()),
         Seat::dire(HeroId::PUDGE).east(1900),
     ])
     .with_fog()

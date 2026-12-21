@@ -195,7 +195,7 @@ fn pl_juxtapose_shard_invis_ms_cd_and_breaks_on_spell_or_attack() {
     s.hero(pl).stop();
     s.observe(pl).has_effect(Ef::JUXTAPOSE_INVIS).assert_false();
     s.observe(pl).invisible.assert_false();
-    let _ = (DamageKind::Pure, TalentSlot(4));
+    let _ = (DamageKind::Pure, TalentSlot::of::<4>());
 }
 
 #[test]

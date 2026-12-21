@@ -8,8 +8,8 @@ use super::{und_passive_vs_axe, use_bkb};
 #[test]
 fn undying_decay_all_ranks_dmg_cd_str_steal_scepter_bkb_gleipnir_and_talents() {
     // Decay R1..R4:
-    // damage: 20/60/100/140 (+30 L10R TalentSlot(1) -> 170) Magical,
-    // cd: 13/10/7/4 (-2s L20R TalentSlot(5) -> 2s), mana: 110, radius: 325 (+60 Gleipnir -> 385),
+    // damage: 20/60/100/140 (+30 L10R TalentSlot::of::<1>() -> 170) Magical,
+    // cd: 13/10/7/4 (-2s L20R TalentSlot::of::<5>() -> 2s), mana: 110, radius: 325 (+60 Gleipnir -> 385),
     // str_steal: 4 (+4 Scepter -> 8) -> +80/+160 max_hp, undispellable,
     // BKB: Undying's STR gain pierces BKB while Axe's STR drain debuff is suppressed during BKB (dmg mitigated 60%)!
     // L20 Undying STR = 67 -> max_hp 1540. L1 Axe (26 base + 10 BKB = 36 STR -> max_hp 920; 18 INT -> 0.7275).
@@ -56,8 +56,8 @@ fn undying_decay_all_ranks_dmg_cd_str_steal_scepter_bkb_gleipnir_and_talents() {
     // 2. L10R (+30 dmg -> 170 -> ~124) + L20R (-2s CD -> 2s) + BKB:
     // Undying still gains +4 STR (1860 -> 1940), Axe's debuff is suppressed during BKB (920), dmg mitigated 60% (~49)!
     s.hero(u)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     use_bkb(&mut s, foe);
@@ -225,7 +225,9 @@ fn undying_soul_rip_linkens_rank_cds_self_heal_and_spares_1hp() {
     }
 
     // 3. L15R (+12/unit -> 3 * 62 = 186 heal) AND spares low-HP source src1 (10 HP -> 1 HP alive)!
-    s.hero(u).talent(TalentSlot(3)).refresh_hero(true, true);
+    s.hero(u)
+        .talent(TalentSlot::of::<3>())
+        .refresh_hero(true, true);
     s.set_hp(u, 400);
     s.set_hp(src1, 10);
     s.advance(100.ms());
@@ -280,7 +282,7 @@ fn undying_soul_rip_counts_and_drains_caster_undying() {
         if idx > 0 && idx < 4 {
             s.hero(u).learn(Ab::SOUL_RIP, 1);
         } else if idx == 4 {
-            s.hero(u).talent(TalentSlot(3));
+            s.hero(u).talent(TalentSlot::of::<3>());
         }
         s.hero(u).refresh_hero(true, true);
         s.hero(foe).set_pools(100, 100);

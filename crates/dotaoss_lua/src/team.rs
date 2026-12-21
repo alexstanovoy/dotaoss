@@ -127,6 +127,7 @@ pub(super) struct CallbackFailure {
 pub struct BotTurn {
     pub slot: SlotId,
     pub orders: Vec<IssuedOrder>,
+    pub actions: Vec<dotaoss_proto::MatchAction>,
     pub chat: Vec<dotaoss_proto::Line>,
 }
 
@@ -306,6 +307,9 @@ impl dotaoss_bot_sdk::Bot for LuaTeam {
             for order in &bot.orders {
                 out.push(bot.slot, order.clone()).map_err(BotError::new)?;
             }
+            for action in &bot.actions {
+                out.action(bot.slot, *action).map_err(BotError::new)?;
+            }
             for line in &bot.chat {
                 out.say(bot.slot, line.clone()).map_err(BotError::new)?;
             }
@@ -429,7 +433,7 @@ impl LuaTeam {
         let mut team = Self::new(
             Team::Radiant,
             &[BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
             Limits::DEFAULT,
@@ -933,6 +937,7 @@ impl LuaTeam {
                 slot: seat.slot,
                 chat: std::mem::take(&mut state.chat),
                 orders: std::mem::take(&mut state.orders),
+                actions: std::mem::take(&mut state.actions),
             });
         }
         self.seat_fuel = None;
@@ -1670,10 +1675,8 @@ impl LuaTeam {
     fn prepare_seat_turn(&mut self, index: usize) {
         {
             let mut state = self.state.borrow_mut();
-            // The first seat carries a debug pause requested by a team hook.
-            state
-                .orders
-                .retain(|issued| issued.order == dotaoss_proto::Order::DebugPause);
+            // The first seat carries any MatchAction::DebugPause staged by a team hook in `state.actions`.
+            state.orders.clear();
             state.chat.clear();
         }
         let _ = self.complete_once(index);

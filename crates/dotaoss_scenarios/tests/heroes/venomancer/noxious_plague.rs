@@ -9,7 +9,7 @@ use super::fx;
 fn venomancer_noxious_plague_ranks_dot_host_slow_natural_spread_dispel_scepter_lotus_and_l25r() {
     // Noxious Plague R1..R3:
     // cd: 100/90/80 (-35s Scepter -> 45s), mana: 200/250/300, duration: 4.0s,
-    // impact: 150/200/250, DoT: 2/3/4% (+2% L25R TalentSlot(7) -> 6%) max-HP/s every 0.25s,
+    // impact: 150/200/250, DoT: 2/3/4% (+2% L25R TalentSlot::of::<7>() -> 6%) max-HP/s every 0.25s,
     // host-only -50% slow (Axe 315 -> 157.5; nearby Pudge 280 unchanged!),
     // Natural expiry spreads Noxious Plague + copies Venomancer's Gale, Poison Sting, and Snakebite onto Pudge,
     // Basic Dispel triggers immediate spread while Primary DoT keeps ticking on original host,
@@ -108,7 +108,7 @@ fn venomancer_noxious_plague_ranks_dot_host_slow_natural_spread_dispel_scepter_l
     s.hero(v)
         .learn(Ab::NOXIOUS_PLAGUE, 2)
         .scepter()
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(axe).set_pools(100, 100);
     s.hero(pudge).set_pools(100, 100);

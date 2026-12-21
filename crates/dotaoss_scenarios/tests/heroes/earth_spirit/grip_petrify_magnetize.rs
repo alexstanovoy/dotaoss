@@ -76,7 +76,7 @@ fn geomagnetic_grip_ranks_shard_l20l_gleipnir_ally_pull_and_dispel() {
 
     // L20L (+225 dmg -> 525*0.7224=379) + Shard (-3s CD -> 10s) + Gleipnir (hits off_foe at 225u)!
     s.hero(es)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .shard()
         .item("item_gungir")
         .refresh_hero(true, true);
@@ -482,7 +482,7 @@ fn magnetize_ranks_stone_refresh_spread_propagation_bkb_dispel_and_death_persist
     //    (propagated R1 Grip silence uses 2.3s, not 5.0s!) + Basic dispel + death persistence!
     s.hero(es)
         .learn(Ab::MAGNETIZE, 2)
-        .talent(TalentSlot(5)) // +35 Magnetize DPS
+        .talent(TalentSlot::of::<5>()) // +35 Magnetize DPS
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.hero(spread_foe).refresh_hero(true, true);
@@ -614,7 +614,7 @@ fn l25r_self_magnetize_arena() -> (TestServer, [dotaoss_testkit::SeatHandle; 2])
     ])
     .passive()
     .build();
-    s.hero(es).talent(TalentSlot(7)); // L25R Magnetize self
+    s.hero(es).talent(TalentSlot::of::<7>()); // L25R Magnetize self
     s.advance(100.ms());
 
     s.hero(es).cast(Ab::MAGNETIZE).until_cast();

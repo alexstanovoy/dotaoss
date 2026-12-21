@@ -20,9 +20,9 @@ fn ad_duel(
     TestServer::builder()
         .arena_defaults()
         .ability_draft(vec![
-            DraftedKit::from_picks(SlotId(0), basics, ult),
+            DraftedKit::from_picks(SlotId::of::<0>(), basics, ult),
             DraftedKit::from_picks(
-                SlotId(1),
+                SlotId::of::<1>(),
                 [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
                 Ab::DISMEMBER,
             ),

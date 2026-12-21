@@ -134,7 +134,7 @@ fn artifact09_weighted_dice_real_swings_roll_damage_twice_through_world_tick() {
         &mut world,
         RADIANT,
         Order::Attack {
-            target: Target::Unit(wire_id(enemy)),
+            target: dotaoss_proto::AttackTarget::Unit(wire_id(enemy)),
         },
     );
 
@@ -217,7 +217,7 @@ fn artifact09_weighted_dice_real_creep_last_hits_roll_bounty_twice_through_world
             &mut world,
             RADIANT,
             Order::Attack {
-                target: Target::Unit(wire_id(creep)),
+                target: dotaoss_proto::AttackTarget::Unit(wire_id(creep)),
             },
         );
         let mut paid = None;

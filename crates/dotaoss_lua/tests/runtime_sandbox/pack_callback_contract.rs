@@ -1,10 +1,10 @@
 use crate::support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{BotSeat, LuaTeam, ScriptKind};
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, SlotId, Team, Vec2};
 fn host() -> LuaTeam {
     let seats = [BotSeat {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         hero: HeroId::SHADOW_FIEND,
     }];
     let keys = support::DEFAULT_KEYS;
@@ -24,7 +24,7 @@ fn advance(
 }
 fn marker(x: i32, y: i32) -> IssuedOrder {
     IssuedOrder::hero(Order::Move {
-        target: Target::Pos(Vec2::from_ints(9216 + x, 9216 + y)),
+        target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9216 + x, 9216 + y)),
     })
 }
 // Independent fixtures preserve the packs' relevant callback composition: complete script
@@ -37,21 +37,19 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
     advance(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(
-            dotaoss_proto::Cheat::StartGame,
-        ))],
+        &[IssuedOrder::cheat(dotaoss_proto::Cheat::StartGame)],
     );
     let mut lua = host();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::TeamDesires,
         "team_fixture",
         b"function TeamThink() error('team fixture interruption') end",
     )
     .unwrap();
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"takeover_fixture",b"local frame=0 function Think() frame=frame+1;pcall(function() GetBot():Action_MoveToLocation(Vector(-7000+frame*3,-6701,0));error('caught body interruption') end) end").unwrap();
-    lua.add_script(SlotId(0),ScriptKind::AbilityItemUsage,"auxiliary_fixture",b"local frame=0 function AbilityUsageThink() frame=frame+1;GetBot():Action_MoveToLocation(Vector(-7000+frame*3,-6702,0));error('auxiliary fixture interruption') end function ItemUsageThink() GetBot():Action_MoveToLocation(Vector(-7000+frame*3,-6703,0)) end").unwrap();
-    lua.add_script(SlotId(0),ScriptKind::ItemPurchase,"purchase_fixture",b"function ItemPurchaseThink() GetBot():ActionImmediate_PurchaseItem('item_branches');error('purchase fixture interruption') end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"takeover_fixture",b"local frame=0 function Think() frame=frame+1;pcall(function() GetBot():Action_MoveToLocation(Vector(-7000+frame*3,-6701,0));error('caught body interruption') end) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::AbilityItemUsage,"auxiliary_fixture",b"local frame=0 function AbilityUsageThink() frame=frame+1;GetBot():Action_MoveToLocation(Vector(-7000+frame*3,-6702,0));error('auxiliary fixture interruption') end function ItemUsageThink() GetBot():Action_MoveToLocation(Vector(-7000+frame*3,-6703,0)) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::ItemPurchase,"purchase_fixture",b"function ItemPurchaseThink() GetBot():ActionImmediate_PurchaseItem('item_branches');error('purchase fixture interruption') end").unwrap();
     let start = sessions[0].own_hero().unwrap().pos;
     let started_at = sessions[0].current().unwrap().game_tick();
     for frame in 1..=300 {
@@ -79,11 +77,13 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
             .iter()
             .filter(|issued| {
                 matches!(
-                    issued.order,
-                    Order::Move { .. }
-                        | Order::Attack { .. }
-                        | Order::Cast { .. }
-                        | Order::Use { .. }
+                    issued.unit_order().cloned(),
+                    Some(
+                        Order::Move { .. }
+                            | Order::Attack { .. }
+                            | Order::Cast { .. }
+                            | Order::Use { .. }
+                    )
                 )
             })
             .cloned()
@@ -114,7 +114,7 @@ fn sustained_script_intents_survive_caught_and_uncaught_callback_errors() {
 fn an_error_every_tick_keeps_only_that_ticks_script_order() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = host();
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"repeated_failure",b"local frame=0 function Think() frame=frame+1;GetBot():Action_MoveToLocation(Vector(frame,73,0));error('repeated fixture failure') end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"repeated_failure",b"local frame=0 function Think() frame=frame+1;GetBot():Action_MoveToLocation(Vector(frame,73,0));error('repeated fixture failure') end").unwrap();
     for frame in 1..=12 {
         let turn = lua.think(&sessions[0]).unwrap();
         assert_eq!(turn.bots[0].orders, vec![marker(frame, 73)]);
@@ -133,16 +133,16 @@ fn an_error_every_tick_keeps_only_that_ticks_script_order() {
 fn sixty_four_orders_before_an_error_leave_no_room_for_later_callbacks() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = host();
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"full_error_outbox",b"local frame=0 function Think() frame=frame+1;for i=1,64 do GetBot():ActionImmediate_SwapItems(0,1) end error('full outbox fixture failure') end").unwrap();
-    lua.add_script(SlotId(0),ScriptKind::AbilityItemUsage,"late_outbox",b"function AbilityUsageThink() GetBot():ActionImmediate_SwapItems(0,1) end function ItemUsageThink() GetBot():ActionImmediate_SwapItems(0,1) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"full_error_outbox",b"local frame=0 function Think() frame=frame+1;for i=1,64 do GetBot():ActionImmediate_SwapItems(0,1) end error('full outbox fixture failure') end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::AbilityItemUsage,"late_outbox",b"function AbilityUsageThink() GetBot():ActionImmediate_SwapItems(0,1) end function ItemUsageThink() GetBot():ActionImmediate_SwapItems(0,1) end").unwrap();
     for _ in 1..=4 {
         let turn = lua.think(&sessions[0]).unwrap();
         assert_eq!(
             turn.bots[0].orders,
             vec![
                 IssuedOrder::hero(Order::Swap {
-                    from: dotaoss_proto::ItemSlot(0),
-                    to: dotaoss_proto::ItemSlot(1)
+                    from: dotaoss_proto::ItemSlot::of::<0>(),
+                    to: dotaoss_proto::ItemSlot::of::<1>()
                 });
                 64
             ]
@@ -174,15 +174,15 @@ fn failed_initializers_retry_after_doubling_waits_and_suppress_their_hook_defaul
             u8::from(mode == 1)
         );
         lua.add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Mode(mode),
             "mode_fixture",
             source.as_bytes(),
         )
         .unwrap();
     }
-    lua.add_script(SlotId(0),ScriptKind::AbilityItemUsage,"usage_init_fixture",b"GetBot():Action_MoveToLocation(Vector(10+GameTime()*30,81,0));error('usage init fixture failure')").unwrap();
-    lua.add_script(SlotId(0),ScriptKind::ItemPurchase,"purchase_init_fixture",b"GetBot():Action_MoveToLocation(Vector(20+GameTime()*30,82,0));error('purchase init fixture failure')").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::AbilityItemUsage,"usage_init_fixture",b"GetBot():Action_MoveToLocation(Vector(10+GameTime()*30,81,0));error('usage init fixture failure')").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::ItemPurchase,"purchase_init_fixture",b"GetBot():Action_MoveToLocation(Vector(20+GameTime()*30,82,0));error('purchase init fixture failure')").unwrap();
     // After failing on frame 0, each source waits 1, 2, 4 and 8 ticks before it loads again.
     let attempts = [0, 1, 3, 7, 15];
     for frame in 0..18 {

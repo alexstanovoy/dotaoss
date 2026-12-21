@@ -161,7 +161,7 @@ pub fn item_muted_by_owner(
     holder_team: Option<Team>,
     owner_team: impl FnOnce(SlotId) -> Option<Team>,
 ) -> bool {
-    if owner == SlotId(u8::MAX) || holder.is_none_or(|seat| seat == owner) {
+    if owner == SlotId::UNOWNED || holder.is_none_or(|seat| seat == owner) {
         return false;
     }
     if item == ItemId::RAPIER {
@@ -541,7 +541,7 @@ pub fn stash_ejection_refusal(at: usize, held: Option<OrderItemFacts>) -> Result
 
 fn drop_item_refusal(held: Option<OrderItemFacts>) -> Result<(), RejectReason> {
     let held = held.ok_or(RejectReason::EmptySlot)?;
-    if (held.id == dotaoss_proto::ItemId::RAPIER && held.owner == dotaoss_proto::SlotId(u8::MAX))
+    if (held.id == dotaoss_proto::ItemId::RAPIER && held.owner == dotaoss_proto::SlotId::UNOWNED)
         || crate::item_def(held.id).is_some_and(|def| !def.limits.droppable)
     {
         return Err(RejectReason::ItemRestricted);

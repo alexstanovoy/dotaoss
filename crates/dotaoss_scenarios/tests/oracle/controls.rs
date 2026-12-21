@@ -5,7 +5,7 @@
 
 use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, DamageKind as Dk, HeroId as Hero, ItemId as Item, ItemSlot,
-    Order, RejectReason, Target, Vec2,
+    Order, RejectReason, Vec2,
 };
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, fixed};
 
@@ -192,9 +192,9 @@ fn control_cast_out_of_range_walks_into_range_first() {
 fn control_train_uses_the_level_one_skill_point_only_once() {
     let (mut s, [hero]) = TestServer::arena([Seat::rad(Hero::SVEN).passive()]).build();
     let learn = Order::Learn {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
     };
-    s.hero(hero).try_order(learn.clone()).expect_accepted();
+    s.hero(hero).try_order(learn).expect_accepted();
     s.observe(hero).ability(Ab::STORM_BOLT).level.assert_eq(1);
     s.hero(hero).try_order(learn).expect_any_rejected();
     s.observe(hero).ability(Ab::STORM_BOLT).level.assert_eq(1);
@@ -207,7 +207,7 @@ fn control_specific_rejection_reason_is_a_raw_read() {
         TestServer::arena([Seat::rad(Hero::SVEN).learn(Ab::STORM_BOLT, 1).passive()]).build();
     s.hero(hero)
         .try_order(Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         })
         .expect_rejected(RejectReason::CannotLearn);
     s.observe(hero).ability(Ab::STORM_BOLT).level.assert_eq(1);
@@ -222,14 +222,14 @@ fn control_swap_then_drop_removes_only_the_swapped_item() {
     .build();
     s.hero(hero)
         .try_order(Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(1),
+            from: ItemSlot::of::<0>(),
+            to: ItemSlot::of::<1>(),
         })
         .expect_accepted();
     s.hero(hero)
         .try_order(Order::Put {
-            slot: ItemSlot(1),
-            target: Target::Pos(BASE),
+            slot: ItemSlot::of::<1>(),
+            target: dotaoss_proto::PutTarget::Pos(BASE),
         })
         .expect_accepted();
     s.observe(hero).item(Item::BOOTS).has.assert_false();
@@ -244,7 +244,9 @@ fn control_shop_sale_removes_the_item() {
     let (mut s, [hero]) =
         TestServer::arena([Seat::rad(Hero::SVEN).at(shop).item(Item::BOOTS).passive()]).build();
     s.hero(hero)
-        .try_order(Order::Sell { slot: ItemSlot(0) })
+        .try_order(Order::Sell {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_accepted();
     s.observe(hero).item(Item::BOOTS).has.assert_false();
 }

@@ -2,9 +2,7 @@
 //! Behavioral hero tests live in `crates/dotaoss_scenarios/tests/heroes_o_s/rubick.rs`.
 
 use dotaoss_core::{ModFlags, ModifierKind, rules};
-use dotaoss_proto::{
-    AbilityId as Ab, AbilitySlot, EffectId as Ef, HeroId, SlotId, Target, Team, Vec2,
-};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, SlotId, Target, Team, Vec2};
 
 use super::support::{HeroTestFixture, grant_scepter};
 use crate::game::{Entity, SlotProvenance, World, wire_id};
@@ -54,7 +52,7 @@ fn donor(f: &mut HeroTestFixture, slot: u8, hero: HeroId, x: i32, rank: u8) -> E
 
 fn cast(world: &mut World, unit: Entity, entry: u8, target: Target) {
     ready(world, unit);
-    assert!(world.begin_ability(unit, AbilitySlot(entry), target));
+    assert!(world.begin_ability(unit, crate::game::BookSlot::new(entry), target));
 }
 
 fn steal(f: &mut HeroTestFixture, from: Entity) {
@@ -297,7 +295,7 @@ fn reset_hero_clears_rubick_kill_stacks() {
     );
     let reset = dotaoss_proto::Cheat::ResetHero;
     f.world
-        .cheat(SlotId(0), Some(f.hero), reset, &mut Vec::new());
+        .cheat(SlotId::of::<0>(), Some(f.hero), reset, &mut Vec::new());
     assert!(f.world.rubick.kills.is_empty());
     assert!(
         f.world

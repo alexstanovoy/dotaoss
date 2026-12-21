@@ -151,7 +151,9 @@ fn bex_eldritch_grasp_no_late_latch_l10l_and_gleipnir_ranges() {
         .assert_false();
 
     // L10L (+50 -> 625 / 850)
-    s.hero(bex).talent(TalentSlot(0)).refresh_hero(true, true);
+    s.hero(bex)
+        .talent(TalentSlot::of::<0>())
+        .refresh_hero(true, true);
     s.hero(axe).at(arena_east(605));
     s.advance(100.ms());
     s.hero(bex)

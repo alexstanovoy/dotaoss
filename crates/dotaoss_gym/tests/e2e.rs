@@ -375,7 +375,9 @@ fn recorded_metadata_agrees_with_the_scoreboard() {
             .iter()
             .rev()
             .find_map(|record| match record {
-                MetaRecord::Sample { slot, stats, .. } if *slot == scored.slot.0 => Some(stats),
+                MetaRecord::Sample { slot, stats, .. } if *slot == scored.slot.index() => {
+                    Some(stats)
+                }
                 _ => None,
             })
             .expect("a final sample of every seat");
@@ -437,7 +439,7 @@ fn a_cut_player_game_reports_no_result_and_no_metadata() {
 #[test]
 fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() {
     use dotaoss_core::rules;
-    use dotaoss_proto::{EventKind, Order, OutgoingOrder, Target, UnitKind, Vec2};
+    use dotaoss_proto::{EventKind, OutgoingOrder, Target, UnitKind, Vec2};
 
     for (defender_seat, defender, attacker, offset) in [
         (0usize, Team::Radiant, Team::Dire, 100),
@@ -477,24 +479,26 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
         let setup_orders = [
             OutgoingOrder {
                 seq: 1,
-                unit: None,
-                order: Order::cheat(Cheat::SetVitals {
-                    target: Target::Unit(tower_handle),
-                    hp: Some(dotaoss_proto::CheatHp::of::<1>()),
-                    mana: None,
-                }),
+                order: dotaoss_proto::RecordedOrder::Cheat {
+                    unit: None,
+                    cheat: Box::new(Cheat::SetVitals {
+                        target: Target::Unit(tower_handle),
+                        hp: Some(dotaoss_proto::CheatHp::of::<1>()),
+                        mana: None,
+                    }),
+                },
                 seen,
-                queue: dotaoss_proto::QueueMode::Now,
             },
             OutgoingOrder {
                 seq: 2,
-                unit: None,
-                order: Order::cheat(Cheat::CreateCreeps {
-                    enemy: true,
-                    at: pos + Vec2::from_ints(offset, offset),
-                }),
+                order: dotaoss_proto::RecordedOrder::Cheat {
+                    unit: None,
+                    cheat: Box::new(Cheat::CreateCreeps {
+                        enemy: true,
+                        at: pos + Vec2::from_ints(offset, offset),
+                    }),
+                },
                 seen,
-                queue: dotaoss_proto::QueueMode::Now,
             },
         ];
         let before_creeps: Vec<_> = full
@@ -597,7 +601,7 @@ fn a_player_stream_holds_exactly_what_its_seat_is_told() {
     let gold = |view: &dotaoss_proto::WorldView, slot| {
         view.players
             .iter()
-            .find(|p| p.slot.0 == slot)
+            .find(|p| p.slot.index() == slot)
             .and_then(|p| p.gold)
     };
     assert!(gold(radiant, 0).is_some() && gold(radiant, 1).is_none());
@@ -727,7 +731,7 @@ fn drivers_and_matches_refuse_what_is_out_of_bounds() {
 
 #[test]
 fn match_rule_overrides_apply_end_to_end() {
-    use dotaoss_proto::{Order, OutgoingOrder, SlotId};
+    use dotaoss_proto::{OutgoingOrder, SlotId};
 
     let mut spec = duel(7, 1000);
     spec.cheats = true;
@@ -744,10 +748,11 @@ fn match_rule_overrides_apply_end_to_end() {
     let mut strike_radiant = |game: &mut Game<Privileged>| {
         let suicide = OutgoingOrder {
             seq,
-            unit: None,
-            order: Order::cheat(Cheat::Suicide),
+            order: dotaoss_proto::RecordedOrder::Cheat {
+                unit: None,
+                cheat: Box::new(Cheat::Suicide),
+            },
             seen: Tick::new(game.tick()),
-            queue: dotaoss_proto::QueueMode::Now,
         };
         seq += 1;
         game.step(&[Some(suicide), None]).expect("death tick");
@@ -762,7 +767,7 @@ fn match_rule_overrides_apply_end_to_end() {
         let player = game
             .truth()
             .full_view()
-            .player(SlotId(0))
+            .player(SlotId::of::<0>())
             .expect("Radiant player")
             .clone();
         // Suicide executes before the tick's respawn countdown step, leaving 149 ticks after tick 1.
@@ -835,7 +840,7 @@ fn the_tightest_accepted_limit_ends_as_a_cut_on_the_first_step() {
 fn rosters_with_gaps_in_their_slot_ids_play_through_seat_episode() {
     use dotaoss_proto::{HeroId, Pick, SlotId};
     let pick = |slot, team| Pick {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).expect("slot"),
         team,
         hero: HeroId::SHADOW_FIEND,
     };
@@ -899,7 +904,7 @@ fn a_restated_world_is_told_to_every_seat_as_a_fresh_snapshot() {
     let expected_gold = game
         .truth()
         .full_view()
-        .player(dotaoss_proto::SlotId(0))
+        .player(dotaoss_proto::SlotId::of::<0>())
         .and_then(|p| p.gold);
     let told = game.restate();
     let ServerMsg::Tick(record) = &told[0][0] else {
@@ -910,7 +915,7 @@ fn a_restated_world_is_told_to_every_seat_as_a_fresh_snapshot() {
     let gold = view
         .players
         .iter()
-        .find(|p| p.slot.0 == 0)
+        .find(|p| p.slot.index() == 0)
         .and_then(|p| p.gold);
     assert_eq!(gold, expected_gold);
     assert!(record.events.is_empty());
@@ -931,12 +936,13 @@ fn a_spec_that_takes_cheats_accepts_one_mid_game_and_one_that_does_not_refuses_i
         );
         let gift = dotaoss_proto::OutgoingOrder {
             seq: 1,
-            unit: None,
-            order: dotaoss_proto::Order::cheat(Cheat::Gold {
-                amount: dotaoss_proto::CheatGold::of::<777>(),
-            }),
+            order: dotaoss_proto::RecordedOrder::Cheat {
+                unit: None,
+                cheat: Box::new(Cheat::Gold {
+                    amount: dotaoss_proto::CheatGold::of::<777>(),
+                }),
+            },
             seen: Tick::new(game.tick()),
-            queue: dotaoss_proto::QueueMode::Now,
         };
         let told = game.step(&[Some(gift), None]).expect("a step");
         let refused = told[0].iter().find_map(|message| match message {
@@ -1013,7 +1019,7 @@ fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
 
     let mut picks = support::picks();
     picks.push(Pick {
-        slot: SlotId(4),
+        slot: SlotId::of::<4>(),
         team: Team::Radiant,
         hero: HeroId::LINA,
     });
@@ -1063,7 +1069,7 @@ fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
             })
             .collect()
     };
-    let own = (Some(Tick::new(1)), Speaker::Seat(SlotId(0)));
+    let own = (Some(Tick::new(1)), Speaker::Seat(SlotId::of::<0>()));
     assert_eq!(
         heard(&streams[0]),
         [
@@ -1072,7 +1078,7 @@ fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
             (own.0, own.1, call.body.clone()),
             (
                 Some(Tick::new(1)),
-                Speaker::Seat(SlotId(4)),
+                Speaker::Seat(SlotId::of::<4>()),
                 call.body.clone()
             ),
         ],
@@ -1107,7 +1113,11 @@ fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
     let refilled = game.step_with_lines(&orders, &again).unwrap();
     assert_eq!(
         heard(&refilled[2]),
-        [(Some(Tick::new(76)), Speaker::Seat(SlotId(0)), call.body)]
+        [(
+            Some(Tick::new(76)),
+            Speaker::Seat(SlotId::of::<0>()),
+            call.body
+        )]
     );
 }
 

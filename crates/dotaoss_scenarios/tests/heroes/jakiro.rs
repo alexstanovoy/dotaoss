@@ -257,8 +257,8 @@ fn dual_breath_rank_sweep_cd_slow_burn_talents_and_basic_dispel() {
 
     // L15L (-3.5s CD -> 5.5s) + L25R (+100% range & burn dmg -> reaches far_foe at 1200u for 800*0.73=584)!
     s.hero(jak)
-        .talent(TalentSlot(2)) // L15L -3.5s Dual Breath CD
-        .talent(TalentSlot(7)) // L25R +100% range & burn dmg
+        .talent(TalentSlot::of::<2>()) // L15L -3.5s Dual Breath CD
+        .talent(TalentSlot::of::<7>()) // L25R +100% range & burn dmg
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.hero(far_foe).refresh_hero(true, true);
@@ -305,7 +305,7 @@ fn dual_breath_bkb_dormant_slow_kaya_dynamic_and_ignores_linkens_lotus() {
         Seat::rad(HeroId::JAKIRO)
             .level(25)
             .skills(&[(Ab::DUAL_BREATH, 4)])
-            .talent(TalentSlot(7)) // L25R 160 DPS
+            .talent(TalentSlot::of::<7>()) // L25R 160 DPS
             .item(ItemId::KAYA),
         Seat::dire(HeroId::SVEN)
             .east(350)
@@ -382,7 +382,7 @@ fn dual_breath_burn_ticks_immediately_on_fire_wave_impact() {
         Seat::rad(HeroId::JAKIRO)
             .level(25)
             .skills(&[(Ab::DUAL_BREATH, 4)])
-            .talent(TalentSlot(7)),
+            .talent(TalentSlot::of::<7>()),
         Seat::dire(HeroId::SVEN).east(350).item(ItemId::HEART), // 27% MR (0.73)
     ])
     .facing_each_other()
@@ -484,8 +484,8 @@ fn ice_path_ranks_delay_late_arrival_talents_gleipnir_bkb_dispel_and_tp_interrup
     s.hero(tp_foe).at(arena_east(-300)).refresh_hero(true, true);
     s.hero(jak)
         .learn(Ab::ICE_PATH, 3)
-        .talent(TalentSlot(0)) // L10L +100 Ice Path dmg
-        .talent(TalentSlot(5)) // L20R +0.4s stun & path dur
+        .talent(TalentSlot::of::<0>()) // L10L +100 Ice Path dmg
+        .talent(TalentSlot::of::<5>()) // L20R +0.4s stun & path dur
         .item("item_gungir")
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
@@ -689,8 +689,8 @@ fn liquid_fire_lockstep_shard_splash_talents_kaya_dispel_and_bkb() {
     //    L25L (+3.5% max HP): 48 + 3.5% * 1880 (65.8) = 113.8 DPS * 5s * 0.7175 = 408..410!
     //    Kaya backpacked right after impact confirms dynamic (not snapshotted) burn!
     s.hero(jak)
-        .talent(TalentSlot(3)) // L15R +175 attack range
-        .talent(TalentSlot(6)) // L25L +3.5% max HP on Liquid Fire & Ice
+        .talent(TalentSlot::of::<3>()) // L15R +175 attack range
+        .talent(TalentSlot::of::<6>()) // L25L +3.5% max HP on Liquid Fire & Ice
         .item(ItemId::DRAGON_LANCE)
         .item(ItemId::KAYA)
         .refresh_hero(true, true);
@@ -852,7 +852,7 @@ fn liquid_ice_l25l_pct_health_damage_is_per_second_not_per_tick() {
         Seat::rad(HeroId::JAKIRO)
             .level(25)
             .skills(&[(Ab::LIQUID_FIRE, 4)])
-            .talent(TalentSlot(6)) // L25L +3.5% max HP on Liquid Fire & Ice
+            .talent(TalentSlot::of::<6>()) // L25L +3.5% max HP on Liquid Fire & Ice
             .shard(),
         Seat::dire(HeroId::PUDGE).east(350).item(ItemId::HEART), // 1500 HP, 27% MR (0.73)
         Seat::dire(HeroId::SVEN).east(-350).item(ItemId::HEART), // 1460 HP, 27% MR (0.73) — L25L Liquid Fire positive control
@@ -958,7 +958,7 @@ fn macropyre_ranks_linger_l20l_scepter_pure_bkb_ice_edges_refresher_kaya_and_dea
     // 2. R3 + L20L (+25 DPS = 205 DPS = 102.5/beat) + Scepter (Pure, pierces BKB, -60% ice edge slow) + Gleipnir + Kaya!
     s.hero(jak)
         .learn(Ab::MACROPYRE, 2)
-        .talent(TalentSlot(4)) // L20L +25 Macropyre DPS
+        .talent(TalentSlot::of::<4>()) // L20L +25 Macropyre DPS
         .scepter()
         .item("item_gungir")
         .item(ItemId::KAYA)

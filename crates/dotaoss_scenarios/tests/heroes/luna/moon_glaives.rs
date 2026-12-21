@@ -43,7 +43,7 @@ fn moon_glaives_ranks_1_to_4_bounces_falloff_l10r_gleipnir_and_break() {
     }
 
     // L10R (-5% reduction -> 70% retained at R4): 3 bounces on foe2 (0.70 + 0.70^3 + 0.70^5 = 1.211x).
-    s.hero(luna).talent(TalentSlot(1));
+    s.hero(luna).talent(TalentSlot::of::<1>());
     let m_tal = s.checkpoint();
     s.hero(luna).attack(foe1).until_hit_on(foe1);
     s.hero(luna).stop();

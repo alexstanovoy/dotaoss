@@ -217,7 +217,7 @@ fn reincarnation_does_not_attach_a_death_recap() {
     let replay = convert_and_validate(demo.build());
 
     let kit = replay.snapshots[1]
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .unwrap()
         .kit
         .as_ref()
@@ -237,7 +237,7 @@ fn missing_kill_evidence_does_not_invent_a_self_kill_recap() {
     let replay = convert_and_validate(demo.build());
 
     let kit = replay.snapshots[1]
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .unwrap()
         .kit
         .as_ref()
@@ -281,7 +281,7 @@ fn the_next_death_recap_excludes_damage_from_the_previous_life() {
     let replay = convert_and_validate(demo.build());
 
     let recap = replay.snapshots[3]
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .unwrap()
         .kit
         .as_ref()
@@ -408,7 +408,7 @@ fn the_first_postgame_packet_keeps_final_entity_changes_without_events() {
     assert_eq!(replay.snapshots.len(), 2);
     assert_eq!(
         final_view
-            .unit(final_view.player(SlotId(0)).unwrap().unit.unwrap())
+            .unit(final_view.player(SlotId::of::<0>()).unwrap().unit.unwrap())
             .unwrap()
             .hp,
         700

@@ -57,8 +57,8 @@ fn lucent_beam_ranks_1_to_4_mana_cd_stun_l10l_l15l_and_strong_dispel() {
 
     // L10L (+0.5s stun -> 1.1s) + L15L (+80 damage -> 380 * 0.70 = 266).
     s.hero(luna)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     let m_tal = s.checkpoint();
     s.hero(luna).cast_on(Ab::LUCENT_BEAM, foe).until_hit_on(foe);
@@ -130,7 +130,7 @@ fn lucent_beam_l25l_closest_two_targets_linkens_and_lotus() {
         Seat::rad(HeroId::LUNA)
             .level(25)
             .learn(Ab::LUCENT_BEAM, 4)
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<6>())
             .passive(),
         Seat::dire(HeroId::PUDGE)
             .east(300)

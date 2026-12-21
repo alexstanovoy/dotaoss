@@ -181,15 +181,16 @@ impl PseudoQueue {
         body: &UnitView,
         neutral: Option<&ItemView>,
     ) {
-        if issued.queue != dotaoss_proto::QueueMode::Now
-            || !dotaoss_core::order_queues(&issued.order)
-        {
+        let IssuedOrder::Unit { unit, order, queue } = issued else {
+            return;
+        };
+        if queue != dotaoss_proto::QueueMode::Now || !dotaoss_core::order_queues(&order) {
             return;
         }
-        if issued.unit.is_none() {
+        if unit.is_none() {
             self.hero = Some(body.id);
         }
-        let selector = self.normalize(issued.unit.map(|_| body.id));
+        let selector = self.normalize(unit.map(|_| body.id));
         if selector.is_some() && body.kind == dotaoss_proto::UnitKind::Courier {
             self.courier = Some(body.id);
         }
@@ -202,19 +203,19 @@ impl PseudoQueue {
             }
             _ => record.before = Some((tick, record.taken.clone(), record.owed.clone())),
         }
-        let cast = cast_def(body, neutral.map(|item| item.id), &issued.order);
+        let cast = cast_def(body, neutral.map(|item| item.id), &order);
         if cast.is_some_and(|def| def.immediate) {
             return;
         }
-        let halt = is_halt(&issued.order);
+        let halt = is_halt(&order);
         let owed = Owed {
             seq,
-            order: issued.order.clone(),
+            order,
             mana_affordable_at_issue: order_mana_is_affordable_with_neutral(
                 body,
                 &record.owed,
                 neutral,
-                issued.order,
+                order,
             ),
             shows: cast.filter(|def| def.point > 0).map(|def| def.ability),
         };
@@ -422,7 +423,7 @@ pub(crate) mod tests {
             attributes: Attributes::ZERO,
             primary: None,
             hero: Some(HeroId::SHADOW_FIEND),
-            owner: Some(SlotId(0)),
+            owner: Some(SlotId::of::<0>()),
             level: 1,
             abilities: Vec::new(),
             items: vec![None; 9],
@@ -450,7 +451,7 @@ pub(crate) mod tests {
             mana_cost: def.mana_cost,
             range: def.cast_range,
             aim: def.aim,
-            owner: SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: Some(false),
             dispenser: None,
             locked: Some(false),
@@ -539,7 +540,7 @@ pub(crate) mod tests {
             target: Target::None,
         };
         assert!(
-            !order_mana_is_affordable_with_neutral(&body, &owed, Some(&cup), use_cup.clone()),
+            !order_mana_is_affordable_with_neutral(&body, &owed, Some(&cup), use_cup),
             "40-mana Kobold Cup cannot be afforded while 75 mana is reserved for cast in hand"
         );
         body.mana = 120;
@@ -567,7 +568,7 @@ pub(crate) mod tests {
             IssuedOrder::courier(
                 courier.id,
                 Order::Move {
-                    target: Target::Pos(Vec2::from_ints(100, 100)),
+                    target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(100, 100)),
                 },
             ),
             1,
@@ -575,13 +576,12 @@ pub(crate) mod tests {
         );
         queue.give(
             11,
-            IssuedOrder {
-                unit: Some(summon.id),
-                order: Order::Move {
-                    target: Target::Pos(Vec2::from_ints(200, 200)),
+            IssuedOrder::unit(
+                Some(summon.id),
+                Order::Move {
+                    target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(200, 200)),
                 },
-                queue: dotaoss_proto::QueueMode::Now,
-            },
+            ),
             1,
             &summon,
         );
@@ -616,7 +616,7 @@ pub(crate) mod tests {
             goes_off_in: Ticks::new(10),
         });
         let cast = IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::Pos(unit.pos),
         });
         let mut ledger = PseudoQueue::default();

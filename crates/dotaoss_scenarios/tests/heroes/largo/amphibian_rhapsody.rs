@@ -19,7 +19,7 @@ fn amphibian_rhapsody_stance_songs_groovin_and_l20_ally_armor_linger() {
         Seat::rad(HeroId::LARGO)
             .level(20)
             .learn(Ab::AMPHIBIAN_RHAPSODY, 3)
-            .talent(TalentSlot(4)) // 50% Groovin' armor shared to allies
+            .talent(TalentSlot::of::<4>()) // 50% Groovin' armor shared to allies
             .held()
             .no_auto_attack(),
         Seat::rad(HeroId::LION).east(150).held().no_auto_attack(),
@@ -235,7 +235,7 @@ fn amphibian_rhapsody_scepter_double_song_and_l25_song_amp() {
             .level(25)
             .learn(Ab::AMPHIBIAN_RHAPSODY, 3)
             .scepter()
-            .talent(TalentSlot(7)),
+            .talent(TalentSlot::of::<7>()),
         Seat::rad(HeroId::LION).east(150),
         Seat::dire(HeroId::LION).east(300).item(ItemId::HEART),
     ])

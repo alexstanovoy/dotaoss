@@ -69,10 +69,10 @@ fn multishot_movespeed_talents_and_bypass_block() {
     //    + L20L (+25% dmg -> 165%) + L25L (+2 waves -> 5 waves)!
     let (mut s, [drow, sven]) = drow_passive_vs_sven(25, &[(Ab::MULTISHOT, 4)], 400);
     s.hero(drow)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>());
     s.hero(sven).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());
 

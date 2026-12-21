@@ -66,7 +66,7 @@ fn bkb_magical_passthrough_and_60pct_mr_never_double_applied() {
     give_item(
         &mut world,
         victim,
-        SlotId(1),
+        SlotId::of::<1>(),
         item_id("item_black_king_bar"),
     );
     world.settle();
@@ -194,7 +194,11 @@ fn bkb_allows_enemy_unit_target_casting() {
     world.refresh_stats();
 
     assert!(
-        world.begin_ability(axe, AbilitySlot(1), Target::Unit(wire_id(victim))),
+        world.begin_ability(
+            axe,
+            crate::game::BookSlot::new(1),
+            Target::Unit(wire_id(victim))
+        ),
         "Battle Hunger can target a BKB-active enemy hero (7.33+)"
     );
 }
@@ -202,7 +206,12 @@ fn bkb_allows_enemy_unit_target_casting() {
 #[test]
 fn blade_mail_active_and_passive_blocked_by_bkb() {
     let (mut world, attacker, defender) = arena_heroes(HeroId::SVEN, HeroId::AXE, 150);
-    give_item(&mut world, defender, SlotId(1), item_id("item_blade_mail"));
+    give_item(
+        &mut world,
+        defender,
+        SlotId::of::<1>(),
+        item_id("item_blade_mail"),
+    );
     super::support::put_on(&mut world, attacker, ModifierKind::SpellImmunity, 200);
     world.settle();
 
@@ -647,7 +656,7 @@ fn cast_out_of_reach_measures_to_the_target_hull() {
             &mut world,
             0,
             Order::Cast {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
                 target: Target::Unit(wire_id(foe)),
             },
         );

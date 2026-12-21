@@ -77,7 +77,7 @@ fn monkey_king_boundless_strike_rank_sweep_exact_formula_mana_cd_and_l20l() {
     // L20L (+60% crit -> 210%): L20 MK avg dmg 124 -> (122..126)*2.10 + 100 = 356.2..364.6 -> 301..=309.
     s.hero(mk)
         .level(20)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(lion).dispel(true, false).refresh_hero(true, true);
     let m20 = s.checkpoint();
@@ -121,7 +121,7 @@ fn monkey_king_boundless_strike_stun_duration_l10l_dispel_status_resist_and_tp_i
             s.hero(mk).learn(Ab::BOUNDLESS_STRIKE, add_ranks);
         }
         if talent {
-            s.hero(mk).talent(TalentSlot(0));
+            s.hero(mk).talent(TalentSlot::of::<0>());
         }
         s.hero(mk).refresh_hero(true, true);
         s.hero(lion).dispel(true, false).refresh_hero(true, true);

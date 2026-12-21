@@ -150,7 +150,7 @@ fn stroke_of_fate_escalation_heroes_creeps_bkb_and_dispel() {
 
 #[test]
 fn stroke_of_fate_l20_damage_talent() {
-    // L20R (TalentSlot(5)): +70% Stroke of Fate damage -> R4 base 260 -> 442 (0% MR creep),
+    // L20R (TalentSlot::of::<5>()): +70% Stroke of Fate damage -> R4 base 260 -> 442 (0% MR creep),
     // +1 creep (40*1.7 = 68) -> 510 raw (* 0.72625 = 370 on Lion at 200u)!
     let (mut s, [grim, foe]) = grim_passive_vs(HeroId::LION, 200, 20, &[(Ab::STROKE_OF_FATE, 4)]);
     s.hero(foe).item(ItemId::HEART);
@@ -170,9 +170,9 @@ fn stroke_of_fate_l20_damage_talent() {
 
     // Train L10 -> L15 -> L20R (Slot 5: +70% Stroke dmg).
     s.hero(grim)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh();
     let c1 = s.spawn_demo_melee_creep(grim, Team::Dire, arena_east(100));
     s.unit(c1).hold();
@@ -219,10 +219,10 @@ fn stroke_of_fate_l25_range_speed_talent_hits_1600u_target() {
         .assert_eq(0);
 
     s.hero(grim)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh();
     let creep = s.spawn_demo_melee_creep(grim, Team::Dire, arena_east(-50));
     s.unit(creep).hold();
@@ -434,8 +434,8 @@ fn phantoms_embrace_kaya_backpack_mid_latch_spell_amp() {
 
 #[test]
 fn phantoms_embrace_l10_dps_talent_l20_hits_talent_and_destroy_cancels_rend() {
-    // L10 talent (TalentSlot(1)): +65 DPS (R4 40 -> 105 DPS -> 525 DoT + 360 rend = 885 raw!).
-    // L20 talent (TalentSlot(4)): +1 hit to destroy (R4 3 -> 4 hero hits!).
+    // L10 talent (TalentSlot::of::<1>()): +65 DPS (R4 40 -> 105 DPS -> 525 DoT + 360 rend = 885 raw!).
+    // L20 talent (TalentSlot::of::<4>()): +1 hit to destroy (R4 3 -> 4 hero hits!).
     let (mut s, [grim, foe, helper]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
             .level(20)
@@ -457,9 +457,9 @@ fn phantoms_embrace_l10_dps_talent_l20_hits_talent_and_destroy_cancels_rend() {
     .build();
     // Train L10R (Slot 1: +65 DPS), prerequisite L15L (Slot 2), L20L (Slot 4: +1 hit).
     s.hero(grim)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>());
     s.advance(100.ms());
 
     // 1. Full L10-talented latch finishes -> ~885 raw * 0.72625 = ~643 total, CD refreshes to 0!

@@ -3,7 +3,7 @@ use crate::support;
 use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
-use dotaoss_proto::{EntityId, EventKind, HeroId, Order, SlotId, Target, Team};
+use dotaoss_proto::{EntityId, EventKind, HeroId, Order, SlotId, Team};
 use dotaoss_world::local::LocalMatch;
 use std::collections::BTreeSet;
 
@@ -14,8 +14,8 @@ fn attack_one_creep_then_stop(hero: HeroId, ranged: bool) {
         .expect("player")
         .unit
         .expect("hero");
-    let mut lua = crate::support::default_team(Team::Radiant, SlotId(0), hero);
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "once", b"local issued=false function Think() if not issued then local b=GetBot() local c=b:GetNearbyCreeps(1600,true) assert(#c>0) b:Action_AttackUnit(c[1],true) issued=true end end").expect("script");
+    let mut lua = crate::support::default_team(Team::Radiant, SlotId::of::<0>(), hero);
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "once", b"local issued=false function Think() if not issued then local b=GetBot() local c=b:GetNearbyCreeps(1600,true) assert(#c>0) b:Action_AttackUnit(c[1],true) issued=true end end").expect("script");
     let mut projectiles = BTreeSet::new();
     let mut melee_attacks = 0;
     let mut stops = 0;
@@ -25,9 +25,9 @@ fn attack_one_creep_then_stop(hero: HeroId, ranged: bool) {
         let turn = lua.think(&sessions[0]).expect("think");
         support::assert_ran_clean(&turn);
         for issued in &turn.bots[0].orders {
-            if issued.order
-                == (Order::Move {
-                    target: Target::None,
+            if issued.unit_order()
+                == Some(&Order::Move {
+                    target: dotaoss_proto::NavTarget::None,
                 })
             {
                 stops += 1;
@@ -102,12 +102,12 @@ fn pudge_lands_one_melee_attack_at_a_creep_then_stops() {
 fn once_script() -> LuaTeam {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "gap_once", b"local issued=false function Think() if not issued then local b=GetBot() local c=b:GetNearbyCreeps(1600,true) assert(#c>0) b:Action_AttackUnit(c[1],true) issued=true end end").expect("script");
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "gap_once", b"local issued=false function Think() if not issued then local b=GetBot() local c=b:GetNearbyCreeps(1600,true) assert(#c>0) b:Action_AttackUnit(c[1],true) issued=true end end").expect("script");
     lua
 }
 
@@ -258,9 +258,9 @@ fn attack_once_think_gap(evict: bool) {
     let turn = lua.think(&delayed).expect("resume");
     support::assert_ran_clean(&turn);
     assert!(
-        turn.bots[0].orders.iter().any(|order| order.order
-            == (Order::Move {
-                target: Target::None
+        turn.bots[0].orders.iter().any(|order| order.unit_order()
+            == Some(&Order::Move {
+                target: dotaoss_proto::NavTarget::None
             })),
         "a completed shot is not repeated after the gap"
     );
@@ -278,7 +278,7 @@ fn an_older_inflight_shot_can_complete_the_current_once_action_on_impact() {
     let old = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(target),
+            target: dotaoss_proto::AttackTarget::Unit(target),
         }),
     );
     step(&mut local, &mut sessions, &[old]);
@@ -312,10 +312,10 @@ fn an_older_inflight_shot_can_complete_the_current_once_action_on_impact() {
     let turn = lua.think(&sessions[0]).expect("older impact");
     support::assert_ran_clean(&turn);
     assert!(
-        turn.bots[0].orders.iter().any(|order| order.order
-            == Order::Move {
-                target: Target::None
-            }),
+        turn.bots[0].orders.iter().any(|order| order.unit_order()
+            == Some(&Order::Move {
+                target: dotaoss_proto::NavTarget::None
+            })),
         "the reference notifies the current once action for any damage dealt, including an older shot"
     );
     let orders = issued(&mut sessions[0], turn);
@@ -343,13 +343,13 @@ fn a_same_target_attack_is_a_noop_even_when_the_once_argument_changes() {
         .expect("hero");
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "replace_once",
         br#"
@@ -377,10 +377,10 @@ fn a_same_target_attack_is_a_noop_even_when_the_once_argument_changes() {
             .orders
             .iter()
             .filter(|order| {
-                order.order
-                    == Order::Move {
-                        target: Target::None,
-                    }
+                order.unit_order()
+                    == Some(&Order::Move {
+                        target: dotaoss_proto::NavTarget::None,
+                    })
             })
             .count();
         let orders = issued(&mut sessions[0], turn);

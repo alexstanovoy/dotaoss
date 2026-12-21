@@ -65,7 +65,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
     use dotaoss_core::{DOTA_ID, rules};
     use dotaoss_proto::{
         Cheat, EntityId, EventKind, HeroId, ItemId, ItemSlot, Order, OutgoingOrder, Pick,
-        RulePreset, ServerMsg, SlotId, Target, Team, Vec2,
+        RulePreset, ServerMsg, SlotId, Team, Vec2,
     };
 
     use crate::game::OrderDelay;
@@ -84,12 +84,12 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
             cfg.immortal_heroes = true;
             cfg.picks = vec![
                 Pick {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     team: Team::Radiant,
                     hero: HeroId::SHADOW_FIEND,
                 },
                 Pick {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     team: Team::Dire,
                     hero: HeroId::SHADOW_FIEND,
                 },
@@ -97,37 +97,33 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
             let (mut local, _) =
                 LocalMatch::new(&cfg, &[OrderDelay::NONE, OrderDelay::NONE]).expect("match");
             let setup = [
-                OutgoingOrder {
-                    seq: 1,
-                    seen: dotaoss_proto::Tick::ZERO,
-                    unit: None,
-                    order: Order::cheat(Cheat::CreepSpawning { on: false }),
-                    queue: dotaoss_proto::QueueMode::Now,
-                },
-                OutgoingOrder {
-                    seq: 2,
-                    seen: dotaoss_proto::Tick::ZERO,
-                    unit: None,
-                    order: Order::cheat(Cheat::Teleport { at: WEST }),
-                    queue: dotaoss_proto::QueueMode::Now,
-                },
-                OutgoingOrder {
-                    seq: 3,
-                    seen: dotaoss_proto::Tick::ZERO,
-                    unit: None,
-                    order: Order::cheat(Cheat::Item {
+                OutgoingOrder::cheat(
+                    1,
+                    None,
+                    Cheat::CreepSpawning { on: false },
+                    dotaoss_proto::Tick::ZERO,
+                ),
+                OutgoingOrder::cheat(
+                    2,
+                    None,
+                    Cheat::Teleport { at: WEST },
+                    dotaoss_proto::Tick::ZERO,
+                ),
+                OutgoingOrder::cheat(
+                    3,
+                    None,
+                    Cheat::Item {
                         item: ItemId::CRYSTALYS,
-                    }),
-                    queue: dotaoss_proto::QueueMode::Now,
-                },
+                    },
+                    dotaoss_proto::Tick::ZERO,
+                ),
             ];
-            let dire_tp = [OutgoingOrder {
-                seq: 1,
-                seen: dotaoss_proto::Tick::ZERO,
-                unit: None,
-                order: Order::cheat(Cheat::Teleport { at: FAR_FOG }),
-                queue: dotaoss_proto::QueueMode::Now,
-            }];
+            let dire_tp = [OutgoingOrder::cheat(
+                1,
+                None,
+                Cheat::Teleport { at: FAR_FOG },
+                dotaoss_proto::Tick::ZERO,
+            )];
             let _ = local.step(&[&setup, &dire_tp]).unwrap();
             for _ in 0..(rules::FOUNTAIN_HEAL_LINGER_TICKS + 2) {
                 let _ = local.step(&[&[], &[]]).unwrap();
@@ -140,29 +136,28 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
         let mut b = make_world();
 
         let bring_dire_in = |m: &mut LocalMatch| {
-            let tp = [OutgoingOrder {
-                seq: m.tick(),
-                seen: dotaoss_proto::Tick::new(m.tick()),
-                unit: None,
-                order: Order::cheat(Cheat::Teleport {
+            let tp = [OutgoingOrder::cheat(
+                m.tick(),
+                None,
+                Cheat::Teleport {
                     at: WEST + Vec2::from_ints(120, 0),
-                }),
-                queue: dotaoss_proto::QueueMode::Now,
-            }];
+                },
+                dotaoss_proto::Tick::new(m.tick()),
+            )];
             let _ = m.step(&[&[], &tp]).unwrap();
         };
 
         let step_attack_until_hit = |m: &mut LocalMatch| -> bool {
             let dire_h = m.handle_of(0, m.hero_of(1).unwrap()).unwrap();
-            let atk = [OutgoingOrder {
-                seq: m.tick(),
-                seen: dotaoss_proto::Tick::new(m.tick()),
-                unit: None,
-                order: Order::Attack {
-                    target: Target::Unit(dire_h),
+            let atk = [OutgoingOrder::unit(
+                m.tick(),
+                None,
+                Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Unit(dire_h),
                 },
-                queue: dotaoss_proto::QueueMode::Now,
-            }];
+                dotaoss_proto::Tick::new(m.tick()),
+                dotaoss_proto::QueueMode::Now,
+            )];
             let mut streams = m.step(&[&atk, &[]]).unwrap();
             for _ in 0..(3 * SECOND) {
                 let landed = streams[0].iter().any(|msg| {
@@ -172,15 +167,15 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                     let crit = streams[0].iter().any(|msg| {
                         matches!(msg, ServerMsg::Tick(record) if record.events.iter().any(|e| matches!(e, EventKind::Damaged { target, critical: true, .. } if *target == dire_h)))
                     });
-                    let stop = [OutgoingOrder {
-                        seq: m.tick(),
-                        seen: dotaoss_proto::Tick::new(m.tick()),
-                        unit: None,
-                        order: Order::Move {
-                            target: Target::None,
+                    let stop = [OutgoingOrder::unit(
+                        m.tick(),
+                        None,
+                        Order::Move {
+                            target: dotaoss_proto::NavTarget::None,
                         },
-                        queue: dotaoss_proto::QueueMode::Now,
-                    }];
+                        dotaoss_proto::Tick::new(m.tick()),
+                        dotaoss_proto::QueueMode::Now,
+                    )];
                     let _ = m.step(&[&stop, &[]]).unwrap();
                     return !crit;
                 }
@@ -190,16 +185,16 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
         };
 
         let swap01 = |m: &mut LocalMatch| {
-            let sw = [OutgoingOrder {
-                seq: m.tick(),
-                seen: dotaoss_proto::Tick::new(m.tick()),
-                unit: None,
-                order: Order::Swap {
-                    from: ItemSlot(0),
-                    to: ItemSlot(1),
+            let sw = [OutgoingOrder::unit(
+                m.tick(),
+                None,
+                Order::Swap {
+                    from: ItemSlot::of::<0>(),
+                    to: ItemSlot::of::<1>(),
                 },
-                queue: dotaoss_proto::QueueMode::Now,
-            }];
+                dotaoss_proto::Tick::new(m.tick()),
+                dotaoss_proto::QueueMode::Now,
+            )];
             let _ = m.step(&[&sw, &[]]).unwrap();
         };
 
@@ -253,15 +248,15 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
     let dire_ctrl = a_ctrl.handle_of(0, a_ctrl.hero_of(1).unwrap()).unwrap();
     let dire_b = b.handle_of(0, b.hero_of(1).unwrap()).unwrap();
     let issue_attack = |m: &mut LocalMatch, target: EntityId| {
-        let atk = [OutgoingOrder {
-            seq: m.tick(),
-            seen: dotaoss_proto::Tick::new(m.tick()),
-            unit: None,
-            order: Order::Attack {
-                target: Target::Unit(target),
+        let atk = [OutgoingOrder::unit(
+            m.tick(),
+            None,
+            Order::Attack {
+                target: dotaoss_proto::AttackTarget::Unit(target),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        }];
+            dotaoss_proto::Tick::new(m.tick()),
+            dotaoss_proto::QueueMode::Now,
+        )];
         let _ = m.step(&[&atk, &[]]).unwrap();
     };
     issue_attack(&mut a, dire_a);

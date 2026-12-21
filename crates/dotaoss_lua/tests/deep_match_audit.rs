@@ -48,7 +48,7 @@ fn sessions_from_opening(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec
             let statics = MatchStatic::new(info).expect("statics");
             let mut s = BotSession::seat(
                 statics,
-                SlotId(i as u8),
+                SlotId::new(i as u8).expect("slot"),
                 heroes.get(i).copied(),
                 SessionOptions::default(),
             )
@@ -72,7 +72,7 @@ fn sessions_from_opening(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec
 fn lane_front_location_enemy_offset_matches_dota_742a() {
     let (_, sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], DOTA_ID);
     for (slot_idx, session) in sessions.iter().enumerate() {
-        let slot = SlotId(slot_idx as u8);
+        let slot = SlotId::new(slot_idx as u8).expect("slot");
         let mut lua = support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         lua.add_script(
             slot,
@@ -107,9 +107,9 @@ fn lane_front_location_enemy_offset_matches_dota_742a() {
 #[test]
 fn secret_shop_locations_match_dota_742a() {
     let (_, sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], DOTA_ID);
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "check_shops",
         br#"
@@ -181,7 +181,7 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
     let place_ward = support::issue(
         &mut sessions[0],
         dotaoss_client::IssuedOrder::hero(Order::Use {
-            slot: ProtoItemSlot(1),
+            slot: ProtoItemSlot::of::<1>(),
             target: Target::Pos(mid_pos + Vec2::from_ints(-120, 0)),
         }),
     );
@@ -200,7 +200,7 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
             .unwrap()
             .units
             .iter()
-            .any(|u| u.kind == UnitKind::Ward && u.owner == Some(SlotId(0)))
+            .any(|u| u.kind == UnitKind::Ward && u.owner == Some(SlotId::of::<0>()))
         {
             break;
         }
@@ -214,7 +214,7 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
     let use_manta = support::issue(
         &mut sessions[0],
         dotaoss_client::IssuedOrder::hero(Order::Use {
-            slot: ProtoItemSlot(0),
+            slot: ProtoItemSlot::of::<0>(),
             target: Target::None,
         }),
     );
@@ -244,7 +244,7 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
     }
     let seats: Vec<BotSeat> = (0..5)
         .map(|i| BotSeat {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             hero: heroes[i].1,
         })
         .collect();
@@ -280,24 +280,24 @@ fn minion_think_excludes_courier_and_keeps_native_courier_delivery() {
         .unwrap()
         .units
         .iter()
-        .find(|u| u.kind == UnitKind::Courier && u.owner == Some(SlotId(0)))
+        .find(|u| u.kind == UnitKind::Courier && u.owner == Some(SlotId::of::<0>()))
         .expect("courier")
         .id;
     let courier_orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .filter(|o| o.unit == Some(courier_id))
+        .filter(|o| o.unit_selector() == Some(courier_id))
         .collect();
     assert!(
         !courier_orders
             .iter()
-            .any(|o| matches!(o.order, Order::Attack { .. })),
+            .any(|o| matches!(o.unit_order().cloned(), Some(Order::Attack { .. }))),
         "courier must never receive Attack orders from MinionThink: {courier_orders:?}"
     );
     assert!(
         courier_orders
             .iter()
-            .any(|o| matches!(o.order, Order::Cast { .. })),
+            .any(|o| matches!(o.unit_order().cloned(), Some(Order::Cast { .. }))),
         "native CourierUsageThink must still cast courier delivery/stash order when MinionThink is defined: {courier_orders:?}"
     );
 }
@@ -334,7 +334,7 @@ fn partial_team_desires_preserves_baselines_and_supports_farm_and_roam() {
     }
     let seats: Vec<BotSeat> = (0..5)
         .map(|i| BotSeat {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             hero: heroes[i].1,
         })
         .collect();
@@ -428,7 +428,7 @@ fn stale_distance_returns_dota_zero() {
             };
             let mut s = BotSession::seat(
                 MatchStatic::new(info).unwrap(),
-                SlotId(i as u8),
+                SlotId::new(i as u8).expect("slot"),
                 Some(HeroId::SHADOW_FIEND),
                 SessionOptions {
                     forget_after_ticks: 0,
@@ -487,7 +487,7 @@ fn stale_distance_returns_dota_zero() {
         "#,
     )
     .unwrap();
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_modules(bank).unwrap();
     lua.load_pack().unwrap();
     support::assert_ran_clean(&lua.think(&sessions[0]).unwrap());
@@ -524,7 +524,7 @@ fn dire_get_courier_and_dota_globals_match_742a() {
     let mut sessions = sessions_from_opening(opening, &hero_ids);
     let dire_seats: Vec<BotSeat> = (5..10)
         .map(|i| BotSeat {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             hero: heroes[i].1,
         })
         .collect();
@@ -586,7 +586,7 @@ fn purchase_projection_stays_bounded_under_spam() {
     let mut sessions = sessions_from_opening(opening, &hero_ids);
     let seats: Vec<BotSeat> = (0..5)
         .map(|i| BotSeat {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             hero: heroes[i].1,
         })
         .collect();
@@ -642,9 +642,9 @@ fn purchase_projection_stays_bounded_under_spam() {
 #[test]
 fn get_actual_incoming_damage_supports_all_damage_type_constants() {
     let (_, sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], DOTA_ID);
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "dmg_types",
         br#"
@@ -712,7 +712,7 @@ fn fow_enemy_hero_is_null_invalid_and_zero_distance_matching_dota_742a() {
         "#,
     )
     .unwrap();
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_modules(bank).unwrap();
     lua.load_pack().unwrap();
     support::assert_ran_clean(&lua.think(&sessions[0]).unwrap());
@@ -784,13 +784,13 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
     let learn = crate::support::issue(
         &mut sessions[0],
         dotaoss_client::IssuedOrder::hero(Order::Learn {
-            slot: dotaoss_proto::AbilitySlot(hp_slot),
+            slot: dotaoss_proto::AbilitySlot::new(hp_slot).expect("slot"),
         }),
     );
     let cast = crate::support::issue(
         &mut sessions[0],
         dotaoss_client::IssuedOrder::hero(Order::Cast {
-            slot: dotaoss_proto::AbilitySlot(hp_slot),
+            slot: dotaoss_proto::AbilitySlot::new(hp_slot).expect("slot"),
             target: Target::Unit(harpy_id),
         }),
     );
@@ -804,10 +804,10 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
         } else if tick == 20
             && let Ok(atk) = support::try_issue(
                 &mut sessions[0],
-                dotaoss_client::IssuedOrder {
+                dotaoss_client::IssuedOrder::Unit {
                     unit: Some(harpy_id),
                     order: Order::Attack {
-                        target: Target::Unit(enemy_id),
+                        target: dotaoss_proto::AttackTarget::Unit(enemy_id),
                     },
                     queue: dotaoss_proto::QueueMode::Now,
                 },
@@ -848,9 +848,9 @@ fn ability_is_toggle_matches_dota_742a() {
     ];
     let (_local, opening) = support::opening_heroes(&heroes, Vec::new(), DOTA_ID);
     let sessions = sessions_from_opening(opening, &[HeroId::PUDGE, HeroId::SHADOW_FIEND]);
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::PUDGE);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::PUDGE);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "check_is_toggle",
         br#"
@@ -909,7 +909,7 @@ fn minion_think_handles_many_minions_and_caps_overflow_without_active_bot_error(
             let mut m = template.clone();
             m.id = dotaoss_proto::EntityId::new(50_000 + i, 1);
             m.pos = pos + Vec2::from_ints(100 + (i as i32) * 15, 0);
-            m.owner = Some(SlotId(0));
+            m.owner = Some(SlotId::of::<0>());
             view.units.push(m);
         }
         view.units.sort_by_key(|u| u.id);
@@ -927,7 +927,7 @@ fn minion_think_handles_many_minions_and_caps_overflow_without_active_bot_error(
         "#,
     )
     .unwrap();
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::BROODMOTHER);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::BROODMOTHER);
     lua.set_modules(bank).unwrap();
     lua.load_pack().unwrap();
     let turn = lua.think(&sessions[0]).expect("turn");
@@ -935,7 +935,10 @@ fn minion_think_handles_many_minions_and_caps_overflow_without_active_bot_error(
     let minion_attack_orders = turn.bots[0]
         .orders
         .iter()
-        .filter(|o| o.unit.is_some() && matches!(o.order, Order::Attack { .. }))
+        .filter(|o| {
+            o.unit_selector().is_some()
+                && matches!(o.unit_order().cloned(), Some(Order::Attack { .. }))
+        })
         .count();
     assert_eq!(
         minion_attack_orders, 32,
@@ -972,7 +975,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
     ];
     let mut lobby_slots: Vec<LobbySlot> = (0..10)
         .map(|i| LobbySlot {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             team: if i < 5 { Team::Radiant } else { Team::Dire },
             name: format!("bot{i}"),
             role: Some(Role::Bot),
@@ -986,7 +989,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
         let base = if team == Team::Radiant { 0 } else { 5 };
         let seats: Vec<BotSeat> = (base..base + 5)
             .map(|i| BotSeat {
-                slot: SlotId(i as u8),
+                slot: SlotId::new(i as u8).expect("slot"),
                 hero: fallback_picks[i],
             })
             .collect();
@@ -1034,7 +1037,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
 
     let picks: Vec<Pick> = (0..10)
         .map(|i| Pick {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             team: if i < 5 { Team::Radiant } else { Team::Dire },
             hero: if i < 5 {
                 rad_heroes[i]
@@ -1075,7 +1078,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
         let base = if team == Team::Radiant { 0 } else { 5 };
         let seats: Vec<BotSeat> = (base..base + 5)
             .map(|i| BotSeat {
-                slot: SlotId(i as u8),
+                slot: SlotId::new(i as u8).expect("slot"),
                 hero: picks[i].hero,
             })
             .collect();
@@ -1157,41 +1160,47 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                 let view = sessions[base].current().unwrap();
                 for bot in &turn.bots {
                     for issued in &bot.orders {
-                        let tag = match &issued.order {
-                            Order::Move { .. } => "Move",
-                            Order::Attack { .. } => "Attack",
-                            Order::Cast { .. } => "Cast",
-                            Order::Use { .. } => "Use",
-                            Order::Buy { .. } => "Buy",
-                            Order::Sell { .. } => "Sell",
-                            Order::Learn { .. } => "Learn",
-                            Order::LearnTalent { .. } => "LearnTalent",
-                            Order::Buyback => {
+                        let tag = match issued {
+                            dotaoss_client::IssuedOrder::Unit { order, .. } => match order {
+                                Order::Move { .. } => "Move",
+                                Order::Attack { .. } => "Attack",
+                                Order::Cast { .. } => "Cast",
+                                Order::Use { .. } => "Use",
+                                Order::Buy { .. } => "Buy",
+                                Order::Sell { .. } => "Sell",
+                                Order::Learn { .. } => "Learn",
+                                Order::LearnTalent { .. } => "LearnTalent",
+                                Order::Take { .. } => "Take",
+                                Order::Put { .. } => "Put",
+                                _ => "Other",
+                            },
+                            dotaoss_client::IssuedOrder::Seat(
+                                dotaoss_proto::SeatOrder::Buyback,
+                            ) => {
                                 buybacks[side] += 1;
                                 "Buyback"
                             }
-                            Order::Glyph => {
+                            dotaoss_client::IssuedOrder::Seat(dotaoss_proto::SeatOrder::Glyph) => {
                                 glyphs[side] += 1;
                                 "Glyph"
                             }
-                            Order::Take { .. } => "Take",
-                            Order::Put { .. } => "Put",
-                            _ => "Other",
+                            dotaoss_client::IssuedOrder::Seat(_)
+                            | dotaoss_client::IssuedOrder::Cheat { .. } => "Other",
                         };
                         *order_counts[side].entry(tag).or_default() += 1;
-                        if let Order::Attack {
-                            target: Target::Unit(tid),
-                        } = issued.order
-                            && let Some(u) = view.units.iter().find(|u| u.id == tid)
+                        if let Some(Order::Attack {
+                            target: dotaoss_proto::AttackTarget::Unit(tid),
+                        }) = issued.unit_order()
+                            && let Some(u) = view.units.iter().find(|u| u.id == *tid)
                             && u.statuses.bits & StatusFlags::INVULNERABLE != 0
                         {
                             invuln_attack_orders[side] += 1;
                         }
-                        if let Some(uid) = issued.unit
+                        if let Some(uid) = issued.unit_selector()
                             && let Some(u) = view.units.iter().find(|u| u.id == uid)
                         {
                             if u.kind == UnitKind::Courier {
-                                if matches!(issued.order, Order::Attack { .. }) {
+                                if matches!(issued.unit_order(), Some(Order::Attack { .. })) {
                                     courier_attack_orders[side] += 1;
                                 }
                             } else {
@@ -1211,8 +1220,10 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                         .own_player()
                         .is_some_and(|p| p.unit.is_some());
                     let bodiless = sessions[seat].own_hero().is_none()
-                        && issued.unit.is_none()
-                        && dotaoss_core::order_waits_for_hero(&issued.order, retained_body);
+                        && issued.unit_selector().is_none()
+                        && issued
+                            .unit_order()
+                            .is_some_and(|o| dotaoss_core::order_waits_for_hero(o, retained_body));
                     if !bodiless
                         && !sessions[seat].ledger().repeats(issued.clone())
                         && let Ok(out) = support::try_issue(&mut sessions[seat], issued)
@@ -1229,10 +1240,10 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             .filter_map(|seat| {
                 let side = seat / 5;
                 let view = sessions[side * 5].current()?;
-                let c = view
-                    .units
-                    .iter()
-                    .find(|u| u.kind == UnitKind::Courier && u.owner == Some(SlotId(seat as u8)))?;
+                let c = view.units.iter().find(|u| {
+                    u.kind == UnitKind::Courier
+                        && u.owner == Some(SlotId::new(seat as u8).expect("slot"))
+                })?;
                 let carrying = c.items.iter().any(Option::is_some);
                 let at_sec = map
                     .secret_shops
@@ -1248,7 +1259,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                 if let Some(view) = sessions[side * 5].current()
                     && view.units.iter().any(|u| {
                         u.kind == UnitKind::Courier
-                            && u.owner == Some(SlotId(seat as u8))
+                            && u.owner == Some(SlotId::new(seat as u8).expect("slot"))
                             && u.hp > 0
                     })
                 {
@@ -1284,7 +1295,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                     let hero = view
                         .players
                         .iter()
-                        .find(|p| p.slot == SlotId(seat as u8))
+                        .find(|p| p.slot == SlotId::new(seat as u8).expect("slot"))
                         .and_then(|p| {
                             if !p.respawn_left.is_zero() {
                                 return None;
@@ -1394,7 +1405,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                         }
                     }
                     EventKind::ItemBought { slot, .. } => {
-                        items_bought[usize::from(slot.0) / 5] += 1;
+                        items_bought[usize::from(slot.index()) / 5] += 1;
                     }
                     EventKind::RuneActivated { unit, .. } => {
                         for side in 0..2 {
@@ -1403,14 +1414,16 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
                                 .unwrap()
                                 .players
                                 .iter()
-                                .any(|p| p.unit == Some(*unit) && usize::from(p.slot.0) / 5 == side)
+                                .any(|p| {
+                                    p.unit == Some(*unit) && usize::from(p.slot.index()) / 5 == side
+                                })
                             {
                                 runes_taken[side] += 1;
                             }
                         }
                     }
                     EventKind::Teleported { slot, landed: true } => {
-                        teleports[usize::from(slot.0) / 5] += 1;
+                        teleports[usize::from(slot.index()) / 5] += 1;
                     }
                     EventKind::Died { unit, .. } => {
                         for &(seat, cid, _, _) in &courier_ids {
@@ -1518,7 +1531,7 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             let p = view
                 .players
                 .iter()
-                .find(|p| p.slot == SlotId(seat as u8))
+                .find(|p| p.slot == SlotId::new(seat as u8).expect("slot"))
                 .unwrap();
             let hname = dotaoss_core::hero_def(p.hero)
                 .map_or("?", |d| d.key)
@@ -1555,12 +1568,12 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             let talents_learned: u32 = view
                 .talents
                 .iter()
-                .find(|t| t.slot == SlotId(seat as u8))
+                .find(|t| t.slot == SlotId::new(seat as u8).expect("slot"))
                 .map_or(0, |t| t.learned.bits.count_ones());
             let scep = p.scepter_active.unwrap_or(false);
             let shard = p.upgrades.is_some_and(|u| u.shard);
             let neut = sessions[seat]
-                .neutral_item_view(SlotId(seat as u8))
+                .neutral_item_view(SlotId::new(seat as u8).expect("slot"))
                 .and_then(|it| dotaoss_core::item_def(it.id))
                 .map_or("-", |d| d.key.trim_start_matches("item_"));
             eprintln!(

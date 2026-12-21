@@ -11,8 +11,8 @@ use crate::{
     AbilityListIndex, AbilitySlot, ArtifactIndex, BoundedModifierSpec, CheatDamage,
     CheatExperience, CheatGameTime, CheatGold, CheatHealthPct, CheatHitDamage, CheatHp,
     CheatMadstone, CheatMana, CheatManaPct, CheatNeutralTier, CheatRestoreBp, EnchantmentIndex,
-    EntityId, HeroId, ItemId, ItemSlot, LaneCreepKind, ModifierTicks, RuneKind, StashSlot,
-    TalentSlot, Ticks, Vec2,
+    EntityId, HeroId, ItemId, ItemSlot, LaneCreepKind, MapPos, ModifierTicks, OutOfBoundsError,
+    RuneKind, StashSlot, TalentSlot, Ticks, Vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +31,7 @@ pub enum QueueMode {
 
 /// Where an order is aimed.
 ///
-/// Which variant is legal depends on the order carrying it. A mismatch is
+/// Which variant is legal depends on the ability or item carrying it. A mismatch is
 /// rejected with
 /// [`RejectReason::WrongTargetKind`](crate::RejectReason::WrongTargetKind).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -47,6 +47,196 @@ pub enum Target {
     Vector { start: Vec2, end: Vec2 },
     /// Aim a vector-targeted spell from a visible unit toward `end`.
     VectorUnit { unit: EntityId, end: Vec2 },
+}
+
+/// Where a [`Order::Move`] is aimed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NavTarget {
+    /// Cancel the current order and stand still, attacking nothing.
+    None,
+    /// Walk to a position on the ground.
+    Pos(Vec2),
+    /// Follow or interact with a visible unit.
+    Unit(EntityId),
+}
+
+impl NavTarget {
+    pub const fn to_target(self) -> Target {
+        match self {
+            Self::None => Target::None,
+            Self::Pos(pos) => Target::Pos(pos),
+            Self::Unit(id) => Target::Unit(id),
+        }
+    }
+}
+
+impl From<NavTarget> for Target {
+    fn from(value: NavTarget) -> Self {
+        value.to_target()
+    }
+}
+
+impl TryFrom<Target> for NavTarget {
+    type Error = OutOfBoundsError;
+
+    fn try_from(value: Target) -> Result<Self, Self::Error> {
+        match value {
+            Target::None => Ok(Self::None),
+            Target::Pos(pos) => Ok(Self::Pos(pos)),
+            Target::Unit(id) => Ok(Self::Unit(id)),
+            Target::Vector { .. } | Target::VectorUnit { .. } => {
+                Err(OutOfBoundsError::new("NavTarget"))
+            }
+        }
+    }
+}
+
+/// Where an [`Order::Attack`] is aimed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AttackTarget {
+    /// Stand still and attack anything that comes into range (hold position).
+    None,
+    /// Attack-move to a position on the ground.
+    Pos(Vec2),
+    /// Attack a visible unit (or deny an eligible ally / destroy a rune).
+    Unit(EntityId),
+}
+
+impl AttackTarget {
+    pub const fn to_target(self) -> Target {
+        match self {
+            Self::None => Target::None,
+            Self::Pos(pos) => Target::Pos(pos),
+            Self::Unit(id) => Target::Unit(id),
+        }
+    }
+}
+
+impl From<AttackTarget> for Target {
+    fn from(value: AttackTarget) -> Self {
+        value.to_target()
+    }
+}
+
+impl TryFrom<Target> for AttackTarget {
+    type Error = OutOfBoundsError;
+
+    fn try_from(value: Target) -> Result<Self, Self::Error> {
+        match value {
+            Target::None => Ok(Self::None),
+            Target::Pos(pos) => Ok(Self::Pos(pos)),
+            Target::Unit(id) => Ok(Self::Unit(id)),
+            Target::Vector { .. } | Target::VectorUnit { .. } => {
+                Err(OutOfBoundsError::new("AttackTarget"))
+            }
+        }
+    }
+}
+
+/// Where an [`Order::Put`] is aimed.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PutTarget {
+    /// Drop the item underfoot.
+    None,
+    /// Drop the item at a position on the ground.
+    Pos(Vec2),
+    /// Hand the item to a visible allied unit with a bag.
+    Unit(EntityId),
+}
+
+impl PutTarget {
+    pub const fn to_target(self) -> Target {
+        match self {
+            Self::None => Target::None,
+            Self::Pos(pos) => Target::Pos(pos),
+            Self::Unit(id) => Target::Unit(id),
+        }
+    }
+}
+
+impl From<PutTarget> for Target {
+    fn from(value: PutTarget) -> Self {
+        value.to_target()
+    }
+}
+
+impl TryFrom<Target> for PutTarget {
+    type Error = OutOfBoundsError;
+
+    fn try_from(value: Target) -> Result<Self, Self::Error> {
+        match value {
+            Target::None => Ok(Self::None),
+            Target::Pos(pos) => Ok(Self::Pos(pos)),
+            Target::Unit(id) => Ok(Self::Unit(id)),
+            Target::Vector { .. } | Target::VectorUnit { .. } => {
+                Err(OutOfBoundsError::new("PutTarget"))
+            }
+        }
+    }
+}
+
+/// Where an [`Order::Take`] is aimed: a visible ground item or rune.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TakeTarget(pub EntityId);
+
+impl TakeTarget {
+    pub const fn unit(id: EntityId) -> Self {
+        Self(id)
+    }
+
+    pub const fn entity(self) -> EntityId {
+        self.0
+    }
+
+    pub const fn to_target(self) -> Target {
+        Target::Unit(self.0)
+    }
+}
+
+impl From<EntityId> for TakeTarget {
+    fn from(value: EntityId) -> Self {
+        Self(value)
+    }
+}
+
+impl From<TakeTarget> for EntityId {
+    fn from(value: TakeTarget) -> Self {
+        value.0
+    }
+}
+
+impl From<TakeTarget> for Target {
+    fn from(value: TakeTarget) -> Self {
+        value.to_target()
+    }
+}
+
+impl TryFrom<Target> for TakeTarget {
+    type Error = OutOfBoundsError;
+
+    fn try_from(value: Target) -> Result<Self, Self::Error> {
+        match value {
+            Target::Unit(id) => Ok(Self(id)),
+            Target::None | Target::Pos(_) | Target::Vector { .. } | Target::VectorUnit { .. } => {
+                Err(OutOfBoundsError::new("TakeTarget"))
+            }
+        }
+    }
+}
+
+/// A seat-level or team-level command that acts on the seat rather than a single unit body.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SeatOrder {
+    /// Activate the side's Glyph of Fortification: its structures take no
+    /// damage for seven seconds, its lane creeps for three, and its towers
+    /// of tier two and above shoot five more targets with each shot.
+    Glyph,
+    /// Buy the seat's dead hero back (`DOTA_UNIT_ORDER_BUYBACK`).
+    Buyback,
+    /// Use the side's Scan radar (`DOTA_UNIT_ORDER_RADAR`) centered at `at`.
+    Scan { at: MapPos },
+    /// Eject an item from the seat's stash to the ground at its fountain.
+    EjectFromStash { slot: StashSlot },
 }
 
 /// The longest an applied modifier may be put on for, in ticks.
@@ -783,7 +973,7 @@ pub enum CreepSide {
 ///
 /// A target the issuing team cannot currently see is rejected with
 /// [`RejectReason::UnknownTarget`](crate::RejectReason::UnknownTarget).
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Order {
     /// Go somewhere, ignoring enemies on the way.
     ///
@@ -793,7 +983,7 @@ pub enum Order {
     Move {
         /// Where to go: nothing to stand still, a position to walk to, a
         /// unit to follow.
-        target: Target,
+        target: NavTarget,
     },
     /// Fight whatever the order is aimed at.
     ///
@@ -808,7 +998,7 @@ pub enum Order {
     Attack {
         /// What to fight: nothing to hold position, a position to
         /// attack-move to, a unit to attack.
-        target: Target,
+        target: AttackTarget,
     },
     /// Cast one of the unit's abilities. A hero's cast at an enemy hero draws
     /// creeps and towers as an attack order does.
@@ -835,9 +1025,9 @@ pub enum Order {
         /// Which bag slot gives the item up. Stash slots take no part.
         slot: ItemSlot,
         /// Where the item goes.
-        target: Target,
+        target: PutTarget,
     },
-    /// Take an item lying on the ground into the first free bag slot.
+    /// Take an item or rune lying on the ground into the first free bag slot.
     ///
     /// The unit walks over to it first when it has to. Any unit with a bag may
     /// take any ground item, whoever dropped it.
@@ -846,10 +1036,8 @@ pub enum Order {
     /// illusion) walks to within 150 units of the rune and takes it at once. Standing or walking
     /// near a rune takes nothing; an attack order at a rune destroys it instead.
     Take {
-        /// The ground item to take. Must be [`Target::Unit`]; anything else
-        /// is rejected with
-        /// [`RejectReason::WrongTargetKind`](crate::RejectReason::WrongTargetKind).
-        target: Target,
+        /// The ground item or rune to take.
+        target: TakeTarget,
     },
     /// Buy an item, with any of its parts not already held. It goes into the
     /// hero's bag at either base shop or during normal respawn when there
@@ -885,11 +1073,6 @@ pub enum Order {
         /// Which ability slot to level.
         slot: AbilitySlot,
     },
-    /// Take a shortcut round the rules. Interrupts nothing the body is doing.
-    Cheat {
-        /// Which one.
-        cheat: Box<Cheat>,
-    },
     /// Take a talent of the hero's tree. Talents spend no skill point: each
     /// opening level brings a talent point of its own. Interrupts nothing
     /// the body is doing.
@@ -907,14 +1090,6 @@ pub enum Order {
     /// with [`RejectReason::CannotLearn`](crate::RejectReason::CannotLearn)
     /// otherwise.
     LearnAttributeBonus,
-    /// Activate the side's Glyph of Fortification: its structures take no
-    /// damage for seven seconds, its lane creeps for three, and its towers
-    /// of tier two and above shoot five more targets with each shot. One
-    /// cooldown serves the whole side, so any seat's order spends it.
-    /// Needs no body: a seat whose hero lies dead may give it. Refused with
-    /// [`RejectReason::OnCooldown`](crate::RejectReason::OnCooldown) while
-    /// the Glyph recharges.
-    Glyph,
     /// Switch which kind of ward a Ward Dispenser plants next, an Observer
     /// Ward or a Sentry Ward: Dota's double tap on the item. It costs no
     /// charge and starts no wait, and interrupts nothing the body is doing.
@@ -967,33 +1142,6 @@ pub enum Order {
         /// Whether it is to be locked.
         locked: bool,
     },
-    /// Buy the seat's dead hero back: Dota's `DOTA_UNIT_ORDER_BUYBACK`. The
-    /// seat pays `dotaoss_core::buyback_cost` of what it is worth at that moment
-    /// and its hero stands up at its fountain at once, as at a respawn; the
-    /// seat may not buy back again for
-    /// `dotaoss_core::rules::BUYBACK_COOLDOWN_TICKS`, and the hero's next death
-    /// that is no reincarnation lasts
-    /// `dotaoss_core::rules::BUYBACK_RESPAWN_PENALTY_TICKS` longer. The death
-    /// bought out of stays counted. Needs no body, is never queued, and
-    /// names nobody or the seat's own hero. Refused with
-    /// [`RejectReason::HeroAlive`](crate::RejectReason::HeroAlive) while the
-    /// hero stands, [`RejectReason::NotEnoughGold`](crate::RejectReason::NotEnoughGold),
-    /// [`RejectReason::OnCooldown`](crate::RejectReason::OnCooldown), and
-    /// `HeroAlive` again while the hero is rising by a reincarnation, checked
-    /// in that order, as Dota's.
-    Buyback,
-    /// Use the side's Scan: Dota's `DOTA_UNIT_ORDER_RADAR`, the button beside the minimap. For
-    /// a few seconds the side is told, again and again, whether any enemy hero stands within
-    /// `dotaoss_core::rules::SCAN_RADIUS` of the point, and nothing else of it: no count, no
-    /// name, no place, no vision. It sees through fog and invisibility alike. One ledger of
-    /// charges serves the whole side, so any seat's order spends it. Needs no body: a seat
-    /// whose hero lies dead may give it. The point is kept on the map. Refused with
-    /// [`RejectReason::NoScanCharge`](crate::RejectReason::NoScanCharge) while the side holds no
-    /// charge. The other side is told nothing of it.
-    Scan {
-        /// The centre of the area to look in.
-        at: Vec2,
-    },
     /// Craft a neutral item from the seat's current offer, choosing `artifact` and `enchantment`
     /// by zero-based index. Spends the current tier's Madstone cost (including any recraft
     /// increment) and replaces whatever sits in the hero's neutral slot.
@@ -1020,12 +1168,6 @@ pub enum Order {
         /// Destination waypoint to patrol to and from.
         to: Vec2,
     },
-    /// Eject an item from the seat's stash to the ground at its fountain.
-    /// This transaction runs beside the unit's standing order.
-    EjectFromStash {
-        /// The physical stash slot, numbered as for a swap.
-        slot: StashSlot,
-    },
     /// Chooses the numbered option of an Aghanim's upgrade the hero holds, as the hero's upgrade
     /// panel does. The hero plays that option and no other of the upgrade for good, and the
     /// upgrade does nothing for it until it chooses.
@@ -1035,8 +1177,6 @@ pub enum Order {
         /// The option, counted from 1.
         option: NonZeroU8,
     },
-    /// Pause from a Workshop bot. This seat order names no unit and never queues.
-    DebugPause,
 }
 
 /// An Aghanim's upgrade that offers numbered options to choose from.
@@ -1046,99 +1186,184 @@ pub enum UpgradeKind {
     Shard,
 }
 
-impl Order {
-    /// Constructs an [`Order::Cheat`] wrapping `cheat` on the heap so ordinary orders stay compact.
-    #[inline]
-    pub fn cheat(cheat: Cheat) -> Self {
-        Self::Cheat {
-            cheat: Box::new(cheat),
+fn visit_target_spots(target: &mut Target, visit: &mut dyn FnMut(&mut Vec2)) {
+    match target {
+        Target::Pos(spot) => visit(spot),
+        Target::Vector { start, end } => {
+            visit(start);
+            visit(end);
+        }
+        Target::VectorUnit { end, .. } => visit(end),
+        Target::None | Target::Unit(_) => {}
+    }
+}
+
+fn visit_target_ids(target: &mut Target, visit: &mut dyn FnMut(&mut EntityId)) {
+    if let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target {
+        visit(id);
+    }
+}
+
+impl Cheat {
+    /// Calls `visit` on every map position carried by the cheat.
+    pub fn visit_spots(&mut self, visit: &mut dyn FnMut(&mut Vec2)) {
+        match self {
+            Cheat::ApplyModifier { target, .. }
+            | Cheat::ClearModifiers { target }
+            | Cheat::Damage { target, .. }
+            | Cheat::SpellImmunity { target, .. }
+            | Cheat::Stun { target, .. }
+            | Cheat::Control { target, .. }
+            | Cheat::Destroy { target }
+            | Cheat::SetVitals { target, .. }
+            | Cheat::Dispel { target, .. }
+            | Cheat::Hit { target, .. } => visit_target_spots(target, visit),
+            Cheat::SetFacing { target, toward } => {
+                visit(toward);
+                visit_target_spots(target, visit);
+            }
+            Cheat::CreateHero { at: spot, .. }
+            | Cheat::Teleport { at: spot }
+            | Cheat::CreateCreeps { at: spot, .. }
+            | Cheat::SpawnRune { at: spot, .. }
+            | Cheat::SpawnUnit { at: spot, .. }
+            | Cheat::PlantTree { at: spot } => visit(spot),
+            Cheat::Gold { .. }
+            | Cheat::Levels { .. }
+            | Cheat::Refresh
+            | Cheat::Item { .. }
+            | Cheat::LevelBots { .. }
+            | Cheat::Wtf { .. }
+            | Cheat::Respawn
+            | Cheat::SpawnCreeps
+            | Cheat::CreepSpawning { .. }
+            | Cheat::SpawnNeutrals
+            | Cheat::KillCreeps { .. }
+            | Cheat::StartGame
+            | Cheat::AllVision { .. }
+            | Cheat::Invulnerable { .. }
+            | Cheat::ResetHero
+            | Cheat::TimeOfDay { .. }
+            | Cheat::Suicide
+            | Cheat::ResetBuyback
+            | Cheat::SetPools { .. }
+            | Cheat::RemoveHero
+            | Cheat::MaxAbilities
+            | Cheat::UnlearnAbilities
+            | Cheat::Experience { .. }
+            | Cheat::LearnAbility { .. }
+            | Cheat::Restore { .. }
+            | Cheat::Madstone { .. }
+            | Cheat::SetGameTime { .. }
+            | Cheat::ToggleUpgrade { .. }
+            | Cheat::RefreshHero { .. }
+            | Cheat::DemoTowers { .. }
+            | Cheat::DemoSwapTeam
+            | Cheat::DemoDummy
+            | Cheat::DemoChangeHero { .. }
+            | Cheat::DemoCreeps { .. }
+            | Cheat::DemoRune { .. }
+            | Cheat::DemoSpawnUnit { .. }
+            | Cheat::EquipNeutral { .. }
+            | Cheat::ReliableGold { .. } => {}
         }
     }
 
+    /// Calls `visit` on the entity handle the cheat names, if it names one.
+    pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
+        match self {
+            Cheat::ApplyModifier { target, .. }
+            | Cheat::ClearModifiers { target }
+            | Cheat::Damage { target, .. }
+            | Cheat::SpellImmunity { target, .. }
+            | Cheat::Stun { target, .. }
+            | Cheat::Control { target, .. }
+            | Cheat::Destroy { target }
+            | Cheat::SetVitals { target, .. }
+            | Cheat::SetFacing { target, .. }
+            | Cheat::Dispel { target, .. }
+            | Cheat::Hit { target, .. } => visit_target_ids(target, visit),
+            Cheat::Gold { .. }
+            | Cheat::Levels { .. }
+            | Cheat::Refresh
+            | Cheat::Item { .. }
+            | Cheat::LevelBots { .. }
+            | Cheat::Wtf { .. }
+            | Cheat::Respawn
+            | Cheat::CreateHero { .. }
+            | Cheat::SpawnCreeps
+            | Cheat::CreepSpawning { .. }
+            | Cheat::SpawnNeutrals
+            | Cheat::KillCreeps { .. }
+            | Cheat::StartGame
+            | Cheat::AllVision { .. }
+            | Cheat::Invulnerable { .. }
+            | Cheat::Teleport { .. }
+            | Cheat::ResetHero
+            | Cheat::TimeOfDay { .. }
+            | Cheat::CreateCreeps { .. }
+            | Cheat::SpawnRune { .. }
+            | Cheat::Suicide
+            | Cheat::ResetBuyback
+            | Cheat::SetPools { .. }
+            | Cheat::RemoveHero
+            | Cheat::MaxAbilities
+            | Cheat::UnlearnAbilities
+            | Cheat::Experience { .. }
+            | Cheat::LearnAbility { .. }
+            | Cheat::Restore { .. }
+            | Cheat::Madstone { .. }
+            | Cheat::SetGameTime { .. }
+            | Cheat::ToggleUpgrade { .. }
+            | Cheat::RefreshHero { .. }
+            | Cheat::DemoTowers { .. }
+            | Cheat::DemoSwapTeam
+            | Cheat::DemoDummy
+            | Cheat::DemoChangeHero { .. }
+            | Cheat::DemoCreeps { .. }
+            | Cheat::DemoRune { .. }
+            | Cheat::DemoSpawnUnit { .. }
+            | Cheat::EquipNeutral { .. }
+            | Cheat::SpawnUnit { .. }
+            | Cheat::PlantTree { .. }
+            | Cheat::ReliableGold { .. } => {}
+        }
+    }
+}
+
+impl Order {
     /// Calls `visit` on every spot of the map the order names: the ground a
-    /// target points at, the line a direction move follows, where a cheat
-    /// stands something up. The one walk that puts every position of an order
-    /// through one check, such as keeping it on the map.
+    /// target points at, or the line a direction move or patrol follows.
     pub fn visit_spots(&mut self, visit: &mut dyn FnMut(&mut Vec2)) {
-        let target = match self {
-            Order::Move { target }
-            | Order::Attack { target }
-            | Order::Cast { target, .. }
-            | Order::Use { target, .. }
-            | Order::Put { target, .. }
-            | Order::Take { target } => target,
-            Order::Cheat { cheat } => match cheat.as_mut() {
-                Cheat::ApplyModifier { target, .. }
-                | Cheat::ClearModifiers { target }
-                | Cheat::Damage { target, .. }
-                | Cheat::SpellImmunity { target, .. }
-                | Cheat::Stun { target, .. }
-                | Cheat::Control { target, .. }
-                | Cheat::Destroy { target }
-                | Cheat::SetVitals { target, .. }
-                | Cheat::Dispel { target, .. }
-                | Cheat::Hit { target, .. } => target,
-                Cheat::SetFacing { target, toward } => {
-                    visit(toward);
-                    target
-                }
-                Cheat::CreateHero { at: spot, .. }
-                | Cheat::Teleport { at: spot }
-                | Cheat::CreateCreeps { at: spot, .. }
-                | Cheat::SpawnRune { at: spot, .. }
-                | Cheat::SpawnUnit { at: spot, .. }
-                | Cheat::PlantTree { at: spot } => {
-                    visit(spot);
-                    return;
-                }
-                Cheat::Gold { .. }
-                | Cheat::Levels { .. }
-                | Cheat::Refresh
-                | Cheat::Item { .. }
-                | Cheat::LevelBots { .. }
-                | Cheat::Wtf { .. }
-                | Cheat::Respawn
-                | Cheat::SpawnCreeps
-                | Cheat::CreepSpawning { .. }
-                | Cheat::SpawnNeutrals
-                | Cheat::KillCreeps { .. }
-                | Cheat::StartGame
-                | Cheat::AllVision { .. }
-                | Cheat::Invulnerable { .. }
-                | Cheat::ResetHero
-                | Cheat::TimeOfDay { .. }
-                | Cheat::Suicide
-                | Cheat::ResetBuyback
-                | Cheat::SetPools { .. }
-                | Cheat::RemoveHero
-                | Cheat::MaxAbilities
-                | Cheat::UnlearnAbilities
-                | Cheat::Experience { .. }
-                | Cheat::LearnAbility { .. }
-                | Cheat::Restore { .. }
-                | Cheat::Madstone { .. }
-                | Cheat::SetGameTime { .. }
-                | Cheat::ToggleUpgrade { .. }
-                | Cheat::RefreshHero { .. }
-                | Cheat::DemoTowers { .. }
-                | Cheat::DemoSwapTeam
-                | Cheat::DemoDummy
-                | Cheat::DemoChangeHero { .. }
-                | Cheat::DemoCreeps { .. }
-                | Cheat::DemoRune { .. }
-                | Cheat::DemoSpawnUnit { .. }
-                | Cheat::EquipNeutral { .. }
-                | Cheat::ReliableGold { .. } => return,
-            },
-            Order::MoveDirection { toward: spot }
-            | Order::Patrol { to: spot }
-            | Order::Scan { at: spot } => {
-                visit(spot);
-                return;
+        match self {
+            Order::Move {
+                target: NavTarget::Pos(spot),
             }
-            Order::Buy { .. }
+            | Order::Attack {
+                target: AttackTarget::Pos(spot),
+            }
+            | Order::Put {
+                target: PutTarget::Pos(spot),
+                ..
+            }
+            | Order::MoveDirection { toward: spot }
+            | Order::Patrol { to: spot } => visit(spot),
+            Order::Cast { target, .. } | Order::Use { target, .. } => {
+                visit_target_spots(target, visit);
+            }
+            Order::Move {
+                target: NavTarget::None | NavTarget::Unit(_),
+            }
+            | Order::Attack {
+                target: AttackTarget::None | AttackTarget::Unit(_),
+            }
+            | Order::Put {
+                target: PutTarget::None | PutTarget::Unit(_),
+                ..
+            }
+            | Order::Take { .. }
+            | Order::Buy { .. }
             | Order::Sell { .. }
-            | Order::EjectFromStash { .. }
             | Order::ChooseUpgrade { .. }
             | Order::Swap { .. }
             | Order::Learn { .. }
@@ -1147,21 +1372,9 @@ impl Order {
             | Order::SwitchWard { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
-            | Order::Glyph
-            | Order::DebugPause
-            | Order::Buyback
             | Order::CraftNeutral { .. }
             | Order::ToggleAuto { .. }
-            | Order::ConsumeEdda { .. } => return,
-        };
-        match target {
-            Target::Pos(spot) => visit(spot),
-            Target::Vector { start, end } => {
-                visit(start);
-                visit(end);
-            }
-            Target::VectorUnit { end, .. } => visit(end),
-            Target::None | Target::Unit(_) => {}
+            | Order::ConsumeEdda { .. } => {}
         }
     }
 
@@ -1169,73 +1382,35 @@ impl Order {
     /// the one walk that puts a side's names into an order, and takes them
     /// out again.
     pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
-        let target = match self {
-            Order::Move { target }
-            | Order::Attack { target }
-            | Order::Cast { target, .. }
-            | Order::Use { target, .. }
-            | Order::Put { target, .. }
-            | Order::Take { target } => target,
-            Order::Cheat { cheat } => match cheat.as_mut() {
-                Cheat::ApplyModifier { target, .. }
-                | Cheat::ClearModifiers { target }
-                | Cheat::Damage { target, .. }
-                | Cheat::SpellImmunity { target, .. }
-                | Cheat::Stun { target, .. }
-                | Cheat::Control { target, .. }
-                | Cheat::Destroy { target }
-                | Cheat::SetVitals { target, .. }
-                | Cheat::SetFacing { target, .. }
-                | Cheat::Dispel { target, .. }
-                | Cheat::Hit { target, .. } => target,
-                Cheat::Gold { .. }
-                | Cheat::Levels { .. }
-                | Cheat::Refresh
-                | Cheat::Item { .. }
-                | Cheat::LevelBots { .. }
-                | Cheat::Wtf { .. }
-                | Cheat::Respawn
-                | Cheat::CreateHero { .. }
-                | Cheat::SpawnCreeps
-                | Cheat::CreepSpawning { .. }
-                | Cheat::SpawnNeutrals
-                | Cheat::KillCreeps { .. }
-                | Cheat::StartGame
-                | Cheat::AllVision { .. }
-                | Cheat::Invulnerable { .. }
-                | Cheat::Teleport { .. }
-                | Cheat::ResetHero
-                | Cheat::TimeOfDay { .. }
-                | Cheat::CreateCreeps { .. }
-                | Cheat::SpawnRune { .. }
-                | Cheat::Suicide
-                | Cheat::ResetBuyback
-                | Cheat::SetPools { .. }
-                | Cheat::RemoveHero
-                | Cheat::MaxAbilities
-                | Cheat::UnlearnAbilities
-                | Cheat::Experience { .. }
-                | Cheat::LearnAbility { .. }
-                | Cheat::Restore { .. }
-                | Cheat::Madstone { .. }
-                | Cheat::SetGameTime { .. }
-                | Cheat::ToggleUpgrade { .. }
-                | Cheat::RefreshHero { .. }
-                | Cheat::DemoTowers { .. }
-                | Cheat::DemoSwapTeam
-                | Cheat::DemoDummy
-                | Cheat::DemoChangeHero { .. }
-                | Cheat::DemoCreeps { .. }
-                | Cheat::DemoRune { .. }
-                | Cheat::DemoSpawnUnit { .. }
-                | Cheat::EquipNeutral { .. }
-                | Cheat::SpawnUnit { .. }
-                | Cheat::PlantTree { .. }
-                | Cheat::ReliableGold { .. } => return,
-            },
-            Order::Buy { .. }
+        match self {
+            Order::Move {
+                target: NavTarget::Unit(id),
+            }
+            | Order::Attack {
+                target: AttackTarget::Unit(id),
+            }
+            | Order::Put {
+                target: PutTarget::Unit(id),
+                ..
+            }
+            | Order::Take {
+                target: TakeTarget(id),
+            } => visit(id),
+            Order::Cast { target, .. } | Order::Use { target, .. } => {
+                visit_target_ids(target, visit);
+            }
+            Order::Move {
+                target: NavTarget::None | NavTarget::Pos(_),
+            }
+            | Order::Attack {
+                target: AttackTarget::None | AttackTarget::Pos(_),
+            }
+            | Order::Put {
+                target: PutTarget::None | PutTarget::Pos(_),
+                ..
+            }
+            | Order::Buy { .. }
             | Order::Sell { .. }
-            | Order::EjectFromStash { .. }
             | Order::ChooseUpgrade { .. }
             | Order::Swap { .. }
             | Order::Learn { .. }
@@ -1245,17 +1420,10 @@ impl Order {
             | Order::MoveDirection { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
-            | Order::Glyph
-            | Order::DebugPause
-            | Order::Buyback
-            | Order::Scan { .. }
             | Order::CraftNeutral { .. }
             | Order::ToggleAuto { .. }
             | Order::ConsumeEdda { .. }
-            | Order::Patrol { .. } => return,
-        };
-        if let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target {
-            visit(id);
+            | Order::Patrol { .. } => {}
         }
     }
 }

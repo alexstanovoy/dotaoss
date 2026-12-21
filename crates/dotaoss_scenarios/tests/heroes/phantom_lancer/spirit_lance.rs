@@ -8,9 +8,9 @@ use super::{fx, pl_passive_vs_axe, use_bkb};
 #[test]
 fn pl_spirit_lance_all_ranks_dmg_cd_mana_range_slow_dispel_and_talents() {
     // Spirit Lance R1..R4:
-    // damage: 100/160/220/280 (+80 L15R TalentSlot(3) -> 360) Magical,
+    // damage: 100/160/220/280 (+80 L15R TalentSlot::of::<3>() -> 360) Magical,
     // mana: 120, cd: 10/9/8/7, range: 600/650/700/750,
-    // slow: -14/-21/-28/-35% for 3.0s (+1.0s L10R TalentSlot(1) -> 4.0s), Basic Dispel removes slow.
+    // slow: -14/-21/-28/-35% for 3.0s (+1.0s L10R TalentSlot::of::<1>() -> 4.0s), Basic Dispel removes slow.
     // L1 Axe: 18 INT -> 27.25% MR (0.7275), MS 315:
     //   R1: 73 dmg, 270.9 MS; R2: 116 dmg, 248.85 MS; R3: 160 dmg, 226.8 MS; R4: 204 dmg, 204.75 MS;
     //   L15R: 360 * 0.7275 = 262 dmg!
@@ -69,8 +69,8 @@ fn pl_spirit_lance_all_ranks_dmg_cd_mana_range_slow_dispel_and_talents() {
 
     // L10R (+1s slow dur -> 4.0s) + L15R (+80 dmg -> 360 * 0.7275 = 262) + R4 750u cast range (720u without walking)!
     s.hero(pl)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true);
     s.hero(foe).at(arena_east(720)).hold().set_pools(100, 100);
     s.advance(100.ms());
@@ -254,7 +254,7 @@ fn pl_spirit_lance_kaya_drop_mid_flight_is_dynamic() {
 #[test]
 #[ignore = "pv3 RED: L20R Spirit Lance illusion lances ignore Illusory Armaments outgoing_floor in dotaoss (221; live Dota 7029: 248 as both Doppel illusions use 27% floor)"]
 fn pl_spirit_lance_l20r_illusion_lances_use_illusory_armaments_floor() {
-    // L20R TalentSlot(5): illusions within 675u throw Spirit Lances dealing 40% * effective outgoing_pct!
+    // L20R TalentSlot::of::<5>(): illusions within 675u throw Spirit Lances dealing 40% * effective outgoing_pct!
     // Control without L20R: R4 Spirit Lance deals ~204 in both engines.
     // With L20R + 2 fresh Doppelganger illusions (both inside 3.0s Illusory Armaments L20 outgoing_floor = 27%):
     //   live Dota 7029: 204 + 2 * (280 * 0.40 * 0.27 * 0.7275) = 204 + 44 = 248!
@@ -280,7 +280,7 @@ fn pl_spirit_lance_l20r_illusion_lances_use_illusory_armaments_floor() {
 
     // Learn L20R, cast Doppelganger at ARENA_WEST to spawn 2 fresh illusions, then cast Spirit Lance!
     s.hero(pl)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true)
         .cast_on(Ab::DOPPELGANGER, ARENA_WEST)
         .until_cast();

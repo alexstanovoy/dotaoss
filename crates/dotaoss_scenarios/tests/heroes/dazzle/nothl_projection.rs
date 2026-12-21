@@ -10,7 +10,7 @@ use super::{dazzle_passive_vs_axe, fx};
 
 #[test]
 fn dazzle_nothl_projection_ranks_mana_cd_and_l20l_talent() {
-    // Nothl Projection R1/R2/R3: mana 100/150/200, cd 70/60/50 (-15s L20L TalentSlot(4) -> 35s).
+    // Nothl Projection R1/R2/R3: mana 100/150/200, cd 70/60/50 (-15s L20L TalentSlot::of::<4>() -> 35s).
     // L20 Dazzle max_mana = 1143.
     let (mut s, [dazzle, _foe]) = dazzle_passive_vs_axe(20, &[], 800);
     s.observe(dazzle).max_mana.assert_eq(1143);
@@ -40,7 +40,7 @@ fn dazzle_nothl_projection_ranks_mana_cd_and_l20l_talent() {
     }
 
     s.hero(dazzle)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(dazzle)

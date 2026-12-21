@@ -10,13 +10,13 @@ use std::sync::Arc;
 
 use dotaoss_proto::{
     FullRecord, Heard, Line, OutgoingOrder, RejectReason, ReplayRecord, ServerMsg, SideRecord,
-    SlotId, Speaker, Team, Tick, WorkshopCastabilityView, WorldView,
+    SlotId, SlotOrder, Speaker, Team, Tick, WorkshopCastabilityView, WorldView,
 };
 
 use crate::chat::SeatChat;
-use crate::game::{Command, Event, MatchConfig, OrderDelay, prepare_recycled_view};
 #[cfg(any(test, feature = "unstable"))]
 use crate::game::{Entity, World};
+use crate::game::{Event, MatchConfig, OrderDelay, prepare_recycled_view};
 use crate::session::{Match, MatchCommand, Side, SubmitError};
 
 mod lobby;
@@ -101,7 +101,7 @@ pub struct LocalStep {
     /// Orders released for application, including those refused on application.
     /// Ability-slot orders use HUD/view slot numbering matching the projected
     /// bar on the preceding tick (`tick - 1`), not internal ability-book indices.
-    pub orders: Vec<Command>,
+    pub orders: Vec<SlotOrder>,
 }
 
 /// A message for a local seat. Teammates receive the same immutable atomic tick allocation.
@@ -146,7 +146,7 @@ pub struct LocalSharedStep {
     /// Orders released for application, including those refused on application.
     /// Ability-slot orders use HUD/view slot numbering matching the projected
     /// bar on the preceding tick (`tick - 1`), not internal ability-book indices.
-    pub orders: Vec<Command>,
+    pub orders: Vec<SlotOrder>,
 }
 
 impl LocalSharedStep {
@@ -410,13 +410,47 @@ impl LocalMatch {
         Ok(LocalSharedStep {
             streams,
             events: self.machine.last_events().to_vec(),
-            orders: self.machine.last_commands().to_vec(),
+            orders: self.machine.last_taken_orders().to_vec(),
         })
     }
 
     /// Resumes an in-process simulation paused by a Workshop bot. Its next step advances again.
     pub fn resume_debug_pause(&mut self) {
         self.machine.resume_debug_pause();
+    }
+
+    /// Submits a match-level action (e.g. `MatchAction::DebugPause`, `Pause`, `Unpause`) for
+    /// `seat` and returns each seat's updated pause snapshot.
+    pub fn match_action(
+        &mut self,
+        seat: SlotId,
+        action: dotaoss_proto::MatchAction,
+    ) -> Result<Vec<Vec<ServerMsg>>, crate::SubmitError> {
+        self.machine
+            .submit(seat, 0, None, MatchCommand::Match(action))?;
+        if action == dotaoss_proto::MatchAction::DebugPause && self.machine.pause().is_some() {
+            self.machine.clear_pause_lock();
+        }
+        self.machine.invalidate_projections();
+        let tick = Tick::new(self.tick());
+        let mut streams = Vec::with_capacity(self.seats.len());
+        for &team in &self.teams {
+            let view = match Side::from_team(team) {
+                Some(side) => {
+                    let recycled = core::mem::take(&mut self.snapshots[side.index()]);
+                    self.machine.project_side_view_only(side, recycled).0
+                }
+                None => self.machine.project_other_team(team, false).0,
+            };
+            streams.push(vec![ServerMsg::Tick(Box::new(SideRecord::new(
+                tick,
+                team,
+                view,
+                Vec::new(),
+                Vec::new(),
+            )))]);
+        }
+        Ok(streams)
     }
 
     /// Consumes finished seat streams and makes unshared snapshot storage available
@@ -457,11 +491,7 @@ impl LocalMatch {
                     slot,
                     order.seq,
                     Some(order.seen),
-                    MatchCommand::Unit {
-                        unit: order.unit,
-                        order: order.order.clone(),
-                        queue: order.queue,
-                    },
+                    MatchCommand::from_recorded(order.order.clone()),
                 ) {
                     stream.push(LocalMessage::wire(ServerMsg::OrderRejected {
                         seq: order.seq,
@@ -848,7 +878,7 @@ mod tests {
         let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
         let mut unit = game.world().view_full().units.remove(0);
         unit.queue.push(Order::Move {
-            target: dotaoss_proto::Target::None,
+            target: dotaoss_proto::NavTarget::None,
         });
 
         for (size, admitted) in [(20_000, 0), (MAX_VIEW_UNITS, MAX_VIEW_UNITS)] {
@@ -913,7 +943,7 @@ mod tests {
     fn poisoned_snapshot(game: &LocalMatch, viewer: Team) -> WorldView {
         use dotaoss_proto::{
             CheatSwitches, ClockShift, EffectId, EffectView, OrderDelayView, PauseView,
-            SkippedTick, Target, Vec2,
+            SkippedTick, Vec2,
         };
 
         let mut view = game.world().view_full();
@@ -922,7 +952,7 @@ mod tests {
             .iter()
             .find_map(|u| u.abilities.first().copied())
             .expect("hero ability");
-        let item = crate::game::ItemStack::bought(ItemId::CIRCLET, SlotId(0), 0).unwrap();
+        let item = crate::game::ItemStack::bought(ItemId::CIRCLET, SlotId::of::<0>(), 0).unwrap();
         let item = crate::game::item_view(&item, dotaoss_core::rules::NOMINAL_BP, &[], 0);
         view.tick = Tick::new(u32::MAX);
         view.viewer = Some(viewer);
@@ -930,7 +960,7 @@ mod tests {
         for unit in &mut view.units {
             unit.hidden_abilities = vec![hidden];
             unit.queue = vec![Order::Move {
-                target: Target::Unit(unit.id),
+                target: dotaoss_proto::NavTarget::Unit(unit.id),
             }];
             unit.effects = vec![EffectView {
                 effective_controls: 0,
@@ -958,7 +988,7 @@ mod tests {
             towers: true,
         });
         view.pause = Some(PauseView {
-            paused_by: Some(SlotId(0)),
+            paused_by: Some(SlotId::of::<0>()),
             resume_countdown: dotaoss_proto::Ticks::new(3),
             unpause_lock: dotaoss_proto::Ticks::new(5),
         });
@@ -968,7 +998,7 @@ mod tests {
             events: Vec::new(),
         }];
         view.order_delays = vec![OrderDelayView {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             ticks: dotaoss_proto::Ticks::new(9),
             settled: None,
         }];
@@ -1067,15 +1097,15 @@ mod tests {
         };
         let (mut game, _) = LocalMatch::new_recorded(&cfg, &[]).expect("recorded match");
         game.take_records();
-        let purchase = Command {
-            slot: SlotId(0),
-            unit: None,
-            order: Order::Buy {
+        let purchase = crate::game::Command::unit(
+            SlotId::of::<0>(),
+            None,
+            Order::Buy {
                 item: ItemId::CIRCLET,
             },
-            queue: dotaoss_proto::QueueMode::Now,
-            seq: 42,
-        };
+            dotaoss_proto::QueueMode::Now,
+            42,
+        );
         let gold = game.world().seats[0].gold;
         let seen = game.tick();
         game.machine
@@ -1085,7 +1115,7 @@ mod tests {
             game.world().seats[0].gold < gold,
             "the purchase was applied"
         );
-        assert_eq!(game.machine.last_commands().len(), 1);
+        assert_eq!(game.machine.last_taken_orders().len(), 1);
         // An applied batch remains on tape if recording finds the world already complete.
         let tick = game.tick();
         game.world_mut().winner = Some(Team::Neutral);
@@ -1097,7 +1127,8 @@ mod tests {
             matches!(
                 records.as_slice(),
                 [ReplayRecord::Orders { tick: at, orders }, ReplayRecord::Msg(ServerMsg::MatchOver { .. })]
-                    if *at == Tick::new(tick) && orders == &vec![purchase.told()]
+                    if *at == Tick::new(tick)
+                        && orders == &vec![purchase.try_told().expect("HUD slot fits")]
             ),
             "an applied batch keeps its authoritative tick, without repeating a snapshot: {records:?}"
         );
@@ -1168,16 +1199,16 @@ mod tests {
 
     #[test]
     fn seat_no_auto_attack_suppresses_idle_and_hold_without_disarm_and_allows_explicit_attack() {
-        use dotaoss_proto::{Cheat, HeroId, Pick, StatusFlags, Target, Vec2};
+        use dotaoss_proto::{Cheat, HeroId, Pick, StatusFlags, Vec2};
 
         let picks = vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::SVEN,
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: HeroId::SNIPER,
             },
@@ -1203,24 +1234,22 @@ mod tests {
 
         let p0 = Vec2::from_ints(8000, 5000);
         let p1 = Vec2::from_ints(8150, 5000);
-        let tp = |seq: u32, seen: Tick, at: Vec2| OutgoingOrder {
-            seq,
-            unit: None,
-            order: Order::cheat(Cheat::Teleport { at }),
-            seen,
-            queue: dotaoss_proto::QueueMode::Now,
+        let tp = |seq: u32, seen: Tick, at: Vec2| {
+            OutgoingOrder::cheat(seq, None, Cheat::Teleport { at }, seen)
         };
         let seen = Tick::new(game.tick());
         game.step(&[&[tp(1, seen, p0)], &[tp(1, seen, p1)]])
             .expect("teleport");
-        let hold = |seq: u32, seen: Tick| OutgoingOrder {
-            seq,
-            unit: None,
-            order: Order::Attack {
-                target: Target::None,
-            },
-            seen,
-            queue: dotaoss_proto::QueueMode::Now,
+        let hold = |seq: u32, seen: Tick| {
+            OutgoingOrder::unit(
+                seq,
+                None,
+                Order::Attack {
+                    target: dotaoss_proto::AttackTarget::None,
+                },
+                seen,
+                dotaoss_proto::QueueMode::Now,
+            )
         };
         let seen = Tick::new(game.tick());
         game.step(&[&[hold(2, seen)], &[hold(2, seen)]])
@@ -1249,15 +1278,15 @@ mod tests {
         // Explicit attack order still attacks and deals damage.
         let sniper_handle = game.handle_of(0, h1).expect("sniper handle");
         let seen = Tick::new(game.tick());
-        let atk = OutgoingOrder {
-            seq: 3,
-            unit: None,
-            order: Order::Attack {
-                target: Target::Unit(sniper_handle),
+        let atk = OutgoingOrder::unit(
+            3,
+            None,
+            Order::Attack {
+                target: dotaoss_proto::AttackTarget::Unit(sniper_handle),
             },
             seen,
-            queue: dotaoss_proto::QueueMode::Now,
-        };
+            dotaoss_proto::QueueMode::Now,
+        );
         game.step(&[&[atk], &[]]).expect("explicit attack");
         let mut dealt = false;
         for _ in 0..45 {
@@ -1311,15 +1340,15 @@ mod tests {
             })
         ));
 
-        let buy = OutgoingOrder {
-            seq: 1,
-            unit: None,
-            order: Order::Buy {
+        let buy = OutgoingOrder::unit(
+            1,
+            None,
+            Order::Buy {
                 item: ItemId::CIRCLET,
             },
             seen,
-            queue: dotaoss_proto::QueueMode::Now,
-        };
+            dotaoss_proto::QueueMode::Now,
+        );
         let step = game
             .step_shared(&[std::slice::from_ref(&buy)], &[])
             .expect("step with order");
@@ -1330,9 +1359,9 @@ mod tests {
                 if record.events.iter().any(|ev| matches!(
                     ev,
                     dotaoss_proto::EventKind::ItemBought {
-                        slot: SlotId(0),
+                        slot,
                         item: ItemId::CIRCLET
-                    }
+                    } if *slot == SlotId::of::<0>()
                 ))
         )));
     }
@@ -1352,7 +1381,7 @@ mod tests {
             .view
             .players
             .iter()
-            .find(|p| p.slot.0 == 0)
+            .find(|p| p.slot.index() == 0)
             .and_then(|p| p.gold);
         assert_eq!(gold, Some(4321));
         assert!(record.events.is_empty());
@@ -1370,12 +1399,12 @@ mod tests {
             stream: 1,
             picks: vec![
                 Pick {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     team: Team::Radiant,
                     hero: HeroId::SHADOW_FIEND,
                 },
                 Pick {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     team: Team::Dire,
                     hero: HeroId::SHADOW_FIEND,
                 },
@@ -1445,9 +1474,7 @@ mod tests {
     #[test]
     fn a_visible_attack_phase_does_not_identify_which_hidden_neutral_is_attacked() {
         use crate::game::{ActionPhase, ActionState, wire_id};
-        use dotaoss_proto::{
-            Cheat, HeroId, Pick, RulePreset, Target, TickMode, UnitActionPhase, Vec2,
-        };
+        use dotaoss_proto::{Cheat, HeroId, Pick, RulePreset, TickMode, UnitActionPhase, Vec2};
 
         let side_of = |i: usize| if i == 0 { Team::Radiant } else { Team::Dire };
         let at = |observer: usize, x: i32, y: i32| {
@@ -1468,12 +1495,12 @@ mod tests {
                 stream: 1,
                 picks: vec![
                     Pick {
-                        slot: SlotId(0),
+                        slot: SlotId::of::<0>(),
                         team: Team::Radiant,
                         hero: HeroId::SHADOW_FIEND,
                     },
                     Pick {
-                        slot: SlotId(1),
+                        slot: SlotId::of::<1>(),
                         team: Team::Dire,
                         hero: HeroId::SHADOW_FIEND,
                     },
@@ -1498,9 +1525,9 @@ mod tests {
             let (neutral, alternative);
             {
                 let world = local.world_mut();
-                world.cheat(SlotId(0), None, Cheat::StartGame, &mut Vec::new());
+                world.cheat(SlotId::of::<0>(), None, Cheat::StartGame, &mut Vec::new());
                 world.cheat(
-                    SlotId(0),
+                    SlotId::of::<0>(),
                     None,
                     Cheat::AllVision { on: true },
                     &mut Vec::new(),
@@ -1523,7 +1550,7 @@ mod tests {
                 ] {
                     let hero = world.seats[index].unit.expect("hero");
                     world.cheat(
-                        SlotId(index as u8),
+                        SlotId::new(index as u8).expect("slot fits"),
                         Some(hero),
                         Cheat::Teleport { at: position },
                         &mut Vec::new(),
@@ -1533,28 +1560,28 @@ mod tests {
             let _ = local.step(&[&[], &[]]).expect("step");
             let neutral_handle = local.handle_of(actor, neutral).expect("actor sees neutral");
             let seen = Tick::new(local.tick());
-            let stop = OutgoingOrder {
-                seq: 1,
-                unit: None,
-                order: Order::Move {
-                    target: Target::None,
+            let stop = OutgoingOrder::unit(
+                1,
+                None,
+                Order::Move {
+                    target: dotaoss_proto::NavTarget::None,
                 },
                 seen,
-                queue: dotaoss_proto::QueueMode::Now,
-            };
-            let attack = OutgoingOrder {
-                seq: 1,
-                unit: None,
-                order: Order::Attack {
-                    target: Target::Unit(neutral_handle),
+                dotaoss_proto::QueueMode::Now,
+            );
+            let attack = OutgoingOrder::unit(
+                1,
+                None,
+                Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Unit(neutral_handle),
                 },
                 seen,
-                queue: dotaoss_proto::QueueMode::Now,
-            };
+                dotaoss_proto::QueueMode::Now,
+            );
             {
                 let world = local.world_mut();
                 world.cheat(
-                    SlotId(0),
+                    SlotId::of::<0>(),
                     None,
                     Cheat::AllVision { on: false },
                     &mut Vec::new(),

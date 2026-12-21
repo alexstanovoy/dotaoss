@@ -3,7 +3,7 @@
 /// Internal engine unit test for Brewmaster (`KEPT_INTERNAL`: white-box kit-gate and carrier-index
 /// idle check). Behavioral tests live in `crates/dotaoss_scenarios/tests/heroes_a_d/brewmaster.rs`.
 mod brewmaster {
-    use dotaoss_proto::{AbilitySlot, HeroId, Target};
+    use dotaoss_proto::{HeroId, Target};
 
     use crate::game::{Entity, HeroBodyRole};
 
@@ -20,7 +20,9 @@ mod brewmaster {
     }
 
     fn cast_hero(f: &mut HeroTestFixture, slot: u8, target: Target) -> bool {
-        let went = f.world.begin_ability(f.hero, AbilitySlot(slot), target);
+        let went = f
+            .world
+            .begin_ability(f.hero, crate::game::BookSlot::new(slot), target);
         f.step(1);
         went
     }
@@ -71,7 +73,7 @@ mod brewmaster {
 /// `crates/dotaoss_scenarios/tests/heroes_a_d/chen.rs`.
 mod chen {
     use dotaoss_core::NeutralKind;
-    use dotaoss_proto::{AbilitySlot, Fixed, HeroId, Target, Team, Vec2};
+    use dotaoss_proto::{Fixed, HeroId, Target, Team, Vec2};
 
     use crate::game::{Entity, wire_id};
 
@@ -96,7 +98,9 @@ mod chen {
     }
 
     fn cast(f: &mut HeroTestFixture, slot: u8, target: Target) -> bool {
-        let went = f.world.begin_ability(f.hero, AbilitySlot(slot), target);
+        let went = f
+            .world
+            .begin_ability(f.hero, crate::game::BookSlot::new(slot), target);
         f.step(20);
         went
     }
@@ -341,7 +345,7 @@ mod lycan {
 ///
 /// Gameplay tests live in `crates/dotaoss_scenarios/tests/heroes_k_o/meepo.rs`.
 mod meepo {
-    use dotaoss_proto::{AbilitySlot, HeroId, Target};
+    use dotaoss_proto::{HeroId, Target};
 
     use crate::game::{Entity, HeroBodyRole, World, wire_id};
 
@@ -377,7 +381,9 @@ mod meepo {
     }
 
     fn cast(f: &mut HeroTestFixture, unit: Entity, slot: u8, target: Target) -> bool {
-        let went = f.world.begin_ability(unit, AbilitySlot(slot), target);
+        let went = f
+            .world
+            .begin_ability(unit, crate::game::BookSlot::new(slot), target);
         f.step(1);
         went
     }
@@ -403,7 +409,7 @@ mod meepo {
     ) -> Result<dotaoss_client::ClientSession, dotaoss_client::IngestError<core::convert::Infallible>>
     {
         use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
-        use dotaoss_proto::{Cheat, Order, OutgoingOrder, ServerMsg, SlotId};
+        use dotaoss_proto::{Cheat, OutgoingOrder, ServerMsg, SlotId};
         let mut config = super::super::local::mid_config();
         config.picks[0].hero = HeroId::MEEPO;
         config.cheats = true;
@@ -416,12 +422,13 @@ mod meepo {
         let orders: Vec<_> = cheats
             .into_iter()
             .enumerate()
-            .map(|(at, cheat)| OutgoingOrder {
-                seq: at as u32 + 1,
-                unit: None,
-                order: Order::cheat(cheat),
-                queue: dotaoss_proto::QueueMode::Now,
-                seen: dotaoss_proto::Tick::new(local.tick()),
+            .map(|(at, cheat)| {
+                OutgoingOrder::cheat(
+                    at as u32 + 1,
+                    None,
+                    cheat,
+                    dotaoss_proto::Tick::new(local.tick()),
+                )
             })
             .collect();
         local.step(&[&orders, &[]]).expect("setup");
@@ -429,7 +436,8 @@ mod meepo {
         assert_eq!(clones(local.world(), main).len(), 4, "a clone a rank");
         let statics = MatchStatic::new(&config.info()).expect("statics");
         let mut session =
-            ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).expect("seat");
+            ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default())
+                .expect("seat");
         for mut message in local.restate().remove(0) {
             if strip_clone_books && let ServerMsg::Tick(record) = &mut message {
                 for unit in &mut record.view.units {
@@ -481,8 +489,12 @@ mod ringmaster {
             if despawn {
                 assert!(fx.world.despawn(fx.hero));
             } else {
-                fx.world
-                    .cheat(SlotId(0), Some(fx.hero), Cheat::ResetHero, &mut Vec::new());
+                fx.world.cheat(
+                    SlotId::of::<0>(),
+                    Some(fx.hero),
+                    Cheat::ResetHero,
+                    &mut Vec::new(),
+                );
             }
             assert!(!fx.world.is_escape_boxed(ally));
         }

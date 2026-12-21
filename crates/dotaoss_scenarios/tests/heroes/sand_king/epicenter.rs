@@ -10,9 +10,9 @@ use super::{fx, sk_passive_vs_pudge};
 #[test]
 fn epicenter_rank_sweep_mana_cd_cast_cancel_pulses_slow_bkb_l15l_l20l_and_shard() {
     // Ranks 1..3 (Dota 7.42a build 7029):
-    // Mana = 150 / 225 / 300, CD = 120 / 110 / 100s (-15s L15L TalentSlot(2) -> 85s),
+    // Mana = 150 / 225 / 300, CD = 120 / 110 / 100s (-15s L15L TalentSlot::of::<2>() -> 85s),
     // 2.0s cast point (cancelling spends 0 mana & 0 CD), duration = 6.0s,
-    // pulses = 12 / 16 / 20 (+6 L20L TalentSlot(4) -> 26), dmg = 60 / 70 / 80 Magical,
+    // pulses = 12 / 16 / 20 (+6 L20L TalentSlot::of::<4>() -> 26), dmg = 60 / 70 / 80 Magical,
     // slow = -30 / -40 / -50% (blocked by BKB, Magical dmg pierces BKB),
     // Shard passive pulse every 3.0s in 425u radius!
     for (rank, mana_cost, cd_s, pulses, dmg_per_pulse, slow_pct) in [
@@ -79,8 +79,8 @@ fn epicenter_rank_sweep_mana_cd_cast_cancel_pulses_slow_bkb_l15l_l20l_and_shard(
         Seat::rad(HeroId::SAND_KING)
             .level(20)
             .learn(Ab::EPICENTER, 3)
-            .talent(TalentSlot(2)) // L15L -15s CD -> 85s
-            .talent(TalentSlot(4)), // L20L +6 pulses -> 26 pulses
+            .talent(TalentSlot::of::<2>()) // L15L -15s CD -> 85s
+            .talent(TalentSlot::of::<4>()), // L20L +6 pulses -> 26 pulses
         Seat::dire(HeroId::PUDGE)
             .east(300)
             .item(ItemId::HEART)

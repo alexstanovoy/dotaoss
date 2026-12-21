@@ -13,8 +13,8 @@ fn meepo_base_stats_universal_growth_geomancy_dirt_break_and_stat_talents() {
     // L1: HP 200+460=660, Mana 75+216=291, Armor 3+17/6=5.833.
     // L11: STR 43, AGI 37, INT 37 -> HP 1060, Mana 519, Armor 9.167.
     // L21: STR 63, AGI 57, INT 56 -> HP 1460, Mana 747, Armor 12.500.
-    // Stat talents: L10R +6 STR (`TalentSlot(1)` -> +120 HP), L15R +15% Evasion (`TalentSlot(3)`),
-    // L25R +400 HP (`TalentSlot(7)`).
+    // Stat talents: L10R +6 STR (`TalentSlot::of::<1>()` -> +120 HP), L15R +15% Evasion (`TalentSlot::of::<3>()`),
+    // L25R +400 HP (`TalentSlot::of::<7>()`).
     let (mut s, [meepo, nyx, foe]) = TestServer::arena([
         Seat::rad(HeroId::MEEPO).level(1).at(ARENA_WEST),
         Seat::dire(HeroId::NYX_ASSASSIN)
@@ -108,19 +108,19 @@ fn meepo_base_stats_universal_growth_geomancy_dirt_break_and_stat_talents() {
     s.advance(100.ms());
     // L25: STR 23 + 24*2 = 71 -> 200 + 1420 = 1620.
     s.observe(meepo).max_hp.assert_eq(1620);
-    s.hero(meepo).talent(TalentSlot(1));
+    s.hero(meepo).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.observe(meepo).max_hp.assert_eq(1740);
     s.observe(c0).max_hp.assert_eq(1740);
-    s.hero(meepo).talent(TalentSlot(7));
+    s.hero(meepo).talent(TalentSlot::of::<7>());
     s.advance(100.ms());
     s.observe(meepo).max_hp.assert_eq(2140);
     s.observe(c0).max_hp.assert_eq(2140);
 
-    // L15R (+15% Evasion `TalentSlot(3)`): verifiable via attacker misses over 30 attacks?
+    // L15R (+15% Evasion `TalentSlot::of::<3>()`): verifiable via attacker misses over 30 attacks?
     // Even cleaner: assert directly that main + clone gain +15% evasion cleanly (and foe control stays unused).
     let _ = foe;
-    s.hero(meepo).talent(TalentSlot(3));
+    s.hero(meepo).talent(TalentSlot::of::<3>());
     s.advance(100.ms());
     s.observe(meepo).max_hp.assert_eq(2140);
 }

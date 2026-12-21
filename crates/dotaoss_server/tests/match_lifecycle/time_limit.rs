@@ -537,7 +537,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     };
     let mut client = dotaoss_client::ClientSession::seat(
         dotaoss_client::MatchStatic::new(&info).expect("match description"),
-        SlotId(0),
+        SlotId::of::<0>(),
         Some(HeroId::SHADOW_FIEND),
         dotaoss_client::SessionOptions::default(),
     )
@@ -548,12 +548,13 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     // Jump the game clock to 20:00 past the horn (past the 20-minute solo mid cap) via Cheat.
     let jump = OutgoingOrder {
         seq: 1,
-        unit: None,
-        order: Order::cheat(Cheat::SetGameTime {
-            seconds: dotaoss_proto::CheatGameTime::of::<{ 20 * 60 }>(),
-        }),
+        order: dotaoss_proto::RecordedOrder::Cheat {
+            unit: None,
+            cheat: Box::new(Cheat::SetGameTime {
+                seconds: dotaoss_proto::CheatGameTime::of::<{ 20 * 60 }>(),
+            }),
+        },
         seen: dotaoss_proto::Tick::new(game.tick()),
-        queue: dotaoss_proto::QueueMode::Now,
     };
     for message in game.step(&[&[jump]]).expect("clock jump tick").remove(0) {
         client.ingest(message, &mut ()).expect("clock jump stream");
@@ -563,18 +564,20 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
     let gold_before = client
         .current()
         .expect("latest view")
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .expect("seat 0")
         .gold
         .expect("own gold");
     let buy = OutgoingOrder {
         seq: tick * 32,
-        unit: None,
-        order: Order::Buy {
-            item: ItemId::CIRCLET,
+        order: dotaoss_proto::RecordedOrder::Unit {
+            unit: None,
+            order: Order::Buy {
+                item: ItemId::CIRCLET,
+            },
+            queue: dotaoss_proto::QueueMode::Now,
         },
         seen: dotaoss_proto::Tick::new(tick),
-        queue: dotaoss_proto::QueueMode::Now,
     };
     let messages = game.step(&[&[buy]]).expect("one server tick").remove(0);
     assert_eq!(game.tick(), tick + 1);
@@ -588,7 +591,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
             .expect("the continuing stream remains valid for the real client");
     }
     let view = client.current().expect("post-buy view");
-    let player = view.player(SlotId(0)).expect("seat 0");
+    let player = view.player(SlotId::of::<0>()).expect("seat 0");
     assert!(
         player.gold.expect("own gold") < gold_before,
         "the purchase spends gold"

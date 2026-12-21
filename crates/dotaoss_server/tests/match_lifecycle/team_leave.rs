@@ -43,9 +43,9 @@ impl Transport for Leaving {
     fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
         let msg = self.link.recv()?;
         if let Some(ServerMsg::ParticipantLeft {
-            slot: Some(dotaoss_proto::SlotId(1)),
-            ..
+            slot: Some(slot), ..
         }) = &msg
+            && *slot == dotaoss_proto::SlotId::of::<1>()
             && let Some(tx) = self.on_friend_left.take()
         {
             let _notified = tx.send(());
@@ -246,7 +246,7 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
             .stats
             .leaves
             .iter()
-            .map(|left| left.slot.0)
+            .map(|left| left.slot.index())
             .collect::<Vec<_>>(),
         [0, 2],
         "both permanent departures, not the dropped/reclaimed teammate"
@@ -280,7 +280,7 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
             .stats
             .leaves
             .iter()
-            .map(|left| (left.slot.0, left.tick.index()))
+            .map(|left| (left.slot.index(), left.tick.index()))
             .collect::<Vec<_>>()
     );
     for path in [&meta, &replay] {

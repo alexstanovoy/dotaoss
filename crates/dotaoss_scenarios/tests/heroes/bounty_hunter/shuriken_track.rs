@@ -14,7 +14,7 @@ use super::fx;
 
 #[test]
 fn shuriken_toss_ranks_1_to_4_damage_mana_cd_slow_l10r_l20r_and_kaya() {
-    // Shuriken Toss: bonus_damage 100/170/240/310 (+160 L20R TalentSlot(5) -> 470),
+    // Shuriken Toss: bonus_damage 100/170/240/310 (+160 L20R TalentSlot::of::<5>() -> 470),
     // mana 75/85/95/105, CD 5s, cast_point 0.3s, slow 100% (min MS 100) for 0.35s (+0.35s L10R -> 0.70s).
     // Target: L1 Sven (MR 27% -> keep 0.73):
     //   R1: 100 * 0.73 = 73
@@ -67,9 +67,9 @@ fn shuriken_toss_ranks_1_to_4_damage_mana_cd_slow_l10r_l20r_and_kaya() {
 
     // Learn L10R (+0.35s slow -> 0.70s) and L20R (+160 dmg -> 470 raw -> 343 net).
     s.hero(bh)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(false, true);
     s.advance(100.ms());

@@ -65,13 +65,13 @@ fn demonic_conversion_rank_sweep_mana_cd_hp_cost_and_non_lethal_floor() {
 fn demonic_conversion_r2_eidolon_stats_l20l_damage_l25l_extra_spawns_and_hp_scaling() {
     // R2 Eidolon (`npc_dota_eidolon` matches both dotaoss and live Dota 7029):
     // Base HP = 200 + 3% of Enigma's HP after cost, MS = 310, armor = 3, dmg = 27 (+25 L20L = 52),
-    // L25L TalentSlot(6) spawns 3 + 4 = 7 Eidolons (indices 0..=6)!
+    // L25L TalentSlot::of::<6>() spawns 3 + 4 = 7 Eidolons (indices 0..=6)!
     let (mut s, [enigma, _pudge]) = TestServer::arena([
         Seat::rad(HeroId::ENIGMA)
             .level(25)
             .learn(Ab::DEMONIC_CONVERSION, 2)
-            .talent(TalentSlot(4)) // L20L +25 Eidolon damage
-            .talent(TalentSlot(6)) // L25L +4 Eidolons -> 7 total
+            .talent(TalentSlot::of::<4>()) // L20L +25 Eidolon damage
+            .talent(TalentSlot::of::<6>()) // L25L +4 Eidolons -> 7 total
             .item(ItemId::HEART),
         Seat::dire(HeroId::PUDGE).east(1200),
     ])

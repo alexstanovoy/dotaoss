@@ -6,7 +6,7 @@ fn fixture(budget: u64) -> LuaTeam {
     let mut lua = LuaTeam::new(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT.with_fuel_per_tick(budget),
@@ -145,7 +145,7 @@ fn native_auxiliary_and_courier_callbacks_charge_their_exact_work() {
 #[test]
 fn native_laning_cancellation_rewinds_with_a_discarded_outbox() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, Order, ServerMsg, Target};
+    use dotaoss_proto::{Cheat, Order, ServerMsg};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut lua = fixture(10000);
@@ -161,7 +161,7 @@ fn native_laning_cancellation_rewinds_with_a_discarded_outbox() {
         let state = lua.state.borrow();
         let action = state.bots[0].native_laning.expect("controller MoveTo");
         let Order::Move {
-            target: Target::Pos(target),
+            target: dotaoss_proto::NavTarget::Pos(target),
         } = action.order()
         else {
             panic!("move")
@@ -169,13 +169,13 @@ fn native_laning_cancellation_rewinds_with_a_discarded_outbox() {
         target
     };
     let sent: Vec<_> = [
-        Order::cheat(Cheat::Teleport { at: target }),
-        Order::Attack {
-            target: Target::None,
-        },
+        IssuedOrder::cheat(Cheat::Teleport { at: target }),
+        IssuedOrder::hero(Order::Attack {
+            target: dotaoss_proto::AttackTarget::None,
+        }),
     ]
     .into_iter()
-    .map(|order| crate::test_support::issue(&mut sessions[0], IssuedOrder::hero(order)))
+    .map(|order| crate::test_support::issue(&mut sessions[0], order))
     .collect();
     for (session, stream) in sessions
         .iter_mut()
@@ -200,7 +200,7 @@ fn native_laning_cancellation_rewinds_with_a_discarded_outbox() {
         )
         .expect("cancel");
     let stopped = vec![IssuedOrder::hero(Order::Move {
-        target: Target::None,
+        target: dotaoss_proto::NavTarget::None,
     })];
     assert_eq!(lua.state.borrow().orders, stopped);
     lua.restore_host(checkpoint);
@@ -226,7 +226,7 @@ fn an_explicit_script_body_order_replaces_native_laning_controller_state() {
         .expect("native move");
     assert!(lua.state.borrow().bots[0].native_laning.is_some());
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "replace_move",
         b"function Think() GetBot():Action_MoveToLocation(GetBot():GetLocation()) end",
@@ -268,7 +268,7 @@ fn a_native_launch_observed_at_lease_expiry_still_emits_its_completion_stop() {
     assert_eq!(
         lua.state.borrow().orders,
         vec![IssuedOrder::hero(dotaoss_proto::Order::Move {
-            target: dotaoss_proto::Target::None
+            target: dotaoss_proto::NavTarget::None
         })]
     );
 }
@@ -329,7 +329,7 @@ fn a_same_target_script_attack_does_not_replace_or_promote_the_native_request() 
     let (mut session, mut view, target) = native_promotion_observation();
     let mut lua = fixture(Limits::DEFAULT.fuel_per_tick);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Mode(1),
         "once_promotion",
         br#"
@@ -356,7 +356,7 @@ fn a_same_target_script_attack_does_not_replace_or_promote_the_native_request() 
     )
     .expect("partial mode");
     let attack = IssuedOrder::hero(dotaoss_proto::Order::Attack {
-        target: dotaoss_proto::Target::Unit(target),
+        target: dotaoss_proto::AttackTarget::Unit(target),
     });
     let first = lua.think(&session).expect("native turn");
     assert!(first.failures.is_empty(), "{:?}", first.failures);
@@ -390,7 +390,7 @@ fn a_same_target_script_attack_does_not_replace_or_promote_the_native_request() 
         let markers = turn.bots[0]
             .orders
             .iter()
-            .filter(|issued| matches!(issued.order, dotaoss_proto::Order::Swap { .. }))
+            .filter(|issued| matches!(issued.unit_order(), Some(dotaoss_proto::Order::Swap { .. })))
             .count();
         if markers > 0 {
             assert_eq!(view.tick.index(), native.tick + 9);
@@ -441,10 +441,12 @@ fn a_same_target_script_attack_does_not_replace_or_promote_the_native_request() 
         completed.bots[0]
             .orders
             .iter()
-            .filter(|order| order.order
-                == dotaoss_proto::Order::Move {
-                    target: dotaoss_proto::Target::None
-                })
+            .filter(|order| {
+                order.unit_order()
+                    == Some(&dotaoss_proto::Order::Move {
+                        target: dotaoss_proto::NavTarget::None,
+                    })
+            })
             .count(),
         0,
         "a late launch cannot revive an already expired native lease"

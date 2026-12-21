@@ -149,7 +149,7 @@ impl World {
             return false;
         };
         let druid_level = self.level.get(druid).map_or(0, |level| level.0);
-        slot.0 < TalentSlot::COUNT
+        slot.index() < TalentSlot::COUNT
             && !learned.has(slot)
             && druid_level >= dotaoss_core::talent_floor(slot, learned)
     }

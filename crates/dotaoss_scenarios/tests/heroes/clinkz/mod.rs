@@ -132,7 +132,9 @@ fn clinkz_base_stats_level_1_and_per_level_growth() {
     }
 
     // L15R talent (+50 attack range: 600 -> 650): attacks Lina at 670u WITHOUT moving.
-    s.hero(c).talent(TalentSlot(0)).talent(TalentSlot(3));
+    s.hero(c)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>());
     land_one_attack(&mut s, c, foe);
     s.observe(c).pos.assert_eq(ARENA_WEST);
 }
@@ -492,10 +494,10 @@ fn clinkz_strafe_rank_sweep_talents_dispel_cdr_and_invis_safe() {
 
     // Talents in natural order: L10R (+1s dur -> 4.5s), L15R (+50 range), L20R (+40 AS), L25R (-9s CD -> 6s).
     s.hero(c)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.dispel(c, false, true);
     s.advance(0.1.s());
@@ -772,8 +774,8 @@ fn clinkz_searing_arrows_manual_cast_range_scales_with_dragon_lance() {
     s.hero(c)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
         .item("item_dragon_lance");
     s.advance(0.1.s());
     // Positive control that range bonuses are live: normal attack reaches 720u without moving in both engines.
@@ -788,7 +790,7 @@ fn clinkz_searing_arrows_manual_cast_range_scales_with_dragon_lance() {
     s.observe(c).pos.assert_eq(ARENA_WEST);
 }
 
-/// L25L Searing Arrows Multishot (`TalentSlot(6)`) and Morbid Mask lifesteal:
+/// L25L Searing Arrows Multishot (`TalentSlot::of::<6>()`) and Morbid Mask lifesteal:
 /// - Fires a secondary Searing Arrow at a nearby enemy hero on both manual orb and autocast,
 ///   dealing attack + Searing bonus damage and applying Infernal Shred.
 #[test]
@@ -796,10 +798,10 @@ fn clinkz_searing_arrows_l25l_multishot_and_lifesteal() {
     let (mut s, [c, foe1, foe2]) = TestServer::arena([
         me().level(25)
             .learn(Ab::SEARING_ARROWS, 4)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>())
             .item("item_lifesteal")
             .passive(),
         lina_at(400).item(Item::HEART).passive(),
@@ -914,8 +916,8 @@ fn clinkz_death_pact_r3_r4_charges_l15l_recast_and_expiry() {
     s.advance(20.0.s());
     s.hero(c)
         .learn(Ab::DEATH_PACT, 1)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>());
     let c1 = s.spawn_demo_melee_creep(c, Team::Dire, arena_east(280));
     s.advance(0.1.s());
     s.hero(c).cast_on(Ab::DEATH_PACT, c1).until_cast();
@@ -1139,7 +1141,9 @@ fn clinkz_skeleton_walk_rank_sweep_fade_ms_invis_tp_and_talents() {
     }
 
     // Undispellable (Strong dispel) + L10L (-4s CD: 18s -> 14s).
-    s.hero(c).talent(TalentSlot(0)).refresh_hero(true, true);
+    s.hero(c)
+        .talent(TalentSlot::of::<0>())
+        .refresh_hero(true, true);
     s.hero(c).cast(Ab::SKELETON_WALK).until_cast();
     s.observe(c)
         .ability(Ab::SKELETON_WALK)
@@ -1178,9 +1182,9 @@ fn clinkz_skeleton_walk_archers_count_duration_and_damage() {
     let (mut s, [c, foe]) = duel(
         me().level(20)
             .skills(&[(Ab::SEARING_ARROWS, 4), (Ab::SKELETON_WALK, 3)])
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(4)),
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>()),
         lina_at(400)
             .items([Item::HEART; 4])
             .items(["item_platemail"; 2]),

@@ -36,7 +36,7 @@ pub fn purchase<B: Budget>(
     if state
         .orders
         .iter()
-        .any(|order| matches!(order.order, Order::Buy { .. }))
+        .any(|order| matches!(order.as_unit(), Some((_, Order::Buy { .. }, _))))
         || state
             .player(own.id)
             .and_then(|player| player.gold)
@@ -67,8 +67,8 @@ fn goal<B: Budget>(
         return Ok(None);
     };
     let mut held = Vec::with_capacity(24);
-    for slot in 0..16 {
-        if let Some(item) = state.item(unit, ItemSlot(slot))
+    for slot in (0..16).filter_map(ItemSlot::new) {
+        if let Some(item) = state.item(unit, slot)
             && item.owner == current
         {
             held.push(item);

@@ -1145,7 +1145,7 @@ fn dormant_curio_partisans_brand_preserves_fractional_spell_amplification() {
         Seat::rad(HeroId::BANE)
             .level(25)
             .max_abilities()
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .neutral_curio(
                 2,
                 "item_partisans_brand",

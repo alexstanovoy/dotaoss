@@ -2,7 +2,7 @@
 use crate::{dota_conformance::workshop_team, support};
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{BotSeat, LuaTeam, ModuleBank, SCRIPT_LIMITS};
-use dotaoss_proto::{AbilitySlot, Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{AbilitySlot, Cheat, HeroId, Order, SlotId, Team, Vec2};
 
 fn hero(key: &str) -> HeroId {
     dotaoss_core::hero_by_key(key).expect("hero key")
@@ -19,7 +19,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
+        IssuedOrder::cheat(Cheat::Levels { count: 5 }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]
@@ -32,7 +32,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
         if let Ok(order) = support::try_issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(s as u8),
+                slot: AbilitySlot::new(s as u8).expect("slot"),
             }),
         ) {
             let streams = local.step(&[&[order], &[]]).expect("step learn");
@@ -47,7 +47,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
 
 fn run_workshop_on_session(session: &dotaoss_bot_sdk::BotSession, hero_key: &str, body: &str) {
     let source = format!("function Think()\n  local bot = GetBot()\n  {body}\nend\n");
-    let mut lua = workshop_team(Team::Radiant, SlotId(0), hero(hero_key), &source);
+    let mut lua = workshop_team(Team::Radiant, SlotId::of::<0>(), hero(hero_key), &source);
     let turn = lua.think(session).expect("workshop think");
     support::assert_ran_clean(&turn);
 }
@@ -84,21 +84,18 @@ fn r10_1_dead_allied_hero_and_courier_can_be_seen_matches_dota_742a() {
         .expect("dire view")
         .units
         .iter()
-        .find(|u| u.kind == dotaoss_proto::UnitKind::Courier && u.owner == Some(SlotId(0)))
+        .find(|u| u.kind == dotaoss_proto::UnitKind::Courier && u.owner == Some(SlotId::of::<0>()))
         .expect("courier visible to dire")
         .id;
     let attack_courier = IssuedOrder::hero(Order::Attack {
-        target: Target::Unit(seen_courier),
+        target: dotaoss_proto::AttackTarget::Unit(seen_courier),
     });
     support::step_issued(&mut local, &mut sessions, 2, &[attack_courier]);
     for _ in 0..300 {
         support::advance_sessions(&mut local, &mut sessions, 1);
-        let courier_alive = sessions[0]
-            .current()
-            .expect("view")
-            .units
-            .iter()
-            .any(|u| u.kind == dotaoss_proto::UnitKind::Courier && u.owner == Some(SlotId(0)));
+        let courier_alive = sessions[0].current().expect("view").units.iter().any(|u| {
+            u.kind == dotaoss_proto::UnitKind::Courier && u.owner == Some(SlotId::of::<0>())
+        });
         if !courier_alive {
             break;
         }
@@ -109,11 +106,11 @@ fn r10_1_dead_allied_hero_and_courier_can_be_seen_matches_dota_742a() {
         .expect("dire view")
         .units
         .iter()
-        .find(|u| u.kind == dotaoss_proto::UnitKind::Hero && u.owner == Some(SlotId(0)))
+        .find(|u| u.kind == dotaoss_proto::UnitKind::Hero && u.owner == Some(SlotId::of::<0>()))
         .expect("lina visible to dire")
         .id;
     let attack_lina = IssuedOrder::hero(Order::Attack {
-        target: Target::Unit(seen_lina),
+        target: dotaoss_proto::AttackTarget::Unit(seen_lina),
     });
     support::step_issued(&mut local, &mut sessions, 2, &[attack_lina]);
     for _ in 0..300 {
@@ -159,11 +156,11 @@ fn r10_1_dead_allied_hero_and_courier_can_be_seen_matches_dota_742a() {
         .expect("bot_generic");
     let seats = [
         BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::LINA,
         },
         BotSeat {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             hero: HeroId::AXE,
         },
     ];

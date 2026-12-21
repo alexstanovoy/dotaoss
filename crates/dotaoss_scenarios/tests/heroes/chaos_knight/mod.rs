@@ -94,13 +94,13 @@ fn chaos_knight_base_stats_level_growth_and_l15l_strength_talent() {
     s.observe(ck).attack_damage.assert_eq(93);
 
     // L15 (+14 level-ups): STR = floor(24 + 14*3.1) = 67 -> HP = 1540, avg dmg = 109.
-    // + L15L TalentSlot(2) (`special_bonus_strength_10`, +10 STR -> +200 HP = 1740, +10 dmg = 119).
+    // + L15L TalentSlot::of::<2>() (`special_bonus_strength_10`, +10 STR -> +200 HP = 1740, +10 dmg = 119).
     s.hero(ck).level(15);
     s.advance(100.ms());
     s.observe(ck).max_hp.assert_eq(1540);
     s.observe(ck).attack_damage.assert_eq(109);
 
-    s.hero(ck).talent(TalentSlot(2));
+    s.hero(ck).talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.observe(ck).max_hp.assert_eq(1740);
     s.observe(ck).attack_damage.assert_eq(119);

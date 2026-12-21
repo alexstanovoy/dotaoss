@@ -10,12 +10,12 @@ use dotaoss_scenarios::helpers::prelude::*;
 fn spirit_breaker_ability_draft_without_greater_bash_can_bash_with_skull_basher() {
     let kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [Ab::CHARGE_OF_DARKNESS, Ab::BULLDOZE, Ab::WARCRY],
             Ab::NETHER_STRIKE,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
             Ab::DISMEMBER,
         ),

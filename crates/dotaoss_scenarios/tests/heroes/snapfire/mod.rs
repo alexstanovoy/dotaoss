@@ -330,8 +330,8 @@ fn snapfire_scatterblast_ranks_point_blank_shard_l20l_bkb_and_tp() {
     // L10R (+70 dmg -> 350 far -> 256) + L20L (+1.0s slow -> 2.0s far / 3.0s point-blank +
     // point-blank knockback that does NOT interrupt TP Scroll; far enemy is NOT knocked back).
     s.hero(snap)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.dispel(far, false, false);
     s.dispel(near, false, false);
@@ -394,7 +394,7 @@ fn snapfire_scatterblast_l20l_knockback_scales_inversely_with_distance() {
     let (mut s, [snap, near, far]) = arena_passive([
         me().level(20)
             .learn(Ab::SCATTERBLAST, 4)
-            .talent(TalentSlot(4)),
+            .talent(TalentSlot::of::<4>()),
         Seat::dire(Hero::SVEN).east(250).items([Item::HEART; 2]),
         Seat::dire(Hero::SVEN).east(620).items([Item::HEART; 2]),
     ]);
@@ -880,8 +880,8 @@ fn snapfire_lil_shredder_ranks_armor_shred_bkb_dispel_and_talents() {
     s.hero(snap)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     let m7 = s.checkpoint();
     s.hero(snap)
@@ -928,9 +928,9 @@ fn snapfire_lil_shredder_l20r_extra_targets_fire_final_shot() {
     let (mut s, [snap, f1, f2, f3]) = arena_passive([
         me().level(25)
             .learn(Ab::LIL_SHREDDER, 4)
-            .talent(TalentSlot(3))
-            .talent(TalentSlot(5))
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<3>())
+            .talent(TalentSlot::of::<5>())
+            .talent(TalentSlot::of::<7>())
             .items(["item_demon_edge", "item_demon_edge"]),
         lina_at(650).items([Item::HEART; 4]),
         Seat::dire(Hero::LINA)
@@ -1338,9 +1338,9 @@ fn snapfire_mortimer_kisses_ranks_burn_timeline_bkb_and_talents() {
 
     // L10L (+30 burn DPS -> 130/s = 65/tick), L15L (+125 cast range), L25L (+6 globs = 14).
     s.hero(snap)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     // L15L cast range check on Scatterblast (800 -> 925): at 880u it does not walk; wait 0.45s for blast to clear!
     s.hero(snap).learn(Ab::SCATTERBLAST, 1);

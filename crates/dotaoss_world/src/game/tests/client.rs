@@ -21,7 +21,13 @@ fn session_for(info: &MatchInfo, slot: u8) -> BotSession {
 
 fn session_with(info: &MatchInfo, slot: u8, options: SessionOptions) -> BotSession {
     let statics = MatchStatic::new(info).expect("valid terms");
-    BotSession::seat(statics, SlotId(slot), Some(HeroId::SHADOW_FIEND), options).expect("a seat")
+    BotSession::seat(
+        statics,
+        SlotId::new(slot).expect("slot fits"),
+        Some(HeroId::SHADOW_FIEND),
+        options,
+    )
+    .expect("a seat")
 }
 
 fn info_of(stream: &[ServerMsg]) -> &MatchInfo {

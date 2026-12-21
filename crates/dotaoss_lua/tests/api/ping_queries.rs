@@ -59,7 +59,7 @@ fn think(team: LuaTeam, seat: SlotId, session: &BotSession, source: &str) {
 }
 
 fn radiant_think(session: &BotSession, source: &str) {
-    think(support::sf_team(), SlotId(0), session, source);
+    think(support::sf_team(), SlotId::of::<0>(), session, source);
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn a_ping_at_a_unit_is_located_where_that_unit_stands() {
         .expect("view")
         .players
         .iter()
-        .find(|player| player.slot == SlotId(2))
+        .find(|player| player.slot == SlotId::of::<2>())
         .and_then(|player| player.unit)
         .expect("a teammate's hero");
     say(
@@ -170,8 +170,8 @@ fn a_ping_the_enemy_side_never_heard_is_never_on_any_of_its_handles() {
         "the Dire seat never hears a Radiant ping"
     );
     think(
-        support::default_team(Team::Dire, SlotId(3), HeroId::SHADOW_FIEND),
-        SlotId(3),
+        support::default_team(Team::Dire, SlotId::of::<3>(), HeroId::SHADOW_FIEND),
+        SlotId::of::<3>(),
         &sessions[3],
         &format!(
             "function Think() for i = 1, 5 do local unit = GetTeamMember(i) if unit then \
@@ -196,7 +196,7 @@ fn a_latest_ping_at_an_untracked_unit_reads_the_empty_ping_not_an_older_one() {
         .ingest(
             ServerMsg::Heard(Heard {
                 tick: Some(now),
-                from: Speaker::Seat(SlotId(1)),
+                from: Speaker::Seat(SlotId::of::<1>()),
                 line: ping(PingKind::Regular, PingAt::Unit(unnamed)),
             }),
             &mut (),

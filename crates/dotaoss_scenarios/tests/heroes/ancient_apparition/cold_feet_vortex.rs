@@ -131,9 +131,9 @@ fn cold_feet_break_distance_l10l_l20l_leash_and_l25r_aoe_gleipnir() {
     // Learn L10L (+150 break_distance -> 950) + L20L (Leash) + L25R (450 AoE):
     s.hero(sven).at(arena_east(300)).refresh_hero(true, true);
     s.hero(aa)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.advance(100.ms());
 

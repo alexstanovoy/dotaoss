@@ -193,7 +193,7 @@ fn chen_zealot_convert_scaling_talents_cdr_and_break() {
     // L10L (`special_bonus_unique_chen_zealot`): +25% Anointed HP (900 -> 1125) on Anointed k1 only.
     s.unit(k1).cast(Ab::ANOINT);
     s.advance(0.15.s());
-    s.hero(c).talent(TalentSlot(0));
+    s.hero(c).talent(TalentSlot::of::<0>());
     s.advance(0.2.s());
     s.observe(k1).max_hp.assert_eq(1125);
     s.observe(k2).max_hp.assert_eq(900);
@@ -202,8 +202,8 @@ fn chen_zealot_convert_scaling_talents_cdr_and_break() {
     // k2 (regular): max_hp = 2700, MS = 290 + 45 = 335, dmg = 18 * 1.57 = 28.
     s.hero(c)
         .level(20)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>());
     s.advance(0.2.s());
     s.observe(k2).max_hp.assert_eq(2700);
     s.observe(k2).move_speed.assert_eq(fx(335));
@@ -256,7 +256,7 @@ fn chen_zealot_anointed_base_damage_amp_and_l20l_hp_stacking() {
     s.observe(k2).attack_damage.assert_eq(22);
 
     // L10L (+25% Anointed damage & +25% bonus HP): live gives 1125 HP and (18 + 25) * 1.25 = 53 dmg.
-    s.hero(c).talent(TalentSlot(0));
+    s.hero(c).talent(TalentSlot::of::<0>());
     s.advance(0.2.s());
     s.observe(k1).max_hp.assert_eq(1125);
     s.observe(k1).attack_damage.assert_eq(53);
@@ -264,8 +264,8 @@ fn chen_zealot_anointed_base_damage_amp_and_l20l_hp_stacking() {
     // L20 + L15R (+57%) + L20L (+1300 health_min): live gives k1 max_hp = 2700 and dmg = 106.
     s.hero(c)
         .level(20)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>());
     s.advance(0.2.s());
     s.observe(k2).max_hp.assert_eq(2700);
     s.observe(k2).attack_damage.assert_eq(28);
@@ -696,8 +696,8 @@ fn chen_penitence_talents_kaya_status_resist_and_aether_lens() {
     let (mut s, [c, foe]) = duel(
         me().level(15)
             .learn(Ab::PENITENCE, 4)
-            .talent(TalentSlot(1)) // L10R: +75 Penitence damage (240 -> 315)
-            .talent(TalentSlot(2)) // L15L: -15% Penitence slow (-30% -> -45%)
+            .talent(TalentSlot::of::<1>()) // L10R: +75 Penitence damage (240 -> 315)
+            .talent(TalentSlot::of::<2>()) // L15L: -15% Penitence slow (-30% -> -45%)
             .item(Item::KAYA)
             .item(Item::AETHER_LENS),
         lina_at(950),
@@ -1618,8 +1618,8 @@ fn chen_divine_favor_heal_amp_l20r_and_holy_locket() {
         me().level(20)
             .learn(Ab::DIVINE_FAVOR, 4)
             .learn(Ab::HAND_OF_GOD, 3)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
             .item("item_mekansm")
             .passive(),
         // Ally Sven L15 (no Heart, base regen ~7/s, ~1900 max HP so heals never cap).
@@ -1644,7 +1644,9 @@ fn chen_divine_favor_heal_amp_l20r_and_holy_locket() {
     s.advance(10.5.s());
 
     // 2. Learn L20R (+15% -> +35% heal amp), cast fresh Divine Favor -> HoG R3 400 * 1.35 = 540 (+regen).
-    s.hero(c).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(c)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
     s.set_hp(ally, 300);
     s.advance(100.ms());
     s.hero(c).cast_on(Ab::DIVINE_FAVOR, ally).until_cast();
@@ -1771,10 +1773,10 @@ fn chen_hand_of_god_l25_full_heal_and_strong_dispel() {
             .level(25)
             .learn(Ab::HOLY_PERSUASION, 1)
             .learn(Ab::HAND_OF_GOD, 3)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(6)) // L25L: full heal on Chen & creeps
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>()) // L25L: full heal on Chen & creeps
             .passive(),
         Seat::rad(Hero::PUDGE)
             .east(250)
@@ -1807,7 +1809,7 @@ fn chen_hand_of_god_l25_full_heal_and_strong_dispel() {
     // Level to 30 (unlocks L25R Strong Dispel): removes Lion Earth Spike stun on ally immediately!
     s.hero(c)
         .level(30)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(lion)
         .face_toward(ally)
@@ -2015,7 +2017,7 @@ fn chen_penitence_kaya_backpack_swap_mid_flight() {
     s.hero(foe).refresh_hero(true, true);
     let m_pen = s.checkpoint();
     s.hero(c).cast_on(Ab::PENITENCE, foe).until_cast();
-    s.hero(c).move_item_to(Item::KAYA, ItemSlot(6));
+    s.hero(c).move_item_to(Item::KAYA, ItemSlot::of::<6>());
     s.advance(0.8.s());
     s.observe_damage_since(m_pen, foe)
         .by_ability(Ab::PENITENCE)

@@ -52,12 +52,15 @@ fn courier_actions_states_and_availability_cover_workshop_errands() {
         let mut state = rig.state.borrow_mut();
         assert_eq!(state.orders.len(), 3);
         assert!(matches!(
-            state.orders[0].order,
-            Order::Move {
-                target: Target::Pos(_)
-            }
+            state.orders[0].unit_order(),
+            Some(Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(_)
+            })
         ));
-        assert!(matches!(state.orders[1].order, Order::Cast { .. }));
+        assert!(matches!(
+            state.orders[1].unit_order(),
+            Some(Order::Cast { .. })
+        ));
         state.orders.clear();
         state.bots[0].courier_command = None;
         let snapshot = state.snapshot.as_mut().unwrap();
@@ -209,11 +212,11 @@ fn linked_sub_abilities_resolve_hidden_and_activate_when_swapped_in() {
     .unwrap();
     let mut state = rig.state.borrow_mut();
     state.flush_actions(0, false);
-    assert!(state.orders.iter().any(|o| o.order
-        == Order::Cast {
-            slot: AbilitySlot(0),
+    assert!(state.orders.iter().any(|o| o.unit_order()
+        == Some(&Order::Cast {
+            slot: AbilitySlot::of::<0>(),
             target: Target::None,
-        }));
+        })));
 }
 
 #[test]
@@ -265,7 +268,7 @@ fn stage3_combat_reads_and_item_sale_use_the_observed_hero() {
         state
             .orders
             .iter()
-            .any(|o| matches!(o.order, Order::Sell { .. }))
+            .any(|o| matches!(o.unit_order(), Some(Order::Sell { .. })))
     );
 }
 
@@ -296,10 +299,10 @@ fn stage3_map_queries_expose_spawners_and_allow_pickup_of_observed_loot() {
     .unwrap();
     let state = rig.state.borrow();
     assert!(state.orders.iter().any(|o| matches!(
-        o.order,
-        Order::Take {
-            target: Target::Unit(id)
-        } if id.index() == 888
+        o.unit_order(),
+        Some(Order::Take {
+            target: dotaoss_proto::TakeTarget(id)
+        }) if id.index() == 888
     )));
 }
 
@@ -361,16 +364,14 @@ fn stage3_ability_reads_and_autocast_use_the_observed_ability_slots() {
     let state = rig.state.borrow();
     assert!(
         !state.orders.iter().any(|o| matches!(
-            o.order,
-            Order::ToggleAuto {
-                slot: AbilitySlot(0)
-            }
+            o.unit_order(),
+            Some(Order::ToggleAuto { slot }) if *slot == AbilitySlot::of::<0>()
         )),
         "non-autocast Shadowraze must not emit ToggleAuto"
     );
     assert!(state.orders.iter().any(|o| matches!(
-        o.order,
-        Order::ToggleAuto { slot } if usize::from(slot.0) == poison_slot
+        o.unit_order(),
+        Some(Order::ToggleAuto { slot }) if usize::from(slot.index()) == poison_slot
     )));
 }
 

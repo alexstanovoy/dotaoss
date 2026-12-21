@@ -6,7 +6,7 @@ use dotaoss_proto::{AbilityId, HeroId, ItemId, Order, SlotId, Team};
 fn team(fail: bool) -> LuaTeam {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
@@ -20,8 +20,8 @@ fn command(session: &BotSession, order: &dotaoss_client::IssuedOrder, ability: A
     let Some(courier) = session.own_courier() else {
         return false;
     };
-    order.unit == Some(courier.id)
-        && matches!(order.order, Order::Cast { slot, .. } if courier.abilities.get(usize::from(slot.0)).is_some_and(|entry| entry.id == ability))
+    order.unit_selector() == Some(courier.id)
+        && matches!(order.unit_order().cloned(), Some(Order::Cast { slot, .. }) if courier.abilities.get(usize::from(slot.index())).is_some_and(|entry| entry.id == ability))
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn an_explicit_minion_hook_exclusively_controls_the_courier() {
     ] {
         let mut lua = support::seat_team(
             Team::Radiant,
-            SlotId(0),
+            SlotId::of::<0>(),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             support::DEFAULT_KEYS,
@@ -135,7 +135,7 @@ fn an_explicit_minion_hook_exclusively_controls_the_courier() {
         lua.set_modules(modules).expect("modules");
         lua.load_pack().expect("pack");
         lua.add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             dotaoss_lua::ScriptKind::Minion,
             "=minion_override",
             source.as_bytes(),
@@ -156,7 +156,8 @@ fn an_explicit_minion_hook_exclusively_controls_the_courier() {
             .orders
             .iter()
             .filter(|order| {
-                order.unit == Some(courier) && matches!(order.order, Order::Move { .. })
+                order.unit_selector() == Some(courier)
+                    && matches!(order.unit_order().cloned(), Some(Order::Move { .. }))
             })
             .count();
         assert_eq!(moves, usize::from(source.contains("Action_MoveToLocation")));

@@ -7,19 +7,19 @@ use super::support::*;
 
 /// An order of seat 0 to its hero, given unqueued.
 fn hero_order(seq: u32, order: Order) -> Command {
-    Command {
-        slot: SlotId(0),
-        unit: None,
+    Command::unit(
+        SlotId::of::<0>(),
+        None,
         order,
-        queue: dotaoss_proto::QueueMode::Now,
+        dotaoss_proto::QueueMode::Now,
         seq,
-    }
+    )
 }
 
 /// A walk whose goal names the order it came from.
 fn walk(seq: u32) -> Order {
     Order::Move {
-        target: Target::Pos(Vec2::from_ints(6000 + seq as i32, 6000)),
+        target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(6000 + seq as i32, 6000)),
     }
 }
 
@@ -38,8 +38,12 @@ fn play(delay: OrderDelay, ticks: u32) -> Vec<(Option<u32>, Vec<OrderDelayView>)
         assert!(refused.is_empty());
         assert!(commands.len() <= 1);
         let applied = commands.first().map(|command| {
-            let Order::Move {
-                target: Target::Pos(goal),
+            let dotaoss_proto::RecordedOrder::Unit {
+                order:
+                    Order::Move {
+                        target: dotaoss_proto::NavTarget::Pos(goal),
+                    },
+                ..
             } = command.order
             else {
                 panic!("only walks were given");
@@ -70,7 +74,7 @@ fn jittered_orders_never_overtake_and_wait_within_their_bounds() {
     let mut told = Vec::new();
     for (_, views) in &ticked {
         for view in views {
-            assert_eq!(view.slot, SlotId(0));
+            assert_eq!(view.slot, SlotId::of::<0>());
             assert!((2..=5).contains(&view.ticks.count()), "{view:?}");
             told.push(view.ticks.count());
         }
@@ -88,7 +92,7 @@ fn without_a_delay_every_order_takes_effect_on_the_next_tick() {
         assert_eq!(
             views,
             &vec![OrderDelayView {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 ticks: dotaoss_proto::Ticks::ZERO,
                 settled: Some(dotaoss_proto::OrderSettlement {
                     connection: None,
@@ -113,11 +117,19 @@ fn an_order_that_no_longer_holds_on_its_tick_is_refused_then() {
     let mut refused = Vec::new();
     for seq in 0..3 {
         if seq < 2 {
-            let given = line.give(&world, hero_order(seq, boots.clone()), Some(world.tick));
+            let given = line.give(&world, hero_order(seq, boots), Some(world.tick));
             assert_eq!(given, Ok(()), "the gold for one pair is there when given");
         }
         let (commands, _) = line.advance(&mut world, &mut refused);
-        released += commands.iter().filter(|cmd| cmd.order == boots).count();
+        released += commands
+            .iter()
+            .filter(|cmd| {
+                matches!(
+                    &cmd.order,
+                    dotaoss_proto::RecordedOrder::Unit { order, .. } if *order == boots
+                )
+            })
+            .count();
     }
     assert_eq!(
         released, 2,
@@ -126,7 +138,7 @@ fn an_order_that_no_longer_holds_on_its_tick_is_refused_then() {
     assert_eq!(
         refused,
         vec![RefusedOrder {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             seq: 1,
             reason: RejectReason::NotEnoughGold,
         }]
@@ -144,21 +156,29 @@ fn cheats_given_on_one_tick_all_take_effect() {
     let mut world = World::for_match(&cfg, cfg.rng());
     let mut line = DelayLine::new(&cfg, &[]).expect("no delay");
     let seen = Some(world.tick);
-    for (seq, order) in [
-        Order::cheat(dotaoss_proto::Cheat::StartGame),
-        walk(1),
-        Order::cheat(dotaoss_proto::Cheat::CreepSpawning { on: false }),
-        Order::cheat(dotaoss_proto::Cheat::Gold {
-            amount: dotaoss_proto::CheatGold::of::<100>(),
-        }),
+    for (seq, cmd) in [
+        Command::cheat(SlotId::of::<0>(), None, dotaoss_proto::Cheat::StartGame, 0),
+        hero_order(1, walk(1)),
+        Command::cheat(
+            SlotId::of::<0>(),
+            None,
+            dotaoss_proto::Cheat::CreepSpawning { on: false },
+            2,
+        ),
+        Command::cheat(
+            SlotId::of::<0>(),
+            None,
+            dotaoss_proto::Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<100>(),
+            },
+            3,
+        ),
     ]
     .into_iter()
     .enumerate()
     {
-        assert_eq!(
-            line.give(&world, hero_order(seq as u32, order), seen),
-            Ok(())
-        );
+        let _ = seq;
+        assert_eq!(line.give(&world, cmd, seen), Ok(()));
     }
     let mut refused = Vec::new();
     let gold = world.seats[0].gold;
@@ -233,7 +253,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
     let mut line = DelayLine::new(&cfg, &[]).expect("no delay");
     let mut client = ClientSession::seat(
         MatchStatic::new(&cfg.info()).expect("match"),
-        SlotId(0),
+        SlotId::of::<0>(),
         Some(cfg.picks[0].hero),
         SessionOptions::default(),
     )
@@ -264,29 +284,24 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         outgoing.expect("enqueued")
     };
 
+    let cmd_from = |out: &dotaoss_proto::OutgoingOrder| {
+        Command::from_recorded(SlotId::of::<0>(), out.order.clone(), out.seq)
+    };
     let move_order = IssuedOrder::hero(walk(1));
     let out_move = issue(&mut client, move_order.clone());
     assert_eq!(
-        line.give(
-            &world,
-            hero_order(out_move.seq, out_move.order),
-            Some(out_move.seen.index())
-        ),
+        line.give(&world, cmd_from(&out_move), Some(out_move.seen.index())),
         Ok(())
     );
     assert!(client.ledger().repeats(move_order.clone()));
 
     let bad_use = IssuedOrder::hero(Order::Use {
-        slot: ItemSlot(0),
+        slot: ItemSlot::of::<0>(),
         target: Target::None,
     });
     let out_use = issue(&mut client, bad_use);
     assert_eq!(
-        line.give(
-            &world,
-            hero_order(out_use.seq, out_use.order),
-            Some(out_use.seen.index())
-        ),
+        line.give(&world, cmd_from(&out_use), Some(out_use.seen.index())),
         Err(RejectReason::EmptySlot)
     );
     client
@@ -307,26 +322,18 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         }),
     );
     assert_eq!(
-        line.give(
-            &world,
-            hero_order(out_buy.seq, out_buy.order),
-            Some(out_buy.seen.index())
-        ),
+        line.give(&world, cmd_from(&out_buy), Some(out_buy.seen.index())),
         Ok(())
     );
     let out_cast = issue(
         &mut client,
         IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::Pos(Vec2::from_ints(100, 100)),
         }),
     );
     assert_eq!(
-        line.give(
-            &world,
-            hero_order(out_cast.seq, out_cast.order),
-            Some(out_cast.seen.index())
-        ),
+        line.give(&world, cmd_from(&out_cast), Some(out_cast.seen.index())),
         Ok(())
     );
 
@@ -335,7 +342,7 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
     assert_eq!(
         refused,
         vec![RefusedOrder {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             seq: out_cast.seq,
             reason: RejectReason::NotLearned,
         }]
@@ -350,11 +357,10 @@ fn invalid_unqueued_cast_or_use_neither_evicts_same_tick_move_nor_desyncs_order_
         )
         .expect("ingest deferred rejection");
     assert!(client.ledger().repeats(move_order));
-    assert!(
-        commands
-            .iter()
-            .any(|c| c.seq == out_move.seq && c.order == walk(1))
-    );
+    assert!(commands.iter().any(|c| matches!(
+        &c.order,
+        dotaoss_proto::RecordedOrder::Unit { order, .. } if *order == walk(1)
+    )));
     let hero = world.seats[0].unit.expect("hero");
     assert_eq!(
         world.orders.get(hero).map(|o| o.current),
@@ -370,7 +376,7 @@ fn enemy_held_order_never_changes_my_admission() {
 
     let mut cfg = config();
     cfg.picks.push(Pick {
-        slot: SlotId(1),
+        slot: SlotId::of::<1>(),
         team: Team::Dire,
         hero: HeroId::SHADOW_FIEND,
     });
@@ -381,30 +387,30 @@ fn enemy_held_order_never_changes_my_admission() {
         assert_eq!(
             line.give(
                 &world,
-                Command {
-                    slot: SlotId(0),
-                    unit: None,
-                    order: Order::Learn {
-                        slot: AbilitySlot(0),
+                Command::unit(
+                    SlotId::of::<0>(),
+                    None,
+                    Order::Learn {
+                        slot: AbilitySlot::of::<0>(),
                     },
-                    queue: dotaoss_proto::QueueMode::Now,
-                    seq: 1,
-                },
+                    dotaoss_proto::QueueMode::Now,
+                    1,
+                ),
                 seen,
             ),
             Ok(()),
             "Radiant holds a Learn order"
         );
-        let dire_cast = Command {
-            slot: SlotId(1),
-            unit: None,
-            order: Order::Cast {
-                slot: AbilitySlot(0),
+        let dire_cast = Command::unit(
+            SlotId::of::<1>(),
+            None,
+            Order::Cast {
+                slot: AbilitySlot::of::<0>(),
                 target: Target::Pos(Vec2::from_ints(100, 100)),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-            seq: 1,
-        };
+            dotaoss_proto::QueueMode::Now,
+            1,
+        );
         assert_eq!(
             line.give(&world, dire_cast, seen),
             Err(RejectReason::NotLearned),

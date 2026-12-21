@@ -9,10 +9,10 @@ use super::{fx, ta_passive_vs_lion};
 fn refraction_rank_sweep_mana_cd_damage_barrier_zero_spillover_hp_removal_shard_and_talents() {
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 95, CD = 14s, duration = 17s, undispellable,
-    // instances = 3 / 4 / 5 / 6 (+4 L25L TalentSlot(6) -> 10),
+    // instances = 3 / 4 / 5 / 6 (+4 L25L TalentSlot::of::<6>() -> 10),
     // shield_per_instance = 30 (zero spillover on oversized hit!),
     // bonus_damage = +15 / +30 / +45 / +60 (+30 Shard -> +90),
-    // Shard allows casting while stunned; L20R TalentSlot(5) applies Basic Dispel!
+    // Shard allows casting while stunned; L20R TalentSlot::of::<5>() applies Basic Dispel!
     for (rank, bonus_dmg, instances) in [(1u8, 15, 3u8), (2, 30, 4), (3, 45, 5), (4, 60, 6)] {
         let (mut s, [ta, lion]) = ta_passive_vs_lion(7, &[(Ab::REFRACTION, rank)], 220);
         s.hero(ta).set_vitals(None, Some(200));
@@ -74,8 +74,8 @@ fn refraction_rank_sweep_mana_cd_damage_barrier_zero_spillover_hp_removal_shard_
             .level(25)
             .learn(Ab::REFRACTION, 4)
             .shard()
-            .talent(TalentSlot(5)) // L20R Refraction basic dispel
-            .talent(TalentSlot(6)), // L25L +4 Refraction instances -> 10
+            .talent(TalentSlot::of::<5>()) // L20R Refraction basic dispel
+            .talent(TalentSlot::of::<6>()), // L25L +4 Refraction instances -> 10
         Seat::dire(HeroId::NECROPHOS)
             .east(220)
             .level(6)

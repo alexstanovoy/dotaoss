@@ -95,14 +95,14 @@ fn tinker_base_stats_eureka_item_cdr_cap_break_linkens_and_l10l_mana_reduction()
             14.7.s()..=15.1.s(),
         ));
 
-    // Wait for Break to end; L10L TalentSlot(0) (-10% mana cost & mana loss reduction):
+    // Wait for Break to end; L10L TalentSlot::of::<0>() (-10% mana cost & mana loss reduction):
     // Laser R1 costs 95 * 0.9 = 85.5 (86 mana), and AM Mana Break burns 10% less mana!
     s.advance(2.2.s());
     s.hero(tinker)
         .at(ARENA_WEST)
         .level(10)
         .learn(Ab::LASER, 1)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true);
     s.hero(tinker).set_vitals(None, Some(300));
     s.advance(100.ms());

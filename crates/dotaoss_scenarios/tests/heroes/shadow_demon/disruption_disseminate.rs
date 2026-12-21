@@ -11,7 +11,7 @@ use super::fx;
 #[test]
 fn disruption_ranks_banish_flags_tp_cancel_linkens_lotus_and_l25l_charges() {
     // Disruption: 2.75s banish (stunned=true, invulnerable=true, phased=false, undispellable),
-    // mana 120, CD 26/24/22/20s (L25L TalentSlot(6): 2 charges via Refresher / restore),
+    // mana 120, CD 26/24/22/20s (L25L TalentSlot::of::<6>(): 2 charges via Refresher / restore),
     // cancels TP Scroll, blocked by Linken's, reflected by Lotus Orb!
     let (mut s, [sd, foe]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_DEMON).level(25).items([
@@ -91,12 +91,12 @@ fn disruption_ranks_banish_flags_tp_cancel_linkens_lotus_and_l25l_charges() {
     s.advance(2.9.s());
     s.observe(sd).invulnerable.assert_false();
 
-    // 5. L25L (TalentSlot(6)) + Refresher Orb grants 2 charges of Disruption!
+    // 5. L25L (TalentSlot::of::<6>()) + Refresher Orb grants 2 charges of Disruption!
     s.hero(sd)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(sd).use_item("item_refresher").until_cast();
@@ -137,7 +137,7 @@ fn disruption_can_target_spirit_bear_creep_hero() {
 
 #[test]
 fn disseminate_ranks_share_hp_loss_primary_and_secondary_bkb_dispel_l20r_and_disruption_pause() {
-    // Disseminate: 16/24/32/40% (+15% L20R TalentSlot(5) -> 55%) pre-mitigation damage shared as
+    // Disseminate: 16/24/32/40% (+15% L20R TalentSlot::of::<5>() -> 55%) pre-mitigation damage shared as
     // HPLOSS to enemies in 675u radius (including the disseminated enemy itself!), 6s duration
     // (pauses while target is Disrupted!), mana 100, CD 26/22/18/14s, Basic dispellable, blocked
     // by BKB on secondary targets!
@@ -209,9 +209,9 @@ fn disseminate_ranks_share_hp_loss_primary_and_secondary_bkb_dispel_l20r_and_dis
     // 3. L20R (+15% -> 55%): foe2 loses 55%*400*0.715 = 157 HP -> 1163 HP!
     //    And BKB on foe2 blocks Disseminate HPLOSS (stays at 1320 HP)!
     s.hero(sd)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(foe1).refresh_hero(true, true);
     s.hero(foe2).refresh_hero(true, true);

@@ -10,7 +10,7 @@ use common::*;
 use dotaoss_bot_sdk::{Outcome as Played, play_seat as drive_seat};
 use dotaoss_client::{ClientSession, IssuedOrder, Transport};
 use dotaoss_core::fountain_pos;
-use dotaoss_proto::{ClientMsg, HeroId, Order, ServerMsg, Target};
+use dotaoss_proto::{AttackTarget, ClientMsg, HeroId, Order, ServerMsg};
 use dotaoss_radovid::proto::*;
 use dotaoss_radovid::{Handoff, Tls, spectate, take_seat};
 
@@ -418,7 +418,7 @@ fn game_message<T>(
 fn attack_move(session: &ClientSession) -> Option<IssuedOrder> {
     let enemy = fountain_pos(session.map(), session.enemy());
     Some(IssuedOrder::hero(Order::Attack {
-        target: Target::Pos(enemy),
+        target: AttackTarget::Pos(enemy),
     }))
 }
 
@@ -1130,7 +1130,7 @@ fn a_service_launched_game_keeps_the_authenticated_version_over_a_client_claim()
     let mut actual = None;
     for _ in 0..64 {
         if let Some(ServerMsg::SeatIdentity(identity)) = link.recv().unwrap()
-            && identity.slot.0 == slot
+            && identity.slot.index() == slot
         {
             actual = Some(identity);
             break;

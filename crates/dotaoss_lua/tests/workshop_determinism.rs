@@ -135,7 +135,7 @@ fn hash_picks(picks: &[Pick]) -> u64 {
             Team::Neutral => 2,
             Team::Demo => 3,
         };
-        fnv_update(&mut h, &[p.slot.0, tb]);
+        fnv_update(&mut h, &[p.slot.index(), tb]);
         fnv_update(&mut h, &p.hero.0.to_le_bytes());
     }
     h
@@ -756,7 +756,7 @@ fn sessions_from_opening(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec
             let statics = MatchStatic::new(info).expect("statics");
             let mut s = BotSession::seat(
                 statics,
-                SlotId(i as u8),
+                SlotId::new(i as u8).expect("slot"),
                 heroes.get(i).copied(),
                 SessionOptions::default(),
             )
@@ -780,7 +780,11 @@ fn submit_team_turn_orders(
     let mut emitted = 0u64;
     for (local_idx, bot) in turn.bots.into_iter().enumerate() {
         let seat = base + local_idx;
-        assert_eq!(bot.slot, SlotId(seat as u8), "turn bot slot matches seat");
+        assert_eq!(
+            bot.slot,
+            SlotId::new(seat as u8).expect("slot"),
+            "turn bot slot matches seat"
+        );
         buf[seat].clear();
         for issued in bot.orders {
             if delivery(&sessions[seat], issued.clone()) == Delivery::Send {
@@ -956,7 +960,7 @@ fn draft_side(
     let base = if team == Team::Radiant { 0 } else { 5 };
     let seats = (base..base + 5)
         .map(|i| BotSeat {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             hero: FALLBACK[i],
         })
         .collect();
@@ -974,7 +978,7 @@ fn draft_side(
     ncfg.initialization_fuel = cfg.initialization_fuel;
     ncfg.hero_selection = HeroSelection::Pack;
     ncfg.selection_lobby = Some((DOTA_ID, parse_rule_preset(&cfg.rules)?, lobby));
-    ncfg.declared_bot_slots = (0..10).map(SlotId).collect();
+    ncfg.declared_bot_slots = (0..10).map(|s| SlotId::new(s).expect("slot")).collect();
     ncfg.deterministic = true;
     let native = NativeTeam::new(ncfg, bank).map_err(|e| format!("NativeTeam {team:?}: {e}"))?;
     for (offset, seat) in native.seats().iter().enumerate() {
@@ -993,7 +997,7 @@ fn run_workshop_5v5(
 ) -> Result<RunOutcome, String> {
     let mut slots: Vec<LobbySlot> = (0..10)
         .map(|i| LobbySlot {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             team: if i < 5 { Team::Radiant } else { Team::Dire },
             name: format!("bot{i}"),
             role: Some(Role::Bot),
@@ -1760,12 +1764,12 @@ mod offline_tests {
         let (local, opening) = support::opening(&[Team::Radiant, Team::Dire]);
         let picks = vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::SHADOW_FIEND,
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: HeroId::SHADOW_FIEND,
             },
@@ -1792,8 +1796,8 @@ mod offline_tests {
             lua.load_pack().expect("pack");
             lua
         };
-        let mut r = make_lua(Team::Radiant, SlotId(0), [11, 13], 101, rad_lua);
-        let mut d = make_lua(Team::Dire, SlotId(1), [17, 19], 202, dire_lua);
+        let mut r = make_lua(Team::Radiant, SlotId::of::<0>(), [11, 13], 101, rad_lua);
+        let mut d = make_lua(Team::Dire, SlotId::of::<1>(), [17, 19], 202, dire_lua);
         drive_match_loop(local, sessions, &picks, 40, opts, |rs, ds| {
             let (rt, dt) = (r.think(rs).expect("r"), d.think(ds).expect("d"));
             assert_eq!(rt.failure_count() + dt.failure_count(), 0);

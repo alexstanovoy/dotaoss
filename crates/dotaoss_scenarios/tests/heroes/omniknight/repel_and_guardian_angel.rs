@@ -11,7 +11,7 @@ use super::omni_passive_vs_pudge;
 fn repel_rank_sweep_mana_cd_regen_mr_debuff_immunity_no_dispel_and_l10r_range() {
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 90 / 105 / 120 / 135, CD = 40 / 35 / 30 / 25s, cast_point = 0.3s,
-    // range = 700 (+200 L10R TalentSlot(1) -> 900), duration = 5.0s,
+    // range = 700 (+200 L10R TalentSlot::of::<1>() -> 900), duration = 5.0s,
     // +8 / 12 / 16 / 20 HP regen, +60% MR, Debuff Immunity, NO basic dispel of existing debuffs!
     for (rank, mana_cost, cd_s, regen) in [
         (1u8, 90, 40u64, 8),
@@ -73,7 +73,7 @@ fn repel_rank_sweep_mana_cd_regen_mr_debuff_immunity_no_dispel_and_l10r_range() 
         Seat::rad(HeroId::OMNIKNIGHT)
             .level(10)
             .learn(Ab::REPEL, 4)
-            .talent(TalentSlot(1)), // L10R +200 cast range -> 900
+            .talent(TalentSlot::of::<1>()), // L10R +200 cast range -> 900
         Seat::rad(HeroId::SVEN).east(850),
         Seat::dire(HeroId::LINA)
             .east(350)
@@ -110,7 +110,7 @@ fn repel_rank_sweep_mana_cd_regen_mr_debuff_immunity_no_dispel_and_l10r_range() 
 #[test]
 fn guardian_angel_rank_sweep_mana_cd_duration_physical_immunity_gleipnir_l15l_and_scepter() {
     // Ranks 1..3 (Dota 7.42a build 7029):
-    // Mana = 125 / 175 / 225, CD = 100 / 90 / 80s (-20s L15L TalentSlot(2) -> 60s),
+    // Mana = 125 / 175 / 225, CD = 100 / 90 / 80s (-20s L15L TalentSlot::of::<2>() -> 60s),
     // cast_point = 0.4s, duration = 4.0 / 4.75 / 5.5s, radius = 700 (+60 Gleipnir -> 760),
     // grants physical immunity (0 attack dmg, magical still lands!), Scepter global + +50% heal amp!
     for (rank, mana_cost, cd_s, dur_ms) in [
@@ -158,7 +158,7 @@ fn guardian_angel_rank_sweep_mana_cd_duration_physical_immunity_gleipnir_l15l_an
         Seat::rad(HeroId::OMNIKNIGHT)
             .level(18)
             .skills(&[(Ab::PURIFICATION, 4), (Ab::GUARDIAN_ANGEL, 3)])
-            .talent(TalentSlot(2)), // L15L -20s CD -> 60s
+            .talent(TalentSlot::of::<2>()), // L15L -20s CD -> 60s
         Seat::rad(HeroId::SVEN).east(740), // > 700+24=724 bare, < 760+24=784 with Gleipnir!
         Seat::rad(HeroId::AXE).east(1500),
         Seat::dire(HeroId::LINA)

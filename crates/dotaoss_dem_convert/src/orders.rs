@@ -5,8 +5,9 @@ use dotadem::kinds::unit_orders;
 use dotadem::message::dota::SpectatorUnitOrders;
 use dotaoss_proto::limits::MAX_ORDERS_TOLD;
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Aim, EntityId, HeroId, Inflictor, ItemId, ItemSlot, Order, SlotId,
-    SlotOrder, Target, Vec2,
+    AbilityId, AbilitySlot, Aim, AttackTarget, EntityId, HeroId, Inflictor, ItemId, ItemSlot,
+    MapPos, NavTarget, Order, PutTarget, QueueMode, RecordedOrder, SeatOrder, SlotId, SlotOrder,
+    TakeTarget, Target, Vec2,
 };
 use rustc_hash::FxHashMap;
 
@@ -189,16 +190,19 @@ impl OrderDecoder {
         self.tick_orders.retain(|o| {
             matches!(
                 o.order,
-                Order::Buy { .. }
-                    | Order::Sell { .. }
-                    | Order::Learn { .. }
-                    | Order::LearnTalent { .. }
-                    | Order::LearnAttributeBonus
-                    | Order::Swap { .. }
-                    | Order::Disassemble { .. }
-                    | Order::SetCombineLock { .. }
-                    | Order::CraftNeutral { .. }
-                    | Order::SwitchWard { .. }
+                RecordedOrder::Unit {
+                    order: Order::Buy { .. }
+                        | Order::Sell { .. }
+                        | Order::Learn { .. }
+                        | Order::LearnTalent { .. }
+                        | Order::LearnAttributeBonus
+                        | Order::Swap { .. }
+                        | Order::Disassemble { .. }
+                        | Order::SetCombineLock { .. }
+                        | Order::CraftNeutral { .. }
+                        | Order::SwitchWard { .. },
+                    ..
+                }
             )
         });
     }
@@ -266,10 +270,10 @@ impl OrderDecoder {
     /// in one observed packet, and each point needs its own order.
     pub(crate) fn push_synthetic(&mut self, slot: SlotId, order: Order) {
         if order != Order::LearnAttributeBonus
-            && self
-                .tick_orders
-                .iter()
-                .any(|o| o.slot == slot && o.order == order)
+            && self.tick_orders.iter().any(|o| {
+                o.slot == slot
+                    && matches!(&o.order, RecordedOrder::Unit { order: existing, .. } if existing == &order)
+            })
         {
             return;
         }
@@ -391,12 +395,7 @@ impl OrderDecoder {
                         if let Some(stash_slot) =
                             dotaoss_proto::StashSlot::from_item_slot(item_slot)
                         {
-                            self.push(
-                                slot,
-                                None,
-                                Order::EjectFromStash { slot: stash_slot },
-                                false,
-                            );
+                            self.push_seat(slot, SeatOrder::EjectFromStash { slot: stash_slot });
                             coverage.record_mapped(name);
                         } else {
                             coverage.record_ignored(name);
@@ -408,18 +407,23 @@ impl OrderDecoder {
                 return;
             }
             unit_orders::BUYBACK => {
-                self.push(slot, None, Order::Buyback, false);
+                self.push_seat(slot, SeatOrder::Buyback);
                 coverage.record_mapped("BUYBACK");
                 return;
             }
             unit_orders::GLYPH => {
-                self.push(slot, None, Order::Glyph, false);
+                self.push_seat(slot, SeatOrder::Glyph);
                 coverage.record_mapped("GLYPH");
                 return;
             }
             unit_orders::RADAR => {
                 if let Some(at) = pos {
-                    self.push(slot, None, Order::Scan { at }, false);
+                    self.push_seat(
+                        slot,
+                        SeatOrder::Scan {
+                            at: MapPos::clamped(at),
+                        },
+                    );
                     self.tick_scans.push((slot, at));
                     coverage.record_mapped("RADAR");
                 } else {
@@ -485,37 +489,37 @@ impl OrderDecoder {
 
             let maybe_order = match opcode {
                 unit_orders::MOVE_TO_POSITION => pos.map(|p| Order::Move {
-                    target: Target::Pos(p),
+                    target: NavTarget::Pos(p),
                 }),
                 unit_orders::MOVE_TO_TARGET => target_entity
                     .map(|id| Order::Move {
-                        target: Target::Unit(id),
+                        target: NavTarget::Unit(id),
                     })
                     // Shops and the neutral stash are entities without a unit in the match, so
                     // walking to one is walking to where it stands.
                     .or_else(|| {
                         pos.or(target_entity_pos).map(|p| Order::Move {
-                            target: Target::Pos(p),
+                            target: NavTarget::Pos(p),
                         })
                     }),
                 unit_orders::ATTACK_MOVE => pos.map(|p| Order::Attack {
-                    target: Target::Pos(p),
+                    target: AttackTarget::Pos(p),
                 }),
                 unit_orders::PATROL => pos.map(|to| Order::Patrol { to }),
                 unit_orders::ATTACK_TARGET => target_entity
                     .map(|id| Order::Attack {
-                        target: Target::Unit(id),
+                        target: AttackTarget::Unit(id),
                     })
                     .or_else(|| {
                         pos.map(|p| Order::Attack {
-                            target: Target::Pos(p),
+                            target: AttackTarget::Pos(p),
                         })
                     }),
                 unit_orders::HOLD_POSITION => Some(Order::Attack {
-                    target: Target::None,
+                    target: AttackTarget::None,
                 }),
                 unit_orders::STOP => Some(Order::Move {
-                    target: Target::None,
+                    target: NavTarget::None,
                 }),
                 unit_orders::MOVE_TO_DIRECTION | unit_orders::MOVE_RELATIVE => {
                     pos.map(|toward| Order::MoveDirection { toward })
@@ -587,10 +591,10 @@ impl OrderDecoder {
                     {
                         match key {
                             "courier_go_to_secretshop" => Some(Order::Move {
-                                target: Target::Pos((ctx.secret_shop_pos)(slot, false)),
+                                target: NavTarget::Pos((ctx.secret_shop_pos)(slot, false)),
                             }),
                             "courier_go_to_enemy_secretshop" => Some(Order::Move {
-                                target: Target::Pos((ctx.secret_shop_pos)(slot, true)),
+                                target: NavTarget::Pos((ctx.secret_shop_pos)(slot, true)),
                             }),
                             "plus_high_five"
                             | "plus_guild_banner"
@@ -737,7 +741,7 @@ impl OrderDecoder {
                         .map(|(s, _)| s);
                     item_slot.map(|s| Order::Put {
                         slot: s,
-                        target: pos.map_or(Target::None, Target::Pos),
+                        target: pos.map_or(PutTarget::None, PutTarget::Pos),
                     })
                 }
                 unit_orders::GIVE_ITEM => {
@@ -749,14 +753,14 @@ impl OrderDecoder {
                     item_slot.map(|s| Order::Put {
                         slot: s,
                         target: target_entity
-                            .map(Target::Unit)
-                            .or_else(|| pos.map(Target::Pos))
-                            .unwrap_or(Target::None),
+                            .map(PutTarget::Unit)
+                            .or_else(|| pos.map(PutTarget::Pos))
+                            .unwrap_or(PutTarget::None),
                     })
                 }
                 unit_orders::PICKUP_ITEM | unit_orders::PICKUP_RUNE => {
                     target_entity.map(|id| Order::Take {
-                        target: Target::Unit(id),
+                        target: TakeTarget(id),
                     })
                 }
                 unit_orders::SELL_ITEM => msg
@@ -783,9 +787,11 @@ impl OrderDecoder {
                     let to = u8::try_from(msg.target_index.unwrap_or(0))
                         .ok()
                         .filter(|&s| dotaoss_core::valid_item_slot(usize::from(s)))
-                        .map(ItemSlot);
+                        .and_then(ItemSlot::new);
                     match from.zip(to) {
-                        Some((from, to)) if from == to || from.0 >= 15 || to.0 >= 15 => {
+                        Some((from, to))
+                            if from == to || from.index() >= 15 || to.index() >= 15 =>
+                        {
                             // Ignore self-swaps and TP/neutral-slot swaps (`>= 15`), which
                             // `Order::Swap` does not permit.
                             ignored_helper_ability = true;
@@ -816,9 +822,9 @@ impl OrderDecoder {
                                 .and_then(|t| {
                                     (ctx.ability_slot_of_entity)(slot, actor_src, t)
                                         .map(|(ab_s, _)| ab_s)
-                                        .or_else(|| (t < 8).then_some(AbilitySlot(t as u8)))
+                                        .or_else(|| AbilitySlot::new(u8::try_from(t).ok()?))
                                 })
-                                .unwrap_or(AbilitySlot(0));
+                                .unwrap_or(AbilitySlot::of::<0>());
                             Order::ConsumeEdda { slot: target_slot }
                         } else {
                             Order::Use {
@@ -829,11 +835,11 @@ impl OrderDecoder {
                     }),
                 unit_orders::INTERACT => target_entity
                     .map(|id| Order::Move {
-                        target: Target::Unit(id),
+                        target: NavTarget::Unit(id),
                     })
                     .or_else(|| {
                         pos.map(|p| Order::Move {
-                            target: Target::Pos(p),
+                            target: NavTarget::Pos(p),
                         })
                     }),
                 _ => None,
@@ -997,13 +1003,24 @@ impl OrderDecoder {
         if self.tick_orders.len() < MAX_ORDERS_TOLD {
             self.tick_orders.push(SlotOrder {
                 slot,
-                unit,
-                order,
-                queue: if queue {
-                    dotaoss_proto::QueueMode::Append
-                } else {
-                    dotaoss_proto::QueueMode::Now
+                order: RecordedOrder::Unit {
+                    unit,
+                    order,
+                    queue: if queue {
+                        QueueMode::Append
+                    } else {
+                        QueueMode::Now
+                    },
                 },
+            });
+        }
+    }
+
+    fn push_seat(&mut self, slot: SlotId, order: SeatOrder) {
+        if self.tick_orders.len() < MAX_ORDERS_TOLD {
+            self.tick_orders.push(SlotOrder {
+                slot,
+                order: RecordedOrder::Seat(order),
             });
         }
     }
@@ -1226,7 +1243,7 @@ mod tests {
 
     fn unresolved_cast_context<'a>() -> OrderContext<'a> {
         OrderContext {
-            slot_of_controller: &|_| Some(SlotId(0)),
+            slot_of_controller: &|_| Some(SlotId::of::<0>()),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, _| false,
@@ -1284,7 +1301,7 @@ mod tests {
     #[test]
     fn using_bottle_does_not_supply_a_projectile_inflictor() {
         let context = OrderContext {
-            slot_of_controller: &|_| Some(SlotId(0)),
+            slot_of_controller: &|_| Some(SlotId::of::<0>()),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, _| false,
@@ -1294,7 +1311,7 @@ mod tests {
             entity_pos_of_index: &|_| None,
             ability_slot_of_entity: &|_, _, _| None,
             ability_key_of_entity: &|_| None,
-            item_slot_of_entity: &|_, _, _| Some((ItemSlot(0), ItemId::BOTTLE)),
+            item_slot_of_entity: &|_, _, _| Some((ItemSlot::of::<0>(), ItemId::BOTTLE)),
             sale_mark: &|_, _, _| None,
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
@@ -1307,7 +1324,13 @@ mod tests {
         decoder.on_message(&order, &context, &mut OrderCoverage::default());
         let actor = EntityId::new(42, 1);
         assert_eq!(decoder.recent_inflictor(actor, ProjectileAim::Linear), None);
-        assert!(matches!(decoder.drain_tick()[0].order, Order::Use { .. }));
+        assert!(matches!(
+            decoder.drain_tick()[0].order,
+            RecordedOrder::Unit {
+                order: Order::Use { .. },
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -1315,10 +1338,10 @@ mod tests {
         let mut decoder = OrderDecoder::new();
         let mut coverage = OrderCoverage::default();
         let actor = EntityId::new(42, 1);
-        let item_slot = ItemSlot(2);
+        let item_slot = ItemSlot::of::<2>();
         let at_shop = std::cell::Cell::new(false);
         let context = OrderContext {
-            slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
+            slot_of_controller: &|controller| (controller == 2).then_some(SlotId::of::<0>()),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, _| false,
@@ -1332,7 +1355,7 @@ mod tests {
                 (selected == Some(42) && item == 248).then_some((item_slot, ItemId::IRON_BRANCH))
             },
             sale_mark: &|slot, carrier, item| {
-                (slot == SlotId(0) && carrier == 42 && item == 248 && !at_shop.get())
+                (slot == SlotId::of::<0>() && carrier == 42 && item == 248 && !at_shop.get())
                     .then(|| (Handle::new(248, 1), item_slot, false))
             },
             secret_shop_pos: &|_, _| Vec2::ZERO,
@@ -1349,10 +1372,12 @@ mod tests {
         decoder.on_message(&mark, &context, &mut coverage);
         decoder.on_message(&mark, &context, &mut coverage);
         let toggle = SlotOrder {
-            slot: SlotId(0),
-            unit: Some(actor),
-            order: Order::Sell { slot: item_slot },
-            queue: dotaoss_proto::QueueMode::Now,
+            slot: SlotId::of::<0>(),
+            order: RecordedOrder::Unit {
+                unit: Some(actor),
+                order: Order::Sell { slot: item_slot },
+                queue: dotaoss_proto::QueueMode::Now,
+            },
         };
         assert_eq!(decoder.drain_tick(), [toggle.clone(), toggle]);
 
@@ -1377,7 +1402,7 @@ mod tests {
         let mut decoder = OrderDecoder::new();
         let mut coverage = OrderCoverage::default();
         let context = OrderContext {
-            slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
+            slot_of_controller: &|controller| (controller == 2).then_some(SlotId::of::<0>()),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, _| false,
@@ -1401,8 +1426,12 @@ mod tests {
         assert_eq!(orders.len(), 1);
         assert_eq!(
             orders[0].order,
-            Order::Patrol {
-                to: source2_to_vec2(100.0, 200.0)
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Patrol {
+                    to: source2_to_vec2(100.0, 200.0)
+                },
+                queue: QueueMode::Now,
             }
         );
         assert_eq!(coverage.unmapped_total, 0);
@@ -1415,7 +1444,7 @@ mod tests {
         let mut decoder = OrderDecoder::new();
         let mut coverage = OrderCoverage::default();
         let context = OrderContext {
-            slot_of_controller: &|controller| (controller == 2).then_some(SlotId(0)),
+            slot_of_controller: &|controller| (controller == 2).then_some(SlotId::of::<0>()),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, _| false,
@@ -1444,8 +1473,12 @@ mod tests {
         assert_eq!(orders.len(), 1);
         assert_eq!(
             orders[0].order,
-            Order::Move {
-                target: Target::Pos(Vec2::from_ints(4000, 9000))
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Move {
+                    target: NavTarget::Pos(Vec2::from_ints(4000, 9000))
+                },
+                queue: QueueMode::Now,
             }
         );
     }
@@ -1455,14 +1488,14 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let secret = Vec2::from_ints(4136, 11164);
-        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let slot_of = |c: i32| (c == 2).then_some(SlotId::of::<0>());
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::AXE));
         let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, _: u32| None;
         let ab_key = |_: u32| None;
         let it_slot = |_: SlotId, _: Option<u32>, ent: u32| {
-            (ent == 500).then_some((ItemSlot(6), ItemId::BLINK_DAGGER))
+            (ent == 500).then_some((ItemSlot::of::<6>(), ItemId::BLINK_DAGGER))
         };
         let secret_fn = |_: SlotId, _: bool| secret;
         let planted_fn = |_: u32| None;
@@ -1495,9 +1528,13 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(
             out[0].order,
-            Order::Swap {
-                from: ItemSlot(6),
-                to: ItemSlot(0)
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Swap {
+                    from: ItemSlot::of::<6>(),
+                    to: ItemSlot::of::<0>()
+                },
+                queue: QueueMode::Now,
             }
         );
         assert_eq!(cov.unmapped_total, 0);
@@ -1518,10 +1555,10 @@ mod tests {
     fn orders_of_packets(packets: &[&[Inventory]]) -> (Vec<Vec<Order>>, OrderCoverage) {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
-        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let slot_of = |c: i32| (c == 2).then_some(SlotId::of::<0>());
         let it_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
-            500 => Some((ItemSlot(0), ItemId::BOTTLE)),
-            501 => Some((ItemSlot(8), ItemId::BLINK_DAGGER)),
+            500 => Some((ItemSlot::of::<0>(), ItemId::BOTTLE)),
+            501 => Some((ItemSlot::of::<8>(), ItemId::BLINK_DAGGER)),
             _ => None,
         };
         let ctx = OrderContext {
@@ -1537,7 +1574,7 @@ mod tests {
             ability_key_of_entity: &|_| None,
             item_slot_of_entity: &it_slot,
             sale_mark: &|_, _, item| {
-                (item == 500).then_some((Handle::new(500, 1), ItemSlot(0), false))
+                (item == 500).then_some((Handle::new(500, 1), ItemSlot::of::<0>(), false))
             },
             secret_shop_pos: &|_, _| Vec2::ZERO,
             planted_tree_pos: &|_| None,
@@ -1565,7 +1602,15 @@ mod tests {
                 }
                 dec.on_message(&msg, &ctx, &mut cov);
             }
-            drained.push(dec.drain_tick().into_iter().map(|o| o.order).collect());
+            drained.push(
+                dec.drain_tick()
+                    .into_iter()
+                    .filter_map(|o| match o.order {
+                        RecordedOrder::Unit { order, .. } => Some(order),
+                        _ => None,
+                    })
+                    .collect(),
+            );
         }
         (drained, cov)
     }
@@ -1578,12 +1623,12 @@ mod tests {
             packets[0],
             [
                 Order::Swap {
-                    from: ItemSlot(0),
-                    to: ItemSlot(8)
+                    from: ItemSlot::of::<0>(),
+                    to: ItemSlot::of::<8>()
                 },
                 Order::Swap {
-                    from: ItemSlot(8),
-                    to: ItemSlot(0)
+                    from: ItemSlot::of::<8>(),
+                    to: ItemSlot::of::<0>()
                 },
             ]
         );
@@ -1601,14 +1646,16 @@ mod tests {
             packets[0],
             [
                 Order::Swap {
-                    from: ItemSlot(0),
-                    to: ItemSlot(8)
+                    from: ItemSlot::of::<0>(),
+                    to: ItemSlot::of::<8>()
                 },
                 Order::Swap {
-                    from: ItemSlot(0),
-                    to: ItemSlot(3)
+                    from: ItemSlot::of::<0>(),
+                    to: ItemSlot::of::<3>()
                 },
-                Order::Sell { slot: ItemSlot(3) },
+                Order::Sell {
+                    slot: ItemSlot::of::<3>()
+                },
             ]
         );
     }
@@ -1621,10 +1668,12 @@ mod tests {
             packets[0],
             [
                 Order::Swap {
-                    from: ItemSlot(0),
-                    to: ItemSlot(8)
+                    from: ItemSlot::of::<0>(),
+                    to: ItemSlot::of::<8>()
                 },
-                Order::Sell { slot: ItemSlot(8) },
+                Order::Sell {
+                    slot: ItemSlot::of::<8>()
+                },
             ]
         );
     }
@@ -1636,8 +1685,8 @@ mod tests {
         assert_eq!(
             packets[1],
             [Order::Swap {
-                from: ItemSlot(0),
-                to: ItemSlot(4)
+                from: ItemSlot::of::<0>(),
+                to: ItemSlot::of::<4>()
             }]
         );
     }
@@ -1647,19 +1696,19 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let secret = Vec2::from_ints(4136, 11164);
-        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let slot_of = |c: i32| (c == 2).then_some(SlotId::of::<0>());
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::AXE));
         let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, actor: Option<u32>, ent: u32| {
-            (actor == Some(200) && ent == 600).then_some((AbilitySlot(2), true))
+            (actor == Some(200) && ent == 600).then_some((AbilitySlot::of::<2>(), true))
         };
         let ab_key = |ent: u32| match ent {
             601 => Some("courier_go_to_secretshop"),
             _ => None,
         };
         let it_slot = |_: SlotId, _: Option<u32>, ent: u32| {
-            (ent == 700).then_some((ItemSlot(1), ItemId::WARD_DISPENSER))
+            (ent == 700).then_some((ItemSlot::of::<1>(), ItemId::WARD_DISPENSER))
         };
         let secret_fn = |_: SlotId, _: bool| secret;
         let planted_fn = |_: u32| None;
@@ -1696,15 +1745,15 @@ mod tests {
 
         // Synthetic talent order dedupes cleanly.
         dec.push_synthetic(
-            SlotId(0),
+            SlotId::of::<0>(),
             Order::LearnTalent {
-                talent: TalentSlot(0),
+                talent: TalentSlot::of::<0>(),
             },
         );
         dec.push_synthetic(
-            SlotId(0),
+            SlotId::of::<0>(),
             Order::LearnTalent {
-                talent: TalentSlot(0),
+                talent: TalentSlot::of::<0>(),
             },
         );
 
@@ -1712,15 +1761,32 @@ mod tests {
         assert_eq!(out.len(), 3);
         assert_eq!(
             out[0].order,
-            Order::Move {
-                target: Target::Pos(secret)
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Move {
+                    target: NavTarget::Pos(secret)
+                },
+                queue: QueueMode::Now,
             }
         );
-        assert_eq!(out[1].order, Order::SwitchWard { slot: ItemSlot(1) });
+        assert_eq!(
+            out[1].order,
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::SwitchWard {
+                    slot: ItemSlot::of::<1>()
+                },
+                queue: QueueMode::Now,
+            }
+        );
         assert_eq!(
             out[2].order,
-            Order::LearnTalent {
-                talent: TalentSlot(0)
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::LearnTalent {
+                    talent: TalentSlot::of::<0>()
+                },
+                queue: QueueMode::Now,
             }
         );
     }
@@ -1744,13 +1810,13 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let secret = Vec2::from_ints(4136, 11164);
-        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let slot_of = |c: i32| (c == 2).then_some(SlotId::of::<0>());
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::DARK_SEER));
         let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
-            600 => Some((AbilitySlot(3), false)),
-            601 => Some((AbilitySlot(1), false)),
+            600 => Some((AbilitySlot::of::<3>(), false)),
+            601 => Some((AbilitySlot::of::<1>(), false)),
             _ => None,
         };
         let ab_key = |_: u32| None;
@@ -1815,22 +1881,30 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!(
             out[0].order,
-            Order::Cast {
-                slot: AbilitySlot(3),
-                target: Target::Vector {
-                    start: source2_to_vec2(100.0, 200.0),
-                    end: source2_to_vec2(500.0, 600.0),
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Cast {
+                    slot: AbilitySlot::of::<3>(),
+                    target: Target::Vector {
+                        start: source2_to_vec2(100.0, 200.0),
+                        end: source2_to_vec2(500.0, 600.0),
+                    },
                 },
+                queue: QueueMode::Now,
             }
         );
         assert_eq!(
             out[1].order,
-            Order::Cast {
-                slot: AbilitySlot(1),
-                target: Target::VectorUnit {
-                    unit: EntityId::new(777, 1),
-                    end: source2_to_vec2(500.0, 600.0),
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Cast {
+                    slot: AbilitySlot::of::<1>(),
+                    target: Target::VectorUnit {
+                        unit: EntityId::new(777, 1),
+                        end: source2_to_vec2(500.0, 600.0),
+                    },
                 },
+                queue: QueueMode::Now,
             }
         );
 
@@ -1851,9 +1925,13 @@ mod tests {
         let out_later = dec.drain_tick();
         assert_eq!(
             out_later[0].order,
-            Order::Cast {
-                slot: AbilitySlot(3),
-                target: Target::Pos(source2_to_vec2(100.0, 200.0)),
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Cast {
+                    slot: AbilitySlot::of::<3>(),
+                    target: Target::Pos(source2_to_vec2(100.0, 200.0)),
+                },
+                queue: QueueMode::Now,
             }
         );
     }
@@ -1864,15 +1942,15 @@ mod tests {
         let mut cov = OrderCoverage::default();
         let secret = Vec2::from_ints(4136, 11164);
         let planted_pos = Vec2::from_ints(9500, 9600);
-        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let slot_of = |c: i32| (c == 2).then_some(SlotId::of::<0>());
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::AXE));
         let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, _: u32| None;
         let ab_key = |_: u32| None;
         let it_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
-            500 => Some((ItemSlot(0), ItemId::TANGO)),
-            501 => Some((ItemSlot(10), ItemId::IRON_BRANCH)),
+            500 => Some((ItemSlot::of::<0>(), ItemId::TANGO)),
+            501 => Some((ItemSlot::of::<10>(), ItemId::IRON_BRANCH)),
             _ => None,
         };
         let secret_fn = |_: SlotId, _: bool| secret;
@@ -1937,37 +2015,44 @@ mod tests {
 
         let out = dec.drain_tick();
         assert_eq!(out.len(), 4);
-        assert_eq!(out[3].unit, None);
-        assert_eq!(out[3].queue, dotaoss_proto::QueueMode::Now);
         assert_eq!(
             out[3].order,
-            Order::EjectFromStash {
+            RecordedOrder::Seat(SeatOrder::EjectFromStash {
                 slot: dotaoss_proto::StashSlot::of::<10>(),
-            }
-        );
-        assert_eq!(
-            out[1].unit, None,
-            "combine locking belongs to the hero's bag"
+            })
         );
         assert_eq!(
             out[0].order,
-            Order::SetCombineLock {
-                slot: ItemSlot(0),
-                locked: false
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::SetCombineLock {
+                    slot: ItemSlot::of::<0>(),
+                    locked: false
+                },
+                queue: QueueMode::Now,
             }
         );
         assert_eq!(
             out[1].order,
-            Order::SetCombineLock {
-                slot: ItemSlot(0),
-                locked: true
-            }
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::SetCombineLock {
+                    slot: ItemSlot::of::<0>(),
+                    locked: true
+                },
+                queue: QueueMode::Now,
+            },
+            "combine locking belongs to the hero's bag"
         );
         assert_eq!(
             out[2].order,
-            Order::Use {
-                slot: ItemSlot(0),
-                target: Target::Pos(planted_pos)
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Use {
+                    slot: ItemSlot::of::<0>(),
+                    target: Target::Pos(planted_pos)
+                },
+                queue: QueueMode::Now,
             }
         );
     }
@@ -1977,15 +2062,15 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let secret = Vec2::from_ints(4136, 11164);
-        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let slot_of = |c: i32| (c == 2).then_some(SlotId::of::<0>());
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::EARTHSHAKER));
         let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
-            600 => Some((AbilitySlot(0), false)), // earthshaker_fissure (Aim::Point only)
-            601 => Some((AbilitySlot(3), false)), // dark_seer_wall_of_replica (ground vector)
-            602 => Some((AbilitySlot(0), false)), // muerta_dead_shot (unit vector)
-            603 => Some((AbilitySlot(1), false)), // lion_voodoo (unit only)
+            600 => Some((AbilitySlot::of::<0>(), false)), // earthshaker_fissure (Aim::Point only)
+            601 => Some((AbilitySlot::of::<3>(), false)), // dark_seer_wall_of_replica (ground vector)
+            602 => Some((AbilitySlot::of::<0>(), false)), // muerta_dead_shot (unit vector)
+            603 => Some((AbilitySlot::of::<1>(), false)), // lion_voodoo (unit only)
             _ => None,
         };
         let ab_key = |ent: u32| match ent {
@@ -2063,17 +2148,25 @@ mod tests {
         assert_eq!(out.len(), 1 + cases.len());
         assert_eq!(
             out[0].order,
-            Order::Cast {
-                slot: AbilitySlot(0),
-                target: Target::Pos(source2_to_vec2(250.0, 350.0)),
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Cast {
+                    slot: AbilitySlot::of::<0>(),
+                    target: Target::Pos(source2_to_vec2(250.0, 350.0)),
+                },
+                queue: QueueMode::Now,
             }
         );
         for (out, (ability, slot, _, target)) in out[1..].iter().zip(cases) {
             assert_eq!(
                 out.order,
-                Order::Cast {
-                    slot: AbilitySlot(slot),
-                    target
+                RecordedOrder::Unit {
+                    unit: None,
+                    order: Order::Cast {
+                        slot: AbilitySlot::new(slot).expect("slot"),
+                        target
+                    },
+                    queue: QueueMode::Now,
                 },
                 "ability {ability}"
             );
@@ -2086,14 +2179,14 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let secret = Vec2::from_ints(4136, 11164);
-        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let slot_of = |c: i32| (c == 2).then_some(SlotId::of::<0>());
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::WINTER_WYVERN));
         let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
-            600 => Some((AbilitySlot(0), false)), // hoodwink_acorn_shot (alt-cast, not ToggleAuto)
-            601 => Some((AbilitySlot(1), false)), // pangolier_swashbuckle (Aim::Vector)
-            602 => Some((AbilitySlot(2), false)), // drow_ranger_frost_arrows (autocast)
+            600 => Some((AbilitySlot::of::<0>(), false)), // hoodwink_acorn_shot (alt-cast, not ToggleAuto)
+            601 => Some((AbilitySlot::of::<1>(), false)), // pangolier_swashbuckle (Aim::Vector)
+            602 => Some((AbilitySlot::of::<2>(), false)), // drow_ranger_frost_arrows (autocast)
             _ => None,
         };
         let ab_key = |ent: u32| match ent {
@@ -2103,9 +2196,9 @@ mod tests {
             _ => None,
         };
         let it_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
-            700 => Some((ItemSlot(0), ItemId::IRON_BRANCH)),
-            701 => Some((ItemSlot(1), ItemId::ELDWURMS_EDDA)),
-            702 => Some((ItemSlot(16), ItemId::IRON_BRANCH)),
+            700 => Some((ItemSlot::of::<0>(), ItemId::IRON_BRANCH)),
+            701 => Some((ItemSlot::of::<1>(), ItemId::ELDWURMS_EDDA)),
+            702 => Some((ItemSlot::of::<16>(), ItemId::IRON_BRANCH)),
             _ => None,
         };
         let secret_fn = |_: SlotId, _: bool| secret;
@@ -2141,12 +2234,12 @@ mod tests {
         mark_sell.ability_id = Some(700);
         dec.on_message(&mark_sell, &ctx, &mut cov);
 
-        // 3. CONSUME_ITEM on Eldwurm's Edda must emit Order::ConsumeEdda { slot: AbilitySlot(0) }.
+        // 3. CONSUME_ITEM on Eldwurm's Edda must emit Order::ConsumeEdda { slot: AbilitySlot::of::<0>() }.
         let mut edda = SpectatorUnitOrders::decode(&[]).expect("empty");
         edda.entindex = Some(2);
         edda.order_type = Some(unit_orders::CONSUME_ITEM);
         edda.ability_id = Some(701);
-        edda.target_index = None; // proto3 default 0 -> AbilitySlot(0)
+        edda.target_index = None; // proto3 default 0 -> AbilitySlot::of::<0>()
         dec.on_message(&edda, &ctx, &mut cov);
 
         // 4. MOVE_ITEM from neutral slot 16 -> 2 must be ignored, not emit illegal Swap.
@@ -2185,19 +2278,29 @@ mod tests {
         );
         assert_eq!(
             out[0].order,
-            Order::ConsumeEdda {
-                slot: AbilitySlot(0)
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::ConsumeEdda {
+                    slot: AbilitySlot::of::<0>()
+                },
+                queue: QueueMode::Now,
             }
         );
         let expected_vec = Order::Cast {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
             target: Target::Vector {
                 start: source2_to_vec2(100.0, 200.0),
                 end: source2_to_vec2(500.0, 600.0),
             },
         };
-        assert_eq!(out[1].order, expected_vec);
-        assert_eq!(out[2].order, expected_vec);
+        assert!(matches!(
+            &out[1].order,
+            RecordedOrder::Unit { order, .. } if *order == expected_vec
+        ));
+        assert!(matches!(
+            &out[2].order,
+            RecordedOrder::Unit { order, .. } if *order == expected_vec
+        ));
     }
 
     #[test]
@@ -2205,14 +2308,14 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let secret = Vec2::from_ints(4136, 11164);
-        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let slot_of = |c: i32| (c == 2).then_some(SlotId::of::<0>());
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::TECHIES));
         let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
-            600 => Some((AbilitySlot(0), false)), // abaddon_aphotic_shield (not autocast)
-            601 => Some((AbilitySlot(1), false)), // techies_reactive_tazer (Aim::Unit, self-castable)
-            602 => Some((AbilitySlot(2), false)), // drow_ranger_frost_arrows (autocast)
+            600 => Some((AbilitySlot::of::<0>(), false)), // abaddon_aphotic_shield (not autocast)
+            601 => Some((AbilitySlot::of::<1>(), false)), // techies_reactive_tazer (Aim::Unit, self-castable)
+            602 => Some((AbilitySlot::of::<2>(), false)), // drow_ranger_frost_arrows (autocast)
             _ => None,
         };
         let ab_key = |ent: u32| match ent {
@@ -2270,15 +2373,23 @@ mod tests {
         );
         assert_eq!(
             out[0].order,
-            Order::ToggleAuto {
-                slot: AbilitySlot(2)
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::ToggleAuto {
+                    slot: AbilitySlot::of::<2>()
+                },
+                queue: QueueMode::Now,
             }
         );
         assert_eq!(
             out[1].order,
-            Order::Cast {
-                slot: AbilitySlot(1),
-                target: Target::Unit(EntityId::new(100, 1)),
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Cast {
+                    slot: AbilitySlot::of::<1>(),
+                    target: Target::Unit(EntityId::new(100, 1)),
+                },
+                queue: QueueMode::Now,
             }
         );
     }
@@ -2290,7 +2401,7 @@ mod tests {
         let secret = Vec2::from_ints(4136, 11164);
         let hero_pos = Vec2::from_ints(2000, 3000);
         let ally_pos = Vec2::from_ints(2200, 3100);
-        let slot_of = |c: i32| (c == 2).then_some(SlotId(0));
+        let slot_of = |c: i32| (c == 2).then_some(SlotId::of::<0>());
         let non_roster = |_: i32| false;
         let hero_of = |_: SlotId| Some((100, HeroId::MEEPO));
         let eid_of = |idx: u32| Some(EntityId::new(idx, 1));
@@ -2300,7 +2411,7 @@ mod tests {
             _ => None,
         };
         let ab_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
-            600 => Some((AbilitySlot(1), false)), // meepo_poof
+            600 => Some((AbilitySlot::of::<1>(), false)), // meepo_poof
             _ => None,
         };
         let ab_key = |ent: u32| match ent {
@@ -2309,8 +2420,8 @@ mod tests {
             _ => None,
         };
         let it_slot = |_: SlotId, _: Option<u32>, ent: u32| match ent {
-            700 => Some((ItemSlot(0), ItemId::OBSERVER_WARD)),
-            701 => Some((ItemSlot(1), ItemId::IRON_BRANCH)),
+            700 => Some((ItemSlot::of::<0>(), ItemId::OBSERVER_WARD)),
+            701 => Some((ItemSlot::of::<1>(), ItemId::IRON_BRANCH)),
             _ => None,
         };
         let secret_fn = |_: SlotId, _: bool| secret;
@@ -2375,14 +2486,15 @@ mod tests {
         let out = dec.drain_tick();
         assert_eq!(out.len(), 4, "expected 4 orders, got {out:?}");
         assert_eq!(
-            out[0].unit, None,
-            "TRAIN_ABILITY must target main hero (None)"
-        );
-        assert_eq!(
             out[0].order,
-            Order::Learn {
-                slot: AbilitySlot(1)
-            }
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Learn {
+                    slot: AbilitySlot::of::<1>()
+                },
+                queue: QueueMode::Now,
+            },
+            "TRAIN_ABILITY must target main hero (None)"
         );
         assert_eq!(
             cov.unmapped_total, 0,
@@ -2391,25 +2503,37 @@ mod tests {
         );
         assert_eq!(
             out[1].order,
-            Order::Use {
-                slot: ItemSlot(0),
-                target: Target::Pos(hero_pos),
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Use {
+                    slot: ItemSlot::of::<0>(),
+                    target: Target::Pos(hero_pos),
+                },
+                queue: QueueMode::Now,
             },
             "ward self-target must project to Pos(hero_pos)"
         );
         assert_eq!(
             out[2].order,
-            Order::Use {
-                slot: ItemSlot(0),
-                target: Target::Unit(EntityId::new(200, 1)),
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Use {
+                    slot: ItemSlot::of::<0>(),
+                    target: Target::Unit(EntityId::new(200, 1)),
+                },
+                queue: QueueMode::Now,
             },
             "ward ally-target must remain Target::Unit for sharing"
         );
         assert_eq!(
             out[3].order,
-            Order::Use {
-                slot: ItemSlot(1),
-                target: Target::Pos(ally_pos),
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Use {
+                    slot: ItemSlot::of::<1>(),
+                    target: Target::Pos(ally_pos),
+                },
+                queue: QueueMode::Now,
             },
             "Iron Branch unit click must project to Pos(unit_pos)"
         );
@@ -2420,7 +2544,7 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let ctx = OrderContext {
-            slot_of_controller: &|_| Some(SlotId(0)),
+            slot_of_controller: &|_| Some(SlotId::of::<0>()),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, actor| actor == 77,
@@ -2428,7 +2552,9 @@ mod tests {
             hero_of_slot: &|_| Some((42, HeroId::MEEPO)),
             entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
             entity_pos_of_index: &|_| None,
-            ability_slot_of_entity: &|_, _, idx| (idx == 100).then_some((AbilitySlot(1), false)),
+            ability_slot_of_entity: &|_, _, idx| {
+                (idx == 100).then_some((AbilitySlot::of::<1>(), false))
+            },
             ability_key_of_entity: &|idx| (idx == 900).then_some("meepo_petrify"),
             item_slot_of_entity: &|_, _, _| None,
             sale_mark: &|_, _, _| None,
@@ -2457,11 +2583,14 @@ mod tests {
 
         let out = dec.drain_tick();
         assert_eq!(out.len(), 1, "only TRAIN_ABILITY should emit, got {out:?}");
-        assert_eq!(out[0].unit, None);
         assert_eq!(
             out[0].order,
-            Order::Learn {
-                slot: AbilitySlot(1)
+            RecordedOrder::Unit {
+                unit: None,
+                order: Order::Learn {
+                    slot: AbilitySlot::of::<1>()
+                },
+                queue: QueueMode::Now,
             }
         );
         assert_eq!(
@@ -2477,7 +2606,7 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let ctx = OrderContext {
-            slot_of_controller: &|_| Some(SlotId(0)),
+            slot_of_controller: &|_| Some(SlotId::of::<0>()),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, _| false,
@@ -2520,7 +2649,7 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let ctx = OrderContext {
-            slot_of_controller: &|_| Some(SlotId(0)),
+            slot_of_controller: &|_| Some(SlotId::of::<0>()),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, _| false,
@@ -2566,7 +2695,7 @@ mod tests {
         let mut dec = OrderDecoder::new();
         let mut cov = OrderCoverage::default();
         let ctx = OrderContext {
-            slot_of_controller: &|_| Some(SlotId(0)),
+            slot_of_controller: &|_| Some(SlotId::of::<0>()),
             is_non_roster_controller: &|_| false,
             is_opposing_actor: &|_, _| false,
             is_dead_non_primary_actor: &|_, _| false,

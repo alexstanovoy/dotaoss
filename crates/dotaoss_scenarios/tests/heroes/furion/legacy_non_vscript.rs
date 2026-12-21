@@ -276,7 +276,7 @@ fn natures_prophet_treants_are_not_capped_at_twelve() {
         Seat::rad(HeroId::FURION)
             .level(25)
             .learn(Ab::FORCE_OF_NATURE, 4)
-            .talent(TalentSlot(4))
+            .talent(TalentSlot::of::<4>())
             .item("item_refresher"),
         Seat::dire(HeroId::AXE).east(2000),
     ])

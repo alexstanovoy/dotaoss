@@ -63,7 +63,7 @@ fn gust_rank_sweep_mana_cd_silence_duration_and_inverse_distance_knockback() {
 
 #[test]
 fn gust_l20r_self_ms_bkb_basic_dispel_status_resist_reveal_invis_and_gleipnir_width() {
-    // 1. L20R TalentSlot(5) (+50% self MS for silence_duration = 6s at R4 -> 310 * 1.5 = 465 MS),
+    // 1. L20R TalentSlot::of::<5>() (+50% self MS for silence_duration = 6s at R4 -> 310 * 1.5 = 465 MS),
     //    BKB blocks Gust silence & knockback, Basic Dispel clears silence, SnY (16% SR) shortens 6s -> 5.04s!
     let (mut s, [drow, sven, bkb_pudge]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).level(20).learn(Ab::GUST, 4),
@@ -76,7 +76,7 @@ fn gust_l20r_self_ms_bkb_basic_dispel_status_resist_reveal_invis_and_gleipnir_wi
     ])
     .passive()
     .build();
-    s.hero(drow).talent(TalentSlot(5));
+    s.hero(drow).talent(TalentSlot::of::<5>());
     s.hero(bkb_pudge)
         .use_item("item_black_king_bar")
         .until_cast();

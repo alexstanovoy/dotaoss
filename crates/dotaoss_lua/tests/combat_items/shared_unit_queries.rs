@@ -2,7 +2,7 @@ use crate::support;
 use dotaoss_lua::ScriptKind;
 use dotaoss_proto::{HeroId, SlotId, Team};
 fn check(session: &dotaoss_bot_sdk::BotSession, index: usize, source: &[u8]) {
-    let slot = SlotId(index as u8);
+    let slot = SlotId::new(index as u8).expect("slot");
     let mut lua = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
     lua.add_script(slot, ScriptKind::Takeover, "shared_query", source)
         .unwrap();
@@ -27,7 +27,7 @@ fn unspent_points_count_one_shared_raze_rank_group() {
         let issued = crate::support::issue(
             &mut sessions[index],
             dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Learn {
-                slot: dotaoss_proto::AbilitySlot(0),
+                slot: dotaoss_proto::AbilitySlot::of::<0>(),
             }),
         );
         let mut commands = [Vec::new(), Vec::new()];
@@ -149,7 +149,7 @@ fn populated_nearby_queries_and_attack_target_follow_a_received_encounter() {
     let attack = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(target),
+            target: dotaoss_proto::AttackTarget::Unit(target),
         }),
     );
     for (session, stream) in sessions
@@ -163,13 +163,13 @@ fn populated_nearby_queries_and_attack_target_follow_a_received_encounter() {
 #[test]
 fn extrapolation_projects_the_received_nonzero_velocity() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Order, Target, Vec2};
+    use dotaoss_proto::{Order, Vec2};
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let at = sessions[0].own_hero().unwrap().pos;
     let mut order = Some(crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Move {
-            target: Target::Pos(at + Vec2::from_ints(1000, 0)),
+            target: dotaoss_proto::NavTarget::Pos(at + Vec2::from_ints(1000, 0)),
         }),
     ));
     for tick in 0..60 {

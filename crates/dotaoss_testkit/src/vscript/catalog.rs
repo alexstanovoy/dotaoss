@@ -95,13 +95,13 @@ pub fn resolve_ability_key(key: &str) -> Option<AbilityId> {
 #[must_use]
 pub fn talent_key(hero: HeroId, slot: TalentSlot) -> Option<&'static str> {
     if let Some(keys) = hero_talent_keys(hero)
-        && let Some(&k) = keys.get(usize::from(slot.0))
+        && let Some(&k) = keys.get(usize::from(slot.index()))
     {
         return Some(k);
     }
     hero_def(hero)?
         .talents?
-        .get(usize::from(slot.0))
+        .get(usize::from(slot.index()))
         .map(|t| t.key())
 }
 

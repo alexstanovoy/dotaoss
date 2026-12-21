@@ -87,28 +87,33 @@ impl Driver {
     fn order(&mut self, me: &UnitView, view: &WorldView, enemy_base: Vec2) -> Order {
         match self.below(16) {
             0..=3 => Order::Attack {
-                target: Target::Pos(self.near(enemy_base, 600)),
+                target: dotaoss_proto::AttackTarget::Pos(self.near(enemy_base, 600)),
             },
             4..=6 => Order::Attack {
-                target: self.unit(view).unwrap_or(Target::None),
+                target: match self.unit(view) {
+                    Some(Target::Unit(id)) => dotaoss_proto::AttackTarget::Unit(id),
+                    _ => dotaoss_proto::AttackTarget::None,
+                },
             },
             7 => Order::Move {
-                target: Target::Pos(self.near(me.pos, 1_200)),
+                target: dotaoss_proto::NavTarget::Pos(self.near(me.pos, 1_200)),
             },
             8 | 9 => {
                 let slot = self.below(me.abilities.len() as u64) as usize;
                 let aim = me.abilities.get(slot).map_or(Aim::Own, |held| held.aim);
                 Order::Cast {
-                    slot: AbilitySlot(slot as u8),
+                    slot: AbilitySlot::new(slot as u8).expect("projected ability slot fits"),
                     target: self.aimed(aim, me, view),
                 }
             }
             10 => match self.below(3) {
                 0 => Order::Learn {
-                    slot: AbilitySlot(self.below(me.abilities.len() as u64) as u8),
+                    slot: AbilitySlot::new(self.below(me.abilities.len() as u64) as u8)
+                        .expect("projected ability slot fits"),
                 },
                 1 => Order::LearnTalent {
-                    talent: TalentSlot(self.below(u64::from(TalentSlot::COUNT)) as u8),
+                    talent: TalentSlot::new(self.below(u64::from(TalentSlot::COUNT)) as u8)
+                        .expect("talent slot fits"),
                 },
                 _ => Order::LearnAttributeBonus,
             },
@@ -125,25 +130,25 @@ impl Driver {
                     .and_then(|item| item.aim)
                     .unwrap_or(Aim::Own);
                 Order::Use {
-                    slot: ItemSlot(slot as u8),
+                    slot: ItemSlot::new(slot as u8).expect("item slot fits"),
                     target: self.aimed(aim, me, view),
                 }
             }
             13 => match view.loot.get(self.below(view.loot.len() as u64) as usize) {
                 Some(loot) => Order::Take {
-                    target: Target::Unit(loot.id),
+                    target: dotaoss_proto::TakeTarget(loot.id),
                 },
                 None => Order::Sell {
-                    slot: ItemSlot(self.below(ANY_SLOT) as u8),
+                    slot: ItemSlot::new(self.below(ANY_SLOT) as u8).expect("item slot fits"),
                 },
             },
             14 => Order::Swap {
-                from: ItemSlot(self.below(ANY_SLOT) as u8),
-                to: ItemSlot(self.below(ANY_SLOT) as u8),
+                from: ItemSlot::new(self.below(ANY_SLOT) as u8).expect("item slot fits"),
+                to: ItemSlot::new(self.below(ANY_SLOT) as u8).expect("item slot fits"),
             },
             _ => Order::Put {
-                slot: ItemSlot(self.below(ANY_SLOT) as u8),
-                target: Target::None,
+                slot: ItemSlot::new(self.below(ANY_SLOT) as u8).expect("item slot fits"),
+                target: dotaoss_proto::PutTarget::None,
             },
         }
     }
@@ -164,7 +169,7 @@ fn config(pinned: &Pinned) -> MatchConfig {
             .iter()
             .enumerate()
             .map(|(slot, &hero)| Pick {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("pinned slot fits"),
                 team: if slot % 2 == 0 {
                     Team::Radiant
                 } else {
@@ -242,13 +247,13 @@ fn decide(world: &World, drivers: &mut [Driver], digest: &mut Fnv, eyes: Eyes) -
         let order = driver.order(me, &view, world.map.fountains[enemy]);
         let unit = named.filter(|id| Some(*id) != hero);
         match world.validate_order(seat.slot, unit, &order) {
-            Ok(()) => commands.push(Command {
-                slot: seat.slot,
+            Ok(()) => commands.push(Command::unit(
+                seat.slot,
                 unit,
                 order,
-                queue: dotaoss_proto::QueueMode::Now,
-                seq: 0,
-            }),
+                dotaoss_proto::QueueMode::Now,
+                0,
+            )),
             Err(reason) => fold(
                 digest,
                 &ServerMsg::OrderRejected {
@@ -527,10 +532,10 @@ fn each_shown_is_nameable(world: &World) {
     for seat in world.seats.iter().filter(|seat| seat.unit.is_some()) {
         let view = world.view(seat.team);
         let named = view.units.iter().map(|unit| Order::Attack {
-            target: Target::Unit(unit.id),
+            target: dotaoss_proto::AttackTarget::Unit(unit.id),
         });
         let taken = view.loot.iter().map(|loot| Order::Take {
-            target: Target::Unit(loot.id),
+            target: dotaoss_proto::TakeTarget(loot.id),
         });
         for order in named.chain(taken) {
             assert_ne!(
@@ -538,7 +543,7 @@ fn each_shown_is_nameable(world: &World) {
                 Err(dotaoss_proto::RejectReason::UnknownTarget),
                 "tick {}: seat {} was shown what {order:?} names",
                 world.tick,
-                seat.slot.0
+                seat.slot.index()
             );
         }
     }

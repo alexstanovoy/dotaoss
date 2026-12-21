@@ -1,7 +1,7 @@
 use crate::support;
 
 use dotaoss_lua::{Limits, ScriptKind};
-use dotaoss_proto::{Attribute, Fixed, HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{Attribute, Fixed, HeroId, Order, SlotId, Team, Vec2};
 
 fn assert_script_ran(turn: &dotaoss_lua::TeamTurn) {
     support::assert_move_order(turn, 0, 9339, 9672);
@@ -15,7 +15,7 @@ fn unit_statistics_preserve_received_whole_points_fractions_and_time_units() {
         (1, Team::Dire, 65535, "359"),
         (0, Team::Radiant, 0, "0"),
     ] {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         support::advance(&mut sessions[index], |view| {
             let unit = view
                 .units
@@ -68,12 +68,12 @@ fn unit_statistics_reject_forged_receivers_and_invalid_attribute_indices() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "statistic_boundaries", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "statistic_boundaries", br#"
         function Think()
             local unit = GetBot()
             for _, name in ipairs({'GetMana','GetMaxMana','GetHealthRegen','GetManaRegen','GetArmor',
@@ -127,13 +127,13 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
     });
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "owned_body_statistics",
         br#"
@@ -150,10 +150,13 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
     let turn = lua.think(&sessions[0]).expect("live frame");
     support::assert_ran_clean(&turn);
     assert_eq!(
-        turn.bots[0].orders[0].order,
+        turn.bots[0].orders[0]
+            .unit_order()
+            .cloned()
+            .expect("unit order"),
         Order::Swap {
-            from: dotaoss_proto::ItemSlot(1),
-            to: dotaoss_proto::ItemSlot(1)
+            from: dotaoss_proto::ItemSlot::of::<1>(),
+            to: dotaoss_proto::ItemSlot::of::<1>()
         }
     );
     let mut view = sessions[0].current().expect("view").clone();
@@ -168,10 +171,13 @@ fn owned_statistics_remain_available_after_a_dead_body_track_expires() {
     let turn = lua.think(&sessions[0]).expect("dead frame");
     support::assert_ran_clean(&turn);
     assert_eq!(
-        turn.bots[0].orders[0].order,
+        turn.bots[0].orders[0]
+            .unit_order()
+            .cloned()
+            .expect("unit order"),
         Order::Swap {
-            from: dotaoss_proto::ItemSlot(2),
-            to: dotaoss_proto::ItemSlot(2)
+            from: dotaoss_proto::ItemSlot::of::<2>(),
+            to: dotaoss_proto::ItemSlot::of::<2>()
         }
     );
 }
@@ -190,7 +196,7 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
     let mut teams = Vec::new();
     let mut enemies = Vec::new();
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         enemies.push(
             sessions[index]
                 .current()
@@ -250,9 +256,12 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
             support::assert_ran_clean(&turn);
             assert_eq!(turn.bots[0].orders.len(), 1);
             assert_eq!(
-                turn.bots[0].orders[0].order,
+                turn.bots[0].orders[0]
+                    .unit_order()
+                    .cloned()
+                    .expect("unit order"),
                 Order::Move {
-                    target: Target::Pos(Vec2::from_ints(9316 + phase, 9416))
+                    target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9316 + phase, 9416))
                 }
             );
         }
@@ -273,7 +282,7 @@ fn enemy_statistics_are_last_observed_only_until_the_received_track_expires() {
 #[test]
 fn universal_hero_reports_attribute_all() {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let slot = SlotId(0);
+    let slot = SlotId::of::<0>();
     support::advance(&mut sessions[0], |view| {
         let id = view.player(slot).unwrap().unit.unwrap();
         view.units

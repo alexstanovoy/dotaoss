@@ -55,7 +55,7 @@ fn watcher_lit(s: &TestServer, at: Vec2) -> Option<Team> {
 
 fn click_order(target: EntityId) -> Order {
     Order::Attack {
-        target: Target::Unit(target),
+        target: dotaoss_proto::AttackTarget::Unit(target),
     }
 }
 
@@ -398,7 +398,7 @@ fn a_lit_watcher_sees_for_its_side_by_day_and_night_for_seven_minutes() {
             .into_iter()
             .filter(|&spot| {
                 s.hero(dire)
-                    .try_order(Order::cheat(Cheat::Teleport { at: spot }))
+                    .try_cheat(Cheat::Teleport { at: spot })
                     .is_accepted()
                     && {
                         s.advance(0.1.s());
@@ -422,7 +422,7 @@ fn a_lit_watcher_sees_for_its_side_by_day_and_night_for_seven_minutes() {
         .into_iter()
         .find(|&spot| {
             s.hero(dire)
-                .try_order(Order::cheat(Cheat::Teleport { at: spot }))
+                .try_cheat(Cheat::Teleport { at: spot })
                 .is_accepted()
                 && {
                     s.advance(0.1.s());

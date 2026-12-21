@@ -179,7 +179,7 @@ fn scenery_after_the_match_start_is_a_stream_error() {
 
 fn team_pick(index: u8) -> Pick {
     Pick {
-        slot: SlotId(index),
+        slot: SlotId::new(index).expect("team pick slot fits"),
         team: if index < 5 { Team::Radiant } else { Team::Dire },
         hero: HeroId::PUDGE,
     }
@@ -312,7 +312,7 @@ fn a_shared_team_view_is_bound_to_the_match_descriptor_instance() {
     let other = MatchStatic::new(&match_info).unwrap();
     let shared = SharedTeamView::new(&other, team_record(&other, Team::Radiant, 1).into()).unwrap();
     let mut seat =
-        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+        ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
     assert_eq!(
         seat.ingest_shared_team_view(&shared).unwrap_err(),
         SessionError::Stream("shared view belongs to another match"),
@@ -368,17 +368,17 @@ fn pre_match_start_rejects_duplicate_lobby_and_invalid_seat_slots() {
     };
     let mut seat = Seat::watching(SessionOptions::default());
     assert_eq!(
-        refusal(&mut seat, lobby(vec![SlotId(0), SlotId(0)])),
+        refusal(&mut seat, lobby(vec![SlotId::of::<0>(), SlotId::of::<0>()])),
         "lobby repeats a slot"
     );
     // A refusal ends the stream, so each case starts a stream of its own.
     let lobbied = || {
         let mut seat = Seat::watching(SessionOptions::default());
-        seat.ingest(lobby(vec![SlotId(0)]), &mut ())
+        seat.ingest(lobby(vec![SlotId::of::<0>()]), &mut ())
             .expect("valid lobby");
         seat
     };
-    for bad in [SlotId(255), SlotId(3)] {
+    for bad in [SlotId::UNOWNED, SlotId::of::<3>()] {
         assert_eq!(
             refusal(
                 &mut lobbied(),
@@ -397,7 +397,7 @@ fn pre_match_start_rejects_duplicate_lobby_and_invalid_seat_slots() {
             &mut lobbied(),
             ServerMsg::ParticipantLeft {
                 player_id: PlayerId(1),
-                slot: Some(SlotId(255)),
+                slot: Some(SlotId::UNOWNED),
             }
         ),
         "slot is outside the supported seat range"
@@ -423,19 +423,19 @@ fn pre_match_start_match_aborted_rejects_invalid_stats() {
     for stats in [
         MatchStats {
             duration: Ticks::ZERO,
-            slots: vec![stat(SlotId(255))],
+            slots: vec![stat(SlotId::UNOWNED)],
             leaves: Vec::new(),
         },
         MatchStats {
             duration: Ticks::ZERO,
-            slots: vec![stat(SlotId(1)), stat(SlotId(0))],
+            slots: vec![stat(SlotId::of::<1>()), stat(SlotId::of::<0>())],
             leaves: Vec::new(),
         },
         MatchStats {
             duration: Ticks::ZERO,
             slots: Vec::new(),
             leaves: vec![MatchLeave {
-                slot: SlotId(255),
+                slot: SlotId::UNOWNED,
                 tick: Tick::ZERO,
             }],
         },
@@ -491,7 +491,7 @@ fn a_stream_error_ends_the_stream_before_a_later_valid_snapshot() {
 #[test]
 fn a_lobby_past_its_bounds_breaks_the_stream_and_is_not_kept() {
     let row = |slot: u8, name: String| dotaoss_proto::LobbySlot {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).unwrap_or(SlotId::UNOWNED),
         team: Team::Radiant,
         name,
         role: None,

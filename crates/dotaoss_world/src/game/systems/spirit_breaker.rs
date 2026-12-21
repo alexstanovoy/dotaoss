@@ -766,7 +766,7 @@ impl World {
                         )
                     }
                     crate::game::PendingCast::Item { slot, .. } => self
-                        .item_def_in(caster, usize::from(slot.0))
+                        .item_def_in(caster, usize::from(slot.index()))
                         .is_none_or(|d| !d.behavior.has(dotaoss_core::Behavior::IMMEDIATE)),
                 })
         });

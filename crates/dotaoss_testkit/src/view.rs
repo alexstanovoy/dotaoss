@@ -214,7 +214,7 @@ impl<'a> UnitSnap<'a> {
         pub try_ability / ability(self, ab: AbilityId) -> &'a AbilityView : "ability"
             => self.raw.abilities.iter().find(|r| r.id == ab),
         pub try_ability_slot / ability_slot(self, ab: AbilityId) -> AbilitySlot : "ability"
-            => self.raw.abilities.iter().position(|r| r.id == ab).map(|i| AbilitySlot(i as u8)),
+            => self.raw.abilities.iter().position(|r| r.id == ab).and_then(|i| AbilitySlot::new(i as u8)),
         pub try_ability_mana_cost / ability_mana_cost(self, ab: AbilityId) -> i32 : "mana cost of"
             => self.try_ability(ab).and_then(|a| a.mana_cost),
         pub(crate) try_ability_range / ability_range(self, ab: AbilityId) -> i32 : "cast range of"
@@ -389,7 +389,7 @@ impl<'a> UnitSnap<'a> {
             .items
             .iter()
             .position(|s| s.is_some_and(|v| v.id == want))
-            .map(|p| ItemSlot(p as u8))
+            .and_then(|p| ItemSlot::new(p as u8))
             .or_else(|| {
                 self.raw
                     .town_portal
@@ -412,7 +412,7 @@ impl<'a> UnitSnap<'a> {
         } else {
             self.raw
                 .items
-                .get(usize::from(slot.0))
+                .get(usize::from(slot.index()))
                 .and_then(Option::as_ref)
         }
     }
@@ -623,7 +623,7 @@ impl<'a> PlayerSnap<'a> {
             .as_deref()?
             .iter()
             .position(|s| s.is_some_and(|v| v.id == want))?;
-        Some(ItemSlot((dotaoss_proto::HERO_ITEM_SLOTS + pos) as u8))
+        ItemSlot::new((dotaoss_proto::HERO_ITEM_SLOTS + pos) as u8)
     }
     #[must_use]
     pub fn backpack_grace_left(&self, bp_idx: usize) -> Duration {
@@ -647,7 +647,7 @@ impl<'a> PlayerSnap<'a> {
     }
     #[must_use]
     pub fn dead_slot_sellable(&self, slot: ItemSlot) -> bool {
-        let bit = 1u32.checked_shl(u32::from(slot.0)).unwrap_or(0);
+        let bit = 1u32.checked_shl(u32::from(slot.index())).unwrap_or(0);
         self.raw
             .kit
             .as_ref()
@@ -693,7 +693,7 @@ impl<'a> TeamView<'a> {
     }
     #[must_use]
     pub fn seat_hero(&self, seat: SeatHandle) -> Option<UnitSnap<'a>> {
-        self.unit(self.raw.player(SlotId(seat.seat))?.unit?)
+        self.unit(self.raw.player(SlotId::new(seat.seat)?)?.unit?)
     }
     #[must_use]
     pub fn player(&self, slot: SlotId) -> Option<PlayerSnap<'a>> {
@@ -703,7 +703,7 @@ impl<'a> TeamView<'a> {
     }
     #[must_use]
     pub fn seat_player(&self, seat: SeatHandle) -> Option<PlayerSnap<'a>> {
-        self.player(SlotId(seat.seat))
+        self.player(SlotId::new(seat.seat)?)
     }
     pub fn units_of_hero(&self, hero: HeroId) -> impl Iterator<Item = UnitSnap<'a>> {
         self.units().filter(move |u| u.hero == Some(hero))
@@ -714,10 +714,11 @@ impl<'a> TeamView<'a> {
     }
     #[must_use]
     pub fn talents_of(&self, seat: SeatHandle) -> Option<Talents> {
+        let slot = SlotId::new(seat.seat)?;
         self.raw
             .talents
             .iter()
-            .find(|t| t.slot == SlotId(seat.seat))
+            .find(|t| t.slot == slot)
             .map(|t| t.learned)
     }
     #[track_caller]

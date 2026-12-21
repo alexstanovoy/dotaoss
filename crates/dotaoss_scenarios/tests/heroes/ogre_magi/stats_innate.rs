@@ -51,12 +51,14 @@ fn ogre_magi_base_stats_every_level_1_to_30_dumb_luck_items_talents_and_break() 
     s.observe(ogre).max_mana.assert_eq(1032);
 
     // 3. L10L (+3 mana/STR -> 9/STR): 120 + 152*9 = 1488 max_mana!
-    s.hero(ogre).talent(TalentSlot(0));
+    s.hero(ogre).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(ogre).max_mana.assert_eq(1488);
 
     // 4. L15R (+80 attack damage: 200 -> 280) + L20R (+25 STR -> STR=177: HP 3740, mana 120+177*9=1713, dmg 305).
-    s.hero(ogre).talent(TalentSlot(3)).talent(TalentSlot(5));
+    s.hero(ogre)
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>());
     s.advance(100.ms());
     s.observe(ogre).max_hp.assert_eq(3740);
     s.observe(ogre).max_mana.assert_eq(1713);
@@ -82,7 +84,7 @@ fn ogre_magi_manta_illusion_excludes_l15r_green_bonus_damage() {
     let (mut s, [ogre, cm]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI)
             .level(15)
-            .talent(TalentSlot(3)) // L15R: +80 green attack damage
+            .talent(TalentSlot::of::<3>()) // L15R: +80 green attack damage
             .item(ItemId::MANTA)
             .passive(),
         Seat::dire(HeroId::CRYSTAL_MAIDEN)

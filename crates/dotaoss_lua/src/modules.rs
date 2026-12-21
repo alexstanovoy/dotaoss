@@ -246,7 +246,7 @@ impl Default for ModuleScope {
 impl ModuleScope {
     pub(crate) fn set(&self, slot: Option<dotaoss_proto::SlotId>) {
         self.0
-            .store(slot.map_or(NO_SLOT, |slot| slot.0), Ordering::Relaxed);
+            .store(slot.map_or(NO_SLOT, |slot| slot.index()), Ordering::Relaxed);
     }
 
     fn get(&self) -> Option<u8> {
@@ -351,7 +351,7 @@ mod tests {
         for stress in [GcStress::Incremental, GcStress::Full] {
             let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant]);
             let seats = [0, 2].map(|slot| BotSeat {
-                slot: SlotId(slot),
+                slot: SlotId::new(slot).expect("slot"),
                 hero: HeroId::SHADOW_FIEND,
             });
             let mut bank = ModuleBank::new(Limits::DEFAULT);

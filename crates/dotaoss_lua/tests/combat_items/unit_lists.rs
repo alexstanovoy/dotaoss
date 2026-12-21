@@ -25,7 +25,7 @@ fn move_both(local: &mut LocalMatch, sessions: &mut [BotSession], positions: [Ve
             crate::support::issue(
                 session,
                 IssuedOrder::hero(Order::Move {
-                    target: Target::Pos(position),
+                    target: dotaoss_proto::NavTarget::Pos(position),
                 }),
             )
         })
@@ -56,7 +56,7 @@ fn global_unit_lists_include_visible_units_and_drop_remembered_enemies_from_both
             0,
             &[Cheat::CreepSpawning { on: false }],
         );
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut lua = team(side, slot);
         lua.add_script(slot, ScriptKind::Takeover, "visible_lists", br#"
             local phase, enemy = 0, nil
@@ -217,14 +217,14 @@ fn unit_lists_classify_visible_creeps_wards_buildings_and_neutrals() {
     let rad_place = support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::Pos(position + Vec2::from_ints(0, 100)),
         }),
     );
     let dire_place = support::issue(
         &mut sessions[1],
         IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::Pos(position + Vec2::from_ints(100, 100)),
         }),
     );
@@ -251,9 +251,9 @@ fn unit_lists_classify_visible_creeps_wards_buildings_and_neutrals() {
             .any(|unit| unit.kind == dotaoss_proto::UnitKind::WardSentry && unit.team == Team::Dire),
         "the fixture reveals the enemy ward"
     );
-    let mut lua = team(Team::Radiant, SlotId(0));
+    let mut lua = team(Team::Radiant, SlotId::of::<0>());
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "unit_categories",
         br#"
@@ -282,9 +282,9 @@ fn unit_lists_classify_visible_creeps_wards_buildings_and_neutrals() {
 #[test]
 fn global_unit_lists_reject_invalid_categories_and_return_independent_tables() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = team(Team::Radiant, SlotId(0));
+    let mut lua = team(Team::Radiant, SlotId::of::<0>());
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "list_boundaries",
         br#"

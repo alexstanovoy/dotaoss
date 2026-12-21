@@ -283,38 +283,47 @@ impl<'a> SeatCandidateTable<'a> {
         candidate: CandidateOrder,
         queue: dotaoss_proto::QueueMode,
     ) -> Option<IssuedOrder> {
-        let (unit, order) = match candidate {
+        Some(match candidate {
             CandidateOrder::Body { body, verb } => {
                 let body = self.controlled_bodies.get(body)?;
                 let unit = (Some(body.id) != self.context.player().unit).then_some(body.id);
-                (unit, self.body_order(body, verb)?)
+                IssuedOrder::Unit {
+                    unit,
+                    order: self.body_order(body, verb)?,
+                    queue,
+                }
             }
-            CandidateOrder::Buy(index) => (
-                None,
-                Order::Buy {
+            CandidateOrder::Buy(index) => IssuedOrder::Unit {
+                unit: None,
+                order: Order::Buy {
                     item: shop_bank_item(index)?,
                 },
-            ),
-            CandidateOrder::Learn(index) => {
-                (None, learn_order(self.learn_candidates.get(index)?.choice))
-            }
-            CandidateOrder::Buyback => (None, Order::Buyback),
-            CandidateOrder::Glyph => (None, Order::Glyph),
-            CandidateOrder::Scan(point) => (None, Order::Scan { at: point }),
+                queue,
+            },
+            CandidateOrder::Learn(index) => IssuedOrder::Unit {
+                unit: None,
+                order: learn_order(self.learn_candidates.get(index)?.choice),
+                queue,
+            },
+            CandidateOrder::Buyback => IssuedOrder::Seat(dotaoss_proto::SeatOrder::Buyback),
+            CandidateOrder::Glyph => IssuedOrder::Seat(dotaoss_proto::SeatOrder::Glyph),
+            CandidateOrder::Scan(point) => IssuedOrder::Seat(dotaoss_proto::SeatOrder::Scan {
+                at: dotaoss_proto::MapPos::clamped(point),
+            }),
             CandidateOrder::CraftNeutral(index) => {
                 let choice = self.seat_actions.neutral_craft.get(index)?;
-                (
-                    None,
-                    Order::CraftNeutral {
+                IssuedOrder::Unit {
+                    unit: None,
+                    order: Order::CraftNeutral {
                         artifact: dotaoss_proto::ArtifactIndex::new(choice.artifact_index)?,
                         enchantment: dotaoss_proto::EnchantmentIndex::new(
                             choice.enchantment_index,
                         )?,
                     },
-                )
+                    queue,
+                }
             }
-        };
-        Some(IssuedOrder { unit, order, queue })
+        })
     }
 
     pub fn resolve(
@@ -360,10 +369,20 @@ impl<'a> SeatCandidateTable<'a> {
     fn body_order(&self, body: &BodyCandidate, verb: BodyVerb) -> Option<Order> {
         Some(match verb {
             BodyVerb::Move(key) => Order::Move {
-                target: self.target(key)?,
+                target: match self.target(key)? {
+                    Target::None => dotaoss_proto::NavTarget::None,
+                    Target::Pos(p) => dotaoss_proto::NavTarget::Pos(p),
+                    Target::Unit(id) => dotaoss_proto::NavTarget::Unit(id),
+                    Target::Vector { .. } | Target::VectorUnit { .. } => return None,
+                },
             },
             BodyVerb::Attack(key) => Order::Attack {
-                target: self.target(key)?,
+                target: match self.target(key)? {
+                    Target::None => dotaoss_proto::AttackTarget::None,
+                    Target::Pos(p) => dotaoss_proto::AttackTarget::Pos(p),
+                    Target::Unit(id) => dotaoss_proto::AttackTarget::Unit(id),
+                    Target::Vector { .. } | Target::VectorUnit { .. } => return None,
+                },
             },
             BodyVerb::MoveDirection(toward) => Order::MoveDirection { toward },
             BodyVerb::Cast(index, key) => Order::Cast {
@@ -382,10 +401,18 @@ impl<'a> SeatCandidateTable<'a> {
             },
             BodyVerb::Put(slot, key) => Order::Put {
                 slot,
-                target: self.target(key)?,
+                target: match self.target(key)? {
+                    Target::None => dotaoss_proto::PutTarget::None,
+                    Target::Pos(p) => dotaoss_proto::PutTarget::Pos(p),
+                    Target::Unit(id) => dotaoss_proto::PutTarget::Unit(id),
+                    Target::Vector { .. } | Target::VectorUnit { .. } => return None,
+                },
             },
             BodyVerb::Take(key) => Order::Take {
-                target: self.target(key)?,
+                target: match self.target(key)? {
+                    Target::Unit(id) => dotaoss_proto::TakeTarget(id),
+                    _ => return None,
+                },
             },
             BodyVerb::Sell(slot) => Order::Sell { slot },
             BodyVerb::Swap { from, to } => Order::Swap { from, to },
@@ -507,7 +534,7 @@ impl<'a> BodyKit<'a> {
         self.items
             .iter()
             .enumerate()
-            .filter_map(|(index, item)| Some((ItemSlot(index as u8), item.as_ref()?)))
+            .filter_map(|(index, item)| Some((ItemSlot::new(index as u8)?, item.as_ref()?)))
             .chain(self.scroll.map(|item| (ItemSlot::TOWN_PORTAL, item)))
             .chain(self.neutral.map(|item| (ItemSlot::NEUTRAL, item)))
     }
@@ -548,34 +575,25 @@ fn body_row(context: &Facts<'_>, unit: Option<EntityId>, kit: BodyKit<'_>) -> Bo
             index.map(|i| (i, kit.id)),
         )
     };
-    let check_order = |order| {
-        check(
-            context,
-            IssuedOrder {
-                unit,
-                order,
-                queue: dotaoss_proto::QueueMode::Now,
-            },
-        )
-    };
+    let check_order = |order| check(context, IssuedOrder::unit(unit, order));
     let abilities = kit
         .abilities
         .iter()
         .enumerate()
-        .map(|(index, ability)| {
-            let slot = AbilitySlot(index as u8);
+        .filter_map(|(index, ability)| {
+            let slot = AbilitySlot::new(index as u8)?;
             let ready = body.map_or(OrderLegality::Illegal(RejectReason::HeroDead), |body| {
                 context
                     .cast_readiness(body, slot, ability)
                     .unwrap_or(OrderLegality::Unknown(UnknownReason::HiddenState))
             });
-            ability_candidate(
+            Some(ability_candidate(
                 slot,
                 ability,
                 ready,
                 target_of(Some(ability.aim)),
                 check_order,
-            )
+            ))
         })
         .collect();
     let items = kit
@@ -663,7 +681,7 @@ fn default_target(
 }
 
 fn check(context: &Facts<'_>, issued: IssuedOrder) -> OrderLegality {
-    admit(context, issued.unit, issued.order, issued.queue)
+    dotaoss_core::admission::admit_recorded(context, &issued.to_recorded())
 }
 
 fn shop_masks(context: &Facts<'_>) -> (ShopMask, ShopMask) {
@@ -718,7 +736,7 @@ fn learning(context: &Facts<'_>, main: Option<&BodyCandidate>) -> Vec<LearnCandi
         for ability in &body.abilities {
             let choice = LearnChoice::Ability(ability.slot);
             let learnable =
-                projected.and_then(|slots| slots[usize::from(ability.slot.0)].learnable);
+                projected.and_then(|slots| slots[usize::from(ability.slot.index())].learnable);
             let mut legality = check(choice);
             // Normal play admits a no-op Learn, while Ability Draft refuses an unavailable
             // rank. The mode is absent from MatchInfo, so a closed rank cannot prove admission.
@@ -733,7 +751,8 @@ fn learning(context: &Facts<'_>, main: Option<&BodyCandidate>) -> Vec<LearnCandi
         }
     }
     for choice in (0..TalentSlot::COUNT)
-        .map(|i| LearnChoice::Talent(TalentSlot(i)))
+        .filter_map(TalentSlot::new)
+        .map(LearnChoice::Talent)
         .chain([LearnChoice::AttributeBonus])
     {
         rows.push(LearnCandidate {
@@ -773,13 +792,13 @@ fn seat_actions(session: &ClientSession, context: &Facts<'_>) -> SeatActions {
         }
     }
     SeatActions {
-        buyback: admit(context, None, Order::Buyback, dotaoss_proto::QueueMode::Now),
-        glyph: admit(context, None, Order::Glyph, dotaoss_proto::QueueMode::Now),
-        scan: admit(
+        buyback: dotaoss_core::admission::admit_seat(context, dotaoss_proto::SeatOrder::Buyback),
+        glyph: dotaoss_core::admission::admit_seat(context, dotaoss_proto::SeatOrder::Glyph),
+        scan: dotaoss_core::admission::admit_seat(
             context,
-            None,
-            Order::Scan { at: Vec2::ZERO },
-            dotaoss_proto::QueueMode::Now,
+            dotaoss_proto::SeatOrder::Scan {
+                at: dotaoss_proto::MapPos::clamped(Vec2::ZERO),
+            },
         ),
         neutral_craft,
     }

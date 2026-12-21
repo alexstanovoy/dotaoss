@@ -22,7 +22,7 @@ fn gates_match(sides: &[Team]) -> World {
         .iter()
         .enumerate()
         .map(|(slot, team)| Pick {
-            slot: SlotId(slot as u8),
+            slot: SlotId::new(slot as u8).expect("slot fits"),
             team: *team,
             hero: HeroId::SHADOW_FIEND,
         })
@@ -73,19 +73,13 @@ fn order(
     let slot = world.seats[slot].slot;
     let named = unit.map(wire_id);
     assert_eq!(world.validate_order(slot, named, &order), Ok(()));
-    world.advance_trusted(&[Command {
-        slot,
-        unit: named,
-        order,
-        queue,
-        seq: 0,
-    }])
+    world.advance_trusted(&[Command::unit(slot, named, order, queue, 0)])
 }
 
 /// A click on a gate: an attack order at it.
 fn click(at: Entity) -> Order {
     Order::Attack {
-        target: Target::Unit(wire_id(at)),
+        target: dotaoss_proto::AttackTarget::Unit(wire_id(at)),
     }
 }
 

@@ -39,7 +39,8 @@ fn snapshot_bytes(s: &TestServer, seat: SeatHandle) -> Vec<u8> {
 // 1. Control Table (all 27 Order variants x 11 control states x queued)
 // =========================================================================
 
-const ORDER_KINDS: usize = 27;
+const ORDER_KINDS: usize = 21;
+const SEAT_ORDER_KINDS: usize = 4;
 
 const fn order_kind(order: &Order) -> usize {
     match order {
@@ -62,14 +63,17 @@ const fn order_kind(order: &Order) -> usize {
         Order::Disassemble { .. } => 16,
         Order::SetCombineLock { .. } => 17,
         Order::ConsumeEdda { .. } => 18,
-        Order::Glyph => 19,
-        Order::Scan { .. } => 20,
-        Order::Buyback => 21,
-        Order::CraftNeutral { .. } => 22,
-        Order::Cheat { .. } => 23,
-        Order::EjectFromStash { .. } => 24,
-        Order::ChooseUpgrade { .. } => 25,
-        Order::DebugPause => 26,
+        Order::CraftNeutral { .. } => 19,
+        Order::ChooseUpgrade { .. } => 20,
+    }
+}
+
+const fn seat_order_kind(order: &dotaoss_proto::SeatOrder) -> usize {
+    match order {
+        dotaoss_proto::SeatOrder::Glyph => 0,
+        dotaoss_proto::SeatOrder::Buyback => 1,
+        dotaoss_proto::SeatOrder::Scan { .. } => 2,
+        dotaoss_proto::SeatOrder::EjectFromStash { .. } => 3,
     }
 }
 
@@ -103,8 +107,12 @@ fn control_table_all_27_orders_across_11_control_states() {
 
     let mut covered = [false; ORDER_KINDS];
     let mut decided = 0usize;
-    let (s0, s4, t0) = (AbilitySlot(0), AbilitySlot(4), TalentSlot(0));
-    let stash0 = ItemSlot(dotaoss_core::BAG_SLOTS as u8);
+    let (s0, s4, t0) = (
+        AbilitySlot::of::<0>(),
+        AbilitySlot::of::<4>(),
+        TalentSlot::of::<0>(),
+    );
+    let stash0 = ItemSlot::new(dotaoss_core::BAG_SLOTS as u8).expect("slot");
 
     for (ctrl, foe_hero) in states {
         let (mut s, [pudge, am, foe]) = solo_arena([
@@ -179,16 +187,9 @@ fn control_table_all_27_orders_across_11_control_states() {
             }
         }
 
-        let (t_mid, t_foe, t_own, t_mate, t_none) = (
-            Target::Pos(MID),
-            Target::Unit(foe_id),
-            Target::Unit(own_loot),
-            Target::Unit(mate_loot),
-            Target::None,
-        );
+        let (t_mid, t_foe, t_none) = (Target::Pos(MID), Target::Unit(foe_id), Target::None);
         let cast = |slot, target| Order::Cast { slot, target };
         let use_ = |slot, target| Order::Use { slot, target };
-        let put = |slot, target| Order::Put { slot, target };
         let swap = |from, to| Order::Swap { from, to };
         let lock = |slot, locked| Order::SetCombineLock { slot, locked };
         let upg = |upgrade, option: u8| Order::ChooseUpgrade {
@@ -201,7 +202,27 @@ fn control_table_all_27_orders_across_11_control_states() {
                 .expect("enchantment < 8"),
         };
         let buy = |item| Order::Buy { item };
-        let cheat = |cheat| Order::cheat(cheat);
+        let mut seat_covered = [false; SEAT_ORDER_KINDS];
+        let check_seat = |order: dotaoss_proto::SeatOrder,
+                          exact: bool,
+                          seat_covered: &mut [bool; SEAT_ORDER_KINDS],
+                          decided: &mut usize| {
+            seat_covered[seat_order_kind(&order)] = true;
+            let v = if exact {
+                s.assert_exact_seat_parity(pudge, order)
+            } else {
+                s.assert_seat_order_parity(pudge, order)
+            };
+            if !matches!(v, Verdict::Unknown(_)) {
+                *decided += 1;
+            }
+        };
+        let check_cheat = |cheat: Cheat, decided: &mut usize| {
+            let v = s.assert_cheat_parity(pudge, None, cheat);
+            if !matches!(v, Verdict::Unknown(_)) {
+                *decided += 1;
+            }
+        };
         let mut check = |order: Order, exact: bool| {
             covered[order_kind(&order)] = true;
             for queue in [
@@ -210,40 +231,75 @@ fn control_table_all_27_orders_across_11_control_states() {
                 dotaoss_proto::QueueMode::ReplaceQueued,
             ] {
                 let v = if exact {
-                    s.assert_exact_parity(pudge, None, order.clone(), queue)
+                    s.assert_exact_parity(pudge, None, order, queue)
                 } else {
-                    s.assert_order_parity_queued(pudge, None, order.clone(), queue)
+                    s.assert_order_parity_queued(pudge, None, order, queue)
                 };
                 if !matches!(v, Verdict::Unknown(_)) {
                     decided += 1;
                 }
             }
         };
-        check(Order::Move { target: t_mid }, true);
-        check(Order::Move { target: t_foe }, true);
+        check(
+            Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(MID),
+            },
+            true,
+        );
+        check(
+            Order::Move {
+                target: dotaoss_proto::NavTarget::Unit(foe_id),
+            },
+            true,
+        );
         check(Order::MoveDirection { toward: MID }, true);
         check(Order::Patrol { to: MID }, true);
-        check(Order::Attack { target: t_mid }, true);
-        check(Order::Attack { target: t_foe }, true);
-        check(Order::Attack { target: t_mate }, false);
-        check(Order::Attack { target: t_own }, false);
+        check(
+            Order::Attack {
+                target: dotaoss_proto::AttackTarget::Pos(MID),
+            },
+            true,
+        );
+        check(
+            Order::Attack {
+                target: dotaoss_proto::AttackTarget::Unit(foe_id),
+            },
+            true,
+        );
+        check(
+            Order::Attack {
+                target: dotaoss_proto::AttackTarget::Unit(mate_loot),
+            },
+            false,
+        );
+        check(
+            Order::Attack {
+                target: dotaoss_proto::AttackTarget::Unit(own_loot),
+            },
+            false,
+        );
         check(cast(hook, t_mid), false);
         check(cast(rot, t_none), false);
         check(cast(dismember, t_foe), false);
         check(use_(mango, t_none), false);
-        check(put(tango, t_none), true);
-        check(Order::Take { target: t_own }, false);
+        check(
+            Order::Put {
+                slot: tango,
+                target: dotaoss_proto::PutTarget::None,
+            },
+            true,
+        );
+        check(
+            Order::Take {
+                target: dotaoss_proto::TakeTarget(own_loot),
+            },
+            false,
+        );
         check(Order::Learn { slot: s4 }, false);
         check(Order::LearnTalent { talent: t0 }, false);
         check(Order::LearnAttributeBonus, false);
         check(buy(ItemId::TANGO), false);
         check(Order::Sell { slot: tango }, false);
-        check(
-            Order::EjectFromStash {
-                slot: dotaoss_proto::StashSlot::from_item_slot(stash0).expect("stash slot"),
-            },
-            true,
-        );
         check(swap(mango, tango), false);
         check(Order::SwitchWard { slot: tango }, false);
         check(Order::ToggleAuto { slot: rot }, false);
@@ -251,19 +307,47 @@ fn control_table_all_27_orders_across_11_control_states() {
         check(lock(tango, true), false);
         check(Order::ConsumeEdda { slot: s0 }, false);
         check(upg(UpgradeKind::Shard, 1), false);
-        check(Order::Glyph, false);
-        check(Order::Scan { at: MID }, false);
-        check(Order::Buyback, false);
         check(craft(0, 0), false);
-        check(
-            cheat(Cheat::Gold {
-                amount: dotaoss_proto::CheatGold::of::<1>(),
-            }),
-            false,
+        check_seat(
+            dotaoss_proto::SeatOrder::EjectFromStash {
+                slot: dotaoss_proto::StashSlot::from_item_slot(stash0).expect("stash slot"),
+            },
+            true,
+            &mut seat_covered,
+            &mut decided,
         );
-        check(Order::DebugPause, true);
+        check_seat(
+            dotaoss_proto::SeatOrder::Glyph,
+            false,
+            &mut seat_covered,
+            &mut decided,
+        );
+        check_seat(
+            dotaoss_proto::SeatOrder::Scan {
+                at: dotaoss_proto::MapPos::clamped(MID),
+            },
+            false,
+            &mut seat_covered,
+            &mut decided,
+        );
+        check_seat(
+            dotaoss_proto::SeatOrder::Buyback,
+            false,
+            &mut seat_covered,
+            &mut decided,
+        );
+        check_cheat(
+            Cheat::Gold {
+                amount: dotaoss_proto::CheatGold::of::<1>(),
+            },
+            &mut decided,
+        );
+        assert!(
+            seat_covered.iter().all(|&c| c),
+            "all 4 SeatOrder variants covered"
+        );
     }
-    assert!(covered.iter().all(|&c| c), "all 27 Order variants covered");
+    assert!(covered.iter().all(|&c| c), "all 21 Order variants covered");
     assert!(decided > 300, "decided only {decided} cells");
 }
 
@@ -291,7 +375,7 @@ fn control_table_solo_loot_attack_parity() {
                 p,
                 None,
                 Order::Attack {
-                    target: Target::Unit(id)
+                    target: dotaoss_proto::AttackTarget::Unit(id)
                 },
                 dotaoss_proto::QueueMode::Now
             ),
@@ -379,13 +463,16 @@ fn cross_team_illusions_disruption_enemy_and_self_owners() {
         s.view_of(st[1]).as_view(),
         s.full_view().as_view(),
     ] {
-        assert_eq!(copy_owners(v, HeroId::AXE, None), vec![Some(SlotId(0)); 2]);
+        assert_eq!(
+            copy_owners(v, HeroId::AXE, None),
+            vec![Some(SlotId::of::<0>()); 2]
+        );
     }
 
     let (s, st) = sd_disrupt(&pair, 0, 1, HeroId::SHADOW_DEMON, 3);
     assert_eq!(
         seat_owners(&s, st[1], HeroId::SHADOW_DEMON, None),
-        vec![Some(SlotId(0)); 3]
+        vec![Some(SlotId::of::<0>()); 3]
     );
 }
 
@@ -402,14 +489,14 @@ fn cross_team_illusions_disruption_ally_masks_owner_for_enemy() {
         HeroId::AXE,
         3,
     );
-    let real_axe = s.view_of(st[0]).player(SlotId(1)).unwrap().unit;
+    let real_axe = s.view_of(st[0]).player(SlotId::of::<1>()).unwrap().unit;
     assert_eq!(
         seat_owners(&s, st[0], HeroId::AXE, real_axe),
-        vec![Some(SlotId(0)); 2]
+        vec![Some(SlotId::of::<0>()); 2]
     );
     assert_eq!(
         seat_owners(&s, st[2], HeroId::AXE, None),
-        vec![Some(SlotId(1)); 3]
+        vec![Some(SlotId::of::<1>()); 3]
     );
 }
 
@@ -421,9 +508,9 @@ fn cross_team_illusions_reflection_wall_and_dark_portrait_owners() {
             HeroId::DARK_SEER,
             Some(Ab::WALL_OF_REPLICA),
             false,
-            Some(SlotId(0)),
+            Some(SlotId::of::<0>()),
         ),
-        (HeroId::GRIMSTROKE, None, true, Some(SlotId(0))),
+        (HeroId::GRIMSTROKE, None, true, Some(SlotId::of::<0>())),
     ] {
         let (mut s, st) = gathered_arena(&[(Team::Radiant, caster), (Team::Dire, HeroId::AXE)]);
         if let Some(ab) = ability {
@@ -481,7 +568,13 @@ fn fog_illusion_bytes(
     action: impl FnOnce(&mut TestServer, SeatHandle),
 ) -> Vec<Vec<u8>> {
     let (mut s, [rad, dire]) = fog_fountain_pair(TestServer::builder().with_spectator(), hero, 13);
-    assert!(s.view_of(dire).player(SlotId(0)).unwrap().unit.is_none());
+    assert!(
+        s.view_of(dire)
+            .player(SlotId::of::<0>())
+            .unwrap()
+            .unit
+            .is_none()
+    );
 
     action(&mut s, rad);
 
@@ -494,7 +587,7 @@ fn fog_illusion_bytes(
     let hero_bodies = s
         .full_view()
         .units()
-        .filter(|u| u.owner == Some(SlotId(0)) && u.kind == Uk::Hero)
+        .filter(|u| u.owner == Some(SlotId::of::<0>()) && u.kind == Uk::Hero)
         .count();
     assert_eq!(hero_bodies, 1 + expected_illusions, "{hero:?}");
     frames
@@ -552,7 +645,7 @@ fn fow_byte_identity_manta_illusion_rune_and_mirror_image() {
         let bodies = s
             .full_view()
             .units()
-            .filter(|u| u.owner == Some(SlotId(0)) && u.kind == Uk::Hero)
+            .filter(|u| u.owner == Some(SlotId::of::<0>()) && u.kind == Uk::Hero)
             .count();
         assert_eq!(bodies, 1 + usize::from(pick_up) * 2);
         frames
@@ -588,7 +681,7 @@ fn fow_byte_identity_monkey_king_mischief_including_reentry() {
         };
         let t0 = s.game_time();
         if cast_it {
-            s.hero(mk).order(cast_m.clone());
+            s.hero(mk).order(cast_m);
             s.wait_effect(mk, Ef::MISCHIEF_TRANSFORM);
             s.advance(150.ms());
             s.hero(mk).order(cast_m);
@@ -622,7 +715,7 @@ fn fow_byte_identity_monkey_king_mischief_including_reentry() {
                         .iter()
                         .find(|unit| unit.hero == Some(HeroId::MONKEY_KING))
                         .expect("Monkey King re-enters sight in the replay");
-                    assert_eq!(unit.abilities[usize::from(slot.0)].id, Ab::MISCHIEF);
+                    assert_eq!(unit.abilities[usize::from(slot.index())].id, Ab::MISCHIEF);
                     replay_id = Some(unit.id);
                 }
                 Some(ServerMsg::WorkshopCastability(observation)) => {
@@ -719,7 +812,13 @@ fn infest_allied_hero_privacy_and_replay_parity() {
             .filter(|u| u.has_world_body())
             .all(|u| u.id != ls_id)
     );
-    assert!(s.view_of(foe).player(SlotId(0)).unwrap().unit.is_none());
+    assert!(
+        s.view_of(foe)
+            .player(SlotId::of::<0>())
+            .unwrap()
+            .unit
+            .is_none()
+    );
     assert!(!s.seen_hero(foe, sven).has_effect(Ef::INFEST_EFFECT));
     s.hero(ls).cast(Ab::CONSUME);
     s.wait_until(1.s(), "Consume restores body", |s| {
@@ -754,7 +853,7 @@ fn infest_enemy_creep_privacy_and_replay_parity() {
         (own_c.team, own_c.model_team()),
         (Team::Radiant, Team::Dire)
     );
-    assert_eq!((own_c.owner, own_c.max_hp), (Some(SlotId(0)), 950));
+    assert_eq!((own_c.owner, own_c.max_hp), (Some(SlotId::of::<0>()), 950));
     assert!(own_c.try_ability(Ab::CONSUME).is_some());
     let dire_c = s
         .view_of(foe)
@@ -767,7 +866,13 @@ fn infest_enemy_creep_privacy_and_replay_parity() {
     );
     assert!(dire_c.owner.is_none() && dire_c.abilities.is_empty());
     assert!(!dire_c.has_effect(Ef::INFEST_EFFECT));
-    assert!(s.view_of(foe).player(SlotId(0)).unwrap().unit.is_none());
+    assert!(
+        s.view_of(foe)
+            .player(SlotId::of::<0>())
+            .unwrap()
+            .unit
+            .is_none()
+    );
     s.assert_all_replay_parity_since(mark);
 }
 
@@ -831,7 +936,7 @@ impl HiddenArena {
         };
         let enemy = self.s.view_of(opp);
         let sb_has = enemy
-            .player(SlotId(seat.index() as u8))
+            .player(SlotId::new(seat.index() as u8).expect("slot"))
             .unwrap()
             .unit
             .is_some();
@@ -895,10 +1000,10 @@ fn hidden_body_puck_phase_shift_collision_and_replay() {
     a.visible(puck);
     let (coll, pos) = (a.s.view(puck).collision, a.s.view(puck).pos);
     let atk = Order::Attack {
-        target: Target::Unit(a.s.entity_of(foe, puck).unwrap()),
+        target: dotaoss_proto::AttackTarget::Unit(a.s.entity_of(foe, puck).unwrap()),
     };
     assert_eq!(
-        a.s.assert_exact_parity(foe, None, atk.clone(), dotaoss_proto::QueueMode::Now),
+        a.s.assert_exact_parity(foe, None, atk, dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
 
@@ -1028,10 +1133,10 @@ fn hidden_body_meepo_fling_and_snapfire_gobble() {
     let foe_c =
         a.s.require_unit(foe, |u| u.kind == Uk::CreepMelee && u.team == Team::Radiant);
     let atk = Order::Attack {
-        target: Target::Unit(a.s.unit_view(foe_c).id),
+        target: dotaoss_proto::AttackTarget::Unit(a.s.unit_view(foe_c).id),
     };
     assert_eq!(
-        a.s.assert_exact_parity(foe, None, atk.clone(), dotaoss_proto::QueueMode::Now),
+        a.s.assert_exact_parity(foe, None, atk, dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
     a.s.wait_effect_end(mp, Ef::FLING_CARRIER);
@@ -1089,7 +1194,7 @@ fn hidden_body_tusk_snowball_and_phoenix_supernova() {
     a.hidden(tk);
     let sv_id = a.s.entity_of(tk, sv).unwrap();
     a.s.hero(tk).order(Order::Move {
-        target: Target::Unit(sv_id),
+        target: dotaoss_proto::NavTarget::Unit(sv_id),
     });
     a.s.wait_effect(sv, Ef::TUSK_SNOWBALL_MOVEMENT);
     a.hidden(sv);
@@ -1603,7 +1708,7 @@ fn solo_arena<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N])
 
 fn assert_move_disabled(s: &TestServer, seat: SeatHandle) {
     let mv = Order::Move {
-        target: Target::Pos(MID),
+        target: dotaoss_proto::NavTarget::Pos(MID),
     };
     assert_eq!(
         s.assert_order_parity(seat, None, mv),
@@ -1642,15 +1747,19 @@ fn legality_parity_5v5_live_batch() {
         })
         .collect();
     let (mut s, seats) = TestServer::builder().no_creeps().seats_vec(specs).build();
-    let (t_pos, t_none, s0, i0) = (Target::Pos(mid5), Target::None, AbilitySlot(0), ItemSlot(0));
+    let (t_none, s0, i0) = (Target::None, AbilitySlot::of::<0>(), ItemSlot::of::<0>());
     const TANGO: ItemId = ItemId::TANGO;
     for _ in 0..8 {
         s.advance(100.ms());
         for (i, &seat) in seats.iter().enumerate() {
             let mut orders = vec![
-                Order::Move { target: t_pos },
+                Order::Move {
+                    target: dotaoss_proto::NavTarget::Pos(mid5),
+                },
                 Order::MoveDirection { toward: mid5 },
-                Order::Attack { target: t_pos },
+                Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Pos(mid5),
+                },
                 Order::Cast {
                     slot: s0,
                     target: t_none,
@@ -1661,16 +1770,17 @@ fn legality_parity_5v5_live_batch() {
                 },
                 Order::Put {
                     slot: i0,
-                    target: t_pos,
+                    target: dotaoss_proto::PutTarget::Pos(mid5),
                 },
                 Order::Buy { item: TANGO },
             ];
             if let Some(id) = s.entity_of(seat, seats[if i < 5 { 5 } else { 0 }]) {
-                let tu = Target::Unit(id);
-                orders.push(Order::Attack { target: tu });
+                orders.push(Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Unit(id),
+                });
                 orders.push(Order::Cast {
                     slot: s0,
-                    target: tu,
+                    target: Target::Unit(id),
                 });
             }
             for order in orders {
@@ -1729,14 +1839,14 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
     s.hero(et)
         .cast_on(Ab::ANCESTRAL_SPIRIT, offset(MID, 500, 0));
     let sp = s.wait_spawn(et, "Astral Spirit", |u| {
-        u.owner == Some(SlotId(1)) && u.kind == Uk::Summon
+        u.owner == Some(SlotId::of::<1>()) && u.kind == Uk::Summon
     });
     s.hero(et).cast(Ab::RETURN_SPIRIT).until_cast();
     let mv = Order::Move {
-        target: Target::Pos(MID),
+        target: dotaoss_proto::NavTarget::Pos(MID),
     };
     assert!(
-        !s.assert_order_parity(et, Some(s.unit_view(sp).id), mv.clone())
+        !s.assert_order_parity(et, Some(s.unit_view(sp).id), mv)
             .is_legal()
     );
 
@@ -1775,7 +1885,8 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
     let sw_v = sess.current().unwrap();
     let ctx = Facts::new(
         sw_v,
-        sw_v.player(SlotId(et.index() as u8)).unwrap(),
+        sw_v.player(SlotId::new(et.index() as u8).expect("slot"))
+            .unwrap(),
         map_of(DOTA_ID),
         sess.statics().metadata().rules,
         dotaoss_core::Catalogue::FULL,
@@ -1868,7 +1979,13 @@ fn enemy_ability_bar_does_not_leak_hidden_shard_upgrade() {
     .build();
     assert!(s.seen_hero(axe, drow).try_ability(Ab::GLACIER).is_none());
     s.hero(drow).shard();
-    assert!(s.view_of(axe).player(SlotId(1)).unwrap().upgrades.is_none());
+    assert!(
+        s.view_of(axe)
+            .player(SlotId::of::<1>())
+            .unwrap()
+            .upgrades
+            .is_none()
+    );
     assert!(s.seen_hero(axe, drow).try_ability(Ab::GLACIER).is_none());
 }
 

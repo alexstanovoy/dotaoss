@@ -7,7 +7,7 @@ use std::thread;
 use dotaoss_bot_sdk::play_seat as play;
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::fountain_pos;
-use dotaoss_proto::{FrameReader, HeroId, Order, ReplayRecord, ServerMsg, Target};
+use dotaoss_proto::{FrameReader, HeroId, Order, ReplayRecord, ServerMsg};
 use dotaoss_replay::reader::UnpackedReplay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
 
@@ -38,7 +38,7 @@ fn a_replay_over_its_cap_is_closed_whole_and_the_match_is_played_on() {
     play(&mut link, seated, &mut (), |session| {
         let enemy = fountain_pos(session.map(), session.enemy());
         Some(IssuedOrder::hero(Order::Attack {
-            target: Target::Pos(enemy),
+            target: dotaoss_proto::AttackTarget::Pos(enemy),
         }))
     })
     .expect("the match is played to its end");

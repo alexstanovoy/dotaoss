@@ -90,7 +90,7 @@ pub fn match_config_preset(map_id: MapId, preset: RulePreset, teams: &[Team]) ->
             .iter()
             .enumerate()
             .map(|(slot, &team)| Pick {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("slot"),
                 team,
                 hero: HeroId::SHADOW_FIEND,
             })

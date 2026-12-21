@@ -258,7 +258,7 @@ fn naga_siren_legacy_reel_in_foreign_net_tree_banish_and_song_roshan_dual_and_di
     let dmg = s.ability_damage_since(sd, mark, Ab::RIP_TIDE, naga);
     assert!(dmg > 0 && evasion > Fixed::ZERO);
 
-    // 5. Eelskin + L15L (`TalentSlot(2)` +3%/Naga) evasion scaling & Break suppression (`UnitView::evasion`)
+    // 5. Eelskin + L15L (`TalentSlot::of::<2>()` +3%/Naga) evasion scaling & Break suppression (`UnitView::evasion`)
     let (mut s, [naga, _]) = TestServer::arena([
         rad(HeroId::NAGA_SIREN, 15, &[(Ab::MIRROR_IMAGE, 4)]),
         Seat::dire(HeroId::SVEN).east(600),
@@ -268,7 +268,7 @@ fn naga_siren_legacy_reel_in_foreign_net_tree_banish_and_song_roshan_dual_and_di
     s.advance(100.ms());
     let solo = s.view(naga).evasion;
     assert!(solo > Fixed::ZERO, "solo Naga has Eelskin evasion");
-    s.hero(naga).talent(dotaoss_proto::TalentSlot(2));
+    s.hero(naga).talent(dotaoss_proto::TalentSlot::of::<2>());
     s.advance(100.ms());
     let with_l15 = s.view(naga).evasion;
     assert!(

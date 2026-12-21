@@ -41,8 +41,8 @@ fn gyrocopter_base_stats_every_level_1_to_30_and_l10l_hp_talent() {
         s.observe(g).move_speed.assert_eq(fx(315));
     }
 
-    // L10L (TalentSlot(0)): +175 HP -> 200 + 94*20 + 175 = 2255.
-    s.hero(g).talent(TalentSlot(0));
+    // L10L (TalentSlot::of::<0>()): +175 HP -> 200 + 94*20 + 175 = 2255.
+    s.hero(g).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(g).max_hp.assert_eq(2255);
 }
@@ -105,8 +105,8 @@ fn gyrocopter_afterburner_hero_creep_break_duration_scaling_and_l25l() {
     s.observe(g).broken.assert_false();
     s.observe(g).move_speed.assert_eq(fx(315));
 
-    // 4. L25 duration = 4.9 + 0.1*25 = 7.4s + L25L (TalentSlot(6)) 2x MS (+2 hero, +1 creep = 318 MS).
-    s.hero(g).level(25).talent(TalentSlot(6));
+    // 4. L25 duration = 4.9 + 0.1*25 = 7.4s + L25L (TalentSlot::of::<6>()) 2x MS (+2 hero, +1 creep = 318 MS).
+    s.hero(g).level(25).talent(TalentSlot::of::<6>());
     s.advance(100.ms());
     s.hero(g).attack(foe).until_hit_on(foe);
     s.hero(g).stop();
@@ -148,7 +148,9 @@ fn gyrocopter_afterburner_rocket_barrage_without_and_with_l25l() {
     s.observe(g).move_speed.assert_eq(fx(315));
 
     // 2. Learn L25L (2x Afterburner MS): probe exact MS after Rocket Barrage on live 7029!
-    s.hero(g).talent(TalentSlot(6)).refresh_hero(true, true);
+    s.hero(g)
+        .talent(TalentSlot::of::<6>())
+        .refresh_hero(true, true);
     s.hero(g).cast(Ab::ROCKET_BARRAGE).until_cast();
     s.advance(3.6.s());
     s.observe(g).move_speed.assert_in(Interval::data(
@@ -175,7 +177,7 @@ fn gyrocopter_afterburner_manta_illusion_gains_ms() {
     .build();
 
     // Learn L25L at runtime so both real Gyro and Manta illusion read 2x Afterburner cleanly.
-    s.hero(g).talent(TalentSlot(6));
+    s.hero(g).talent(TalentSlot::of::<6>());
     s.advance(100.ms());
     // In-test control: real Gyro gains +2 MS on hero attack (317 * 1.06 = 336.02 MS).
     s.observe(g)

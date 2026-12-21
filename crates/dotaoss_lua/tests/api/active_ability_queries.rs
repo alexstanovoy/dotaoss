@@ -10,7 +10,7 @@ fn seen_unit(session: &BotSession, slot: usize) -> dotaoss_proto::EntityId {
     session
         .current()
         .expect("view")
-        .player(SlotId(slot as u8))
+        .player(SlotId::new(slot as u8).expect("slot"))
         .expect("player")
         .unit
         .expect("visible unit")
@@ -100,7 +100,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
         let learn = crate::support::issue(
             &mut sessions[caster],
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
             }),
         );
         let mut commands = [Vec::new(), Vec::new()];
@@ -115,14 +115,14 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             Some(1)
         );
         let mut readers = [
-            reader(Team::Radiant, SlotId(0), caster),
-            reader(Team::Dire, SlotId(1), caster),
+            reader(Team::Radiant, SlotId::of::<0>(), caster),
+            reader(Team::Dire, SlotId::of::<1>(), caster),
         ];
         think(&mut readers, &sessions, false);
         let cast = crate::support::issue(
             &mut sessions[caster],
             IssuedOrder::hero(Order::Cast {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
                 target: Target::None,
             }),
         );
@@ -142,12 +142,12 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
         let id = seen_unit(&sessions[1 - caster], caster);
         let fog_off = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: false })),
+            IssuedOrder::cheat(Cheat::AllVision { on: false }),
         );
         let stop = crate::support::issue(
             &mut sessions[caster],
             IssuedOrder::hero(Order::Move {
-                target: Target::None,
+                target: dotaoss_proto::NavTarget::None,
             }),
         );
         let mut commands = [Vec::new(), Vec::new()];
@@ -177,7 +177,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             assert_eq!(
                 batch,
                 &[IssuedOrder::hero(Order::Move {
-                    target: Target::Pos(Vec2 {
+                    target: dotaoss_proto::NavTarget::Pos(Vec2 {
                         x: p.x + dotaoss_proto::Fixed::from_int(3),
                         y: p.y
                     })
@@ -210,7 +210,7 @@ fn current_active_ability_follows_real_casts_and_returns_nil_when_the_enemy_leav
             assert_eq!(
                 batch,
                 &[IssuedOrder::hero(Order::Move {
-                    target: Target::Pos(Vec2 {
+                    target: dotaoss_proto::NavTarget::Pos(Vec2 {
                         x: p.x + dotaoss_proto::Fixed::from_int(4),
                         y: p.y
                     })
@@ -237,7 +237,7 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
         let (_, mut sessions) = support::local_with_modifiers(&heroes, Vec::new());
         let own = sessions[index].own_hero().expect("hero").id;
         let mut view = sessions[index].current().expect("view").clone();
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut lua = crate::support::default_team(side, slot, HeroId::PUDGE);
         lua.set_gc_stress(GcStress::Full);
         let key = dotaoss_core::ability_def(AbilityId::DISMEMBER)
@@ -342,8 +342,8 @@ fn channel_identity_unobserved_items_and_owned_death_have_distinct_results() {
             assert_eq!(
                 turn.bots[0].orders,
                 vec![IssuedOrder::hero(Order::Swap {
-                    from: dotaoss_proto::ItemSlot(phase as u8),
-                    to: dotaoss_proto::ItemSlot(phase as u8)
+                    from: dotaoss_proto::ItemSlot::new(phase as u8).expect("slot"),
+                    to: dotaoss_proto::ItemSlot::new(phase as u8).expect("slot")
                 })]
             );
         }
@@ -400,7 +400,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 crate::support::issue(
                     session,
                     IssuedOrder::hero(Order::Move {
-                        target: Target::None,
+                        target: dotaoss_proto::NavTarget::None,
                     }),
                 )
             })
@@ -431,7 +431,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
             .last()
             .copied()
             .expect("ultimate slot");
-        let ability_slot = AbilitySlot(5);
+        let ability_slot = AbilitySlot::of::<5>();
         assert_eq!(
             sessions[caster].own_hero().expect("caster").abilities[5].id,
             ultimate
@@ -448,7 +448,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         let attack = crate::support::issue(
             &mut sessions[observer],
             IssuedOrder::hero(Order::Attack {
-                target: Target::Unit(victim),
+                target: dotaoss_proto::AttackTarget::Unit(victim),
             }),
         );
         let mut commands = [Vec::new(), Vec::new()];
@@ -491,7 +491,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         } else {
             Team::Dire
         };
-        let slot = SlotId(observer as u8);
+        let slot = SlotId::new(observer as u8).expect("slot");
         let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
         lua.set_gc_stress(GcStress::Full);
         let source = r#"
@@ -561,14 +561,17 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
                 .expect("view")
                 .players
                 .iter()
-                .any(|player| player.slot == SlotId(caster as u8) && !player.respawn_left.is_zero())
+                .any(
+                    |player| player.slot == SlotId::new(caster as u8).expect("slot")
+                        && !player.respawn_left.is_zero()
+                )
         );
         let turn = lua.think(&sessions[observer]).expect("public death");
         support::assert_ran_clean(&turn);
         assert_eq!(
             turn.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(Vec2::from_ints(9218, 9316))
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9218, 9316))
             })]
         );
         let movement =
@@ -589,7 +592,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
         assert_eq!(
             turn.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(Vec2::from_ints(9219, 9316))
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9219, 9316))
             })]
         );
     }
@@ -599,7 +602,7 @@ fn public_foreign_death_overrides_a_cast_even_when_a_body_row_remains_visible() 
 fn active_item_uses_the_received_physical_slot() {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    let slot = SlotId(0);
+    let slot = SlotId::of::<0>();
     support::apply_cheats(
         &mut local,
         &mut sessions,
@@ -636,7 +639,7 @@ fn active_item_uses_the_received_physical_slot() {
     for phase in 1..=3 {
         view.tick = view.tick.saturating_add(dotaoss_proto::Ticks::new(1));
         let hero = view.units.iter_mut().find(|unit| unit.id == own).unwrap();
-        hero.active_item = (phase < 3).then_some(dotaoss_proto::ItemSlot(0));
+        hero.active_item = (phase < 3).then_some(dotaoss_proto::ItemSlot::of::<0>());
         hero.cast = (phase == 1).then_some(dotaoss_proto::CastView {
             ability: None,
             goes_off_in: dotaoss_proto::Ticks::new(1),
@@ -657,7 +660,7 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
 
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    let seat = SlotId(0);
+    let seat = SlotId::of::<0>();
     support::apply_cheats(
         &mut local,
         &mut sessions,
@@ -672,7 +675,7 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
     let hero = sessions[0].own_hero().unwrap();
     let aim = hero.pos + Vec2::from_ints(250, 0);
     let use_item = Order::Use {
-        slot: ItemSlot(0),
+        slot: ItemSlot::of::<0>(),
         target: Target::Pos(aim),
     };
     support::step_issued(&mut local, &mut sessions, 0, &[IssuedOrder::hero(use_item)]);
@@ -684,14 +687,14 @@ fn a_visible_enemys_active_item_is_withheld_during_its_cast_point() {
     }
     assert_eq!(
         sessions[0].own_hero().unwrap().active_item,
-        Some(ItemSlot(0))
+        Some(ItemSlot::of::<0>())
     );
-    let id = seen_unit(&sessions[1], usize::from(seat.0));
+    let id = seen_unit(&sessions[1], usize::from(seat.index()));
     let enemy = sessions[1].current().unwrap().unit(id).unwrap();
     assert_ne!(enemy.statuses.bits & StatusFlags::CASTING, 0);
     assert_eq!(enemy.active_item, None);
 
-    let slot = SlotId(1);
+    let slot = SlotId::of::<1>();
     let mut lua = support::default_team(Team::Dire, slot, HeroId::SHADOW_FIEND);
     lua.add_script(
         slot,

@@ -703,21 +703,31 @@ impl Converter {
                     self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
                 }
                 for (ab_ent, ab_slot) in kit_snap.ability_entity_to_slot {
+                    let Some(ab_slot) = AbilitySlot::new(ab_slot) else {
+                        continue;
+                    };
                     self.unit_ability_entity_map
-                        .insert((h_idx, ab_ent), (AbilitySlot(ab_slot), false));
+                        .insert((h_idx, ab_ent), (ab_slot, false));
                     self.ability_entity_map
-                        .insert((seat.slot, ab_ent), (AbilitySlot(ab_slot), false));
+                        .insert((seat.slot, ab_ent), (ab_slot, false));
                 }
                 for (slot_idx, ab) in kit_snap.abilities.iter().enumerate() {
+                    let Some(ab_slot) = u8::try_from(slot_idx).ok().and_then(AbilitySlot::new)
+                    else {
+                        continue;
+                    };
                     self.unit_ability_id_map
                         .entry((h_idx, ab.id))
-                        .or_insert((AbilitySlot(slot_idx as u8), false));
+                        .or_insert((ab_slot, false));
                 }
                 for (it_ent, it_slot, it_id) in kit_snap.item_entity_to_slot {
+                    let Some(it_slot) = ItemSlot::new(it_slot) else {
+                        continue;
+                    };
                     self.unit_item_entity_map
-                        .insert((h_idx, it_ent), (ItemSlot(it_slot), it_id));
+                        .insert((h_idx, it_ent), (it_slot, it_id));
                     self.item_entity_map
-                        .insert((seat.slot, it_ent), (ItemSlot(it_slot), it_id));
+                        .insert((seat.slot, it_ent), (it_slot, it_id));
                 }
                 // Preserve stash & backpack even while the hero is dead!
                 seats.seat_bottled_rune.insert(
@@ -1268,21 +1278,30 @@ impl Converter {
                 self.stats.orders.record_mapped("CHOOSE_UPGRADE_SYNTH");
             }
             for (ab_ent, ab_slot) in kit_snap.ability_entity_to_slot {
+                let Some(ab_slot) = AbilitySlot::new(ab_slot) else {
+                    continue;
+                };
                 self.unit_ability_entity_map
-                    .insert((idx, ab_ent), (AbilitySlot(ab_slot), false));
+                    .insert((idx, ab_ent), (ab_slot, false));
                 self.ability_entity_map
-                    .insert((slot, ab_ent), (AbilitySlot(ab_slot), false));
+                    .insert((slot, ab_ent), (ab_slot, false));
             }
             for (slot_idx, ab) in kit_snap.abilities.iter().enumerate() {
+                let Some(ab_slot) = u8::try_from(slot_idx).ok().and_then(AbilitySlot::new) else {
+                    continue;
+                };
                 self.unit_ability_id_map
                     .entry((idx, ab.id))
-                    .or_insert((AbilitySlot(slot_idx as u8), false));
+                    .or_insert((ab_slot, false));
             }
             for (it_ent, it_slot, it_id) in kit_snap.item_entity_to_slot {
+                let Some(it_slot) = ItemSlot::new(it_slot) else {
+                    continue;
+                };
                 self.unit_item_entity_map
-                    .insert((idx, it_ent), (ItemSlot(it_slot), it_id));
+                    .insert((idx, it_ent), (it_slot, it_id));
                 self.item_entity_map
-                    .insert((slot, it_ent), (ItemSlot(it_slot), it_id));
+                    .insert((slot, it_ent), (it_slot, it_id));
             }
             abilities = kit_snap.abilities;
             items = kit_snap.items;
@@ -1316,7 +1335,7 @@ impl Converter {
         {
             // Clone (Meepo / Tempest Double) or Illusion: read its snapshotted kit without
             // claiming skill-point learnability or mutating the primary hero's seat state.
-            let kit_slot = owner_opt.unwrap_or(SlotId(0));
+            let kit_slot = owner_opt.unwrap_or(SlotId::of::<0>());
             let kit_snap = read_hero_kit(
                 ent,
                 hid,
@@ -1341,17 +1360,26 @@ impl Converter {
             self.stats.abilities_mapped += kit_snap.abilities_mapped;
             self.stats.abilities_unmapped += kit_snap.abilities_unmapped;
             for (ab_ent, ab_slot) in kit_snap.ability_entity_to_slot {
+                let Some(ab_slot) = AbilitySlot::new(ab_slot) else {
+                    continue;
+                };
                 self.unit_ability_entity_map
-                    .insert((idx, ab_ent), (AbilitySlot(ab_slot), false));
+                    .insert((idx, ab_ent), (ab_slot, false));
             }
             for (slot_idx, ab) in kit_snap.abilities.iter().enumerate() {
+                let Some(ab_slot) = u8::try_from(slot_idx).ok().and_then(AbilitySlot::new) else {
+                    continue;
+                };
                 self.unit_ability_id_map
                     .entry((idx, ab.id))
-                    .or_insert((AbilitySlot(slot_idx as u8), false));
+                    .or_insert((ab_slot, false));
             }
             for (it_ent, it_slot, it_id) in kit_snap.item_entity_to_slot {
+                let Some(it_slot) = ItemSlot::new(it_slot) else {
+                    continue;
+                };
                 self.unit_item_entity_map
-                    .insert((idx, it_ent), (ItemSlot(it_slot), it_id));
+                    .insert((idx, it_ent), (it_slot, it_id));
             }
             abilities = kit_snap.abilities;
             items = kit_snap.items;
@@ -1400,18 +1428,27 @@ impl Converter {
             self.stats.abilities_mapped += ckit.abilities_mapped;
             self.stats.abilities_unmapped += ckit.abilities_unmapped;
             for (ab_ent, ab_slot) in ckit.ability_entity_to_slot {
+                let Some(ab_slot) = AbilitySlot::new(ab_slot) else {
+                    continue;
+                };
                 // Courier abilities in `dotaoss_core::COURIER_ABILITIES` all have `Aim::Own`.
                 self.unit_ability_entity_map
-                    .insert((idx, ab_ent), (AbilitySlot(ab_slot), true));
+                    .insert((idx, ab_ent), (ab_slot, true));
             }
             for (slot_idx, ab) in ckit.abilities.iter().enumerate() {
+                let Some(ab_slot) = u8::try_from(slot_idx).ok().and_then(AbilitySlot::new) else {
+                    continue;
+                };
                 self.unit_ability_id_map
                     .entry((idx, ab.id))
-                    .or_insert((AbilitySlot(slot_idx as u8), true));
+                    .or_insert((ab_slot, true));
             }
             for (it_ent, it_slot, it_id) in ckit.item_entity_to_slot {
+                let Some(it_slot) = ItemSlot::new(it_slot) else {
+                    continue;
+                };
                 self.unit_item_entity_map
-                    .insert((idx, it_ent), (ItemSlot(it_slot), it_id));
+                    .insert((idx, it_ent), (it_slot, it_id));
             }
             abilities = ckit.abilities;
             items = ckit.items;
@@ -1444,17 +1481,26 @@ impl Converter {
             self.stats.abilities_mapped += ukit.abilities_mapped;
             self.stats.abilities_unmapped += ukit.abilities_unmapped;
             for (ab_ent, ab_slot) in ukit.ability_entity_to_slot {
+                let Some(ab_slot) = AbilitySlot::new(ab_slot) else {
+                    continue;
+                };
                 self.unit_ability_entity_map
-                    .insert((idx, ab_ent), (AbilitySlot(ab_slot), false));
+                    .insert((idx, ab_ent), (ab_slot, false));
             }
             for (slot_idx, ab) in ukit.abilities.iter().enumerate() {
+                let Some(ab_slot) = u8::try_from(slot_idx).ok().and_then(AbilitySlot::new) else {
+                    continue;
+                };
                 self.unit_ability_id_map
                     .entry((idx, ab.id))
-                    .or_insert((AbilitySlot(slot_idx as u8), false));
+                    .or_insert((ab_slot, false));
             }
             for (it_ent, it_slot, it_id) in ukit.item_entity_to_slot {
+                let Some(it_slot) = ItemSlot::new(it_slot) else {
+                    continue;
+                };
                 self.unit_item_entity_map
-                    .insert((idx, it_ent), (ItemSlot(it_slot), it_id));
+                    .insert((idx, it_ent), (it_slot, it_id));
             }
             abilities = ukit.abilities;
             items = ukit.items;
@@ -1481,7 +1527,7 @@ impl Converter {
                     item_paths,
                     env.entities,
                     env.tables,
-                    SlotId(u8::MAX),
+                    SlotId::UNOWNED,
                     now_secs,
                     &pid_lookup,
                     &mut self.bottle_rune_since,
@@ -1802,7 +1848,8 @@ impl Converter {
                 if read_u32(ability, paths.level.as_ref()).unwrap_or(0) > 0
                     && let Some(key) = crate::kit::resolve_ability_key(ability, paths, env.tables)
                     && let Some(slot) = bear_talents.iter().position(|&talent| talent == key)
-                    && let Some(updated) = learned.with(TalentSlot(slot as u8))
+                    && let Some(slot) = u8::try_from(slot).ok().and_then(TalentSlot::new)
+                    && let Some(updated) = learned.with(slot)
                 {
                     learned = updated;
                 }
@@ -1974,9 +2021,9 @@ impl Converter {
                             && seat.player_id < 64
                             && raw & (1u64 << seat.player_id) != 0
                     })
-                    .fold(0u16, |mask, seat| mask | (1u16 << seat.slot.0))
+                    .fold(0u16, |mask, seat| mask | (1u16 << seat.slot.index()))
             })
-            .filter(|mask| *mask != owner_opt.map_or(0, |slot| 1u16 << slot.0));
+            .filter(|mask| *mask != owner_opt.map_or(0, |slot| 1u16 << slot.index()));
 
         // Only emit `hit_health` for hit-pip units (Observer/Sentry/Serpent wards, Couriers);
         // real-HP wards like Venomancer Plague Wards (450 HP) use normal HP.

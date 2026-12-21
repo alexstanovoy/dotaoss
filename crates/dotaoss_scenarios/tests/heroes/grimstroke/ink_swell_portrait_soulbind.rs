@@ -8,9 +8,9 @@ use super::{fx, grim_passive_vs};
 
 #[test]
 fn ink_swell_all_four_ranks_ms_tendrils_expiry_stun_and_talents() {
-    // Ranks 1..=4: MS +20% (L15L TalentSlot(2) +15% -> +35%), radius 375 (L25R TalentSlot(7) +150 -> 525),
+    // Ranks 1..=4: MS +20% (L15L TalentSlot::of::<2>() +15% -> +35%), radius 375 (L25R TalentSlot::of::<7>() +150 -> 525),
     // tick_rate 0.2s, damage_per_tick [6, 9, 12, 15], max_damage [120, 200, 280, 360],
-    // max_stun [1.6, 2.0, 2.4, 2.8]s, CD [27, 24, 21, 18]s (L10L TalentSlot(0) -4s -> 14s).
+    // max_stun [1.6, 2.0, 2.4, 2.8]s, CD [27, 24, 21, 18]s (L10L TalentSlot::of::<0>() -4s -> 14s).
     let (mut s, [grim, foe]) = grim_passive_vs(HeroId::LION, 200, 25, &[(Ab::INK_SWELL, 1)]);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
 
@@ -54,10 +54,10 @@ fn ink_swell_all_four_ranks_ms_tendrils_expiry_stun_and_talents() {
     // Level to R4 + L10L (-4s CD -> 14s), L15L (+15% MS -> +35% = 391.5), L20L (prereq), L25R (+150 radius -> 525).
     s.hero(grim)
         .learn(Ab::INK_SWELL, 3)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>())
         .refresh();
     // Place foe at 480u (outside bare 375+24=399, inside L25R 525+24=549!).
     s.hero(foe).at(arena_east(480)).hold();
@@ -475,7 +475,7 @@ fn soulbind_bkb_pierce_linkens_undispellable_lotus_and_dagon_duplication() {
 #[test]
 #[ignore = "pv3 RED: L15R +25% Soulbind Spell Damage only amplifies duplicated target in dotaoss (primary=291, secondary=364) vs BOTH on live 7029 (primary=364, secondary=364; unbound control=291)"]
 fn soulbind_l15_talent_amplifies_both_primary_and_duplicated_spell_damage() {
-    // Grimstroke starts with L15R (TalentSlot(3): +25% Soulbind Spell Damage).
+    // Grimstroke starts with L15R (TalentSlot::of::<3>(): +25% Soulbind Spell Damage).
     // Control 1 (same trigger, unbound): Dagon 1 on unbound foe_a deals 291 in both engines.
     // Control 2 (positive talent proof): after Soulbind, duplicated Dagon 1 on foe_b deals 364 (+25%) in both engines.
     // Bug: live Dota 7029 ALSO deals 364 (+25%) to primary foe_a, whereas dotaoss deals 291!
@@ -483,7 +483,7 @@ fn soulbind_l15_talent_amplifies_both_primary_and_duplicated_spell_damage() {
         Seat::rad(HeroId::GRIMSTROKE)
             .level(18)
             .learn(Ab::SOULBIND, 3)
-            .talent(TalentSlot(3))
+            .talent(TalentSlot::of::<3>())
             .item(ItemId::DAGON),
         Seat::dire(HeroId::LION)
             .east(350)

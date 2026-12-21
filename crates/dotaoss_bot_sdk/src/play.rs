@@ -9,7 +9,7 @@ use crate::{Bot, BotRng, BotSession, Commands, Turn};
 #[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
 pub use cli::{init_tracing, write_stdout_line};
 use dotaoss_client::{IssuedOrder, Seated, Transport};
-use dotaoss_proto::{AbortReason, ClientMsg, Order, ServerMsg, Target, Tick};
+use dotaoss_proto::{AbortReason, ClientMsg, Order, ServerMsg, Tick};
 pub use dotaoss_replay::writer::ReplayWriter;
 pub use output::{AtomicOutput, ReplayOutput};
 pub use seat::{Outcome, PauseResponse, PlayError, TurnStream, play_seat};
@@ -255,6 +255,9 @@ fn send_turn<T: Transport>(
         for (_, line) in commands.lines().filter(|(seat, _)| *seat == slot) {
             connection.transport.send(&ClientMsg::Say(line.clone()))?;
         }
+        for (_, action) in commands.actions().filter(|(seat, _)| *seat == slot) {
+            connection.transport.send(&ClientMsg::Match(*action))?;
+        }
         let orders = commands
             .iter()
             .filter(|(seat, _)| *seat == slot)
@@ -337,9 +340,9 @@ fn stand(
     counts: &mut seat::IssueCounts,
 ) -> io::Result<()> {
     let stop = Order::Move {
-        target: Target::None,
+        target: dotaoss_proto::NavTarget::None,
     };
-    let hero = session.own_hero().map(|_| IssuedOrder::hero(stop.clone()));
+    let hero = session.own_hero().map(|_| IssuedOrder::hero(stop));
     let courier = session
         .own_courier()
         .map(|unit| IssuedOrder::courier(unit.id, stop));
@@ -441,7 +444,7 @@ mod recording_tests {
         };
         let seated = Seated {
             player: PlayerId(1),
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: Some(hero_id),
@@ -454,18 +457,18 @@ mod recording_tests {
             |_sessions, commands| {
                 commands
                     .push(
-                        SlotId(0),
+                        SlotId::of::<0>(),
                         IssuedOrder::hero(Order::Use {
-                            slot: ItemSlot(0),
-                            target: Target::None,
+                            slot: ItemSlot::of::<0>(),
+                            target: dotaoss_proto::Target::None,
                         }),
                     )
                     .map_err(io::Error::other)?;
                 commands
                     .push(
-                        SlotId(0),
+                        SlotId::of::<0>(),
                         IssuedOrder::hero(Order::Move {
-                            target: Target::None,
+                            target: dotaoss_proto::NavTarget::None,
                         }),
                     )
                     .map_err(io::Error::other)?;
@@ -509,7 +512,7 @@ mod recording_tests {
 
         let make_view = |tick: u32| {
             let mut hero = unit_row(1, UnitKind::Hero, 600);
-            hero.owner = Some(SlotId(0));
+            hero.owner = Some(SlotId::of::<0>());
             let mut view = view_at(tick, vec![hero]);
             view.viewer = Some(Team::Radiant);
             view.players[0].unit = Some(view.units[0].id);
@@ -522,7 +525,7 @@ mod recording_tests {
                 info,
                 Seated {
                     player: PlayerId(1),
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     tick_rate: 30,
                     mode: TickMode::Lockstep,
                     hero: Some(hero_id),
@@ -563,18 +566,18 @@ mod recording_tests {
             |_sessions, commands| {
                 commands
                     .push(
-                        SlotId(0),
+                        SlotId::of::<0>(),
                         IssuedOrder::hero(Order::Use {
-                            slot: ItemSlot(0),
-                            target: Target::None,
+                            slot: ItemSlot::of::<0>(),
+                            target: dotaoss_proto::Target::None,
                         }),
                     )
                     .map_err(io::Error::other)?;
                 commands
                     .push(
-                        SlotId(0),
+                        SlotId::of::<0>(),
                         IssuedOrder::hero(Order::Move {
-                            target: Target::None,
+                            target: dotaoss_proto::NavTarget::None,
                         }),
                     )
                     .map_err(io::Error::other)?;

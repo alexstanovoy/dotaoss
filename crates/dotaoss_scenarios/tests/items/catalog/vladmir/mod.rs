@@ -58,7 +58,8 @@ fn vladmir_self_and_aura_armor_mana_regen_linger_and_no_double_stack() {
         .has_effect(Ef::VLADMIR_AURA)
         .assert_true();
 
-    s.hero(carrier).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(carrier)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(1.0.s());
     s.observe(ally_in)
         .has_effect(Ef::VLADMIR_AURA)
@@ -71,7 +72,8 @@ fn vladmir_self_and_aura_armor_mana_regen_linger_and_no_double_stack() {
 
     // Restore Vladmir and give ally_in a 2nd Vladmir: does NOT double-stack +1 aura armor!
     s.advance(5.0.s());
-    s.hero(carrier).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(carrier)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.5.s());
     s.hero(ally_in).item("item_vladmir");
     s.advance(200.ms());

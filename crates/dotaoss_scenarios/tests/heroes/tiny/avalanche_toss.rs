@@ -22,8 +22,8 @@ fn lina_at(x: i32) -> Seat {
 fn avalanche_rank_sweep_mana_cd_damage_talents_and_kaya() {
     // R1..R4: mana 105/120/135/150, CD 23/20/17/14s, raw dmg 90/180/270/360.
     // On L1 Lina (0.715 MR): 64.35 / 128.7 / 193.05 / 257.4.
-    // L15L (+90 dmg, TalentSlot(2)): 450 * 0.715 = 321.75.
-    // L25R (-8s CD, TalentSlot(7)): 6s CD.
+    // L15L (+90 dmg, TalentSlot::of::<2>()): 450 * 0.715 = 321.75.
+    // L25R (-8s CD, TalentSlot::of::<7>()): 6s CD.
     // Kaya (+6% spell amp): 450 * 1.06 * 0.715 = 341.05.
     let (mut s, [hero, lina]) = TestServer::arena([
         tiny().level(25),
@@ -71,8 +71,8 @@ fn avalanche_rank_sweep_mana_cd_damage_talents_and_kaya() {
 
     // L15L (+90 dmg) + L25R (-8s CD -> 6s).
     s.hero(hero)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(lina).refresh_hero(true, true);
     s.advance(100.ms());
@@ -148,7 +148,9 @@ fn avalanche_five_wave_timeline_boundary_and_l10r_range() {
     s.observe_damage_since(mk, outside).assert_eq(0);
 
     // Learn L10R (+150 cast range -> 750u) and cast at outside (720u) from ARENA_WEST.
-    s.hero(hero).talent(TalentSlot(1)).refresh_hero(true, true);
+    s.hero(hero)
+        .talent(TalentSlot::of::<1>())
+        .refresh_hero(true, true);
     let mk2 = s.checkpoint();
     s.hero(hero)
         .cast_on(Ab::TINY_AVALANCHE, arena_east(720))
@@ -479,8 +481,8 @@ fn toss_cannot_grab_debuff_immune_ally_or_enemy() {
 #[test]
 fn toss_ally_no_self_damage_and_talents_l20l_l25l() {
     // 1. Tossing an ally (even BKB ally) deals 0 damage to them and lands them at destination.
-    // 2. L20L (TalentSlot(4)) enables ground-target Toss.
-    // 3. L25L (TalentSlot(6)) grants 2 Toss charges (refilled via item_refresher).
+    // 2. L20L (TalentSlot::of::<4>()) enables ground-target Toss.
+    // 3. L25L (TalentSlot::of::<6>()) grants 2 Toss charges (refilled via item_refresher).
     let (mut s, [hero, ally, anchor]) = TestServer::arena([
         tiny()
             .level(25)
@@ -506,8 +508,8 @@ fn toss_ally_no_self_damage_and_talents_l20l_l25l() {
 
     // L20L ground-targeted Toss + L25L 2 charges (refill via item_refresher).
     s.hero(hero)
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(hero).use_item("item_refresher").until_cast();
     s.advance(100.ms());

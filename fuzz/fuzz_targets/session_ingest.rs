@@ -9,14 +9,15 @@ use core::hint::black_box;
 use dotaoss_client::shop::Buyer;
 use dotaoss_client::{AckPolicy, ClientSession, IssuedOrder, Seat, Seated, SessionOptions};
 use dotaoss_proto::{
-    ItemId, Order, PlayerId, ServerMsg, SlotId, Target, Tick, TickMode, Vec2, decode_payload,
+    ItemId, MapPos, NavTarget, Order, PlayerId, SeatOrder, ServerMsg, SlotId, Tick, TickMode, Vec2,
+    decode_payload,
 };
 use libfuzzer_sys::fuzz_target;
 
 fn probe(session: &mut ClientSession, salt: u8) {
-    black_box(session.seat_identity(SlotId(0)));
-    black_box(session.seat_identity(SlotId(1)));
-    black_box(session.seat_identity(SlotId(255)));
+    black_box(session.seat_identity(SlotId::of::<0>()));
+    black_box(session.seat_identity(SlotId::of::<1>()));
+    black_box(session.seat_identity(SlotId::UNOWNED));
 
     let items = [
         ItemId::BOOTS,
@@ -31,7 +32,11 @@ fn probe(session: &mut ClientSession, salt: u8) {
         }
     }
     if let Some(view) = session.current()
-        && let Some(buyer) = Buyer::for_view(view, SlotId(salt & 1), session.statics())
+        && let Some(buyer) = Buyer::for_view(
+            view,
+            SlotId::new(salt & 1).expect("slot"),
+            session.statics(),
+        )
     {
         for item in items {
             black_box(buyer.quote(item));
@@ -40,13 +45,15 @@ fn probe(session: &mut ClientSession, salt: u8) {
     if let Ok(mut seat) = session.seated() {
         let cmd = match salt & 3 {
             0 => IssuedOrder::hero(Order::Move {
-                target: Target::None,
+                target: NavTarget::None,
             }),
             1 => IssuedOrder::hero(Order::Buy {
                 item: ItemId::TANGO,
             }),
-            2 => IssuedOrder::hero(Order::Glyph),
-            _ => IssuedOrder::hero(Order::Scan { at: Vec2::ZERO }),
+            2 => IssuedOrder::seat(SeatOrder::Glyph),
+            _ => IssuedOrder::seat(SeatOrder::Scan {
+                at: MapPos::clamped(Vec2::ZERO),
+            }),
         };
         black_box(seat.check(&cmd).is_ok());
         let latest = seat.latest().index();
@@ -84,7 +91,7 @@ fuzz_target!(|data: &[u8]| {
         Seat::new(
             Seated {
                 player: PlayerId(1),
-                slot: SlotId((mode >> 4) & 0x0f),
+                slot: SlotId::new((mode >> 4) & 0x0f).unwrap_or(SlotId::UNOWNED),
                 tick_rate: 30,
                 mode: tick_mode,
                 hero: None,
@@ -99,8 +106,8 @@ fuzz_target!(|data: &[u8]| {
             continue;
         };
         let failed = seat.ingest(msg, &mut ()).is_err();
-        black_box(seat.seat_identity(SlotId(0)));
-        black_box(seat.seat_identity(SlotId(1)));
+        black_box(seat.seat_identity(SlotId::of::<0>()));
+        black_box(seat.seat_identity(SlotId::of::<1>()));
         if let Some(session) = seat.session_mut() {
             probe(session, mode.wrapping_add(index as u8));
         }

@@ -59,13 +59,6 @@ fn a_1v1_snapshot_fits_in_a_tcp_burst() {
 #[test]
 fn an_order_stays_small() {
     for order in all_orders() {
-        // Cheats may carry a whole modifier spec; ordinary orders may not
-        // grow into that room.
-        let budget = if matches!(order, Order::Cheat { .. }) {
-            80
-        } else {
-            32
-        };
         let msg = ClientMsg::Order {
             seq: 12345,
             unit: None,
@@ -74,18 +67,37 @@ fn an_order_stays_small() {
             queue: QueueMode::Append,
         };
         let len = encoded_len(&msg);
-        assert!(len <= budget, "order encoded to {len} bytes: {msg:?}");
+        assert!(len <= 32, "order encoded to {len} bytes: {msg:?}");
+    }
+    for order in all_seat_orders() {
+        let msg = ClientMsg::SeatOrder {
+            seq: 12345,
+            order,
+            seen: Some(Tick::new(u32::MAX)),
+        };
+        let len = encoded_len(&msg);
+        assert!(len <= 32, "seat order encoded to {len} bytes: {msg:?}");
+    }
+    for cheat in all_cheats() {
+        let msg = ClientMsg::Cheat {
+            seq: 12345,
+            unit: None,
+            cheat: Box::new(cheat),
+            seen: Some(Tick::new(u32::MAX)),
+        };
+        let len = encoded_len(&msg);
+        assert!(len <= 80, "cheat encoded to {len} bytes: {msg:?}");
     }
 }
 
-/// The widest a cheat order can be: every number at its wire maximum.
+/// The widest a cheat message can be: every number at its wire maximum.
 #[test]
 fn the_widest_cheat_order_fits_its_budget() {
     let widest = EntityId::new(u32::MAX, u32::MAX);
-    let msg = ClientMsg::Order {
+    let msg = ClientMsg::Cheat {
         seq: u32::MAX,
         unit: Some(widest),
-        order: Order::cheat(Cheat::ApplyModifier {
+        cheat: Box::new(Cheat::ApplyModifier {
             target: Target::Unit(widest),
             spec: BoundedModifierSpec::new(ModifierSpec {
                 magic_resist: ModifierSpec::MAX_RESIST,
@@ -105,24 +117,22 @@ fn the_widest_cheat_order_fits_its_budget() {
             ticks: ModifierTicks::of::<MAX_MODIFIER_TICKS>(),
         }),
         seen: Some(Tick::new(u32::MAX)),
-        queue: QueueMode::Append,
     };
     let len = encoded_len(&msg);
-    assert_eq!(len, 79, "the widest cheat order is pinned");
+    assert_eq!(len, 77, "the widest cheat message is pinned");
 }
 
 #[test]
 fn a_modifier_cheat_encodes_canonically() {
-    // Postcard: order tag 10, cheat tag 4, target tag 2, entity idx and
-    // generation varints, twelve zigzag varints, then the tick count.
-    let order = Order::cheat(modifier_cheat());
-    let bytes = encode_frame_to_vec(&order).expect("encode");
+    // Postcard: cheat tag 4, target tag 2, entity idx and generation varints,
+    // twelve zigzag varints, then the tick count.
+    let cheat = modifier_cheat();
+    let bytes = encode_frame_to_vec(&cheat).expect("encode");
     assert_eq!(
         bytes,
         vec![
-            38, 0, 0, 0,  // frame length
-            10, // Order::Cheat
-            4,  // Cheat::ApplyModifier
+            37, 0, 0, 0, // frame length
+            4, // Cheat::ApplyModifier
             2, 7, 1, // Target::Unit(entity(7))
             0xD0, 0x0F, // magic_resist 1_000 zigzag
             0xA0, 0x1F, // status_resist 2_000 zigzag
@@ -241,11 +251,20 @@ fn boxed_variants_preserve_exact_postcard_wire_bytes() {
         (39, 0xee31_6c9e_20f1_43eb)
     );
 
-    let cheat_order = Order::cheat(modifier_cheat());
-    let cheat_bytes = encode_frame_to_vec(&cheat_order).expect("encode cheat");
+    let cheat_msg = ClientMsg::Cheat {
+        seq: 1,
+        unit: None,
+        cheat: Box::new(modifier_cheat()),
+        seen: None,
+    };
+    let cheat_bytes = encode_frame_to_vec(&cheat_msg).expect("encode cheat");
     assert_eq!(
         (cheat_bytes.len(), fnv64(&cheat_bytes)),
-        (42, 0xd557_e495_3e4a_6341)
+        (45, 0x9526_707d_9dd4_6529)
+    );
+    assert_eq!(
+        decode_payload::<ClientMsg>(&cheat_bytes[4..]),
+        Ok(cheat_msg)
     );
 
     assert!(

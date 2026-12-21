@@ -3,7 +3,7 @@
 //! ```rust
 //! use dotaoss_bot_sdk::{Bot, BotError, Commands, Turn};
 //! use dotaoss_client::IssuedOrder;
-//! use dotaoss_proto::{Order, SlotId, Target};
+//! use dotaoss_proto::{AttackTarget, Order, SlotId};
 //!
 //! struct Advance([SlotId; 1]);
 //!
@@ -15,7 +15,7 @@
 //!     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
 //!         let session = turn.validate(self.seats(), out)?;
 //!         let target = dotaoss_core::fountain_pos(session.map(), session.enemy());
-//!         let order = Order::Attack { target: Target::Pos(target) };
+//!         let order = Order::Attack { target: AttackTarget::Pos(target) };
 //!         out.push(self.0[0], IssuedOrder::hero(order)).map_err(BotError::new)
 //!     }
 //! }
@@ -74,7 +74,7 @@ pub use unit_queries::*;
 
 use dotaoss_client::{IssuedOrder, Lobby};
 use dotaoss_proto::{
-    Line, SlotId, Tick,
+    Line, MatchAction, SlotId, Tick,
     limits::{MAX_ORDERS_PER_TICK, MAX_SEATS},
 };
 use rand_chacha::{
@@ -139,11 +139,12 @@ impl BotRng {
     }
 }
 
-/// Orders and tactical lines staged until every controller finishes its turn.
+/// Orders, match actions, and tactical lines staged until every controller finishes its turn.
 #[derive(Clone)]
 pub struct Commands {
     seats: Vec<SlotId>,
     orders: Vec<(SlotId, IssuedOrder)>,
+    actions: Vec<(SlotId, MatchAction)>,
     lines: Vec<(SlotId, Line)>,
 }
 
@@ -151,14 +152,19 @@ impl Commands {
     pub fn for_seats(seats: &[SlotId]) -> Result<Self, CommandError> {
         if seats.is_empty()
             || seats.len() > MAX_SEATS / 2
-            || seats.iter().any(|seat| usize::from(seat.0) >= MAX_SEATS)
-            || seats.windows(2).any(|pair| pair[0].0 >= pair[1].0)
+            || seats
+                .iter()
+                .any(|seat| usize::from(seat.index()) >= MAX_SEATS)
+            || seats
+                .windows(2)
+                .any(|pair| pair[0].index() >= pair[1].index())
         {
             return Err(CommandError::InvalidSeatSet);
         }
         Ok(Self {
             seats: seats.to_vec(),
             orders: Vec::new(),
+            actions: Vec::new(),
             lines: Vec::new(),
         })
     }
@@ -169,6 +175,10 @@ impl Commands {
 
     pub fn push(&mut self, seat: SlotId, order: IssuedOrder) -> Result<(), CommandError> {
         Self::stage(&self.seats, &mut self.orders, seat, order)
+    }
+
+    pub fn action(&mut self, seat: SlotId, action: MatchAction) -> Result<(), CommandError> {
+        Self::stage(&self.seats, &mut self.actions, seat, action)
     }
 
     pub fn say(&mut self, seat: SlotId, line: Line) -> Result<(), CommandError> {
@@ -195,12 +205,17 @@ impl Commands {
         self.orders.iter().map(|(slot, order)| (*slot, order))
     }
 
+    pub fn actions(&self) -> impl Iterator<Item = (SlotId, &MatchAction)> {
+        self.actions.iter().map(|(slot, action)| (*slot, action))
+    }
+
     pub fn lines(&self) -> impl Iterator<Item = (SlotId, &Line)> {
         self.lines.iter().map(|(slot, line)| (*slot, line))
     }
 
     pub fn clear(&mut self) {
         self.orders.clear();
+        self.actions.clear();
         self.lines.clear();
     }
 }

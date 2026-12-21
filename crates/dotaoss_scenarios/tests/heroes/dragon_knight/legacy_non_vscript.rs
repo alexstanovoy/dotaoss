@@ -31,12 +31,12 @@ fn dragon_knight_legacy_tower_corrosive_and_ability_draft() {
     // 2. Dragon Knight abilities (including Shard Fireball) work on a non-DK body in Ability Draft.
     let kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [Ab::BREATHE_FIRE, Ab::DRAGON_TAIL, Ab::WYRMS_WRATH],
             Ab::ELDER_DRAGON_FORM,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
             Ab::DISMEMBER,
         ),

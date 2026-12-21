@@ -15,7 +15,7 @@ use super::{am_vs_sven, fx};
 #[test]
 fn mana_break_ranks_1_to_4_burn_total_damage_and_l10l_talent() {
     // Mana Break: mana_per_hit = 25/30/35/40, mana_per_hit_pct = 1.8/2.7/3.6/4.5%,
-    // percent_damage_per_burn = 65% (+10% L10L TalentSlot(0) -> 75%).
+    // percent_damage_per_burn = 65% (+10% L10L TalentSlot::of::<0>() -> 75%).
     // Ranged target (L1 Lina: 28 INT -> 411 base mana + 425 Soul Booster = 836; 3.5 armor -> 0.82645
     // phys mult; 0 innate melee damage block).
     // L10 AM base attack dmg = 79..83 (avg 81) * 0.82645 = 65.3..68.6 (avg 66.9).
@@ -64,7 +64,7 @@ fn mana_break_ranks_1_to_4_burn_total_damage_and_l10l_talent() {
     }
 
     // Learn L10L (+10% damage per burn -> 75%): +6.4 extra dmg over R4 -> ~115 total.
-    s.hero(am).talent(TalentSlot(0));
+    s.hero(am).talent(TalentSlot::of::<0>());
     s.hero(foe).refresh_hero(false, true);
     s.advance(100.ms());
     let mk = s.checkpoint();
@@ -484,10 +484,10 @@ fn blink_ranks_1_to_4_range_clamp_min_range_cd_mana_talents_and_aether_lens() {
     s.hero(am)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(am)

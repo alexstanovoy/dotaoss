@@ -114,12 +114,12 @@ pub(crate) fn check_match(seated: &Seated, info: &MatchInfo) -> Result<(), Sessi
         .picks
         .iter()
         .find(|pick| pick.slot == seated.slot)
-        .ok_or(SessionError::NoPickForSeat(seated.slot.0))?;
+        .ok_or(SessionError::NoPickForSeat(seated.slot.index()))?;
     if let Some(expected) = seated.hero
         && pick.hero != expected
     {
         return Err(SessionError::WrongSeatHero {
-            slot: seated.slot.0,
+            slot: seated.slot.index(),
             actual: pick.hero,
             expected,
         });

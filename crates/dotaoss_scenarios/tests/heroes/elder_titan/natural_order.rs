@@ -148,7 +148,7 @@ fn elder_titan_natural_order_radius_boundary_l20l_gleipnir_and_linger() {
 
     // L20L (+150 -> 585 with Gleipnir): f_in (490u) affected; move f_out to 660u (outside 585).
     s.hero(f_out).at(arena_east(1360)); // 660u east
-    s.hero(et).talent(TalentSlot(4));
+    s.hero(et).talent(TalentSlot::of::<4>());
     s.wait_effect(f_in, Ef::NATURAL_ORDER_ARMOR);
     s.advance(1.3.s());
     s.observe(f_out)

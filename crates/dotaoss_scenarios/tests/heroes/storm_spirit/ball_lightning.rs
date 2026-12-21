@@ -44,7 +44,7 @@ fn ball_lightning_invuln_mid_zip_cast_l25l_remnant_bkb_and_root() {
     // 2. L25L (auto Static Remnant every 450u): zip 1000u past Sven at 450u -> spawns Remnant (~196)!
     s.hero(foe).at(arena_east(450)).hold();
     s.hero(storm)
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .at(ARENA_WEST)
         .hold()
         .refresh_hero(true, true);

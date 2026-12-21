@@ -2081,48 +2081,50 @@ impl World {
         }
     }
 
-    /// Carries out a seat order or learning while its hero lies dead.
+    /// Carries out a seat order, cheat, or learning while its hero lies dead.
     pub(crate) fn take_order_while_down(
         &mut self,
         slot: SlotId,
-        order: dotaoss_proto::Order,
+        order: crate::game::WorldOrder,
         events: &mut Vec<Event>,
     ) {
-        use dotaoss_proto::Order;
+        use crate::game::{ResolvedOrder, WorldOrder};
         let hero = self.seat(slot).and_then(|seat| seat.unit);
         match (order, hero) {
-            (Order::Learn { slot: a }, Some(h)) => {
-                self.learn(h, usize::from(a.0));
+            (WorldOrder::Unit(ResolvedOrder::Learn { slot: a }), Some(h)) => {
+                self.learn(h, usize::from(a.index()));
             }
-            (Order::LearnTalent { talent }, Some(h)) => {
+            (WorldOrder::Unit(ResolvedOrder::LearnTalent { talent }), Some(h)) => {
                 self.learn_talent(h, talent);
             }
-            (Order::LearnAttributeBonus, Some(h)) => {
+            (WorldOrder::Unit(ResolvedOrder::LearnAttributeBonus), Some(h)) => {
                 self.learn_attribute_bonus(h);
             }
-            (Order::Buy { item }, _) => {
+            (WorldOrder::Unit(ResolvedOrder::Buy { item }), _) => {
                 self.buy(slot, item, events);
             }
-            (Order::Swap { from, to }, Some(h)) => {
-                self.move_item(slot, h, usize::from(from.0), usize::from(to.0));
+            (WorldOrder::Unit(ResolvedOrder::Swap { from, to }), Some(h)) => {
+                self.move_item(slot, h, usize::from(from.index()), usize::from(to.index()));
             }
-            (Order::Sell { slot: at }, _) => self.sell_while_down(slot, usize::from(at.0)),
-            (Order::Disassemble { slot: at }, Some(h)) => {
-                self.disassemble_item(slot, h, usize::from(at.0));
+            (WorldOrder::Unit(ResolvedOrder::Sell { slot: at }), _) => {
+                self.sell_while_down(slot, usize::from(at.index()))
             }
-            (Order::SetCombineLock { slot: at, locked }, Some(h)) => {
-                self.set_combine_lock(slot, h, usize::from(at.0), locked);
+            (WorldOrder::Unit(ResolvedOrder::Disassemble { slot: at }), Some(h)) => {
+                self.disassemble_item(slot, h, usize::from(at.index()));
+            }
+            (WorldOrder::Unit(ResolvedOrder::SetCombineLock { slot: at, locked }), Some(h)) => {
+                self.set_combine_lock(slot, h, usize::from(at.index()), locked);
             }
             (
-                Order::CraftNeutral {
+                WorldOrder::Unit(ResolvedOrder::CraftNeutral {
                     artifact,
                     enchantment,
-                },
+                }),
                 _,
             ) => {
                 self.craft_neutral(slot, artifact.index(), enchantment.index());
             }
-            (Order::Cheat { cheat }, _) => self.cheat(slot, None, *cheat, events),
+            (WorldOrder::Cheat(cheat), _) => self.cheat(slot, None, *cheat, events),
             _ => {}
         }
     }
@@ -2543,7 +2545,8 @@ impl World {
                 owned.push(innate);
             }
             if !dotaoss_core::talent_slot_applies_to_abilities(hero, slot, &owned) {
-                let tier_u8 = (slot.0 / 2).min((dotaoss_core::AD_TALENT_GOLD.len() - 1) as u8);
+                let tier_u8 =
+                    (slot.index() / 2).min((dotaoss_core::AD_TALENT_GOLD.len() - 1) as u8);
                 let bonus_gold = dotaoss_core::AD_TALENT_GOLD[usize::from(tier_u8)];
                 let owner_slot = self.owner.get(entity).copied();
                 if let Some(seat_idx) = self
@@ -2552,7 +2555,7 @@ impl World {
                     .position(|s| s.unit == Some(entity) || Some(s.slot) == owner_slot)
                 {
                     let seat_slot = self.seats[seat_idx].slot;
-                    if self.drafted_kits.claim_talent_gold(seat_slot, slot.0) {
+                    if self.drafted_kits.claim_talent_gold(seat_slot, slot.index()) {
                         self.seats[seat_idx].adjust_gold(bonus_gold);
                     }
                 }
@@ -2586,7 +2589,7 @@ impl World {
         };
         let hero_level = self.level.get(entity).map_or(0, |level| level.0);
         book.has_tree()
-            && slot.0 < dotaoss_proto::TalentSlot::COUNT
+            && slot.index() < dotaoss_proto::TalentSlot::COUNT
             && !book.talents.has(slot)
             && hero_level >= dotaoss_core::talent_floor(slot, book.talents)
     }

@@ -185,7 +185,7 @@ pub fn item_in(unit: &UnitView, slot: ItemSlot) -> Option<&ItemView> {
     if slot == ItemSlot::TOWN_PORTAL {
         unit.town_portal.as_ref()
     } else {
-        unit.items.get(usize::from(slot.0))?.as_ref()
+        unit.items.get(usize::from(slot.index()))?.as_ref()
     }
 }
 
@@ -244,7 +244,7 @@ pub struct CastDef {
 pub fn cast_def(body: &UnitView, neutral: Option<ItemId>, order: &Order) -> Option<CastDef> {
     match *order {
         Order::Cast { slot, .. } => {
-            let id = body.abilities.get(usize::from(slot.0))?.id;
+            let id = body.abilities.get(usize::from(slot.index()))?.id;
             crate::ability_def(id).map(|def| CastDef {
                 ability: Some(id),
                 immediate: def.immediate(),
@@ -633,7 +633,7 @@ pub(super) fn item_in_usable_slot(
     slot: ItemSlot,
 ) -> Result<&'static ItemDef, RejectReason> {
     let def = item_def(item.id).ok_or(RejectReason::EmptySlot)?;
-    crate::can_use_item_slot(usize::from(slot.0), def)
+    crate::can_use_item_slot(usize::from(slot.index()), def)
         .then_some(def)
         .ok_or(RejectReason::WrongTargetKind)
 }

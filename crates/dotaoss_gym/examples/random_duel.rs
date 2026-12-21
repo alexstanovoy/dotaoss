@@ -18,7 +18,7 @@ use dotaoss_gym::{
     EpisodeConfig, GameId, Lockstep, MAX_SEATS, MatchSpec, SeatEpisode, SeatOrders, SplitMix64,
     WorkerConfig, Workers,
 };
-use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Team, Vec2};
 
 /// Any distinct constant: the seed domain of matches.
 const MATCH_DOMAIN: u64 = u64::from_le_bytes(*b"example!");
@@ -31,7 +31,7 @@ fn main() {
         decision_ticks: 3,
         spec: Box::new(move |game: GameId, _: &()| {
             let pick = |slot, team, hero| Pick {
-                slot: SlotId(slot),
+                slot: SlotId::new(slot).expect("slot"),
                 team,
                 hero,
             };
@@ -82,7 +82,9 @@ fn main() {
                         if knows_its_hero && bot.below(10).expect("a draw") == 0 {
                             let along = bot.below(1001).expect("a draw") as i32;
                             *order = Some(IssuedOrder::hero(Order::Attack {
-                                target: Target::Pos(between(radiant, dire, along)),
+                                target: dotaoss_proto::AttackTarget::Pos(between(
+                                    radiant, dire, along,
+                                )),
                             }));
                         }
                     }

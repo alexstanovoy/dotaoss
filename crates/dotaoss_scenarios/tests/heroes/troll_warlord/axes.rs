@@ -83,8 +83,8 @@ fn whirling_axes_ranged_rank_sweep_talents_scepter_gleipnir_linkens_and_bkb() {
 
     // L20L (+160 dmg -> 280 * 0.668 = 187), L10R (+2.5s slow -> 6.5s).
     s.hero(troll)
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<1>())
         .refresh_hero(true, true);
     let m = s.checkpoint();
     s.hero(troll)
@@ -151,7 +151,7 @@ fn whirling_axes_ranged_rank_sweep_talents_scepter_gleipnir_linkens_and_bkb() {
         .assert_false();
 
     // BKB without L25R: takes 60% MR magic damage (72) and slow is blocked (MS stays 290).
-    // With L25R (`TalentSlot(7)`): slow pierces BKB (MS drops to 174).
+    // With L25R (`TalentSlot::of::<7>()`): slow pierces BKB (MS drops to 174).
     s.dispel(foe, false, false);
     s.hero(troll).refresh_hero(true, true);
     s.hero(foe)
@@ -170,7 +170,9 @@ fn whirling_axes_ranged_rank_sweep_talents_scepter_gleipnir_linkens_and_bkb() {
         .assert_eq(72);
     s.observe(foe).move_speed.assert_eq(fx(290));
 
-    s.hero(troll).talent(TalentSlot(7)).refresh_hero(true, true);
+    s.hero(troll)
+        .talent(TalentSlot::of::<7>())
+        .refresh_hero(true, true);
     s.dispel(foe, false, false);
     s.hero(foe)
         .refresh_hero(true, true)
@@ -234,7 +236,7 @@ fn whirling_axes_ranged_kaya_spell_amp_is_dynamic_not_snapshotted() {
     ])
     .passive()
     .build();
-    s.hero(troll).talent(TalentSlot(4));
+    s.hero(troll).talent(TalentSlot::of::<4>());
     s.advance(200.ms());
 
     // Positive control: Kaya kept equipped -> +6% amplified damage (198) in both engines.
@@ -338,8 +340,8 @@ fn whirling_axes_melee_rank_sweep_scepter_refresher_gleipnir_bkb_and_death() {
 
     // L20L (+160 -> 370 * 0.668 = 247), L10R (+2.5s blind -> 7.5s), Gleipnir reaches 490u (foe2).
     s.hero(troll)
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<1>())
         .item("item_gungir")
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);

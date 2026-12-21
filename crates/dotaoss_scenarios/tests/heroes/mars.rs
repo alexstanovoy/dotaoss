@@ -244,8 +244,8 @@ fn spear_of_mars_ranks_impale_on_arena_wall_bkb_dispel_shard_double_trail_and_tp
     s.advance(8.6.s()); // wait out BKB
     s.hero(mars)
         .shard()
-        .talent(TalentSlot(2)) // L15L +100 Spear dmg
-        .talent(TalentSlot(4)) // L20L +0.5s stun
+        .talent(TalentSlot::of::<2>()) // L15L +100 Spear dmg
+        .talent(TalentSlot::of::<4>()) // L20L +0.5s stun
         .refresh_hero(true, true);
     s.hero(foe2).at(arena_east(330)).refresh_hero(true, true);
     s.hero(foe1).at(arena_east(180)).refresh_hero(true, true);
@@ -500,8 +500,8 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_bkb_dispel_and_talents() {
 
     // L15R (-1.5s CD -> 6.5s) + L25R (+65% crit -> 345%):
     s.hero(mars)
-        .talent(TalentSlot(3)) // L15R -1.5s CD
-        .talent(TalentSlot(7)) // L25R +65% crit
+        .talent(TalentSlot::of::<3>()) // L15R -1.5s CD
+        .talent(TalentSlot::of::<7>()) // L25R +65% crit
         .refresh_hero(true, true);
     s.hero(wr).at(arena_east(300)).refresh_hero(true, true);
     s.advance(100.ms());
@@ -640,7 +640,7 @@ fn bulwark_directional_reduction_l10r_break_active_toggle_and_no_front_redirect(
     ));
 
     // L10R (+10% front -> 80%): front hit drops from ~104 to ~69!
-    s.hero(mars).talent(TalentSlot(1));
+    s.hero(mars).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     let mf_t = s.checkpoint();
     s.hero(foe_front).attack(mars).until_hit_on(mars);
@@ -701,8 +701,8 @@ fn arena_of_blood_traps_exact_center_spears_wall_blocks_projectiles_blink_l20r_l
     .build();
     s.advance(100.ms());
     s.hero(mars)
-        .talent(TalentSlot(5)) // L20R +70 wall spear dmg (330*0.73 = 241)
-        .talent(TalentSlot(6)); // L25L +180 team HP regen
+        .talent(TalentSlot::of::<5>()) // L20R +70 wall spear dmg (330*0.73 = 241)
+        .talent(TalentSlot::of::<6>()); // L25L +180 team HP regen
     s.advance(100.ms());
 
     // Damage ally so L25L +180 HP/s regen is clearly measurable!

@@ -14,7 +14,7 @@ fn rubick_base_stats_l1_to_l30_l10l_hp_curiosity_scaling_and_l25r() {
     // L1:  STR 21 -> HP 620,  INT 24  -> Mana 363, AGI 23 -> armor 29/6, avg dmg = 53, Curiosity lvl 1.
     // L10: STR 39 -> HP 980 (+200 L10L -> 1180), INT 57 -> Mana 759, avg dmg = 95.
     // L25: STR 69 -> HP 1580 (+200 L10L -> 1780), INT 112 -> Mana 1419, avg dmg = 165;
-    //      L25R (TalentSlot(7), 1.5x Curiosity): 25 * 1.5 = 37 -> avg dmg = 177!
+    //      L25R (TalentSlot::of::<7>(), 1.5x Curiosity): 25 * 1.5 = 37 -> avg dmg = 177!
     // L30 (with L10L+L25R): STR 79 -> HP 1980, INT 131 -> Mana 1647, avg dmg = 204!
     let (mut s, [r, foe]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK).level(1),
@@ -44,7 +44,7 @@ fn rubick_base_stats_l1_to_l30_l10l_hp_curiosity_scaling_and_l25r() {
     s.observe(r).attack_damage.assert_eq(55);
 
     // L10 + L10L (+200 HP -> 1180); after 20s cast stacks expire, base L10 Curiosity -> avg dmg 95.
-    s.hero(r).level(10).talent(TalentSlot(0));
+    s.hero(r).level(10).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(r).max_hp.assert_eq(1180);
     s.observe(r).max_mana.assert_eq(759);
@@ -59,9 +59,9 @@ fn rubick_base_stats_l1_to_l30_l10l_hp_curiosity_scaling_and_l25r() {
     s.observe(r).attack_damage.assert_eq(165);
 
     s.hero(r)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7));
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>());
     s.advance(100.ms());
     s.observe(r).attack_damage.assert_eq(177);
 

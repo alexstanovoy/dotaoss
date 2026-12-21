@@ -119,7 +119,7 @@ fn replay_seat_names_are_bounded_in_utf8_bytes() {
         "🙂".repeat(MAX_SHOWN_NAME_BYTES / 4),
     ] {
         let record = ReplayRecord::SeatName {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             name,
             bot: false,
         };
@@ -130,7 +130,7 @@ fn replay_seat_names_are_bounded_in_utf8_bytes() {
         "🙂".repeat(MAX_SHOWN_NAME_BYTES / 4 + 1),
     ] {
         let record = ReplayRecord::SeatName {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             name,
             bot: true,
         };
@@ -200,14 +200,14 @@ fn match_departures_cannot_allocate_more_entries_than_seats() {
     let mut stats = match_stats();
     stats.leaves = vec![
         MatchLeave {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             tick: Tick::new(12),
         };
         MAX_SEATS
     ];
     assert_eq!(roundtrip(&stats), stats);
     stats.leaves.push(MatchLeave {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         tick: Tick::new(13),
     });
     let bytes = encode_frame_to_vec(&stats).expect("encode hostile result");
@@ -247,7 +247,7 @@ fn secret_shop_sequences_are_bounded_before_decoding() {
 #[test]
 fn death_gold_awards_are_bounded_before_decoding() {
     let award = GoldAward {
-        recipient: SlotId(0),
+        recipient: SlotId::of::<0>(),
         team: Team::Radiant,
         kind: GoldAwardKind::FlagbearerBonus,
         amount: 49,
@@ -288,7 +288,7 @@ fn assist_gold_appends_tag_two_without_changing_existing_award_tags() {
     );
     let kind: GoldAwardKind = postcard::from_bytes(&[2]).expect("append-only assist gold tag");
     let award = GoldAward {
-        recipient: SlotId(2),
+        recipient: SlotId::of::<2>(),
         team: Team::Radiant,
         kind,
         amount: 77,
@@ -307,7 +307,7 @@ fn death_gold_awards_hold_each_component_for_every_seat() {
             GoldAwardKind::FlagbearerBonus,
         ] {
             awards.push(GoldAward {
-                recipient: SlotId(seat as u8),
+                recipient: SlotId::new(seat as u8).expect("fixture seat"),
                 team: Team::Radiant,
                 kind,
                 amount: 66,
@@ -378,7 +378,12 @@ fn gross_bounty_is_appended_after_the_credited_hero() {
 
 #[test]
 fn gold_award_gross_is_appended_after_the_amount() {
-    let original = (SlotId(2), Team::Dire, GoldAwardKind::KillBounty, 0i32);
+    let original = (
+        SlotId::of::<2>(),
+        Team::Dire,
+        GoldAwardKind::KillBounty,
+        0i32,
+    );
     let mut payload = postcard::to_allocvec(&original).expect("the award before the gross");
     payload.extend(postcard::to_allocvec(&123i32).expect("the gross"));
     let (award, rest) =
@@ -512,10 +517,10 @@ fn action_phases_keep_their_wire_tags_and_counters_without_entity_handles() {
 
 #[test]
 fn scan_view_roundtrips_and_enforces_radar_bounds() {
-    let order = Order::Scan {
-        at: Vec2::from_ints(7000, 9000),
+    let order = SeatOrder::Scan {
+        at: MapPos::from_ints(7000, 9000).expect("scan pos"),
     };
-    assert_eq!(postcard::to_allocvec(&order).expect("encode order")[0], 19);
+    assert_eq!(postcard::to_allocvec(&order).expect("encode order")[0], 2);
     assert_eq!(roundtrip(&order), order);
     let radar = RadarView {
         at: Vec2::from_ints(7000, 9000),
@@ -540,7 +545,7 @@ fn neutral_offer_view_roundtrips_and_enforces_offer_bounds() {
         artifact: ArtifactIndex::of::<2>(),
         enchantment: EnchantmentIndex::of::<1>(),
     };
-    assert_eq!(postcard::to_allocvec(&order).expect("encode order")[0], 20);
+    assert_eq!(postcard::to_allocvec(&order).expect("encode order")[0], 16);
     assert_eq!(roundtrip(&order), order);
     let view = |artifacts: usize, enchantments: usize| NeutralOfferView {
         madstone: 10,
@@ -631,7 +636,7 @@ fn lobby_state_heroes_and_slot_name_are_bounded_on_decode() {
     );
     let oversized_name = ServerMsg::LobbyState {
         slots: vec![LobbySlot {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             name: "x".repeat(MAX_SHOWN_NAME_BYTES + 1),
             role: None,
@@ -657,8 +662,8 @@ fn captains_mode_state_roundtrips_and_enforces_decode_bounds() {
             team: Team::Dire,
         },
         first_pick: Team::Radiant,
-        radiant_captain: Some(SlotId(0)),
-        dire_captain: Some(SlotId(5)),
+        radiant_captain: Some(SlotId::of::<0>()),
+        dire_captain: Some(SlotId::of::<5>()),
         bans: (0..limits::MAX_CM_BANS as u16).map(HeroId).collect(),
         radiant_picks: (20..20 + limits::MAX_CM_TEAM_PICKS as u16)
             .map(HeroId)
@@ -739,7 +744,7 @@ fn vector_targets_append_wire_tags_and_visit_spots_and_unit() {
     ] {
         assert_eq!(postcard::to_allocvec(&target).unwrap()[0], tag);
         let mut order = Order::Cast {
-            slot: AbilitySlot(3),
+            slot: AbilitySlot::of::<3>(),
             target,
         };
         assert_eq!(roundtrip(&order), order);
@@ -769,7 +774,7 @@ fn vector_targets_append_wire_tags_and_visit_spots_and_unit() {
         assert_eq!(
             order,
             Order::Cast {
-                slot: AbilitySlot(3),
+                slot: AbilitySlot::of::<3>(),
                 target
             }
         );
@@ -798,6 +803,7 @@ fn pause_controls_roundtrip_and_ability_slot_cap_holds() {
         ClientMsg::Match(MatchAction::Pause),
         ClientMsg::Match(MatchAction::Unpause),
         ClientMsg::Match(MatchAction::Leave),
+        ClientMsg::Match(MatchAction::DebugPause),
     ] {
         assert_eq!(roundtrip(&msg), msg);
     }

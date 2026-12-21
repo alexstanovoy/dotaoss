@@ -12,8 +12,8 @@ use super::fx;
 
 #[test]
 fn meat_hook_ranks_pure_damage_mana_cd_talents_kaya_bkb_and_tp_cancel() {
-    // Meat Hook: Pure 150/220/290/360 (+150 L15L TalentSlot(2) -> 510), mana 120,
-    // CD 18/16/14/12s (-4s L20L TalentSlot(4) -> 8s), range 1300 (+100 Shard -> 1400),
+    // Meat Hook: Pure 150/220/290/360 (+150 L15L TalentSlot::of::<2>() -> 510), mana 120,
+    // CD 18/16/14/12s (-4s L20L TalentSlot::of::<4>() -> 8s), range 1300 (+100 Shard -> 1400),
     // pierces BKB (pulls + full Pure dmg), cancels enemy TP Scroll, scales with Kaya (+6% Pure!).
     // L20 Pudge + Energy Booster: INT 16+19*1.8 = 50.2 -> 50 -> max_mana = 75 + 50*12 + 250 = 925.
     let (mut s, [p, foe]) = TestServer::arena([
@@ -93,9 +93,9 @@ fn meat_hook_ranks_pure_damage_mana_cd_talents_kaya_bkb_and_tp_cancel() {
 
     // 3. L15L (+150 dmg -> 510), L20L (-4s CD -> 8s), and Kaya (+6% Pure -> 510*1.06 = 540.6)!
     s.hero(p)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
         .item("item_kaya")
         .refresh_hero(true, true);
     s.hero(foe)

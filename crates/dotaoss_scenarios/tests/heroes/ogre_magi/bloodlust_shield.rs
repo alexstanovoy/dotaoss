@@ -68,7 +68,9 @@ fn bloodlust_ranks_1_to_4_ms_as_cadence_l15l_bkb_dispel_and_invuln() {
     }
 
     // L15L (+20 ally / +35 self AS) + BKB ally still receives Bloodlust!
-    s.hero(ogre).talent(TalentSlot(2)).refresh_hero(true, true);
+    s.hero(ogre)
+        .talent(TalentSlot::of::<2>())
+        .refresh_hero(true, true);
     s.hero(ally).use_item("item_black_king_bar").until_cast();
     s.observe(ally).debuff_immune.assert_true();
     s.hero(ogre)

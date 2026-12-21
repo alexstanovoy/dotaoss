@@ -173,7 +173,8 @@ fn caduceus_independent_enemy_ally_passive_cds_dispel_shared_cd_and_linkens() {
         ));
 
     // 4. Backpack 0.5x CD tick rate on Caduceus (~18.8s -> 4.0s in backpack -> ~16.8s left).
-    s.hero(ogre).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(ogre)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(4.s());
     s.observe(ogre)
         .item("item_caduceus")
@@ -182,7 +183,8 @@ fn caduceus_independent_enemy_ally_passive_cds_dispel_shared_cd_and_linkens() {
             "Caduceus backpack 0.5x CD tick rate (~16.8s)",
             16.3.s()..=17.3.s(),
         ));
-    s.hero(ogre).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(ogre)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.2.s());
 
     // 5. Linken's Sphere blocks Caduceus active push & damage on enemy!

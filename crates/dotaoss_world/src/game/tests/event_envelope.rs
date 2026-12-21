@@ -110,7 +110,7 @@ fn event_batch_clamping_keeps_higher_priority_facts_in_chronological_order() {
         bounty_gross: None,
     };
     let bought = EventKind::ItemBought {
-        slot: dotaoss_proto::SlotId(0),
+        slot: dotaoss_proto::SlotId::of::<0>(),
         item: ItemId::BLINK_DAGGER,
     };
     let building = EventKind::StructureDestroyed {

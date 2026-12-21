@@ -7,7 +7,7 @@ use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena
 fn necrophos_reapers_scythe_rank_sweep_l25r_kaya_linkens_lotus_sr_and_permanent_hp_mana_regen() {
     // Reaper's Scythe (R): mana 250/375/500, CD 95s, range 600, cast point 0.45s,
     // stun 1.5s (ignores Status Resistance!), undispellable, Linken's block, Lotus reflect,
-    // Magical dmg per missing HP: 0.7/0.8/0.9 (+0.3 L25R `TalentSlot(7)` = 1.2).
+    // Magical dmg per missing HP: 0.7/0.8/0.9 (+0.3 L25R `TalentSlot::of::<7>()` = 1.2).
     // On kill under Scythe: +1/2/3 permanent HP/s AND +1/2/3 permanent Mana/s (`unwired.txt` `mana_per_kill`)!
     // Ally finishing a Scythed target also credits Necrophos & grants permanent HP + Mana regen!
     let (mut s, [necro, foe, ally]) = TestServer::arena([
@@ -107,13 +107,15 @@ fn necrophos_reapers_scythe_rank_sweep_l25r_kaya_linkens_lotus_sr_and_permanent_
         .assert_gt(200);
     s.advance(5.0.s());
 
-    // 4. L25R (`TalentSlot(7)` +0.3 -> 1.2) + Kaya (+6%) executes Sven & grants permanent +3 HP/s & +3 Mana/s
+    // 4. L25R (`TalentSlot::of::<7>()` +0.3 -> 1.2) + Kaya (+6%) executes Sven & grants permanent +3 HP/s & +3 Mana/s
     //    (audits `unwired.txt` #3 `NECROLYTE_REAPERS_SCYTHE_V: mana_per_kill`)!
     // First measure baseline L25 Necro HP & Mana regen over 4.0s BEFORE any Scythe kills:
     // L25 Necro: STR 73.2 (base HP regen = 0.25 + 7.32 = 7.57/s -> ~30.3 HP in 4s),
     //            INT 87.8 (base Mana regen = 4.39/s + Kaya +50% mana regen? Equip Kaya ONLY for kill, or measure with Kaya!).
     // Keep equipment constant (NO Kaya during regen baseline & post-kill check; just use L25R 1.2 * 1000 * 0.73 = 876 > 750 HP!).
-    s.hero(necro).talent(TalentSlot(7)).refresh_hero(true, true);
+    s.hero(necro)
+        .talent(TalentSlot::of::<7>())
+        .refresh_hero(true, true);
     s.set_hp(necro, 400);
     s.set_mana(necro, 200);
     s.advance(4.0.s());

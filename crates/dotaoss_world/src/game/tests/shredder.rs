@@ -2,7 +2,7 @@
 //! Behavioral hero tests live in `crates/dotaoss_scenarios/tests/heroes_o_s/shredder.rs`.
 
 use dotaoss_core::rules;
-use dotaoss_proto::{AbilitySlot, HeroId, Target, Vec2};
+use dotaoss_proto::{HeroId, Target, Vec2};
 
 use super::support::HeroTestFixture;
 use crate::game::Tree;
@@ -139,7 +139,7 @@ fn timber_chain_felling_its_tree_lays_sight_and_ground_as_from_scratch() {
     f.world.lay_forest();
     assert!(
         f.world
-            .begin_ability(f.hero, AbilitySlot(1), Target::Pos(tree_pos))
+            .begin_ability(f.hero, crate::game::BookSlot::new(1), Target::Pos(tree_pos))
     );
     f.step(25);
     assert_eq!(

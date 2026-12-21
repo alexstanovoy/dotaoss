@@ -5,11 +5,11 @@ use dotaoss_core::{
     hero_bounty, hero_kill_xp, is_linked_sub_ability, lane_polyline, lane_route, level_floor,
     map_of, move_towards, place_shop_purchase, point_ahead, point_along,
     point_box_distance_squared, respawn_wait, rules, rune_spot, runes_due, switch_refusal,
-    talent_floor, tree_cells, whole_points,
+    tree_cells, whole_points,
 };
 use dotaoss_proto::{
     AbilityId, Angle, Attribute, Cheat, DamageKind, Fixed, ItemId, MAX_MODIFIER_TICKS, MapId,
-    RejectReason, SlotId, TalentSlot, Talents, Target, Team, Vec2,
+    RejectReason, SlotId, TalentSlot, Target, Team, Vec2,
 };
 
 #[test]
@@ -129,10 +129,7 @@ fn learning_floors_saturate_and_invalid_talent_slots_are_unreachable() {
         assert_eq!(attribute_bonus_floor(level), u8::MAX);
     }
     for slot in TalentSlot::COUNT..=u8::MAX {
-        assert_eq!(
-            talent_floor(TalentSlot(slot), Talents { bits: u8::MAX }),
-            u8::MAX
-        );
+        assert_eq!(TalentSlot::new(slot), None);
     }
 }
 
@@ -371,7 +368,7 @@ fn ward_switch_rejects_every_slot_outside_the_bag() {
 
 #[test]
 fn a_purchase_plan_reserves_charges_across_all_parts() {
-    let buyer = SlotId(0);
+    let buyer = SlotId::of::<0>();
     let tango = ItemId::TANGO;
     let held = (
         Counts {
@@ -452,7 +449,7 @@ fn purchase_context(
 /// other hero's was consumed at once.
 #[test]
 fn a_shard_takes_a_bag_slot_only_for_a_hero_whose_shard_offers_numbered_options() {
-    let buyer = SlotId(0);
+    let buyer = SlotId::of::<0>();
     let shard = [dotaoss_core::SHARD_ITEM];
     let free_slots = [None, None];
     for at_home_shop in [true, false] {

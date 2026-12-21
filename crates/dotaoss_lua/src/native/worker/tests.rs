@@ -30,7 +30,7 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
     let mut config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
@@ -48,7 +48,8 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
                     && reply.as_ref().is_ok_and(|turn| {
                         turn.bots.iter().any(|bot| {
                             bot.orders.iter().any(|order| {
-                                order.unit.is_some() && matches!(order.order, Order::Cast { .. })
+                                order.unit_selector().is_some()
+                                    && matches!(order.unit_order(), Some(Order::Cast { .. }))
                             })
                         })
                     })
@@ -86,12 +87,9 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
         "recovery must not erase an earlier missed deadline"
     );
     assert!(retried.failures.is_empty(), "{:?}", retried.failures);
-    assert!(
-        retried.bots[0]
-            .orders
-            .iter()
-            .any(|order| order.unit.is_some() && matches!(order.order, Order::Cast { .. }))
-    );
+    assert!(retried.bots[0].orders.iter().any(|order| {
+        order.unit_selector().is_some() && matches!(order.unit_order(), Some(Order::Cast { .. }))
+    }));
     let worker = native.worker.take().expect("worker");
     drop(native);
     worker.join().expect("exit");
@@ -135,7 +133,7 @@ fn lifecycle_startup_deadline_returns_before_setup_is_released() {
         let mut config = NativeConfig::new(
             Team::Radiant,
             vec![BotSeat {
-                slot: dotaoss_proto::SlotId(0),
+                slot: dotaoss_proto::SlotId::of::<0>(),
                 hero: dotaoss_proto::HeroId::SHADOW_FIEND,
             }],
             support::DEFAULT_KEYS,
@@ -166,7 +164,7 @@ fn native_limits_cannot_disable_fuel_enforcement() {
     let mut config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: dotaoss_proto::SlotId(0),
+            slot: dotaoss_proto::SlotId::of::<0>(),
             hero: dotaoss_proto::HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
@@ -226,9 +224,12 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
         "a timely tick resets the deadline streak"
     );
     assert_eq!(
-        fresh.bots[0].orders[0].order,
+        fresh.bots[0].orders[0]
+            .unit_order()
+            .cloned()
+            .expect("unit order"),
         dotaoss_proto::Order::Move {
-            target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(
+            target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(
                 tick.index() as i32,
                 0,
             ))
@@ -241,10 +242,11 @@ fn marker_turn(tick: u32) -> TeamTurn {
         statistics: None,
         bots: vec![crate::BotTurn {
             chat: Vec::new(),
-            slot: dotaoss_proto::SlotId(0),
+            actions: Vec::new(),
+            slot: dotaoss_proto::SlotId::of::<0>(),
             orders: vec![dotaoss_client::IssuedOrder::hero(
                 dotaoss_proto::Order::Move {
-                    target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(
+                    target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(
                         tick as i32,
                         0,
                     )),
@@ -294,7 +296,7 @@ fn consecutive_late_ticks_retire_a_still_busy_worker_without_queueing_more_work(
 
 #[test]
 fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
-    use dotaoss_proto::{HeroId, Order, SlotId, Target};
+    use dotaoss_proto::{HeroId, Order, SlotId};
     let (mut local, mut sessions, _) = support::stationary_creep_encounter(HeroId::SHADOW_FIEND);
     let source = sessions[0].own_hero().expect("hero").id;
     let (requests, input) = mpsc::sync_channel(1);
@@ -307,7 +309,7 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
     let config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
@@ -323,9 +325,9 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
                     && reply.as_ref().is_ok_and(|turn| {
                         turn.bots.iter().any(|bot| {
                             bot.orders.iter().any(|order| {
-                                order.order
-                                    == (Order::Move {
-                                        target: Target::None,
+                                order.unit_order()
+                                    == Some(&Order::Move {
+                                        target: dotaoss_proto::NavTarget::None,
                                     })
                             })
                         })
@@ -384,9 +386,9 @@ fn a_discarded_completion_turn_requeues_stop_until_a_turn_is_accepted() {
         let stop_count = orders
             .iter()
             .filter(|order| {
-                order.order
-                    == (Order::Move {
-                        target: Target::None,
+                order.unit_order()
+                    == Some(&Order::Move {
+                        target: dotaoss_proto::NavTarget::None,
                     })
             })
             .count();
@@ -442,7 +444,7 @@ fn callback_failures_with_committed_orders_are_not_reported_as_discarded_turns()
     let mut lua = LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: dotaoss_proto::HeroId::SHADOW_FIEND,
         }],
         SCRIPT_LIMITS,
@@ -450,7 +452,7 @@ fn callback_failures_with_committed_orders_are_not_reported_as_discarded_turns()
         true,
     )
     .unwrap();
-    lua.add_script(SlotId(0),crate::ScriptKind::Takeover,"callback_failure",b"function Think() GetBot():Action_MoveToLocation(Vector(1,2,0)); error('after committed move') end").unwrap();
+    lua.add_script(SlotId::of::<0>(),crate::ScriptKind::Takeover,"callback_failure",b"function Think() GetBot():Action_MoveToLocation(Vector(1,2,0)); error('after committed move') end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
     assert_eq!(turn.failures.len(), 1);
     assert_eq!(turn.bots[0].orders.len(), 1);
@@ -486,7 +488,7 @@ fn the_match_result_and_the_summary_count_one_ledger_and_keep_discarded_turns_ap
     let mut native = native_team(requests, replies, thread::spawn(|| {}), HANG_GUARD);
     native.statistics = Some(Default::default());
     let failure = || crate::ScriptFailure {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         script: "test".to_owned(),
         phase: "Think",
         error: luagee::Error::Limit(luagee::Limit::FuelPerCall),

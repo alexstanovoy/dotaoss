@@ -1,7 +1,7 @@
 //! Buyback queries and the buyback action, from what the bot's own side is told.
 
 use dotaoss_client::IssuedOrder;
-use dotaoss_proto::{BuybackView, EntityId, Order};
+use dotaoss_proto::{BuybackView, EntityId, SeatOrder};
 
 use super::{
     CALL_FUEL,
@@ -107,9 +107,9 @@ fn buy_back(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     let asked = state
         .orders
         .iter()
-        .any(|issued| issued.order == Order::Buyback);
+        .any(|issued| issued.as_seat() == Some(&SeatOrder::Buyback));
     if told(&state, vm, unit)?.is_some_and(|told| told.may) && !asked {
-        state.order(vm, IssuedOrder::hero(Order::Buyback))?;
+        state.order(vm, IssuedOrder::seat(SeatOrder::Buyback))?;
     }
     Ok(0)
 }

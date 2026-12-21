@@ -39,7 +39,7 @@ fn play(busy: bool) -> Seen {
         told: Vec::new(),
         raw: Vec::new(),
     };
-    let near = AbilitySlot(0);
+    let near = AbilitySlot::of::<0>();
     let first_wave = local.world().schedule().first_wave();
     while local.tick() < TICKS {
         let mut told = Fnv::new();
@@ -75,12 +75,14 @@ fn play(busy: bool) -> Seen {
             }
             _ => None,
         };
-        let dire = order.map(|order| OutgoingOrder {
-            seq: tick,
-            unit: None,
-            order,
-            seen: dotaoss_proto::Tick::new(tick),
-            queue: dotaoss_proto::QueueMode::Now,
+        let dire = order.map(|order| {
+            OutgoingOrder::unit(
+                tick,
+                None,
+                order,
+                dotaoss_proto::Tick::new(tick),
+                dotaoss_proto::QueueMode::Now,
+            )
         });
         streams = local.step(&[&[], dire.as_slice()]).expect("a step");
     }

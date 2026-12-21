@@ -75,12 +75,12 @@ fn statics(free_purchases: bool) -> Arc<MatchStatic> {
         mode: TickMode::Lockstep,
         picks: vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::PUDGE,
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: HeroId::SHADOW_FIEND,
             },
@@ -233,36 +233,36 @@ fn sample_view(tick: u32, viewer: Option<Team>) -> WorldView {
         1,
         UnitKind::Hero,
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         Some(HeroId::PUDGE),
     );
-    radiant_hero.items[0] = Some(stack(ItemId::BOOTS, SlotId(0), false));
-    radiant_hero.items[1] = Some(stack(ItemId::GLOVES, SlotId(0), false));
-    radiant_hero.items[2] = Some(stack(ItemId::CIRCLET, SlotId(0), true));
-    radiant_hero.town_portal = Some(stack(ItemId::TOWN_PORTAL_SCROLL, SlotId(0), false));
+    radiant_hero.items[0] = Some(stack(ItemId::BOOTS, SlotId::of::<0>(), false));
+    radiant_hero.items[1] = Some(stack(ItemId::GLOVES, SlotId::of::<0>(), false));
+    radiant_hero.items[2] = Some(stack(ItemId::CIRCLET, SlotId::of::<0>(), true));
+    radiant_hero.town_portal = Some(stack(ItemId::TOWN_PORTAL_SCROLL, SlotId::of::<0>(), false));
 
-    let mut radiant_courier = unit(2, UnitKind::Courier, Team::Radiant, SlotId(0), None);
+    let mut radiant_courier = unit(2, UnitKind::Courier, Team::Radiant, SlotId::of::<0>(), None);
     radiant_courier.pos = Vec2::from_ints(4000, 4000);
-    radiant_courier.items[0] = Some(stack(ItemId::GAUNTLETS, SlotId(0), false));
+    radiant_courier.items[0] = Some(stack(ItemId::GAUNTLETS, SlotId::of::<0>(), false));
 
     let mut dire_hero = unit(
         3,
         UnitKind::Hero,
         Team::Dire,
-        SlotId(1),
+        SlotId::of::<1>(),
         Some(HeroId::SHADOW_FIEND),
     );
     dire_hero.pos = Vec2::from_ints(15_500, 15_500);
-    dire_hero.items[0] = Some(stack(ItemId::BLINK_DAGGER, SlotId(1), false));
+    dire_hero.items[0] = Some(stack(ItemId::BLINK_DAGGER, SlotId::of::<1>(), false));
 
     let radiant = player_row(
-        SlotId(0),
+        SlotId::of::<0>(),
         Team::Radiant,
         HeroId::PUDGE,
         radiant_hero.id,
         2500,
         vec![
-            Some(stack(ItemId::BLADES_OF_ATTACK, SlotId(0), false)),
+            Some(stack(ItemId::BLADES_OF_ATTACK, SlotId::of::<0>(), false)),
             None,
             None,
             None,
@@ -275,7 +275,7 @@ fn sample_view(tick: u32, viewer: Option<Team>) -> WorldView {
         },
     );
     let mut dire = player_row(
-        SlotId(1),
+        SlotId::of::<1>(),
         Team::Dire,
         HeroId::SHADOW_FIEND,
         dire_hero.id,
@@ -381,7 +381,7 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
     let paid_statics = statics(false);
     let mut session = ClientSession::seat(
         Arc::clone(&paid_statics),
-        SlotId(0),
+        SlotId::of::<0>(),
         Some(HeroId::PUDGE),
         SessionOptions::default(),
     )
@@ -418,7 +418,7 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
 
     let expected_current = reference_catalog(
         session.current().expect("current view"),
-        SlotId(0),
+        SlotId::of::<0>(),
         &paid_statics,
     );
     assert!(
@@ -495,19 +495,19 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
     assert!(!blink.expect("Blink Dagger not owned").owned);
 
     // Verify Buyer::for_view on an earlier snapshot (tick 1 had 2500g vs tick 2's 600g)
-    // AND on an inspected spectator seat (SlotId(1), Dire), both with ZERO allocations.
+    // AND on an inspected spectator seat (SlotId::of::<1>(), Dire), both with ZERO allocations.
     let spectator_view = sample_view(5, None);
     let expected_earlier = reference_catalog(
         session.previous().expect("earlier view"),
-        SlotId(0),
+        SlotId::of::<0>(),
         &paid_statics,
     );
-    let expected_dire = reference_catalog(&spectator_view, SlotId(1), &paid_statics);
+    let expected_dire = reference_catalog(&spectator_view, SlotId::of::<1>(), &paid_statics);
 
     ALLOC.allocs.store(0, Ordering::SeqCst);
     let earlier_buyer = Buyer::for_view(
         session.previous().expect("earlier view"),
-        SlotId(0),
+        SlotId::of::<0>(),
         &paid_statics,
     )
     .expect("earlier buyer");
@@ -519,8 +519,8 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
             earlier_ok = false;
         }
     }
-    let dire_buyer =
-        Buyer::for_view(&spectator_view, SlotId(1), &paid_statics).expect("spectator dire buyer");
+    let dire_buyer = Buyer::for_view(&spectator_view, SlotId::of::<1>(), &paid_statics)
+        .expect("spectator dire buyer");
     let mut dire_ok = true;
     for row in &expected_dire {
         if let Some(q) = dire_buyer.quote(row.item) {
@@ -549,7 +549,7 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
     // Verify free_purchases sets gold = 0 while preserving recipe_gold.
     let free_statics = statics(true);
     let free_buyer =
-        Buyer::for_view(&spectator_view, SlotId(1), &free_statics).expect("free buyer");
+        Buyer::for_view(&spectator_view, SlotId::of::<1>(), &free_statics).expect("free buyer");
     let blink_free = free_buyer
         .quote(ItemId::BLINK_DAGGER)
         .expect("Blink Dagger");

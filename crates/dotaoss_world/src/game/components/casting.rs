@@ -1,12 +1,13 @@
-use dotaoss_proto::{AbilitySlot, ItemSlot, Target};
+use dotaoss_proto::{ItemSlot, Target};
 
 use crate::engine::{Fnv, Specimen, StateHash};
+use crate::game::BookSlot;
 
 /// A cast ordered and not yet begun.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum PendingCast {
     /// One of the entity's abilities.
-    Ability { slot: AbilitySlot, target: Target },
+    Ability { slot: BookSlot, target: Target },
     /// One of the entity's items.
     Item { slot: ItemSlot, target: Target },
 }

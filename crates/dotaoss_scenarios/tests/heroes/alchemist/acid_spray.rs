@@ -186,7 +186,7 @@ fn acid_spray_aoe_boundary_bare_and_with_gleipnir() {
 
 #[test]
 fn acid_spray_l15r_armor_talent() {
-    // R4 Acid Spray (-6 armor) + L15R TalentSlot(3) (+1 -> -7 armor on L1 Sven: 3 - 7 = -4).
+    // R4 Acid Spray (-6 armor) + L15R TalentSlot::of::<3>() (+1 -> -7 armor on L1 Sven: 3 - 7 = -4).
     let (mut s, [alch, foe]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
             .level(15)
@@ -199,7 +199,9 @@ fn acid_spray_l15r_armor_talent() {
     .passive()
     .build();
     s.advance(100.ms());
-    s.hero(alch).talent(TalentSlot(0)).talent(TalentSlot(3));
+    s.hero(alch)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>());
     s.advance(100.ms());
 
     s.hero(alch)

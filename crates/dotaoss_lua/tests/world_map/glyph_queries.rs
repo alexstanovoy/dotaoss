@@ -1,7 +1,7 @@
 use crate::support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{GcStress, LuaTeam, ScriptKind};
-use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Team, Vec2};
 
 fn lua(side: Team, slot: SlotId, source: &[u8]) -> LuaTeam {
     let mut lua = crate::support::default_team(side, slot, HeroId::SHADOW_FIEND);
@@ -22,7 +22,7 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
             0,
             &[Cheat::Refresh, Cheat::AllVision { on: true }],
         );
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut active=lua(side,slot,br#"
             local phase=0
             function Think()
@@ -45,7 +45,10 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
         "#);
         let first = active.think(&sessions[index]).expect("ready think");
         support::assert_ran_clean(&first);
-        assert_eq!(first.bots[0].orders, vec![IssuedOrder::hero(Order::Glyph)]);
+        assert_eq!(
+            first.bots[0].orders,
+            vec![IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph)]
+        );
         let outgoing = crate::support::issue(&mut sessions[index], first.bots[0].orders[0].clone());
         let mut commands = [Vec::new(), Vec::new()];
         commands[index].push(outgoing);
@@ -77,7 +80,10 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
         assert_eq!(
             second.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(Vec2::from_ints(9216 + ticks.count() as i32, 9416))
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(
+                    9216 + ticks.count() as i32,
+                    9416
+                ))
             })]
         );
         let foreign = sessions[1 - index]
@@ -88,7 +94,7 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
             .find(|glyph| glyph.team == side)
             .expect("foreign glyph");
         assert!(!foreign.active_for.is_zero() && foreign.ready_after.is_none());
-        let mut other=lua(side.enemy(),SlotId((1-index) as u8),br#"function Think() assert(GetGlyphCooldown()==0) GetBot():Action_MoveToLocation(Vector(0,200,0)) end"#);
+        let mut other=lua(side.enemy(),SlotId::new((1-index) as u8).expect("slot"),br#"function Think() assert(GetGlyphCooldown()==0) GetBot():Action_MoveToLocation(Vector(0,200,0)) end"#);
         let observed = other
             .think(&sessions[1 - index])
             .expect("own other cooldown");
@@ -96,7 +102,7 @@ fn glyph_queries_and_action_follow_the_real_cooldown_without_observing_the_other
         assert_eq!(
             observed.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(Vec2::from_ints(9216, 9416))
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9216, 9416))
             })]
         );
     }

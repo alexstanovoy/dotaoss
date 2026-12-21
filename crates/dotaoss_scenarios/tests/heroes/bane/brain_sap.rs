@@ -51,15 +51,15 @@ fn brain_sap_rank_sweep_mana_cd_pure_damage_heal_and_bkb_pierce() {
 
 #[test]
 fn brain_sap_l10r_range_l25r_damage_shard_aoe_gleipnir_and_secondary_heal() {
-    // L10R TalentSlot(1): +125 range (625 -> 750).
-    // L25R TalentSlot(7): +275 damage (300 -> 575).
+    // L10R TalentSlot::of::<1>(): +125 range (625 -> 750).
+    // L25R TalentSlot::of::<7>(): +275 damage (300 -> 575).
     // Shard: -4s CD (11 -> 7s), 550 AoE (widened by Gleipnir +60 -> 610), 30% secondary heal!
     let (mut s, [bane, primary, sec_in, sec_out]) = TestServer::arena([
         Seat::rad(HeroId::BANE)
             .level(25)
             .learn(Ab::BRAIN_SAP, 4)
-            .talent(TalentSlot(1))
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<1>())
+            .talent(TalentSlot::of::<7>())
             .shard()
             .item(ItemId::HEART),
         Seat::dire(HeroId::SVEN).east(750).item(ItemId::HEART),

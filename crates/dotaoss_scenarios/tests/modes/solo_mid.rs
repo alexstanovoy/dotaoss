@@ -74,7 +74,7 @@ fn record_meta(s: &TestServer, with_view: bool) -> Vec<MetaRecord> {
 }
 
 fn cheat_ord(cheat: Cheat) -> IssuedOrder {
-    IssuedOrder::hero(Order::cheat(cheat))
+    dotaoss_client::IssuedOrder::cheat(cheat)
 }
 
 fn break_fountain_invuln(s: &mut TestServer, seat: SeatHandle) {
@@ -246,7 +246,7 @@ fn solomid_side_tier_ones_stand_invulnerable_unlike_full_map() {
             let (t_pos, hp0) = (snap.pos, snap.hp);
             solo.hero(attacker).at(offset(t_pos, 350, 0));
             let res = solo.hero(attacker).try_order(Order::Attack {
-                target: Target::Unit(t.id()),
+                target: dotaoss_proto::AttackTarget::Unit(t.id()),
             });
             solo.advance(1.s());
             assert!((!res.is_accepted() || solo.unit_view(t).hp == hp0) && !solo.is_match_over());

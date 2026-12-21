@@ -55,7 +55,13 @@ fn telekinesis_verdict(shard: bool, target: i32) -> Verdict {
     let [(order, verdict)] = replay.order_verdicts[0].as_slice() else {
         panic!("expected one projected order evaluated against its preceding snapshot");
     };
-    assert!(matches!(order.order, Order::Cast { .. }));
+    assert!(matches!(
+        order.order,
+        dotaoss_proto::RecordedOrder::Unit {
+            order: Order::Cast { .. },
+            ..
+        }
+    ));
     *verdict
 }
 

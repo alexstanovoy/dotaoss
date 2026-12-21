@@ -145,8 +145,8 @@ fn nether_swap_ranks_range_dmg_talents_bkb_barrier_linkens_lotus_and_tp_interrup
     // 4. L10R (+150 dmg/barrier -> 600 raw -> ~408) + L25L (-18s CD -> 12s) + barrier absorbs Dagon 1 (0 HP dmg)!
     stage_trio(&mut s, vs, foe, ally, 500);
     s.hero(vs)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     let m_tal = s.checkpoint();
     s.hero(vs).cast_on(Ab::NETHER_SWAP, foe).until_cast();

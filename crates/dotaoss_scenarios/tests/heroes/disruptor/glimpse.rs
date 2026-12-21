@@ -132,13 +132,13 @@ fn disruptor_glimpse_cast_range_r1_vs_r4() {
 
 #[test]
 fn disruptor_glimpse_talents_l15r_damage_and_l25r_two_charges() {
-    // L15R TalentSlot(3): +300 max_damage (280 -> 580) & +15% dist pct (35% -> 50%).
+    // L15R TalentSlot::of::<3>(): +300 max_damage (280 -> 580) & +15% dist pct (35% -> 50%).
     // At 1200u backtrack: 1200 * 50% = 600 -> capped at 580 raw -> ~422..425 Magical!
-    // L25R TalentSlot(7): +2 AbilityCharges -> starts at 2 charges, decrements 2 -> 1 -> 0, 3rd cast rejected!
+    // L25R TalentSlot::of::<7>(): +2 AbilityCharges -> starts at 2 charges, decrements 2 -> 1 -> 0, 3rd cast rejected!
     let (mut s, [disr, foe]) = disruptor_passive_vs_axe(25, &[(Ab::GLIMPSE, 4)], 200);
     s.hero(disr)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(foe).item(ItemId::HEART);
     s.advance(4.5.s());

@@ -13,7 +13,7 @@ fn medusa_base_stats_level_1_per_level_growth_and_l25l_int() {
     // L10: AGI 54.4 (54), INT 58.4 (58) -> HP 200, MP 771, DMG 83.
     // L20: AGI 90.4 (90), INT 94.4 (94) -> HP 200, MP 1203, DMG 119.
     // L30: AGI 126.4 (126), INT 130.4 (130) -> HP 200, MP 1635, DMG 155.
-    // L25L (TalentSlot(6) +40 INT): +480 max mana (1635 -> 2115).
+    // L25L (TalentSlot::of::<6>() +40 INT): +480 max mana (1635 -> 2115).
     let (mut s, [medusa, _]) = TestServer::arena([
         Seat::rad(HeroId::MEDUSA),
         Seat::dire(HeroId::LION).east(600),
@@ -47,10 +47,10 @@ fn medusa_base_stats_level_1_per_level_growth_and_l25l_int() {
 
     // L25L (+40 INT -> +480 mana): train L10 -> L15 -> L20 -> L25L.
     s.hero(medusa)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>());
     s.advance(100.ms());
     s.observe(medusa).max_mana.assert_eq(2115);
 }

@@ -249,7 +249,7 @@ impl Converter {
                 .handle
                 .and_then(|h| entities.by_handle(h))
                 .and_then(|e| read_i32(e, data.wisdom_shrines_taken[seat.team_slot].as_ref()));
-            state.wisdom[usize::from(seat.slot.0)].sample(view, hero_position(player), count);
+            state.wisdom[usize::from(seat.slot.index())].sample(view, hero_position(player), count);
         }
         state.banners.observe(view);
         state
@@ -297,7 +297,7 @@ impl Converter {
                 }
                 Announcement::Wisdom { player: pid, xp } => {
                     if let Some(p) = player(pid) {
-                        state.wisdom[usize::from(p.slot.0)].chat = Some((vt, xp));
+                        state.wisdom[usize::from(p.slot.index())].chat = Some((vt, xp));
                     }
                 }
                 Announcement::RoshanKilled(side) => state.roshan_killer = side,
@@ -331,7 +331,7 @@ impl Converter {
             }
         }
         for p in &view.players {
-            if let Some(event) = state.wisdom[usize::from(p.slot.0)].take_event(vt, p.team) {
+            if let Some(event) = state.wisdom[usize::from(p.slot.index())].take_event(vt, p.team) {
                 events.push(event);
             }
         }
@@ -470,7 +470,7 @@ mod tests {
 
     fn druid() -> PlayerView {
         PlayerView {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: HeroId::LONE_DRUID,
             unit: Some(id(13)),
@@ -506,7 +506,7 @@ mod tests {
         let destination = Vec2::from_ints(17000, 1000);
         let landing = destination + Vec2::from_ints(58, -dotaoss_core::WARP_EXIT_SOUTH);
         let mut bear = unit(11, UnitKind::CreepHero, landing);
-        bear.owner = Some(SlotId(0));
+        bear.owner = Some(SlotId::of::<0>());
         bear.team = Team::Radiant;
         let view = WorldView {
             units: vec![
@@ -562,10 +562,10 @@ mod tests {
         let destination = Vec2::from_ints(15000, 15000);
         let mut hero = unit(11, UnitKind::Hero, Vec2::from_ints(500, 700));
         let mut converter = Converter::new(&ConvertOptions::default());
-        converter.hero_entity_id.insert(SlotId(0), hero.id);
+        converter.hero_entity_id.insert(SlotId::of::<0>(), hero.id);
         let mut out = Vec::new();
         let mut channel = TeleportView {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             building: id(17),
             destination,
@@ -580,7 +580,7 @@ mod tests {
         assert_eq!(
             out,
             [EventKind::Teleported {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 landed: true,
             }]
         );
@@ -605,7 +605,7 @@ mod tests {
             seen_by: None,
             expires_at: None,
         });
-        converter.player_id_to_slot.insert(0, SlotId(0));
+        converter.player_id_to_slot.insert(0, SlotId::of::<0>());
         converter.project_objective_chats(&entities, &view, &mut out);
         view.tick = Tick::new(view.tick.index() + 2);
         view.runes.clear();
@@ -726,7 +726,7 @@ mod tests {
         let gem = Handle::new(15, 2);
         let rapier = Handle::new(20, 3);
         let banner = Handle::new(30, 1);
-        let by = SlotId(7);
+        let by = SlotId::of::<7>();
         let team = Team::Dire;
         let mut ground = GroundPickups::default();
         let mut events = Vec::new();

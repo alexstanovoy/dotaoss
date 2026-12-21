@@ -2,8 +2,8 @@
 //! and targeting setup across many candidate targets for the same `(body, action)` pair.
 
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Aim, EntityId, ItemId, ItemSlot, ItemView, Order, QueueMode,
-    RejectReason, Target, Ticks, UnitKind, UnitView, Vec2,
+    AbilityId, AbilitySlot, Aim, AttackTarget, EntityId, ItemId, ItemSlot, ItemView, NavTarget,
+    Order, PutTarget, QueueMode, RejectReason, TakeTarget, Target, Ticks, UnitKind, UnitView, Vec2,
 };
 
 use crate::control::{Act, observed_control};
@@ -25,15 +25,62 @@ pub enum TargetQuery {
 }
 
 impl TargetQuery {
+    /// Whether `target` lies inside the narrowed wire target domain for `self`.
     #[must_use]
-    pub const fn order(self, target: Target) -> Order {
+    pub const fn accepts_target(self, target: Target) -> bool {
         match self {
-            Self::Move => Order::Move { target },
-            Self::Attack => Order::Attack { target },
-            Self::Cast(slot) => Order::Cast { slot, target },
-            Self::Use(slot) => Order::Use { slot, target },
-            Self::Put(slot) => Order::Put { slot, target },
-            Self::Take => Order::Take { target },
+            Self::Move | Self::Attack | Self::Put(_) => {
+                matches!(target, Target::None | Target::Pos(_) | Target::Unit(_))
+            }
+            Self::Take => matches!(target, Target::Unit(_)),
+            Self::Cast(_) | Self::Use(_) => true,
+        }
+    }
+
+    #[must_use]
+    pub fn order(self, target: Target) -> Option<Order> {
+        match self {
+            Self::Move => NavTarget::try_from(target)
+                .ok()
+                .map(|target| Order::Move { target }),
+            Self::Attack => AttackTarget::try_from(target)
+                .ok()
+                .map(|target| Order::Attack { target }),
+            Self::Cast(slot) => Some(Order::Cast { slot, target }),
+            Self::Use(slot) => Some(Order::Use { slot, target }),
+            Self::Put(slot) => PutTarget::try_from(target)
+                .ok()
+                .map(|target| Order::Put { slot, target }),
+            Self::Take => TakeTarget::try_from(target)
+                .ok()
+                .map(|target| Order::Take { target }),
+        }
+    }
+
+    const fn sample_order(self) -> Order {
+        let dummy = EntityId::new(0, 0);
+        match self {
+            Self::Move => Order::Move {
+                target: NavTarget::Pos(Vec2::ZERO),
+            },
+            Self::Attack => Order::Attack {
+                target: AttackTarget::Pos(Vec2::ZERO),
+            },
+            Self::Cast(slot) => Order::Cast {
+                slot,
+                target: Target::Pos(Vec2::ZERO),
+            },
+            Self::Use(slot) => Order::Use {
+                slot,
+                target: Target::Pos(Vec2::ZERO),
+            },
+            Self::Put(slot) => Order::Put {
+                slot,
+                target: PutTarget::Pos(Vec2::ZERO),
+            },
+            Self::Take => Order::Take {
+                target: TakeTarget::unit(dummy),
+            },
         }
     }
 }
@@ -169,9 +216,7 @@ impl<'a> Facts<'a> {
         if self.player.respawn_left > Ticks::ZERO
             && unit.is_none_or(|named| self.player.unit == Some(named))
         {
-            return Err(EarlyPrepared::Constant(
-                self.dead(&query.order(Target::None)),
-            ));
+            return Err(EarlyPrepared::Constant(self.dead(&query.sample_order())));
         }
         let Some(body) = body else {
             return Err(EarlyPrepared::Constant(self.missing_body_verdict(unit)));
@@ -210,7 +255,7 @@ impl<'a> Facts<'a> {
         if let TargetQuery::Cast(slot) = query
             && body
                 .abilities
-                .get(usize::from(slot.0))
+                .get(usize::from(slot.index()))
                 .is_some_and(|ability| ability.id == AbilityId::EMPTY)
         {
             return (
@@ -218,7 +263,7 @@ impl<'a> Facts<'a> {
                 Verdict::Legal,
             );
         }
-        let sample = query.order(Target::Pos(Vec2::ZERO));
+        let sample = query.sample_order();
         let ctrl = command_control(body, &sample);
         if ctrl.is_illegal() {
             return (PreparedKind::Constant(ctrl), Verdict::Legal);
@@ -262,7 +307,7 @@ impl<'a> Facts<'a> {
         prefix: Verdict,
         pending: Verdict,
     ) -> PreparedKind<'f> {
-        let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
+        let Some(ability) = body.abilities.get(usize::from(slot.index())) else {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
         };
         let Some((blocked, mana)) = self.cast_blocked_and_mana(body, slot, ability) else {
@@ -323,7 +368,7 @@ impl<'a> Facts<'a> {
         prefix: Verdict,
         pending: Verdict,
     ) -> Result<ItemView, EarlyPrepared> {
-        let at = usize::from(slot.0);
+        let at = usize::from(slot.index());
         if !crate::valid_item_slot(at) || crate::in_stash(at) {
             return Err(EarlyPrepared::Constant(Verdict::Illegal(
                 RejectReason::WrongTargetKind,
@@ -375,7 +420,7 @@ impl<'a> Facts<'a> {
         let Some(def) = item_def(item.id) else {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
         };
-        if !crate::can_use_item_slot(usize::from(slot.0), def) {
+        if !crate::can_use_item_slot(usize::from(slot.index()), def) {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::WrongTargetKind));
         }
         if self.item_muted_by_owner(body, &item) {
@@ -430,12 +475,12 @@ impl<'a> Facts<'a> {
         if !observed_control(body).allows(Act::Transfer) {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::Disabled));
         }
-        if usize::from(slot.0) == dotaoss_proto::NEUTRAL_SLOT {
+        if usize::from(slot.index()) == dotaoss_proto::NEUTRAL_SLOT {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::ItemRestricted));
         }
         let item = item_in(body, slot);
         if let Err(reason) = crate::put_item_refusal(
-            usize::from(slot.0),
+            usize::from(slot.index()),
             self.copied_bag_for(body),
             item.map(|item| crate::OrderItemFacts {
                 id: item.id,
@@ -501,16 +546,19 @@ impl Prepared<'_, '_> {
     /// Checks an arbitrary target with the same admission outcome as [`super::admit`]
     /// (`queue = false`).
     pub fn check(&self, target: Target) -> Verdict {
+        if !self.query.accepts_target(target) {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
         self.check_without_pending(target).and(self.pending)
     }
 
     fn check_without_pending(&self, target: Target) -> Verdict {
         match &self.kind {
             PreparedKind::Constant(v) => *v,
-            PreparedKind::Direct => {
-                self.facts
-                    .admit_bounded(self.unit, &self.query.order(target), QueueMode::Now)
-            }
+            PreparedKind::Direct => match self.query.order(target) {
+                Some(order) => self.facts.admit_bounded(self.unit, &order, QueueMode::Now),
+                None => Verdict::Illegal(RejectReason::WrongTargetKind),
+            },
             PreparedKind::Navigation {
                 body,
                 attack,
@@ -608,11 +656,10 @@ impl Prepared<'_, '_> {
         if !self.facts.unit_visible_to_seat(mark) {
             return match &self.kind {
                 PreparedKind::Constant(v) => *v,
-                PreparedKind::Direct => self.facts.admit_bounded(
-                    self.unit,
-                    &self.query.order(Target::Unit(mark.id)),
-                    QueueMode::Now,
-                ),
+                PreparedKind::Direct => match self.query.order(Target::Unit(mark.id)) {
+                    Some(order) => self.facts.admit_bounded(self.unit, &order, QueueMode::Now),
+                    None => Verdict::Illegal(RejectReason::WrongTargetKind),
+                },
                 PreparedKind::Cast { accepts_unit, .. } if !*accepts_unit => {
                     Verdict::Illegal(RejectReason::WrongTargetKind)
                 }
@@ -622,11 +669,10 @@ impl Prepared<'_, '_> {
         }
         match &self.kind {
             PreparedKind::Constant(v) => *v,
-            PreparedKind::Direct => self.facts.admit_bounded(
-                self.unit,
-                &self.query.order(Target::Unit(mark.id)),
-                QueueMode::Now,
-            ),
+            PreparedKind::Direct => match self.query.order(Target::Unit(mark.id)) {
+                Some(order) => self.facts.admit_bounded(self.unit, &order, QueueMode::Now),
+                None => Verdict::Illegal(RejectReason::WrongTargetKind),
+            },
             PreparedKind::Navigation { body, prefix, .. } => {
                 prefix.and(self.facts.objective_navigation(body, mark))
             }
@@ -679,6 +725,9 @@ impl Prepared<'_, '_> {
     /// Fast path for `Target::VectorUnit { unit: mark.id, end }` when `mark` is already a
     /// resolved `&UnitView` from `self.facts.view().units`.
     pub fn check_vector_unit(&self, mark: &UnitView, end: Vec2) -> Verdict {
+        if !matches!(self.query, TargetQuery::Cast(_) | TargetQuery::Use(_)) {
+            return Verdict::Illegal(RejectReason::WrongTargetKind);
+        }
         self.check_vector_unit_without_pending(mark, end)
             .and(self.pending)
     }
@@ -687,11 +736,12 @@ impl Prepared<'_, '_> {
         if !self.facts.unit_visible_to_seat(mark) {
             return match &self.kind {
                 PreparedKind::Constant(v) => *v,
-                PreparedKind::Direct => self.facts.admit_bounded(
-                    self.unit,
-                    &self.query.order(Target::VectorUnit { unit: mark.id, end }),
-                    QueueMode::Now,
-                ),
+                PreparedKind::Direct => {
+                    match self.query.order(Target::VectorUnit { unit: mark.id, end }) {
+                        Some(order) => self.facts.admit_bounded(self.unit, &order, QueueMode::Now),
+                        None => Verdict::Illegal(RejectReason::WrongTargetKind),
+                    }
+                }
                 PreparedKind::Cast {
                     accepts_vector_unit,
                     ..
@@ -704,11 +754,12 @@ impl Prepared<'_, '_> {
         }
         match &self.kind {
             PreparedKind::Constant(v) => *v,
-            PreparedKind::Direct => self.facts.admit_bounded(
-                self.unit,
-                &self.query.order(Target::VectorUnit { unit: mark.id, end }),
-                QueueMode::Now,
-            ),
+            PreparedKind::Direct => {
+                match self.query.order(Target::VectorUnit { unit: mark.id, end }) {
+                    Some(order) => self.facts.admit_bounded(self.unit, &order, QueueMode::Now),
+                    None => Verdict::Illegal(RejectReason::WrongTargetKind),
+                }
+            }
             PreparedKind::Cast {
                 body,
                 def,

@@ -4,7 +4,7 @@ use super::COMMAND_RETRY_TICKS;
 use super::{Budget, Seat};
 use dotaoss_bot_sdk::memory::Snapshot;
 use dotaoss_client::IssuedOrder;
-use dotaoss_proto::{EntityId, Fixed, Order, Target, Team, UnitKind, UnitView, Vec2};
+use dotaoss_proto::{EntityId, Fixed, Order, Team, UnitKind, UnitView, Vec2};
 use std::sync::OnceLock;
 
 const FRONT_OFFSET: Fixed = Fixed::from_int(300);
@@ -29,7 +29,10 @@ pub struct Movement {
 impl Movement {
     pub fn order(self) -> Order {
         Order::Move {
-            target: self.destination.map_or(Target::None, Target::Pos),
+            target: self.destination.map_or(
+                dotaoss_proto::NavTarget::None,
+                dotaoss_proto::NavTarget::Pos,
+            ),
         }
     }
 }
@@ -198,7 +201,7 @@ mod tests {
         assert_eq!(
             replacement.order(),
             Order::Move {
-                target: Target::Pos(changed)
+                target: dotaoss_proto::NavTarget::Pos(changed)
             }
         );
     }

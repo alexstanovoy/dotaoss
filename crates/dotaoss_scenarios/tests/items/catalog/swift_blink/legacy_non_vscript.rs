@@ -51,7 +51,9 @@ fn swift_blink_shop_recipe_cost_sellback_and_disassemble_window() {
     assert!(s.view(sniper).has_item("item_swift_blink"));
     s.advance(11.s());
     s.hero(sniper)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     s.hero(sniper).at(fpos);
     let before_sell = s.player(sniper).gold();

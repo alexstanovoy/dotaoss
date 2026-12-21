@@ -7,7 +7,7 @@ use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::DEMO_ID;
 use dotaoss_lua::{Limits, ScriptKind, TeamTurn};
-use dotaoss_proto::{Cheat, HeroId, ItemId, Order, ServerMsg, SlotId, Team};
+use dotaoss_proto::{Cheat, HeroId, ItemId, SeatOrder, ServerMsg, SlotId, Team};
 use dotaoss_world::local::LocalMatch;
 
 const COOLDOWN_SECONDS: f64 = 480.0;
@@ -24,10 +24,10 @@ impl Duel {
     }
 
     /// One tick in which Radiant gives these orders; none may be turned down.
-    fn step(&mut self, orders: &[Order]) {
+    fn step(&mut self, orders: &[IssuedOrder]) {
         let given: Vec<_> = orders
             .iter()
-            .map(|order| support::issue(&mut self.sessions[0], IssuedOrder::hero(order.clone())))
+            .map(|order| support::issue(&mut self.sessions[0], order.clone()))
             .collect();
         let streams = self.local.step(&[&given, &[]]).expect("a step");
         assert!(
@@ -43,7 +43,7 @@ impl Duel {
     }
 
     fn cheat(&mut self, cheat: Cheat) {
-        self.step(&[Order::cheat(cheat)]);
+        self.step(&[IssuedOrder::cheat(cheat)]);
     }
 
     fn set_gold(&mut self, gold: i32) {
@@ -68,13 +68,13 @@ impl Duel {
         let team = [Team::Radiant, Team::Dire][seat];
         let mut lua = support::seat_team(
             team,
-            SlotId(seat as u8),
+            SlotId::new(seat as u8).expect("slot"),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             support::DEFAULT_KEYS,
         );
         lua.add_script(
-            SlotId(seat as u8),
+            SlotId::new(seat as u8).expect("slot"),
             ScriptKind::Takeover,
             "buyback",
             source.as_bytes(),
@@ -86,13 +86,9 @@ impl Duel {
     }
 
     /// Radiant's script runs one turn, and the server carries out what it ordered.
-    fn act(&mut self, source: &str) -> Vec<Order> {
+    fn act(&mut self, source: &str) -> Vec<IssuedOrder> {
         let turn = self.think(0, source);
-        let orders: Vec<Order> = turn.bots[0]
-            .orders
-            .iter()
-            .map(|issued| issued.order.clone())
-            .collect();
+        let orders = turn.bots[0].orders.clone();
         self.step(&orders);
         orders
     }
@@ -122,7 +118,7 @@ fn a_bot_reads_its_buyback_cost_and_buys_its_dead_hero_back_through_the_server()
     );
     assert_eq!(
         orders,
-        [Order::Buyback],
+        [IssuedOrder::seat(SeatOrder::Buyback)],
         "asked twice in a turn, ordered once"
     );
     assert_eq!(
@@ -162,7 +158,7 @@ fn has_buyback_accepts_exactly_the_cost() {
          assert(b:HasBuyback(), 'exactly the cost is enough') end",
     );
     let orders = duel.act("function Think() GetBot():ActionImmediate_Buyback() end");
-    assert_eq!(orders, [Order::Buyback]);
+    assert_eq!(orders, [IssuedOrder::seat(SeatOrder::Buyback)]);
     assert_eq!(
         (duel.me().respawn_left, duel.gold()),
         (dotaoss_proto::Ticks::ZERO, 0)
@@ -185,7 +181,7 @@ fn has_buyback_is_true_on_the_tick_the_cooldown_ends() {
     let mut duel = Duel::new();
     duel.set_gold(9_000);
     duel.cheat(Cheat::Suicide);
-    duel.step(&[Order::Buyback]);
+    duel.step(&[IssuedOrder::seat(SeatOrder::Buyback)]);
     duel.cheat(Cheat::ResetBuyback);
     // The reset set the cooldown's end to the tick it was given on: one tick ago.
     duel.think(
@@ -194,7 +190,7 @@ fn has_buyback_is_true_on_the_tick_the_cooldown_ends() {
          assert(b:HasBuyback()) end",
     );
     duel.cheat(Cheat::Suicide);
-    duel.step(&[Order::Buyback]);
+    duel.step(&[IssuedOrder::seat(SeatOrder::Buyback)]);
     let ready = duel.me().buyback.expect("own buyback").ready_at;
     while duel.tick() < ready {
         duel.step(&[]);
@@ -233,7 +229,7 @@ fn the_other_sides_buyback_is_not_told_to_a_script_and_its_handle_buys_nothing_b
     // Dire's bot holds Radiant's hero handle once it has seen it.
     let meet = dotaoss_core::fountain_landing_aim(dotaoss_core::map_of(DEMO_ID), Team::Dire);
     duel.cheat(Cheat::Suicide);
-    duel.step(&[Order::Buyback]);
+    duel.step(&[IssuedOrder::seat(SeatOrder::Buyback)]);
     duel.cheat(Cheat::Teleport { at: meet });
     duel.step(&[]);
     let turn = duel.think(

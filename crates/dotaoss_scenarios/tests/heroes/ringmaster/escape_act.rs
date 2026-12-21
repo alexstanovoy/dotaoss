@@ -69,7 +69,7 @@ fn escape_act_rank_sweep_mana_cd_duration_ms_mr_leash_enemy_dispel_l25l_and_scep
         Seat::rad(HeroId::RINGMASTER)
             .level(25)
             .skills(&[(Ab::ESCAPE_ACT, 4)])
-            .talent(TalentSlot(6)) // L25L strong dispel + flying
+            .talent(TalentSlot::of::<6>()) // L25L strong dispel + flying
             .scepter(),
         Seat::rad(HeroId::SVEN).east(180).item(ItemId::HEART),
         Seat::dire(HeroId::ORACLE)

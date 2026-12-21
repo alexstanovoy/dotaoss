@@ -1,6 +1,6 @@
 use crate::support;
 use dotaoss_lua::{GcStress, ScriptKind};
-use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Team, Vec2};
 
 #[test]
 fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
@@ -22,7 +22,7 @@ fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
             sessions[index].own_hero().expect("hero").pos,
             positions[index]
         );
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let enemy = sessions[index]
             .current()
             .expect("view")
@@ -72,9 +72,12 @@ fn distance_queries_use_engine_xy_and_reject_forged_or_forgotten_units() {
             let turn = lua.think(&sessions[index]).expect("think");
             support::assert_ran_clean(&turn);
             assert_eq!(
-                turn.bots[0].orders[0].order,
+                turn.bots[0].orders[0]
+                    .unit_order()
+                    .cloned()
+                    .expect("unit order"),
                 Order::Move {
-                    target: Target::Pos(Vec2::from_ints(9216 + phase, 9416))
+                    target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9216 + phase, 9416))
                 }
             );
             assert_eq!(turn.bots[0].orders.len(), 1);

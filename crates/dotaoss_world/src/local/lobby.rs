@@ -68,7 +68,10 @@ impl LocalLobby {
                 } else {
                     Team::Dire
                 };
-                DraftSeat::bot(SlotId(i), team)
+                DraftSeat::bot(
+                    SlotId::new(i).expect("local lobby seat count fits MAX_SEATS"),
+                    team,
+                )
             })
             .collect();
         let names = (0..total).map(|i| format!("arena{i}")).collect();

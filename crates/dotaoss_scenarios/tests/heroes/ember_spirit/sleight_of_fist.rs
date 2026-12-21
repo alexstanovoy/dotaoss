@@ -73,7 +73,7 @@ fn sleight_of_fist_rank_sweep_mana_cd_hero_bonus_damage_creep_and_invulnerable_r
 #[test]
 fn sleight_of_fist_item_potency_cleave_talents_mid_sleight_actions_root_and_range() {
     // 1. 80% item potency (Diffusal Blade burns 32 mana instead of 40) + Desolator armor reduction
-    //    + Battle Fury cleave onto secondary target + L20R TalentSlot(5) (+45 hero dmg -> +205)!
+    //    + Battle Fury cleave onto secondary target + L20R TalentSlot::of::<5>() (+45 hero dmg -> +205)!
     let (mut s, [ember, lina, secondary]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
             .level(20)
@@ -94,7 +94,7 @@ fn sleight_of_fist_item_potency_cleave_talents_mid_sleight_actions_root_and_rang
     ])
     .passive()
     .build();
-    s.hero(ember).talent(TalentSlot(5));
+    s.hero(ember).talent(TalentSlot::of::<5>());
     s.hero(lina).set_vitals(None, Some(200));
     s.advance(100.ms());
 
@@ -182,10 +182,10 @@ fn sleight_of_fist_item_potency_cleave_talents_mid_sleight_actions_root_and_rang
 
 #[test]
 fn sleight_of_fist_l25r_grants_two_charges_and_recharges_after_cast() {
-    // L25R TalentSlot(7): grants 2 Sleight of Fist charges (7s restore time at R4).
+    // L25R TalentSlot::of::<7>(): grants 2 Sleight of Fist charges (7s restore time at R4).
     // Picking L25R off-cooldown starts immediately at 2 charges in both live Dota 7029 and dotaoss!
     let (mut s, [ember, _sven]) = ember_passive_vs_sven(25, &[(Ab::SLEIGHT_OF_FIST, 4)], 400);
-    s.hero(ember).talent(TalentSlot(7));
+    s.hero(ember).talent(TalentSlot::of::<7>());
     s.advance(100.ms());
     s.observe(ember)
         .ability(Ab::SLEIGHT_OF_FIST)

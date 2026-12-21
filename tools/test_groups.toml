@@ -217,6 +217,7 @@ paths = [
     "crates/dotaoss_world/src/local/**",
     "crates/dotaoss_world/src/engine/**",
     "crates/dotaoss_world/src/game/mod.rs",
+    "crates/dotaoss_world/src/game/book_order.rs",
     "crates/dotaoss_world/src/game/ability_draft.rs",
     "crates/dotaoss_world/src/game/area.rs",
     "crates/dotaoss_world/src/game/area_scratch.rs",

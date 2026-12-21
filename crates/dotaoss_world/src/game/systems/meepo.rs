@@ -608,7 +608,7 @@ impl World {
         self.fill_pools(clone);
         let linked = self.set_hero_body_role(clone, role)
             && self.set_inventory_role(clone, InventoryRole::CloneMirroredCDs)
-            && self.link_meepo_clone(main, clone, slot.0);
+            && self.link_meepo_clone(main, clone, slot.index());
         if !linked {
             self.despawn(clone);
             return false;

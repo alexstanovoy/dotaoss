@@ -12,7 +12,7 @@
 
 use dotaoss_core::ability_def;
 use dotaoss_core::control::ActionControl;
-use dotaoss_proto::{AbilityId, EntityId, Order, SlotId, Team};
+use dotaoss_proto::{AbilityId, EntityId, SlotId, Team};
 
 use crate::game::{Entity, Seat, World, wire_id};
 
@@ -232,10 +232,19 @@ impl World {
 
     /// The seat an order is carried out as: the hero's own for what a hero the player controls
     /// does ([`Reach::Unit`]), the giver's for everything else.
-    pub fn acting_seat(&self, slot: SlotId, named: Option<EntityId>, order: &Order) -> SlotId {
+    pub fn acting_seat(
+        &self,
+        slot: SlotId,
+        named: Option<EntityId>,
+        order: &crate::game::WorldOrder,
+    ) -> SlotId {
         if order_reach(order) == Reach::Seat {
             return slot;
         }
+        self.acting_unit_seat(slot, named)
+    }
+
+    pub(crate) fn acting_unit_seat(&self, slot: SlotId, named: Option<EntityId>) -> SlotId {
         named
             .and_then(|named| self.controlled_seat(slot, named))
             .unwrap_or(slot)
@@ -256,36 +265,11 @@ pub enum Reach {
     Seat,
 }
 
-/// Every order's reach. No arm is a catch-all, so an order added to the protocol must say
-/// whose it is before it compiles.
-pub const fn order_reach(order: &Order) -> Reach {
+/// Every world order's reach: unit orders delegate to the controlled hero's seat, while
+/// seat-level orders and cheats always act under the giver's own seat.
+pub const fn order_reach(order: &crate::game::WorldOrder) -> Reach {
     match order {
-        Order::Move { .. }
-        | Order::Attack { .. }
-        | Order::Cast { .. }
-        | Order::Use { .. }
-        | Order::Put { .. }
-        | Order::Take { .. }
-        | Order::Buy { .. }
-        | Order::Sell { .. }
-        | Order::Swap { .. }
-        | Order::Learn { .. }
-        | Order::LearnTalent { .. }
-        | Order::LearnAttributeBonus
-        | Order::ChooseUpgrade { .. }
-        | Order::SwitchWard { .. }
-        | Order::ToggleAuto { .. }
-        | Order::ConsumeEdda { .. }
-        | Order::MoveDirection { .. }
-        | Order::Patrol { .. }
-        | Order::Disassemble { .. }
-        | Order::SetCombineLock { .. }
-        | Order::CraftNeutral { .. } => Reach::Unit,
-        Order::Cheat { .. }
-        | Order::Glyph
-        | Order::DebugPause
-        | Order::Scan { .. }
-        | Order::Buyback
-        | Order::EjectFromStash { .. } => Reach::Seat,
+        crate::game::WorldOrder::Unit(_) => Reach::Unit,
+        crate::game::WorldOrder::Seat(_) | crate::game::WorldOrder::Cheat(_) => Reach::Seat,
     }
 }

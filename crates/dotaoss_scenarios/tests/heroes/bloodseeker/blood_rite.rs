@@ -72,10 +72,12 @@ fn blood_rite_rank_sweep_mana_cd_delay_pure_damage_and_silence() {
 
 #[test]
 fn blood_rite_talents_l15l_damage_l25r_silence_and_bloodrage_spell_amp() {
-    // L15L TalentSlot(2) (+100 dmg -> 365) + L25R TalentSlot(7) (+3s silence -> 9s)
+    // L15L TalentSlot::of::<2>() (+100 dmg -> 365) + L25R TalentSlot::of::<7>() (+3s silence -> 9s)
     // + R4 Bloodrage (+24% spell amp -> 365 * 1.24 = 452.6 -> 453)!
     let (mut s, [bs, axe]) = bs_passive_vs_axe(25, &[(Ab::BLOODRAGE, 4), (Ab::BLOOD_RITE, 4)], 500);
-    s.hero(bs).talent(TalentSlot(2)).talent(TalentSlot(7));
+    s.hero(bs)
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<7>());
     s.hero(axe).item(ItemId::HEART);
     s.hero(bs).cast(Ab::BLOODRAGE).until_cast();
 

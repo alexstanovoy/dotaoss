@@ -15,7 +15,7 @@ pub struct BackpackHistory {
 
 impl BackpackHistory {
     pub fn used(&self, hero: SlotId) -> bool {
-        self.seen[usize::from(hero.0) / 64] & (1_u64 << (hero.0 % 64)) != 0
+        self.seen[usize::from(hero.index()) / 64] & (1_u64 << (hero.index() % 64)) != 0
     }
 
     pub fn enter(&mut self, hero: SlotId, now: u32) {
@@ -27,7 +27,7 @@ impl BackpackHistory {
         } else {
             now.saturating_add(rules::BACKPACK_GRACE_TICKS)
         };
-        self.seen[usize::from(hero.0) / 64] |= 1_u64 << (hero.0 % 64);
+        self.seen[usize::from(hero.index()) / 64] |= 1_u64 << (hero.index() % 64);
         self.holder = Some(hero);
     }
 
@@ -188,7 +188,7 @@ impl ItemStack {
         Some(Self {
             mode: def.mode,
             life: def.lifetime,
-            ..Self::granted(id, SlotId(u8::MAX), 0, def.charges)
+            ..Self::granted(id, SlotId::UNOWNED, 0, def.charges)
         })
     }
 

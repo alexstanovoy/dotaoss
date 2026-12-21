@@ -28,7 +28,7 @@ fn ability_slot_of(session: &dotaoss_bot_sdk::BotSession, id: AbilityId) -> Abil
         .iter()
         .position(|ab| ab.id == id)
         .expect("ability in hero view");
-    AbilitySlot(idx as u8)
+    AbilitySlot::new(idx as u8).expect("slot")
 }
 
 fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
@@ -37,7 +37,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, HeroId::AXE)], Vec::new());
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
+        IssuedOrder::cheat(Cheat::Levels { count: 5 }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]
@@ -50,7 +50,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
         if let Ok(order) = support::try_issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(s as u8),
+                slot: AbilitySlot::new(s as u8).expect("slot"),
             }),
         ) {
             let streams = local.step(&[&[order], &[]]).expect("step learn");
@@ -137,7 +137,7 @@ fn r8_workshop_allows_two_megabyte_lua_module() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         SCRIPT_LIMITS,
         support::DEFAULT_KEYS,
@@ -192,7 +192,7 @@ fn r8_workshop_single_file_syntax_error_falls_back_instead_of_aborting() {
 
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         luna,
         SCRIPT_LIMITS,
         support::DEFAULT_KEYS,
@@ -205,7 +205,7 @@ fn r8_workshop_single_file_syntax_error_falls_back_instead_of_aborting() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|o| matches!(o.order, Order::Buy { .. })),
+            .any(|o| matches!(o.unit_order().cloned(), Some(Order::Buy { .. }))),
         "broken item_purchase_luna must fall back to item_purchase_generic, orders={:?}",
         turn.bots[0].orders
     );
@@ -213,7 +213,7 @@ fn r8_workshop_single_file_syntax_error_falls_back_instead_of_aborting() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|o| matches!(o.order, Order::Move { .. })),
+            .any(|o| matches!(o.unit_order().cloned(), Some(Order::Move { .. }))),
         "broken mode_ward_generic must not block mode_laning_generic, orders={:?}",
         turn.bots[0].orders
     );
@@ -300,7 +300,7 @@ fn r8_learned_ability_cast_range_cast_point_and_channel_time_match_dota_742a() {
         let sessions = level_six_learned_all(hero_key);
         let mut lua = workshop_team(
             Team::Radiant,
-            SlotId(0),
+            SlotId::of::<0>(),
             hero(hero_key),
             &format!("function Think()\n local bot = GetBot()\n {body}\nend"),
         );
@@ -440,7 +440,7 @@ fn r8_hero_selection_and_cm_apis_do_not_raise_on_oob_or_nil() {
 
     let seats: Vec<BotSeat> = (0..5)
         .map(|s| BotSeat {
-            slot: SlotId(s),
+            slot: SlotId::new(s).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
@@ -495,7 +495,7 @@ fn r8_world_queries_succeed_during_hero_selection() {
 
     let seats: Vec<BotSeat> = (0..5)
         .map(|s| BotSeat {
-            slot: SlotId(s),
+            slot: SlotId::new(s).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
@@ -562,7 +562,7 @@ fn r8_get_stun_and_slow_duration_and_slark_invisibility_match_dota_742a() {
         let sessions = level_six_learned_all(hero_key);
         let mut lua = workshop_team(
             Team::Radiant,
-            SlotId(0),
+            SlotId::of::<0>(),
             hero(hero_key),
             &format!("function Think()\n local bot = GetBot()\n {body}\nend"),
         );
@@ -587,7 +587,7 @@ fn r8_item_get_behavior_does_not_set_spurious_item_bit_256() {
         .map(|name| {
             crate::support::issue(
                 &mut sessions[0],
-                IssuedOrder::hero(Order::cheat(Cheat::Item { item: item(name) })),
+                IssuedOrder::cheat(Cheat::Item { item: item(name) }),
             )
         })
         .collect();
@@ -596,7 +596,7 @@ fn r8_item_get_behavior_does_not_set_spurious_item_bit_256() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::AXE,
         r#"
         function Think()
@@ -622,10 +622,7 @@ fn r8_item_tpscroll_channeling_reports_is_channeling_true() {
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         Vec::new(),
     );
-    let refresh = crate::support::issue(
-        &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Refresh)),
-    );
+    let refresh = crate::support::issue(&mut sessions[0], IssuedOrder::cheat(Cheat::Refresh));
     support::step_accepted(&mut local, &mut sessions, &[&[refresh], &[]]);
     let t1_pos = sessions[0]
         .current()
@@ -647,7 +644,7 @@ fn r8_item_tpscroll_channeling_reports_is_channeling_true() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::AXE,
         r#"
         function Think()
@@ -671,9 +668,9 @@ fn r8_item_armlet_toggle_state_tracks_active_unholy_strength() {
     );
     let give_armlet = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Item {
+        IssuedOrder::cheat(Cheat::Item {
             item: item("item_armlet"),
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[give_armlet], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -688,7 +685,7 @@ fn r8_item_armlet_toggle_state_tracks_active_unholy_strength() {
     let toggle_on = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Use {
-            slot: dotaoss_proto::ItemSlot(armlet_slot as u8),
+            slot: dotaoss_proto::ItemSlot::new(armlet_slot as u8).expect("slot"),
             target: Target::None,
         }),
     );
@@ -697,7 +694,7 @@ fn r8_item_armlet_toggle_state_tracks_active_unholy_strength() {
 
     let mut lua_arm = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::AXE,
         r#"
         function Think()
@@ -735,7 +732,7 @@ fn r8_mode_watcher_generic_is_loaded_and_reports_mode_28() {
             "#,
         )
         .expect("mode_watcher_generic");
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
     let turn = lua.think(&sessions[0]).expect("turn");
@@ -744,7 +741,7 @@ fn r8_mode_watcher_generic_is_loaded_and_reports_mode_28() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|o| matches!(o.order, Order::Move { .. })),
+            .any(|o| matches!(o.unit_order().cloned(), Some(Order::Move { .. }))),
         "mode_watcher_generic Think() must run and emit Move, got {:?}",
         turn.bots[0].orders
     );
@@ -774,7 +771,7 @@ fn r8_team_desires_non_table_and_oob_returns_do_not_fail_callback() {
         .expect("bot_generic");
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         SCRIPT_LIMITS,
         support::DEFAULT_KEYS,
@@ -815,11 +812,11 @@ fn r8_teammate_chat_does_not_raise() {
         .expect("bot_generic");
     let seats = [
         BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::AXE,
         },
         BotSeat {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             hero: HeroId::SVEN,
         },
     ];
@@ -858,10 +855,7 @@ fn r8_get_anim_activity_during_teleport_returns_activity_idle() {
         &[(Team::Radiant, HeroId::AXE), (Team::Dire, HeroId::SVEN)],
         Vec::new(),
     );
-    let refresh = crate::support::issue(
-        &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Refresh)),
-    );
+    let refresh = crate::support::issue(&mut sessions[0], IssuedOrder::cheat(Cheat::Refresh));
     support::step_accepted(&mut local, &mut sessions, &[&[refresh], &[]]);
     let t1_pos = sessions[0]
         .current()
@@ -883,7 +877,7 @@ fn r8_get_anim_activity_during_teleport_returns_activity_idle() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::AXE,
         r#"
         function Think()
@@ -938,7 +932,7 @@ fn r8_dead_courier_purchase_item_returns_status_instead_of_raising() {
     );
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::LINA,
         r#"
         local seen_alive = false
@@ -981,11 +975,13 @@ fn r8_dead_courier_purchase_item_returns_status_instead_of_raising() {
         .expect("dire view")
         .units
         .iter()
-        .find(|unit| unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId(0)))
+        .find(|unit| {
+            unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId::of::<0>())
+        })
         .expect("radiant courier visible to dire")
         .id;
     let attack = IssuedOrder::hero(Order::Attack {
-        target: Target::Unit(seen),
+        target: dotaoss_proto::AttackTarget::Unit(seen),
     });
     support::step_issued(&mut local, &mut sessions, 1, &[attack]);
     let mut fell = false;
@@ -1016,8 +1012,8 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
     let dire_fountain =
         dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let kill_sven: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
-        IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
+        IssuedOrder::cheat(Cheat::Teleport { at: dire_fountain }),
+        IssuedOrder::cheat(Cheat::ApplyModifier {
             target: Target::None,
             spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                 max_hp: ModifierSpec::MIN_SCALE,
@@ -1025,7 +1021,7 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
             })
             .expect("bounded spec"),
             ticks: dotaoss_proto::ModifierTicks::of::<1000>(),
-        })),
+        }),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))
@@ -1036,7 +1032,7 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
         if sessions[0]
             .current()
             .expect("view")
-            .player(SlotId(1))
+            .player(SlotId::of::<1>())
             .is_some_and(|p| !p.respawn_left.is_zero())
         {
             break;
@@ -1046,14 +1042,14 @@ fn r8_dead_ally_queries_return_safe_tables_and_positions_instead_of_nil() {
         sessions[0]
             .current()
             .expect("view")
-            .player(SlotId(1))
+            .player(SlotId::of::<1>())
             .is_some_and(|p| !p.respawn_left.is_zero()),
         "setup: allied Sven must be dead"
     );
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::PUCK,
         r#"
         function Think()
@@ -1087,7 +1083,7 @@ fn r8_find_aoe_location_allies_includes_caster() {
     );
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::AXE,
         r#"
         function Think()
@@ -1120,24 +1116,22 @@ fn r8_get_avoidance_zones_exposes_enemy_static_storm_and_shrapnel() {
         Vec::new(),
     );
     let at = support::OPEN_MID;
-    let setup0 = crate::support::issue(
-        &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
-    );
+    let setup0 =
+        crate::support::issue(&mut sessions[0], IssuedOrder::cheat(Cheat::Teleport { at }));
     let setup1: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: at + Vec2::from_ints(350, 0),
-        })),
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
+        }),
+        IssuedOrder::cheat(Cheat::Levels { count: 5 }),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))
     .collect();
     let setup2 = crate::support::issue(
         &mut sessions[2],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: at + Vec2::from_ints(350, 120),
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[setup0], &setup1, &[setup2]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -1174,7 +1168,7 @@ fn r8_get_avoidance_zones_exposes_enemy_static_storm_and_shrapnel() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::ALCHEMIST,
         r#"
         function Think()
@@ -1204,26 +1198,23 @@ fn r8_action_queue_pick_up_rune_enters_bot_action_queue() {
     // queue (NumQueuedActions() >= 1), whereas DotaOSS bypasses BotActions leaving queue == 0.
     let (mut local, mut sessions) =
         support::local_with_cheats(&[Team::Radiant, Team::Dire], DOTA_ID);
-    let start = crate::support::issue(
-        &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::StartGame)),
-    );
+    let start = crate::support::issue(&mut sessions[0], IssuedOrder::cheat(Cheat::StartGame));
     support::step_accepted(&mut local, &mut sessions, &[&[start], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 
     let rune_pos = sessions[0].map().rune_spots[2].at;
     let tp = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: rune_pos + Vec2::from_ints(300, 0),
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[tp], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         r#"
         function Think()

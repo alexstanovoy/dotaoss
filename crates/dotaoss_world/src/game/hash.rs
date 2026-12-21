@@ -17,7 +17,20 @@ use crate::engine::{Fnv, StateHash, state_hash};
 
 state_hash!(AbilityId(0));
 state_hash!(ItemId(0));
-state_hash!(SlotId(0));
+impl StateHash for SlotId {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.index().state_hash(fnv);
+    }
+}
+#[cfg(test)]
+impl crate::engine::Specimen for SlotId {
+    fn low() -> Self {
+        Self::of::<0>()
+    }
+    fn high() -> Self {
+        Self::of::<9>()
+    }
+}
 impl StateHash for EntityId {
     fn state_hash(&self, fnv: &mut Fnv) {
         self.index().state_hash(fnv);
@@ -105,8 +118,34 @@ impl crate::engine::Specimen for GameSpan {
     }
 }
 state_hash!(HeroId(0));
-state_hash!(AbilitySlot(0));
-state_hash!(ItemSlot(0));
+impl StateHash for AbilitySlot {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.index().state_hash(fnv);
+    }
+}
+#[cfg(test)]
+impl crate::engine::Specimen for AbilitySlot {
+    fn low() -> Self {
+        Self::of::<0>()
+    }
+    fn high() -> Self {
+        Self::of::<7>()
+    }
+}
+impl StateHash for ItemSlot {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.index().state_hash(fnv);
+    }
+}
+#[cfg(test)]
+impl crate::engine::Specimen for ItemSlot {
+    fn low() -> Self {
+        Self::of::<0>()
+    }
+    fn high() -> Self {
+        Self::NEUTRAL
+    }
+}
 state_hash!(Talents { bits });
 state_hash!(RuneSet { bits });
 state_hash!(LaneSet { bits });
@@ -739,6 +778,16 @@ mod specimens {
 
         fn high() -> Self {
             ProjectileModel::Hero(Specimen::high())
+        }
+    }
+
+    impl Specimen for dotaoss_proto::NavTarget {
+        fn low() -> Self {
+            dotaoss_proto::NavTarget::None
+        }
+
+        fn high() -> Self {
+            dotaoss_proto::NavTarget::Pos(Specimen::high())
         }
     }
 

@@ -26,7 +26,7 @@ pub struct EntityId {
 ///
 /// Fixed for the whole match, so valid seat indices are usable as array indices.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SlotId(pub u8);
+pub struct SlotId(u8);
 
 impl EntityId {
     /// Construct a handle from its slot index and generation.
@@ -114,6 +114,10 @@ impl SlotId {
     /// Returns a validated [`SeatSlot`] when this refers to a real seat (`0..MAX_SEATS`).
     pub const fn seat(self) -> Option<SeatSlot> {
         SeatSlot::new(self.0)
+    }
+
+    pub(crate) const fn from_raw(index: u8) -> Self {
+        Self(index)
     }
 
     #[expect(
@@ -443,7 +447,7 @@ include!(concat!(env!("OUT_DIR"), "/EffectId.rs"));
 /// An index into a unit's ability slots, as listed in
 /// [`UnitView::abilities`](crate::UnitView::abilities).
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AbilitySlot(pub u8);
+pub struct AbilitySlot(u8);
 
 /// One of a hero's eight talents, as Dota's talent tree draws them.
 ///
@@ -451,7 +455,7 @@ pub struct AbilitySlot(pub u8);
 /// left of its tier, an odd one the right. What each slot of a hero is comes
 /// with the hero, not over the wire. A hero without talents has no slots.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TalentSlot(pub u8);
+pub struct TalentSlot(u8);
 
 impl TalentSlot {
     /// Slots in a whole tree.
@@ -466,6 +470,11 @@ impl TalentSlot {
     pub const fn other(self) -> TalentSlot {
         TalentSlot(self.0 ^ 1)
     }
+
+    #[cfg(test)]
+    pub(crate) const fn from_raw(index: u8) -> Self {
+        Self(index)
+    }
 }
 
 /// One of a hero's seventeen item slots.
@@ -474,7 +483,7 @@ impl TalentSlot {
 /// they are carried inert; 9-14 the stash waiting at the home shop; 15 the
 /// town portal slot, which holds Town Portal Scrolls. Slot 16 holds a neutral item.
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ItemSlot(pub u8);
+pub struct ItemSlot(u8);
 
 impl ItemSlot {
     /// Dota's dedicated town portal slot beside the inventory: scrolls work
@@ -491,6 +500,10 @@ impl ItemSlot {
         reason = "T (const assert): NEUTRAL_SLOT = 16 <= u8::MAX (verified in limits.rs)"
     )]
     pub const NEUTRAL: ItemSlot = ItemSlot(crate::NEUTRAL_SLOT as u8);
+
+    pub(crate) const fn from_raw(index: u8) -> Self {
+        Self(index)
+    }
 }
 
 /// Selects the terrain and building geometry a match is played on.

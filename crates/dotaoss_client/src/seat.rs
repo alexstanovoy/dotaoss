@@ -272,7 +272,10 @@ impl<S: SessionDriver> Seat<S> {
             }
             ServerMsg::SeatIdentity(ref identity) => {
                 crate::session::validate_seat_identity_before_start(&self.lobby_seats, identity)?;
-                if let Some(entry) = self.seat_identities.get_mut(usize::from(identity.slot.0)) {
+                if let Some(entry) = self
+                    .seat_identities
+                    .get_mut(usize::from(identity.slot.index()))
+                {
                     *entry = Some(identity.clone());
                 }
             }
@@ -280,7 +283,7 @@ impl<S: SessionDriver> Seat<S> {
                 slot: Some(slot), ..
             } => {
                 crate::session::validate_slot_in_bounds(slot)?;
-                if let Some(entry) = self.seat_identities.get_mut(usize::from(slot.0)) {
+                if let Some(entry) = self.seat_identities.get_mut(usize::from(slot.index())) {
                     *entry = None;
                 }
             }
@@ -388,7 +391,7 @@ impl<S: SessionDriver> Seat<S> {
 
     fn sync_lobby_identities(&mut self, slots: &[LobbySlot]) {
         for slot in slots {
-            let Some(entry) = self.seat_identities.get_mut(usize::from(slot.slot.0)) else {
+            let Some(entry) = self.seat_identities.get_mut(usize::from(slot.slot.index())) else {
                 continue;
             };
             if slot.name.is_empty() {
@@ -441,7 +444,7 @@ impl<S: SessionDriver> Seat<S> {
             session.client().seat_identity(seat)
         } else {
             self.seat_identities
-                .get(usize::from(seat.0))
+                .get(usize::from(seat.index()))
                 .and_then(Option::as_ref)
         }
     }

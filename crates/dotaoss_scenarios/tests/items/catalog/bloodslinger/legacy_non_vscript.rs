@@ -48,7 +48,7 @@ fn bloodslinger_recipe_cost_auto_combine_extra_charge_disassemble_and_sellback()
     for i in 0..6 {
         s.hero(pudge)
             .try_order(Order::SetCombineLock {
-                slot: ItemSlot(i),
+                slot: ItemSlot::new(i).expect("slot"),
                 locked: false,
             })
             .allow_rejected();
@@ -59,7 +59,7 @@ fn bloodslinger_recipe_cost_auto_combine_extra_charge_disassemble_and_sellback()
     let slot = s.view(pudge).item_slot("item_bloodslinger");
     s.hero(pudge)
         .try_order(Order::Disassemble {
-            slot: ItemSlot(slot.0),
+            slot: ItemSlot::new(slot.index()).expect("slot"),
         })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g_sell = s.player(pudge).gold();

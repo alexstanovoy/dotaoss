@@ -147,10 +147,10 @@ fn spell_steal_l25l_30pct_spell_amp_applies_to_stolen_dragon_slave() {
 
     // Learn L25L (+30% stolen spell amp): live Dota 7029 deals 220; dotaoss stays 170!
     s.hero(r)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(lina).refresh_hero(true, true);
     s.advance(100.ms());

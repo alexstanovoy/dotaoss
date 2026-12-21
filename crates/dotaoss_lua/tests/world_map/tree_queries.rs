@@ -1,7 +1,7 @@
 use crate::support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Keys, Limits, ScriptKind};
-use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Team};
+use dotaoss_proto::{Cheat, HeroId, SlotId, Team};
 #[test]
 fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
     for index in 0..2 {
@@ -13,7 +13,7 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
             .map(|session| {
                 vec![crate::support::issue(
                     session,
-                    IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: tree })),
+                    IssuedOrder::cheat(Cheat::Teleport { at: tree }),
                 )]
             })
             .collect::<Vec<_>>();
@@ -25,7 +25,7 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
         }
         let mut lua = support::seat_team(
             sessions[index].team(),
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             Keys {
@@ -33,7 +33,7 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
                 random: 3,
             },
         );
-        lua.add_script(SlotId(index as u8),ScriptKind::Takeover,"forest",br#"
+        lua.add_script(SlotId::new(index as u8).expect("slot"),ScriptKind::Takeover,"forest",br#"
       local enemy=nil
       function Think()
         local bot=GetBot(); local trees=bot:GetNearbyTrees(256); assert(type(trees)=='table')
@@ -56,7 +56,7 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
         let enemy = 1 - index;
         let command = crate::support::issue(
             &mut sessions[enemy],
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: far })),
+            IssuedOrder::cheat(Cheat::Teleport { at: far }),
         );
         let mut commands = [Vec::new(), Vec::new()];
         commands[enemy].push(command);
@@ -94,7 +94,7 @@ fn nearby_trees_use_real_forest_ids_and_do_not_query_a_foreign_body_in_fog() {
 fn an_expired_planted_tree_id_stays_retired_when_its_location_is_replanted() {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let session = &mut sessions[0];
-    let slot = SlotId(0);
+    let slot = SlotId::of::<0>();
     let at = session.own_hero().unwrap().pos;
     let first_id = session.statics().trees().len();
     let mut view = session.current().unwrap().clone();

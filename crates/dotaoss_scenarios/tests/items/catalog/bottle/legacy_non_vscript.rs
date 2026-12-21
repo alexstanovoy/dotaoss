@@ -84,7 +84,7 @@ fn bottle_shop_cost_sellback_stored_rune_lock_water_refill_and_90s_expiry() {
     s.hero(pudge)
         .try_order(Order::Swap {
             from: slot,
-            to: ItemSlot(6),
+            to: ItemSlot::of::<6>(),
         })
         .expect_rejected(RejectReason::HoldsRune);
 

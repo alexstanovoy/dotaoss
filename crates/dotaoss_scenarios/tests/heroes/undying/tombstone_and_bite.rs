@@ -8,7 +8,7 @@ use super::{fx, use_bkb};
 #[test]
 fn undying_tombstone_cd_l10l_and_bkb_deathlust_slow() {
     // Tombstone R4:
-    // cd: 80s (-15s L10L TalentSlot(0) -> 65s), mana: 200,
+    // cd: 80s (-15s L10L TalentSlot::of::<0>() -> 65s), mana: 200,
     // zombies apply Deathlust slow (pierces BKB -> reduces BKB'd enemy move_speed!).
     let (mut s, [u, foe]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING).level(25).learn(Ab::TOMBSTONE, 4),
@@ -40,7 +40,7 @@ fn undying_tombstone_cd_l10l_and_bkb_deathlust_slow() {
 
     // 2. L10L (-15s CD -> 65s)!
     s.hero(u)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true)
         .cast_on(Ab::TOMBSTONE, arena_east(-150))
         .until_cast();
@@ -55,12 +55,12 @@ fn undying_tombstone_cd_l10l_and_bkb_deathlust_slow() {
 
 #[test]
 fn undying_tombstone_l25l_spawns_tombstone_on_death() {
-    // L25L TalentSlot(6) (Tombstone on Death): killing Undying spawns a Tombstone whose zombie damages nearby Lion!
+    // L25L TalentSlot::of::<6>() (Tombstone on Death): killing Undying spawns a Tombstone whose zombie damages nearby Lion!
     let (mut s, [u, foe]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING)
             .level(25)
             .learn(Ab::TOMBSTONE, 4)
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<6>()),
         Seat::dire(HeroId::LION)
             .east(220)
             .level(1)

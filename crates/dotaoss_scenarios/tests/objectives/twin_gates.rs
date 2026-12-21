@@ -57,7 +57,7 @@ fn before_gate(idx: usize) -> Vec2 {
 
 fn click(id: EntityId) -> Order {
     Order::Attack {
-        target: Target::Unit(id),
+        target: dotaoss_proto::AttackTarget::Unit(id),
     }
 }
 
@@ -273,7 +273,7 @@ fn queued_orders_run_on_after_the_warp() {
     let (mut s, rad, se_id) = sf_at_se();
     let onward = DOTA_TWIN_GATES[0].exit + pt(400, 0);
     s.hero(rad).order(click(se_id)).order_queued(Order::Move {
-        target: Target::Pos(onward),
+        target: dotaoss_proto::NavTarget::Pos(onward),
     });
     s.wait_until(10.s(), "hero warps and walks queued move", |s| {
         s.view(rad).pos.within(onward, rules::units(50))
@@ -608,7 +608,9 @@ fn manta_and_mirror_image_illusions_cannot_channel_twin_gate() {
         .until_cast_within(1.s());
     let find_mirror = |s: &TestServer| {
         s.find_units(naga, |u| {
-            u.kind == UnitKind::Hero && u.id != s.view(naga).id && u.owner == Some(SlotId(1))
+            u.kind == UnitKind::Hero
+                && u.id != s.view(naga).id
+                && u.owner == Some(SlotId::of::<1>())
         })
     };
     s.wait_until(1.5.s(), "Mirror Image illusions appear", |s| {
@@ -765,7 +767,6 @@ fn a_hero_warps_from_the_south_east_gate_to_the_north_west_exit_in_four_seconds(
     use dotaoss_proto::HeroId;
     use dotaoss_proto::Order;
     use dotaoss_proto::StatusFlags;
-    use dotaoss_proto::Target;
     use dotaoss_scenarios::helpers::pt;
     use dotaoss_testkit::DurationExt;
     use dotaoss_testkit::Seat;
@@ -777,7 +778,7 @@ fn a_hero_warps_from_the_south_east_gate_to_the_north_west_exit_in_four_seconds(
 
     let mark = s.checkpoint();
     s.hero(rad).order(Order::Attack {
-        target: Target::Unit(gate_id),
+        target: dotaoss_proto::AttackTarget::Unit(gate_id),
     });
     s.wait_for_status(rad, StatusFlags::CHANNELLING, 2.s());
     let began_at = s.game_time();
@@ -816,7 +817,6 @@ fn a_dire_hero_warps_north_west_to_south_east_and_radiant_at_its_fountain_learns
     use dotaoss_proto::HeroId;
     use dotaoss_proto::Order;
     use dotaoss_proto::StatusFlags;
-    use dotaoss_proto::Target;
     use dotaoss_proto::UnitKind;
     use dotaoss_scenarios::helpers::pt;
     use dotaoss_testkit::DurationExt;
@@ -830,7 +830,7 @@ fn a_dire_hero_warps_north_west_to_south_east_and_radiant_at_its_fountain_learns
     let gate_id = gate_id_at(&s, dire, 0);
     let mark = s.checkpoint();
     s.hero(dire).order(Order::Attack {
-        target: Target::Unit(gate_id),
+        target: dotaoss_proto::AttackTarget::Unit(gate_id),
     });
     s.wait_for_status(dire, StatusFlags::CHANNELLING, 2.s());
 

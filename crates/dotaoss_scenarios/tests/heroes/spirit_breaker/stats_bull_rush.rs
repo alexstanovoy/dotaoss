@@ -49,7 +49,7 @@ fn spirit_breaker_base_stats_level_1_per_level_growth_l10l_armor_and_manta_illus
     s.observe(sb).attack_damage.assert_eq(96);
 
     // L10L (+4 armor); check at L11 where 17 + 10*1.7 = 34.0 exact AGI (1 + 34/6 + 4 = 10.666667).
-    s.hero(sb).level(11).talent(TalentSlot(0));
+    s.hero(sb).level(11).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(sb).max_hp.assert_eq(1420);
     s.observe(sb).max_mana.assert_eq(459);
@@ -167,9 +167,9 @@ fn empowering_haste_bull_rush_abyssal_stun_stack_duration_l20r_and_break() {
     // L20R (+8% hero / +2% creep MS -> +16% hero MS = 342.2).
     s.hero(sb)
         .level(20)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh();
     s.hero(foe).refresh();
     s.advance(100.ms());

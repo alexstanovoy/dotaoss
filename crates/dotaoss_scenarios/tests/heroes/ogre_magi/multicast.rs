@@ -12,7 +12,7 @@ fn multicast_high_str_100pct_spells_items_shield_skip_and_break() {
         Seat::rad(HeroId::OGRE_MAGI)
             .level(30)
             .skills(&[(Ab::FIREBLAST, 4), (Ab::BLOODLUST, 4), (Ab::MULTICAST, 3)])
-            .talent(TalentSlot(6)) // L25L: +10% Multicast chance
+            .talent(TalentSlot::of::<6>()) // L25L: +10% Multicast chance
             .items([ItemId::HEART; 4]) // 142 + 4*35 = 282 STR -> +17% -> 75+10+17 = 102% (>=2x guaranteed!)
             .item(ItemId::DAGON)
             .shard()
@@ -103,13 +103,13 @@ fn multicast_high_str_100pct_spells_items_shield_skip_and_break() {
 
 #[test]
 fn multicast_l25r_attack_fireblast_proc_and_break() {
-    // L25R (TalentSlot(7)): 17% chance on attack to proc Fireblast.
+    // L25R (TalentSlot::of::<7>()): 17% chance on attack to proc Fireblast.
     // With 4x Moon Shard (~3.5 attacks/s) over 14s -> n >= 45 attacks (p=0.17, μ=7.65, σ=2.52, P(>=1) > 99.98%).
     let (mut s, [ogre, foe]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI)
             .level(25)
             .learn(Ab::FIREBLAST, 4)
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .items(["item_moon_shard"; 4])
             .held()
             .no_auto_attack(),

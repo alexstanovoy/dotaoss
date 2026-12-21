@@ -30,8 +30,10 @@ impl CmDraftSummary {
         let draft = lobby.cm_draft()?;
         Some(Self {
             first_pick: team_name(draft.first_pick()),
-            radiant_captain: draft.captain(Team::Radiant).map(|slot| slot.0),
-            dire_captain: draft.captain(Team::Dire).map(|slot| slot.0),
+            radiant_captain: draft
+                .captain(Team::Radiant)
+                .map(dotaoss_proto::SlotId::index),
+            dire_captain: draft.captain(Team::Dire).map(dotaoss_proto::SlotId::index),
             bans: draft.bans().iter().map(|hero| hero.0).collect(),
             radiant_picks: draft
                 .team_picks(Team::Radiant)
@@ -369,7 +371,8 @@ fn submit(
         {
             return Err(format!(
                 "no hero remains for {:?} slot {}",
-                TEAMS[pack.side], seat.slot.0
+                TEAMS[pack.side],
+                seat.slot.index()
             )
             .into());
         }

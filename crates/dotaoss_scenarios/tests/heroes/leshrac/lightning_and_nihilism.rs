@@ -10,7 +10,7 @@ use super::{fx, leshrac_passive_vs_axe, use_bkb};
 fn leshrac_lightning_storm_all_ranks_mana_cd_delay_slow_and_l15r() {
     // Lightning Storm R1..R4:
     // mana: 80/100/120/140, cd: 4s, cast_point: 0.3s, jump_delay: 0.25s (0 dmg before 0.25s!),
-    // damage: 90/140/190/240 (+80 L15R TalentSlot(3) -> 320), -75% MS slow for 0.45/0.7/0.95/1.2s.
+    // damage: 90/140/190/240 (+80 L15R TalentSlot::of::<3>() -> 320), -75% MS slow for 0.45/0.7/0.95/1.2s.
     // L15 Leshrac INT = floor(22 + 14*3.5) = 71 -> max_mana = 75 + 71*12 = 927.
     // L1 Axe MR = 27.25% (mult 0.7275): 65, 102, 138, 175; L15R 320 -> 233.
     // L1 Axe MS 315 * 0.25 = 78.75 -> clamped to 100 floor MS!
@@ -70,8 +70,10 @@ fn leshrac_lightning_storm_all_ranks_mana_cd_delay_slow_and_l15r() {
         s.observe(foe).move_speed.assert_eq(fx(315));
     }
 
-    // L15R TalentSlot(3): +80 damage (240 -> 320 -> ~233 Magical on L1 Axe).
-    s.hero(lesh).talent(TalentSlot(3)).refresh_hero(true, true);
+    // L15R TalentSlot::of::<3>(): +80 damage (240 -> 320 -> ~233 Magical on L1 Axe).
+    s.hero(lesh)
+        .talent(TalentSlot::of::<3>())
+        .refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.advance(100.ms());
     let m_tal = s.checkpoint();

@@ -1,7 +1,7 @@
 //! Orders for the seat's personal courier, resolved against the latest snapshot.
 
 use dotaoss_core::{ShopGeometry, rules};
-use dotaoss_proto::{AbilitySlot, CourierAbilityRole, Fixed, Order, Target, Team, Vec2};
+use dotaoss_proto::{AbilitySlot, CourierAbilityRole, Fixed, NavTarget, Order, Target, Team, Vec2};
 
 use crate::{ClientSession, IssuedOrder};
 
@@ -33,7 +33,7 @@ impl CourierCommand {
                     && entry.level.is_some_and(|level| level > 0)
             })?;
             Order::Cast {
-                slot: AbilitySlot(u8::try_from(slot).ok()?),
+                slot: AbilitySlot::new(u8::try_from(slot).ok()?)?,
                 target: Target::None,
             }
         } else {
@@ -60,7 +60,7 @@ impl CourierCommand {
                 shop.pos
             };
             Order::Move {
-                target: Target::Pos(dest),
+                target: NavTarget::Pos(dest),
             }
         };
         Some(IssuedOrder::courier(courier.id, order))

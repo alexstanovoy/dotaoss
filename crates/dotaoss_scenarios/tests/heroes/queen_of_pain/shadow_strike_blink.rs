@@ -48,7 +48,7 @@ fn shadow_strike_ranks_mana_cd_dot_timeline_l15r_disjoint_linkens_dispel_and_slo
         .has_effect(Ef::QOP_SHADOW_STRIKE)
         .assert_false();
     s.hero(axe)
-        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot(6));
+        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot::of::<6>());
 
     // 2. Manta disjoint avoids Shadow Strike projectile!
     s.hero(qop)
@@ -522,7 +522,7 @@ fn shadow_strike_scepter_backpack_before_dispel_cancels_scream_pop() {
         .until_cast();
     s.wait_effect(foe, Ef::QOP_SHADOW_STRIKE);
     s.hero(qop)
-        .move_item_to("item_ultimate_scepter", ItemSlot(6));
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(100.ms());
     let m_bp = s.checkpoint();
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();

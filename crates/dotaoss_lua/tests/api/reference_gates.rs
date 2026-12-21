@@ -22,7 +22,7 @@ fn run(session: &BotSession, declared: &[SlotId], source: &[u8]) -> TeamTurn {
     let mut team = LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
@@ -31,8 +31,13 @@ fn run(session: &BotSession, declared: &[SlotId], source: &[u8]) -> TeamTurn {
     )
     .unwrap();
     team.set_bot_declarations(declared).unwrap();
-    team.add_script(SlotId(0), ScriptKind::Takeover, "reference_gates", source)
-        .unwrap();
+    team.add_script(
+        SlotId::of::<0>(),
+        ScriptKind::Takeover,
+        "reference_gates",
+        source,
+    )
+    .unwrap();
     team.think(session).unwrap()
 }
 
@@ -72,7 +77,7 @@ fn body_like(model: &UnitView, id: u32, kind: UnitKind, team: Team, at: Vec2) ->
         support::redact_enemy_unit(&mut unit);
     }
     if kind == UnitKind::Hero && team != model.team {
-        unit.owner = Some(SlotId(2));
+        unit.owner = Some(SlotId::of::<2>());
     }
     if kind != UnitKind::Hero {
         unit.hero = None;
@@ -185,7 +190,7 @@ fn an_allied_hero_is_answered_from_the_journal_only_when_it_is_declared_a_bot() 
     );
     let declared = passes(
         session,
-        &[SlotId(1)],
+        &[SlotId::of::<1>()],
         &b"function Think()
   local ally = GetUnitList(UNIT_LIST_ALLIED_HEROES)[2]
   assert(ally and ally ~= GetBot())
@@ -221,11 +226,11 @@ fn hero_damage_counts_for_the_attacking_seat_whichever_of_its_bodies_struck() {
     let hero = body_like(&me, 70_020, UnitKind::Hero, Team::Dire, nearby(me.pos, 300));
     let mut other = body_like(&me, 70_021, UnitKind::Hero, Team::Dire, nearby(me.pos, 500));
     let mut illusion = body_like(&me, 70_022, UnitKind::Hero, Team::Dire, nearby(me.pos, 700));
-    let owner = SlotId(2);
+    let owner = SlotId::of::<2>();
     let mut hero = hero;
     hero.owner = Some(owner);
     illusion.owner = Some(owner);
-    other.owner = Some(SlotId(3));
+    other.owner = Some(SlotId::of::<3>());
     let illusion_id = illusion.id;
     tick(
         session,
@@ -325,7 +330,7 @@ fn a_hero_whose_body_was_forgotten_still_counts_through_its_player_record() {
         |view| {
             view.players
                 .iter_mut()
-                .find(|player| player.slot == SlotId(2))
+                .find(|player| player.slot == SlotId::of::<2>())
                 .expect("enemy player")
                 .unit = Some(scoreboard);
             view.units.push(enemy);
@@ -334,13 +339,13 @@ fn a_hero_whose_body_was_forgotten_still_counts_through_its_player_record() {
     );
     let mut team = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     team.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "forgotten_hero",
         b"local foe
@@ -357,7 +362,7 @@ end",
         |view| {
             view.players
                 .iter_mut()
-                .find(|player| player.slot == SlotId(2))
+                .find(|player| player.slot == SlotId::of::<2>())
                 .expect("enemy player")
                 .unit = None;
             view.units.retain(|unit| unit.id != scoreboard);

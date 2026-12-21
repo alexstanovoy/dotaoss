@@ -75,7 +75,8 @@ fn phylactery_auto_combine_stats_proc_damage_slow_spell_amp_and_backpack_cd() {
         .assert_false();
 
     // 2. Backpack 0.5x CD tick rate: ~7.8s left -> 4.0s in backpack ticks only 2.0s (~5.8s left).
-    s.hero(lion).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(4.s());
     s.observe(lion)
         .item("item_phylactery")
@@ -84,7 +85,8 @@ fn phylactery_auto_combine_stats_proc_damage_slow_spell_amp_and_backpack_cd() {
             "Phylactery backpack 0.5x CD tick rate (~5.8s)",
             5.5.s()..=6.2.s(),
         ));
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.2.s());
 
     // 3. Spell amp scaling with Kaya (+6% spell amp -> 130 * 1.06 * 0.72625 = 100.08 -> 100..101).

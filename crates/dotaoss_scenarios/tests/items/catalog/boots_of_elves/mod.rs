@@ -105,7 +105,8 @@ fn boots_of_elves_backpack_mute_drop_ally_mute_and_break_mute_invariance() {
 
     // Move to backpack (slot 6): immediately loses +6 AGI.
     // Wait > 5s so even legacy 7.38 backpack grace has elapsed, then swap back: 6s mute applies.
-    s.hero(sniper).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(sniper)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(sniper)
         .armor
@@ -113,7 +114,8 @@ fn boots_of_elves_backpack_mute_drop_ally_mute_and_break_mute_invariance() {
     s.observe(sniper).attack_damage.assert_eq(43);
 
     // Move back to active slot 0 outside fountain: 6s backpack mute CD keeps stats off, then restores.
-    s.hero(sniper).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(sniper)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(2.s());
     s.observe(sniper)
         .armor
@@ -179,15 +181,18 @@ fn boots_of_elves_manual_active_to_backpack_bounce_still_triggers_six_second_mut
     s.observe(arrival)
         .armor
         .assert_ratio(9, 2, "Band acquired into the backpack");
-    s.hero(bounce).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(bounce)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(100.ms());
     s.observe(bounce)
         .armor
         .assert_ratio(9, 2, "bounced Band in the backpack");
 
     // Both Bands enter active slot 0 on the same tick.
-    s.hero(bounce).move_item(ItemSlot(6), ItemSlot(0));
-    s.hero(arrival).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(bounce)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
+    s.hero(arrival)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(2.s());
     s.observe(arrival).armor.assert_ratio(
         11,

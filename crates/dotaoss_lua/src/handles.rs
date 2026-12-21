@@ -280,7 +280,7 @@ mod tests {
                 let state = crate::api::Shared::new(State::new(
                     Team::Radiant,
                     &[crate::BotSeat {
-                        slot: SlotId(0),
+                        slot: SlotId::of::<0>(),
                         hero: HeroId::SHADOW_FIEND,
                     }],
                 ));

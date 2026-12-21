@@ -143,7 +143,7 @@ pub struct SeatRates([SeatRate; dotaoss_proto::limits::MAX_SEATS]);
 impl SeatRates {
     pub fn take_text(&mut self, slot: SlotId, tick: u32) -> Result<(), SayRefusal> {
         self.0
-            .get_mut(usize::from(slot.0))
+            .get_mut(usize::from(slot.index()))
             .ok_or(SayRefusal::NotAllowed)?
             .text
             .take(tick, 5, TICKS_PER_SECOND)
@@ -200,7 +200,7 @@ impl SeatRates {
     pub fn take_tactical(&mut self, slot: SlotId, tick: u32) -> Result<(), SayRefusal> {
         let rate = self
             .0
-            .get_mut(usize::from(slot.0))
+            .get_mut(usize::from(slot.index()))
             .ok_or(SayRefusal::NotAllowed)?;
         if rate.emitted == PING_MATCH_LIMIT {
             return Err(SayRefusal::NotAllowed);

@@ -72,7 +72,7 @@ fn bane_and_the_drafter_can_hit_the_drafted_nightmare_without_transferring_it() 
         .arena_defaults()
         .ability_draft(vec![
             DraftedKit::new(
-                SlotId(0),
+                SlotId::of::<0>(),
                 vec![
                     Ab::NIGHTMARE,
                     Ab::BERSERKERS_CALL,
@@ -81,11 +81,11 @@ fn bane_and_the_drafter_can_hit_the_drafted_nightmare_without_transferring_it() 
                 ],
             ),
             DraftedKit::new(
-                SlotId(1),
+                SlotId::of::<1>(),
                 vec![Ab::MEAT_HOOK, Ab::ROT, Ab::MEAT_SHIELD, Ab::DISMEMBER],
             ),
             DraftedKit::new(
-                SlotId(2),
+                SlotId::of::<2>(),
                 vec![Ab::ENFEEBLE, Ab::BRAIN_SAP, Ab::STORM_BOLT, Ab::FIENDS_GRIP],
             ),
         ])
@@ -132,7 +132,11 @@ fn bane_lethal_brain_sap_team_replay_preserves_damage_event() {
         (SideProjector::for_replay(Team::Dire), None, Vec::new());
     for rec in sl.replay_records() {
         if let Some(ServerMsg::Tick(tick)) = proj.project_record(&rec) {
-            r_axe = tick.view.player(SlotId(1)).and_then(|p| p.unit).or(r_axe);
+            r_axe = tick
+                .view
+                .player(SlotId::of::<1>())
+                .and_then(|p| p.unit)
+                .or(r_axe);
             if tick
                 .events
                 .iter()

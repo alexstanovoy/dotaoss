@@ -7,13 +7,13 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
     let mut lua = LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         dotaoss_lua::native::NativeConfig::new(
             Team::Radiant,
             vec![BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
             support::DEFAULT_KEYS,
@@ -23,7 +23,7 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
         true,
     )
     .unwrap();
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"stability_fixture",b"local frame=0 function Think() frame=frame+1;local b=GetBot();assert(type(b.GetMovementDirectionStability)=='function','stability API absent');local stability=b:GetMovementDirectionStability();if frame==1 then assert(stability==0,'missing history must return bounded 0') end if frame>40 then assert(type(stability)=='number' and stability>0,'fully observed history must answer') end assert(type(stability)=='number' and stability>=0 and stability<=1) b:Action_MoveDirectly(Vector(-6000,-6500,0)) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"stability_fixture",b"local frame=0 function Think() frame=frame+1;local b=GetBot();assert(type(b.GetMovementDirectionStability)=='function','stability API absent');local stability=b:GetMovementDirectionStability();if frame==1 then assert(stability==0,'missing history must return bounded 0') end if frame>40 then assert(type(stability)=='number' and stability>0,'fully observed history must answer') end assert(type(stability)=='number' and stability>=0 and stability<=1) b:Action_MoveDirectly(Vector(-6000,-6500,0)) end").unwrap();
     let start = sessions[0].own_hero().unwrap().pos;
     for _ in 0..90 {
         let turn = lua.think(&sessions[0]).unwrap();
@@ -31,7 +31,7 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
         assert_eq!(turn.hook_activity.native, 0);
         assert_eq!(turn.bots[0].orders.len(), 1);
         assert!(
-            matches!(turn.bots[0].orders[0].order,dotaoss_proto::Order::Move {target:dotaoss_proto::Target::Pos(at)} if at==dotaoss_proto::Vec2::from_ints(3216,2716))
+            matches!(turn.bots[0].orders[0].unit_order().cloned(), Some(dotaoss_proto::Order::Move {target:dotaoss_proto::NavTarget::Pos(at)}) if at==dotaoss_proto::Vec2::from_ints(3216,2716))
         );
         let outgoing: Vec<_> = turn.bots[0]
             .orders
@@ -51,7 +51,7 @@ fn the_observation_history_query_does_not_replace_the_scripts_movement_intent() 
 #[test]
 fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, Order, Target, Vec2};
+    use dotaoss_proto::{Cheat, Order, Vec2};
     fn setup() -> (
         dotaoss_world::local::LocalMatch,
         Vec<dotaoss_bot_sdk::BotSession>,
@@ -65,7 +65,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
             .map(|at| {
                 crate::support::issue(
                     &mut sessions[at],
-                    IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: positions[at] })),
+                    IssuedOrder::cheat(Cheat::Teleport { at: positions[at] }),
                 )
             })
             .collect();
@@ -77,13 +77,13 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         }
         let keys = support::DEFAULT_KEYS;
         let seats = [BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }];
         let limits =
             dotaoss_lua::native::NativeConfig::new(Team::Radiant, seats.to_vec(), keys).limits;
         let mut lua = LuaTeam::new(Team::Radiant, &seats, limits, keys).unwrap();
-        lua.add_script(SlotId(0),ScriptKind::Takeover,"hidden_history",b"local enemy local frame=0 function Think() frame=frame+1;if not enemy then enemy=GetUnitList(UNIT_LIST_ENEMY_HEROES)[1];assert(enemy) end local value=enemy:GetMovementDirectionStability();if frame>31 and frame<=40 then assert(type(value)=='number' and value>=0 and value<=1,'visible window must fill') elseif frame>40 then assert(value==0,'hidden or newly visible history must report bounded 0') end GetBot():Action_MoveDirectly(Vector(-6000,-6500,0)) end").unwrap();
+        lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"hidden_history",b"local enemy local frame=0 function Think() frame=frame+1;if not enemy then enemy=GetUnitList(UNIT_LIST_ENEMY_HEROES)[1];assert(enemy) end local value=enemy:GetMovementDirectionStability();if frame>31 and frame<=40 then assert(type(value)=='number' and value>=0 and value<=1,'visible window must fill') elseif frame>40 then assert(value==0,'hidden or newly visible history must report bounded 0') end GetBot():Action_MoveDirectly(Vector(-6000,-6500,0)) end").unwrap();
         (local, sessions, lua)
     }
     let (mut a, mut sa, mut la) = setup();
@@ -123,7 +123,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
     for (local, sessions) in [(&mut a, &mut sa), (&mut b, &mut sb)] {
         let hide = crate::support::issue(
             &mut sessions[1],
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: home })),
+            IssuedOrder::cheat(Cheat::Teleport { at: home }),
         );
         for (session, stream) in sessions
             .iter_mut()
@@ -153,7 +153,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         let hidden = crate::support::issue(
             &mut sb[1],
             IssuedOrder::hero(Order::Move {
-                target: Target::Pos(
+                target: dotaoss_proto::NavTarget::Pos(
                     home + if tick < 20 {
                         Vec2::from_ints(-400, 0)
                     } else {
@@ -175,7 +175,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
         let near = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(224, 0);
         let show = crate::support::issue(
             &mut sessions[1],
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: near })),
+            IssuedOrder::cheat(Cheat::Teleport { at: near }),
         );
         for (session, stream) in sessions
             .iter_mut()
@@ -192,7 +192,7 @@ fn hidden_movement_differences_cannot_enter_a_seats_stability_query() {
 #[test]
 fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, Order};
+    use dotaoss_proto::Cheat;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let hero = sessions[0].own_hero().unwrap().id;
@@ -226,7 +226,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
     advance(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Suicide))],
+        &[IssuedOrder::cheat(Cheat::Suicide)],
     );
     assert!(
         sessions[0].entity(hero).unwrap().last_death.is_some(),
@@ -246,7 +246,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
     advance(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Respawn))],
+        &[IssuedOrder::cheat(Cheat::Respawn)],
     );
     let track = sessions[0].entity(hero).unwrap();
     assert!(track.visible);
@@ -280,7 +280,7 @@ fn the_entity_tracker_restarts_observed_history_after_a_death_and_respawn_gap() 
 #[test]
 fn the_entity_tracker_keeps_consecutive_positions_across_a_death_and_immediate_respawn() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, Order};
+    use dotaoss_proto::Cheat;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let hero = sessions[0].own_hero().unwrap().id;
@@ -299,9 +299,7 @@ fn the_entity_tracker_keeps_consecutive_positions_across_a_death_and_immediate_r
     );
     let commands: Vec<_> = [Cheat::Suicide, Cheat::Respawn]
         .into_iter()
-        .map(|cheat| {
-            crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::cheat(cheat)))
-        })
+        .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::cheat(cheat)))
         .collect();
     for (session, stream) in sessions
         .iter_mut()

@@ -26,7 +26,7 @@ fn shape(knobs: u8) -> u8 {
 
 fn config(knobs: u8) -> MatchConfig {
     let pick = |slot: u8, team, hero| Pick {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).expect("slot"),
         team,
         hero,
     };
@@ -117,11 +117,7 @@ fuzz_target!(|data: &[u8]| {
                 given.slot,
                 seq,
                 seen,
-                MatchCommand::Unit {
-                    unit: given.unit,
-                    order: given.order,
-                    queue: given.queue,
-                },
+                MatchCommand::from_recorded(given.order),
             );
         }
         let ticks = tick

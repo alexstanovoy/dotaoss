@@ -43,11 +43,11 @@ fn desolator_shop_cost_combine_lock_and_disassemble_grace() {
     // Unlock every component slot (including both Mithril Hammers).
     for slot in 0..6u8 {
         if s.view(hero)
-            .item_in(dotaoss_proto::ItemSlot(slot))
+            .item_in(dotaoss_proto::ItemSlot::new(slot).expect("slot"))
             .is_some()
         {
             s.hero(hero).order(Order::SetCombineLock {
-                slot: dotaoss_proto::ItemSlot(slot),
+                slot: dotaoss_proto::ItemSlot::new(slot).expect("slot"),
                 locked: false,
             });
         }

@@ -109,7 +109,7 @@ fn invoker_orb_passive_attributes_and_active_three_orb_ring() {
 
 #[test]
 fn invoker_l20r_talent_doubles_orb_active_bonuses_retroactively() {
-    // L20R (`TalentSlot(5)`): 2x Quas/Wex/Exort passive orb instance effects.
+    // L20R (`TalentSlot::of::<5>()`): 2x Quas/Wex/Exort passive orb instance effects.
     // Learning L20R AFTER orbs are already active updates them immediately.
     let (mut s, [inv, _]) = invoker_passive_vs(HeroId::SVEN, 900, 25, &[(Q, 8), (W, 8), (E, 8)]);
 
@@ -121,7 +121,7 @@ fn invoker_l20r_talent_doubles_orb_active_bonuses_retroactively() {
 
     // Learning L20R retroactively: dotaoss updates already-active Exort orbs immediately (196 -> 244),
     // while live Dota 7029 leaves pre-existing orb instances at 196 until orbs are re-pressed.
-    s.hero(inv).talent(TalentSlot(5));
+    s.hero(inv).talent(TalentSlot::of::<5>());
     s.advance(100.ms());
     s.observe(inv).max_mana.assert_eq(1587);
     s.observe(inv)

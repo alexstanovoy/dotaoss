@@ -118,10 +118,12 @@ fn leshrac_pulse_nova_l15l_damage_resistance_and_live_upgrade_while_on() {
         .total()
         .assert_in(Interval::data("Control: 200 Pure without L15L", 199..=201));
 
-    // Toggle Pulse Nova ON at R1, then upgrade to R3 + learn L20L (TalentSlot(4)) WHILE ON!
+    // Toggle Pulse Nova ON at R1, then upgrade to R3 + learn L20L (TalentSlot::of::<4>()) WHILE ON!
     toggle_pulse_nova_on(&mut s, lesh);
     s.advance(200.ms());
-    s.hero(lesh).learn(Ab::PULSE_NOVA, 2).talent(TalentSlot(4));
+    s.hero(lesh)
+        .learn(Ab::PULSE_NOVA, 2)
+        .talent(TalentSlot::of::<4>());
     s.advance(1.1.s());
 
     let m_up = s.checkpoint();
@@ -137,7 +139,9 @@ fn leshrac_pulse_nova_l15l_damage_resistance_and_live_upgrade_while_on() {
     // Learn L15L (+10% damage resistance), re-toggle Pulse Nova cleanly -> check 200 Pure -> 180!
     toggle_pulse_nova_off(&mut s, lesh);
     s.advance(1.2.s());
-    s.hero(lesh).talent(TalentSlot(2)).set_pools(100, 100);
+    s.hero(lesh)
+        .talent(TalentSlot::of::<2>())
+        .set_pools(100, 100);
     s.advance(100.ms());
     toggle_pulse_nova_on(&mut s, lesh);
     s.advance(1.1.s()); // clear dotaoss toggle-on CD bug (pinned in dedicated RED)
@@ -176,7 +180,7 @@ fn leshrac_pulse_nova_l15l_learned_while_on_does_not_apply_until_retoggle() {
 
     toggle_pulse_nova_on(&mut s, lesh);
     s.advance(200.ms());
-    s.hero(lesh).talent(TalentSlot(2));
+    s.hero(lesh).talent(TalentSlot::of::<2>());
     s.advance(1.1.s()); // past next 1.0s pulse
     let m_before = s.checkpoint();
     s.hit(foe, lesh, 200, DamageKind::Pure);
@@ -237,7 +241,7 @@ fn leshrac_pulse_nova_toggle_on_and_off_both_start_1s_cooldown() {
 
 #[test]
 fn leshrac_pulse_nova_l25l_lightning_bkb_silence_kaya_drop_and_manta() {
-    // 1. L25L TalentSlot(6): Pulse Nova triggers Lightning Storm every 2.0s (inheriting L15R +80 dmg = 320 -> ~242..247 with Kaya + -75% slow!).
+    // 1. L25L TalentSlot::of::<6>(): Pulse Nova triggers Lightning Storm every 2.0s (inheriting L15R +80 dmg = 320 -> ~242..247 with Kaya + -75% slow!).
     // 2. Silence (Orchid) does NOT turn off active Pulse Nova!
     // 3. Dropping Kaya while Pulse Nova is ON dynamically reduces next pulse damage (~129..131 bare vs ~139 with Kaya).
     // 4. BKB enemy takes reduced Pulse Nova Magical damage (~52 at R3 180 raw).
@@ -245,8 +249,8 @@ fn leshrac_pulse_nova_l25l_lightning_bkb_silence_kaya_drop_and_manta() {
     let (mut s, [lesh, foe]) =
         leshrac_vs_axe(25, &[(Ab::LIGHTNING_STORM, 4), (Ab::PULSE_NOVA, 3)], 300);
     s.hero(lesh)
-        .talent(TalentSlot(3)) // L15R +80 Lightning Storm dmg
-        .talent(TalentSlot(6)) // L25L Pulse Nova lightning every 2s
+        .talent(TalentSlot::of::<3>()) // L15R +80 Lightning Storm dmg
+        .talent(TalentSlot::of::<6>()) // L25L Pulse Nova lightning every 2s
         .item(ItemId::KAYA)
         .item(ItemId::MANTA);
     s.hero(foe)

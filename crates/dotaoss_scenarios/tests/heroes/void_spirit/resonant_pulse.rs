@@ -16,8 +16,8 @@ fn void_spirit_resonant_pulse_barrier_vs_attack_and_spell_dispel_l10l_scepter_ba
         Seat::rad(HeroId::VOID_SPIRIT)
             .level(15)
             .learn(Ab::RESONANT_PULSE, 4)
-            .talent(TalentSlot(0)) // L10L +40 dmg -> 250 (~182 vs L1 Lion)
-            .talent(TalentSlot(3)) // L15R +20% barrier
+            .talent(TalentSlot::of::<0>()) // L10L +40 dmg -> 250 (~182 vs L1 Lion)
+            .talent(TalentSlot::of::<3>()) // L15R +20% barrier
             .item("item_ultimate_scepter")
             .held()
             .no_auto_attack(),

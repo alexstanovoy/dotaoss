@@ -691,7 +691,7 @@ fn hoodwink_sharpshooter_vision_talent_reveals_invisible_heroes_during_charge() 
             .level(18)
             .max_abilities()
             .level(20)
-            .talent(TalentSlot(5))
+            .talent(TalentSlot::of::<5>())
             .refresh(),
         Seat::dire(HeroId::AXE)
             .at(arena_offset(1200, 600))

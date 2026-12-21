@@ -94,8 +94,8 @@ fn marci_dispose_all_ranks_mana_cd_damage_slow_duration_airborne_dispel_l10r_l15
     // L10R (+1.5s slow -> 4.5s) + L15R (+115 dmg -> 445) + Kaya (+6% -> 471.7 * 0.73 = 344)!
     s.hero(foe).at(arena_east(150));
     s.hero(marci)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
         .item(ItemId::KAYA)
         .refresh_hero(true, true);
     let m_amp = s.checkpoint();
@@ -218,7 +218,7 @@ fn marci_dispose_ally_throw_landing_aoe_gleipnir_bkb_linkens_lotus_and_tp_interr
 
     // Move Linken's to backpack before Lotus & TP Scroll so refresh_hero doesn't re-arm Linken's!
     s.hero(foe)
-        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot(6));
+        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot::of::<6>());
     s.advance(100.ms());
 
     // 5. Lotus Orb reflects Dispose -> Marci gets thrown & slowed too!

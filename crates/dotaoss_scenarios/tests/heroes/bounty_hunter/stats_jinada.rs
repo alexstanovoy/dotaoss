@@ -16,7 +16,7 @@ fn bounty_hunter_base_stats_l1_to_l30_and_l10l_damage_talent() {
     // STR 19 (+2.5), AGI 21 (+2.6), INT 20 (+1.9), base armor 5, dmg 33..41 (avg 37 + AGI), MS 325.
     // L1:  STR 19 -> 580 HP,  AGI 21 -> armor 8.5 (17/2), INT 20 -> 315 Mana, avg dmg 58.
     // L10: STR 41.5 -> 1020 HP, AGI 44.4 -> avg dmg 81, INT 37.1 -> 519 Mana.
-    //      L10L TalentSlot(0) (+30 attack damage) -> avg dmg 111.
+    //      L10L TalentSlot::of::<0>() (+30 attack damage) -> avg dmg 111.
     // L30: STR 91.5 -> 2020 HP, AGI 96.4 -> avg dmg 133, INT 75.1 -> 975 Mana.
     let (mut s, [bh, _]) = bh_vs_lina(1, &[], 500);
     s.advance(100.ms());
@@ -35,7 +35,7 @@ fn bounty_hunter_base_stats_l1_to_l30_and_l10l_damage_talent() {
     s.observe(bh).max_mana.assert_eq(519);
     s.observe(bh).attack_damage.assert_eq(81);
 
-    s.hero(bh).talent(TalentSlot(0));
+    s.hero(bh).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(bh).attack_damage.assert_eq(111);
 
@@ -59,7 +59,7 @@ fn bounty_hunter_big_game_hunter_innate_level_is_1_at_spawn() {
 
 #[test]
 fn jinada_ranks_1_to_4_bonus_damage_cooldown_and_l25l_zero_cd() {
-    // Jinada: bonus Physical damage 70/105/140/175, CD 9/7/5/3s, L25L TalentSlot(6) -> 0s CD!
+    // Jinada: bonus Physical damage 70/105/140/175, CD 9/7/5/3s, L25L TalentSlot::of::<6>() -> 0s CD!
     // Ranged target: L1 Lina (3.5 armor -> 0.82645 phys mult, 0 innate melee damage block).
     // L25 BH: AGI = 21 + 24*2.6 = 83.4 -> 83 -> base dmg 116..124 (avg 120) * 0.82645 = 95.9..102.5 (avg 99.2).
     // With Jinada bonus Physical damage (* 0.82645):
@@ -112,10 +112,10 @@ fn jinada_ranks_1_to_4_bonus_damage_cooldown_and_l25l_zero_cd() {
 
     // Learn L25L (0s Jinada CD) — wait: learn talents in natural order (pick non-damage L10R, L15L, L20L, L25L).
     s.hero(bh)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(false, true);
     s.advance(100.ms());

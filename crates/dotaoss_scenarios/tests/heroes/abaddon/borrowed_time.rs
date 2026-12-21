@@ -42,8 +42,8 @@ fn borrowed_time_ranks_1_to_3_duration_cd_talents_and_octarine() {
     // L15L (-10s CD -> 55s) + L20L (+2s duration -> 8s) + Octarine (20% CDR in 7.42a -> 44.0s).
     s.hero(a)
         .level(20)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(a)
         .cast(Ab::BORROWED_TIME)
@@ -418,7 +418,8 @@ fn borrowed_time_immediate_cast_mid_tp_scroll_and_backpack_and_aegis() {
     // 2. Backpack swap: move Octarine Core to backpack (slot 6) -> Borrowed Time uses full 65s CD (not 52s).
     s.wait_effect_end(a, Ef::BORROWED_TIME);
     s.hero(a).at(ARENA_WEST).refresh_hero(true, true).hold();
-    s.hero(a).move_item_to(ItemId::OCTARINE_CORE, ItemSlot(6));
+    s.hero(a)
+        .move_item_to(ItemId::OCTARINE_CORE, ItemSlot::of::<6>());
     s.advance(100.ms());
     s.hero(a)
         .cast(Ab::BORROWED_TIME)

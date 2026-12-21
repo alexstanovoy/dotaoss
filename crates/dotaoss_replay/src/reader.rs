@@ -294,7 +294,10 @@ impl ReplayPlayer {
 
     /// The most recent due camera sample for this seat.
     pub fn camera(&self, seat: SlotId) -> Option<ReplayCamera> {
-        self.cameras.get(usize::from(seat.0)).copied().flatten()
+        self.cameras
+            .get(usize::from(seat.index()))
+            .copied()
+            .flatten()
     }
 
     /// Whether clean EOF was reached after all records were played.
@@ -416,13 +419,13 @@ impl ReplayPlayer {
                     continue;
                 }
                 ReplayRecord::Camera { tick, slot, view } => {
-                    let Some(camera) = self.cameras.get_mut(usize::from(slot.0)) else {
+                    let Some(camera) = self.cameras.get_mut(usize::from(slot.index())) else {
                         self.error = Some(io::Error::new(
                             io::ErrorKind::InvalidData,
                             format!(
                                 "replay camera at tick {} names invalid seat {}",
                                 tick.index(),
-                                slot.0
+                                slot.index()
                             ),
                         ));
                         return due;

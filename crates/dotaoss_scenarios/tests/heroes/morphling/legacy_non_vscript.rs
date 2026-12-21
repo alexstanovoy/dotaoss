@@ -110,7 +110,7 @@ fn morphling_legacy_morph_refuses_ally_ad_draft_queued_empty_slot_and_donor_deat
     morph_into(&mut s, morph, sven);
     s.hero(morph).move_to(arena_east(120));
     s.hero(morph).order_queued(Order::Cast {
-        slot: AbilitySlot(2),
+        slot: AbilitySlot::of::<2>(),
         target: Target::None,
     });
     s.hero(morph).cast(Ab::MORPH_REPLICATE).until_cast();

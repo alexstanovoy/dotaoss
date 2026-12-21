@@ -140,14 +140,14 @@ mod tests {
         let pool = AbilityDraftPool {
             heroes: vec![DraftHeroSlot {
                 hero: HeroId::AXE,
-                taken_by: Some(SlotId(0)),
+                taken_by: Some(SlotId::of::<0>()),
             }],
             abilities: vec![
                 DraftAbilitySlot {
                     ability: AbilityId::BERSERKERS_CALL,
                     source_hero: HeroId::AXE,
                     is_ultimate: false,
-                    taken_by: Some(SlotId(0)),
+                    taken_by: Some(SlotId::of::<0>()),
                 },
                 DraftAbilitySlot {
                     ability: AbilityId::CULLING_BLADE,
@@ -160,7 +160,7 @@ mod tests {
         let snap = AbilityDraftSnapshot {
             pool,
             seats: vec![SeatDraftState {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: Some(HeroId::AXE),
                 basics: vec![
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(decoded, snap);
 
         let kit = DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [
                 AbilityId::BERSERKERS_CALL,
                 AbilityId::EARTH_SPIKE,
@@ -195,7 +195,7 @@ mod tests {
         let event = DraftPickEvent {
             round: 0,
             turn: 0,
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             choice: DraftChoice::Hero(HeroId::AXE),
             auto_picked: false,
         };

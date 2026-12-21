@@ -128,7 +128,9 @@ fn shadowraze_ranks_1_to_4_reaches_shared_stacks_souls_l10r_refresh_dispel_bkb_a
         s.advance(150.ms());
     }
     s.hero(foe).at(arena_east(450)).hold();
-    s.hero(sf).talent(TalentSlot(1)).refresh_hero(true, true);
+    s.hero(sf)
+        .talent(TalentSlot::of::<1>())
+        .refresh_hero(true, true);
     // Hit 1: (280 + 8) * 0.687 = ~198. Hit 2 (+110 stack): (280 + 8 + 110) * 0.687 = ~273!
     let ms1 = s.checkpoint();
     s.hero(sf).cast(Ab::RAZE_MID).until_cast();
@@ -273,7 +275,7 @@ fn shadowraze_l25l_attack_damage_not_amped_by_kaya_and_does_not_proc_desolator_o
         Seat::rad(HeroId::SHADOW_FIEND)
             .level(25)
             .learn(Ab::RAZE_NEAR, 4)
-            .talent(TalentSlot(6)) // L25L: Shadowraze deals raw attack damage (no attack modifiers!)
+            .talent(TalentSlot::of::<6>()) // L25L: Shadowraze deals raw attack damage (no attack modifiers!)
             .item(ItemId::KAYA)
             .item(ItemId::DESOLATOR)
             .item(ItemId::DIFFUSAL_BLADE)

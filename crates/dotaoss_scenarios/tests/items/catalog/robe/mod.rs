@@ -144,7 +144,8 @@ fn robe_stacking_backpack_drop_mute_break_and_manta_illusion() {
     s.observe(lion).attack_damage.assert_eq(67);
     // Wait past 5s first-entry grace, then unbackpack slot 6 -> slot 1 -> 6s mute (495 at +3s, 567 after +6.5s).
     s.advance(5500.ms());
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(1));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<1>());
     s.advance(3.s());
     s.observe(lion).max_mana.assert_eq(495);
     s.advance(3.5.s());

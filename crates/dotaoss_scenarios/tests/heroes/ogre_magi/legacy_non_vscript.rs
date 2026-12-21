@@ -130,7 +130,7 @@ fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
         Seat::rad(HeroId::OGRE_MAGI)
             .level(30)
             .learn(Ab::MULTICAST, 1)
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<6>())
             .items([ItemId::HEART; 3])
             .item("item_refresher")
             .shard()

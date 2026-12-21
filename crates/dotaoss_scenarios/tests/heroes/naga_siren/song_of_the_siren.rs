@@ -6,7 +6,7 @@ use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena
 #[test]
 fn naga_siren_song_of_the_siren_rank_sweep_sleep_linger_cancel_l20r_bkb_shard_locket_skadi_aoe_and_death()
  {
-    // Song of the Siren (R): mana 150/250/350, CD 160/130/100s (-25s L20R `TalentSlot(5)` = 75s),
+    // Song of the Siren (R): mana 150/250/350, CD 160/130/100s (-25s L20R `TalentSlot::of::<5>()` = 75s),
     // cast point 1.0s, radius 900/1150/1400 (+60 Gleipnir), duration 7.0s, aura linger 0.4s, undispellable.
     // Heals allies 1/2/3% max HP/s (+1% Shard = 4% max HP/s + 4% max mana/s).
     // BKB immune; Ensnare CAN be cast on sleeping enemies and persists after Cancel; owner death ends Song!
@@ -87,11 +87,11 @@ fn naga_siren_song_of_the_siren_rank_sweep_sleep_linger_cancel_l20r_bkb_shard_lo
             ));
     }
 
-    // L20R (`TalentSlot(5)` -25s -> 75s CD) + Shard (4% max HP/s + 4% max mana/s) + Ensnare on sleeping foe!
+    // L20R (`TalentSlot::of::<5>()` -25s -> 75s CD) + Shard (4% max HP/s + 4% max mana/s) + Ensnare on sleeping foe!
     // Ally L1 Sven + 2 Soul Boosters: max_hp = 1530 (4%/s * 3s = 183.6 HP + ~8 regen = ~192),
     // max_mana = 1117 (4%/s * 3s = 134 mana + ~3 regen = ~137)!
     s.hero(naga)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .shard()
         .refresh_hero(true, true);
     s.hero(naga)

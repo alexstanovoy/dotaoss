@@ -545,7 +545,7 @@ fn client_order_legality_rejects_death_pact_on_tormentor() {
         .position(|a| a.id == AbilityId::DEATH_PACT)
         .unwrap();
     let (verdict, outcome) = s.hero(clinkz).try_order_with_parity(Order::Cast {
-        slot: AbilitySlot(slot as u8),
+        slot: AbilitySlot::new(slot as u8).expect("slot"),
         target: Target::Unit(tid),
     });
     assert_eq!(verdict, Verdict::Illegal(RejectReason::WrongTargetKind));

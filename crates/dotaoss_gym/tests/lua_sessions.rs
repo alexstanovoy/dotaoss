@@ -64,7 +64,7 @@ fn sessions(opening: Vec<Vec<ServerMsg>>) -> Vec<BotSession> {
         .map(|(index, stream)| {
             let mut session = BotSession::seat(
                 statics.clone(),
-                SlotId(index as u8),
+                SlotId::new(index as u8).expect("slot"),
                 None,
                 SessionOptions {
                     ack: AckPolicy::Never,
@@ -115,7 +115,7 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
         .into_iter()
         .enumerate()
         .map(|(seat, hero)| Pick {
-            slot: SlotId(seat as u8),
+            slot: SlotId::new(seat as u8).expect("slot"),
             team: teams[seat / 5],
             hero,
         })
@@ -132,7 +132,7 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
     for step in 0..8 {
         let order = (step == 0).then(|| {
             let order = IssuedOrder::hero(Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::None,
             });
             let mut seat = wire[1].seated().unwrap();
@@ -144,7 +144,7 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
             })
             .unwrap();
             let issued = issued.unwrap();
-            assert_eq!(game.issue(SlotId(1), order).unwrap(), issued.seq);
+            assert_eq!(game.issue(SlotId::of::<1>(), order).unwrap(), issued.seq);
             issued
         });
         let mut orders = [&[][..]; 10];
@@ -158,14 +158,18 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
         }
         for side in 0..2 {
             let range = side * 5..(side + 1) * 5;
-            let first = game.session(SlotId(range.start as u8)).unwrap();
+            let first = game
+                .session(SlotId::new(range.start as u8).expect("slot"))
+                .unwrap();
             let view = first.current_arc().unwrap();
             let weak = Arc::downgrade(view);
             assert_eq!(view.view.viewer, Some(teams[side]));
             let turn = local_lua[side].think(first).unwrap();
             assert_turns(turn, wire_lua[side].think(&wire[range.start]).unwrap());
             for index in range {
-                let session = game.session(SlotId(index as u8)).unwrap();
+                let session = game
+                    .session(SlotId::new(index as u8).expect("slot"))
+                    .unwrap();
                 assert_eq!(session, &wire[index]);
                 assert!(Arc::ptr_eq(view, session.current_arc().unwrap()));
             }
@@ -173,12 +177,12 @@ fn local_lua_hosts_match_wire_teams_and_release_old_views() {
             history.push((step, weak));
         }
         assert_eq!(
-            game.session(SlotId(0)).unwrap().item_use_refusals(),
+            game.session(SlotId::of::<0>()).unwrap().item_use_refusals(),
             [const { None }; 2]
         );
-        assert!(game.session(SlotId(1)).unwrap().item_use_refusals()[0].is_some());
+        assert!(game.session(SlotId::of::<1>()).unwrap().item_use_refusals()[0].is_some());
         assert_eq!(
-            game.session(SlotId(5)).unwrap().item_use_refusals(),
+            game.session(SlotId::of::<5>()).unwrap().item_use_refusals(),
             [const { None }; 2]
         );
         assert!(

@@ -68,8 +68,8 @@ fn ember_spirit_base_stats_level_growth_and_l10r_damage_talent() {
     s.observe(ember).max_mana.assert_eq(543);
     s.observe(ember).attack_damage.assert_eq(81);
 
-    // L10R TalentSlot(1) (`special_bonus_attack_damage_12`, +12 damage -> 93)!
-    s.hero(ember).talent(TalentSlot(1));
+    // L10R TalentSlot::of::<1>() (`special_bonus_attack_damage_12`, +12 damage -> 93)!
+    s.hero(ember).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.observe(ember).attack_damage.assert_eq(93);
 }

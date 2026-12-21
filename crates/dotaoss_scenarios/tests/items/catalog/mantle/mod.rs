@@ -59,11 +59,13 @@ fn mantle_int_scaling_across_int_str_universal_heroes_and_backpack_drop() {
     s.observe(abaddon).attack_damage.assert_eq(57); // floor(68*0.45)=30 -> 27+30=57
 
     // Backpack slot 0 -> slot 6: immediate loss; wait 5.5s, return slot 6 -> slot 0: 6s mute then restored.
-    s.hero(lion).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(lion).max_mana.assert_eq(339);
     s.observe(lion).attack_damage.assert_eq(54);
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(lion).max_mana.assert_eq(339);
     s.advance(3.2.s());

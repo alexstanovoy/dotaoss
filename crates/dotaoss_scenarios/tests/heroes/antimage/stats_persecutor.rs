@@ -90,7 +90,7 @@ fn persecutor_threshold_linear_scaling_duration_dispel_l15r_and_break() {
     //   at 70% mana: NO slow (325 MS)
     //   at 30% mana: 18% slow -> 325 * 0.82 = 266.5
     //   at  0% mana: 24% slow -> 325 * 0.76 = 247.0
-    // L15 (+14 levelups: min 19%, max 38%) + L15R TalentSlot(3) (+9%/+18% -> max 56%):
+    // L15 (+14 levelups: min 19%, max 38%) + L15R TalentSlot::of::<3>() (+9%/+18% -> max 56%):
     //   at 0% mana: 56% slow -> 325 * 0.44 = 143.0!
     let (mut s, [am, foe]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE).level(1),
@@ -148,7 +148,9 @@ fn persecutor_threshold_linear_scaling_duration_dispel_l15r_and_break() {
     // L15 + L15R (+9%/+18% -> 56% max slow at 0% mana -> 325 * 0.44 = 143).
     s.hero(am).level(15);
     s.advance(100.ms());
-    s.hero(am).talent(TalentSlot(0)).talent(TalentSlot(3));
+    s.hero(am)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>());
     s.advance(100.ms());
     s.hero(foe).set_pools(100, 0);
     s.hero(am).attack(foe).until_hit_on(foe);

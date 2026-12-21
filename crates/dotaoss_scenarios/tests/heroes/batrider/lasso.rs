@@ -94,7 +94,7 @@ fn flaming_lasso_delivers_listed_total_damage_across_all_ranks() {
 
     // Control with L25R (+0.75s -> 4.0s, exact multiple of 0.5s = 8 ticks): check total damage on live Dota 7029!
     let (mut s4, [bat4, axe4]) = bat_passive_vs_axe(25, &[(Ab::FLAMING_LASSO, 3)], 150);
-    s4.hero(bat4).talent(TalentSlot(7));
+    s4.hero(bat4).talent(TalentSlot::of::<7>());
     s4.hero(axe4).item(ItemId::HEART);
     s4.advance(100.ms());
     let m4 = s4.checkpoint();
@@ -181,9 +181,9 @@ fn flaming_lasso_drag_gap_force_staff_and_blink_break_threshold() {
 
 #[test]
 fn flaming_lasso_l25r_duration_talent_and_status_resistance() {
-    // 1. L25R TalentSlot(7) (`special_bonus_unique_batrider_1`, +0.75s): R3 3.25s -> 4.0s!
+    // 1. L25R TalentSlot::of::<7>() (`special_bonus_unique_batrider_1`, +0.75s): R3 3.25s -> 4.0s!
     let (mut s, [bat, axe]) = bat_passive_vs_axe(25, &[(Ab::FLAMING_LASSO, 3)], 150);
-    s.hero(bat).talent(TalentSlot(7));
+    s.hero(bat).talent(TalentSlot::of::<7>());
     s.hero(axe).item(ItemId::HEART);
     s.hero(bat)
         .cast_on(Ab::FLAMING_LASSO, axe)

@@ -3,9 +3,7 @@ use crate::bot_actions::BotActions;
 use crate::memory::{KnownUnit, Snapshot};
 use crate::session::BotSession;
 use dotaoss_client::{ClientSession, IssuedOrder, OrderLedger, body_alive};
-use dotaoss_proto::{
-    EntityId, Order, SlotId, Target, UnitKind, UnitView, limits::MAX_ORDERS_PER_TICK,
-};
+use dotaoss_proto::{EntityId, Order, SlotId, UnitKind, UnitView, limits::MAX_ORDERS_PER_TICK};
 
 /// Action controllers of a bot: its hero, its courier, and the other units it owns and
 /// controls (summons, illusions, dominated creeps), up to [`MINION_BODIES`] of them at once.
@@ -171,7 +169,7 @@ impl Controllers {
                     orders.len() < MAX_ORDERS_PER_TICK,
                     "controller publication reserved at request time"
                 );
-                orders.push(IssuedOrder {
+                orders.push(IssuedOrder::Unit {
                     unit: if body == 0 { None } else { source },
                     order,
                     queue: if controller
@@ -202,10 +200,15 @@ pub enum Delivery {
 pub fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
     let own_hero_id = session.own_player().and_then(|player| player.unit);
     let retained_body = own_hero_id.is_some();
-    if session.own_hero().is_none()
-        && (order.unit.is_none() || order.unit == own_hero_id)
-        && dotaoss_core::order_waits_for_hero(&order.order, retained_body)
-    {
+    let bodiless = match &order {
+        IssuedOrder::Unit { unit, order, .. } => {
+            session.own_hero().is_none()
+                && (unit.is_none() || *unit == own_hero_id)
+                && dotaoss_core::order_waits_for_hero(order, retained_body)
+        }
+        IssuedOrder::Seat(_) | IssuedOrder::Cheat { .. } => false,
+    };
+    if bodiless {
         Delivery::Bodiless
     } else if session.ledger().repeats(order) {
         Delivery::Repeat
@@ -227,14 +230,25 @@ pub fn reconcile_ledger(session: &BotSession) -> OrderLedger {
 /// body is dead, and when it follows or attacks a unit no longer in sight turned to the place
 /// the unit was last seen there, or dropped if that is not known to be its latest place.
 pub fn reconcile_directive(session: &BotSession, mut issued: IssuedOrder) -> Option<IssuedOrder> {
-    if !body_alive(session, issued.unit) {
-        return None;
-    }
-    let (Order::Attack { target: aim } | Order::Move { target: aim }) = &mut issued.order else {
+    let IssuedOrder::Unit {
+        unit,
+        ref mut order,
+        ..
+    } = issued
+    else {
         return Some(issued);
     };
-    let Target::Unit(target) = *aim else {
-        return Some(issued);
+    if !body_alive(session, unit) {
+        return None;
+    }
+    let target = match *order {
+        Order::Move {
+            target: dotaoss_proto::NavTarget::Unit(target),
+        }
+        | Order::Attack {
+            target: dotaoss_proto::AttackTarget::Unit(target),
+        } => target,
+        _ => return Some(issued),
     };
     let current = session.current()?;
     if current.unit(target).is_some_and(unit_alive)
@@ -261,7 +275,11 @@ pub fn reconcile_directive(session: &BotSession, mut issued: IssuedOrder) -> Opt
     {
         return None;
     }
-    *aim = Target::Pos(observed.unit.pos);
+    match order {
+        Order::Move { target } => *target = dotaoss_proto::NavTarget::Pos(observed.unit.pos),
+        Order::Attack { target } => *target = dotaoss_proto::AttackTarget::Pos(observed.unit.pos),
+        _ => {}
+    }
     Some(issued)
 }
 
@@ -279,7 +297,7 @@ mod reconcile_tests {
     fn reconcile_directive_turns_fogged_target_into_pos_and_drops_dead_target() {
         let statics = MatchStatic::new(&test_fixtures::test_match_info()).unwrap();
         let mut session =
-            BotSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+            BotSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
         let hero = test_fixtures::unit_row(1, UnitKind::Hero, 600);
         let mut enemy = test_fixtures::unit_row(2, UnitKind::CreepMelee, 400);
         enemy.team = Team::Dire;
@@ -289,7 +307,7 @@ mod reconcile_tests {
         enemy.pos = Vec2::from_ints(900, 700);
         let enemy_id = enemy.id;
         let order = IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(enemy_id),
+            target: dotaoss_proto::AttackTarget::Unit(enemy_id),
         });
 
         session
@@ -316,7 +334,7 @@ mod reconcile_tests {
         assert_eq!(
             reconcile_directive(&session, order.clone()),
             Some(IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(enemy.pos),
+                target: dotaoss_proto::AttackTarget::Pos(enemy.pos),
             }))
         );
 
@@ -353,7 +371,7 @@ mod reconcile_tests {
     fn delivery_holds_back_dead_hero_orders_whether_implicit_or_named_by_id() {
         let statics = MatchStatic::new(&test_fixtures::test_match_info()).unwrap();
         let mut session =
-            BotSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+            BotSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
         let hero_id = EntityId::new(1, 1);
         let mut view = test_fixtures::view_at(1, vec![]);
         view.players[0].unit = Some(hero_id);
@@ -364,21 +382,14 @@ mod reconcile_tests {
         assert!(session.own_hero().is_none());
 
         let move_order = Order::Move {
-            target: Target::Pos(Vec2::from_ints(200, 200)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(200, 200)),
         };
         assert_eq!(
-            delivery(&session, IssuedOrder::hero(move_order.clone())),
+            delivery(&session, IssuedOrder::hero(move_order)),
             Delivery::Bodiless
         );
         assert_eq!(
-            delivery(
-                &session,
-                IssuedOrder {
-                    unit: Some(hero_id),
-                    order: move_order,
-                    queue: dotaoss_proto::QueueMode::Now,
-                },
-            ),
+            delivery(&session, IssuedOrder::unit(Some(hero_id), move_order)),
             Delivery::Bodiless
         );
     }

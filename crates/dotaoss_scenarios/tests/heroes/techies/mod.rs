@@ -109,7 +109,9 @@ fn techies_base_stats_every_level_1_to_30_talents_and_range() {
     // L10L (+150 max mana) & L25R (+253 attack damage):
     s.observe(tech).max_mana.assert_eq(1311);
     s.observe(tech).attack_damage.assert_eq(140);
-    s.hero(tech).talent(TalentSlot(0)).talent(TalentSlot(7));
+    s.hero(tech)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<7>());
     s.observe(tech).max_mana.assert_eq(1461);
     s.observe(tech).attack_damage.assert_eq(393);
 }
@@ -388,8 +390,8 @@ fn techies_sticky_bomb_ranks_chase_talents_bkb_and_tp() {
 
     // L20R (+160 dmg -> 480 * 0.73 = 350) + L25L (1.5s stun, cancels TP Scroll).
     s.hero(tech)
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     let m_tal = s.checkpoint();
@@ -511,7 +513,9 @@ fn techies_reactive_tazer_ranks_retaliation_dispel_detonate_and_allies() {
     }
 
     // L15L (+25% duration 6s -> 7.5s, disarm 3.0s -> 3.75s) + enemy Basic dispel triggers detonation!
-    s.hero(tech).talent(TalentSlot(2)).refresh_hero(true, true);
+    s.hero(tech)
+        .talent(TalentSlot::of::<2>())
+        .refresh_hero(true, true);
     s.dispel(foe, true, false);
     s.hero(tech)
         .cast_on(Ab::REACTIVE_TAZER, tech)
@@ -766,8 +770,8 @@ fn techies_blast_off_ranks_leap_root_bkb_tp_and_talents() {
 
     // L15R (+175 dmg -> 675 * 0.7015 = 473) + L20L (-15s CD -> 10s) + non-lethal at 1% HP + TP cancel!
     s.hero(tech)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(tech).set_pools(1, 100);
     s.hero(foe).refresh_hero(true, true);
@@ -930,7 +934,7 @@ fn techies_l10r_mine_charges_bkb_and_blast_off_kaya_swap() {
     let (mut s, [tech, foe]) = duel(
         me().level(18)
             .skills(&[(Ab::PROXIMITY_MINES, 3), (Ab::BLAST_OFF, 4)])
-            .talent(TalentSlot(1))
+            .talent(TalentSlot::of::<1>())
             .item("item_kaya_and_sange"),
         Seat::dire(Hero::SVEN)
             .east(1400)

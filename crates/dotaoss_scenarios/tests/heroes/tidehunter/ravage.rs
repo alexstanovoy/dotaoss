@@ -15,8 +15,8 @@ fn tidehunter_ravage_ring_timeline_talents_invis_phased_strong_dispel_and_tp_can
         Seat::rad(HeroId::TIDEHUNTER)
             .level(25)
             .learn(Ab::RAVAGE, 3)
-            .talent(TalentSlot(2)) // L15L -15s Ravage CD -> 125s
-            .talent(TalentSlot(7)) // L25R +1.0s Ravage stun -> 3.4s
+            .talent(TalentSlot::of::<2>()) // L15L -15s Ravage CD -> 125s
+            .talent(TalentSlot::of::<7>()) // L25R +1.0s Ravage stun -> 3.4s
             .held()
             .no_auto_attack(),
         Seat::dire(HeroId::LION)

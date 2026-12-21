@@ -9,8 +9,8 @@ use super::{WISP_KEY, fx, kotl_vs};
 
 #[test]
 fn kotl_spirit_form_rank_sweep_ms_cast_range_l15r_l20r_and_dispel() {
-    // Spirit Form (R): mana 75/125/175, CD 85/80/75, dur 40/45/50s (+15s L20R `TalentSlot(5)` = 65s),
-    // amplifies Bright Speed MS by +50% (+25% L15R `TalentSlot(3)` = +75%), cast range +100/+150/+200, undispellable.
+    // Spirit Form (R): mana 75/125/175, CD 85/80/75, dur 40/45/50s (+15s L20R `TalentSlot::of::<5>()` = 65s),
+    // amplifies Bright Speed MS by +50% (+25% L15R `TalentSlot::of::<3>()` = +75%), cast range +100/+150/+200, undispellable.
     // At L20 (INT 86.7): base Bright Speed +28..29 -> Spirit Form +42..44 (352..354), +L15R +49..51 (359..361).
     let (mut s, [kotl, oracle]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
@@ -61,8 +61,8 @@ fn kotl_spirit_form_rank_sweep_ms_cast_range_l15r_l20r_and_dispel() {
     s.advance(51.s());
     s.observe(kotl).has_effect(Ef::SPIRIT_FORM).assert_false();
     s.hero(kotl)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true)
         .cast(Ab::SPIRIT_FORM)
         .until_effect(kotl, Ef::SPIRIT_FORM);
@@ -94,7 +94,7 @@ fn kotl_spirit_form_rank_sweep_ms_cast_range_l15r_l20r_and_dispel() {
 fn kotl_solar_bind_mr_reduction_l20l_distance_slow_dispel_linkens_lotus_bkb_and_shard() {
     // Solar Bind (D, unlocked in Spirit Form): 120 mana, 14s CD (Shard: 2 charges, 14s restore, 0s CD),
     // 6.0s dur, Basic dispellable, Linken's blocks, Lotus reflects, BKB blocks.
-    // MR cut scales with Spirit Form rank: 16/24/32% (+8% L20L `TalentSlot(4)` = 40%).
+    // MR cut scales with Spirit Form rank: 16/24/32% (+8% L20L `TalentSlot::of::<4>()` = 40%).
     // Slow = 10% per 100 units moved (0% standing still -> intensifies as victim walks).
     let (mut s, [kotl, foe]) = kotl_vs(
         HeroId::SVEN,
@@ -170,14 +170,14 @@ fn kotl_solar_bind_mr_reduction_l20l_distance_slow_dispel_linkens_lotus_bkb_and_
     s.observe(foe).has_effect(Ef::SOLAR_BIND).assert_false();
     s.observe(foe).move_speed.assert_eq(fx(325));
 
-    // L20L (`TalentSlot(4)` +8% MR cut -> -40%): wait 16.5s for 1 charge to restore (R3 charge_restore_time = 16s;
+    // L20L (`TalentSlot::of::<4>()` +8% MR cut -> -40%): wait 16.5s for 1 charge to restore (R3 charge_restore_time = 16s;
     // Blinding Light 14s CD and Lotus Orb 15s CD also expire naturally). Tests Lotus Orb reflection onto KotL!
     s.advance(16.5.s());
     s.observe(kotl).ability(Ab::SOLAR_BIND).charges.assert_eq(1);
     s.set_mana(kotl, 1000);
     s.hero(foe).at(arena_east(450)).hold();
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
-    s.hero(kotl).talent(TalentSlot(4));
+    s.hero(kotl).talent(TalentSlot::of::<4>());
     s.hero(kotl)
         .cast_on(Ab::SOLAR_BIND, foe)
         .until_effect(foe, Ef::SOLAR_BIND);

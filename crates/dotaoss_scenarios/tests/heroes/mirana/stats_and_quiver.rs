@@ -184,9 +184,9 @@ fn mirana_celestial_quiver_damage_l20l_manta_and_break() {
             45..=50,
         ));
 
-    // 2. Learn L20L TalentSlot(4) (+50 bonus_damage -> 115 raw -> ~84 on L1 Axe)!
+    // 2. Learn L20L TalentSlot::of::<4>() (+50 bonus_damage -> 115 raw -> ~84 on L1 Axe)!
     s.advance(1.5.s());
-    s.hero(mirana).talent(TalentSlot(4));
+    s.hero(mirana).talent(TalentSlot::of::<4>());
     s.hero(foe).set_pools(100, 100);
     s.advance(100.ms());
     let m_l20 = s.checkpoint();
@@ -244,7 +244,9 @@ fn mirana_celestial_quiver_kaya_drop_mid_flight_is_dynamic() {
     // L20 Mirana + L20L (+50): 115 raw Magical on L1 Axe (0.7275) -> bare ~84, with Kaya (+6%) ~89!
     // L20 Mirana INT = 58 -> max_mana = 75 + 58*12 = 771 (+192 Kaya = 963).
     let (mut s, [mirana, foe]) = mirana_passive_vs_axe(20, &[], 600);
-    s.hero(mirana).talent(TalentSlot(4)).item(ItemId::KAYA);
+    s.hero(mirana)
+        .talent(TalentSlot::of::<4>())
+        .item(ItemId::KAYA);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());
     s.observe(mirana).max_mana.assert_eq(963);

@@ -11,7 +11,7 @@ use dotaoss_proto::{
 
 const MAX_SNAPSHOT_BYTES: usize = 4 << 20;
 pub const MAX_HANDLES: usize = 8192;
-pub const NEUTRAL_ENCHANTMENT_SLOT: ItemSlot = ItemSlot(17);
+pub const NEUTRAL_ENCHANTMENT_SLOT: u8 = 17;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MemoryError(pub &'static str);
@@ -241,18 +241,18 @@ impl Snapshot {
             .or_else(|| self.unit(id).map(|unit| unit.abilities.as_slice()))
     }
 
-    pub fn item(&self, id: EntityId, slot: ItemSlot, workshop: bool) -> Option<ItemView> {
+    pub fn item(&self, id: EntityId, slot: u8, workshop: bool) -> Option<ItemView> {
         Self::item_on(self.player(id), self.unit(id), slot, workshop)
     }
 
     pub fn item_on(
         player: Option<&Player>,
         unit: Option<&UnitView>,
-        slot: ItemSlot,
+        slot: u8,
         workshop: bool,
     ) -> Option<ItemView> {
         let kit = player.and_then(|player| player.kit.as_ref());
-        match usize::from(slot.0) {
+        match usize::from(slot) {
             index @ 0..=8 => kit
                 .map(|kit| kit.items.as_slice())
                 .or_else(|| unit.map(|unit| unit.items.as_slice()))?
@@ -260,17 +260,19 @@ impl Snapshot {
                 .copied()
                 .flatten(),
             index @ 9..=14 => player?.stash.as_ref()?.get(index - 9).copied().flatten(),
-            index if index == usize::from(ItemSlot::TOWN_PORTAL.0) => kit
+            index if index == usize::from(ItemSlot::TOWN_PORTAL.index()) => kit
                 .map(|kit| &kit.town_portal)
                 .or_else(|| unit.map(|unit| &unit.town_portal))?
                 .to_owned(),
-            _ if slot == ItemSlot::NEUTRAL || workshop && slot == NEUTRAL_ENCHANTMENT_SLOT => {
+            _ if slot == ItemSlot::NEUTRAL.index()
+                || workshop && slot == NEUTRAL_ENCHANTMENT_SLOT =>
+            {
                 let owner = player.map(|player| player.slot).or_else(|| unit?.owner)?;
                 let equipment = kit.and_then(|kit| kit.neutral).or_else(|| unit?.neutral)?;
                 if !workshop {
                     equipment.mana_cost?;
                 }
-                if slot == ItemSlot::NEUTRAL {
+                if slot == ItemSlot::NEUTRAL.index() {
                     return dotaoss_client::neutral_as_item(equipment, owner);
                 }
                 let enchantment = equipment.enchantment?;

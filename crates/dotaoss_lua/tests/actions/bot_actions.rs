@@ -7,7 +7,7 @@ fn seen_unit(session: &dotaoss_bot_sdk::BotSession, slot: u8) -> dotaoss_proto::
     session
         .current()
         .unwrap()
-        .player(SlotId(slot))
+        .player(SlotId::new(slot).expect("slot"))
         .unwrap()
         .unit
         .unwrap()
@@ -16,13 +16,18 @@ fn seen_unit(session: &dotaoss_bot_sdk::BotSession, slot: u8) -> dotaoss_proto::
 fn host(source: &[u8]) -> LuaTeam {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "controller", source)
-        .unwrap();
+    lua.add_script(
+        SlotId::of::<0>(),
+        ScriptKind::Takeover,
+        "controller",
+        source,
+    )
+    .unwrap();
     lua
 }
 fn step(
@@ -59,11 +64,11 @@ fn queued_attack_once_launches_one_attack_then_the_queued_move_reaches_its_targe
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
-            IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
+            IssuedOrder::cheat(Cheat::Teleport { at }),
+            IssuedOrder::cheat(Cheat::CreateCreeps {
                 enemy: true,
                 at: at + Vec2::from_ints(224, 0),
-            })),
+            }),
         ],
     );
     let own = sessions[0].own_hero().unwrap().id;
@@ -78,10 +83,10 @@ fn queued_attack_once_launches_one_attack_then_the_queued_move_reaches_its_targe
         let turn = lua.think(&sessions[0]).unwrap();
         support::assert_ran_clean(&turn);
         if turn.bots[0].orders.iter().any(|issued| {
-            issued.order
-                == Order::Move {
-                    target: dotaoss_proto::Target::Pos(destination),
-                }
+            issued.unit_order()
+                == Some(&Order::Move {
+                    target: dotaoss_proto::NavTarget::Pos(destination),
+                })
         }) {
             queued_move_tick = Some(sessions[0].current().unwrap().tick);
         }
@@ -149,7 +154,7 @@ fn clearing_without_stop_keeps_the_unit_order_but_not_the_controller_queue() {
     assert_eq!(
         third.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: dotaoss_proto::Target::None
+            target: dotaoss_proto::NavTarget::None
         })]
     );
 }
@@ -164,7 +169,8 @@ fn another_bodys_pending_action_reserves_its_outbox_slot_before_a_stop() {
         turn.bots[0]
             .orders
             .iter()
-            .filter(|order| order.unit.is_some() && matches!(order.order, Order::Move { .. }))
+            .filter(|order| order.unit_selector().is_some()
+                && matches!(order.unit_order().cloned(), Some(Order::Move { .. })))
             .count(),
         1
     );
@@ -172,7 +178,7 @@ fn another_bodys_pending_action_reserves_its_outbox_slot_before_a_stop() {
         turn.bots[0]
             .orders
             .iter()
-            .filter(|order| matches!(order.order, Order::Swap { .. }))
+            .filter(|order| matches!(order.unit_order().cloned(), Some(Order::Swap { .. })))
             .count(),
         63
     );
@@ -187,11 +193,11 @@ fn a_dead_target_releases_the_next_client_action() {
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
-            IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
+            IssuedOrder::cheat(Cheat::Teleport { at }),
+            IssuedOrder::cheat(Cheat::CreateCreeps {
                 enemy: true,
                 at: at + Vec2::from_ints(224, 0),
-            })),
+            }),
         ],
     );
     let mut lua=host(b"local started=false function Think() local b=GetBot();if not started then b:ActionQueue_AttackUnit(b:GetNearbyCreeps(800,true)[1],false);b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(0,512,0));started=true else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO);assert(b:NumQueuedActions()==0) end end");
@@ -201,16 +207,16 @@ fn a_dead_target_releases_the_next_client_action() {
     step(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(Cheat::KillCreeps {
+        &[IssuedOrder::cheat(Cheat::KillCreeps {
             which: dotaoss_proto::CreepSide::Dire,
-        }))],
+        })],
     );
     let second = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&second);
     assert_eq!(
         second.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: dotaoss_proto::Target::Pos(at + Vec2::from_ints(0, 512))
+            target: dotaoss_proto::NavTarget::Pos(at + Vec2::from_ints(0, 512))
         })]
     );
 }
@@ -221,7 +227,7 @@ fn an_ability_action_remains_current_during_cast_and_finishes_when_it_ends() {
     step(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities))],
+        &[IssuedOrder::cheat(Cheat::MaxAbilities)],
     );
     let mut lua=host(b"local started=false function Think() local b=GetBot();local a=b:GetAbilityByName('nevermore_shadowraze1');if not started then b:Action_UseAbility(a);assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_USE_ABILITY);started=true elseif a:GetCooldownTimeRemaining()>0 then assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_IDLE) else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_USE_ABILITY) end end");
     let mut casting = false;
@@ -263,13 +269,13 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
         },
     ]
     .into_iter()
-    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::hero(Order::cheat(cheat))))
+    .map(|cheat| crate::support::issue(&mut sessions[0], IssuedOrder::cheat(cheat)))
     .collect();
     let theirs = crate::support::issue(
         &mut sessions[1],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: tower_at - Vec2::from_ints(450, 0),
-        })),
+        }),
     );
     for (session, stream) in sessions
         .iter_mut()
@@ -307,13 +313,13 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
         &mut sessions,
         &[
             IssuedOrder::hero(Order::Attack {
-                target: dotaoss_proto::Target::Unit(enemy),
+                target: dotaoss_proto::AttackTarget::Unit(enemy),
             }),
-            IssuedOrder::hero(Order::cheat(Cheat::Damage {
+            IssuedOrder::cheat(Cheat::Damage {
                 target: dotaoss_proto::Target::Unit(ally),
                 amount: dotaoss_proto::CheatDamage::new(amount).expect("damage within bounds"),
                 kind: dotaoss_proto::DamageKind::Pure,
-            })),
+            }),
         ],
     );
     let mark = sessions[0].current().unwrap().unit(ally).unwrap();
@@ -355,10 +361,10 @@ fn a_queued_allied_attack_releases_tower_aggro_through_the_real_order_path() {
         support::assert_ran_clean(&turn);
         moved |= turn.bots[0].orders.iter().any(|issued| {
             matches!(
-                issued.order,
-                Order::Move {
-                    target: dotaoss_proto::Target::Pos(_)
-                }
+                issued.unit_order().cloned(),
+                Some(Order::Move {
+                    target: dotaoss_proto::NavTarget::Pos(_)
+                })
             )
         });
         step(&mut local, &mut sessions, &turn.bots[0].orders);
@@ -379,8 +385,8 @@ fn a_death_and_respawn_between_thinks_cannot_keep_the_old_controller_tail() {
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Suicide)),
-            IssuedOrder::hero(Order::cheat(Cheat::Respawn)),
+            IssuedOrder::cheat(Cheat::Suicide),
+            IssuedOrder::cheat(Cheat::Respawn),
         ],
     );
     assert_eq!(
@@ -411,7 +417,9 @@ fn a_couriers_waiting_move_is_independent_of_the_heros_queue() {
         .unwrap()
         .units
         .iter()
-        .find(|unit| unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId(0)))
+        .find(|unit| {
+            unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId::of::<0>())
+        })
         .unwrap()
         .id;
     let mut lua=host(br#"local frame=0 function Think() frame=frame+1;local b=GetBot();local c=GetCourier(0);if frame==1 then c:Action_MoveDirectly(c:GetLocation()+Vector(512,0,0));c:ActionQueue_MoveToLocation(c:GetLocation()+Vector(512,256,0));b:Action_MoveDirectly(b:GetLocation()+Vector(256,0,0));assert(c:NumQueuedActions()==2);assert(b:NumQueuedActions()==1) else assert(c:NumQueuedActions()==1);assert(b:NumQueuedActions()==0);assert(c:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO_DIRECTLY) end end"#);
@@ -424,9 +432,14 @@ fn a_couriers_waiting_move_is_independent_of_the_heros_queue() {
                 turn.bots[0]
                     .orders
                     .iter()
-                    .any(|order| order.unit == Some(courier))
+                    .any(|order| order.unit_selector() == Some(courier))
             );
-            assert!(turn.bots[0].orders.iter().any(|order| order.unit.is_none()));
+            assert!(
+                turn.bots[0]
+                    .orders
+                    .iter()
+                    .any(|order| order.unit_selector().is_none())
+            );
         }
         step(&mut local, &mut sessions, &turn.bots[0].orders);
     }
@@ -442,7 +455,7 @@ fn a_hero_that_stays_dead_has_no_current_or_waiting_action_on_later_ticks() {
     step(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Suicide))],
+        &[IssuedOrder::cheat(Cheat::Suicide)],
     );
     for _ in 0..5 {
         assert!(
@@ -469,7 +482,7 @@ fn arriving_at_an_attack_move_releases_the_waiting_move() {
     assert_eq!(
         next.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: dotaoss_proto::Target::Pos(goal)
+            target: dotaoss_proto::NavTarget::Pos(goal)
         })]
     );
 }
@@ -481,12 +494,13 @@ fn an_unidentified_effect_releases_the_waiting_move_at_its_five_second_bound() {
     let goal = hero.pos + Vec2::from_ints(128, 0);
     let mut controller = BotActions::default();
     controller.bind(Some(hero.id));
+    assert_eq!(dotaoss_proto::AbilitySlot::new(255), None);
     controller
         .request(
             BotAction {
                 kind: BotActionType::UseAbility,
                 order: Order::Cast {
-                    slot: dotaoss_proto::AbilitySlot(255),
+                    slot: dotaoss_proto::AbilitySlot::of::<7>(),
                     target: dotaoss_proto::Target::None,
                 },
                 effect: None,
@@ -500,7 +514,7 @@ fn an_unidentified_effect_releases_the_waiting_move_at_its_five_second_bound() {
             BotAction {
                 kind: BotActionType::MoveTo,
                 order: Order::Move {
-                    target: dotaoss_proto::Target::Pos(goal),
+                    target: dotaoss_proto::NavTarget::Pos(goal),
                 },
                 effect: None,
                 once: false,
@@ -525,7 +539,7 @@ fn an_unidentified_effect_releases_the_waiting_move_at_its_five_second_bound() {
             assert_eq!(
                 order,
                 Some(Order::Move {
-                    target: dotaoss_proto::Target::Pos(goal)
+                    target: dotaoss_proto::NavTarget::Pos(goal)
                 })
             );
             step(
@@ -561,12 +575,7 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
             }
             cheats
                 .into_iter()
-                .map(|cheat| {
-                    crate::support::issue(
-                        &mut sessions[index],
-                        IssuedOrder::hero(Order::cheat(cheat)),
-                    )
-                })
+                .map(|cheat| crate::support::issue(&mut sessions[index], IssuedOrder::cheat(cheat)))
                 .collect()
         })
         .collect();
@@ -586,7 +595,7 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
     let enemy_use = crate::support::issue(
         &mut sessions[1],
         IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::None,
         }),
     );
@@ -614,7 +623,7 @@ fn an_instant_item_application_releases_its_tail_only_for_its_own_caster() {
     assert_eq!(
         next.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(at + Vec2::from_ints(256, 0))
+            target: dotaoss_proto::NavTarget::Pos(at + Vec2::from_ints(256, 0))
         })]
     );
     let before = sessions[0].own_hero().unwrap().pos;
@@ -634,27 +643,27 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
         _ => ItemId::MANGO,
     };
     let mut setup = vec![
-        IssuedOrder::hero(Order::cheat(Cheat::Item { item })),
-        IssuedOrder::hero(Order::cheat(Cheat::SetPools {
+        IssuedOrder::cheat(Cheat::Item { item }),
+        IssuedOrder::cheat(Cheat::SetPools {
             health: dotaoss_proto::CheatHealthPct::of::<50>(),
             mana: dotaoss_proto::CheatManaPct::of::<0>(),
-        })),
+        }),
     ];
     if case == "swapped" {
-        setup.push(IssuedOrder::hero(Order::cheat(Cheat::Item {
+        setup.push(IssuedOrder::cheat(Cheat::Item {
             item: ItemId::IRON_BRANCH,
-        })));
+        }));
     }
     if case == "target_dies" {
-        setup.push(IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
+        setup.push(IssuedOrder::cheat(Cheat::CreateCreeps {
             enemy: false,
             at: sessions[0].own_hero().unwrap().pos + Vec2::from_ints(128, 0),
-        })));
+        }));
     }
     if case == "not_ready" {
-        setup.push(IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        setup.push(IssuedOrder::cheat(Cheat::Teleport {
             at: Vec2::from_ints(9216, 9216),
-        })));
+        }));
     }
     step(&mut local, &mut sessions, &setup);
     if case == "cooldown" {
@@ -662,7 +671,7 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
             &mut local,
             &mut sessions,
             &[IssuedOrder::hero(Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::None,
             })],
         );
@@ -678,8 +687,8 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
             &mut local,
             &mut sessions,
             &[IssuedOrder::hero(Order::Swap {
-                from: ItemSlot(0),
-                to: ItemSlot(6),
+                from: ItemSlot::of::<0>(),
+                to: ItemSlot::of::<6>(),
             })],
         );
         for _ in 0..=dotaoss_core::rules::BACKPACK_GRACE_TICKS {
@@ -690,13 +699,13 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
             &mut sessions,
             &[
                 IssuedOrder::hero(Order::Swap {
-                    from: ItemSlot(6),
-                    to: ItemSlot(0),
+                    from: ItemSlot::of::<6>(),
+                    to: ItemSlot::of::<0>(),
                 }),
-                IssuedOrder::hero(Order::cheat(Cheat::SetPools {
+                IssuedOrder::cheat(Cheat::SetPools {
                     health: dotaoss_proto::CheatHealthPct::of::<50>(),
                     mana: dotaoss_proto::CheatManaPct::of::<0>(),
-                })),
+                }),
             ],
         );
         assert!(
@@ -720,34 +729,39 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
     let first = lua.think(&sessions[0]).unwrap();
     assert!(first.failures.is_empty(), "{case}: {:?}", first.failures);
     assert_eq!(first.bots[0].orders.len(), 1);
-    assert!(matches!(first.bots[0].orders[0].order, Order::Use { .. }));
-    let mut before = Vec::new();
+    assert!(matches!(
+        first.bots[0].orders[0].unit_order().cloned(),
+        Some(Order::Use { .. })
+    ));
+    let mut before: Vec<IssuedOrder> = Vec::new();
     match case {
-        "empty" => before.push(Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(6),
-        }),
-        "sold" => before.push(Order::Sell { slot: ItemSlot(0) }),
-        "swapped" => before.push(Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(1),
-        }),
+        "empty" => before.push(IssuedOrder::hero(Order::Swap {
+            from: ItemSlot::of::<0>(),
+            to: ItemSlot::of::<6>(),
+        })),
+        "sold" => before.push(IssuedOrder::hero(Order::Sell {
+            slot: ItemSlot::of::<0>(),
+        })),
+        "swapped" => before.push(IssuedOrder::hero(Order::Swap {
+            from: ItemSlot::of::<0>(),
+            to: ItemSlot::of::<1>(),
+        })),
 
-        "stunned" => before.push(Order::cheat(Cheat::Stun {
+        "stunned" => before.push(IssuedOrder::cheat(Cheat::Stun {
             target: Target::None,
             ticks: dotaoss_proto::ModifierTicks::of::<60>(),
         })),
-        "target_dies" => before.push(Order::cheat(Cheat::KillCreeps {
+        "target_dies" => before.push(IssuedOrder::cheat(Cheat::KillCreeps {
             which: dotaoss_proto::CreepSide::All,
         })),
-        "muted" => before.push(Order::cheat(Cheat::Control {
+        "muted" => before.push(IssuedOrder::cheat(Cheat::Control {
             target: Target::None,
             control: dotaoss_proto::ControlKind::Mute,
             ticks: dotaoss_proto::ModifierTicks::of::<60>(),
         })),
         _ => {}
     }
-    let mut orders: Vec<_> = before.into_iter().map(IssuedOrder::hero).collect();
+    let mut orders = before;
     orders.extend_from_slice(&first.bots[0].orders);
     let streams = step(&mut local, &mut sessions, &orders);
     let refusals: Vec<_> = streams[0]
@@ -774,7 +788,7 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
     assert_eq!(
         next.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(goal)
+            target: dotaoss_proto::NavTarget::Pos(goal)
         })],
         "{case}: a refused item must release its tail"
     );
@@ -826,20 +840,20 @@ fn item_controller_wrong_target_refusal_releases_the_tail() {
 
 #[test]
 fn item_controller_success_survives_recent_event_eviction() {
-    use dotaoss_proto::{ItemId, Target};
+    use dotaoss_proto::ItemId;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::MANGO,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::SetPools {
+            }),
+            IssuedOrder::cheat(Cheat::SetPools {
                 health: dotaoss_proto::CheatHealthPct::of::<50>(),
                 mana: dotaoss_proto::CheatManaPct::of::<0>(),
-            })),
+            }),
         ],
     );
     let goal = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(256, 0);
@@ -873,7 +887,7 @@ fn item_controller_success_survives_recent_event_eviction() {
     assert_eq!(
         next.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(goal)
+            target: dotaoss_proto::NavTarget::Pos(goal)
         })],
         "an applied item must remain complete after unrelated events evict its report"
     );
@@ -881,15 +895,15 @@ fn item_controller_success_survives_recent_event_eviction() {
 
 #[test]
 fn item_controller_an_unanswered_identified_use_expires_at_five_seconds() {
-    use dotaoss_proto::{ItemId, Target};
+    use dotaoss_proto::ItemId;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Item {
+        &[IssuedOrder::cheat(Cheat::Item {
             item: ItemId::MANGO,
-        }))],
+        })],
     );
     let goal = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(256, 0);
     let mut lua=host(b"local done=false function Think() if not done then local b=GetBot();b:Action_UseAbility(b:GetItemInSlot(0));b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(256,0,0));done=true end end");
@@ -906,7 +920,7 @@ fn item_controller_an_unanswered_identified_use_expires_at_five_seconds() {
             assert_eq!(
                 turn.bots[0].orders,
                 vec![IssuedOrder::hero(Order::Move {
-                    target: Target::Pos(goal)
+                    target: dotaoss_proto::NavTarget::Pos(goal)
                 })],
                 "missing outcomes must not block the queue forever"
             );
@@ -923,16 +937,16 @@ fn item_controller_two_queued_uses_require_two_applications() {
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::MANGO,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            }),
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::MANGO,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::SetPools {
+            }),
+            IssuedOrder::cheat(Cheat::SetPools {
                 health: dotaoss_proto::CheatHealthPct::of::<50>(),
                 mana: dotaoss_proto::CheatManaPct::of::<0>(),
-            })),
+            }),
         ],
     );
     assert!(
@@ -949,7 +963,7 @@ fn item_controller_two_queued_uses_require_two_applications() {
     controller.bind(Some(own.id));
     let use_item = BotAction::ordinary(
         Order::Use {
-            slot: dotaoss_proto::ItemSlot(0),
+            slot: dotaoss_proto::ItemSlot::of::<0>(),
             target: Target::None,
         },
         own,
@@ -963,7 +977,7 @@ fn item_controller_two_queued_uses_require_two_applications() {
         .request(
             BotAction::ordinary(
                 Order::Move {
-                    target: Target::Pos(goal),
+                    target: dotaoss_proto::NavTarget::Pos(goal),
                 },
                 own,
             )
@@ -981,7 +995,7 @@ fn item_controller_two_queued_uses_require_two_applications() {
             assert_eq!(
                 order,
                 Order::Move {
-                    target: Target::Pos(goal)
+                    target: dotaoss_proto::NavTarget::Pos(goal)
                 }
             );
         }
@@ -1020,32 +1034,37 @@ fn item_controller_observed_stun_sale_and_swap_fail_even_without_a_refusal_reply
             &mut local,
             &mut sessions,
             &[
-                IssuedOrder::hero(Order::cheat(Cheat::Item {
+                IssuedOrder::cheat(Cheat::Item {
                     item: ItemId::MANGO,
-                })),
-                IssuedOrder::hero(Order::cheat(Cheat::Item {
+                }),
+                IssuedOrder::cheat(Cheat::Item {
                     item: ItemId::IRON_BRANCH,
-                })),
+                }),
             ],
         );
         let goal = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(256, 0);
         let mut lua=host(b"local done=false function Think() if not done then local b=GetBot();b:Action_UseAbility(b:GetItemInSlot(0));b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(256,0,0));done=true end end");
         let pending = lua.think(&sessions[0]).unwrap();
         assert!(pending.failures.is_empty());
-        assert!(matches!(pending.bots[0].orders[0].order, Order::Use { .. }));
+        assert!(matches!(
+            pending.bots[0].orders[0].unit_order().cloned(),
+            Some(Order::Use { .. })
+        ));
         // The item request is deliberately held while another ordinary operation changes its prerequisites.
         let mutation = match case {
-            "stun" => Order::cheat(Cheat::Stun {
+            "stun" => IssuedOrder::cheat(Cheat::Stun {
                 target: Target::None,
                 ticks: dotaoss_proto::ModifierTicks::of::<60>(),
             }),
-            "sale" => Order::Sell { slot: ItemSlot(0) },
-            _ => Order::Swap {
-                from: ItemSlot(0),
-                to: ItemSlot(1),
-            },
+            "sale" => IssuedOrder::hero(Order::Sell {
+                slot: ItemSlot::of::<0>(),
+            }),
+            _ => IssuedOrder::hero(Order::Swap {
+                from: ItemSlot::of::<0>(),
+                to: ItemSlot::of::<1>(),
+            }),
         };
-        let streams = step(&mut local, &mut sessions, &[IssuedOrder::hero(mutation)]);
+        let streams = step(&mut local, &mut sessions, &[mutation]);
         assert!(
             !streams[0]
                 .iter()
@@ -1057,7 +1076,7 @@ fn item_controller_observed_stun_sale_and_swap_fail_even_without_a_refusal_reply
         assert_eq!(
             next.bots[0].orders,
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::Pos(goal)
+                target: dotaoss_proto::NavTarget::Pos(goal)
             })],
             "{case}: observation alone ends invalid work"
         );
@@ -1066,15 +1085,15 @@ fn item_controller_observed_stun_sale_and_swap_fail_even_without_a_refusal_reply
 
 #[test]
 fn item_controller_an_unanswered_use_without_a_tail_expires_and_sends_stop() {
-    use dotaoss_proto::{ItemId, Target};
+    use dotaoss_proto::ItemId;
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Item {
+        &[IssuedOrder::cheat(Cheat::Item {
             item: ItemId::MANGO,
-        }))],
+        })],
     );
     let mut lua=host(b"local done=false function Think() if not done then local b=GetBot();b:Action_UseAbility(b:GetItemInSlot(0));done=true end end");
     let first = lua.think(&sessions[0]).unwrap();
@@ -1086,7 +1105,7 @@ fn item_controller_an_unanswered_use_without_a_tail_expires_and_sends_stop() {
         assert!(turn.failures.is_empty());
         let expected = if elapsed == 5 * dotaoss_core::rules::TICKS_PER_SECOND {
             vec![IssuedOrder::hero(Order::Move {
-                target: Target::None,
+                target: dotaoss_proto::NavTarget::None,
             })]
         } else {
             vec![]
@@ -1104,12 +1123,12 @@ fn item_controller_damage_from_an_earlier_use_does_not_apply_a_new_item_request(
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::BLOOD_GRENADE,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            }),
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::BLOOD_GRENADE,
-            })),
+            }),
         ],
     );
     let own = sessions[0].own_hero().unwrap().id;
@@ -1118,7 +1137,7 @@ fn item_controller_damage_from_an_earlier_use_does_not_apply_a_new_item_request(
         &mut local,
         &mut sessions,
         &[IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::Pos(at),
         })],
     );
@@ -1142,7 +1161,10 @@ fn item_controller_damage_from_an_earlier_use_does_not_apply_a_new_item_request(
     let mut lua=host(b"local done=false function Think() local b=GetBot();if not done then b:Action_UseAbilityOnLocation(b:GetItemInSlot(0),b:GetLocation());b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(256,0,0));done=true else assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_USE_ABILITY);assert(b:NumQueuedActions()==1) end end");
     let first = lua.think(&sessions[0]).unwrap();
     assert!(first.failures.is_empty());
-    assert!(matches!(first.bots[0].orders[0].order, Order::Use { .. }));
+    assert!(matches!(
+        first.bots[0].orders[0].unit_order().cloned(),
+        Some(Order::Use { .. })
+    ));
     let started = sessions[0].current().unwrap().tick;
     let mut later_damage = false;
     for _ in 0..60 {
@@ -1161,19 +1183,19 @@ fn item_controller_damage_from_an_earlier_use_does_not_apply_a_new_item_request(
 
 #[test]
 fn item_controller_a_slot_restored_after_refusal_does_not_revive_the_failed_request() {
-    use dotaoss_proto::{ItemId, ItemSlot, Target};
+    use dotaoss_proto::{ItemId, ItemSlot};
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     step(
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::MANGO,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            }),
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::IRON_BRANCH,
-            })),
+            }),
         ],
     );
     let goal = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(256, 0);
@@ -1181,8 +1203,8 @@ fn item_controller_a_slot_restored_after_refusal_does_not_revive_the_failed_requ
     let pending = lua.think(&sessions[0]).unwrap();
     assert!(pending.failures.is_empty());
     let swap = IssuedOrder::hero(Order::Swap {
-        from: ItemSlot(0),
-        to: ItemSlot(1),
+        from: ItemSlot::of::<0>(),
+        to: ItemSlot::of::<1>(),
     });
     step(&mut local, &mut sessions, std::slice::from_ref(&swap));
     let refused = step(&mut local, &mut sessions, &pending.bots[0].orders);
@@ -1203,7 +1225,7 @@ fn item_controller_a_slot_restored_after_refusal_does_not_revive_the_failed_requ
     assert_eq!(
         next.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(goal)
+            target: dotaoss_proto::NavTarget::Pos(goal)
         })],
         "a real refusal remains terminal after the original slot contents return"
     );
@@ -1218,16 +1240,19 @@ fn item_controller_received_applications_complete_without_locally_numbering_the_
     step(
         &mut local,
         &mut sessions,
-        &[IssuedOrder::hero(Order::cheat(Cheat::Item { item }))],
+        &[IssuedOrder::cheat(Cheat::Item { item })],
     );
     let goal = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(256, 0);
     let mut lua=host(b"local done=false function Think() if not done then local b=GetBot();b:Action_UseAbility(b:GetItemInSlot(0));b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(256,0,0));done=true end end");
     let first = lua.think(&sessions[0]).unwrap();
     assert!(first.failures.is_empty());
     assert_eq!(
-        first.bots[0].orders[0].order,
+        first.bots[0].orders[0]
+            .unit_order()
+            .cloned()
+            .expect("unit order"),
         Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::None
         }
     );
@@ -1250,7 +1275,7 @@ fn item_controller_received_applications_complete_without_locally_numbering_the_
     assert_eq!(
         next.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(goal)
+            target: dotaoss_proto::NavTarget::Pos(goal)
         })],
         "observation-only embeddings retain successful applications too"
     );
@@ -1265,11 +1290,11 @@ fn item_controller_an_unrelated_spell_ending_does_not_fail_a_pending_item_reques
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::MANGO,
-            })),
+            }),
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
             }),
         ],
     );
@@ -1277,7 +1302,7 @@ fn item_controller_an_unrelated_spell_ending_does_not_fail_a_pending_item_reques
         &mut local,
         &mut sessions,
         &[IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::None,
         })],
     );
@@ -1288,7 +1313,10 @@ fn item_controller_an_unrelated_spell_ending_does_not_fail_a_pending_item_reques
     let mut lua=host(b"local done=false function Think() if not done then local bot=GetBot();bot:Action_UseAbility(bot:GetItemInSlot(0));bot:ActionQueue_MoveToLocation(bot:GetLocation()+Vector(256,0,0));done=true end end");
     let pending = lua.think(&sessions[0]).unwrap();
     assert!(pending.failures.is_empty());
-    assert!(matches!(pending.bots[0].orders[0].order, Order::Use { .. }));
+    assert!(matches!(
+        pending.bots[0].orders[0].unit_order().cloned(),
+        Some(Order::Use { .. })
+    ));
     for _ in 0..30 {
         // Hold the item request while the earlier spell completes normally.
         step(&mut local, &mut sessions, &[]);
@@ -1315,10 +1343,10 @@ fn play_scroll_script(
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::TOWN_PORTAL_SCROLL,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::Refresh)),
+            }),
+            IssuedOrder::cheat(Cheat::Refresh),
         ],
     );
     let mut lua = host(source);
@@ -1354,11 +1382,11 @@ fn a_move_queued_behind_a_town_portal_channel_is_handed_to_the_unit_queued_and_w
     let moves: Vec<_> = turns
         .iter()
         .flat_map(|(_, orders)| orders)
-        .filter(|order| matches!(order.order, Order::Move { .. }))
+        .filter(|order| matches!(order.unit_order().cloned(), Some(Order::Move { .. })))
         .collect();
     assert_eq!(moves.len(), 1, "one move is handed over: {turns:?}");
     assert_eq!(
-        moves[0].queue,
+        moves[0].queue_mode(),
         dotaoss_proto::QueueMode::Append,
         "the unit takes the move up when its channel ends: {turns:?}"
     );
@@ -1368,9 +1396,9 @@ fn a_move_queued_behind_a_town_portal_channel_is_handed_to_the_unit_queued_and_w
         0,
         "the 3 s channel has run its course within 240 ticks"
     );
-    let Order::Move {
-        target: dotaoss_proto::Target::Pos(goal),
-    } = moves[0].order
+    let Some(Order::Move {
+        target: dotaoss_proto::NavTarget::Pos(goal),
+    }) = moves[0].unit_order().cloned()
     else {
         panic!("a move to a point");
     };
@@ -1386,7 +1414,7 @@ fn moves_of(turns: &[(u32, Vec<IssuedOrder>)]) -> Vec<(u32, IssuedOrder)> {
     turns
         .iter()
         .flat_map(|(tick, orders)| orders.iter().map(move |order| (*tick, order.clone())))
-        .filter(|(_, order)| matches!(order.order, Order::Move { .. }))
+        .filter(|(_, order)| matches!(order.unit_order().cloned(), Some(Order::Move { .. })))
         .collect()
 }
 
@@ -1420,15 +1448,15 @@ fn a_move_that_replaces_a_town_portal_channel_waits_for_the_landing_and_is_then_
         "the move waits for the 3 s read to end: read at tick {read_began}, move sent at tick {sent_at}"
     );
     assert_eq!(
-        sent.queue,
+        sent.queue_mode(),
         dotaoss_proto::QueueMode::Now,
         "the unit is free when it is sent"
     );
     let hero = session.own_hero().unwrap();
     assert_eq!(hero.statuses.bits & StatusFlags::CHANNELLING, 0);
-    let Order::Move {
-        target: dotaoss_proto::Target::Pos(goal),
-    } = sent.order
+    let Some(Order::Move {
+        target: dotaoss_proto::NavTarget::Pos(goal),
+    }) = sent.unit_order().cloned()
     else {
         panic!("a move to a point");
     };
@@ -1461,10 +1489,10 @@ fn moves_given_every_frame_of_a_town_portal_read_leave_one_move_for_the_landing(
     );
     let moves = moves_of(&turns);
     assert_eq!(moves.len(), 1, "one move is sent: {turns:?}");
-    assert_eq!(moves[0].1.queue, dotaoss_proto::QueueMode::Now);
-    let Order::Move {
-        target: dotaoss_proto::Target::Pos(goal),
-    } = moves[0].1.order
+    assert_eq!(moves[0].1.queue_mode(), dotaoss_proto::QueueMode::Now);
+    let Some(Order::Move {
+        target: dotaoss_proto::NavTarget::Pos(goal),
+    }) = moves[0].1.unit_order().cloned()
     else {
         panic!("a move to a point");
     };
@@ -1488,10 +1516,10 @@ fn human_town_portal_read_with_a_move(queue: bool) -> (dotaoss_proto::UnitView, 
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::TOWN_PORTAL_SCROLL,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::Refresh)),
+            }),
+            IssuedOrder::cheat(Cheat::Refresh),
         ],
     );
     let tower = sessions[0]
@@ -1519,15 +1547,16 @@ fn human_town_portal_read_with_a_move(queue: bool) -> (dotaoss_proto::UnitView, 
         step(&mut local, &mut sessions, &[]);
     }
     assert!(channelling(&sessions[0]), "the read has begun");
-    let walk = IssuedOrder {
+    let walk = IssuedOrder::Unit {
+        unit: None,
+        order: Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(goal),
+        },
         queue: if queue {
             dotaoss_proto::QueueMode::Append
         } else {
             dotaoss_proto::QueueMode::Now
         },
-        ..IssuedOrder::hero(Order::Move {
-            target: Target::Pos(goal),
-        })
     };
     step(&mut local, &mut sessions, &[walk]);
     step(&mut local, &mut sessions, &[]);
@@ -1587,12 +1616,11 @@ fn a_move_given_during_a_spell_channel_still_breaks_it_off() {
         .iter()
         .position(|ability| ability.id == dotaoss_proto::AbilityId::FREEZING_FIELD)
         .expect("Freezing Field") as u8;
-    let learn = IssuedOrder::hero(Order::Learn {
-        slot: AbilitySlot(field),
-    });
+    let field = AbilitySlot::new(field).expect("slot");
+    let learn = IssuedOrder::hero(Order::Learn { slot: field });
     step(&mut local, &mut sessions, &[learn]);
     let cast = IssuedOrder::hero(Order::Cast {
-        slot: AbilitySlot(field),
+        slot: field,
         target: Target::None,
     });
     let streams = step(&mut local, &mut sessions, &[cast]);
@@ -1613,13 +1641,13 @@ fn a_move_given_during_a_spell_channel_still_breaks_it_off() {
     assert!(channelling, "Freezing Field channels");
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         maiden,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "controller",
         b"local sent = false
@@ -1732,19 +1760,19 @@ fn run_town_portal_read(source: &str, extra: usize) {
         &mut local,
         &mut sessions,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::TOWN_PORTAL_SCROLL,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::Refresh)),
+            }),
+            IssuedOrder::cheat(Cheat::Refresh),
         ],
     );
     for _ in 0..extra {
         step(
             &mut local,
             &mut sessions,
-            &[IssuedOrder::hero(Order::cheat(Cheat::Item {
+            &[IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::TOWN_PORTAL_SCROLL,
-            }))],
+            })],
         );
     }
     // A Workshop pack: the dota surface (ActionPush_MoveToLocation and the rest) is installed for it alone.
@@ -1755,7 +1783,7 @@ fn run_town_portal_read(source: &str, extra: usize) {
         .expect("bot_generic");
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         dotaoss_lua::SCRIPT_LIMITS,
         support::DEFAULT_KEYS,
@@ -1837,12 +1865,12 @@ fn assert_town_portal_lands_despite_as(hero: HeroId, extra_setup: &[IssuedOrder]
         Vec::new(),
     );
     let mut setup = vec![
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 2 })),
-        IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
-        IssuedOrder::hero(Order::cheat(Cheat::Item {
+        IssuedOrder::cheat(Cheat::Levels { count: 2 }),
+        IssuedOrder::cheat(Cheat::MaxAbilities),
+        IssuedOrder::cheat(Cheat::Item {
             item: ItemId::TOWN_PORTAL_SCROLL,
-        })),
-        IssuedOrder::hero(Order::cheat(Cheat::Refresh)),
+        }),
+        IssuedOrder::cheat(Cheat::Refresh),
     ];
     setup.extend_from_slice(extra_setup);
     step(&mut local, &mut sessions, &setup);
@@ -1872,7 +1900,7 @@ fn assert_town_portal_lands_despite_as(hero: HeroId, extra_setup: &[IssuedOrder]
         .expect("bot_generic");
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         hero,
         dotaoss_lua::SCRIPT_LIMITS,
         support::DEFAULT_KEYS,
@@ -1921,11 +1949,11 @@ fn attack_unit_during_a_town_portal_read_does_not_cancel_the_teleport() {
     assert_town_portal_lands_despite_as(
         HeroId::SVEN,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
-            IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
+            IssuedOrder::cheat(Cheat::Teleport { at }),
+            IssuedOrder::cheat(Cheat::CreateCreeps {
                 enemy: true,
                 at: at + Vec2::from_ints(200, 0),
-            })),
+            }),
         ],
         "local creeps = bot:GetNearbyCreeps(800, true)
          assert(#creeps > 0, 'enemy creep visible')

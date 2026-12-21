@@ -4,7 +4,7 @@ use dotaoss_proto::{Audience, Body, HeroId, SlotId, Team};
 fn chat_team() -> LuaTeam {
     support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         Keys {
@@ -16,8 +16,13 @@ fn chat_team() -> LuaTeam {
 
 fn host(source: &str) -> LuaTeam {
     let mut lua = chat_team();
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "chat", source.as_bytes())
-        .unwrap();
+    lua.add_script(
+        SlotId::of::<0>(),
+        ScriptKind::Takeover,
+        "chat",
+        source.as_bytes(),
+    )
+    .unwrap();
     lua
 }
 fn rate(name: &str) {

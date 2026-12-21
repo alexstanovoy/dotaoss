@@ -47,10 +47,11 @@ fn setup_blocked_kez_grapple() -> HeroTestFixture {
     assert!(fx.world.landing_clear(fx.foe, fx.pos(fx.foe)));
 
     let slot = fx.projected_slot(AbilityId::GRAPPLING_CLAW);
-    assert!(
-        fx.world
-            .begin_ability(fx.hero, slot, Target::Unit(wire_id(fx.foe)))
-    );
+    assert!(fx.world.begin_ability(
+        fx.hero,
+        crate::game::BookSlot::from_hud(slot),
+        Target::Unit(wire_id(fx.foe))
+    ));
     for _ in 0..8 {
         fx.step(1);
         if !fx.world.landing_clear(fx.hero, fx.pos(fx.hero)) {

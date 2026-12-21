@@ -81,13 +81,15 @@ fn bloodseeker_base_stats_level_growth_and_stat_talents() {
     s.observe(bs).attack_damage.assert_eq(89);
 
     // L20 (+19 level-ups: STR floor(24+19*2.7)=75 -> 1700 HP, AGI floor(24+19*3.1)=82 -> avg dmg 120)
-    // + L10R TalentSlot(1) (+200 HP -> 1900) + L20L TalentSlot(4) (+15 AGI -> +15 dmg -> 135).
+    // + L10R TalentSlot::of::<1>() (+200 HP -> 1900) + L20L TalentSlot::of::<4>() (+15 AGI -> +15 dmg -> 135).
     s.hero(bs).level(20);
     s.advance(100.ms());
     s.observe(bs).max_hp.assert_eq(1700);
     s.observe(bs).attack_damage.assert_eq(120);
 
-    s.hero(bs).talent(TalentSlot(1)).talent(TalentSlot(4));
+    s.hero(bs)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(bs).max_hp.assert_eq(1900);
     s.observe(bs).attack_damage.assert_eq(135);

@@ -9,16 +9,16 @@ use dotaoss_core::{
     objective_unit, rules,
 };
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, EntityId, EventKind, Inflictor, ObjectiveKind, ObjectiveSet, SlotId,
-    Target, Team, UnitKind,
+    AbilityId, EntityId, EventKind, Inflictor, ObjectiveKind, ObjectiveSet, SlotId, Target, Team,
+    UnitKind,
 };
 
 use crate::game::{
-    ActionPhase, ActionState, Capture, Entity, Event, EventVisibility, LotusPool, Modifier,
-    Outpost, World, Zone, wire_id,
+    ActionPhase, ActionState, BookSlot, Capture, Entity, Event, EventVisibility, LotusPool,
+    Modifier, Outpost, World, Zone, wire_id,
 };
 
-pub(crate) const FIENDS_GATE_SLOT: AbilitySlot = AbilitySlot(u8::MAX);
+pub(crate) const FIENDS_GATE_SLOT: BookSlot = BookSlot::FIENDS_GATE;
 
 impl World {
     /// Stands up the objectives the match's rules ask for, at the places
@@ -120,7 +120,7 @@ impl World {
     /// The slot of the hidden ability an order at a unit casts instead of
     /// attacking or following it: the one its kind names, held by the unit
     /// ordered and aimable at it. Nothing for any other unit.
-    pub(crate) fn interaction_at(&self, unit: Entity, target: EntityId) -> Option<AbilitySlot> {
+    pub(crate) fn interaction_at(&self, unit: Entity, target: EntityId) -> Option<BookSlot> {
         let mark = self.of_wire(target)?;
         if let Some(pair) = self.fiends_gate_at(mark) {
             return self
@@ -136,7 +136,7 @@ impl World {
             .position(|held| held.id == id)?;
         let def = ability_def(id)?;
         self.aimable(unit, def, mark)
-            .then(|| AbilitySlot(u8::try_from(at).unwrap_or(u8::MAX)))
+            .then(|| BookSlot::new(u8::try_from(at).unwrap_or(u8::MAX)))
     }
 
     /// Hands a unit over to another side, as Dota's `SetTeam`: every aim at

@@ -146,7 +146,7 @@ fn hash_picks(name: &str, seed: u64, picks: &[Pick]) -> u64 {
             Team::Neutral => 2,
             Team::Demo => 3,
         };
-        fnv_update(&mut h, &[p.slot.0, tb]);
+        fnv_update(&mut h, &[p.slot.index(), tb]);
         fnv_update(&mut h, &p.hero.0.to_le_bytes());
     }
     h
@@ -154,7 +154,7 @@ fn hash_picks(name: &str, seed: u64, picks: &[Pick]) -> u64 {
 
 fn fold_order(hash: &mut u64, tick: u32, seat: SlotId, order: &OutgoingOrder) {
     fnv_update(hash, &tick.to_le_bytes());
-    fnv_update(hash, &[seat.0]);
+    fnv_update(hash, &[seat.index()]);
     let encoded = encode_frame_to_vec(&order.clone().message()).expect("encode OutgoingOrder");
     fnv_update(hash, &(encoded.len() as u32).to_le_bytes());
     fnv_update(hash, &encoded);
@@ -511,7 +511,7 @@ fn format_world_summary(view: &WorldView) -> String {
             write!(
                 heroes,
                 "s{}:{}[({},{}) hp={}/{} mp={}/{}]",
-                p.slot.0,
+                p.slot.index(),
                 hkey,
                 u.pos.x.to_int(),
                 u.pos.y.to_int(),
@@ -522,7 +522,8 @@ fn format_world_summary(view: &WorldView) -> String {
             )
             .expect("write to String is infallible");
         } else {
-            write!(heroes, "s{}:{hkey}[dead]", p.slot.0).expect("write to String is infallible");
+            write!(heroes, "s{}:{hkey}[dead]", p.slot.index())
+                .expect("write to String is infallible");
         }
     }
     format!(
@@ -558,7 +559,7 @@ fn print_tick_dump(dump: &TickDump<'_>) {
     );
     println!("  world {}", dump.world_summary);
     for (seat, order) in dump.orders {
-        println!("  order seat={} {order:?}", seat.0);
+        println!("  order seat={} {order:?}", seat.index());
     }
     for ev in dump.events {
         println!("  event {ev:?}");
@@ -578,7 +579,7 @@ fn find_item_slot(unit: &UnitView, item: ItemId) -> Option<ItemSlot> {
     unit.items.iter().enumerate().find_map(|(i, s)| {
         s.as_ref()
             .is_some_and(|st| st.id == item)
-            .then_some(ItemSlot(i as u8))
+            .then_some(ItemSlot::new(i as u8).expect("slot fits"))
     })
 }
 
@@ -630,7 +631,7 @@ impl<'a> MatchDriver<'a> {
     ) -> Self {
         let picks: Vec<Pick> = (0..10u8)
             .map(|s| Pick {
-                slot: SlotId(s),
+                slot: SlotId::new(s).expect("slot fits"),
                 team: if s < 5 { Team::Radiant } else { Team::Dire },
                 hero: heroes[usize::from(s)],
             })
@@ -666,7 +667,7 @@ impl<'a> MatchDriver<'a> {
                 if let Some(uid) = p.unit {
                     cov.heroes_spawned.insert(p.hero);
                     if let Some(u) = rec.view.units.iter().find(|u| u.id == uid) {
-                        home_spots[usize::from(p.slot.0)] = u.pos;
+                        home_spots[usize::from(p.slot.index())] = u.pos;
                     }
                 }
             }
@@ -799,7 +800,7 @@ impl<'a> MatchDriver<'a> {
     }
 
     fn side_of(seat: SlotId) -> Side {
-        if seat.0 < 5 {
+        if seat.index() < 5 {
             Side::Radiant
         } else {
             Side::Dire
@@ -815,7 +816,7 @@ impl<'a> MatchDriver<'a> {
     }
 
     fn home_pos(&self, seat: SlotId) -> Vec2 {
-        self.home_spots[usize::from(seat.0)]
+        self.home_spots[usize::from(seat.index())]
     }
 
     fn seat_unit_id(&mut self, seat: SlotId) -> Option<EntityId> {
@@ -831,8 +832,8 @@ impl<'a> MatchDriver<'a> {
     fn ensure_alive_all(&mut self) {
         let mut any = false;
         for s in 0..10u8 {
-            if !self.seat_alive(SlotId(s)) {
-                self.submit_cheat(SlotId(s), None, Cheat::Respawn);
+            if !self.seat_alive(SlotId::new(s).expect("slot fits")) {
+                self.submit_cheat(SlotId::new(s).expect("slot fits"), None, Cheat::Respawn);
                 any = true;
             }
         }
@@ -851,17 +852,16 @@ impl<'a> MatchDriver<'a> {
     }
 
     fn is_legal(&self, seat: SlotId, unit: Option<EntityId>, order: Order) -> bool {
-        let cmd = match order {
-            Order::Cheat { cheat } => MatchCommand::Cheat {
-                unit,
-                cheat: *cheat,
-            },
-            other => MatchCommand::Unit {
-                unit,
-                order: other,
-                queue: dotaoss_proto::QueueMode::Now,
-            },
+        let cmd = MatchCommand::Unit {
+            unit,
+            order,
+            queue: dotaoss_proto::QueueMode::Now,
         };
+        matches!(self.game.check(seat, &cmd), Ok(Verdict::Legal))
+    }
+
+    fn is_cheat_legal(&self, seat: SlotId, unit: Option<EntityId>, cheat: Cheat) -> bool {
+        let cmd = MatchCommand::Cheat { unit, cheat };
         matches!(self.game.check(seat, &cmd), Ok(Verdict::Legal))
     }
 
@@ -869,7 +869,7 @@ impl<'a> MatchDriver<'a> {
         if self.stopped {
             return false;
         }
-        let idx = usize::from(seat.0);
+        let idx = usize::from(seat.index());
         self.seqs[idx] = self.seqs[idx].saturating_add(1);
         let seq = self.seqs[idx];
         let tick = self.game.tick();
@@ -879,13 +879,7 @@ impl<'a> MatchDriver<'a> {
         if matches!(order, Order::CraftNeutral { .. }) {
             self.crafted_seats_this_tick.insert(seat);
         }
-        let outgoing = OutgoingOrder {
-            seq,
-            seen: tick,
-            unit,
-            order: order.clone(),
-            queue: dotaoss_proto::QueueMode::Now,
-        };
+        let outgoing = OutgoingOrder::unit(seq, unit, order, tick, dotaoss_proto::QueueMode::Now);
         let cmd = MatchCommand::Unit {
             unit,
             order,
@@ -899,21 +893,33 @@ impl<'a> MatchDriver<'a> {
         }
     }
 
+    fn submit_seat_order(&mut self, seat: SlotId, order: dotaoss_proto::SeatOrder) -> bool {
+        if self.stopped {
+            return false;
+        }
+        let idx = usize::from(seat.index());
+        self.seqs[idx] = self.seqs[idx].saturating_add(1);
+        let seq = self.seqs[idx];
+        let tick = self.game.tick();
+        let outgoing = OutgoingOrder::seat(seq, order, tick);
+        let cmd = MatchCommand::Seat(order);
+        if self.game.submit(seat, seq, Some(tick), cmd).is_ok() {
+            self.pending_orders.push((seat, outgoing));
+            true
+        } else {
+            false
+        }
+    }
+
     fn submit_cheat(&mut self, seat: SlotId, unit: Option<EntityId>, cheat: Cheat) {
         if self.stopped {
             return;
         }
-        let idx = usize::from(seat.0);
+        let idx = usize::from(seat.index());
         self.seqs[idx] = self.seqs[idx].saturating_add(1);
         let seq = self.seqs[idx];
         let tick = self.game.tick();
-        let outgoing = OutgoingOrder {
-            seq,
-            seen: tick,
-            unit,
-            order: Order::cheat(cheat),
-            queue: dotaoss_proto::QueueMode::Now,
-        };
+        let outgoing = OutgoingOrder::cheat(seq, unit, cheat, tick);
         let cmd = MatchCommand::Cheat { unit, cheat };
         self.game
             .submit(seat, seq, Some(tick), cmd)
@@ -922,7 +928,7 @@ impl<'a> MatchDriver<'a> {
                     "cheat rejected in pin {} tick {} seat {}: {cheat:?} -> {e:?}",
                     self.name,
                     self.tick(),
-                    seat.0
+                    seat.index()
                 )
             });
         self.pending_orders.push((seat, outgoing));
@@ -958,7 +964,7 @@ impl<'a> MatchDriver<'a> {
         ];
         for &(dx, dy) in OFFSETS {
             let at = Vec2::from_ints(target.x.to_int() + dx, target.y.to_int() + dy);
-            if self.is_legal(seat, None, Order::cheat(Cheat::Teleport { at })) {
+            if self.is_cheat_legal(seat, None, Cheat::Teleport { at }) {
                 self.submit_cheat(seat, None, Cheat::Teleport { at });
                 return at;
             }
@@ -976,7 +982,7 @@ impl<'a> MatchDriver<'a> {
             target.y.to_int(),
             self.name,
             self.tick(),
-            seat.0
+            seat.index()
         );
     }
 
@@ -998,7 +1004,7 @@ impl<'a> MatchDriver<'a> {
         ];
         for &(dx, dy) in OFFSETS {
             let at = Vec2::from_ints(target.x.to_int() + dx, target.y.to_int() + dy);
-            if self.is_legal(seat, None, Order::cheat(Cheat::PlantTree { at })) {
+            if self.is_cheat_legal(seat, None, Cheat::PlantTree { at }) {
                 self.submit_cheat(seat, None, Cheat::PlantTree { at });
                 return at;
             }
@@ -1384,7 +1390,7 @@ fn choose_neutral_offer_indices(
 // ---------------------------------------------------------------------------
 
 fn secret_pos_for(seat: SlotId) -> Vec2 {
-    if seat.0 < 5 {
+    if seat.index() < 5 {
         DOTA_SECRET_SHOPS[0].pos
     } else {
         DOTA_SECRET_SHOPS[1].pos
@@ -1479,14 +1485,14 @@ fn clear_bag_at_home(d: &mut MatchDriver<'_>, seat: SlotId) {
                 if let Some(item) = st
                     && !matches!(item.id, ItemId::GRISGRIS | ItemId::ELDWURMS_EDDA)
                 {
-                    out.push(ItemSlot(i as u8));
+                    out.push(ItemSlot::new(i as u8).expect("slot fits"));
                 }
             }
         }
         if let Some(st) = player_of(&side.view, seat).and_then(|p| p.stash.as_ref()) {
             for (i, item) in st.iter().enumerate() {
                 if item.is_some() {
-                    out.push(ItemSlot((9 + i) as u8));
+                    out.push(ItemSlot::new((9 + i) as u8).expect("slot fits"));
                 }
             }
         }
@@ -1494,14 +1500,14 @@ fn clear_bag_at_home(d: &mut MatchDriver<'_>, seat: SlotId) {
     };
     for slot in to_clear {
         let sell = Order::Sell { slot };
-        if d.is_legal(seat, None, sell.clone()) {
+        if d.is_legal(seat, None, sell) {
             d.submit_order(seat, None, sell);
-        } else if slot.0 < 9 {
+        } else if slot.index() < 9 {
             let put = Order::Put {
                 slot,
-                target: Target::None,
+                target: dotaoss_proto::PutTarget::None,
             };
-            if d.is_legal(seat, None, put.clone()) {
+            if d.is_legal(seat, None, put) {
                 d.submit_order(seat, None, put);
             }
         }
@@ -1567,7 +1573,7 @@ fn find_legal_cast_order(
     };
     candidates.into_iter().find_map(|target| {
         let order = Order::Cast { slot, target };
-        d.is_legal(seat, None, order.clone()).then_some(order)
+        d.is_legal(seat, None, order).then_some(order)
     })
 }
 
@@ -1679,9 +1685,9 @@ fn build_probe<'a>(
 // ---------------------------------------------------------------------------
 
 fn level_and_learn_slice(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
-    d.submit_cheat(SlotId(0), None, Cheat::StartGame);
+    d.submit_cheat(SlotId::of::<0>(), None, Cheat::StartGame);
     for s in 0..10u8 {
-        let seat = SlotId(s);
+        let seat = SlotId::new(s).expect("slot fits");
         d.submit_cheat(
             seat,
             None,
@@ -1703,27 +1709,28 @@ fn level_and_learn_slice(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
     // Genuine opening movement out of fountain toward mid lane (zero disables/debuffs).
     let pre_pos: Vec<Option<Vec2>> = (0..10u8)
         .map(|s| {
-            let side = d.side_record(MatchDriver::side_of(SlotId(s)));
-            unit_of(&side.view, SlotId(s)).map(|u| u.pos)
+            let side = d.side_record(MatchDriver::side_of(SlotId::new(s).expect("slot fits")));
+            unit_of(&side.view, SlotId::new(s).expect("slot fits")).map(|u| u.pos)
         })
         .collect();
     for s in 0..10u8 {
-        let seat = SlotId(s);
+        let seat = SlotId::new(s).expect("slot fits");
         let goal = Vec2::from_ints(9000, 9000);
         d.submit_order(
             seat,
             None,
             Order::Move {
-                target: Target::Pos(goal),
+                target: dotaoss_proto::NavTarget::Pos(goal),
             },
         );
     }
     d.step_n(12);
     for s in 0..10u8 {
-        let side = d.side_record(MatchDriver::side_of(SlotId(s)));
-        if let (Some(before), Some(after)) =
-            (pre_pos[usize::from(s)], unit_of(&side.view, SlotId(s)))
-            && after.pos != before
+        let side = d.side_record(MatchDriver::side_of(SlotId::new(s).expect("slot fits")));
+        if let (Some(before), Some(after)) = (
+            pre_pos[usize::from(s)],
+            unit_of(&side.view, SlotId::new(s).expect("slot fits")),
+        ) && after.pos != before
         {
             d.cov.heroes_moved.insert(heroes[usize::from(s)]);
         }
@@ -1738,15 +1745,15 @@ fn level_and_learn_slice(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
         let dire = d.side_record(Side::Dire);
         let mut any = false;
         for s in 0..10u8 {
-            let seat = SlotId(s);
+            let seat = SlotId::new(s).expect("slot fits");
             let v = if s < 5 { &rad.view } else { &dire.view };
             if let Some(u) = unit_of(v, seat) {
                 for (i, ab) in u.abilities.iter().enumerate() {
                     if ab.learnable == Some(true) {
                         let ord = Order::Learn {
-                            slot: AbilitySlot(i as u8),
+                            slot: AbilitySlot::new(i as u8).expect("slot fits"),
                         };
-                        if d.is_legal(seat, None, ord.clone()) {
+                        if d.is_legal(seat, None, ord) {
                             d.submit_order(seat, None, ord);
                             any = true;
                         }
@@ -1756,10 +1763,10 @@ fn level_and_learn_slice(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
             if let Some(tv) = v.talents.iter().find(|t| t.slot == seat) {
                 if let Some(may) = tv.may_learn {
                     for tid in 0..TalentSlot::COUNT {
-                        let ts = TalentSlot(tid);
+                        let ts = TalentSlot::new(tid).expect("slot fits");
                         if may.has(ts) {
                             let ord = Order::LearnTalent { talent: ts };
-                            if d.is_legal(seat, None, ord.clone()) {
+                            if d.is_legal(seat, None, ord) {
                                 d.submit_order(seat, None, ord);
                                 any = true;
                                 break;
@@ -1803,14 +1810,14 @@ fn activate_slot_in_drill(
         health: dotaoss_proto::CheatHealthPct::of::<75>(),
         mana: dotaoss_proto::CheatManaPct::of::<75>(),
     };
-    if d.is_legal(seat, None, Order::cheat(pools)) {
+    if d.is_cheat_legal(seat, None, pools) {
         d.submit_cheat(seat, None, pools);
     } else {
         let hp_only = Cheat::SetPools {
             health: dotaoss_proto::CheatHealthPct::of::<75>(),
             mana: dotaoss_proto::CheatManaPct::of::<0>(),
         };
-        if d.is_legal(seat, None, Order::cheat(hp_only)) {
+        if d.is_cheat_legal(seat, None, hp_only) {
             d.submit_cheat(seat, None, hp_only);
         }
     }
@@ -1830,7 +1837,7 @@ fn activate_slot_in_drill(
             break;
         }
         let ord = Order::Use { slot, target };
-        if !d.is_legal(seat, None, ord.clone()) {
+        if !d.is_legal(seat, None, ord) {
             continue;
         }
         d.submit_order(seat, None, ord);
@@ -1851,7 +1858,7 @@ fn activate_slot_in_drill(
 fn drill_tier_neutral_actives(d: &mut MatchDriver<'_>, allied_rad_t1: Vec2, allied_dire_t1: Vec2) {
     let seats_with_active: Vec<(SlotId, ItemId)> = (0..10u8)
         .filter_map(|s| {
-            let seat = SlotId(s);
+            let seat = SlotId::new(s).expect("slot fits");
             let side = d.side_record(MatchDriver::side_of(seat));
             let art = unit_of(&side.view, seat)?.neutral?.artifact;
             let active = item_def(art).is_some_and(|def| def.aim.is_some());
@@ -1862,18 +1869,22 @@ fn drill_tier_neutral_actives(d: &mut MatchDriver<'_>, allied_rad_t1: Vec2, alli
         return;
     }
 
-    let mut tree = d.plant_tree_near(SlotId(0), Vec2::from_ints(8800, 8920));
+    let mut tree = d.plant_tree_near(SlotId::of::<0>(), Vec2::from_ints(8800, 8920));
     let mut creep_spawned = false;
     for (seat, art) in seats_with_active {
         if d.stopped || d.cov.items_used.contains(&art) {
             continue;
         }
         d.ensure_alive_all();
-        let opp = if seat.0 < 5 { SlotId(5) } else { SlotId(0) };
-        let ally = if seat.0 < 5 {
-            SlotId((seat.0 + 1) % 5)
+        let opp = if seat.index() < 5 {
+            SlotId::of::<5>()
         } else {
-            SlotId(5 + ((seat.0 - 5 + 1) % 5))
+            SlotId::of::<0>()
+        };
+        let ally = if seat.index() < 5 {
+            SlotId::new((seat.index() + 1) % 5).expect("slot fits")
+        } else {
+            SlotId::new(5 + ((seat.index() - 5 + 1) % 5)).expect("slot fits")
         };
         // Mid river `(8800, 8800)` sits in river water so Polliwog Charm is legal!
         d.teleport_near(seat, Vec2::from_ints(8800, 8800));
@@ -1891,7 +1902,7 @@ fn drill_tier_neutral_actives(d: &mut MatchDriver<'_>, allied_rad_t1: Vec2, alli
             creep_spawned = true;
         }
         d.step_one();
-        let tower = if seat.0 < 5 {
+        let tower = if seat.index() < 5 {
             allied_rad_t1
         } else {
             allied_dire_t1
@@ -2001,12 +2012,16 @@ fn activate_freshly_bought_item(
     };
 
     d.ensure_alive_all();
-    let is_rad = seat.0 < 5;
-    let opp = if is_rad { SlotId(5) } else { SlotId(0) };
-    let ally = if is_rad {
-        SlotId((seat.0 + 1) % 5)
+    let is_rad = seat.index() < 5;
+    let opp = if is_rad {
+        SlotId::of::<5>()
     } else {
-        SlotId(5 + ((seat.0 - 5 + 1) % 5))
+        SlotId::of::<0>()
+    };
+    let ally = if is_rad {
+        SlotId::new((seat.index() + 1) % 5).expect("slot fits")
+    } else {
+        SlotId::new(5 + ((seat.index() - 5 + 1) % 5)).expect("slot fits")
     };
     let tower = if is_rad { rad_t1 } else { dire_t1 };
 
@@ -2048,8 +2063,13 @@ fn activate_freshly_bought_item(
                 if !ab.passive
                     && ab.visible
                     && ab.level.unwrap_or(0) > 0
-                    && let Some(ord) =
-                        find_legal_cast_order(d, opp, AbilitySlot(i as u8), ab.aim, &probe)
+                    && let Some(ord) = find_legal_cast_order(
+                        d,
+                        opp,
+                        AbilitySlot::new(i as u8).expect("slot fits"),
+                        ab.aim,
+                        &probe,
+                    )
                 {
                     d.submit_order(opp, None, ord);
                     d.step_n(18);
@@ -2079,7 +2099,7 @@ fn activate_freshly_bought_item(
                 seat,
                 None,
                 Order::Attack {
-                    target: Target::Unit(oid),
+                    target: dotaoss_proto::AttackTarget::Unit(oid),
                 },
             );
             let _ = d.wait_until(60, |drv| !drv.seat_alive(opp));
@@ -2099,7 +2119,7 @@ fn activate_freshly_bought_item(
         );
         d.step_n(2);
     } else if def.aim == Some(Aim::Tree) || matches!(def.effect, UseSpec::FellTree) {
-        *tree_pos = d.plant_tree_near(SlotId(0), Vec2::from_ints(8800, 8920));
+        *tree_pos = d.plant_tree_near(SlotId::of::<0>(), Vec2::from_ints(8800, 8920));
         d.step_one();
     }
 
@@ -2126,7 +2146,7 @@ fn craft_neutrals_and_buy_shop(d: &mut MatchDriver<'_>, slice_idx: usize, spec: 
         }
         if game_secs > 0 {
             d.submit_cheat(
-                SlotId(0),
+                SlotId::of::<0>(),
                 None,
                 Cheat::SetGameTime {
                     seconds: dotaoss_proto::CheatGameTime::new(game_secs)
@@ -2138,7 +2158,7 @@ fn craft_neutrals_and_buy_shop(d: &mut MatchDriver<'_>, slice_idx: usize, spec: 
         let rad = d.side_record(Side::Radiant);
         let dire = d.side_record(Side::Dire);
         for s in 0..10u8 {
-            let seat = SlotId(s);
+            let seat = SlotId::new(s).expect("slot fits");
             let global_seat = slice_idx * 10 + usize::from(s);
             let v = if s < 5 { &rad.view } else { &dire.view };
             let Some(player) = player_of(v, seat) else {
@@ -2167,7 +2187,7 @@ fn craft_neutrals_and_buy_shop(d: &mut MatchDriver<'_>, slice_idx: usize, spec: 
                 enchantment: dotaoss_proto::EnchantmentIndex::new(ench_i)
                     .expect("enchantment index < 8"),
             };
-            if d.is_legal(seat, None, ord.clone()) {
+            if d.is_legal(seat, None, ord) {
                 d.submit_order(seat, None, ord);
             }
         }
@@ -2183,16 +2203,16 @@ fn craft_neutrals_and_buy_shop(d: &mut MatchDriver<'_>, slice_idx: usize, spec: 
         // At Tier 2 (clock = 1000s, ALL stocked items unlocked): genuinely buy assigned items
         // into a clean bag and activate each active sold item immediately before moving on!
         if tier == 2 {
-            let mut tree = d.plant_tree_near(SlotId(0), Vec2::from_ints(8800, 8920));
+            let mut tree = d.plant_tree_near(SlotId::of::<0>(), Vec2::from_ints(8800, 8920));
             for s in 0..10u8 {
-                let seat = SlotId(s);
+                let seat = SlotId::new(s).expect("slot fits");
                 for &recipe_id in &spec.recipe_per_seat[usize::from(s)] {
                     buy_item_genuinely(d, seat, recipe_id, 0);
                     clear_bag_at_home(d, seat);
                 }
             }
             for s in 0..10u8 {
-                let seat = SlotId(s);
+                let seat = SlotId::new(s).expect("slot fits");
                 let items = &spec.non_recipe_per_seat[usize::from(s)];
                 for (pos, &item_id) in items.iter().enumerate() {
                     clear_bag_at_home(d, seat);
@@ -2214,22 +2234,50 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
     let map = map_of(DOTA_ID);
     let rad_t1 = map.radiant_towers[0].2;
     let dire_t1 = map.dire_towers[0].2;
-    let tree = d.plant_tree_near(SlotId(0), Vec2::from_ints(8780, 8920));
+    let tree = d.plant_tree_near(SlotId::of::<0>(), Vec2::from_ints(8780, 8920));
 
     for side_idx in 0..2u8 {
         if d.stopped {
             break;
         }
         let casters: [SlotId; 5] = if side_idx == 0 {
-            [SlotId(0), SlotId(1), SlotId(2), SlotId(3), SlotId(4)]
+            [
+                SlotId::of::<0>(),
+                SlotId::of::<1>(),
+                SlotId::of::<2>(),
+                SlotId::of::<3>(),
+                SlotId::of::<4>(),
+            ]
         } else {
-            [SlotId(5), SlotId(6), SlotId(7), SlotId(8), SlotId(9)]
+            [
+                SlotId::of::<5>(),
+                SlotId::of::<6>(),
+                SlotId::of::<7>(),
+                SlotId::of::<8>(),
+                SlotId::of::<9>(),
+            ]
         };
-        let target_seat = if side_idx == 0 { SlotId(5) } else { SlotId(0) };
-        let opp_seats: [SlotId; 5] = if side_idx == 0 {
-            [SlotId(5), SlotId(6), SlotId(7), SlotId(8), SlotId(9)]
+        let target_seat = if side_idx == 0 {
+            SlotId::of::<5>()
         } else {
-            [SlotId(0), SlotId(1), SlotId(2), SlotId(3), SlotId(4)]
+            SlotId::of::<0>()
+        };
+        let opp_seats: [SlotId; 5] = if side_idx == 0 {
+            [
+                SlotId::of::<5>(),
+                SlotId::of::<6>(),
+                SlotId::of::<7>(),
+                SlotId::of::<8>(),
+                SlotId::of::<9>(),
+            ]
+        } else {
+            [
+                SlotId::of::<0>(),
+                SlotId::of::<1>(),
+                SlotId::of::<2>(),
+                SlotId::of::<3>(),
+                SlotId::of::<4>(),
+            ]
         };
 
         // Respawn any dead seat & park opposing team stationary within Stick/Wand charge range (800u)
@@ -2264,7 +2312,7 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
             if d.stopped
                 || casters
                     .iter()
-                    .all(|c| d.cov.heroes_cast.contains(&heroes[usize::from(c.0)]))
+                    .all(|c| d.cov.heroes_cast.contains(&heroes[usize::from(c.index())]))
             {
                 break;
             }
@@ -2274,7 +2322,11 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
                 // (e.g. an ally's Chronosphere or Arena at mid river).
                 d.teleport_near(target_seat, Vec2::from_ints(7840, 7600));
                 for (ci, &seat) in casters.iter().enumerate() {
-                    if !d.cov.heroes_cast.contains(&heroes[usize::from(seat.0)]) {
+                    if !d
+                        .cov
+                        .heroes_cast
+                        .contains(&heroes[usize::from(seat.index())])
+                    {
                         d.submit_cheat(
                             seat,
                             None,
@@ -2296,7 +2348,10 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
                 Side::Dire
             });
             for (ci, &seat) in casters.iter().enumerate() {
-                if d.cov.heroes_cast.contains(&heroes[usize::from(seat.0)]) {
+                if d.cov
+                    .heroes_cast
+                    .contains(&heroes[usize::from(seat.index())])
+                {
                     continue;
                 }
                 let Some(me) = unit_of(&side_rec.view, seat) else {
@@ -2317,9 +2372,13 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
                     {
                         continue;
                     }
-                    if let Some(ord) =
-                        find_legal_cast_order(d, seat, AbilitySlot(ab_idx as u8), ab.aim, &probe)
-                    {
+                    if let Some(ord) = find_legal_cast_order(
+                        d,
+                        seat,
+                        AbilitySlot::new(ab_idx as u8).expect("slot fits"),
+                        ab.aim,
+                        &probe,
+                    ) {
                         d.submit_order(seat, None, ord);
                         cursor[ci] = (ab_idx + 1) % count;
                         break;
@@ -2328,9 +2387,11 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
             }
             // Wait up to 22 ticks for long cast points (e.g. Jakiro, Leshrac, Warlock) to land!
             d.wait_until(22, |drv| {
-                casters
-                    .iter()
-                    .all(|c| drv.cov.heroes_cast.contains(&heroes[usize::from(c.0)]))
+                casters.iter().all(|c| {
+                    drv.cov
+                        .heroes_cast
+                        .contains(&heroes[usize::from(c.index())])
+                })
             });
         }
 
@@ -2358,7 +2419,7 @@ fn run_active_item_drill(d: &mut MatchDriver<'_>) {
     let map = map_of(DOTA_ID);
     let rad_t1 = map.radiant_towers[0].2;
     let dire_t1 = map.dire_towers[0].2;
-    let mut tree = d.plant_tree_near(SlotId(0), Vec2::from_ints(8800, 8920));
+    let mut tree = d.plant_tree_near(SlotId::of::<0>(), Vec2::from_ints(8800, 8920));
     d.step_n(20);
     d.ensure_alive_all();
 
@@ -2366,7 +2427,7 @@ fn run_active_item_drill(d: &mut MatchDriver<'_>) {
         if d.stopped {
             break;
         }
-        let seat = SlotId(s);
+        let seat = SlotId::new(s).expect("slot fits");
         let (neutral_art, gris_slot, has_edda) = {
             let side = d.side_record(MatchDriver::side_of(seat));
             match unit_of(&side.view, seat) {
@@ -2391,11 +2452,15 @@ fn run_active_item_drill(d: &mut MatchDriver<'_>) {
 
         d.ensure_alive_all();
         let is_rad = s < 5;
-        let opp = if is_rad { SlotId(5) } else { SlotId(0) };
-        let ally = if is_rad {
-            SlotId((s + 1) % 5)
+        let opp = if is_rad {
+            SlotId::of::<5>()
         } else {
-            SlotId(5 + ((s - 5 + 1) % 5))
+            SlotId::of::<0>()
+        };
+        let ally = if is_rad {
+            SlotId::new((s + 1) % 5).expect("slot fits")
+        } else {
+            SlotId::new(5 + ((s - 5 + 1) % 5)).expect("slot fits")
         };
         d.teleport_near(seat, Vec2::from_ints(8800, 8800));
         d.teleport_near(opp, Vec2::from_ints(8940, 8800));
@@ -2406,9 +2471,9 @@ fn run_active_item_drill(d: &mut MatchDriver<'_>) {
         let tower = if is_rad { rad_t1 } else { dire_t1 };
         if need_edda {
             let ord = Order::ConsumeEdda {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
             };
-            if d.is_legal(seat, None, ord.clone()) {
+            if d.is_legal(seat, None, ord) {
                 d.submit_order(seat, None, ord);
                 let _ = d.wait_until(5, |drv| drv.cov.items_used.contains(&ItemId::ELDWURMS_EDDA));
             }
@@ -2441,18 +2506,15 @@ fn run_movement_and_skirmish(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
     d.ensure_alive_all();
     d.wait_until(60, |drv| {
         (0..10u8).all(|s| {
-            !drv.seat_alive(SlotId(s))
-                || drv.is_legal(
-                    SlotId(s),
-                    None,
-                    Order::cheat(Cheat::Teleport { at: rad_spots[0] }),
-                )
+            let slot = SlotId::new(s).expect("slot fits");
+            !drv.seat_alive(slot)
+                || drv.is_cheat_legal(slot, None, Cheat::Teleport { at: rad_spots[0] })
         })
     });
     d.ensure_alive_all();
 
     for s in 0..10u8 {
-        let seat = SlotId(s);
+        let seat = SlotId::new(s).expect("slot fits");
         let at = if s < 5 {
             rad_spots[usize::from(s)]
         } else {
@@ -2480,7 +2542,7 @@ fn run_movement_and_skirmish(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
         let rad = d.side_record(Side::Radiant);
         let dire = d.side_record(Side::Dire);
         for s in 0..10u8 {
-            let seat = SlotId(s);
+            let seat = SlotId::new(s).expect("slot fits");
             let v = if s < 5 { &rad.view } else { &dire.view };
             let Some(me) = unit_of(v, seat) else {
                 continue;
@@ -2500,9 +2562,9 @@ fn run_movement_and_skirmish(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
                 .min_by_key(|u| u.pos.distance_squared(me.pos))
             {
                 let atk = Order::Attack {
-                    target: Target::Unit(enemy.id),
+                    target: dotaoss_proto::AttackTarget::Unit(enemy.id),
                 };
-                if d.is_legal(seat, None, atk.clone()) {
+                if d.is_legal(seat, None, atk) {
                     d.submit_order(seat, None, atk);
                 }
             }
@@ -2605,9 +2667,9 @@ impl<'a> ObjectivesCtx<'a> {
                 for &seat in attackers {
                     if let Some(tid) = target_id {
                         let atk = Order::Attack {
-                            target: Target::Unit(tid),
+                            target: dotaoss_proto::AttackTarget::Unit(tid),
                         };
-                        if drv.is_legal(seat, None, atk.clone()) {
+                        if drv.is_legal(seat, None, atk) {
                             drv.submit_order(seat, None, atk);
                             continue;
                         }
@@ -2616,7 +2678,7 @@ impl<'a> ObjectivesCtx<'a> {
                         seat,
                         None,
                         Order::Move {
-                            target: Target::Pos(tpos),
+                            target: dotaoss_proto::NavTarget::Pos(tpos),
                         },
                     );
                 }
@@ -2655,7 +2717,7 @@ impl<'a> ObjectivesCtx<'a> {
                     seat,
                     None,
                     Order::Take {
-                        target: Target::Unit(id),
+                        target: dotaoss_proto::TakeTarget(id),
                     },
                 );
             }
@@ -2777,7 +2839,7 @@ fn obj_rune_bounty(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Take {
-            target: Target::Unit(rid),
+            target: dotaoss_proto::TakeTarget(rid),
         },
     );
     assert!(
@@ -2792,7 +2854,8 @@ fn obj_rune_bounty(ctx: &mut ObjectivesCtx<'_>) {
 fn obj_glyph(ctx: &mut ObjectivesCtx<'_>) {
     ctx.d.submit_cheat(ctx.r0, None, Cheat::Refresh);
     ctx.d.step_one();
-    ctx.d.submit_order(ctx.r0, None, Order::Glyph);
+    ctx.d
+        .submit_seat_order(ctx.r0, dotaoss_proto::SeatOrder::Glyph);
     ctx.d.step_n(2);
     let sv = ctx.d.spectator();
     let active = sv
@@ -2813,7 +2876,12 @@ fn obj_glyph(ctx: &mut ObjectivesCtx<'_>) {
 fn obj_scan(ctx: &mut ObjectivesCtx<'_>) {
     let spot = Vec2::from_ints(9200, 9200);
     ctx.d.teleport_near(ctx.d0, spot);
-    ctx.d.submit_order(ctx.r0, None, Order::Scan { at: spot });
+    ctx.d.submit_seat_order(
+        ctx.r0,
+        dotaoss_proto::SeatOrder::Scan {
+            at: dotaoss_proto::MapPos::clamped(spot),
+        },
+    );
     let found = ctx.d.wait_until(40, |drv| {
         drv.spectator()
             .scans
@@ -2865,8 +2933,8 @@ fn obj_stash_and_backpack(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(6),
+            from: ItemSlot::of::<0>(),
+            to: ItemSlot::of::<6>(),
         },
     );
     ctx.d.step_one();
@@ -2883,8 +2951,8 @@ fn obj_stash_and_backpack(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Swap {
-            from: ItemSlot(6),
-            to: ItemSlot(9),
+            from: ItemSlot::of::<6>(),
+            to: ItemSlot::of::<9>(),
         },
     );
     ctx.d.step_one();
@@ -2898,10 +2966,9 @@ fn obj_stash_and_backpack(ctx: &mut ObjectivesCtx<'_>) {
         assert!(in_stash, "item moved to stash slot 9");
     }
     // P2-1: Assert EjectFromStash actually empties stash AND drops branch on ground loot!
-    ctx.d.submit_order(
+    ctx.d.submit_seat_order(
         ctx.r0,
-        None,
-        Order::EjectFromStash {
+        dotaoss_proto::SeatOrder::EjectFromStash {
             slot: dotaoss_proto::StashSlot::of::<9>(),
         },
     );
@@ -2946,7 +3013,9 @@ fn obj_disassemble_and_lock(ctx: &mut ObjectivesCtx<'_>) {
         let bs = find_item_slot(u, ItemId::BOOTS).expect("disassembled boots");
         (
             bs,
-            u.items[usize::from(bs.0)].as_ref().and_then(|i| i.locked),
+            u.items[usize::from(bs.index())]
+                .as_ref()
+                .and_then(|i| i.locked),
         )
     };
     assert_eq!(
@@ -2967,7 +3036,7 @@ fn obj_disassemble_and_lock(ctx: &mut ObjectivesCtx<'_>) {
     let locked_after = {
         let side = ctx.d.side_record(Side::Radiant);
         unit_of(&side.view, ctx.r0)
-            .and_then(|u| u.items[usize::from(boots_slot.0)].as_ref())
+            .and_then(|u| u.items[usize::from(boots_slot.index())].as_ref())
             .and_then(|i| i.locked)
     };
     assert_eq!(
@@ -3003,7 +3072,7 @@ fn dispatch_courier_deliver(d: &mut MatchDriver<'_>, seat: SlotId) {
             seat,
             Some(cid),
             Order::Cast {
-                slot: AbilitySlot(ts as u8),
+                slot: AbilitySlot::new(ts as u8).expect("slot fits"),
                 target: Target::None,
             },
         );
@@ -3013,7 +3082,7 @@ fn dispatch_courier_deliver(d: &mut MatchDriver<'_>, seat: SlotId) {
         seat,
         Some(cid),
         Order::Cast {
-            slot: AbilitySlot(deliver_slot as u8),
+            slot: AbilitySlot::new(deliver_slot as u8).expect("slot fits"),
             target: Target::None,
         },
     );
@@ -3059,7 +3128,7 @@ fn obj_courier_secret_shop(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         Some(cid),
         Order::Cast {
-            slot: AbilitySlot(sec_slot as u8),
+            slot: AbilitySlot::new(sec_slot as u8).expect("slot fits"),
             target: Target::None,
         },
     );
@@ -3203,7 +3272,7 @@ fn obj_wards_reveal_deward(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Attack {
-            target: Target::Unit(enemy_ward),
+            target: dotaoss_proto::AttackTarget::Unit(enemy_ward),
         },
     );
     assert!(
@@ -3236,7 +3305,7 @@ fn obj_watcher_capture_and_flip(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Move {
-            target: Target::Unit(wid),
+            target: dotaoss_proto::NavTarget::Unit(wid),
         },
     );
     assert!(
@@ -3266,7 +3335,7 @@ fn obj_watcher_capture_and_flip(ctx: &mut ObjectivesCtx<'_>) {
         ctx.d0,
         None,
         Order::Move {
-            target: Target::Unit(dwid),
+            target: dotaoss_proto::NavTarget::Unit(dwid),
         },
     );
     assert!(
@@ -3304,7 +3373,7 @@ fn obj_twin_gate_teleport(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Move {
-            target: Target::Unit(gid),
+            target: dotaoss_proto::NavTarget::Unit(gid),
         },
     );
     let mut warped = false;
@@ -3400,7 +3469,7 @@ fn obj_buyback(ctx: &mut ObjectivesCtx<'_>) {
         ctx.d0,
         None,
         Order::Attack {
-            target: Target::Unit(r3_id),
+            target: dotaoss_proto::AttackTarget::Unit(r3_id),
         },
     );
     assert!(
@@ -3409,7 +3478,8 @@ fn obj_buyback(ctx: &mut ObjectivesCtx<'_>) {
         }),
         "r3 must die before buyback"
     );
-    ctx.d.submit_order(ctx.r3, None, Order::Buyback);
+    ctx.d
+        .submit_seat_order(ctx.r3, dotaoss_proto::SeatOrder::Buyback);
     let mut bb_ev = false;
     let ok = ctx.d.wait_until(10, |drv| {
         if drv
@@ -3493,7 +3563,7 @@ fn obj_outpost_capture(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Move {
-            target: Target::Unit(oid),
+            target: dotaoss_proto::NavTarget::Unit(oid),
         },
     );
     assert!(
@@ -3550,7 +3620,7 @@ fn obj_roshan_aegis_reincarnation(ctx: &mut ObjectivesCtx<'_>) {
         ctx.d0,
         None,
         Order::Attack {
-            target: Target::Unit(r0_in_dire),
+            target: dotaoss_proto::AttackTarget::Unit(r0_in_dire),
         },
     );
     assert!(
@@ -3578,7 +3648,7 @@ fn obj_neutral_camp_stack(ctx: &mut ObjectivesCtx<'_>) {
     let jump_1m = Cheat::SetGameTime {
         seconds: dotaoss_proto::CheatGameTime::of::<59>(),
     };
-    if ctx.d.is_legal(ctx.r0, None, Order::cheat(jump_1m)) {
+    if ctx.d.is_cheat_legal(ctx.r0, None, jump_1m) {
         ctx.d.submit_cheat(ctx.r0, None, jump_1m);
         ctx.d.step_n(45);
     }
@@ -3631,7 +3701,7 @@ fn obj_neutral_camp_stack(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Attack {
-            target: Target::Unit(creep),
+            target: dotaoss_proto::AttackTarget::Unit(creep),
         },
     );
     ctx.d.step_n(12);
@@ -3643,7 +3713,7 @@ fn obj_neutral_camp_stack(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Move {
-            target: Target::Pos(pull),
+            target: dotaoss_proto::NavTarget::Pos(pull),
         },
     );
     let camp_a = ctx.camp_a_pos;
@@ -3686,7 +3756,7 @@ fn obj_rune_water(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Take {
-            target: Target::Unit(rid),
+            target: dotaoss_proto::TakeTarget(rid),
         },
     );
     assert!(
@@ -3823,7 +3893,7 @@ fn obj_rune_power(ctx: &mut ObjectivesCtx<'_>) {
         ctx.r0,
         None,
         Order::Take {
-            target: Target::Unit(rid),
+            target: dotaoss_proto::TakeTarget(rid),
         },
     );
     assert!(
@@ -4108,13 +4178,13 @@ fn run_objectives_pin(opts: RunOptions<'_>) -> PinRunOutcome {
             heroes,
             opts,
         ),
-        r0: SlotId(0),
-        r1: SlotId(1),
-        r2: SlotId(2),
-        r3: SlotId(3),
-        r4: SlotId(4),
-        d0: SlotId(5),
-        d1: SlotId(6),
+        r0: SlotId::of::<0>(),
+        r1: SlotId::of::<1>(),
+        r2: SlotId::of::<2>(),
+        r3: SlotId::of::<3>(),
+        r4: SlotId::of::<4>(),
+        d0: SlotId::of::<5>(),
+        d1: SlotId::of::<6>(),
         camp_a_pos: Vec2::ZERO,
         camp_b_pos: Vec2::ZERO,
     };
@@ -4122,15 +4192,22 @@ fn run_objectives_pin(opts: RunOptions<'_>) -> PinRunOutcome {
     ctx.d.submit_cheat(ctx.r0, None, Cheat::StartGame);
     for s in 0..10u8 {
         ctx.d.submit_cheat(
-            SlotId(s),
+            SlotId::new(s).expect("slot fits"),
             None,
             Cheat::Gold {
                 amount: dotaoss_proto::CheatGold::of::<99_999>(),
             },
         );
-        ctx.d
-            .submit_cheat(SlotId(s), None, Cheat::Levels { count: 24 });
-        ctx.d.submit_cheat(SlotId(s), None, Cheat::MaxAbilities);
+        ctx.d.submit_cheat(
+            SlotId::new(s).expect("slot fits"),
+            None,
+            Cheat::Levels { count: 24 },
+        );
+        ctx.d.submit_cheat(
+            SlotId::new(s).expect("slot fits"),
+            None,
+            Cheat::MaxAbilities,
+        );
     }
     ctx.d.step_n(2);
 
@@ -4682,7 +4759,7 @@ fn verify_pin_outcome(
                 )
                 .expect("write to String is infallible");
                 for (seat, ord) in &prev.orders {
-                    writeln!(msg, "    seat={} {ord:?}", seat.0)
+                    writeln!(msg, "    seat={} {ord:?}", seat.index())
                         .expect("write to String is infallible");
                 }
             }
@@ -4697,7 +4774,7 @@ fn verify_pin_outcome(
             )
             .expect("write to String is infallible");
             for (seat, ord) in &div.cur_orders {
-                writeln!(msg, "    seat={} {ord:?}", seat.0)
+                writeln!(msg, "    seat={} {ord:?}", seat.index())
                     .expect("write to String is infallible");
             }
             writeln!(
@@ -5085,10 +5162,10 @@ mod offline_tests {
         };
         let run = || {
             let mut d = MatchDriver::new("mini_det", 0x1234_5678, 200, specs[0].heroes, opts);
-            d.submit_cheat(SlotId(0), None, Cheat::StartGame);
+            d.submit_cheat(SlotId::of::<0>(), None, Cheat::StartGame);
             for s in 0..10u8 {
                 d.submit_cheat(
-                    SlotId(s),
+                    SlotId::new(s).expect("slot fits"),
                     None,
                     Cheat::Gold {
                         amount: dotaoss_proto::CheatGold::of::<5000>(),
@@ -5097,17 +5174,17 @@ mod offline_tests {
             }
             d.step_n(2);
             d.submit_order(
-                SlotId(0),
+                SlotId::of::<0>(),
                 None,
                 Order::Buy {
                     item: ItemId::BOOTS,
                 },
             );
             d.submit_order(
-                SlotId(0),
+                SlotId::of::<0>(),
                 None,
                 Order::Move {
-                    target: Target::Pos(Vec2::from_ints(5000, 5000)),
+                    target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(5000, 5000)),
                 },
             );
             d.step_n(25);

@@ -617,7 +617,7 @@ fn award_kill_gold(
             let same_time = time.is_some() && time == death.time;
             let killer = death.killer == Some(hero);
             let assists =
-                death.assists & 1u16.checked_shl(u32::from(recipient.0)).unwrap_or(0) != 0;
+                death.assists & 1u16.checked_shl(u32::from(recipient.index())).unwrap_or(0) != 0;
             (same_time, killer, assists)
         };
         let eligible = || deaths.iter().filter(|death| death.team == team);
@@ -1025,9 +1025,9 @@ fn project_combat_log_entry_inner(
                 let mut assists = 0u16;
                 for pid in entry.assist_players().filter_map(|r| r.ok()) {
                     if let Some(s) = (ctx.slot_from_player_id)(pid)
-                        && s.0 < 16
+                        && s.index() < 16
                     {
-                        assists |= 1u16 << s.0;
+                        assists |= 1u16 << s.index();
                     }
                 }
                 let credited_hero = if !denied {
@@ -1323,8 +1323,8 @@ mod tests {
         assert_eq!(names.get(Some(2)), Some("meepo_divided_we_stand"));
 
         let hero_lookup = |k: &str| match k {
-            "npc_dota_hero_meepo" => Some((SlotId(0), EntityId::new(10, 1), Team::Radiant)),
-            "npc_dota_hero_puck" => Some((SlotId(5), EntityId::new(20, 1), Team::Dire)),
+            "npc_dota_hero_meepo" => Some((SlotId::of::<0>(), EntityId::new(10, 1), Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId::of::<5>(), EntityId::new(20, 1), Team::Dire)),
             _ => None,
         };
         let summon_lookup = |_: &str, _: Team| None;
@@ -1388,8 +1388,8 @@ mod tests {
         let tables = test_tables_with_names(&["npc_dota_hero_meepo", "npc_dota_hero_puck"]);
         let names = CombatLogNames::new(&tables);
         let hero_lookup = |k: &str| match k {
-            "npc_dota_hero_meepo" => Some((SlotId(0), EntityId::new(10, 1), Team::Radiant)),
-            "npc_dota_hero_puck" => Some((SlotId(5), EntityId::new(20, 1), Team::Dire)),
+            "npc_dota_hero_meepo" => Some((SlotId::of::<0>(), EntityId::new(10, 1), Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId::of::<5>(), EntityId::new(20, 1), Team::Dire)),
             _ => None,
         };
         let summon_lookup = |_: &str, _: Team| None;
@@ -1453,17 +1453,17 @@ mod tests {
         let puck_id = EntityId::new(20, 1);
         let lion_id = EntityId::new(11, 1);
         let hero_lookup = |k: &str| match k {
-            "npc_dota_hero_phantom_lancer" => Some((SlotId(0), pl_id, Team::Radiant)),
-            "npc_dota_hero_lion" => Some((SlotId(1), lion_id, Team::Radiant)),
-            "npc_dota_hero_puck" => Some((SlotId(5), puck_id, Team::Dire)),
+            "npc_dota_hero_phantom_lancer" => Some((SlotId::of::<0>(), pl_id, Team::Radiant)),
+            "npc_dota_hero_lion" => Some((SlotId::of::<1>(), lion_id, Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId::of::<5>(), puck_id, Team::Dire)),
             _ => None,
         };
         let summon_lookup = |_: &str, _: Team| None;
         let struct_lookup = |_: &str, _: Team| None;
         let slot_lookup = |pid: i32| match pid {
-            0 => Some(SlotId(0)),
-            1 => Some(SlotId(1)),
-            5 => Some(SlotId(5)),
+            0 => Some(SlotId::of::<0>()),
+            1 => Some(SlotId::of::<1>()),
+            5 => Some(SlotId::of::<5>()),
             _ => None,
         };
         let mut units = CombatUnits::default();
@@ -1558,7 +1558,11 @@ mod tests {
                 _ => return None,
             };
             let team = if seat < 5 { Team::Radiant } else { Team::Dire };
-            Some((SlotId(seat), EntityId::new(u32::from(seat) + 100, 1), team))
+            Some((
+                SlotId::new(seat).expect("slot"),
+                EntityId::new(u32::from(seat) + 100, 1),
+                team,
+            ))
         };
         let ctx = EventContext {
             hero_slot_by_key: &lookup,
@@ -1566,7 +1570,7 @@ mod tests {
             structure_by_name_team: &|_, _| None,
             roshan_entity: None,
             tormentor_entity: None,
-            slot_from_player_id: &|pid| u8::try_from(pid).ok().map(SlotId),
+            slot_from_player_id: &|pid| u8::try_from(pid).ok().and_then(SlotId::new),
             units,
         };
         let mut out = Vec::new();
@@ -1683,7 +1687,7 @@ mod tests {
         };
         let mut amounts: Vec<_> = awards
             .iter()
-            .map(|award| (award.recipient.0, award.amount))
+            .map(|award| (award.recipient.index(), award.amount))
             .collect();
         amounts.sort_unstable();
         amounts
@@ -1762,7 +1766,11 @@ mod tests {
                 _ => return None,
             };
             let team = if seat < 5 { Team::Radiant } else { Team::Dire };
-            Some((SlotId(seat), EntityId::new(u32::from(seat) + 100, 1), team))
+            Some((
+                SlotId::new(seat).expect("slot"),
+                EntityId::new(u32::from(seat) + 100, 1),
+                team,
+            ))
         };
         let ctx = EventContext {
             hero_slot_by_key: &lookup,
@@ -1770,7 +1778,7 @@ mod tests {
             structure_by_name_team: &|_, _| None,
             roshan_entity: None,
             tormentor_entity: None,
-            slot_from_player_id: &|pid| u8::try_from(pid).ok().map(SlotId),
+            slot_from_player_id: &|pid| u8::try_from(pid).ok().and_then(SlotId::new),
             units: &CombatUnits::default(),
         };
         // At t = 1176.867: Dire sven (4) kills Radiant puck's (1) Tempest Double -> 220 GOLD(12)
@@ -1819,8 +1827,8 @@ mod tests {
         let huskar_id = EntityId::new(10, 1);
         let puck_id = EntityId::new(20, 1);
         let hero_lookup = |k: &str| match k {
-            "npc_dota_hero_huskar" => Some((SlotId(0), huskar_id, Team::Radiant)),
-            "npc_dota_hero_puck" => Some((SlotId(5), puck_id, Team::Dire)),
+            "npc_dota_hero_huskar" => Some((SlotId::of::<0>(), huskar_id, Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId::of::<5>(), puck_id, Team::Dire)),
             _ => None,
         };
         let summon_lookup = |_: &str, _: Team| None;
@@ -1893,8 +1901,8 @@ mod tests {
         let jugg_id = EntityId::new(10, 1);
         let puck_id = EntityId::new(11, 1);
         let hero_lookup = |k: &str| match k {
-            "npc_dota_hero_juggernaut" => Some((SlotId(0), jugg_id, Team::Radiant)),
-            "npc_dota_hero_puck" => Some((SlotId(1), puck_id, Team::Radiant)),
+            "npc_dota_hero_juggernaut" => Some((SlotId::of::<0>(), jugg_id, Team::Radiant)),
+            "npc_dota_hero_puck" => Some((SlotId::of::<1>(), puck_id, Team::Radiant)),
             _ => None,
         };
         let summon_lookup = |_: &str, _: Team| None;
@@ -1959,7 +1967,7 @@ mod tests {
         CombatUnit {
             id: unit_id(idx),
             role,
-            owner: Some(SlotId(owner)),
+            owner: Some(SlotId::new(owner).expect("slot")),
         }
     }
 
@@ -2000,7 +2008,7 @@ mod tests {
             seat_heroes
                 .iter()
                 .find(|(name, ..)| *name == key)
-                .map(|&(_, slot, idx, team)| (SlotId(slot), unit_id(idx), team))
+                .map(|&(_, slot, idx, team)| (SlotId::new(slot).expect("slot"), unit_id(idx), team))
         };
         let ctx = EventContext {
             hero_slot_by_key: &hero_lookup,

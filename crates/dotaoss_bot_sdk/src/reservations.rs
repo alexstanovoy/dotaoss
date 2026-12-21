@@ -118,7 +118,7 @@ impl Reservations {
         let mut waiting_spent_mana = 0_i64;
         let mut slots = 0_u32;
         for (index, order) in owed.waiting().enumerate().take(MAX_QUEUED_ORDERS) {
-            if let Some(spent) = spent_by(unit, order.order.clone()) {
+            if let Some(spent) = spent_by(unit, order.order) {
                 fold_mana_step(
                     &mut sim_mana,
                     &mut sim_max_mana,
@@ -133,7 +133,7 @@ impl Reservations {
                 }
             }
             if let Order::Use { slot, .. } | Order::Put { slot, .. } = order.order {
-                slots |= 1_u32.checked_shl(u32::from(slot.0)).unwrap_or(0);
+                slots |= 1_u32.checked_shl(u32::from(slot.index())).unwrap_or(0);
             }
         }
         let owed_mana = init_mana - sim_mana;
@@ -237,7 +237,7 @@ fn spent_by(unit: &UnitView, order: Order) -> Option<Spent> {
     match order {
         Order::Cast { slot, .. } => unit
             .abilities
-            .get(usize::from(slot.0))
+            .get(usize::from(slot.index()))
             .map(|ability| Spent::Ability(ability.id)),
         Order::Use { slot, .. } => Some(Spent::Item(slot)),
         _ => None,
@@ -277,9 +277,9 @@ fn fold_mana_step(
     let Spent::Item(slot) = spent else {
         return;
     };
-    let active_slot =
-        usize::from(slot.0) < dotaoss_core::rules::INVENTORY_SLOTS || slot == ItemSlot::NEUTRAL;
-    let bit = 1_u32.checked_shl(u32::from(slot.0)).unwrap_or(0);
+    let active_slot = usize::from(slot.index()) < dotaoss_core::rules::INVENTORY_SLOTS
+        || slot == ItemSlot::NEUTRAL;
+    let bit = 1_u32.checked_shl(u32::from(slot.index())).unwrap_or(0);
     if !active_slot || (*seen_emptied & bit) != 0 || *sim_max_mana <= 0 {
         return;
     }
@@ -337,7 +337,7 @@ pub fn order_mana_is_affordable_with_neutral(
     match order {
         Order::Cast { slot, .. } => {
             unit.abilities
-                .get(usize::from(slot.0))
+                .get(usize::from(slot.index()))
                 .is_some_and(|ability| {
                     let immediate =
                         dotaoss_core::ability_def(ability.id).is_some_and(|def| def.immediate());
@@ -374,7 +374,7 @@ mod tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            owner: SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: Some(false),
             dispenser: None,
             locked: Some(false),
@@ -390,8 +390,8 @@ mod tests {
     // still answers every pair as the server would once a use of the first went off.
     fn held_back(first: ItemId, second: ItemId) -> bool {
         let def = dotaoss_core::item_def(second).expect("second");
-        AheadWait::starting(ItemSlot(1), &a_stack(first))
-            .is_some_and(|wait| wait.holds_back(ItemSlot(0), &a_stack(second), def))
+        AheadWait::starting(ItemSlot::of::<1>(), &a_stack(first))
+            .is_some_and(|wait| wait.holds_back(ItemSlot::of::<0>(), &a_stack(second), def))
     }
 
     #[test]
@@ -425,13 +425,17 @@ mod tests {
         ));
         // An owed wait under the grenade's key: a stack that waits by its own cooldown stays ready.
         let owed = AheadWait {
-            slot: ItemSlot(1),
+            slot: ItemSlot::of::<1>(),
             waits_as: ItemId::BLOOD_GRENADE,
             owed_by_user: true,
         };
         let grenade = dotaoss_core::item_def(ItemId::BLOOD_GRENADE).expect("grenade");
         assert!(!grenade.shared_wait);
-        assert!(!owed.holds_back(ItemSlot(0), &a_stack(ItemId::BLOOD_GRENADE), grenade));
+        assert!(!owed.holds_back(
+            ItemSlot::of::<0>(),
+            &a_stack(ItemId::BLOOD_GRENADE),
+            grenade
+        ));
     }
 
     #[test]
@@ -464,7 +468,7 @@ mod tests {
         queue.give_with_neutral(
             1,
             IssuedOrder::hero(Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::Pos(Vec2::from_ints(100, 0)),
             }),
             1,
@@ -478,14 +482,14 @@ mod tests {
         };
 
         assert!(
-            !order_mana_is_affordable(&body, owed, tp_order.clone()),
+            !order_mana_is_affordable(&body, owed, tp_order),
             "75/300 mana cannot afford 75-mana TP after planting an Iron Branch (-3 mana drop)"
         );
 
         // With 78/300 mana: 78 * 288 / 300 = 74 < 75 (still insufficient);
         // with 79/300 mana: 79 * 288 / 300 = 75 >= 75 (sufficient!).
         body.mana = 78;
-        assert!(!order_mana_is_affordable(&body, owed, tp_order.clone()));
+        assert!(!order_mana_is_affordable(&body, owed, tp_order));
         body.mana = 79;
         assert!(order_mana_is_affordable(&body, owed, tp_order));
         let res = Reservations::of(&body, owed);
@@ -526,7 +530,7 @@ mod tests {
         q2.give_with_neutral(
             1,
             IssuedOrder::hero(Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::Pos(Vec2::from_ints(100, 0)),
             }),
             1,
@@ -536,7 +540,7 @@ mod tests {
         q2.give_with_neutral(
             2,
             IssuedOrder::hero(Order::Use {
-                slot: ItemSlot(1),
+                slot: ItemSlot::of::<1>(),
                 target: Target::Pos(Vec2::from_ints(120, 0)),
             }),
             2,
@@ -550,13 +554,13 @@ mod tests {
         assert!(!order_mana_is_affordable(
             &body,
             q2.owed(ControlledUnit::Hero),
-            tp_order.clone()
+            tp_order
         ));
         body.mana = 83;
         assert!(order_mana_is_affordable(
             &body,
             q2.owed(ControlledUnit::Hero),
-            tp_order.clone()
+            tp_order
         ));
 
         // (b) Order sensitivity at 100/300 with a 75-mana TP + Iron Branch ahead of a 24-mana cast:
@@ -564,11 +568,11 @@ mod tests {
         // Branch then TP (75) -> 100 * 288 / 300 = 96 -> 96 - 75 = 21 < 24 (refused!).
         body.mana = 100;
         let mut tp_then_branch = PseudoQueue::default();
-        tp_then_branch.give_with_neutral(1, IssuedOrder::hero(tp_order.clone()), 1, &body, None);
+        tp_then_branch.give_with_neutral(1, IssuedOrder::hero(tp_order), 1, &body, None);
         tp_then_branch.give_with_neutral(
             2,
             IssuedOrder::hero(Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::Pos(Vec2::from_ints(100, 0)),
             }),
             2,
@@ -582,7 +586,7 @@ mod tests {
         branch_then_tp.give_with_neutral(
             1,
             IssuedOrder::hero(Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::Pos(Vec2::from_ints(100, 0)),
             }),
             1,
@@ -596,7 +600,7 @@ mod tests {
         // (c) In Dota 7.42a, Enchanted Mango is immediate and usable at full mana.
         let res_branch_only = Reservations::of(&body, q2.owed(ControlledUnit::Hero));
         assert!(
-            res_branch_only.allows_use(body.mana, ItemSlot(2), &mango),
+            res_branch_only.allows_use(body.mana, ItemSlot::of::<2>(), &mango),
             "7.42a immediate Mango is usable behind 0-mana Iron Branches"
         );
     }
@@ -606,9 +610,7 @@ mod tests {
         use super::Reservations;
         use crate::pseudo_queue::PseudoQueue;
         use dotaoss_client::{ControlledUnit, IssuedOrder};
-        use dotaoss_proto::{
-            AbilityId, AbilityView, Aim, CastView, ItemSlot, Order, Target, UnitKind,
-        };
+        use dotaoss_proto::{AbilityId, AbilityView, Aim, CastView, ItemSlot, Order, UnitKind};
         let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
         unit.abilities.push(AbilityView {
             enabled: None,
@@ -635,8 +637,8 @@ mod tests {
         ledger.give(
             1,
             IssuedOrder::hero(Order::Put {
-                slot: ItemSlot(2),
-                target: Target::None,
+                slot: ItemSlot::of::<2>(),
+                target: dotaoss_proto::PutTarget::None,
             }),
             1,
             &unit,
@@ -653,7 +655,7 @@ mod tests {
         ledger.give(
             2,
             IssuedOrder::hero(Order::Move {
-                target: Target::None,
+                target: dotaoss_proto::NavTarget::None,
             }),
             2,
             &unit,

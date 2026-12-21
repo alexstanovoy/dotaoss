@@ -78,6 +78,17 @@ pub enum NonHello {
         id: u32,
     },
     Camera(CameraTarget),
+    SeatOrder {
+        seq: u32,
+        order: dotaoss_proto::SeatOrder,
+        seen: Option<Tick>,
+    },
+    Cheat {
+        seq: u32,
+        unit: Option<EntityId>,
+        cheat: Box<dotaoss_proto::Cheat>,
+        seen: Option<Tick>,
+    },
 }
 
 /// The fields of [`ClientMsg::Hello`].
@@ -124,6 +135,20 @@ impl Greeting {
             ClientMsg::Compress(codec) => Err(NonHello::Compress(codec)),
             ClientMsg::Probe { id } => Err(NonHello::Probe { id }),
             ClientMsg::Camera(camera) => Err(NonHello::Camera(camera)),
+            ClientMsg::SeatOrder { seq, order, seen } => {
+                Err(NonHello::SeatOrder { seq, order, seen })
+            }
+            ClientMsg::Cheat {
+                seq,
+                unit,
+                cheat,
+                seen,
+            } => Err(NonHello::Cheat {
+                seq,
+                unit,
+                cheat,
+                seen,
+            }),
         }
     }
 

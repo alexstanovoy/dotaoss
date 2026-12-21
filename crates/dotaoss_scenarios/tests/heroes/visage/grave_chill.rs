@@ -8,7 +8,7 @@ use std::time::Duration;
 
 /// Ranks 1..4 mana (75), CD (17/15/13/11s), exact MS steal (12/18/24/30%) on Pudge (280),
 /// Visage (285), and Familiar (430, capped at 550 at R4); Familiar outside 900u unbuffed;
-/// duration timeline (5s base, 7s with L15R TalentSlot(3)).
+/// duration timeline (5s base, 7s with L15R TalentSlot::of::<3>()).
 #[test]
 fn grave_chill_rank_sweep_ms_steal_familiar_radius_and_l15r_duration() {
     let (mut s, [vis, pudge]) = TestServer::arena([
@@ -133,9 +133,9 @@ fn grave_chill_rank_sweep_ms_steal_familiar_radius_and_l15r_duration() {
     s.observe(pudge).move_speed.assert_eq(Fixed::from_int(280));
     s.observe(vis).move_speed.assert_eq(Fixed::from_int(285));
 
-    // L15R TalentSlot(3): +2s Grave Chill duration (5s -> 7s).
+    // L15R TalentSlot::of::<3>(): +2s Grave Chill duration (5s -> 7s).
     s.hero(vis)
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true)
         .cast_on(Ab::GRAVE_CHILL, pudge)
         .until_cast();

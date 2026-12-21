@@ -18,7 +18,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
+        IssuedOrder::cheat(Cheat::Levels { count: 5 }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]
@@ -31,7 +31,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
         if let Ok(order) = support::try_issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(s as u8),
+                slot: AbilitySlot::new(s as u8).expect("slot"),
             }),
         ) {
             let streams = local.step(&[&[order], &[]]).expect("step learn");
@@ -46,7 +46,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
 
 fn run_workshop_on_session(session: &dotaoss_bot_sdk::BotSession, hero_key: &str, body: &str) {
     let source = format!("function Think()\n  local bot = GetBot()\n  {body}\nend\n");
-    let mut lua = workshop_team(Team::Radiant, SlotId(0), hero(hero_key), &source);
+    let mut lua = workshop_team(Team::Radiant, SlotId::of::<0>(), hero(hero_key), &source);
     let turn = lua.think(session).expect("workshop think");
     support::assert_ran_clean(&turn);
 }

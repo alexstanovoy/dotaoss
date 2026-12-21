@@ -33,7 +33,7 @@ fn validate_seat_slots<T>(
         return Err(std::io::Error::other(length_error));
     }
     if connections.iter().enumerate().any(|(index, (_, seated))| {
-        seated.slot.0 >= 10
+        seated.slot.index() >= 10
             || !seats.iter().any(|seat| seat.slot == seated.slot)
             || connections[..index]
                 .iter()
@@ -97,14 +97,14 @@ mod tests {
     use super::{Delivery, delivery};
     use crate::test_support as support;
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Order, Target, Team, Vec2};
+    use dotaoss_proto::{NavTarget, Order, Team, Vec2};
 
     #[test]
     fn every_host_sends_an_order_once_and_holds_back_body_orders_without_a_hero() {
         let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let session = &mut sessions[0];
         let walk = IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(100, 0)),
+            target: NavTarget::Pos(Vec2::from_ints(100, 0)),
         });
         assert_eq!(delivery(session, walk.clone()), Delivery::Send);
         crate::test_support::issue(session, walk.clone());
@@ -119,7 +119,7 @@ mod tests {
         });
         assert!(session.own_hero().is_none());
         let elsewhere = IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(0, 100)),
+            target: NavTarget::Pos(Vec2::from_ints(0, 100)),
         });
         assert_eq!(delivery(session, elsewhere), Delivery::Bodiless);
     }

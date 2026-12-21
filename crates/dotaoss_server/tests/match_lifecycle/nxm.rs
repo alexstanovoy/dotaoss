@@ -17,7 +17,7 @@ use dotaoss_client::{ClientSession, IssuedOrder, Link, Transport};
 use dotaoss_core::{creep_spawn_pos, map_of, rules};
 use dotaoss_proto::{
     Cheat, ClientMsg, CreepTier, EntityId, EventKind, HeroId, MapId, Order, ReplayRecord, SeatKey,
-    ServerMsg, Target, Team, UnitKind, Vec2,
+    ServerMsg, Team, UnitKind, Vec2,
 };
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, check_opts, run};
 use dotaoss_server::lobby::ReservedSeat;
@@ -259,10 +259,10 @@ fn pusher(lane: u8, broken: Arc<AtomicU8>) -> impl FnMut(&ClientSession) -> Vec<
         let hero = IssuedOrder::hero;
         match decisions {
             1 => {
-                return vec![hero(Order::cheat(Cheat::Levels { count: 29 }))];
+                return vec![IssuedOrder::cheat(Cheat::Levels { count: 29 })];
             }
             2 => {
-                return vec![hero(Order::cheat(Cheat::StartGame))];
+                return vec![IssuedOrder::cheat(Cheat::StartGame)];
             }
             _ => {}
         }
@@ -279,7 +279,7 @@ fn pusher(lane: u8, broken: Arc<AtomicU8>) -> impl FnMut(&ClientSession) -> Vec<
         let hold = lane_done_at.is_some() && !all_broken;
         match targets.first() {
             Some(at) if !hold => vec![hero(Order::Attack {
-                target: Target::Pos(*at),
+                target: dotaoss_proto::AttackTarget::Pos(*at),
             })],
             _ => Vec::new(),
         }
@@ -377,8 +377,8 @@ fn five_pushing_three_lanes_break_them_in_dotas_order_and_win_by_the_ancient() {
         .map(|(mut link, seated)| {
             let broken = Arc::clone(&broken);
             thread::spawn(move || {
-                let mut decide: Decide = if seated.slot.0.is_multiple_of(2) {
-                    Box::new(pusher(lanes[usize::from(seated.slot.0 / 2)], broken))
+                let mut decide: Decide = if seated.slot.index().is_multiple_of(2) {
+                    Box::new(pusher(lanes[usize::from(seated.slot.index() / 2)], broken))
                 } else {
                     Box::new(|_: &ClientSession| Vec::new())
                 };

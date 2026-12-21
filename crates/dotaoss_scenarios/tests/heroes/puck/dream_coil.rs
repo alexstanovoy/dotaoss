@@ -18,8 +18,8 @@ fn puck_dream_coil_ranks_no_init_stun_break_talents_sny_bkb_and_scepter_backpack
         Seat::rad(HeroId::PUCK)
             .level(25)
             .learn(Ab::DREAM_COIL, 3)
-            .talent(TalentSlot(4)) // L20L +200 Dream Coil initial & break dmg
-            .talent(TalentSlot(7)) // L25R -30s Dream Coil CD -> 40s
+            .talent(TalentSlot::of::<4>()) // L20L +200 Dream Coil initial & break dmg
+            .talent(TalentSlot::of::<7>()) // L25R -30s Dream Coil CD -> 40s
             .items(["item_ultimate_scepter", "item_hyperstone"])
             .held()
             .no_auto_attack(),

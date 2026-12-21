@@ -1477,14 +1477,14 @@ impl AckLedger {
     }
 
     fn note_sent(&mut self, slot: SlotId, tick: u32) {
-        if let Some(entry) = self.seats.get_mut(usize::from(slot.0)) {
+        if let Some(entry) = self.seats.get_mut(usize::from(slot.index())) {
             entry.last_sent = entry.last_sent.max(tick);
         }
     }
 
     /// Accepts an acknowledgement only up to the latest tick emitted to this seat.
     fn record(&mut self, slot: SlotId, tick: u32) -> bool {
-        let Some(entry) = self.seats.get_mut(usize::from(slot.0)) else {
+        let Some(entry) = self.seats.get_mut(usize::from(slot.index())) else {
             return false;
         };
         if tick > entry.last_sent {
@@ -1496,7 +1496,7 @@ impl AckLedger {
 
     /// Resets a reconnecting seat so it acknowledges from the next emitted tick.
     fn reset_on_reconnect(&mut self, slot: SlotId, world_tick: u32) {
-        if let Some(entry) = self.seats.get_mut(usize::from(slot.0)) {
+        if let Some(entry) = self.seats.get_mut(usize::from(slot.index())) {
             entry.last_sent = world_tick;
             entry.acked = world_tick;
         }
@@ -1504,7 +1504,7 @@ impl AckLedger {
 
     fn acked(&self, slot: SlotId) -> u32 {
         self.seats
-            .get(usize::from(slot.0))
+            .get(usize::from(slot.index()))
             .map_or(0, |entry| entry.acked)
     }
 }
@@ -1703,7 +1703,7 @@ impl Server {
             NetEvent::Breached(id, breach) => {
                 let seat = self.roster.seat_of(id).map_or_else(
                     || "no seat".to_string(),
-                    |seat| format!("seat {}", seat.slot.0),
+                    |seat| format!("seat {}", seat.slot.index()),
                 );
                 tracing::warn!("player {} ({seat}) {breach}; closing its connection", id.0);
                 (id, false)
@@ -1906,7 +1906,7 @@ impl Server {
                 if self.has_left(slot) {
                     return None;
                 }
-                let kind = self.opts.reserved[usize::from(slot.0)].kind;
+                let kind = self.opts.reserved[usize::from(slot.index())].kind;
                 // The reservation knows what the account is; a client that says
                 // otherwise would bend the tactical phase rule, so it is refused.
                 kind.is_none_or(|kind| kind == role)
@@ -2037,7 +2037,7 @@ impl Server {
                 .and_then(|version| self.any_seat(id, role, name, version, key, started))
                 .map(|(slot, rejoin)| (Some(slot), rejoin)),
             Some(Admission::Seat(slot)) => {
-                let reserved = &self.opts.reserved[usize::from(slot.0)];
+                let reserved = &self.opts.reserved[usize::from(slot.index())];
                 let name = reserved.name.clone();
                 let rejoin = reserved.key;
                 let version = match &reserved.version {
@@ -2178,7 +2178,7 @@ impl Server {
             return Err(RejectReason::NotAdmitted);
         }
         let forced = self.forced_hero();
-        let seat = &mut self.roster.seats[usize::from(slot.0)];
+        let seat = &mut self.roster.seats[usize::from(slot.index())];
         if seat.player.is_some() {
             return Err(RejectReason::SeatHeld);
         }
@@ -2324,7 +2324,7 @@ impl Server {
         };
         tracing::info!(
             "seat {} left for good during the picks; the match is cancelled",
-            left.slot.0
+            left.slot.index()
         );
         true
     }
@@ -2433,12 +2433,16 @@ impl Server {
                 }
             }
             NonHello::Order { .. }
+            | NonHello::SeatOrder { .. }
+            | NonHello::Cheat { .. }
             | NonHello::Ack { .. }
             | NonHello::ViewAs { .. }
             | NonHello::Camera(_)
             | NonHello::Pong
             | NonHello::Probe { .. }
-            | NonHello::Match(MatchAction::Pause | MatchAction::Unpause) => {}
+            | NonHello::Match(
+                MatchAction::Pause | MatchAction::Unpause | MatchAction::DebugPause,
+            ) => {}
         }
     }
 
@@ -2841,7 +2845,7 @@ impl Server {
         MatchEnd::Over {
             winner,
             report: MatchReport { picks, stats },
-            left: left.map(|slot: SlotId| slot.0),
+            left: left.map(SlotId::index),
             replay_truncated: false,
         }
     }
@@ -3062,7 +3066,7 @@ impl Server {
         }
         let eyes = watcher.watch.eyes();
         let team = eyes
-            .and_then(|slot| self.roster.seats.get(usize::from(slot.0)))
+            .and_then(|slot| self.roster.seats.get(usize::from(slot.index())))
             .map(|seat| seat.team);
         Some((eyes, team))
     }
@@ -3357,6 +3361,7 @@ impl Server {
         let action = match msg {
             ClientMsg::Match(MatchAction::Pause) => MatchAction::Pause,
             ClientMsg::Match(MatchAction::Unpause) => MatchAction::Unpause,
+            ClientMsg::Match(MatchAction::DebugPause) => MatchAction::DebugPause,
             _ => return false,
         };
         let Some(seat) = self
@@ -3366,6 +3371,9 @@ impl Server {
         else {
             return false;
         };
+        if action == MatchAction::DebugPause && seat.role != Some(Role::Bot) {
+            return false;
+        }
         self.advance_pause_ticks(game, inbox, self.clock.now());
         game.submit(seat.slot, 0, None, MatchCommand::Match(action))
             .is_ok()
@@ -3425,7 +3433,33 @@ impl Server {
                 seen,
                 queue,
             } => {
-                self.receive_order(id, (seq, unit, order, queue), seen, game);
+                self.receive_order(
+                    id,
+                    seq,
+                    seen,
+                    MatchCommand::Unit { unit, order, queue },
+                    game,
+                );
+            }
+            NonHello::SeatOrder { seq, order, seen } => {
+                self.receive_order(id, seq, seen, MatchCommand::Seat(order), game);
+            }
+            NonHello::Cheat {
+                seq,
+                unit,
+                cheat,
+                seen,
+            } => {
+                self.receive_order(
+                    id,
+                    seq,
+                    seen,
+                    MatchCommand::Cheat {
+                        unit,
+                        cheat: *cheat,
+                    },
+                    game,
+                );
             }
             NonHello::Ack { tick } => {
                 if let Some(seat) = self.roster.seat_of(id) {
@@ -3437,7 +3471,7 @@ impl Server {
                 if let Some(seat) = self.roster.seat_of(id)
                     && !self.has_left(seat.slot)
                     && camera.distance.raw > 0
-                    && let Some(previous) = inbox.cameras.get_mut(usize::from(seat.slot.0))
+                    && let Some(previous) = inbox.cameras.get_mut(usize::from(seat.slot.index()))
                     && previous.is_none_or(|(prev_tick, old)| prev_tick != tick && old != camera)
                 {
                     *previous = Some((tick, camera));
@@ -3476,20 +3510,18 @@ impl Server {
             NonHello::Draft(_)
             | NonHello::Pong
             | NonHello::Probe { .. }
-            | NonHello::Match(MatchAction::Pause | MatchAction::Unpause) => {}
+            | NonHello::Match(
+                MatchAction::Pause | MatchAction::Unpause | MatchAction::DebugPause,
+            ) => {}
         }
     }
 
     fn receive_order(
         &self,
         id: PlayerId,
-        (seq, unit, order, queue): (
-            u32,
-            Option<dotaoss_proto::EntityId>,
-            dotaoss_proto::Order,
-            dotaoss_proto::QueueMode,
-        ),
+        seq: u32,
         seen: Option<Tick>,
+        command: MatchCommand,
         game: &mut WorldMatch,
     ) {
         let Some(seat) = self.roster.seat_of(id) else {
@@ -3500,9 +3532,7 @@ impl Server {
             panic!("simulated receive_order panic");
         }
         let slot = seat.slot;
-        if game.pause().is_some()
-            || order == dotaoss_proto::Order::DebugPause && seat.role != Some(Role::Bot)
-        {
+        if game.pause().is_some() {
             if let Some(conn) = self.conn(id) {
                 conn.send(&ServerMsg::OrderRejected {
                     seq,
@@ -3514,13 +3544,7 @@ impl Server {
         let Some(connection) = self.told.get(id) else {
             return;
         };
-        let res = game.submit_from(
-            slot,
-            seq,
-            seen,
-            Some(connection),
-            MatchCommand::Unit { unit, order, queue },
-        );
+        let res = game.submit_from(slot, seq, seen, Some(connection), command);
         if let Err(err) = res
             && let Some(conn) = self.conn(id)
         {
@@ -3566,7 +3590,7 @@ impl Server {
     /// Tells each seat of its orders that no longer held when their tick came.
     fn refuse(&self, refused: &[RefusedOrder]) {
         for refusal in refused {
-            let seat = self.roster.seats.get(usize::from(refusal.slot.0));
+            let seat = self.roster.seats.get(usize::from(refusal.slot.index()));
             let holder = seat.and_then(|seat| seat.player);
             if let Some(conn) = holder.and_then(|id| self.conn(id)) {
                 conn.send(&ServerMsg::OrderRejected {
@@ -3820,7 +3844,7 @@ mod tests {
             stream: 7,
             master_key: [3; 32],
             picks: vec![dotaoss_proto::Pick {
-                slot: dotaoss_proto::SlotId(0),
+                slot: dotaoss_proto::SlotId::of::<0>(),
                 team: dotaoss_proto::Team::Radiant,
                 hero: HeroId::SHADOW_FIEND,
             }],
@@ -3940,7 +3964,7 @@ mod tests {
         use super::AckLedger;
         use dotaoss_proto::SlotId;
 
-        let slot = SlotId(0);
+        let slot = SlotId::of::<0>();
         let mut ledger = AckLedger::new(2);
         assert_eq!(ledger.acked(slot), 0);
         assert!(!ledger.record(slot, u32::MAX));
@@ -3993,7 +4017,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(slot, &hero)| Pick {
-                    slot: SlotId(slot as u8),
+                    slot: SlotId::new(slot as u8).expect("slot"),
                     team: if slot % 2 == 0 {
                         Team::Radiant
                     } else {
@@ -4036,7 +4060,7 @@ mod tests {
                         super::MatchCommand::Unit {
                             unit: None,
                             order: Order::Learn {
-                                slot: AbilitySlot(ability_slot),
+                                slot: AbilitySlot::new(ability_slot).expect("ability slot"),
                             },
                             queue: dotaoss_proto::QueueMode::Now,
                         },
@@ -4065,7 +4089,7 @@ mod tests {
         }
 
         fn step(&mut self) {
-            use dotaoss_proto::{AbilitySlot, Order, Target, Vec2};
+            use dotaoss_proto::{AbilitySlot, AttackTarget, Order, Target, Vec2};
             if self.game.tick().index().is_multiple_of(3) {
                 let [radiant, dire] = self.fountains;
                 let middle = Vec2::from_ints(
@@ -4079,15 +4103,15 @@ mod tests {
                     let near = Vec2::from_ints(middle.x.to_int() + dx, middle.y.to_int() + dy);
                     let order = match self.draw() % 8 {
                         0 => Order::Cast {
-                            slot: AbilitySlot((self.draw() % 4) as u8),
+                            slot: AbilitySlot::new((self.draw() % 4) as u8).expect("slot"),
                             target: Target::None,
                         },
                         1 => Order::Cast {
-                            slot: AbilitySlot((self.draw() % 4) as u8),
+                            slot: AbilitySlot::new((self.draw() % 4) as u8).expect("slot"),
                             target: Target::Pos(near),
                         },
                         _ => Order::Attack {
-                            target: Target::Pos(near),
+                            target: AttackTarget::Pos(near),
                         },
                     };
                     let cmd = super::MatchCommand::Unit {
@@ -4258,7 +4282,7 @@ mod tests {
 
     #[test]
     fn lockstep_unpause_after_long_pause_refreshes_deadline_and_waits_for_acks() {
-        use dotaoss_proto::{ClientMsg, Order, Role, SeatKey, SlotId, Target, TickMode, Vec2};
+        use dotaoss_proto::{ClientMsg, NavTarget, Order, Role, SeatKey, SlotId, TickMode, Vec2};
 
         let opts = super::ServerOpts {
             mode: TickMode::Lockstep,
@@ -4316,12 +4340,12 @@ mod tests {
         let now = pace.started + Duration::from_secs(10);
         let pause_started = pace.started;
         let start_pause = |g: &mut super::WorldMatch, ib: &mut super::Inbox| {
-            g.debug_pause(SlotId(0)).expect("start debug pause");
+            g.debug_pause(SlotId::of::<0>()).expect("start debug pause");
             for _ in 0..dotaoss_world::PAUSE_MIN_TICKS {
                 let _ = g.step();
             }
             g.submit(
-                SlotId(0),
+                SlotId::of::<0>(),
                 0,
                 None,
                 super::MatchCommand::Match(super::MatchAction::Unpause),
@@ -4345,7 +4369,7 @@ mod tests {
         // Queue seat 0's post-unpause order + ack and seat 1's ack for tick 1, then leave + ack
         // tick 2 so `run_ticks` exits cleanly without waiting out an ack timeout.
         let move_order = Order::Move {
-            target: Target::Pos(Vec2::from_ints(500, 500)),
+            target: NavTarget::Pos(Vec2::from_ints(500, 500)),
         };
         let send = |id, msg| {
             let event = server.conn(id).expect("conn").test_input(msg);
@@ -4356,7 +4380,7 @@ mod tests {
             ClientMsg::Order {
                 seq: 42,
                 unit: None,
-                order: move_order.clone(),
+                order: move_order,
                 seen: Some(Tick::new(1)),
                 queue: dotaoss_proto::QueueMode::Now,
             },
@@ -4394,8 +4418,8 @@ mod tests {
         }
         assert!(game.pause().is_none(), "resume countdown completed");
         let _end = server.run_ticks(&mut game, &mut replay, &mut pace, &mut inbox);
-        assert_eq!(inbox.acks.acked(SlotId(0)), 1);
-        assert_eq!(inbox.acks.acked(SlotId(1)), 2);
+        assert_eq!(inbox.acks.acked(SlotId::of::<0>()), 1);
+        assert_eq!(inbox.acks.acked(SlotId::of::<1>()), 2);
 
         let (_stats, buffers) = replay.finish_buffered();
         let mut unpacked = dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
@@ -4416,9 +4440,13 @@ mod tests {
                 if let dotaoss_proto::ReplayRecord::Orders { tick, orders } = record
                     && tick == Tick::new(2)
                 {
-                    tick2_order_applied = orders
-                        .iter()
-                        .any(|applied| applied.slot == SlotId(0) && applied.order == move_order);
+                    tick2_order_applied = orders.iter().any(|applied| {
+                        applied.slot == SlotId::of::<0>()
+                            && matches!(
+                                &applied.order,
+                                dotaoss_proto::RecordedOrder::Unit { order, .. } if *order == move_order
+                            )
+                    });
                 }
             }
             let limit = chunk.len().min(reader.remaining_room());
@@ -4569,7 +4597,9 @@ mod tests {
 
     #[test]
     fn receive_order_panic_aborts_only_affected_match_with_internal() {
-        use dotaoss_proto::{AbortReason, ClientMsg, Order, Role, SeatKey, Target, Team, TickMode};
+        use dotaoss_proto::{
+            AbortReason, ClientMsg, NavTarget, Order, Role, SeatKey, Team, TickMode,
+        };
 
         let make_host = |seed: u64| {
             let mut opts = crate::net::tests::realtime(5);
@@ -4647,7 +4677,7 @@ mod tests {
             seq: 1,
             unit: None,
             order: Order::Move {
-                target: Target::Pos(dotaoss_proto::Vec2::ZERO),
+                target: NavTarget::Pos(dotaoss_proto::Vec2::ZERO),
             },
             seen: Some(Tick::new(1)),
             queue: dotaoss_proto::QueueMode::Now,
@@ -4751,7 +4781,7 @@ mod tests {
                 seq: 1,
                 unit: None,
                 order: Order::Move {
-                    target: Target::Pos(dotaoss_proto::Vec2::ZERO),
+                    target: NavTarget::Pos(dotaoss_proto::Vec2::ZERO),
                 },
                 seen: Some(Tick::ZERO),
                 queue: dotaoss_proto::QueueMode::Now,

@@ -73,7 +73,7 @@ fn cooldown_rate(
             }
         }
         CooldownContainer::CourierBag if in_inventory(slot) => {
-            let owned = stack.owner == SlotId(u8::MAX) || holder == Some(stack.owner);
+            let owned = stack.owner == SlotId::UNOWNED || holder == Some(stack.owner);
             let shared =
                 !muted && def.is_some_and(|d| d.shareability() == ItemShareability::FullyShareable);
             if owned || shared {

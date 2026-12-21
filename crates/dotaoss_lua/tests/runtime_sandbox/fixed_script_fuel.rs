@@ -42,7 +42,7 @@ fn verdicts(measured: bool, fuel_per_tick: u64, ticks: usize, source: &[u8]) -> 
     let mut team = LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT.with_fuel_per_tick(fuel_per_tick),
@@ -50,8 +50,13 @@ fn verdicts(measured: bool, fuel_per_tick: u64, ticks: usize, source: &[u8]) -> 
         measured,
     )
     .unwrap();
-    team.add_script(SlotId(0), ScriptKind::Takeover, "fixed_script", source)
-        .unwrap();
+    team.add_script(
+        SlotId::of::<0>(),
+        ScriptKind::Takeover,
+        "fixed_script",
+        source,
+    )
+    .unwrap();
     let mut session = sessions.into_iter().next().unwrap();
     (0..ticks)
         .map(|_| {

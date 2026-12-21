@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use dotaoss_client::{IssuedOrder, Link, Transport};
 use dotaoss_proto::{
-    Cheat, HeroId, ItemId, MapId, Order, ReplayRecord, ServerMsg, Target, Team, UnitKind, Vec2,
+    Cheat, HeroId, ItemId, MapId, Order, ReplayRecord, ServerMsg, Team, UnitKind, Vec2,
 };
 use dotaoss_replay::meta::{MetaRecord, Who, decode, stat};
 use dotaoss_server::game_loop::{ServerOpts, run};
@@ -52,11 +52,11 @@ fn alone_on(map: MapId, rules: dotaoss_proto::RulePreset) -> (dotaoss_bot_sdk::O
         decisions += 1;
         let hero = |order| IssuedOrder::hero(order);
         match decisions {
-            1 => vec![hero(Order::cheat(Cheat::Levels { count: 29 }))],
-            2 => vec![hero(Order::cheat(Cheat::StartGame))],
+            1 => vec![IssuedOrder::cheat(Cheat::Levels { count: 29 })],
+            2 => vec![IssuedOrder::cheat(Cheat::StartGame)],
             _ if decisions.is_multiple_of(30) && session.current().is_some() => {
                 vec![hero(Order::Attack {
-                    target: Target::Pos(target),
+                    target: dotaoss_proto::AttackTarget::Pos(target),
                 })]
             }
             _ => Vec::new(),
@@ -158,7 +158,7 @@ fn scripted_with_observer(watched: bool) -> Left {
     let outcome = dotaoss_bot_sdk::play_seat(&mut link, seated, &mut (), |session| {
         decisions += 1;
         let hero = IssuedOrder::hero;
-        let cheat = |cheat| hero(Order::cheat(cheat));
+        let cheat = IssuedOrder::cheat;
         match decisions {
             1 => return vec![cheat(Cheat::Levels { count: 29 })],
             2 => return vec![cheat(Cheat::StartGame)],
@@ -186,10 +186,10 @@ fn scripted_with_observer(watched: bool) -> Left {
             .find(|u| u.kind == UnitKind::Hero && u.team == Team::Dire);
         match foe {
             Some(foe) if !killed => vec![hero(Order::Attack {
-                target: Target::Unit(foe.id),
+                target: dotaoss_proto::AttackTarget::Unit(foe.id),
             })],
             _ if killed && decisions.is_multiple_of(30) => vec![hero(Order::Attack {
-                target: Target::Pos(enemy_fountain),
+                target: dotaoss_proto::AttackTarget::Pos(enemy_fountain),
             })],
             _ => Vec::new(),
         }
@@ -368,7 +368,11 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     assert_eq!(mine.len() as u32, minutes + 1 + 1, "a sample a minute");
     let value = |stats: &Vec<(u16, i64)>, id| stats.iter().find(|(s, _)| *s == id).map(|v| v.1);
     let last = mine.last().expect("a last sample");
-    let own = over.slots.iter().find(|s| s.slot.0 == 0).expect("stats");
+    let own = over
+        .slots
+        .iter()
+        .find(|s| s.slot.index() == 0)
+        .expect("stats");
     assert_eq!(value(last, stat::KILLS), Some(1));
     assert_eq!(value(last, stat::DEATHS), Some(0));
     assert_eq!(value(last, stat::LEVEL), Some(30));

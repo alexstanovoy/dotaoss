@@ -154,7 +154,7 @@ fn forest(gap: &Gap) -> (World, Entity, Entity) {
         .get_mut(feller)
         .and_then(|bag| bag.slots[0].as_mut())
     {
-        stack.owner = SlotId(1);
+        stack.owner = SlotId::of::<1>();
     }
     world.settle();
     world.step();
@@ -162,13 +162,13 @@ fn forest(gap: &Gap) -> (World, Entity, Entity) {
 }
 
 fn order(world: &mut World, slot: u8, order: Order) {
-    world.advance_trusted(&[Command {
-        slot: SlotId(slot),
-        unit: None,
+    world.advance_trusted(&[Command::unit(
+        SlotId::new(slot).expect("slot fits"),
+        None,
         order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }]);
+        dotaoss_proto::QueueMode::Now,
+        0,
+    )]);
 }
 
 fn move_to(world: &mut World, slot: u8, at: Vec2) {
@@ -176,7 +176,7 @@ fn move_to(world: &mut World, slot: u8, at: Vec2) {
         world,
         slot,
         Order::Move {
-            target: Target::Pos(at),
+            target: dotaoss_proto::NavTarget::Pos(at),
         },
     );
 }
@@ -219,7 +219,7 @@ fn eat(world: &mut World, gap: &Gap) {
         world,
         1,
         Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::Pos(gap.tree),
         },
     );

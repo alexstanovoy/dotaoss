@@ -12,8 +12,8 @@ use dotaoss_bot_sdk::{Outcome, play_seat};
 use dotaoss_client::{ClientSession, IssuedOrder, Link};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{
-    AbortReason, HeroId, MatchReport, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target,
-    Team, decode_match_report,
+    AbortReason, HeroId, MatchReport, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Team,
+    decode_match_report,
 };
 
 /// How long a test waits for the server binary to speak or exit. It guards against a hang
@@ -146,7 +146,7 @@ fn start_with(args: &[&str], fsize_kib: Option<u32>, env: &[(&str, &str)]) -> Se
 fn attack_move(session: &ClientSession) -> Option<IssuedOrder> {
     let enemy = fountain_pos(session.map(), session.enemy());
     Some(IssuedOrder::hero(Order::Attack {
-        target: Target::Pos(enemy),
+        target: dotaoss_proto::AttackTarget::Pos(enemy),
     }))
 }
 
@@ -172,8 +172,11 @@ fn a_match_played_to_its_end_says_its_result_on_one_line_and_exits_0() {
     let first = play(server.addr.clone(), KEYS[0], HeroId::PUDGE);
     let second = play(server.addr.clone(), KEYS[1], HeroId::SHADOW_FIEND);
     let (first, second) = (first.join().expect("first"), second.join().expect("second"));
-    assert_eq!((first.slot, first.team), (SlotId(0), Team::Dire));
-    assert_eq!((second.slot, second.team), (SlotId(1), Team::Radiant));
+    assert_eq!((first.slot, first.team), (SlotId::of::<0>(), Team::Dire));
+    assert_eq!(
+        (second.slot, second.team),
+        (SlotId::of::<1>(), Team::Radiant)
+    );
 
     let result = server.line(WAIT);
     let fields: Vec<&str> = result
@@ -204,8 +207,8 @@ fn a_match_played_to_its_end_says_its_result_on_one_line_and_exits_0() {
     assert_eq!(
         heroes,
         [
-            (SlotId(0), Team::Dire, HeroId::PUDGE),
-            (SlotId(1), Team::Radiant, HeroId::SHADOW_FIEND)
+            (SlotId::of::<0>(), Team::Dire, HeroId::PUDGE),
+            (SlotId::of::<1>(), Team::Radiant, HeroId::SHADOW_FIEND)
         ]
     );
     // Game time at 30 ticks a second.

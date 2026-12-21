@@ -144,9 +144,9 @@ fn fire_remnant_routing_aimed_last_scepter_speed_range_and_l25l_restore() {
         Interval::data("Ember finishes at aimed remnant east(-300)", fx(0)..=fx(70)),
     );
 
-    // 2. L25L TalentSlot(6) (-12s charge restore time: 35s -> 23s)!
+    // 2. L25L TalentSlot::of::<6>() (-12s charge restore time: 35s -> 23s)!
     let (mut s2, [ember2, _sven2]) = ember_passive_vs_sven(25, &[(Ab::FIRE_REMNANT, 3)], 1200);
-    s2.hero(ember2).talent(TalentSlot(6));
+    s2.hero(ember2).talent(TalentSlot::of::<6>());
     s2.advance(100.ms());
     for _ in 0..3 {
         s2.hero(ember2)

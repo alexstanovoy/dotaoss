@@ -13,7 +13,7 @@ fn raze_already_queued_before_caster_death_keeps_its_damage_and_old_generation_e
     assert_eq!(burns_on(&world.step(), target), vec![105]);
     assert!(!world.alive(caster));
     assert_eq!(effects(&world, target), vec![effect(2, 180)]);
-    let returned = hero(&mut world, Team::Radiant, ORIGIN, SlotId(0));
+    let returned = hero(&mut world, Team::Radiant, ORIGIN, SlotId::of::<0>());
     assert_eq!(caster.index(), returned.index());
     assert_eq!(land(&mut world, returned, target, 0), 85);
 }
@@ -23,8 +23,8 @@ fn raze_source_records_have_a_fixed_16_source_bound_with_oldest_expiry_eviction(
     let (mut world, first, target) = fixture();
     land(&mut world, first, target, 0);
     let mut second = None;
-    for index in 0..16 {
-        let caster = hero(&mut world, Team::Radiant, ORIGIN, SlotId(index + 2));
+    for _ in 0..16 {
+        let caster = hero(&mut world, Team::Radiant, ORIGIN, SlotId::UNOWNED);
         second = second.or(Some(caster));
         assert_eq!(land(&mut world, caster, target, 0), 85);
     }

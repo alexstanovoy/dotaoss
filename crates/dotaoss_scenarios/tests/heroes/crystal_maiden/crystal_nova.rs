@@ -69,8 +69,8 @@ fn crystal_nova_rank_sweep_mana_cd_damage_slow_and_duration() {
 fn crystal_nova_aoe_gleipnir_l15l_cd_l25l_damage_kaya_bkb_and_dispel() {
     // Bare radius 425 (+24 hero hull = 449): inside at 430, outside at 470.
     // Gleipnir (+60 AoE -> 485 + 24 = 509): now hits 470!
-    // L15L TalentSlot(2): -4.5s CD (8.0 -> 3.5s).
-    // L25L TalentSlot(6): +300 damage (260 -> 560).
+    // L15L TalentSlot::of::<2>(): -4.5s CD (8.0 -> 3.5s).
+    // L25L TalentSlot::of::<6>(): +300 damage (260 -> 560).
     let (mut s, [cm, inside, outside]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)
             .level(25)
@@ -113,8 +113,8 @@ fn crystal_nova_aoe_gleipnir_l15l_cd_l25l_damage_kaya_bkb_and_dispel() {
     s.hero(cm)
         .item("item_gungir")
         .item("item_kaya")
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     let m2 = s.checkpoint();

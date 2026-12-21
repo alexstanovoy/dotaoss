@@ -20,7 +20,7 @@ fn winter_wyvern_base_stats_l1_l15_l30_and_l10l_attack_damage() {
     // L1:  HP 640, Mana 387, armor 1+16/6=3.6667, MS 285, avg dmg 45 (42..49).
     // L15: STR 57 -> HP 1340, AGI 39.8 -> armor 7.63, INT 76.4 -> Mana 987, avg dmg 95.
     // L30: STR 94.5 -> HP 2080, AGI 65.3 -> armor 11.88, INT 130.4 -> Mana 1635, avg dmg 149.
-    // L10L (TalentSlot(0)): +30 attack damage -> 179.
+    // L10L (TalentSlot::of::<0>()): +30 attack damage -> 179.
     let (mut s, [hero, _foe]) = TestServer::arena([ww(), lina_at(900)]).passive().build();
     s.advance(100.ms());
 
@@ -52,7 +52,7 @@ fn winter_wyvern_base_stats_l1_l15_l30_and_l10l_attack_damage() {
     ));
     s.observe(hero).attack_damage.assert_eq(149);
 
-    s.hero(hero).talent(TalentSlot(0));
+    s.hero(hero).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(hero).attack_damage.assert_eq(179);
 }

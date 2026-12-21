@@ -7,12 +7,12 @@ fn visible_towers_report_their_engine_unit_names() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "tower_names", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "tower_names", br#"
         function Think()
             for team=2,3 do
                 local faction=team==2 and 'goodguys' or 'badguys'
@@ -37,7 +37,7 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
         let order = crate::support::issue(
             &mut sessions[0],
             dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
-                target: dotaoss_proto::Target::Pos(position),
+                target: dotaoss_proto::NavTarget::Pos(position),
             }),
         );
         let streams = local.step(&[&[order], &[]]).expect("step");
@@ -47,12 +47,12 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
     }
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "creep_names", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "creep_names", br#"
         function Think()
             local creeps=GetBot():GetNearbyCreeps(1600,false)
             assert(#creeps>0,'first wave is nearby')
@@ -69,36 +69,36 @@ fn the_first_solo_mid_wave_reports_canonical_creep_names() {
 #[test]
 fn demo_creeps_keep_their_npc_faction_and_upgrade_names_on_the_custom_team() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, CreepTier, DemoUnit, Order};
+    use dotaoss_proto::{Cheat, CreepTier, DemoUnit};
     let (mut local, mut sessions) = support::local_hero_demo_with_cheats(&[Team::Radiant]);
     for tier in [CreepTier::Normal, CreepTier::Super, CreepTier::Mega] {
         support::step_issued(
             &mut local,
             &mut sessions,
             0,
-            &[IssuedOrder::hero(Order::cheat(Cheat::DemoSpawnUnit {
+            &[IssuedOrder::cheat(Cheat::DemoSpawnUnit {
                 unit: DemoUnit::LaneCreep {
                     kind: dotaoss_proto::LaneCreepKind::RANGED,
                     tier,
                 },
-            }))],
+            })],
         );
     }
     let hero = sessions[0]
         .current()
         .unwrap()
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .unwrap()
         .hero;
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         hero,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "demo_unit_names",
         br#"

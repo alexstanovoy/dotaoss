@@ -111,7 +111,7 @@ fn riki_legacy_edda_ground_zone_fog_assist_xp_and_procs() {
                     .no_auto_attack(),
             ]);
             if with_talent {
-                s.hero(riki).talent(TalentSlot(3));
+                s.hero(riki).talent(TalentSlot::of::<3>());
             }
             s.hero(sven).root_self(10.s());
             let white = s.view(riki).attack_damage_min - 2 * (100 + 250);

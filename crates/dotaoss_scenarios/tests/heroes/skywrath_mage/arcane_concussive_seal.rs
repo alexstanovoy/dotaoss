@@ -44,7 +44,7 @@ fn arcane_bolt_ranks_mana_cd_non_disjointable_linkens_lotus_l10l_bkb_l25r_and_sn
     s.advance(1.2.s());
     s.observe_damage_since(m_lk, foe).total().assert_eq(0);
     s.hero(foe)
-        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot(6));
+        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot::of::<6>());
     s.advance(100.ms());
 
     for (cd_lo, cd_hi) in [(3.4, 4.1), (2.4, 3.1), (1.4, 2.1)] {
@@ -89,7 +89,7 @@ fn arcane_bolt_ranks_mana_cd_non_disjointable_linkens_lotus_l10l_bkb_l25r_and_sn
     s.hero(sky).cast_on(Ab::ARCANE_BOLT, foe).until_cast();
     s.advance(200.ms());
     s.hero(sky)
-        .move_item_to(item("item_mystic_staff"), ItemSlot(6));
+        .move_item_to(item("item_mystic_staff"), ItemSlot::of::<6>());
     s.advance(1.8.s());
     s.observe_damage_since(m_snap, foe)
         .by(Ab::ARCANE_BOLT)
@@ -514,7 +514,7 @@ fn ancient_seal_ranks_mana_cd_duration_l15r_l20l_dispel_bkb_linkens_lotus_and_sc
         .assert_in(Interval::data("Ancient Seal 14s CD", 13.3.s()..=14.1.s()));
     s.observe(foe1).silenced.assert_false();
     s.hero(foe1)
-        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot(6));
+        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot::of::<6>());
     s.advance(100.ms());
 
     // R2..R4 mana (90/100/110) and CD (14s); dispel before R4 so R4 applies fresh -28% MR.

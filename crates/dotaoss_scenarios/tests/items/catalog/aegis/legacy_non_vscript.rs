@@ -1,7 +1,7 @@
 //! Non-VScript shop, unsellable, courier-restriction, backpack-restriction, and `300s` expiry
 //! regeneration coverage for Aegis of the Immortal (`item_aegis`).
 
-use dotaoss_proto::{DamageKind, EffectId, HeroId, ItemSlot, Order, RejectReason, Target, Team};
+use dotaoss_proto::{DamageKind, EffectId, HeroId, ItemSlot, Order, RejectReason, Team};
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]
@@ -32,7 +32,7 @@ fn aegis_unpurchasable_unsellable_no_backpack_no_courier_and_300s_expiry_regen()
     s.hero(pudge)
         .try_order(Order::Swap {
             from: slot,
-            to: ItemSlot(6),
+            to: ItemSlot::of::<6>(),
         })
         .expect_rejected(RejectReason::ItemRestricted);
     let cour = s.courier_unit(pudge);
@@ -40,7 +40,7 @@ fn aegis_unpurchasable_unsellable_no_backpack_no_courier_and_300s_expiry_regen()
     s.hero(pudge)
         .try_order(Order::Put {
             slot,
-            target: Target::Unit(cour.id()),
+            target: dotaoss_proto::PutTarget::Unit(cour.id()),
         })
         .expect_rejected(RejectReason::ItemRestricted);
 

@@ -52,10 +52,10 @@ fn greater_bash_bkb_pierce_break_and_l25r_talent() {
     // and verify via Nether Strike (deterministic single Greater Bash).
     s.advance(4.5.s());
     s.hero(sb)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>())
         .refresh()
         .at(arena_east(0));
     s.hero(foe).refresh().at(arena_east(250));

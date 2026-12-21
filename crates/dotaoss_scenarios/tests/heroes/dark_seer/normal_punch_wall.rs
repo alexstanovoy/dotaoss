@@ -262,11 +262,11 @@ fn wall_of_replica_ranks_1_to_3_bkb_slow_l10r_l20r_vector_and_diffusal_replica()
         819..=822,
     ));
 
-    // 2. R3 Wall + L20R (TalentSlot(5), -40s CD -> 40s) + R3 wall damage (55 raw vs non-BKB Lina ~31.4% MR -> 37..39).
+    // 2. R3 Wall + L20R (TalentSlot::of::<5>(), -40s CD -> 40s) + R3 wall damage (55 raw vs non-BKB Lina ~31.4% MR -> 37..39).
     s.hero(d).destroy(rep);
     s.hero(d)
         .learn(Ab::WALL_OF_REPLICA, 2)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     let lpos = arena_offset(250, 320);
     let m3 = s.checkpoint();
@@ -297,7 +297,7 @@ fn wall_of_replica_l10r_outgoing_and_200pct_incoming_damage() {
         Seat::rad(HeroId::DARK_SEER)
             .level(20)
             .learn(Ab::WALL_OF_REPLICA, 3)
-            .talent(TalentSlot(1))
+            .talent(TalentSlot::of::<1>())
             .passive(),
         Seat::dire(HeroId::DARK_SEER).east(-200).level(10).passive(),
         Seat::dire(HeroId::LINA)

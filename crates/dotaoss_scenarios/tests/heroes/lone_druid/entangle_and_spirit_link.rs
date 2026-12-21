@@ -61,8 +61,8 @@ fn entangle_rank_sweep_mana_cd_hits_duration_damage_l10l_l25l_scepter_gleipnir_a
         Seat::rad(HeroId::LONE_DRUID)
             .level(25)
             .learn(Ab::LONE_DRUID_ENTANGLE, 4)
-            .talent(TalentSlot(0)) // L10L +20 DPS -> 110
-            .talent(TalentSlot(6)), // L25L +0.6s -> 3.0s
+            .talent(TalentSlot::of::<0>()) // L10L +20 DPS -> 110
+            .talent(TalentSlot::of::<6>()), // L25L +0.6s -> 3.0s
         Seat::dire(HeroId::PUDGE)
             .east(490)
             .item(ItemId::HEART)
@@ -173,7 +173,7 @@ fn entangle_kaya_and_sange_drop_updates_dynamically() {
     let (mut s, [ld, pudge]) = ld_passive_vs_pudge(25, &[(Ab::LONE_DRUID_ENTANGLE, 4)], 350);
     s.hero(ld)
         .scepter()
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .item("item_kaya_and_sange");
     s.hero(pudge).item(ItemId::HEART);
     s.advance(100.ms());

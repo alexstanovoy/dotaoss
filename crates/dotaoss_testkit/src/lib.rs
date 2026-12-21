@@ -363,7 +363,7 @@ fn find_talent_slot(hero: HeroId, key: &str, typed: Option<Talent>) -> Option<Ta
         .and_then(|t| hero_def(hero)?.talents?.iter().position(|&e| e == t))
         .or_else(|| hero_talent_keys(hero)?.iter().position(|&k| k == key))
         .or_else(|| hero_def(hero)?.talents?.iter().position(|e| e.key() == key))?;
-    Some(TalentSlot(u8::try_from(idx).expect("talent slot fits u8")))
+    TalentSlot::new(u8::try_from(idx).expect("talent slot fits u8"))
 }
 
 impl IntoTalent for Talent {

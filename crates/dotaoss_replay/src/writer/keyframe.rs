@@ -60,9 +60,9 @@ impl Join {
             return;
         }
         let key = match record {
-            ReplayRecord::SeatName { slot, .. } => Latest::SeatName(slot.0),
+            ReplayRecord::SeatName { slot, .. } => Latest::SeatName(slot.index()),
             ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)) => {
-                Latest::SeatIdentity(identity.slot.0)
+                Latest::SeatIdentity(identity.slot.index())
             }
             ReplayRecord::Msg(ServerMsg::TimeLimitNear { .. }) => Latest::TimeLimit,
             ReplayRecord::Msg(ServerMsg::WorkshopCastability(view)) => {
@@ -75,7 +75,7 @@ impl Join {
                 }
                 return;
             }
-            ReplayRecord::Camera { slot, .. } => Latest::Camera(slot.0),
+            ReplayRecord::Camera { slot, .. } => Latest::Camera(slot.index()),
             ReplayRecord::SideFacts(facts) => {
                 self.side_facts = Some((facts.tick, frame.to_vec()));
                 return;

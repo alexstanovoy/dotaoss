@@ -55,8 +55,8 @@ fn flak_cannon_ranks_1_to_4_attacks_mana_cd_undispellable_bkb_l20r_l25r_and_glei
 
     // L20R (+3 attacks -> 10) + L25R (-6s CD -> 18s), undispellable (survives Eul's), hits BKB'd Lina!
     s.hero(g)
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(foe2).use_item("item_black_king_bar").until_cast();
     s.observe(foe2).debuff_immune.assert_true();

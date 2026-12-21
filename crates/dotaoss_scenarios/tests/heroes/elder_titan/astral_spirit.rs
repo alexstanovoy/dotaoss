@@ -139,8 +139,8 @@ fn elder_titan_astral_spirit_l15r_l20r_talents_and_40_pct_ms_cap() {
         Seat::rad(HeroId::ELDER_TITAN)
             .level(20)
             .learn(Ab::ANCESTRAL_SPIRIT, 4)
-            .talent(TalentSlot(3))
-            .talent(TalentSlot(5)),
+            .talent(TalentSlot::of::<3>())
+            .talent(TalentSlot::of::<5>()),
         Seat::dire(HeroId::PUDGE).east(300),
         Seat::dire(HeroId::LION).east(700),
         Seat::dire(HeroId::SVEN).east(850),
@@ -380,7 +380,7 @@ fn elder_titan_astral_spirit_scepter_immunity_scales_per_hero_resists_magic_and_
         .until_cast();
     let _sp2 = s.summoned(et, Ab::ANCESTRAL_SPIRIT, SPIRIT_KEY, 0);
     s.hero(et)
-        .move_item_to("item_ultimate_scepter", ItemSlot(6));
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.hero(et)
         .cast(Ab::RETURN_SPIRIT)
         .until_effect(et, Ef::ANCESTRAL_SPIRIT_BUFF);

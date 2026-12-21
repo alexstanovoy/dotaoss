@@ -44,7 +44,9 @@ fn power_treads_three_shop_recipes_toggle_ends_disassemble_and_sellback() {
     // 3. Toggling Power Treads ends the 10s disassemble window immediately!
     s.hero(hero).use_item("item_power_treads");
     s.hero(hero)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
 
     // 4. After 10s, sellback is 50% (700g).

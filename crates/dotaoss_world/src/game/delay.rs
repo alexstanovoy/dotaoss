@@ -3,10 +3,12 @@
 use std::collections::VecDeque;
 
 use dotaoss_core::rules::{MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK};
-use dotaoss_proto::{EntityId, Order, OrderDelayView, RejectReason, SlotId, Team};
+use dotaoss_proto::{
+    EntityId, OrderDelayView, RecordedOrder, RejectReason, SlotId, SlotOrder, Team,
+};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Command, Entity, Event, MatchConfig, Stream, World};
+use crate::game::{Command, Entity, Event, MatchConfig, Stream, World, WorldOrder};
 
 /// How late one seat's orders take effect, in ticks past the earliest tick
 /// each one could.
@@ -91,7 +93,8 @@ pub(crate) struct ReleasedOrder {
     pub cmd: Command,
     /// Clamped HUD/view order recorded into `ReplayRecord::Orders` and live
     /// order mirrors so recorded slots match the projected HUD bar on tick `T - 1`.
-    pub recorded: Order,
+    /// Absent for trusted/unrecorded test helpers.
+    pub recorded: Option<RecordedOrder>,
     /// Ability-book layout stamp verified at release and application.
     pub ability: Option<AbilityOrderStamp>,
 }
@@ -107,7 +110,7 @@ struct HeldOrder {
     /// Validated, book-resolved command executed by the world.
     cmd: Command,
     /// Clamped pre-book HUD/view order preserved for replay recording.
-    recorded: Order,
+    recorded: RecordedOrder,
     ability: Option<AbilityOrderStamp>,
     admitted_at: u32,
     /// The tick of the view it was given on, as its sender said.
@@ -205,8 +208,12 @@ impl DelayLine {
         }
         world.check_craft_view(&cmd, seen.unwrap_or(world.tick))?;
         let ability = world.stamp_ability_order(&cmd, seen)?;
-        let recorded = dotaoss_core::order_on_map(cmd.order);
-        cmd.order = world.resolve_order_slots(cmd.slot, cmd.unit, recorded.clone())?;
+        let clamped = cmd.order.on_map();
+        let recorded = clamped
+            .clone()
+            .try_into_recorded(cmd.unit, cmd.queue)
+            .ok_or(RejectReason::EmptySlot)?;
+        cmd.order = world.resolve_order_slots(cmd.slot, cmd.unit, clamped)?;
         let Some(line) = self.seats.iter_mut().find(|line| line.slot == cmd.slot) else {
             return Err(RejectReason::NotYourUnit);
         };
@@ -214,7 +221,7 @@ impl DelayLine {
         let has_pending_tx = line
             .held
             .iter()
-            .any(|held| held.due <= due && !dotaoss_core::order_queues(&held.cmd.order));
+            .any(|held| held.due <= due && !held.cmd.order.queues());
         world.check_incoming_order(cmd.slot, cmd.unit, &cmd.order, cmd.queue, has_pending_tx)?;
         let key = world.order_key(cmd.slot, cmd.unit, &cmd.order);
         let deferred = has_pending_tx && super::match_world::inventory_dependent(&cmd.order);
@@ -224,7 +231,7 @@ impl DelayLine {
         // once (a purchase, a sale, a swap, learning, a cheat, the Glyph)
         // is no order to a body, and neither replaces nor is replaced:
         // several on a tick all go through, as Dota's purchases do.
-        let body = |order: &Order| dotaoss_core::order_queues(order);
+        let body = |order: &WorldOrder| order.queues();
         if cmd.queue == dotaoss_proto::QueueMode::Now && body(&cmd.order) && !deferred {
             line.held
                 .retain(|held| !(held.due == due && held.key == key && body(&held.cmd.order)));
@@ -268,7 +275,7 @@ impl DelayLine {
         &mut self,
         world: &mut World,
         refused: &mut Vec<RefusedOrder>,
-    ) -> (Vec<Command>, Vec<Event>) {
+    ) -> (Vec<SlotOrder>, Vec<Event>) {
         let mut released = Vec::new();
         let mut commands = Vec::new();
         let mut events = Vec::new();
@@ -282,7 +289,7 @@ impl DelayLine {
         world: &mut World,
         refused: &mut Vec<RefusedOrder>,
         released: &mut Vec<ReleasedOrder>,
-        commands: &mut Vec<Command>,
+        commands: &mut Vec<SlotOrder>,
         events: &mut Vec<Event>,
     ) {
         released.clear();
@@ -334,13 +341,14 @@ impl DelayLine {
                         let recorded = if held.admitted_at < world.tick {
                             world
                                 .view_order_slots(cmd.slot, cmd.unit, cmd.order.clone())
+                                .and_then(|order| order.try_into_recorded(cmd.unit, cmd.queue))
                                 .unwrap_or(held.recorded)
                         } else {
                             held.recorded
                         };
                         commands.push(ReleasedOrder {
                             cmd,
-                            recorded,
+                            recorded: Some(recorded),
                             ability: held.ability,
                         });
                         if let Some(seen) = held.seen.filter(|&seen| seen < next) {

@@ -151,8 +151,8 @@ impl Recorder {
             ReplayRecord::Msg(ServerMsg::MatchAborted {
                 stats: Some(stats), ..
             }) => self.conclude(Some(stats), None),
-            ReplayRecord::Leave { tick, slot } => self.leave(*tick, slot.0),
-            ReplayRecord::SeatName { slot, name, bot } => self.name(slot.0, name, *bot),
+            ReplayRecord::Leave { tick, slot } => self.leave(*tick, slot.index()),
+            ReplayRecord::SeatName { slot, name, bot } => self.name(slot.index(), name, *bot),
             ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)) => self.identity(identity),
             _ => {}
         }
@@ -401,7 +401,7 @@ impl Recorder {
             if let Some(player) = view
                 .players
                 .iter()
-                .find(|p| p.slot.0 == self.seats[at].slot)
+                .find(|p| p.slot.index() == self.seats[at].slot)
             {
                 self.hold(view, player, at);
             }
@@ -491,7 +491,7 @@ impl Recorder {
     }
 
     fn seat_of(&self, slot: SlotId) -> Option<usize> {
-        self.seats.iter().position(|s| s.slot == slot.0)
+        self.seats.iter().position(|s| s.slot == slot.index())
     }
 
     /// The seats and the buildings of the first view.
@@ -500,7 +500,7 @@ impl Recorder {
             let Some(team) = side(player.team) else {
                 continue;
             };
-            let slot = player.slot.0;
+            let slot = player.slot.index();
             self.seats.push(Held {
                 slot,
                 team,
@@ -618,7 +618,7 @@ impl Recorder {
                 self.out.push(
                     &MetaRecord::Purchase {
                         tick,
-                        slot: slot.0,
+                        slot: slot.index(),
                         item: item.0,
                     },
                     false,
@@ -738,7 +738,7 @@ impl Recorder {
         self.close_minute();
         if let Some(stats) = stats {
             for left in &stats.leaves {
-                self.leave(left.tick, left.slot.0);
+                self.leave(left.tick, left.slot.index());
             }
         }
         self.phase = Phase::Ended;
@@ -802,7 +802,7 @@ impl Recorder {
 impl From<&dotaoss_proto::SeatIdentity> for SeatIdentity {
     fn from(identity: &dotaoss_proto::SeatIdentity) -> SeatIdentity {
         SeatIdentity {
-            slot: record::SlotId(identity.slot.0),
+            slot: record::SlotId(identity.slot.index()),
             name: identity.name.clone(),
             bot: identity.bot,
             version: identity.version.clone(),

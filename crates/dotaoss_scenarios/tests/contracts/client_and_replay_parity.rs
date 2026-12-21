@@ -135,12 +135,14 @@ fn dead_hero_client_legality_matches_wire_for_empty_sell_unlearnable_and_living_
     s.hero(axe).suicide();
     s.wait_death(axe);
 
-    let sell0 = Order::Sell { slot: ItemSlot(0) };
+    let sell0 = Order::Sell {
+        slot: ItemSlot::of::<0>(),
+    };
     let learn0 = Order::Learn {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
     };
     assert_eq!(
-        s.assert_exact_parity(axe, None, sell0.clone(), dotaoss_proto::QueueMode::Now),
+        s.assert_exact_parity(axe, None, sell0, dotaoss_proto::QueueMode::Now),
         Verdict::Illegal(Rj::EmptySlot)
     );
     assert_eq!(
@@ -152,8 +154,10 @@ fn dead_hero_client_legality_matches_wire_for_empty_sell_unlearnable_and_living_
     for _ in 0..=BAG_SLOTS {
         s.hero(axe).buy(ItemId::CIRCLET);
     }
-    s.unit(courier)
-        .move_item(ItemSlot(BAG_SLOTS as u8), ItemSlot(0));
+    s.unit(courier).move_item(
+        ItemSlot::new(BAG_SLOTS as u8).expect("slot"),
+        ItemSlot::of::<0>(),
+    );
     s.wait_until(1.s(), "courier holds Circlet", |s| {
         s.unit_view(courier).has_item(ItemId::CIRCLET)
     });
@@ -242,12 +246,13 @@ fn flying_courier_go_to_secret_shop_uses_740_hidden_offset() {
         .min_by_key(|shop| shop.pos.distance_squared(map.fountains[0]))
         .expect("Radiant secret shop")
         .pos;
-    let Order::Move {
-        target: Target::Pos(dest),
-    } = CourierCommand::GoToSecretShop
+    let Some(Order::Move {
+        target: dotaoss_proto::NavTarget::Pos(dest),
+    }) = CourierCommand::GoToSecretShop
         .order(s.session(axe))
         .expect("GoToSecretShop order")
-        .order
+        .unit_order()
+        .cloned()
     else {
         panic!("expected Order::Move to position");
     };
@@ -284,12 +289,7 @@ fn channel_allows_casting_during_pugna_life_drain() {
         target: Target::Pos(arena_east(120)),
     };
     assert_eq!(
-        s.assert_exact_parity(
-            pugna,
-            None,
-            cast_ward.clone(),
-            dotaoss_proto::QueueMode::Now
-        ),
+        s.assert_exact_parity(pugna, None, cast_ward, dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
     s.hero(pugna).order(cast_ward);
@@ -325,7 +325,7 @@ fn channel_preserves_freezing_field_on_ignores_channel_mango_and_stops_on_stop()
         target: Target::None,
     };
     assert_eq!(
-        s.assert_exact_parity(cm, None, use_mango.clone(), dotaoss_proto::QueueMode::Now),
+        s.assert_exact_parity(cm, None, use_mango, dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
     s.hero(cm).order(use_mango);
@@ -340,7 +340,7 @@ fn channel_preserves_freezing_field_on_ignores_channel_mango_and_stops_on_stop()
     s.hero(cm).stop();
     s.wait_for_channel_end(cm, 1.s());
     let move_ord = Order::Move {
-        target: Target::Pos(arena_east(300)),
+        target: dotaoss_proto::NavTarget::Pos(arena_east(300)),
     };
     assert_eq!(
         s.assert_exact_parity(cm, None, move_ord, dotaoss_proto::QueueMode::Now),
@@ -364,8 +364,9 @@ fn blink_fountain_target_is_legal_while_enemy_point_cast_and_backpack_use_are_re
             ItemId::ELDWURMS_EDDA,
         ])])
     .build();
-    if s.view(am).slot_of(ItemId::ELDWURMS_EDDA) != Some(ItemSlot(6)) {
-        s.hero(am).move_item_to(ItemId::IRON_BRANCH, ItemSlot(6));
+    if s.view(am).slot_of(ItemId::ELDWURMS_EDDA) != Some(ItemSlot::of::<6>()) {
+        s.hero(am)
+            .move_item_to(ItemId::IRON_BRANCH, ItemSlot::of::<6>());
     }
 
     let fountain = Target::Pos(s.fountain_pos(Team::Radiant));
@@ -424,7 +425,7 @@ fn blink_fountain_target_is_legal_while_enemy_point_cast_and_backpack_use_are_re
             am,
             None,
             Order::Use {
-                slot: ItemSlot(6),
+                slot: ItemSlot::of::<6>(),
                 target: Target::None,
             },
             dotaoss_proto::QueueMode::Now,
@@ -466,20 +467,19 @@ fn play_holds_back_explicit_dead_hero_orders_and_dead_stash_disassemble_is_admit
     };
     let seated = Seated {
         player: PlayerId(1),
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         tick_rate: s.session(sf).statics().metadata().tick_rate,
         mode: TickMode::Lockstep,
         hero: Some(HeroId::SHADOW_FIEND),
         rejoin: None,
     };
     let outcome = play_seat(&mut transport, seated, &mut (), |_| {
-        [IssuedOrder {
-            unit: Some(hero_id),
-            order: Order::Move {
-                target: Target::Pos(arena_east(100)),
+        [IssuedOrder::unit(
+            Some(hero_id),
+            Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(arena_east(100)),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        }]
+        )]
     })
     .expect("play completes");
 
@@ -492,7 +492,7 @@ fn play_holds_back_explicit_dead_hero_orders_and_dead_stash_disassemble_is_admit
     )));
     assert_eq!(outcome.unsent_while_dead, 1);
 
-    let stash_slot = ItemSlot(BAG_SLOTS as u8);
+    let stash_slot = ItemSlot::new(BAG_SLOTS as u8).expect("slot");
     assert_eq!(
         s.assert_exact_parity(
             sf,
@@ -567,15 +567,14 @@ fn bot_actions_tracks_neutral_slot_activation() {
         slot: ItemSlot::NEUTRAL,
         target: Target::None,
     };
-    let action =
-        BotAction::ordinary(order.clone(), s.view(axe).as_view()).expect("ordinary neutral use");
+    let action = BotAction::ordinary(order, s.view(axe).as_view()).expect("ordinary neutral use");
     assert_eq!(action.effect, Some(BotActionEffect::Item(artifact)));
 
     let mut bot = BotSession::new(s.session(axe).clone());
     let mut actions = BotActions::default();
     actions.bind(Some(s.view(axe).id));
     actions.request(action, BotActionMode::Replace).unwrap();
-    assert_eq!(actions.start_ready(&bot), Some(order.clone()));
+    assert_eq!(actions.start_ready(&bot), Some(order));
 
     let prev_tick = s.view_of(axe).as_view().tick;
     s.step_issued(axe, &[IssuedOrder::hero(order)]);
@@ -631,7 +630,7 @@ fn fogged_watcher_does_not_leak_lamp_modifiers_in_live_stateless_and_replay_team
     let w1_rad = s.require_unit(rad, |u| u.kind == Uk::Watcher && u.pos == w1_pos);
     let w1_rad_id = s.unit_view(w1_rad).id;
     s.hero(rad).order(Order::Move {
-        target: Target::Unit(w1_rad_id),
+        target: dotaoss_proto::NavTarget::Unit(w1_rad_id),
     });
     s.wait_until(4.s(), "Radiant captures Watcher w1", |s| {
         s.full_view()
@@ -959,17 +958,19 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
             _ => None,
         })
         .expect("Spectate");
-    let hero_raw = spec.player(SlotId(0)).and_then(|p| p.unit).unwrap();
+    let hero_raw = spec.player(SlotId::of::<0>()).and_then(|p| p.unit).unwrap();
     let slot_ord = |unit, order| SlotOrder {
-        slot: SlotId(0),
-        unit,
-        order,
-        queue: dotaoss_proto::QueueMode::Now,
+        slot: SlotId::of::<0>(),
+        order: dotaoss_proto::RecordedOrder::Unit {
+            unit,
+            order,
+            queue: dotaoss_proto::QueueMode::Now,
+        },
     };
     let move_ord = slot_ord(
         Some(hero_raw),
         Order::Move {
-            target: Target::Pos(arena_east(100)),
+            target: dotaoss_proto::NavTarget::Pos(arena_east(100)),
         },
     );
     let buy = slot_ord(
@@ -1012,8 +1013,17 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
     assert!(
         saw_snap
             && projected.len() == 2
-            && projected[0].order == move_ord.order
-            && projected[0].unit.is_some()
+            && matches!(
+                (&projected[0].order, &move_ord.order),
+                (
+                    dotaoss_proto::RecordedOrder::Unit {
+                        unit: Some(_),
+                        order: got,
+                        ..
+                    },
+                    dotaoss_proto::RecordedOrder::Unit { order: want, .. }
+                ) if got == want
+            )
     );
     assert_eq!(projected[1], buy);
 }
@@ -1429,7 +1439,13 @@ fn sf_session(
     if let Some(a) = ack {
         opts.ack = a;
     }
-    ClientSession::seat(statics.clone(), SlotId(0), Some(HeroId::SHADOW_FIEND), opts).unwrap()
+    ClientSession::seat(
+        statics.clone(),
+        SlotId::of::<0>(),
+        Some(HeroId::SHADOW_FIEND),
+        opts,
+    )
+    .unwrap()
 }
 
 struct Reshape(ViewEdit);
@@ -1471,7 +1487,7 @@ fn standing_order(s: &TestServer, seat: SeatHandle) -> Option<Order> {
     s.session(seat)
         .ledger()
         .standing(None)
-        .map(|(_, i)| i.order.clone())
+        .and_then(|(_, i)| i.unit_order().cloned())
 }
 
 #[test]
@@ -1486,7 +1502,6 @@ fn client_session_ledger_standing_orders_and_tp_events() {
     use dotaoss_proto::Order;
     use dotaoss_proto::RulePreset;
     use dotaoss_proto::SlotId;
-    use dotaoss_proto::Target;
     use dotaoss_proto::Team;
     use dotaoss_scenarios::helpers::has_ev;
     use dotaoss_testkit::DurationExt;
@@ -1506,42 +1521,38 @@ fn client_session_ledger_standing_orders_and_tp_events() {
         .build();
 
     let bogus = IssuedOrder::hero(Order::Attack {
-        target: Target::Unit(EntityId::new(9_000, 1)),
+        target: dotaoss_proto::AttackTarget::Unit(EntityId::new(9_000, 1)),
     });
     s.hero(rad)
-        .try_order(bogus.order.clone())
+        .try_order(bogus.unit_order().cloned().expect("unit order"))
         .expect_any_rejected();
     assert!(!s.session(rad).ledger().repeats(bogus));
 
     let home = s.view(rad).pos;
     let walk = Order::Move {
-        target: Target::Pos(offset(home, 1_500, 1_500)),
+        target: dotaoss_proto::NavTarget::Pos(offset(home, 1_500, 1_500)),
     };
-    s.hero(rad).order(walk.clone());
+    s.hero(rad).order(walk);
     s.advance(150.ms());
-    assert_eq!(standing_order(&s, rad), Some(walk.clone()));
+    assert_eq!(standing_order(&s, rad), Some(walk));
 
     s.hero(rad)
         .set_pools(50, 100)
         .use_item_on(ItemId::HEALING_SALVE, rad)
         .until_cast();
-    assert_eq!(standing_order(&s, rad), Some(walk.clone()));
+    assert_eq!(standing_order(&s, rad), Some(walk));
     s.hero(rad).cast(Ab::RAZE_NEAR).until_completed();
-    assert_eq!(standing_order(&s, rad), Some(walk.clone()));
+    assert_eq!(standing_order(&s, rad), Some(walk));
 
     let dir_move = Order::MoveDirection {
         toward: offset(home, 0, 700),
     };
-    s.hero(rad).order(dir_move.clone());
+    s.hero(rad).order(dir_move);
     assert_eq!(standing_order(&s, rad), Some(dir_move));
-    assert!(
-        !s.session(rad)
-            .ledger()
-            .repeats(IssuedOrder::hero(walk.clone()))
-    );
+    assert!(!s.session(rad).ledger().repeats(IssuedOrder::hero(walk)));
 
     // Cancelled TP emits Teleported(landed=false); completed TP emits Teleported(landed=true) & clears ledger.
-    let tp_ev = |want| move |ev: &EventKind| matches!(ev, EventKind::Teleported { slot: SlotId(0), landed } if *landed == want);
+    let tp_ev = |want| move |ev: &EventKind| matches!(ev, EventKind::Teleported { slot, landed } if *slot == SlotId::of::<0>() && *landed == want);
     let t1 = s.tower(rad, Team::Radiant, rules::LANE_MID, 1);
     s.hero(rad).refresh();
     let mark_tp = s.checkpoint();
@@ -1932,8 +1943,13 @@ fn client_session_chat_and_passive_slot_admission() {
 
     let mut session = s.session(rad).clone();
     for (slot, to, text, expect_dead) in [
-        (SlotId(0), Audience::Team, "dead ally", true),
-        (SlotId(1), Audience::All, "alive fogged enemy", false),
+        (SlotId::of::<0>(), Audience::Team, "dead ally", true),
+        (
+            SlotId::of::<1>(),
+            Audience::All,
+            "alive fogged enemy",
+            false,
+        ),
     ] {
         let msg = ServerMsg::Heard(Heard {
             tick: Some(snap.tick),
@@ -1971,7 +1987,7 @@ fn client_session_chat_and_passive_slot_admission() {
         !s2.session(sven)
             .admission_facts()
             .unwrap()
-            .admit(None, cast_storm.clone(), dotaoss_proto::QueueMode::Now)
+            .admit(None, cast_storm, dotaoss_proto::QueueMode::Now)
             .is_illegal()
     );
     assert_eq!(
@@ -2007,14 +2023,14 @@ fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
 
         let hud_slot = s.view(caster).ability_slot(ability);
         assert!(
-            usize::from(hud_slot.0) < s.view(caster).abilities.len(),
+            usize::from(hud_slot.index()) < s.view(caster).abilities.len(),
             "{hero:?}: {ability:?} must appear on the projected HUD bar"
         );
         // Both Clockwerk and Snapfire hide Scepter/Shard slots ahead of their ultimate,
         // so the projected HUD index (3) differs from the internal book index (5).
         assert_eq!(
             hud_slot,
-            AbilitySlot(3),
+            AbilitySlot::of::<3>(),
             "{hero:?}: expected shifted HUD slot 3 for {ability:?}"
         );
         assert!(
@@ -2048,7 +2064,10 @@ fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
                 _ => None,
             })
             .flatten()
-            .map(|o| o.order.clone())
+            .filter_map(|o| match &o.order {
+                dotaoss_proto::RecordedOrder::Unit { order, .. } => Some(*order),
+                _ => None,
+            })
             .filter(|o| matches!(o, Order::Learn { .. } | Order::Cast { .. }))
             .collect();
         assert_eq!(
@@ -2073,7 +2092,7 @@ fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
         let mut projector = SideProjector::for_replay(Team::Radiant);
         let mut session = ClientSession::seat(
             MatchStatic::new(&start_info).expect("match static"),
-            SlotId(0),
+            SlotId::of::<0>(),
             Some(hero),
             SessionOptions::default(),
         )
@@ -2094,34 +2113,40 @@ fn replay_recorded_orders_preserve_hud_slots_for_hidden_slot_heroes() {
                     }
                     ServerMsg::Orders { orders, .. } => {
                         for ord in orders {
-                            match ord.order {
-                                Order::Learn { slot } => {
-                                    let audit = prev_session
-                                        .as_ref()
-                                        .expect("Learn tick has preceding projected view");
-                                    let facts = audit.admission_facts().expect("admission facts");
-                                    assert_eq!(slot, hud_slot);
-                                    assert_eq!(
-                                        facts.admit(ord.unit, ord.order, ord.queue),
-                                        Verdict::Legal,
-                                        "{hero:?}: recorded Learn must audit Legal against projected view"
-                                    );
-                                    audited_learn += 1;
+                            if let dotaoss_proto::RecordedOrder::Unit { unit, order, queue } =
+                                ord.order
+                            {
+                                match order {
+                                    Order::Learn { slot } => {
+                                        let audit = prev_session
+                                            .as_ref()
+                                            .expect("Learn tick has preceding projected view");
+                                        let facts =
+                                            audit.admission_facts().expect("admission facts");
+                                        assert_eq!(slot, hud_slot);
+                                        assert_eq!(
+                                            facts.admit(unit, order, queue),
+                                            Verdict::Legal,
+                                            "{hero:?}: recorded Learn must audit Legal against projected view"
+                                        );
+                                        audited_learn += 1;
+                                    }
+                                    Order::Cast { slot, .. } => {
+                                        let audit = prev_session
+                                            .as_ref()
+                                            .expect("Cast tick has preceding projected view");
+                                        let facts =
+                                            audit.admission_facts().expect("admission facts");
+                                        assert_eq!(slot, hud_slot);
+                                        assert_eq!(
+                                            facts.admit(unit, order, queue),
+                                            Verdict::Legal,
+                                            "{hero:?}: recorded Cast must audit Legal against projected view"
+                                        );
+                                        audited_cast += 1;
+                                    }
+                                    _ => {}
                                 }
-                                Order::Cast { slot, .. } => {
-                                    let audit = prev_session
-                                        .as_ref()
-                                        .expect("Cast tick has preceding projected view");
-                                    let facts = audit.admission_facts().expect("admission facts");
-                                    assert_eq!(slot, hud_slot);
-                                    assert_eq!(
-                                        facts.admit(ord.unit, ord.order, ord.queue),
-                                        Verdict::Legal,
-                                        "{hero:?}: recorded Cast must audit Legal against projected view"
-                                    );
-                                    audited_cast += 1;
-                                }
-                                _ => {}
                             }
                         }
                     }
@@ -2159,7 +2184,7 @@ fn replay_recorded_orders_follow_moving_ability_bar_across_order_delay() {
             .iter()
             .position(|a| a.id == ab)
             .unwrap_or_else(|| panic!("expected {ab:?} on Centaur HUD bar"));
-        AbilitySlot(u8::try_from(idx).expect("HUD slot index fits u8"))
+        AbilitySlot::new(u8::try_from(idx).expect("HUD slot index fits u8")).expect("slot")
     };
 
     let work_horse_slot = hud_slot_of(&s, Ab::WORK_HORSE);
@@ -2204,7 +2229,7 @@ fn replay_recorded_orders_follow_moving_ability_bar_across_order_delay() {
     let stampede_after = hud_slot_of(&s, Ab::STAMPEDE);
     assert_eq!(
         stampede_after,
-        AbilitySlot(stampede_before.0 + 1),
+        AbilitySlot::new(stampede_before.index() + 1).expect("slot"),
         "Mount appearing before Stampede must shift Stampede by +1 on the HUD bar"
     );
     s.advance(100.ms());
@@ -2221,7 +2246,7 @@ fn replay_recorded_orders_follow_moving_ability_bar_across_order_delay() {
     let mut projector = SideProjector::for_replay(Team::Radiant);
     let mut session = ClientSession::seat(
         MatchStatic::new(&start_info).expect("match static"),
-        SlotId(0),
+        SlotId::of::<0>(),
         Some(HeroId::CENTAUR),
         SessionOptions::default(),
     )
@@ -2241,14 +2266,19 @@ fn replay_recorded_orders_follow_moving_ability_bar_across_order_delay() {
                 }
                 ServerMsg::Orders { orders, .. } => {
                     for ord in orders {
-                        if let Order::Cast { slot, .. } = ord.order {
+                        if let dotaoss_proto::RecordedOrder::Unit {
+                            unit,
+                            order: order @ Order::Cast { slot, .. },
+                            queue,
+                        } = ord.order
+                        {
                             let audit = prev_session
                                 .as_ref()
                                 .expect("Cast tick has preceding projected view");
                             let hero_id = audit
                                 .current()
                                 .expect("current view")
-                                .player(SlotId(0))
+                                .player(SlotId::of::<0>())
                                 .and_then(|p| p.unit)
                                 .expect("hero entity");
                             let ab_id = audit
@@ -2257,11 +2287,11 @@ fn replay_recorded_orders_follow_moving_ability_bar_across_order_delay() {
                                 .unit(hero_id)
                                 .expect("hero unit")
                                 .abilities
-                                .get(usize::from(slot.0))
+                                .get(usize::from(slot.index()))
                                 .map(|a| a.id);
                             let facts = audit.admission_facts().expect("admission facts");
                             assert_eq!(
-                                facts.admit(ord.unit, ord.order, ord.queue),
+                                facts.admit(unit, order, queue),
                                 Verdict::Legal,
                                 "recorded Cast at slot {slot:?} ({ab_id:?}) must audit Legal against T-1 bar"
                             );

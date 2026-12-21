@@ -211,7 +211,7 @@ fn blink_strike_ranks_mana_cd_range_l20l_l25l_aether_root_bkb_ethereal_linkens_l
 
     // Move Linken's to backpack so subsequent casts land cleanly.
     s.hero(foe)
-        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot(6));
+        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot::of::<6>());
     s.advance(100.ms());
 
     // R1..R4 mana (50/55/60/65), CD (13/10/7/4s), bonus damage (25/35/45/55) + lands behind foe + slow.

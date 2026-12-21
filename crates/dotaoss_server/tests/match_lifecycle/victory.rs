@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use dotaoss_client::{IssuedOrder, Link, Transport};
 use dotaoss_proto::{
-    Cheat, ClientMsg, EventKind, HeroId, Order, ReplayRecord, ServerMsg, Target, Team, UnitKind,
+    Cheat, ClientMsg, EventKind, HeroId, ReplayRecord, ServerMsg, Target, Team, UnitKind,
 };
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
 use dotaoss_server::outside::{Clock, Outside, StopRequest, VirtualClock};
@@ -50,7 +50,7 @@ fn deciding(decider: Decider) -> impl FnMut(&dotaoss_bot_sdk::BotSession) -> Vec
     let mut decisions = 0u32;
     move |session| {
         decisions += 1;
-        let cheat = |cheat| IssuedOrder::hero(Order::cheat(cheat));
+        let cheat = IssuedOrder::cheat;
         match (decider, decisions) {
             (_, 1) => vec![cheat(Cheat::AllVision { on: true })],
             (_, 2) => vec![cheat(Cheat::StartGame)],

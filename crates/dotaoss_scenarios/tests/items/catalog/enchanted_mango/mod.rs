@@ -53,7 +53,8 @@ fn enchanted_mango_passive_regen_per_charge_self_and_ally_replenish_and_deletion
     s.set_hp(lion, 200);
     s.advance(10.s());
     s.observe(lion).hp.assert_eq(223);
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.5.s());
 
     // Self-eat while Silenced succeeds (+100 mana, 3 -> 2 charges)!

@@ -1,7 +1,9 @@
 //! The orders a client gives: what it asked for, what went out on the wire,
 //! and what stands after the server's answers.
 
-use dotaoss_proto::{EntityId, ItemSlot, Order, QueueMode, UnitView};
+use dotaoss_proto::{
+    Cheat, EntityId, ItemSlot, Order, QueueMode, RecordedOrder, SeatOrder, UnitView,
+};
 
 use crate::session::{ClientSession, SessionError};
 
@@ -18,21 +20,29 @@ pub enum ControlledUnit {
     Unit(EntityId),
 }
 
-/// An order paired with the wire unit selector.
+/// An order issued by a seated client: a unit order, a seat-level order, or a cheat.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct IssuedOrder {
-    /// `None` selects the own hero; `Some` names another unit the seat drives (its courier, a
-    /// summon, an illusion or a dominated creep).
-    pub unit: Option<EntityId>,
-    pub order: Order,
-    /// How it interacts with the unit's current action and pending queue.
-    pub queue: QueueMode,
+pub enum IssuedOrder {
+    Unit {
+        /// `None` selects the own hero; `Some` names another unit the seat drives (its courier, a
+        /// summon, an illusion or a dominated creep).
+        unit: Option<EntityId>,
+        order: Order,
+        /// How it interacts with the unit's current action and pending queue.
+        queue: QueueMode,
+    },
+    Seat(SeatOrder),
+    Cheat {
+        /// `None` targets the seat's own hero; `Some` targets another unit.
+        unit: Option<EntityId>,
+        cheat: Box<Cheat>,
+    },
 }
 
 impl IssuedOrder {
     /// An order for the seat's own hero.
     pub const fn hero(order: Order) -> IssuedOrder {
-        IssuedOrder {
+        IssuedOrder::Unit {
             unit: None,
             order,
             queue: QueueMode::Now,
@@ -41,33 +51,148 @@ impl IssuedOrder {
 
     /// An order for the seat's courier, the unit `id`.
     pub const fn courier(id: EntityId, order: Order) -> IssuedOrder {
-        IssuedOrder {
+        IssuedOrder::Unit {
             unit: Some(id),
             order,
             queue: QueueMode::Now,
         }
     }
 
+    /// An order for an explicit unit selector (`None` for the seat's own hero).
+    pub const fn unit(unit: Option<EntityId>, order: Order) -> IssuedOrder {
+        IssuedOrder::Unit {
+            unit,
+            order,
+            queue: QueueMode::Now,
+        }
+    }
+
+    /// A seat-level order (Glyph, Buyback, Scan, or EjectFromStash).
+    pub const fn seat(order: SeatOrder) -> IssuedOrder {
+        IssuedOrder::Seat(order)
+    }
+
+    /// A cheat command targeting the seat's own hero (or match-wide).
+    pub fn cheat(cheat: Cheat) -> IssuedOrder {
+        IssuedOrder::Cheat {
+            unit: None,
+            cheat: Box::new(cheat),
+        }
+    }
+
+    /// A cheat command targeting an explicit unit (`None` for the seat's own hero).
+    pub fn cheat_on(unit: Option<EntityId>, cheat: Cheat) -> IssuedOrder {
+        IssuedOrder::Cheat {
+            unit,
+            cheat: Box::new(cheat),
+        }
+    }
+
     /// The same order, queued behind what the unit does and has queued.
     pub fn queued(self) -> IssuedOrder {
-        IssuedOrder {
-            queue: QueueMode::Append,
-            ..self
+        match self {
+            IssuedOrder::Unit { unit, order, .. } => IssuedOrder::Unit {
+                unit,
+                order,
+                queue: QueueMode::Append,
+            },
+            other => other,
         }
     }
 
     /// The same order, keeping the current action running and replacing the pending queue.
     pub fn replace_queued(self) -> IssuedOrder {
-        IssuedOrder {
-            queue: QueueMode::ReplaceQueued,
-            ..self
+        match self {
+            IssuedOrder::Unit { unit, order, .. } => IssuedOrder::Unit {
+                unit,
+                order,
+                queue: QueueMode::ReplaceQueued,
+            },
+            other => other,
         }
     }
 
     /// Whether it waits behind the current action: given queued, and of the
     /// orders that queue.
     pub const fn waits(&self) -> bool {
-        !matches!(self.queue, QueueMode::Now) && dotaoss_core::order_queues(&self.order)
+        match self {
+            IssuedOrder::Unit { order, queue, .. } => {
+                !matches!(queue, QueueMode::Now) && dotaoss_core::order_queues(order)
+            }
+            IssuedOrder::Seat(_) | IssuedOrder::Cheat { .. } => false,
+        }
+    }
+
+    /// The unit selector carried by a unit or cheat order (`None` for own hero or seat orders).
+    pub const fn unit_selector(&self) -> Option<EntityId> {
+        match *self {
+            IssuedOrder::Unit { unit, .. } | IssuedOrder::Cheat { unit, .. } => unit,
+            IssuedOrder::Seat(_) => None,
+        }
+    }
+
+    /// Borrows the unit order payload when this is [`IssuedOrder::Unit`].
+    pub const fn as_unit(&self) -> Option<(Option<EntityId>, &Order, QueueMode)> {
+        match self {
+            IssuedOrder::Unit { unit, order, queue } => Some((*unit, order, *queue)),
+            IssuedOrder::Seat(_) | IssuedOrder::Cheat { .. } => None,
+        }
+    }
+
+    /// Borrows the underlying unit [`Order`] when this is [`IssuedOrder::Unit`].
+    pub const fn unit_order(&self) -> Option<&Order> {
+        match self {
+            IssuedOrder::Unit { order, .. } => Some(order),
+            IssuedOrder::Seat(_) | IssuedOrder::Cheat { .. } => None,
+        }
+    }
+
+    /// The queue mode for unit orders (`QueueMode::Now` for seat and cheat orders).
+    pub const fn queue_mode(&self) -> QueueMode {
+        match self {
+            IssuedOrder::Unit { queue, .. } => *queue,
+            IssuedOrder::Seat(_) | IssuedOrder::Cheat { .. } => QueueMode::Now,
+        }
+    }
+
+    /// Borrows the seat order payload when this is [`IssuedOrder::Seat`].
+    pub const fn as_seat(&self) -> Option<&SeatOrder> {
+        match self {
+            IssuedOrder::Seat(order) => Some(order),
+            IssuedOrder::Unit { .. } | IssuedOrder::Cheat { .. } => None,
+        }
+    }
+
+    /// Borrows the cheat payload when this is [`IssuedOrder::Cheat`].
+    pub fn as_cheat(&self) -> Option<(Option<EntityId>, &Cheat)> {
+        match self {
+            IssuedOrder::Cheat { unit, cheat } => Some((*unit, cheat)),
+            IssuedOrder::Unit { .. } | IssuedOrder::Seat(_) => None,
+        }
+    }
+
+    pub fn to_recorded(&self) -> RecordedOrder {
+        self.clone().into()
+    }
+}
+
+impl From<IssuedOrder> for RecordedOrder {
+    fn from(issued: IssuedOrder) -> Self {
+        match issued {
+            IssuedOrder::Unit { unit, order, queue } => Self::Unit { unit, order, queue },
+            IssuedOrder::Seat(order) => Self::Seat(order),
+            IssuedOrder::Cheat { unit, cheat } => Self::Cheat { unit, cheat },
+        }
+    }
+}
+
+impl From<RecordedOrder> for IssuedOrder {
+    fn from(recorded: RecordedOrder) -> Self {
+        match recorded {
+            RecordedOrder::Unit { unit, order, queue } => Self::Unit { unit, order, queue },
+            RecordedOrder::Seat(order) => Self::Seat(order),
+            RecordedOrder::Cheat { unit, cheat } => Self::Cheat { unit, cheat },
+        }
     }
 }
 
@@ -183,9 +308,17 @@ impl OrderLedger {
     }
 
     fn normalized_order(&self, issued: IssuedOrder) -> IssuedOrder {
-        IssuedOrder {
-            unit: self.normalize(issued.unit),
-            ..issued
+        match issued {
+            IssuedOrder::Unit { unit, order, queue } => IssuedOrder::Unit {
+                unit: self.normalize(unit),
+                order,
+                queue,
+            },
+            IssuedOrder::Cheat { unit, cheat } => IssuedOrder::Cheat {
+                unit: self.normalize(unit),
+                cheat,
+            },
+            IssuedOrder::Seat(order) => IssuedOrder::Seat(order),
         }
     }
 
@@ -197,13 +330,16 @@ impl OrderLedger {
             && let Some(idx) = self.bodies.iter().position(|(k, _)| *k == Some(id))
         {
             let (_, mut moved) = self.bodies.remove(idx);
-            if let Some(standing) = &mut moved.current {
-                standing.issued.unit = None;
+            if let Some(standing) = &mut moved.current
+                && let IssuedOrder::Unit { unit, .. } = &mut standing.issued
+            {
+                *unit = None;
             }
             if let Some(rb) = &mut moved.rollback
                 && let Some(prev) = &mut rb.previous
+                && let IssuedOrder::Unit { unit, .. } = &mut prev.issued
             {
-                prev.issued.unit = None;
+                *unit = None;
             }
             *self.body_mut(None) = moved;
         }
@@ -213,9 +349,17 @@ impl OrderLedger {
     /// moves (also in a direction) and attacks stand; anything else is a one-shot.
     pub fn repeats(&self, issued: IssuedOrder) -> bool {
         let issued = self.normalized_order(issued);
-        let body = self.body(issued.unit);
-        is_standing(&issued.order)
-            && issued.queue == QueueMode::Now
+        let IssuedOrder::Unit {
+            unit,
+            ref order,
+            queue,
+        } = issued
+        else {
+            return false;
+        };
+        let body = self.body(unit);
+        is_standing(order)
+            && queue == QueueMode::Now
             && !body.queued.any()
             && body
                 .current
@@ -243,10 +387,16 @@ impl OrderLedger {
         }
         self.last_seq = Some(seq);
         let issued = self.normalized_order(issued);
+        let IssuedOrder::Unit {
+            unit, ref order, ..
+        } = issued
+        else {
+            return Ok(());
+        };
         if issued.waits() {
-            self.body_mut(issued.unit).queued.push(seq);
-        } else if is_standing(&issued.order) {
-            self.body_mut(issued.unit).transition(
+            self.body_mut(unit).queued.push(seq);
+        } else if is_standing(order) {
+            self.body_mut(unit).transition(
                 seq,
                 Some(SentBodyOrder {
                     sequence: seq,
@@ -254,7 +404,7 @@ impl OrderLedger {
                 }),
             );
         } else if ends_body {
-            self.body_mut(issued.unit).transition(seq, None);
+            self.body_mut(unit).transition(seq, None);
         }
         Ok(())
     }
@@ -385,9 +535,9 @@ fn map_standing_entry(
     f: &mut impl FnMut(IssuedOrder) -> Option<IssuedOrder>,
 ) -> Option<SentBodyOrder> {
     let mut standing = standing?;
-    assert!(is_standing(&standing.issued.order));
+    assert!(matches!(&standing.issued, IssuedOrder::Unit { order, .. } if is_standing(order)));
     standing.issued = f(standing.issued)?;
-    assert!(is_standing(&standing.issued.order));
+    assert!(matches!(&standing.issued, IssuedOrder::Unit { order, .. } if is_standing(order)));
     Some(standing)
 }
 
@@ -424,7 +574,10 @@ pub(crate) use dotaoss_core::admission::item_in;
 /// [`dotaoss_core::ends_standing_order`], reading the ability or item in the slot
 /// it names off the body as the session last saw it.
 pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
-    let body = match issued.unit {
+    let IssuedOrder::Unit { unit, order, .. } = issued else {
+        return false;
+    };
+    let body = match unit {
         None => session.own_hero(),
         Some(id) => session
             .current()
@@ -435,10 +588,11 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
                     .is_some_and(|slot| body.team == session.team() && body.owner == Some(slot))
             }),
     };
-    let (ability, item) = match (&issued.order, body) {
-        (&Order::Cast { slot, .. }, Some(unit)) => {
-            (unit.abilities.get(usize::from(slot.0)).map(|a| a.id), None)
-        }
+    let (ability, item) = match (&order, body) {
+        (&Order::Cast { slot, .. }, Some(unit)) => (
+            unit.abilities.get(usize::from(slot.index())).map(|a| a.id),
+            None,
+        ),
         (&Order::Use { slot, .. }, Some(unit)) => {
             let item = if slot == ItemSlot::NEUTRAL {
                 unit.neutral.map(|eq| eq.artifact)
@@ -449,13 +603,13 @@ pub fn ends_body(session: &ClientSession, issued: IssuedOrder) -> bool {
         }
         _ => (None, None),
     };
-    dotaoss_core::ends_standing_order(&issued.order, ability, item)
+    dotaoss_core::ends_standing_order(&order, ability, item)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{Target, Vec2};
+    use dotaoss_proto::{AttackTarget, NavTarget, SlotId, Target, Vec2};
 
     #[test]
     fn multi_unit_orders_never_clobber_courier_or_each_other() {
@@ -464,28 +618,26 @@ mod tests {
         let clone = EntityId::new(4, 1);
 
         let hero_move = IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(100, 100)),
+            target: NavTarget::Pos(Vec2::from_ints(100, 100)),
         });
         let courier_move = IssuedOrder::courier(
             courier,
             Order::Move {
-                target: Target::Pos(Vec2::from_ints(200, 200)),
+                target: NavTarget::Pos(Vec2::from_ints(200, 200)),
             },
         );
-        let summon_atk = IssuedOrder {
-            unit: Some(summon),
-            order: Order::Attack {
-                target: Target::Pos(Vec2::from_ints(300, 300)),
+        let summon_atk = IssuedOrder::unit(
+            Some(summon),
+            Order::Attack {
+                target: AttackTarget::Pos(Vec2::from_ints(300, 300)),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        };
-        let clone_atk = IssuedOrder {
-            unit: Some(clone),
-            order: Order::Attack {
-                target: Target::Pos(Vec2::from_ints(400, 400)),
+        );
+        let clone_atk = IssuedOrder::unit(
+            Some(clone),
+            Order::Attack {
+                target: AttackTarget::Pos(Vec2::from_ints(400, 400)),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        };
+        );
 
         let mut ledger = OrderLedger::default();
         ledger.record(1, hero_move.clone(), false).unwrap();
@@ -516,7 +668,7 @@ mod tests {
         use dotaoss_proto::RejectReason;
         let mut session = crate::ClientSession::seat(
             crate::MatchStatic::new(&crate::session::tests::test_match_info()).unwrap(),
-            dotaoss_proto::SlotId(0),
+            SlotId::of::<0>(),
             None,
             crate::SessionOptions::default(),
         )
@@ -531,7 +683,7 @@ mod tests {
             mana_cost: 75,
             range: 0,
             aim: Some(dotaoss_proto::Aim::Building),
-            owner: dotaoss_proto::SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: Some(false),
             dispenser: None,
             locked: Some(false),
@@ -562,14 +714,11 @@ mod tests {
             .ingest_tick(crate::session::tests::side_record(view), &mut ())
             .unwrap();
 
-        let explicit_tp = IssuedOrder {
-            unit: Some(hero.id),
-            order: Order::Use {
-                slot: ItemSlot::TOWN_PORTAL,
-                target: Target::None,
-            },
-            queue: dotaoss_proto::QueueMode::Now,
+        let tp_order = Order::Use {
+            slot: ItemSlot::TOWN_PORTAL,
+            target: Target::None,
         };
+        let explicit_tp = IssuedOrder::unit(Some(hero.id), tp_order);
         let mut sent = None;
         {
             let mut seat = session.seated().unwrap();
@@ -581,53 +730,42 @@ mod tests {
             .unwrap();
         }
         let sent = sent.unwrap();
-        assert_eq!(sent.unit, Some(hero.id));
-        assert_eq!(sent.order, explicit_tp.order);
+        assert_eq!(sent.order, RecordedOrder::from(explicit_tp.clone()));
         assert_eq!(
-            ends_body(&session, explicit_tp.clone()),
-            ends_body(&session, IssuedOrder::hero(explicit_tp.order))
+            ends_body(&session, explicit_tp),
+            ends_body(&session, IssuedOrder::hero(tp_order))
         );
 
-        let explicit_neutral = IssuedOrder {
-            unit: Some(hero.id),
-            order: Order::Use {
-                slot: ItemSlot::NEUTRAL,
-                target: Target::Pos(Vec2::from_ints(500, 500)),
-            },
-            queue: dotaoss_proto::QueueMode::Now,
+        let neutral_order = Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::Pos(Vec2::from_ints(500, 500)),
         };
+        let explicit_neutral = IssuedOrder::unit(Some(hero.id), neutral_order);
         assert_eq!(
-            ends_body(&session, explicit_neutral.clone()),
-            ends_body(
-                &session,
-                IssuedOrder {
-                    unit: None,
-                    ..explicit_neutral
-                }
-            ),
+            ends_body(&session, explicit_neutral),
+            ends_body(&session, IssuedOrder::hero(neutral_order)),
             "explicit own hero id must resolve neutral item in ends_body"
         );
 
-        let explicit_swap = IssuedOrder {
-            unit: Some(hero.id),
-            order: Order::Swap {
-                from: ItemSlot(6),
-                to: ItemSlot(0),
+        let explicit_swap = IssuedOrder::unit(
+            Some(hero.id),
+            Order::Swap {
+                from: ItemSlot::of::<6>(),
+                to: ItemSlot::of::<0>(),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        };
+        );
         let mut swap = None;
         {
             let mut seat = session.seated().unwrap();
             let seen = seat.latest();
-            seat.issue(explicit_swap, seen, |outgoing| {
+            seat.issue(explicit_swap.clone(), seen, |outgoing| {
                 swap = Some(outgoing.clone());
                 Ok::<_, ()>(())
             })
             .unwrap();
         }
         let swap = swap.unwrap();
-        assert_eq!(swap.unit, Some(hero.id));
+        assert_eq!(swap.order, RecordedOrder::from(explicit_swap));
         assert_eq!(session.own_hero().unwrap().items[0], None);
         assert_eq!(session.own_hero().unwrap().town_portal, Some(tp));
 
@@ -653,14 +791,14 @@ mod tests {
             Verdict::Illegal(RejectReason::OnCooldown)
         );
         assert_eq!(
-            item_readiness(body, ItemSlot(0), body.items[0].as_ref().unwrap()),
+            item_readiness(body, ItemSlot::of::<0>(), body.items[0].as_ref().unwrap()),
             Verdict::Illegal(RejectReason::NotReady)
         );
     }
 
     fn walk(to: i32) -> IssuedOrder {
         IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(to, to)),
+            target: NavTarget::Pos(Vec2::from_ints(to, to)),
         })
     }
 

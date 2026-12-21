@@ -64,7 +64,7 @@ fn lycan_howl_all_ranks_mana_cd_armor_base_damage_reduction_duration_dispel_and_
 
     // L10R (-3 additional Howl armor -> -10 total -> 3 - 10 = -7 armor!).
     s.hero(lycan)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .refresh_hero(true, true)
         .cast(Ab::HOWL)
         .until_cast();
@@ -169,7 +169,7 @@ fn lycan_howl_l25r_reduces_total_attack_damage_including_bonus_but_not_spell_dam
         Seat::rad(HeroId::LYCAN)
             .level(25)
             .learn(Ab::HOWL, 4)
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .item(ItemId::HEART),
         Seat::rad(HeroId::SNIPER)
             .east(120)

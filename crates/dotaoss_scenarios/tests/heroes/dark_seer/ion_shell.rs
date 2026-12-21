@@ -159,8 +159,8 @@ fn ion_shell_l20l_dps_l25r_charges_octarine_radius_gleipnir_and_kaya_drop() {
     s.unit(c_in).hold();
     s.unit(c_out).hold();
 
-    // L20L (TalentSlot(4)): +50 DPS -> 90 + 50 = 140 DPS = 28/beat!
-    s.hero(d).talent(TalentSlot(4));
+    // L20L (TalentSlot::of::<4>()): +50 DPS -> 90 + 50 = 140 DPS = 28/beat!
+    s.hero(d).talent(TalentSlot::of::<4>());
     let m1 = s.checkpoint();
     s.hero(d)
         .cast_on(Ab::ION_SHELL, d)
@@ -193,8 +193,10 @@ fn ion_shell_l20l_dps_l25r_charges_octarine_radius_gleipnir_and_kaya_drop() {
     s.hero(d).destroy(c_out);
     s.hero(d).destroy(c_far);
 
-    // 3. L25R (TalentSlot(7)): 2 charges (9s restore time; with Octarine 20% CDR = 7.2s).
-    s.hero(d).talent(TalentSlot(7)).item(ItemId::OCTARINE_CORE);
+    // 3. L25R (TalentSlot::of::<7>()): 2 charges (9s restore time; with Octarine 20% CDR = 7.2s).
+    s.hero(d)
+        .talent(TalentSlot::of::<7>())
+        .item(ItemId::OCTARINE_CORE);
     s.advance(9.2.s());
     s.observe(d).ability(Ab::ION_SHELL).charges.assert_eq(2);
     s.hero(d).cast_on(Ab::ION_SHELL, d).until_cast();
@@ -289,7 +291,7 @@ fn ion_shell_dispel_allegiance_linkens_and_lotus() {
     s.hero(foe).destroy(f_ill1);
 
     // 3. Linken's Sphere on enemy Lina blocks Ion Shell and spends 1 of 2 charges (L25R talent).
-    s.hero(d).talent(TalentSlot(7));
+    s.hero(d).talent(TalentSlot::of::<7>());
     s.advance(9.2.s());
     s.observe(d).ability(Ab::ION_SHELL).charges.assert_eq(2);
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
@@ -387,7 +389,7 @@ fn ion_shell_l25r_charges_granted_on_learn() {
         .cooldown
         .assert_eq(0.s());
     // When Ion Shell is off cooldown, learning L25R (+2 charges) immediately grants 2 charges in both engines.
-    s.hero(d).talent(TalentSlot(7));
+    s.hero(d).talent(TalentSlot::of::<7>());
     s.advance(100.ms());
     s.observe(d).ability(Ab::ION_SHELL).charges.assert_eq(2);
 }

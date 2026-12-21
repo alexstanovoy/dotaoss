@@ -83,7 +83,7 @@ impl World {
             .owner
             .get(hero)
             .copied()
-            .unwrap_or(dotaoss_proto::SlotId(0));
+            .unwrap_or(dotaoss_proto::SlotId::of::<0>());
         ItemStack::granted(lotus_item(tier), owner, self.tick, 1)
     }
 

@@ -75,7 +75,7 @@ fn sun_ray_ranks_1_to_4_ramping_damage_heal_timeline_l20r_toggle_move_stop_and_g
 
     // Full 6s ramping timeline at R4 + L20R (+1.25% -> 7.25% max HP/s) + BKB ally heal!
     s.hero(phoenix)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .at(ARENA_WEST)
         .hold()
         .refresh_hero(true, true);

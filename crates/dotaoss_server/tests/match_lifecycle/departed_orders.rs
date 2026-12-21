@@ -9,7 +9,7 @@ use dotaoss_bot_sdk::{PlayError, play_seat as play};
 use dotaoss_client::{IssuedOrder, Link, Transport, join};
 use dotaoss_core::fountain_pos;
 use dotaoss_proto::{
-    ClientMsg, HeroId, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Target, Team, Vec2,
+    ClientMsg, HeroId, Order, ReplayRecord, SeatKey, ServerMsg, SlotId, Team, Vec2,
 };
 use dotaoss_server::OrderDelay;
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
@@ -60,7 +60,7 @@ impl Transport for LeaveThenOrder {
                     seq: 1000 + self.injected,
                     unit: None,
                     order: Order::Attack {
-                        target: Target::Pos(Vec2::from_ints(7500, 7500)),
+                        target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(7500, 7500)),
                     },
                     seen: Some(*tick),
                     queue: dotaoss_proto::QueueMode::Now,
@@ -111,7 +111,7 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
                 play(&mut transport, seated, &mut (), |session| {
                     let enemy = fountain_pos(session.map(), session.enemy());
                     Some(IssuedOrder::hero(Order::Attack {
-                        target: Target::Pos(enemy),
+                        target: dotaoss_proto::AttackTarget::Pos(enemy),
                     }))
                 }),
                 Ok(_) | Err(PlayError::Closed | PlayError::Io(_))
@@ -165,7 +165,7 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
         .stats
         .leaves
         .iter()
-        .find(|left| left.slot == SlotId(0))
+        .find(|left| left.slot == SlotId::of::<0>())
         .map(|left| left.tick)
         .expect("the host's departure is reported");
     assert_eq!(
@@ -177,13 +177,20 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
     let mut raw: Vec<u32> = Vec::new();
     for record in crate::common::replay_records(&replay) {
         if let ReplayRecord::Orders { tick, orders } = record {
-            for order in orders.iter().filter(|order| order.slot == SlotId(0)) {
+            for order in orders
+                .iter()
+                .filter(|order| order.slot == SlotId::of::<0>())
+            {
                 if tick <= left {
                     before += 1;
                 } else {
                     after.push(tick.index());
-                    if let Order::Attack {
-                        target: Target::Pos(at),
+                    if let dotaoss_proto::RecordedOrder::Unit {
+                        order:
+                            Order::Attack {
+                                target: dotaoss_proto::AttackTarget::Pos(at),
+                            },
+                        ..
                     } = &order.order
                         && *at == Vec2::from_ints(7500, 7500)
                     {

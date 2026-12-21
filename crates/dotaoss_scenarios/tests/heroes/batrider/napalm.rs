@@ -264,10 +264,10 @@ fn sticky_napalm_max_10_stacks_cap_vs_shard_unlimited() {
 
 #[test]
 fn sticky_napalm_l15l_slow_talent_and_l20r_attack_stacks() {
-    // 1. L15L TalentSlot(2) (`special_bonus_unique_batrider_7`, +2% MS slow/stack):
+    // 1. L15L TalentSlot::of::<2>() (`special_bonus_unique_batrider_7`, +2% MS slow/stack):
     //    R4 goes from 8% to 10% per stack -> 2 stacks = -20% on 315 MS Axe = 252.0!
     let (mut s, [bat, axe]) = bat_passive_vs_axe(15, &[(Ab::STICKY_NAPALM, 4)], 250);
-    s.hero(bat).talent(TalentSlot(2));
+    s.hero(bat).talent(TalentSlot::of::<2>());
     s.hero(axe).item(ItemId::HEART);
     s.hero(bat)
         .cast_on(Ab::STICKY_NAPALM, arena_east(250))
@@ -279,10 +279,12 @@ fn sticky_napalm_l15l_slow_talent_and_l20r_attack_stacks() {
     s.advance(100.ms());
     s.observe(axe).move_speed.assert_eq(fx(252));
 
-    // 2. L20R TalentSlot(5) (`special_bonus_unique_batrider_6`, +1 Napalm stack on attack):
+    // 2. L20R TalentSlot::of::<5>() (`special_bonus_unique_batrider_6`, +1 Napalm stack on attack):
     //    1st attack applies 1 stack (-8% slow -> 289.8 MS) and triggers 1 stack of Napalm (24 raw -> 18)!
     let (mut s2, [bat2, axe2]) = bat_vs_axe(20, &[(Ab::STICKY_NAPALM, 4)], 250);
-    s2.hero(bat2).talent(TalentSlot(5)).item("item_moon_shard");
+    s2.hero(bat2)
+        .talent(TalentSlot::of::<5>())
+        .item("item_moon_shard");
     s2.hero(axe2).item(ItemId::HEART);
     s2.hero(bat2).break_passives(5.s());
     s2.advance(100.ms());
@@ -305,7 +307,9 @@ fn sticky_napalm_l20r_second_attack_triggers_application_and_attack_napalm() {
     // so 2nd attack (with 1 existing stack) triggers 1 stack on application_damage (18) + 2 stacks on attack (35) = 53!
     // dotaoss: skips application_damage on L20R attack -> only triggers 2 stacks (35).
     let (mut s, [bat, axe]) = bat_vs_axe(20, &[(Ab::STICKY_NAPALM, 4)], 250);
-    s.hero(bat).talent(TalentSlot(5)).item("item_moon_shard");
+    s.hero(bat)
+        .talent(TalentSlot::of::<5>())
+        .item("item_moon_shard");
     s.hero(axe).item(ItemId::HEART);
     s.hero(bat).break_passives(5.s());
     s.advance(100.ms());

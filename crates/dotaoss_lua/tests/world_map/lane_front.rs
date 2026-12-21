@@ -7,7 +7,7 @@ fn lane_front_empty_creeps_and_tower_fronts_are_viewer_relative_on_both_sides() 
     for (index, session) in sessions.iter().enumerate() {
         let mut lua = support::seat_team(
             session.team(),
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             Keys {
@@ -16,7 +16,7 @@ fn lane_front_empty_creeps_and_tower_fronts_are_viewer_relative_on_both_sides() 
             },
         );
         lua.add_script(
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             ScriptKind::Takeover,
             "lane_front",
             br#"function Think()
@@ -37,16 +37,16 @@ fn lane_front_empty_creeps_and_tower_fronts_are_viewer_relative_on_both_sides() 
 #[test]
 fn observed_creeps_advance_the_front_without_waiting_for_waves() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, Order, Vec2};
+    use dotaoss_proto::{Cheat, Vec2};
     for index in 0..2 {
         let (mut local, mut sessions) =
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let command = crate::support::issue(
             &mut sessions[index],
-            IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
+            IssuedOrder::cheat(Cheat::CreateCreeps {
                 enemy: false,
                 at: Vec2::from_ints(9216, 9216),
-            })),
+            }),
         );
         let mut commands = [Vec::new(), Vec::new()];
         commands[index].push(command);
@@ -58,7 +58,7 @@ fn observed_creeps_advance_the_front_without_waiting_for_waves() {
         }
         let mut lua = support::seat_team(
             sessions[index].team(),
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             Keys {
@@ -66,7 +66,7 @@ fn observed_creeps_advance_the_front_without_waiting_for_waves() {
                 random: 3,
             },
         );
-        lua.add_script(SlotId(index as u8),ScriptKind::Takeover,"front_wave",b"function Think() local front=GetLaneFrontAmount(GetTeam(),LANE_MID,true); assert(front>0 and front<1) end").unwrap();
+        lua.add_script(SlotId::new(index as u8).expect("slot"),ScriptKind::Takeover,"front_wave",b"function Think() local front=GetLaneFrontAmount(GetTeam(),LANE_MID,true); assert(front>0 and front<1) end").unwrap();
         let turn = lua.think(&sessions[index]).unwrap();
         support::assert_ran_clean(&turn);
     }
@@ -77,7 +77,7 @@ fn full_map_pregame_fronts_start_at_each_sides_living_lane_towers() {
     let (_, sessions) =
         support::local_on_map(&[Team::Radiant, Team::Dire], dotaoss_proto::MapId(0));
     for (slot, session) in sessions.iter().enumerate() {
-        let slot = SlotId(slot as u8);
+        let slot = SlotId::new(slot as u8).expect("slot");
         let mut lua = support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         lua.add_script(
             slot,

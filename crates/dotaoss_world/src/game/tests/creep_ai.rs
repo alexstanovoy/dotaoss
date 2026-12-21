@@ -157,7 +157,7 @@ fn an_attack_order_a_hero_aims_at_itself_moves_nobody() {
     let hero = world.spawn_hero(
         Team::Dire,
         Vec2::from_ints(5040, 5000),
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
     );
     // Somebody else for the creep to fall back on, so that a hero put last

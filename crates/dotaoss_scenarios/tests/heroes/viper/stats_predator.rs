@@ -160,9 +160,9 @@ fn predator_innate_missing_hp_scaling_l20l_bkb_pierce_break_and_manta_illusion()
     //    AND pierces BKB (same 60..61 Physical damage)!
     s.hero(viper)
         .level(20)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>());
     s.hero(foe).set_pools(50, 100);
     s.advance(100.ms());
     let m_l20 = s.checkpoint();

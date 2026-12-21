@@ -97,7 +97,7 @@ fn overload_ranks_1_to_4_item_non_trigger_slow_dispel_break_l25r_bounce_and_mant
     // L25R (2 bounces, 50% attack + Overload splash): foe2 at 420u south (clear of trees, outside 300u splash).
     s.hero(foe2).at(arena_offset(350, -420)).hold();
     s.hero(storm)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true)
         .cast_on(Ab::STATIC_REMNANT, arena_east(-300))
         .until_effect(storm, Ef::OVERLOAD);
@@ -298,7 +298,7 @@ fn overload_l25r_second_bounce_returns_to_primary() {
             .level(25)
             .learn(Ab::STATIC_REMNANT, 1)
             .learn(Ab::OVERLOAD, 4)
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .held()
             .no_auto_attack(),
         Seat::dire(HeroId::PUDGE)

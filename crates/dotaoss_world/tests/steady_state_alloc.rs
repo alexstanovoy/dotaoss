@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{
-    AbilitySlot, Cheat, EffectId, EventKind, HeroId, ItemId, ItemSlot, Order, Pick, RulePreset,
-    SlotId, Target, Team, TickMode, Vec2,
+    AbilitySlot, AttackTarget, Cheat, EffectId, EventKind, HeroId, ItemId, ItemSlot, NavTarget,
+    Order, Pick, QueueMode, RulePreset, SlotId, Target, Team, TickMode, Vec2,
 };
 use dotaoss_world::chat::SeatChat;
 use dotaoss_world::{
@@ -72,7 +72,7 @@ fn five_vs_five_setup() -> MatchSetup {
         .into_iter()
         .enumerate()
         .map(|(i, hero)| Pick {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("5v5 seat fits"),
             team: if i < 5 { Team::Radiant } else { Team::Dire },
             hero,
         })
@@ -108,15 +108,15 @@ fn steady_state_step_allocates_nothing() {
             Vec2::from_ints(1000, 1000)
         };
         game.submit(
-            SlotId(seat),
+            SlotId::new(seat).expect("seat fits"),
             1,
             Some(game.tick()),
             MatchCommand::Unit {
                 unit: None,
                 order: Order::Move {
-                    target: Target::Pos(dest),
+                    target: NavTarget::Pos(dest),
                 },
-                queue: dotaoss_proto::QueueMode::Now,
+                queue: QueueMode::Now,
             },
         )
         .expect("move order accepted");
@@ -179,7 +179,7 @@ fn steady_state_step_allocates_nothing() {
     );
 
     // Paused steady state (60 host ticks): zero heap allocations while paused.
-    game.debug_pause(SlotId(0)).expect("debug pause");
+    game.debug_pause(SlotId::of::<0>()).expect("debug pause");
     assert!(matches!(game.phase(), Phase::Paused { .. }));
     let _ = game.step();
     ALLOC.allocs.store(0, Ordering::SeqCst);
@@ -194,7 +194,12 @@ fn steady_state_step_allocates_nothing() {
 
     // Draft (All Pick, Captains Mode, Ability Draft) and Strategy steady-state ticks: zero heap allocations.
     let seats: Vec<DraftSeat> = (0..10u8)
-        .map(|i| DraftSeat::player(SlotId(i), if i < 5 { Team::Radiant } else { Team::Dire }))
+        .map(|i| {
+            DraftSeat::player(
+                SlotId::new(i).expect("seat fits"),
+                if i < 5 { Team::Radiant } else { Team::Dire },
+            )
+        })
         .collect();
     let base_setup = |draft: DraftSetup| MatchSetup {
         map: DOTA_ID,
@@ -240,9 +245,10 @@ fn steady_state_step_allocates_nothing() {
         HeroId::ZEUS,
     ];
     for (idx, hero) in heroes.into_iter().enumerate() {
+        let slot = SlotId::new(idx as u8).expect("seat fits");
         ap_match
             .submit(
-                SlotId(idx as u8),
+                slot,
                 0,
                 None,
                 MatchCommand::Draft(DraftAction::PickHero(hero)),
@@ -250,7 +256,7 @@ fn steady_state_step_allocates_nothing() {
             .expect("pick");
         ap_match
             .submit(
-                SlotId(idx as u8),
+                slot,
                 0,
                 None,
                 MatchCommand::Draft(DraftAction::SetReady(true)),
@@ -317,30 +323,44 @@ fn steady_state_step_allocates_nothing() {
     });
     let mut combat = Match::new(&combat_setup, &secrets).expect("valid combat setup");
     let mut seq = 1u32;
-    let mut submit_order = |m: &mut Match, seat: u8, order: Order, must_accept: bool| {
+    let submit_order = |m: &mut Match, seat: u8, order: Order, must_accept: bool, seq: &mut u32| {
         let tick = m.tick();
         let res = m.submit(
-            SlotId(seat),
-            seq,
+            SlotId::new(seat).expect("seat fits"),
+            *seq,
             Some(tick),
             MatchCommand::Unit {
                 unit: None,
                 order,
-                queue: dotaoss_proto::QueueMode::Now,
+                queue: QueueMode::Now,
             },
         );
         if must_accept {
             res.expect("setup order accepted");
         }
-        seq += 1;
+        *seq += 1;
     };
-    submit_order(
+    let submit_cheat = |m: &mut Match, seat: u8, cheat: Cheat, must_accept: bool, seq: &mut u32| {
+        let tick = m.tick();
+        let res = m.submit(
+            SlotId::new(seat).expect("seat fits"),
+            *seq,
+            Some(tick),
+            MatchCommand::Cheat { unit: None, cheat },
+        );
+        if must_accept {
+            res.expect("setup cheat accepted");
+        }
+        *seq += 1;
+    };
+    submit_cheat(
         &mut combat,
         0,
-        Order::cheat(Cheat::AllVision { on: true }),
+        Cheat::AllVision { on: true },
         true,
+        &mut seq,
     );
-    submit_order(&mut combat, 0, Order::cheat(Cheat::StartGame), true);
+    submit_cheat(&mut combat, 0, Cheat::StartGame, true, &mut seq);
     const MID_X: i32 = 8400;
     const MID_Y: i32 = 8400;
     for seat in 0..10u8 {
@@ -350,21 +370,23 @@ fn steady_state_step_allocates_nothing() {
             MID_X + 180 - i32::from(seat - 5) * 25
         };
         let y = MID_Y + (i32::from(seat % 5) - 2) * 55;
-        submit_order(
+        submit_cheat(
             &mut combat,
             seat,
-            Order::cheat(Cheat::Teleport {
+            Cheat::Teleport {
                 at: Vec2::from_ints(x, y),
-            }),
+            },
             true,
+            &mut seq,
         );
-        submit_order(
+        submit_cheat(
             &mut combat,
             seat,
-            Order::cheat(Cheat::Levels { count: 14 }),
+            Cheat::Levels { count: 14 },
             true,
+            &mut seq,
         );
-        submit_order(&mut combat, seat, Order::cheat(Cheat::MaxAbilities), true);
+        submit_cheat(&mut combat, seat, Cheat::MaxAbilities, true, &mut seq);
         for item in [
             ItemId::MANTA,
             ItemId::BUTTERFLY,
@@ -372,7 +394,7 @@ fn steady_state_step_allocates_nothing() {
             ItemId::VANGUARD,
             ItemId::SKULL_BASHER,
         ] {
-            submit_order(&mut combat, seat, Order::cheat(Cheat::Item { item }), true);
+            submit_cheat(&mut combat, seat, Cheat::Item { item }, true, &mut seq);
         }
     }
     // Step once so teleports, levels, abilities, and items are applied before issuing combat orders.
@@ -387,9 +409,10 @@ fn steady_state_step_allocates_nothing() {
             &mut combat,
             seat,
             Order::Attack {
-                target: Target::Pos(dest),
+                target: AttackTarget::Pos(dest),
             },
             true,
+            &mut seq,
         );
     }
 
@@ -452,47 +475,52 @@ fn steady_state_step_allocates_nothing() {
                     &mut combat,
                     seat,
                     Order::Use {
-                        slot: ItemSlot(0),
+                        slot: ItemSlot::of::<0>(),
                         target: Target::None,
                     },
                     false,
+                    &mut seq,
                 );
             }
             submit_order(
                 &mut combat,
                 4,
                 Order::Cast {
-                    slot: AbilitySlot(0),
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::None,
                 },
                 false,
+                &mut seq,
             );
             submit_order(
                 &mut combat,
                 2,
                 Order::Cast {
-                    slot: AbilitySlot(0),
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::Pos(Vec2::from_ints(MID_X + 100, MID_Y)),
                 },
                 false,
+                &mut seq,
             );
             submit_order(
                 &mut combat,
                 3,
                 Order::Cast {
-                    slot: AbilitySlot(0),
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::Pos(Vec2::from_ints(MID_X + 100, MID_Y)),
                 },
                 false,
+                &mut seq,
             );
             submit_order(
                 &mut combat,
                 9,
                 Order::Cast {
-                    slot: AbilitySlot(0),
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::Pos(Vec2::from_ints(MID_X - 100, MID_Y)),
                 },
                 false,
+                &mut seq,
             );
         }
         let _ = step_and_project(&mut combat, &mut combat_held);
@@ -500,7 +528,7 @@ fn steady_state_step_allocates_nothing() {
 
     // Refresh cooldowns once before the measured window so spells and Manta churn fire inside it.
     for seat in 0..10u8 {
-        submit_order(&mut combat, seat, Order::cheat(Cheat::Refresh), false);
+        submit_cheat(&mut combat, seat, Cheat::Refresh, false, &mut seq);
     }
     let _ = step_and_project(&mut combat, &mut combat_held);
 
@@ -531,10 +559,11 @@ fn steady_state_step_allocates_nothing() {
                     &mut combat,
                     seat,
                     Order::Use {
-                        slot: ItemSlot(0),
+                        slot: ItemSlot::of::<0>(),
                         target: Target::None,
                     },
                     false,
+                    &mut seq,
                 );
             }
         }
@@ -543,37 +572,41 @@ fn steady_state_step_allocates_nothing() {
                 &mut combat,
                 4,
                 Order::Cast {
-                    slot: AbilitySlot(0),
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::None,
                 },
                 false,
+                &mut seq,
             );
             submit_order(
                 &mut combat,
                 2,
                 Order::Cast {
-                    slot: AbilitySlot(0),
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::Pos(Vec2::from_ints(MID_X + 100, MID_Y)),
                 },
                 false,
+                &mut seq,
             );
             submit_order(
                 &mut combat,
                 3,
                 Order::Cast {
-                    slot: AbilitySlot(0),
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::Pos(Vec2::from_ints(MID_X + 100, MID_Y)),
                 },
                 false,
+                &mut seq,
             );
             submit_order(
                 &mut combat,
                 9,
                 Order::Cast {
-                    slot: AbilitySlot(0),
+                    slot: AbilitySlot::of::<0>(),
                     target: Target::Pos(Vec2::from_ints(MID_X - 100, MID_Y)),
                 },
                 false,
+                &mut seq,
             );
         }
         let (illusions, casts, crits, misses, projectiles, swaps, sa, ra, sidea) =

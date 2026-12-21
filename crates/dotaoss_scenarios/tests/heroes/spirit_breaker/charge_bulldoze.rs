@@ -186,10 +186,10 @@ fn charge_of_darkness_ranks_ramp_timeline_path_bash_retarget_banish_talents_and_
     // L15L (+50 Charge speed -> 295+475=770) & L25L (-4s CD -> 9s).
     s.hero(sb)
         .level(25)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .refresh()
         .at(arena_east(0));
     s.hero(foe).refresh().at(arena_east(1550));
@@ -457,9 +457,9 @@ fn bulldoze_ranks_ms_status_resist_basic_dispel_l15r_cd_and_l20l_universal_barri
     // L15R (-3s CD -> 13s) + L20L (375 universal barrier absorbs Pure Bane Brain Sap 300).
     s.hero(sb)
         .level(20)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>())
         .refresh();
     s.advance(100.ms());
     s.hero(sb).cast(Ab::BULLDOZE).until_effect(sb, Ef::BULLDOZE);

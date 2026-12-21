@@ -220,9 +220,9 @@ impl fmt::Display for DraftSetupError {
             Self::TooManySeats { count } => {
                 write!(f, "draft supports at most {MAX_SEATS} seats, got {count}")
             }
-            Self::DuplicateSeat(slot) => write!(f, "duplicate draft seat slot {}", slot.0),
+            Self::DuplicateSeat(slot) => write!(f, "duplicate draft seat slot {}", slot.index()),
             Self::InvalidTeam { slot, team } => {
-                write!(f, "draft seat {} has invalid team {team:?}", slot.0)
+                write!(f, "draft seat {} has invalid team {team:?}", slot.index())
             }
             Self::UnknownHero(hero) => write!(f, "unknown hero {} in draft pool", hero.0),
             Self::PoolTooSmall {
@@ -362,7 +362,7 @@ fn validate_and_sort_seats(seats: &[DraftSeat]) -> Result<Vec<DraftSeat>, DraftS
         }
     }
     let mut sorted = seats.to_vec();
-    sorted.sort_by_key(|seat| seat.slot.0);
+    sorted.sort_by_key(|seat| seat.slot.index());
     Ok(sorted)
 }
 
@@ -1041,7 +1041,7 @@ impl ActiveDraft {
         let mut h = Fnv::new();
         h.u32(self.strategy_ticks);
         for seat in &self.seats {
-            h.u32(u32::from(seat.slot.0));
+            h.u32(u32::from(seat.slot.index()));
             h.u32(u32::from(seat.team == Team::Dire));
         }
         match &self.stage {
@@ -1130,8 +1130,16 @@ impl ActiveDraft {
                 CaptainsModePhase::HeroAssign => h.u32(4),
             }
             h.u32(u32::from(state.first_pick == Team::Dire));
-            h.u32(state.radiant_captain.map_or(u32::MAX, |s| u32::from(s.0)));
-            h.u32(state.dire_captain.map_or(u32::MAX, |s| u32::from(s.0)));
+            h.u32(
+                state
+                    .radiant_captain
+                    .map_or(u32::MAX, |s| u32::from(s.index())),
+            );
+            h.u32(
+                state
+                    .dire_captain
+                    .map_or(u32::MAX, |s| u32::from(s.index())),
+            );
             if include_countdowns {
                 h.u32(state.phase_left.millis());
                 h.u32(state.radiant_reserve.millis());
@@ -1151,7 +1159,7 @@ impl ActiveDraft {
             }
         }
         for (slot, team, hero) in cm.draft.assignments() {
-            h.u32(u32::from(slot.0));
+            h.u32(u32::from(slot.index()));
             h.u32(u32::from(team == Team::Dire));
             h.u32(hero.map_or(u32::MAX, |id| u32::from(id.0)));
         }
@@ -1202,18 +1210,18 @@ impl DraftComplete {
     fn hash_into(&self, h: &mut Fnv) {
         h.u32(self.picks.len() as u32);
         for pick in &self.picks {
-            h.u32(u32::from(pick.slot.0));
+            h.u32(u32::from(pick.slot.index()));
             h.u32(u32::from(pick.hero.0));
         }
         h.u32(self.gold_lost.len() as u32);
         for &(slot, lost) in &self.gold_lost {
-            h.u32(u32::from(slot.0));
+            h.u32(u32::from(slot.index()));
             h.u32(lost as u32);
         }
         if let Some(kits) = &self.kits {
             h.u32(kits.len() as u32);
             for kit in kits {
-                h.u32(u32::from(kit.slot.0));
+                h.u32(u32::from(kit.slot.index()));
                 h.u32(kit.abilities.len() as u32);
                 for ab in &kit.abilities {
                     h.u32(u32::from(ab.0));
@@ -1379,8 +1387,8 @@ impl AllPickState {
                 gold_lost.push((seat.seat.slot, lost));
             }
         }
-        picks.sort_by_key(|pick| pick.slot.0);
-        gold_lost.sort_by_key(|(slot, _)| slot.0);
+        picks.sort_by_key(|pick| pick.slot.index());
+        gold_lost.sort_by_key(|(slot, _)| slot.index());
         DraftComplete {
             picks,
             kits: None,
@@ -1428,7 +1436,7 @@ impl CmState {
                 hero: hero.expect("completed CM seat has a hero"),
             })
             .collect();
-        picks.sort_by_key(|pick| pick.slot.0);
+        picks.sort_by_key(|pick| pick.slot.index());
         DraftComplete {
             picks,
             kits: None,
@@ -1444,14 +1452,19 @@ mod tests {
 
     fn duel_seats() -> Vec<DraftSeat> {
         vec![
-            DraftSeat::player(SlotId(0), Team::Radiant),
-            DraftSeat::player(SlotId(1), Team::Dire),
+            DraftSeat::player(SlotId::of::<0>(), Team::Radiant),
+            DraftSeat::player(SlotId::of::<1>(), Team::Dire),
         ]
     }
 
     fn five_vs_five_seats() -> Vec<DraftSeat> {
         (0..10u8)
-            .map(|i| DraftSeat::player(SlotId(i), if i < 5 { Team::Radiant } else { Team::Dire }))
+            .map(|i| {
+                DraftSeat::player(
+                    SlotId::new(i).expect("slot fits"),
+                    if i < 5 { Team::Radiant } else { Team::Dire },
+                )
+            })
             .collect()
     }
 
@@ -1482,7 +1495,7 @@ mod tests {
         let mut draft = ActiveDraft::new_all_pick(&timings, &secrets, false).expect("valid ap");
 
         draft
-            .submit(SlotId(0), DraftAction::PickHero(HeroId::LINA))
+            .submit(SlotId::of::<0>(), DraftAction::PickHero(HeroId::LINA))
             .expect("seat 0 picks on time");
         // Advance through selection window (60 ticks).
         for _ in 0..60 {
@@ -1490,7 +1503,7 @@ mod tests {
         }
         // Seat 0's pick is now locked; seat 1 is in Late penalty.
         assert_eq!(
-            draft.submit(SlotId(0), DraftAction::PickHero(HeroId::SVEN)),
+            draft.submit(SlotId::of::<0>(), DraftAction::PickHero(HeroId::SVEN)),
             Err(DraftSubmitError::PickLocked)
         );
         assert!(matches!(
@@ -1510,7 +1523,7 @@ mod tests {
         assert_eq!(done.picks.len(), 2);
         assert_eq!(done.picks[0].hero, HeroId::LINA);
         assert_ne!(done.picks[1].hero, HeroId::LINA);
-        assert_eq!(done.gold_lost, vec![(SlotId(1), 6)]);
+        assert_eq!(done.gold_lost, vec![(SlotId::of::<1>(), 6)]);
     }
 
     #[test]

@@ -9,7 +9,8 @@
 use std::collections::VecDeque;
 
 use dotaoss_proto::{
-    EntityId, Order, OrderSettlement, PlayerId, QueueMode, ScanView, Tick, UnitView,
+    EntityId, Order, OrderSettlement, PlayerId, QueueMode, RecordedOrder, ScanView, SeatOrder,
+    Tick, UnitView,
 };
 
 use super::{UnknownReason, Verdict};
@@ -23,9 +24,30 @@ pub const MAX_PENDING_ORDERS: usize =
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingOrder {
     pub seq: u32,
-    pub unit: Option<EntityId>,
-    pub order: Order,
-    pub queue: QueueMode,
+    pub order: RecordedOrder,
+}
+
+impl PendingOrder {
+    pub const fn unit(seq: u32, unit: Option<EntityId>, order: Order, queue: QueueMode) -> Self {
+        Self {
+            seq,
+            order: RecordedOrder::Unit { unit, order, queue },
+        }
+    }
+
+    pub const fn seat(seq: u32, order: SeatOrder) -> Self {
+        Self {
+            seq,
+            order: RecordedOrder::Seat(order),
+        }
+    }
+
+    pub fn cheat(seq: u32, unit: Option<EntityId>, cheat: dotaoss_proto::Cheat) -> Self {
+        Self {
+            seq,
+            order: RecordedOrder::cheat(unit, cheat),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,7 +226,10 @@ impl PendingOrders {
     }
 
     pub(super) fn pending_glyph(&self) -> Verdict {
-        if self.iter().any(|entry| entry.order == Order::Glyph) {
+        if self
+            .iter()
+            .any(|entry| matches!(entry.order, RecordedOrder::Seat(SeatOrder::Glyph)))
+        {
             Verdict::Unknown(UnknownReason::QueueState)
         } else {
             Verdict::Legal
@@ -212,10 +237,16 @@ impl PendingOrders {
     }
 
     pub(super) fn pending_buyback(&self) -> Verdict {
-        if self
-            .iter()
-            .any(|entry| matches!(entry.order, Order::Buyback | Order::Buy { .. }))
-        {
+        if self.iter().any(|entry| {
+            matches!(
+                entry.order,
+                RecordedOrder::Seat(SeatOrder::Buyback)
+                    | RecordedOrder::Unit {
+                        order: Order::Buy { .. },
+                        ..
+                    }
+            )
+        }) {
             Verdict::Unknown(UnknownReason::QueueState)
         } else {
             Verdict::Legal
@@ -231,7 +262,7 @@ impl PendingOrders {
         };
         let pending_scans = self
             .iter()
-            .filter(|entry| matches!(entry.order, Order::Scan { .. }))
+            .filter(|entry| matches!(entry.order, RecordedOrder::Seat(SeatOrder::Scan { .. })))
             .count();
         if pending_scans > 0
             && (pending_scans >= usize::from(side.charges)
@@ -245,10 +276,15 @@ impl PendingOrders {
     }
 
     pub(super) fn pending_craft_neutral(&self) -> Verdict {
-        if self
-            .iter()
-            .any(|entry| matches!(entry.order, Order::CraftNeutral { .. }))
-        {
+        if self.iter().any(|entry| {
+            matches!(
+                entry.order,
+                RecordedOrder::Unit {
+                    order: Order::CraftNeutral { .. },
+                    ..
+                }
+            )
+        }) {
             Verdict::Unknown(UnknownReason::QueueState)
         } else {
             Verdict::Legal
@@ -269,9 +305,16 @@ impl PendingOrders {
             let pending_queued = self
                 .iter()
                 .filter(|entry| {
-                    entry.queue != QueueMode::Now
-                        && crate::order_queues(&entry.order)
-                        && self.same_body(entry.unit, body.id, hero)
+                    matches!(
+                        &entry.order,
+                        RecordedOrder::Unit {
+                            unit,
+                            order: pending_order,
+                            queue: pending_queue,
+                        } if *pending_queue != QueueMode::Now
+                            && crate::order_queues(pending_order)
+                            && self.same_body(*unit, body.id, hero)
+                    )
                 })
                 .count();
             if body.queue.len().saturating_add(pending_queued) >= crate::rules::MAX_QUEUED_ORDERS {
@@ -279,7 +322,7 @@ impl PendingOrders {
             }
         }
         let conflict = self.iter().any(|entry| {
-            let same = self.same_body(entry.unit, body.id, hero);
+            let same = self.same_body(entry.order.selector(), body.id, hero);
             if body_order_conflicts(order, &entry.order, same) {
                 return true;
             }
@@ -289,13 +332,18 @@ impl PendingOrders {
                     | Order::Attack { .. }
                     | Order::MoveDirection { .. }
                     | Order::Patrol { .. }
-            ) && matches!(entry.order, Order::Cast { .. } | Order::Use { .. })
-                && super::readiness::cast_def(
+            ) && matches!(
+                &entry.order,
+                RecordedOrder::Unit {
+                    order: pending_order @ (Order::Cast { .. } | Order::Use { .. }),
+                    ..
+                } if super::readiness::cast_def(
                     body,
                     body.neutral.map(|item| item.artifact),
-                    &entry.order,
+                    pending_order,
                 )
                 .is_some_and(|def| !def.immediate)
+            )
         });
         if conflict {
             Verdict::Unknown(UnknownReason::QueueState)
@@ -324,45 +372,74 @@ const fn is_economy_order(order: &Order) -> bool {
             | Order::SwitchWard { .. }
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
-            | Order::EjectFromStash { .. }
             | Order::Put { .. }
             | Order::Take { .. }
             | Order::ConsumeEdda { .. }
     )
 }
 
-const fn body_order_conflicts(new: &Order, pending: &Order, same_body: bool) -> bool {
+const fn is_economy_recorded(order: &RecordedOrder) -> bool {
+    match order {
+        RecordedOrder::Unit { order, .. } => is_economy_order(order),
+        RecordedOrder::Seat(SeatOrder::EjectFromStash { .. }) => true,
+        RecordedOrder::Seat(_) | RecordedOrder::Cheat { .. } => false,
+    }
+}
+
+const fn body_order_conflicts(new: &Order, pending: &RecordedOrder, same_body: bool) -> bool {
     match new {
-        Order::CraftNeutral { .. } => matches!(pending, Order::CraftNeutral { .. }),
-        _ if is_learning_order(new) => {
-            is_learning_order(pending)
-                || matches!(pending, Order::ConsumeEdda { .. } | Order::Buy { .. })
-        }
+        Order::CraftNeutral { .. } => matches!(
+            pending,
+            RecordedOrder::Unit {
+                order: Order::CraftNeutral { .. },
+                ..
+            }
+        ),
+        _ if is_learning_order(new) => matches!(
+            pending,
+            RecordedOrder::Unit { order, .. }
+                if is_learning_order(order)
+                    || matches!(order, Order::ConsumeEdda { .. } | Order::Buy { .. })
+        ),
         Order::Buy { .. } => {
-            is_economy_order(pending)
-                || is_learning_order(pending)
-                || matches!(pending, Order::Buyback | Order::Use { .. })
-        }
-        _ if is_economy_order(new) => {
-            is_economy_order(pending)
+            is_economy_recorded(pending)
                 || matches!(
                     pending,
-                    Order::Buyback | Order::Use { .. } | Order::ChooseUpgrade { .. }
+                    RecordedOrder::Seat(SeatOrder::Buyback)
+                        | RecordedOrder::Unit {
+                            order: Order::Use { .. },
+                            ..
+                        }
+                )
+                || matches!(pending, RecordedOrder::Unit { order, .. } if is_learning_order(order))
+        }
+        _ if is_economy_order(new) => {
+            is_economy_recorded(pending)
+                || matches!(
+                    pending,
+                    RecordedOrder::Seat(SeatOrder::Buyback)
+                        | RecordedOrder::Unit {
+                            order: Order::Use { .. } | Order::ChooseUpgrade { .. },
+                            ..
+                        }
                 )
         }
         Order::Cast { .. } | Order::Use { .. } => {
             same_body
                 && matches!(
                     pending,
-                    Order::Cast { .. }
-                        | Order::Use { .. }
-                        | Order::Buy { .. }
-                        | Order::Swap { .. }
-                        | Order::Sell { .. }
-                        | Order::Put { .. }
-                        | Order::Take { .. }
-                        | Order::Disassemble { .. }
-                        | Order::ConsumeEdda { .. }
+                    RecordedOrder::Unit {
+                        order: Order::Cast { .. }
+                            | Order::Use { .. }
+                            | Order::Buy { .. }
+                            | Order::Swap { .. }
+                            | Order::Sell { .. }
+                            | Order::Put { .. }
+                            | Order::Take { .. }
+                            | Order::Disassemble { .. }
+                            | Order::ConsumeEdda { .. },
+                        ..
+                    }
                 )
         }
         _ => false,

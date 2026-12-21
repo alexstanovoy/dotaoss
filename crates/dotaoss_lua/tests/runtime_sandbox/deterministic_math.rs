@@ -15,7 +15,7 @@ fn script_exponent(limits: Limits) -> String {
     let (_, sessions) = support::local(&[dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire]);
     let mut lua = support::sf_slots_team(dotaoss_proto::Team::Radiant, &[0], limits);
     lua.add_script(
-        dotaoss_proto::SlotId(0),
+        dotaoss_proto::SlotId::of::<0>(),
         ScriptKind::Takeover,
         "exponent",
         EXPONENT_SCRIPT,
@@ -52,7 +52,7 @@ fn native_configuration_with_platform_math_is_refused_at_setup() {
     let mut config = NativeConfig::new(
         dotaoss_proto::Team::Radiant,
         vec![dotaoss_lua::BotSeat {
-            slot: dotaoss_proto::SlotId(0),
+            slot: dotaoss_proto::SlotId::of::<0>(),
             hero: dotaoss_proto::HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,

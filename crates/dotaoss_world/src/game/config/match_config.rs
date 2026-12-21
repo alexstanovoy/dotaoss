@@ -354,7 +354,7 @@ pub fn check_match_rules(
     Ok(())
 }
 
-/// One accepted order of a seat, as the world takes it.
+/// One accepted order of a seat, in internal ability-book coordinates, as the world takes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
     /// Which seat gave it.
@@ -362,8 +362,8 @@ pub struct Command {
     /// Which unit it is for, in the simulation's handles. Absent means the
     /// seat's own hero.
     pub unit: Option<dotaoss_proto::EntityId>,
-    /// The order itself, in the simulation's handles.
-    pub order: dotaoss_proto::Order,
+    /// The order itself, in the simulation's handles and internal ability-book indices.
+    pub order: crate::game::WorldOrder,
     /// How it interacts with the unit's current action and pending queue.
     pub queue: dotaoss_proto::QueueMode,
     /// The number its seat gave it, to answer a refusal with.
@@ -371,14 +371,79 @@ pub struct Command {
 }
 
 impl Command {
-    /// The order as the wire tells it.
-    pub fn told(&self) -> dotaoss_proto::SlotOrder {
-        dotaoss_proto::SlotOrder {
-            slot: self.slot,
-            unit: self.unit,
-            order: self.order.clone(),
-            queue: self.queue,
+    /// Constructs a unit-order command from a wire HUD [`dotaoss_proto::Order`].
+    pub fn unit(
+        slot: dotaoss_proto::SlotId,
+        unit: Option<dotaoss_proto::EntityId>,
+        order: dotaoss_proto::Order,
+        queue: dotaoss_proto::QueueMode,
+        seq: u32,
+    ) -> Self {
+        Self {
+            slot,
+            unit,
+            order: crate::game::WorldOrder::from_hud(order),
+            queue,
+            seq,
         }
+    }
+
+    /// Constructs a seat-level command.
+    pub const fn seat(
+        slot: dotaoss_proto::SlotId,
+        order: dotaoss_proto::SeatOrder,
+        seq: u32,
+    ) -> Self {
+        Self {
+            slot,
+            unit: None,
+            order: crate::game::WorldOrder::Seat(order),
+            queue: dotaoss_proto::QueueMode::Now,
+            seq,
+        }
+    }
+
+    /// Constructs a cheat command.
+    pub fn cheat(
+        slot: dotaoss_proto::SlotId,
+        unit: Option<dotaoss_proto::EntityId>,
+        cheat: dotaoss_proto::Cheat,
+        seq: u32,
+    ) -> Self {
+        Self {
+            slot,
+            unit,
+            order: crate::game::WorldOrder::Cheat(Box::new(cheat)),
+            queue: dotaoss_proto::QueueMode::Now,
+            seq,
+        }
+    }
+
+    /// Builds a [`Command`] from a wire [`dotaoss_proto::RecordedOrder`].
+    pub fn from_recorded(
+        slot: dotaoss_proto::SlotId,
+        order: dotaoss_proto::RecordedOrder,
+        seq: u32,
+    ) -> Self {
+        let (unit, order, queue) = crate::game::WorldOrder::from_recorded(order);
+        Self {
+            slot,
+            unit,
+            order,
+            queue,
+            seq,
+        }
+    }
+
+    /// Converts this command to a wire [`dotaoss_proto::SlotOrder`] when its ability slots fit HUD bounds.
+    pub fn try_told(&self) -> Option<dotaoss_proto::SlotOrder> {
+        Some(dotaoss_proto::SlotOrder {
+            slot: self.slot,
+            order: self
+                .order
+                .clone()
+                .try_into_recorded(self.unit, self.queue)?,
+        })
     }
 
     /// Whether it waits behind the current action rather than interrupting it: given with
@@ -386,8 +451,7 @@ impl Command {
     /// [`QueueMode::ReplaceQueued`](dotaoss_proto::QueueMode::ReplaceQueued), and of the orders
     /// that queue.
     pub const fn queued(&self) -> bool {
-        !matches!(self.queue, dotaoss_proto::QueueMode::Now)
-            && dotaoss_core::order_queues(&self.order)
+        !matches!(self.queue, dotaoss_proto::QueueMode::Now) && self.order.queues()
     }
 }
 

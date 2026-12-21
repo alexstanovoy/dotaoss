@@ -125,10 +125,10 @@ fn solo_mid_lobby_refuses_a_duplicate_and_a_change_after_ready() {
         false,
     )
     .unwrap();
-    assert!(lobby.pick_and_ready(SlotId(0), HeroId::AXE));
-    assert!(!lobby.pick_and_ready(SlotId(0), HeroId::LINA));
-    assert!(!lobby.pick_and_ready(SlotId(1), HeroId::AXE));
-    assert!(lobby.pick_and_ready(SlotId(1), HeroId::LINA));
+    assert!(lobby.pick_and_ready(SlotId::of::<0>(), HeroId::AXE));
+    assert!(!lobby.pick_and_ready(SlotId::of::<0>(), HeroId::LINA));
+    assert!(!lobby.pick_and_ready(SlotId::of::<1>(), HeroId::AXE));
+    assert!(lobby.pick_and_ready(SlotId::of::<1>(), HeroId::LINA));
     let (_, info) = dotaoss_gym::Seated::<dotaoss_gym::Player>::from_lobby(lobby, 1, 2).unwrap();
     assert_eq!(
         info.picks
@@ -236,7 +236,7 @@ fn init_fuel_option_enforces_max_initialization_fuel() {
     let arena_err = dotaoss_lua::LuaTeam::new_with_isolated_initialization(
         Team::Radiant,
         &[dotaoss_lua::BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         SCRIPT_LIMITS,

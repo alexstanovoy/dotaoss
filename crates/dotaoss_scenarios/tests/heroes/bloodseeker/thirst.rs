@@ -80,11 +80,11 @@ fn thirst_50_pct_hp_continuous_linear_scaling() {
 
 #[test]
 fn thirst_l25l_talent_uncapped_speed_vision_threshold_and_bkb() {
-    // 1. L25L TalentSlot(6) (+15% -> +51% at R4) + Travel Boots 2 (+110 MS -> 400 base):
+    // 1. L25L TalentSlot::of::<6>() (+15% -> +51% at R4) + Travel Boots 2 (+110 MS -> 400 base):
     //    400 * 1.51 = 604 MS (> normal 550 MS cap -> uncapped speed!).
     let (mut s, [bs, axe]) = bs_passive_vs_axe(25, &[(Ab::THIRST, 4)], 1000);
     s.hero(bs)
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .item(ItemId::TRAVEL_BOOTS_2);
     s.advance(100.ms());
     s.observe(bs).move_speed.assert_eq(fx(400));

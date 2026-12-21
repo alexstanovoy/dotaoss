@@ -87,8 +87,8 @@ fn furion_base_stats_level_1_to_30_growth_and_l15l_hp_talent() {
         }
     }
 
-    // L15L TalentSlot(2) (`special_bonus_hp_300`): +300 max HP (L30 STR 94 -> 2080 + 300 = 2380).
-    s.hero(np).talent(TalentSlot(2));
+    // L15L TalentSlot::of::<2>() (`special_bonus_hp_300`): +300 max HP (L30 STR 94 -> 2080 + 300 = 2380).
+    s.hero(np).talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.observe(np).max_hp.assert_eq(2080 + 300);
 }

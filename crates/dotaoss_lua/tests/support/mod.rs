@@ -91,7 +91,7 @@ fn opening_match(
             .iter()
             .enumerate()
             .map(|(slot, &(team, hero))| Pick {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("slot"),
                 team,
                 hero,
             })
@@ -245,7 +245,7 @@ pub fn sessions(opening: Vec<Vec<ServerMsg>>, heroes: &[HeroId]) -> Vec<BotSessi
             };
             let mut session = BotSession::seat(
                 MatchStatic::new(info).expect("statics"),
-                SlotId(slot as u8),
+                SlotId::new(slot as u8).expect("slot"),
                 Some(heroes[slot]),
                 SessionOptions {
                     ack: AckPolicy::Never,
@@ -298,7 +298,7 @@ pub fn durable_creep_encounter(
     hero: HeroId,
 ) -> (LocalMatch, Vec<BotSession>, dotaoss_proto::EntityId) {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Fixed, ModifierSpec, Order, Target};
+    use dotaoss_proto::{Fixed, ModifierSpec, Order};
     use dotaoss_world::{
         ModifierDuration, SpawnCategory, SpawnModifier, SpawnSelector, SpawnTarget,
     };
@@ -336,7 +336,7 @@ pub fn durable_creep_encounter(
         let order = issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Move {
-                target: Target::Pos(position),
+                target: dotaoss_proto::NavTarget::Pos(position),
             }),
         );
         let streams = local.step(&[&[order], &[]]).expect("step");
@@ -369,12 +369,12 @@ pub fn durable_creep_encounter(
 )]
 pub fn courier_delivery_setup() -> (LocalMatch, Vec<BotSession>) {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{ItemId, Order, Target, Vec2};
+    use dotaoss_proto::{ItemId, Order, Vec2};
     let (mut local, mut sessions) = local(&[Team::Radiant, Team::Dire]);
     let walk = issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(9216, 9216)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9216, 9216)),
         }),
     );
     for tick in 0..250 {
@@ -530,7 +530,7 @@ pub fn stationary_creep_encounter(
     hero: HeroId,
 ) -> (LocalMatch, Vec<BotSession>, dotaoss_proto::EntityId) {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, ControlKind, Fixed, ModifierSpec, Order, Target, Vec2};
+    use dotaoss_proto::{Cheat, ControlKind, Fixed, ModifierSpec, Target, Vec2};
     let (mut local, mut sessions) =
         local_for_heroes_with_cheats(&[(Team::Radiant, hero), (Team::Dire, HeroId::SHADOW_FIEND)]);
     let at = OPEN_MID;
@@ -542,7 +542,7 @@ pub fn stationary_creep_encounter(
         },
     ]
     .into_iter()
-    .map(|cheat| issue(&mut sessions[0], IssuedOrder::hero(Order::cheat(cheat))))
+    .map(|cheat| issue(&mut sessions[0], IssuedOrder::cheat(cheat)))
     .collect();
     let streams = local.step(&[&orders, &[]]).expect("spawn creeps step");
     for (session, stream) in sessions.iter_mut().zip(streams) {
@@ -574,10 +574,7 @@ pub fn stationary_creep_encounter(
                 ticks: dotaoss_proto::ModifierTicks::of::<3000>(),
             },
         ] {
-            orders.push(issue(
-                &mut sessions[0],
-                IssuedOrder::hero(Order::cheat(cheat)),
-            ));
+            orders.push(issue(&mut sessions[0], IssuedOrder::cheat(cheat)));
         }
     }
     let streams = local.step(&[&orders, &[]]).expect("buff creeps step");
@@ -634,7 +631,7 @@ pub fn default_team(side: Team, slot: SlotId, hero: HeroId) -> dotaoss_lua::LuaT
     reason = "shared default Radiant Shadow Fiend LuaTeam builder"
 )]
 pub fn sf_team() -> dotaoss_lua::LuaTeam {
-    default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND)
+    default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND)
 }
 
 #[allow(dead_code, reason = "shared multi-slot Shadow Fiend LuaTeam builder")]
@@ -646,7 +643,7 @@ pub fn sf_slots_team(
     let seats: Vec<_> = slots
         .iter()
         .map(|&slot| dotaoss_lua::BotSeat {
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
@@ -724,7 +721,7 @@ pub fn apply_cheats(
 ) {
     let orders: Vec<_> = cheats
         .iter()
-        .map(|&cheat| dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::cheat(cheat)))
+        .map(|&cheat| dotaoss_client::IssuedOrder::cheat(cheat))
         .collect();
     step_issued(local, sessions, seat, &orders);
 }
@@ -762,14 +759,11 @@ pub fn teleport_courier(
 ) {
     let courier = sessions[seat].own_courier().expect("seat courier").id;
     let orders = [
-        dotaoss_client::IssuedOrder::courier(
-            courier,
-            dotaoss_proto::Order::cheat(dotaoss_proto::Cheat::Teleport { at }),
-        ),
+        dotaoss_client::IssuedOrder::cheat_on(Some(courier), dotaoss_proto::Cheat::Teleport { at }),
         dotaoss_client::IssuedOrder::courier(
             courier,
             dotaoss_proto::Order::Move {
-                target: dotaoss_proto::Target::None,
+                target: dotaoss_proto::NavTarget::None,
             },
         ),
     ];
@@ -779,11 +773,9 @@ pub fn teleport_courier(
 #[allow(dead_code, reason = "shared hero teleport + stop staging helper")]
 pub fn teleport(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, at: Vec2) {
     let orders = [
-        dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::cheat(
-            dotaoss_proto::Cheat::Teleport { at },
-        )),
+        dotaoss_client::IssuedOrder::cheat(dotaoss_proto::Cheat::Teleport { at }),
         dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
-            target: dotaoss_proto::Target::None,
+            target: dotaoss_proto::NavTarget::None,
         }),
     ];
     step_issued(local, sessions, seat, &orders);
@@ -899,9 +891,12 @@ pub fn assert_move_order(turn: &dotaoss_lua::TeamTurn, bot: usize, x: i32, y: i3
         "the script reached its final action"
     );
     assert_eq!(
-        turn.bots[bot].orders[0].order,
+        turn.bots[bot].orders[0]
+            .unit_order()
+            .cloned()
+            .expect("unit order"),
         dotaoss_proto::Order::Move {
-            target: dotaoss_proto::Target::Pos(Vec2::from_ints(x, y)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(x, y)),
         }
     );
 }

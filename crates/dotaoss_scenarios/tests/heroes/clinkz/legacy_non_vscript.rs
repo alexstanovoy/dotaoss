@@ -12,7 +12,7 @@ fn clinkz_abilities_work_on_non_clinkz_body_in_ability_draft() {
         .arena_defaults()
         .ability_draft(vec![
             DraftedKit::new(
-                SlotId(0),
+                SlotId::of::<0>(),
                 vec![
                     Ab::STRAFE,
                     Ab::SEARING_ARROWS,
@@ -21,7 +21,7 @@ fn clinkz_abilities_work_on_non_clinkz_body_in_ability_draft() {
                 ],
             ),
             DraftedKit::new(
-                SlotId(1),
+                SlotId::of::<1>(),
                 vec![Ab::MEAT_HOOK, Ab::ROT, Ab::MEAT_SHIELD, Ab::DISMEMBER],
             ),
         ])

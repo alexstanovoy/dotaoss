@@ -26,7 +26,11 @@ fn install_callback(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usi
     }
     let state = context.state.borrow();
     if let (Some(callbacks), Some(slot)) = (state.chat_callbacks, state.current_slot) {
-        vm.raw_set(callbacks, Value::Number(f64::from(slot.0)), vm.arg(args, 0))?;
+        vm.raw_set(
+            callbacks,
+            Value::Number(f64::from(slot.index())),
+            vm.arg(args, 0),
+        )?;
     }
     Ok(0)
 }
@@ -47,18 +51,17 @@ pub(crate) fn enable(lua: &mut Lua, state: super::Shared) -> Result<Value, Bindi
             let Some(slot) = state.current_slot else {
                 return Ok(0);
             };
-            let callback = vm.raw_get(callbacks, Value::Number(f64::from(slot.0)))?;
+            let callback = vm.raw_get(callbacks, Value::Number(f64::from(slot.index())))?;
             if callback == Value::Nil {
                 return Ok(0);
             }
             let speaker = super::globals::bounded_integer(vm, args, 0, 0, 9)?;
             let team_only = vm.arg(args, 2) == Value::Boolean(true);
             vm.charge_fuel(40)?;
-            let Some(id) = super::players::chat_player(
-                &state,
-                dotaoss_proto::SlotId(speaker as u8),
-                team_only,
-            ) else {
+            let Some(speaker_slot) = dotaoss_proto::SlotId::new(speaker as u8) else {
+                return Ok(0);
+            };
+            let Some(id) = super::players::chat_player(&state, speaker_slot, team_only) else {
                 return Ok(0);
             };
             drop(state);

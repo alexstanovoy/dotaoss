@@ -5,7 +5,7 @@ mod support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, ModuleBank, ScriptKind};
 use dotaoss_proto::{
-    Audience, Body, Cheat, HeroId, Line, Order, Ping, PingAt, PingKind, SlotId, Speaker, Team, Vec2,
+    Audience, Body, Cheat, HeroId, Line, Ping, PingAt, PingKind, SlotId, Speaker, Team, Vec2,
 };
 
 #[test]
@@ -30,7 +30,7 @@ fn a_received_teammate_ping_is_returned_on_that_players_lua_handle() {
         .recent_team_lines()
         .last()
         .expect("teammate ping on wire");
-    assert_eq!(heard.from, Speaker::Seat(SlotId(1)));
+    assert_eq!(heard.from, Speaker::Seat(SlotId::of::<1>()));
     assert_eq!(heard.line, ping);
     // Dota stamps a ping with the time it was made. Here that is the tick the sender was watching when it spoke
     // (`Heard::tick`), the same for every hearer, on the 30 Hz clock `GameTime()` counts: an exact value, not a bound.
@@ -65,7 +65,7 @@ fn a_received_teammate_ping_is_returned_on_that_players_lua_handle() {
         "#
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "teammate_ping",
         source.as_bytes(),
@@ -83,9 +83,9 @@ fn dota_time_follows_the_match_clock_after_a_clock_advance() {
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::cheat(Cheat::SetGameTime {
+        &[IssuedOrder::cheat(Cheat::SetGameTime {
             seconds: dotaoss_proto::CheatGameTime::of::<720>(),
-        }))],
+        })],
     );
     let session = &sessions[0];
     let view = session.current().expect("shifted game view");
@@ -111,7 +111,7 @@ fn dota_time_follows_the_match_clock_after_a_clock_advance() {
     );
     let mut lua = support::sf_team();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "shifted_dota_clock",
         source.as_bytes(),

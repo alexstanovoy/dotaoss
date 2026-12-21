@@ -563,7 +563,7 @@ mod tests {
     fn crowd() -> (World, [Entity; 5]) {
         let mut world = World::new();
         let units = [
-            world.spawn_hero(Team::Radiant, AT, SlotId(0), HeroId::PUDGE),
+            world.spawn_hero(Team::Radiant, AT, SlotId::of::<0>(), HeroId::PUDGE),
             world.spawn_unit(&MELEE_CREEP, Team::Radiant, AT + Vec2::from_ints(30, 0)),
             world.spawn_unit(&MELEE_CREEP, Team::Dire, AT + Vec2::from_ints(0, 30)),
             world.spawn_unit(&MELEE_CREEP, Team::Neutral, AT + Vec2::from_ints(-30, 0)),

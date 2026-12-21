@@ -28,7 +28,7 @@ fn eclipse_ranks_1_to_3_mana_cd_5_hit_cap_and_l20r() {
     for (mana, with_l20r, cd_secs) in [(150, false, 105u64), (200, false, 105), (250, true, 65)] {
         s.hero(luna).learn(Ab::ECLIPSE, 1);
         if with_l20r {
-            s.hero(luna).talent(TalentSlot(5));
+            s.hero(luna).talent(TalentSlot::of::<5>());
         }
         s.hero(luna).refresh_hero(true, true);
         let m = s.checkpoint();

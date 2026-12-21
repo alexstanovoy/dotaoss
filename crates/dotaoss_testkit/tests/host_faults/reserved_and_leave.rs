@@ -7,8 +7,8 @@ use std::time::Duration;
 use dotaoss_core::{CM_DRAFT_ORDER, CaptainsModeConfig, DOTA_ID, DraftAction as CmRuleAction};
 use dotaoss_proto::{
     Audience, Body, CaptainsModePhase, ClientMsg, DraftAction, HeroId, MatchAction, MatchLeave,
-    Order, PickPhase, PlayerId, RejectReason, Role, RulePreset, SeatKey, ServerMsg, SlotId, Target,
-    Team, Tick, Vec2,
+    Order, PickPhase, PlayerId, RejectReason, Role, RulePreset, SeatKey, ServerMsg, SlotId, Team,
+    Tick, Vec2,
 };
 use dotaoss_testkit::host::{
     MatchEnd, MemoryHost, OrderDelay, check_opts, drain_replies, extract_welcome, send_msg,
@@ -61,7 +61,7 @@ fn reserved_admission_keys_roles_and_spectator_caps() {
     let p0 = connect_and_hello(&mut host, Role::Bot, "p0", Some(KEYS[0]));
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, p0)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
 
     // Dropping w1 frees a spectator slot without telling p0 about it.
@@ -93,7 +93,7 @@ fn reserved_admission_keys_roles_and_spectator_caps() {
     let bot = connect_and_hello(&mut kh, Role::Bot, "b", Some(KEYS[0]));
     assert_eq!(
         extract_welcome(&drain_replies(&mut kh, bot)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
 }
 
@@ -126,7 +126,7 @@ fn reserved_spectator_sees_own_seat_orders_only_and_lone_seat_plays_on() {
         .flatten()
         .collect();
     assert!(!orders.is_empty());
-    assert!(orders.iter().all(|o| o.slot == SlotId(0)));
+    assert!(orders.iter().all(|o| o.slot == SlotId::of::<0>()));
     assert_eq!(
         last_snapshot(&w_msgs).expect("snap").viewer,
         Some(Team::Radiant)
@@ -196,7 +196,7 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
         assert_eq!(last_snapshot(&t2[1]).expect("t2").tick, Tick::new(2));
         let hero0 = last_snapshot(&t2[1])
             .expect("t2")
-            .player(SlotId(0))
+            .player(SlotId::of::<0>())
             .expect("p0")
             .unit
             .expect("hero0");
@@ -240,7 +240,7 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
             end,
             MatchEnd::Abandoned {
                 leaves: vec![MatchLeave {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     tick: Tick::new(1),
                 }],
                 absent: Vec::new(),
@@ -263,7 +263,7 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
             winner: Team::Dire,
             left: Some(left),
             ..
-        } if SlotId(left) == slot
+        } if SlotId::new(left) == Some(slot)
     ));
 }
 
@@ -289,7 +289,7 @@ fn leave_during_picks_or_queued_behind_last_ready_cancels_match() {
         end,
         MatchEnd::Abandoned {
             leaves: vec![MatchLeave {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 tick: Tick::ZERO,
             }],
             absent: Vec::new(),
@@ -330,7 +330,7 @@ fn leave_during_picks_or_queued_behind_last_ready_cancels_match() {
         end2,
         MatchEnd::Abandoned {
             leaves: vec![MatchLeave {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 tick: Tick::ZERO,
             }],
             absent: Vec::new(),
@@ -430,7 +430,7 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
             seq: 77,
             unit: None,
             order: Order::Move {
-                target: Target::Pos(Vec2::from_ints(500, 500)),
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(500, 500)),
             },
             seen: Some(Tick::new(1)),
             queue: dotaoss_proto::QueueMode::Now,
@@ -730,7 +730,7 @@ fn late_joining_reserved_seat_counts_as_disconnected_for_pause_rules_and_same_wi
     let r0 = connect_and_hello(&mut host, Role::Bot, "late_r0", Some(KEYS[0]));
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, r0)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
     host.rst(r0);
 

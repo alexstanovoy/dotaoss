@@ -178,7 +178,7 @@ fn a_stalled_caller_holds_a_bounded_inbox_of_a_flooding_server() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr").to_string();
     let slot = LobbySlot {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         team: Team::Radiant,
         name: "x".repeat(64 * 1024),
         role: None,
@@ -238,7 +238,7 @@ fn a_seat_still_held_for_the_old_connection_is_taken_once_it_is_let_go() {
         fresh.write_all(&server_preamble()).expect("preamble");
         let welcome = ServerMsg::Welcome {
             player_id: PlayerId(1),
-            slot: Some(SlotId(0)),
+            slot: Some(SlotId::of::<0>()),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             rejoin: SeatKey([7; 32]),
@@ -265,7 +265,7 @@ fn a_seat_still_held_for_the_old_connection_is_taken_once_it_is_let_go() {
         redial,
     )
     .expect("the seat, once the old connection let it go");
-    assert_eq!(seated.slot, SlotId(0));
+    assert_eq!(seated.slot, SlotId::of::<0>());
     drop(link);
     server.join().expect("the server side ends");
 }
@@ -371,7 +371,7 @@ fn lobby_observe_records_rejoin_only_when_seated() {
     let mut seated_lobby = Lobby::default();
     seated_lobby.observe(&ServerMsg::Welcome {
         player_id: PlayerId(1),
-        slot: Some(SlotId(0)),
+        slot: Some(SlotId::of::<0>()),
         tick_rate: 30,
         mode: TickMode::Lockstep,
         rejoin: key,
@@ -444,7 +444,7 @@ fn a_link_opens_to_a_wss_server_named_by_an_ipv6_address() {
 
 #[test]
 fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
-    use dotaoss_proto::{FrameReader, Order};
+    use dotaoss_proto::FrameReader;
 
     fn read_n_client_msgs(peer: &mut std::net::TcpStream, count: usize) -> Vec<ClientMsg> {
         let mut reader = FrameReader::new();
@@ -471,26 +471,20 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
     let (third_ready_tx, third_ready_rx) = mpsc::channel();
     let (send_welcome_tx, send_welcome_rx) = mpsc::channel();
 
-    let order_a = ClientMsg::Order {
+    let order_a = ClientMsg::SeatOrder {
         seq: 11,
-        unit: None,
-        order: Order::Glyph,
+        order: dotaoss_proto::SeatOrder::Glyph,
         seen: Some(dotaoss_proto::Tick::new(1)),
-        queue: dotaoss_proto::QueueMode::Now,
     };
-    let order_b = ClientMsg::Order {
+    let order_b = ClientMsg::SeatOrder {
         seq: 12,
-        unit: None,
-        order: Order::Buyback,
+        order: dotaoss_proto::SeatOrder::Buyback,
         seen: Some(dotaoss_proto::Tick::new(2)),
-        queue: dotaoss_proto::QueueMode::Now,
     };
-    let order_c = ClientMsg::Order {
+    let order_c = ClientMsg::SeatOrder {
         seq: 13,
-        unit: None,
-        order: Order::Glyph,
+        order: dotaoss_proto::SeatOrder::Glyph,
         seen: Some(dotaoss_proto::Tick::new(3)),
-        queue: dotaoss_proto::QueueMode::Now,
     };
 
     let server = thread::spawn(move || {
@@ -531,7 +525,7 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
             .write_all(
                 &encode_frame_to_vec(&ServerMsg::Welcome {
                     player_id: PlayerId(1),
-                    slot: Some(SlotId(0)),
+                    slot: Some(SlotId::of::<0>()),
                     tick_rate: 30,
                     mode: TickMode::Lockstep,
                     rejoin: SeatKey([0; 32]),
@@ -588,7 +582,7 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
 #[cfg(feature = "websocket")]
 #[test]
 fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_ws_sink() {
-    use dotaoss_proto::{LEN_PREFIX, Order, decode_payload};
+    use dotaoss_proto::{LEN_PREFIX, decode_payload};
     use tungstenite::Message;
 
     fn read_ws_preamble(ws: &mut tungstenite::WebSocket<std::net::TcpStream>) {
@@ -623,26 +617,20 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
     let (third_ready_tx, third_ready_rx) = mpsc::channel();
     let (send_welcome_tx, send_welcome_rx) = mpsc::channel();
 
-    let order_1 = ClientMsg::Order {
+    let order_1 = ClientMsg::SeatOrder {
         seq: 21,
-        unit: None,
-        order: Order::Glyph,
+        order: dotaoss_proto::SeatOrder::Glyph,
         seen: Some(dotaoss_proto::Tick::new(1)),
-        queue: dotaoss_proto::QueueMode::Now,
     };
-    let order_2 = ClientMsg::Order {
+    let order_2 = ClientMsg::SeatOrder {
         seq: 22,
-        unit: None,
-        order: Order::Buyback,
+        order: dotaoss_proto::SeatOrder::Buyback,
         seen: Some(dotaoss_proto::Tick::new(2)),
-        queue: dotaoss_proto::QueueMode::Now,
     };
-    let order_3 = ClientMsg::Order {
+    let order_3 = ClientMsg::SeatOrder {
         seq: 23,
-        unit: None,
-        order: Order::Glyph,
+        order: dotaoss_proto::SeatOrder::Glyph,
         seen: Some(dotaoss_proto::Tick::new(3)),
-        queue: dotaoss_proto::QueueMode::Now,
     };
 
     let server = thread::spawn(move || {
@@ -691,7 +679,7 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
         ws3.send(Message::Binary(
             encode_frame_to_vec(&ServerMsg::Welcome {
                 player_id: PlayerId(1),
-                slot: Some(SlotId(0)),
+                slot: Some(SlotId::of::<0>()),
                 tick_rate: 30,
                 mode: TickMode::Lockstep,
                 rejoin: SeatKey([0; 32]),

@@ -209,7 +209,8 @@ fn blade_fury_gleipnir_ethereal_bkb_scepter_manual_attack_and_spin_tp() {
     s.wait_effect_end(j, Ef::BLADE_FURY);
 
     // 3. Spin-TP (to Radiant Fountain — always 3.0s channel, no tower recent-TP penalty): completes TP!
-    s.hero(j).move_item_to("item_ultimate_scepter", ItemSlot(6));
+    s.hero(j)
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.hero(j).refresh_hero(true, true);
     s.hero(j).cast(Ab::BLADE_FURY).until_cast();
     s.hero(j)

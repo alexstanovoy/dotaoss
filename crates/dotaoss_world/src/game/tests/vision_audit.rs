@@ -39,7 +39,7 @@ fn audit_of(world: &World, slot: u8) -> HeroVisionAudit {
         }
     }
     rows.into_iter()
-        .find(|row| row.seat == SlotId(slot))
+        .find(|row| row.seat == SlotId::new(slot).expect("slot fits"))
         .expect("an audit row for the seat")
 }
 
@@ -129,7 +129,7 @@ fn an_observer_on_the_cliff_alone_sees_the_hero_a_low_viewer_misses_uphill() {
     assert!(!audit.seen_without_wards_or_watchers);
     assert_eq!(
         audit.marginal_sources,
-        vec![ward_source(ward, Some(SlotId(0)))]
+        vec![ward_source(ward, Some(SlotId::of::<0>()))]
     );
 }
 
@@ -186,7 +186,7 @@ fn an_invisible_hero_needs_both_an_observer_and_a_sentry_and_an_ally_frees_the_w
     );
     assert_eq!(
         audit.marginal_sources,
-        vec![ward_source(ward, Some(SlotId(1)))]
+        vec![ward_source(ward, Some(SlotId::of::<1>()))]
     );
     world.transform.get_mut(dire).expect("standing").pos = at + Vec2::from_ints(500, 0);
     world.settle();
@@ -198,7 +198,7 @@ fn an_invisible_hero_needs_both_an_observer_and_a_sentry_and_an_ally_frees_the_w
     );
     assert_eq!(
         audit.marginal_sources,
-        vec![ward_source(ward, Some(SlotId(1)))]
+        vec![ward_source(ward, Some(SlotId::of::<1>()))]
     );
 }
 
@@ -228,7 +228,7 @@ fn a_planted_sentrys_placement_sight_lasts_twelve_seconds_and_is_never_credited(
     assert!(audit.seen_without_wards_or_watchers, "150 placement sight");
     assert_eq!(
         audit.marginal_sources,
-        vec![ward_source(ward, Some(SlotId(1)))]
+        vec![ward_source(ward, Some(SlotId::of::<1>()))]
     );
     run(&mut world, rules::SENTRY_PLACEMENT_VISION_TICKS + 1);
     world.transform.get_mut(radiant).expect("standing").pos = at;
@@ -279,7 +279,7 @@ fn a_watcher_match() -> (World, Entity, Vec2) {
         .into_iter()
         .enumerate()
         .map(|(slot, team)| Pick {
-            slot: SlotId(slot as u8),
+            slot: SlotId::new(slot as u8).expect("slot fits"),
             team,
             hero: dotaoss_proto::HeroId::SHADOW_FIEND,
         })
@@ -329,17 +329,11 @@ fn place_seat(world: &mut World, slot: usize, at: Vec2) {
 fn light(world: &mut World, slot: usize, watcher: Entity, at: Vec2) {
     place_seat(world, slot, at + Vec2::from_ints(100, 0));
     let order = Order::Attack {
-        target: Target::Unit(wire_id(watcher)),
+        target: dotaoss_proto::AttackTarget::Unit(wire_id(watcher)),
     };
     let seat = world.seats[slot].slot;
     assert_eq!(world.validate_order(seat, None, &order), Ok(()));
-    let command = Command {
-        slot: seat,
-        unit: None,
-        order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    };
+    let command = Command::unit(seat, None, order, dotaoss_proto::QueueMode::Now, 0);
     world.advance_trusted(&[command]);
     run(world, LAMP_CHANNEL_TICKS + rules::TICKS_PER_SECOND);
 }
@@ -349,7 +343,7 @@ fn a_lit_watcher_credits_its_lighter_past_death_until_it_is_put_out() {
     let (mut world, watcher, at) = a_watcher_match();
     light(&mut world, 1, watcher, at);
     assert_eq!(world.lit_for(watcher), Some(Team::Dire));
-    assert_eq!(world.watcher_lighter(watcher), Some(SlotId(1)));
+    assert_eq!(world.watcher_lighter(watcher), Some(SlotId::of::<1>()));
     place_seat(&mut world, 1, map_of(MapId(0)).fountains[1]);
     place_seat(&mut world, 0, map_of(MapId(0)).fountains[0]);
     let spot = lit_spot(&world, at);
@@ -357,7 +351,7 @@ fn a_lit_watcher_credits_its_lighter_past_death_until_it_is_put_out() {
     let source = VisionCreditSource {
         kind: VisionSourceKind::Watcher,
         entity: watcher,
-        owner_seat: Some(SlotId(1)),
+        owner_seat: Some(SlotId::of::<1>()),
     };
     let audit = audit_of(&world, 0);
     assert!(audit.seen_by_enemy, "the lit Watcher sees it for Dire");
@@ -369,7 +363,7 @@ fn a_lit_watcher_credits_its_lighter_past_death_until_it_is_put_out() {
     assert!(!world.alive(lighter));
     assert_eq!(
         world.watcher_lighter(watcher),
-        Some(SlotId(1)),
+        Some(SlotId::of::<1>()),
         "kept past death"
     );
     assert_eq!(audit_of(&world, 0).marginal_sources, vec![source]);
@@ -458,7 +452,7 @@ fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
     let mut cfg = config_on(MapId(0));
     cfg.picks = (0..10)
         .map(|slot| Pick {
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("slot fits"),
             team: if slot < 5 { Team::Radiant } else { Team::Dire },
             hero: dotaoss_proto::HeroId::SHADOW_FIEND,
         })
@@ -469,14 +463,16 @@ fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
     let commands: Vec<Command> = world
         .seats
         .iter()
-        .map(|seat| Command {
-            slot: seat.slot,
-            unit: None,
-            order: Order::Move {
-                target: Target::Pos(middle),
-            },
-            queue: dotaoss_proto::QueueMode::Now,
-            seq: 0,
+        .map(|seat| {
+            Command::unit(
+                seat.slot,
+                None,
+                Order::Move {
+                    target: dotaoss_proto::NavTarget::Pos(middle),
+                },
+                dotaoss_proto::QueueMode::Now,
+                0,
+            )
         })
         .collect();
     world.advance_trusted(&commands);
@@ -494,19 +490,19 @@ fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
 
 /// A seat's order, validated as a client's is, and one tick on.
 fn ordered(world: &mut World, slot: u8, order: Order) {
-    let slot = SlotId(slot);
+    let slot = SlotId::new(slot).expect("slot fits");
     assert_eq!(
         world.validate_order(slot, None, &order),
         Ok(()),
         "{order:?}"
     );
-    world.advance_trusted(&[Command {
+    world.advance_trusted(&[Command::unit(
         slot,
-        unit: None,
+        None,
         order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }]);
+        dotaoss_proto::QueueMode::Now,
+        0,
+    )]);
 }
 
 /// Steps until `done`, at most `limit` ticks; the audit of `slot` on the tick it came.
@@ -536,7 +532,7 @@ fn a_tree_felled_by_a_quelling_blade_after_the_pass_is_audited_as_the_pass_saw_i
         "the tree stands between"
     );
     let blade = Order::Use {
-        slot: dotaoss_proto::ItemSlot(0),
+        slot: dotaoss_proto::ItemSlot::of::<0>(),
         target: Target::Pos(middle),
     };
     world.sight_scratch.verify_fresh_trace();
@@ -558,9 +554,10 @@ fn a_tree_felled_by_a_quelling_blade_after_the_pass_is_audited_as_the_pass_saw_i
 
 /// A melee Radiant hero sat in seat `slot` at a spot.
 fn sven(world: &mut World, slot: u8, at: Vec2) -> Entity {
-    let hero = world.spawn_hero(Team::Radiant, at, SlotId(slot), dotaoss_proto::HeroId::SVEN);
+    let slot = SlotId::new(slot).expect("slot fits");
+    let hero = world.spawn_hero(Team::Radiant, at, slot, dotaoss_proto::HeroId::SVEN);
     let mut seat = crate::game::Seat::new(
-        SlotId(slot),
+        slot,
         Team::Radiant,
         dotaoss_proto::HeroId::SVEN,
         0,
@@ -584,13 +581,13 @@ fn an_observer_killed_on_the_tick_keeps_its_credit_for_that_ticks_pass() {
         ward_at + Vec2::from_ints(200, 0),
     );
     world.settle();
-    let credit = vec![ward_source(ward, Some(SlotId(1)))];
+    let credit = vec![ward_source(ward, Some(SlotId::of::<1>()))];
     assert_eq!(audit_of(&world, 0).marginal_sources, credit);
     ordered(
         &mut world,
         2,
         Order::Attack {
-            target: Target::Unit(wire_id(ward)),
+            target: dotaoss_proto::AttackTarget::Unit(wire_id(ward)),
         },
     );
     let killed = audit_when(&mut world, 0, 30 * rules::TICKS_PER_SECOND, |world| {
@@ -618,14 +615,14 @@ fn a_watcher_put_out_on_the_tick_keeps_its_lighters_credit_for_that_ticks_pass()
     let credit = vec![VisionCreditSource {
         kind: VisionSourceKind::Watcher,
         entity: watcher,
-        owner_seat: Some(SlotId(1)),
+        owner_seat: Some(SlotId::of::<1>()),
     }];
     assert_eq!(audit_of(&world, 0).marginal_sources, credit);
     ordered(
         &mut world,
         0,
         Order::Attack {
-            target: Target::Unit(wire_id(watcher)),
+            target: dotaoss_proto::AttackTarget::Unit(wire_id(watcher)),
         },
     );
     let out = audit_when(&mut world, 0, 3 * rules::TICKS_PER_SECOND, |world| {
@@ -649,12 +646,12 @@ fn an_observer_planted_by_a_tempest_double_keeps_its_seat_after_the_double_expir
     let target = Target::Pos(fx.mid + Vec2::from_ints(300, 0));
     assert!(
         fx.world
-            .begin_ability(fx.hero, dotaoss_proto::AbilitySlot(4), target)
+            .begin_ability(fx.hero, crate::game::BookSlot::new(4), target)
     );
     let double = audit_when(&mut fx.world, 0, 3 * rules::TICKS_PER_SECOND, |world| {
         !world.arc_warden.doubles.is_empty()
     });
-    assert_eq!(double.seat, SlotId(0));
+    assert_eq!(double.seat, SlotId::of::<0>());
     let double = fx.world.arc_warden.doubles[0].body;
     let pudge = fx.foe;
     put_on(&mut fx.world, pudge, ModifierKind::Stunned, 6000);
@@ -676,7 +673,7 @@ fn an_observer_planted_by_a_tempest_double_keeps_its_seat_after_the_double_expir
     assert!(!after.seen_without_wards_or_watchers);
     assert_eq!(
         after.marginal_sources,
-        vec![ward_source(ward, Some(SlotId(0)))]
+        vec![ward_source(ward, Some(SlotId::of::<0>()))]
     );
 }
 

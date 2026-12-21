@@ -51,7 +51,9 @@ fn overwhelming_blink_recipe_cost_standalone_recipe_secret_shop_lock_disassemble
     // 4. After 10s grace window: not disassemblable, 50% sellback (3400g).
     s.advance(11.s());
     s.hero(hero)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g3 = s.player(hero).gold();
     s.hero(hero).sell("item_overwhelming_blink");

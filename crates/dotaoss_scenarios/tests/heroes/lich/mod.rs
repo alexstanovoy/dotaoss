@@ -227,8 +227,8 @@ fn lich_frost_blast_rank_sweep_aoe_boundary_slows_and_talents() {
 
     // L10L (+125 radius -> 325, +125 AoE dmg -> 325) + L15L (-3.5s CD -> 3.5s).
     s.hero(lich)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     s.hero(pri).refresh_hero(true, true);
     s.hero(far).refresh_hero(true, true);
@@ -448,9 +448,9 @@ fn lich_frost_shield_rank_sweep_reduction_pulses_cadence_and_talents() {
     // Learn 3 more ranks (1 -> 4) + L10R (+10% dmg reduction -> 70%) + L20R (2 charges) + L25R (+50 HP regen).
     s.hero(lich)
         .learn(Ab::FROST_SHIELD, 3)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(near).refresh_hero(true, true);
 
@@ -512,7 +512,7 @@ fn lich_frost_shield_dispel_bkb_and_kaya_backpack() {
     let (mut s, [lich, ally, foe]) = TestServer::arena([
         me().level(20)
             .learn(Ab::FROST_SHIELD, 4)
-            .talent(TalentSlot(5))
+            .talent(TalentSlot::of::<5>())
             .item(Item::KAYA_AND_SANGE)
             .passive(),
         Seat::rad(Hero::LINA).east(200).passive(),
@@ -690,7 +690,9 @@ fn lich_sinister_gaze_pull_speed_flags_timeline_and_l15r() {
     s.advance(0.2.s());
 
     // L15R (+0.3s channel duration -> 2.3s): still active at 2.15s, gone by 2.45s.
-    s.hero(lich).talent(TalentSlot(3)).refresh_hero(true, true);
+    s.hero(lich)
+        .talent(TalentSlot::of::<3>())
+        .refresh_hero(true, true);
     s.hero(foe)
         .at(arena_east(400))
         .hold()
@@ -1247,8 +1249,8 @@ fn lich_chain_frost_l25l_unlimited_bounces_and_l20l_death_trigger() {
     let (mut s, [lich, a, b]) = TestServer::arena([
         me().level(25)
             .learn(Ab::CHAIN_FROST, 3)
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>())
             .passive(),
         lina_at(350)
             .item(Item::DAGON_5)
@@ -1305,8 +1307,8 @@ fn lich_chain_frost_bounces_every_0_3s_between_adjacent_targets() {
     let (mut s, [lich, a, b]) = TestServer::arena([
         me().level(25)
             .learn(Ab::CHAIN_FROST, 3)
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>())
             .passive(),
         lina_at(350).items([Item::HEART; 5]).passive(),
         Seat::dire(Hero::LINA)
@@ -1347,7 +1349,7 @@ fn lich_chain_frost_l20l_aegis_death_behavior() {
     let (mut s, [lich, foe]) = duel(
         me().level(20)
             .learn(Ab::CHAIN_FROST, 3)
-            .talent(TalentSlot(4))
+            .talent(TalentSlot::of::<4>())
             .item(Item::AEGIS),
         lina_at(620).item(Item::DAGON_5).items([Item::HEART; 2]),
     );

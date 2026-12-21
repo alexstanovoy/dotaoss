@@ -143,7 +143,7 @@ fn plant_banner_and_lure_roshan(s: &mut TestServer, rad: SeatHandle) -> (EntityI
     let loot_id = s.loot_id(rad, ItemId::ROSHANS_BANNER).expect("Banner drop");
     s.hero(rad)
         .try_order(Order::Take {
-            target: Target::Unit(loot_id),
+            target: dotaoss_proto::TakeTarget(loot_id),
         })
         .expect_accepted();
     s.wait_until(3.s(), "hero takes Banner", |s| {

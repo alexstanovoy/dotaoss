@@ -29,7 +29,7 @@ pub fn movement_path_orders(points: &[dotaoss_proto::Vec2]) -> Option<Vec<Issued
             .enumerate()
             .map(|(at, &point)| {
                 let order = IssuedOrder::hero(dotaoss_proto::Order::Move {
-                    target: dotaoss_proto::Target::Pos(point),
+                    target: dotaoss_proto::NavTarget::Pos(point),
                 });
                 if at == 0 { order } else { order.queued() }
             })

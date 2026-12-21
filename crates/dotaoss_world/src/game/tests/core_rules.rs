@@ -294,12 +294,12 @@ fn backdoor_protection_reduces_non_attack_illusion_damage_and_ignores_hp_removal
     cfg.cheats = true;
     cfg.picks = vec![
         dotaoss_proto::Pick {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: HeroId::AXE,
         },
         dotaoss_proto::Pick {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             team: Team::Dire,
             hero: HeroId::SVEN,
         },
@@ -308,11 +308,11 @@ fn backdoor_protection_reduces_non_attack_illusion_damage_and_ignores_hp_removal
     world.all_vision = true;
     let axe = world.seats[0].unit.expect("axe");
     world.transform.get_mut(axe).unwrap().pos = Vec2::from_ints(8000, 5000);
-    super::support::give_item(&mut world, axe, SlotId(0), ItemId::MANTA);
+    super::support::give_item(&mut world, axe, SlotId::of::<0>(), ItemId::MANTA);
     super::support::seat_order(
         &mut world,
         Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::None,
         },
     );

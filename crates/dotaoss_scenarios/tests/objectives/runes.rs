@@ -561,7 +561,7 @@ fn an_ordered_hero_takes_a_rune_from_within_150_units_and_a_courier_never_does()
     let rune_id = s.view_of(rad).rune_of_kind(RuneKind::Haste).unwrap().id;
     s.unit(courier)
         .try_order(Order::Take {
-            target: Target::Unit(rune_id),
+            target: dotaoss_proto::TakeTarget(rune_id),
         })
         .expect_rejected(RejectReason::WrongTargetKind);
 
@@ -599,7 +599,7 @@ fn only_a_hero_may_be_ordered_to_take_a_rune() {
     let rune_id = s.view_of(rad).rune_of_kind(RuneKind::Arcane).unwrap().id;
     s.unit(courier)
         .try_order(Order::Take {
-            target: Target::Unit(rune_id),
+            target: dotaoss_proto::TakeTarget(rune_id),
         })
         .expect_rejected(RejectReason::WrongTargetKind);
 }
@@ -1217,7 +1217,7 @@ fn an_illusion_rune_makes_two_illusions_that_deal_35_percent_and_take_300_percen
     s.hero(rad).level(1).learn(AbilityId::RAZE_NEAR, 1);
     s.unit(ill_h)
         .try_order(Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::None,
         })
         .expect_rejected(RejectReason::NotCastable);
@@ -1261,7 +1261,7 @@ fn a_rune_does_not_spawn_when_the_match_does_not_ask_for_its_kind() {
 fn a_cheat_puts_a_rune_at_the_spot_nearest_the_cursor_as_the_schedule_does() {
     let jungle = spots()[RADIANT_JUNGLE];
     let near = jungle + pt(900, -300);
-    let cheat_order = |kind| Order::cheat(Cheat::SpawnRune { kind, at: near });
+    let cheat_order = |kind| Cheat::SpawnRune { kind, at: near };
     let allowed = RuneSet::of(RuneKind::Haste).with(RuneKind::Bounty);
 
     let (mut s, [rad, _]) = rune_world_opts(
@@ -1275,7 +1275,7 @@ fn a_cheat_puts_a_rune_at_the_spot_nearest_the_cursor_as_the_schedule_does() {
     );
     let prev = s.spectator().recent_events().len();
     s.hero(rad)
-        .try_order(cheat_order(RuneKind::Haste))
+        .try_cheat(cheat_order(RuneKind::Haste))
         .expect_accepted();
     let spawned: Vec<_> = s
         .spectator()
@@ -1291,7 +1291,7 @@ fn a_cheat_puts_a_rune_at_the_spot_nearest_the_cursor_as_the_schedule_does() {
     assert_eq!(full_runes(&s).len(), 1);
 
     s.hero(rad)
-        .try_order(cheat_order(RuneKind::Bounty))
+        .try_cheat(cheat_order(RuneKind::Bounty))
         .expect_accepted();
     let worth: Vec<_> = full_runes(&s)
         .iter()
@@ -1300,7 +1300,7 @@ fn a_cheat_puts_a_rune_at_the_spot_nearest_the_cursor_as_the_schedule_does() {
         .collect();
     assert_eq!(worth, [Some(40)]);
     s.hero(rad)
-        .try_order(cheat_order(RuneKind::Shield))
+        .try_cheat(cheat_order(RuneKind::Shield))
         .expect_rejected(RejectReason::BadCheat);
 
     let (mut plain, [rad2, _]) = TestServer::builder()
@@ -1317,7 +1317,7 @@ fn a_cheat_puts_a_rune_at_the_spot_nearest_the_cursor_as_the_schedule_does() {
         .build();
     plain
         .hero(rad2)
-        .try_order(cheat_order(RuneKind::Haste))
+        .try_cheat(cheat_order(RuneKind::Haste))
         .expect_rejected(RejectReason::NoCheats);
 }
 
@@ -1331,10 +1331,10 @@ fn a_cheat_rune_is_refused_on_a_map_without_rune_spots() {
         ])
         .build();
     s.hero(rad)
-        .try_order(Order::cheat(Cheat::SpawnRune {
+        .try_cheat(Cheat::SpawnRune {
             kind: RuneKind::Haste,
             at: pt(9000, 9000),
-        }))
+        })
         .expect_rejected(RejectReason::BadCheat);
 }
 

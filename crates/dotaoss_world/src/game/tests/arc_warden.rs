@@ -2,7 +2,7 @@
 //! and forced-bag copy guards). Behavioral tests live in `crates/dotaoss_scenarios/tests/heroes_a_d/arc_warden.rs`.
 
 use dotaoss_core::{ModFlags, ModifierKind, rules};
-use dotaoss_proto::{AbilitySlot, EffectId, HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{EffectId, HeroId, Order, SlotId, Target, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{Modifier, kit_ticks, wire_id};
@@ -51,7 +51,10 @@ fn creep_at(fx: &mut HeroTestFixture, team: Team, offset: (i32, i32)) -> Entity 
 }
 
 fn cast(fx: &mut HeroTestFixture, slot: u8, target: Target) {
-    assert!(fx.world.begin_ability(fx.hero, AbilitySlot(slot), target));
+    assert!(
+        fx.world
+            .begin_ability(fx.hero, crate::game::BookSlot::new(slot), target)
+    );
 }
 
 fn cast_pos(fx: &mut HeroTestFixture, slot: u8, offset: (i32, i32)) {
@@ -79,20 +82,22 @@ fn summon_double(fx: &mut HeroTestFixture) -> Entity {
 
 fn hold(fx: &mut HeroTestFixture, unit: Entity, at: usize, key: &str) {
     let item = dotaoss_core::item_by_key(key).expect(key);
-    let stack = crate::game::ItemStack::bought(item, SlotId(0), fx.world.tick)
-        .unwrap_or_else(|| crate::game::ItemStack::granted(item, SlotId(0), fx.world.tick, 1));
+    let stack = crate::game::ItemStack::bought(item, SlotId::of::<0>(), fx.world.tick)
+        .unwrap_or_else(|| {
+            crate::game::ItemStack::granted(item, SlotId::of::<0>(), fx.world.tick, 1)
+        });
     fx.world.inventory.get_mut(unit).expect("bag").slots[at] = Some(stack);
     fx.world.refresh_stats();
 }
 
 fn order_double(fx: &mut HeroTestFixture, body: Entity, order: Order) {
-    fx.world.advance_trusted(&[crate::game::Command {
-        slot: SlotId(0),
-        unit: Some(wire_id(body)),
+    fx.world.advance_trusted(&[crate::game::Command::unit(
+        SlotId::of::<0>(),
+        Some(wire_id(body)),
         order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }]);
+        dotaoss_proto::QueueMode::Now,
+        0,
+    )]);
 }
 
 #[test]
@@ -160,10 +165,10 @@ fn a_moon_shard_in_the_doubles_bag_grants_no_upgrade() {
     let body = summon_double(&mut fx);
     hold(&mut fx, body, 0, "item_moon_shard");
     let order = Order::Use {
-        slot: dotaoss_proto::ItemSlot(0),
+        slot: dotaoss_proto::ItemSlot::of::<0>(),
         target: unit(hero),
     };
-    order_double(&mut fx, body, order.clone());
+    order_double(&mut fx, body, order);
     fx.step(5);
     assert!(!fx.world.seats[0].upgrades.moon_shard);
 
@@ -183,11 +188,11 @@ fn a_ward_dispenser_in_the_doubles_bag_cannot_be_switched() {
     let body = summon_double(&mut fx);
     hold(&mut fx, body, 0, "item_ward_dispenser");
     let switch = Order::SwitchWard {
-        slot: dotaoss_proto::ItemSlot(0),
+        slot: dotaoss_proto::ItemSlot::of::<0>(),
     };
     assert_eq!(
         fx.world
-            .validate_order(SlotId(0), Some(wire_id(body)), &switch),
+            .validate_order(SlotId::of::<0>(), Some(wire_id(body)), &switch),
         Err(dotaoss_proto::RejectReason::ItemRestricted)
     );
 }

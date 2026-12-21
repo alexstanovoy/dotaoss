@@ -83,7 +83,7 @@ fn tidehunter_anchor_smash_ranks_l10r_dispel_true_strike_and_gleipnir_aoe() {
 
     // 3. L10R (-50%) + Gleipnir (+60 AoE -> hits far_foe at 430u!) + True Strike vs Windrun 100% evasion!
     s.hero(tide)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .item("item_gungir")
         .refresh_hero(true, true);
     s.advance(100.ms());

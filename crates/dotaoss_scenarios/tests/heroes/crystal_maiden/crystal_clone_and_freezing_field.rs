@@ -178,7 +178,7 @@ fn freezing_field_scepter_mobile_self_slow_stop_cd_frostbite_once_and_interrupts
         Seat::rad(HeroId::CRYSTAL_MAIDEN)
             .level(20)
             .skills(&[(Ab::FROSTBITE, 4), (Ab::FREEZING_FIELD, 3)])
-            .talent(TalentSlot(4))
+            .talent(TalentSlot::of::<4>())
             .scepter(),
         Seat::dire(HeroId::SVEN)
             .east(350)

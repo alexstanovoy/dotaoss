@@ -39,7 +39,7 @@ fn witch_doctor_base_stats_level_1_per_level_growth_l10l_hp_and_manta_illusion()
     s.observe(wd).attack_damage.assert_eq(80);
 
     // L10L (+175 HP).
-    s.hero(wd).talent(TalentSlot(0));
+    s.hero(wd).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(wd).max_hp.assert_eq(1135);
 

@@ -66,7 +66,7 @@ fn kill_and_expire(
     let stop = crate::support::issue(
         &mut sessions[index],
         IssuedOrder::hero(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         }),
     );
     let enemy_target = sessions[1 - index]
@@ -74,13 +74,15 @@ fn kill_and_expire(
         .expect("opponent view")
         .units
         .iter()
-        .find(|unit| unit.owner == Some(SlotId(index as u8)) && unit.hero.is_some())
+        .find(|unit| {
+            unit.owner == Some(SlotId::new(index as u8).expect("slot")) && unit.hero.is_some()
+        })
         .expect("visible target")
         .id;
     let attack = crate::support::issue(
         &mut sessions[1 - index],
         IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(enemy_target),
+            target: dotaoss_proto::AttackTarget::Unit(enemy_target),
         }),
     );
     let mut commands = [Vec::new(), Vec::new()];
@@ -112,7 +114,7 @@ fn kill_and_expire(
     let retreat = crate::support::issue(
         &mut sessions[1 - index],
         IssuedOrder::hero(Order::Move {
-            target: Target::Pos(home),
+            target: dotaoss_proto::NavTarget::Pos(home),
         }),
     );
     let mut commands = [Vec::new(), Vec::new()];
@@ -183,7 +185,7 @@ fn owned_dead_position_survives_track_expiry_and_purchase_reaches_the_server() {
                 .pos,
             position
         );
-        let mut lua = script(side, SlotId(index as u8), position);
+        let mut lua = script(side, SlotId::new(index as u8).expect("slot"), position);
         let turn = lua.think(&sessions[index]).expect("dead think");
         support::assert_ran_clean(&turn);
         assert_eq!(

@@ -2,7 +2,7 @@
 
 use dotaoss_core::{DOTA_ID, map_of, solo_mid_rules};
 use dotaoss_proto::{
-    DamageKind, EventKind, Order, OutgoingOrder, ReplayRecord, ServerMsg, Target, Team, Vec2,
+    DamageKind, EventKind, Order, OutgoingOrder, ReplayRecord, ServerMsg, Team, Vec2,
 };
 
 use crate::game::{MatchConfig, OrderDelay};
@@ -83,15 +83,15 @@ fn a_non_hero_kills_gold_is_hidden_from_the_other_side() {
 fn a_recorded_match_keeps_the_records_of_a_servers_replay() {
     let cfg = mid_config();
     let (mut local, _) = LocalMatch::new_recorded(&cfg, &[OrderDelay::NONE]).expect("a match");
-    let attack = OutgoingOrder {
-        seq: 1,
-        unit: None,
-        order: Order::Attack {
-            target: Target::Pos(map_of(cfg.map).fountains[1]),
+    let attack = OutgoingOrder::unit(
+        1,
+        None,
+        Order::Attack {
+            target: dotaoss_proto::AttackTarget::Pos(map_of(cfg.map).fountains[1]),
         },
-        seen: dotaoss_proto::Tick::new(1),
-        queue: dotaoss_proto::QueueMode::Now,
-    };
+        dotaoss_proto::Tick::new(1),
+        dotaoss_proto::QueueMode::Now,
+    );
     local.step(&[&[attack], &[]]).expect("a step");
     local.step(&[&[], &[]]).expect("a step");
     let records = local.take_records();
@@ -140,7 +140,7 @@ fn calls_use_team_handles_on_the_stream_and_world_handles_on_the_tape() {
         to: Audience::Team,
         body: Body::Call(TeamCall::AbilityStatus {
             unit,
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         }),
     };
     let forged = call(EntityId::new(u32::MAX, 0));
@@ -156,7 +156,7 @@ fn calls_use_team_handles_on_the_stream_and_world_handles_on_the_tape() {
     );
     let expected = Heard {
         tick: Some(dotaoss_proto::Tick::new(1)),
-        from: Speaker::Seat(SlotId(0)),
+        from: Speaker::Seat(SlotId::of::<0>()),
         line: valid,
     };
     assert_eq!(step.streams[0][1], ServerMsg::Heard(expected.clone()));
@@ -181,7 +181,7 @@ fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
     let hero = local.hero_of(0).expect("standing");
     let from = local.world().pos(hero).expect("standing");
     let walk = Order::Move {
-        target: Target::Pos(from + Vec2::from_ints(300, 0)),
+        target: dotaoss_proto::NavTarget::Pos(from + Vec2::from_ints(300, 0)),
     };
     let refusals = |stream: &[ServerMsg]| -> Vec<(u32, RejectReason)> {
         stream
@@ -193,26 +193,26 @@ fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
             .collect()
     };
     for (seq, seen) in [(1, local.tick() + 50), (2, u32::MAX)] {
-        let order = OutgoingOrder {
+        let order = OutgoingOrder::unit(
             seq,
-            unit: None,
-            order: walk.clone(),
-            seen: dotaoss_proto::Tick::new(seen),
-            queue: dotaoss_proto::QueueMode::Now,
-        };
+            None,
+            walk,
+            dotaoss_proto::Tick::new(seen),
+            dotaoss_proto::QueueMode::Now,
+        );
         let tick = local.tick();
         let streams = local.step(&[&[order], &[]]).expect("a step");
         assert_eq!(refusals(&streams[0]), [(seq, RejectReason::NotReady)]);
         assert_eq!(local.tick(), tick + 1, "the match went on");
     }
     assert_eq!(local.world().pos(hero), Some(from), "nothing walked it");
-    let order = OutgoingOrder {
-        seq: 3,
-        unit: None,
-        order: walk,
-        seen: dotaoss_proto::Tick::new(local.tick()),
-        queue: dotaoss_proto::QueueMode::Now,
-    };
+    let order = OutgoingOrder::unit(
+        3,
+        None,
+        walk,
+        dotaoss_proto::Tick::new(local.tick()),
+        dotaoss_proto::QueueMode::Now,
+    );
     let streams = local.step(&[&[order], &[]]).expect("a step");
     assert_eq!(refusals(&streams[0]), []);
     for _ in 0..5 {
@@ -235,7 +235,10 @@ fn neutral_items_enabled_by_default_in_standard_dota_match() {
     )
     .expect("local lobby");
     for s in 0..10u8 {
-        assert!(lobby.pick_and_ready(dotaoss_proto::SlotId(s), dotaoss_proto::HeroId::AXE));
+        assert!(lobby.pick_and_ready(
+            dotaoss_proto::SlotId::new(s).expect("slot fits"),
+            dotaoss_proto::HeroId::AXE
+        ));
     }
     let (local, _) = lobby.start().expect("standard dota match starts");
     assert!(
@@ -265,7 +268,10 @@ fn local_lobby_state_steps_underlying_match_into_late_phase() {
             )
     ));
     for s in 0..10u8 {
-        assert!(lobby.pick_and_ready(dotaoss_proto::SlotId(s), dotaoss_proto::HeroId::AXE));
+        assert!(lobby.pick_and_ready(
+            dotaoss_proto::SlotId::new(s).expect("slot fits"),
+            dotaoss_proto::HeroId::AXE
+        ));
     }
     let (local, _) = lobby.start().expect("match starts");
     assert_eq!(

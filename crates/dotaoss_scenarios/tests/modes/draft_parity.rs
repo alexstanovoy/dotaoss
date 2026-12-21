@@ -37,25 +37,25 @@ fn fixed_picks_and_the_same_drafted_picks_reach_the_same_state_at_the_horn() {
     let secrets = MatchSecrets::from_seed(0xD8A7_0001);
     let picks = vec![
         Pick {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: HeroId::SHADOW_FIEND,
         },
         Pick {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             team: Team::Dire,
             hero: HeroId::PUDGE,
         },
     ];
     let seats = vec![
         DraftSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             bot: false,
             dummy: false,
         },
         DraftSeat {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             team: Team::Dire,
             bot: false,
             dummy: false,
@@ -83,25 +83,25 @@ fn fixed_picks_and_the_same_drafted_picks_reach_the_same_state_at_the_horn() {
     assert_eq!(ap.sim_tick(), None);
     submit(
         &mut ap,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
     )
     .expect("slot 0 picks SF");
     submit(
         &mut ap,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::SetReady(true)),
     )
     .expect("slot 0 ready");
     submit(
         &mut ap,
-        SlotId(1),
+        SlotId::of::<1>(),
         MatchCommand::Draft(DraftAction::PickHero(HeroId::PUDGE)),
     )
     .expect("slot 1 picks Pudge");
     submit(
         &mut ap,
-        SlotId(1),
+        SlotId::of::<1>(),
         MatchCommand::Draft(DraftAction::SetReady(true)),
     )
     .expect("slot 1 ready");
@@ -135,7 +135,7 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
     let secrets = MatchSecrets::from_seed(0xCA97_0002);
     let seats: Vec<DraftSeat> = (0..10u8)
         .map(|i| DraftSeat {
-            slot: SlotId(i),
+            slot: SlotId::new(i).expect("slot"),
             team: if i % 2 == 0 {
                 Team::Radiant
             } else {
@@ -159,13 +159,13 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
 
     submit(
         &mut drafted,
-        SlotId(0),
+        SlotId::of::<0>(),
         MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<0>())),
     )
     .expect("radiant captain");
     submit(
         &mut drafted,
-        SlotId(1),
+        SlotId::of::<1>(),
         MatchCommand::Draft(DraftAction::SetCaptain(dotaoss_proto::SeatSlot::of::<1>())),
     )
     .expect("dire captain");
@@ -176,9 +176,9 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
         let hero = HeroId(idx as u16);
         let team = step_def.side.team(Team::Radiant);
         let cap = if team == Team::Radiant {
-            SlotId(0)
+            SlotId::of::<0>()
         } else {
-            SlotId(1)
+            SlotId::of::<1>()
         };
         match step_def.action {
             CmRuleAction::Ban(_) => {
@@ -208,7 +208,7 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
 
     let mut picks = Vec::new();
     for (i, hero) in rad_heroes.into_iter().enumerate() {
-        let slot = SlotId((i * 2) as u8);
+        let slot = SlotId::new((i * 2) as u8).expect("slot");
         submit(
             &mut drafted,
             slot,
@@ -222,7 +222,7 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
         });
     }
     for (i, hero) in dire_heroes.into_iter().enumerate() {
-        let slot = SlotId((i * 2 + 1) as u8);
+        let slot = SlotId::new((i * 2 + 1) as u8).expect("slot");
         submit(
             &mut drafted,
             slot,
@@ -235,7 +235,7 @@ fn captains_mode_draft_and_fixed_picks_reach_the_same_state_at_the_horn() {
             hero,
         });
     }
-    picks.sort_by_key(|p| p.slot.0);
+    picks.sort_by_key(|p| p.slot.index());
 
     step_until_spawned(&mut drafted, 10);
     assert_eq!(drafted.phase(), Phase::PreGame);
@@ -260,7 +260,7 @@ fn ability_draft_and_fixed_ability_draft_reach_the_same_state_at_the_horn() {
     let secrets = MatchSecrets::from_seed(0xAD00_0003);
     let seats: Vec<DraftSeat> = (0..4u8)
         .map(|i| DraftSeat {
-            slot: SlotId(i),
+            slot: SlotId::new(i).expect("slot"),
             team: if i % 2 == 0 {
                 Team::Radiant
             } else {
@@ -298,8 +298,8 @@ fn ability_draft_and_fixed_ability_draft_reach_the_same_state_at_the_horn() {
                         .iter()
                         .find(|s| s.slot == slot0)
                         .expect("seat 0");
-                    chosen_basics[usize::from(slot0.0)] = s0.basics.clone();
-                    chosen_ult[usize::from(slot0.0)] = s0.ultimate;
+                    chosen_basics[usize::from(slot0.index())] = s0.basics.clone();
+                    chosen_ult[usize::from(slot0.index())] = s0.ultimate;
                 }
             } else if let Some(slot) = snap.active_slot {
                 let seat = snap
@@ -324,7 +324,7 @@ fn ability_draft_and_fixed_ability_draft_reach_the_same_state_at_the_horn() {
                         .find(|a| a.is_ultimate && a.taken_by.is_none())
                         .expect("available ultimate")
                         .ability;
-                    chosen_ult[usize::from(slot.0)] = Some(ult);
+                    chosen_ult[usize::from(slot.index())] = Some(ult);
                     DraftChoice::Ability(ult)
                 } else {
                     let basic = snap
@@ -334,7 +334,7 @@ fn ability_draft_and_fixed_ability_draft_reach_the_same_state_at_the_horn() {
                         .find(|a| !a.is_ultimate && a.taken_by.is_none())
                         .expect("available basic")
                         .ability;
-                    chosen_basics[usize::from(slot.0)].push(basic);
+                    chosen_basics[usize::from(slot.index())].push(basic);
                     DraftChoice::Ability(basic)
                 };
                 submit(
@@ -360,7 +360,7 @@ fn ability_draft_and_fixed_ability_draft_reach_the_same_state_at_the_horn() {
             let b = &chosen_basics[i];
             assert_eq!(b.len(), 3, "seat {i} basics: {b:?}");
             let u = chosen_ult[i].expect("seat ultimate");
-            DraftedKit::from_picks(SlotId(i as u8), [b[0], b[1], b[2]], u)
+            DraftedKit::from_picks(SlotId::new(i as u8).expect("slot"), [b[0], b[1], b[2]], u)
         })
         .collect();
 

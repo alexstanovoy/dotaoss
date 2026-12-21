@@ -176,7 +176,8 @@ fn consecrated_wraps_backpack_half_recharge_rate_and_standalone_recipe() {
         .charges
         .assert_eq(0);
 
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.0.s());
     s.observe(lina)
         .item("item_consecrated_wraps")
@@ -321,7 +322,8 @@ fn consecrated_wraps_in_backpack_does_not_spend_charges() {
     .passive()
     .build();
 
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(200.ms());
     // Control: the backpacked Wraps grants no stats (L1 Lina's own 620 HP).
     s.observe(lina).max_hp.assert_eq(620);

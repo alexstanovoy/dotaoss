@@ -373,10 +373,8 @@ fn talent(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
     let identity = in_tree
         .then(|| u8::try_from((tier - 1) * TALENT_SIDES + side).ok())
         .flatten()
-        .map(|slot| Identity::Talent {
-            unit: id,
-            slot: TalentSlot(slot),
-        })
+        .and_then(TalentSlot::new)
+        .map(|slot| Identity::Talent { unit: id, slot })
         .filter(|&identity| abilities::valid(&state, identity));
     let value = abilities::handle(vm, &mut state, identity)?;
     vm.results(&[value])

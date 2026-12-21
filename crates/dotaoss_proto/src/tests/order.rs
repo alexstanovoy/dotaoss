@@ -111,12 +111,12 @@ fn out_of_domain_slots_indices_and_registered_ids_fail_decode() {
     }
 
     // ChooseUpgrade option 0 fails decode; 1..=255 succeeds.
-    let bad_upgrade = postcard::to_allocvec(&(25u8, UpgradeKind::Scepter, 0u8)).expect("encode");
+    let bad_upgrade = postcard::to_allocvec(&(20u8, UpgradeKind::Scepter, 0u8)).expect("encode");
     assert_eq!(
         decode_payload::<Order>(&bad_upgrade),
         Err(CodecError::Malformed)
     );
-    let ok_upgrade = postcard::to_allocvec(&(25u8, UpgradeKind::Scepter, 1u8)).expect("encode");
+    let ok_upgrade = postcard::to_allocvec(&(20u8, UpgradeKind::Scepter, 1u8)).expect("encode");
     assert_eq!(
         decode_payload::<Order>(&ok_upgrade),
         Ok(Order::ChooseUpgrade {
@@ -174,6 +174,96 @@ fn out_of_domain_slots_indices_and_registered_ids_fail_decode() {
     let exact_chat = Body::Text("a".repeat(MAX_CHAT_BYTES));
     let raw_exact_chat = postcard::to_allocvec(&exact_chat).expect("encode exact chat");
     assert_eq!(decode_payload::<Body>(&raw_exact_chat), Ok(exact_chat));
+}
+
+#[test]
+fn narrowed_order_targets_and_map_pos_reject_out_of_domain_wire_values() {
+    // Vector (3) and VectorUnit (4) tags must fail decode for NavTarget, AttackTarget, PutTarget.
+    let vector = Target::Vector {
+        start: Vec2::from_ints(100, 200),
+        end: Vec2::from_ints(300, 400),
+    };
+    let vector_unit = Target::VectorUnit {
+        unit: EntityId::new(1, 1),
+        end: Vec2::from_ints(300, 400),
+    };
+    for bad_target in [vector, vector_unit] {
+        let raw = postcard::to_allocvec(&bad_target).expect("encode target");
+        assert_eq!(
+            decode_payload::<NavTarget>(&raw),
+            Err(CodecError::Malformed)
+        );
+        assert_eq!(
+            decode_payload::<AttackTarget>(&raw),
+            Err(CodecError::Malformed)
+        );
+        assert_eq!(
+            decode_payload::<PutTarget>(&raw),
+            Err(CodecError::Malformed)
+        );
+        assert!(NavTarget::try_from(bad_target).is_err());
+        assert!(AttackTarget::try_from(bad_target).is_err());
+        assert!(PutTarget::try_from(bad_target).is_err());
+        assert!(TakeTarget::try_from(bad_target).is_err());
+    }
+    assert!(TakeTarget::try_from(Target::None).is_err());
+    assert!(TakeTarget::try_from(Target::Pos(Vec2::ZERO)).is_err());
+    let id = EntityId::new(7, 2);
+    assert_eq!(TakeTarget::try_from(Target::Unit(id)), Ok(TakeTarget(id)));
+
+    // MapPos rejects negative or past-extent coordinates on decode and construction.
+    let max = Fixed::from_int(MAP_EXTENT);
+    for ok_pos in [
+        Vec2::ZERO,
+        Vec2::from_ints(MAP_EXTENT, MAP_EXTENT),
+        Vec2 {
+            x: max,
+            y: Fixed::ZERO,
+        },
+    ] {
+        let map_pos = MapPos::new(ok_pos).expect("in-map");
+        let raw = postcard::to_allocvec(&map_pos).expect("encode map pos");
+        assert_eq!(decode_payload::<MapPos>(&raw), Ok(map_pos));
+    }
+    for bad_pos in [
+        Vec2::from_ints(-1, 0),
+        Vec2::from_ints(0, -1),
+        Vec2::from_ints(MAP_EXTENT + 1, 0),
+        Vec2::from_ints(0, MAP_EXTENT + 1),
+        Vec2 {
+            x: Fixed { raw: max.raw + 1 },
+            y: Fixed::ZERO,
+        },
+    ] {
+        assert_eq!(MapPos::new(bad_pos), None);
+        let raw = postcard::to_allocvec(&bad_pos).expect("encode raw vec2");
+        assert_eq!(decode_payload::<MapPos>(&raw), Err(CodecError::Malformed));
+        // SeatOrder::Scan (variant 2) with off-map Vec2 must fail decode.
+        let raw_scan = postcard::to_allocvec(&(2u8, bad_pos)).expect("encode bad scan");
+        assert_eq!(
+            decode_payload::<SeatOrder>(&raw_scan),
+            Err(CodecError::Malformed)
+        );
+    }
+
+    // OutgoingOrder routes Unit / Seat / Cheat onto distinct ClientMsg variants.
+    let seen = Tick::new(42);
+    assert!(matches!(
+        OutgoingOrder::unit(1, None, Order::LearnAttributeBonus, seen, QueueMode::Now).message(),
+        ClientMsg::Order { seq: 1, .. }
+    ));
+    assert!(matches!(
+        OutgoingOrder::seat(2, SeatOrder::Glyph, seen).message(),
+        ClientMsg::SeatOrder {
+            seq: 2,
+            order: SeatOrder::Glyph,
+            ..
+        }
+    ));
+    assert!(matches!(
+        OutgoingOrder::cheat(3, None, Cheat::Refresh, seen).message(),
+        ClientMsg::Cheat { seq: 3, .. }
+    ));
 }
 
 #[test]

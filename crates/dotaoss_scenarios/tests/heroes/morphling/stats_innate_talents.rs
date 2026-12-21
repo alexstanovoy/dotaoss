@@ -14,10 +14,10 @@ fn morphling_base_stats_growth_ebb_and_flow_break_and_stat_talents() {
     //   +0.25 cast range / STR, +0.25% slow resist / STR.
     // L1: HP 200 + 320 = 520, Mana 75 + 228 = 303, Armor -1 + 33/6 = 4.5.
     // Stat talents:
-    //   L10R (`TalentSlot(1)`): +15% Magic Resistance
-    //   L15L (`TalentSlot(2)`): +75 Attack Range
-    //   L20L (`TalentSlot(4)`): +15 Agility (+2.5 armor, +15 dmg, +2.25 MS via Ebb & Flow)
-    //   L25L (`TalentSlot(6)`): +35 Strength (+700 HP)
+    //   L10R (`TalentSlot::of::<1>()`): +15% Magic Resistance
+    //   L15L (`TalentSlot::of::<2>()`): +75 Attack Range
+    //   L20L (`TalentSlot::of::<4>()`): +15 Agility (+2.5 armor, +15 dmg, +2.25 MS via Ebb & Flow)
+    //   L25L (`TalentSlot::of::<6>()`): +35 Strength (+700 HP)
     let (mut s, [morph, nyx, cm]) = TestServer::arena([
         Seat::rad(HeroId::MORPHLING).level(1).at(ARENA_WEST),
         Seat::dire(HeroId::NYX_ASSASSIN)
@@ -76,7 +76,7 @@ fn morphling_base_stats_growth_ebb_and_flow_break_and_stat_talents() {
         ));
 
     // Also verify L25 slow resist from STR (STR = 16 + 24*2.8 = 83.2 -> 20.8% slow resist)!
-    s.hero(morph).talent(TalentSlot(1));
+    s.hero(morph).talent(TalentSlot::of::<1>());
     s.hero(cm).refresh_hero(true, true);
     let m_mr = s.checkpoint();
     s.hero(cm)
@@ -97,19 +97,19 @@ fn morphling_base_stats_growth_ebb_and_flow_break_and_stat_talents() {
     s.observe(morph)
         .attack_damage
         .assert_in(Interval::data("L25 base avg dmg = 149..151", 149..=151));
-    s.hero(morph).talent(TalentSlot(4));
+    s.hero(morph).talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(morph).attack_damage.assert_in(Interval::data(
         "L20L +15 AGI raises L25 avg dmg to 164..166",
         164..=166,
     ));
-    s.hero(morph).talent(TalentSlot(6));
+    s.hero(morph).talent(TalentSlot::of::<6>());
     s.advance(100.ms());
     s.observe(morph).max_hp.assert_eq(2560);
 
     // L15L (+75 attack range): verify Morphling can attack a foe at 440u without moving after L15L!
     // L25 AGI = 33 + 24*4.2 + 15 = 148.8 -> Ebb&Flow +37.2 -> range 387.2; +L15L 75 -> 462.2!
-    s.hero(morph).talent(TalentSlot(2));
+    s.hero(morph).talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.hero(morph).attack(cm).until_hit_on(cm);
     s.hero(morph).stop();

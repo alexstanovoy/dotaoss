@@ -21,7 +21,8 @@ impl RecentDamage {
         match source {
             DamageSource::Hero(slot) => {
                 self.hero = Some(tick);
-                if let Some(slot) = slot.and_then(|slot| self.by_hero.get_mut(usize::from(slot.0)))
+                if let Some(slot) =
+                    slot.and_then(|slot| self.by_hero.get_mut(usize::from(slot.index())))
                 {
                     *slot = Some(tick);
                 }
@@ -34,9 +35,11 @@ impl RecentDamage {
     /// O(1). A missing timestamp means no such damage was observed while this entity was retained.
     pub fn last(&self, source: DamageSource) -> Option<u32> {
         match source {
-            DamageSource::Hero(Some(slot)) => {
-                self.by_hero.get(usize::from(slot.0)).copied().flatten()
-            }
+            DamageSource::Hero(Some(slot)) => self
+                .by_hero
+                .get(usize::from(slot.index()))
+                .copied()
+                .flatten(),
             DamageSource::Hero(None) => self.hero,
             DamageSource::Creep => self.creep,
             DamageSource::Tower => self.tower,
@@ -56,14 +59,14 @@ mod tests {
     #[test]
     fn source_timestamps_survive_other_damage_and_use_a_strict_window() {
         let mut history = RecentDamage::default();
-        history.record(10, DamageSource::Hero(Some(SlotId(0))));
+        history.record(10, DamageSource::Hero(Some(SlotId::of::<0>())));
         history.record(11, DamageSource::Creep);
         history.record(12, DamageSource::Tower);
         assert_eq!(history.last(DamageSource::Hero(None)), Some(10));
-        assert!(history.within(39, 30, DamageSource::Hero(Some(SlotId(0)))));
-        assert!(!history.within(40, 30, DamageSource::Hero(Some(SlotId(0)))));
+        assert!(history.within(39, 30, DamageSource::Hero(Some(SlotId::of::<0>()))));
+        assert!(!history.within(40, 30, DamageSource::Hero(Some(SlotId::of::<0>()))));
         assert!(!history.within(9, 30, DamageSource::Hero(None)));
-        assert!(!history.within(12, 30, DamageSource::Hero(Some(SlotId(1)))));
-        assert!(!history.within(12, 30, DamageSource::Hero(Some(SlotId(255)))));
+        assert!(!history.within(12, 30, DamageSource::Hero(Some(SlotId::of::<1>()))));
+        assert!(!history.within(12, 30, DamageSource::Hero(Some(SlotId::UNOWNED))));
     }
 }

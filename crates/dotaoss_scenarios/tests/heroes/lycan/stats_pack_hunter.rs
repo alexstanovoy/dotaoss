@@ -148,7 +148,7 @@ fn lycan_pack_hunter_mark_damage_lifesteal_scaling_l20l_duration_and_dispel() {
         .assert_false();
 
     // Learn L20L (+2% Pack Hunter dmg -> 7% per stack): 7% * (216..=221) * 0.8475 = 13..=14!
-    s.hero(lycan).talent(TalentSlot(4));
+    s.hero(lycan).talent(TalentSlot::of::<4>());
     let m_l20 = s.checkpoint();
     s.hero(lycan).attack(foe).until_hit_on(foe);
     s.hero(lycan).stop();

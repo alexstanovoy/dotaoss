@@ -13,7 +13,8 @@ pub(super) fn use_item(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) ->
     let threatened = enemy(snapshot, own, UnitKind::Hero)
         .is_some_and(|unit| own.pos.within(unit.pos, Fixed::from_int(1000)));
     for slot in 0..dotaoss_proto::limits::INVENTORY_SLOTS {
-        let Some(item) = state.item(own.id, ItemSlot(u8::try_from(slot).ok()?)) else {
+        let item_slot = ItemSlot::new(u8::try_from(slot).ok()?)?;
+        let Some(item) = state.item(own.id, item_slot) else {
             continue;
         };
         if Some(item.owner) != state.current_slot
@@ -74,7 +75,7 @@ pub(super) fn use_item(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) ->
                 _ => continue,
             };
             return Some(Order::Use {
-                slot: ItemSlot(u8::try_from(slot).ok()?),
+                slot: item_slot,
                 target,
             });
         }

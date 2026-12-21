@@ -1,7 +1,7 @@
 //! Madstone Tier 1 crafting and neutral slot restriction tests for Polliwog Charm
 //! (`item_polliwog_charm`).
 
-use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Target};
+use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason};
 use dotaoss_testkit::{ARENA_WEST, Seat, TestServer, item, neutral_tier_of};
 
 #[test]
@@ -23,13 +23,13 @@ fn polliwog_charm_tier1_metadata_and_neutral_slot_restrictions() {
     s.hero(lion)
         .try_order(Order::Put {
             slot: ItemSlot::NEUTRAL,
-            target: Target::Pos(ARENA_WEST),
+            target: dotaoss_proto::PutTarget::Pos(ARENA_WEST),
         })
         .expect_rejected(RejectReason::ItemRestricted);
     s.hero(lion)
         .try_order(Order::Swap {
             from: ItemSlot::NEUTRAL,
-            to: ItemSlot(0),
+            to: ItemSlot::of::<0>(),
         })
         .expect_rejected(RejectReason::ItemRestricted);
     s.hero(lion)

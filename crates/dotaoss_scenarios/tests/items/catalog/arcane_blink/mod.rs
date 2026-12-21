@@ -316,7 +316,7 @@ fn arcane_blink_controls_silence_root_mute_cancels_channel_and_manta_illusion() 
     s.hero(lion)
         .try_use_item_on("item_arcane_blink", ARENA_WEST)
         .expect_any_rejected();
-    let _ = ItemSlot(0);
+    let _ = ItemSlot::of::<0>();
 }
 
 #[test]

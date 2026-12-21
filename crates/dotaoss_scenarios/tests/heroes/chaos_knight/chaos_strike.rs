@@ -61,7 +61,7 @@ fn chaos_strike_crit_lifesteal_vs_bkb_and_break_suppression() {
 
 #[test]
 fn chaos_strike_l10r_lifesteal_l25r_chance_creep_penalty_and_skadi_anti_heal() {
-    // 1. L10R TalentSlot(1) (+30% -> 90% lifesteal) + L25R TalentSlot(7) (+10% -> 43.33% chance)
+    // 1. L10R TalentSlot::of::<1>() (+30% -> 90% lifesteal) + L25R TalentSlot::of::<7>() (+10% -> 43.33% chance)
     //    vs Skadi (-50% restoration reduction) & Holy Locket (ignored by lifesteal)!
     let (mut s, [ck, pudge, sven]) = TestServer::arena([
         Seat::rad(HeroId::CHAOS_KNIGHT)
@@ -87,7 +87,9 @@ fn chaos_strike_l10r_lifesteal_l25r_chance_creep_penalty_and_skadi_anti_heal() {
     ])
     .facing_each_other()
     .build();
-    s.hero(ck).talent(TalentSlot(1)).talent(TalentSlot(7));
+    s.hero(ck)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<7>());
     s.hero(ck).set_vitals(Some(200), None);
     s.advance(100.ms());
 

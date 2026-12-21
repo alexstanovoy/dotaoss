@@ -100,7 +100,8 @@ fn shawl_mute_break_backpack_and_drop_lifecycle() {
 
     // Wait past 5s first-entry grace -> unbackpack -> muted at +3s (654), active at +6.5s (589).
     s.advance(5500.ms());
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(1));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<1>());
     s.advance(3.s());
     s.hero(lion).refresh_hero(false, true);
     let mmuted = s.checkpoint();

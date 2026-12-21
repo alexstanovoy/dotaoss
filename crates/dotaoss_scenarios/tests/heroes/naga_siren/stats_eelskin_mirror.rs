@@ -10,11 +10,11 @@ fn naga_siren_base_stats_eelskin_break_and_l25l_agi_talent() {
     // Naga Siren 7.42a (Agility): STR 21 (+2.4), AGI 22 (+3.4), INT 19 (+2.0), base armor 1,
     // dmg 23..25 (L1 avg 24 + 22 = 46), MS 330, range 150.
     // L1: HP 200+420=620, Mana 75+228=303, Armor 1+22/6=4.667.
-    // Eelskin Innate (breakable): 5% + 0.1%/lvl evasion (+3% L15L `TalentSlot(2)`) per Naga in 1200u.
+    // Eelskin Innate (breakable): 5% + 0.1%/lvl evasion (+3% L15L `TalentSlot::of::<2>()`) per Naga in 1200u.
     // (6-Naga Eelskin + L15L evasion vs Break is also covered in `legacy_non_vscript.rs`,
     // because dotaoss illusion disguise blocks enemy `attack(naga)` while VScript `SetIdleAcquire(false)`
     // disables `AttackMove` acquisition in Dota 7029.)
-    // L25L (`TalentSlot(6)`): +25 AGI (+25 dmg, +4.167 armor).
+    // L25L (`TalentSlot::of::<6>()`): +25 AGI (+25 dmg, +4.167 armor).
     let (mut s, [naga, nyx]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN).level(1).at(ARENA_WEST),
         Seat::dire(HeroId::NYX_ASSASSIN)
@@ -46,7 +46,7 @@ fn naga_siren_base_stats_eelskin_break_and_l25l_agi_talent() {
     s.advance(4.2.s());
     s.observe(naga).broken.assert_false();
 
-    // L25 + L25L (+25 AGI `TalentSlot(6)`):
+    // L25 + L25L (+25 AGI `TalentSlot::of::<6>()`):
     // L25 base AGI = 22 + 24*3.4 = 103.6 -> avg dmg 24 + 103.6 = 127.6, armor 1 + 103.6/6 = 18.27.
     // +25 AGI -> avg dmg 152.6, armor 22.43!
     s.hero(naga).level(25);
@@ -54,7 +54,7 @@ fn naga_siren_base_stats_eelskin_break_and_l25l_agi_talent() {
     s.observe(naga)
         .attack_damage
         .assert_in(Interval::data("L25 base avg dmg = 127..128", 126..=129));
-    s.hero(naga).talent(TalentSlot(6));
+    s.hero(naga).talent(TalentSlot::of::<6>());
     s.advance(100.ms());
     s.observe(naga).attack_damage.assert_in(Interval::data(
         "L25 + L25L (+25 AGI) avg dmg = 152..153",
@@ -128,10 +128,10 @@ fn naga_siren_eelskin_innate_reports_level_1_at_spawn() {
 
 #[test]
 fn naga_siren_mirror_image_rank_sweep_dispel_invuln_disjoint_l15r_l20l_l25r_and_duration() {
-    // Mirror Image (Q): mana 75/90/105/120, CD 40/35/30/25s (-6s L20L `TalentSlot(4)` = 19s),
+    // Mirror Image (Q): mana 75/90/105/120, CD 40/35/30/25s (-6s L20L `TalentSlot::of::<4>()` = 19s),
     // cast point 0.4s, invuln 0.5s, Basic dispel on cast, disjoints projectiles,
-    // 3 illusions (+1 L25R `TalentSlot(7)` = 4),
-    // outgoing 25/30/35/40% (+10% L15R `TalentSlot(3)` = 50%), incoming 350%, duration 26s.
+    // 3 illusions (+1 L25R `TalentSlot::of::<7>()` = 4),
+    // outgoing 25/30/35/40% (+10% L15R `TalentSlot::of::<3>()` = 50%), incoming 350%, duration 26s.
     let (mut s, [naga, foe, sven]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN)
             .level(25)
@@ -233,9 +233,9 @@ fn naga_siren_mirror_image_rank_sweep_dispel_invuln_disjoint_l15r_l20l_l25r_and_
     s.hero(naga)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
     s.observe(naga)

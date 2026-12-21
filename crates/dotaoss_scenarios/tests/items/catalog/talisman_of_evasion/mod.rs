@@ -262,7 +262,7 @@ fn talisman_of_evasion_manta_illusion_inherits_evasion() {
     // Control illusion (0 Talismans): attack-move to west illusion for 5.0s (~15 swings, 100% hit).
     let m_bare = s.checkpoint();
     s.hero(jugg).order(dotaoss_proto::Order::Attack {
-        target: dotaoss_proto::Target::Pos(arena_east(-130)),
+        target: dotaoss_proto::AttackTarget::Pos(arena_east(-130)),
     });
     s.advance(5.0.s());
     s.hero(jugg).stop();
@@ -279,7 +279,7 @@ fn talisman_of_evasion_manta_illusion_inherits_evasion() {
     s.advance(0.3.s());
     let m_evade = s.checkpoint();
     s.hero(jugg).order(dotaoss_proto::Order::Attack {
-        target: dotaoss_proto::Target::Pos(arena_east(130)),
+        target: dotaoss_proto::AttackTarget::Pos(arena_east(130)),
     });
     s.advance(5.0.s());
     s.hero(jugg).stop();

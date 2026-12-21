@@ -21,7 +21,7 @@ impl<'a> Script<'a> {
     fn new(clock: &'a Cell<Duration>, id: u8) -> Self {
         let welcome = ServerMsg::Welcome {
             player_id: PlayerId(u32::from(id) + 1),
-            slot: Some(SlotId(id)),
+            slot: Some(SlotId::new(id).expect("script seat slot fits")),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             rejoin: SeatKey([0; 32]),
@@ -62,7 +62,7 @@ fn lobby(pick: PickPhase) -> ServerMsg {
     ServerMsg::LobbyState {
         slots: (0..2)
             .map(|n| LobbySlot {
-                slot: SlotId(n),
+                slot: SlotId::new(n).expect("lobby slot fits"),
                 team: Team::Radiant,
                 name: "seat".into(),
                 role: Some(Role::Bot),
@@ -104,7 +104,7 @@ fn a_draft_uses_the_injected_deadline_and_caps_the_last_frame_wait() {
         seats: Vec::new(),
         round: 1,
         turn: 1,
-        active_slot: Some(SlotId(0)),
+        active_slot: Some(SlotId::of::<0>()),
         left: GameSpan::from_millis(7_000),
     }));
     for (pick, limit, frames) in [
@@ -152,7 +152,7 @@ fn joined_seats_each_receive_one_start_before_their_own_next_message() {
         .into_iter()
         .enumerate()
         .map(|(n, hero)| Pick {
-            slot: SlotId(n as u8),
+            slot: SlotId::new(n as u8).expect("pick slot fits"),
             team: Team::Radiant,
             hero,
         })
@@ -203,7 +203,7 @@ fn joined_seats_each_receive_one_start_before_their_own_next_message() {
         assert_eq!(
             transport.recv().unwrap(),
             Some(ServerMsg::Echo {
-                id: u32::from(seat.slot.0)
+                id: u32::from(seat.slot.index())
             })
         );
         assert_eq!(transport.recv().unwrap(), None);
@@ -305,7 +305,7 @@ fn mismatched_scenery_before_start_rejects_match_start() {
     let seat = join_seat(&mut link, Role::Bot, "one", None).unwrap();
     let mut info = super::weight::empty_match_info();
     info.picks = vec![Pick {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         team: Team::Radiant,
         hero: HeroId::SHADOW_FIEND,
     }];

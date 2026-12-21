@@ -126,7 +126,7 @@ fn necromastery_natural_kills_scaling_cap_l20r_and_break() {
     }
     s.observe(sf).attack_damage.assert_eq(258);
 
-    s.hero(sf).talent(TalentSlot(5));
+    s.hero(sf).talent(TalentSlot::of::<5>());
     let c_over = s.spawn_demo_melee_creep(sf, Team::Dire, arena_east(250));
     s.advance(100.ms());
     s.hero(sf)

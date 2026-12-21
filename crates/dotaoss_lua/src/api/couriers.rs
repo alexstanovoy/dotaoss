@@ -83,7 +83,7 @@ fn courier_for_player(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<u
         })?;
         team_courier_list(snapshot, state.team)
             .into_iter()
-            .find_map(|(slot, id)| (slot == owner.0).then_some(id))
+            .find_map(|(slot, id)| (slot == owner.index()).then_some(id))
     });
     let value = state.handle(vm, id)?;
     vm.results(&[value])
@@ -254,7 +254,10 @@ fn resolve_courier_order(
 ) -> Option<Order> {
     match action {
         COURIER_ACTION_RETURN => Some(Order::Move {
-            target: Target::Pos(dotaoss_core::fountain_pos(snapshot.map, state.team)),
+            target: dotaoss_proto::NavTarget::Pos(dotaoss_core::fountain_pos(
+                snapshot.map,
+                state.team,
+            )),
         }),
         1 | 7 => {
             let side = if action == 1 {
@@ -273,7 +276,7 @@ fn resolve_courier_order(
                 return None;
             };
             Some(Order::Move {
-                target: Target::Pos(shop.pos),
+                target: dotaoss_proto::NavTarget::Pos(shop.pos),
             })
         }
         2..=6 => {
@@ -290,7 +293,7 @@ fn resolve_courier_order(
                             && entry.cooldown_left.is_zero()))
             })?;
             Some(Order::Cast {
-                slot: AbilitySlot(slot as u8),
+                slot: u8::try_from(slot).ok().and_then(AbilitySlot::new)?,
                 target: Target::None,
             })
         }
@@ -351,7 +354,10 @@ fn team_courier_list(snapshot: &Snapshot, team: Team) -> Vec<(u8, EntityId)> {
         .iter()
         .filter(|known| known.unit.kind == UnitKind::Courier && known.unit.team == team)
         .map(|known| {
-            let slot_key = known.unit.owner.map_or(u8::MAX, |slot| slot.0);
+            let slot_key = known
+                .unit
+                .owner
+                .map_or(u8::MAX, dotaoss_proto::SlotId::index);
             (slot_key, known.unit.id)
         })
         .collect();
@@ -359,7 +365,7 @@ fn team_courier_list(snapshot: &Snapshot, team: Team) -> Vec<(u8, EntityId)> {
         .players
         .iter()
         .filter(|player| player.team == team)
-        .filter_map(|player| Some((player.slot.0, player.courier?.0)))
+        .filter_map(|player| Some((player.slot.index(), player.courier?.0)))
         .filter(|(_, id)| couriers.iter().all(|(_, listed)| listed != id))
         .collect();
     couriers.extend(fallen);

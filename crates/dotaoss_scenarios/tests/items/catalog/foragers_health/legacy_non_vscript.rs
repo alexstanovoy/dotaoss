@@ -22,11 +22,19 @@ fn foragers_health_unbuyable_unsellable_and_stack_cap_five() {
     for _ in 0..6 {
         s.hero(hero).item("item_foragers_health");
     }
-    assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().charges, Some(5));
-    assert_eq!(s.view(hero).item_in(ItemSlot(1)).unwrap().charges, Some(1));
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges,
+        Some(5)
+    );
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<1>()).unwrap().charges,
+        Some(1)
+    );
 
     // Unsellable even in fountain.
     s.hero(hero)
-        .try_order(Order::Sell { slot: ItemSlot(0) })
+        .try_order(Order::Sell {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::Unsellable);
 }

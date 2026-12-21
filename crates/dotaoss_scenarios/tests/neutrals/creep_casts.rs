@@ -88,7 +88,7 @@ fn dominate_camp(
         .face_toward(pos)
         .use_item_on(helm, creep)
         .until_cast();
-    let want_slot = SlotId(seat.index() as u8);
+    let want_slot = SlotId::new(seat.index() as u8).expect("slot");
     s.wait_until(1.5.s(), "neutral dominated by seat", |s| {
         s.try_unit_view(creep)
             .is_some_and(|u| u.team == seat.team() && u.owner == Some(want_slot))
@@ -2023,7 +2023,7 @@ fn dominated_harpy_scout_is_disarmed_while_take_off_is_active() {
     let ev = s.measure(axe, |s| {
         s.unit(dom)
             .try_order(Order::Attack {
-                target: Target::Unit(lina_id),
+                target: dotaoss_proto::AttackTarget::Unit(lina_id),
             })
             .allow_rejected();
         s.advance(1.s());
@@ -2688,7 +2688,8 @@ fn player_controlled_shard_golems_can_cast_hurl_boulder_in_quick_succession() {
 
     let find_shards = |s: &TestServer| {
         s.find_units(lycan, |u| {
-            u.neutral_creep == Some(NeutralKind::MudGolemSplit.id()) && u.owner == Some(SlotId(0))
+            u.neutral_creep == Some(NeutralKind::MudGolemSplit.id())
+                && u.owner == Some(SlotId::of::<0>())
         })
     };
     s.wait_until(1.s(), "two owned Shard Golems", |s| {

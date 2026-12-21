@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use dotaoss_bot_sdk::{BotSession, PlayError, play_seat as play};
 use dotaoss_client::{ClientSession, IssuedOrder, Link, Observer, Transport};
-use dotaoss_proto::{Cheat, HeroId, MapId, Order, Target, UnitKind, Vec2};
+use dotaoss_proto::{Cheat, HeroId, MapId, Order, UnitKind, Vec2};
 use dotaoss_server::game_loop::{ServerOpts, run};
 use dotaoss_server::spectators::Spectators;
 
@@ -67,14 +67,14 @@ fn spawn_player(
         assert!(matches!(
             play(&mut link, seated, &mut stop, move |_: &BotSession| {
                 decisions += 1;
-                let order = match (decisions, walk_to) {
-                    (1, _) => Order::cheat(Cheat::StartGame),
-                    (2, Some(pos)) => Order::Move {
-                        target: Target::Pos(pos),
-                    },
+                let issued = match (decisions, walk_to) {
+                    (1, _) => IssuedOrder::cheat(Cheat::StartGame),
+                    (2, Some(pos)) => IssuedOrder::hero(Order::Move {
+                        target: dotaoss_proto::NavTarget::Pos(pos),
+                    }),
                     _ => return Vec::new(),
                 };
-                vec![IssuedOrder::hero(order)]
+                vec![issued]
             }),
             Err(PlayError::Observer(()))
         ));

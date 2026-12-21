@@ -10,7 +10,7 @@ use super::support::*;
 #[test]
 fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
     use crate::game::{Action, ActionPhase, ActionState};
-    use dotaoss_proto::{AbilityId, AbilitySlot, HeroId, ItemSlot, Target};
+    use dotaoss_proto::{AbilityId, HeroId, ItemSlot, Target};
     const EYE: dotaoss_core::UnitDef = dotaoss_core::UnitDef {
         damage: 0,
         acquisition: 0,
@@ -24,7 +24,7 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
     let target = world.spawn_unit(&MELEE_CREEP, Team::Neutral, Vec2::from_ints(1500, 1000));
     world.spawn_unit(&EYE, Team::Dire, Vec2::from_ints(1000, 1150));
     world.settle();
-    let slot = AbilitySlot(
+    let slot = crate::game::BookSlot::new(
         world
             .abilities
             .get(actor)
@@ -134,7 +134,7 @@ fn phase_observations_ignore_hidden_target_properties_for_every_stage() {
         ActionPhase::After { progress: 1000 },
     ] {
         let mut observed = None;
-        for slot in [ItemSlot(0), ItemSlot(1)] {
+        for slot in [ItemSlot::of::<0>(), ItemSlot::of::<1>()] {
             world.action.insert(
                 actor,
                 Action {

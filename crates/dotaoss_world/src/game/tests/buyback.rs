@@ -23,13 +23,18 @@ fn demo_local() -> LocalMatch {
 }
 
 fn step_radiant(local: &mut LocalMatch, seq: u32, order: Order) {
-    let outgoing = OutgoingOrder {
+    let outgoing = OutgoingOrder::unit(
         seq,
-        unit: None,
-        seen: dotaoss_proto::Tick::new(local.tick()),
-        queue: dotaoss_proto::QueueMode::Now,
+        None,
         order,
-    };
+        dotaoss_proto::Tick::new(local.tick()),
+        dotaoss_proto::QueueMode::Now,
+    );
+    local.step(&[&[outgoing], &[]]).expect("step");
+}
+
+fn step_radiant_cheat(local: &mut LocalMatch, seq: u32, cheat: Cheat) {
+    let outgoing = OutgoingOrder::cheat(seq, None, cheat, dotaoss_proto::Tick::new(local.tick()));
     local.step(&[&[outgoing], &[]]).expect("step");
 }
 
@@ -42,13 +47,13 @@ fn a_touched_buyback_and_nothing_else_moves_the_world_fingerprint() {
         plain.step(&[&[], &[]]).expect("step");
     }
     assert_eq!(touched.world().hash(), plain.world().hash());
-    step_radiant(&mut touched, 1, Order::cheat(Cheat::ResetBuyback));
-    step_radiant(
+    step_radiant_cheat(&mut touched, 1, Cheat::ResetBuyback);
+    step_radiant_cheat(
         &mut plain,
         1,
-        Order::cheat(Cheat::Gold {
+        Cheat::Gold {
             amount: dotaoss_proto::CheatGold::of::<0>(),
-        }),
+        },
     );
     assert_eq!(touched.world().seats[0].gold, plain.world().seats[0].gold);
     assert_ne!(
@@ -78,7 +83,7 @@ fn movement_steal_at_max_modifiers_does_not_panic() {
         );
     }
     let crozier = dotaoss_core::item_by_key("item_crellas_crozier").expect("crellas crozier");
-    let stack = crate::game::ItemStack::bought(crozier, SlotId(0), 0).expect("stack");
+    let stack = crate::game::ItemStack::bought(crozier, SlotId::of::<0>(), 0).expect("stack");
     world.inventory.get_mut(hero).expect("bag").slots[0] = Some(stack);
     world.fill_pools(hero);
     world.settle();
@@ -86,7 +91,7 @@ fn movement_steal_at_max_modifiers_does_not_panic() {
         &mut local,
         1,
         Order::Use {
-            slot: dotaoss_proto::ItemSlot(0),
+            slot: dotaoss_proto::ItemSlot::of::<0>(),
             target: Target::None,
         },
     );
@@ -103,8 +108,8 @@ fn detach_body_clears_waiting_orders_and_prd_is_generational() {
         seq: 99,
         giver: None,
         layout_epoch: 0,
-        order: Order::Move {
-            target: Target::Pos(Vec2::from_ints(5000, 5000)),
+        order: crate::game::ResolvedOrder::Move {
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(5000, 5000)),
         },
     });
     world.waiting.insert(hero, waiting);

@@ -46,7 +46,7 @@ fn marci_bodyguard_all_ranks_passive_damage_lifesteal_creep_penalty_l15l_and_ill
     }
 
     // L15L (+12% Bodyguard damage -> +42% total -> 122 * 1.42 = 173)!
-    s.hero(marci).talent(TalentSlot(2));
+    s.hero(marci).talent(TalentSlot::of::<2>());
     s.observe(marci).attack_damage.assert_in(Interval::data(
         "L20 Marci Bodyguard R4+L15L (+42% = 173)",
         171..=175,
@@ -109,7 +109,7 @@ fn marci_bodyguard_active_ally_share_l25l_strong_dispel_bkb_pierce_and_shared_ba
         Seat::rad(HeroId::MARCI)
             .level(25)
             .learn(Ab::MARCI_BODYGUARD, 4)
-            .talent(TalentSlot(6)) // L25L Strong Dispel
+            .talent(TalentSlot::of::<6>()) // L25L Strong Dispel
             .held()
             .no_auto_attack(),
         Seat::rad(HeroId::SVEN).east(120).held().no_auto_attack(),

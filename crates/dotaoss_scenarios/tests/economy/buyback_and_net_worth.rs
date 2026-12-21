@@ -44,12 +44,16 @@ fn bb_formula(nw: i32) -> i32 {
 }
 
 fn reject_bb(s: &mut TestServer, seat: SeatHandle, want: Rj) {
-    s.hero(seat).try_order(Order::Buyback).expect_rejected(want);
+    s.hero(seat)
+        .try_seat_order(dotaoss_proto::SeatOrder::Buyback)
+        .expect_rejected(want);
 }
 
 fn reject_sell0(s: &mut TestServer, seat: SeatHandle, want: Rj) {
     s.hero(seat)
-        .try_order(Order::Sell { slot: ItemSlot(0) })
+        .try_order(Order::Sell {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(want);
 }
 
@@ -82,7 +86,7 @@ fn die_and_buyback(s: &mut TestServer, seat: SeatHandle) -> i32 {
 
 fn econ_ev(slot: u8, at_secs: f64, gold: i32, items: Vec<ItemId>) -> EconomyEvent {
     EconomyEvent {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).expect("slot"),
         at: at_secs.s(),
         gold,
         items,
@@ -374,7 +378,7 @@ fn buyback_visibility_replay_parity_and_determinism() {
         die_and_buyback(&mut s, rad);
         assert_eq!(
             (bought_back_slots(&s, rad), bought_back_slots(&s, dire)),
-            (vec![SlotId(0)], vec![SlotId(0)])
+            (vec![SlotId::of::<0>()], vec![SlotId::of::<0>()])
         );
         let enemy = s.view_of(dire).seat_player(rad).unwrap();
         assert!(enemy.bought_back_at.is_some() && enemy.buyback.is_none() && enemy.gold.is_none());
@@ -383,10 +387,10 @@ fn buyback_visibility_replay_parity_and_determinism() {
                 && s.full_view().seat_player(dire).unwrap().buyback.is_some()
         );
         let records = s.replay_records();
-        assert!(records.iter().any(|r| matches!(r, ReplayRecord::Orders { orders, .. } if orders.iter().any(|o| o.order == Order::Buyback))));
+        assert!(records.iter().any(|r| matches!(r, ReplayRecord::Orders { orders, .. } if orders.iter().any(|o| o.order == dotaoss_proto::RecordedOrder::Seat(dotaoss_proto::SeatOrder::Buyback)))));
         assert!(records.iter().any(|r| matches!(
             r,
-            ReplayRecord::Msg(ServerMsg::Spectate(full)) if full.events.iter().any(|e| matches!(e, EventKind::BoughtBack { slot } if *slot == SlotId(0)))
+            ReplayRecord::Msg(ServerMsg::Spectate(full)) if full.events.iter().any(|e| matches!(e, EventKind::BoughtBack { slot } if *slot == SlotId::of::<0>()))
         )));
         s.assert_all_replay_parity_since(mark);
         without_handles(s.full_view().as_view())
@@ -411,34 +415,23 @@ fn buyback_targeting_rules_and_simultaneous_spam_guard() {
         .build();
     s.hero(dire)
         .at(fountain_landing_aim(map_of(DEMO_ID), Team::Radiant));
-    let (own_id, cour_id, enemy_id) = (
-        s.view(rad).id,
-        s.unit_view(s.courier_unit(rad)).id,
-        s.seen_hero(rad, dire).id,
-    );
     s.hero(rad).suicide();
     s.wait_death(rad);
     let gold = s.player(rad).gold();
 
-    let bb_for = |unit| IssuedOrder {
-        unit: Some(unit),
-        order: Order::Buyback,
-        queue: dotaoss_proto::QueueMode::Now,
-    };
-    assert_eq!(
-        s.step_seat_orders_raw(&[(rad, bb_for(cour_id))])[rad.index()],
-        [Rj::NotAHero]
-    );
-    assert_eq!(
-        s.step_seat_orders_raw(&[(rad, bb_for(enemy_id))])[rad.index()],
-        [Rj::NotYourUnit]
-    );
+    // `SeatOrder::Buyback` has no unit selector, so targeting a courier or enemy unit is unrepresentable.
     reject_bb(&mut s, dire, Rj::HeroAlive);
     assert_eq!(s.player(rad).gold(), gold);
 
     let cost = cost_of(&s, rad);
     assert_eq!(
-        s.step_seat_orders_raw(&vec![(rad, bb_for(own_id)); 5])[rad.index()],
+        s.step_seat_orders_raw(&vec![
+            (
+                rad,
+                IssuedOrder::seat(dotaoss_proto::SeatOrder::Buyback)
+            );
+            5
+        ])[rad.index()],
         [Rj::HeroAlive; 4]
     );
     assert!(s.is_alive(rad) && s.player(rad).gold() == gold - cost);
@@ -500,9 +493,7 @@ fn buyback_cheats_disabled_refuses_suicide_and_reset_buyback() {
         .seats([Seat::rad(HeroId::SHADOW_FIEND)])
         .build();
     for cheat in [Cheat::Suicide, Cheat::ResetBuyback] {
-        s.hero(rad)
-            .try_order(Order::cheat(cheat))
-            .expect_rejected(Rj::NoCheats);
+        s.hero(rad).try_cheat(cheat).expect_rejected(Rj::NoCheats);
     }
     assert!(s.is_alive(rad));
 }
@@ -533,8 +524,10 @@ fn buyback_same_frame_sell_before_buyback_order() {
         (s, h)
     };
     let (sell, bb) = (
-        IssuedOrder::hero(Order::Sell { slot: ItemSlot(0) }),
-        IssuedOrder::hero(Order::Buyback),
+        IssuedOrder::hero(Order::Sell {
+            slot: ItemSlot::of::<0>(),
+        }),
+        IssuedOrder::seat(dotaoss_proto::SeatOrder::Buyback),
     );
 
     let (mut s_ok, h_ok) = stage();
@@ -584,7 +577,7 @@ fn buyback_dead_disassemble_and_combine_preserve_pre_death_unsellability() {
     let (mut s, rad) = demo_solo(Seat::rad(HeroId::SHADOW_FIEND).item(radiance));
     s.advance(100.ms());
     die(&mut s, rad);
-    s.hero(rad).disassemble_slot(ItemSlot(0));
+    s.hero(rad).disassemble_slot(ItemSlot::of::<0>());
     let g0 = s.player(rad).gold();
     reject_sell0(&mut s, rad, Rj::HeroDead);
     assert_eq!(s.player(rad).gold(), g0);
@@ -597,7 +590,7 @@ fn buyback_dead_disassemble_and_combine_preserve_pre_death_unsellability() {
     s_u.advance(100.ms());
     die(&mut s_u, h);
     let unlock = |i| Order::SetCombineLock {
-        slot: ItemSlot(i),
+        slot: ItemSlot::new(i).expect("slot"),
         locked: false,
     };
     s_u.hero(h).order(unlock(0)).order(unlock(1));
@@ -653,10 +646,11 @@ fn magic_stick_vision_priority_mute_and_backpack_rules() {
     .build();
 
     s.hero(dire)
-        .move_item(ItemSlot(3), ItemSlot(6))
-        .move_item(ItemSlot(2), ItemSlot(7));
+        .move_item(ItemSlot::of::<3>(), ItemSlot::of::<6>())
+        .move_item(ItemSlot::of::<2>(), ItemSlot::of::<7>());
     s.advance(7.s());
-    s.hero(dire).move_item(ItemSlot(7), ItemSlot(2));
+    s.hero(dire)
+        .move_item(ItemSlot::of::<7>(), ItemSlot::of::<2>());
     assert!(!s.view(dire).items[2].unwrap().mute_left.is_zero() && !s.can_see(dire, rad));
 
     s.hero(rad).cast(Ab::RAZE_NEAR).until_cast();
@@ -711,7 +705,7 @@ fn courier_return_items_stashes_only_owners_items() {
             .unwrap()
             .iter()
             .flatten()
-            .all(|it| it.owner == SlotId(0))
+            .all(|it| it.owner == SlotId::of::<0>())
     );
     assert!(s.unit_view(cour).has_item(ItemId::CIRCLET));
 }

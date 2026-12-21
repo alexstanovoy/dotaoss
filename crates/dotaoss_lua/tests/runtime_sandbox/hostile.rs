@@ -6,7 +6,7 @@ use dotaoss_proto::{HeroId, SlotId, Team};
 fn team() -> LuaTeam {
     support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
@@ -18,7 +18,7 @@ fn copied_tables_and_bad_numeric_arguments_cannot_forge_engine_objects() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = team();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "hostile_arguments",
         br#"
@@ -65,7 +65,7 @@ fn cached_unit_and_ability_handles_survive_both_gc_stress_modes() {
         let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let mut lua = team();
         lua.add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Takeover,
             "gc_roots",
             br#"
@@ -100,7 +100,7 @@ fn repeating_a_snapshot_cannot_refill_the_team_fuel_budget() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = team();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "spin",
         b"function Think() while true do end end",
@@ -119,13 +119,13 @@ fn nan_randomseed_is_canonical_and_pcall_catches_stack_overflow() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT.with_call_depth(2),
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "nan_and_pcall_overflow",
         br#"

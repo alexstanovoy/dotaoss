@@ -46,7 +46,9 @@ fn holy_locket_recipe_cost_standalone_recipe_lock_disassemble_and_sellback() {
 
     s.advance(11.s());
     s.hero(hero)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g3 = s.player(hero).gold();
     s.hero(hero).sell("item_holy_locket");

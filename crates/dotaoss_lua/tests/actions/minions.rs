@@ -12,7 +12,7 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
     let courier = sessions[0].own_courier().expect("owned courier").clone();
     let mut lua = team(&[0]);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Minion,
         "minion",
         b"function MinionThink(unit) unit:Action_MoveToLocation(Vector(0,0,0)) end",
@@ -23,26 +23,26 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
     let hero: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .filter(|order| order.unit.is_none())
+        .filter(|order| order.unit_selector().is_none())
         .cloned()
         .collect();
     let courier_orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .filter(|order| order.unit == Some(courier.id))
+        .filter(|order| order.unit_selector() == Some(courier.id))
         .cloned()
         .collect();
     assert_eq!(
         hero,
         vec![
             dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
-                target: dotaoss_proto::Target::Pos(support::pregame_laning_goal(
+                target: dotaoss_proto::NavTarget::Pos(support::pregame_laning_goal(
                     sessions[0].map(),
                     Team::Radiant
                 ))
             }),
             dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Learn {
-                slot: dotaoss_proto::AbilitySlot(0)
+                slot: dotaoss_proto::AbilitySlot::of::<0>()
             }),
             dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Buy {
                 item: dotaoss_proto::ItemId::IRON_BRANCH
@@ -55,7 +55,7 @@ fn minion_think_moves_its_courier_through_the_real_order_path() {
         vec![dotaoss_client::IssuedOrder::courier(
             courier.id,
             dotaoss_proto::Order::Move {
-                target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216))
+                target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216))
             }
         )]
     );
@@ -96,14 +96,14 @@ fn a_bot_cannot_move_another_seats_cached_courier() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Radiant, Team::Dire]);
     let mut lua = team(&[0, 1]);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Minion,
         "save_courier",
         b"function MinionThink(unit) _G.saved_courier=unit end",
     )
     .expect("script");
     lua.add_script(
-        SlotId(1),
+        SlotId::of::<1>(),
         ScriptKind::Takeover,
         "foreign_courier",
         br#"
@@ -126,7 +126,7 @@ fn a_cached_courier_absent_from_the_current_view_cannot_be_moved() {
     let courier = sessions[0].own_courier().expect("owned courier").id;
     let mut lua = team(&[0]);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "stale_courier",
         br#"
@@ -141,7 +141,7 @@ fn a_cached_courier_absent_from_the_current_view_cannot_be_moved() {
     )
     .expect("script");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Minion,
         "save_courier",
         b"function MinionThink(unit) GetBot().saved_courier=unit end",
@@ -188,13 +188,13 @@ fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
     let learn = support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(2),
+            slot: AbilitySlot::of::<2>(),
         }),
     );
     let cast = support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(2),
+            slot: AbilitySlot::of::<2>(),
             target: Target::Pos(tree_at),
         }),
     );
@@ -206,7 +206,7 @@ fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
             .units
             .iter()
             .any(|unit| {
-                unit.owner == Some(SlotId(0))
+                unit.owner == Some(SlotId::of::<0>())
                     && unit.hero.is_none()
                     && unit.kind != dotaoss_proto::UnitKind::Courier
             })
@@ -222,7 +222,7 @@ fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
         .units
         .iter()
         .find(|unit| {
-            unit.owner == Some(SlotId(0))
+            unit.owner == Some(SlotId::of::<0>())
                 && unit.hero.is_none()
                 && unit.kind != dotaoss_proto::UnitKind::Courier
         })
@@ -230,13 +230,13 @@ fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
         .id;
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::FURION,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Minion,
         "minion",
         b"function MinionThink(unit) unit:Action_MoveToLocation(Vector(0,0,0)) end",
@@ -246,7 +246,11 @@ fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
     support::assert_ran_clean(&turn);
     let moved = |unit| {
         turn.bots[0].orders.iter().any(|order| {
-            order.unit == Some(unit) && matches!(order.order, dotaoss_proto::Order::Move { .. })
+            order.unit_selector() == Some(unit)
+                && matches!(
+                    order.unit_order().cloned(),
+                    Some(dotaoss_proto::Order::Move { .. })
+                )
         })
     };
     assert!(moved(courier), "the courier keeps its hook");
@@ -254,7 +258,7 @@ fn minion_think_drives_an_owned_summon_through_the_real_order_path() {
     let issued: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .filter(|order| order.unit == Some(summon))
+        .filter(|order| order.unit_selector() == Some(summon))
         .map(|order| crate::support::issue(&mut sessions[0], order.clone()))
         .collect();
     let streams = local.step(&[&issued, &[]]).expect("step");

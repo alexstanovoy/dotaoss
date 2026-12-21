@@ -66,7 +66,9 @@ fn devastator_recipe_cost_secret_shop_auto_combine_disassemble_and_sellback() {
     s.advance(11.s());
     s.hero(lina)
         .at(fountain)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g_sell = s.player(lina).gold();
     s.hero(lina).sell("item_devastator");

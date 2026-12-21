@@ -27,7 +27,7 @@ fn decide(bot: &mut dyn Bot, session: &BotSession) -> Vec<IssuedOrder> {
 #[test]
 fn solo_mid_without_overrides_uses_the_native_stock_policy() {
     let (mut game, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let slot = SlotId(0);
+    let slot = SlotId::of::<0>();
     let mut stock = StockBot::new(vec![slot]).unwrap();
     let mut lua = LuaTeam::new(
         Team::Radiant,
@@ -61,7 +61,7 @@ fn solo_mid_without_overrides_uses_the_native_stock_policy() {
 fn a_full_map_workshop_pack_without_overrides_shares_the_stock_teams_orders() {
     let teams = std::array::from_fn::<_, 10, _>(|i| if i < 5 { Team::Radiant } else { Team::Dire });
     let (mut game, mut sessions) = support::local_on_map(&teams, dotaoss_core::DOTA_ID);
-    let slots: Vec<_> = (0..5).map(SlotId).collect();
+    let slots: Vec<_> = (0..5).map(|s| SlotId::new(s).expect("slot")).collect();
     let mut stock = StockBot::new(slots.clone()).unwrap();
     let seats: Vec<_> = slots
         .iter()
@@ -99,7 +99,7 @@ fn a_full_map_workshop_pack_without_overrides_shares_the_stock_teams_orders() {
         assert_eq!(lua.last_turn().failure_count(), 0);
         let mut outgoing = vec![Vec::new(); 10];
         for (slot, order) in orders {
-            let seat = usize::from(slot.0);
+            let seat = usize::from(slot.index());
             outgoing[seat].push(crate::support::issue(&mut sessions[seat], order));
         }
         let batches: Vec<_> = outgoing.iter().map(Vec::as_slice).collect();

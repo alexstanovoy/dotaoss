@@ -944,8 +944,7 @@ pub(crate) fn compute_talent_eligibility(
     // Since Dota 7.40+, talents spend their own talent points at levels 10/15/20/25/27/28/29/30
     // rather than `m_iAbilityPoints` (matching `dotaoss_server::World::can_learn_talent`).
     let mut may_learn = Talents::default();
-    for idx in 0..TalentSlot::COUNT {
-        let ts = TalentSlot(idx);
+    for ts in (0..TalentSlot::COUNT).filter_map(TalentSlot::new) {
         if !learned.has(ts)
             && hero_level >= dotaoss_core::talent_floor(ts, learned)
             && let Some(updated) = may_learn.with(ts)
@@ -1058,7 +1057,8 @@ pub(crate) fn read_hero_kit(
             if level > 0
                 && let Some(keys) = talent_keys
                 && let Some(idx) = keys.iter().position(|&tk| tk == key)
-                && let Some(updated) = learned_talents.with(TalentSlot(idx as u8))
+                && let Some(slot) = u8::try_from(idx).ok().and_then(TalentSlot::new)
+                && let Some(updated) = learned_talents.with(slot)
             {
                 learned_talents = updated;
             }
@@ -1266,7 +1266,7 @@ pub(crate) fn read_hero_kit(
     }
 
     // Talent-dependent aim overrides (talents appear after basic abilities in `m_hAbilities`).
-    if hero_id == HeroId::ANCIENT_APPARITION && learned_talents.has(TalentSlot(7)) {
+    if hero_id == HeroId::ANCIENT_APPARITION && learned_talents.has(TalentSlot::of::<7>()) {
         for (_, _, ab) in &mut raw_visible {
             if ab.id == AbilityId::COLD_FEET {
                 ab.aim = dotaoss_proto::Aim::Point;
@@ -1349,7 +1349,7 @@ pub(crate) fn read_hero_kit(
             if active_item.is_none()
                 && read_bool(item_ent, item_paths.in_phase.as_ref()).unwrap_or(false)
             {
-                active_item = Some(ItemSlot(slot_idx as u8));
+                active_item = u8::try_from(slot_idx).ok().and_then(ItemSlot::new);
                 if active_cast.is_none() {
                     let max_item_ms = dotaoss_core::ITEMS
                         .iter()
@@ -1405,7 +1405,7 @@ pub(crate) fn read_hero_kit(
                     reason = "computing elapsed item channel ticks from Source 2 timestamps"
                 )]
                 let elapsed = secs_to_ticks(now_secs - ch_start);
-                active_item = Some(ItemSlot(slot_idx as u8));
+                active_item = u8::try_from(slot_idx).ok().and_then(ItemSlot::new);
                 active_item_channel_elapsed = Some(elapsed);
             }
         }
@@ -1854,7 +1854,7 @@ pub(crate) fn read_controllable_unit_kit(
     let mut items_unmapped = 0u64;
     if read_items {
         items.resize(HERO_ITEM_SLOTS, None);
-        let default_owner = owner.unwrap_or(SlotId(0));
+        let default_owner = owner.unwrap_or(SlotId::of::<0>());
         for (slot, path) in item_handle_paths.iter().enumerate() {
             if (HERO_ITEM_SLOTS..rules::TOWN_PORTAL_SLOT).contains(&slot) {
                 continue;
@@ -1939,9 +1939,13 @@ fn project_cast_ranges(
 ) {
     let learned = |key: &str| {
         talent_keys.is_some_and(|keys| {
-            keys.iter()
-                .enumerate()
-                .any(|(slot, &candidate)| candidate == key && talents.has(TalentSlot(slot as u8)))
+            keys.iter().enumerate().any(|(slot, &candidate)| {
+                candidate == key
+                    && u8::try_from(slot)
+                        .ok()
+                        .and_then(TalentSlot::new)
+                        .is_some_and(|slot| talents.has(slot))
+            })
         })
     };
     let talent_bonus = talent_keys
@@ -3575,7 +3579,10 @@ pub(crate) fn compute_derived_stats(
     let mut tal_mana_cut_pct = 0i32;
     if let (Some(learned), Some(keys)) = (talents, talent_keys) {
         for (idx, &key) in keys.iter().enumerate() {
-            if !learned.has(TalentSlot(idx as u8)) {
+            let Some(slot) = u8::try_from(idx).ok().and_then(TalentSlot::new) else {
+                continue;
+            };
+            if !learned.has(slot) {
                 continue;
             }
             if let Some(st) = dotaoss_core::stat_talent(key) {
@@ -4590,7 +4597,7 @@ mod tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            owner: SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: None,
             dispenser: None,
             locked: None,
@@ -4648,7 +4655,7 @@ mod tests {
     #[test]
     fn backpack_grace_uses_first_entry_instead_of_item_mute() {
         let mut seen = FxHashMap::default();
-        let seat = SlotId(0);
+        let seat = SlotId::of::<0>();
         let item = Handle::new(5, 3);
         let pack = INVENTORY_SLOTS;
         assert_eq!(
@@ -4672,7 +4679,7 @@ mod tests {
     #[test]
     fn recycled_item_index_does_not_inherit_backpack_history() {
         let mut seen = FxHashMap::default();
-        let seat = SlotId(0);
+        let seat = SlotId::of::<0>();
         let old = Handle::new(5, 3);
         let new = Handle::new(5, 4);
         observe_backpack_item(&mut seen, seat, old, INVENTORY_SLOTS, 100.0);
@@ -4933,11 +4940,11 @@ mod tests {
         let (may_learn_zero, may_attr_zero) =
             compute_talent_eligibility(HeroId::PUDGE, Talents::default(), 0, 15, 0, true);
         assert!(
-            may_learn_zero.has(TalentSlot(0))
-                && may_learn_zero.has(TalentSlot(1))
-                && may_learn_zero.has(TalentSlot(2))
-                && may_learn_zero.has(TalentSlot(3))
-                && !may_learn_zero.has(TalentSlot(4)),
+            may_learn_zero.has(TalentSlot::of::<0>())
+                && may_learn_zero.has(TalentSlot::of::<1>())
+                && may_learn_zero.has(TalentSlot::of::<2>())
+                && may_learn_zero.has(TalentSlot::of::<3>())
+                && !may_learn_zero.has(TalentSlot::of::<4>()),
             "tiers 10 and 15 must be learnable at level 15 even when ability_points == 0, got {may_learn_zero:?}"
         );
         assert!(
@@ -4952,18 +4959,18 @@ mod tests {
 
         // At level 27 with one talent taken in each tier, the second tier-1 talent opens with 0 pts.
         let one_per_tier = Talents::default()
-            .with(TalentSlot(0))
+            .with(TalentSlot::of::<0>())
             .expect("valid talent slot")
-            .with(TalentSlot(2))
+            .with(TalentSlot::of::<2>())
             .expect("valid talent slot")
-            .with(TalentSlot(4))
+            .with(TalentSlot::of::<4>())
             .expect("valid talent slot")
-            .with(TalentSlot(6))
+            .with(TalentSlot::of::<6>())
             .expect("valid talent slot");
         let (may_learn_27, _) =
             compute_talent_eligibility(HeroId::PUDGE, one_per_tier, 7, 27, 0, true);
         assert!(
-            may_learn_27.has(TalentSlot(1)) && !may_learn_27.has(TalentSlot(3)),
+            may_learn_27.has(TalentSlot::of::<1>()) && !may_learn_27.has(TalentSlot::of::<3>()),
             "level 27 opens the second tier-1 talent even with 0 ability_points"
         );
 
@@ -5172,9 +5179,9 @@ mod tests {
             StatInputs {
                 talents: Some(
                     Talents::default()
-                        .with(TalentSlot(1))
+                        .with(TalentSlot::of::<1>())
                         .expect("valid talent slot")
-                        .with(TalentSlot(2))
+                        .with(TalentSlot::of::<2>())
                         .expect("valid talent slot"),
                 ),
                 ..inputs()
@@ -5301,7 +5308,7 @@ mod tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            owner: SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: None,
             dispenser: None,
             locked: None,
@@ -5364,7 +5371,7 @@ mod tests {
             .unwrap();
         inputs.talents = Some(
             Talents::default()
-                .with(TalentSlot(index as u8))
+                .with(TalentSlot::new(index as u8).expect("valid talent slot"))
                 .expect("valid talent slot"),
         );
         inputs.is_ranged = true;
@@ -5523,7 +5530,7 @@ mod tests {
         let inputs = || StatInputs {
             talents: Some(
                 Talents::default()
-                    .with(TalentSlot(2))
+                    .with(TalentSlot::of::<2>())
                     .expect("valid talent slot"),
             ),
             source: SourceStatFacts {
@@ -5986,7 +5993,7 @@ mod tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            owner: SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: None,
             dispenser: None,
             locked: None,

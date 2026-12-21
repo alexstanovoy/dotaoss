@@ -11,7 +11,7 @@ use super::{disruptor_passive_vs_axe, disruptor_vs_axe, fx, use_bkb};
 fn disruptor_base_stats_levels_1_to_30_and_l10r_ms_talent() {
     // Disruptor 7.42a build 7029 (Intelligence):
     // STR 21 (+2.4), AGI 15 (+1.4), INT 21 (+2.9), base armor 0, base dmg 26..36 (avg 31),
-    // base HP 200 (20/STR), base mana 75 (12/INT), MS 300 (+20 L10R TalentSlot(1) -> 320).
+    // base HP 200 (20/STR), base mana 75 (12/INT), MS 300 (+20 L10R TalentSlot::of::<1>() -> 320).
     // L11 & L21 exact-integer INT attack_damage gaps (81 vs 80, 110 vs 109) are pinned in
     // `disruptor_attack_damage_int_exact_integers_at_l11_and_l21`.
     let (mut s, [disr, _foe]) = disruptor_passive_vs_axe(1, &[], 500);
@@ -64,8 +64,8 @@ fn disruptor_base_stats_levels_1_to_30_and_l10r_ms_talent() {
             .assert_in(Interval::data("L1-30 AGI armor", lo_armor..=hi_armor));
     }
 
-    // L10R TalentSlot(1): +20 Movement Speed (300 -> 320).
-    s.hero(disr).talent(TalentSlot(1));
+    // L10R TalentSlot::of::<1>(): +20 Movement Speed (300 -> 320).
+    s.hero(disr).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.observe(disr).move_speed.assert_eq(fx(320));
 }

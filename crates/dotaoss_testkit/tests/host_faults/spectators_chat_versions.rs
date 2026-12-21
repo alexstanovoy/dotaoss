@@ -140,7 +140,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
     );
     let k_orders = orders_in(&keyed_msgs);
     assert!(!k_orders.is_empty());
-    assert!(k_orders.iter().all(|o| o.slot == SlotId(0)));
+    assert!(k_orders.iter().all(|o| o.slot == SlotId::of::<0>()));
 
     // Leaving spectator tells fellow spectator, NEVER tells players.
     host.rst(keyed);
@@ -178,12 +178,11 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
         send_msg(
             &mut oh,
             r,
-            &ClientMsg::Order {
+            &ClientMsg::Cheat {
                 seq,
                 unit: None,
-                order: Order::cheat(cheat),
+                cheat: Box::new(cheat),
                 seen: None,
-                queue: dotaoss_proto::QueueMode::Now,
             },
         );
     }
@@ -208,14 +207,13 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
     send_msg(
         &mut oh,
         d,
-        &ClientMsg::Order {
+        &ClientMsg::Cheat {
             seq: 1,
             unit: None,
-            order: Order::cheat(dotaoss_proto::Cheat::Madstone {
+            cheat: Box::new(dotaoss_proto::Cheat::Madstone {
                 amount: dotaoss_proto::CheatMadstone::of::<5>(),
             }),
             seen: None,
-            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     for tick in 5..8u32 {
@@ -229,14 +227,17 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
     let dire_snap = last_snapshot(&seat_replies[1]).expect("dire tick-9 snap");
     assert!(
         dire_snap
-            .player(SlotId(1))
+            .player(SlotId::of::<1>())
             .is_some_and(|p| p.neutral_offer.is_some()),
         "Dire seat must hold a private neutral offer on tick 9"
     );
     let joiner_msgs = drain_replies(&mut oh, joiner);
     let snap = last_snapshot(&joiner_msgs).expect("open mid-match snap");
     assert_eq!(snap.viewer, None);
-    let rad_hero = snap.player(SlotId(0)).and_then(|p| p.unit).expect("hero");
+    let rad_hero = snap
+        .player(SlotId::of::<0>())
+        .and_then(|p| p.unit)
+        .expect("hero");
     assert!(snap.unit(rad_hero).expect("u").neutral.is_some());
     assert!(
         snap.players.iter().all(|p| p.neutral_offer.is_none()),
@@ -304,7 +305,7 @@ fn chat_routing_utf8_refusals_rate_limit_pings_replay_and_determinism() {
         [TEAM_TEXT, ALL_TEXT, SPEC_TEXT]
     );
     assert_eq!(texts_of(&heard_in(&o_msgs)), [ALL_TEXT, SPEC_TEXT]);
-    assert_eq!(heard_in(&k_msgs)[0].from, Speaker::Seat(SlotId(0)));
+    assert_eq!(heard_in(&k_msgs)[0].from, Speaker::Seat(SlotId::of::<0>()));
 
     for p in [r, d, keyed, open] {
         host.rst(p);
@@ -742,15 +743,8 @@ fn out_of_domain_client_messages_breach_undecodable_on_server() {
         ),
         (
             "StashSlot(0) in EjectFromStash",
-            encode_frame_to_vec(&(
-                3u8,
-                1u32,
-                None::<dotaoss_proto::EntityId>,
-                (24u8, 0u8),
-                None::<dotaoss_proto::Tick>,
-                QueueMode::Now,
-            ))
-            .expect("encode"),
+            encode_frame_to_vec(&(11u8, 1u32, (3u8, 0u8), None::<dotaoss_proto::Tick>))
+                .expect("encode"),
         ),
         (
             "ChooseUpgrade option 0",
@@ -758,9 +752,31 @@ fn out_of_domain_client_messages_breach_undecodable_on_server() {
                 3u8,
                 1u32,
                 None::<dotaoss_proto::EntityId>,
-                (25u8, UpgradeKind::Scepter, 0u8),
+                (20u8, UpgradeKind::Scepter, 0u8),
                 None::<dotaoss_proto::Tick>,
                 QueueMode::Now,
+            ))
+            .expect("encode"),
+        ),
+        (
+            "NavTarget out-of-range variant 3 (Vector) in Move",
+            encode_frame_to_vec(&(
+                3u8,
+                1u32,
+                None::<dotaoss_proto::EntityId>,
+                (0u8, (3u8, Vec2::ZERO, Vec2::ZERO)),
+                None::<dotaoss_proto::Tick>,
+                QueueMode::Now,
+            ))
+            .expect("encode"),
+        ),
+        (
+            "off-map MapPos in SeatOrder::Scan",
+            encode_frame_to_vec(&(
+                11u8,
+                1u32,
+                (2u8, Vec2::from_ints(-5000, -5000)),
+                None::<dotaoss_proto::Tick>,
             ))
             .expect("encode"),
         ),
@@ -791,12 +807,11 @@ fn out_of_domain_client_messages_breach_undecodable_on_server() {
         (
             "Cheat::Gold past MAX_CHEAT_GOLD",
             encode_frame_to_vec(&(
-                3u8,
+                12u8,
                 1u32,
                 None::<dotaoss_proto::EntityId>,
-                (10u8, (0u8, 100_000i32)),
+                (0u8, 100_000i32),
                 None::<dotaoss_proto::Tick>,
-                QueueMode::Now,
             ))
             .expect("encode"),
         ),
@@ -867,5 +882,65 @@ fn out_of_domain_client_messages_breach_undecodable_on_server() {
             dotaoss_core::clamp_to_map(off_high),
         ],
         "server must clamp off-map CameraTarget positions before recording"
+    );
+}
+
+#[test]
+fn debug_pause_match_action_is_bot_only_and_ignored_for_players() {
+    // Seat 0 joins as Role::Player, seat 1 joins as Role::Bot.
+    let mut host = MemoryHost::new(make_lockstep(opts(315))).expect("host");
+    let player = connect_and_hello(&mut host, Role::Player, "human", None);
+    let _ = drain_replies(&mut host, player);
+    send_msg(
+        &mut host,
+        player,
+        &ClientMsg::Draft(DraftAction::PickHero(HeroId::SHADOW_FIEND)),
+    );
+    send_msg(
+        &mut host,
+        player,
+        &ClientMsg::Draft(DraftAction::SetReady(true)),
+    );
+    let _ = drain_replies(&mut host, player);
+
+    let (bot, bot_slot, _) = join_bot(&mut host, "bot", None, HeroId::SHADOW_FIEND, true);
+    let _ = start_lockstep_match(&mut host, &[player, bot]);
+
+    // 1. A non-bot (Role::Player) seat sending MatchAction::DebugPause is ignored: match stays unpaused.
+    send_msg(
+        &mut host,
+        player,
+        &ClientMsg::Match(MatchAction::DebugPause),
+    );
+    assert!(
+        host.advance(Duration::ZERO).expect("no pause").is_none(),
+        "match continues"
+    );
+    let after_player = step_lockstep(&mut host, &[player, bot], 1);
+    let view_after_player = last_snapshot(&after_player[0]).expect("tick 2 view");
+    assert_eq!(
+        view_after_player.pause, None,
+        "Role::Player must not be allowed to trigger MatchAction::DebugPause"
+    );
+    assert_eq!(view_after_player.tick.index(), 2);
+
+    // 2. A Role::Bot seat sending MatchAction::DebugPause pauses immediately (bypassing early pause ban).
+    send_msg(&mut host, bot, &ClientMsg::Match(MatchAction::DebugPause));
+    assert!(
+        host.advance(Duration::ZERO)
+            .expect("bot debug pause")
+            .is_none(),
+        "match stays alive while paused"
+    );
+    let bot_msgs = drain_replies(&mut host, bot);
+    let paused_view = last_snapshot(&bot_msgs).expect("pause update view");
+    let pause = paused_view
+        .pause
+        .expect("Role::Bot must pause immediately via MatchAction::DebugPause");
+    assert_eq!(pause.paused_by, Some(bot_slot));
+    assert_eq!(
+        pause.unpause_lock,
+        dotaoss_proto::Ticks::new(150),
+        "debug pause starts with standard 5 s enemy unpause lock"
     );
 }

@@ -11,7 +11,7 @@ use super::fx;
 fn undying_flesh_golem_all_ranks_str_pct_ms_plague_amp_dispel_decay_and_l25r() {
     // Flesh Golem R1..R3:
     // cd: 140s, mana: 100/125/150, duration: 40s, undispellable (survives enemy Eul's Cyclone!),
-    // str_percentage: +40/50/60% (+50% L25R TalentSlot(7) -> +110%), movement_bonus: +25 (295 -> 320),
+    // str_percentage: +40/50/60% (+50% L25R TalentSlot::of::<7>() -> +110%), movement_bonus: +25 (295 -> 320),
     // Plague attack: slow -30/35/40%, damage_amp +20/25/30% (100 Pure -> 120/125/130!), Basic Dispel removes plague!
     let (mut s, [u, foe]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING).level(25).learn(Ab::DECAY, 4),
@@ -105,7 +105,7 @@ fn undying_flesh_golem_all_ranks_str_pct_ms_plague_amp_dispel_decay_and_l25r() {
     s.advance(40.5.s());
     s.observe(u).has_effect(Ef::FLESH_GOLEM).assert_false();
     s.hero(u)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true)
         .cast(Ab::FLESH_GOLEM)
         .until_cast();

@@ -86,7 +86,7 @@ fn flame_guard_rank_sweep_mana_cd_burn_dps_duration_and_barrier_absorption() {
 
 #[test]
 fn flame_guard_talents_l10l_absorb_l15r_dps_bkb_and_gleipnir() {
-    // L10L TalentSlot(0) (+165 absorb -> 465 at R4) + L15R TalentSlot(3) (+70% DPS -> 85 DPS at R4)!
+    // L10L TalentSlot::of::<0>() (+165 absorb -> 465 at R4) + L15R TalentSlot::of::<3>() (+70% DPS -> 85 DPS at R4)!
     // Also verify Gleipnir (+60 AoE -> 560u) burns enemy at east(535), and BKB interaction!
     let (mut s, [ember, lina, far_sven]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
@@ -102,7 +102,9 @@ fn flame_guard_talents_l10l_absorb_l15r_dps_bkb_and_gleipnir() {
     ])
     .passive()
     .build();
-    s.hero(ember).talent(TalentSlot(0)).talent(TalentSlot(3));
+    s.hero(ember)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>());
     s.advance(100.ms());
 
     // Without Gleipnir: far_sven at 535u (> 500u) takes 0 Flame Guard burn; Lina at 350u takes 85 DPS!

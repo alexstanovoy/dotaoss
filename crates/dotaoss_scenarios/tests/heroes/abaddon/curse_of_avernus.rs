@@ -93,7 +93,7 @@ fn curse_of_avernus_l10r_dps_l25r_as_kaya_and_ally_vs_self_cadence() {
     // 1. L10R (+20 DPS -> R4 36+20=56 DPS = 28/beat on 0% MR creep -> 6 beats = 168).
     let creep = s.spawn_demo_melee_creep(a, Team::Dire, arena_east(-120));
     s.unit(creep).hold();
-    s.hero(a).talent(TalentSlot(1));
+    s.hero(a).talent(TalentSlot::of::<1>());
     let m1 = s.checkpoint();
     s.hero(a)
         .attack(creep)
@@ -150,7 +150,7 @@ fn curse_of_avernus_l10r_dps_l25r_as_kaya_and_ally_vs_self_cadence() {
             375..=450,
         ));
 
-    s.hero(a).talent(TalentSlot(7));
+    s.hero(a).talent(TalentSlot::of::<7>());
     s.wait_effect_end(a, Ef::CURSE_OF_AVERNUS_BUFF);
     s.wait_effect_end(foe, Ef::CURSE_OF_AVERNUS_DEBUFF);
     s.hero(a).attack(foe).until_hit_on(foe);

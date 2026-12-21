@@ -48,9 +48,9 @@ fn wsb_dota_bug_get_hero_last_seen_info_returns_location_and_age() {
         view.units.sort_unstable_by_key(|unit| unit.id);
     });
 
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "wsb_last_seen_info",
         br#"
@@ -87,9 +87,9 @@ fn wsb_dota_bug_get_hero_last_seen_info_returns_location_and_age() {
 #[test]
 fn wsb_dota_bug_is_location_passable_answers_from_terrain() {
     let (_, sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], MapId(0));
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "wsb_location_passable",
         br#"
@@ -139,7 +139,7 @@ fn wsb_dota_bug_get_num_couriers_stable_across_respawn() {
 
     let dire_seats: Vec<BotSeat> = (5u8..10)
         .map(|slot| BotSeat {
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
@@ -198,9 +198,9 @@ fn wsb_dota_bug_get_num_couriers_stable_across_respawn() {
 #[test]
 fn wsb_dota_bug_courier_return_works_cleanly() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "wsb_courier_return",
         br#"

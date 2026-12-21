@@ -457,7 +457,7 @@ fn connection_limits_source_eviction_lan_party_and_watcher_bounds() {
     let fair = hello_from(&mut host, far, Role::Bot, "fair", None).expect("fair");
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, fair)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
     assert!(
         !host.is_connected(stranger),
@@ -523,7 +523,7 @@ fn connection_limits_source_eviction_lan_party_and_watcher_bounds() {
     let player = hello_from(&mut wh, far, Role::Bot, "p", None).expect("player");
     assert_eq!(
         extract_welcome(&drain_replies(&mut wh, player)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
 
     // 4. Fair client with own stranger joins against 16 single-stranger IPs.
@@ -539,7 +539,7 @@ fn connection_limits_source_eviction_lan_party_and_watcher_bounds() {
     let fair_seated = hello_from(&mut fh, fair_ip, Role::Bot, "fair", None).expect("fair");
     assert_eq!(
         extract_welcome(&drain_replies(&mut fh, fair_seated)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
 }
 
@@ -552,7 +552,7 @@ fn inbound_budget_isolates_seated_and_reconnecting_players_from_unseated_crowd()
 
     let bot = connect_and_hello(&mut host, Role::Bot, "seated", None);
     let (slot0, rejoin0) = extract_welcome(&drain_replies(&mut host, bot)).expect("welcome");
-    assert_eq!(slot0, Some(SlotId(0)));
+    assert_eq!(slot0, Some(SlotId::of::<0>()));
 
     // Open `crowd_size` spectators from distinct IPs and hold all their QueuedClientMessages in `held`
     // so the shared unseated InboundBudget bucket is 100% saturated (zero threads, zero sleeps!).
@@ -602,7 +602,7 @@ fn inbound_budget_isolates_seated_and_reconnecting_players_from_unseated_crowd()
     host.feed_event(hello_ev);
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, reconnector)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
     drop(held);
 }
@@ -630,7 +630,7 @@ fn refused_peers_linger_against_source_and_are_cut_short_for_newcomer() {
     let fair = hello_from(&mut host, far, Role::Bot, "fair", None).expect("fair");
     assert_eq!(
         extract_welcome(&drain_replies(&mut host, fair)).map(|(s, _)| s),
-        Some(Some(SlotId(0)))
+        Some(Some(SlotId::of::<0>()))
     );
     assert_eq!(
         host.parting_count(),
@@ -748,7 +748,7 @@ fn live_interactive_ability_draft_over_wire_and_turn_timeout() {
             _ => None,
         })
         .expect("PickPhase::AbilityDraft broadcast");
-    assert_eq!(snap.active_slot, Some(SlotId(0)));
+    assert_eq!(snap.active_slot, Some(SlotId::of::<0>()));
     assert_eq!(snap.pool.heroes.len(), 4);
 
     // Seat 0 explicitly picks a hero body and a basic ability across turns; seat 1 times out to
@@ -775,7 +775,7 @@ fn live_interactive_ability_draft_over_wire_and_turn_timeout() {
             _ => None,
         })
         .expect("updated AD state");
-    assert_eq!(after_pick.active_slot, Some(SlotId(1)));
+    assert_eq!(after_pick.active_slot, Some(SlotId::of::<1>()));
     assert_eq!(after_pick.seats[0].hero, Some(chosen_hero));
 
     // Advance past remaining 9 turns (9 * 1s = 9s) so turn-timeout auto-picks complete the draft.
@@ -799,7 +799,7 @@ fn live_interactive_ability_draft_over_wire_and_turn_timeout() {
     let hero_unit = view
         .players
         .iter()
-        .find(|p| p.slot == SlotId(0))
+        .find(|p| p.slot == SlotId::of::<0>())
         .and_then(|p| p.unit)
         .and_then(|id| view.units.iter().find(|u| u.id == id))
         .expect("seat 0 hero unit");
@@ -865,7 +865,7 @@ fn ability_draft_pong_traffic_does_not_broadcast_lobby_at_20hz() {
 
 #[test]
 fn forged_entity_id_generation_rejected_with_unknown_target() {
-    use dotaoss_proto::{EntityId, Order, Target, Vec2};
+    use dotaoss_proto::{EntityId, Order, Vec2};
 
     let mut host = MemoryHost::new(make_lockstep(opts(442))).expect("host");
     let (p0, _, _) = join_bot(&mut host, "a", None, HeroId::SHADOW_FIEND, true);
@@ -875,7 +875,7 @@ fn forged_entity_id_generation_rejected_with_unknown_target() {
     let own_hero = view
         .players
         .iter()
-        .find(|p| p.slot == SlotId(0))
+        .find(|p| p.slot == SlotId::of::<0>())
         .and_then(|p| p.unit)
         .expect("seat 0 hero id");
     assert_eq!(own_hero.generation(), 0);
@@ -889,7 +889,7 @@ fn forged_entity_id_generation_rejected_with_unknown_target() {
             seq: 10,
             unit: Some(forged),
             order: Order::Move {
-                target: Target::Pos(Vec2::from_ints(9_000, 9_000)),
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9_000, 9_000)),
             },
             seen: Some(Tick::new(1)),
             queue: dotaoss_proto::QueueMode::Now,
@@ -903,7 +903,7 @@ fn forged_entity_id_generation_rejected_with_unknown_target() {
             seq: 11,
             unit: None,
             order: Order::Attack {
-                target: Target::Unit(forged),
+                target: dotaoss_proto::AttackTarget::Unit(forged),
             },
             seen: Some(Tick::new(1)),
             queue: dotaoss_proto::QueueMode::Now,
@@ -916,7 +916,7 @@ fn forged_entity_id_generation_rejected_with_unknown_target() {
             seq: 12,
             unit: None,
             order: Order::Move {
-                target: Target::Unit(forged),
+                target: dotaoss_proto::NavTarget::Unit(forged),
             },
             seen: Some(Tick::new(1)),
             queue: dotaoss_proto::QueueMode::Now,

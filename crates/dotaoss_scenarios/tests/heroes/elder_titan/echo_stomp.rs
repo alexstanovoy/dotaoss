@@ -232,8 +232,8 @@ fn elder_titan_echo_stomp_l10l_damage_l15l_wake_threshold_and_lane_creep_no_wake
         Seat::rad(HeroId::ELDER_TITAN)
             .level(15)
             .learn(Ab::ECHO_STOMP, 4)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2)),
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>()),
         Seat::dire(HeroId::PUDGE)
             .east(200)
             .items([ItemId::HEART, ItemId::HEART]),
@@ -295,7 +295,7 @@ fn elder_titan_echo_stomp_initial_stun_damage_counts_toward_wake_threshold() {
         Seat::rad(HeroId::ELDER_TITAN)
             .level(15)
             .learn(Ab::ECHO_STOMP, 4)
-            .talent(TalentSlot(2)),
+            .talent(TalentSlot::of::<2>()),
         Seat::dire(HeroId::PUDGE)
             .east(200)
             .items([ItemId::HEART, ItemId::HEART]),

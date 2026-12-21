@@ -1,14 +1,14 @@
 use crate::support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Keys, Limits, ScriptKind};
-use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Team};
+use dotaoss_proto::{Cheat, HeroId, SlotId, Team};
 #[test]
 fn the_same_vm_observes_pregame_playing_and_postgame_at_the_final_tick() {
     let (mut local, mut sessions) =
         support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         Keys {
@@ -17,17 +17,14 @@ fn the_same_vm_observes_pregame_playing_and_postgame_at_the_final_tick() {
         },
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "stages",
         b"local n=0; function Think() n=n+1; assert(GetGameState()==({4,5,6})[n]) end",
     )
     .unwrap();
     assert!(lua.think(&sessions[0]).unwrap().failures.is_empty());
-    let command = crate::support::issue(
-        &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::StartGame)),
-    );
+    let command = crate::support::issue(&mut sessions[0], IssuedOrder::cheat(Cheat::StartGame));
     for (session, stream) in sessions
         .iter_mut()
         .zip(local.step(&[&[command], &[]]).unwrap())
@@ -61,9 +58,9 @@ fn the_same_vm_observes_pregame_playing_and_postgame_at_the_final_tick() {
         .id;
     let destroy = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Destroy {
+        IssuedOrder::cheat(Cheat::Destroy {
             target: Target::Unit(dire_t1),
-        })),
+        }),
     );
     for (session, stream) in sessions
         .iter_mut()

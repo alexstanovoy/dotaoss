@@ -3,7 +3,7 @@
 use dotaoss_core::{MAPS, rules};
 
 use crate::game::{World, wire_id};
-use dotaoss_proto::{HeroId, MapId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, MapId, Order, SlotId, Team, Vec2};
 
 use super::support::*;
 
@@ -127,7 +127,7 @@ fn team_slot_ranks_cover_every_occupancy_mask_independent_of_pick_order() {
                 _ => continue,
             };
             world.seats.push(crate::game::Seat::new(
-                SlotId(slot),
+                SlotId::new(slot).expect("slot fits"),
                 team,
                 HeroId::SHADOW_FIEND,
                 0,
@@ -156,17 +156,30 @@ fn abandoning_a_seat_stops_income_and_shares_control_with_allies() {
     seat_hero(&mut world, 2, Team::Dire, at);
     world.settle();
     let order = Order::Move {
-        target: Target::Pos(at),
+        target: dotaoss_proto::NavTarget::Pos(at),
     };
-    assert_eq!(world.acting_seat(SlotId(1), Some(hero), &order), SlotId(1));
+    let world_order = crate::game::WorldOrder::from_hud(order);
+    assert_eq!(
+        world.acting_seat(SlotId::of::<1>(), Some(hero), &world_order),
+        SlotId::of::<1>()
+    );
 
-    world.abandon_seat(SlotId(0));
+    world.abandon_seat(SlotId::of::<0>());
     let hash = world.hash();
-    world.abandon_seat(SlotId(0));
+    world.abandon_seat(SlotId::of::<0>());
     assert_eq!(world.hash(), hash);
-    assert_eq!(world.acting_seat(SlotId(1), Some(hero), &order), SlotId(0));
-    assert_eq!(world.acting_seat(SlotId(2), Some(hero), &order), SlotId(2));
-    assert_eq!(world.validate_order(SlotId(1), Some(hero), &order), Ok(()));
+    assert_eq!(
+        world.acting_seat(SlotId::of::<1>(), Some(hero), &world_order),
+        SlotId::of::<0>()
+    );
+    assert_eq!(
+        world.acting_seat(SlotId::of::<2>(), Some(hero), &world_order),
+        SlotId::of::<2>()
+    );
+    assert_eq!(
+        world.validate_order(SlotId::of::<1>(), Some(hero), &order),
+        Ok(())
+    );
 
     // ECON-06 & ECON-16: abandoned seat's gold and passive income redistribute to active allies
     // every 1.0s, and the abandoned seat stops receiving passive XP.
@@ -206,7 +219,7 @@ mod economy_events {
 
     fn gift(slot: u8, tick: u32, gold: i32, items: Vec<ItemId>) -> EconomyEvent {
         EconomyEvent {
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("slot fits"),
             tick,
             gold,
             items,

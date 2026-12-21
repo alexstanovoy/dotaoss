@@ -13,7 +13,7 @@ use super::fx;
 
 #[test]
 fn counterspell_passive_mr_ranks_1_to_4_l15l_and_break() {
-    // Counterspell passive MR: 14 / 21 / 28 / 35% (+10% L15L TalentSlot(2) -> 45%), stacks
+    // Counterspell passive MR: 14 / 21 / 28 / 35% (+10% L15L TalentSlot::of::<2>() -> 45%), stacks
     // multiplicatively with base 25% + INT MR (L15 AM base MR = 29.65% -> keep 0.7035),
     // and is suppressed by Break.
     // Dagon R1 (400 raw Magical):
@@ -69,7 +69,9 @@ fn counterspell_passive_mr_ranks_1_to_4_l15l_and_break() {
         ));
 
     // R4 + L15L (+10% -> 45% MR): 155 dmg.
-    s.hero(am).talent(TalentSlot(0)).talent(TalentSlot(2));
+    s.hero(am)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>());
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());
     let mt = s.checkpoint();
@@ -138,7 +140,9 @@ fn counterspell_active_cd_ranks_duration_dispellable_linkens_priority_and_l10r_r
     s.advance(500.ms());
     s.observe(am).has_effect(Ef::COUNTERSPELL).assert_false();
 
-    s.hero(am).talent(TalentSlot(1)).refresh_hero(true, true);
+    s.hero(am)
+        .talent(TalentSlot::of::<1>())
+        .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(am).cast(Ab::COUNTERSPELL).until_cast();
     s.hero(lion).cast_on(Ab::HEX, am).until_cast();
@@ -352,10 +356,10 @@ fn mana_void_ranks_1_to_3_damage_mana_cd_aoe_gleipnir_and_talents() {
 
     s.hero(am)
         .learn(Ab::MANA_VOID, 2)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .item("item_gungir")
         .refresh_hero(true, true);
     s.hero(primary).refresh_hero(false, true);

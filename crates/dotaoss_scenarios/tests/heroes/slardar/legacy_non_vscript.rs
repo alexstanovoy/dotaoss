@@ -85,8 +85,8 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_talents_and_teardown() {
     // L15L (-3 armor -> -23 total) + L25L (undispellable).
     s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
     s.hero(hero)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<6>())
         .item("item_gem")
         .refresh();
     s.hero(foe).at(arena_east(300));
@@ -120,12 +120,12 @@ fn slardar_standard_kit_never_bashes_with_skull_basher() {
     // Ability Draft kit without Bash of the Deep keeps item Bash.
     let kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [Ab::GUARDIAN_SPRINT, Ab::SLITHEREEN_CRUSH, Ab::WARCRY],
             Ab::CORROSIVE_HAZE,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
             Ab::DISMEMBER,
         ),

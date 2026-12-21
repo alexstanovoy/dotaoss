@@ -41,7 +41,7 @@ fn play_with(measured: bool, keys: Keys) -> Played {
             };
             let mut session = dotaoss_bot_sdk::BotSession::seat(
                 dotaoss_client::MatchStatic::new(info).unwrap(),
-                SlotId(index as u8),
+                SlotId::new(index as u8).expect("slot"),
                 Some(HeroId::SHADOW_FIEND),
                 Default::default(),
             )
@@ -56,7 +56,7 @@ fn play_with(measured: bool, keys: Keys) -> Played {
     let mut lua = LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         limits,
@@ -102,7 +102,7 @@ fn explicit_keys_reproduce_live_orders_and_two_offline_refeeds() {
         let mut orders = Vec::new();
         let outcome = refeed(
             ReplayPlayer::from_reader(Cursor::new(bytes.clone())),
-            SlotId(0),
+            SlotId::of::<0>(),
             modules(),
             keys(),
             dotaoss_lua::native::HeroSelection::Fixed,
@@ -208,7 +208,7 @@ fn refeed_rejects_corrupt_frames_without_a_new_decoder() {
     assert!(
         refeed(
             ReplayPlayer::from_reader(Cursor::new(vec![255; 32])),
-            SlotId(0),
+            SlotId::of::<0>(),
             modules(),
             keys(),
             dotaoss_lua::native::HeroSelection::Fixed,
@@ -229,7 +229,7 @@ fn measured_native_turn_reports_exhaustion_on_its_exact_tick() {
     let mut config = dotaoss_lua::native::NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         keys(),
@@ -266,7 +266,7 @@ fn fogless_recording_is_rejected_instead_of_granting_hidden_state() {
     }
     let result = refeed(
         ReplayPlayer::from_reader(Cursor::new(bytes)),
-        SlotId(0),
+        SlotId::of::<0>(),
         modules(),
         keys(),
         dotaoss_lua::native::HeroSelection::Fixed,
@@ -282,7 +282,7 @@ fn native_fallback_work_is_measured_as_host_work_without_changing_orders() {
         let mut lua = LuaTeam::new_measured(
             Team::Radiant,
             &[BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
             SCRIPT_LIMITS,
@@ -325,7 +325,7 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
     };
     let mut session = BotSession::seat(
         MatchStatic::new(info).unwrap(),
-        SlotId(0),
+        SlotId::of::<0>(),
         Some(HeroId::SHADOW_FIEND),
         Default::default(),
     )
@@ -338,7 +338,7 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
     let mut host = LuaTeam::new(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         SCRIPT_LIMITS,
@@ -386,12 +386,18 @@ fn item_refusal_reproduces_the_live_controller_queue_in_an_offline_refeed() {
         turn.bots[0].orders.clone(),
     ));
     assert_eq!(refusals, 1);
-    assert!(matches!(live[1].1[0].order, Order::Use { .. }));
-    assert!(matches!(live[2].1[0].order, Order::Move { .. }));
+    assert!(matches!(
+        live[1].1[0].unit_order().cloned(),
+        Some(Order::Use { .. })
+    ));
+    assert!(matches!(
+        live[2].1[0].unit_order().cloned(),
+        Some(Order::Move { .. })
+    ));
     let mut offline = Vec::new();
     let result = refeed(
         ReplayPlayer::from_reader(Cursor::new(bytes)),
-        SlotId(0),
+        SlotId::of::<0>(),
         make_modules(),
         keys(),
         dotaoss_lua::native::HeroSelection::Fixed,

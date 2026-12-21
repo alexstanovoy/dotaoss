@@ -140,10 +140,10 @@ fn admirals_rum_triggers_below_65pct_absorbs_18pct_scales_ms_cd_and_delays_non_l
 
 #[test]
 fn admirals_rum_l10_duration_talent_and_break_suppression() {
-    // L10R (TalentSlot(1)): +1s Admiral's Rum duration (5.0s -> 6.0s).
+    // L10R (TalentSlot::of::<1>()): +1s Admiral's Rum duration (5.0s -> 6.0s).
     // Break suppresses Admiral's Rum from triggering below 65% HP!
     let (mut s, [kunkka, lion]) = kk_passive_vs(HeroId::LION, 400, 10, &[]);
-    s.hero(kunkka).talent(TalentSlot(1));
+    s.hero(kunkka).talent(TalentSlot::of::<1>());
     s.hero(lion).item(ItemId::DAGON_5);
 
     // 1. Break prevents Admiral's Rum trigger.

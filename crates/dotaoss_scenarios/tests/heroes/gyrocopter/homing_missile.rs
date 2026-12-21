@@ -73,10 +73,10 @@ fn homing_missile_ranks_1_to_4_timeline_l10r_l15r_and_strong_dispel() {
         s.observe(foe).stunned.assert_false();
     }
 
-    // L10R (TalentSlot(1), +25% dmg -> 450 * 0.70 = 315) + L15R (TalentSlot(3), +0.3s stun -> 2.8s).
+    // L10R (TalentSlot::of::<1>(), +25% dmg -> 450 * 0.70 = 315) + L15R (TalentSlot::of::<3>(), +0.3s stun -> 2.8s).
     s.hero(g)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true);
     let mt = s.checkpoint();
     s.hero(g).cast_on(Ab::HOMING_MISSILE, foe).until_cast();

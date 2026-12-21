@@ -6,7 +6,7 @@ use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena
 #[test]
 fn venomancer_plague_ward_cd_l20l_and_ward_sting_stacks_with_hero() {
     // Plague Ward R4:
-    // cd: 5s (-2s L20L TalentSlot(4) -> 3s), mana: 30, cast range: 850,
+    // cd: 5s (-2s L20L TalentSlot::of::<4>() -> 3s), mana: 30, cast range: 850,
     // Ward attacks apply VENOMANCER_POISON_STING_WARD (50% potency), stacking simultaneously with
     // Venomancer's own VENOMANCER_POISON_STING!
     let (mut s, [v, foe]) = TestServer::arena([
@@ -47,7 +47,7 @@ fn venomancer_plague_ward_cd_l20l_and_ward_sting_stacks_with_hero() {
 
     // 2. L20L (-2s CD -> 3s)!
     s.hero(v)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true)
         .cast_on(Ab::PLAGUE_WARD, offset(ARENA_WEST, 120, -150))
         .until_cast();
@@ -68,7 +68,7 @@ fn venomancer_plague_ward_uses_piercing_50_pct_hero_damage() {
         Seat::rad(HeroId::VENOMANCER)
             .level(25)
             .learn(Ab::PLAGUE_WARD, 4)
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<6>()),
         Seat::dire(HeroId::LION)
             .east(260)
             .level(1)

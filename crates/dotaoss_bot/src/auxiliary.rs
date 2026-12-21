@@ -59,11 +59,14 @@ pub fn auxiliary<B: Budget>(
 
 fn learning(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Order> {
     if state.orders.iter().any(|order| {
-        order.unit.is_none()
-            && matches!(
-                order.order,
-                Order::Learn { .. } | Order::LearnTalent { .. } | Order::LearnAttributeBonus
-            )
+        matches!(
+            order,
+            IssuedOrder::Unit {
+                unit: None,
+                order: Order::Learn { .. } | Order::LearnTalent { .. } | Order::LearnAttributeBonus,
+                ..
+            }
+        )
     }) {
         return None;
     }
@@ -73,11 +76,9 @@ fn learning(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Ord
         .find(|talents| Some(talents.slot) == state.current_slot)
         && let Some(allowed) = talents.may_learn
     {
-        for slot in 0..8 {
-            if allowed.has(TalentSlot(slot)) {
-                return Some(Order::LearnTalent {
-                    talent: TalentSlot(slot),
-                });
+        for slot in (0..TalentSlot::COUNT).filter_map(TalentSlot::new) {
+            if allowed.has(slot) {
+                return Some(Order::LearnTalent { talent: slot });
             }
         }
     }
@@ -88,14 +89,12 @@ fn learning(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Ord
         .filter(|(_, ability)| ability.learnable == Some(true))
         .filter_map(|(slot, ability)| {
             Some((
-                u8::try_from(slot).ok()?,
+                AbilitySlot::new(u8::try_from(slot).ok()?)?,
                 dotaoss_core::ability_def(ability.id)?,
             ))
         })
-        .min_by_key(|(slot, definition)| (!definition.ultimate, definition.passive, *slot))
-        .map(|(slot, _)| Order::Learn {
-            slot: AbilitySlot(slot),
-        })
+        .min_by_key(|(slot, definition)| (!definition.ultimate, definition.passive, slot.index()))
+        .map(|(slot, _)| Order::Learn { slot })
 }
 
 fn is_raze_creep(known: &KnownUnit, team: Team) -> bool {
@@ -134,7 +133,9 @@ fn casting(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Orde
         {
             continue;
         }
-        let slot = AbilitySlot(u8::try_from(slot).ok()?);
+        let Some(slot) = u8::try_from(slot).ok().and_then(AbilitySlot::new) else {
+            continue;
+        };
         if let Some(reach) = dotaoss_core::heroes::shadow_fiend::SHADOW_FIEND_RAZES
             .iter()
             .position(|known| *known == ability.id)
@@ -157,7 +158,7 @@ fn casting(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Orde
                     }
                 } else {
                     Order::Move {
-                        target: Target::Pos(target.pos),
+                        target: dotaoss_proto::NavTarget::Pos(target.pos),
                     }
                 });
             }

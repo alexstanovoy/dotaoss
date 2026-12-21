@@ -586,18 +586,20 @@ fn tranquil_boots_break_repair_illusions_and_stash_disassembly() {
     let (mut sd, [hd, _]) = TestServer::fountain_duel(HeroId::SHADOW_FIEND, HeroId::PUDGE);
     sd.start_game();
     sd.hero(hd).set_gold(10_000).buy("item_tranquil_boots");
-    let st0 = ItemSlot(dotaoss_proto::HERO_ITEM_SLOTS as u8);
+    let st0 = ItemSlot::new(dotaoss_proto::HERO_ITEM_SLOTS as u8).expect("slot");
     sd.hero(hd)
-        .move_item(ItemSlot(0), st0)
+        .move_item(ItemSlot::of::<0>(), st0)
         .order(Order::Disassemble { slot: st0 });
     for i in 0..3u8 {
         sd.hero(hd).order(Order::SetCombineLock {
-            slot: ItemSlot(dotaoss_proto::HERO_ITEM_SLOTS as u8 + i),
+            slot: ItemSlot::new(dotaoss_proto::HERO_ITEM_SLOTS as u8 + i).expect("slot"),
             locked: false,
         });
     }
     let re_slot = sd.player(hd).stash_slot_of("item_tranquil_boots").unwrap();
-    sd.hero(hd).move_item(re_slot, ItemSlot(0)).at(ARENA_WEST);
+    sd.hero(hd)
+        .move_item(re_slot, ItemSlot::of::<0>())
+        .at(ARENA_WEST);
     sd.advance(3.2.s());
     assert!(
         sd.view(hd).item_cooldown("item_tranquil_boots") > 0.s() || sd.view(hd).hp_regen < ok_reg
@@ -920,11 +922,11 @@ fn spellslinger_recovers_zero_mana_for_blood_magic_hp_cast() {
         .seed(305)
         .ability_draft(vec![
             DraftedKit {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 abilities: vec![AbilityId::SURGE, AbilityId::BLOOD_MAGIC],
             },
             DraftedKit {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 abilities: vec![AbilityId::MEAT_HOOK],
             },
         ])

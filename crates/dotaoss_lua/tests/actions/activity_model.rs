@@ -9,7 +9,7 @@ fn seen_unit(session: &dotaoss_bot_sdk::BotSession, slot: usize) -> dotaoss_prot
     session
         .current()
         .expect("current view")
-        .player(SlotId(slot as u8))
+        .player(SlotId::new(slot as u8).expect("slot"))
         .expect("player")
         .unit
         .expect("visible unit")
@@ -39,7 +39,7 @@ fn query_turn(
     } else {
         Team::Dire
     };
-    let slot = SlotId(observer as u8);
+    let slot = SlotId::new(observer as u8).expect("slot");
     let mut team = crate::support::default_team(side, slot, dotaoss_proto::HeroId::SHADOW_FIEND);
     team.set_gc_stress(dotaoss_lua::GcStress::Full);
     let mut modules = dotaoss_lua::ModuleBank::new(dotaoss_lua::Limits::DEFAULT);
@@ -85,9 +85,9 @@ fn query(
 ) -> i32 {
     let turn = query_turn(session, observer, actor, expected);
     assert_eq!(turn.bots[0].orders.len(), 1);
-    let Order::Move {
-        target: Target::Pos(at),
-    } = turn.bots[0].orders[0].order
+    let Some(Order::Move {
+        target: dotaoss_proto::NavTarget::Pos(at),
+    }) = turn.bots[0].orders[0].unit_order().cloned()
     else {
         panic!("query-derived move");
     };
@@ -157,7 +157,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
                 crate::support::issue(
                     session,
                     IssuedOrder::hero(Order::Move {
-                        target: Target::None,
+                        target: dotaoss_proto::NavTarget::None,
                     }),
                 )
             })
@@ -189,7 +189,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         let learn = crate::support::issue(
             &mut sessions[actor],
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
             }),
         );
         let mut commands = [Vec::new(), Vec::new()];
@@ -198,7 +198,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         let cast = crate::support::issue(
             &mut sessions[actor],
             IssuedOrder::hero(Order::Cast {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
                 target: Target::None,
             }),
         );
@@ -232,9 +232,9 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         assert!(matches!(
             own_cast.activity,
             Activity::Cast {
-                slot: Some(AbilitySlot(0)),
+                slot: Some(slot),
                 ..
-            }
+            } if slot == AbilitySlot::of::<0>()
         ));
         assert_eq!(own_cast.phase, ActivityPhase::Windup);
         let before = own_cast.cycle.expect("cast cycle");
@@ -251,7 +251,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
         let attack = crate::support::issue(
             &mut sessions[actor],
             IssuedOrder::hero(Order::Attack {
-                target: Target::Unit(target),
+                target: dotaoss_proto::AttackTarget::Unit(target),
             }),
         );
         let mut commands = [Vec::new(), Vec::new()];
@@ -328,7 +328,7 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
             } else {
                 Team::Dire
             },
-            SlotId(observer as u8),
+            SlotId::new(observer as u8).expect("slot"),
             actor,
         );
         assert!(
@@ -359,12 +359,12 @@ fn observed_activity_tracks_real_idle_cast_and_attack_without_advancing_in_fog()
                 if turn_off_vision {
                     v.push(crate::support::issue(
                         session,
-                        IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: false })),
+                        IssuedOrder::cheat(Cheat::AllVision { on: false }),
                     ));
                 }
                 v.push(crate::support::issue(
                     session,
-                    IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: home })),
+                    IssuedOrder::cheat(Cheat::Teleport { at: home }),
                 ));
                 v
             };
@@ -436,7 +436,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         let learn = crate::support::issue(
             &mut sessions[actor],
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(5),
+                slot: AbilitySlot::of::<5>(),
             }),
         );
         let mut commands = [Vec::new(), Vec::new()];
@@ -445,7 +445,7 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
         let cast = crate::support::issue(
             &mut sessions[actor],
             IssuedOrder::hero(Order::Cast {
-                slot: AbilitySlot(5),
+                slot: AbilitySlot::of::<5>(),
                 target: Target::None,
             }),
         );
@@ -625,7 +625,7 @@ fn missing_activity_profiles_return_sentinels_without_discarding_orders() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         dotaoss_proto::HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         Keys {
@@ -633,7 +633,7 @@ fn missing_activity_profiles_return_sentinels_without_discarding_orders() {
             random: 3,
         },
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"no_profiles",b"function Think() local b=GetBot(); assert(b:GetAnimActivity()==-1); assert(b:GetAnimCycle()==-1); b:Action_MoveToLocation(Vector(0,0,0)) end").expect("script");
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"no_profiles",b"function Think() local b=GetBot(); assert(b:GetAnimActivity()==-1); assert(b:GetAnimCycle()==-1); b:Action_MoveToLocation(Vector(0,0,0)) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("turn");
     support::assert_ran_clean(&turn);
     assert_eq!(turn.bots[0].orders.len(), 1);

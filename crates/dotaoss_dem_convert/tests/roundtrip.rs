@@ -198,10 +198,17 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                                 );
                                 if let Some(prev) = prev_view.as_ref() {
                                     for rec in &ords {
-                                        let actor_id = rec
-                                            .unit
+                                        let dotaoss_proto::RecordedOrder::Unit {
+                                            unit,
+                                            ref order,
+                                            ..
+                                        } = rec.order
+                                        else {
+                                            continue;
+                                        };
+                                        let actor_id = unit
                                             .or_else(|| prev.player(rec.slot).and_then(|p| p.unit));
-                                        match rec.order {
+                                        match *order {
                                             Order::Learn { slot } => {
                                                 learn_total += 1;
                                                 let observed = |world: &WorldView| {
@@ -221,7 +228,9 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                                                                 })
                                                                 .flatten()
                                                         })?;
-                                                    abilities.get(usize::from(slot.0)).copied()
+                                                    abilities
+                                                        .get(usize::from(slot.index()))
+                                                        .copied()
                                                 };
                                                 if let Some(before) = observed(prev) {
                                                     if before.learnable == Some(true) {
@@ -540,16 +549,18 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
             ReplayRecord::Orders { tick, orders } => {
                 for slot_ord in &orders {
                     orders_total += 1;
-                    match slot_ord.order {
-                        Order::Move { .. } | Order::MoveDirection { .. } => has_move = true,
-                        Order::Attack { .. } => has_attack = true,
-                        Order::Patrol { .. } => count("patrol", true),
-                        Order::Cast { .. } | Order::Use { .. } => has_cast_or_use = true,
-                        Order::Buy { .. } => has_buy = true,
-                        Order::Learn { .. }
-                        | Order::LearnTalent { .. }
-                        | Order::LearnAttributeBonus => has_learn = true,
-                        _ => {}
+                    if let dotaoss_proto::RecordedOrder::Unit { ref order, .. } = slot_ord.order {
+                        match *order {
+                            Order::Move { .. } | Order::MoveDirection { .. } => has_move = true,
+                            Order::Attack { .. } => has_attack = true,
+                            Order::Patrol { .. } => count("patrol", true),
+                            Order::Cast { .. } | Order::Use { .. } => has_cast_or_use = true,
+                            Order::Buy { .. } => has_buy = true,
+                            Order::Learn { .. }
+                            | Order::LearnTalent { .. }
+                            | Order::LearnAttributeBonus => has_learn = true,
+                            _ => {}
+                        }
                     }
                 }
                 pending_orders = Some((tick, orders));
@@ -943,7 +954,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             make_hero(
                 own_id,
                 Team::Radiant,
-                SlotId(0),
+                SlotId::of::<0>(),
                 HeroId::PUDGE,
                 SeenBy {
                     radiant: true,
@@ -953,7 +964,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             make_hero(
                 enemy_vis_id,
                 Team::Dire,
-                SlotId(5),
+                SlotId::of::<5>(),
                 HeroId::LINA,
                 SeenBy {
                     radiant: true,
@@ -963,7 +974,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             make_hero(
                 enemy_fog_id,
                 Team::Dire,
-                SlotId(6),
+                SlotId::of::<6>(),
                 HeroId::SLARK,
                 SeenBy {
                     radiant: false,
@@ -972,18 +983,18 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
             ),
         ],
         players: vec![
-            make_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id),
-            make_player(SlotId(5), Team::Dire, HeroId::LINA, enemy_vis_id),
-            make_player(SlotId(6), Team::Dire, HeroId::SLARK, enemy_fog_id),
+            make_player(SlotId::of::<0>(), Team::Radiant, HeroId::PUDGE, own_id),
+            make_player(SlotId::of::<5>(), Team::Dire, HeroId::LINA, enemy_vis_id),
+            make_player(SlotId::of::<6>(), Team::Dire, HeroId::SLARK, enemy_fog_id),
         ],
         order_delays: vec![
             OrderDelayView {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 ticks: Ticks::new(2),
                 settled: None,
             },
             OrderDelayView {
-                slot: SlotId(5),
+                slot: SlotId::of::<5>(),
                 ticks: Ticks::new(3),
                 settled: None,
             },
@@ -1004,21 +1015,21 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         }],
         talents: vec![
             TalentView {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 learned: Talents::default(),
                 attribute_bonus: 0,
                 may_learn: Some(Talents::default()),
                 may_learn_attribute_bonus: Some(false),
             },
             TalentView {
-                slot: SlotId(5),
+                slot: SlotId::of::<5>(),
                 learned: Talents::default(),
                 attribute_bonus: 0,
                 may_learn: Some(Talents::default()),
                 may_learn_attribute_bonus: Some(false),
             },
             TalentView {
-                slot: SlotId(6),
+                slot: SlotId::of::<6>(),
                 learned: Talents::default(),
                 attribute_bonus: 0,
                 may_learn: Some(Talents::default()),
@@ -1094,12 +1105,12 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
     assert_eq!(foe.swing, None, "enemy hero swing must be stripped");
     assert_eq!(foe.draw_wait, None, "enemy hero draw_wait must be stripped");
     assert_eq!(
-        rad.player(SlotId(6)).unwrap().unit,
+        rad.player(SlotId::of::<6>()).unwrap().unit,
         None,
         "fogged enemy PlayerView::unit must be None"
     );
     assert!(
-        !rad.talents.iter().any(|t| t.slot == SlotId(6)),
+        !rad.talents.iter().any(|t| t.slot == SlotId::of::<6>()),
         "fogged enemy talents must be hidden"
     );
 }
@@ -1530,9 +1541,9 @@ fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
                             event,
                             EventKind::ItemTaken {
                                 item: ItemId::GEM_OF_TRUE_SIGHT,
-                                by: SlotId(5),
+                                by,
                                 team: Team::Dire
-                            }
+                            } if by == SlotId::of::<5>()
                         ),
                         "roar-witness" => matches!(
                             event,
@@ -1544,9 +1555,9 @@ fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
                         _ => matches!(
                             event,
                             EventKind::Teleported {
-                                slot: SlotId(7),
+                                slot,
                                 landed: false
-                            }
+                            } if slot == SlotId::of::<7>()
                         ),
                     };
                     if qualifies {
@@ -1662,7 +1673,7 @@ fn real_location_ping_keeps_the_player_team_and_map_point() {
     };
     let expected = Heard {
         tick: Some(Tick::new(1340)),
-        from: Speaker::Seat(SlotId(2)),
+        from: Speaker::Seat(SlotId::of::<2>()),
         line: Line {
             to: Audience::Team,
             body: Body::Ping(Ping {
@@ -1789,10 +1800,13 @@ fn real_sale_marks_only_emit_sell_for_the_living_carrier() {
                 {
                     for order in orders {
                         if Some(order.slot) == morphling
-                            && order.order
-                                == (Order::Sell {
-                                    slot: dotaoss_proto::ItemSlot(7),
-                                })
+                            && matches!(
+                                order.order,
+                                dotaoss_proto::RecordedOrder::Unit {
+                                    order: Order::Sell { slot },
+                                    ..
+                                } if slot == dotaoss_proto::ItemSlot::of::<7>()
+                            )
                         {
                             observed.push(tick.index());
                         }
@@ -2129,7 +2143,7 @@ fn assert_pause_boundary_death(
     let amounts: BTreeMap<_, _> = awards
         .expect("same-time source kill gold survives the pause")
         .iter()
-        .map(|award| (award.recipient.0, award.amount))
+        .map(|award| (award.recipient.index(), award.amount))
         .collect();
     assert_eq!(amounts, BTreeMap::from(expected_gold));
 }

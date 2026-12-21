@@ -418,7 +418,8 @@ fn life_break_scepter_backpack_mid_leap_cancels_taunt() {
     s.hero(h)
         .cast_on(Ab::LIFE_BREAK, foe)
         .until_effect(h, Ef::HUSKAR_LIFE_BREAK_CHARGE);
-    s.hero(h).move_item_to("item_ultimate_scepter", ItemSlot(6));
+    s.hero(h)
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.wait_effect(foe, Ef::HUSKAR_LIFE_BREAK_SLOW);
     s.hero(h).hold();
     s.observe(foe).taunted.assert_false();

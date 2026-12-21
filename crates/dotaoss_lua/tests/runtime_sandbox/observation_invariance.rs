@@ -56,15 +56,15 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
         for index in 0..2 {
             commands[index].push(crate::support::issue(
                 &mut sessions[index],
-                IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: spot })),
+                IssuedOrder::cheat(Cheat::Teleport { at: spot }),
             ));
         }
         commands[enemy].push(crate::support::issue(
             &mut sessions[enemy],
-            IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
+            IssuedOrder::cheat(Cheat::CreateCreeps {
                 enemy: false,
                 at: spot,
-            })),
+            }),
         ));
         step(&mut base, &mut sessions, &commands);
         let mut a = base.clone();
@@ -72,8 +72,8 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
         let mut sa = sessions.clone();
         let mut sb = sessions;
         let side = sa[observer].team();
-        let mut la = reader(side, SlotId(observer as u8));
-        let mut lb = reader(side, SlotId(observer as u8));
+        let mut la = reader(side, SlotId::new(observer as u8).expect("slot"));
+        let mut lb = reader(side, SlotId::new(observer as u8).expect("slot"));
         for (lua, session) in [(&mut la, &sa[observer]), (&mut lb, &sb[observer])] {
             let turn = lua.think(session).unwrap();
             support::assert_ran_clean(&turn);
@@ -86,7 +86,7 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
         ] {
             commands.push(crate::support::issue(
                 session,
-                IssuedOrder::hero(Order::cheat(
+                IssuedOrder::cheat(
                     // Use the hero start on open ground below the Dire fountain.
                     Cheat::Teleport {
                         at: dotaoss_core::fountain_landing_aim(
@@ -94,25 +94,25 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
                             [dotaoss_proto::Team::Radiant, dotaoss_proto::Team::Dire][observer],
                         ),
                     },
-                )),
+                ),
             ));
         }
         let gloves = dotaoss_core::item_by_key("item_gloves").unwrap();
         cb[enemy].push(crate::support::issue(
             &mut sb[enemy],
-            IssuedOrder::hero(Order::cheat(Cheat::Item { item: gloves })),
+            IssuedOrder::cheat(Cheat::Item { item: gloves }),
         ));
         let destination = map.fountains[enemy];
         cb[enemy].push(crate::support::issue(
             &mut sb[enemy],
             IssuedOrder::hero(Order::Move {
-                target: Target::Pos(destination),
+                target: dotaoss_proto::NavTarget::Pos(destination),
             }),
         ));
-        let mut queued = IssuedOrder::hero(Order::Move {
-            target: Target::Pos(destination + Vec2::from_ints(300, 0)),
-        });
-        queued.queue = dotaoss_proto::QueueMode::Append;
+        let queued = IssuedOrder::hero(Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(destination + Vec2::from_ints(300, 0)),
+        })
+        .queued();
         cb[enemy].push(crate::support::issue(&mut sb[enemy], queued));
         let courier = sb[enemy].own_courier().unwrap();
         let courier_id = courier.id;
@@ -122,7 +122,7 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
             IssuedOrder::courier(
                 courier_id,
                 Order::Move {
-                    target: Target::Pos(courier_at + Vec2::from_ints(512, 0)),
+                    target: dotaoss_proto::NavTarget::Pos(courier_at + Vec2::from_ints(512, 0)),
                 },
             ),
         ));
@@ -167,7 +167,7 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
             .position(|it| it.is_some_and(|i| i.id == ItemId::QUELLING_BLADE))
             .expect("quelling blade slot");
         let chop = IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(qb_slot as u8),
+            slot: ItemSlot::new(qb_slot as u8).expect("slot"),
             target: Target::Pos(tree_pos),
         });
         support::step_issued(&mut b, &mut sb, enemy, &[chop]);

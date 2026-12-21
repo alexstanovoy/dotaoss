@@ -12,7 +12,7 @@ use super::{furion_passive_vs_pudge, fx};
 fn teleportation_rank_sweep_mana_cd_3s_cast_point_cancel_root_and_l25r_zero_cd() {
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 50 / 60 / 70 / 80, CD = 80 / 60 / 40 / 20s, global point cast, cast_point = 3.0s!
-    // Cancelling during cast point spends 0 mana and 0 CD; L25R TalentSlot(7) -> 0s CD; Root disables!
+    // Cancelling during cast point spends 0 mana and 0 CD; L25R TalentSlot::of::<7>() -> 0s CD; Root disables!
     for (rank, mana_cost, cd_s) in [(1u8, 50, 80u64), (2, 60, 60), (3, 70, 40), (4, 80, 20)] {
         let (mut s, [np, _pudge]) = furion_passive_vs_pudge(7, &[(Ab::TELEPORTATION, rank)], 1200);
         s.hero(np).set_vitals(None, Some(300));
@@ -42,12 +42,12 @@ fn teleportation_rank_sweep_mana_cd_3s_cast_point_cancel_root_and_l25r_zero_cd()
             ));
     }
 
-    // Cast-point cancel spends 0 CD, L25R TalentSlot(7) gives 0s CD, Root (Rod of Atos) disables!
+    // Cast-point cancel spends 0 CD, L25R TalentSlot::of::<7>() gives 0s CD, Root (Rod of Atos) disables!
     let (mut s2, [np2, pudge2]) = TestServer::arena([
         Seat::rad(HeroId::FURION)
             .level(25)
             .learn(Ab::TELEPORTATION, 4)
-            .talent(TalentSlot(7)),
+            .talent(TalentSlot::of::<7>()),
         Seat::dire(HeroId::PUDGE).east(450).item("item_rod_of_atos"),
     ])
     .passive()
@@ -136,16 +136,16 @@ fn force_of_nature_rank_sweep_treant_stats_and_all_four_treant_talents() {
     }
 
     // All 4 Treant talents at L25:
-    // L10R TalentSlot(1) (-10s CD -> 20s), L15R TalentSlot(3) (+50 MS -> 395),
-    // L20L TalentSlot(4) (+2 Treants -> 7, +50 AoE), L25L TalentSlot(6) (3x HP 1500 & dmg 135)!
+    // L10R TalentSlot::of::<1>() (-10s CD -> 20s), L15R TalentSlot::of::<3>() (+50 MS -> 395),
+    // L20L TalentSlot::of::<4>() (+2 Treants -> 7, +50 AoE), L25L TalentSlot::of::<6>() (3x HP 1500 & dmg 135)!
     let (mut s2, [np2, _p2]) = TestServer::arena([
         Seat::rad(HeroId::FURION)
             .level(25)
             .skills(&[(Ab::SPROUT, 4), (Ab::FORCE_OF_NATURE, 4)])
-            .talent(TalentSlot(1))
-            .talent(TalentSlot(3))
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<1>())
+            .talent(TalentSlot::of::<3>())
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>()),
         Seat::dire(HeroId::PUDGE).east(1200),
     ])
     .passive()

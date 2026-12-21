@@ -110,8 +110,8 @@ fn overwhelming_odds_shard_barrier_and_l10r_l15l_talents() {
             .level(15)
             .learn(Ab::OVERWHELMING_ODDS, 4)
             .shard()
-            .talent(TalentSlot(1))
-            .talent(TalentSlot(2)),
+            .talent(TalentSlot::of::<1>())
+            .talent(TalentSlot::of::<2>()),
         Seat::dire(HeroId::LION)
             .east(670)
             .item("item_dagon")
@@ -259,8 +259,8 @@ fn press_the_attack_ranks_strong_dispel_overlapping_ms_l15r_and_scepter() {
     // 4. L15R (+40 regen -> +100 HP/s) + Scepter (+12% MS -> +34%, ground-target 500 AoE, always buffs LC at 600u)!
     s.advance(5.2.s());
     s.hero(lc)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
         .scepter()
         .refresh();
     // Move ally to 600u (>500u Scepter AoE): unit-targeting ally still buffs LC herself AND grants +100 HP/s!

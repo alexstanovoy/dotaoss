@@ -148,7 +148,7 @@ fn naga_siren_ensnare_rank_sweep_dispel_sr_linkens_lotus_disjoint_and_scepter_bk
 #[test]
 fn naga_siren_reel_in_speed_l10r_stop_distance_stun_cancel_gleipnir_and_scepter_bkb() {
     // Reel In (D): 8s CD, 5s channel, 1600 radius (+60 Gleipnir = 1660), 200 u/s pull
-    // (+125 L10R `TalentSlot(1)` = 325 u/s), min_pull_distance = 100u, stun cancels channel.
+    // (+125 L10R `TalentSlot::of::<1>()` = 325 u/s), min_pull_distance = 100u, stun cancels channel.
     // Also audits `unwired.txt` entry `NAGA_SIREN_REEL_IN_V: can_target_magic_immune`:
     //   - Without Scepter: BKB target with dormant Ensnare is NOT pulled by Reel In.
     //   - With Scepter: BKB target with Scepter Ensnare IS pulled by Reel In!
@@ -189,10 +189,12 @@ fn naga_siren_reel_in_speed_l10r_stop_distance_stun_cancel_gleipnir_and_scepter_
         ),
     );
 
-    // 2. L10R (`TalentSlot(1)` +125 pull speed -> 325 u/s) & stops at min_pull_distance = 100u!
+    // 2. L10R (`TalentSlot::of::<1>()` +125 pull speed -> 325 u/s) & stops at min_pull_distance = 100u!
     s.advance(4.5.s());
     s.hero(foe).at(arena_east(500)).hold();
-    s.hero(naga).talent(TalentSlot(1)).refresh_hero(true, true);
+    s.hero(naga)
+        .talent(TalentSlot::of::<1>())
+        .refresh_hero(true, true);
     s.hero(naga).cast_on(Ab::ENSNARE, foe).until_cast();
     s.advance(500.ms());
     s.hero(naga).cast(Ab::REEL_IN).until_cast();
@@ -249,7 +251,7 @@ fn naga_siren_reel_in_speed_l10r_stop_distance_stun_cancel_gleipnir_and_scepter_
 fn naga_siren_rip_tide_rank_sweep_l10l_armor_dispel_kaya_bkb_break_gleipnir_and_illusions() {
     // Rip Tide (E): passive, breakable, procs every 6 attacks by Naga/illusions, radius 300 (+60 Gleipnir = 360),
     // duration 4s, Basic-dispellable (Lotus), armor cut -3.5/-5.0/-6.5/-8.0,
-    // Magical dmg 30/40/50/60 (+30% L10L `TalentSlot(0)` = 78; +Kaya +6% = 82.68):
+    // Magical dmg 30/40/50/60 (+30% L10L `TalentSlot::of::<0>()` = 78; +Kaya +6% = 82.68):
     //   On L1 Sven with Lotus Orb (+10 armor -> base 13.0, MR 27% -> 0.73x):
     //   R1: 30 * 0.73 = 21.9 (armor 13.0 -> 9.5)
     //   R4: 60 * 0.73 = 43.8 (armor 13.0 -> 5.0)
@@ -305,7 +307,7 @@ fn naga_siren_rip_tide_rank_sweep_l10l_armor_dispel_kaya_bkb_break_gleipnir_and_
     // R4 + L10L (+30% -> 78) + Gleipnir (+60 AoE -> 360u hits bystander at 340u!) + Basic dispel via Lotus Orb!
     s.hero(naga)
         .learn(Ab::RIP_TIDE, 3)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .item("item_gungir");
     let m4 = s.checkpoint();
     six_hits(&mut s);

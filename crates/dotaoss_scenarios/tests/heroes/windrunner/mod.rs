@@ -156,7 +156,7 @@ fn windrunner_tailwind_cap_600_and_l15r_640_without_stack() {
     s.advance(0.2.s());
     s.observe(wr).has_effect(Ef::TAILWIND).assert_false();
     s.observe(wr).move_speed.assert_eq(fx(600));
-    s.hero(wr).talent(TalentSlot(3)); // L15R +40 max MS -> 640!
+    s.hero(wr).talent(TalentSlot::of::<3>()); // L15R +40 max MS -> 640!
     s.advance(0.1.s());
     s.observe(wr).move_speed.assert_eq(fx(640));
 
@@ -353,7 +353,9 @@ fn windrunner_shackleshot_ranks_tree_angle_distance_dispel_and_tp() {
     // Planted tree latch behind primary + L20R (+0.75s -> 4.0s stun) + Strong dispel (not Basic) + TP cancel!
     s.hero(sec).at(arena_east(1400)).hold();
     s.plant_tree(wr, arena_east(650));
-    s.hero(wr).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(wr)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
     s.hero(pri).refresh_hero(true, true);
     s.hero(pri).use_item_on("item_tpscroll", arena_east(1500));
     s.advance(0.3.s());
@@ -579,8 +581,8 @@ fn windrunner_powershot_ranks_partial_pierce_width_trees_talents_and_bkb() {
 
     // L15L (removes -15% pierce decay -> f2 takes full 343 & full 40% slow!) + L10R (+1s slow -> 4.0s!).
     s.hero(wr)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     s.dispel(f1, false, false);
     s.dispel(f2, false, false);
@@ -677,7 +679,9 @@ fn windrunner_powershot_kaya_backpack_mid_flight() {
 #[test]
 fn windrunner_powershot_l25r_execute_pierce_grave_trance_mana_shield_and_dispersion() {
     let (mut s, [wr, troll, dazzle, medusa, spec]) = arena_passive([
-        me().level(30).learn(Ab::POWERSHOT, 4).talent(TalentSlot(7)),
+        me().level(30)
+            .learn(Ab::POWERSHOT, 4)
+            .talent(TalentSlot::of::<7>()),
         Seat::dire(Hero::TROLL_WARLORD)
             .east(500)
             .level(20)
@@ -839,7 +843,9 @@ fn windrunner_windrun_ranks_evasion_mkb_l10l_dispel_and_shard_gale_force() {
 
     // L10L (+0.75s -> 6.75s Windrun): still active at +6.3s, gone by +7.0s!
     s.dispel(wr, false, true);
-    s.hero(wr).talent(TalentSlot(0)).refresh_hero(true, true);
+    s.hero(wr)
+        .talent(TalentSlot::of::<0>())
+        .refresh_hero(true, true);
     s.hero(wr).cast(Ab::WINDRUN).until_effect(wr, Ef::WINDRUN);
     s.advance(6.3.s());
     s.observe(wr).has_effect(Ef::WINDRUN).assert_true();
@@ -1016,7 +1022,7 @@ fn windrunner_focusfire_ranks_damage_l20l_move_desolator_bkb_linkens_lotus_and_l
     s.hero(wr)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(lina).at(arena_east(450)).hold().set_pools(100, 100);
     let m_l20 = s.checkpoint();
@@ -1071,7 +1077,7 @@ fn windrunner_focusfire_ranks_damage_l20l_move_desolator_bkb_linkens_lotus_and_l
     s.hero(wr)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(sven).at(arena_east(1500)).hold();
     s.hero(lina).at(arena_east(450)).hold().set_pools(2, 100);
@@ -1136,7 +1142,7 @@ fn windrunner_focusfire_l25l_triggers_on_aegis_death() {
     let (mut s, [wr, real_foe, foe]) = arena_passive([
         me().level(25)
             .learn(Ab::FOCUSFIRE, 3)
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<6>())
             .item("item_rapier"),
         lina_at(450),
         // Hearts keep the reincarnated Lina alive through the remaining ~1 s of Focus Fire, so a

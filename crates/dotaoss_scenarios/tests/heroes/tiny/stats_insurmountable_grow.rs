@@ -18,7 +18,7 @@ fn tiny_base_stats_l1_l15_l30_and_l15r_strength_talent() {
     // L1: STR 30, AGI 0, INT 19 -> HP 800, Mana 303, armor 0, MS 275, dmg 61..67 (avg 64).
     // L15 (+14 levels: STR 30+58.8=88.8->88, INT 19+33.6=52.6->52): HP 1960, Mana 699, dmg 122.
     // L30 (+29 levels: STR 30+121.8=151.8->151, INT 19+69.6=88.6->88): HP 3220, Mana 1131, dmg 185.
-    // L15R (+10 STR, TalentSlot(3)): HP +200 -> 3420, dmg +10 -> 195.
+    // L15R (+10 STR, TalentSlot::of::<3>()): HP +200 -> 3420, dmg +10 -> 195.
     let (mut s, [hero, _foe]) = TestServer::arena([tiny(), lina_at(900)]).passive().build();
     s.advance(100.ms());
 
@@ -46,7 +46,7 @@ fn tiny_base_stats_l1_l15_l30_and_l15r_strength_talent() {
     s.observe(hero).armor.assert_eq(Fixed::ZERO);
     s.observe(hero).attack_damage.assert_eq(185);
 
-    s.hero(hero).talent(TalentSlot(3));
+    s.hero(hero).talent(TalentSlot::of::<3>());
     s.advance(100.ms());
     s.observe(hero).max_hp.assert_eq(3420);
     s.observe(hero).attack_damage.assert_eq(195);

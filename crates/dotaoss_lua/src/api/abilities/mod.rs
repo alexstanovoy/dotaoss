@@ -54,7 +54,7 @@ pub(crate) enum Identity {
     },
     Item {
         unit: EntityId,
-        slot: ItemSlot,
+        slot: u8,
         id: ItemId,
     },
     GroundItem {
@@ -92,10 +92,10 @@ impl Identity {
         match self {
             Self::Ability { slot, id, .. }
                 if book
-                    .get(usize::from(slot.0))
+                    .get(usize::from(slot.index()))
                     .is_some_and(|entry| entry.id == id) =>
             {
-                Some(usize::from(slot.0))
+                Some(usize::from(slot.index()))
             }
             Self::Ability { id, .. } | Self::SubAbility { id, .. } => {
                 book.iter().position(|entry| entry.id == id)
@@ -111,7 +111,7 @@ impl Identity {
 
     pub(super) fn active_slot(self, state: &State) -> Option<AbilitySlot> {
         let position = self.active_position(state.ability_book(self.owner())?)?;
-        u8::try_from(position).ok().map(AbilitySlot)
+        u8::try_from(position).ok().and_then(AbilitySlot::new)
     }
 
     pub(super) fn order_in(self, state: &State, target: Target) -> Option<Order> {
@@ -121,7 +121,10 @@ impl Identity {
                 target,
             }),
             Self::Item { slot, .. } if slot != crate::state::NEUTRAL_ENCHANTMENT_SLOT => {
-                Some(Order::Use { slot, target })
+                Some(Order::Use {
+                    slot: ItemSlot::new(slot)?,
+                    target,
+                })
             }
             Self::Innate { .. }
             | Self::Talent { .. }
@@ -346,10 +349,10 @@ fn talent_view(state: &State, unit: EntityId, slot: TalentSlot, alive: bool) -> 
         .iter()
         .find(|talent| talent.slot == player.slot)?;
     let key = if let Some(tree) = dotaoss_core::hero_def(player.hero)?.talents {
-        tree.get(usize::from(slot.0))?.key()
+        tree.get(usize::from(slot.index()))?.key()
     } else {
         dotaoss_core::hero_talent_keys(player.hero)?
-            .get(usize::from(slot.0))
+            .get(usize::from(slot.index()))
             .copied()?
     };
     Some(View {
@@ -570,7 +573,7 @@ fn ability_view(
 fn item_view(
     state: &State,
     owner: EntityId,
-    slot: ItemSlot,
+    slot: u8,
     id: ItemId,
     unit: Option<&dotaoss_proto::UnitView>,
     alive: bool,
@@ -584,8 +587,10 @@ fn item_view(
         range: item.range,
         castable: observed.then(|| {
             alive
-                && unit.is_some_and(|unit| {
-                    fully_castable(dotaoss_core::admission::item_readiness(unit, slot, &item))
+                && ItemSlot::new(slot).is_some_and(|slot| {
+                    unit.is_some_and(|unit| {
+                        fully_castable(dotaoss_core::admission::item_readiness(unit, slot, &item))
+                    })
                 })
         }),
         learnable: false,
@@ -833,10 +838,15 @@ fn enemy_castable(state: &State, identity: Identity) -> bool {
     };
     let (_, ready) = snapshot.workshop_castability[index];
     match identity {
-        Identity::Item { slot, .. } => ready.item(slot),
+        Identity::Item { slot, .. } => ItemSlot::new(slot).is_some_and(|slot| ready.item(slot)),
         _ => identity
             .active_position(&unit.abilities)
-            .is_some_and(|position| ready.ability(AbilitySlot(position as u8))),
+            .is_some_and(|position| {
+                u8::try_from(position)
+                    .ok()
+                    .and_then(AbilitySlot::new)
+                    .is_some_and(|slot| ready.ability(slot))
+            }),
     }
 }
 
@@ -995,10 +1005,12 @@ fn in_slot(
         vm.charge_fuel(4 * book.len() as u64)?;
         return workshop_slot(vm, state, unit, book, index);
     }
-    Ok(book.get(index as usize).map(|ability| Identity::Ability {
-        unit,
-        slot: AbilitySlot(index as u8),
-        id: ability.id,
+    Ok(book.get(index as usize).and_then(|ability| {
+        Some(Identity::Ability {
+            unit,
+            slot: u8::try_from(index).ok().and_then(AbilitySlot::new)?,
+            id: ability.id,
+        })
     }))
 }
 
@@ -1034,7 +1046,7 @@ fn dynamic_workshop_slot(
         {
             return Ok(Some(Identity::Ability {
                 unit,
-                slot: AbilitySlot(3),
+                slot: AbilitySlot::of::<3>(),
                 id,
             }));
         }
@@ -1042,7 +1054,7 @@ fn dynamic_workshop_slot(
             if let Some(id) = inv1 {
                 return Ok(Some(Identity::Ability {
                     unit,
-                    slot: AbilitySlot(4),
+                    slot: AbilitySlot::of::<4>(),
                     id,
                 }));
             }
@@ -1075,10 +1087,11 @@ fn dynamic_workshop_slot(
         && book.iter().any(|e| e.id == AbilityId::SPELL_STEAL)
         && let Some(entry) = book.get(index)
         && entry.id != AbilityId::EMPTY
+        && let Some(slot) = AbilitySlot::new(index as u8)
     {
         let candidate = Identity::Ability {
             unit,
-            slot: AbilitySlot(index as u8),
+            slot,
             id: entry.id,
         };
         if is_stolen(state, candidate) {
@@ -1126,14 +1139,16 @@ fn workshop_slot(
                 let seated_stolen = has_spell_steal
                     && matches!(*slot, 3 | 4)
                     && entry.id != AbilityId::EMPTY
-                    && is_stolen(
-                        state,
-                        Identity::Ability {
-                            unit,
-                            slot: AbilitySlot(*slot as u8),
-                            id: entry.id,
-                        },
-                    );
+                    && AbilitySlot::new(*slot as u8).is_some_and(|slot| {
+                        is_stolen(
+                            state,
+                            Identity::Ability {
+                                unit,
+                                slot,
+                                id: entry.id,
+                            },
+                        )
+                    });
                 !seated_stolen
                     && dotaoss_core::ability_def(entry.id)
                         .is_some_and(|def| !script.contains(&def.key))
@@ -1143,10 +1158,12 @@ fn workshop_slot(
                 .enumerate()
                 .filter(unlisted)
                 .nth(index - script.len() - usize::from(has_attribute_bonus(state, unit)))
-                .map(|(slot, entry)| Identity::Ability {
-                    unit,
-                    slot: AbilitySlot(slot as u8),
-                    id: entry.id,
+                .and_then(|(slot, entry)| {
+                    Some(Identity::Ability {
+                        unit,
+                        slot: u8::try_from(slot).ok().and_then(AbilitySlot::new)?,
+                        id: entry.id,
+                    })
                 })
         }
     };
@@ -1184,9 +1201,9 @@ fn lookup_unit_ability(
         _ => {
             let index = integer(vm, args, 1)?;
             u8::try_from(index).ok().and_then(|index| {
-                state.item(id, ItemSlot(index)).map(|item| Identity::Item {
+                state.item(id, index).map(|item| Identity::Item {
                     unit: id,
-                    slot: ItemSlot(index),
+                    slot: index,
                     id: item.id,
                 })
             })
@@ -1217,7 +1234,7 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
         }
     };
     if let Some(slot) = unit.active_item {
-        let Some(item) = state.item(id, slot) else {
+        let Some(item) = state.item(id, slot.index()) else {
             return unresolved(vm);
         };
         return handle(
@@ -1225,7 +1242,7 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
             state,
             Some(Identity::Item {
                 unit: id,
-                slot,
+                slot: slot.index(),
                 id: item.id,
             }),
         );
@@ -1245,10 +1262,10 @@ fn current_active(vm: &mut Vm, state: &mut State, id: EntityId) -> Result<Value,
     let identity = book
         .iter()
         .position(|entry| entry.id == ability)
-        .and_then(|slot| u8::try_from(slot).ok())
+        .and_then(|slot| u8::try_from(slot).ok().and_then(AbilitySlot::new))
         .map(|slot| Identity::Ability {
             unit: id,
-            slot: AbilitySlot(slot),
+            slot,
             id: ability,
         })
         .or_else(|| {
@@ -1299,11 +1316,14 @@ pub(super) fn lookup_ability(
         .enumerate()
         .find(|(_, ability)| matches(ability.id, name))
     {
-        return Ok(u8::try_from(slot).ok().map(|slot| Identity::Ability {
-            unit: id,
-            slot: AbilitySlot(slot),
-            id: ability.id,
-        }));
+        return Ok(u8::try_from(slot)
+            .ok()
+            .and_then(AbilitySlot::new)
+            .map(|slot| Identity::Ability {
+                unit: id,
+                slot,
+                id: ability.id,
+            }));
     }
     vm.charge_fuel(owner_search)?;
     let Some(hero) = state.hero(id).and_then(dotaoss_core::hero_def) else {
@@ -1365,7 +1385,7 @@ fn lookup_talent(
     };
     Some(Identity::Talent {
         unit: id,
-        slot: TalentSlot(u8::try_from(slot).ok()?),
+        slot: u8::try_from(slot).ok().and_then(TalentSlot::new)?,
     })
 }
 
@@ -1387,14 +1407,13 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
                 .then(|| state.ability_book(id))
                 .flatten()
                 .filter(|book| {
-                    book.get(usize::from(slot.0))
+                    book.get(usize::from(slot.index()))
                         .is_some_and(|entry| entry.learnable != Some(true))
                 })
                 .and_then(|book| {
                     book.iter()
                         .position(|entry| entry.id == group && entry.learnable == Some(true))
-                        .and_then(|at| u8::try_from(at).ok())
-                        .map(AbilitySlot)
+                        .and_then(|at| u8::try_from(at).ok().and_then(AbilitySlot::new))
                 })
                 .unwrap_or(slot);
             Some(Order::Learn { slot: mapped })
@@ -1413,10 +1432,8 @@ fn level_ability(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
                             && (script_visible
                                 || !dotaoss_core::companion_actions(entry.id).contains(&sub_id))
                     })
-                    .and_then(|slot| u8::try_from(slot).ok())
-                    .map(|slot| Order::Learn {
-                        slot: AbilitySlot(slot),
-                    })
+                    .and_then(|slot| u8::try_from(slot).ok().and_then(AbilitySlot::new))
+                    .map(|slot| Order::Learn { slot })
             })
         }
         Some(Identity::Talent { slot, .. }) => {

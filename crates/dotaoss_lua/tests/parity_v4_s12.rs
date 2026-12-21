@@ -17,15 +17,15 @@ fn ward_dispenser_get_secondary_charges_reports_inactive_ward_count() {
         &mut sessions,
         0,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::OBSERVER_WARD,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            }),
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::SENTRY_WARD,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            }),
+            IssuedOrder::cheat(Cheat::Item {
                 item: ItemId::SENTRY_WARD,
-            })),
+            }),
         ],
     );
 
@@ -72,7 +72,7 @@ fn ward_dispenser_get_secondary_charges_reports_inactive_ward_count() {
         "#
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "ward_dispenser_secondary_charges",
         source.as_bytes(),
@@ -96,10 +96,10 @@ fn rubick_stolen_spell_reports_is_stolen_true() {
         &mut sessions,
         0,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: true })),
-            IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 17 })),
-            IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: west })),
+            IssuedOrder::cheat(Cheat::AllVision { on: true }),
+            IssuedOrder::cheat(Cheat::Levels { count: 17 }),
+            IssuedOrder::cheat(Cheat::MaxAbilities),
+            IssuedOrder::cheat(Cheat::Teleport { at: west }),
         ],
     );
     support::step_issued(
@@ -107,9 +107,9 @@ fn rubick_stolen_spell_reports_is_stolen_true() {
         &mut sessions,
         1,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 17 })),
-            IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: east })),
+            IssuedOrder::cheat(Cheat::Levels { count: 17 }),
+            IssuedOrder::cheat(Cheat::MaxAbilities),
+            IssuedOrder::cheat(Cheat::Teleport { at: east }),
         ],
     );
 
@@ -128,7 +128,7 @@ fn rubick_stolen_spell_reports_is_stolen_true() {
         &mut sessions,
         1,
         &[IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(nova_slot as u8),
+            slot: AbilitySlot::new(nova_slot as u8).expect("slot"),
             target: Target::Pos(west),
         })],
     );
@@ -157,7 +157,7 @@ fn rubick_stolen_spell_reports_is_stolen_true() {
         &mut sessions,
         0,
         &[IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(steal_slot as u8),
+            slot: AbilitySlot::new(steal_slot as u8).expect("slot"),
             target: Target::Unit(cm_seen),
         })],
     );
@@ -179,7 +179,7 @@ fn rubick_stolen_spell_reports_is_stolen_true() {
         "fixture: Rubick must now hold stolen Crystal Nova"
     );
 
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::RUBICK);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::RUBICK);
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.prepare_workshop();
     lua.set_modules(bank).expect("Workshop bindings");
@@ -193,7 +193,7 @@ fn rubick_stolen_spell_reports_is_stolen_true() {
         end
     "#;
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "rubick_is_stolen",
         source.as_bytes(),

@@ -335,11 +335,11 @@ pub fn check_limit(field: &'static str, actual: usize, limit: usize) -> Result<(
 
 fn validate_picks(picks: &[Pick]) -> Result<(), MatchInfoError> {
     for (index, pick) in picks.iter().enumerate() {
-        if usize::from(pick.slot.0) >= MAX_SEATS {
-            return Err(MatchInfoError::PickSlotOutOfRange(pick.slot.0));
+        if usize::from(pick.slot.index()) >= MAX_SEATS {
+            return Err(MatchInfoError::PickSlotOutOfRange(pick.slot.index()));
         }
         if picks[..index].iter().any(|other| other.slot == pick.slot) {
-            return Err(MatchInfoError::DuplicatePickSlot(pick.slot.0));
+            return Err(MatchInfoError::DuplicatePickSlot(pick.slot.index()));
         }
     }
     Ok(())

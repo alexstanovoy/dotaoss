@@ -103,7 +103,7 @@ fn lycan_summon_wolves_exact_base_damage_all_ranks_and_l10l() {
 
     // L10L (+14 wolf dmg): R4 wolf = 40 + 14 = 54 (dotaoss 67)!
     s.hero(lycan)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true)
         .cast(Ab::SUMMON_WOLVES)
         .until_cast();
@@ -178,7 +178,7 @@ fn lycan_summon_wolves_l15r_hp_shard_count_hightail_evasion_and_mkb_true_strike(
         Seat::rad(HeroId::LYCAN)
             .level(25)
             .learn(Ab::SUMMON_WOLVES, 4)
-            .talent(TalentSlot(3))
+            .talent(TalentSlot::of::<3>())
             .shard()
             .held()
             .no_auto_attack(),
@@ -285,7 +285,7 @@ fn lycan_summon_wolves_l25l_reduces_wolf_bat_without_changing_lycan_cadence() {
     // Learn L25L (-25% wolf BAT -> 0.9s BAT) and summon a fresh R1 wolf (talents apply at summon):
     // 6..=7 attacks over 6.0s = ~112..=145 dmg!
     s.hero(lycan)
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true)
         .cast(Ab::SUMMON_WOLVES)
         .until_cast();
@@ -353,7 +353,7 @@ fn lycan_summon_wolves_r4_maledict_and_cripple_proc_slow_and_dispel() {
         Seat::rad(HeroId::LYCAN)
             .level(25)
             .learn(Ab::SUMMON_WOLVES, 4)
-            .talent(TalentSlot(6)) // L25L -25% wolf BAT (0.675s) for rapid deterministic PRD procs
+            .talent(TalentSlot::of::<6>()) // L25L -25% wolf BAT (0.675s) for rapid deterministic PRD procs
             .item("item_assault")
             .held()
             .no_auto_attack(),
@@ -416,7 +416,7 @@ fn lycan_summon_wolves_r4_cripple_stacks_independently_across_procs() {
         Seat::rad(HeroId::LYCAN)
             .level(25)
             .learn(Ab::SUMMON_WOLVES, 4)
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<6>())
             .shard()
             .item("item_assault")
             .held()
@@ -466,7 +466,7 @@ fn lycan_summon_wolves_r4_cripple_dot_is_magical_not_physical() {
         Seat::rad(HeroId::LYCAN)
             .level(25)
             .learn(Ab::SUMMON_WOLVES, 4)
-            .talent(TalentSlot(6)) // L25L -25% wolf BAT for high hit rate
+            .talent(TalentSlot::of::<6>()) // L25L -25% wolf BAT for high hit rate
             .item("item_assault")
             .held()
             .no_auto_attack(),

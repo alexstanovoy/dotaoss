@@ -309,7 +309,7 @@ pub(crate) fn lobby(
         dotaoss_core::HEROES.len(),
     )?;
     for (index, slot) in slots.iter().enumerate() {
-        if usize::from(slot.slot.0) >= MAX_SEATS {
+        if usize::from(slot.slot.index()) >= MAX_SEATS {
             return Err(SessionError::Stream(
                 "lobby slot is outside the supported seat range",
             ));
@@ -395,7 +395,7 @@ pub(crate) fn lobby(
 
 /// Validates that `slot` lies within [`MAX_SEATS`].
 pub(crate) fn slot_in_bounds(slot: dotaoss_proto::SlotId) -> Result<(), SessionError> {
-    if usize::from(slot.0) >= MAX_SEATS {
+    if usize::from(slot.index()) >= MAX_SEATS {
         return Err(SessionError::Stream(
             "slot is outside the supported seat range",
         ));
@@ -408,7 +408,7 @@ pub(crate) fn roster_slot(
     statics: &MatchStatic,
     slot: dotaoss_proto::SlotId,
 ) -> Result<(), SessionError> {
-    if usize::from(slot.0) >= MAX_SEATS || statics.pick(slot).is_none() {
+    if usize::from(slot.index()) >= MAX_SEATS || statics.pick(slot).is_none() {
         return Err(SessionError::Stream("slot is outside the match roster"));
     }
     Ok(())
@@ -420,7 +420,7 @@ pub(crate) fn seat_identity_before_start(
     lobby_seats: &[(dotaoss_proto::SlotId, Team)],
     identity: &dotaoss_proto::SeatIdentity,
 ) -> Result<(), SessionError> {
-    if usize::from(identity.slot.0) >= MAX_SEATS
+    if usize::from(identity.slot.index()) >= MAX_SEATS
         || (!lobby_seats.is_empty() && !lobby_seats.iter().any(|(slot, _)| *slot == identity.slot))
     {
         return Err(SessionError::Stream("seat identity names an unknown slot"));
@@ -433,7 +433,7 @@ pub(crate) fn seat_identity(
     statics: &MatchStatic,
     identity: &dotaoss_proto::SeatIdentity,
 ) -> Result<(), SessionError> {
-    if usize::from(identity.slot.0) >= MAX_SEATS || statics.pick(identity.slot).is_none() {
+    if usize::from(identity.slot.index()) >= MAX_SEATS || statics.pick(identity.slot).is_none() {
         return Err(SessionError::Stream("seat identity names an unknown slot"));
     }
     Ok(())
@@ -450,7 +450,7 @@ pub(crate) fn match_stats_bounds(stats: &dotaoss_proto::MatchStats) -> Result<()
     }
     let mut previous = None;
     for entry in &stats.slots {
-        if usize::from(entry.slot.0) >= MAX_SEATS {
+        if usize::from(entry.slot.index()) >= MAX_SEATS {
             return Err(SessionError::Stream("match stats name an unknown slot"));
         }
         if let Some(prev) = previous {
@@ -466,7 +466,7 @@ pub(crate) fn match_stats_bounds(stats: &dotaoss_proto::MatchStats) -> Result<()
         previous = Some(entry.slot);
     }
     for (index, leave) in stats.leaves.iter().enumerate() {
-        if usize::from(leave.slot.0) >= MAX_SEATS {
+        if usize::from(leave.slot.index()) >= MAX_SEATS {
             return Err(SessionError::Stream("match leave names an unknown slot"));
         }
         if stats.leaves[..index]
@@ -737,7 +737,9 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
                     .iter()
                     .filter(|player| player.team == side)
                     .fold(0u16, |mask, player| {
-                        mask | 1u16.checked_shl(u32::from(player.slot.0)).unwrap_or(0)
+                        mask | 1u16
+                            .checked_shl(u32::from(player.slot.index()))
+                            .unwrap_or(0)
                     })
             };
             let mut team_slots = slots_of(unit.team);
@@ -750,7 +752,9 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
             }
             if statics.metadata().cheats {
                 team_slots = view.players.iter().fold(0u16, |mask, player| {
-                    mask | 1u16.checked_shl(u32::from(player.slot.0)).unwrap_or(0)
+                    mask | 1u16
+                        .checked_shl(u32::from(player.slot.index()))
+                        .unwrap_or(0)
                 });
             }
             if mask & !team_slots != 0 {
@@ -761,7 +765,7 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
         }
         if unit
             .active_item
-            .is_some_and(|slot| !dotaoss_core::valid_item_slot(usize::from(slot.0)))
+            .is_some_and(|slot| !dotaoss_core::valid_item_slot(usize::from(slot.index())))
         {
             return Err(SessionError::Stream("an active item has an invalid slot"));
         }
@@ -795,7 +799,7 @@ fn units(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionError> {
         {
             return Err(SessionError::UnknownUnitOwner {
                 unit: unit.id,
-                slot: slot.0,
+                slot: slot.index(),
             });
         }
     }
@@ -1004,7 +1008,7 @@ fn aggro(view: &WorldView) -> Result<(), SessionError> {
 fn player_order(view: &WorldView) -> Result<(), SessionError> {
     ascending(
         &view.players,
-        |player| player.slot.0,
+        |player| player.slot.index(),
         SessionError::DuplicatePlayer,
         SessionError::UnsortedPlayers,
     )
@@ -1127,21 +1131,21 @@ fn roster_rows(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionErr
             if statics.is_created_seat(view, player.slot) {
                 continue;
             }
-            return Err(SessionError::UnknownRosterPlayer(player.slot.0));
+            return Err(SessionError::UnknownRosterPlayer(player.slot.index()));
         };
         let mutable = statics.metadata().cheats
             && matches!(player.team, Team::Radiant | Team::Dire)
             && dotaoss_core::hero_def(player.hero).is_some();
         if player.team != pick.team && !mutable {
             return Err(SessionError::WrongRosterTeam {
-                slot: player.slot.0,
+                slot: player.slot.index(),
                 actual: player.team,
                 expected: pick.team,
             });
         }
         if player.hero != pick.hero && !mutable {
             return Err(SessionError::WrongRosterHero {
-                slot: player.slot.0,
+                slot: player.slot.index(),
                 actual: player.hero,
                 expected: pick.hero,
             });
@@ -1149,7 +1153,7 @@ fn roster_rows(statics: &MatchStatic, view: &WorldView) -> Result<(), SessionErr
     }
     for pick in statics.roster() {
         if view.player(pick.slot).is_none() {
-            return Err(SessionError::MissingRosterPlayer(pick.slot.0));
+            return Err(SessionError::MissingRosterPlayer(pick.slot.index()));
         }
     }
     Ok(())
@@ -1167,7 +1171,7 @@ fn felled_trees(static_tree_count: usize, view: &WorldView) -> Result<(), Sessio
 fn own_state(owner: Owner, hero: Option<HeroId>, view: &WorldView) -> Result<(), SessionError> {
     let player = view
         .player(owner.slot)
-        .ok_or(SessionError::MissingOwnPlayer(owner.slot.0))?;
+        .ok_or(SessionError::MissingOwnPlayer(owner.slot.index()))?;
     if player.gold.is_none() {
         return Err(SessionError::MissingOwnGold);
     }
@@ -1449,7 +1453,7 @@ mod leak_tests {
     use dotaoss_proto::{
         AbilityId, AbilityView, Aim, Angle, Attributes, BackpackView, CreepScore, Disassembly,
         Fixed, GlyphView, HeroUpgrades, ItemId, ItemView, Kit, Order, OrderDelayView, PlayerView,
-        RuneKind, SlotId, StockView, StoredRune, TalentView, Talents, Target, UnitView, Vec2,
+        RuneKind, SlotId, StockView, StoredRune, TalentView, Talents, UnitView, Vec2,
     };
 
     fn sample_bottle(own: bool, slot: SlotId) -> ItemView {
@@ -1598,8 +1602,8 @@ mod leak_tests {
     }
 
     fn clean_view() -> WorldView {
-        let r_unit = base_unit(1, Team::Radiant, SlotId(0));
-        let mut d_unit = base_unit(2, Team::Dire, SlotId(1));
+        let r_unit = base_unit(1, Team::Radiant, SlotId::of::<0>());
+        let mut d_unit = base_unit(2, Team::Dire, SlotId::of::<1>());
         d_unit.vision_radius = None;
         d_unit.true_sight_radius = None;
         for ability in &mut d_unit.abilities {
@@ -1611,8 +1615,8 @@ mod leak_tests {
             tick: Tick::new(10),
             viewer: Some(Team::Radiant),
             players: vec![
-                base_player(SlotId(0), Team::Radiant, r_unit.id),
-                base_player(SlotId(1), Team::Dire, d_unit.id),
+                base_player(SlotId::of::<0>(), Team::Radiant, r_unit.id),
+                base_player(SlotId::of::<1>(), Team::Dire, d_unit.id),
             ],
             units: vec![r_unit, d_unit],
             ..Default::default()
@@ -1642,7 +1646,7 @@ mod leak_tests {
             fell_at: Tick::new(9),
             killer: RecapKiller {
                 attacker: hero,
-                player: Some(SlotId(1)),
+                player: Some(SlotId::of::<1>()),
                 level: 7,
             },
             rows: vec![
@@ -1782,7 +1786,7 @@ mod leak_tests {
     #[test]
     fn validate_snapshot_rejects_a_repeated_player() {
         let mut bad = clean_view();
-        bad.players[1].slot = SlotId(0);
+        bad.players[1].slot = SlotId::of::<0>();
         assert_eq!(
             validate_snapshot(&bad),
             Err(SessionError::DuplicatePlayer(0))
@@ -1856,7 +1860,7 @@ mod leak_tests {
         may_learn_attribute_bonus: Option<bool>,
     ) -> TalentView {
         TalentView {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             learned: Talents { bits: 0 },
             attribute_bonus: 0,
             may_learn,
@@ -1937,7 +1941,7 @@ mod leak_tests {
         let cases: [LeakCase; 6] = [
             ("enemy.order_delays", |v| {
                 v.order_delays.push(OrderDelayView {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     ticks: Ticks::new(1),
                     settled: None,
                 })
@@ -2012,7 +2016,7 @@ mod leak_tests {
             }),
             ("enemy.unit.queue", |v| {
                 v.units[1].queue.push(Order::Move {
-                    target: Target::None,
+                    target: dotaoss_proto::NavTarget::None,
                 })
             }),
             ("enemy.unit.vision_grant", |v| {
@@ -2042,12 +2046,12 @@ mod leak_tests {
             mode: TickMode::Lockstep,
             picks: vec![
                 Pick {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     team: Team::Radiant,
                     hero: HeroId::PUDGE,
                 },
                 Pick {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     team: Team::Dire,
                     hero: HeroId::SHADOW_FIEND,
                 },
@@ -2070,7 +2074,7 @@ mod leak_tests {
         let statics = MatchStatic::new(&info).expect("valid match");
         crate::session::ClientSession::seat(
             statics,
-            SlotId(0),
+            SlotId::of::<0>(),
             Some(HeroId::PUDGE),
             crate::session::SessionOptions::default(),
         )
@@ -2097,7 +2101,7 @@ mod leak_tests {
         use crate::session::IngestError;
         use dotaoss_proto::{SeatIdentity, ServerMsg};
 
-        for bad_slot in [SlotId(255), SlotId(5)] {
+        for bad_slot in [SlotId::UNOWNED, SlotId::of::<5>()] {
             let mut session = two_seat_session();
             let err = session
                 .ingest(
@@ -2120,7 +2124,7 @@ mod leak_tests {
             session
                 .ingest(
                     ServerMsg::SeatIdentity(SeatIdentity {
-                        slot: SlotId(0),
+                        slot: SlotId::of::<0>(),
                         name: "pudge".into(),
                         bot: false,
                         version: None,
@@ -2170,15 +2174,15 @@ mod leak_tests {
         use dotaoss_proto::{MatchLeave, MatchStats, ServerMsg};
 
         let bad_cases = [
-            ("slot 255", vec![slot_stats(SlotId(255))]),
-            ("out-of-roster slot", vec![slot_stats(SlotId(5))]),
+            ("slot 255", vec![slot_stats(SlotId::UNOWNED)]),
+            ("out-of-roster slot", vec![slot_stats(SlotId::of::<5>())]),
             (
                 "duplicate slot",
-                vec![slot_stats(SlotId(0)), slot_stats(SlotId(0))],
+                vec![slot_stats(SlotId::of::<0>()), slot_stats(SlotId::of::<0>())],
             ),
             (
                 "out-of-order slots",
-                vec![slot_stats(SlotId(1)), slot_stats(SlotId(0))],
+                vec![slot_stats(SlotId::of::<1>()), slot_stats(SlotId::of::<0>())],
             ),
         ];
         for (label, slots) in bad_cases {
@@ -2199,14 +2203,17 @@ mod leak_tests {
                         winner: Team::Radiant,
                         stats: MatchStats {
                             duration: Ticks::new(10),
-                            slots: vec![slot_stats(SlotId(0)), slot_stats(SlotId(1))],
+                            slots: vec![
+                                slot_stats(SlotId::of::<0>()),
+                                slot_stats(SlotId::of::<1>())
+                            ],
                             leaves: vec![
                                 MatchLeave {
-                                    slot: SlotId(1),
+                                    slot: SlotId::of::<1>(),
                                     tick: Tick::new(3)
                                 },
                                 MatchLeave {
-                                    slot: SlotId(0),
+                                    slot: SlotId::of::<0>(),
                                     tick: Tick::new(8)
                                 },
                             ],
@@ -2222,19 +2229,19 @@ mod leak_tests {
     fn match_leaves_rejects_invalid_and_duplicate_slots() {
         use dotaoss_proto::{MatchLeave, MatchStats};
 
-        let valid_slots = vec![slot_stats(SlotId(0)), slot_stats(SlotId(1))];
+        let valid_slots = vec![slot_stats(SlotId::of::<0>()), slot_stats(SlotId::of::<1>())];
         let bad_cases = [
             (
                 "slot 255 in leaves",
                 vec![MatchLeave {
-                    slot: SlotId(255),
+                    slot: SlotId::UNOWNED,
                     tick: Tick::new(5),
                 }],
             ),
             (
                 "out-of-roster leave",
                 vec![MatchLeave {
-                    slot: SlotId(5),
+                    slot: SlotId::of::<5>(),
                     tick: Tick::new(5),
                 }],
             ),
@@ -2242,11 +2249,11 @@ mod leak_tests {
                 "duplicate leave",
                 vec![
                     MatchLeave {
-                        slot: SlotId(0),
+                        slot: SlotId::of::<0>(),
                         tick: Tick::new(5),
                     },
                     MatchLeave {
-                        slot: SlotId(0),
+                        slot: SlotId::of::<0>(),
                         tick: Tick::new(6),
                     },
                 ],
@@ -2274,7 +2281,7 @@ mod leak_tests {
             .ingest(
                 ServerMsg::ParticipantLeft {
                     player_id: PlayerId(1),
-                    slot: Some(SlotId(255)),
+                    slot: Some(SlotId::UNOWNED),
                 },
                 &mut (),
             )
@@ -2285,7 +2292,7 @@ mod leak_tests {
                 .ingest(
                     ServerMsg::ParticipantLeft {
                         player_id: PlayerId(1),
-                        slot: Some(SlotId(0)),
+                        slot: Some(SlotId::of::<0>()),
                     },
                     &mut (),
                 )
@@ -2296,10 +2303,10 @@ mod leak_tests {
     #[test]
     fn own_state_rejects_courier_respawn_left_when_zero_or_courier_stands() {
         let owner = Owner {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
         };
-        let mut courier = base_unit(3, Team::Radiant, SlotId(0));
+        let mut courier = base_unit(3, Team::Radiant, SlotId::of::<0>());
         courier.kind = UnitKind::Courier;
         courier.hero = None;
         courier.abilities.clear();
@@ -2339,7 +2346,7 @@ mod leak_tests {
 
         // 1. Dominated ranged neutral on Radiant with visible CreepNeutral source is valid.
         let mut dominated_visible = clean_view();
-        let mut harpy = base_unit(3, Team::Radiant, SlotId(0));
+        let mut harpy = base_unit(3, Team::Radiant, SlotId::of::<0>());
         harpy.kind = UnitKind::CreepNeutral;
         harpy.hero = None;
         harpy.neutral_creep = Some(harpy_kind);
@@ -2414,13 +2421,13 @@ mod leak_tests {
         view.players[0].hero = HeroId::DARK_SEER;
         view.units[0].hero = Some(HeroId::DARK_SEER);
         let owner = Owner {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
         };
         let scoreboard = Some(EntityId::new(1, 1));
 
         // 1. Cross-hero illusion of enemy hero (Pudge) owned by Dark Seer on Radiant -> valid!
-        let mut wall_illusion = base_unit(10, Team::Radiant, SlotId(0));
+        let mut wall_illusion = base_unit(10, Team::Radiant, SlotId::of::<0>());
         wall_illusion.hero = Some(HeroId::PUDGE);
         wall_illusion.effects.push(dotaoss_proto::EffectView {
             effective_controls: 0,
@@ -2548,7 +2555,7 @@ mod leak_tests {
             ),
             (AbilityId::BUNNY_HOP, 0),
         ] {
-            let mut ok = base_unit(1, Team::Radiant, SlotId(0));
+            let mut ok = base_unit(1, Team::Radiant, SlotId::of::<0>());
             ok.forced = Some(ForcedView {
                 ability,
                 phase: ForcedPhase::Airborne,
@@ -2574,7 +2581,7 @@ mod leak_tests {
             );
         }
 
-        let mut stunned_required = base_unit(1, Team::Radiant, SlotId(0));
+        let mut stunned_required = base_unit(1, Team::Radiant, SlotId::of::<0>());
         stunned_required.forced = Some(ForcedView {
             ability: AbilityId::MARCI_DISPOSE,
             phase: ForcedPhase::Airborne,

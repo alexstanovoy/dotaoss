@@ -4,7 +4,7 @@
 //! only.
 
 use dotaoss_proto::{
-    AbilityId as Ab, EffectId as Ef, HeroId, ModifierSpec, Order, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, EffectId as Ef, HeroId, ModifierSpec, Order, Team, UnitKind, Vec2,
 };
 use dotaoss_scenarios::helpers::rad;
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer};
@@ -77,7 +77,7 @@ fn muerta_pierce_the_veil_prevents_attacks_on_buildings() {
     s.measure(muerta, |s| {
         s.hero(muerta)
             .try_order(Order::Attack {
-                target: Target::Unit(tower.id()),
+                target: dotaoss_proto::AttackTarget::Unit(tower.id()),
             })
             .allow_rejected();
         s.advance(1.2.s());

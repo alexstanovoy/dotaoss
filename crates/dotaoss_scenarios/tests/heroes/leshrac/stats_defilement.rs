@@ -52,8 +52,8 @@ fn leshrac_base_stats_levels_1_to_30_and_l10_talents() {
             .assert_in(Interval::data("L1-30 AGI armor", lo_armor..=hi_armor));
     }
 
-    // L10L TalentSlot(0): +4 Armor (L30 base armor = 1 + 89.5/6 = 15.9167 -> 19.9167).
-    s.hero(lesh).talent(TalentSlot(0));
+    // L10L TalentSlot::of::<0>(): +4 Armor (L30 base armor = 1 + 89.5/6 = 15.9167 -> 19.9167).
+    s.hero(lesh).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     let l30_plus4_raw = (i64::from(230 + 25 * 29) * 65536 / 60) as i32 + 4 * 65536;
     s.observe(lesh).armor.assert_in(Interval::data(
@@ -65,7 +65,7 @@ fn leshrac_base_stats_levels_1_to_30_and_l10_talents() {
         },
     ));
 
-    // L10R TalentSlot(1): +1.5 mana regen (+15 mana over 10s).
+    // L10R TalentSlot::of::<1>(): +1.5 mana regen (+15 mana over 10s).
     // L30 base mana regen = 0.05 * 123.5 = 6.175/s; with L10R = 7.675/s -> +77 mana in 10s from 50% mana.
     s.hero(lesh).set_pools(100, 50);
     s.advance(100.ms());
@@ -77,7 +77,9 @@ fn leshrac_base_stats_levels_1_to_30_and_l10_talents() {
         (mp_base_max / 2 + 57)..=(mp_base_max / 2 + 68),
     ));
 
-    s.hero(lesh).talent(TalentSlot(1)).set_pools(100, 50);
+    s.hero(lesh)
+        .talent(TalentSlot::of::<1>())
+        .set_pools(100, 50);
     s.advance(100.ms());
     s.advance(10.s());
     // With L10R +1.5/s -> 10s gain ~77 mana -> ~852

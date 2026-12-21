@@ -6,7 +6,7 @@ use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena
 #[test]
 fn time_lock_rank_sweep_scepter_deterministic_damage_l15r_kaya_and_true_strike_followup() {
     // Ranks 1..4 (Dota 7.42a build 7029):
-    // chance_pct = 12 / 16 / 20 / 24%, bonus_damage = 18 / 22 / 26 / 30 Magical (+35 L15R TalentSlot(3)),
+    // chance_pct = 12 / 16 / 20 / 24%, bonus_damage = 18 / 22 / 26 / 30 Magical (+35 L15R TalentSlot::of::<3>()),
     // duration = 0.5s (BKB-piercing stun, Strong dispel), delay = 0.4s (delayed 2nd True Strike instant attack).
     // Use Scepter Time Walk landing for 100% deterministic Time Lock procs across all 4 ranks!
     for (rank, raw_bonus) in [(1u8, 18), (2, 22), (3, 26), (4, 30)] {
@@ -61,7 +61,7 @@ fn time_lock_delayed_followup_attack_misses_through_windrun_evasion() {
     ])
     .passive()
     .build();
-    s.hero(fv).talent(TalentSlot(3)); // L15R +35 Time Lock dmg -> 65 raw * 1.06 Kaya * ~0.72 = ~49 Magical
+    s.hero(fv).talent(TalentSlot::of::<3>()); // L15R +35 Time Lock dmg -> 65 raw * 1.06 Kaya * ~0.72 = ~49 Magical
     s.advance(100.ms());
 
     // In-test control: WITHOUT Windrun, delayed follow-up attack hits Windranger -> total damage >= 110 (49 Magical + ~85 Physical)!

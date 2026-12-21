@@ -39,7 +39,7 @@ fn the_view_shows_huskars_berserkers_blood_of_the_health_a_blow_left_him_in_the_
     f.order(
         1,
         Order::Attack {
-            target: Target::Unit(wire_id(f.hero)),
+            target: dotaoss_proto::AttackTarget::Unit(wire_id(f.hero)),
         },
     );
     f.step(120);
@@ -80,7 +80,7 @@ fn the_view_shows_the_stream_speed_of_the_facing_a_hero_turned_to_in_the_same_ti
     f.order(
         0,
         Order::Move {
-            target: Target::Pos(spot + against),
+            target: dotaoss_proto::NavTarget::Pos(spot + against),
         },
     );
     f.step(40);
@@ -101,8 +101,8 @@ fn drow_in_a_stream() -> (HeroTestFixture, Vec2, Vec2, Fixed) {
     (f, spot, flow, dry)
 }
 
-fn teleport_cheat(at: Vec2) -> Order {
-    Order::cheat(dotaoss_proto::Cheat::Teleport { at })
+fn teleport_cheat(at: Vec2) -> dotaoss_proto::Cheat {
+    dotaoss_proto::Cheat::Teleport { at }
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn the_view_shows_drows_dry_speed_in_the_tick_a_teleport_cheat_takes_him_out_of_
         "the stream carries him with its flow: {wet:?} against {dry:?}"
     );
     watch_view_stats();
-    f.order(0, teleport_cheat(f.mid));
+    f.cheat(0, teleport_cheat(f.mid));
     assert_eq!(
         stats_of(&f.world, f.hero).move_speed,
         dry,
@@ -134,7 +134,7 @@ fn the_view_shows_drows_stream_speed_in_the_tick_a_teleport_cheat_puts_him_in_a_
         "dry before the teleport"
     );
     watch_view_stats();
-    f.order(0, teleport_cheat(spot));
+    f.cheat(0, teleport_cheat(spot));
     assert_eq!(
         stats_of(&f.world, f.hero).move_speed,
         wet,
@@ -188,11 +188,7 @@ fn the_view_shows_zeus_fountain_regeneration_of_the_levels_the_cheat_gave_him_in
         (33_350, 22_210),
         "level 1 in the fountain",
     );
-    super::support::order_for(
-        &mut world,
-        0,
-        Order::cheat(dotaoss_proto::Cheat::Levels { count: 5 }),
-    );
+    super::support::cheat_for(&mut world, 0, dotaoss_proto::Cheat::Levels { count: 5 });
     assert_shown_within_a_hundredth(
         shown_regeneration(&world, hero),
         (44_400, 34_555),
@@ -207,13 +203,8 @@ fn the_view_shows_zeus_fountain_regeneration_of_the_levels_the_cheat_gave_him_in
 fn the_view_keeps_the_fountains_regeneration_for_its_three_seconds_after_a_teleport_out_of_it() {
     let (mut world, hero) = zeus_in_his_fountain();
     watch_view_stats();
-    let command = |cheat| crate::game::Command {
-        slot: dotaoss_proto::SlotId(0),
-        unit: None,
-        order: Order::cheat(cheat),
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    };
+    let command =
+        |cheat| crate::game::Command::cheat(dotaoss_proto::SlotId::of::<0>(), None, cheat, 0);
     let [radiant, dire] = world.map.fountains;
     let away = Vec2::from_ints(
         (radiant.x.to_int() + dire.x.to_int()) / 2,

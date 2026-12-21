@@ -12,7 +12,7 @@ fn intermediate_initialization_fuel_preserves_think_call_and_tick_limits() {
         .with_fuel_per_tick(800_000);
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant, Team::Radiant]);
     let seats = [0, 2, 3].map(|slot| BotSeat {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).expect("slot"),
         hero: HeroId::SHADOW_FIEND,
     });
     for seats in [&seats[..1], &seats[..]] {
@@ -60,7 +60,7 @@ fn initialization_fuel_covers_one_time_load_without_raising_per_tick_budget() {
     let mut lua = LuaTeam::new_with_initialization_fuel(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         limits,
@@ -70,7 +70,7 @@ fn initialization_fuel_covers_one_time_load_without_raising_per_tick_budget() {
     )
     .expect("team");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "large_init",
         br#"
@@ -118,7 +118,7 @@ fn failed_initializer_does_not_receive_initialization_fuel_again_on_retry() {
     let mut lua = LuaTeam::new_with_initialization_fuel(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         limits,
@@ -128,7 +128,7 @@ fn failed_initializer_does_not_receive_initialization_fuel_again_on_retry() {
     )
     .expect("team");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "retry_init",
         br#"
@@ -208,7 +208,7 @@ fn finite_mode_desires_clamp_and_nan_leaves_other_workshop_modes_eligible() {
     )
     .unwrap();
     let seats = vec![BotSeat {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         hero: HeroId::SHADOW_FIEND,
     }];
     let mut cfg = NativeConfig::new(Team::Radiant, seats, KEYS);
@@ -267,7 +267,7 @@ fn boolean_mode_desires_read_as_zero_in_workshop_packs_as_the_reference_reads_a_
     )
     .unwrap();
     let seats = vec![BotSeat {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         hero: HeroId::SHADOW_FIEND,
     }];
     let mut cfg = NativeConfig::new(Team::Radiant, seats, KEYS);
@@ -323,7 +323,7 @@ fn prepared_seat_modules_share_tables_and_the_first_bot_capture() {
     .unwrap();
     let seats: Vec<_> = [0, 2]
         .map(|s| BotSeat {
-            slot: SlotId(s),
+            slot: SlotId::new(s).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         })
         .to_vec();
@@ -349,7 +349,7 @@ fn separate_initialization_fuel_survives_ticks_after_memory_cap() {
     let mut lua = LuaTeam::new_with_initialization_fuel(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         limits,
@@ -359,7 +359,7 @@ fn separate_initialization_fuel_survives_ticks_after_memory_cap() {
     )
     .expect("team");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "grow_past_cap",
         br#"

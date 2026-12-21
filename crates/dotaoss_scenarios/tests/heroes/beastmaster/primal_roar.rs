@@ -65,7 +65,7 @@ fn primal_roar_ranks_1_to_3_damage_stun_duration_mana_cd_and_l25l_talent() {
     // L25L (`special_bonus_unique_beastmaster_7`, -20s CD: 60s -> 40s).
     s.hero(bm)
         .level(25)
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true)
         .cast_on(Ab::PRIMAL_ROAR, axe)
         .until_cast();
@@ -372,7 +372,7 @@ fn primal_roar_cast_range_l15l_and_gleipnir_aoe_push() {
     s.hero(bm)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(bm).cast_on(Ab::PRIMAL_ROAR, foe).until_cast();

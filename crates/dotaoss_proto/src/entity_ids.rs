@@ -110,7 +110,6 @@ impl SlotOrder {
     /// Calls `visit` on every entity handle the order carries: the unit it
     /// is for and the one it names.
     pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
-        self.unit.iter_mut().for_each(&mut *visit);
         self.order.visit_ids(visit);
     }
 }

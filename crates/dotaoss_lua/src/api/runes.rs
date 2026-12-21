@@ -7,7 +7,7 @@ use super::{
 use crate::state::Snapshot;
 use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionMode, BotActionType};
 use dotaoss_client::IssuedOrder;
-use dotaoss_proto::{Order, RuneKind, Target, Vec2};
+use dotaoss_proto::{Order, RuneKind, Vec2};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_named_globals(
@@ -177,18 +177,18 @@ pub(super) fn pick_up_rune(
         let mut state = context.state.borrow_mut();
         state.require_own(vm, unit)?;
         let order = Order::Take {
-            target: Target::Unit(target),
+            target: dotaoss_proto::TakeTarget(target),
         };
         let action = BotAction {
             kind: BotActionType::PickUpRune,
-            order: order.clone(),
+            order,
             once: false,
             effect: None,
         };
         if mode == BotActionMode::Queue {
             state.order(
                 vm,
-                IssuedOrder {
+                IssuedOrder::Unit {
                     unit: None,
                     order,
                     queue: dotaoss_proto::QueueMode::Append,

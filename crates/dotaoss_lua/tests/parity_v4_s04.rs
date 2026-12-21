@@ -5,7 +5,7 @@ mod support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::NeutralKind;
 use dotaoss_lua::ScriptKind;
-use dotaoss_proto::{Cheat, DemoUnit, Order, SlotId, Team};
+use dotaoss_proto::{Cheat, DemoUnit, SlotId, Team};
 
 #[test]
 fn odobenus_frostmage_lua_ability_uses_dota_key_warpine_raider_seed_shot() {
@@ -16,14 +16,14 @@ fn odobenus_frostmage_lua_ability_uses_dota_key_warpine_raider_seed_shot() {
         &mut sessions,
         0,
         &[
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+            IssuedOrder::cheat(Cheat::Teleport {
                 at: support::OPEN_MID,
-            })),
-            IssuedOrder::hero(Order::cheat(Cheat::DemoSpawnUnit {
+            }),
+            IssuedOrder::cheat(Cheat::DemoSpawnUnit {
                 unit: DemoUnit::Neutral {
                     id: NeutralKind::OdobenusFrostmage.id(),
                 },
-            })),
+            }),
         ],
     );
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -64,7 +64,7 @@ fn odobenus_frostmage_lua_ability_uses_dota_key_warpine_raider_seed_shot() {
 
     let mut lua = support::sf_team();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "odobenus_frostmage_ability_key",
         source.as_bytes(),

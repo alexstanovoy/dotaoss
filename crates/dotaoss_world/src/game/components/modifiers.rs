@@ -1996,7 +1996,7 @@ mod payload_tests {
         let hero = world.spawn_hero(
             Team::Radiant,
             dotaoss_proto::Vec2::from_ints(5000, 5000),
-            dotaoss_proto::SlotId(0),
+            dotaoss_proto::SlotId::of::<0>(),
             dotaoss_proto::HeroId::SVEN,
         );
         world.settle();

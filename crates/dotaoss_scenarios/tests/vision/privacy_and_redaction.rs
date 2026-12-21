@@ -273,7 +273,7 @@ fn trees_muerta_dead_shot_admission_anti_leak_and_flying_neutral() {
     let planted = *s.view_of(rad).planted_trees.first().expect("planted tree");
     assert!(s.view_of(muerta).planted_trees.is_empty());
     let shot = Order::Cast {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
         target: Target::Pos(planted),
     };
     s.hero(muerta).try_order(shot).expect_any_rejected();
@@ -816,22 +816,22 @@ fn fogged_town_portal_to_public_tower_is_withheld_in_live_and_team_replay() {
         s.view_of(troll)
             .teleports
             .iter()
-            .any(|tp| tp.slot == SlotId(1))
+            .any(|tp| tp.slot == SlotId::of::<1>())
     });
     assert!(
         !s.view_of(axe)
             .teleports
             .iter()
-            .any(|tp| tp.slot == SlotId(1))
+            .any(|tp| tp.slot == SlotId::of::<1>())
     );
     s.hero(troll).stop();
     let is_cancel = |e: &EventKind| {
         matches!(
             e,
             EventKind::Teleported {
-                slot: SlotId(1),
+                slot,
                 landed: false
-            }
+            } if *slot == SlotId::of::<1>()
         )
     };
     s.wait_until(1.s(), "Troll receives TP cancel", |s| {

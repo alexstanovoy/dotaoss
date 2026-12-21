@@ -90,7 +90,7 @@ fn muerta_base_stats_every_level_1_to_30_attack_range_and_stat_talents() {
     }
 
     // L15L (+15 INT -> +180 max_mana).
-    s.hero(muerta).talent(TalentSlot(2));
+    s.hero(muerta).talent(TalentSlot::of::<2>());
     s.observe(muerta).max_mana.assert_eq(1779);
 }
 
@@ -414,7 +414,7 @@ fn muerta_dead_shot_rank_sweep_tree_ricochet_tp_and_l10r() {
 
     // L10R (+300 cast range -> 1300): casts on `pri` at 1180u without Muerta moving!
     s.hero(muerta)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .refresh_hero(true, true);
     s.hero(pri)
         .at(arena_east(1180))
@@ -465,7 +465,7 @@ fn muerta_dead_shot_scepter_pierce_l25l_charges_bkb_dispel_linkens_and_lotus() {
     let (mut s, [muerta, ally_behind, pri, h1, h2]) = TestServer::arena([
         me().level(25)
             .learn(Ab::DEAD_SHOT, 4)
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<6>())
             .scepter()
             .items([Item::HEART; 2])
             .passive(),
@@ -645,8 +645,8 @@ fn muerta_the_calling_ranks_talents_dead_zone_and_dispel() {
     // Clear any lingering silence on `orbit` from cast #1 so wait_for_effect observes cast #2.
     s.dispel(orbit, false, false);
     s.hero(muerta)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(muerta)
         .cast_on(Ab::THE_CALLING, ARENA_WEST)
@@ -749,7 +749,7 @@ fn muerta_gunslinger_toggle_secondary_shot_range_l25r_and_break() {
     let (mut s, [muerta, pri, sec, far]) = TestServer::arena([
         me().level(25)
             .learn(Ab::GUNSLINGER, 4)
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .item("item_moon_shard")
             .passive(),
         lina_at(350)
@@ -1103,7 +1103,7 @@ fn muerta_pierce_the_veil_dispel_magical_lifesteal_and_l20r() {
         .has_effect(Ef::PIERCE_THE_VEIL)
         .assert_false();
     s.hero(muerta)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(muerta)
         .cast(Ab::PIERCE_THE_VEIL)

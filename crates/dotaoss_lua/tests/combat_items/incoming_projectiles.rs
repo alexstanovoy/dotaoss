@@ -1,7 +1,7 @@
 use crate::support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{LuaTeam, ScriptKind};
-use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Team, Vec2};
 
 use crate::support::step_sessions as step;
 
@@ -9,14 +9,14 @@ fn seen_unit(session: &dotaoss_bot_sdk::BotSession, slot: usize) -> dotaoss_prot
     session
         .current()
         .expect("view")
-        .player(SlotId(slot as u8))
+        .player(SlotId::new(slot as u8).expect("slot"))
         .expect("player")
         .unit
         .expect("target")
 }
 
 fn reader(observer: usize, actor: usize) -> LuaTeam {
-    let slot = SlotId(observer as u8);
+    let slot = SlotId::new(observer as u8).expect("slot");
     let mut team = crate::support::default_team(
         if observer == 0 {
             Team::Radiant
@@ -95,7 +95,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
                 crate::support::issue(
                     s,
                     IssuedOrder::hero(Order::Move {
-                        target: Target::None,
+                        target: dotaoss_proto::NavTarget::None,
                     }),
                 )
             })
@@ -105,7 +105,7 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         let attack = crate::support::issue(
             &mut sessions[actor],
             IssuedOrder::hero(Order::Attack {
-                target: Target::Unit(target),
+                target: dotaoss_proto::AttackTarget::Unit(target),
             }),
         );
         let mut orders = [Vec::new(), Vec::new()];
@@ -141,11 +141,11 @@ fn incoming_attacks_follow_real_missiles_without_revealing_an_unseen_caster() {
         );
         let fog_off = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: false })),
+            IssuedOrder::cheat(Cheat::AllVision { on: false }),
         );
         let retreat = crate::support::issue(
             &mut sessions[actor],
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+            IssuedOrder::cheat(Cheat::Teleport { at }),
         );
         let mut commands = [Vec::new(), Vec::new()];
         commands[0].push(fog_off);
@@ -185,9 +185,9 @@ fn tracking_spell_disjointability_is_independent_of_attack_classification() {
         })
         .collect();
     support::ingest_tick(session, view, Vec::new());
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "spell_projectiles",
         br#"

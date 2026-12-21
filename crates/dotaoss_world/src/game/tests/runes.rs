@@ -7,8 +7,8 @@
 
 use dotaoss_core::{ModifierKind, map_of, rules};
 use dotaoss_proto::{
-    EffectId, EventKind, HeroId, MapId, ObjectiveSet, Order, Pick, RuneKind, RuneSet, SlotId,
-    Target, Team, Vec2,
+    EffectId, EventKind, HeroId, MapId, ObjectiveSet, Order, Pick, RuneKind, RuneSet, SlotId, Team,
+    Vec2,
 };
 
 use crate::game::{Entity, Event, UnitOrder, World, wire_id};
@@ -31,7 +31,7 @@ pub(super) fn rune_config(sides: &[Team]) -> crate::game::MatchConfig {
         .iter()
         .enumerate()
         .map(|(slot, team)| Pick {
-            slot: SlotId(slot as u8),
+            slot: SlotId::new(slot as u8).expect("slot fits"),
             team: *team,
             hero: HeroId::SHADOW_FIEND,
         })
@@ -105,7 +105,7 @@ fn a_watcher_leaving_vision_on_the_spawn_tick_gets_no_hidden_rune_event() {
         &mut world,
         None,
         Order::Move {
-            target: Target::Pos(from + Vec2::from_ints(500, 0)),
+            target: dotaoss_proto::NavTarget::Pos(from + Vec2::from_ints(500, 0)),
         },
     );
     assert!(
@@ -435,17 +435,10 @@ fn advance_validated(
     unit: Option<crate::game::Entity>,
     order: dotaoss_proto::Order,
 ) -> Vec<crate::game::Event> {
-    let command = crate::game::Command {
-        slot: dotaoss_proto::SlotId(0),
-        unit: unit.map(crate::game::wire_id),
-        order,
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    };
-    assert_eq!(
-        world.validate_order(command.slot, command.unit, &command.order),
-        Ok(())
-    );
+    let slot = dotaoss_proto::SlotId::of::<0>();
+    let named = unit.map(crate::game::wire_id);
+    assert_eq!(world.validate_order(slot, named, &order), Ok(()));
+    let command = crate::game::Command::unit(slot, named, order, dotaoss_proto::QueueMode::Now, 0);
     let tick = world.tick;
     let events = world.advance_trusted(&[command]);
     assert_eq!(world.tick, tick + 1);

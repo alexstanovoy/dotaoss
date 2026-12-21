@@ -48,15 +48,15 @@ fn is_location_passable_reflects_standing_trees_and_warding_reaches_dire_t1topfa
         &mut sessions,
         1,
         &[IssuedOrder::hero(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         })],
     );
 
     // Standing tree at DIRE_T1TOPFALL must report IsLocationPassable == false.
-    let mut dire_lua = support::default_team(Team::Dire, SlotId(1), HeroId::SHADOW_FIEND);
+    let mut dire_lua = support::default_team(Team::Dire, SlotId::of::<1>(), HeroId::SHADOW_FIEND);
     dire_lua
         .add_script(
-            SlotId(1),
+            SlotId::of::<1>(),
             ScriptKind::Takeover,
             "ward_dire_t1topfall",
             br#"
@@ -151,7 +151,7 @@ fn is_location_passable_reflects_standing_trees_and_warding_reaches_dire_t1topfa
         .collect();
     for (idx, pos) in tree_positions {
         let chop = IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(qb_slot as u8),
+            slot: ItemSlot::new(qb_slot as u8).expect("slot"),
             target: Target::Pos(pos),
         });
         support::step_issued(&mut local, &mut sessions, 1, &[chop]);
@@ -168,10 +168,11 @@ fn is_location_passable_reflects_standing_trees_and_warding_reaches_dire_t1topfa
     }
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
-    let mut radiant_lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut radiant_lua =
+        support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     radiant_lua
         .add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Takeover,
             "fow_passable_check",
             br#"
@@ -187,10 +188,10 @@ fn is_location_passable_reflects_standing_trees_and_warding_reaches_dire_t1topfa
     support::assert_ran_clean(&radiant_lua.think(&sessions[0]).expect("radiant think"));
 
     // Dire (which has vision of the felled tree) now sees the spot as passable.
-    let mut dire_after = support::default_team(Team::Dire, SlotId(1), HeroId::SHADOW_FIEND);
+    let mut dire_after = support::default_team(Team::Dire, SlotId::of::<1>(), HeroId::SHADOW_FIEND);
     dire_after
         .add_script(
-            SlotId(1),
+            SlotId::of::<1>(),
             ScriptKind::Takeover,
             "visible_felled_passable",
             br#"
@@ -235,7 +236,7 @@ fn location_passability_applies_base_blockers_only_to_the_opposing_team() {
             .unwrap();
         }
         source.push_str("end");
-        let slot_id = SlotId(slot as u8);
+        let slot_id = SlotId::new(slot as u8).expect("slot");
         let mut lua = support::default_team(team, slot_id, hero);
         lua.add_script(
             slot_id,
@@ -252,9 +253,9 @@ fn location_passability_applies_base_blockers_only_to_the_opposing_team() {
 fn location_passability_uses_structure_collision_and_allows_walkable_shrines() {
     let (_, mut sessions) = support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
     let session = &mut sessions[0];
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "structure_passability",
         br#"
@@ -314,7 +315,7 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
             .iter()
             .enumerate()
             .map(|(slot, &(team, hero))| dotaoss_proto::Pick {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("slot"),
                 team,
                 hero,
             })
@@ -363,13 +364,15 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
     );
     support::teleport_courier(&mut local, &mut sessions, 0, secret_shop);
     let cast_treants = IssuedOrder::hero(Order::Cast {
-        slot: AbilitySlot(2),
+        slot: AbilitySlot::of::<2>(),
         target: Target::Pos(tree_pos),
     });
     support::step_issued(&mut local, &mut sessions, 0, &[cast_treants]);
     for _ in 0..30 {
         if sessions[0].current().expect("view").units.iter().any(|u| {
-            u.owner == Some(SlotId(0)) && u.kind != UnitKind::Hero && u.kind != UnitKind::Courier
+            u.owner == Some(SlotId::of::<0>())
+                && u.kind != UnitKind::Hero
+                && u.kind != UnitKind::Courier
         }) {
             break;
         }
@@ -379,17 +382,17 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
 
     let radiant_seats = [
         BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::FURION,
         },
         BotSeat {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             hero: HeroId::LINA,
         },
     ];
     let mut lua = LuaTeam::new(Team::Radiant, &radiant_seats, Limits::DEFAULT, KEYS).expect("lua");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "courier_purchase_test",
         br#"
@@ -434,7 +437,7 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
     )
     .expect("script0");
     lua.add_script(
-        SlotId(1),
+        SlotId::of::<1>(),
         ScriptKind::Takeover,
         "seat1_noop",
         b"function Think() end",
@@ -446,12 +449,12 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
     let buy_orders: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .filter(|o| matches!(o.order, Order::Buy { .. }))
+        .filter(|o| matches!(o.unit_order().cloned(), Some(Order::Buy { .. })))
         .cloned()
         .collect();
     assert_eq!(buy_orders.len(), 1, "exactly one courier Buy order emitted");
     assert_eq!(
-        buy_orders[0].unit,
+        buy_orders[0].unit_selector(),
         Some(sessions[0].own_courier().expect("courier").id),
         "courier Buy order must target the owned courier"
     );
@@ -488,7 +491,7 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
         LuaTeam::new(Team::Radiant, &radiant_seats, Limits::DEFAULT, KEYS).expect("dead lua");
     dead_lua
         .add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Takeover,
             "dead_courier_purchase",
             br#"
@@ -504,7 +507,7 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
         .expect("dead script");
     dead_lua
         .add_script(
-            SlotId(1),
+            SlotId::of::<1>(),
             ScriptKind::Takeover,
             "seat1_noop2",
             b"function Think() end",
@@ -516,7 +519,7 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
         !dead_turn.bots[0]
             .orders
             .iter()
-            .any(|o| matches!(o.order, Order::Buy { .. })),
+            .any(|o| matches!(o.unit_order().cloned(), Some(Order::Buy { .. }))),
         "dead courier must emit zero Buy orders"
     );
 }
@@ -527,8 +530,8 @@ fn owned_living_courier_buys_secret_shop_item_while_unauthorized_receivers_are_r
 fn solo_mid_native_fallback_is_active_for_non_sf_hero_pair() {
     let heroes = [(Team::Radiant, HeroId::LINA), (Team::Dire, HeroId::VIPER)];
     let (mut local, mut sessions) = support::local_with_modifiers(&heroes, Vec::new());
-    let mut radiant = support::default_team(Team::Radiant, SlotId(0), HeroId::LINA);
-    let mut dire = support::default_team(Team::Dire, SlotId(1), HeroId::VIPER);
+    let mut radiant = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::LINA);
+    let mut dire = support::default_team(Team::Dire, SlotId::of::<1>(), HeroId::VIPER);
 
     let start_pos = [
         sessions[0].own_hero().expect("lina").pos,
@@ -557,22 +560,22 @@ fn solo_mid_native_fallback_is_active_for_non_sf_hero_pair() {
         bought[0] += r_turn.bots[0]
             .orders
             .iter()
-            .filter(|o| matches!(o.order, Order::Buy { .. }))
+            .filter(|o| matches!(o.unit_order().cloned(), Some(Order::Buy { .. })))
             .count();
         bought[1] += d_turn.bots[0]
             .orders
             .iter()
-            .filter(|o| matches!(o.order, Order::Buy { .. }))
+            .filter(|o| matches!(o.unit_order().cloned(), Some(Order::Buy { .. })))
             .count();
         learned[0] += r_turn.bots[0]
             .orders
             .iter()
-            .filter(|o| matches!(o.order, Order::Learn { .. }))
+            .filter(|o| matches!(o.unit_order().cloned(), Some(Order::Learn { .. })))
             .count();
         learned[1] += d_turn.bots[0]
             .orders
             .iter()
-            .filter(|o| matches!(o.order, Order::Learn { .. }))
+            .filter(|o| matches!(o.unit_order().cloned(), Some(Order::Learn { .. })))
             .count();
         let ro: Vec<_> = r_turn.bots[0]
             .orders
@@ -615,9 +618,9 @@ fn solo_mid_native_fallback_is_active_for_non_sf_hero_pair() {
 #[test]
 fn movement_direction_stability_returns_zero_before_full_window_without_fow_leak() {
     let (mut local, sessions) = support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "stability_numeric_contract",
         br#"
@@ -664,14 +667,14 @@ fn linear_projectiles_expose_visible_ability_and_hide_fogged_caster() {
     let learn = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         }),
     );
     step_all(&mut local, &mut sessions, &[&[learn], &[]]);
     let cast = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::Pos(support::OPEN_MID + Vec2::from_ints(900, 0)),
         }),
     );
@@ -721,7 +724,7 @@ fn linear_projectiles_expose_visible_ability_and_hide_fogged_caster() {
         "#,
     )
     .expect("script");
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::PUDGE);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::PUDGE);
     lua.set_modules(bank).expect("modules");
     lua.load_pack().expect("pack");
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("visible hook think"));
@@ -757,7 +760,7 @@ fn linear_projectiles_expose_visible_ability_and_hide_fogged_caster() {
             "#,
         )
         .expect("dire script");
-    let mut dire_lua = support::default_team(Team::Dire, SlotId(1), HeroId::AXE);
+    let mut dire_lua = support::default_team(Team::Dire, SlotId::of::<1>(), HeroId::AXE);
     dire_lua.set_modules(dire_bank).expect("modules");
     dire_lua.load_pack().expect("pack");
     support::assert_ran_clean(&dire_lua.think(&sessions[1]).expect("fogged hook think"));
@@ -773,12 +776,12 @@ fn get_attack_point_succeeds_for_summons_roshan_wards_creeps_and_towers() {
         stream: 1,
         picks: vec![
             dotaoss_proto::Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::FURION,
             },
             dotaoss_proto::Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: HeroId::LINA,
             },
@@ -849,7 +852,7 @@ fn get_attack_point_succeeds_for_summons_roshan_wards_creeps_and_towers() {
         &mut sessions,
         0,
         &[IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(ward_slot as u8),
+            slot: ItemSlot::new(ward_slot as u8).expect("slot"),
             target: Target::Pos(base + Vec2::from_ints(0, 120)),
         })],
     );
@@ -870,14 +873,14 @@ fn get_attack_point_succeeds_for_summons_roshan_wards_creeps_and_towers() {
         &mut sessions,
         0,
         &[IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(2),
+            slot: AbilitySlot::of::<2>(),
             target: Target::Pos(tree_pos),
         })],
     );
     for _ in 0..30 {
         let view = sessions[0].current().expect("view");
         let has_summon = view.units.iter().any(|u| {
-            u.owner == Some(SlotId(0))
+            u.owner == Some(SlotId::of::<0>())
                 && u.kind != UnitKind::Hero
                 && u.kind != UnitKind::Courier
                 && u.kind != UnitKind::Ward
@@ -890,9 +893,9 @@ fn get_attack_point_succeeds_for_summons_roshan_wards_creeps_and_towers() {
     }
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::FURION);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::FURION);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "attack_point_all_classes",
         br#"
@@ -959,9 +962,9 @@ fn power_treads_stat_uses_valve_cycle_order_str_int_agi() {
     );
     step_all(&mut local, &mut sessions, &[&[], &[]]);
 
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "treads_valve_order",
         br#"
@@ -986,7 +989,7 @@ fn power_treads_stat_uses_valve_cycle_order_str_int_agi() {
             let order = crate::support::issue(
                 &mut sessions[0],
                 IssuedOrder::hero(Order::Use {
-                    slot: ItemSlot(0),
+                    slot: ItemSlot::of::<0>(),
                     target: Target::None,
                 }),
             );
@@ -1024,7 +1027,7 @@ fn courier_secret_shop_transitions_report_going_then_at_secret_shop() {
         "#,
     )
     .expect("script");
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_modules(bank).expect("modules");
     lua.load_pack().expect("pack");
     let errand = lua.think(&sessions[0]).expect("errand think");
@@ -1118,7 +1121,7 @@ fn incoming_teleports_reports_visible_channels_and_hides_fogged_enemy_tp() {
     let dire_tp = crate::support::issue(
         &mut sessions[1],
         IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(dire_bot_slot as u8),
+            slot: ItemSlot::new(dire_bot_slot as u8).expect("slot"),
             target: Target::Unit(dire_creep_id),
         }),
     );
@@ -1131,7 +1134,7 @@ fn incoming_teleports_reports_visible_channels_and_hides_fogged_enemy_tp() {
             .expect("radiant view")
             .teleports
             .iter()
-            .any(|tp| tp.slot == SlotId(0)),
+            .any(|tp| tp.slot == SlotId::of::<0>()),
         "Radiant view must carry own TP"
     );
     assert!(
@@ -1140,7 +1143,7 @@ fn incoming_teleports_reports_visible_channels_and_hides_fogged_enemy_tp() {
             .expect("radiant view")
             .teleports
             .iter()
-            .any(|tp| tp.slot == SlotId(1)),
+            .any(|tp| tp.slot == SlotId::of::<1>()),
         "Radiant view must NOT carry fogged enemy BoT teleport"
     );
 
@@ -1160,7 +1163,7 @@ fn incoming_teleports_reports_visible_channels_and_hides_fogged_enemy_tp() {
         "#,
     )
     .expect("script");
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_modules(bank).expect("modules");
     lua.load_pack().expect("pack");
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("tp think"));
@@ -1194,13 +1197,13 @@ fn workshop_sentinels_and_non_autocast_toggle_guard_prevent_spurious_failures() 
     let r_learn = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(sf_frenzy_slot as u8),
+            slot: AbilitySlot::new(sf_frenzy_slot as u8).expect("slot"),
         }),
     );
     let d_learn = crate::support::issue(
         &mut sessions[1],
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(viper_poison_slot as u8),
+            slot: AbilitySlot::new(viper_poison_slot as u8).expect("slot"),
         }),
     );
     step_all(&mut local, &mut sessions, &[&[r_learn], &[d_learn]]);
@@ -1237,7 +1240,7 @@ fn workshop_sentinels_and_non_autocast_toggle_guard_prevent_spurious_failures() 
             "#,
         )
         .expect("sf script");
-    let mut sf_lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut sf_lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     sf_lua.set_modules(sf_bank).expect("modules");
     sf_lua.load_pack().expect("pack");
     let sf_turn = sf_lua.think(&sessions[0]).expect("sf think");
@@ -1246,7 +1249,7 @@ fn workshop_sentinels_and_non_autocast_toggle_guard_prevent_spurious_failures() 
         !sf_turn.bots[0]
             .orders
             .iter()
-            .any(|o| matches!(o.order, Order::ToggleAuto { .. })),
+            .any(|o| matches!(o.unit_order().cloned(), Some(Order::ToggleAuto { .. }))),
         "non-autocastable nevermore_frenzy must not emit rejected Order::ToggleAuto"
     );
 
@@ -1265,7 +1268,7 @@ fn workshop_sentinels_and_non_autocast_toggle_guard_prevent_spurious_failures() 
             "#,
         )
         .expect("viper script");
-    let mut viper_lua = support::default_team(Team::Dire, SlotId(1), HeroId::VIPER);
+    let mut viper_lua = support::default_team(Team::Dire, SlotId::of::<1>(), HeroId::VIPER);
     viper_lua.set_modules(viper_bank).expect("modules");
     viper_lua.load_pack().expect("pack");
     let viper_turn = viper_lua.think(&sessions[1]).expect("viper think");
@@ -1274,7 +1277,7 @@ fn workshop_sentinels_and_non_autocast_toggle_guard_prevent_spurious_failures() 
         viper_turn.bots[0]
             .orders
             .iter()
-            .any(|o| matches!(o.order, Order::ToggleAuto { .. })),
+            .any(|o| matches!(o.unit_order().cloned(), Some(Order::ToggleAuto { .. }))),
         "autocastable viper_poison_attack must emit Order::ToggleAuto"
     );
 }
@@ -1300,7 +1303,7 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
     let mut sessions = support::sessions(opening, &hero_ids);
     let radiant_seats: Vec<BotSeat> = (0..5)
         .map(|i| BotSeat {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             hero: heroes[i].1,
         })
         .collect();
@@ -1326,10 +1329,10 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
         for (seat_idx, bot) in turn.bots.iter().enumerate() {
             let courier = sessions[seat_idx].own_courier().cloned();
             for issued in &bot.orders {
-                if let (Some(c), Order::Cast { slot, .. }) = (&courier, &issued.order)
-                    && issued.unit == Some(c.id)
+                if let (Some(c), Some(Order::Cast { slot, .. })) = (&courier, issued.unit_order())
+                    && issued.unit_selector() == Some(c.id)
                     && c.abilities
-                        .get(usize::from(slot.0))
+                        .get(usize::from(slot.index()))
                         .is_some_and(|ab| ab.id == AbilityId::RETURN_ITEMS)
                 {
                     return_casts += 1;
@@ -1372,9 +1375,8 @@ fn native_5v5_idle_couriers_at_home_do_not_spam_return_items() {
     assert!(turn.failures.is_empty(), "failures: {:?}", turn.failures);
     assert!(
         turn.bots[0].orders.iter().any(|issued| {
-            issued.unit == Some(view.id)
-                && matches!(issued.order, Order::Cast { slot, .. }
-                if view.abilities[usize::from(slot.0)].id == AbilityId::RETURN_ITEMS)
+            issued.unit_selector() == Some(view.id)
+                && matches!(issued.unit_order().cloned(), Some(Order::Cast { slot, .. }) if view.abilities[usize::from(slot.index())].id == AbilityId::RETURN_ITEMS)
         }),
         "an empty courier at the enemy shop must receive a return order"
     );
@@ -1406,7 +1408,7 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
             .iter()
             .enumerate()
             .map(|(slot, &(team, hero))| dotaoss_proto::Pick {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("slot"),
                 team,
                 hero,
             })
@@ -1486,7 +1488,7 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
     for seat in 5..10 {
         wipe_orders[seat].push(crate::support::issue(
             &mut sessions[seat],
-            IssuedOrder::hero(Order::cheat(Cheat::Suicide)),
+            IssuedOrder::cheat(Cheat::Suicide),
         ));
     }
     let wipe_refs: Vec<&[dotaoss_proto::OutgoingOrder]> =
@@ -1541,7 +1543,7 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
 
     let radiant_seats: Vec<BotSeat> = (0..5)
         .map(|i| BotSeat {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot"),
             hero: heroes[i].1,
         })
         .collect();
@@ -1582,13 +1584,13 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
         let mut all_orders: Vec<Vec<dotaoss_proto::OutgoingOrder>> = vec![Vec::new(); 10];
         for (seat_idx, bot) in turn.bots.iter().enumerate() {
             for issued in &bot.orders {
-                if sample_orders.len() < 12 && issued.unit.is_none() {
-                    sample_orders.push(issued.order.clone());
+                if sample_orders.len() < 12 && issued.unit_selector().is_none() {
+                    sample_orders.push(*issued.unit_order().expect("unit order"));
                 }
-                if let Order::Attack {
-                    target: Target::Unit(target),
-                } = issued.order
-                    && rax_wire_ids.contains(&target)
+                if let Some(Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Unit(target),
+                }) = issued.unit_order()
+                    && rax_wire_ids.contains(target)
                 {
                     hero_structure_attacks += 1;
                 }
@@ -1658,10 +1660,10 @@ fn native_5v5_converts_wiped_enemy_advantage_and_defends_threatened_ancient() {
             turn.failures
         );
         if turn.bots[0].orders.iter().any(|o| {
-            o.order
-                == Order::Attack {
-                    target: Target::Unit(threat_id),
-                }
+            o.unit_order()
+                == Some(&Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Unit(threat_id),
+                })
         }) {
             defended = true;
             break;
@@ -1703,7 +1705,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
             .iter()
             .enumerate()
             .map(|(slot, &(team, hero))| dotaoss_proto::Pick {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("slot"),
                 team,
                 hero,
             })
@@ -1731,11 +1733,11 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
     let sessions = support::sessions(opening, &hero_ids);
     let seats = [
         BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SVEN,
         },
         BotSeat {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             hero: HeroId::LINA,
         },
     ];
@@ -1754,7 +1756,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
     .expect("init lua");
     init_lua
         .add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Takeover,
             "bots/init_hog",
             b"while true do end function Think() end",
@@ -1782,7 +1784,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
     .expect("team_share lua");
     team_share_lua
         .add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::TeamDesires,
             "bots/team_desires",
             b"function UpdatePushLaneDesires() while true do end end \n\
@@ -1791,7 +1793,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
         .expect("team script");
     team_share_lua
         .add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Takeover,
             "bots/s0",
             b"function Think() end",
@@ -1799,7 +1801,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
         .expect("s0");
     team_share_lua
         .add_script(
-            SlotId(1),
+            SlotId::of::<1>(),
             ScriptKind::Takeover,
             "bots/s1",
             b"function Think() end",
@@ -1826,7 +1828,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
     .expect("per_call lua");
     per_call_lua
         .add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Takeover,
             "bots/bot_sven",
             b"function Think() while true do end end",
@@ -1834,7 +1836,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
         .expect("sven");
     per_call_lua
         .add_script(
-            SlotId(1),
+            SlotId::of::<1>(),
             ScriptKind::Takeover,
             "bots/bot_lina",
             b"function Think() end",
@@ -1861,7 +1863,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
     .expect("share_vs_tick lua");
     share_vs_tick
         .add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Takeover,
             "bots/bot_sven",
             b"function Think() while true do end end",
@@ -1869,7 +1871,7 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
         .expect("sven");
     share_vs_tick
         .add_script(
-            SlotId(1),
+            SlotId::of::<1>(),
             ScriptKind::Takeover,
             "bots/bot_lina",
             b"function Think() while true do end end",
@@ -1879,14 +1881,14 @@ fn fuel_diagnostics_distinguish_per_call_seat_share_and_team_tick_with_script_an
     let s0_fail = svt_turn
         .failures
         .iter()
-        .find(|f| f.slot == SlotId(0) && f.script == "bots/bot_sven")
+        .find(|f| f.slot == SlotId::of::<0>() && f.script == "bots/bot_sven")
         .expect("s0 failure");
     assert_eq!(s0_fail.phase, "Think");
     assert_eq!(s0_fail.fuel_budget, Some(FuelBudgetClass::SeatShare));
     let s1_fail = svt_turn
         .failures
         .iter()
-        .find(|f| f.slot == SlotId(1) && f.script == "bots/bot_lina")
+        .find(|f| f.slot == SlotId::of::<1>() && f.script == "bots/bot_lina")
         .expect("s1 failure");
     assert_eq!(s1_fail.phase, "Think");
     assert_eq!(s1_fail.fuel_budget, Some(FuelBudgetClass::TeamTick));

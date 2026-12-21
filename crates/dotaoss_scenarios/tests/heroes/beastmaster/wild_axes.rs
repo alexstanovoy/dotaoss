@@ -179,10 +179,10 @@ fn wild_axes_amp_applies_to_bm_spells_attacks_items_summons_not_allies_and_l10l_
             56..=73,
         ));
 
-    // L10L TalentSlot(0) (+1.5% amp/stack -> 8.5%/stack, 2 stacks = +17% -> 341).
+    // L10L TalentSlot::of::<0>() (+1.5% amp/stack -> 8.5%/stack, 2 stacks = +17% -> 341).
     s.dispel(axe, false, false);
     s.hero(bm)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true)
         .cast_on(Ab::WILD_AXES, arena_east(450))
         .until_cast();
@@ -316,7 +316,7 @@ fn wild_axes_l25r_zero_cd_recast_lock_while_in_flight_and_linkens_lotus_unaffect
     // Once axes return, immediate recast works.
     // Point-targeted Wild Axes neither pops Linken's Sphere nor reflects off Lotus Orb.
     let (mut s, [bm, axe]) = bm_passive_vs_axe(25, &[(Ab::WILD_AXES, 4)], 1100);
-    s.hero(bm).talent(TalentSlot(7));
+    s.hero(bm).talent(TalentSlot::of::<7>());
     s.hero(axe)
         .item(ItemId::LINKENS_SPHERE)
         .item(ItemId::LOTUS_ORB)

@@ -261,7 +261,9 @@ fn aphotic_shield_l20r_l25l_charges_octarine_and_kaya_snapshot() {
 
     // 1. L20R (+80 absorb -> 290) + L25L (2 charges, 6s restore time at R4).
     // Wait 6.2s after learning L25L so both engines start at 2 full charges.
-    s.hero(a).talent(TalentSlot(5)).talent(TalentSlot(6));
+    s.hero(a)
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>());
     s.advance(6.2.s());
     s.observe(a)
         .ability(Ab::APHOTIC_SHIELD)
@@ -348,7 +350,7 @@ fn aphotic_shield_drop_kaya_before_break_uses_current_spell_amp() {
     let (mut s, [a, foe]) = abaddon_passive_vs(HeroId::PUDGE, 1000, 25, &[(Ab::APHOTIC_SHIELD, 4)]);
     let creep = s.spawn_demo_melee_creep(a, Team::Dire, arena_offset(200, 100));
     s.unit(creep).hold();
-    s.hero(a).talent(TalentSlot(5)).item("item_kaya");
+    s.hero(a).talent(TalentSlot::of::<5>()).item("item_kaya");
 
     // In-test control passing in both engines: with Kaya kept, explosion is 290 * 1.06 = 307..308.
     // L25 Abaddon INT = 67 -> max_mana = 879; + Kaya (+16 INT = +192) = 1071.
@@ -391,7 +393,7 @@ fn aphotic_shield_l25l_initial_charges_on_learn() {
         .ability(Ab::APHOTIC_SHIELD)
         .charges
         .assert_eq(0);
-    s.hero(a).talent(TalentSlot(6));
+    s.hero(a).talent(TalentSlot::of::<6>());
     s.advance(100.ms());
     s.observe(a)
         .ability(Ab::APHOTIC_SHIELD)

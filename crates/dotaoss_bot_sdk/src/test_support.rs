@@ -55,7 +55,7 @@ pub fn open_sessions(
     for (index, messages) in opening.into_iter().enumerate() {
         let mut session = BotSession::seat(
             Arc::clone(&statics),
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("seat slot fits"),
             Some(heroes[index].1),
             SessionOptions::default(),
         )
@@ -89,17 +89,9 @@ pub fn hash_bytes(hash: &mut u64, bytes: &[u8]) {
 
 pub fn hash_issued_order(hash: &mut u64, tick: u32, slot: SlotId, order: IssuedOrder) {
     hash_bytes(hash, &tick.to_le_bytes());
-    hash_bytes(hash, &[slot.0]);
-    match order.unit {
-        Some(id) => {
-            hash_bytes(hash, &[1]);
-            hash_bytes(hash, &id.index().to_le_bytes());
-            hash_bytes(hash, &id.generation().to_le_bytes());
-        }
-        None => hash_bytes(hash, &[0]),
-    }
-    hash_bytes(hash, &[order.queue as u8]);
-    let encoded = dotaoss_proto::encode_frame_to_vec(&order.order).expect("encode order");
+    hash_bytes(hash, &[slot.index()]);
+    let recorded = dotaoss_proto::RecordedOrder::from(order);
+    let encoded = dotaoss_proto::encode_frame_to_vec(&recorded).expect("encode order");
     hash_bytes(hash, &encoded);
 }
 
@@ -153,7 +145,7 @@ pub fn run_match_with_bots<G, R: Bot, D: Bot>(
 
         let rad_refs: Vec<&BotSession> = radiant_slots
             .iter()
-            .map(|slot| &sessions[usize::from(slot.0)])
+            .map(|slot| &sessions[usize::from(slot.index())])
             .collect();
         radiant
             .think(
@@ -168,7 +160,7 @@ pub fn run_match_with_bots<G, R: Bot, D: Bot>(
 
         let dire_refs: Vec<&BotSession> = dire_slots
             .iter()
-            .map(|slot| &sessions[usize::from(slot.0)])
+            .map(|slot| &sessions[usize::from(slot.index())])
             .collect();
         dire.think(
             Turn {
@@ -183,11 +175,11 @@ pub fn run_match_with_bots<G, R: Bot, D: Bot>(
         let mut outgoing: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); sessions.len()];
 
         for (slot, order) in radiant_out.iter().chain(dire_out.iter()) {
-            let idx = usize::from(slot.0);
+            let idx = usize::from(slot.index());
             commands.push((tick.index(), slot, order.clone()));
             if matches!(
-                order.order,
-                Order::Attack { .. } | Order::Cast { .. } | Order::Use { .. }
+                order.as_unit().map(|(_, order, _)| order),
+                Some(Order::Attack { .. } | Order::Cast { .. } | Order::Use { .. })
             ) {
                 combat_orders += 1;
             }
@@ -204,7 +196,7 @@ pub fn run_match_with_bots<G, R: Bot, D: Bot>(
                     !matches!(verdict, Verdict::Illegal(_)),
                     "bot emitted illegal command at tick {} slot {}: {:?} -> {:?}",
                     tick.index(),
-                    slot.0,
+                    slot.index(),
                     order,
                     verdict
                 );

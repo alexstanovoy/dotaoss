@@ -42,7 +42,10 @@ impl Conn {
     }
 
     pub fn sent(&mut self, now: Duration, msg: &ClientMsg) {
-        if let ClientMsg::Order { seq, .. } = msg {
+        if let ClientMsg::Order { seq, .. }
+        | ClientMsg::SeatOrder { seq, .. }
+        | ClientMsg::Cheat { seq, .. } = msg
+        {
             self.receipts.sent(*seq, now);
         }
     }

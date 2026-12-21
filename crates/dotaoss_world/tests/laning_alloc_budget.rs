@@ -67,7 +67,7 @@ fn five_vs_five_setup() -> MatchSetup {
         .into_iter()
         .enumerate()
         .map(|(i, hero)| Pick {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("5v5 seat fits"),
             team: if i < 5 { Team::Radiant } else { Team::Dire },
             hero,
         })

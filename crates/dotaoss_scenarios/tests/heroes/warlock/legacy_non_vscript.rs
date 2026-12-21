@@ -22,7 +22,7 @@ fn warlock_legacy_bonds_groups_fog_blink_golems_bounty_imps_trees_and_reset() {
     let (mut s, [warlock, axe, lina, sven, am]) = arena_of([
         me().level(25)
             .max_abilities()
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<6>())
             .refresh()
             .item("item_refresher"),
         axe_at(-450),
@@ -115,8 +115,8 @@ fn warlock_legacy_bonds_groups_fog_blink_golems_bounty_imps_trees_and_reset() {
     let (mut s, [w, foe]) = duel(
         me().level(20)
             .learn(Ab::UPHEAVAL, 4)
-            .talent(TalentSlot(3))
-            .talent(TalentSlot(4))
+            .talent(TalentSlot::of::<3>())
+            .talent(TalentSlot::of::<4>())
             .shard(),
         pudge_at(500),
     );
@@ -192,7 +192,9 @@ fn warlock_legacy_bonds_groups_fog_blink_golems_bounty_imps_trees_and_reset() {
         .refresh()
         .cast_on(Ab::CHAOTIC_OFFERING, arena_east(200));
     let golem = s.wait_spawn(wl, "Warlock Golem", |u| {
-        u.owner == Some(SlotId(0)) && u.kind != UnitKind::Hero && u.kind != UnitKind::Courier
+        u.owner == Some(SlotId::of::<0>())
+            && u.kind != UnitKind::Hero
+            && u.kind != UnitKind::Courier
     });
     let g_pos = s.unit_view(golem).pos;
     assert_eq!(s.unit_view(golem).move_speed, Fixed::from_int(360));

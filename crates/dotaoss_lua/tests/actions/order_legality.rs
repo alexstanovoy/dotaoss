@@ -113,7 +113,7 @@ fn fully_castable_keeps_a_ready_ability_available_when_hidden_control_is_unknown
     let learn = support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
         }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
@@ -158,9 +158,14 @@ fn fully_castable_rejects_illusion_abilities_and_copied_inventory() {
 }
 
 fn assert_lua(session: &BotSession, hero: HeroId, source: &[u8]) {
-    let mut lua = crate::support::default_team(Team::Radiant, SlotId(0), hero);
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "castability", source)
-        .expect("script");
+    let mut lua = crate::support::default_team(Team::Radiant, SlotId::of::<0>(), hero);
+    lua.add_script(
+        SlotId::of::<0>(),
+        ScriptKind::Takeover,
+        "castability",
+        source,
+    )
+    .expect("script");
     let turn = lua.think(session).expect("think");
     support::assert_ran_clean(&turn);
 }

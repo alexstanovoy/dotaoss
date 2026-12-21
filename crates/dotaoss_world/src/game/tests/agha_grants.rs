@@ -13,12 +13,12 @@ fn game(hero: HeroId) -> LocalDriver<2> {
     config.cheats = true;
     config.picks = vec![
         Pick {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero,
         },
         Pick {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             team: Team::Radiant,
             hero: HeroId::ALCHEMIST,
         },
@@ -80,7 +80,7 @@ fn settle_upgrade(game: &mut LocalDriver<2>, hero: Entity, upgrade: UpgradeKind)
 }
 
 fn slot(world: &World, hero: Entity, item: ItemId) -> ItemSlot {
-    ItemSlot(
+    ItemSlot::new(
         world
             .inventory
             .get(hero)
@@ -90,6 +90,7 @@ fn slot(world: &World, hero: Entity, item: ItemId) -> ItemSlot {
             .position(|held| held.is_some_and(|stack| stack.id == item))
             .expect("purchased item") as u8,
     )
+    .expect("item slot fits")
 }
 
 fn check(game: &LocalDriver<2>, hero: Entity, stage: usize, failures: &mut Vec<String>) {
@@ -97,7 +98,7 @@ fn check(game: &LocalDriver<2>, hero: Entity, stage: usize, failures: &mut Vec<S
     let key = dotaoss_core::hero_def(*world.hero.get(hero).unwrap())
         .unwrap()
         .key;
-    let player = game.view(0).player(SlotId(0)).unwrap();
+    let player = game.view(0).player(SlotId::of::<0>()).unwrap();
     let abilities = player
         .kit
         .as_ref()
@@ -115,17 +116,17 @@ fn check(game: &LocalDriver<2>, hero: Entity, stage: usize, failures: &mut Vec<S
         .filter(|(_, ability)| ability.id != dotaoss_proto::AbilityId::EMPTY)
     {
         let order = Order::Cast {
-            slot: dotaoss_proto::AbilitySlot(button as u8),
+            slot: dotaoss_proto::AbilitySlot::new(button as u8).expect("button fits"),
             target: Target::None,
         };
         let mapped = world
             .book_order(hero, order)
             .expect("HUD button maps to book");
-        let Order::Cast { slot, .. } = mapped else {
+        let crate::game::ResolvedOrder::Cast { slot, .. } = mapped else {
             unreachable!()
         };
         assert_eq!(
-            world.abilities.get(hero).unwrap().slots[usize::from(slot.0)].id,
+            world.abilities.get(hero).unwrap().slots[usize::from(slot.index())].id,
             ability.id,
             "{key} button {button}"
         );
@@ -260,7 +261,7 @@ fn check_upgraded_properties(
 }
 
 fn new_grant_state(game: &LocalDriver<2>, scepter: bool) {
-    let player = game.view(0).player(SlotId(0)).unwrap();
+    let player = game.view(0).player(SlotId::of::<0>()).unwrap();
     let unit = game.view(0).unit(player.unit.unwrap()).unwrap();
     for ability in &unit.abilities {
         let Some(def) = ability_def(ability.id) else {
@@ -339,7 +340,7 @@ fn every_hero_buys_aghanim_upgrades_with_the_observed_grants_and_views() {
                 .position(|held| held.id == id)
                 .unwrap();
             let ability = world
-                .ability_state(unit, dotaoss_proto::AbilitySlot(index as u8))
+                .ability_state(unit, crate::game::BookSlot::new(index as u8))
                 .unwrap();
             assert_eq!(
                 world.cast_blocked(unit, ability, ability_def(id).unwrap()),
@@ -387,7 +388,7 @@ fn every_hero_buys_aghanim_upgrades_with_the_observed_grants_and_views() {
                 ));
             }
         }
-        game.give(0, None, Order::cheat(dotaoss_proto::Cheat::Respawn));
+        game.give_cheat(0, None, dotaoss_proto::Cheat::Respawn);
         game.run(1);
         let clock_start = game.local.tick();
         let clocks: Vec<_> = game
@@ -413,7 +414,7 @@ fn every_hero_buys_aghanim_upgrades_with_the_observed_grants_and_views() {
             None,
             Order::Put {
                 slot: item_slot,
-                target: Target::None,
+                target: dotaoss_proto::PutTarget::None,
             },
         );
         game.run(2);
@@ -452,15 +453,20 @@ fn every_hero_buys_aghanim_upgrades_with_the_observed_grants_and_views() {
         buy(&mut game, 0, blessing);
         assert!(game.local.world().upgrades_of(unit).scepter_blessing);
         check(&game, unit, 4, &mut failures);
-        game.local.world_mut().abandon_seat(SlotId(0));
+        game.local.world_mut().abandon_seat(SlotId::of::<0>());
         game.run(1);
         assert!(
             game.local
                 .world()
-                .controlled_seat(SlotId(1), wire_id(unit))
+                .controlled_seat(SlotId::of::<1>(), wire_id(unit))
                 .is_some()
         );
-        let handle = game.view(1).player(SlotId(0)).unwrap().unit.unwrap();
+        let handle = game
+            .view(1)
+            .player(SlotId::of::<0>())
+            .unwrap()
+            .unit
+            .unwrap();
         let controlled = game.view(1).unit(handle).unwrap();
         assert_eq!(
             controlled.abilities,
@@ -472,7 +478,12 @@ fn every_hero_buys_aghanim_upgrades_with_the_observed_grants_and_views() {
         let alchemist = gifted.local.world().seats[1].unit.unwrap();
         buy(&mut gifted, 1, SCEPTER_ITEM);
         let at = slot(gifted.local.world(), alchemist, SCEPTER_ITEM);
-        let recipient_handle = gifted.view(1).player(SlotId(0)).unwrap().unit.unwrap();
+        let recipient_handle = gifted
+            .view(1)
+            .player(SlotId::of::<0>())
+            .unwrap()
+            .unit
+            .unwrap();
         gifted.give(
             1,
             None,
@@ -503,7 +514,13 @@ fn the_learn_ability_cheat_raises_the_ability_on_the_button_it_names() {
     let unit = game.local.world().seats[0].unit.unwrap();
     let button = game
         .view(0)
-        .unit(game.view(0).player(SlotId(0)).unwrap().unit.unwrap())
+        .unit(
+            game.view(0)
+                .player(SlotId::of::<0>())
+                .unwrap()
+                .unit
+                .unwrap(),
+        )
         .unwrap()
         .abilities
         .iter()
@@ -520,12 +537,12 @@ fn the_learn_ability_cheat_raises_the_ability_on_the_button_it_names() {
         .position(|held| held.id == AbilityId::ASSASSINATE)
         .expect("the book holds Assassinate");
     assert_ne!(button, entry, "the hidden Shard grant sits between them");
-    game.give(
+    game.give_cheat(
         0,
         None,
-        Order::cheat(Cheat::LearnAbility {
+        Cheat::LearnAbility {
             slot: dotaoss_proto::AbilityListIndex::new(u8::try_from(button).unwrap()).unwrap(),
-        }),
+        },
     );
     assert!(game.rejected[0].is_empty(), "{:?}", game.rejected[0]);
     game.run(1);
@@ -537,7 +554,13 @@ fn the_learn_ability_cheat_raises_the_ability_on_the_button_it_names() {
     );
     let shown = game
         .view(0)
-        .unit(game.view(0).player(SlotId(0)).unwrap().unit.unwrap())
+        .unit(
+            game.view(0)
+                .player(SlotId::of::<0>())
+                .unwrap()
+                .unit
+                .unwrap(),
+        )
         .unwrap()
         .abilities[button]
         .level;

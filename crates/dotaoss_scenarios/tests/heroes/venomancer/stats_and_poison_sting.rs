@@ -131,7 +131,7 @@ fn venomancer_poison_sting_slow_no_cancel_dispel_break_talents_and_lethal() {
     // 1. Active at L1: -8% slow (Axe 315 * 0.92 = 289.8), HP-Removal DoT (9 + lvl DPS for 4.5 + 0.5*lvl s),
     //    NO_CANCEL (does NOT mute Blink Dagger or dispel Healing Salve!), Basic-dispellable!
     // 2. Break (Silver Edge) suppresses hero Poison Sting application!
-    // 3. L15L TalentSlot(2) (+10% slow -> -18%, Axe 315 * 0.82 = 258.3) + lethal DoT kills low-HP Axe!
+    // 3. L15L TalentSlot::of::<2>() (+10% slow -> -18%, Axe 315 * 0.82 = 258.3) + lethal DoT kills low-HP Axe!
     let (mut s, [v, axe]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER).level(1),
         Seat::dire(HeroId::AXE)
@@ -193,8 +193,8 @@ fn venomancer_poison_sting_slow_no_cancel_dispel_break_talents_and_lethal() {
     // 4. L15 + L15L (+10% slow -> -18% -> 258.3 MS) + lethal DoT kills 5-HP Axe after Veno stops attacking!
     s.hero(v)
         .level(15)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.hero(v).attack(axe).until_hit_on(axe);
     s.hero(v).stop();

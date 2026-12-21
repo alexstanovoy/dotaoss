@@ -6,7 +6,7 @@ use dotaoss_proto::{AbilityId, CastView, EffectId, EffectView, HeroId, SlotId, S
 fn team() -> LuaTeam {
     support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
@@ -54,7 +54,7 @@ fn reported_modifiers_supply_names_indices_stacks_remaining_time_and_conditions(
         ];
     });
     let mut lua = team();
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "modifier_data", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "modifier_data", br#"
         function Think()
             local unit = GetBot()
             assert(unit:NumModifiers() == 2)
@@ -78,7 +78,7 @@ fn reported_modifiers_supply_names_indices_stacks_remaining_time_and_conditions(
 fn modifier_queries_reject_forged_receivers_and_malformed_names_and_indices() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = team();
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "modifier_boundaries", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "modifier_boundaries", br#"
         function Think()
             local unit = GetBot()
             for _, name in ipairs({'HasModifier','NumModifiers','GetModifierByName','GetModifierName',
@@ -112,7 +112,7 @@ fn visible_creeps_and_towers_have_their_received_unit_kinds() {
     let (_, sessions, _) = support::durable_creep_encounter(HeroId::SHADOW_FIEND);
     let mut lua = team();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "unit_kinds",
         br#"
@@ -135,7 +135,7 @@ fn an_absent_modifier_stack_sentinel_does_not_cancel_the_body_order() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = team();
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "absent_modifier",
         br#"
@@ -198,7 +198,7 @@ fn is_muted_reports_the_received_status_flag() {
             end"
         );
         lua.add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::Takeover,
             "is_muted",
             script.as_bytes(),

@@ -425,7 +425,7 @@ mod tests {
         let info = test_match_info();
         let hero_id = info.picks[0].hero;
         let mut hero = unit_row(1, UnitKind::Hero, 600);
-        hero.owner = Some(SlotId(0));
+        hero.owner = Some(SlotId::of::<0>());
         let base = view_at(0, vec![hero]);
         let with_pause = |pause: PauseView| {
             let mut view = base.clone();
@@ -439,17 +439,17 @@ mod tests {
                 },
                 ServerMsg::Tick(Box::new(side_record(base.clone()))),
                 with_pause(PauseView {
-                    paused_by: Some(SlotId(0)),
+                    paused_by: Some(SlotId::of::<0>()),
                     resume_countdown: Ticks::ZERO,
                     unpause_lock: Ticks::new(900),
                 }),
                 with_pause(PauseView {
-                    paused_by: Some(SlotId(0)),
+                    paused_by: Some(SlotId::of::<0>()),
                     resume_countdown: Ticks::ZERO,
                     unpause_lock: Ticks::ZERO,
                 }),
                 with_pause(PauseView {
-                    paused_by: Some(SlotId(0)),
+                    paused_by: Some(SlotId::of::<0>()),
                     resume_countdown: Ticks::new(90),
                     unpause_lock: Ticks::ZERO,
                 }),
@@ -466,7 +466,7 @@ mod tests {
         };
         let seated = Seated {
             player: PlayerId(1),
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: Some(hero_id),
@@ -491,7 +491,7 @@ mod tests {
         use dotaoss_proto::{ItemSlot, Order, Target, UnitKind};
 
         let mut hero = unit_row(1, UnitKind::Hero, 600);
-        hero.owner = Some(SlotId(0));
+        hero.owner = Some(SlotId::of::<0>());
         let mut view = view_at(1, vec![hero]);
         view.viewer = Some(Team::Radiant);
         view.players[0].unit = Some(view.units[0].id);
@@ -517,18 +517,18 @@ mod tests {
         };
         let seated = Seated {
             player: PlayerId(1),
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: Some(hero_id),
             rejoin: None,
         };
         let illegal = IssuedOrder::hero(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::None,
         });
         let legal = IssuedOrder::hero(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         });
         let outcome = play_seat(&mut transport, seated, &mut (), |_| {
             [illegal.clone(), legal.clone()]
@@ -554,10 +554,10 @@ mod tests {
     #[test]
     fn play_stops_turn_on_too_many_pending_and_maps_issue_errors_to_session() {
         use crate::session::tests::{side_record, test_match_info, unit_row, view_at};
-        use dotaoss_proto::{Fixed, Order, Target, UnitKind};
+        use dotaoss_proto::{Fixed, Order, UnitKind};
 
         let mut hero = unit_row(1, UnitKind::Hero, 600);
-        hero.owner = Some(SlotId(0));
+        hero.owner = Some(SlotId::of::<0>());
         let mut view = view_at(1, vec![hero]);
         view.viewer = Some(Team::Radiant);
         view.players[0].unit = Some(view.units[0].id);
@@ -583,7 +583,7 @@ mod tests {
         };
         let seated = Seated {
             player: PlayerId(1),
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: Some(hero_id),
@@ -594,7 +594,7 @@ mod tests {
         let burst: Vec<IssuedOrder> = (0..(pending_cap + 4))
             .map(|i| {
                 IssuedOrder::hero(Order::Move {
-                    target: Target::Pos(Vec2 {
+                    target: dotaoss_proto::NavTarget::Pos(Vec2 {
                         x: Fixed::from_int(i as i32 + 1),
                         y: Fixed::from_int(1),
                     }),
@@ -622,12 +622,12 @@ mod tests {
         use dotaoss_proto::{PauseView, UnitKind};
 
         let mut hero = unit_row(1, UnitKind::Hero, 600);
-        hero.owner = Some(SlotId(0));
+        hero.owner = Some(SlotId::of::<0>());
         let mut view = view_at(10, vec![hero]);
         view.viewer = Some(Team::Radiant);
         view.players[0].unit = Some(view.units[0].id);
         view.pause = Some(PauseView {
-            paused_by: Some(SlotId(0)),
+            paused_by: Some(SlotId::of::<0>()),
             resume_countdown: Ticks::ZERO,
             unpause_lock: Ticks::ZERO,
         });
@@ -653,7 +653,7 @@ mod tests {
         };
         let seated = Seated {
             player: PlayerId(1),
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: Some(hero_id),
@@ -694,7 +694,7 @@ mod tests {
 
         let make_view = |tick: u32| {
             let mut hero = unit_row(1, UnitKind::Hero, 600);
-            hero.owner = Some(SlotId(0));
+            hero.owner = Some(SlotId::of::<0>());
             let mut view = view_at(tick, vec![hero]);
             view.viewer = Some(Team::Radiant);
             view.players[0].unit = Some(view.units[0].id);
@@ -707,7 +707,7 @@ mod tests {
                 info,
                 Seated {
                     player: PlayerId(1),
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     tick_rate: 30,
                     mode: TickMode::Lockstep,
                     hero: Some(hero_id),

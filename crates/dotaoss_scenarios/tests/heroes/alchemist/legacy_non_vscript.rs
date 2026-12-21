@@ -149,6 +149,6 @@ fn alchemist_legacy_greed_gold_bounty_net_worth_foreign_scepter_roshan_and_bat_m
         .cast(Ab::CHEMICAL_RAGE)
         .until_effect(a, Ef::CHEMICAL_RAGE);
     check_bat(&s, 1000);
-    s.hero(a).talent(TalentSlot(5));
+    s.hero(a).talent(TalentSlot::of::<5>());
     check_bat(&s, 900);
 }

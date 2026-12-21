@@ -58,7 +58,7 @@ fn pounce_rank_sweep_mana_cd_leash_duration_and_essence_shift_stacks() {
 
 #[test]
 fn pounce_leash_clamp_blocks_blink_and_force_bkb_suppresses_l10l_root_and_scepter_distance() {
-    // 1. L10L TalentSlot(0) (+0.5s leash -> 3.75s at R4) + 400u leash walk clamp + blocks Blink & Force Staff
+    // 1. L10L TalentSlot::of::<0>() (+0.5s leash -> 3.75s at R4) + 400u leash walk clamp + blocks Blink & Force Staff
     //    + BKB suppresses leash allowing walk past 450u & Force Staff full 600u!
     let (mut s, [slark, sven]) = TestServer::arena([
         Seat::rad(HeroId::SLARK)
@@ -73,7 +73,7 @@ fn pounce_leash_clamp_blocks_blink_and_force_bkb_suppresses_l10l_root_and_scepte
     ])
     .passive()
     .build();
-    s.hero(slark).talent(TalentSlot(0));
+    s.hero(slark).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
 
     s.hero(slark).cast(Ab::POUNCE).until_cast();

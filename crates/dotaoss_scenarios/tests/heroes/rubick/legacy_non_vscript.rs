@@ -790,7 +790,7 @@ fn spell_steal_draft_layout_queued_click_and_monkey_king_no_extras() {
     // Replacing a stolen spell while a queued click on slot 3 is pending refuses stale click.
     s.hero(thief).move_to(home_at(0, 150));
     s.hero(thief).order_queued(Order::Cast {
-        slot: AbilitySlot(3),
+        slot: AbilitySlot::of::<3>(),
         target: Target::Pos(home_at(0, 400)),
     });
     assert!(!s.view(thief).queue.is_empty());
@@ -977,7 +977,7 @@ fn rubick_stolen_spell_amp_talent_amplifies_stolen_lucent_beam() {
                 .no_auto_attack(),
         ]);
         if with_talent {
-            s.hero(rubick).talent(TalentSlot(6));
+            s.hero(rubick).talent(TalentSlot::of::<6>());
         }
         s.hero(luna).root_self(15.s());
         s.hero(luna).cast_on(Ab::LUCENT_BEAM, rubick).until_cast();

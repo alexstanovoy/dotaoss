@@ -107,8 +107,8 @@ fn gorgon_grasp_three_volleys_timeline_single_hit_ranks_dot_bkb_gleipnir_and_tal
     // 4. L10R (+0.4s dur -> 2.4s) + L15R (+50 rad) + Gleipnir (+60 AoE): root lasts past 2.1s!
     s.advance(10.s());
     s.hero(medusa)
-        .talent(TalentSlot(1)) // +0.4s Gorgon's Grasp duration -> 2.4s
-        .talent(TalentSlot(3)) // +50 radius
+        .talent(TalentSlot::of::<1>()) // +0.4s Gorgon's Grasp duration -> 2.4s
+        .talent(TalentSlot::of::<3>()) // +50 radius
         .item("item_gungir")
         .refresh();
     s.hero(axe).refresh();
@@ -186,10 +186,10 @@ fn stone_gaze_facing_cone_slow_bkb_petrify_phys_amp_and_talents() {
         Seat::rad(HeroId::MEDUSA)
             .level(25)
             .learn(Ab::STONE_GAZE, 3)
-            .talent(TalentSlot(0)) // +12% Stone Gaze bonus physical dmg (55% -> 67%)
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(7)), // +3s Stone Gaze duration (5.5s -> 8.5s)
+            .talent(TalentSlot::of::<0>()) // +12% Stone Gaze bonus physical dmg (55% -> 67%)
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<7>()), // +3s Stone Gaze duration (5.5s -> 8.5s)
         Seat::dire(HeroId::LION)
             .east(340)
             .item("item_black_king_bar")

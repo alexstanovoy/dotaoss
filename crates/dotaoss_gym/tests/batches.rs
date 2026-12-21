@@ -29,7 +29,7 @@ fn session(seat: usize, opening: &[ServerMsg]) -> BotSession {
         ack: AckPolicy::Never,
         ..SessionOptions::default()
     };
-    let slot = SlotId(u8::try_from(seat).expect("a seat"));
+    let slot = SlotId::new(u8::try_from(seat).expect("a seat")).expect("slot");
     let mut session = BotSession::seat(statics, slot, None, options).expect("a seat");
     for message in &opening[1..] {
         session.ingest(message.clone(), &mut ()).expect("folds");
@@ -41,10 +41,10 @@ fn session(seat: usize, opening: &[ServerMsg]) -> BotSession {
 fn turn() -> [Order; 5] {
     [
         Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         },
         Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         },
         Order::Buy {
             item: ItemId::TANGO,
@@ -53,7 +53,7 @@ fn turn() -> [Order; 5] {
             item: ItemId::CLARITY,
         },
         Order::Attack {
-            target: Target::Pos(Vec2::from_ints(9_000, 9_000)),
+            target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(9_000, 9_000)),
         },
     ]
 }
@@ -144,7 +144,7 @@ fn a_batch_over_the_servers_bound_is_refused_whole_before_anything_is_given() {
         issue_unchecked(
             client,
             IssuedOrder::hero(Order::Move {
-                target: Target::Pos(Vec2::from_ints(8_000, 8_000)),
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(8_000, 8_000)),
             }),
         )
     };
@@ -200,7 +200,7 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
             item: ItemId::DEMON_EDGE,
         },
         Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         },
     ];
     let batch: Vec<OutgoingOrder> = orders
@@ -255,7 +255,7 @@ fn a_seat_episode_issues_several_orders_per_seat_per_turn() {
     for seat in 0..2 {
         for order in [
             Order::Learn {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
             },
             Order::Buy {
                 item: ItemId::TANGO,
@@ -286,7 +286,7 @@ fn a_seat_episode_issues_several_orders_per_seat_per_turn() {
     full.push(
         0,
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         }),
     )
     .expect("room");
@@ -294,14 +294,17 @@ fn a_seat_episode_issues_several_orders_per_seat_per_turn() {
         full.push(
             0,
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
             })
         ),
         Err(GymError::OrderBatch { seat: 0, len: 2 })
     );
     assert!(
-        full.push(MAX_SEATS, IssuedOrder::hero(Order::Glyph))
-            .is_err()
+        full.push(
+            MAX_SEATS,
+            IssuedOrder::seat(dotaoss_proto::SeatOrder::Glyph)
+        )
+        .is_err()
     );
 }
 
@@ -313,7 +316,7 @@ fn buy_then_sell() -> [Order; 2] {
             item: ItemId::TANGO,
         },
         Order::Sell {
-            slot: dotaoss_proto::ItemSlot(0),
+            slot: dotaoss_proto::ItemSlot::of::<0>(),
         },
     ]
 }
@@ -395,7 +398,7 @@ fn five_v_five() -> dotaoss_gym::MatchSpec {
     .into_iter()
     .enumerate()
     .map(|(seat, hero)| Pick {
-        slot: SlotId(seat as u8),
+        slot: SlotId::new(seat as u8).expect("slot"),
         team: if seat < 5 { Team::Radiant } else { Team::Dire },
         hero,
     })
@@ -530,7 +533,7 @@ fn the_ten_seat_seat_episode_matches_wire_and_uses_two_view_allocations() {
         let mut outgoing = [const { None }; 10];
         if tick == 0 {
             let order = IssuedOrder::hero(Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::None,
             });
             action[1] = Some(order.clone());
@@ -582,14 +585,14 @@ fn seat_episode_shared_step_matches_legacy_game_sessions_and_events() {
 
     let ord0 = [
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         }),
         IssuedOrder::hero(Order::Buy {
             item: ItemId::TANGO,
         }),
     ];
     let ord1 = IssuedOrder::hero(Order::Move {
-        target: Target::Pos(Vec2::from_ints(7_500, 7_500)),
+        target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(7_500, 7_500)),
     });
     let ping = Line {
         to: Audience::Team,
@@ -652,10 +655,10 @@ fn seat_episode_shared_step_matches_legacy_rejections_and_match_over() {
     .expect("shared game");
 
     let empty_slot = IssuedOrder::hero(Order::Use {
-        slot: ItemSlot(0),
+        slot: ItemSlot::of::<0>(),
         target: Target::None,
     });
-    let suicide = IssuedOrder::hero(Order::cheat(Cheat::Suicide));
+    let suicide = IssuedOrder::cheat(Cheat::Suicide);
     let mut actions = SeatBatches::<2>::new();
     for (seat, order) in [(1, empty_slot.clone()), (0, suicide.clone())] {
         actions.push(seat, order).expect("one order per seat");
@@ -708,7 +711,7 @@ fn seat_episode_shares_world_view_arc_across_same_team_seats() {
             let mut spec = duel(29, 60);
             spec.picks = (0..4u8)
                 .map(|slot| Pick {
-                    slot: SlotId(slot),
+                    slot: SlotId::new(slot).expect("slot"),
                     team: if slot.is_multiple_of(2) {
                         Team::Radiant
                     } else {

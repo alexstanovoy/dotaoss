@@ -44,7 +44,7 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
             foe,
             Some(cour_in_foe.id()),
             Order::Move {
-                target: Target::Pos(ARENA_WEST),
+                target: dotaoss_proto::NavTarget::Pos(ARENA_WEST),
             },
             dotaoss_proto::QueueMode::Now
         ),
@@ -281,7 +281,7 @@ fn courier_aegis_restricted_gem_stashed_and_dropped_on_death() {
     s.hero(hero)
         .try_order(Order::Put {
             slot: aegis_slot,
-            target: Target::Unit(cour.id()),
+            target: dotaoss_proto::PutTarget::Unit(cour.id()),
         })
         .expect_rejected(RejectReason::ItemRestricted);
 
@@ -336,7 +336,7 @@ fn courier_speed_scaling_fountain_linger_flying_disjoint_burst_shield_and_abilit
     // 3. Burst at L10 (+50% uncapped) and Shield at L20 (invulnerable); unlearnable with points.
     s.unit(cour)
         .try_order(Order::Learn {
-            slot: AbilitySlot(2),
+            slot: AbilitySlot::of::<2>(),
         })
         .expect_any_rejected();
     s.unit(cour)
@@ -605,7 +605,7 @@ fn courier_outside_fountain_has_zero_hp_regen_near_flagbearer() {
     let cour = s.courier_unit(axe);
     s.unit(cour)
         .order(Order::Move {
-            target: Target::Unit(fb.id()),
+            target: dotaoss_proto::NavTarget::Unit(fb.id()),
         })
         .cast(AbilityId::BURST);
     s.wait_until(25.s(), "courier reaches Flagbearer outside fountain", |s| {
@@ -654,7 +654,7 @@ fn undropped_rapier_transfers_to_courier() {
     s.hero(axe)
         .try_order(Order::Put {
             slot: rap,
-            target: Target::Unit(cour.id()),
+            target: dotaoss_proto::PutTarget::Unit(cour.id()),
         })
         .expect_accepted();
 }
@@ -690,7 +690,7 @@ fn courier_delivery_skips_combine_locked_and_teammate_items() {
         .build();
     let cour = s.courier_unit(axe);
     let cour_for_sven = s.require_unit(sven, |u| {
-        u.kind == UnitKind::Courier && u.owner == Some(SlotId(0))
+        u.kind == UnitKind::Courier && u.owner == Some(SlotId::of::<0>())
     });
     s.hero(axe).put_item(ItemId::BOOTS, cour);
     s.hero(sven).put_item(ItemId::CIRCLET, cour_for_sven);
@@ -764,8 +764,8 @@ fn courier_stash_access_policy_in_enemy_fountain_is_consistent() {
     let swap_ok = s
         .unit(cour)
         .try_order(Order::Swap {
-            from: ItemSlot(9),
-            to: ItemSlot(0),
+            from: ItemSlot::of::<9>(),
+            to: ItemSlot::of::<0>(),
         })
         .is_accepted();
     assert_eq!(grabbed, swap_ok);
@@ -1017,7 +1017,7 @@ fn courier_transfer_items_to_other_player_delivers_eligible_items_to_ally_and_re
         let slot = s.view(sven).slot_of(it).expect("sven item slot");
         s.hero(sven).order(Order::Put {
             slot,
-            target: Target::Unit(cour.id()),
+            target: dotaoss_proto::PutTarget::Unit(cour.id()),
         });
         wait_courier_has(&mut s, cour, it);
     }
@@ -1069,7 +1069,7 @@ fn courier_transfer_items_to_other_player_delivers_eligible_items_to_ally_and_re
     s.advance(100.ms());
     s.hero(sven).order(Order::Put {
         slot: bottle_slot,
-        target: Target::Unit(cour.id()),
+        target: dotaoss_proto::PutTarget::Unit(cour.id()),
     });
     wait_courier_has(&mut s, cour, ItemId::BOTTLE);
     for _ in 0..6 {

@@ -66,7 +66,7 @@ fn call_down_ranks_1_to_3_mana_cd_slow_dispel_l15l_and_strike_direction() {
     // R3 (500 raw -> 343 on foe1) + L15L (-10s CD: 55s -> 45s) + 60% slow + Manta basic dispel.
     s.hero(g)
         .learn(Ab::CALL_DOWN, 1)
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     let m3 = s.checkpoint();
     s.hero(g)

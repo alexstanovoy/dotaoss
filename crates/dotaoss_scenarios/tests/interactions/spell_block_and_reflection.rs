@@ -733,7 +733,7 @@ fn silencer_aoe_last_word_talent_casts_on_ground_and_ignores_linkens() {
             .at(ARENA)
             .level(20)
             .learn(AbilityId::LAST_WORD, 1)
-            .talent(TalentSlot(4)),
+            .talent(TalentSlot::of::<4>()),
         Seat::dire(HeroId::AXE).at(east(400)).item("item_sphere"),
     ]);
     s.hero(silencer)

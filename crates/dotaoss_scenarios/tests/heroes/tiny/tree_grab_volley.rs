@@ -21,8 +21,8 @@ fn lina_at(x: i32) -> Seat {
 fn tree_grab_rank_sweep_bonus_damage_charges_l10l_l20r_and_undispellable() {
     // L20 Tiny (+19 levels: STR 30+79.8=109.8->109): base avg dmg = 34+109 = 143.
     // Tree Grab R1..R4: mana 40/35/30/25, bonus dmg +10/20/30/40, charges 5/6/7/8, CD 16/13/10/7s.
-    // L20R (TalentSlot(5)): +60 bonus dmg (+100 total -> 243).
-    // L10L (TalentSlot(0)): +3 attacks (8 -> 11 attacks before losing tree).
+    // L20R (TalentSlot::of::<5>()): +60 bonus dmg (+100 total -> 243).
+    // L10L (TalentSlot::of::<0>()): +3 attacks (8 -> 11 attacks before losing tree).
     // Held tree is undispellable (Basic dispel leaves Ef::TINY_TREE_GRAB intact).
     let (mut s, [hero, lina, oracle]) = TestServer::arena([
         tiny().level(20),
@@ -85,8 +85,8 @@ fn tree_grab_rank_sweep_bonus_damage_charges_l10l_l20r_and_undispellable() {
     // Upgrade to R4 + L20R (+60 dmg) + L10L (+3 charges -> 11) and grab a fresh tree.
     s.hero(hero)
         .learn(Ab::TINY_TREE_GRAB, 3)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     let tree2 = arena_offset(0, -120);
     s.plant_tree(hero, tree2);

@@ -204,9 +204,9 @@ fn flamebreak_aoe_radius_and_gleipnir_aoe_increase() {
 
 #[test]
 fn flamebreak_l20l_cooldown_talent() {
-    // L20L TalentSlot(4) (`special_bonus_unique_batrider_5`, -6s CD): R4 CD 13s -> 7s!
+    // L20L TalentSlot::of::<4>() (`special_bonus_unique_batrider_5`, -6s CD): R4 CD 13s -> 7s!
     let (mut s, [bat, _axe]) = bat_passive_vs_axe(20, &[(Ab::FLAMEBREAK, 4)], 340);
-    s.hero(bat).talent(TalentSlot(4));
+    s.hero(bat).talent(TalentSlot::of::<4>());
     s.hero(bat)
         .cast_on(Ab::FLAMEBREAK, arena_east(340))
         .until_cast();
@@ -227,7 +227,7 @@ fn flamebreak_l25l_napalm_stacks_applies_before_impact() {
     // dotaoss: skips application_damage trigger -> deals only 53 Napalm damage on impact.
     let (mut s, [bat, axe]) =
         bat_passive_vs_axe(25, &[(Ab::STICKY_NAPALM, 4), (Ab::FLAMEBREAK, 4)], 340);
-    s.hero(bat).talent(TalentSlot(6));
+    s.hero(bat).talent(TalentSlot::of::<6>());
     s.hero(axe).item(ItemId::HEART).item(ItemId::HEART);
 
     let m = s.checkpoint();

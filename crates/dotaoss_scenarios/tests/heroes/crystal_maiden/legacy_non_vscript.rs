@@ -97,7 +97,7 @@ fn drafted_scepter_freezing_field_requires_learned_frostbite_and_edda_nova() {
             .arena_defaults()
             .ability_draft(vec![
                 DraftedKit::new(
-                    SlotId(0),
+                    SlotId::of::<0>(),
                     vec![
                         first,
                         Ab::CRYSTAL_NOVA,
@@ -106,7 +106,7 @@ fn drafted_scepter_freezing_field_requires_learned_frostbite_and_edda_nova() {
                     ],
                 ),
                 DraftedKit::new(
-                    SlotId(1),
+                    SlotId::of::<1>(),
                     vec![Ab::MEAT_HOOK, Ab::ROT, Ab::MEAT_SHIELD, Ab::DISMEMBER],
                 ),
             ])

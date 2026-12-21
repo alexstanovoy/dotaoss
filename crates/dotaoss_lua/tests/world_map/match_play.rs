@@ -2,7 +2,7 @@ use crate::support;
 
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
-use dotaoss_proto::{Order, SlotId, Target, Team};
+use dotaoss_proto::{Order, SlotId, Team};
 
 fn team(slots: &[u8], limits: Limits) -> LuaTeam {
     support::sf_slots_team(Team::Radiant, slots, limits)
@@ -13,7 +13,7 @@ fn lua_shadow_fiend_plays_a_complete_match_through_real_orders() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = team(&[0], Limits::DEFAULT);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "bot_nevermore",
         include_bytes!("../scripts/duel.lua"),
@@ -34,7 +34,7 @@ fn lua_shadow_fiend_plays_a_complete_match_through_real_orders() {
         let opponent = crate::support::issue(
             &mut sessions[1],
             IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(middle),
+                target: dotaoss_proto::AttackTarget::Pos(middle),
             }),
         );
         let streams = local.step(&[&orders, &[opponent]]).expect("real step");
@@ -53,13 +53,13 @@ fn lua_shadow_fiend_plays_a_complete_match_through_real_orders() {
 fn script_failure_keeps_its_issued_orders_and_scopes_are_isolated() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant]);
     let mut lua = team(&[0, 2], Limits::DEFAULT);
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "first", b"own = 11 function Think() assert(own == 11) GetBot():Action_MoveToLocation(Vector(1,2,0)) error('failed think') end").expect("script");
-    lua.add_script(SlotId(2), ScriptKind::Takeover, "second", b"own = 22 function Think() assert(own == 22) GetBot():Action_MoveToLocation(Vector(3,4,0)) end").expect("script");
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "first", b"own = 11 function Think() assert(own == 11) GetBot():Action_MoveToLocation(Vector(1,2,0)) error('failed think') end").expect("script");
+    lua.add_script(SlotId::of::<2>(), ScriptKind::Takeover, "second", b"own = 22 function Think() assert(own == 22) GetBot():Action_MoveToLocation(Vector(3,4,0)) end").expect("script");
     let turn = lua.think(&sessions[0]).expect("tick");
     assert_eq!(
         turn.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(dotaoss_proto::Vec2::from_ints(9217, 9218))
+            target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9217, 9218))
         })]
     );
     assert_eq!(turn.bots[1].orders.len(), 1);
@@ -77,14 +77,14 @@ fn fuel_exhaustion_keeps_valid_prefix_orders_and_does_not_stall_other_seats() {
             .with_fuel_per_tick(10_000),
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "spin",
         b"function Think() GetBot():Action_MoveToLocation(Vector(1,2,0)) while true do end end",
     )
     .expect("script");
     lua.add_script(
-        SlotId(2),
+        SlotId::of::<2>(),
         ScriptKind::Takeover,
         "other",
         b"function Think() GetBot():Action_MoveToLocation(Vector(3,4,0)) end",
@@ -94,7 +94,7 @@ fn fuel_exhaustion_keeps_valid_prefix_orders_and_does_not_stall_other_seats() {
     assert_eq!(
         turn.bots[0].orders,
         vec![IssuedOrder::hero(Order::Move {
-            target: Target::Pos(dotaoss_proto::Vec2::from_ints(9217, 9218))
+            target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9217, 9218))
         })]
     );
     assert_eq!(turn.bots[1].orders.len(), 1);

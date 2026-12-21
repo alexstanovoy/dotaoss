@@ -43,8 +43,8 @@ fn bounty_hunter_legacy_gold_steal_track_payouts_big_game_hunter_and_visibility(
             (36, 36)
         );
         s.hero(b)
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(6))
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<6>())
             .refresh_hero(true, true);
         let bg1 = s.player(b).gold();
         land_attack(&mut s, b, foe);
@@ -131,7 +131,7 @@ fn bounty_hunter_legacy_gold_steal_track_payouts_big_game_hunter_and_visibility(
             18,
             &[(Ab::SHURIKEN_TOSS, 4), (Ab::TRACK, 3)],
         );
-        s.hero(b).talent(TalentSlot(2));
+        s.hero(b).talent(TalentSlot::of::<2>());
         s.hero(b).cast_on(Ab::TRACK, foe).until_cast();
         s.hero(foe).set_pools(1, 100);
         let g0 = s.player(b).gold();

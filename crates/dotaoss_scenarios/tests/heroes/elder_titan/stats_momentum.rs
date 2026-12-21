@@ -282,7 +282,7 @@ fn elder_titan_l25l_momentum_attack_speed_and_l10r_cleave_ranged_target() {
     s.observe_damage_since(m_nocleave, behind).assert_eq(0);
 
     // Learn L10R (+40% Cleave): ranged Lion behind takes 41..=45.
-    s.hero(et).talent(TalentSlot(1));
+    s.hero(et).talent(TalentSlot::of::<1>());
     let m_cleave = s.checkpoint();
     s.hero(et).attack(foe).until_hit_on(foe);
     s.hero(et).stop();
@@ -306,7 +306,7 @@ fn elder_titan_l25l_momentum_attack_speed_and_l10r_cleave_ranged_target() {
 
     // Learn L25L (+42 AS -> 201.2 AS): 5 swings in 4.0s -> 512..=556.
     s.advance(1.2.s());
-    s.hero(et).talent(TalentSlot(6));
+    s.hero(et).talent(TalentSlot::of::<6>());
     let m_l25_as = s.checkpoint();
     s.hero(et).attack(foe);
     s.advance(4.0.s());
@@ -325,7 +325,7 @@ fn elder_titan_l10r_cleave_damage_block_interaction_with_crimson_guard() {
     let (mut s, [et, primary, ranged_behind, cg_behind]) = TestServer::arena([
         Seat::rad(HeroId::ELDER_TITAN)
             .level(25)
-            .talent(TalentSlot(1))
+            .talent(TalentSlot::of::<1>())
             .held()
             .no_auto_attack(),
         Seat::dire(HeroId::LION)

@@ -67,7 +67,7 @@ fn casting_mana_gates_learning_points_and_raze_shared_leveling() {
     }
     s.hero(sf)
         .try_order(Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         })
         .expect_rejected(RejectReason::CannotLearn);
 

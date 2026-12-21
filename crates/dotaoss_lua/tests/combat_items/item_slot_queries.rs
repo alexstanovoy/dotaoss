@@ -17,7 +17,7 @@ fn team(side: Team, slot: SlotId, source: &[u8]) -> LuaTeam {
 fn step(local: &mut LocalMatch, sessions: &mut [BotSession], index: usize, orders: &[Order]) {
     let outgoing: Vec<_> = orders
         .iter()
-        .map(|order| crate::support::issue(&mut sessions[index], IssuedOrder::hero(order.clone())))
+        .map(|order| crate::support::issue(&mut sessions[index], IssuedOrder::hero(*order)))
         .collect();
     let mut commands = [Vec::new(), Vec::new()];
     commands[index] = outgoing;
@@ -40,8 +40,8 @@ fn assert_slot_marker(turn: &dotaoss_lua::TeamTurn, slot: i32) {
     assert_eq!(
         turn.bots[0].orders,
         vec![IssuedOrder::hero(Order::Swap {
-            from: ItemSlot(slot as u8),
-            to: ItemSlot(slot as u8)
+            from: ItemSlot::new(slot as u8).expect("slot"),
+            to: ItemSlot::new(slot as u8).expect("slot")
         })]
     );
 }
@@ -50,7 +50,7 @@ fn assert_slot_marker(turn: &dotaoss_lua::TeamTurn, slot: i32) {
 fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
     let scroll = dotaoss_core::item_by_key("item_tpscroll").expect("scroll");
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let (mut local, mut sessions) =
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         support::apply_cheats(
@@ -96,12 +96,12 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
             index,
             &[
                 Order::Swap {
-                    from: ItemSlot(0),
-                    to: ItemSlot(6),
+                    from: ItemSlot::of::<0>(),
+                    to: ItemSlot::of::<6>(),
                 },
                 Order::Swap {
-                    from: ItemSlot(1),
-                    to: ItemSlot(9),
+                    from: ItemSlot::of::<1>(),
+                    to: ItemSlot::of::<9>(),
                 },
             ],
         );
@@ -110,7 +110,9 @@ fn named_item_slots_follow_real_swaps_sales_and_the_owned_dead_kit() {
             &mut local,
             &mut sessions,
             index,
-            &[Order::Sell { slot: ItemSlot(6) }],
+            &[Order::Sell {
+                slot: ItemSlot::of::<6>(),
+            }],
         );
         assert_slot_marker(&lua.think(&sessions[index]).expect("sold view"), 9);
         let mut view = sessions[index].current().expect("view").clone();
@@ -169,7 +171,7 @@ fn item_slot_queries_do_not_discover_a_hidden_enemy_purchase_or_use_an_expired_t
         .find(|unit| unit.hero.is_some() && unit.team == Team::Dire)
         .expect("enemy")
         .id;
-    let mut lua=team(Team::Radiant,SlotId(0),br#"
+    let mut lua=team(Team::Radiant,SlotId::of::<0>(),br#"
         local phase,enemy=0,nil
         function Think()
             phase=phase+1
@@ -188,7 +190,7 @@ fn item_slot_queries_do_not_discover_a_hidden_enemy_purchase_or_use_an_expired_t
     assert_slot_marker(&lua.think(&sessions[0]).expect("seen"), 1);
     let fog_off = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: false })),
+        IssuedOrder::cheat(Cheat::AllVision { on: false }),
     );
     let gloves = dotaoss_core::item_by_key("item_gloves").expect("gloves");
     let buy = crate::support::issue(
@@ -217,7 +219,7 @@ fn item_slot_queries_do_not_discover_a_hidden_enemy_purchase_or_use_an_expired_t
 fn equipped_neutral_is_found_in_slot_sixteen() {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let session = &mut sessions[0];
-    let slot = SlotId(0);
+    let slot = SlotId::of::<0>();
     let artifact = dotaoss_core::item_by_key("item_kobold_cup").unwrap();
     let enchantment = dotaoss_core::item_by_key("item_enhancement_quickened").unwrap();
     let mut view = session.current().unwrap().clone();
@@ -234,7 +236,7 @@ fn equipped_neutral_is_found_in_slot_sixteen() {
             level: 1,
         }),
         cooldown_left: dotaoss_proto::Ticks::ZERO,
-        mana_cost: (slot != SlotId(2)).then_some(0),
+        mana_cost: (slot != SlotId::of::<2>()).then_some(0),
         active: false,
     });
     support::ingest_tick(session, view, Vec::new());
@@ -265,11 +267,11 @@ fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item()
         &[Cheat::AllVision { on: true }],
     );
     let session = &mut sessions[0];
-    let ally = SlotId(1);
-    let enemy = SlotId(2);
+    let ally = SlotId::of::<1>();
+    let enemy = SlotId::of::<2>();
     let mut lua = team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         br#"
         local phase = 0
         function Think()
@@ -303,7 +305,7 @@ fn neutral_slot_exposes_received_allied_equipment_and_withholds_the_enemy_item()
                 level: 1,
             }),
             cooldown_left: dotaoss_proto::Ticks::ZERO,
-            mana_cost: (slot != SlotId(2)).then_some(0),
+            mana_cost: (slot != SlotId::of::<2>()).then_some(0),
             active: false,
         });
         support::ingest_tick(session, view, Vec::new());

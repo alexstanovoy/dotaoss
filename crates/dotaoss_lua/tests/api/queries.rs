@@ -1,20 +1,20 @@
 use crate::support;
 
 use dotaoss_lua::{Limits, LuaTeam, ScriptKind};
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, SlotId, Team, Vec2};
 
 #[test]
 fn creep_aoe_search_excludes_allied_buildings_during_a_solo_mid_tick_loop() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "creep_area",
         br#"
@@ -46,7 +46,7 @@ fn a_session_with_a_visible_moving_opponent() -> dotaoss_bot_sdk::BotSession {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for _ in 0..2000 {
         let order = dotaoss_client::IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(9216, 9216)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9216, 9216)),
         });
         let radiant = crate::support::issue(&mut sessions[0], order.clone());
         let dire = crate::support::issue(&mut sessions[1], order);
@@ -97,13 +97,13 @@ fn aoe_future_delay_projects_only_the_observed_enemy_motion() {
     );
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "future_area",
         source.as_bytes(),
@@ -124,13 +124,13 @@ fn think_with_a_moving_enemy_in_sight(body: &str) {
     );
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "far_prediction",
         source.as_bytes(),
@@ -197,12 +197,12 @@ fn nearby_enemy_hero_queries_ignore_the_allied_mode_filter() {
     let session = a_session_with_a_visible_moving_opponent();
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "enemy_modes", b"function Think() local b=GetBot() assert(#b:GetNearbyHeroes(1600,true,99)==1,'enemy mode is not known or filtered') end").expect("script");
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "enemy_modes", b"function Think() local b=GetBot() assert(#b:GetNearbyHeroes(1600,true,99)==1,'enemy mode is not known or filtered') end").expect("script");
     let turn = lua.think(&session).expect("think");
     support::assert_ran_clean(&turn);
 }
@@ -244,12 +244,12 @@ fn creep_crowd_session(count: usize) -> dotaoss_bot_sdk::BotSession {
 fn crowd_query(limits: Limits) -> LuaTeam {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         limits,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "crowd_area", br#"
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "crowd_area", br#"
         function Think()
             local bot=GetBot()
             bot:ActionImmediate_SwapItems(0,0)
@@ -300,8 +300,8 @@ fn an_aoe_query_exhausts_a_small_budget_after_preserving_the_accepted_prefix() {
     assert_eq!(
         turn.bots[0].orders,
         vec![dotaoss_client::IssuedOrder::hero(Order::Swap {
-            from: dotaoss_proto::ItemSlot(0),
-            to: dotaoss_proto::ItemSlot(0)
+            from: dotaoss_proto::ItemSlot::of::<0>(),
+            to: dotaoss_proto::ItemSlot::of::<0>()
         })],
         "fuel exhaustion aborts pcall and later statements while retaining the earlier accepted order"
     );

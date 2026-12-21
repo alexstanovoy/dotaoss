@@ -4,7 +4,7 @@ use crate::{
     Keys, Limits,
     state::{HANDLE_FUEL, Snapshot},
 };
-use dotaoss_proto::{EffectId, EffectView, HeroId, Order, SlotId};
+use dotaoss_proto::{EffectId, EffectView, HeroId, SlotId};
 
 use crate::test_support as support;
 
@@ -26,7 +26,7 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
     let state = Shared::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
     ));
@@ -398,7 +398,7 @@ fn environment_queries_pay_exact_native_and_host_prices() {
         let state = Shared::new(State::new(
             Team::Radiant,
             &[crate::BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
         ));
@@ -513,14 +513,14 @@ fn environment_queries_pay_exact_native_and_host_prices() {
 #[test]
 fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
     use dotaoss_client::IssuedOrder;
-    use dotaoss_proto::{Cheat, Fixed, Order};
+    use dotaoss_proto::{Cheat, Fixed};
     fn fixture() -> Snapshot {
         let (mut local, mut sessions) =
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         let tree = sessions[0].statics().trees()[0];
         let command = crate::test_support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: tree })),
+            IssuedOrder::cheat(Cheat::Teleport { at: tree }),
         );
         for (session, stream) in sessions
             .iter_mut()
@@ -566,7 +566,7 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
         let state = Shared::new(State::new(
             Team::Radiant,
             &[crate::BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
         ));
@@ -643,7 +643,7 @@ fn forgotten_tree_receivers_raise_the_unknown_unit_error() {
     let state = Shared::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
     ));
@@ -684,10 +684,10 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
     let position = sessions[0].own_hero().unwrap().pos;
     let command = crate::test_support::issue(
         &mut sessions[0],
-        dotaoss_client::IssuedOrder::hero(Order::cheat(dotaoss_proto::Cheat::CreateCreeps {
+        dotaoss_client::IssuedOrder::cheat(dotaoss_proto::Cheat::CreateCreeps {
             enemy: false,
             at: position,
-        })),
+        }),
     );
     for (session, stream) in sessions
         .iter_mut()
@@ -705,7 +705,7 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
         let state = Shared::new(State::new(
             Team::Radiant,
             &[crate::BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
         ));
@@ -738,7 +738,7 @@ fn game_state_reports_init_selection_strategy_and_abort_from_host_facts() {
     let state = Shared::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
     ));
@@ -797,7 +797,7 @@ fn missing_lookup_fixture(
     let state = Shared::new(State::new(
         Team::Radiant,
         &[crate::BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
     ));

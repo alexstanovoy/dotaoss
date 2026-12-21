@@ -22,7 +22,7 @@ fn s13_33_lua_has_invisibility_respects_check_cooldown_argument() {
         .iter()
         .position(|ab| ab.id == AbilityId::MOONLIGHT_SHADOW)
         .expect("setup: Moonlight Shadow slot");
-    let ult_slot = AbilitySlot(u8::try_from(ult_slot).expect("ability slot"));
+    let ult_slot = AbilitySlot::new(u8::try_from(ult_slot).expect("ability slot")).expect("slot");
     support::step_issued(
         &mut local,
         &mut sessions,
@@ -30,7 +30,7 @@ fn s13_33_lua_has_invisibility_respects_check_cooldown_argument() {
         &[IssuedOrder::hero(Order::Learn { slot: ult_slot })],
     );
 
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::MIRANA);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::MIRANA);
     let mut bank = ModuleBank::new(Limits::DEFAULT);
     bank.prepare_workshop();
     lua.set_modules(bank).expect("setup: Workshop bindings");
@@ -50,7 +50,7 @@ fn s13_33_lua_has_invisibility_respects_check_cooldown_argument() {
         end
     "#;
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "has_invis_cd",
         source.as_bytes(),
@@ -72,8 +72,8 @@ fn s13_33_lua_has_invisibility_respects_check_cooldown_argument() {
         })],
     );
     support::advance_sessions(&mut local, &mut sessions, 25);
-    let ult_cd =
-        sessions[0].own_hero().expect("Mirana").abilities[usize::from(ult_slot.0)].cooldown_left;
+    let ult_cd = sessions[0].own_hero().expect("Mirana").abilities[usize::from(ult_slot.index())]
+        .cooldown_left;
     assert!(
         !ult_cd.is_zero(),
         "setup: Moonlight Shadow must be on cooldown after casting (got cooldown_left={ult_cd:?})"
@@ -103,7 +103,7 @@ fn s13_34_lua_team_think_does_not_bind_seat_zero_as_get_bot() {
         end
     "#;
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::TeamDesires,
         "team_think_no_bot",
         source.as_bytes(),
@@ -136,7 +136,7 @@ fn s13_35_lua_mode_on_start_observes_entering_active_mode() {
         function Think() end
     "#;
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Mode(1), // BOT_MODE_LANING = 1
         "mode_on_start_active",
         source.as_bytes(),

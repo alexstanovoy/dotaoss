@@ -65,7 +65,7 @@ fn wave_of_terror_ranks_1_to_4_l15r_width_dispel_and_bkb() {
 
     // L15R (-3 armor -> -9 total: 5.43 - 9 = -3.57).
     s.hero(vs)
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true)
         .cast_on(Ab::WAVE_OF_TERROR, arena_east(450))
         .until_effect(foe, Ef::WAVE_OF_TERROR);
@@ -186,8 +186,8 @@ fn wave_of_terror_l20r_steal_grants_enemy_armor_and_damage() {
         Seat::rad(HeroId::VENGEFUL_SPIRIT)
             .level(20)
             .learn(Ab::WAVE_OF_TERROR, 4)
-            .talent(TalentSlot(3)) // L15R: -3 armor (-9 total)
-            .talent(TalentSlot(5)) // L20R: 25% steal
+            .talent(TalentSlot::of::<3>()) // L15R: -3 armor (-9 total)
+            .talent(TalentSlot::of::<5>()) // L20R: 25% steal
             .passive(),
         Seat::dire(HeroId::PUDGE)
             .east(450)

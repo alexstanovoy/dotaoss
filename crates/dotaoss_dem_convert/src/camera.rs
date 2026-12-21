@@ -22,7 +22,7 @@ pub(crate) fn samples(
         else {
             continue;
         };
-        if let Some(camera) = samples.get_mut(usize::from(slot.0)) {
+        if let Some(camera) = samples.get_mut(usize::from(slot.index())) {
             camera.get_or_insert(view);
         }
     }

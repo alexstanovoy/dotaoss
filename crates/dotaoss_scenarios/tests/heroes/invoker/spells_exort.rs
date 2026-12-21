@@ -158,12 +158,12 @@ fn invoker_chaos_meteor_kaya_amps_burn_dot_and_bkb_takes_reduced_magic_damage() 
 
 #[test]
 fn invoker_chaos_meteor_l25l_extra_meteors_geometry() {
-    // L25L (`TalentSlot(6)`): +2 Chaos Meteors hit both center target and flanking target at offset(450, -350).
+    // L25L (`TalentSlot::of::<6>()`): +2 Chaos Meteors hit both center target and flanking target at offset(450, -350).
     let (mut s, [inv, foe_center, foe_side]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)
             .level(25)
             .skills(&[(Q, 8), (W, 8), (E, 8)])
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<6>()),
         Seat::dire(HeroId::SVEN)
             .level(1)
             .east(450)
@@ -455,7 +455,7 @@ fn invoker_forged_spirit_melting_strike_scaling_dispel_bkb_and_neutral() {
 #[test]
 #[ignore = "pv3 RED: Melting Strike L20L armor_tenths truncates -2.25 to -2.2 per stack"]
 fn invoker_forged_spirit_l20l_melting_strike_exact_quarter_armor_per_stack() {
-    // Live Dota 7029 PASS: L20L (`TalentSlot(4)` +50% Forged Spirit armor reduction) at E8 (1.5 base)
+    // Live Dota 7029 PASS: L20L (`TalentSlot::of::<4>()` +50% Forged Spirit armor reduction) at E8 (1.5 base)
     // removes -2.25 armor per hit -> 2 hits = -4.5 armor (Sven 3.0 -> -1.5).
     // dotaoss FAIL: `invoker/stats.rs:100` computes `armor_tenths: -each / 100`, truncating -2250
     // to -22 (-2.2/hit), leaving Sven at -1.4 armor after 2 hits (-4.4 instead of -4.5).
@@ -488,7 +488,7 @@ fn invoker_forged_spirit_l20l_melting_strike_exact_quarter_armor_per_stack() {
     s.observe(foe_ctrl).armor.assert_eq(fx(0));
 
     s.hero(inv)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true)
         .cast(Ab::FORGE_SPIRIT)
         .until_cast();
@@ -509,7 +509,7 @@ fn invoker_forged_spirit_l20l_melting_strike_exact_quarter_armor_per_stack() {
 fn invoker_ice_wall_scaling_l10r_slow_and_linger_duration() {
     // Ice Wall (QQE): 125 mana, 23s CD, 0.5s tick interval, placed 200u ahead, 2.0s slow linger.
     // Q1/E1: 3.0s dur, -30% slow (325 -> 227.5), 30 DPS (15 * 0.73 = 10.95/tick -> 2 ticks = 21..=24).
-    // Q8/E8 + L10R (`TalentSlot(1)` +40 DPS = 112 DPS): 56 * 0.73 = 40.88/tick -> 3 ticks = 121..=126, 100 MS floor.
+    // Q8/E8 + L10R (`TalentSlot::of::<1>()` +40 DPS = 112 DPS): 56 * 0.73 = 40.88/tick -> 3 ticks = 121..=126, 100 MS floor.
     let (mut s, [inv, foe]) = invoker_passive_vs(HeroId::SVEN, 200, 25, &[(Q, 1), (W, 1), (E, 1)]);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
     invoke_orbs(&mut s, inv, [Q, Q, E]);
@@ -545,11 +545,11 @@ fn invoker_ice_wall_scaling_l10r_slow_and_linger_duration() {
     s.advance(700.ms());
     s.observe(foe).has_effect(Ef::ICE_WALL_SLOW).assert_false();
 
-    // Q8/E8 + L10R (`TalentSlot(1)` +40 DPS -> 112 DPS = 56/0.5s = 40.88/tick), -135% slow -> 100 MS floor.
+    // Q8/E8 + L10R (`TalentSlot::of::<1>()` +40 DPS -> 112 DPS = 56/0.5s = 40.88/tick), -135% slow -> 100 MS floor.
     s.advance(1.5.s());
     s.hero(inv)
         .skills(&[(Q, 7), (E, 7)])
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .refresh_hero(true, true)
         .face_toward(arena_east(200));
     s.hero(foe).at(arena_east(200)).hold();
@@ -682,7 +682,7 @@ fn invoker_deafening_blast_scaling_disarm_dispel_bkb_and_l25r_radial() {
     // Deafening Blast (QWE): 250 mana, 36s CD, 1000 travel distance (+60 Gleipnir).
     // Q1/W1/E1: 70 * 0.73 = 51.1 (51..=52), 1.1s knockback, 1.5s disarm (starts on hit, Basic dispellable).
     // Q8/W8/E8: 350 * 0.73 = 255.5 (255..=256 on Sven; 254..=255 on Axe; 102..=103 vs BKB without KB/disarm).
-    // L25R (`TalentSlot(7)`): 12 radial waves hit enemy behind Invoker and hit front enemy only once.
+    // L25R (`TalentSlot::of::<7>()`): 12 radial waves hit enemy behind Invoker and hit front enemy only once.
     let (mut s, [inv, foe_front, foe_behind]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)
             .level(25)
@@ -744,7 +744,7 @@ fn invoker_deafening_blast_scaling_disarm_dispel_bkb_and_l25r_radial() {
         .assert_false();
     s.observe(foe_front).disarmed.assert_false();
 
-    // Q8/W8/E8 + L25R (`TalentSlot(7)`): hits foe_front (with BKB -> 102..=103, no KB, no disarm)
+    // Q8/W8/E8 + L25R (`TalentSlot::of::<7>()`): hits foe_front (with BKB -> 102..=103, no KB, no disarm)
     // AND foe_behind (254..=255, disarmed for 5.0s from hit -> present at +2.3s, gone by +5.8s)!
     s.hero(foe_front)
         .at(arena_east(250))
@@ -753,7 +753,7 @@ fn invoker_deafening_blast_scaling_disarm_dispel_bkb_and_l25r_radial() {
         .until_cast();
     s.hero(inv)
         .skills(&[(Q, 7), (W, 7), (E, 7)])
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     let m8 = s.checkpoint();
     s.hero(inv)

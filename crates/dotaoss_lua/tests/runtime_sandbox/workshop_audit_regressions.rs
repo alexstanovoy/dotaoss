@@ -1,6 +1,6 @@
 use crate::support;
 use dotaoss_lua::{BotSeat, Keys, Limits, LuaTeam, ModuleBank, ScriptKind};
-use dotaoss_proto::{HeroId, MapId, Order, RulePreset, SlotId, Target, Team, UnitKind};
+use dotaoss_proto::{HeroId, MapId, Order, RulePreset, SlotId, Team, UnitKind};
 
 const KEYS: Keys = support::DEFAULT_KEYS;
 
@@ -8,7 +8,7 @@ const KEYS: Keys = support::DEFAULT_KEYS;
 fn get_location_along_lane_matches_team_orientation_and_round_trips_for_both_sides() {
     let (_, sessions) = support::local_on_map(&[Team::Radiant, Team::Dire], MapId(0));
     for (slot, session) in sessions.iter().enumerate() {
-        let slot = SlotId(slot as u8);
+        let slot = SlotId::new(slot as u8).expect("slot");
         let mut lua = support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         lua.add_script(
             slot,
@@ -58,7 +58,7 @@ fn failing_bot_generic_initializer_does_not_paralyze_mode_scripts() {
             "#,
         )
         .expect("mode_laning_generic");
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
     let turn = lua.think(&sessions[0]).expect("turn");
@@ -70,7 +70,7 @@ fn failing_bot_generic_initializer_does_not_paralyze_mode_scripts() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|order| matches!(order.order, Order::Move { .. })),
+            .any(|order| matches!(order.unit_order().cloned(), Some(Order::Move { .. }))),
         "mode_laning_generic must still execute when minion-only bot_generic fails to initialize"
     );
 }
@@ -99,7 +99,7 @@ fn update_farm_lane_desires_updates_get_farm_lane_desire() {
             "#,
         )
         .expect("script");
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
     let turn = lua.think(&sessions[0]).expect("turn");
@@ -115,7 +115,7 @@ fn checking_all_six_rune_spots_uses_precomputed_sight_without_exhausting_call_fu
     let mut lua = LuaTeam::new_with_initialization_fuel(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         limits,
@@ -125,7 +125,7 @@ fn checking_all_six_rune_spots_uses_precomputed_sight_without_exhausting_call_fu
     )
     .expect("team");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "check_runes",
         br#"
@@ -158,7 +158,7 @@ fn full_map_workshop_defaults_retreat_at_low_hp_and_attack_enemy_structures_when
             b"function UpdatePushLaneDesires() return { 0.0, 0.85, 0.0 } end",
         )
         .expect("team_desires");
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
 
@@ -212,10 +212,13 @@ fn full_map_workshop_defaults_retreat_at_low_hp_and_attack_enemy_structures_when
     let push_turn = lua.think(&sessions[0]).expect("push turn");
     support::assert_ran_clean(&push_turn);
     assert!(
-        push_turn.bots[0].orders.iter().any(|order| order.order
-            == Order::Attack {
-                target: Target::Unit(dire_t1.id),
-            }),
+        push_turn.bots[0]
+            .orders
+            .iter()
+            .any(|order| order.unit_order()
+                == Some(&Order::Attack {
+                    target: dotaoss_proto::AttackTarget::Unit(dire_t1.id),
+                })),
         "native 5v5 workshop push mode must attack enemy structures when creeps tank: {:?}",
         push_turn.bots[0].orders
     );
@@ -237,7 +240,7 @@ fn full_map_workshop_defaults_retreat_at_low_hp_and_attack_enemy_structures_when
         retreat_turn.bots[0]
             .orders
             .iter()
-            .any(|order| matches!(order.order, Order::Move { .. })),
+            .any(|order| matches!(order.unit_order().cloned(), Some(Order::Move { .. }))),
         "native 5v5 workshop retreat mode must move home at low HP: {:?}",
         retreat_turn.bots[0].orders
     );
@@ -252,7 +255,7 @@ fn visibility_bitgrid_makes_location_and_radius_visibility_o1_within_tight_call_
     let mut lua = LuaTeam::new_with_initialization_fuel(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         limits,
@@ -262,7 +265,7 @@ fn visibility_bitgrid_makes_location_and_radius_visibility_o1_within_tight_call_
     )
     .expect("team");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "visibility_o1",
         br#"
@@ -312,7 +315,7 @@ fn per_seat_fuel_fairness_prevents_runaway_seat_zero_from_starving_teammates() {
         .enumerate()
         .filter(|(_, (team, _))| *team == Team::Radiant)
         .map(|(slot, &(_, hero))| BotSeat {
-            slot: SlotId(slot as u8),
+            slot: SlotId::new(slot as u8).expect("slot"),
             hero,
         })
         .collect();
@@ -362,7 +365,7 @@ fn per_seat_fuel_fairness_prevents_runaway_seat_zero_from_starving_teammates() {
         assert!(
             bot.orders
                 .iter()
-                .any(|order| matches!(order.order, Order::Move { .. })),
+                .any(|order| matches!(order.unit_order().cloned(), Some(Order::Move { .. }))),
             "teammate seat {index} must still run and issue orders despite runaway seat 0: {:?}",
             turn.failures
         );
@@ -391,7 +394,7 @@ fn workshop_courier_supports_dire_player_ids_legacy_zero_and_stable_dead_slots()
         .enumerate()
         .filter(|(_, (team, _))| *team == Team::Dire)
         .map(|(slot, &(_, hero))| BotSeat {
-            slot: SlotId(slot as u8),
+            slot: SlotId::new(slot as u8).expect("slot"),
             hero,
         })
         .collect();
@@ -428,7 +431,7 @@ fn workshop_courier_supports_dire_player_ids_legacy_zero_and_stable_dead_slots()
     let mut lua = LuaTeam::new(Team::Dire, &dire_seats, Limits::DEFAULT, KEYS).expect("team");
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
-    // Session index 1 is a Dire client session (SlotId(1)).
+    // Session index 1 is a Dire client session (SlotId::of::<1>()).
     let turn = lua.think(&sessions[1]).expect("turn");
     support::assert_ran_clean(&turn);
     let view = sessions[1].current().expect("view");
@@ -453,7 +456,7 @@ fn workshop_courier_supports_dire_player_ids_legacy_zero_and_stable_dead_slots()
             "Dire seat {index} must emit exactly one courier order"
         );
         assert_eq!(
-            bot.orders[0].unit,
+            bot.orders[0].unit_selector(),
             Some(expected_couriers[index]),
             "legacy GetCourier(0) must drive seat {index}'s own courier, never seat 0's courier"
         );
@@ -519,7 +522,7 @@ fn workshop_constants_expose_missing_dota2_and_legacy_modes() {
     let mut lua = LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
@@ -632,7 +635,7 @@ fn workshop_stale_item_handles_fall_back_safely_stale_unit_handles_raise_and_for
     let mut lua = LuaTeam::new(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
@@ -650,8 +653,8 @@ fn workshop_stale_item_handles_fall_back_safely_stale_unit_handles_raise_and_for
     let swap = crate::support::issue(
         &mut sessions[0],
         dotaoss_client::IssuedOrder::hero(Order::Swap {
-            from: dotaoss_proto::ItemSlot(0),
-            to: dotaoss_proto::ItemSlot(1),
+            from: dotaoss_proto::ItemSlot::of::<0>(),
+            to: dotaoss_proto::ItemSlot::of::<1>(),
         }),
     );
     for (session, stream) in sessions
@@ -714,7 +717,7 @@ fn workshop_native_baseline_lane_desires_activate_without_team_desires_and_yield
     let mut lua = LuaTeam::new(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
@@ -764,7 +767,7 @@ fn workshop_native_baseline_lane_desires_activate_without_team_desires_and_yield
     let mut lua_explicit = LuaTeam::new(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,
@@ -781,13 +784,13 @@ fn workshop_native_baseline_lane_desires_activate_without_team_desires_and_yield
 fn slow_workshop_draft_completes_picks_at_65_seconds_within_75_second_window() {
     let seats: Vec<_> = (0..5)
         .map(|slot| BotSeat {
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();
     let lobby_slots = (0..10u8)
         .map(|slot| dotaoss_proto::LobbySlot {
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("slot"),
             team: if slot < 5 { Team::Radiant } else { Team::Dire },
             name: format!("bot-{slot}"),
             role: Some(dotaoss_proto::Role::Bot),

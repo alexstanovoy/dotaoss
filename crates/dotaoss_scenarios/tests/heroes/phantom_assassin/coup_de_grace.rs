@@ -17,7 +17,7 @@ fn phantom_assassin_coup_de_grace_mark_of_death_crit_break_dispel_dagger_and_aeg
             .level(25)
             .learn(Ab::STIFLING_DAGGER, 4)
             .learn(Ab::COUP_DE_GRACE, 3)
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .item("item_hyperstone")
             .held()
             .no_auto_attack(),
@@ -102,7 +102,7 @@ fn phantom_assassin_coup_de_grace_r1_6s_mark_duration_timeline() {
         Seat::rad(HeroId::PHANTOM_ASSASSIN)
             .level(25)
             .learn(Ab::COUP_DE_GRACE, 1)
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .item("item_hyperstone")
             .held()
             .no_auto_attack(),

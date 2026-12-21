@@ -10,7 +10,7 @@ use super::{fx, sk_passive_vs_pudge};
 #[test]
 fn burrowstrike_rank_sweep_mana_cd_range_knockup_damage_stun_l20r_scepter_linkens_and_bkb() {
     // Ranks 1..4 (Dota 7.42a build 7029):
-    // Mana = 100 / 110 / 120 / 130, CD = 14 / 13 / 12 / 11s (-3s L20R TalentSlot(5) -> 8s),
+    // Mana = 100 / 110 / 120 / 130, CD = 14 / 13 / 12 / 11s (-3s L20R TalentSlot::of::<5>() -> 8s),
     // range = 550 / 625 / 700 / 775 (+425 Scepter -> 1200), width = 150,
     // stun = 1.2 / 1.4 / 1.6 / 1.8s (immediate on hit), Magical dmg = 80 / 150 / 220 / 290
     // AFTER 0.52s knock-up, point-cast bypasses Linken's, applies Caustic to heroes (NOT creeps)!
@@ -78,7 +78,7 @@ fn burrowstrike_rank_sweep_mana_cd_range_knockup_damage_stun_l20r_scepter_linken
         Seat::rad(HeroId::SAND_KING)
             .level(20)
             .skills(&[(Ab::BURROWSTRIKE, 4), (Ab::SCORPION_STRIKE, 4)])
-            .talent(TalentSlot(5)) // L20R -3s CD -> 8s
+            .talent(TalentSlot::of::<5>()) // L20R -3s CD -> 8s
             .scepter(),
         Seat::dire(HeroId::PUDGE)
             .at(offset(ARENA_WEST, 400, 130)) // inside Scepter 175u spine trail!

@@ -665,7 +665,8 @@ impl ScenarioBuilder {
             .iter()
             .enumerate()
             .map(|(slot, spec)| Pick {
-                slot: SlotId(u8::try_from(slot).expect("seat slot fits u8")),
+                slot: SlotId::new(u8::try_from(slot).expect("seat slot fits u8"))
+                    .expect("seat slot within bounds"),
                 team: spec.team,
                 hero: spec.hero,
             })

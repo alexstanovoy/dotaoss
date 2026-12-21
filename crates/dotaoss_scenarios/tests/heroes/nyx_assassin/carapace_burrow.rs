@@ -59,7 +59,7 @@ fn spiked_carapace_rank_sweep_mana_cd_stun_reflect_keeps_vendetta_second_hit_and
         s.observe(bane).stunned.assert_false();
     }
 
-    // L10R TalentSlot(1) (+25% reflect -> 165% = 495 Pure) + L20R TalentSlot(5) (+0.6s stun -> 2.2s)
+    // L10R TalentSlot::of::<1>() (+25% reflect -> 165% = 495 Pure) + L20R TalentSlot::of::<5>() (+0.6s stun -> 2.2s)
     // + keeps Vendetta invisibility + 2nd hit from SAME hero is NOT negated + enemy lane creep ignored!
     let (mut s2, [nyx2, bane2]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)
@@ -76,7 +76,9 @@ fn spiked_carapace_rank_sweep_mana_cd_stun_reflect_keeps_vendetta_second_hit_and
     ])
     .passive()
     .build();
-    s2.hero(nyx2).talent(TalentSlot(1)).talent(TalentSlot(5));
+    s2.hero(nyx2)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<5>());
     s2.hero(bane2)
         .use_item_on("item_ward_sentry", ARENA_WEST)
         .until_cast();

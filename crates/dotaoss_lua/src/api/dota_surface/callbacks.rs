@@ -246,12 +246,16 @@ fn cast_ability(
         }
         Inflictor::Item(id) => {
             let slot = (0..dotaoss_core::rules::INVENTORY_SLOTS as u8)
-                .map(ItemSlot)
+                .filter_map(ItemSlot::new)
                 .chain([ItemSlot::TOWN_PORTAL, ItemSlot::NEUTRAL])
-                .find(|&slot| state.item(caster, slot).is_some_and(|item| item.id == id));
+                .find(|&slot| {
+                    state
+                        .item(caster, slot.index())
+                        .is_some_and(|item| item.id == id)
+                });
             let identity = slot.map(|slot| abilities::Identity::Item {
                 unit: caster,
-                slot,
+                slot: slot.index(),
                 id,
             });
             let channel_start = slot.is_some()

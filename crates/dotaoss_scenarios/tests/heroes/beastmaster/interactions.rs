@@ -147,7 +147,7 @@ fn thunderhide_survives_backpacking_scepter() {
     s.advance(100.ms());
 
     s.hero(bm)
-        .move_item_to("item_ultimate_scepter", ItemSlot(6));
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(300.ms());
     s.observe(bm).max_mana.assert_eq(471);
     s.observe_unit(boar).alive.assert_true();

@@ -10,9 +10,9 @@ use super::{fx, od_passive_vs_axe, od_vs_axe, use_bkb};
 #[test]
 fn od_astral_imprisonment_all_ranks_status_ms100_mana_steal_and_talents() {
     // Astral Imprisonment R1..R4:
-    // mana: 150, cd: 18/16/14/12, cast_range: 650 (+100 L10R TalentSlot(1) -> 750),
+    // mana: 150, cd: 18/16/14/12, cast_range: 650 (+100 L10R TalentSlot::of::<1>() -> 750),
     // prison_duration: 1.75/2.5/3.25/4.0s, damage: 90/180/270/360 Magical on expiry,
-    // mana_capacity_steal: 16/19/22/25% (+12% L20L TalentSlot(4) -> 37%), duration: 30/40/50/60s,
+    // mana_capacity_steal: 16/19/22/25% (+12% L20L TalentSlot::of::<4>() -> 37%), duration: 30/40/50/60s,
     // target statuses: invulnerable=true, invisible=false, move_speed=100, undispellable, preserves victim cur mana!
     // L20 OD INT = 109 -> max_mana = 1383.
     // L1 Lion (19 INT -> max_mana 303, MR 27.375% -> 0.72625):
@@ -89,8 +89,8 @@ fn od_astral_imprisonment_all_ranks_status_ms100_mana_steal_and_talents() {
 
     // L10R (+100 cast range: 650 -> 750) casts at 710u without walking, AND L20L (+12% -> 37% mana steal)!
     s.hero(od)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(foe).at(arena_east(710)).hold().set_pools(100, 100);
     s.advance(100.ms());
@@ -166,7 +166,7 @@ fn od_astral_imprisonment_linkens_lotus_and_kaya_drop_dynamic() {
     // 2. Lotus Orb reflects Astral Imprisonment even past reflector's base cast range (OD L10R 720u)!
     // 3. Kaya dropped mid-4.0s banishment: expiry damage evaluates Kaya dynamically (~262 bare vs ~278 Kaya)!
     let (mut s, [od, foe]) = od_vs_axe(10, &[(Ab::ASTRAL_IMPRISONMENT, 4)], 720);
-    s.hero(od).talent(TalentSlot(1)).item(ItemId::KAYA);
+    s.hero(od).talent(TalentSlot::of::<1>()).item(ItemId::KAYA);
     s.hero(foe)
         .item(ItemId::LINKENS_SPHERE)
         .item(ItemId::LOTUS_ORB)

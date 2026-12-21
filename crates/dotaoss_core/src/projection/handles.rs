@@ -112,7 +112,8 @@ impl ProjectionKey {
             ^ u64::from(info.map.0)
             ^ (u64::from(info.rules.pregame_ticks.count()) << 16);
         for pick in &info.picks {
-            mix = mix.rotate_left(7) ^ (u64::from(pick.slot.0) << 16) ^ u64::from(pick.hero.0);
+            mix =
+                mix.rotate_left(7) ^ (u64::from(pick.slot.index()) << 16) ^ u64::from(pick.hero.0);
         }
         Self::from_seed(mix)
     }
@@ -368,6 +369,18 @@ impl SideHandles {
         unit.iter_mut().for_each(&mut behind);
         order.visit_ids(&mut behind);
         (unit, order)
+    }
+
+    /// Translate an incoming `(unit, cheat)` from this side's handles into authoritative handles.
+    pub fn translate_incoming_cheat(
+        &self,
+        mut unit: Option<EntityId>,
+        mut cheat: dotaoss_proto::Cheat,
+    ) -> (Option<EntityId>, dotaoss_proto::Cheat) {
+        let mut behind = |id: &mut EntityId| *id = self.resolve(*id);
+        unit.iter_mut().for_each(&mut behind);
+        cheat.visit_ids(&mut behind);
+        (unit, cheat)
     }
 
     /// Translate an incoming chat line from this side's handles into authoritative handles.

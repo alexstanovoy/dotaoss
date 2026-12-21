@@ -197,9 +197,9 @@ fn torrent_applies_dormant_slow_debuff_during_bkb() {
 
 #[test]
 fn torrent_talents_l15_dmg_stun_l20_cd_l25_aoe_and_gleipnir() {
-    // L15R (TalentSlot(3)): +25% Torrent dmg & stun (320 -> 400, 1.4 -> 1.75s).
-    // L20R (TalentSlot(5)): -4s Torrent CD (10 -> 6s).
-    // L25R (TalentSlot(7)): +75 Spell AoE (radius 250 -> 325); + Gleipnir (+75 -> 400).
+    // L15R (TalentSlot::of::<3>()): +25% Torrent dmg & stun (320 -> 400, 1.4 -> 1.75s).
+    // L20R (TalentSlot::of::<5>()): -4s Torrent CD (10 -> 6s).
+    // L25R (TalentSlot::of::<7>()): +75 Spell AoE (radius 250 -> 325); + Gleipnir (+75 -> 400).
     let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 370, 25, &[(Ab::TORRENT, 4)]);
     s.hero(foe).item(ItemId::HEART);
 
@@ -214,10 +214,10 @@ fn torrent_talents_l15_dmg_stun_l20_cd_l25_aoe_and_gleipnir() {
 
     s.hero(kunkka)
         .item("item_gungir")
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<7>())
         .refresh();
     let m1 = s.checkpoint();
     s.hero(kunkka)
@@ -383,9 +383,9 @@ fn tidebringer_manual_ranks_cleave_l10_slow_l15_dmg_l20_cleave_and_break() {
     s.advance(1.2.s());
     s.hero(kunkka)
         .learn(Ab::TIDEBRINGER, 3)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
         .refresh();
     let m4 = s.checkpoint();
     s.hero(kunkka).cast_on(Ab::TIDEBRINGER, lion);
@@ -466,7 +466,7 @@ fn tidebringer_evasion_does_not_spend_cd_or_cleave() {
 #[test]
 fn tidebringer_l25_armor_pierce_increases_primary_damage_against_high_armor() {
     // Use manual cast_on(TIDEBRINGER, tank) so both engines fire Tidebringer identically!
-    // L25L (TalentSlot(6)): +25% Tidebringer armor pierce on primary target!
+    // L25L (TalentSlot::of::<6>()): +25% Tidebringer armor pierce on primary target!
     // Tank Lion armor = 3 + 15 (Assault) + 10 (Platemail) = 28 -> phys mult 0.3731 -> 104..=107 bare;
     // with L25L +25% pierce -> effective armor 21 -> mult 0.4425 -> ~125!
     let (mut s, [kunkka, tank]) = kk_vs(HeroId::LION, 120, 25, &[(Ab::TIDEBRINGER, 4)]);
@@ -489,10 +489,10 @@ fn tidebringer_l25_armor_pierce_increases_primary_damage_against_high_armor() {
         ));
 
     s.hero(kunkka)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh();
     let m1 = s.checkpoint();
     s.hero(kunkka).cast_on(Ab::TIDEBRINGER, tank);

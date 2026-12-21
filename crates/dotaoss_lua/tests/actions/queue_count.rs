@@ -1,11 +1,11 @@
 use crate::support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Keys, Limits, LuaTeam, ScriptKind};
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, SlotId, Team, Vec2};
 fn reader(expected: usize) -> LuaTeam {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         Keys {
@@ -13,7 +13,7 @@ fn reader(expected: usize) -> LuaTeam {
             random: 3,
         },
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"queue_count",format!("function Think() assert(GetBot():NumQueuedActions()=={expected}); assert(not pcall(GetBot().NumQueuedActions,{{}})); end").as_bytes()).unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"queue_count",format!("function Think() assert(GetBot():NumQueuedActions()=={expected}); assert(not pcall(GetBot().NumQueuedActions,{{}})); end").as_bytes()).unwrap();
     lua
 }
 #[test]
@@ -24,13 +24,13 @@ fn a_fresh_script_controller_does_not_adopt_an_external_server_shift_queue() {
     let first = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Move {
-            target: Target::Pos(position + Vec2::from_ints(1000, 0)),
+            target: dotaoss_proto::NavTarget::Pos(position + Vec2::from_ints(1000, 0)),
         }),
     );
-    let mut intent = IssuedOrder::hero(Order::Move {
-        target: Target::Pos(position + Vec2::from_ints(0, 1000)),
-    });
-    intent.queue = dotaoss_proto::QueueMode::Append;
+    let intent = IssuedOrder::hero(Order::Move {
+        target: dotaoss_proto::NavTarget::Pos(position + Vec2::from_ints(0, 1000)),
+    })
+    .queued();
     let second = crate::support::issue(&mut sessions[0], intent);
     for (session, stream) in sessions
         .iter_mut()
@@ -44,7 +44,7 @@ fn a_fresh_script_controller_does_not_adopt_an_external_server_shift_queue() {
     let stop = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         }),
     );
     for (session, stream) in sessions

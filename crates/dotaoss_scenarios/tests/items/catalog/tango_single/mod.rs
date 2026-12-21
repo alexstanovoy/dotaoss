@@ -48,7 +48,8 @@ fn tango_single_is_fully_shareable_backpackable_and_droppable() {
     .build();
 
     // Can move to backpack and transfer to another ally.
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(100.ms());
     s.observe(lina).item("item_tango_single").has.assert_true();
 

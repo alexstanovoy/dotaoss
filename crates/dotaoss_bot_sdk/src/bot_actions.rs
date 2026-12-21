@@ -69,7 +69,7 @@ fn unit_item_in_slot(unit: &UnitView, slot: dotaoss_proto::ItemSlot) -> Option<(
             .map(|item| (item.id, item.mute_left.count()))
     } else {
         unit.items
-            .get(usize::from(slot.0))
+            .get(usize::from(slot.index()))
             .and_then(Option::as_ref)
             .map(|item| (item.id, item.mute_left.count()))
     }
@@ -258,7 +258,7 @@ impl BotActions {
         self.current = None;
         self.held = None;
         stop.then_some(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         })
     }
     /// Start the waiting head once; the caller transmits the returned ordinary order.
@@ -273,7 +273,7 @@ impl BotActions {
         }
         self.len -= 1;
         self.waiting[self.len] = None;
-        let emit = (action.kind != BotActionType::Delay).then(|| action.order.clone());
+        let emit = (action.kind != BotActionType::Delay).then_some(action.order);
         self.current = Some(RunningBotAction {
             action,
             started_at: tick,
@@ -461,7 +461,7 @@ impl BotActions {
         }
         self.start_ready(view).or_else(|| {
             stop.then_some(Order::Move {
-                target: Target::None,
+                target: dotaoss_proto::NavTarget::None,
             })
         })
     }
@@ -514,7 +514,7 @@ impl BotActions {
     }
     /// The order held behind an item channel, once the unit no longer stands in one.
     fn release_held(&mut self, view: &impl BotActionView) -> Option<Order> {
-        let held = self.held.clone()?;
+        let held = self.held?;
         let unit = view.visible_unit(self.owner?)?;
         if unit.hp <= 0 || reads_item_channel(unit) {
             return None;
@@ -534,7 +534,7 @@ impl BotActions {
     fn invalid_target(&self, view: &impl BotActionView, action: &BotAction) -> bool {
         match action.order {
             Order::Attack {
-                target: Target::Unit(target),
+                target: dotaoss_proto::AttackTarget::Unit(target),
             }
             | Order::Cast {
                 target: Target::Unit(target) | Target::VectorUnit { unit: target, .. },
@@ -545,7 +545,7 @@ impl BotActions {
                 ..
             } => view.visible_unit(target).is_none_or(|unit| unit.hp <= 0),
             Order::Take {
-                target: Target::Unit(target),
+                target: dotaoss_proto::TakeTarget(target),
             } => {
                 if action.kind == BotActionType::PickUpRune {
                     !view.visible_rune(target)
@@ -625,10 +625,10 @@ impl BotActions {
             | BotActionType::MoveDirectly
             | BotActionType::AttackMove => {
                 let (Order::Move {
-                    target: Target::Pos(point),
+                    target: dotaoss_proto::NavTarget::Pos(point),
                 }
                 | Order::Attack {
-                    target: Target::Pos(point),
+                    target: dotaoss_proto::AttackTarget::Pos(point),
                 }) = current.action.order
                 else {
                     return false;
@@ -674,7 +674,7 @@ impl BotActions {
             }
             BotActionType::PickUpRune => {
                 let Order::Take {
-                    target: Target::Unit(rune),
+                    target: dotaoss_proto::TakeTarget(rune),
                 } = current.action.order
                 else {
                     return true;
@@ -683,7 +683,7 @@ impl BotActions {
             }
             BotActionType::PickUpItem => {
                 let Order::Take {
-                    target: Target::Unit(loot),
+                    target: dotaoss_proto::TakeTarget(loot),
                 } = current.action.order
                 else {
                     return true;
@@ -719,7 +719,7 @@ impl BotAction {
         Self {
             kind: BotActionType::Delay,
             order: Order::Move {
-                target: Target::None,
+                target: dotaoss_proto::NavTarget::None,
             },
             once: false,
             effect: Some(BotActionEffect::DelayTicks(ticks)),
@@ -730,17 +730,15 @@ impl BotAction {
     pub fn ordinary(order: Order, unit: &UnitView) -> Option<Self> {
         let (kind, effect) = match order {
             Order::Move {
-                target: Target::Pos(_),
+                target: dotaoss_proto::NavTarget::Pos(_),
             } => (BotActionType::MoveTo, None),
             Order::Attack {
-                target: Target::Unit(_),
+                target: dotaoss_proto::AttackTarget::Unit(_),
             } => (BotActionType::Attack, None),
             Order::Attack {
-                target: Target::Pos(_),
+                target: dotaoss_proto::AttackTarget::Pos(_),
             } => (BotActionType::AttackMove, None),
-            Order::Take {
-                target: Target::Unit(_),
-            } => (BotActionType::PickUpItem, None),
+            Order::Take { .. } => (BotActionType::PickUpItem, None),
             Order::Put { slot, .. } => (
                 BotActionType::DropItem,
                 unit_item_in_slot(unit, slot).map(|(id, _)| BotActionEffect::Item(id)),
@@ -748,7 +746,7 @@ impl BotAction {
             Order::Cast { slot, .. } => (
                 BotActionType::UseAbility,
                 unit.abilities
-                    .get(usize::from(slot.0))
+                    .get(usize::from(slot.index()))
                     .map(|ability| BotActionEffect::Ability(ability.id)),
             ),
             Order::Use { slot, .. } => (
@@ -788,7 +786,7 @@ mod tests {
         BotAction {
             kind: BotActionType::Attack,
             order: Order::Attack {
-                target: Target::Unit(EntityId::new(7, 1)),
+                target: dotaoss_proto::AttackTarget::Unit(EntityId::new(7, 1)),
             },
             once,
             effect: None,
@@ -890,7 +888,7 @@ mod r7_action_tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            owner: SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: Some(false),
             dispenser: None,
             locked: Some(false),
@@ -908,7 +906,7 @@ mod r7_action_tests {
         let unit = unit_with_item(None);
         let hero = unit.id;
         let move_order = Order::Move {
-            target: Target::Pos(Vec2::from_ints(1000, 1000)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(1000, 1000)),
         };
         let mut state = BotActions::default();
         state.bind(Some(hero));
@@ -917,7 +915,7 @@ mod r7_action_tests {
             .unwrap();
         state
             .request(
-                BotAction::ordinary(move_order.clone(), &unit).unwrap(),
+                BotAction::ordinary(move_order, &unit).unwrap(),
                 BotActionMode::Queue,
             )
             .unwrap();
@@ -943,17 +941,17 @@ mod r7_action_tests {
         let hero = carrying.id;
         let loot = EntityId::new(42, 1);
         let drop_order = Order::Put {
-            slot: ItemSlot(0),
-            target: Target::Pos(Vec2::from_ints(500, 500)),
+            slot: ItemSlot::of::<0>(),
+            target: dotaoss_proto::PutTarget::Pos(Vec2::from_ints(500, 500)),
         };
         let pickup_order = Order::Take {
-            target: Target::Unit(loot),
+            target: dotaoss_proto::TakeTarget(loot),
         };
         let mut state = BotActions::default();
         state.bind(Some(hero));
         state
             .request(
-                BotAction::ordinary(drop_order.clone(), &carrying).unwrap(),
+                BotAction::ordinary(drop_order, &carrying).unwrap(),
                 BotActionMode::Replace,
             )
             .unwrap();
@@ -975,7 +973,7 @@ mod r7_action_tests {
 
         state
             .request(
-                BotAction::ordinary(pickup_order.clone(), &view.unit).unwrap(),
+                BotAction::ordinary(pickup_order, &view.unit).unwrap(),
                 BotActionMode::Replace,
             )
             .unwrap();

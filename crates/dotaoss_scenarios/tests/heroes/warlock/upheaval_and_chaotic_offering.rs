@@ -10,7 +10,7 @@ fn warlock_upheaval_rank_sweep_ramping_slow_linger_l20l_gleipnir_bkb_and_dispel(
     // Upheaval (E): mana 100, CD 45/40/35/30s, cast point 0.4s, channel 10/12/14/16s,
     // aoe 575/600/625/650 (+60 Gleipnir = 710), slow_per_second 11/14/17/20%, max_slow 55/70/85/100%,
     // linger duration 1.0s, Basic-dispellable (Lotus), BKB immune to slow but takes reduced Magical DoT!
-    // Damage: 10/s ramping (max 35/60/85/110); L20L `TalentSlot(4)` sets base_damage = 50, max_damage +50 (160)!
+    // Damage: 10/s ramping (max 35/60/85/110); L20L `TalentSlot::of::<4>()` sets base_damage = 50, max_damage +50 (160)!
     // (Shard Minor Imp spawning & L15R ally AS are also covered in `legacy_non_vscript.rs`.)
     let (mut s, [warlock, foe, edge_foe]) = TestServer::arena([
         Seat::rad(HeroId::WARLOCK)
@@ -62,11 +62,11 @@ fn warlock_upheaval_rank_sweep_ramping_slow_linger_l20l_gleipnir_bkb_and_dispel(
     s.advance(900.ms());
     s.observe(foe).move_speed.assert_eq(fx(325));
 
-    // 2. R4 (CD 30s, aoe 650 -> misses edge_foe at 1030 = 680u from center 350) + L20L (`TalentSlot(4)` +50 base/max dmg)
+    // 2. R4 (CD 30s, aoe 650 -> misses edge_foe at 1030 = 680u from center 350) + L20L (`TalentSlot::of::<4>()` +50 base/max dmg)
     //    + Gleipnir (+60 -> 710u hits edge_foe at 680u!)!
     s.hero(warlock)
         .learn(Ab::UPHEAVAL, 3)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .item("item_gungir")
         .refresh_hero(true, true);
     let m4 = s.checkpoint();
@@ -117,7 +117,7 @@ fn warlock_chaotic_offering_rank_sweep_delay_bkb_stun_gleipnir_golem_immolation_
     // stun_duration 0.8s (pierces BKB!), aoe 600 (+60 Gleipnir = 660).
     // Golem: HP 1500/2250/3000, dmg 100/150/200 (Scepter 2 golems, dmg 80/120/160), armor 8/12/14, MS 320/340/360,
     // Permanent Immolation 30/45/60 Magical DPS in 300u (hits BKB reduced).
-    // L20R (`TalentSlot(5)`): +25% Golem damage resistance. L25R (`TalentSlot(7)`): Golem on death!
+    // L20R (`TalentSlot::of::<5>()`): +25% Golem damage resistance. L25R (`TalentSlot::of::<7>()`): Golem on death!
     let (mut s, [warlock, foe, edge_foe]) = TestServer::arena([
         Seat::rad(HeroId::WARLOCK)
             .level(25)
@@ -186,13 +186,13 @@ fn warlock_chaotic_offering_rank_sweep_delay_bkb_stun_gleipnir_golem_immolation_
     s.advance(2.2.s());
     s.observe_damage_since(m_imm, foe).assert_gt(120);
 
-    // 3. L25R (`TalentSlot(7)` Golem on death): move foe to ARENA_WEST+200, kill Warlock -> spawns Golem at ARENA_WEST
+    // 3. L25R (`TalentSlot::of::<7>()` Golem on death): move foe to ARENA_WEST+200, kill Warlock -> spawns Golem at ARENA_WEST
     //    whose Permanent Immolation immediately damages foe!
     s.hero(warlock)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(7))
-        .talent(TalentSlot(5));
+        .talent(TalentSlot::of::<7>())
+        .talent(TalentSlot::of::<5>());
     s.hero(foe).at(arena_east(120)).hold();
     s.advance(100.ms());
     let m_death = s.checkpoint();
@@ -211,7 +211,7 @@ fn warlock_l25r_golem_on_death_stuns_nearby_enemies_probe() {
         Seat::rad(HeroId::WARLOCK)
             .level(25)
             .skills(&[(Ab::CHAOTIC_OFFERING, 3)])
-            .talent(TalentSlot(7)),
+            .talent(TalentSlot::of::<7>()),
         Seat::dire(HeroId::SVEN)
             .level(1)
             .east(200)

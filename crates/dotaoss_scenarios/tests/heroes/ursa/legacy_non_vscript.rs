@@ -67,12 +67,12 @@ fn ursa_legacy_ability_draft_determinism_building_charge_midhop_stun_and_non_cri
                 .facing_each_other()
                 .ability_draft(vec![
                     DraftedKit::from_picks(
-                        SlotId(0),
+                        SlotId::of::<0>(),
                         [Ab::MAUL, Ab::OVERPOWER, Ab::FURY_SWIPES],
                         Ab::URSA_ENRAGE,
                     ),
                     DraftedKit::from_picks(
-                        SlotId(1),
+                        SlotId::of::<1>(),
                         [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
                         Ab::DISMEMBER,
                     ),

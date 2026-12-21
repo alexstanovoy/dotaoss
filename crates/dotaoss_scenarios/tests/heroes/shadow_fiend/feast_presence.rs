@@ -53,8 +53,8 @@ fn feast_of_souls_ranks_1_to_4_ms_collection_l10l_l15l_heal_dispel_and_instant_c
     // L25 SF + Dagon 5 (+10 AGI): AGI = 111+10 = 121 -> base avg dmg = 19 + 121 = 140!
     // L10L (+2/hero -> 5 souls at 4.2/soul = +21 dmg -> 161!) + L15L (+25 HP heal/soul -> +125 HP!).
     s.hero(sf)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true)
         .set_vitals(Some(1000), None);
     s.observe(sf).attack_damage.assert_eq(140);
@@ -184,7 +184,9 @@ fn presence_ranks_1_to_4_armor_mr_l15r_break_gleipnir_and_creep() {
         ));
 
     // L15R (-1 armor -> -8.0 -> -2.57, -2% MR -> -12% -> Dagon 5 ~635).
-    s.hero(sf).talent(TalentSlot(3)).refresh_hero(true, true);
+    s.hero(sf)
+        .talent(TalentSlot::of::<3>())
+        .refresh_hero(true, true);
     s.advance(600.ms());
     let l15r_raw = (((5.43333_f64 - 8.0) * 65536.0).round()) as i32;
     s.observe(foe).armor.assert_in(Interval::data(

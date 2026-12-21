@@ -12,7 +12,7 @@ fn sand_storm_rank_sweep_mana_cd_dps_timeline_invis_fade_burrowstrike_leave_l15r
 {
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 85, CD = 40 / 34 / 28 / 22s, duration = 16 / 20 / 24 / 28s,
-    // radius = 475 / 550 / 625 / 700 (+60 Gleipnir), DPS = 30 / 50 / 70 / 90 (+25 L15R TalentSlot(3))
+    // radius = 475 / 550 / 625 / 700 (+60 Gleipnir), DPS = 30 / 50 / 70 / 90 (+25 L15R TalentSlot::of::<3>())
     // ticking every 0.2s -> 6 / 10 / 14 / 18 raw per tick!
     // Conceals immediately on cast; Phase Boots breaks invis and re-fades in 0.7s.
     for (rank, cd_s, dps) in [(1u8, 40u64, 30), (2, 34, 50), (3, 28, 70), (4, 22, 90)] {
@@ -56,8 +56,8 @@ fn sand_storm_rank_sweep_mana_cd_dps_timeline_invis_fade_burrowstrike_leave_l15r
         Seat::rad(HeroId::SAND_KING)
             .level(25)
             .skills(&[(Ab::BURROWSTRIKE, 4), (Ab::SAND_STORM, 4)])
-            .talent(TalentSlot(3)) // L15R +25 Sand Storm DPS -> 115
-            .talent(TalentSlot(6)) // L25L 35% slow & blind
+            .talent(TalentSlot::of::<3>()) // L15R +25 Sand Storm DPS -> 115
+            .talent(TalentSlot::of::<6>()) // L25L 35% slow & blind
             .item(ItemId::PHASE_BOOTS)
             .item("item_gungir"), // Gleipnir +60 AoE -> 760u
         Seat::dire(HeroId::PUDGE).east(250).item(ItemId::HEART),

@@ -99,7 +99,8 @@ fn gauntlets_stacking_backpack_drop_mute_break_and_manta_illusion() {
     s.observe(es).max_hp.assert_eq(900);
     s.observe(es).attack_damage.assert_eq(69);
     s.advance(5500.ms());
-    s.hero(es).move_item(ItemSlot(6), ItemSlot(1));
+    s.hero(es)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<1>());
     s.advance(3.s());
     s.observe(es).max_hp.assert_eq(900);
     s.advance(3.5.s());
@@ -141,7 +142,8 @@ fn gauntlets_active_to_backpack_first_visit_still_incurs_six_second_mute() {
     s.hero(ctrl).backpack("item_gauntlets", 0);
     s.observe(ctrl).max_hp.assert_eq(640);
     s.advance(5500.ms());
-    s.hero(ctrl).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(ctrl)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(ctrl).max_hp.assert_eq(640);
     s.advance(3.5.s());
@@ -151,7 +153,8 @@ fn gauntlets_active_to_backpack_first_visit_still_incurs_six_second_mute() {
     // Live Dota 7029: 6s mute applies (640 at +3.0s, 700 at +6.5s). dotaoss: 0s mute (700 immediately).
     s.hero(es).backpack("item_gauntlets", 0);
     s.observe(es).max_hp.assert_eq(640);
-    s.hero(es).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(es)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(es).max_hp.assert_eq(640);
     s.advance(3.5.s());

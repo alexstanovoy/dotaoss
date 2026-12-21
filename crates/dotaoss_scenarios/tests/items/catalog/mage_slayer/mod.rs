@@ -301,7 +301,8 @@ fn mage_slayer_dispel_bkb_miss_stacking_mute_break_backpack_and_manta_mr() {
         ));
     s.observe(es).attack_damage.assert_eq(118);
     s.advance(5500.ms());
-    s.hero(es).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(es)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.5.s());
     s.hero(es).refresh_hero(false, true);
     let m_unbp = s.checkpoint();

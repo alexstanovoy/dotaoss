@@ -40,7 +40,7 @@ pub fn run<B: Budget>(meter: &mut B, state: &mut Seat<'_>) -> Result<(), B::Erro
     if state
         .orders
         .iter()
-        .any(|order| order.unit == Some(courier.id))
+        .any(|order| order.unit_selector() == Some(courier.id))
     {
         return Ok(());
     }
@@ -102,9 +102,9 @@ pub fn run<B: Budget>(meter: &mut B, state: &mut Seat<'_>) -> Result<(), B::Erro
                     && ability.cooldown_left.is_zero()
                     && ability.mana_cost.unwrap_or(i32::MAX).max(0) <= courier.mana
             })
-            .and_then(|(slot, _)| u8::try_from(slot).ok())
+            .and_then(|(slot, _)| u8::try_from(slot).ok().and_then(AbilitySlot::new))
             .map(|slot| Order::Cast {
-                slot: AbilitySlot(slot),
+                slot,
                 target: Target::None,
             })
     };

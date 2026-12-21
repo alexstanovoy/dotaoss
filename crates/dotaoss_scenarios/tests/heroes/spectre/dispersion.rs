@@ -16,7 +16,7 @@ fn spectre_dispersion_reduction_aoe_falloff_shard_l25l_bkb_and_break() {
         Seat::rad(HeroId::SPECTRE)
             .level(25)
             .learn(Ab::DISPERSION, 4)
-            .talent(TalentSlot(6)) // L25L +4% Dispersion -> 22%
+            .talent(TalentSlot::of::<6>()) // L25L +4% Dispersion -> 22%
             .shard()
             .items([ItemId::HEART, ItemId::HEART])
             .held()

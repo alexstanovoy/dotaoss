@@ -130,12 +130,12 @@ fn rupture_scepter_charges_hp_pct_cd_and_l20r_cast_range() {
         .pos
         .assert_outside(ARENA_WEST, dotaoss_proto::Fixed::from_int(200));
 
-    // 2. With L20R TalentSlot(5) (+400 cast range -> 1200) + Aghanim's Scepter
+    // 2. With L20R TalentSlot::of::<5>() (+400 cast range -> 1200) + Aghanim's Scepter
     //    (2 charges, -10s CD -> 55s at R3, +5% initial HP% -> 15%):
     //    casts from ARENA_WEST onto east(1100) without moving, deals 15% of 1520 = 228 Pure,
     //    drops to 1 charge, and can cast 2nd charge after 0.25s interval (then 0 charges, ~55s restore)!
     let (mut s2, [bs2, axe2]) = bs_passive_vs_axe(20, &[(Ab::RUPTURE, 3)], 1100);
-    s2.hero(bs2).talent(TalentSlot(5)).scepter();
+    s2.hero(bs2).talent(TalentSlot::of::<5>()).scepter();
     s2.hero(axe2).item(ItemId::HEART);
     s2.advance(100.ms());
 

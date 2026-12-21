@@ -15,14 +15,14 @@ use dotaoss_core::{DOTA_ID, map_of, rules_for};
 use dotaoss_gym::{
     Episode, EpisodeConfig, GameId, MAX_SEATS, MatchSpec, Privileged, SeatEpisode, SeatOrders,
 };
-use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Team, Vec2};
 
 fn main() {
     let config = EpisodeConfig {
         decision_ticks: 3,
         spec: Box::new(|game: GameId, _: &()| {
             let pick = |slot, team, hero| Pick {
-                slot: SlotId(slot),
+                slot: SlotId::new(slot).expect("slot"),
                 team,
                 hero,
             };
@@ -51,7 +51,7 @@ fn main() {
         // The training signal: seat 0's view of the enemy hero's health, from the truth.
         let truth = env.truth().full_view();
         let enemy_health = truth
-            .player(SlotId(1))
+            .player(SlotId::of::<1>())
             .and_then(|player| player.unit)
             .and_then(|unit| truth.unit(unit))
             .map_or(0, |hero| hero.hp);
@@ -84,14 +84,14 @@ fn policy(session: &ClientSession) -> Option<IssuedOrder> {
         (radiant.y.to_int() + dire.y.to_int()) / 2,
     );
     (tick % 300 < 3).then_some(IssuedOrder::hero(Order::Attack {
-        target: Target::Pos(middle),
+        target: dotaoss_proto::AttackTarget::Pos(middle),
     }))
 }
 
 /// Whether seat 0's client sees the enemy hero now.
 fn enemy_seen(session: &ClientSession) -> bool {
     session.current().is_some_and(|view| {
-        view.player(SlotId(1))
+        view.player(SlotId::of::<1>())
             .and_then(|player| player.unit)
             .and_then(|unit| view.unit(unit))
             .is_some()

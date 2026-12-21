@@ -98,7 +98,7 @@ fn shredder_base_stats_every_level_1_to_30_attack_range_and_l10l_mana_regen() {
         180..=192,
     ));
 
-    s.hero(ts).talent(TalentSlot(0)).set_pools(100, 10);
+    s.hero(ts).talent(TalentSlot::of::<0>()).set_pools(100, 10);
     s.advance(10.s());
     s.observe(ts).mana.assert_in(Interval::data(
         "L30 mana after 10s with L10L +1.5 mp/s (~201)",
@@ -219,7 +219,9 @@ fn shredder_whirling_death_ranks_trees_l25r_dispel_and_guards() {
     s.observe(str_foe).max_hp.assert_eq(2840);
 
     // L25R (+65 tree dmg -> 240 + 2*93 = 426 Pure!).
-    s.hero(ts).talent(TalentSlot(7)).refresh_hero(true, true);
+    s.hero(ts)
+        .talent(TalentSlot::of::<7>())
+        .refresh_hero(true, true);
     s.dispel(univ_foe, false, false);
     s.plant_tree(ts, arena_east(100));
     s.plant_tree(ts, arena_east(-100));
@@ -277,7 +279,9 @@ fn shredder_whirling_death_fractional_stat_loss_rounding_and_l15r() {
 
     // L15R (-15% STR): 132 - 19.8 = 112.2 -> 112 STR -> 2440 max_hp (dotaoss = 2460).
     s.dispel(str_foe, false, false);
-    s.hero(ts).talent(TalentSlot(3)).refresh_hero(true, true);
+    s.hero(ts)
+        .talent(TalentSlot::of::<3>())
+        .refresh_hero(true, true);
     s.hero(ts).cast(Ab::WHIRLING_DEATH).until_cast();
     s.advance(0.1.s());
     s.observe(str_foe).max_hp.assert_eq(2440);
@@ -372,7 +376,7 @@ fn shredder_timber_chain_ranks_l25l_root_and_stun_interrupt() {
     s.hero(ts)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     let far_tree = arena_east(1600);
     s.plant_tree(ts, far_tree);
@@ -544,7 +548,9 @@ fn shredder_reactive_armor_stacks_creeps_dispel_l15l_and_break() {
     s.observe(ts)
         .has_effect(Ef::REACTIVE_ARMOR_STACK)
         .assert_false();
-    s.hero(ts).talent(TalentSlot(1)).talent(TalentSlot(2));
+    s.hero(ts)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>());
     land_one_attack(&mut s, axe, ts);
     let after_l15l = base_armor + Fixed::from_ratio(35, 10);
     s.observe(ts).armor.assert_in(Interval::data(
@@ -1050,7 +1056,9 @@ fn shredder_chakram_missing_hp_slow_includes_base_step_and_l20l() {
 
     s.hero(ts).cast(Ab::RETURN_CHAKRAM);
     s.wait_for_effect_end(ts, Ef::CHAKRAM_DISARM, 1.5.s());
-    s.hero(ts).talent(TalentSlot(4)).refresh_hero(true, true);
+    s.hero(ts)
+        .talent(TalentSlot::of::<4>())
+        .refresh_hero(true, true);
     s.hero(ts)
         .cast_on(Ab::CHAKRAM, arena_east(350))
         .until_cast();

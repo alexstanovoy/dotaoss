@@ -100,7 +100,7 @@ fn shadow_walk_ranks_fade_ms_phased_undispellable_invis_break_stun_and_bkb() {
 
 #[test]
 fn shadow_walk_l15r_damage_reduction_ignore_channel_tp_and_spell_invis_rules() {
-    // 1. L15R TalentSlot(3): 20% incoming damage reduction while Shadow Walk invisible.
+    // 1. L15R TalentSlot::of::<3>(): 20% incoming damage reduction while Shadow Walk invisible.
     //    L15 BH MR = 25% + 0.75 * (20 + 14*1.9) * 0.1% = 28.495% -> keep 0.71505.
     //    Visible Dagon R1 (400 raw): 400 * 0.71505 = 286.
     //    Invis L15R (-20%): 286 * 0.80 = 229!
@@ -119,8 +119,8 @@ fn shadow_walk_l15r_damage_reduction_ignore_channel_tp_and_spell_invis_rules() {
     .passive()
     .build();
     s.hero(bh)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true);
     s.advance(100.ms());
 
@@ -297,8 +297,8 @@ fn shadow_walk_shard_charges_and_ally_l15r_reduction_probe() {
     .passive()
     .build();
     s.hero(bh)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true);
     s.advance(100.ms());
 
@@ -348,8 +348,8 @@ fn shadow_walk_applies_ms_and_l15r_reduction_during_fade() {
     .passive()
     .build();
     s.hero(bh)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true);
     s.advance(100.ms());
 

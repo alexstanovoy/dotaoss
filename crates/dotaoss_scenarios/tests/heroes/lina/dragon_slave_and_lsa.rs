@@ -8,7 +8,7 @@ use super::{lina_passive_vs_axe, lina_vs_axe, use_bkb};
 #[test]
 fn lina_dragon_slave_all_ranks_mana_cd_damage_l10l_gleipnir_and_bkb() {
     // Dragon Slave R1..R4:
-    // mana: 90/100/110/120, cd: 11/10/9/8 (-3s L10L TalentSlot(0) -> 5s),
+    // mana: 90/100/110/120, cd: 11/10/9/8 (-3s L10L TalentSlot::of::<0>() -> 5s),
     // damage: 65/125/185/245 Magical, width: 275 -> 200 (+60 Gleipnir), distance: 1075.
     // L10 Lina INT = 28 + 9*4 = 64 -> max_mana = 75 + 64*12 = 843.
     // L1 Axe (18 INT -> 27.25% MR -> 0.7275): 47..48, 91, 135, 178..179.
@@ -53,8 +53,10 @@ fn lina_dragon_slave_all_ranks_mana_cd_damage_l10l_gleipnir_and_bkb() {
             ));
     }
 
-    // L10L TalentSlot(0): -3s CD (8s -> 5s), and BKB takes reduced Magical damage (~71..72)!
-    s.hero(lina).talent(TalentSlot(0)).refresh_hero(true, true);
+    // L10L TalentSlot::of::<0>(): -3s CD (8s -> 5s), and BKB takes reduced Magical damage (~71..72)!
+    s.hero(lina)
+        .talent(TalentSlot::of::<0>())
+        .refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.advance(100.ms());
     use_bkb(&mut s, foe);
@@ -164,9 +166,9 @@ fn lina_dragon_slave_kaya_drop_mid_flight_is_dynamic() {
 #[test]
 fn lina_light_strike_array_all_ranks_mana_cd_delay_stun_and_talents() {
     // Light Strike Array R1..R4:
-    // mana: 100/110/120/130, cd: 13/11/9/7, cast_range: 700 (+100 L10R TalentSlot(1) -> 800),
+    // mana: 100/110/120/130, cd: 13/11/9/7, cast_range: 700 (+100 L10R TalentSlot::of::<1>() -> 800),
     // aoe: 250 (+60 Gleipnir = 310), delay: 0.5s, stun: 1.2/1.6/2.0/2.4s,
-    // damage: 80/125/170/215 (+110 L15L TalentSlot(2) -> 325).
+    // damage: 80/125/170/215 (+110 L15L TalentSlot::of::<2>() -> 325).
     // L15 Lina INT = 28 + 14*4 = 84 -> max_mana = 75 + 84*12 = 1083.
     // L1 Axe (18 INT -> 27.25% MR -> 0.7275): 58..59, 91, 124, 156..157; L15L 325 -> 236..237.
     let (mut s, [lina, foe]) = lina_passive_vs_axe(15, &[], 350);
@@ -228,8 +230,8 @@ fn lina_light_strike_array_all_ranks_mana_cd_delay_stun_and_talents() {
 
     // L10R (+100 cast range: 700 -> 800) & L15L (+110 dmg: 215 -> 325 -> ~236..237):
     s.hero(lina)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     s.hero(foe).at(arena_east(760)).hold().set_pools(100, 100);
     s.advance(100.ms());

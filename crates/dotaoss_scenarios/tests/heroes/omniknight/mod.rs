@@ -84,9 +84,9 @@ fn omniknight_base_stats_level_1_to_30_growth_and_l10l_base_damage_talent() {
         }
     }
 
-    // L10L TalentSlot(0) (`special_bonus_attack_base_damage_30`): +30 white base damage!
+    // L10L TalentSlot::of::<0>() (`special_bonus_attack_base_damage_30`): +30 white base damage!
     let l30_str = (220 + 31 * 29) / 10; // 111
-    s.hero(omni).talent(TalentSlot(0));
+    s.hero(omni).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(omni).attack_damage.assert_eq(36 + l30_str + 30);
 }
@@ -102,7 +102,7 @@ fn omniknight_degen_aura_innate_level_is_1() {
 
 #[test]
 fn degen_aura_slow_level_scaling_radius_l20r_gleipnir_linger_bkb_and_break() {
-    // Degen Aura (Innate): slows enemies within 325u (+150 L20R TalentSlot(5) -> 475u,
+    // Degen Aura (Innate): slows enemies within 325u (+150 L20R TalentSlot::of::<5>() -> 475u,
     // +60 Gleipnir -> 535u) by (11 + hero_level)%, 1.0s linger, respects BKB & Break!
     // L14 -> 11 + 14 = 25% slow (L1 Pudge 280 * 0.75 = 210 MS)!
     let (mut s, [omni, pudge]) = omni_passive_vs_pudge(14, &[], 260);
@@ -125,8 +125,8 @@ fn degen_aura_slow_level_scaling_radius_l20r_gleipnir_linger_bkb_and_break() {
         .assert_false();
     s.observe(pudge).move_speed.assert_eq(fx(280));
 
-    // L20R TalentSlot(5) (+150 -> 475u): reaches 430u (L20 -> 11 + 20 = 31% slow -> 280*0.69=193.2)!
-    s.hero(omni).level(20).talent(TalentSlot(5));
+    // L20R TalentSlot::of::<5>() (+150 -> 475u): reaches 430u (L20 -> 11 + 20 = 31% slow -> 280*0.69=193.2)!
+    s.hero(omni).level(20).talent(TalentSlot::of::<5>());
     s.advance(0.3.s());
     s.observe(pudge)
         .has_effect(Ef::DEGEN_AURA_EFFECT)

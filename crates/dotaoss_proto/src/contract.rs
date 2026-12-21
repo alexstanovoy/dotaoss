@@ -336,7 +336,7 @@
 //!
 //! A spot an order names (the ground a target points at, the line of a directional move, where a
 //! cheat stands something up) is kept on the map when the order arrives: each coordinate is
-//! clamped into the map (`dotaoss_core::order_on_map`), so ground off the map is the nearest
+//! clamped into the map (`dotaoss_core::clamp_to_map`), so ground off the map is the nearest
 //! ground on it and an order is never refused for it.
 //!
 //! A seat's orders that take effect on one tick, at most
@@ -349,7 +349,7 @@
 //! learning) replaces nothing: it waits behind that order and is checked against what it
 //! leaves, so a swap, a stop and a use of the swapped item given together all take effect, in
 //! that order. The Glyph, which needs no body, is one more order of the seat, a later Glyph
-//! replacing an earlier one. A [`Buyback`](crate::Order::Buyback) needs no
+//! replacing an earlier one. A [`Buyback`](crate::SeatOrder::Buyback) needs no
 //! body either and replaces nothing: of several given for one tick the first
 //! that holds buys back, and the rest are refused as the hero stands.
 //!
@@ -508,7 +508,7 @@
 //! [`MatchAction::Pause`](crate::MatchAction::Pause) and
 //! [`MatchAction::Unpause`](crate::MatchAction::Unpause) (subject to the 3:00 early-pause ban,
 //! 5-minute per-seat cooldown, 1-second minimum hold, and 5-second/30-second enemy unpause lock);
-//! bot seats may also request a debug pause via [`Order::DebugPause`](crate::Order::DebugPause).
+//! bot seats may also request a debug pause via [`MatchAction::DebugPause`](crate::MatchAction::DebugPause).
 //! Permanent abandonment uses [`ClientMsg::Match`] with
 //! [`MatchAction::Leave`](crate::MatchAction::Leave), cancelling a match still in draft or
 //! recording a mid-match leave and checking team forfeit.

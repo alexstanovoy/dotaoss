@@ -69,8 +69,8 @@ fn enigma_base_stats_level_1_to_30_growth_and_l15r_hp_talent() {
         }
     }
 
-    // L15R TalentSlot(3) (`special_bonus_hp_250`): +250 HP (L30 STR 93 -> 2060 + 250 = 2310).
-    s.hero(enigma).talent(TalentSlot(3));
+    // L15R TalentSlot::of::<3>() (`special_bonus_hp_250`): +250 HP (L30 STR 93 -> 2060 + 250 = 2310).
+    s.hero(enigma).talent(TalentSlot::of::<3>());
     s.advance(100.ms());
     s.observe(enigma).max_hp.assert_eq(2060 + 250);
 }
@@ -90,7 +90,7 @@ fn enigma_event_horizon_innate_level_is_1() {
 
 #[test]
 fn event_horizon_facing_away_level_scaling_l15l_radius_gleipnir_and_break() {
-    // Event Horizon (Innate): slows enemies within 600u (+100 L15L TalentSlot(2) -> 700u,
+    // Event Horizon (Innate): slows enemies within 600u (+100 L15L TalentSlot::of::<2>() -> 700u,
     // +60 Gleipnir -> 760u) who face away from Enigma by (5 + hero_level)%! Respects Break!
     // 1. L1 facing directly toward Enigma: no slow (full 325 MS on Sven).
     let (mut s1, [_e1, sven1]) = TestServer::arena([
@@ -139,13 +139,13 @@ fn event_horizon_facing_away_level_scaling_l15l_radius_gleipnir_and_break() {
         .assert_true();
     s2.observe(pudge).move_speed.assert_eq(fx(224));
 
-    // L15L TalentSlot(2) (+100 radius -> 700): reaches Pudge at 660u facing away!
+    // L15L TalentSlot::of::<2>() (+100 radius -> 700): reaches Pudge at 660u facing away!
     s2.hero(pudge)
         .at(arena_east(660))
         .face_toward(arena_east(1200));
     s2.advance(1.2.s());
     s2.observe(pudge).move_speed.assert_eq(fx(280));
-    s2.hero(e2).talent(TalentSlot(2));
+    s2.hero(e2).talent(TalentSlot::of::<2>());
     s2.advance(0.3.s());
     s2.observe(pudge).move_speed.assert_eq(fx(224));
 

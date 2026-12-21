@@ -26,7 +26,7 @@ impl Rig {
         let state = Shared::new(State::new(
             Team::Radiant,
             &[BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
         ));
@@ -118,7 +118,7 @@ pub(super) fn treads_item(mode: Option<dotaoss_proto::Attribute>) -> dotaoss_pro
         mana_cost: 0,
         range: 0,
         aim: None,
-        owner: SlotId(1),
+        owner: SlotId::of::<1>(),
         selling: None,
         dispenser: None,
         locked: None,
@@ -452,7 +452,7 @@ fn power_treads_of_an_unseen_foreign_unit_are_minus_one_and_counted() {
             .iter_mut()
             .find(|known| known.unit.id.index() == 70_001)
             .unwrap();
-        hero.unit.owner = Some(SlotId(1));
+        hero.unit.owner = Some(SlotId::of::<1>());
         hero.unit.hero = Some(HeroId::SHADOW_FIEND);
         hero.unit.items = vec![Some(treads_item(Some(dotaoss_proto::Attribute::Agility)))];
     });
@@ -742,7 +742,9 @@ fn courier_commands_use_the_observed_slots_and_decline_unsupported_actions() {
     let mut rig = Rig::new(|_, _| {});
     rig.run("bot=GetBot(); courier=GetCourier(0)").unwrap();
     let movement = courier_command(&mut rig, 0).expect("return move");
-    let courier = movement.unit.expect("courier receiving the order");
+    let courier = movement
+        .unit_selector()
+        .expect("courier receiving the order");
     let state = rig.state.borrow();
     let view = state.snapshot.as_ref().unwrap();
     assert_eq!(
@@ -750,7 +752,9 @@ fn courier_commands_use_the_observed_slots_and_decline_unsupported_actions() {
         dotaoss_client::IssuedOrder::courier(
             courier,
             Order::Move {
-                target: Target::Pos(dotaoss_core::fountain_pos(view.map, state.team)),
+                target: dotaoss_proto::NavTarget::Pos(dotaoss_core::fountain_pos(
+                    view.map, state.team
+                )),
             }
         )
     );
@@ -769,7 +773,7 @@ fn courier_commands_use_the_observed_slots_and_decline_unsupported_actions() {
             Some(dotaoss_client::IssuedOrder::courier(
                 courier,
                 Order::Cast {
-                    slot: AbilitySlot(slot),
+                    slot: AbilitySlot::new(slot).expect("slot"),
                     target: Target::None
                 },
             ))
@@ -801,7 +805,7 @@ fn courier_burst_requires_a_learned_ready_ability() {
             .units
             .iter_mut()
             .find(|known| {
-                known.unit.kind == UnitKind::Courier && known.unit.owner == Some(SlotId(0))
+                known.unit.kind == UnitKind::Courier && known.unit.owner == Some(SlotId::of::<0>())
             })
             .unwrap()
             .unit;
@@ -816,7 +820,7 @@ fn courier_burst_requires_a_learned_ready_ability() {
         let order = dotaoss_client::IssuedOrder::courier(
             unit.id,
             Order::Cast {
-                slot: AbilitySlot(slot as u8),
+                slot: AbilitySlot::new(slot as u8).expect("slot"),
                 target: Target::None,
             },
         );

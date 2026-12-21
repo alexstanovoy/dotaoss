@@ -11,7 +11,7 @@ use super::{fx, tinker_passive_vs};
 #[test]
 fn march_of_the_machines_rank_sweep_mana_cd_damage_l10r_duration_and_scepter_repair_bots() {
     // Ranks 1..4 (Dota 7.42a build 7029):
-    // Mana = 100 / 120 / 140 / 160, CD = 35 / 33 / 31 / 29s, duration = 6s (+1s L10R TalentSlot(1)),
+    // Mana = 100 / 120 / 140 / 160, CD = 35 / 33 / 31 / 29s, duration = 6s (+1s L10R TalentSlot::of::<1>()),
     // damage = 13 / 22 / 31 / 40 Magical per bot, Scepter Repair Bots = 45 HP/s for 4s!
     for (rank, mana_cost, cd_s) in [(1u8, 100, 35u64), (2, 120, 33), (3, 140, 31), (4, 160, 29)] {
         let (mut s, [tinker, sven]) =
@@ -46,7 +46,7 @@ fn march_of_the_machines_rank_sweep_mana_cd_damage_l10r_duration_and_scepter_rep
         tinker_passive_vs(10, &[(Ab::MARCH_OF_THE_MACHINES, 4)], HeroId::SVEN, 400);
     s2.hero(tinker2)
         .scepter()
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .item(ItemId::HEART);
     s2.advance(100.ms());
     s2.hero(tinker2).set_vitals(Some(400), None);
@@ -68,8 +68,8 @@ fn march_of_the_machines_rank_sweep_mana_cd_damage_l10r_duration_and_scepter_rep
 fn deploy_turrets_rank_sweep_mana_cd_drop_dmg_knockback_self_push_talents_and_invis_sight() {
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 100 / 120 / 140 / 160, CD = 24 / 22 / 20 / 18s, drop_delay = 0.5s,
-    // drop_damage = 40 / 80 / 120 / 160 Magical, missile_damage = 20 / 40 / 60 / 80 Magical (+45 L20R TalentSlot(5)),
-    // self-push = 400 (+100 L15R TalentSlot(3) -> 500), enemy knockback = 100!
+    // drop_damage = 40 / 80 / 120 / 160 Magical, missile_damage = 20 / 40 / 60 / 80 Magical (+45 L20R TalentSlot::of::<5>()),
+    // self-push = 400 (+100 L15R TalentSlot::of::<3>() -> 500), enemy knockback = 100!
     for (rank, mana_cost, cd_s, drop_raw) in [
         (1u8, 100, 24u64, 40),
         (2, 120, 22, 80),
@@ -123,7 +123,7 @@ fn deploy_turrets_rank_sweep_mana_cd_drop_dmg_knockback_self_push_talents_and_in
             .assert_eq(ceil73(drop_raw) + 9 * ceil73(drop_raw / 2));
     }
 
-    // 2. L15R TalentSlot(3) (+100 self-push -> 500u) + L20R TalentSlot(5) (+45 missile dmg -> 125 raw)
+    // 2. L15R TalentSlot::of::<3>() (+100 self-push -> 500u) + L20R TalentSlot::of::<5>() (+45 missile dmg -> 125 raw)
     //    + Scepter (faster interval 1.2s + 20% longer target range)
     //    + turrets ignore invisible Nyx Vendetta until revealed with Dust!
     let (mut s2, [tinker2, nyx]) = TestServer::arena([
@@ -140,7 +140,9 @@ fn deploy_turrets_rank_sweep_mana_cd_drop_dmg_knockback_self_push_talents_and_in
     ])
     .passive()
     .build();
-    s2.hero(tinker2).talent(TalentSlot(3)).talent(TalentSlot(5));
+    s2.hero(tinker2)
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>());
     s2.hero(nyx).cast(Ab::VENDETTA).until_cast();
     s2.advance(150.ms());
 
@@ -214,7 +216,9 @@ fn deploy_turrets_first_volley_on_a_revealed_target_keeps_the_spawn_interval() {
     ])
     .passive()
     .build();
-    s.hero(tinker).talent(TalentSlot(3)).talent(TalentSlot(5));
+    s.hero(tinker)
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>());
     s.hero(nyx).cast(Ab::VENDETTA).until_cast();
     s.advance(150.ms());
     let m = s.checkpoint();

@@ -3,7 +3,7 @@
 use dotaoss_core::{CAMPS, CampDef, CampKind, NeutralKind, ROSTERS, UnitDef, rules};
 
 use crate::game::{Def, Entity, World};
-use dotaoss_proto::{Fixed, MapId, Order, Target, Team, UnitKind, Vec2};
+use dotaoss_proto::{Fixed, MapId, Order, Team, UnitKind, Vec2};
 
 use super::support::*;
 
@@ -230,7 +230,7 @@ fn waiting_by_the_camp_of(
     seat_order(
         &mut world,
         Order::Move {
-            target: Target::Pos(wait),
+            target: dotaoss_proto::NavTarget::Pos(wait),
         },
     );
     let mut paced = Paced::new(recovery);
@@ -283,7 +283,7 @@ fn pull(by: &ByTheCamp, reach: i32, strike: bool) -> Pulled {
     seat_order(
         &mut world,
         Order::Move {
-            target: Target::Pos(ahead),
+            target: dotaoss_proto::NavTarget::Pos(ahead),
         },
     );
     let mut pulled = Pulled {
@@ -469,12 +469,12 @@ fn neutral_camp_leash_window_resets_only_when_whole_camp_returns_home() {
 #[test]
 fn gold_creep_intrinsic_multiplies_its_spawned_stats_and_kill_bounties() {
     use dotaoss_core::NeutralKind;
-    use dotaoss_proto::{Cheat, HeroId, Order, Target};
+    use dotaoss_proto::{Cheat, HeroId, Target};
 
     let mut cfg = super::support::config_on(dotaoss_core::DOTA_ID);
     cfg.cheats = true;
     cfg.picks = vec![dotaoss_proto::Pick {
-        slot: dotaoss_proto::SlotId(0),
+        slot: dotaoss_proto::SlotId::of::<0>(),
         team: Team::Radiant,
         hero: HeroId::SVEN,
     }];
@@ -497,11 +497,11 @@ fn gold_creep_intrinsic_multiplies_its_spawned_stats_and_kill_bounties() {
         let view = super::support::shown(&world, Some(Team::Radiant), neutral);
         let xp_before = world.seats[0].xp;
         let gold_before = world.seats[0].gold;
-        super::support::seat_order(
+        super::support::seat_cheat(
             &mut world,
-            Order::cheat(Cheat::Destroy {
+            Cheat::Destroy {
                 target: Target::Unit(crate::game::wire_id(neutral)),
-            }),
+            },
         );
         world.step();
         assert!(!world.alive(neutral), "gold neutral died");
@@ -535,6 +535,6 @@ fn gold_creep_intrinsic_multiplies_its_spawned_stats_and_kill_bounties() {
 
 /// Seat 0 clicks attack on somebody, and the world advances one tick.
 fn attack_click(world: &mut crate::game::World, on: crate::game::Entity) {
-    let target = Target::Unit(crate::game::wire_id(on));
+    let target = dotaoss_proto::AttackTarget::Unit(crate::game::wire_id(on));
     super::support::seat_order(world, Order::Attack { target });
 }

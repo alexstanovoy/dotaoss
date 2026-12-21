@@ -7,10 +7,10 @@ use super::fx;
 
 #[test]
 fn necrophos_death_pulse_rank_sweep_heal_kaya_locket_skadi_bkb_ally_and_talents() {
-    // Death Pulse (Q): mana 115/130/145/160, CD 8/7/6/5s (-2.5s L25L `TalentSlot(6)` = 2.5s),
-    // cast point 0s, radius 500 (+50 L20R `TalentSlot(5)` = 550), speed 400,
+    // Death Pulse (Q): mana 115/130/145/160, CD 8/7/6/5s (-2.5s L25L `TalentSlot::of::<6>()` = 2.5s),
+    // cast point 0s, radius 500 (+50 L20R `TalentSlot::of::<5>()` = 550), speed 400,
     // Magical dmg 100/160/220/280 (on L1 Sven 0.73x: 73/116.8/160.6/204.4; +Kaya 0.7738x: 216.7),
-    // Heal 70/90/110/130 (+60 L15L `TalentSlot(2)` = 190; +Holy Locket 10% = 209; Skadi -50% halves heal).
+    // Heal 70/90/110/130 (+60 L15L `TalentSlot::of::<2>()` = 190; +Holy Locket 10% = 209; Skadi -50% halves heal).
     // Self heal fires on cast; ally & enemy projectiles fly at 400 u/s; heals BKB allies!
     let (mut s, [necro, ally, foe, edge_foe]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS)
@@ -84,9 +84,9 @@ fn necrophos_death_pulse_rank_sweep_heal_kaya_locket_skadi_bkb_ally_and_talents(
     // L15L (+60 heal -> 190), L20R (+50 AoE -> 550u hits edge_foe at 530u), L25L (-2.5s CD -> 2.5s),
     // Kaya (+6% amp -> 217 dmg), Holy Locket (+10% heal -> 190 * 1.1 = 209 self & BKB ally heal)!
     s.hero(necro)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .item("item_kaya")
         .item("item_holy_locket")
         .refresh_hero(true, true);

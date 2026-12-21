@@ -10,7 +10,7 @@ fn necrophos_base_stats_and_sadist_hero_kill_l10l_duration_and_break() {
     // Necrophos 7.42a (Intelligence): STR 18 (+2.3), AGI 12 (+1.3), INT 23 (+2.7), base armor 2,
     // dmg 26..30 (L1 avg 28 + 23 = 51), MS 280, range 500, base HP regen 0.25 + 1.8 = 2.05, mana regen 1.15.
     // L1: HP 200+360=560, Mana 75+276=351, Armor 2+12/6=4.0.
-    // Sadist innate (breakable): 3.3 + 0.2/lvl HP/s & MP/s per stack, 4x stacks on hero kill, 8s (+2s L10L `TalentSlot(0)` = 10s).
+    // Sadist innate (breakable): 3.3 + 0.2/lvl HP/s & MP/s per stack, 4x stacks on hero kill, 8s (+2s L10L `TalentSlot::of::<0>()` = 10s).
     let (mut s, [necro, victim, nyx]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS).level(1).at(ARENA_WEST),
         Seat::dire(HeroId::LION).level(1).east(350),
@@ -96,14 +96,14 @@ fn necrophos_base_stats_and_sadist_hero_kill_l10l_duration_and_break() {
         .has_effect(Ef::NECROPHOS_SADIST_COUNTER)
         .assert_false();
 
-    // Wait for Break to end, learn L10L (`TalentSlot(0)` +2s -> 10s Sadist duration)!
+    // Wait for Break to end, learn L10L (`TalentSlot::of::<0>()` +2s -> 10s Sadist duration)!
     s.advance(4.5.s());
     s.hero(victim).respawn();
     s.advance(100.ms());
     s.hero(victim).at(arena_east(450)).move_to(arena_east(350));
     s.advance(400.ms());
     s.hero(victim).at(arena_east(350)).hold();
-    s.hero(necro).talent(TalentSlot(0));
+    s.hero(necro).talent(TalentSlot::of::<0>());
     s.kill_credited(necro, victim);
     s.wait_death(victim);
     // Active at +9.0s (> 8s base!), expired at +10.8s!

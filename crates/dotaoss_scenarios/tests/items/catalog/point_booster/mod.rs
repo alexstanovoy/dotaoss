@@ -50,11 +50,13 @@ fn point_booster_hp_mana_stacking_backpack_drop_and_status_immunity() {
     }
 
     // Backpack slot 0 -> slot 6: immediate loss (-175/-175); wait 5.5s, return slot 6 -> slot 0: 6s mute then restored.
-    s.hero(lion).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(lion).max_hp.assert_eq(735);
     s.observe(lion).max_mana.assert_eq(478);
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(lion).max_hp.assert_eq(735);
     s.observe(lion).max_mana.assert_eq(478);

@@ -123,7 +123,7 @@ fn puck_puckish_disjoint_spell_attack_l15r_scaling_and_break() {
 
     // 2. Learn L15R (+2% -> 5% base, 15% spell -> +180 HP, +148 mana)!
     s.hero(puck)
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<3>())
         .refresh_hero(true, true)
         .set_vitals(Some(400), Some(200));
     s.hero(vs).refresh_hero(true, true);

@@ -18,8 +18,8 @@ fn void_spirit_astral_step_dash_bkb_slow_pop_dispel_l25r_crit_no_cleave_and_root
         Seat::rad(HeroId::VOID_SPIRIT)
             .level(25)
             .learn(Ab::ASTRAL_STEP, 3)
-            .talent(TalentSlot(4)) // L20L -3s Astral Step restore -> 12s
-            .talent(TalentSlot(7)) // L25R 140% Astral Step crit
+            .talent(TalentSlot::of::<4>()) // L20L -3s Astral Step restore -> 12s
+            .talent(TalentSlot::of::<7>()) // L25R 140% Astral Step crit
             .items(["item_desolator", "item_bfury", "item_refresher"])
             .held()
             .no_auto_attack(),

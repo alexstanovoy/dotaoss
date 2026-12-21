@@ -84,13 +84,13 @@ impl fmt::Display for AbilityDraftError {
                 "ability draft config seat_count {expected} does not match {got} seats"
             ),
             Self::DuplicateSeat { slot } => {
-                write!(f, "duplicate seat slot {} in ability draft", slot.0)
+                write!(f, "duplicate seat slot {} in ability draft", slot.index())
             }
             Self::InvalidTeam { slot, team } => {
                 write!(
                     f,
                     "seat {} has invalid team {team:?} for ability draft",
-                    slot.0
+                    slot.index()
                 )
             }
             Self::ZeroTimeout => f.write_str("ability draft pick_timeout_ticks must be > 0"),
@@ -143,17 +143,23 @@ impl fmt::Display for DraftError {
                 f,
                 "ability draft is incomplete ({completed_turns}/{total_turns} turns)"
             ),
-            Self::UnknownSeat { slot } => write!(f, "unknown seat slot {}", slot.0),
+            Self::UnknownSeat { slot } => write!(f, "unknown seat slot {}", slot.index()),
             Self::OutOfTurn { expected, got } => write!(
                 f,
                 "seat {} cannot pick on seat {}'s turn",
-                got.0, expected.0
+                got.index(),
+                expected.index()
             ),
             Self::HeroNotInPool { hero } => {
                 write!(f, "hero {} is not in the ability draft pool", hero.0)
             }
             Self::HeroAlreadyTaken { hero, by } => {
-                write!(f, "hero {} was already drafted by seat {}", hero.0, by.0)
+                write!(
+                    f,
+                    "hero {} was already drafted by seat {}",
+                    hero.0,
+                    by.index()
+                )
             }
             Self::AbilityNotInPool { ability } => {
                 write!(f, "ability {} is not in the ability draft pool", ability.0)
@@ -161,21 +167,26 @@ impl fmt::Display for DraftError {
             Self::AbilityAlreadyTaken { ability, by } => write!(
                 f,
                 "ability {} was already drafted by seat {}",
-                ability.0, by.0
+                ability.0,
+                by.index()
             ),
             Self::HeroQuotaFull { slot } => {
-                write!(f, "seat {} already drafted a hero body", slot.0)
+                write!(f, "seat {} already drafted a hero body", slot.index())
             }
             Self::BasicQuotaFull { slot } => {
-                write!(f, "seat {} already drafted 3 basic abilities", slot.0)
+                write!(f, "seat {} already drafted 3 basic abilities", slot.index())
             }
             Self::UltimateQuotaFull { slot } => {
-                write!(f, "seat {} already drafted an ultimate ability", slot.0)
+                write!(
+                    f,
+                    "seat {} already drafted an ultimate ability",
+                    slot.index()
+                )
             }
             Self::AbilitySlotBudget { slot } => write!(
                 f,
                 "seat {}'s pick leaves no completion within {MAX_ABILITY_SLOTS} active ability slots",
-                slot.0
+                slot.index()
             ),
         }
     }
@@ -212,33 +223,39 @@ impl fmt::Display for DraftKitError {
                 "ability draft expected {expected} drafted kits (one per pick), got {got}"
             ),
             Self::UnknownSeat { slot } => {
-                write!(f, "drafted kit references unknown seat slot {}", slot.0)
+                write!(
+                    f,
+                    "drafted kit references unknown seat slot {}",
+                    slot.index()
+                )
             }
             Self::DuplicateSeat { slot } => {
-                write!(f, "duplicate drafted kit for seat slot {}", slot.0)
+                write!(f, "duplicate drafted kit for seat slot {}", slot.index())
             }
             Self::EmptyKit { slot } => {
-                write!(f, "drafted kit for seat {} cannot be empty", slot.0)
+                write!(f, "drafted kit for seat {} cannot be empty", slot.index())
             }
             Self::TooManyAbilities { slot, count } => write!(
                 f,
                 "drafted kit for seat {} has {count} abilities (max {MAX_AD_KIT_ABILITIES})",
-                slot.0
+                slot.index()
             ),
             Self::AbilitySlotBudget { slot, count } => write!(
                 f,
                 "drafted kit for seat {} has {count} active ability slots (max {MAX_ABILITY_SLOTS})",
-                slot.0
+                slot.index()
             ),
             Self::InvalidAbility { slot, ability } => write!(
                 f,
                 "drafted kit for seat {} contains invalid ability {}",
-                slot.0, ability.0
+                slot.index(),
+                ability.0
             ),
             Self::DuplicateAbility { slot, ability } => write!(
                 f,
                 "drafted kit for seat {} contains duplicate ability {}",
-                slot.0, ability.0
+                slot.index(),
+                ability.0
             ),
         }
     }
@@ -303,7 +320,7 @@ impl AbilityDraftSession {
         let (heroes, abilities) = draft_pool(&deck, seats.len(), cfg.extra_heroes);
 
         let mut sorted_seats = seats.to_vec();
-        sorted_seats.sort_by_key(|&(slot, _)| slot.0);
+        sorted_seats.sort_by_key(|&(slot, _)| slot.index());
         let base_order = draft_turn_order(&sorted_seats, cfg.radiant_first);
 
         let seat_states: Vec<_> = sorted_seats
@@ -1016,7 +1033,7 @@ impl crate::engine::Specimen for DraftedKits {
         Self {
             enabled: true,
             kits: vec![DraftedKit {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 abilities: vec![
                     AbilityId::BERSERKERS_CALL,
                     AbilityId::BATTLE_HUNGER,
@@ -1024,7 +1041,7 @@ impl crate::engine::Specimen for DraftedKits {
                     AbilityId::CULLING_BLADE,
                 ],
             }],
-            talent_gold_paid: vec![(SlotId(0), 0b0001)],
+            talent_gold_paid: vec![(SlotId::of::<0>(), 0b0001)],
         }
     }
 }
@@ -1261,7 +1278,7 @@ impl World {
             .map_err(|error| MatchConfigError::DraftedKit { error })?;
 
         let mut sorted_kits = kits.to_vec();
-        sorted_kits.sort_by_key(|k| k.slot.0);
+        sorted_kits.sort_by_key(|k| k.slot.index());
 
         let map = map_of(cfg.map);
         let mut world = World::on_map_with_rules(map, cfg.rules);

@@ -450,7 +450,7 @@ fn divine_rapier_modes_death_drop_ownership_and_courier_reject() {
     s.unit(cour).at(ARENA_WEST);
     s.unit(cour)
         .try_order(Order::Take {
-            target: Target::Unit(loot1),
+            target: dotaoss_proto::TakeTarget(loot1),
         })
         .expect_rejected(RejectReason::WrongTargetKind);
 
@@ -469,7 +469,7 @@ fn divine_rapier_modes_death_drop_ownership_and_courier_reject() {
     s.hero(enemy)
         .try_order(Order::Put {
             slot: foe_slot,
-            target: Target::None,
+            target: dotaoss_proto::PutTarget::None,
         })
         .expect_rejected(RejectReason::ItemRestricted);
 }

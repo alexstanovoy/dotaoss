@@ -72,7 +72,7 @@ fn corrosive_skin_passive_mr_retaliation_range_blade_mail_break_l10l_and_scepter
     // 3. L10L (+15 DPS -> 40 DPS) + Blade Mail non-loop: Sven pops Blade Mail + casts R1 Storm Bolt,
     //    takes Corrosive Skin damage over 2s without reflecting Corrosive Skin back onto Viper!
     s.advance(4.5.s());
-    s.hero(viper).talent(TalentSlot(0)).refresh();
+    s.hero(viper).talent(TalentSlot::of::<0>()).refresh();
     s.hero(sven).refresh();
     s.advance(100.ms());
     s.hero(sven).use_item("item_blade_mail").until_cast();
@@ -314,10 +314,10 @@ fn viper_strike_ranks_ticks_decaying_slow_bkb_break_undispellable_talents_linken
     s.hero(viper)
         .level(25)
         .learn(Ab::VIPER_STRIKE, 2)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh();
     s.hero(foe).refresh();
     s.advance(100.ms());

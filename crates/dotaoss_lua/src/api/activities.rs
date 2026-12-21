@@ -54,7 +54,7 @@ fn read(context: &ApiContext, vm: &mut Vm, args: Args, cycle: bool) -> Result<us
 
 fn reference_id(vm: &mut Vm, activity: Activity, workshop: bool) -> Result<i32, LuaError> {
     let mut slot = |slot: Option<dotaoss_proto::AbilitySlot>, base: i32| {
-        let slot = slot.map_or(0, |slot| slot.0);
+        let slot = slot.map_or(0, |slot| slot.index());
         if slot >= 6 {
             Err(vm.error("activity ability slot has no reference mapping"))
         } else {

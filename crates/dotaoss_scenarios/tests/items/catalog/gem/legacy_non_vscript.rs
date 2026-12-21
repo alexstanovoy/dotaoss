@@ -30,7 +30,7 @@ fn gem_shop_stock_initial_sell_window_no_backpack_and_death_drop_loot() {
     s.hero(pudge)
         .try_order(Order::Swap {
             from: slot,
-            to: ItemSlot(6),
+            to: ItemSlot::of::<6>(),
         })
         .expect_rejected(RejectReason::ItemRestricted);
 

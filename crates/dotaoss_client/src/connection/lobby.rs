@@ -141,7 +141,7 @@ fn check_seats<T>(links: &[(T, Seated)]) -> io::Result<()> {
     if links.is_empty()
         || links.len() > max
         || links.iter().enumerate().any(|(i, (_, seat))| {
-            usize::from(seat.slot.0) >= max
+            usize::from(seat.slot.index()) >= max
                 || links[..i].iter().any(|(_, other)| other.slot == seat.slot)
         })
     {

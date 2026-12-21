@@ -3,16 +3,19 @@ use crate::support;
 use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{Limits, ScriptKind};
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, SlotId, Team, Vec2};
 
 fn assert_query_move(turn: &dotaoss_lua::TeamTurn, attack_speed: i32) {
     support::assert_ran_clean(turn);
     assert_eq!(turn.bots[0].orders.len(), 1);
-    assert_eq!(turn.bots[0].orders[0].unit, None);
+    assert_eq!(turn.bots[0].orders[0].unit_selector(), None);
     assert_eq!(
-        turn.bots[0].orders[0].order,
+        turn.bots[0].orders[0]
+            .unit_order()
+            .cloned()
+            .expect("unit order"),
         Order::Move {
-            target: Target::Pos(Vec2::from_ints(9716, 9216 + attack_speed * 10)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9716, 9216 + attack_speed * 10)),
         }
     );
 }
@@ -40,12 +43,12 @@ fn attack_timing_uses_base_point_seconds_and_a_speed_multiplier_after_a_real_pur
         let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
         let mut lua = support::seat_team(
             side,
-            SlotId(index as u8),
+            SlotId::new(index as u8).expect("slot"),
             HeroId::SHADOW_FIEND,
             Limits::DEFAULT,
             support::DEFAULT_KEYS,
         );
-        lua.add_script(SlotId(index as u8),ScriptKind::Takeover,"=attack_timing_units",br#"
+        lua.add_script(SlotId::new(index as u8).expect("slot"),ScriptKind::Takeover,"=attack_timing_units",br#"
             function Think()
                 local bot=GetBot()
                 assert(math.abs(bot:GetAttackPoint()-0.5)<0.000001, 'base attack point must stay in seconds')

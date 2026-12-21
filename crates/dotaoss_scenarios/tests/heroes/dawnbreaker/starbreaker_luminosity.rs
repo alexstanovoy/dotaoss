@@ -14,7 +14,7 @@ use super::fx;
 
 #[test]
 fn starbreaker_ranks_damage_stun_self_stun_flags_l25r_cd_and_tp_cancel() {
-    // Starbreaker: mana 110, CD 17/15/13/11s (-4s L25R TalentSlot(7) -> 7s), duration 1.1s,
+    // Starbreaker: mana 110, CD 17/15/13/11s (-4s L25R TalentSlot::of::<7>() -> 7s), duration 1.1s,
     // 2 swipes (+20/35/50/65 bonus dmg) + 1 smash (+20/35/50/65 bonus dmg, stun 0.6/0.8/1.0/1.2s),
     // self-stun 0.2s after final smash, caster flags (non-Shard): disarmed=true, silenced=false, phased=true.
     // Ranged target: L1 Lina (3.5 armor -> 0.82645 phys mult, 0 innate melee damage block).
@@ -60,10 +60,10 @@ fn starbreaker_ranks_damage_stun_self_stun_flags_l25r_cd_and_tp_cancel() {
     // R4 + L25R (-4s CD -> 7s): 3-hit total ~503, smash stun 1.2s (stunned at 0.8s after smash, free at 1.4s).
     s.hero(db)
         .learn(Ab::STARBREAKER, 3)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<7>())
         .at(ARENA_WEST)
         .hold()
         .refresh_hero(true, true);
@@ -327,9 +327,9 @@ fn luminosity_ranks_crit_self_ally_heal_l10r_l20l_bkb_break_and_starbreaker_syne
     // 2. Learn L10R (+20% crit -> 220%) and L20L (-1 attack_count -> 2 stacks, so 3rd hit crits!):
     //    Starbreaker's 3 instant attacks trigger Luminosity crit on the 3rd hit (Smash) through BKB!
     s.hero(db)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>());
     s.hero(foe).refresh_hero(true, true);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     s.set_hp(ally_in, 400);

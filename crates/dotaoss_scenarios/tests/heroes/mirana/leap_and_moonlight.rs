@@ -39,8 +39,8 @@ fn mirana_leap_all_ranks_distance_ms_and_charges() {
         .at(ARENA_WEST)
         .hold()
         .learn(Ab::LEAP, 3)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.hero(mirana).cast(Ab::LEAP).until_cast();
     s.advance(0.8.s());
@@ -64,7 +64,7 @@ fn mirana_leap_cyclone_interrupt_and_root_disables() {
         Seat::rad(HeroId::MIRANA)
             .level(15)
             .learn(Ab::LEAP, 4)
-            .talent(TalentSlot(0)),
+            .talent(TalentSlot::of::<0>()),
         Seat::dire(HeroId::CRYSTAL_MAIDEN)
             .east(300)
             .level(7)
@@ -173,7 +173,7 @@ fn mirana_shard_leap_temporary_quiver_charges_stack_and_expire() {
 #[test]
 fn mirana_moonlight_shadow_ranks_fade_ms_refade_outgoing_amp_l25l_and_bkb() {
     // Moonlight Shadow R1..R3:
-    // mana: 125, cd: 120/110/100 (-30s L25L TalentSlot(6) -> 70s), duration 18.0s, undispellable,
+    // mana: 125, cd: 120/110/100 (-30s L25L TalentSlot::of::<6>() -> 70s), duration 18.0s, undispellable,
     // fade_delay: 2.5/2.0/1.5s, MS bonus: +9/12/15% ONLY once invisible (NOT during fade!),
     // outgoing damage amp: +9/12/15% CASTER ONLY (not ally!), affects BKB'd allies globally!
     let (mut s, [mirana, ally, foe]) = TestServer::arena([
@@ -245,7 +245,7 @@ fn mirana_moonlight_shadow_ranks_fade_ms_refade_outgoing_amp_l25l_and_bkb() {
     // 2. R3 + L25L (-30s CD -> 70s) + BKB'd ally + Strong Dispel resistance + caster-only +15% outgoing amp + re-fade!
     s.hero(mirana)
         .learn(Ab::MOONLIGHT_SHADOW, 2)
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(ally).refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);

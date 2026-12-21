@@ -125,7 +125,7 @@ impl Server {
     }
 
     fn team_of(&self, slot: dotaoss_proto::SlotId) -> Option<Team> {
-        let seat = self.roster.seats.get(usize::from(slot.0))?;
+        let seat = self.roster.seats.get(usize::from(slot.index()))?;
         Some(seat.team)
     }
 
@@ -271,8 +271,8 @@ mod tests {
     #[test]
     fn each_slot_keeps_its_own_ping_budget_and_match_cap() {
         let mut rates = SeatRates::default();
-        let slot = SlotId(0);
-        for slot in (0..5).map(SlotId) {
+        let slot = SlotId::of::<0>();
+        for slot in (0..5).map(|i| SlotId::new(i).expect("slot")) {
             for _ in 0..PING_BURST {
                 assert_eq!(rates.take_tactical(slot, 1), Ok(()));
             }
@@ -291,7 +291,7 @@ mod tests {
             rates.take_tactical(slot, u32::MAX),
             Err(SayRefusal::NotAllowed)
         );
-        assert_eq!(rates.take_tactical(SlotId(1), u32::MAX), Ok(()));
+        assert_eq!(rates.take_tactical(SlotId::of::<1>(), u32::MAX), Ok(()));
     }
 
     #[test]
@@ -308,12 +308,12 @@ mod tests {
             master_key: [3; 32],
             picks: vec![
                 dotaoss_proto::Pick {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     team: Team::Radiant,
                     hero: dotaoss_proto::HeroId::SHADOW_FIEND,
                 },
                 dotaoss_proto::Pick {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     team: Team::Dire,
                     hero: dotaoss_proto::HeroId::SHADOW_FIEND,
                 },
@@ -349,7 +349,12 @@ mod tests {
         };
         for _ in 0..PING_BURST {
             assert_eq!(
-                game.admit_tactical(SeatChat::Pings, SlotId(0), Team::Radiant, &unseen_ping),
+                game.admit_tactical(
+                    SeatChat::Pings,
+                    SlotId::of::<0>(),
+                    Team::Radiant,
+                    &unseen_ping
+                ),
                 Err(SayRefusal::NotAllowed)
             );
         }
@@ -362,7 +367,12 @@ mod tests {
         };
         assert!(
             matches!(
-                game.admit_tactical(SeatChat::Pings, SlotId(0), Team::Radiant, &valid_spot),
+                game.admit_tactical(
+                    SeatChat::Pings,
+                    SlotId::of::<0>(),
+                    Team::Radiant,
+                    &valid_spot
+                ),
                 Err(SayRefusal::TooFast { .. })
             ),
             "probing unseen entity ids must spend tactical ping budget before visibility check"
@@ -378,7 +388,7 @@ mod tests {
 
         let team_ping = Heard {
             tick: Some(dotaoss_proto::Tick::new(5)),
-            from: Speaker::Seat(SlotId(0)),
+            from: Speaker::Seat(SlotId::of::<0>()),
             line: Line {
                 to: Audience::Team,
                 body: Body::Ping(Ping {
@@ -408,7 +418,7 @@ mod tests {
 
         let team_ping = Heard {
             tick: Some(dotaoss_proto::Tick::new(5)),
-            from: Speaker::Seat(SlotId(0)),
+            from: Speaker::Seat(SlotId::of::<0>()),
             line: Line {
                 to: Audience::Team,
                 body: Body::Ping(Ping {

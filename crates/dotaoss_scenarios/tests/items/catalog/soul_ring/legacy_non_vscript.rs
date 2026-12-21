@@ -44,7 +44,7 @@ fn soul_ring_recipe_cost_auto_combine_disassemble_and_sellback() {
     for i in 0..6 {
         s.hero(pudge)
             .try_order(Order::SetCombineLock {
-                slot: ItemSlot(i),
+                slot: ItemSlot::new(i).expect("slot"),
                 locked: false,
             })
             .allow_rejected();
@@ -53,7 +53,9 @@ fn soul_ring_recipe_cost_auto_combine_disassemble_and_sellback() {
 
     s.advance(11.s());
     s.hero(pudge)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g_sell = s.player(pudge).gold();
     s.hero(pudge).sell("item_soul_ring");

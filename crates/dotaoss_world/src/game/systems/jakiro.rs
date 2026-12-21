@@ -204,7 +204,7 @@ impl World {
     pub(super) fn can_delay_jakiro_liquid_ice(
         &self,
         caster: Entity,
-        slot: dotaoss_proto::AbilitySlot,
+        slot: crate::game::BookSlot,
         on: Entity,
         stats: &crate::game::Stats,
     ) -> bool {
@@ -244,24 +244,24 @@ impl World {
         &mut self,
         attacker: Entity,
         target: Entity,
-        slot: dotaoss_proto::AbilitySlot,
+        slot: crate::game::BookSlot,
     ) {
         if let Some(shot) =
             self.jakiro.double_troubles.iter_mut().rev().find(|s| {
                 s.attacker == attacker && s.target == target && s.manual_liquid_ice.is_none()
             })
         {
-            shot.manual_liquid_ice = Some(slot.0);
+            shot.manual_liquid_ice = Some(slot.index());
         }
     }
 
     fn settle_second_head_liquid_ice(
         &mut self,
         caster: Entity,
-        slot: dotaoss_proto::AbilitySlot,
+        slot: crate::game::BookSlot,
         target: Entity,
     ) -> Option<HitEffect> {
-        let at = usize::from(slot.0);
+        let at = usize::from(slot.index());
         let held = self.ability_state(caster, slot)?;
         let def = dotaoss_core::ability_def(held.id)?;
         if held.id != Ab::LIQUID_ICE
@@ -725,7 +725,7 @@ impl World {
                     let hit_effect = if let Some(slot) = shot.manual_liquid_ice {
                         self.settle_second_head_liquid_ice(
                             shot.attacker,
-                            dotaoss_proto::AbilitySlot(slot),
+                            crate::game::BookSlot::new(slot),
                             shot.target,
                         )
                         .unwrap_or(HitEffect::DoubleTrouble)

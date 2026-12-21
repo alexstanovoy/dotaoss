@@ -50,13 +50,14 @@ fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() 
     };
     while recorder.out.push(&sample, false) {}
     for slot in 0..dotaoss_proto::limits::MAX_SEATS as u8 {
+        let slot = SlotId::new(slot).expect("seat slot in range");
         recorder.push(&ReplayRecord::Leave {
             tick: Tick::new(12),
-            slot: SlotId(slot),
+            slot,
         });
         recorder.push(&ReplayRecord::Leave {
             tick: Tick::new(99),
-            slot: SlotId(slot),
+            slot,
         });
     }
     let bytes = recorder.finish();
@@ -145,7 +146,7 @@ fn an_identity_schema_1_cannot_hold_is_not_recorded() {
     let identity = |name: &str, version: &str| {
         ReplayRecord::Msg(dotaoss_proto::ServerMsg::SeatIdentity(
             dotaoss_proto::SeatIdentity {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 name: name.to_owned(),
                 bot: true,
                 version: Some(version.to_owned()),
@@ -186,17 +187,17 @@ fn test_info(tick_rate: u16, pregame_ticks: u32) -> MatchInfo {
         mode: dotaoss_proto::TickMode::Realtime,
         picks: vec![
             dotaoss_proto::Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: dotaoss_proto::HeroId::PHANTOM_LANCER,
             },
             dotaoss_proto::Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Radiant,
                 hero: dotaoss_proto::HeroId::JUGGERNAUT,
             },
             dotaoss_proto::Pick {
-                slot: SlotId(5),
+                slot: SlotId::of::<5>(),
                 team: Team::Dire,
                 hero: dotaoss_proto::HeroId::AXE,
             },
@@ -213,7 +214,7 @@ fn test_info(tick_rate: u16, pregame_ticks: u32) -> MatchInfo {
 
 fn test_player(slot: u8, team: Team, hero: dotaoss_proto::HeroId, unit: EntityId) -> PlayerView {
     PlayerView {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).expect("test player slot in range"),
         team,
         hero,
         unit: Some(unit),
@@ -371,7 +372,12 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
     let axe_illu = EntityId::new(7, 1);
     let dire_tower = EntityId::new(8, 1);
 
-    let mut u_pl_illu = test_unit(pl_illu, UnitKind::Hero, Team::Radiant, Some(SlotId(0)));
+    let mut u_pl_illu = test_unit(
+        pl_illu,
+        UnitKind::Hero,
+        Team::Radiant,
+        Some(SlotId::of::<0>()),
+    );
     u_pl_illu.effects.push(dotaoss_proto::EffectView {
         effective_controls: 0,
         id: dotaoss_proto::EffectId::ILLUSION,
@@ -381,7 +387,12 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
         inflictor: None,
         ticks_total: Some(dotaoss_proto::Ticks::new(300)),
     });
-    let mut u_axe_illu = test_unit(axe_illu, UnitKind::Hero, Team::Dire, Some(SlotId(5)));
+    let mut u_axe_illu = test_unit(
+        axe_illu,
+        UnitKind::Hero,
+        Team::Dire,
+        Some(SlotId::of::<5>()),
+    );
     u_axe_illu.effects.push(dotaoss_proto::EffectView {
         effective_controls: 0,
         id: dotaoss_proto::EffectId::ILLUSION,
@@ -400,12 +411,22 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
             test_player(5, Team::Dire, dotaoss_proto::HeroId::AXE, axe),
         ],
         units: vec![
-            test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId(0))),
+            test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId::of::<0>())),
             u_pl_illu,
-            test_unit(treant, UnitKind::CreepMelee, Team::Radiant, Some(SlotId(0))),
-            test_unit(jugg, UnitKind::Hero, Team::Radiant, Some(SlotId(1))),
-            test_unit(healing_ward, UnitKind::Ward, Team::Radiant, Some(SlotId(1))),
-            test_unit(axe, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
+            test_unit(
+                treant,
+                UnitKind::CreepMelee,
+                Team::Radiant,
+                Some(SlotId::of::<0>()),
+            ),
+            test_unit(jugg, UnitKind::Hero, Team::Radiant, Some(SlotId::of::<1>())),
+            test_unit(
+                healing_ward,
+                UnitKind::Ward,
+                Team::Radiant,
+                Some(SlotId::of::<1>()),
+            ),
+            test_unit(axe, UnitKind::Hero, Team::Dire, Some(SlotId::of::<5>())),
             u_axe_illu,
             test_unit(dire_tower, UnitKind::Tower, Team::Dire, None),
         ],
@@ -537,8 +558,8 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
             test_player(5, Team::Dire, dotaoss_proto::HeroId::AXE, axe),
         ],
         units: vec![
-            test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId(0))),
-            test_unit(axe, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
+            test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId::of::<0>())),
+            test_unit(axe, UnitKind::Hero, Team::Dire, Some(SlotId::of::<5>())),
             test_unit(rad_tower, UnitKind::Tower, Team::Radiant, None),
         ],
         ..WorldView::default()
@@ -565,7 +586,7 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
         duration: dotaoss_proto::Ticks::new(100),
         slots: vec![
             dotaoss_proto::SlotStats {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 kills: 1,
                 deaths: 0,
                 assists: 0,
@@ -577,7 +598,7 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
                 structure_damage: 6789,
             },
             dotaoss_proto::SlotStats {
-                slot: SlotId(5),
+                slot: SlotId::of::<5>(),
                 kills: 0,
                 deaths: 1,
                 assists: 0,
@@ -617,14 +638,14 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
     // Pre-MatchStart identity & name must be preserved instead of dropped.
     rec.push(&ReplayRecord::Msg(ServerMsg::SeatIdentity(
         dotaoss_proto::SeatIdentity {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             name: "alpha".to_owned(),
             bot: true,
             version: Some("v1".to_owned()),
         },
     )));
     rec.push(&ReplayRecord::SeatName {
-        slot: SlotId(1),
+        slot: SlotId::of::<1>(),
         name: "beta".to_owned(),
         bot: false,
     });
@@ -633,7 +654,7 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
 
     let pl = EntityId::new(1, 1);
     let courier = EntityId::new(20, 1);
-    let mut u_pl = test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId(0)));
+    let mut u_pl = test_unit(pl, UnitKind::Hero, Team::Radiant, Some(SlotId::of::<0>()));
     u_pl.neutral = Some(dotaoss_proto::NeutralEquipmentView {
         artifact: dotaoss_proto::ItemId(164),
         enchantment: Some(dotaoss_proto::NeutralEnchantmentView {
@@ -644,16 +665,24 @@ fn minute_sampling_pre_match_start_and_full_inventory_slots() {
         mana_cost: Some(0),
         active: false,
     });
-    u_pl.items[0] = Some(test_item(dotaoss_proto::ItemId::TANGO, SlotId(0)));
+    u_pl.items[0] = Some(test_item(dotaoss_proto::ItemId::TANGO, SlotId::of::<0>()));
     u_pl.town_portal = Some(test_item(
         dotaoss_proto::ItemId::TOWN_PORTAL_SCROLL,
-        SlotId(0),
+        SlotId::of::<0>(),
     ));
-    let mut u_cour = test_unit(courier, UnitKind::Courier, Team::Radiant, Some(SlotId(0)));
+    let mut u_cour = test_unit(
+        courier,
+        UnitKind::Courier,
+        Team::Radiant,
+        Some(SlotId::of::<0>()),
+    );
     u_cour.items = vec![None; dotaoss_proto::limits::COURIER_ITEM_SLOTS];
-    u_cour.items[0] = Some(test_item(dotaoss_proto::ItemId::CLARITY, SlotId(0)));
+    u_cour.items[0] = Some(test_item(dotaoss_proto::ItemId::CLARITY, SlotId::of::<0>()));
     let mut p0 = test_player(0, Team::Radiant, dotaoss_proto::HeroId::PHANTOM_LANCER, pl);
-    p0.stash.as_mut().unwrap()[0] = Some(test_item(dotaoss_proto::ItemId::IRON_BRANCH, SlotId(0)));
+    p0.stash.as_mut().unwrap()[0] = Some(test_item(
+        dotaoss_proto::ItemId::IRON_BRANCH,
+        SlotId::of::<0>(),
+    ));
 
     // Tick 10 (pregame < 600): must NOT take the 0-minute sample yet!
     let mut view = WorldView {
@@ -757,10 +786,25 @@ fn healing_counts_restorations_to_a_seats_own_bear_to_other_sides_and_across_sea
     let (druid, bear, largo, enemy, tower) =
         (entity(1), entity(2), entity(3), entity(4), entity(5));
     let units = vec![
-        test_unit(druid, UnitKind::Hero, Team::Radiant, Some(SlotId(0))),
-        test_unit(bear, UnitKind::CreepHero, Team::Radiant, Some(SlotId(0))),
-        test_unit(largo, UnitKind::Hero, Team::Radiant, Some(SlotId(1))),
-        test_unit(enemy, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
+        test_unit(
+            druid,
+            UnitKind::Hero,
+            Team::Radiant,
+            Some(SlotId::of::<0>()),
+        ),
+        test_unit(
+            bear,
+            UnitKind::CreepHero,
+            Team::Radiant,
+            Some(SlotId::of::<0>()),
+        ),
+        test_unit(
+            largo,
+            UnitKind::Hero,
+            Team::Radiant,
+            Some(SlotId::of::<1>()),
+        ),
+        test_unit(enemy, UnitKind::Hero, Team::Dire, Some(SlotId::of::<5>())),
         test_unit(tower, UnitKind::Tower, Team::Radiant, None),
     ];
     let players = vec![
@@ -798,8 +842,8 @@ fn healing_counts_restorations_to_a_seats_own_bear_to_other_sides_and_across_sea
 fn healing_between_clones_of_one_seat_counts_but_a_clone_healing_itself_does_not() {
     let (prime, clone) = (entity(1), entity(2));
     let units = vec![
-        test_unit(prime, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
-        test_unit(clone, UnitKind::Hero, Team::Dire, Some(SlotId(5))),
+        test_unit(prime, UnitKind::Hero, Team::Dire, Some(SlotId::of::<5>())),
+        test_unit(clone, UnitKind::Hero, Team::Dire, Some(SlotId::of::<5>())),
     ];
     let players = vec![test_player(
         5,
@@ -823,13 +867,23 @@ fn healing_between_clones_of_one_seat_counts_but_a_clone_healing_itself_does_not
 fn healing_does_not_count_restorations_to_hero_like_creeps_the_ledger_is_unproven_for() {
     let (warlock, golem, familiar) = (entity(1), entity(2), entity(3));
     let units = vec![
-        test_unit(warlock, UnitKind::Hero, Team::Radiant, Some(SlotId(0))),
-        test_unit(golem, UnitKind::CreepHero, Team::Radiant, Some(SlotId(0))),
+        test_unit(
+            warlock,
+            UnitKind::Hero,
+            Team::Radiant,
+            Some(SlotId::of::<0>()),
+        ),
+        test_unit(
+            golem,
+            UnitKind::CreepHero,
+            Team::Radiant,
+            Some(SlotId::of::<0>()),
+        ),
         test_unit(
             familiar,
             UnitKind::CreepHero,
             Team::Radiant,
-            Some(SlotId(0)),
+            Some(SlotId::of::<0>()),
         ),
     ];
     let players = vec![test_player(

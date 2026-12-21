@@ -296,7 +296,7 @@ fn diffusal_blade_inhibit_decaying_slow_timeline_dispel_linkens_lotus_bkb_and_co
             12600.ms()..=13200.ms(),
         ));
     s.hero(lion)
-        .move_item(ItemSlot(6), ItemSlot(0))
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>())
         .refresh_hero(true, true)
         .mute(2.s());
     s.advance(100.ms());

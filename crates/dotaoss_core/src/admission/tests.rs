@@ -63,7 +63,7 @@ fn dummy_body(mana: i32, casting: bool) -> UnitView {
         attributes: Attributes::ZERO,
         primary: None,
         hero: Some(HeroId::SHADOW_FIEND),
-        owner: Some(SlotId(0)),
+        owner: Some(SlotId::of::<0>()),
         level: 1,
         abilities: Vec::new(),
         items: vec![None; 9],
@@ -106,7 +106,7 @@ fn sample_ability_slot(
 
 fn sample_learn_player(unit: EntityId) -> PlayerView {
     PlayerView {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         team: Team::Radiant,
         hero: HeroId::SHADOW_FIEND,
         unit: Some(unit),
@@ -147,7 +147,7 @@ fn ready_item(id: ItemId) -> ItemView {
         mana_cost: def.mana_cost,
         range: def.cast_range,
         aim: def.aim,
-        owner: SlotId(0),
+        owner: SlotId::of::<0>(),
         selling: Some(false),
         dispenser: None,
         locked: Some(false),
@@ -172,7 +172,7 @@ fn shop_view(map: &MapDef) -> WorldView {
         mana_cost: 0,
         range: 1200,
         aim: Some(Aim::Point),
-        owner: SlotId(0),
+        owner: SlotId::of::<0>(),
         selling: Some(false),
         dispenser: None,
         locked: Some(false),
@@ -383,7 +383,7 @@ fn learn_order_validates_slot_bounds_and_learnable_state() {
             &facts,
             None,
             Order::Learn {
-                slot: AbilitySlot(slot),
+                slot: AbilitySlot::new(slot).expect("ability slot"),
             },
             QueueMode::Now,
         )
@@ -527,13 +527,13 @@ fn ability_readiness_allows_castable_hidden_abilities_in_active_hud_slots() {
 #[test]
 fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
     let mut hero = dummy_body(500, false);
-    hero.owner = Some(SlotId(0));
+    hero.owner = Some(SlotId::of::<0>());
     hero.team = Team::Radiant;
     let mut courier = dummy_body(500, false);
     courier.id = EntityId::new(2, 1);
     courier.kind = UnitKind::Courier;
     courier.hero = None;
-    courier.owner = Some(SlotId(0));
+    courier.owner = Some(SlotId::of::<0>());
     courier.team = Team::Radiant;
 
     let mut player = sample_learn_player(hero.id);
@@ -638,7 +638,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
             &facts_edda,
             None,
             Order::ConsumeEdda {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
             },
             QueueMode::Now,
         ),
@@ -699,7 +699,7 @@ fn shard_poison_attack_allows_enemy_structures() {
             &facts,
             None,
             Order::Cast {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
                 target: Target::Unit(target),
             },
             QueueMode::Now,
@@ -776,7 +776,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
 
     let mut ally = dummy_body(500, false);
     ally.id = EntityId::new(2, 0);
-    ally.owner = Some(SlotId(1));
+    ally.owner = Some(SlotId::of::<1>());
     ally.hero = Some(HeroId::AXE);
     ally.effects = vec![smoke];
 
@@ -805,7 +805,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
             &facts,
             None,
             Order::Cast {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
                 target: Target::Unit(caster.id),
             },
             QueueMode::Now,
@@ -817,7 +817,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
             &facts,
             None,
             Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::Unit(caster.id),
             },
             QueueMode::Now,
@@ -829,7 +829,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
             &facts,
             None,
             Order::Cast {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
                 target: Target::Unit(ally.id),
             },
             QueueMode::Now,
@@ -841,7 +841,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
             &facts,
             None,
             Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::Unit(ally.id),
             },
             QueueMode::Now,
@@ -899,7 +899,7 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         },
     ] {
         assert_eq!(
-            admit(&facts_on, None, Order::cheat(cheat), QueueMode::Now),
+            admit_cheat(&facts_on, None, &cheat),
             Verdict::Illegal(RejectReason::HeroDead),
             "{cheat:?}"
         );
@@ -913,13 +913,12 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         false,
     );
     assert_eq!(
-        admit(
+        admit_cheat(
             &facts_off,
             None,
-            Order::cheat(Cheat::ReliableGold {
+            &Cheat::ReliableGold {
                 amount: dotaoss_proto::CheatGold::of::<100>(),
-            }),
-            QueueMode::Now,
+            },
         ),
         Verdict::Illegal(RejectReason::NoCheats)
     );
@@ -937,11 +936,11 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         Catalogue::FULL,
         false,
     );
-    let scan_order = Order::Scan {
-        at: map.fountains[1],
+    let scan_order = dotaoss_proto::SeatOrder::Scan {
+        at: dotaoss_proto::MapPos::clamped(map.fountains[1]),
     };
     assert_eq!(
-        admit(&base, None, scan_order.clone(), QueueMode::Now),
+        admit_seat(&base, scan_order),
         Verdict::Unknown(UnknownReason::HiddenState)
     );
 
@@ -960,10 +959,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         Catalogue::FULL,
         false,
     );
-    assert_eq!(
-        admit(&with_scan, None, scan_order.clone(), QueueMode::Now),
-        Verdict::Legal
-    );
+    assert_eq!(admit_seat(&with_scan, scan_order), Verdict::Legal);
 
     view.scans = vec![ScanView {
         team: Team::Radiant,
@@ -980,7 +976,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         false,
     );
     assert_eq!(
-        admit(&no_charge, None, scan_order.clone(), QueueMode::Now),
+        admit_seat(&no_charge, scan_order),
         Verdict::Illegal(RejectReason::NoScanCharge)
     );
 
@@ -1006,17 +1002,12 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         false,
     );
     assert_eq!(
-        admit(&radar_cap, None, scan_order.clone(), QueueMode::Now),
+        admit_seat(&radar_cap, scan_order),
         Verdict::Illegal(RejectReason::NoScanCharge)
     );
 
     let mut pending = PendingOrders::default();
-    pending.push(PendingOrder {
-        seq: 1,
-        unit: None,
-        order: scan_order.clone(),
-        queue: QueueMode::Now,
-    });
+    pending.push(PendingOrder::seat(1, scan_order));
     view.scans = vec![ready_scan];
     let with_pending = Facts::new(
         &view,
@@ -1028,7 +1019,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
     )
     .with_pending(&pending);
     assert_eq!(
-        admit(&with_pending, None, scan_order.clone(), QueueMode::Now),
+        admit_seat(&with_pending, scan_order),
         Verdict::Unknown(UnknownReason::QueueState)
     );
     pending.settle_through(1);
@@ -1041,22 +1032,14 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         false,
     )
     .with_pending(&pending);
-    assert_eq!(
-        admit(&settled, None, scan_order, QueueMode::Now),
-        Verdict::Legal
-    );
+    assert_eq!(admit_seat(&settled, scan_order), Verdict::Legal);
 }
 
 #[test]
 fn pending_orders_track_eviction_rejection_settlement_and_never_mask_illegal() {
     let mut pending = PendingOrders::default();
     for seq in 1..=(MAX_PENDING_ORDERS as u32 + 5) {
-        pending.push(PendingOrder {
-            seq,
-            unit: None,
-            order: Order::Glyph,
-            queue: QueueMode::Now,
-        });
+        pending.push(PendingOrder::seat(seq, dotaoss_proto::SeatOrder::Glyph));
     }
     assert_eq!(pending.len(), MAX_PENDING_ORDERS);
     assert_eq!(pending.iter().next().expect("oldest").seq, 6);
@@ -1087,7 +1070,7 @@ fn pending_orders_track_eviction_rejection_settlement_and_never_mask_illegal() {
     )
     .with_pending(&pending);
     assert_eq!(
-        admit(&facts, None, Order::Glyph, QueueMode::Now),
+        admit_seat(&facts, dotaoss_proto::SeatOrder::Glyph),
         Verdict::Illegal(RejectReason::OnCooldown),
         "a proven server refusal must never be downgraded to QueueState by pending orders"
     );
@@ -1101,10 +1084,10 @@ fn assert_prepared_matches_fresh(view: &WorldView, map: &MapDef, malformed: bool
     let context = || Facts::new(view, &view.players[0], map, rules, Catalogue::FULL, false);
     let prepared = context();
     let compare = |unit, order: Order, queue| {
-        let actual = prepared.admit(unit, order.clone(), queue);
+        let actual = prepared.admit(unit, order, queue);
         assert_eq!(
             actual,
-            context().admit(unit, order.clone(), queue),
+            context().admit(unit, order, queue),
             "{unit:?} {order:?} {queue:?}"
         );
         if malformed {
@@ -1120,28 +1103,29 @@ fn assert_prepared_matches_fresh(view: &WorldView, map: &MapDef, malformed: bool
             Target::Pos(map.fountains[1]),
             Target::Unit(view.units[0].id),
         ] {
+            let nav_target = dotaoss_proto::NavTarget::try_from(target).expect("nav target");
             for queue in [QueueMode::Now, QueueMode::Append, QueueMode::ReplaceQueued] {
-                for slot in (0..dotaoss_proto::limits::MAX_ABILITY_SLOTS as u8).chain([u8::MAX]) {
+                for slot in 0..dotaoss_proto::limits::MAX_ABILITY_SLOTS as u8 {
                     compare(
                         unit,
                         Order::Cast {
-                            slot: AbilitySlot(slot),
+                            slot: AbilitySlot::new(slot).expect("ability slot"),
                             target,
                         },
                         queue,
                     );
                 }
-                for slot in (0..=ItemSlot::NEUTRAL.0).chain([u8::MAX]) {
+                for slot in 0..=ItemSlot::NEUTRAL.index() {
                     compare(
                         unit,
                         Order::Use {
-                            slot: ItemSlot(slot),
+                            slot: ItemSlot::new(slot).expect("item slot"),
                             target,
                         },
                         queue,
                     );
                 }
-                compare(unit, Order::Move { target }, queue);
+                compare(unit, Order::Move { target: nav_target }, queue);
             }
         }
     }
@@ -1171,7 +1155,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
     let mut visible_enemy = dummy_body(600, true);
     visible_enemy.id = EntityId::new(10, 1);
     visible_enemy.team = Team::Dire;
-    visible_enemy.owner = Some(SlotId(5));
+    visible_enemy.owner = Some(SlotId::of::<5>());
     visible_enemy.seen_by = Some(SeenBy {
         radiant: true,
         dire: true,
@@ -1232,20 +1216,21 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
 
     let rules = crate::default_rules(map);
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
+    assert_eq!(AbilitySlot::new(10), None);
     let queries = [
         TargetQuery::Move,
         TargetQuery::Attack,
         TargetQuery::Take,
-        TargetQuery::Cast(AbilitySlot(0)),
-        TargetQuery::Cast(AbilitySlot(1)),
-        TargetQuery::Cast(AbilitySlot(2)),
-        TargetQuery::Cast(AbilitySlot(10)),
-        TargetQuery::Use(ItemSlot(0)),
-        TargetQuery::Use(ItemSlot(1)),
-        TargetQuery::Use(ItemSlot(2)),
+        TargetQuery::Cast(AbilitySlot::of::<0>()),
+        TargetQuery::Cast(AbilitySlot::of::<1>()),
+        TargetQuery::Cast(AbilitySlot::of::<2>()),
+        TargetQuery::Cast(AbilitySlot::of::<7>()),
+        TargetQuery::Use(ItemSlot::of::<0>()),
+        TargetQuery::Use(ItemSlot::of::<1>()),
+        TargetQuery::Use(ItemSlot::of::<2>()),
         TargetQuery::Use(ItemSlot::NEUTRAL),
-        TargetQuery::Put(ItemSlot(0)),
-        TargetQuery::Put(ItemSlot(2)),
+        TargetQuery::Put(ItemSlot::of::<0>()),
+        TargetQuery::Put(ItemSlot::of::<2>()),
     ];
     let end = Vec2::from_ints(1, 0);
     let unknown_id = EntityId::new(999, 1);
@@ -1265,7 +1250,11 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
         for query in queries {
             let prep = prepare(&facts, unit, query);
             for target in targets {
-                let expected = admit(&facts, unit, query.order(target), QueueMode::Now);
+                let expected = query
+                    .order(target)
+                    .map_or(Verdict::Illegal(RejectReason::WrongTargetKind), |ord| {
+                        admit(&facts, unit, ord, QueueMode::Now)
+                    });
                 let actual = prep.check(target);
                 assert_eq!(
                     actual, expected,
@@ -1276,12 +1265,11 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
                 }
             }
             for mark in &view.units {
-                let exp_u = admit(
-                    &facts,
-                    unit,
-                    query.order(Target::Unit(mark.id)),
-                    QueueMode::Now,
-                );
+                let exp_u = query
+                    .order(Target::Unit(mark.id))
+                    .map_or(Verdict::Illegal(RejectReason::WrongTargetKind), |ord| {
+                        admit(&facts, unit, ord, QueueMode::Now)
+                    });
                 let act_u = prep.check_unit(mark);
                 assert_eq!(
                     act_u, exp_u,
@@ -1291,12 +1279,11 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
                 if !prep.may_admit_unit() {
                     assert!(exp_u.is_illegal(), "false negative may_admit_unit on unit");
                 }
-                let exp_vu = admit(
-                    &facts,
-                    unit,
-                    query.order(Target::VectorUnit { unit: mark.id, end }),
-                    QueueMode::Now,
-                );
+                let exp_vu = query
+                    .order(Target::VectorUnit { unit: mark.id, end })
+                    .map_or(Verdict::Illegal(RejectReason::WrongTargetKind), |ord| {
+                        admit(&facts, unit, ord, QueueMode::Now)
+                    });
                 let act_vu = prep.check_vector_unit(mark, end);
                 assert_eq!(
                     act_vu, exp_vu,
@@ -1318,7 +1305,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
             &facts,
             None,
             Order::Attack {
-                target: Target::Unit(EntityId::new(11, 1)),
+                target: dotaoss_proto::AttackTarget::Unit(EntityId::new(11, 1)),
             },
             QueueMode::Now,
         ),
@@ -1330,7 +1317,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
 fn shared_control_rejects_an_out_of_range_seat_as_malformed() {
     let map = crate::map_of(MapId(0));
     let mut view = shop_view(map);
-    view.players[0].slot = SlotId(u8::MAX);
+    view.players[0].slot = SlotId::UNOWNED;
     view.units[0].controllable_by = Some(1);
     let facts = Facts::new(
         &view,
@@ -1345,7 +1332,7 @@ fn shared_control_rejects_an_out_of_range_seat_as_malformed() {
             &facts,
             None,
             Order::Move {
-                target: Target::Pos(map.fountains[1]),
+                target: dotaoss_proto::NavTarget::Pos(map.fountains[1]),
             },
             QueueMode::Now,
         ),
@@ -1364,10 +1351,7 @@ fn courier_shop_access_follows_the_current_view() {
     let order = Order::Buy {
         item: ItemId::DEMON_EDGE,
     };
-    assert_eq!(
-        admit(&facts, None, order.clone(), QueueMode::Now),
-        Verdict::Legal
-    );
+    assert_eq!(admit(&facts, None, order, QueueMode::Now), Verdict::Legal);
     assert!(
         crate::courier_shop_access(
             &MapShop::new(map, &facts.rules()),
@@ -1376,14 +1360,11 @@ fn courier_shop_access_follows_the_current_view() {
         )
         .secret
     );
-    assert_eq!(
-        admit(&facts, None, order.clone(), QueueMode::Now),
-        Verdict::Legal
-    );
+    assert_eq!(admit(&facts, None, order, QueueMode::Now), Verdict::Legal);
 
     let away_facts = Facts::new(&away, &away.players[0], map, rules, Catalogue::FULL, false);
     assert_eq!(
-        admit(&away_facts, None, order.clone(), QueueMode::Now),
+        admit(&away_facts, None, order, QueueMode::Now),
         Verdict::Illegal(RejectReason::NotAtShop)
     );
     assert_eq!(admit(&facts, None, order, QueueMode::Now), Verdict::Legal);
@@ -1400,7 +1381,7 @@ fn purchase_access_follows_the_current_rules() {
         item: ItemId::DEMON_EDGE,
     };
     assert_eq!(
-        admit(&facts, None, secret_item.clone(), QueueMode::Now),
+        admit(&facts, None, secret_item, QueueMode::Now),
         Verdict::Illegal(RejectReason::NotAtShop)
     );
 
@@ -1430,7 +1411,7 @@ fn purchase_access_follows_the_current_rules() {
         item: ItemId::CIRCLET,
     };
     assert_eq!(
-        admit(&range_facts, None, home_item.clone(), QueueMode::Now),
+        admit(&range_facts, None, home_item, QueueMode::Now),
         Verdict::Legal
     );
     wide_rules.shop_range = 100;
@@ -1551,10 +1532,13 @@ fn slot_hints_require_proven_resources_and_accept_a_stored_rune() {
         kind: RuneKind::Haste,
         ticks_left: Some(Ticks::new(100)),
     });
-    assert_eq!(item_resources(&bottle, ItemSlot(0), 0), Verdict::Legal);
+    assert_eq!(
+        item_resources(&bottle, ItemSlot::of::<0>(), 0),
+        Verdict::Legal
+    );
     bottle.rune = None;
     assert_eq!(
-        item_resources(&bottle, ItemSlot(0), 0),
+        item_resources(&bottle, ItemSlot::of::<0>(), 0),
         Verdict::Illegal(RejectReason::NoCharges)
     );
 }
@@ -1583,8 +1567,8 @@ fn learned_meat_hook_only_blocks_readiness_during_the_hold() {
         assert_eq!(ability_readiness(&unit, &unit.abilities[0]), expected);
         for (slot, id) in [
             (ItemSlot::TOWN_PORTAL, ItemId::TOWN_PORTAL_SCROLL),
-            (ItemSlot(0), bkb),
-            (ItemSlot(1), ItemId::BLINK_DAGGER),
+            (ItemSlot::of::<0>(), bkb),
+            (ItemSlot::of::<1>(), ItemId::BLINK_DAGGER),
         ] {
             assert_eq!(
                 item_readiness(&unit, slot, &ready_item(id)),
@@ -1601,12 +1585,12 @@ fn an_item_projected_with_an_aim_is_usable_though_its_entry_has_none() {
     let mut chainmail = ready_item(ItemId::CHAINMAIL);
     assert_eq!(item_def(ItemId::CHAINMAIL).expect("Chainmail").aim, None);
     assert_eq!(
-        item_readiness(&unit, ItemSlot(0), &chainmail),
+        item_readiness(&unit, ItemSlot::of::<0>(), &chainmail),
         Verdict::Illegal(RejectReason::NotCastable)
     );
     chainmail.aim = Some(Aim::Unit);
     assert_eq!(
-        item_readiness(&unit, ItemSlot(0), &chainmail),
+        item_readiness(&unit, ItemSlot::of::<0>(), &chainmail),
         Verdict::Legal
     );
 }
@@ -1798,23 +1782,13 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
     assert!(pending.bind_connection(PlayerId(1)));
     assert!(!pending.bind_connection(PlayerId(1)));
     pending.push_at(
-        PendingOrder {
-            seq: 1,
-            unit: None,
-            order: Order::Glyph,
-            queue: QueueMode::Now,
-        },
+        PendingOrder::seat(1, dotaoss_proto::SeatOrder::Glyph),
         Tick::new(100),
     );
     assert!(pending.bind_connection(PlayerId(2)));
     assert!(pending.is_empty());
     pending.push_at(
-        PendingOrder {
-            seq: 1,
-            unit: None,
-            order: Order::Glyph,
-            queue: QueueMode::Now,
-        },
+        PendingOrder::seat(1, dotaoss_proto::SeatOrder::Glyph),
         Tick::new(100),
     );
     let mut settled = OrderSettlement {
@@ -1834,23 +1808,18 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
 
     // Rejecting seq 3 before snapshot leaves (3, 102) matchable so seq 2 still settles cleanly.
     pending.push_at(
-        PendingOrder {
-            seq: 2,
-            unit: None,
-            order: Order::Glyph,
-            queue: QueueMode::Now,
-        },
+        PendingOrder::seat(2, dotaoss_proto::SeatOrder::Glyph),
         Tick::new(102),
     );
     pending.push_at(
-        PendingOrder {
-            seq: 3,
-            unit: None,
-            order: Order::Buy {
+        PendingOrder::unit(
+            3,
+            None,
+            Order::Buy {
                 item: ItemId::CIRCLET,
             },
-            queue: QueueMode::Now,
-        },
+            QueueMode::Now,
+        ),
         Tick::new(102),
     );
     assert!(pending.reject(3));
@@ -1890,42 +1859,37 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
     let mut enemy = dummy_body(400, false);
     enemy.id = EntityId::new(9, 1);
     enemy.team = Team::Dire;
-    enemy.owner = Some(SlotId(5));
+    enemy.owner = Some(SlotId::of::<5>());
     enemy.pos = map.fountains[0];
     view.units.push(enemy.clone());
     view.units.sort_by_key(|u| u.id);
 
     let mut pending = PendingOrders::default();
     pending.bind_hero(Some(hero_id));
-    pending.push(PendingOrder {
-        seq: 1,
-        unit: None,
-        order: Order::Cast {
-            slot: AbilitySlot(0),
+    pending.push(PendingOrder::unit(
+        1,
+        None,
+        Order::Cast {
+            slot: AbilitySlot::of::<0>(),
             target: Target::Unit(enemy.id),
         },
-        queue: QueueMode::Now,
-    });
-    pending.push(PendingOrder {
-        seq: 2,
-        unit: None,
-        order: Order::Buy {
+        QueueMode::Now,
+    ));
+    pending.push(PendingOrder::unit(
+        2,
+        None,
+        Order::Buy {
             item: ItemId::CIRCLET,
         },
-        queue: QueueMode::Now,
-    });
-    pending.push(PendingOrder {
-        seq: 3,
-        unit: None,
-        order: Order::Glyph,
-        queue: QueueMode::Now,
-    });
+        QueueMode::Now,
+    ));
+    pending.push(PendingOrder::seat(3, dotaoss_proto::SeatOrder::Glyph));
 
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
         .with_pending(&pending);
 
     // P1-1 core regression: target-dependent UnknownReason must take precedence over QueueState!
-    let laguna_prep = prepare(&facts, None, TargetQuery::Cast(AbilitySlot(0)));
+    let laguna_prep = prepare(&facts, None, TargetQuery::Cast(AbilitySlot::of::<0>()));
     assert_eq!(
         laguna_prep.check_unit(&enemy),
         Verdict::Unknown(UnknownReason::HostilitySight)
@@ -1935,14 +1899,14 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
             &facts,
             None,
             Order::Cast {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
                 target: Target::Unit(enemy.id),
             },
             QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::HostilitySight)
     );
-    let put_prep = prepare(&facts, None, TargetQuery::Put(ItemSlot(0)));
+    let put_prep = prepare(&facts, None, TargetQuery::Put(ItemSlot::of::<0>()));
     assert_eq!(
         put_prep.check(Target::Pos(map.fountains[0])),
         Verdict::Unknown(UnknownReason::DynamicGround)
@@ -1952,8 +1916,8 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
             &facts,
             None,
             Order::Put {
-                slot: ItemSlot(0),
-                target: Target::Pos(map.fountains[0]),
+                slot: ItemSlot::of::<0>(),
+                target: dotaoss_proto::PutTarget::Pos(map.fountains[0]),
             },
             QueueMode::Now,
         ),
@@ -1964,13 +1928,13 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
     let queries = [
         TargetQuery::Move,
         TargetQuery::Attack,
-        TargetQuery::Cast(AbilitySlot(0)),
-        TargetQuery::Cast(AbilitySlot(1)),
-        TargetQuery::Cast(AbilitySlot(5)),
-        TargetQuery::Use(ItemSlot(0)),
+        TargetQuery::Cast(AbilitySlot::of::<0>()),
+        TargetQuery::Cast(AbilitySlot::of::<1>()),
+        TargetQuery::Cast(AbilitySlot::of::<5>()),
+        TargetQuery::Use(ItemSlot::of::<0>()),
         TargetQuery::Use(ItemSlot::TOWN_PORTAL),
         TargetQuery::Use(ItemSlot::NEUTRAL),
-        TargetQuery::Put(ItemSlot(0)),
+        TargetQuery::Put(ItemSlot::of::<0>()),
         TargetQuery::Take,
     ];
     let targets = [
@@ -1993,35 +1957,40 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
         for query in queries {
             let prep = prepare(&facts, selector, query);
             for target in targets {
+                let expected = query
+                    .order(target)
+                    .map_or(Verdict::Illegal(RejectReason::WrongTargetKind), |ord| {
+                        admit(&facts, selector, ord, QueueMode::Now)
+                    });
                 assert_eq!(
                     prep.check(target),
-                    admit(&facts, selector, query.order(target), QueueMode::Now),
+                    expected,
                     "selector={selector:?} query={query:?} target={target:?}"
                 );
             }
             for unit in &view.units {
+                let exp_unit = query
+                    .order(Target::Unit(unit.id))
+                    .map_or(Verdict::Illegal(RejectReason::WrongTargetKind), |ord| {
+                        admit(&facts, selector, ord, QueueMode::Now)
+                    });
                 assert_eq!(
                     prep.check_unit(unit),
-                    admit(
-                        &facts,
-                        selector,
-                        query.order(Target::Unit(unit.id)),
-                        QueueMode::Now
-                    ),
+                    exp_unit,
                     "check_unit selector={selector:?} query={query:?} unit={:?}",
                     unit.id
                 );
+                let exp_vu = query
+                    .order(Target::VectorUnit {
+                        unit: unit.id,
+                        end: map.fountains[1],
+                    })
+                    .map_or(Verdict::Illegal(RejectReason::WrongTargetKind), |ord| {
+                        admit(&facts, selector, ord, QueueMode::Now)
+                    });
                 assert_eq!(
                     prep.check_vector_unit(unit, map.fountains[1]),
-                    admit(
-                        &facts,
-                        selector,
-                        query.order(Target::VectorUnit {
-                            unit: unit.id,
-                            end: map.fountains[1],
-                        }),
-                        QueueMode::Now,
-                    ),
+                    exp_vu,
                     "check_vector_unit selector={selector:?} query={query:?} unit={:?}",
                     unit.id
                 );
@@ -2041,17 +2010,17 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     let mut ally = dummy_body(500, false);
     ally.id = EntityId::new(5, 1);
     ally.team = Team::Radiant;
-    ally.owner = Some(SlotId(1));
+    ally.owner = Some(SlotId::of::<1>());
     ally.controllable_by = Some(0b11);
     let mut enemy = dummy_body(500, false);
     enemy.id = EntityId::new(6, 1);
     enemy.team = Team::Dire;
-    enemy.owner = Some(SlotId(2));
+    enemy.owner = Some(SlotId::of::<2>());
     view.units.push(ally.clone());
     view.units.push(enemy.clone());
     view.units.sort_by_key(|u| u.id);
     let mut ally_player = view.players[0].clone();
-    ally_player.slot = SlotId(1);
+    ally_player.slot = SlotId::of::<1>();
     ally_player.unit = Some(ally.id);
     view.players.push(ally_player);
 
@@ -2075,20 +2044,17 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
         .with_neutral_items(true);
 
+    assert_eq!(admit(&facts, None, order, QueueMode::Now), Verdict::Legal);
     assert_eq!(
-        admit(&facts, None, order.clone(), QueueMode::Now),
+        admit(&facts, Some(courier_id), order, QueueMode::Now),
         Verdict::Legal
     );
     assert_eq!(
-        admit(&facts, Some(courier_id), order.clone(), QueueMode::Now),
-        Verdict::Legal
-    );
-    assert_eq!(
-        admit(&facts, Some(enemy.id), order.clone(), QueueMode::Now),
+        admit(&facts, Some(enemy.id), order, QueueMode::Now),
         Verdict::Illegal(RejectReason::NotYourUnit)
     );
     assert_eq!(
-        admit(&facts, Some(ally.id), order.clone(), QueueMode::Now),
+        admit(&facts, Some(ally.id), order, QueueMode::Now),
         Verdict::Unknown(UnknownReason::HiddenState),
         "delegated shared ally hero must not consult issuer's own NeutralOfferView"
     );
@@ -2107,7 +2073,7 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     )
     .with_neutral_items(true);
     assert_eq!(
-        admit(&omni_no_hero, None, order.clone(), QueueMode::Now),
+        admit(&omni_no_hero, None, order, QueueMode::Now),
         Verdict::Illegal(RejectReason::HeroDead)
     );
     no_hero.viewer = Some(Team::Radiant);
@@ -2128,15 +2094,13 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
 
 #[test]
 fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
-    // 1. Slot >= 16 must never overflow `1u16 << slot.0` in `controls()`.
+    // 1. Slot >= 16 must never overflow `1u16 << slot.index()` in `controls()`.
     let map = crate::map_of(MapId(0));
     let rules = crate::default_rules(map);
     let mut view = shop_view(map);
     view.units[0].controllable_by = Some(u16::MAX);
-    view.players[0].slot = SlotId(16);
-    let facts16 = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
-    assert!(!facts16.controls(&view.units[0]));
-    view.players[0].slot = SlotId(u8::MAX);
+    assert_eq!(SlotId::new(16), None);
+    view.players[0].slot = SlotId::UNOWNED;
     let facts255 = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
     assert!(!facts255.controls(&view.units[0]));
 
@@ -2147,12 +2111,17 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
         v.players[0].team = team;
         let f = Facts::new(&v, &v.players[0], map, rules, Catalogue::FULL, false);
         assert_eq!(
-            admit(&f, None, Order::Scan { at: Vec2::ZERO }, QueueMode::Now),
+            admit_seat(
+                &f,
+                dotaoss_proto::SeatOrder::Scan {
+                    at: dotaoss_proto::MapPos::clamped(Vec2::ZERO),
+                }
+            ),
             Verdict::Illegal(RejectReason::NotYourUnit),
             "scan for {team:?}"
         );
         assert_eq!(
-            admit(&f, None, Order::Glyph, QueueMode::Now),
+            admit_seat(&f, dotaoss_proto::SeatOrder::Glyph),
             Verdict::Illegal(RejectReason::NotYourUnit),
             "glyph for {team:?}"
         );
@@ -2190,14 +2159,14 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
     });
     let mut p_buy = PendingOrders::default();
     p_buy.bind_hero(buy_view.players[0].unit);
-    p_buy.push(PendingOrder {
-        seq: 1,
-        unit: None,
-        order: Order::Buy {
+    p_buy.push(PendingOrder::unit(
+        1,
+        None,
+        Order::Buy {
             item: ItemId::CIRCLET,
         },
-        queue: QueueMode::Now,
-    });
+        QueueMode::Now,
+    ));
     let f_bb = Facts::new(
         &buy_view,
         &buy_view.players[0],
@@ -2208,21 +2177,21 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
     )
     .with_pending(&p_buy);
     assert_eq!(
-        admit(&f_bb, None, Order::Buyback, QueueMode::Now),
+        admit_seat(&f_bb, dotaoss_proto::SeatOrder::Buyback),
         Verdict::Unknown(UnknownReason::QueueState)
     );
 
     let mut live = shop_view(map);
     live.units[0].items[0] = Some(ready_item(ItemId::BLINK_DAGGER));
     let mut p_learn = PendingOrders::default();
-    p_learn.push(PendingOrder {
-        seq: 1,
-        unit: None,
-        order: Order::Learn {
-            slot: AbilitySlot(0),
+    p_learn.push(PendingOrder::unit(
+        1,
+        None,
+        Order::Learn {
+            slot: AbilitySlot::of::<0>(),
         },
-        queue: QueueMode::Now,
-    });
+        QueueMode::Now,
+    ));
     let f_learn_buy = Facts::new(&live, &live.players[0], map, rules, Catalogue::FULL, false)
         .with_pending(&p_learn);
     assert_eq!(
@@ -2243,7 +2212,7 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
             &f_buy_use,
             None,
             Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target: Target::Pos(map.fountains[0]),
             },
             QueueMode::Now,
@@ -2255,12 +2224,14 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
     let mut broke = shop_view(map);
     broke.players[0].gold = Some(0);
     let mut p_sell = PendingOrders::default();
-    p_sell.push(PendingOrder {
-        seq: 1,
-        unit: None,
-        order: Order::Sell { slot: ItemSlot(0) },
-        queue: QueueMode::Now,
-    });
+    p_sell.push(PendingOrder::unit(
+        1,
+        None,
+        Order::Sell {
+            slot: ItemSlot::of::<0>(),
+        },
+        QueueMode::Now,
+    ));
     let f_broke = Facts::new(
         &broke,
         &broke.players[0],

@@ -18,7 +18,7 @@ fn read_back(session: &BotSession) {
         let _ = session.known(track.id);
     }
     for slot in 0..2 {
-        let _ = session.body_of(SlotId(slot));
+        let _ = session.body_of(SlotId::new(slot).expect("slot"));
     }
     let statics = session.statics();
     if let Some(entry) = statics.shop().first() {
@@ -42,7 +42,7 @@ fuzz_target!(|data: &[u8]| {
         _ => Seat::<BotSession>::for_session(
             Seated {
                 player: PlayerId(1),
-                slot: SlotId(mode & 15),
+                slot: SlotId::new(mode & 15).unwrap_or(SlotId::UNOWNED),
                 tick_rate: 30,
                 mode: TickMode::Lockstep,
                 hero: (mode & 16 != 0).then_some(HeroId::SHADOW_FIEND),

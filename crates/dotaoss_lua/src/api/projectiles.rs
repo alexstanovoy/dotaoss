@@ -105,8 +105,7 @@ fn inflictor_identity(
             };
             abilities::lookup_ability(vm, state, source, |_| definition.dota_key().as_bytes())
         }
-        Inflictor::Item(id) => Ok((0..=ItemSlot::NEUTRAL.0).find_map(|slot| {
-            let slot = ItemSlot(slot);
+        Inflictor::Item(id) => Ok((0..=ItemSlot::NEUTRAL.index()).find_map(|slot| {
             (state.item(source, slot)?.id == id).then_some(abilities::Identity::Item {
                 unit: source,
                 slot,

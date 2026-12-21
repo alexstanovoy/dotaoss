@@ -166,7 +166,7 @@ fn abaddon_withering_mist_heal_reduction_scaling_hp_curve_l15r_and_duration() {
     s.observe(lina)
         .has_effect(Ef::WITHERING_MIST)
         .assert_false();
-    s.hero(a).talent(TalentSlot(3));
+    s.hero(a).talent(TalentSlot::of::<3>());
     s.advance(100.ms());
     s.hero(a)
         .attack(lina)

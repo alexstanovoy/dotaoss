@@ -18,8 +18,8 @@ fn primal_beast_uproar_ranks_allied_dmg_l15l_l20l_dispel_bkb_slow_and_break() {
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(20)
             .learn(Ab::UPROAR, 4)
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(4))
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>())
             .held()
             .no_auto_attack(),
         Seat::rad(HeroId::ORACLE)

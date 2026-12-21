@@ -817,7 +817,7 @@ mod tests {
             tick: Tick::new(tick),
             viewer: Some(Team::Radiant),
             units,
-            players: vec![player_row(SlotId(0), Team::Radiant, Some(main))],
+            players: vec![player_row(SlotId::of::<0>(), Team::Radiant, Some(main))],
             ..Default::default()
         }
     }
@@ -825,7 +825,7 @@ mod tests {
     fn radiant_hero(id: u32, x: i32, hp: i32, illusion: bool) -> UnitView {
         sample_hero(
             id,
-            SlotId(0),
+            SlotId::of::<0>(),
             Team::Radiant,
             Vec2::from_ints(x, 100),
             hp,
@@ -836,7 +836,7 @@ mod tests {
     #[test]
     fn own_illusions_and_non_primary_heroes_keep_tracks_across_snapshots() {
         let owner = Owner {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
         };
         let main_id = EntityId::new(1, 1);
@@ -884,7 +884,7 @@ mod tests {
     #[test]
     fn replacing_primary_hero_evicts_old_primary_without_dropping_illusions_or_clones() {
         let owner = Owner {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
         };
         let main_id = EntityId::new(1, 1);

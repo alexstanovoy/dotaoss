@@ -111,7 +111,7 @@ fn storm_spirit_talents_and_reset_teardown_work_cleanly() {
     let cd_before = s.view(hero).ability_cooldown_remaining(Ab::STATIC_REMNANT);
 
     s.hero(hero)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .refresh()
         .cast(Ab::STATIC_REMNANT)
         .until_cast();
@@ -126,12 +126,12 @@ fn storm_spirit_talents_and_reset_teardown_work_cleanly() {
 fn drafted_galvanized_loses_main_heros_temporary_charge_when_clone_dies() {
     let kits = vec![
         DraftedKit::from_picks(
-            SlotId(0),
+            SlotId::of::<0>(),
             [Ab::STATIC_REMNANT, Ab::ELECTRIC_VORTEX, Ab::OVERLOAD],
             Ab::DIVIDED_WE_STAND,
         ),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<1>(),
             [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
             Ab::DISMEMBER,
         ),

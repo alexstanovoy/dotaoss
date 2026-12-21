@@ -79,7 +79,7 @@ mod tests {
         writer.record(&ReplayRecord::Msg(start));
         let mut events = Vec::with_capacity(300_001);
         events.push(EventKind::ItemBought {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             item: ItemId::HEALING_SALVE,
         });
         let mut state = 0x9e37_79b9_7f4a_7c15_u64;
@@ -144,7 +144,7 @@ mod tests {
             stream: 7,
             master_key: [3; 32],
             picks: vec![dotaoss_proto::Pick {
-                slot: dotaoss_proto::SlotId(0),
+                slot: dotaoss_proto::SlotId::of::<0>(),
                 team: dotaoss_proto::Team::Radiant,
                 hero: dotaoss_proto::HeroId::SHADOW_FIEND,
             }],

@@ -76,7 +76,9 @@ fn primal_beast_pulverize_ranks_timeline_pull_no_disarm_bkb_and_l25l() {
     }
 
     // L25L (+67% Pulverize duration -> 3.84s = 5 slams -> ~1346 dmg) + BKB bystander splash!
-    s.hero(pb).talent(TalentSlot(6)).refresh_hero(true, true);
+    s.hero(pb)
+        .talent(TalentSlot::of::<6>())
+        .refresh_hero(true, true);
     s.hero(victim)
         .at(arena_east(160))
         .stop()

@@ -29,7 +29,6 @@ use serde::Serialize;
 const MAX_CLI_ARGS: usize = 32;
 const MAX_ADDRESS_BYTES: usize = 256;
 const MAX_TEAM_SEATS: usize = dotaoss_proto::limits::MAX_SEATS / 2;
-const MAX_TOTAL_SEATS: usize = dotaoss_proto::limits::MAX_SEATS;
 const KEY_ENV_VAR: &str = "DOTAOSS_KEY";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -259,10 +258,7 @@ fn parse_team_flag(value: &str) -> Result<Team, &'static str> {
 
 fn parse_slot(value: &str) -> Result<SlotId, &'static str> {
     let slot: u8 = value.parse().map_err(|_| "seat index must be 0..=9")?;
-    if usize::from(slot) >= MAX_TOTAL_SEATS {
-        return Err("seat index must be 0..=9");
-    }
-    Ok(SlotId(slot))
+    SlotId::new(slot).ok_or("seat index must be 0..=9")
 }
 
 fn parse_slot_list(value: &str) -> Result<Vec<SlotId>, &'static str> {
@@ -280,7 +276,7 @@ fn parse_slot_list(value: &str) -> Result<Vec<SlotId>, &'static str> {
         }
         slots.push(slot);
     }
-    slots.sort_unstable_by_key(|slot| slot.0);
+    slots.sort_unstable_by_key(|slot| slot.index());
     Ok(slots)
 }
 
@@ -323,7 +319,7 @@ fn resolve_credentials(
     };
     let slot = options.seats.as_deref().and_then(|s| s.first().copied());
     let inferred = options.team.unwrap_or_else(|| {
-        if slot.is_none_or(|s| s.0.is_multiple_of(2)) {
+        if slot.is_none_or(|s| s.index().is_multiple_of(2)) {
             Team::Radiant
         } else {
             Team::Dire
@@ -355,13 +351,14 @@ fn run_live(
         {
             return Err(format!(
                 "expected seat slot {}, server assigned slot {}",
-                expected.0, seated.slot.0
+                expected.index(),
+                seated.slot.index()
             )
             .into());
         }
         connections.push((link, seated));
     }
-    connections.sort_unstable_by_key(|(_, seated)| seated.slot.0);
+    connections.sort_unstable_by_key(|(_, seated)| seated.slot.index());
     if connections
         .windows(2)
         .any(|pair| pair[0].1.slot == pair[1].1.slot)
@@ -468,7 +465,7 @@ fn render_summary_json(rng_seed: u64, played: &Played) -> Result<String, serde_j
             .outcomes
             .iter()
             .map(|outcome| SeatSummary {
-                slot: outcome.slot.0,
+                slot: outcome.slot.index(),
                 team: format!("{:?}", outcome.team),
                 winner: format!("{:?}", outcome.winner),
                 ticks: outcome.ticks,
@@ -518,7 +515,7 @@ mod tests {
         .expect("valid options");
         assert_eq!(parsed.address, "127.0.0.1:5555");
         assert_eq!(parsed.team, Some(Team::Dire));
-        assert_eq!(parsed.seats, Some(vec![SlotId(1)]));
+        assert_eq!(parsed.seats, Some(vec![SlotId::of::<1>()]));
         assert_eq!(parsed.hero, HeroId::SVEN);
         assert_eq!(parsed.name, "bot-1");
         assert_eq!(parsed.map, Some(dotaoss_core::DOTA_ID));
@@ -569,7 +566,7 @@ mod tests {
     fn renders_and_parses_valid_summary_json() {
         let played = Played {
             outcomes: vec![Outcome {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 winner: Team::Radiant,
                 ticks: 900,

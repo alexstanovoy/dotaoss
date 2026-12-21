@@ -7,12 +7,12 @@ use dotaoss_proto::{EntityId, HeroId, SlotId, Team};
 fn team(source: &[u8], stress: GcStress) -> LuaTeam {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "lifetimes", source)
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "lifetimes", source)
         .expect("script");
     lua.set_gc_stress(stress);
     lua

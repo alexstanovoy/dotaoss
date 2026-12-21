@@ -114,14 +114,14 @@ impl<'a> LiveDraft<'a> {
         for (link, seated) in connections {
             if self.confirm_pick(lobby, seated.slot)? && !skips_ready {
                 link.send(&ClientMsg::Draft(DraftAction::SetReady(true)))?;
-                self.ready[usize::from(seated.slot.0)] = true;
+                self.ready[usize::from(seated.slot.index())] = true;
             }
         }
         Ok(())
     }
 
     fn confirm_pick(&mut self, lobby: &Lobby, slot: SlotId) -> io::Result<bool> {
-        let index = usize::from(slot.0);
+        let index = usize::from(slot.index());
         let row = lobby
             .slots
             .iter()
@@ -171,7 +171,7 @@ impl<'a> LiveDraft<'a> {
                 && self.policy.is_some()
                 && lobby.slots.len() == 10)
             || connections.iter().all(|(_, seated)| {
-                self.ready[usize::from(seated.slot.0)]
+                self.ready[usize::from(seated.slot.index())]
                     || lobby
                         .slots
                         .iter()
@@ -183,7 +183,7 @@ impl<'a> LiveDraft<'a> {
         let (proposals, fallback) = self.proposals(lobby, map, rules)?;
         for (link, seated) in connections {
             let slot = seated.slot;
-            let index = usize::from(slot.0);
+            let index = usize::from(slot.index());
             if self.pending[index].is_some()
                 || lobby
                     .slots
@@ -356,7 +356,7 @@ impl<'a> LiveDraft<'a> {
         let pool = cm_team_picks(cm, team);
         for (link, seated) in connections {
             let slot = seated.slot;
-            let index = usize::from(slot.0);
+            let index = usize::from(slot.index());
             if self.pending[index].is_some()
                 || lobby
                     .slots
@@ -491,7 +491,10 @@ impl<'a> LiveDraft<'a> {
             .find(|seat| seat.slot == slot)
             .map(|seat| seat.hero)
             .ok_or_else(|| {
-                io::Error::other(format!("missing draft seat config for slot {}", slot.0))
+                io::Error::other(format!(
+                    "missing draft seat config for slot {}",
+                    slot.index()
+                ))
             })?;
         Ok(proposals
             .iter()
@@ -563,7 +566,7 @@ mod tests {
     fn seated(slot: u8) -> Seated {
         Seated {
             player: PlayerId(u32::from(slot) + 1),
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("seat slot fits"),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             hero: None,
@@ -614,7 +617,7 @@ mod tests {
         let mut lobby = Lobby::default();
         for (index, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
             lobby.slots.push(LobbySlot {
-                slot: SlotId(index as u8),
+                slot: SlotId::new(index as u8).expect("lobby slot fits"),
                 team,
                 name: String::new(),
                 role: None,
@@ -622,7 +625,7 @@ mod tests {
                 ready: false,
             });
         }
-        let ours = SlotId(0);
+        let ours = SlotId::of::<0>();
         lobby.heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
         let config = DraftConfig {
             team: Team::Radiant,
@@ -646,7 +649,7 @@ mod tests {
             Some(HeroId::SHADOW_FIEND)
         );
         let missing = draft
-            .candidate(&lobby, SlotId(9), &config, &[], true)
+            .candidate(&lobby, SlotId::of::<9>(), &config, &[], true)
             .expect_err("missing seat config must error");
         assert!(missing.to_string().contains("missing draft seat config"));
 
@@ -661,7 +664,7 @@ mod tests {
         let clock = Cell::new(Duration::ZERO);
         let heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
         let slot_row = |slot: u8, team: Team, hero: Option<HeroId>| LobbySlot {
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("slot row fits"),
             team,
             name: format!("seat-{slot}"),
             role: Some(Role::Bot),
@@ -712,12 +715,12 @@ mod tests {
         ));
         let info = match_info(vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::SHADOW_FIEND,
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: HeroId::PUDGE,
             },
@@ -735,7 +738,7 @@ mod tests {
         let config = DraftConfig {
             team: Team::Radiant,
             seats: &[BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::PUDGE,
             }],
         };
@@ -779,7 +782,7 @@ mod tests {
         let heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND, HeroId::AXE];
         let slots = vec![
             LobbySlot {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 name: "r0".into(),
                 role: Some(Role::Bot),
@@ -787,7 +790,7 @@ mod tests {
                 ready: false,
             },
             LobbySlot {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 name: "d0".into(),
                 role: Some(Role::Bot),
@@ -804,7 +807,7 @@ mod tests {
                 phase,
                 first_pick: Team::Radiant,
                 radiant_captain: captain,
-                dire_captain: Some(SlotId(1)),
+                dire_captain: Some(SlotId::of::<1>()),
                 bans,
                 radiant_picks,
                 dire_picks: vec![HeroId::AXE],
@@ -830,7 +833,7 @@ mod tests {
                         index: 0,
                         team: Team::Radiant,
                     },
-                    Some(SlotId(0)),
+                    Some(SlotId::of::<0>()),
                     vec![],
                     vec![],
                 ),
@@ -846,7 +849,7 @@ mod tests {
                         index: 0,
                         team: Team::Radiant,
                     },
-                    Some(SlotId(0)),
+                    Some(SlotId::of::<0>()),
                     vec![HeroId::PUDGE],
                     vec![],
                 ),
@@ -859,7 +862,7 @@ mod tests {
                 slots,
                 cm_state(
                     CaptainsModePhase::HeroAssign,
-                    Some(SlotId(0)),
+                    Some(SlotId::of::<0>()),
                     vec![HeroId::PUDGE],
                     vec![HeroId::SHADOW_FIEND],
                 ),
@@ -871,7 +874,7 @@ mod tests {
         let config = DraftConfig {
             team: Team::Radiant,
             seats: &[BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
         };
@@ -932,7 +935,7 @@ mod tests {
                         .map(|s| LobbySlot {
                             slot: s.slot,
                             team: s.team,
-                            name: format!("b{}", s.slot.0),
+                            name: format!("b{}", s.slot.index()),
                             role: Some(Role::Bot),
                             hero: s.hero,
                             ready: false,
@@ -1002,13 +1005,13 @@ mod tests {
                 let due = now + wait;
                 // Simulate Dire seats timing out their 7s turns so total elapsed time exceeds the
                 // 150s standard All Pick deadline while staying within Ability Draft's deadline.
-                let active_is_dire = host.active_slot().is_some_and(|slot| slot.0 >= 5);
+                let active_is_dire = host.active_slot().is_some_and(|slot| slot.index() >= 5);
                 if active_is_dire && host.next_turn_at <= due {
                     let target = host.next_turn_at;
                     host.clock.set(target);
                     for _ in 0..210 {
                         let _ = host.game.step();
-                        if !host.active_slot().is_some_and(|slot| slot.0 >= 5) {
+                        if !host.active_slot().is_some_and(|slot| slot.index() >= 5) {
                             break;
                         }
                     }
@@ -1033,7 +1036,12 @@ mod tests {
         }
 
         let seats: Vec<DraftSeat> = (0..10u8)
-            .map(|i| DraftSeat::player(SlotId(i), if i < 5 { Team::Radiant } else { Team::Dire }))
+            .map(|i| {
+                DraftSeat::player(
+                    SlotId::new(i).expect("seat fits"),
+                    if i < 5 { Team::Radiant } else { Team::Dire },
+                )
+            })
             .collect();
         let setup = MatchSetup {
             map: MapId(0),
@@ -1065,7 +1073,7 @@ mod tests {
             .map(|i| {
                 (
                     AdLink {
-                        slot: SlotId(i),
+                        slot: SlotId::new(i).expect("ad seat fits"),
                         host: Rc::clone(&host),
                         sent: Vec::new(),
                     },
@@ -1075,7 +1083,7 @@ mod tests {
             .collect();
         let bot_seats: Vec<BotSeat> = (0..5u8)
             .map(|i| BotSeat {
-                slot: SlotId(i),
+                slot: SlotId::new(i).expect("bot seat fits"),
                 hero: HeroId::SHADOW_FIEND,
             })
             .collect();

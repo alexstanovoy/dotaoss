@@ -145,14 +145,14 @@ fn catchy_lick_does_not_dispel_phase_boots_active() {
 
 #[test]
 fn catchy_lick_l10l_regen_x2_5_and_l15l_range_and_pull() {
-    // L10L (TalentSlot(0)): x2.5 Catchy Lick regen (10 -> 25 HP/s for 8s; over 2s +50 HP above base ~11/s!).
-    // L15L (TalentSlot(2)): +100 cast range (700 -> 800) & +50 pull (325 -> 375).
+    // L10L (TalentSlot::of::<0>()): x2.5 Catchy Lick regen (10 -> 25 HP/s for 8s; over 2s +50 HP above base ~11/s!).
+    // L15L (TalentSlot::of::<2>()): +100 cast range (700 -> 800) & +50 pull (325 -> 375).
     let (mut s, [largo, foe]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)
             .level(15)
             .learn(Ab::CATCHY_LICK, 4)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2)),
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>()),
         Seat::dire(HeroId::LION)
             .east(780)
             .item(ItemId::GHOST_SCEPTER)
@@ -187,7 +187,7 @@ fn catchy_lick_l10l_regen_x2_5_and_l15l_range_and_pull() {
 
 #[test]
 fn catchy_lick_l20_charges_linkens_lotus_and_kill_regen() {
-    // L20R (TalentSlot(5)): 2 charges. Linken's + Lotus reflect: Linken's blocks, Lotus reflects onto Largo!
+    // L20R (TalentSlot::of::<5>()): 2 charges. Linken's + Lotus reflect: Linken's blocks, Lotus reflects onto Largo!
     // Killing a low-HP enemy grants LARGO_CATCHY_LICK_BUFF!
     let (mut s, [largo, foe_link, foe_kill]) = TestServer::arena([
         Seat::rad(HeroId::LARGO).level(20).learn(Ab::CATCHY_LICK, 4),
@@ -203,9 +203,9 @@ fn catchy_lick_l20_charges_linkens_lotus_and_kill_regen() {
 
     // Train L10 -> L15 -> L20R (2 charges) via normal talent upgrade so live Dota initializes 2 charges!
     s.hero(largo)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh();
 
     // 1. Linken's + Lotus on foe_link: foe_link takes 0 damage, Largo takes reflected Catchy Lick (340 * ~0.66 = ~225)!
@@ -299,10 +299,10 @@ fn frogstomp_timeline_bkb_and_l10_l25_talents() {
 
     // 2. Train L10R (+15 dmg -> 87) + prereqs + L25L (x2 ticks=14, x0.5 interval=0.5s) -> 1218 * 0.72625 = ~885!
     s.hero(largo)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<6>())
         .refresh();
     let m1 = s.checkpoint();
     s.hero(largo)
@@ -459,8 +459,8 @@ fn croak_of_genius_mana_discount_reverb_no_double_mr_l15r_and_dispel() {
 
     // 3. L15R (Slot 3) adds +1% target max HP/s Magical over 5s (68 * 0.4883 = 33 -> 67 + 33 = 100)!
     s.hero(largo)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
         .refresh();
     s.advance(5.2.s()); // let Lotus Orb expire on foe
     let m_tal = s.checkpoint();

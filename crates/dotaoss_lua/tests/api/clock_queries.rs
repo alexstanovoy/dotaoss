@@ -8,12 +8,17 @@ use crate::support;
 use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::ScriptKind;
-use dotaoss_proto::{Cheat, Order, SlotId, Team};
+use dotaoss_proto::{Cheat, SlotId, Team};
 
 fn think(session: &BotSession, source: &str) {
     let mut lua = support::sf_team();
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "clocks", source.as_bytes())
-        .expect("script");
+    lua.add_script(
+        SlotId::of::<0>(),
+        ScriptKind::Takeover,
+        "clocks",
+        source.as_bytes(),
+    )
+    .expect("script");
     support::assert_ran_clean(&lua.think(session).expect("think"));
 }
 
@@ -44,9 +49,9 @@ fn game_time_and_real_time_keep_counting_ticks_after_the_match_clock_advances() 
         &mut local,
         &mut sessions,
         0,
-        &[IssuedOrder::hero(Order::cheat(Cheat::SetGameTime {
+        &[IssuedOrder::cheat(Cheat::SetGameTime {
             seconds: dotaoss_proto::CheatGameTime::of::<720>(),
-        }))],
+        })],
     );
     let view = sessions[0].current().expect("view");
     assert_ne!(

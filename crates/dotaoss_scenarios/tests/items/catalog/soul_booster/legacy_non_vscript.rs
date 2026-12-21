@@ -40,7 +40,9 @@ fn soul_booster_secret_shop_combine_lock_and_grace_disassemble() {
     // After the 10s grace window, DisassembleRule::Default forbids disassembly, and sellback is 50% (1500g).
     s.advance(11.s());
     s.hero(hero)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g1 = s.player(hero).gold();
     s.hero(hero).sell("item_soul_booster");

@@ -26,7 +26,7 @@ fn ability_slot_of(session: &dotaoss_bot_sdk::BotSession, id: AbilityId) -> Abil
         .iter()
         .position(|ab| ab.id == id)
         .expect("ability in hero view");
-    AbilitySlot(idx as u8)
+    AbilitySlot::new(idx as u8).expect("slot")
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn r7_roshan_kill_time_is_zero_before_first_kill() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         "function Think()
             local kt = GetRoshanKillTime()
@@ -65,7 +65,7 @@ fn r7_roshan_kill_time_after_kill_uses_game_time_not_dota_time() {
     });
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         "function Think()
             local kt = GetRoshanKillTime()
@@ -102,7 +102,7 @@ fn r7_mode_assemble_with_humans_generic_is_loaded_and_scheduled() {
             "#,
         )
         .expect("mode_assemble_with_humans_generic");
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_modules(modules).expect("modules");
     lua.load_pack().expect("pack");
     let turn = lua.think(&sessions[0]).expect("turn");
@@ -111,7 +111,7 @@ fn r7_mode_assemble_with_humans_generic_is_loaded_and_scheduled() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|issued| matches!(issued.order, Order::Move { .. })),
+            .any(|issued| matches!(issued.unit_order().cloned(), Some(Order::Move { .. }))),
         "mode_assemble_with_humans_generic Think() must run and emit its Move order, got {:?}",
         turn.bots[0].orders
     );
@@ -128,7 +128,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
     );
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 9 })),
+        IssuedOrder::cheat(Cheat::Levels { count: 9 }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -136,7 +136,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
     let learn_t1 = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::LearnTalent {
-            talent: TalentSlot(1),
+            talent: TalentSlot::of::<1>(),
         }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[learn_t1], &[]]);
@@ -144,7 +144,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
 
     let mut check10 = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::AXE,
         "function Think()
             local bot = GetBot()
@@ -158,7 +158,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
     // Raise to level 30 and max all 4 abilities (15 ranks), all 8 talents, and 7 Attribute Bonus ranks.
     let lvls30 = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 20 })),
+        IssuedOrder::cheat(Cheat::Levels { count: 20 }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls30], &[]]);
     for _ in 0..4 {
@@ -166,7 +166,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
             let order = crate::support::issue(
                 &mut sessions[0],
                 IssuedOrder::hero(Order::Learn {
-                    slot: AbilitySlot(slot),
+                    slot: AbilitySlot::new(slot).expect("slot"),
                 }),
             );
             support::step_accepted(&mut local, &mut sessions, &[&[order], &[]]);
@@ -176,7 +176,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
         let order = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(3),
+                slot: AbilitySlot::of::<3>(),
             }),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[order], &[]]);
@@ -185,7 +185,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
         let order = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::LearnTalent {
-                talent: TalentSlot(talent),
+                talent: TalentSlot::new(talent).expect("slot"),
             }),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[order], &[]]);
@@ -203,7 +203,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
 
     let mut check30 = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::AXE,
         "function Think()
             local bot = GetBot()
@@ -226,13 +226,13 @@ fn r7_level_ability_on_already_learned_or_locked_talent_emits_no_order() {
     );
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 9 })),
+        IssuedOrder::cheat(Cheat::Levels { count: 9 }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let learn_t1 = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::LearnTalent {
-            talent: TalentSlot(1),
+            talent: TalentSlot::of::<1>(),
         }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[learn_t1], &[]]);
@@ -240,7 +240,7 @@ fn r7_level_ability_on_already_learned_or_locked_talent_emits_no_order() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::AXE,
         "function Think()
             local bot = GetBot()
@@ -273,11 +273,11 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
     let at = support::OPEN_MID;
     let enemy_at = at + Vec2::from_ints(950, 0);
     let setup0: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: true })),
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+        IssuedOrder::cheat(Cheat::AllVision { on: true }),
+        IssuedOrder::cheat(Cheat::Levels { count: 5 }),
+        IssuedOrder::cheat(Cheat::Teleport { at }),
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
         }),
     ]
     .into_iter()
@@ -285,7 +285,7 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
     .collect();
     let setup1 = crate::support::issue(
         &mut sessions[1],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: enemy_at })),
+        IssuedOrder::cheat(Cheat::Teleport { at: enemy_at }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&setup0, &[setup1]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
@@ -311,7 +311,7 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
 
     let mut windup_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         tusk,
         "function Think()
             local bot = GetBot()
@@ -335,7 +335,7 @@ fn r7_tusk_launch_snowball_is_activated_flips_false_while_rolling() {
 
     let mut roll_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         tusk,
         "function Think()
             local bot = GetBot()
@@ -361,15 +361,15 @@ fn r7_snapfire_gobble_up_is_activated_flips_false_while_belly_is_full() {
     );
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
-        IssuedOrder::hero(Order::cheat(Cheat::Item {
+        IssuedOrder::cheat(Cheat::Levels { count: 5 }),
+        IssuedOrder::cheat(Cheat::Teleport { at }),
+        IssuedOrder::cheat(Cheat::Item {
             item: item("item_ultimate_scepter"),
-        })),
-        IssuedOrder::hero(Order::cheat(Cheat::CreateCreeps {
+        }),
+        IssuedOrder::cheat(Cheat::CreateCreeps {
             enemy: false,
             at: at + Vec2::from_ints(60, 0),
-        })),
+        }),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
@@ -412,7 +412,7 @@ fn r7_snapfire_gobble_up_is_activated_flips_false_while_belly_is_full() {
 
     let mut belly_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         snapfire,
         "function Think()
             local bot = GetBot()
@@ -452,7 +452,7 @@ fn r7_bristleback_scepter_flips_is_passive_and_get_behavior() {
     let learn = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(2),
+            slot: AbilitySlot::of::<2>(),
         }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
@@ -460,7 +460,7 @@ fn r7_bristleback_scepter_flips_is_passive_and_get_behavior() {
 
     let mut noscep_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         bristle,
         "function Think()
             local ab = GetBot():GetAbilityByName('bristleback_bristleback')
@@ -472,16 +472,16 @@ fn r7_bristleback_scepter_flips_is_passive_and_get_behavior() {
 
     let scepter = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Item {
+        IssuedOrder::cheat(Cheat::Item {
             item: item("item_ultimate_scepter"),
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[scepter], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let mut scep_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         bristle,
         "function Think()
             local ab = GetBot():GetAbilityByName('bristleback_bristleback')
@@ -550,9 +550,9 @@ fn r7_has_silence_detects_puck_waning_rift_and_respects_cooldown() {
     );
     let at = support::OPEN_MID;
     let setup: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+        IssuedOrder::cheat(Cheat::Teleport { at }),
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
         }),
     ]
     .into_iter()
@@ -563,7 +563,7 @@ fn r7_has_silence_detects_puck_waning_rift_and_respects_cooldown() {
 
     let mut ready_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::PUCK,
         "function Think()
             local bot = GetBot()
@@ -576,7 +576,7 @@ fn r7_has_silence_detects_puck_waning_rift_and_respects_cooldown() {
     let cast = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
             target: Target::Pos(at + Vec2::from_ints(150, 0)),
         }),
     );
@@ -585,7 +585,7 @@ fn r7_has_silence_detects_puck_waning_rift_and_respects_cooldown() {
 
     let mut cd_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::PUCK,
         "function Think()
             local bot = GetBot()
@@ -607,10 +607,10 @@ fn r7_get_stun_duration_detects_sven_storm_bolt_and_respects_cooldown() {
     );
     let at = support::OPEN_MID;
     let setup0: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::AllVision { on: true })),
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+        IssuedOrder::cheat(Cheat::AllVision { on: true }),
+        IssuedOrder::cheat(Cheat::Teleport { at }),
         IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         }),
     ]
     .into_iter()
@@ -618,16 +618,16 @@ fn r7_get_stun_duration_detects_sven_storm_bolt_and_respects_cooldown() {
     .collect();
     let setup1 = crate::support::issue(
         &mut sessions[1],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: at + Vec2::from_ints(250, 0),
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&setup0, &[setup1]]);
     support::advance_sessions(&mut local, &mut sessions, 2);
 
     let mut ready_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -650,7 +650,7 @@ fn r7_get_stun_duration_detects_sven_storm_bolt_and_respects_cooldown() {
     let cast = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::Unit(axe_id),
         }),
     );
@@ -659,7 +659,7 @@ fn r7_get_stun_duration_detects_sven_storm_bolt_and_respects_cooldown() {
 
     let mut cd_lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -682,7 +682,7 @@ fn r7_workshop_ping_off_map_and_nan_does_not_raise() {
     );
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -703,7 +703,7 @@ fn r7_workshop_use_ability_on_uncastable_handle_does_not_raise() {
     );
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::PUCK,
         "function Think()
             local bot = GetBot()
@@ -737,7 +737,7 @@ fn r7_workshop_use_ability_on_unknown_tree_does_not_raise() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SVEN,
         "function Think()
             local bot = GetBot()
@@ -765,8 +765,8 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
     let dire_fountain =
         dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let kill_sven: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
-        IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
+        IssuedOrder::cheat(Cheat::Teleport { at: dire_fountain }),
+        IssuedOrder::cheat(Cheat::ApplyModifier {
             target: Target::None,
             spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                 max_hp: ModifierSpec::MIN_SCALE,
@@ -774,7 +774,7 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
             })
             .expect("bounded spec"),
             ticks: dotaoss_proto::ModifierTicks::of::<1000>(),
-        })),
+        }),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))
@@ -785,7 +785,7 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
         if sessions[0]
             .current()
             .expect("view")
-            .player(SlotId(1))
+            .player(SlotId::of::<1>())
             .is_some_and(|p| !p.respawn_left.is_zero())
         {
             break;
@@ -795,14 +795,14 @@ fn r7_workshop_modifier_reads_missing_out_of_range_and_dead_ally_return_empty_an
         sessions[0]
             .current()
             .expect("view")
-            .player(SlotId(1))
+            .player(SlotId::of::<1>())
             .is_some_and(|p| !p.respawn_left.is_zero()),
         "allied Sven must be dead before checking dead-ally modifier queries"
     );
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::PUCK,
         "function Think()
             local bot = GetBot()
@@ -835,17 +835,17 @@ fn r7_default_attack_mode_sets_bot_target_to_enemy_hero() {
     );
     let at = support::OPEN_MID;
     let setup_rad: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::StartGame)),
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+        IssuedOrder::cheat(Cheat::StartGame),
+        IssuedOrder::cheat(Cheat::Teleport { at }),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
     .collect();
     let setup_dire = crate::support::issue(
         &mut sessions[1],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: at + Vec2::from_ints(200, 0),
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&setup_rad, &[setup_dire]]);
     support::advance_sessions(&mut local, &mut sessions, 5);
@@ -883,7 +883,7 @@ fn r7_default_attack_mode_sets_bot_target_to_enemy_hero() {
         )
         .expect("insert ability_item_usage_generic");
 
-    let mut team = support::default_team(Team::Radiant, SlotId(0), HeroId::SVEN);
+    let mut team = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SVEN);
     team.set_modules(modules).expect("modules");
     team.load_pack().expect("pack");
 
@@ -911,16 +911,16 @@ fn r7_action_delay_and_queue_delay_report_delay_type_and_hold_queued_actions() {
     );
     let tp = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: support::OPEN_MID,
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[tp], &[]]);
     support::advance_sessions(&mut local, &mut sessions, 3);
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::LINA,
         r#"
         local tick = 0
@@ -975,12 +975,12 @@ fn r7_action_drop_item_and_pick_up_item_track_action_types_and_queue() {
         Vec::new(),
     );
     let setup: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: support::OPEN_MID,
-        })),
-        IssuedOrder::hero(Order::cheat(Cheat::Item {
+        }),
+        IssuedOrder::cheat(Cheat::Item {
             item: item("item_branches"),
-        })),
+        }),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[0], o))
@@ -990,7 +990,7 @@ fn r7_action_drop_item_and_pick_up_item_track_action_types_and_queue() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::BANE,
         r#"
         local stage = 0
@@ -1046,15 +1046,13 @@ fn r7_get_avoidance_zones_exposes_active_enemy_jakiro_macropyre() {
         Vec::new(),
     );
     let at = support::OPEN_MID;
-    let setup_alch = crate::support::issue(
-        &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
-    );
+    let setup_alch =
+        crate::support::issue(&mut sessions[0], IssuedOrder::cheat(Cheat::Teleport { at }));
     let setup_jak: Vec<_> = [
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport {
+        IssuedOrder::cheat(Cheat::Teleport {
             at: at + Vec2::from_ints(350, 0),
-        })),
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
+        }),
+        IssuedOrder::cheat(Cheat::Levels { count: 5 }),
     ]
     .into_iter()
     .map(|o| crate::support::issue(&mut sessions[1], o))
@@ -1082,7 +1080,7 @@ fn r7_get_avoidance_zones_exposes_active_enemy_jakiro_macropyre() {
 
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::ALCHEMIST,
         r#"
         function Think()

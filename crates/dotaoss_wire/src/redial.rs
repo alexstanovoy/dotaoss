@@ -107,6 +107,8 @@ impl Rejoin {
             // A line said into a broken connection is lost, as in Dota.
             // Phase-sensitive draft actions (CM/AD) and match controls are never replayed blindly on redial.
             ClientMsg::Order { .. }
+            | ClientMsg::SeatOrder { .. }
+            | ClientMsg::Cheat { .. }
             | ClientMsg::Ack { .. }
             | ClientMsg::Pong
             | ClientMsg::Probe { .. }
@@ -123,7 +125,10 @@ impl Rejoin {
 
     /// Keeps an order that failed to go out; the oldest give way.
     pub fn unsent(&mut self, msg: ClientMsg) {
-        if matches!(msg, ClientMsg::Order { .. }) {
+        if matches!(
+            msg,
+            ClientMsg::Order { .. } | ClientMsg::SeatOrder { .. } | ClientMsg::Cheat { .. }
+        ) {
             if self.unsent.len() == MAX_UNSENT {
                 self.unsent.pop_front();
             }
@@ -244,7 +249,7 @@ pub fn redial<S, T>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotaoss_proto::{FrameReader, Order, PlayerId, SeatKey, SlotId, TickMode};
+    use dotaoss_proto::{FrameReader, PlayerId, SeatKey, SlotId, TickMode};
 
     fn delivered(join: &mut Rejoin) -> Vec<ClientMsg> {
         let mut reader = FrameReader::new();
@@ -266,12 +271,10 @@ mod tests {
             "rejoiner",
             Some(SeatKey([5; 32])),
         ));
-        let order = ClientMsg::Order {
+        let order = ClientMsg::SeatOrder {
             seq: 42,
-            unit: None,
-            order: Order::Glyph,
+            order: dotaoss_proto::SeatOrder::Glyph,
             seen: Some(dotaoss_proto::Tick::new(7)),
-            queue: dotaoss_proto::QueueMode::Now,
         };
         rejoin.unsent(order.clone());
 
@@ -293,7 +296,7 @@ mod tests {
         let minted = SeatKey([9; 32]);
         assert!(!rejoin.heard(&ServerMsg::Welcome {
             player_id: PlayerId(1),
-            slot: Some(SlotId(0)),
+            slot: Some(SlotId::of::<0>()),
             tick_rate: 30,
             mode: TickMode::Lockstep,
             rejoin: minted,
@@ -312,7 +315,7 @@ mod tests {
         let minted = SeatKey([0x42; 32]);
         assert!(!rejoin.heard(&ServerMsg::Welcome {
             player_id: PlayerId(2),
-            slot: Some(SlotId(0)),
+            slot: Some(SlotId::of::<0>()),
             tick_rate: 30,
             mode: TickMode::Realtime,
             rejoin: minted,
@@ -327,7 +330,7 @@ mod tests {
 #[cfg(test)]
 mod faults {
     use super::*;
-    use dotaoss_proto::{Order, PlayerId, SeatKey, SlotId, TickMode};
+    use dotaoss_proto::{PlayerId, SeatKey, SlotId, TickMode};
     use std::io;
 
     #[test]
@@ -343,12 +346,10 @@ mod faults {
             let mut elapsed = Duration::ZERO;
             let mut join = Rejoin::new();
             let hello = join.outgoing(&ClientMsg::hello(Role::Bot, "test", None));
-            let order = ClientMsg::Order {
+            let order = ClientMsg::SeatOrder {
                 seq: 7,
-                unit: None,
-                order: Order::Glyph,
+                order: dotaoss_proto::SeatOrder::Glyph,
                 seen: Some(dotaoss_proto::Tick::new(4)),
-                queue: dotaoss_proto::QueueMode::Now,
             };
             join.unsent(order.clone());
             let mut spent = 0;
@@ -393,7 +394,7 @@ mod faults {
             let minted = SeatKey([3; 32]);
             assert!(!join.heard(&ServerMsg::Welcome {
                 player_id: PlayerId(5),
-                slot: Some(SlotId(1)),
+                slot: Some(SlotId::of::<1>()),
                 tick_rate: 30,
                 mode: TickMode::Lockstep,
                 rejoin: minted,

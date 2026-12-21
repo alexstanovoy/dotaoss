@@ -135,7 +135,7 @@ fn enrage_ranks_cd_80pct_pure_dr_l15l_status_resist_strong_dispel_undispellable_
     // Backpacking Scepter while Stunned disables casting Enrage while Stunned!
     s.advance(5.5.s());
     s.hero(ursa)
-        .move_item_to(item("item_ultimate_scepter"), ItemSlot(6));
+        .move_item_to(item("item_ultimate_scepter"), ItemSlot::of::<6>());
     s.hero(ursa)
         .at(ARENA_WEST)
         .hold()

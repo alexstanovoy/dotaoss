@@ -56,7 +56,7 @@ fn nyx_base_stats_universal_growth_and_l25l_agility_talent() {
     s.observe(nyx).move_speed.assert_eq(fx(316));
     s.observe(nyx).attack_damage.assert_eq(53);
 
-    // Level 25 + L25L TalentSlot(6) (+80 AGI -> +36 universal dmg, +13.33 armor)!
+    // Level 25 + L25L TalentSlot::of::<6>() (+80 AGI -> +36 universal dmg, +13.33 armor)!
     // L25 attrs: STR 17+24*2.7=81.8, AGI 18+24*2.9=87.6, INT 21+24*2.6=83.4 -> sum ~252.8 -> 0.45*252.8 = 113.76 -> avg ~141!
     // +80 AGI -> sum ~332.8 -> 0.45*332.8 = 149.76 -> avg ~177 (+36)!
     s.hero(nyx).level(25);
@@ -65,7 +65,7 @@ fn nyx_base_stats_universal_growth_and_l25l_agility_talent() {
         "L25 Universal Nyx avg attack damage (~141)",
         140..=142,
     ));
-    s.hero(nyx).talent(TalentSlot(6));
+    s.hero(nyx).talent(TalentSlot::of::<6>());
     s.advance(100.ms());
     s.observe(nyx).attack_damage.assert_in(Interval::data(
         "L25 + L25L (+80 AGI) Universal Nyx avg attack damage (~177)",
@@ -101,7 +101,7 @@ fn nyx_scarab_metabolism_innate_level_is_1() {
 #[test]
 fn scarab_metabolism_dynamic_ms_combat_break_creep_hit_break_l25r_and_burrow_3x() {
     // 1. Dynamic MS by level (L1: 316, L10: 325, L25: 340), breaks for 3.0s on enemy hero Dagon,
-    //    suppressed by Break, L25R TalentSlot(7) doubles MS (370) and never breaks on damage!
+    //    suppressed by Break, L25R TalentSlot::of::<7>() doubles MS (370) and never breaks on damage!
     let (mut s, [nyx, foe]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)
             .level(10)
@@ -138,11 +138,11 @@ fn scarab_metabolism_dynamic_ms_combat_break_creep_hit_break_l25r_and_burrow_3x(
     s.advance(1.6.s());
     s.observe(nyx).move_speed.assert_eq(fx(325));
 
-    // Level 25 -> 340 MS; L25R TalentSlot(7) -> 370 MS (2x) and NEVER breaks on enemy Dagon!
+    // Level 25 -> 340 MS; L25R TalentSlot::of::<7>() -> 370 MS (2x) and NEVER breaks on enemy Dagon!
     s.hero(nyx).level(25);
     s.advance(100.ms());
     s.observe(nyx).move_speed.assert_eq(fx(340));
-    s.hero(nyx).talent(TalentSlot(7));
+    s.hero(nyx).talent(TalentSlot::of::<7>());
     s.advance(100.ms());
     s.observe(nyx).move_speed.assert_eq(fx(370));
     s.hero(foe)
@@ -176,7 +176,7 @@ fn scarab_metabolism_dynamic_ms_combat_break_creep_hit_break_l25r_and_burrow_3x(
         600..=645,
     ));
     s3.hero(nyx3)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .set_vitals(Some(500), None);
     s3.advance(4.s());
     s3.observe(nyx3).hp.assert_in(Interval::data(

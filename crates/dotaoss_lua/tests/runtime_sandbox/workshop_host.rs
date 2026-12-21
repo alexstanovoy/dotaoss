@@ -14,7 +14,7 @@ fn workshop(seats: &[SeatHandle], scripts: &[(&str, &str)]) -> LuaTeam {
     let bots: Vec<_> = seats
         .iter()
         .map(|seat| BotSeat {
-            slot: SlotId(u8::try_from(seat.index()).expect("seat index")),
+            slot: SlotId::new(u8::try_from(seat.index()).expect("seat index")).expect("slot"),
             hero: seat.hero(),
         })
         .collect();
@@ -275,7 +275,7 @@ fn a_nonfinite_mode_desire_leaves_other_modes_running() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|order| matches!(order.order, Order::Move { .. }))
+            .any(|order| matches!(order.unit_order().cloned(), Some(Order::Move { .. })))
     );
 }
 
@@ -319,7 +319,7 @@ fn a_takeover_think_suppresses_modes_and_ability_item_usage_but_keeps_item_purch
         turn.bots[0]
             .orders
             .iter()
-            .any(|order| matches!(order.order, Order::Move { .. }))
+            .any(|order| matches!(order.unit_order().cloned(), Some(Order::Move { .. })))
     );
     server.step_issued(bot, &turn.bots[0].orders);
     server
@@ -715,10 +715,17 @@ fn workshop_debug_pause_pauses_the_match_and_returns_no_values() {
         )],
     );
     let turn = think(&mut lua, &server, bot);
+    assert_eq!(
+        turn.bots[0].actions,
+        [dotaoss_proto::MatchAction::DebugPause]
+    );
+    for &action in &turn.bots[0].actions {
+        server.match_action(bot, action);
+    }
     server.step_issued(bot, &turn.bots[0].orders);
     assert_eq!(
         server.session(bot).pause().unwrap().paused_by,
-        Some(SlotId(0))
+        Some(SlotId::of::<0>())
     );
     let paused_at = server.game_time();
     server.advance(1.s());

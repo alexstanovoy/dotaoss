@@ -3,7 +3,7 @@
 //! for. Names and meanings are Dota's (dota2.fandom.com/wiki/Cheats); the
 //! server honours them only in a match started with cheats on.
 
-use dotaoss_proto::{Cheat, CreepSide, HeroId, ItemId, Order, Vec2};
+use dotaoss_proto::{Cheat, CreepSide, HeroId, ItemId, Vec2};
 
 /// What a command needs of the client beyond its own words.
 pub trait CommandContext {
@@ -91,8 +91,8 @@ pub enum CursorUse {
 /// Turns one typed line into an order, with this crate's own names. A
 /// leading dash is allowed and ignored, so `-gold 500` and `gold 500` ask
 /// the same.
-pub fn parse_console(line: &str) -> Result<Order, CommandError> {
-    parse_command(line, &Plain).map(Order::cheat)
+pub fn parse_console(line: &str) -> Result<crate::IssuedOrder, CommandError> {
+    parse_command(line, &Plain).map(crate::IssuedOrder::cheat)
 }
 
 /// Whether a line said in the chat is a cheat command rather than words:

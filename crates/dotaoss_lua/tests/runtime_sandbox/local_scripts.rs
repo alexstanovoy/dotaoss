@@ -4,7 +4,7 @@ use dotaoss_lua::{
     BotSeat, Limits,
     native::{HeroSelection, NativeConfig, NativeTeam, load_modules, random_keys},
 };
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, SlotId, Team, Vec2};
 
 #[test]
 #[ignore = "requires DOTAOSS_LUA_LOCAL_PACK; optional local source conformance"]
@@ -31,7 +31,7 @@ fn run_pack(directory: &std::path::Path, runtime: Option<&std::path::Path>, team
     let mut config = NativeConfig::new(
         team,
         vec![BotSeat {
-            slot: SlotId(index as u8),
+            slot: SlotId::new(index as u8).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         }],
         keys,
@@ -72,7 +72,7 @@ fn run_pack(directory: &std::path::Path, runtime: Option<&std::path::Path>, team
         let opponent = crate::support::issue(
             &mut sessions[1 - index],
             IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(Vec2::from_ints(9216, 9216)),
+                target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(9216, 9216)),
             }),
         );
         let mut by_seat = [Vec::new(), Vec::new()];
@@ -131,7 +131,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
         let limits = NativeConfig::new(
             side,
             vec![BotSeat {
-                slot: SlotId(index as u8),
+                slot: SlotId::new(index as u8).expect("slot"),
                 hero: HeroId::SHADOW_FIEND,
             }],
             support::DEFAULT_KEYS,
@@ -142,7 +142,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
         let mut lua = dotaoss_lua::LuaTeam::new_measured(
             side,
             &[BotSeat {
-                slot: SlotId(index as u8),
+                slot: SlotId::new(index as u8).expect("slot"),
                 hero: HeroId::SHADOW_FIEND,
             }],
             limits,
@@ -176,12 +176,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
             }
             let outgoing: Vec<_> = setup
                 .into_iter()
-                .map(|cheat| {
-                    crate::support::issue(
-                        &mut sessions[index],
-                        IssuedOrder::hero(Order::cheat(cheat)),
-                    )
-                })
+                .map(|cheat| crate::support::issue(&mut sessions[index], IssuedOrder::cheat(cheat)))
                 .collect();
             let mut commands = [Vec::new(), Vec::new()];
             commands[index] = outgoing;
@@ -195,10 +190,7 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
                 ]
                 .into_iter()
                 .map(|cheat| {
-                    crate::support::issue(
-                        &mut sessions[1 - index],
-                        IssuedOrder::hero(Order::cheat(cheat)),
-                    )
+                    crate::support::issue(&mut sessions[1 - index], IssuedOrder::cheat(cheat))
                 })
                 .collect();
             }
@@ -289,13 +281,15 @@ fn first_order_proof(require_controller: bool, require_stability: bool) {
             });
             issued |= scripted
                 && turn.bots[0].orders.iter().any(|order| {
-                    order.unit.is_none()
+                    order.unit_selector().is_none()
                         && matches!(
-                            order.order,
-                            Order::Move { .. }
-                                | Order::Attack { .. }
-                                | Order::Cast { .. }
-                                | Order::Use { .. }
+                            order.unit_order().cloned(),
+                            Some(
+                                Order::Move { .. }
+                                    | Order::Attack { .. }
+                                    | Order::Cast { .. }
+                                    | Order::Use { .. }
+                            )
                         )
                 });
             let mut commands = [Vec::new(), Vec::new()];

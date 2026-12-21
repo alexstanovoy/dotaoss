@@ -23,7 +23,7 @@ fn watcher_path_match(map: MapId, preset: dotaoss_proto::RulePreset) -> World {
     let mut cfg = config_with_rules(map, preset);
     cfg.rules.objectives = dotaoss_core::SIMULATED_OBJECTIVES;
     cfg.picks = vec![Pick {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         team: Team::Radiant,
         hero: HeroId::SHADOW_FIEND,
     }];

@@ -3,7 +3,7 @@
 //! Manta illusion L25R talent & Spectral Dagger path haste, Dispersion barrier order,
 //! Dispersion no-bounce, ResetHero teardown, and Ability Draft pool.
 
-use dotaoss_proto::{BarrierKind, Cheat, ModifierSpec, Order, RejectReason, RuneKind, Target};
+use dotaoss_proto::{BarrierKind, Cheat, ModifierSpec, Order, RejectReason, RuneKind};
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {
@@ -43,7 +43,7 @@ fn spectre_haunt_fog_400u_vision_scripted_orders_reality_travel_and_reset_teardo
     let ill = s.unit_handle(hero, ill_id);
     s.unit(ill)
         .try_order(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         })
         .expect_rejected(RejectReason::NotYourUnit);
     assert!(!s.can_see(foe, hero));
@@ -114,7 +114,7 @@ fn spectre_manta_l25r_dagger_haste_dispersion_barrier_no_bounce_and_ad_pool() {
             .sum()
     };
     let dmg_before = hit5(&mut s);
-    s.hero(hero).talent(TalentSlot(7));
+    s.hero(hero).talent(TalentSlot::of::<7>());
     s.advance(50.ms());
     let dmg_after = hit5(&mut s);
     assert!(dmg_after > dmg_before);

@@ -24,11 +24,11 @@ fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
 }
 
 fn kit(slot: u8, basics: [Ab; 3], ult: Ab) -> DraftedKit {
-    DraftedKit::from_picks(SlotId(slot), basics, ult)
+    DraftedKit::from_picks(SlotId::new(slot).expect("slot"), basics, ult)
 }
 
 fn kit1(slot: u8, ab: Ab) -> DraftedKit {
-    DraftedKit::new(SlotId(slot), vec![ab])
+    DraftedKit::new(SlotId::new(slot).expect("slot"), vec![ab])
 }
 
 fn lion_kit(slot: u8) -> DraftedKit {
@@ -64,7 +64,7 @@ fn bar_map(s: &TestServer, seat: SeatHandle) -> BTreeMap<Ab, AbilitySlot> {
         .abilities
         .iter()
         .enumerate()
-        .map(|(i, a)| (a.id, AbilitySlot(i as u8)))
+        .map(|(i, a)| (a.id, AbilitySlot::new(i as u8).expect("slot")))
         .collect()
 }
 
@@ -73,7 +73,7 @@ fn learn_slot(s: &mut TestServer, seat: SeatHandle, slot: AbilitySlot) {
 }
 
 fn learn(s: &mut TestServer, seat: SeatHandle, slot: u8) {
-    learn_slot(s, seat, AbilitySlot(slot));
+    learn_slot(s, seat, AbilitySlot::new(slot).expect("slot"));
 }
 
 fn learn_n(s: &mut TestServer, seat: SeatHandle, slot: u8, n: u8) {
@@ -93,7 +93,7 @@ fn cast_slot(s: &mut TestServer, seat: SeatHandle, slot: AbilitySlot, target: Ta
 }
 
 fn cast_s(s: &mut TestServer, seat: SeatHandle, slot: u8, target: Target) {
-    cast_slot(s, seat, AbilitySlot(slot), target);
+    cast_slot(s, seat, AbilitySlot::new(slot).expect("slot"), target);
 }
 
 fn toggle_auto_slot(s: &mut TestServer, seat: SeatHandle, slot: AbilitySlot) {
@@ -211,7 +211,7 @@ fn assert_ad_cross_kit_matrix(indices: &[usize]) {
             let _ = s.step_seat_orders_raw(&[(
                 a,
                 IssuedOrder::hero(Order::Cast {
-                    slot: AbilitySlot(idx as u8),
+                    slot: AbilitySlot::new(idx as u8).expect("slot"),
                     target,
                 }),
             )]);
@@ -262,12 +262,15 @@ fn ad_talent_gold_fallback_vs_applicable_talents_and_unlearn_no_double_award() {
     ];
     assert_eq!(AD_TALENT_GOLD, [250, 500, 750, 1250]);
 
-    let mut chosen = [TalentSlot(0); 4];
+    let mut chosen = [TalentSlot::of::<0>(); 4];
     for tier in 0..4u8 {
-        let slot = [TalentSlot(tier * 2), TalentSlot(tier * 2 + 1)]
-            .into_iter()
-            .find(|&ts| !talent_slot_applies_to_abilities(HeroId::AXE, ts, &foreign_owned))
-            .expect("Axe tier has ability talent");
+        let slot = [
+            TalentSlot::new(tier * 2).expect("slot"),
+            TalentSlot::new(tier * 2 + 1).expect("slot"),
+        ]
+        .into_iter()
+        .find(|&ts| !talent_slot_applies_to_abilities(HeroId::AXE, ts, &foreign_owned))
+        .expect("Axe tier has ability talent");
         chosen[usize::from(tier)] = slot;
 
         let (fg0, ng0) = (s.player(foreign).gold(), s.player(native).gold());
@@ -282,7 +285,7 @@ fn ad_talent_gold_fallback_vs_applicable_talents_and_unlearn_no_double_award() {
 
     s.hero(foreign).level(30);
     for tier in 0..4u8 {
-        let opp = TalentSlot(chosen[usize::from(tier)].0 ^ 1);
+        let opp = TalentSlot::new(chosen[usize::from(tier)].index() ^ 1).expect("slot");
         let g0 = s.player(foreign).gold();
         s.hero(foreign).talent(opp);
         let want = if !talent_slot_applies_to_abilities(HeroId::AXE, opp, &foreign_owned) {
@@ -297,7 +300,9 @@ fn ad_talent_gold_fallback_vs_applicable_talents_and_unlearn_no_double_award() {
     s.hero(foreign).unlearn_abilities();
     let g_unlearn = s.player(foreign).gold();
     for &slot in &chosen {
-        s.hero(foreign).talent(slot).talent(TalentSlot(slot.0 ^ 1));
+        s.hero(foreign)
+            .talent(slot)
+            .talent(TalentSlot::new(slot.index() ^ 1).expect("slot"));
     }
     assert_eq!(s.player(foreign).gold(), g_unlearn);
 
@@ -313,7 +318,8 @@ fn ad_talent_gold_fallback_vs_applicable_talents_and_unlearn_no_double_award() {
         .find_map(|h| {
             let keys = hero_talent_keys(h.id)?;
             (0..8u8).find_map(|idx| {
-                stat_talent(keys[usize::from(idx)]).map(|_| (h.id, TalentSlot(idx)))
+                stat_talent(keys[usize::from(idx)])
+                    .map(|_| (h.id, TalentSlot::new(idx).expect("slot")))
             })
         })
         .expect("stat talent");
@@ -340,8 +346,8 @@ fn ad_backtrack_talent_pays_gold_only_without_time_walk() {
     .build();
 
     let (g0, g1) = (s.player(with_tw).gold(), s.player(without_tw).gold());
-    s.hero(with_tw).talent(TalentSlot(7));
-    s.hero(without_tw).talent(TalentSlot(7));
+    s.hero(with_tw).talent(TalentSlot::of::<7>());
+    s.hero(without_tw).talent(TalentSlot::of::<7>());
     assert_eq!(
         (s.player(with_tw).gold(), s.player(without_tw).gold() - g1),
         (g0, AD_TALENT_GOLD[3])
@@ -532,7 +538,7 @@ fn ad_scepter_vendetta_burrow_swap_keeps_8_slot_bar_stable() {
     );
     assert!(!before.contains(&Ab::UNBURROW));
     let burrow_slot = s.view(p).ability_slot(Ab::BURROW);
-    let idx = usize::from(burrow_slot.0);
+    let idx = usize::from(burrow_slot.index());
 
     cast_slot(&mut s, p, burrow_slot, Target::None);
     wait_slot(&mut s, p, idx, Ab::UNBURROW);
@@ -576,7 +582,7 @@ fn ad_vendetta_break_with_manual_and_autocast_poison_attack() {
         s.wait_effect(sniper, Ef::NYX_VENDETTA);
 
         if autocast {
-            toggle_auto_slot(&mut s, sniper, AbilitySlot(0));
+            toggle_auto_slot(&mut s, sniper, AbilitySlot::of::<0>());
             s.hero(sniper).attack(pudge);
         } else {
             s.hero(sniper).cast_on(Ab::POISON_ATTACK, pudge);
@@ -658,7 +664,7 @@ fn ad_compacted_wire_slots_shadow_poison_release_and_cc_blocking() {
     let geminate = s.view(demon).ability_slot(Ab::GEMINATE_ATTACK);
     learn_slot(&mut s, demon, geminate);
     toggle_auto_slot(&mut s, demon, geminate);
-    assert!(s.view(demon).abilities[usize::from(geminate.0)].on);
+    assert!(s.view(demon).abilities[usize::from(geminate.index())].on);
 
     // 2. Drafted Shadow Poison releases into Disruption via ToggleAuto, blocked while Hexed.
     let (mut s2, [caster, target]) = ad_arena(
@@ -687,7 +693,7 @@ fn ad_compacted_wire_slots_shadow_poison_release_and_cc_blocking() {
         .cast_on(Ab::SHADOW_POISON, offset(ARENA_WEST, 200, 0))
         .until_effect(target, Ef::SHADOW_DEMON_SHADOW_POISON);
     let hp_before = s2.view(target).hp;
-    toggle_auto_slot(&mut s2, caster, AbilitySlot(0));
+    toggle_auto_slot(&mut s2, caster, AbilitySlot::of::<0>());
     s2.wait_effect_end(target, Ef::SHADOW_DEMON_SHADOW_POISON);
     assert!(s2.view(target).hp < hp_before);
 
@@ -700,7 +706,7 @@ fn ad_compacted_wire_slots_shadow_poison_release_and_cc_blocking() {
         .until_effect(caster, Ef::LION_VOODOO);
 
     let hp_cc = s2.view(target).hp;
-    let s0 = AbilitySlot(0);
+    let s0 = AbilitySlot::of::<0>();
     s2.hero(caster)
         .try_order(Order::ToggleAuto { slot: s0 })
         .expect_rejected(RejectReason::Disabled);
@@ -822,12 +828,12 @@ fn ad_slot_stability_freezing_field_and_enchantress_shard_scepter() {
     assert_eq!(both.len(), MAX_ABILITY_SLOTS);
     assert!(both.contains_key(&Ab::LITTLE_FRIENDS) && both.contains_key(&Ab::LIGHTNING_HANDS));
     assert_eq!(
-        s2.view(pudge).abilities[usize::from(parent_slot.0)].learnable,
+        s2.view(pudge).abilities[usize::from(parent_slot.index())].learnable,
         Some(true)
     );
     learn_slot(&mut s2, pudge, parent_slot);
     assert_eq!(
-        s2.view(pudge).abilities[usize::from(parent_slot.0)].learnable,
+        s2.view(pudge).abilities[usize::from(parent_slot.index())].learnable,
         Some(false)
     );
     assert_cannot_learn(&mut s2, pudge, parent_slot);
@@ -873,7 +879,7 @@ fn ad_slot_stability_sun_ray_and_rollup_active_swaps() {
     cast_s(&mut s, p, 0, Target::None);
     wait_slot(&mut s, p, 0, Ab::SUN_RAY);
     let rollup = s.view(p).ability_slot(Ab::ROLLUP);
-    let idx = usize::from(rollup.0);
+    let idx = usize::from(rollup.index());
     cast_slot(&mut s, p, rollup, Target::None);
     wait_slot(&mut s, p, idx, Ab::ROLLUP_STOP);
     cast_slot(&mut s, p, rollup, Target::None);
@@ -892,21 +898,24 @@ fn ad_monkey_king_transfiguration_mischief_axes_and_song_cancel() {
     learn_each(&mut s, mk, 4);
     let ult = s.view(mk).ability_slot(Ab::WUKONGS_COMMAND);
     cast_slot(&mut s, mk, ult, Target::Pos(ARENA_WEST));
-    wait_slot(&mut s, mk, usize::from(ult.0), Ab::TRANSFIGURATION);
+    wait_slot(&mut s, mk, usize::from(ult.index()), Ab::TRANSFIGURATION);
     learn_slot(&mut s, mk, ult);
     s.hero(mk).at(offset(ARENA_WEST, 1200, 0));
-    wait_slot(&mut s, mk, usize::from(ult.0), Ab::WUKONGS_COMMAND);
+    wait_slot(&mut s, mk, usize::from(ult.index()), Ab::WUKONGS_COMMAND);
     assert_eq!(s.view(mk).ability_level(Ab::WUKONGS_COMMAND), Some(2));
 
     let mischief = s.view(mk).ability_slot(Ab::MISCHIEF);
     cast_slot(&mut s, mk, mischief, Target::None);
-    assert_eq!(bar(&s, mk)[usize::from(mischief.0)], Ab::UNTRANSFORM);
+    assert_eq!(bar(&s, mk)[usize::from(mischief.index())], Ab::UNTRANSFORM);
     cast_slot(&mut s, mk, mischief, Target::None);
-    assert_eq!(bar(&s, mk)[usize::from(mischief.0)], Ab::MISCHIEF);
+    assert_eq!(bar(&s, mk)[usize::from(mischief.index())], Ab::MISCHIEF);
 
     let axes = s.view(mk).ability_slot(Ab::WHIRLING_AXES_RANGED);
     toggle_auto_slot(&mut s, mk, axes);
-    assert_eq!(bar(&s, mk)[usize::from(axes.0)], Ab::WHIRLING_AXES_MELEE);
+    assert_eq!(
+        bar(&s, mk)[usize::from(axes.index())],
+        Ab::WHIRLING_AXES_MELEE
+    );
     cast_slot(&mut s, mk, axes, Target::None);
     s.wait_until(0.5.s(), "Whirling Axes Melee CD", |s| {
         !s.view(mk).ability_ready(Ab::WHIRLING_AXES_MELEE)

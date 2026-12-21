@@ -27,7 +27,7 @@ fn hero_demo<const N: usize>(seats: [Seat; N]) -> SeatedBuilder<N> {
 
 fn mv_pos(pos: Vec2) -> Order {
     Order::Move {
-        target: Target::Pos(pos),
+        target: dotaoss_proto::NavTarget::Pos(pos),
     }
 }
 
@@ -201,43 +201,30 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
         .buy(ItemId::BOOTS)
         .level(10)
         .learn(Ab::ROT, 1)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .level_attribute();
     assert_eq!(s.player(p1).unreliable_gold(), unrel0);
     assert!((gold0..=gold0 + 2).contains(&s.player(p1).gold()));
     assert!(s.unit_view(pudge).has_item(ItemId::BOOTS));
 
-    // Dead created hero: cannot buyback, body cheats refuse HeroDead, respawn works.
+    // Dead created hero: body cheats refuse HeroDead, respawn works.
+    // (`SeatOrder::Buyback` has no unit selector, so targeting a created hero is unrepresentable.)
     let pudge_id = pudge.id();
     s.unit(pudge).suicide();
-    assert!(
-        s.server_admission(
-            p1,
-            Some(pudge_id),
-            Order::Buyback,
-            dotaoss_proto::QueueMode::Now
-        )
-        .is_err()
-    );
-    let tp_ord = Order::cheat(Cheat::Teleport { at: spot });
     assert_eq!(
-        s.server_admission(p1, Some(pudge_id), tp_ord, dotaoss_proto::QueueMode::Now),
+        s.server_cheat_admission(p1, Some(pudge_id), Cheat::Teleport { at: spot }),
         Err(RejectReason::HeroDead)
     );
-    let resp_ord = IssuedOrder {
-        unit: Some(pudge_id),
-        order: Order::cheat(Cheat::Respawn),
-        queue: dotaoss_proto::QueueMode::Now,
-    };
+    let resp_ord = IssuedOrder::cheat_on(Some(pudge_id), Cheat::Respawn);
     s.step_seat_orders_raw(&[(p1, resp_ord)]);
     s.wait_until(0.5.s(), "created Pudge respawns", |s| {
         s.try_unit_view(pudge).is_some()
     });
     s.unit(pudge).at(spot);
 
-    // Glyph via created Dire hero spends giver's (Radiant's) Glyph only.
+    // SeatOrder::Glyph spends giver's (Radiant's) Glyph only.
     s.hero(p1).refresh();
-    s.unit(pudge).order(Order::Glyph);
+    s.hero(p1).seat_order(dotaoss_proto::SeatOrder::Glyph);
     assert!(s.glyph_state(p1, Team::Radiant).unwrap().active);
     assert!(!s.glyph_state(p2, Team::Dire).unwrap().active);
 
@@ -265,7 +252,7 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
     });
     s.hero(p1)
         .try_order(Order::Move {
-            target: Target::None,
+            target: dotaoss_proto::NavTarget::None,
         })
         .expect_accepted();
     assert!(
@@ -278,7 +265,7 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
         .is_err()
     );
     s.hero(p1)
-        .try_order(Order::cheat(Cheat::RemoveHero))
+        .try_cheat(Cheat::RemoveHero)
         .expect_any_rejected();
 
     // Removing a created hero deletes its ground loot, preserves items transferred to another hero.
@@ -310,24 +297,27 @@ fn hero_demo_permissions_refresh_toggle_upgrades_and_non_cheat_hiding() {
     let illu = s.spawn_manta_illusions(p1)[0];
     let lvl0 = s.player(p1).level;
     s.unit(illu)
-        .try_order(Order::cheat(Cheat::Levels { count: 5 }))
+        .try_cheat(Cheat::Levels { count: 5 })
         .expect_rejected(RejectReason::NotAHero);
     assert_eq!(s.player(p1).level, lvl0);
 
     // Real player p1 cannot control, buy, learn, or cheat real player p2.
     let p2_id = s.entity_of(p1, p2).expect("p1 sees p2");
-    let (s0, cl) = (AbilitySlot(0), ItemId::CLARITY);
+    let (s0, cl) = (AbilitySlot::of::<0>(), ItemId::CLARITY);
     for ord in [
         mv_pos(spot),
         Order::Buy { item: cl },
         Order::Learn { slot: s0 },
-        Order::cheat(Cheat::Levels { count: 1 }),
     ] {
         assert!(
             s.server_admission(p1, Some(p2_id), ord, dotaoss_proto::QueueMode::Now)
                 .is_err()
         );
     }
+    assert!(
+        s.server_cheat_admission(p1, Some(p2_id), Cheat::Levels { count: 1 })
+            .is_err()
+    );
 
     // Selective RefreshHero (cooldowns vs vitals), Shard/Scepter toggles, MaxAbilities.
     s.hero(p1).level(30).max_abilities();

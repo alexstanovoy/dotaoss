@@ -1162,8 +1162,18 @@ fn linkens_sphere_passive_block_puts_second_sphere_on_cooldown() {
     .seed(32)
     .build();
     s.hero(lion).cast_on(AbilityId::HEX, axe).until_cast();
-    let s0_cd = s.ticks_to_dur(s.view(axe).item_in(ItemSlot(0)).unwrap().cooldown_left);
-    let s1_cd = s.ticks_to_dur(s.view(axe).item_in(ItemSlot(1)).unwrap().cooldown_left);
+    let s0_cd = s.ticks_to_dur(
+        s.view(axe)
+            .item_in(ItemSlot::of::<0>())
+            .unwrap()
+            .cooldown_left,
+    );
+    let s1_cd = s.ticks_to_dur(
+        s.view(axe)
+            .item_in(ItemSlot::of::<1>())
+            .unwrap()
+            .cooldown_left,
+    );
     assert!(s0_cd > Duration::ZERO && s1_cd > Duration::ZERO);
 }
 
@@ -1483,7 +1493,7 @@ fn swift_blink_cast_toward_the_teams_fountain_moves_closer_to_fountain() {
         target: Target::Pos(home),
     };
     assert_eq!(
-        s.assert_exact_parity(axe, None, order.clone(), dotaoss_proto::QueueMode::Now),
+        s.assert_exact_parity(axe, None, order, dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
     s.hero(axe).order(order);

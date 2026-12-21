@@ -205,11 +205,11 @@ fn raid_boss_innate_tp_scroll_ms_scaling_duration_dispel_and_break() {
     s.observe(ul).has_effect(Ef::RAID_BOSS_BUFF).assert_false();
     s.observe(ul).move_speed.assert_eq(fx(290));
 
-    // L11 + L10R TalentSlot(1) (+5% MS): 9.5 + 5.5 + 5 = 20% -> 290 * 1.20 = 348 MS!
+    // L11 + L10R TalentSlot::of::<1>() (+5% MS): 9.5 + 5.5 + 5 = 20% -> 290 * 1.20 = 348 MS!
     s.hero(ul)
         .at(ARENA_WEST)
         .level(11)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .item(ItemId::TOWN_PORTAL_SCROLL)
         .refresh_hero(true, true)
         .use_item_on(ItemId::TOWN_PORTAL_SCROLL, RADIANT_FOUNTAIN);
@@ -237,7 +237,7 @@ fn raid_boss_innate_tp_scroll_ms_scaling_duration_dispel_and_break() {
 
 #[test]
 fn raid_boss_barrier_is_physical_only() {
-    // At L11 + L10R (`TalentSlot(1)`): max_hp = 1340, bonus_ms = 20% (348 MS),
+    // At L11 + L10R (`TalentSlot::of::<1>()`): max_hp = 1340, bonus_ms = 20% (348 MS),
     // barrier = 16.25% * 1340 = 217..218 HP (Physical-only in Dota 7.42a!).
     // Verify Physical hit (100 raw) is fully absorbed (0 dmg), while Pure (100 raw) and
     // Magical (Lion R1 Finger 570 * (1 - 0.30125) = 398.3 -> 398..399) deal full damage!
@@ -250,7 +250,7 @@ fn raid_boss_barrier_is_physical_only() {
     ])
     .passive()
     .build();
-    s.hero(ul).talent(TalentSlot(1));
+    s.hero(ul).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
 
     // TP to Radiant Fountain -> wait for RAID_BOSS_BUFF -> move back to ARENA_WEST near Lion!

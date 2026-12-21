@@ -254,8 +254,13 @@ fn trace_wire() -> Registry {
     trace::<ReplayCamera>(&mut tracer, &samples, &mut enums);
     trace::<MatchReport>(&mut tracer, &samples, &mut enums);
     trace::<Order>(&mut tracer, &samples, &mut enums);
+    trace::<SeatOrder>(&mut tracer, &samples, &mut enums);
+    trace::<RecordedOrder>(&mut tracer, &samples, &mut enums);
     trace::<QueueMode>(&mut tracer, &samples, &mut enums);
     trace::<Target>(&mut tracer, &samples, &mut enums);
+    trace::<NavTarget>(&mut tracer, &samples, &mut enums);
+    trace::<AttackTarget>(&mut tracer, &samples, &mut enums);
+    trace::<PutTarget>(&mut tracer, &samples, &mut enums);
     trace::<Cheat>(&mut tracer, &samples, &mut enums);
     trace::<DemoUnit>(&mut tracer, &samples, &mut enums);
     trace::<ControlKind>(&mut tracer, &samples, &mut enums);
@@ -921,7 +926,7 @@ fn tactical_chat_keeps_wire_indices_and_round_trips() {
     let calls = [
         TeamCall::AbilityStatus {
             unit,
-            slot: AbilitySlot(7),
+            slot: AbilitySlot::of::<7>(),
         },
         TeamCall::ItemStatus {
             unit,
@@ -958,7 +963,7 @@ fn tactical_chat_keeps_wire_indices_and_round_trips() {
         assert_eq!(postcard::from_bytes::<ClientMsg>(&encoded), Ok(given));
         let heard = ServerMsg::Heard(Heard {
             tick: Some(Tick::new(17)),
-            from: Speaker::Seat(SlotId(0)),
+            from: Speaker::Seat(SlotId::of::<0>()),
             line,
         });
         let frame = encode_frame_to_vec(&heard).expect("encode echo");

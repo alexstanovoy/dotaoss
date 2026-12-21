@@ -6,7 +6,7 @@ use dotaoss_client::IssuedOrder;
 use dotaoss_core::{DOTA_ID, barracks_ranged_at, fountain_pos, map_of, rules};
 use dotaoss_proto::{
     AbilityId as Ab, CreepSide, CreepTier, DamageKind, EffectId as Ef, EntityId, EventKind, Fixed,
-    HeroId, ItemId, ModifierSpec, Order, ProjectileModel, Target, Team, UnitKind as Uk, Vec2,
+    HeroId, ItemId, ModifierSpec, Order, ProjectileModel, Team, UnitKind as Uk, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatedBuilder,
@@ -647,7 +647,7 @@ fn tower_aggro_same_tick_race_and_shadow_dance_immunity() {
     let creep_id = s.try_unit_view_for(hero_a, ally_creep).expect("creep").id;
     let atk = |u| {
         IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(u),
+            target: dotaoss_proto::AttackTarget::Unit(u),
         })
     };
     s.step_seat_orders(&[(hero_a, atk(creep_id)), (hero_b, atk(dire_id))]);
@@ -989,15 +989,15 @@ fn fountain_invulnerable_persists_across_buy_learn_swap_and_glyph() {
     s.wait_for_respawn(axe, 1.s());
     s.expect_status(axe, StatusFlags::INVULNERABLE);
     s.hero(axe).buy(ItemId::IRON_BRANCH).order(Order::Learn {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
     });
     let br = s.view(axe).slot_of(ItemId::IRON_BRANCH).unwrap();
     s.hero(axe)
         .order(Order::Swap {
             from: br,
-            to: ItemSlot(4),
+            to: ItemSlot::of::<4>(),
         })
-        .order(Order::Glyph);
+        .seat_order(dotaoss_proto::SeatOrder::Glyph);
     s.expect_status(axe, StatusFlags::INVULNERABLE);
 }
 
@@ -1057,19 +1057,19 @@ fn fountain_respawn_invulnerability_order_and_queue_rules() {
     use dotaoss_proto::ItemId;
     use dotaoss_proto::ItemSlot;
     use dotaoss_proto::Order;
-    use dotaoss_proto::Target;
     use dotaoss_proto::Vec2;
 
     // Shop, swap, sell, learn preserve FountainInvulnerable; Move breaks it.
     let (mut s, r, _) = setup_risen_fountain_hero();
     s.hero(r).buy(ItemId::TANGO);
     s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
-    s.hero(r).move_item(ItemSlot(0), ItemSlot(1));
+    s.hero(r)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<1>());
     s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
-    s.hero(r).sell_slot(ItemSlot(1));
+    s.hero(r).sell_slot(ItemSlot::of::<1>());
     s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
     s.hero(r).order(Order::Learn {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
     });
     s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
     s.hero(r).move_to(Vec2::ZERO);
@@ -1079,7 +1079,7 @@ fn fountain_respawn_invulnerability_order_and_queue_rules() {
     // Queued Move also breaks FountainInvulnerable.
     let (mut s2, r2, _) = setup_risen_fountain_hero();
     s2.hero(r2).order_queued(Order::Move {
-        target: Target::Pos(Vec2::ZERO),
+        target: dotaoss_proto::NavTarget::Pos(Vec2::ZERO),
     });
     s2.wait_effect_end(r2, Ef::FOUNTAIN_INVULNERABLE);
 }

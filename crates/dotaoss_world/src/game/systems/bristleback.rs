@@ -562,7 +562,7 @@ impl World {
             })
             .collect();
         for (hero, slot) in casters {
-            self.begin_ability(hero, dotaoss_proto::AbilitySlot(slot), Target::None);
+            self.begin_ability(hero, crate::game::BookSlot::new(slot), Target::None);
         }
     }
 

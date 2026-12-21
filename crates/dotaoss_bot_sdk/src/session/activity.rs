@@ -265,7 +265,7 @@ impl ActivityClock {
                 };
                 let clip = profile
                     .channel_ms
-                    .get(usize::from(self.slot.map_or(0, |slot| slot.0)))
+                    .get(usize::from(self.slot.map_or(0, |slot| slot.index())))
                     .copied()
                     .flatten();
                 if let Some(ms) = clip {
@@ -405,7 +405,7 @@ fn ability_slot(unit: &UnitView, ability: AbilityId) -> Option<AbilitySlot> {
         .iter()
         .position(|entry| entry.id == ability)
         .and_then(|i| u8::try_from(i).ok())
-        .map(AbilitySlot)
+        .and_then(AbilitySlot::new)
 }
 fn ms_ticks(ms: u32, rate: u16) -> u32 {
     u32::try_from((u64::from(ms) * u64::from(rate.max(1))).div_ceil(1000)).unwrap_or(u32::MAX)

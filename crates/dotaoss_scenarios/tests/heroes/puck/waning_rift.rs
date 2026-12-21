@@ -75,10 +75,10 @@ fn puck_waning_rift_ranks_blink_silence_talents_aether_root_bkb_and_dispel() {
         .at(ARENA_WEST)
         .stop()
         .item(ItemId::AETHER_LENS)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
     let m_t = s.checkpoint();

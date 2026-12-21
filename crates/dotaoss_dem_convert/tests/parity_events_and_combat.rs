@@ -409,12 +409,12 @@ fn dead_hero_kit_populates_validated_death_recap() {
         .snapshots
         .iter()
         .find(|v| {
-            v.player(SlotId(0))
+            v.player(SlotId::of::<0>())
                 .is_some_and(|p| p.respawn_left.count() > 0)
         })
         .expect("dead snapshot");
     let recap = dead_snap
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .and_then(|p| p.kit.as_ref())
         .and_then(|k| k.recap.as_ref())
         .expect("dead hero Kit::recap must be populated");

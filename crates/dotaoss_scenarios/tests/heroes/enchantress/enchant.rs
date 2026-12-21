@@ -302,9 +302,9 @@ fn enchantress_enchant_talents_buff_enchanted_creep_and_not_hero_at_level_zero()
     s.observe(e).max_hp.assert_eq(1340);
     s.observe(e).attack_damage.assert_eq(128);
     s.hero(e)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(e).max_hp.assert_eq(1340);
     s.observe(e).attack_damage.assert_eq(128);
@@ -331,9 +331,9 @@ fn enchantress_enchant_talents_do_not_buff_enchantress_at_enchant_level_4() {
     s.observe(e).attack_damage.assert_eq(128);
 
     s.hero(e)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(e).max_hp.assert_eq(1340);
     s.observe(e).attack_damage.assert_eq(128);

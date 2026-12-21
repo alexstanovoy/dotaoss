@@ -7,10 +7,10 @@ use super::fx;
 
 #[test]
 fn necrophos_ghost_shroud_rank_sweep_ethereal_mr_cut_heal_amp_slow_dispel_bkb_and_talents() {
-    // Ghost Shroud (W): mana 75, CD 28/24/20/16s (-2.5s L10R `TalentSlot(1)` = 13.5s),
+    // Ghost Shroud (W): mana 75, CD 28/24/20/16s (-2.5s L10R `TalentSlot::of::<1>()` = 13.5s),
     // duration 3.0/3.5/4.0/4.5s, ethereal (blocks attacks), -20% MR (`1 - MR` * 1.20),
-    // self heal amp +45/55/65/75%, slow aura 700u (+50 L20R `TalentSlot(5)` = 750u) by
-    // 16/19/22/25% (+15% L15R `TalentSlot(3)` = 40%), Basic-dispellable (Eul's), BKB ignores slow!
+    // self heal amp +45/55/65/75%, slow aura 700u (+50 L20R `TalentSlot::of::<5>()` = 750u) by
+    // 16/19/22/25% (+15% L15R `TalentSlot::of::<3>()` = 40%), Basic-dispellable (Eul's), BKB ignores slow!
     // Ogre Magi + Eul's Scepter (+20 MS) has base MS = 315:
     //   R1 -16%: 264.6 | R2 -19%: 255.15 | R3 -22%: 245.7 | R4 -25%: 236.25.
     let (mut s, [necro, foe, edge_foe]) = TestServer::arena([
@@ -114,12 +114,12 @@ fn necrophos_ghost_shroud_rank_sweep_ethereal_mr_cut_heal_amp_slow_dispel_bkb_an
         }
     }
 
-    // L10R (`TalentSlot(1)` -2.5s CD -> 13.5s), L15R (`TalentSlot(3)` +15% slow -> 40%: Sven 325 -> 195),
-    // L20R (`TalentSlot(5)` +50 AoE -> 750u slows edge_foe at 730u!), AND BKB foe ignores slow (Ogre stays 315)!
+    // L10R (`TalentSlot::of::<1>()` -2.5s CD -> 13.5s), L15R (`TalentSlot::of::<3>()` +15% slow -> 40%: Sven 325 -> 195),
+    // L20R (`TalentSlot::of::<5>()` +50 AoE -> 750u slows edge_foe at 730u!), AND BKB foe ignores slow (Ogre stays 315)!
     s.hero(necro)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     s.hero(necro).cast(Ab::GHOST_SHROUD).until_cast();
@@ -179,7 +179,7 @@ fn necrophos_ghost_shroud_slow_aura_lingers_half_second_after_expiry() {
 
 #[test]
 fn necrophos_heartstopper_r4_bkb_break_l20r_and_scepter_ghost_shroud() {
-    // Heartstopper Aura (E): passive, breakable, 700u (+50 L20R `TalentSlot(5)` = 750u),
+    // Heartstopper Aura (E): passive, breakable, 700u (+50 L20R `TalentSlot::of::<5>()` = 750u),
     // 0.8/1.3/1.8/2.3% max HP/s Magical HP-removal (pierces BKB, reduced by MR & BKB MR, does NOT cancel Blink!).
     // Scepter: adds 45% of Necrophos's HP regen as bonus Heartstopper DPS (amplified by Heart + Ghost Shroud!).
     // Note: Heartstopper uses HPLOSS (`entity_hurt` reports 0 in VScript), so assert observed `hp` directly!
@@ -243,10 +243,10 @@ fn necrophos_heartstopper_r4_bkb_break_l20r_and_scepter_ghost_shroud() {
     ));
     s.advance(1.5.s());
 
-    // L20R (`TalentSlot(5)` +50 AoE -> 750u hits edge_foe at 730u!) + Scepter (+45% Necro HP regen as DPS)
+    // L20R (`TalentSlot::of::<5>()` +50 AoE -> 750u hits edge_foe at 730u!) + Scepter (+45% Necro HP regen as DPS)
     // + 2x Heart + Ghost Shroud (+75% HP regen) massively increases Heartstopper decay on BOTH foe & edge_foe!
     s.hero(necro)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .scepter()
         .item(ItemId::HEART)
         .item(ItemId::HEART)
@@ -304,7 +304,7 @@ fn necrophos_heartstopper_r1_exact_decay_without_double_rounding() {
 
 #[test]
 fn necrophos_heartstopper_l20l_reduces_enemy_hp_regen_by_20pct() {
-    // L20L (`TalentSlot(4)` `special_bonus_unique_necrophos_5`): "+20% Heartstopper Regen Reduction".
+    // L20L (`TalentSlot::of::<4>()` `special_bonus_unique_necrophos_5`): "+20% Heartstopper Regen Reduction".
     // Verify it reduces enemy Heart HP regen by 20% over 3.0s!
     // L7 Omni + 2x Heart: max_hp = ~2650, base + 2x Heart regen = ~48 HP/s -> ~144 HP over 3s outside aura.
     // Inside R4 Heartstopper (no L20L): ~144 regen - ~133 decay = +11 net HP.
@@ -330,8 +330,8 @@ fn necrophos_heartstopper_l20l_reduces_enemy_hp_regen_by_20pct() {
         1595..=1625,
     ));
 
-    // With L20L (`TalentSlot(4)` -20% regen reduction): loses ~48 HP of regen over 3.0s (1500 -> ~1558..1566)!
-    s.hero(necro).talent(TalentSlot(4));
+    // With L20L (`TalentSlot::of::<4>()` -20% regen reduction): loses ~48 HP of regen over 3.0s (1500 -> ~1558..1566)!
+    s.hero(necro).talent(TalentSlot::of::<4>());
     s.advance(400.ms());
     s.set_hp(omni, 1500);
     s.advance(3.0.s());
@@ -369,9 +369,9 @@ fn necrophos_heartstopper_l20l_does_not_reduce_burst_healing() {
         700..=701,
     ));
 
-    // Inside aura (300u) with L20L (`TalentSlot(4)`): burst heal is NOT reduced (400 -> ~695, not 636)!
+    // Inside aura (300u) with L20L (`TalentSlot::of::<4>()`): burst heal is NOT reduced (400 -> ~695, not 636)!
     // The same talent does cut regen on live Dota: `necrophos_heartstopper_l20l_reduces_enemy_hp_regen_by_20pct`.
-    s.hero(necro).talent(TalentSlot(4));
+    s.hero(necro).talent(TalentSlot::of::<4>());
     s.hero(omni)
         .at(arena_east(300))
         .hold()

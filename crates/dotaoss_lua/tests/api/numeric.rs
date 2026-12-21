@@ -22,18 +22,18 @@ fn attack_estimates_reject_out_of_range_observations_and_recover() {
     });
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "projection", b"function Think() local b=GetBot() b:Action_MoveToLocation(Vector(10,20,0)) assert(b:GetEstimatedDamageToTarget(false,b,1,DAMAGE_TYPE_PHYSICAL)>=0) end").expect("script");
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "projection", b"function Think() local b=GetBot() b:Action_MoveToLocation(Vector(10,20,0)) assert(b:GetEstimatedDamageToTarget(false,b,1,DAMAGE_TYPE_PHYSICAL)>=0) end").expect("script");
     let rejected = lua.think(session).expect("bounded projection failure");
     assert_eq!(
         rejected.bots[0].orders,
         vec![dotaoss_client::IssuedOrder::hero(
             dotaoss_proto::Order::Move {
-                target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9226, 9236)),
+                target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9226, 9236)),
             }
         )],
         "the valid order before the failing getter remains committed"

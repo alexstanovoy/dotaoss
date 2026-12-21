@@ -152,7 +152,7 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
         .stats
         .leaves
         .iter()
-        .find(|left| left.slot == SlotId(0))
+        .find(|left| left.slot == SlotId::of::<0>())
         .map(|left| left.tick.index())
         .expect("the host's departure is reported");
     assert!(
@@ -184,7 +184,7 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
     use dotaoss_bot_sdk::play_seat;
     use dotaoss_client::{IssuedOrder, Link, Redial, Transport, greet};
     use dotaoss_proto::{
-        Cheat, ClientMsg, FrameReader, HeroId, Order, PREAMBLE_LEN, Role, ServerMsg, Target, Team,
+        Cheat, ClientMsg, FrameReader, HeroId, PREAMBLE_LEN, Role, ServerMsg, Target, Team,
         UnitKind, WIRE_PREAMBLE_MAGIC, decode_preamble, encode_frame_to_vec, encode_preamble,
     };
     use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
@@ -307,7 +307,7 @@ fn match_over_stays_terminal_when_another_spectator_disconnects_during_linger() 
                 }
             }
         };
-        vec![IssuedOrder::hero(Order::cheat(cheat))]
+        vec![IssuedOrder::cheat(cheat)]
     })
     .expect("play to the result");
     assert_eq!(outcome.winner, Team::Radiant);

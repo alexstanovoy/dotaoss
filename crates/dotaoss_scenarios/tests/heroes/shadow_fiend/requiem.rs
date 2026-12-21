@@ -93,7 +93,7 @@ fn requiem_ranks_1_to_3_phased_windup_zero_souls_fear_slow_l20l_bkb_dispel_and_k
     // L20L (+0.5s fear -> 1.8 + 0.5 = 2.3s at R3 on 1 line): hits at t~0.28s, so at t=2.30s (~2.02s elapsed,
     // strictly >1.8s base and <2.3s L20L) still feared, and expired by t=2.85s!
     s.hero(sf)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .at(ARENA_WEST)
         .hold()
         .refresh_hero(true, true);

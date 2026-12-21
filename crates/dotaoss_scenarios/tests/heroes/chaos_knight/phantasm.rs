@@ -99,7 +99,7 @@ fn phantasm_rank_sweep_mana_cd_invuln_illusions_outgoing_and_incoming_damage() {
 
 #[test]
 fn phantasm_l25l_incoming_damage_disjoint_item_potency_and_duration() {
-    // 1. L25L TalentSlot(6) (-125% incoming damage -> 225% instead of 350%!) + 100% item potency
+    // 1. L25L TalentSlot::of::<6>() (-125% incoming damage -> 225% instead of 350%!) + 100% item potency
     //    (Diffusal burns 40 mana) + 30.0s illusion lifetime!
     //    L25 CK + Diffusal (+10 INT -> 56 INT -> MR = 25% + 7% = 32.0% -> keep = 0.68).
     //    Lina R4 Dragon Slave (245 raw) * 2.25 * 0.68 = 374.85 -> 375 Magical damage (vs 583 without L25L)!
@@ -116,7 +116,7 @@ fn phantasm_l25l_incoming_damage_disjoint_item_potency_and_duration() {
     ])
     .passive()
     .build();
-    s.hero(ck).talent(TalentSlot(6));
+    s.hero(ck).talent(TalentSlot::of::<6>());
     s.advance(100.ms());
 
     s.hero(ck).cast(Ab::PHANTASM).until_cast();

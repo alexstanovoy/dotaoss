@@ -178,7 +178,8 @@ fn talon_toss_ranks_mana_cd_range_damage_silence_true_strike_bkb_linkens_and_gle
     s.observe(wr).silenced.assert_false();
 
     // Move Linken's to backpack so it does not recharge for Parts 2-4.
-    s.hero(wr).move_item_to(ItemId::LINKENS_SPHERE, ItemSlot(6));
+    s.hero(wr)
+        .move_item_to(ItemId::LINKENS_SPHERE, ItemSlot::of::<6>());
 
     // 2. R4 (75 mana, 7s CD, 260 Physical, 2.75s silence): True Strike hits through Windrun, no Kaya amp!
     s.hero(kez)

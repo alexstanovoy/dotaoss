@@ -455,12 +455,16 @@ impl World {
             };
             dotaoss_core::hero_talent_keys(seat.hero)
         };
-        let key_at = |at: u8| match seat_keys {
-            Some(keys) => keys.get(usize::from(at)).copied(),
-            None => book.talent_key(TalentSlot(at)),
+        let key_at = |at: TalentSlot| match seat_keys {
+            Some(keys) => keys.get(usize::from(at.index())).copied(),
+            None => book.talent_key(at),
         };
-        let learned_here = |at: u8| book.talents.has(TalentSlot(at)) && key_at(at) == Some(key);
-        learned_here(slot) || (0..TalentSlot::COUNT).any(|at| at != slot && learned_here(at))
+        let learned_here = |at: TalentSlot| book.talents.has(at) && key_at(at) == Some(key);
+        TalentSlot::new(slot).is_some_and(learned_here)
+            || (0..TalentSlot::COUNT)
+                .filter(|&at| at != slot)
+                .filter_map(TalentSlot::new)
+                .any(learned_here)
     }
 
     /// A typed value at 0-indexed `level` with every bonus `unit` holds: its learned talents,

@@ -76,9 +76,9 @@ fn gods_strength_ranks_1_to_3_white_vs_green_talents_slow_resist_dispel_reaver_d
 
     // L10L (+20% slow resist -> 50%), L15R (-12s CD -> 88s), L25R (+50% -> +240% white = 586)!
     s.hero(sven)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true)
         .cast(Ab::GODS_STRENGTH)
         .until_cast();

@@ -265,7 +265,7 @@ impl fmt::Display for CaptainsModeError {
                 )
             }
             CaptainsModeError::DuplicateSlot(slot) => {
-                write!(f, "Captains Mode repeated seat slot {}", slot.0)
+                write!(f, "Captains Mode repeated seat slot {}", slot.index())
             }
             CaptainsModeError::PoolTooSmall {
                 available,
@@ -361,14 +361,14 @@ impl CaptainsModeDraft {
         }
 
         let mut seats = [SeatAssignment {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: None,
         }; 2 * CM_TEAM_PICKS];
-        let mut radiant_sorted = [SlotId(0); CM_TEAM_PICKS];
+        let mut radiant_sorted = [SlotId::of::<0>(); CM_TEAM_PICKS];
         radiant_sorted.copy_from_slice(radiant_slots);
         radiant_sorted.sort_unstable();
-        let mut dire_sorted = [SlotId(0); CM_TEAM_PICKS];
+        let mut dire_sorted = [SlotId::of::<0>(); CM_TEAM_PICKS];
         dire_sorted.copy_from_slice(dire_slots);
         dire_sorted.sort_unstable();
 
@@ -832,11 +832,23 @@ mod tests {
     }
 
     fn rad_slots() -> [SlotId; 5] {
-        [SlotId(0), SlotId(1), SlotId(2), SlotId(3), SlotId(4)]
+        [
+            SlotId::of::<0>(),
+            SlotId::of::<1>(),
+            SlotId::of::<2>(),
+            SlotId::of::<3>(),
+            SlotId::of::<4>(),
+        ]
     }
 
     fn dire_slots() -> [SlotId; 5] {
-        [SlotId(5), SlotId(6), SlotId(7), SlotId(8), SlotId(9)]
+        [
+            SlotId::of::<5>(),
+            SlotId::of::<6>(),
+            SlotId::of::<7>(),
+            SlotId::of::<8>(),
+            SlotId::of::<9>(),
+        ]
     }
 
     fn make_draft(first_pick: Team, seed: u64) -> CaptainsModeDraft {
@@ -861,11 +873,11 @@ mod tests {
         assert_eq!(init.dire_reserve, GameSpan::from_millis(130_000));
 
         // Cross-team captain claim is rejected; duplicate team claim is rejected.
-        assert!(!draft.set_captain(SlotId(0), SlotId(5)));
-        assert!(draft.set_captain(SlotId(0), SlotId(2)));
-        assert!(!draft.set_captain(SlotId(1), SlotId(1)));
+        assert!(!draft.set_captain(SlotId::of::<0>(), SlotId::of::<5>()));
+        assert!(draft.set_captain(SlotId::of::<0>(), SlotId::of::<2>()));
+        assert!(!draft.set_captain(SlotId::of::<1>(), SlotId::of::<1>()));
         assert_eq!(draft.phase(), Some(CaptainsModePhase::CaptainPick));
-        assert!(draft.set_captain(SlotId(5), SlotId(7)));
+        assert!(draft.set_captain(SlotId::of::<5>(), SlotId::of::<7>()));
 
         // Verify all 24 steps match exact Dota 7.42a order, timers, and HEROPICK_STATE_CM_*.
         let expected: [(u8, Team, u32, bool); 24] = [
@@ -919,19 +931,19 @@ mod tests {
 
             let hero = HeroId(step_idx as u16);
             let captain = if expected_team == Team::Radiant {
-                SlotId(2)
+                SlotId::of::<2>()
             } else {
-                SlotId(7)
+                SlotId::of::<7>()
             };
             let non_captain = if expected_team == Team::Radiant {
-                SlotId(0)
+                SlotId::of::<0>()
             } else {
-                SlotId(5)
+                SlotId::of::<5>()
             };
             let enemy_captain = if expected_team == Team::Radiant {
-                SlotId(7)
+                SlotId::of::<7>()
             } else {
-                SlotId(2)
+                SlotId::of::<2>()
             };
 
             if is_ban {
@@ -958,22 +970,22 @@ mod tests {
         assert_eq!(assign_state.dire_picks.len(), 5);
 
         // Undrafted, banned, and enemy-drafted heroes must be rejected during HeroAssign.
-        assert!(!draft.assign_hero(SlotId(0), HeroId(0))); // banned
-        assert!(!draft.assign_hero(SlotId(0), HeroId(50))); // undrafted
-        assert!(!draft.assign_hero(SlotId(0), assign_state.dire_picks[0])); // enemy hero
+        assert!(!draft.assign_hero(SlotId::of::<0>(), HeroId(0))); // banned
+        assert!(!draft.assign_hero(SlotId::of::<0>(), HeroId(50))); // undrafted
+        assert!(!draft.assign_hero(SlotId::of::<0>(), assign_state.dire_picks[0])); // enemy hero
 
         let rad_picks = assign_state.radiant_picks.clone();
         let dire_picks = assign_state.dire_picks.clone();
-        assert!(draft.assign_hero(SlotId(0), rad_picks[0]));
+        assert!(draft.assign_hero(SlotId::of::<0>(), rad_picks[0]));
         // Duplicate assignment to a second seat or reassigning an already-assigned seat is rejected.
-        assert!(!draft.assign_hero(SlotId(1), rad_picks[0]));
-        assert!(!draft.assign_hero(SlotId(0), rad_picks[1]));
+        assert!(!draft.assign_hero(SlotId::of::<1>(), rad_picks[0]));
+        assert!(!draft.assign_hero(SlotId::of::<0>(), rad_picks[1]));
 
         for (i, &hero) in rad_picks.iter().enumerate().skip(1) {
-            assert!(draft.assign_hero(SlotId(i as u8), hero));
+            assert!(draft.assign_hero(SlotId::new(i as u8).expect("slot"), hero));
         }
         for (i, &hero) in dire_picks.iter().enumerate() {
-            assert!(draft.assign_hero(SlotId(5 + i as u8), hero));
+            assert!(draft.assign_hero(SlotId::new(5 + i as u8).expect("slot"), hero));
         }
         assert!(draft.is_complete());
         assert!(draft.state().is_none());
@@ -982,8 +994,8 @@ mod tests {
     #[test]
     fn dire_first_pick_mirrors_all_24_turns() {
         let mut draft = make_draft(Team::Dire, 99);
-        assert!(draft.set_captain(SlotId(0), SlotId(0)));
-        assert!(draft.set_captain(SlotId(5), SlotId(5)));
+        assert!(draft.set_captain(SlotId::of::<0>(), SlotId::of::<0>()));
+        assert!(draft.set_captain(SlotId::of::<5>(), SlotId::of::<5>()));
 
         // Phase 1 bans: Dire, Dire, Radiant, Radiant, Dire, Radiant, Radiant
         let expected_p1 = [
@@ -1002,9 +1014,9 @@ mod tests {
         }
         // SELECT1 is Dire, SELECT2 is Radiant.
         assert_eq!(draft.active_team(), Some(Team::Dire));
-        assert!(draft.pick(SlotId(5), HeroId(10)));
+        assert!(draft.pick(SlotId::of::<5>(), HeroId(10)));
         assert_eq!(draft.active_team(), Some(Team::Radiant));
-        assert!(draft.pick(SlotId(0), HeroId(11)));
+        assert!(draft.pick(SlotId::of::<0>(), HeroId(11)));
     }
 
     #[test]
@@ -1018,8 +1030,8 @@ mod tests {
             GameSpan::from_millis(5_000)
         );
         assert!(draft.advance(5_000));
-        assert_eq!(draft.captain(Team::Radiant), Some(SlotId(0)));
-        assert_eq!(draft.captain(Team::Dire), Some(SlotId(5)));
+        assert_eq!(draft.captain(Team::Radiant), Some(SlotId::of::<0>()));
+        assert_eq!(draft.captain(Team::Dire), Some(SlotId::of::<5>()));
         assert_eq!(
             draft.phase(),
             Some(CaptainsModePhase::Ban {
@@ -1096,14 +1108,14 @@ mod tests {
     #[test]
     fn duplicate_ban_and_picking_banned_or_picked_hero_are_rejected() {
         let mut draft = make_draft(Team::Radiant, 11);
-        assert!(draft.set_captain(SlotId(0), SlotId(0)));
-        assert!(draft.set_captain(SlotId(5), SlotId(5)));
+        assert!(draft.set_captain(SlotId::of::<0>(), SlotId::of::<0>()));
+        assert!(draft.set_captain(SlotId::of::<5>(), SlotId::of::<5>()));
 
-        assert!(draft.ban(SlotId(0), HeroId(3)));
+        assert!(draft.ban(SlotId::of::<0>(), HeroId(3)));
         // Already banned
-        assert!(!draft.ban(SlotId(0), HeroId(3)));
+        assert!(!draft.ban(SlotId::of::<0>(), HeroId(3)));
         // Unknown hero id
-        assert!(!draft.ban(SlotId(0), HeroId(9999)));
+        assert!(!draft.ban(SlotId::of::<0>(), HeroId(9999)));
 
         // Finish Phase 1 bans
         for h in 4..10 {
@@ -1112,10 +1124,10 @@ mod tests {
         }
 
         // Cannot pick a banned hero
-        assert!(!draft.pick(SlotId(0), HeroId(3)));
-        assert!(draft.pick(SlotId(0), HeroId(20)));
+        assert!(!draft.pick(SlotId::of::<0>(), HeroId(3)));
+        assert!(draft.pick(SlotId::of::<0>(), HeroId(20)));
         // Dire cannot pick Radiant's picked hero
-        assert!(!draft.pick(SlotId(5), HeroId(20)));
+        assert!(!draft.pick(SlotId::of::<5>(), HeroId(20)));
     }
 
     #[test]
@@ -1159,7 +1171,7 @@ mod tests {
             CaptainsModeDraft::new(cfg, 1, full_pool(), &rad_slots(), &dire_slots()).unwrap();
         assert_eq!(draft.phase(), Some(CaptainsModePhase::Intro));
         assert_eq!(cm_heropick_state(CaptainsModePhase::Intro), 5);
-        assert!(!draft.set_captain(SlotId(0), SlotId(0)));
+        assert!(!draft.set_captain(SlotId::of::<0>(), SlotId::of::<0>()));
         assert!(!draft.advance(3_000));
         assert_eq!(
             draft.state().unwrap().phase_left,
@@ -1176,8 +1188,8 @@ mod tests {
     #[test]
     fn hero_assign_partial_manual_plus_timeout_preserves_manual_and_fills_rest() {
         let mut draft = make_draft(Team::Radiant, 55);
-        assert!(draft.set_captain(SlotId(0), SlotId(0)));
-        assert!(draft.set_captain(SlotId(5), SlotId(5)));
+        assert!(draft.set_captain(SlotId::of::<0>(), SlotId::of::<0>()));
+        assert!(draft.set_captain(SlotId::of::<5>(), SlotId::of::<5>()));
         for (i, step) in CM_DRAFT_ORDER.iter().enumerate() {
             let cap = draft.captain(draft.active_team().unwrap()).unwrap();
             let hero = HeroId(i as u16);
@@ -1191,14 +1203,14 @@ mod tests {
         // Seat 2 takes Radiant's 5th drafted hero; seat 7 takes Dire's 3rd drafted hero.
         let r_chosen = state.radiant_picks[4];
         let d_chosen = state.dire_picks[2];
-        assert!(draft.assign_hero(SlotId(2), r_chosen));
-        assert!(draft.assign_hero(SlotId(7), d_chosen));
+        assert!(draft.assign_hero(SlotId::of::<2>(), r_chosen));
+        assert!(draft.assign_hero(SlotId::of::<7>(), d_chosen));
         assert!(!draft.is_complete());
 
         assert!(draft.advance(CM_HERO_ASSIGN_MS));
         assert!(draft.is_complete());
-        assert_eq!(draft.assigned_hero(SlotId(2)), Some(r_chosen));
-        assert_eq!(draft.assigned_hero(SlotId(7)), Some(d_chosen));
+        assert_eq!(draft.assigned_hero(SlotId::of::<2>()), Some(r_chosen));
+        assert_eq!(draft.assigned_hero(SlotId::of::<7>()), Some(d_chosen));
         for slot in rad_slots() {
             let h = draft.assigned_hero(slot).unwrap();
             assert!(state.radiant_picks.contains(&h));

@@ -191,8 +191,8 @@ fn outfight_them_armor_stacking_ally_half_radius_l10l_and_break() {
         .armor
         .assert_ratio(91, 20, "Outfight Them! expires after 6s");
 
-    // 7. Train L10L (TalentSlot(0) +1 armor -> +3.0 on LC), then verify Break disables it!
-    s.hero(lc).talent(TalentSlot(0)).refresh();
+    // 7. Train L10L (TalentSlot::of::<0>() +1 armor -> +3.0 on LC), then verify Break disables it!
+    s.hero(lc).talent(TalentSlot::of::<0>()).refresh();
     s.hero(lc)
         .cast(Ab::OVERWHELMING_ODDS)
         .until_effect(lc, Ef::OUTFIGHT_THEM_BUFF);

@@ -4,7 +4,7 @@ use crate::support;
 
 use dotaoss_bot_sdk::{AbilityEvalContext, AbilityObservation, ability_damage_projection_with};
 use dotaoss_lua::{Limits, ScriptKind};
-use dotaoss_proto::{AbilityId, HeroId, HeroUpgrades, Order, SlotId, Target, Team, UnitView};
+use dotaoss_proto::{AbilityId, HeroId, HeroUpgrades, Order, SlotId, Team, UnitView};
 
 /// A damaging hero ability whose damage a consumed Shard raises, as the client projects it.
 fn shard_boosted(actor: &UnitView) -> AbilityId {
@@ -51,7 +51,7 @@ fn estimate(shard: bool) -> i32 {
         let player = view
             .players
             .iter_mut()
-            .find(|p| p.slot == SlotId(0))
+            .find(|p| p.slot == SlotId::of::<0>())
             .expect("seat");
         player.upgrades = Some(HeroUpgrades {
             shard,
@@ -60,13 +60,13 @@ fn estimate(shard: bool) -> i32 {
     });
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "estimate",
         br#"
@@ -80,10 +80,10 @@ fn estimate(shard: bool) -> i32 {
     .expect("script");
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
-    match &turn.bots[0].orders[0].order {
-        Order::Move {
-            target: Target::Pos(at),
-        } => at.x.to_int(),
+    match turn.bots[0].orders[0].unit_order() {
+        Some(Order::Move {
+            target: dotaoss_proto::NavTarget::Pos(at),
+        }) => at.x.to_int(),
         other => panic!("{other:?}"),
     }
 }

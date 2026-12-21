@@ -512,5 +512,5 @@ pub fn assisting_seats(bits: u16) -> impl Iterator<Item = SlotId> {
     const _: () = assert!(SEAT_BITS as u32 == u16::BITS);
     (0..SEAT_BITS)
         .filter(move |seat| bits & (1 << seat) != 0)
-        .map(SlotId)
+        .filter_map(SlotId::new)
 }

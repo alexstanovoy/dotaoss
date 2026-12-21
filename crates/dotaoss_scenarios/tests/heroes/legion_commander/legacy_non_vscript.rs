@@ -12,7 +12,7 @@ fn legion_commander_abilities_work_on_non_lc_body_ability_draft_and_deterministi
     let run = || {
         let kits = vec![
             DraftedKit::new(
-                SlotId(0),
+                SlotId::of::<0>(),
                 vec![
                     Ab::OVERWHELMING_ODDS,
                     Ab::WARCRY,

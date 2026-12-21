@@ -58,7 +58,7 @@ fn bloodrage_rank_sweep_mana_cd_spell_amp_and_kaya_stacking() {
 
 #[test]
 fn bloodrage_attack_speed_and_l10l_talent() {
-    // Verify R4 (+130 AS) and L10L TalentSlot(0) (+30 AS -> +160 AS) via attack output over 4.0s
+    // Verify R4 (+130 AS) and L10L TalentSlot::of::<0>() (+30 AS -> +160 AS) via attack output over 4.0s
     // (facing each other so turn-rate never confounds hit count).
     // L10 Bloodseeker (152 AS, BAT 1.7s -> 1.12s/hit -> 3..4 hits in 4.0s -> ~210..310 dmg).
     // With R4 + L10L (+160 AS -> 312 AS -> 0.545s/hit -> 6..8 hits in 4.0s -> ~430..620 dmg).
@@ -103,7 +103,7 @@ fn bloodrage_attack_speed_and_l10l_talent() {
     ])
     .facing_each_other()
     .build();
-    s_rage.hero(bs_r).talent(TalentSlot(0));
+    s_rage.hero(bs_r).talent(TalentSlot::of::<0>());
     s_rage.hero(bs_r).cast(Ab::BLOODRAGE).until_cast();
     let mr = s_rage.checkpoint();
     s_rage.hero(bs_r).attack(axe_r);
@@ -181,12 +181,12 @@ fn bloodrage_hp_drain_timeline_unamplified_nonlethal_hp_removal_and_l15r() {
         .hp
         .assert_in(Interval::data("Non-lethal Bloodrage >= 1 HP", 1..=10));
 
-    // 3. L15R TalentSlot(3) (`special_bonus_unique_bloodseeker`, -0.7% -> 0.5%/s drain):
+    // 3. L15R TalentSlot::of::<3>() (`special_bonus_unique_bloodseeker`, -0.7% -> 0.5%/s drain):
     //    With 3x Vitality Booster (2170 max HP): 0.5% = 10.85/s vs 6.43/s regen -> net ~ -4.42/s.
     //    Over 4.0s loses ~16..22 HP (vs ~78 HP without talent!).
     let (mut s2, [bs2, _axe2]) = bs_passive_vs_axe(15, &[(Ab::BLOODRAGE, 4)], 600);
     s2.hero(bs2)
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<3>())
         .item("item_vitality_booster")
         .item("item_vitality_booster")
         .item("item_vitality_booster");

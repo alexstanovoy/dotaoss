@@ -14,7 +14,7 @@ fn psionic_trap_rank_sweep_mana_cd_undercharged_vs_charged_dot_dispel_l10l_and_s
     // Ranks 1..3 (Dota 7.42a build 7029):
     // Mana = 15, CD = 11 / 8 / 5s, radius = 400, duration = 5.0s, basic-dispellable,
     // undercharged (< 3.5s): 20..50% slow, 0 DoT;
-    // fully charged (>= 3.5s): 50% (+15% L10L TalentSlot(0) -> 65%) slow + 200 / 300 / 400 Magical DoT over 5.0s!
+    // fully charged (>= 3.5s): 50% (+15% L10L TalentSlot::of::<0>() -> 65%) slow + 200 / 300 / 400 Magical DoT over 5.0s!
     // Scepter: 0.25..3.0s silence + Psionic Projection (2.0s channel, interrupted by Root, +400 extra Magical)!
     for (rank, cd_s, total_raw) in [(1u8, 11u64, 200), (2, 8, 300), (3, 5, 400)] {
         let (mut s, [ta, pudge]) = TestServer::arena([
@@ -98,7 +98,7 @@ fn psionic_trap_rank_sweep_mana_cd_undercharged_vs_charged_dot_dispel_l10l_and_s
         Seat::rad(HeroId::TEMPLAR_ASSASSIN)
             .level(18)
             .skills(&[(Ab::MELD, 1), (Ab::PSIONIC_TRAP, 3)])
-            .talent(TalentSlot(0)) // L10L +15% Trap slow -> 65%
+            .talent(TalentSlot::of::<0>()) // L10L +15% Trap slow -> 65%
             .scepter(),
         Seat::dire(HeroId::PUDGE).east(900).item(ItemId::HEART),
         Seat::dire(HeroId::CRYSTAL_MAIDEN)

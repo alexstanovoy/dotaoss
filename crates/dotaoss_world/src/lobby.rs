@@ -94,7 +94,7 @@ impl Roster {
         let mut roster = Roster {
             seats: (0..players)
                 .map(|i| RosterSeat {
-                    slot: SlotId(i),
+                    slot: SlotId::new(i).expect("roster player count fits MAX_SEATS"),
                     team: if i.is_multiple_of(2) {
                         Team::Radiant
                     } else {

@@ -122,7 +122,8 @@ fn run_recorded(
     let path = options.replay.as_ref().expect("recorded input");
     let modules = load_modules(&options.scripts, options.runtime.as_deref(), SCRIPT_LIMITS)?;
     let player = dotaoss_client::ReplayPlayer::load(path)?;
-    let slot = dotaoss_proto::SlotId(options.seat);
+    let slot = dotaoss_proto::SlotId::new(options.seat)
+        .ok_or_else(|| format!("seat {} out of range (0..10)", options.seat))?;
     let result = if options.replay_team {
         dotaoss_lua::native::refeed_fixed_team(player, slot, modules, keys, |_, _| {})?
     } else {
@@ -200,7 +201,7 @@ fn report_live(
             .map(|seat| {
                 let hero = dotaoss_core::hero_def(seat.hero)
                     .ok_or_else(|| format!("unregistered hero {:?}", seat.hero))?;
-                Ok::<_, String>(serde_json::json!({"slot": seat.slot.0, "hero": hero.key}))
+                Ok::<_, String>(serde_json::json!({"slot": seat.slot.index(), "hero": hero.key}))
             })
             .collect::<Result<_, _>>()?;
         stats.write_atomic(path,keys,serde_json::json!({
@@ -209,7 +210,7 @@ fn report_live(
             "last_tick":result.last_tick,
             "aborted":result.aborted.map(|reason| format!("{reason:?}")),
             "selected": selected,
-            "seats":result.outcomes.iter().map(|outcome| serde_json::json!({"slot":outcome.slot.0,"winner":format!("{:?}",outcome.winner),"ticks":outcome.ticks})).collect::<Vec<_>>()
+            "seats":result.outcomes.iter().map(|outcome| serde_json::json!({"slot":outcome.slot.index(),"winner":format!("{:?}",outcome.winner),"ticks":outcome.ticks})).collect::<Vec<_>>()
         }))?;
     }
     write_stdout_line(&format!(
@@ -402,7 +403,7 @@ mod tests {
         let config = NativeConfig::new(
             Team::Radiant,
             vec![BotSeat {
-                slot: dotaoss_proto::SlotId(0),
+                slot: dotaoss_proto::SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
             Keys {

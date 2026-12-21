@@ -109,9 +109,15 @@ impl ReadyBotSeat<'_> {
     }
 
     fn record_item_use(&mut self, seq: u32, seen: Tick, order: IssuedOrder) {
-        if matches!(order.order, Order::Use { .. }) && !order.waits() {
+        if let IssuedOrder::Unit {
+            unit,
+            order: Order::Use { .. },
+            ..
+        } = &order
+            && !order.waits()
+        {
             self.item_uses.bind(self.bodies);
-            if let Some(source) = order.unit.or(self.bodies[0]) {
+            if let Some(source) = unit.or(self.bodies[0]) {
                 self.item_uses.record(seq, seen.index(), order, source);
             }
         }
@@ -510,7 +516,8 @@ pub(crate) mod tests {
     fn bot_session_new_keeps_hero_visible_after_buyback_in_recent_event_window() {
         let statics = MatchStatic::new(&test_match_info()).unwrap();
         let mut client =
-            ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+            ClientSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default())
+                .unwrap();
         let hero = unit_row(1, UnitKind::Hero, 600);
         let hero_id = hero.id;
         // Tick 1: hero alive then dies.
@@ -583,8 +590,8 @@ pub(crate) mod tests {
             session
                 .ingest_spectate(full_record(full_view(end, vec![])), &mut ())
                 .unwrap();
-            assert_eq!(session.body_of(SlotId(0)), Some(id));
-            assert_eq!(session.body_of(SlotId(1)), None);
+            assert_eq!(session.body_of(SlotId::of::<0>()), Some(id));
+            assert_eq!(session.body_of(SlotId::of::<1>()), None);
             let (held, stale) = session.known(id).expect("remember the last body");
             assert_eq!((held.id, stale), (id, end - start));
         }
@@ -617,7 +624,7 @@ pub(crate) mod tests {
     fn item_use_refusal_retains_exact_seen_tick() {
         let statics = MatchStatic::new(&test_match_info()).unwrap();
         let mut player =
-            BotSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+            BotSession::seat(statics, SlotId::of::<0>(), None, SessionOptions::default()).unwrap();
         let mut hero = unit_row(1, UnitKind::Hero, 600);
         hero.items = vec![Some(ItemView {
             expires_in: None,
@@ -630,7 +637,7 @@ pub(crate) mod tests {
             mana_cost: 0,
             range: 0,
             aim: Some(dotaoss_proto::Aim::Own),
-            owner: SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: Some(false),
             dispenser: None,
             locked: Some(false),
@@ -646,7 +653,7 @@ pub(crate) mod tests {
             .unwrap()
             .issue(
                 IssuedOrder::hero(Order::Use {
-                    slot: ItemSlot(0),
+                    slot: ItemSlot::of::<0>(),
                     target: Target::None,
                 }),
                 Tick::new(45),
@@ -714,15 +721,14 @@ pub(crate) mod tests {
             goes_off_in: Ticks::new(10),
         });
         let first = IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(600, 600)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(600, 600)),
         });
-        let explicit = IssuedOrder {
-            unit: Some(hero.id),
-            order: Order::Move {
-                target: Target::Pos(Vec2::from_ints(800, 800)),
+        let explicit = IssuedOrder::unit(
+            Some(hero.id),
+            Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(800, 800)),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        };
+        );
         let mut pq = PseudoQueue::default();
         pq.observe(Some(&hero), None);
         pq.give(1, first, 1, &hero);
@@ -744,7 +750,7 @@ pub(crate) mod tests {
             mana_cost: 0,
             range: 0,
             aim: None,
-            owner: SlotId(0),
+            owner: SlotId::of::<0>(),
             selling: Some(false),
             dispenser: None,
             locked: Some(false),
@@ -837,7 +843,7 @@ pub(crate) mod tests {
         assert!(session.entity(dire.id).is_some(), "Dire tracked initially");
 
         let pause = dotaoss_proto::PauseView {
-            paused_by: Some(SlotId(0)),
+            paused_by: Some(SlotId::of::<0>()),
             resume_countdown: Ticks::ZERO,
             unpause_lock: Ticks::new(30),
         };

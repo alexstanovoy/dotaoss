@@ -10,7 +10,7 @@ fn od_base_stats_levels_1_to_30_and_l10l_l15l_talents() {
     // Outworld Destroyer 7.42a build 7029 (Intelligence):
     // STR 21 (+2.7), AGI 17 (+1.6), INT 30 (+4.2), base armor 0, base dmg 23..32 (avg 27.5 -> 27),
     // base HP 200 (20/STR), base mana 75 (12/INT), MS 315, attack_range 450.
-    // L10L TalentSlot(0): +200 Mana; L15L TalentSlot(2): +0.8% current mana as bonus flat MS!
+    // L10L TalentSlot::of::<0>(): +200 Mana; L15L TalentSlot::of::<2>(): +0.8% current mana as bonus flat MS!
     // Note: Q16.16 INT truncation at L6/L11 (dotaoss 77/98 vs live 78/99) is pinned by the named RED
     // `od_attack_damage_int_exact_integers_at_l6_and_l11`.
     let (mut s, [od, _foe]) = od_passive_vs_axe(1, &[], 500);
@@ -60,13 +60,13 @@ fn od_base_stats_levels_1_to_30_and_l10l_l15l_talents() {
             .assert_in(Interval::data("L1-30 AGI armor", lo_armor..=hi_armor));
     }
 
-    // L10L TalentSlot(0): +200 max_mana (L30 1887 -> 2087)!
-    s.hero(od).talent(TalentSlot(0)).set_pools(100, 100);
+    // L10L TalentSlot::of::<0>(): +200 max_mana (L30 1887 -> 2087)!
+    s.hero(od).talent(TalentSlot::of::<0>()).set_pools(100, 100);
     s.advance(100.ms());
     s.observe(od).max_mana.assert_eq(2087);
 
-    // L15L TalentSlot(2): +0.8% current mana as flat MS -> 315 + 2087 * 0.008 = 331.696!
-    s.hero(od).talent(TalentSlot(2));
+    // L15L TalentSlot::of::<2>(): +0.8% current mana as flat MS -> 315 + 2087 * 0.008 = 331.696!
+    s.hero(od).talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.observe(od).move_speed.assert_in(Interval::data(
         "L15L +0.8% current mana as MS spans [dotaoss 331.0, live 331.696]: fraction pinned by RED od_l15l_current_mana_move_speed_bonus_keeps_fraction",
@@ -88,12 +88,12 @@ fn od_l15l_current_mana_move_speed_bonus_keeps_fraction() {
     // Positive controls (both engines): L30 + L10L max_mana 2087 and bare 315 MS before L15L.
     // Failing contract: 315 + 0.008 x 2087 = 331.696 (Q16.16 neighbours) on live vs 331.0 in dotaoss.
     let (mut s, [od, _foe]) = od_passive_vs_axe(30, &[], 800);
-    s.hero(od).talent(TalentSlot(0)).set_pools(100, 100);
+    s.hero(od).talent(TalentSlot::of::<0>()).set_pools(100, 100);
     s.advance(100.ms());
     s.observe(od).max_mana.assert_eq(2087);
     s.observe(od).move_speed.assert_eq(fx(315));
 
-    s.hero(od).talent(TalentSlot(2));
+    s.hero(od).talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.observe(od).move_speed.assert_in(Interval::data(
         "315 + 0.008 x 2087 = 331.696 (two Q16.16 neighbours)",

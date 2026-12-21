@@ -11,8 +11,8 @@ use super::{fx, rm_passive_vs_pudge};
 fn tame_the_beasts_rank_sweep_full_channel_damage_phased_fear_l10l_l15l_l20l_bkb_and_early_crack() {
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 90 / 105 / 120 / 135, CD = 16 / 14 / 12 / 10s, channel = 1.0s, crack = 0.2s, range = 700,
-    // start_width = 450 -> end_width = 200 (+75 L10L TalentSlot(0)),
-    // damage_min = 50 / 75 / 100 / 125 (+75 L20L TalentSlot(4)), max_multiplier = 4x -> full channel 200 / 300 / 400 / 500!
+    // start_width = 450 -> end_width = 200 (+75 L10L TalentSlot::of::<0>()),
+    // damage_min = 50 / 75 / 100 / 125 (+75 L20L TalentSlot::of::<4>()), max_multiplier = 4x -> full channel 200 / 300 / 400 / 500!
     // (Wait: probe exact full-channel R1..R4 damage: 4x damage_min = 200/300/400/500 vs KV damage_max 180/280/380/480!)
     // fear_duration_max = 0.6 / 0.8 / 1.0 / 1.2s, sets phased = true!
     for (rank, mana_cost, cd_s, raw_full) in [
@@ -60,9 +60,9 @@ fn tame_the_beasts_rank_sweep_full_channel_damage_phased_fear_l10l_l15l_l20l_bkb
     // L20L (+75 min / +300 max -> 800 full!), basic dispel removes fear, BKB blocks fear & reduces Magical dmg!
     let (mut s2, [rm2, p2]) = rm_passive_vs_pudge(20, &[(Ab::TAME_THE_BEASTS, 4)], 350);
     s2.hero(rm2)
-        .talent(TalentSlot(0)) // L10L +75 radius
-        .talent(TalentSlot(2)) // L15L Debuff Immunity + 50% MR while channeling
-        .talent(TalentSlot(4)); // L20L +75 min -> 200 * 4 = 800 full!
+        .talent(TalentSlot::of::<0>()) // L10L +75 radius
+        .talent(TalentSlot::of::<2>()) // L15L Debuff Immunity + 50% MR while channeling
+        .talent(TalentSlot::of::<4>()); // L20L +75 min -> 200 * 4 = 800 full!
     s2.hero(p2).item(ItemId::HEART).item("item_black_king_bar");
     s2.advance(100.ms());
 

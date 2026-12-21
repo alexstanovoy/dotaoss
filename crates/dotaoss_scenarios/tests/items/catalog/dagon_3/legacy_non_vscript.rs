@@ -70,7 +70,7 @@ fn dagon_3_upgrade_chain_sellback_courier_reject_and_illusion_instakill() {
     s.advance(11.s());
     s.hero(pudge)
         .try_order(Order::Disassemble {
-            slot: ItemSlot(slot.0),
+            slot: ItemSlot::new(slot.index()).expect("slot"),
         })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g_sell = s.player(pudge).gold();

@@ -4,7 +4,7 @@ use crate::support;
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::DOTA_ID;
 use dotaoss_lua::{LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn};
-use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{Cheat, HeroId, Order, SlotId, Team, Vec2};
 
 /// A Workshop pack whose `bot_generic.lua` is `source`, loaded for the hero in `slot`.
 pub(crate) fn workshop_team(side: Team, slot: SlotId, hero: HeroId, source: &str) -> LuaTeam {
@@ -22,7 +22,12 @@ pub(crate) fn workshop_team(side: Team, slot: SlotId, hero: HeroId, source: &str
 /// One `Think` of `source` for the Radiant Shadow Fiend at the opening.
 pub(crate) fn think_once(source: &str) -> TeamTurn {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = workshop_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND, source);
+    let mut lua = workshop_team(
+        Team::Radiant,
+        SlotId::of::<0>(),
+        HeroId::SHADOW_FIEND,
+        source,
+    );
     lua.think(&sessions[0]).expect("think")
 }
 
@@ -35,10 +40,10 @@ pub(crate) fn assert_body_completes(body: &str) {
     let turn = think_once(&source);
     support::assert_ran_clean(&turn);
     assert!(
-        turn.bots[0].orders.iter().any(|order| order.order
-            == Order::Move {
-                target: Target::Pos(Vec2::from_ints(9217, 9218))
-            }),
+        turn.bots[0].orders.iter().any(|order| order.unit_order()
+            == Some(&Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9217, 9218))
+            })),
         "the body must return so the closing move is issued: {:?}",
         turn.bots[0].orders
     );
@@ -239,7 +244,7 @@ fn linear_projectiles_exclude_attack_missiles_aimed_at_unseen_units() {
     let attack = crate::support::issue(
         &mut sessions[0],
         IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(axe),
+            target: dotaoss_proto::AttackTarget::Unit(axe),
         }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[attack], &[]]);
@@ -270,7 +275,7 @@ fn linear_projectiles_exclude_attack_missiles_aimed_at_unseen_units() {
     });
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::LINA,
         "function Think() assert(#GetLinearProjectiles() == 0, 'attack missiles are not linear projectiles') end",
     );
@@ -288,7 +293,7 @@ fn fog_handle_phases(phases: [&str; 3]) -> [TeamTurn; 3] {
          else {} end\nend",
         phases[0], phases[1], phases[2]
     );
-    let mut lua = workshop_team(Team::Radiant, SlotId(0), HeroId::LINA, &source);
+    let mut lua = workshop_team(Team::Radiant, SlotId::of::<0>(), HeroId::LINA, &source);
     let seen = lua.think(&sessions[0]).expect("seen think");
     support::teleport(&mut local, &mut sessions, 1, away);
     support::advance_sessions(&mut local, &mut sessions, 3);
@@ -414,7 +419,7 @@ fn courier_state_after_secret_shop_order(ticks: u32) -> TeamTurn {
     let (mut local, mut sessions) = courier_trip(secret_shop() + Vec2::from_ints(-1200, 0));
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         r#"
         local sent = false
@@ -463,7 +468,7 @@ fn hero_purchase_of_secret_item_fails_while_only_the_courier_is_at_the_secret_sh
     let (_, sessions) = courier_trip(secret_shop());
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         r#"
         function Think()
@@ -478,7 +483,7 @@ fn hero_purchase_of_secret_item_fails_while_only_the_courier_is_at_the_secret_sh
         !turn.bots[0]
             .orders
             .iter()
-            .any(|order| matches!(order.order, Order::Buy { .. })),
+            .any(|order| matches!(order.unit_order().cloned(), Some(Order::Buy { .. }))),
         "no purchase reaches the server: {:?}",
         turn.bots[0].orders
     );
@@ -490,7 +495,7 @@ fn courier_purchase_of_secret_item_succeeds_while_the_courier_is_at_the_secret_s
     let (_, sessions) = courier_trip(secret_shop());
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         r#"
         function Think()
@@ -513,10 +518,14 @@ fn courier_purchase_of_secret_item_succeeds_while_the_courier_is_at_the_secret_s
     let buys: Vec<_> = turn.bots[0]
         .orders
         .iter()
-        .filter(|order| matches!(order.order, Order::Buy { .. }))
+        .filter(|order| matches!(order.unit_order().cloned(), Some(Order::Buy { .. })))
         .collect();
     assert_eq!(buys.len(), 1, "one purchase reaches the server: {buys:?}");
-    assert_eq!(buys[0].unit, Some(courier), "the courier is the buyer");
+    assert_eq!(
+        buys[0].unit_selector(),
+        Some(courier),
+        "the courier is the buyer"
+    );
 }
 
 #[test]
@@ -526,7 +535,7 @@ fn hero_purchase_with_a_short_purse_answers_insufficient_gold_before_the_secret_
     let (_, sessions) = courier_trip_with_gold(secret_shop(), 0);
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         r#"
         function Think()
@@ -544,7 +553,7 @@ fn hero_purchase_of_base_item_succeeds_while_the_courier_is_away() {
     let (_, sessions) = courier_trip(secret_shop());
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         r#"
         function Think()
@@ -559,7 +568,8 @@ fn hero_purchase_of_base_item_succeeds_while_the_courier_is_away() {
         turn.bots[0]
             .orders
             .iter()
-            .any(|order| order.unit.is_none() && matches!(order.order, Order::Buy { .. })),
+            .any(|order| order.unit_selector().is_none()
+                && matches!(order.unit_order().cloned(), Some(Order::Buy { .. }))),
         "the hero's own purchase reaches the server: {:?}",
         turn.bots[0].orders
     );
@@ -572,7 +582,7 @@ fn current_action_type_is_idle_once_a_move_order_is_handed_to_the_hero() {
     let (mut local, mut sessions) = duel(1200);
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::LINA,
         r#"
         local phase = 0
@@ -613,7 +623,7 @@ fn queued_moves_drain_one_per_think_frame_while_the_hero_walks() {
     let (mut local, mut sessions) = duel(1200);
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::LINA,
         r#"
         local frame = 0
@@ -637,7 +647,7 @@ fn queued_moves_drain_one_per_think_frame_while_the_hero_walks() {
         assert_eq!(
             turn.bots[0].orders,
             [IssuedOrder::hero(Order::Move {
-                target: Target::Pos(start + Vec2::from_ints(distance, 0)),
+                target: dotaoss_proto::NavTarget::Pos(start + Vec2::from_ints(distance, 0)),
             })]
         );
         support::step_issued(&mut local, &mut sessions, 0, &turn.bots[0].orders);
@@ -693,7 +703,7 @@ fn distance_from_fountain_counts_whole_units_past_the_area_of_the_heros_own_foun
     for (seat, team) in [(0, Team::Radiant), (1, Team::Dire)] {
         let mut lua = workshop_team(
             team,
-            SlotId(seat as u8),
+            SlotId::new(seat as u8).expect("slot"),
             HeroId::SHADOW_FIEND,
             "function Think() local d = GetBot():DistanceFromFountain() assert(d == 252, 'distance from fountain ' .. d) end",
         );
@@ -767,11 +777,13 @@ fn run_until_the_second_seats_courier_falls_and_stands_again(script: &[u8]) {
         .expect("Dire view")
         .units
         .iter()
-        .find(|unit| unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId(1)))
+        .find(|unit| {
+            unit.kind == dotaoss_proto::UnitKind::Courier && unit.owner == Some(SlotId::of::<1>())
+        })
         .expect("the courier in the Dire view")
         .id;
     let attack = IssuedOrder::hero(Order::Attack {
-        target: Target::Unit(seen),
+        target: dotaoss_proto::AttackTarget::Unit(seen),
     });
     support::step_issued(&mut local, &mut sessions, 2, &[attack]);
     let mut fell = false;
@@ -965,13 +977,13 @@ fn an_enemy_hero_attacking_the_bot_names_it_as_its_attack_target() {
     let attack = crate::support::issue(
         &mut sessions[1],
         IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(lina),
+            target: dotaoss_proto::AttackTarget::Unit(lina),
         }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[], &[attack]]);
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::LINA,
         "frames, named = 0, 0
         function Think()
@@ -1026,7 +1038,7 @@ fn a_creep_and_a_courier_of_the_asking_team_answer_zero_last_hits_and_denies_and
     support::advance_sessions(&mut local, &mut sessions, 3);
     let mut lua = workshop_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         r#"
         function Think()
@@ -1087,14 +1099,14 @@ fn assert_body_completes_for_dire(body: &str) {
         "function Think()\n local bot = GetBot()\n {body}\n bot:Action_MoveToLocation(Vector(1, 2, 0))\nend"
     );
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = workshop_team(Team::Dire, SlotId(1), HeroId::SHADOW_FIEND, &source);
+    let mut lua = workshop_team(Team::Dire, SlotId::of::<1>(), HeroId::SHADOW_FIEND, &source);
     let turn = lua.think(&sessions[1]).expect("think");
     support::assert_ran_clean(&turn);
     assert!(
-        turn.bots[0].orders.iter().any(|order| order.order
-            == Order::Move {
-                target: Target::Pos(Vec2::from_ints(9217, 9218))
-            }),
+        turn.bots[0].orders.iter().any(|order| order.unit_order()
+            == Some(&Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9217, 9218))
+            })),
         "the body must return so the closing move is issued: {:?}",
         turn.bots[0].orders
     );
@@ -1228,14 +1240,14 @@ pub(crate) fn assert_body_completes_as(hero: &str, body: &str) {
     let source = format!(
         "function Think()\n local bot = GetBot()\n {body}\n bot:Action_MoveToLocation(Vector(1, 2, 0))\nend"
     );
-    let mut lua = workshop_team(Team::Radiant, SlotId(0), hero, &source);
+    let mut lua = workshop_team(Team::Radiant, SlotId::of::<0>(), hero, &source);
     let turn = lua.think(&sessions[0]).expect("think");
     support::assert_ran_clean(&turn);
     assert!(
-        turn.bots[0].orders.iter().any(|order| order.order
-            == Order::Move {
-                target: Target::Pos(Vec2::from_ints(9217, 9218))
-            }),
+        turn.bots[0].orders.iter().any(|order| order.unit_order()
+            == Some(&Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9217, 9218))
+            })),
         "the body must return so the closing move is issued: {:?}",
         turn.bots[0].orders
     );

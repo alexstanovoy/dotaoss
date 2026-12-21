@@ -13,8 +13,9 @@ use std::sync::OnceLock;
 
 use dotaoss_core::DOTA_ID;
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Cheat, EntityId, ItemId, ItemSlot, MapId, Order, RulePreset, RuneKind,
-    Target, Team, Tick, TickRate, UnitView, Vec2,
+    AbilityId, AbilitySlot, AttackTarget, Cheat, EntityId, ItemId, ItemSlot, MapId, NavTarget,
+    Order, PutTarget, RecordedOrder, RulePreset, RuneKind, Target, Team, Tick, TickRate, UnitView,
+    Vec2,
 };
 
 use super::catalog::{
@@ -432,7 +433,7 @@ impl ScenarioRecorder {
         tick_after: u32,
         actor_name: &str,
         actor_view: Option<&UnitView>,
-        order: Order,
+        recorded: RecordedOrder,
         resolve_entity: &dyn Fn(EntityId) -> Option<String>,
         seat_hero: dotaoss_proto::HeroId,
         was_try: bool,
@@ -442,13 +443,19 @@ impl ScenarioRecorder {
             return;
         }
         self.sync_ticks(tick_before);
-        match order {
-            Order::Cheat { cheat } => {
+        match recorded {
+            RecordedOrder::Cheat { cheat, .. } => {
                 self.record_cheat_inner(actor_name, actor_view, *cheat, resolve_entity);
                 self.last_tick = Tick::new(tick_after);
             }
-            other => {
-                if let Some(unit) = order_unit_target(other.clone())
+            RecordedOrder::Seat(other) => {
+                self.mark_unsupported(UnsupportedReason::Other(format!(
+                    "unsupported order {other:?}"
+                )));
+                self.last_tick = Tick::new(tick_after);
+            }
+            RecordedOrder::Unit { order: other, .. } => {
+                if let Some(unit) = order_unit_target(other)
                     && self
                         .spawn_ticks
                         .iter()
@@ -465,9 +472,7 @@ impl ScenarioRecorder {
                 if matches!(other, Order::Buy { .. }) {
                     self.note_raw_read("VScript emulates purchases without a shop order".into());
                 }
-                if let Some(ir_order) =
-                    lower_order(actor_view, other.clone(), resolve_entity, seat_hero)
-                {
+                if let Some(ir_order) = lower_order(actor_view, other, resolve_entity, seat_hero) {
                     // A tried order's outcome is an expectation only when the test asserts it
                     // (`TryOrder::expect_*`): DotaOSS's own answer is not Dota's rule.
                     let _ = rejected;
@@ -1352,7 +1357,7 @@ impl ScenarioRecorder {
 fn order_unit_target(order: Order) -> Option<EntityId> {
     match order {
         Order::Attack {
-            target: Target::Unit(id),
+            target: AttackTarget::Unit(id),
         }
         | Order::Cast {
             target: Target::Unit(id) | Target::VectorUnit { unit: id, .. },
@@ -1363,7 +1368,7 @@ fn order_unit_target(order: Order) -> Option<EntityId> {
             ..
         }
         | Order::Put {
-            target: Target::Unit(id),
+            target: PutTarget::Unit(id),
             ..
         } => Some(id),
         _ => None,
@@ -1377,7 +1382,7 @@ fn lower_order(
     seat_hero: dotaoss_proto::HeroId,
 ) -> Option<OrderIr> {
     let ability_at = |slot: AbilitySlot| -> Option<String> {
-        let ab = actor_view?.abilities.get(usize::from(slot.0))?;
+        let ab = actor_view?.abilities.get(usize::from(slot.index()))?;
         ability_key(ab.id).map(str::to_string)
     };
     let item_at = |slot: ItemSlot| -> Option<String> {
@@ -1387,33 +1392,32 @@ fn lower_order(
         } else if slot == ItemSlot::NEUTRAL {
             return item_key(v.neutral?.artifact).map(str::to_string);
         } else {
-            v.items.get(usize::from(slot.0))?.as_ref()?
+            v.items.get(usize::from(slot.index()))?.as_ref()?
         };
         item_key(it.id).map(str::to_string)
     };
 
     match order {
         Order::Move { target } => match target {
-            Target::None => Some(OrderIr::Stop),
-            Target::Pos(p) => Some(OrderIr::MoveTo {
+            NavTarget::None => Some(OrderIr::Stop),
+            NavTarget::Pos(p) => Some(OrderIr::MoveTo {
                 pos: Pos2::from_vec2(p),
             }),
-            _ => None,
+            NavTarget::Unit(_) => None,
         },
         Order::Attack { target } => match target {
-            Target::None => Some(OrderIr::Hold),
-            Target::Unit(id) => Some(OrderIr::AttackUnit {
+            AttackTarget::None => Some(OrderIr::Hold),
+            AttackTarget::Unit(id) => Some(OrderIr::AttackUnit {
                 target: resolve_entity(id)?,
             }),
-            Target::Pos(p) => Some(OrderIr::AttackMove {
+            AttackTarget::Pos(p) => Some(OrderIr::AttackMove {
                 pos: Pos2::from_vec2(p),
             }),
-            _ => None,
         },
         Order::Cast { slot, target } => {
             let ak = ability_at(slot)?;
             let is_toggle = actor_view
-                .and_then(|v| v.abilities.get(usize::from(slot.0)))
+                .and_then(|v| v.abilities.get(usize::from(slot.index())))
                 .and_then(|ab| dotaoss_core::ability_def(ab.id))
                 .is_some_and(|d| d.behavior.has(dotaoss_core::Behavior::TOGGLE));
             match target {
@@ -1483,21 +1487,21 @@ fn lower_order(
         }),
         Order::Put {
             slot,
-            target: Target::Pos(p),
+            target: PutTarget::Pos(p),
         } => Some(OrderIr::DropItem {
             item_key: item_at(slot)?,
             pos: Pos2::from_vec2(p),
         }),
         Order::Put {
             slot,
-            target: Target::Unit(id),
+            target: PutTarget::Unit(id),
         } => Some(OrderIr::GiveItem {
             item_key: item_at(slot)?,
             target: resolve_entity(id)?,
         }),
         Order::Swap { from, to } => Some(OrderIr::SwapItems {
-            from_slot: from.0,
-            to_slot: to.0,
+            from_slot: from.index(),
+            to_slot: to.index(),
         }),
         Order::ToggleAuto { slot } => Some(OrderIr::ToggleAuto {
             ability_key: ability_at(slot)?,

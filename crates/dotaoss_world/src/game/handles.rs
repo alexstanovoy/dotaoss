@@ -171,6 +171,19 @@ impl Handles {
         side.translate_incoming_order(unit, order)
     }
 
+    /// A cheat a seat of a side gave, in the simulation's handles.
+    pub fn heard_cheat(
+        &self,
+        team: Team,
+        unit: Option<EntityId>,
+        cheat: dotaoss_proto::Cheat,
+    ) -> (Option<EntityId>, dotaoss_proto::Cheat) {
+        let Some(side) = self.side(team) else {
+            return (unit, cheat);
+        };
+        side.translate_incoming_cheat(unit, cheat)
+    }
+
     /// A line a seat of a side said, in the simulation's handles: a name the
     /// side was never given, or no longer holds, names nothing.
     pub fn heard_line(&self, team: Team, line: &mut dotaoss_proto::Line) {

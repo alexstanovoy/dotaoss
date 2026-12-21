@@ -62,7 +62,7 @@ fn creep_gold_is_drawn_evenly_from_its_range_every_kill() {
 #[test]
 fn death_gold_awards_disclose_each_recipients_income_only_to_its_own_side() {
     let receipt = |slot, team, amount| GoldAward {
-        recipient: SlotId(slot),
+        recipient: SlotId::new(slot).expect("slot fits"),
         team,
         kind: GoldAwardKind::FlagbearerBonus,
         amount,

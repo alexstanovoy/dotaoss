@@ -48,7 +48,7 @@ fn eldwurms_edda_unlock_600s_consume_rank5_base_int_25pct_persist_and_restrictio
     s.set_game_time(590);
     s.hero(ww)
         .try_order(Order::ConsumeEdda {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         })
         .expect_any_rejected();
 
@@ -57,7 +57,7 @@ fn eldwurms_edda_unlock_600s_consume_rank5_base_int_25pct_persist_and_restrictio
     let int0 = s.view(ww).attributes.intelligence;
     s.hero(ww)
         .try_order(Order::ConsumeEdda {
-            slot: AbilitySlot(3),
+            slot: AbilitySlot::of::<3>(),
         })
         .expect_any_rejected();
 
@@ -70,7 +70,7 @@ fn eldwurms_edda_unlock_600s_consume_rank5_base_int_25pct_persist_and_restrictio
     // Cannot consume a second time; survives Strong dispel, death, and respawn.
     s.hero(ww)
         .try_order(Order::ConsumeEdda {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
         })
         .expect_any_rejected();
     s.hero(ww).dispel(true, true).suicide();

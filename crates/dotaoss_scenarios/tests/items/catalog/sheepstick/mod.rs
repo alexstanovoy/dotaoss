@@ -219,7 +219,7 @@ fn sheepstick_linkens_lotus_bkb_controls_mana_regen_backpack_cd_and_manta_illusi
             17600.ms()..=18200.ms(),
         ));
     s.hero(lion)
-        .move_item(ItemSlot(6), ItemSlot(1))
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<1>())
         .refresh_hero(true, true)
         .mute(2.s());
     s.advance(100.ms());

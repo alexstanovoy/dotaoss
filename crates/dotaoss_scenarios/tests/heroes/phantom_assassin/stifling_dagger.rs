@@ -72,8 +72,8 @@ fn phantom_assassin_stifling_dagger_rank_sweep_exact_damage_slow_cd_l10l_l15l_di
 
     // L10L (-2.5s CD -> 3.5s) + L15L (+20% attack factor -> 90% = ~233 dmg).
     s.hero(pa)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     s.hero(lion).refresh_hero(true, true);
     let m15 = s.checkpoint();
@@ -185,7 +185,9 @@ fn phantom_assassin_stifling_dagger_ethereal_disjoint_linkens_lotus_and_l25l_tri
     s.hero(wr).dispel(false, true).dispel(false, false);
 
     // 4. L25L Triple Strike + Linken's on primary: primary blocked, both secondary daggers land!
-    s.hero(pa).talent(TalentSlot(6)).refresh_hero(true, true);
+    s.hero(pa)
+        .talent(TalentSlot::of::<6>())
+        .refresh_hero(true, true);
     s.hero(wr).item(ItemId::LINKENS_SPHERE);
     let m_tri = s.checkpoint();
     s.hero(pa)

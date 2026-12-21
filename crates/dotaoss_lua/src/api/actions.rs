@@ -2,7 +2,9 @@
 
 use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionEffect, BotActionMode, BotActionType};
 use dotaoss_client::IssuedOrder;
-use dotaoss_proto::{EntityId, ItemId, ItemSlot, Order, Target};
+use dotaoss_proto::{
+    AttackTarget, EntityId, ItemId, ItemSlot, NavTarget, Order, PutTarget, TakeTarget, Target,
+};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
@@ -145,7 +147,7 @@ fn direct_action(
             (
                 BotActionType::MoveTo,
                 Order::Move {
-                    target: Target::Unit(target),
+                    target: NavTarget::Unit(target),
                 },
             )
         }
@@ -160,7 +162,7 @@ fn direct_action(
                     BotActionType::MoveTo
                 },
                 Order::Move {
-                    target: Target::Pos(pos),
+                    target: NavTarget::Pos(pos),
                 },
             )
         }
@@ -228,7 +230,7 @@ pub(super) fn run_action(
                 return Ok(0);
             };
             Order::Attack {
-                target: Target::Pos(pos),
+                target: AttackTarget::Pos(pos),
             }
         }
         "AttackUnit" => {
@@ -239,7 +241,7 @@ pub(super) fn run_action(
                 .id(vm.arg(args, 1))
                 .ok_or_else(|| vm.arg_error(args, 1, "unit handle expected"))?;
             Order::Attack {
-                target: Target::Unit(target),
+                target: AttackTarget::Unit(target),
             }
         }
         _ => {
@@ -253,7 +255,7 @@ pub(super) fn run_action(
         let unit = (state.own_id() != Some(id)).then_some(id);
         state.order(
             vm,
-            IssuedOrder {
+            IssuedOrder::Unit {
                 unit,
                 order,
                 queue: dotaoss_proto::QueueMode::Now,
@@ -309,7 +311,9 @@ fn cast_order(
         } = ability
     {
         match target {
-            Target::Unit(target) if target == id => return Ok(Some(Order::SwitchWard { slot })),
+            Target::Unit(target) if target == id => {
+                return Ok(ItemSlot::new(slot).map(|slot| Order::SwitchWard { slot }));
+            }
             Target::Unit(_) | Target::None => return Ok(None),
             _ => (),
         }
@@ -388,7 +392,7 @@ fn ability_action_target(
 fn swap(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
     let workshop = context.state.borrow().workshop_layout;
-    let max_slot = i32::from(ItemSlot::TOWN_PORTAL.0);
+    let max_slot = i32::from(ItemSlot::TOWN_PORTAL.index());
     let (from, to) = if workshop {
         (
             bounded_integer(vm, args, 1, i32::MIN, i32::MAX)?,
@@ -404,14 +408,10 @@ fn swap(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError
     if workshop && (!(0..=max_slot).contains(&from) || !(0..=max_slot).contains(&to)) {
         return Ok(0);
     }
-    context.issue_hero(
-        vm,
-        id,
-        Order::Swap {
-            from: ItemSlot(from as u8),
-            to: ItemSlot(to as u8),
-        },
-    )?;
+    let (Some(from), Some(to)) = (ItemSlot::new(from as u8), ItemSlot::new(to as u8)) else {
+        return Ok(0);
+    };
+    context.issue_hero(vm, id, Order::Swap { from, to })?;
     Ok(0)
 }
 
@@ -453,11 +453,14 @@ pub(super) fn path_actions(vm: &mut Vm, args: Args) -> Result<Vec<BotAction>, Lu
         .ok_or_else(|| vm.error("movement path exceeds the waypoint limit"))?;
     Ok(orders
         .into_iter()
-        .map(|issued| BotAction {
-            kind: BotActionType::MoveToWaypoint,
-            order: issued.order,
-            once: false,
-            effect: None,
+        .filter_map(|issued| match issued {
+            IssuedOrder::Unit { order, .. } => Some(BotAction {
+                kind: BotActionType::MoveToWaypoint,
+                order,
+                once: false,
+                effect: None,
+            }),
+            _ => None,
         })
         .collect())
 }
@@ -579,7 +582,7 @@ fn sell_or_disassemble(
 }
 
 fn workshop_can_sell_now(state: &State, id: EntityId, slot: ItemSlot) -> bool {
-    if dotaoss_core::in_stash(usize::from(slot.0)) || state.is_dead_hero(id) {
+    if dotaoss_core::in_stash(usize::from(slot.index())) || state.is_dead_hero(id) {
         return true;
     }
     let Some(snapshot) = state.snapshot.as_ref() else {
@@ -614,7 +617,7 @@ fn owned_item_slot_and_id(
         "item belongs to another unit",
     )?;
     Ok(identity.and_then(|id| match id {
-        Identity::Item { slot, id, .. } => Some((slot, id)),
+        Identity::Item { slot, id, .. } => Some((ItemSlot::new(slot)?, id)),
         _ => None,
     }))
 }
@@ -653,7 +656,7 @@ pub(super) fn pickup_item(
         BotAction {
             kind: BotActionType::PickUpItem,
             order: Order::Take {
-                target: Target::Unit(loot_id),
+                target: TakeTarget(loot_id),
             },
             once: false,
             effect: None,
@@ -694,7 +697,7 @@ pub(super) fn drop_item(
             kind: BotActionType::DropItem,
             order: Order::Put {
                 slot,
-                target: Target::Pos(pos),
+                target: PutTarget::Pos(pos),
             },
             once: false,
             effect: Some(BotActionEffect::Item(item_id)),

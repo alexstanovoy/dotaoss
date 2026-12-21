@@ -64,13 +64,13 @@ fn ability_session(id: AbilityId, level: u8) -> BotSession {
 fn assert_script(session: &BotSession, source: &str) {
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "catalogue",
         source.as_bytes(),

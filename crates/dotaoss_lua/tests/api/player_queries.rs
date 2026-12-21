@@ -1,7 +1,7 @@
 use crate::support;
 
 use dotaoss_lua::{BotSeat, GcStress, Keys, Limits, LuaTeam, ScriptKind};
-use dotaoss_proto::{EntityId, HeroId, Order, SlotId, Target, Team, UnitView, Vec2};
+use dotaoss_proto::{EntityId, HeroId, Order, SlotId, Team, UnitView, Vec2};
 
 fn assert_move(turn: &dotaoss_lua::TeamTurn, x: i32, y: i32) {
     support::assert_move_order(turn, 0, x, y);
@@ -31,7 +31,7 @@ fn player_queries_translate_both_sides_and_preserve_hidden_locations() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
     for stress in [GcStress::Full, GcStress::Incremental] {
         for (index, side, player, opponent) in [(0, Team::Radiant, 0, 5), (1, Team::Dire, 5, 0)] {
-            let slot = SlotId(index as u8);
+            let slot = SlotId::new(index as u8).expect("slot");
             let mut lua = team(side, slot);
             lua.set_gc_stress(stress);
             let source = r#"
@@ -85,8 +85,8 @@ fn player_queries_translate_both_sides_and_preserve_hidden_locations() {
 #[test]
 fn player_queries_reject_malformed_ids_and_forged_receivers() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = team(Team::Radiant, SlotId(0));
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "player_boundaries", br#"
+    let mut lua = team(Team::Radiant, SlotId::of::<0>());
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "player_boundaries", br#"
         function Think()
             local bot = GetBot()
             assert(not pcall(bot.GetPlayerID, {}))
@@ -127,32 +127,33 @@ fn player_queries_reject_malformed_ids_and_forged_receivers() {
 #[test]
 fn host_bot_declarations_are_bounded_and_distinct_and_frozen_before_execution() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = team(Team::Radiant, SlotId(0));
-    let all = std::array::from_fn::<_, 10, _>(|index| SlotId(index as u8));
+    let mut lua = team(Team::Radiant, SlotId::of::<0>());
+    let all = std::array::from_fn::<_, 10, _>(|index| SlotId::new(index as u8).expect("slot"));
     lua.set_bot_declarations(&all)
         .expect("all ten distinct slots, including nine");
+    assert_eq!(SlotId::new(10), None);
     assert_eq!(
-        lua.set_bot_declarations(&[SlotId(10)])
+        lua.set_bot_declarations(&[SlotId::UNOWNED])
             .expect_err("invalid slot")
             .to_string(),
         "declared bot slot is outside 0..10"
     );
     assert_eq!(
-        lua.set_bot_declarations(&[SlotId(1), SlotId(1)])
+        lua.set_bot_declarations(&[SlotId::of::<1>(), SlotId::of::<1>()])
             .expect_err("duplicate")
             .to_string(),
         "declared bot slots must be distinct"
     );
     assert_eq!(
-        lua.set_bot_declarations(&[SlotId(0); 11])
+        lua.set_bot_declarations(&[SlotId::of::<0>(); 11])
             .expect_err("too many")
             .to_string(),
         "at most ten bot declarations are permitted"
     );
-    lua.set_bot_declarations(&[SlotId(1)])
+    lua.set_bot_declarations(&[SlotId::of::<1>()])
         .expect("foreign wire slot");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "bot_declarations",
         br#"
@@ -181,20 +182,21 @@ fn native_host_bot_declarations_reach_scripts_and_invalid_slots_are_rejected() {
         let mut config = NativeConfig::new(
             Team::Radiant,
             vec![BotSeat {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
             support::DEFAULT_KEYS,
         );
         config.hero_selection = HeroSelection::Fixed;
         config.think_timeout = std::time::Duration::from_secs(10);
-        config.declared_bot_slots = vec![SlotId(10)];
+        assert_eq!(SlotId::new(10), None);
+        config.declared_bot_slots = vec![SlotId::UNOWNED];
         assert!(
             matches!(NativeTeam::new(config.clone(), ModuleBank::new(Limits::DEFAULT)),
             Err(NativeError::Setup(message)) if message == "declared bot slot is outside 0..10")
         );
         config.declared_bot_slots = if declared {
-            vec![SlotId(1)]
+            vec![SlotId::of::<1>()]
         } else {
             Vec::new()
         };
@@ -228,9 +230,9 @@ fn last_seen_info_uses_received_body_memory_after_entity_tracking_expires() {
         view.units.push(shown);
         view.units.sort_unstable_by_key(|unit| unit.id);
     });
-    let mut lua = team(Team::Radiant, SlotId(0));
+    let mut lua = team(Team::Radiant, SlotId::of::<0>());
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "remembered_location",
         br#"
@@ -273,14 +275,14 @@ fn player_queries_keep_roster_ranks_with_interleaved_wire_seats_and_distinct_val
     let (_, mut sessions) = support::local_with_modifiers(&heroes, Vec::new());
     support::advance(&mut sessions[9], |view| {
         for player in &mut view.players {
-            player.level = player.slot.0 + 2;
-            player.deaths = u16::from(player.slot.0) * 3;
+            player.level = player.slot.index() + 2;
+            player.deaths = u16::from(player.slot.index()) * 3;
         }
         for unit in &mut view.units {
             if unit.hero.is_some()
                 && let Some(owner) = unit.owner
             {
-                unit.level = owner.0 + 2;
+                unit.level = owner.index() + 2;
             }
         }
         let deceased = view.players[1].unit.expect("a hero");
@@ -290,15 +292,15 @@ fn player_queries_keep_roster_ranks_with_interleaved_wire_seats_and_distinct_val
     });
     let mut lua = support::seat_team(
         Team::Dire,
-        SlotId(9),
+        SlotId::of::<9>(),
         HeroId::PUDGE,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.set_bot_declarations(&[SlotId(1)])
+    lua.set_bot_declarations(&[SlotId::of::<1>()])
         .expect("declared foreign bot");
     lua.add_script(
-        SlotId(9),
+        SlotId::of::<9>(),
         ScriptKind::Takeover,
         "roster_ranks",
         br#"
@@ -325,9 +327,9 @@ fn player_queries_keep_roster_ranks_with_interleaved_wire_seats_and_distinct_val
 
 #[test]
 fn hero_name_lookup_does_not_guess_ranks_before_a_roster_is_received() {
-    let mut lua = team(Team::Radiant, SlotId(1));
+    let mut lua = team(Team::Radiant, SlotId::of::<1>());
     lua.add_script(
-        SlotId(1),
+        SlotId::of::<1>(),
         ScriptKind::HeroSelection,
         "selection_roster",
         br#"
@@ -367,11 +369,11 @@ fn selection_queries_and_picks_share_proven_engine_ids_on_both_sides() {
             side,
             &[
                 BotSeat {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     hero: HeroId::SHADOW_FIEND,
                 },
                 BotSeat {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     hero: HeroId::SHADOW_FIEND,
                 },
             ],
@@ -390,7 +392,7 @@ fn selection_queries_and_picks_share_proven_engine_ids_on_both_sides() {
         .replace("__FIRST__", &base.to_string())
         .replace("__SECOND__", &(base + 1).to_string());
         lua.add_script(
-            SlotId(0),
+            SlotId::of::<0>(),
             ScriptKind::HeroSelection,
             "selection_ids",
             source.as_bytes(),
@@ -428,9 +430,9 @@ fn last_seen_info_reports_received_candidates_without_identifying_a_hidden_real_
         }
         view.units.sort_unstable_by_key(|unit| unit.id);
     });
-    let mut lua = team(Team::Radiant, SlotId(0));
+    let mut lua = team(Team::Radiant, SlotId::of::<0>());
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "last_seen_candidates",
         br#"
@@ -456,9 +458,9 @@ fn last_seen_info_reports_received_candidates_without_identifying_a_hidden_real_
 fn player_id_rejects_an_expired_creep_handle() {
     use dotaoss_client::IssuedOrder;
     let (mut local, mut sessions, target) = support::durable_creep_encounter(HeroId::SHADOW_FIEND);
-    let mut lua = team(Team::Radiant, SlotId(0));
+    let mut lua = team(Team::Radiant, SlotId::of::<0>());
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "expired_player_id",
         br#"
@@ -490,7 +492,7 @@ fn player_id_rejects_an_expired_creep_handle() {
         let order = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Move {
-                target: Target::Pos(fountain),
+                target: dotaoss_proto::NavTarget::Pos(fountain),
             }),
         );
         let streams = local.step(&[&[order], &[]]).expect("step");
@@ -511,7 +513,7 @@ fn configurations_reject_more_than_five_scripted_or_roster_players_per_side() {
     for side in [Team::Radiant, Team::Dire] {
         let seats: Vec<_> = (0..6)
             .map(|slot| BotSeat {
-                slot: SlotId(slot),
+                slot: SlotId::new(slot).expect("slot"),
                 hero: HeroId::SHADOW_FIEND,
             })
             .collect();
@@ -522,12 +524,12 @@ fn configurations_reject_more_than_five_scripted_or_roster_players_per_side() {
         let mut teams = vec![side; 6];
         teams.push(side.enemy());
         let (_, sessions) = support::local(&teams);
-        let mut lua = team(side, SlotId(0));
+        let mut lua = team(side, SlotId::of::<0>());
         assert!(
             matches!(lua.think(&sessions[0]), Err(dotaoss_lua::BindingError::Configuration(reason)) if reason == REASON)
         );
         // Reject the opponent's oversize roster too; do not silently omit its sixth row.
-        let mut lua = team(side.enemy(), SlotId(6));
+        let mut lua = team(side.enemy(), SlotId::of::<6>());
         assert!(
             matches!(lua.think(&sessions[6]), Err(dotaoss_lua::BindingError::Configuration(reason)) if reason == REASON)
         );
@@ -543,7 +545,7 @@ fn native_configuration_rejects_six_scripted_seats_before_starting_a_worker() {
     };
     let seats = (0..6)
         .map(|slot| BotSeat {
-            slot: SlotId(slot),
+            slot: SlotId::new(slot).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();

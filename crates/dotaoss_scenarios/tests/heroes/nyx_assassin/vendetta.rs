@@ -65,7 +65,7 @@ fn vendetta_rank_sweep_mana_cd_ms_pure_damage_break_and_bkb_pierce() {
 
 #[test]
 fn vendetta_l15r_damage_shard_cd_550_ms_under_slow_and_cast_breaks_without_proc() {
-    // 1. L15R TalentSlot(3) (+50 bonus dmg -> 550 Pure) + Shard (-10s CD -> 50s at R3, +200 MS -> 550 MS,
+    // 1. L15R TalentSlot::of::<3>() (+50 bonus dmg -> 550 Pure) + Shard (-10s CD -> 50s at R3, +200 MS -> 550 MS,
     //    holds 550 MS under Crystal Nova slow!)
     let (mut s, [nyx, cm]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)
@@ -81,7 +81,7 @@ fn vendetta_l15r_damage_shard_cd_550_ms_under_slow_and_cast_breaks_without_proc(
     ])
     .passive()
     .build();
-    s.hero(nyx).talent(TalentSlot(3));
+    s.hero(nyx).talent(TalentSlot::of::<3>());
     s.advance(100.ms());
 
     s.hero(nyx).cast(Ab::VENDETTA).until_cast();

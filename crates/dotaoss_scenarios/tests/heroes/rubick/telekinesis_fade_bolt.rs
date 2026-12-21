@@ -9,9 +9,9 @@ use super::fx;
 
 #[test]
 fn telekinesis_ranks_lift_land_aoe_stun_l10r_l20l_strong_dispel_tp_cancel_linkens_and_lotus() {
-    // Telekinesis: mana 110, CD 22/19/16/13s (-2s L10R TalentSlot(1) -> 11s),
+    // Telekinesis: mana 110, CD 22/19/16/13s (-2s L10R TalentSlot::of::<1>() -> 11s),
     // lift_duration 0.95/1.2/1.45/1.7s, stun_duration 0.9/1.1/1.3/1.5s,
-    // max_land_distance 375, L20L (TalentSlot(4)): +300 Magical landing damage!
+    // max_land_distance 375, L20L (TalentSlot::of::<4>()): +300 Magical landing damage!
     // Strong dispellable (Basic dispel does NOT end lift), cancels TP Scroll, blocked by Linken's,
     // reflected by Lotus Orb!
     let (mut s, [r, foe1, foe2]) = TestServer::arena([
@@ -79,9 +79,9 @@ fn telekinesis_ranks_lift_land_aoe_stun_l10r_l20l_strong_dispel_tp_cancel_linken
     // 3. TP cancel + Telekinesis Land throws foe1 onto foe2 (300u <= 375u) + L10R (-2s -> 11s)
     //    + L20L (+300 Magical landing damage -> 215 on foe2)!
     s.hero(r)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(foe1)
         .at(arena_east(300))
@@ -143,9 +143,9 @@ fn telekinesis_l20l_landing_damage_hits_thrown_target_itself() {
         Seat::rad(HeroId::RUBICK)
             .level(20)
             .learn(Ab::TELEKINESIS, 1)
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(4)),
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>()),
         Seat::dire(HeroId::LINA)
             .level(1)
             .east(300)
@@ -261,7 +261,7 @@ fn telekinesis_shard_ally_lift_stuns_ally() {
 #[test]
 fn fade_bolt_ranks_bounce_decay_delay_dispel_l15l_and_lotus() {
     // Fade Bolt: 85/165/245/325 Magical, 6% bounce decay per jump, 0.25s jump_delay, 440 radius,
-    // mana 110/125/140/155, CD 16/14/12/10s (-4s L15L TalentSlot(2) -> 6s), Basic dispellable,
+    // mana 110/125/140/155, CD 16/14/12/10s (-4s L15L TalentSlot::of::<2>() -> 6s), Basic dispellable,
     // Lotus Orb reflects!
     // L1 Lina (0.285 MR -> 0.715 mult): R1 61, R2 118, R3 175, R4 232; 2nd bounce (94%) = 218.
     let (mut s, [r, foe1, foe2]) = TestServer::arena([
@@ -339,8 +339,8 @@ fn fade_bolt_ranks_bounce_decay_delay_dispel_l15l_and_lotus() {
 
     // 3. L15L (-4s CD -> 6s) + Lotus Orb reflects Fade Bolt back onto Rubick!
     s.hero(r)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     s.hero(foe1).refresh_hero(true, true);
     s.advance(100.ms());
@@ -442,9 +442,9 @@ fn fade_bolt_debuff_attack_and_spell_damage_reduction_with_l20r() {
     // L20R (+12% -> -36% spell & attack reduction): dispel previous debuff first so fresh cast applies L20R!
     s.dispel(foe, false, false);
     s.hero(r)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());

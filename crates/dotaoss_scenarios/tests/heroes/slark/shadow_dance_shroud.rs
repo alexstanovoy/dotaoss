@@ -73,9 +73,9 @@ fn shadow_dance_rank_sweep_mana_cd_duration_barracuda_ms_regen_gem_immunity_and_
 
 #[test]
 fn shadow_dance_talents_l15l_regen_l20l_as_l25r_duration_and_shard_depth_shroud() {
-    // 1. L15L TalentSlot(2) (+30 Barracuda regen -> 150 HP/s)
-    //    + L20L TalentSlot(4) (+100 AS during Shadow Dance -> verified behaviorally via 3.5s attacks!)
-    //    + L25R TalentSlot(7) (+1.25s duration -> 5.75s at R3)!
+    // 1. L15L TalentSlot::of::<2>() (+30 Barracuda regen -> 150 HP/s)
+    //    + L20L TalentSlot::of::<4>() (+100 AS during Shadow Dance -> verified behaviorally via 3.5s attacks!)
+    //    + L25R TalentSlot::of::<7>() (+1.25s duration -> 5.75s at R3)!
     let (mut s, [slark, lina]) = TestServer::arena([
         Seat::rad(HeroId::SLARK)
             .level(25)
@@ -89,9 +89,9 @@ fn shadow_dance_talents_l15l_regen_l20l_as_l25r_duration_and_shard_depth_shroud(
     .passive()
     .build();
     s.hero(slark)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7));
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>());
     s.advance(100.ms());
 
     s.hero(slark).cast(Ab::SHADOW_DANCE).until_cast();

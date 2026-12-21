@@ -38,7 +38,7 @@ fn foragers_mana_unpurchasable_unsellable_and_stack_cap_five() {
     s.hero(pudge).item("item_foragers_mana");
     let view = s.view(pudge);
     let stacks: Vec<_> = (0..6u8)
-        .filter_map(|i| view.item_in(dotaoss_proto::ItemSlot(i)))
+        .filter_map(|i| view.item_in(dotaoss_proto::ItemSlot::new(i).expect("slot")))
         .filter(|it| it.id == item("item_foragers_mana"))
         .map(|it| it.charges)
         .collect();

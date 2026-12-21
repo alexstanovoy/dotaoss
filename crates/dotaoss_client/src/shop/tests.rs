@@ -165,7 +165,7 @@ fn boots() -> ItemView {
         mana_cost: 0,
         range: 0,
         aim: None,
-        owner: SlotId(0),
+        owner: SlotId::of::<0>(),
         selling: Some(false),
         dispenser: None,
         locked: Some(false),
@@ -186,7 +186,7 @@ fn only_what_the_seat_bought_and_keeps_counts_toward_the_price() {
     };
     let found = ItemView {
         id: ItemId::BELT,
-        owner: SlotId(1),
+        owner: SlotId::of::<1>(),
         ..kept
     };
     body.items = vec![Some(kept), Some(sold), Some(found)];
@@ -208,8 +208,13 @@ fn only_what_the_seat_bought_and_keeps_counts_toward_the_price() {
 fn a_seat_quotes_remaining_parts_on_the_current_view_only() {
     use crate::{ClientSession, SessionOptions};
     let statics = shop_statics(false);
-    let mut seat =
-        ClientSession::seat(statics.clone(), SlotId(0), None, SessionOptions::default()).unwrap();
+    let mut seat = ClientSession::seat(
+        statics.clone(),
+        SlotId::of::<0>(),
+        None,
+        SessionOptions::default(),
+    )
+    .unwrap();
     let mut observer = ClientSession::spectator(statics, SessionOptions::default());
     let item = ItemId::POWER_TREADS;
     assert_eq!(quote(&seat, item), None);
@@ -253,8 +258,8 @@ fn buyer_for_view_returns_none_on_held_overflow() {
     let mut view = shop_view();
     view.units[0].items = vec![Some(boots()); crate::OWN_ITEM_SLOTS + 1];
     view.players[0].unit = Some(view.units[0].id);
-    assert!(Buyer::for_view(&view, SlotId(0), &statics).is_none());
+    assert!(Buyer::for_view(&view, SlotId::of::<0>(), &statics).is_none());
 
     view.units[0].items.pop();
-    assert!(Buyer::for_view(&view, SlotId(0), &statics).is_some());
+    assert!(Buyer::for_view(&view, SlotId::of::<0>(), &statics).is_some());
 }

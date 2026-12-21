@@ -2,7 +2,7 @@
 use super::{Budget, Lane, LaneDesires, Seat};
 use dotaoss_client::IssuedOrder;
 use dotaoss_core::rules::{LANE_BOT, LANE_MID, LANE_TOP, TICKS_PER_SECOND};
-use dotaoss_proto::{EntityId, Fixed, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2};
+use dotaoss_proto::{EntityId, Fixed, Order, StatusFlags, Team, UnitKind, UnitView, Vec2};
 
 use dotaoss_bot_sdk::memory::{KnownUnit, Snapshot};
 
@@ -45,7 +45,7 @@ enum Action {
 
 fn attack_unit(target: EntityId) -> Action {
     Action::Hero(Order::Attack {
-        target: Target::Unit(target),
+        target: dotaoss_proto::AttackTarget::Unit(target),
     })
 }
 
@@ -395,7 +395,7 @@ fn think_push(snapshot: &Snapshot, own: &UnitView, lane: u8) -> Action {
         return Action::Move(dest);
     }
     Action::Hero(Order::Attack {
-        target: Target::Pos(dest),
+        target: dotaoss_proto::AttackTarget::Pos(dest),
     })
 }
 
@@ -410,7 +410,7 @@ fn think_defend(snapshot: &Snapshot, own: &UnitView, lane: u8) -> Action {
         return attack_unit(target);
     }
     Action::Hero(Order::Attack {
-        target: Target::Pos(defend_at),
+        target: dotaoss_proto::AttackTarget::Pos(defend_at),
     })
 }
 

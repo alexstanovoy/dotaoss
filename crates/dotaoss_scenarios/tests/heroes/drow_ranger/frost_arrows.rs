@@ -79,9 +79,9 @@ fn frost_arrows_rank_sweep_mana_slow_bonus_damage_duration_and_l10r_mana_talent(
         s.observe(lina).move_speed.assert_eq(fx(290));
     }
 
-    // L10R TalentSlot(1) (`special_bonus_unique_drow_ranger_7`, -18% mana cost -> 12 * 0.82 = 9.84 -> ~10 mana)!
+    // L10R TalentSlot::of::<1>() (`special_bonus_unique_drow_ranger_7`, -18% mana cost -> 12 * 0.82 = 9.84 -> ~10 mana)!
     let (mut s2, [drow2, lina2]) = drow_vs_lina(10, &[(Ab::FROST_ARROWS, 4)], 450);
-    s2.hero(drow2).talent(TalentSlot(1));
+    s2.hero(drow2).talent(TalentSlot::of::<1>());
     s2.hero(lina2).item(ItemId::HEART);
     s2.hero(drow2).set_vitals(None, Some(200));
     s2.advance(100.ms());

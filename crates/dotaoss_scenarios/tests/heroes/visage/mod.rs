@@ -41,7 +41,7 @@ fn visage_l1_stats_innate_level_and_l10l_damage_talent() {
         .level
         .assert_eq(1);
 
-    // L10L TalentSlot(0): +6 attack damage to both Visage and already-summoned Familiars.
+    // L10L TalentSlot::of::<0>(): +6 attack damage to both Visage and already-summoned Familiars.
     s.hero(vis).level(10).learn(Ab::SUMMON_FAMILIARS, 1);
     s.advance(100.ms());
     s.hero(vis).cast(Ab::SUMMON_FAMILIARS).until_cast();
@@ -51,7 +51,7 @@ fn visage_l1_stats_innate_level_and_l10l_damage_talent() {
 
     // L10 Universal: STR 22+9*2.8=47.2, AGI 12+9*1.3=23.7, INT 22+9*2.6=45.4 -> sum 116.3
     // 0.45 * 116.3 = 52.335 -> 26 + 52 = 78. With L10L (+6): 84, Familiar 25 + 6 = 31.
-    s.hero(vis).talent(TalentSlot(0));
+    s.hero(vis).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(fam).attack_damage.assert_eq(31);
     s.observe(vis).attack_damage.assert_in(Interval::data(

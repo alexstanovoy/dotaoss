@@ -46,7 +46,7 @@ fn radiant_config() -> NativeConfig {
         .iter()
         .enumerate()
         .map(|(slot, hero)| BotSeat {
-            slot: SlotId(slot as u8),
+            slot: SlotId::new(slot as u8).expect("slot"),
             hero: hero.id,
         })
         .collect();

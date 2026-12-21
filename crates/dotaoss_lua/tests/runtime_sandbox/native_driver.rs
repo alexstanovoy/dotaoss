@@ -4,8 +4,7 @@ use dotaoss_client::{IssuedOrder, MatchStatic, Seated, SessionOptions, Transport
 use dotaoss_lua::native::{NativeConfig, NativeTeam, play_team};
 use dotaoss_lua::{BotSeat, Limits, ModuleBank};
 use dotaoss_proto::{
-    ClientMsg, HeroId, Order, OutgoingOrder, PlayerId, ServerMsg, SlotId, Target, Team, TickMode,
-    Vec2,
+    ClientMsg, HeroId, Order, OutgoingOrder, PlayerId, ServerMsg, SlotId, Team, TickMode, Vec2,
 };
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -30,13 +29,26 @@ impl Transport for LocalTransport {
                 seen: Some(seen),
                 queue,
             } => {
-                self.sent.lock().expect("trace").push(order.clone());
+                self.sent.lock().expect("trace").push(*order);
                 self.pending.push(OutgoingOrder {
                     seq: *seq,
-                    unit: *unit,
-                    order: order.clone(),
+                    order: dotaoss_proto::RecordedOrder::Unit {
+                        unit: *unit,
+                        order: *order,
+                        queue: *queue,
+                    },
                     seen: *seen,
-                    queue: *queue,
+                });
+            }
+            ClientMsg::SeatOrder {
+                seq,
+                order,
+                seen: Some(seen),
+            } => {
+                self.pending.push(OutgoingOrder {
+                    seq: *seq,
+                    order: dotaoss_proto::RecordedOrder::Seat(*order),
+                    seen: *seen,
                 });
             }
             ClientMsg::Ack { .. } => {
@@ -50,7 +62,7 @@ impl Transport for LocalTransport {
                 let order = support::issue(
                     &mut self.opponent,
                     IssuedOrder::hero(Order::Attack {
-                        target: Target::Pos(Vec2::from_ints(9216, 9216)),
+                        target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(9216, 9216)),
                     }),
                 );
                 let streams = self.local.step(&[&self.pending, &[order]]).expect("step");
@@ -78,7 +90,7 @@ fn process_driver_folds_real_streams_and_sends_orders_and_acknowledgements_to_ma
     let mut config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
@@ -104,7 +116,7 @@ fn fixture() -> (LocalTransport, Seated, Arc<Mutex<Vec<Order>>>) {
     };
     let mut opponent = BotSession::seat(
         MatchStatic::new(info).expect("statics"),
-        SlotId(1),
+        SlotId::of::<1>(),
         Some(HeroId::SHADOW_FIEND),
         SessionOptions::default(),
     )
@@ -119,7 +131,7 @@ fn fixture() -> (LocalTransport, Seated, Arc<Mutex<Vec<Order>>>) {
     };
     let seated = Seated {
         player: PlayerId(1),
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         tick_rate: 30,
         mode: TickMode::Lockstep,
         hero: Some(HeroId::SHADOW_FIEND),
@@ -141,7 +153,7 @@ fn a_retired_team_stands_through_ordinary_stop_orders() {
     let config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
@@ -156,7 +168,7 @@ fn a_retired_team_stands_through_ordinary_stop_orders() {
         sent.iter().all(|order| matches!(
             order,
             Order::Move {
-                target: Target::None
+                target: dotaoss_proto::NavTarget::None
             }
         )),
         "late script orders are never committed"
@@ -174,7 +186,7 @@ fn process_driver_counts_all_team_hook_errors_while_reporting_the_first() {
     let mut config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
@@ -209,7 +221,7 @@ fn a_play_call_counts_only_the_script_failures_of_its_own_turns() {
     let mut config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
@@ -251,7 +263,7 @@ fn a_mixed_match_team_is_rejected_before_any_controller_or_orders() {
             info.match_id += index as u64;
             let seat = Seated {
                 player: PlayerId(index as u32 + 1),
-                slot: SlotId(index as u8),
+                slot: SlotId::new(index as u8).expect("slot"),
                 tick_rate: info.tick_rate,
                 mode: info.mode,
                 hero: Some(HeroId::SHADOW_FIEND),

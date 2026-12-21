@@ -194,8 +194,10 @@ fn rapier_two_copies_stack_physical_damage_but_not_spell_amp() {
 
     // Wait 6.2s, swap slot 0 and slot 1 so the 2nd (physical) Rapier is in slot 0, toggle it too.
     s.advance(6.2.s());
-    s.hero(lion)
-        .move_item(dotaoss_proto::ItemSlot(0), dotaoss_proto::ItemSlot(1));
+    s.hero(lion).move_item(
+        dotaoss_proto::ItemSlot::of::<0>(),
+        dotaoss_proto::ItemSlot::of::<1>(),
+    );
     s.advance(100.ms());
     s.hero(lion).use_item("item_rapier").until_cast();
     s.advance(100.ms());

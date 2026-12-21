@@ -21,7 +21,7 @@ mod fiend {
         let foe = world.spawn_hero(
             Team::Dire,
             Vec2::from_ints(7000, 5000),
-            SlotId(1),
+            SlotId::of::<1>(),
             HeroId::SHADOW_FIEND,
         );
         world.settle();
@@ -80,7 +80,7 @@ mod fiend {
             }
         }
         let hero_at = from + Vec2::from_ints(640, 90);
-        crowd.push(world.spawn_hero(Team::Dire, hero_at, SlotId(1), HeroId::PUDGE));
+        crowd.push(world.spawn_hero(Team::Dire, hero_at, SlotId::of::<1>(), HeroId::PUDGE));
         world.settle();
         for (nth, &unit) in crowd.iter().enumerate() {
             let hp = Fixed::from_int(if nth % 9 == 0 { 60 } else { 3000 });

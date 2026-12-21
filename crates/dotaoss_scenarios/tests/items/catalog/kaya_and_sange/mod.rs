@@ -290,7 +290,8 @@ fn kaya_and_sange_auto_combines_with_kaya_in_the_backpack() {
     .passive()
     .build();
 
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(100.ms());
     s.hero(lina).item("item_sange");
     s.advance(100.ms());

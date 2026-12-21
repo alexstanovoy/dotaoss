@@ -2,7 +2,7 @@ use crate::support;
 
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::{GcStress, ScriptKind};
-use dotaoss_proto::{Cheat, HeroId, ItemId, ItemSlot, Order, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{Cheat, HeroId, ItemId, ItemSlot, Order, SlotId, Team, Vec2};
 
 #[test]
 fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learning() {
@@ -22,7 +22,7 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
     for (index, side) in [(0, Team::Radiant), (1, Team::Dire)] {
         let (mut local, mut sessions) =
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         support::apply_cheats(
             &mut local,
             &mut sessions,
@@ -87,14 +87,14 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
                     turn.bots[0]
                         .orders
                         .iter()
-                        .map(|order| order.order.clone())
+                        .map(|order| *order.unit_order().expect("unit order"))
                         .collect::<Vec<_>>(),
                     vec![
                         Order::Learn {
-                            slot: dotaoss_proto::AbilitySlot(0)
+                            slot: dotaoss_proto::AbilitySlot::of::<0>()
                         },
                         Order::LearnTalent {
-                            talent: dotaoss_proto::TalentSlot(0)
+                            talent: dotaoss_proto::TalentSlot::of::<0>()
                         }
                     ]
                 );
@@ -102,7 +102,7 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
                 assert_eq!(
                     turn.bots[0].orders,
                     vec![IssuedOrder::hero(Order::Move {
-                        target: Target::Pos(Vec2::from_ints(9316 + phase, 9416))
+                        target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(9316 + phase, 9416))
                     })]
                 );
             }
@@ -116,8 +116,8 @@ fn ability_metadata_identifies_talents_ultimates_and_training_after_real_learnin
                 outgoing.push(crate::support::issue(
                     &mut sessions[index],
                     IssuedOrder::hero(Order::Put {
-                        slot: ItemSlot(0),
-                        target: Target::Pos(position),
+                        slot: ItemSlot::of::<0>(),
+                        target: dotaoss_proto::PutTarget::Pos(position),
                     }),
                 ));
             }

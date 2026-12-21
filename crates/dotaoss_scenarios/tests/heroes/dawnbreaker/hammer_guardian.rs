@@ -84,10 +84,10 @@ fn celestial_hammer_ranks_damage_return_converge_cap_root_burn_slow_and_talents(
     // 3. R4 + L10L (ally MS +36% -> 325*1.36 = 442) + L15R (+40% dmg -> 143 outbound) + fire trail slow (-36% -> 208) + Basic dispel!
     s.hero(db)
         .learn(Ab::CELESTIAL_HAMMER, 3)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .at(ARENA_WEST)
         .hold()
         .refresh_hero(true, true);
@@ -264,9 +264,9 @@ fn solar_guardian_ranks_solo_cast_channel_pulses_landing_stun_bkb_and_cancel() {
 
     // 3. L15L (-20s CD -> 70s) + L20R (+150 radius -> 650u hits far_foe at 600u!).
     s.hero(db)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
         .at(ARENA_WEST)
         .hold()
         .refresh_hero(true, true);
@@ -548,10 +548,10 @@ fn converge_trail_arena() -> (TestServer, [dotaoss_testkit::SeatHandle; 3]) {
     .passive()
     .build();
     s.hero(heroes[0])
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     (s, heroes)

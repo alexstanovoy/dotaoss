@@ -5,7 +5,7 @@ use dotaoss_core::{
     has_talent_key, learn_group, level_floor, rules,
 };
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
-use dotaoss_proto::{AbilityId, Order, Talents};
+use dotaoss_proto::{AbilityId, Talents};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 
@@ -130,16 +130,6 @@ pub(crate) struct AbilityLayout {
     /// The tick of the first view that showed [`Self::shown`].
     #[state_hash(ext = 0x9c)]
     shown_at: u32,
-}
-
-pub(crate) fn order_ability_slot(order: &mut Order) -> Option<&mut dotaoss_proto::AbilitySlot> {
-    match order {
-        Order::Cast { slot, .. }
-        | Order::Learn { slot }
-        | Order::ToggleAuto { slot }
-        | Order::ConsumeEdda { slot } => Some(slot),
-        _ => None,
-    }
 }
 
 /// The abilities an entity holds, in slot order.
@@ -475,8 +465,8 @@ impl AbilityBook {
             })
     }
 
-    fn keeps_binding(&self, old: &Self, at: dotaoss_proto::AbilitySlot) -> bool {
-        let index = usize::from(at.0);
+    fn keeps_binding(&self, old: &Self, at: crate::game::BookSlot) -> bool {
+        let index = usize::from(at.index());
         let Some(held) = old.slot(index) else {
             return true;
         };
@@ -484,7 +474,7 @@ impl AbilityBook {
             && self.provenance(index) == old.provenance(index)
             && self
                 .explicit_hud()
-                .is_none_or(|hud| hud.contains(&Some(at.0)))
+                .is_none_or(|hud| hud.contains(&Some(at.index())))
     }
 
     /// Removes temporary grants. Surviving entries keep their own runtime state.
@@ -524,7 +514,7 @@ impl AbilityBook {
 
     /// The Dota key of the talent at `slot`, if this book has a talent tree.
     pub fn talent_key(&self, slot: dotaoss_proto::TalentSlot) -> Option<&'static str> {
-        let idx = usize::from(slot.0);
+        let idx = usize::from(slot.index());
         if let Some(tree) = self.tree {
             tree.get(idx).map(|t| t.key())
         } else if let Some(keys) = self.talent_keys {
@@ -941,15 +931,12 @@ impl crate::game::World {
         );
     }
 
-    pub(crate) fn ability_order_epoch(&self, unit: crate::game::Entity, order: &Order) -> u32 {
-        let is_ability_order = matches!(
-            order,
-            Order::Cast { .. }
-                | Order::Learn { .. }
-                | Order::ToggleAuto { .. }
-                | Order::ConsumeEdda { .. }
-        );
-        if is_ability_order {
+    pub(crate) fn ability_order_epoch(
+        &self,
+        unit: crate::game::Entity,
+        order: &crate::game::ResolvedOrder,
+    ) -> u32 {
+        if order.ability_slot().is_some() {
             self.abilities
                 .get(unit)
                 .map_or(0, AbilityBook::layout_epoch)
@@ -958,13 +945,37 @@ impl crate::game::World {
         }
     }
 
+    pub(crate) fn ability_world_order_epoch(
+        &self,
+        unit: crate::game::Entity,
+        order: &crate::game::WorldOrder,
+    ) -> u32 {
+        match order {
+            crate::game::WorldOrder::Unit(order) => self.ability_order_epoch(unit, order),
+            crate::game::WorldOrder::Seat(_) | crate::game::WorldOrder::Cheat(_) => 0,
+        }
+    }
+
     pub(crate) fn check_ability_epoch(
         &self,
         unit: crate::game::Entity,
-        order: &Order,
+        order: &crate::game::ResolvedOrder,
         epoch: u32,
     ) -> Result<(), dotaoss_proto::RejectReason> {
         if self.ability_order_epoch(unit, order) == epoch {
+            Ok(())
+        } else {
+            Err(dotaoss_proto::RejectReason::EmptySlot)
+        }
+    }
+
+    pub(crate) fn check_ability_world_epoch(
+        &self,
+        unit: crate::game::Entity,
+        order: &crate::game::WorldOrder,
+        epoch: u32,
+    ) -> Result<(), dotaoss_proto::RejectReason> {
+        if self.ability_world_order_epoch(unit, order) == epoch {
             Ok(())
         } else {
             Err(dotaoss_proto::RejectReason::EmptySlot)

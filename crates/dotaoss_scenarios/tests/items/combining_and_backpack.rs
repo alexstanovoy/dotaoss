@@ -42,8 +42,11 @@ fn disassembly_fountain() -> (TestServer, [SeatHandle; 3], Vec2, UnitHandle) {
 
 fn sell_all_bag(s: &mut TestServer, hero: SeatHandle) {
     for i in 0..9u8 {
-        if s.view(hero).item_in(ItemSlot(i)).is_some() {
-            s.hero(hero).sell_slot(ItemSlot(i));
+        if s.view(hero)
+            .item_in(ItemSlot::new(i).expect("slot"))
+            .is_some()
+        {
+            s.hero(hero).sell_slot(ItemSlot::new(i).expect("slot"));
         }
     }
 }
@@ -350,7 +353,10 @@ fn disassembly_in_backpack_courier_stash_and_ground_overflow() {
         .buy("item_power_treads")
         .backpack("item_power_treads", 0)
         .disassemble("item_power_treads");
-    assert_eq!(s.view(hero).slot_of("item_boots"), Some(ItemSlot(6)));
+    assert_eq!(
+        s.view(hero).slot_of("item_boots"),
+        Some(ItemSlot::of::<6>())
+    );
     sell_all_bag(&mut s, hero);
 
     // On courier.
@@ -654,7 +660,7 @@ fn backpack_combine_keeps_earliest_active_grace_deadline() {
     let boots_rem = s.player(hero).backpack_grace_left(0);
     s.hero(hero).item(ItemId::BELT);
     let pt_slot = s.view(hero).slot_of("item_power_treads").unwrap();
-    let bp_idx = usize::from(pt_slot.0).saturating_sub(dotaoss_proto::INVENTORY_SLOTS);
+    let bp_idx = usize::from(pt_slot.index()).saturating_sub(dotaoss_proto::INVENTORY_SLOTS);
     assert!(s.player(hero).backpack_grace_left(bp_idx) <= boots_rem + 100.ms());
 }
 
@@ -727,8 +733,8 @@ fn backpack_failed_give_and_delayed_dispenser_swap_preserve_grace() {
     s2.hero(h2).item(ItemId::SENTRY_WARD);
     s2.advance(300.ms());
     let disp_slot = s2.view(h2).slot_of("item_ward_dispenser").unwrap();
-    if disp_slot.0 >= dotaoss_proto::INVENTORY_SLOTS as u8 {
-        s2.hero(h2).move_item(disp_slot, ItemSlot(1));
+    if disp_slot.index() >= dotaoss_proto::INVENTORY_SLOTS as u8 {
+        s2.hero(h2).move_item(disp_slot, ItemSlot::of::<1>());
         s2.advance(300.ms());
         assert!(s2.view(h2).item_mute("item_ward_dispenser") > 4.s());
     }
@@ -752,9 +758,19 @@ fn shared_cooldowns_ghost_scepter_stick_wand_and_spirit_bear_rate() {
     // Two Ghost Scepters share one cooldown.
     s.hero(hero)
         .items(&[ItemId::GHOST_SCEPTER, ItemId::GHOST_SCEPTER])
-        .use_slot_on(ItemSlot(0), Target::None);
-    let cd0 = s.ticks_to_dur(s.view(hero).item_in(ItemSlot(0)).unwrap().cooldown_left);
-    let cd1 = s.ticks_to_dur(s.view(hero).item_in(ItemSlot(1)).unwrap().cooldown_left);
+        .use_slot_on(ItemSlot::of::<0>(), Target::None);
+    let cd0 = s.ticks_to_dur(
+        s.view(hero)
+            .item_in(ItemSlot::of::<0>())
+            .unwrap()
+            .cooldown_left,
+    );
+    let cd1 = s.ticks_to_dur(
+        s.view(hero)
+            .item_in(ItemSlot::of::<1>())
+            .unwrap()
+            .cooldown_left,
+    );
     assert!(cd0 > Duration::ZERO && cd0 == cd1);
 
     // Magic Stick and Magic Wand share one cooldown.
@@ -850,32 +866,65 @@ fn midas_dual_charges_backpack_half_rate_and_refresher_rules() {
     .build();
     let creep1 = s.spawn_demo_neutral_at(hero, NeutralKind::Kobold, arena_east(150));
     let creep2 = s.spawn_demo_neutral_at(hero, NeutralKind::Kobold, arena_east(200));
-    s.hero(hero).use_slot_on(ItemSlot(0), creep1);
+    s.hero(hero).use_slot_on(ItemSlot::of::<0>(), creep1);
     s.wait_until(2.s(), "first Hand of Midas fires", |s| {
-        s.view(hero).item_in(ItemSlot(0)).unwrap().charges == Some(0)
+        s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges == Some(0)
     });
     // Refresher Orb must not refill Hand of Midas charges.
     s.hero(hero).use_item("item_refresher").until_cast();
-    assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().charges, Some(0));
+    assert_eq!(
+        s.view(hero).item_in(ItemSlot::of::<0>()).unwrap().charges,
+        Some(0)
+    );
 
-    s.hero(hero).use_slot_on(ItemSlot(1), creep2);
+    s.hero(hero).use_slot_on(ItemSlot::of::<1>(), creep2);
     s.wait_until(2.s(), "second Hand of Midas fires", |s| {
-        s.view(hero).item_in(ItemSlot(1)).unwrap().charges == Some(0)
+        s.view(hero).item_in(ItemSlot::of::<1>()).unwrap().charges == Some(0)
     });
-    s.hero(hero).move_item(ItemSlot(0), ItemSlot(6));
-    let cd_bp0 = s.ticks_to_dur(s.view(hero).item_in(ItemSlot(6)).unwrap().cooldown_left);
-    let cd_bag0 = s.ticks_to_dur(s.view(hero).item_in(ItemSlot(1)).unwrap().cooldown_left);
+    s.hero(hero)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
+    let cd_bp0 = s.ticks_to_dur(
+        s.view(hero)
+            .item_in(ItemSlot::of::<6>())
+            .unwrap()
+            .cooldown_left,
+    );
+    let cd_bag0 = s.ticks_to_dur(
+        s.view(hero)
+            .item_in(ItemSlot::of::<1>())
+            .unwrap()
+            .cooldown_left,
+    );
     s.advance(10.s());
-    let bp_elapsed = cd_bp0
-        .saturating_sub(s.ticks_to_dur(s.view(hero).item_in(ItemSlot(6)).unwrap().cooldown_left));
-    let bag_elapsed = cd_bag0
-        .saturating_sub(s.ticks_to_dur(s.view(hero).item_in(ItemSlot(1)).unwrap().cooldown_left));
+    let bp_elapsed = cd_bp0.saturating_sub(
+        s.ticks_to_dur(
+            s.view(hero)
+                .item_in(ItemSlot::of::<6>())
+                .unwrap()
+                .cooldown_left,
+        ),
+    );
+    let bag_elapsed = cd_bag0.saturating_sub(
+        s.ticks_to_dur(
+            s.view(hero)
+                .item_in(ItemSlot::of::<1>())
+                .unwrap()
+                .cooldown_left,
+        ),
+    );
     // The backpack runs a cooldown at half rate, on whole ticks.
     assert_eq!(bp_elapsed * 2, bag_elapsed);
 
     // Cheat::Refresh refills Midas.
     s.hero(hero).refresh();
-    assert!(s.view(hero).item_in(ItemSlot(1)).unwrap().charges.unwrap() >= 1);
+    assert!(
+        s.view(hero)
+            .item_in(ItemSlot::of::<1>())
+            .unwrap()
+            .charges
+            .unwrap()
+            >= 1
+    );
 }
 
 #[test]
@@ -1012,7 +1061,7 @@ fn midas_charge_restore_ticks_at_half_rate_in_stash() {
     });
     s.hero(axe).at(home);
     let midas_slot = s.view(axe).slot_of(ItemId::HAND_OF_MIDAS).unwrap();
-    s.hero(axe).move_item(midas_slot, ItemSlot(9));
+    s.hero(axe).move_item(midas_slot, ItemSlot::of::<9>());
     assert_eq!(s.player(axe).stash_slot(0).unwrap().charges, Some(1));
     s.advance(130.s());
     assert_eq!(s.player(axe).stash_slot(0).unwrap().charges, Some(1));
@@ -1087,33 +1136,34 @@ fn inventory_stack_merging_backpack_6s_mute_grace_and_stash_roundtrip() {
     let mango = item("item_enchanted_mango");
     s.hero(hero)
         .buy(mango)
-        .move_item(ItemSlot(0), ItemSlot(6))
-        .move_item(ItemSlot(6), ItemSlot(0));
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>())
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     assert_eq!(s.view(hero).item_mute(mango), Duration::ZERO);
 
     s.hero(hero)
         .at(ARENA_WEST)
-        .move_item(ItemSlot(0), ItemSlot(6));
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(6.s());
-    s.hero(hero).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(hero)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     assert!(s.view(hero).item_mute(mango) > Duration::ZERO);
     s.advance(6.2.s());
     assert_eq!(s.view(hero).item_mute(mango), Duration::ZERO);
 
     // 2. Stash round-trip at shop conserves item; away from shop stash swap is refused.
-    let stash0 = ItemSlot(HERO_ITEM_SLOTS as u8);
-    s.hero(hero).at(shop).move_item(ItemSlot(0), stash0);
+    let stash0 = ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot");
+    s.hero(hero).at(shop).move_item(ItemSlot::of::<0>(), stash0);
     assert!(s.view(hero).items[0].is_none() && s.player(hero).stash_slot(0).is_some());
 
     s.hero(hero)
         .at(ARENA_WEST)
         .try_order(Order::Swap {
             from: stash0,
-            to: ItemSlot(0),
+            to: ItemSlot::of::<0>(),
         })
         .expect_rejected(RejectReason::NotAtShop);
 
-    s.hero(hero).at(shop).move_item(stash0, ItemSlot(0));
+    s.hero(hero).at(shop).move_item(stash0, ItemSlot::of::<0>());
     assert_eq!(s.view(hero).items[0].unwrap().id, mango);
 }
 
@@ -1149,7 +1199,7 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 600,
         picks: vec![Pick {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: HeroId::SHADOW_FIEND,
         }],
@@ -1180,7 +1230,7 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
         .expect("tick 1 snapshot");
     assert_eq!(view1.tick, dotaoss_proto::Tick::new(1));
     let starting_gold = view1
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .expect("player 0")
         .gold
         .expect("own gold");
@@ -1190,20 +1240,21 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
     let buy = Order::Buy {
         item: ItemId::BOOTS,
     };
+    let recorded_buy = dotaoss_proto::RecordedOrder::Unit {
+        unit: None,
+        order: buy,
+        queue: dotaoss_proto::QueueMode::Now,
+    };
     let orders = [
         OutgoingOrder {
             seq: 10,
-            unit: None,
-            order: buy.clone(),
+            order: recorded_buy.clone(),
             seen: dotaoss_proto::Tick::new(1),
-            queue: dotaoss_proto::QueueMode::Now,
         },
         OutgoingOrder {
             seq: 11,
-            unit: None,
-            order: buy.clone(),
+            order: recorded_buy.clone(),
             seen: dotaoss_proto::Tick::new(1),
-            queue: dotaoss_proto::QueueMode::Now,
         },
     ];
     let step2 = local.step(&[&orders]).expect("tick 2");
@@ -1225,7 +1276,7 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
         })
         .expect("tick 2 snapshot");
     assert_eq!(view2.tick, dotaoss_proto::Tick::new(2));
-    let player2 = view2.player(SlotId(0)).expect("player 0");
+    let player2 = view2.player(SlotId::of::<0>()).expect("player 0");
     assert_eq!(player2.gold, Some(starting_gold - cost));
     let hero = view2.unit(player2.unit.expect("hero")).expect("hero view");
     assert_eq!(
@@ -1249,9 +1300,8 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
         })
         .expect("replay records tick 2 orders");
     assert_eq!(tick2_orders.len(), 2);
-    assert!(
-        tick2_orders
-            .iter()
-            .all(|o| o.slot == SlotId(0) && o.order == buy)
-    );
+    assert!(tick2_orders.iter().all(|o| {
+        o.slot == SlotId::of::<0>()
+            && matches!(&o.order, dotaoss_proto::RecordedOrder::Unit { order, .. } if order == &buy)
+    }));
 }

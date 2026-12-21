@@ -99,7 +99,7 @@ fn elder_titan_earth_splitter_all_ranks_mana_cd_delay_timeline_max_hp_damage_and
 
     // L25R (-60s CD: 90s -> 30s) + Octarine Core (20% CDR: 30 * 0.8 = 24.0s).
     s.hero(et)
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true)
         .cast_on(Ab::EARTH_SPLITTER, arena_east(800))
         .until_cast();

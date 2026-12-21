@@ -12,7 +12,7 @@ use dotaoss_core::{DOTA_ID, map_of, rules_for};
 use dotaoss_gym::{
     EpisodeConfig, GameId, MAX_SEATS, MatchSpec, SeatEpisode, SeatOrders, derive_seed,
 };
-use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
+use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Team, Vec2};
 
 pub const MATCH_DOMAIN: u64 = u64::from_le_bytes(*b"testgame");
 const BOT_DOMAIN: u64 = u64::from_le_bytes(*b"test_bot");
@@ -21,7 +21,7 @@ pub const RUN_SEED: u64 = 20_261_113;
 /// Pudge against Shadow Fiend on the mid-only map.
 pub fn picks() -> Vec<Pick> {
     let pick = |slot, team, hero| Pick {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).expect("slot"),
         team,
         hero,
     };
@@ -83,7 +83,7 @@ pub fn random_orders<P, A: dotaoss_gym::Access>(
         if draw.is_multiple_of(10) {
             let along = (draw >> 8) % 1001;
             *order = Some(IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(between(radiant, dire, along as i32)),
+                target: dotaoss_proto::AttackTarget::Pos(between(radiant, dire, along as i32)),
             }));
         }
     }
@@ -102,7 +102,7 @@ pub fn to_the_middle<P, A: dotaoss_gym::Access>(env: &SeatEpisode<P, A>) -> Seat
             .is_some_and(|view| view.tick.index() % 300 < 3);
         if due && session.own_hero().is_some() {
             *order = Some(IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(between(radiant, dire, 500)),
+                target: dotaoss_proto::AttackTarget::Pos(between(radiant, dire, 500)),
             }));
         }
     }

@@ -66,7 +66,7 @@ fn laser_rank_sweep_mana_cd_pure_damage_and_100pct_blind_duration() {
 
 #[test]
 fn laser_talents_l15l_l25r_splash_scepter_shrink_ray_dispel_linkens_lotus_and_bkb() {
-    // 1. L15L TalentSlot(2) (+50 Pure -> 350) + Kaya (+6% -> 371 Pure) + L25R TalentSlot(7) (300u AoE splash)
+    // 1. L15L TalentSlot::of::<2>() (+50 Pure -> 350) + Kaya (+6% -> 371 Pure) + L25R TalentSlot::of::<7>() (300u AoE splash)
     //    + Scepter Shrink Ray (-9% max HP per hit, stacks to -18%, cleared by Basic dispel)
     //    + BKB blocks Shrink Ray & blind!
     let (mut s, [tinker, pudge, splash_sven]) = TestServer::arena([
@@ -87,7 +87,9 @@ fn laser_talents_l15l_l25r_splash_scepter_shrink_ray_dispel_linkens_lotus_and_bk
     ])
     .passive()
     .build();
-    s.hero(tinker).talent(TalentSlot(2)).talent(TalentSlot(7));
+    s.hero(tinker)
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<7>());
     s.advance(100.ms());
     // L18 Pudge STR = 25 + 17*3.0 = 76 -> max_hp = 200 + 76*20? Let's observe baseline max_hp via -9% / -18% ratio!
     // L18 Pudge max_hp = 1720 (or 1720 + BKB 200 = 1920): 1920 * 0.91 = 1747, 1920 * 0.82 = 1574!

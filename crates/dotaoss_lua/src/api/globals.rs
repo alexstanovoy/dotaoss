@@ -265,8 +265,13 @@ mod tests {
                 assert(DotaTime() == ({tick}-600)/20) end"
         );
         let mut team = support::sf_team();
-        team.add_script(SlotId(0), ScriptKind::Takeover, "clocks", script.as_bytes())
-            .expect("script");
+        team.add_script(
+            SlotId::of::<0>(),
+            ScriptKind::Takeover,
+            "clocks",
+            script.as_bytes(),
+        )
+        .expect("script");
         support::assert_ran_clean(&team.think(&sessions[0]).expect("think"));
     }
 }

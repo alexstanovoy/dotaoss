@@ -74,7 +74,7 @@ fn silencer_base_stats_growth_l1_to_l30_and_brain_drain_suffer_in_silence() {
     // L30 + L10L (+7%): Suffer in Silence = 5 + 15 + 7 = 27% outgoing bonus & incoming reduction!
     s.hero(sil)
         .learn(Ab::GLOBAL_SILENCE, 3)
-        .talent(TalentSlot(0)) // L10L +7% Brain Drain damage
+        .talent(TalentSlot::of::<0>()) // L10L +7% Brain Drain damage
         .item(ItemId::DAGON_5); // +10 all stats -> attack_damage 145
     s.advance(100.ms());
     s.observe(sil).attack_damage.assert_eq(145);
@@ -304,7 +304,7 @@ fn arcane_curse_app_dmg_dot_kaya_dynamic_bkb_dormant_pause_extend_l15l_gleipnir_
     // 2. Gleipnir widens radius 350 -> 410 (hits edge_foe at 390u), L15L (+2s dur -> 8s, +1s penalty -> +3s),
     //    extend on Hook cast, BKB dormant slow wake, Basic dispel (Manta) clears!
     s.hero(sil)
-        .talent(TalentSlot(2)) // L15L +2s duration, +1s penalty
+        .talent(TalentSlot::of::<2>()) // L15L +2s duration, +1s penalty
         .item("item_gungir")
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
@@ -379,7 +379,7 @@ fn glaives_of_wisdom_int_steal_l25r_bkb_victim_debuff_undispellable_and_shard_bo
     .passive()
     .build();
     s.advance(100.ms());
-    s.hero(sil).talent(TalentSlot(7)); // L25R +30% Glaives INT dmg -> 110%!
+    s.hero(sil).talent(TalentSlot::of::<7>()); // L25R +30% Glaives INT dmg -> 110%!
     s.advance(100.ms());
 
     // L25 Silencer clean INT = 94 (max_mana = 1203).
@@ -447,7 +447,7 @@ fn glaives_shard_bounce_deals_its_damage_as_one_glaives_instance() {
     .facing_each_other()
     .passive()
     .build();
-    s.hero(sil).talent(TalentSlot(7)); // L25R +30% Glaives INT dmg -> 110%
+    s.hero(sil).talent(TalentSlot::of::<7>()); // L25R +30% Glaives INT dmg -> 110%
     s.advance(200.ms());
 
     let m = s.checkpoint();
@@ -607,8 +607,8 @@ fn last_word_cast_vs_item_expiry_linkens_lotus_dispel_bkb_and_l20l_gleipnir() {
 
     // 4. L20L (250 AoE) + Gleipnir (310 AoE hits foe_aoe at 290u) + BKB on foe_bkb + Suffer in Silence!
     s.hero(sil)
-        .talent(TalentSlot(0)) // L10L +7% Brain Drain -> 22% Suffer in Silence!
-        .talent(TalentSlot(4)) // L20L 250 AoE Last Word
+        .talent(TalentSlot::of::<0>()) // L10L +7% Brain Drain -> 22% Suffer in Silence!
+        .talent(TalentSlot::of::<4>()) // L20L 250 AoE Last Word
         .item("item_gungir")
         .refresh_hero(true, true);
     s.hero(foe_bkb).use_item("item_black_king_bar").until_cast();
@@ -674,8 +674,8 @@ fn global_silence_bkb_cyclone_phase_shift_dispel_l15r_l25l_and_scepter_overlap()
     .build();
     s.advance(100.ms());
     s.hero(sil)
-        .talent(TalentSlot(3)) // L15R -15s Global Silence CD -> 105s
-        .talent(TalentSlot(6)); // L25L +2s Global Silence dur -> 8s
+        .talent(TalentSlot::of::<3>()) // L15R -15s Global Silence CD -> 105s
+        .talent(TalentSlot::of::<6>()); // L25L +2s Global Silence dur -> 8s
     s.advance(100.ms());
 
     s.hero(sil)

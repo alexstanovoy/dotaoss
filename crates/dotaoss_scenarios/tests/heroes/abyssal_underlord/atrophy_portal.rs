@@ -36,8 +36,8 @@ fn atrophy_aura_ranks_base_only_reduction_l20l_and_gleipnir_radius() {
         s.observe(sven).attack_damage.assert_eq(expected);
     }
 
-    // L20L TalentSlot(4): +10% reduction (32 -> 42%): 105 - 26 = 79..80!
-    s.hero(ul).talent(TalentSlot(4));
+    // L20L TalentSlot::of::<4>(): +10% reduction (32 -> 42%): 105 - 26 = 79..80!
+    s.hero(ul).talent(TalentSlot::of::<4>());
     s.advance(200.ms());
     s.observe(sven).attack_damage.assert_in(Interval::data(
         "L20L 42% Atrophy reduction on Sven + Demon Edge",
@@ -114,8 +114,8 @@ fn atrophy_aura_creep_hero_bear_l20l_and_independent_stack_durations() {
     s.advance(5.s());
     s.hero(ul)
         .learn(Ab::ATROPHY_AURA, 3)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<4>());
     let creep2 = s.spawn_demo_melee_creep(ul, Team::Dire, arena_east(220));
     s.advance(300.ms());
     s.hero(ul).hit(creep2, 2000, DamageKind::Pure);
@@ -281,7 +281,7 @@ fn dark_portal_rank_sweep_mana_cd_min_distance_scepter_and_l25l_dps() {
     // Scepter (-20s CD: 95 -> 75s) + L25L (160 DPS in 700u around portals) + Pit at exit only!
     s.hero(ul)
         .scepter()
-        .talent(TalentSlot(6)) // L25L 160 DPS, 700 radius
+        .talent(TalentSlot::of::<6>()) // L25L 160 DPS, 700 radius
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(ul)
@@ -332,7 +332,7 @@ fn dark_portal_l25l_dps_ticks_immediately_on_cast() {
     ])
     .passive()
     .build();
-    s.hero(ul).talent(TalentSlot(6)); // L25L 160 DPS
+    s.hero(ul).talent(TalentSlot::of::<6>()); // L25L 160 DPS
     s.advance(100.ms());
 
     let m0 = s.checkpoint();
@@ -377,7 +377,7 @@ fn dark_portal_persists_after_underlord_death() {
     ])
     .passive()
     .build();
-    s.hero(ul).talent(TalentSlot(6));
+    s.hero(ul).talent(TalentSlot::of::<6>());
     s.advance(100.ms());
 
     s.hero(ul)
@@ -417,7 +417,7 @@ fn dark_portal_refresher_coexists_with_previous_portals() {
     ])
     .passive()
     .build();
-    s.hero(ul).talent(TalentSlot(6));
+    s.hero(ul).talent(TalentSlot::of::<6>());
     s.advance(100.ms());
 
     s.hero(ul)

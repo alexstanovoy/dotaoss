@@ -127,7 +127,7 @@ fn cast_true_form(s: &mut TestServer, seat: SeatHandle) {
 
 fn try_learn_talent(s: &mut TestServer, unit: UnitHandle, slot: u8) -> TryOrder {
     s.unit(unit).try_order(Order::LearnTalent {
-        talent: TalentSlot(slot),
+        talent: TalentSlot::new(slot).expect("slot"),
     })
 }
 
@@ -494,7 +494,7 @@ fn an_axe_drafted_with_spirit_bear_summons_a_working_bear() {
     let bear = summon_bear(&mut s, axe);
     assert_eq!(
         (s.unit_view(bear).max_hp, s.unit_view(bear).owner),
-        (1500, Some(SlotId(0)))
+        (1500, Some(SlotId::of::<0>()))
     );
 }
 
@@ -827,7 +827,7 @@ fn the_bears_talents_outlive_its_death_and_come_back_with_the_next_summon() {
     s.hero(druid).level(20);
     let bear = summon_bear(&mut s, druid);
     let hp_before = s.unit_view(bear).max_hp;
-    s.unit(bear).talent(TalentSlot(4));
+    s.unit(bear).talent(TalentSlot::of::<4>());
     assert_eq!(s.unit_view(bear).max_hp, hp_before + 500);
 
     s.kill_unit(bear);
@@ -848,19 +848,19 @@ fn the_bears_tree_and_the_druids_are_learned_apart() {
 
     s.hero(druid)
         .try_order(Order::LearnTalent {
-            talent: TalentSlot(0),
+            talent: TalentSlot::of::<0>(),
         })
         .expect_accepted();
     try_learn_talent(&mut s, bear, 1).expect_accepted();
     assert_eq!(s.unit_view(bear).move_speed, bear_ms + Fixed::from_int(15));
     s.hero(druid)
         .try_order(Order::LearnTalent {
-            talent: TalentSlot(1),
+            talent: TalentSlot::of::<1>(),
         })
         .expect_any_rejected();
     try_learn_talent(&mut s, bear, 0).expect_any_rejected();
     let druid_talents = s.view_of(druid).talents_of(druid).unwrap();
-    assert!(druid_talents.has(TalentSlot(0)) && !druid_talents.has(TalentSlot(1)));
+    assert!(druid_talents.has(TalentSlot::of::<0>()) && !druid_talents.has(TalentSlot::of::<1>()));
 }
 
 #[test]
@@ -869,7 +869,7 @@ fn the_return_talent_channels_two_and_a_half_seconds_and_recharges_in_a_fifth() 
     s.hero(druid).level(15);
     let bear = summon_bear(&mut s, druid);
     s.unit(bear)
-        .talent(TalentSlot(3))
+        .talent(TalentSlot::of::<3>())
         .at(arena_east(2500))
         .hold()
         .cast(Ab::SPIRIT_BEAR_RETURN);
@@ -909,7 +909,7 @@ fn the_bears_hp_armor_and_resistance_talents_add_to_the_bear_alone() {
     );
 
     for slot in [0, 2, 4] {
-        s.unit(bear).talent(TalentSlot(slot));
+        s.unit(bear).talent(TalentSlot::new(slot).expect("slot"));
     }
     let b1 = s.unit_view(bear);
     assert_eq!(
@@ -930,7 +930,9 @@ fn the_bears_speed_and_damage_talents_add_fifteen_speed_and_thirty_damage() {
         s.unit_view(bear).move_speed,
         s.unit_view(bear).attack_damage,
     );
-    s.unit(bear).talent(TalentSlot(1)).talent(TalentSlot(5));
+    s.unit(bear)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<5>());
     assert_eq!(
         (
             s.unit_view(bear).move_speed,
@@ -955,7 +957,7 @@ fn the_demolish_talent_takes_the_building_bonus_to_thirty_five_percent() {
         assert_eq!(bonus, base * percent / 100);
     };
     measure(&mut s, 20);
-    s.unit(bear).talent(TalentSlot(7));
+    s.unit(bear).talent(TalentSlot::of::<7>());
     measure(&mut s, 35);
 }
 
@@ -964,7 +966,7 @@ fn the_entangled_talent_adds_fifteen_percent_against_entangled_units() {
     let (mut s, druid, foe, bear) = bear_entangle(25);
     s.hero(druid).level(25);
     give_bear_item(&mut s, druid, bear, ItemId::RAPIER);
-    s.unit(bear).talent(TalentSlot(6));
+    s.unit(bear).talent(TalentSlot::of::<6>());
 
     s.measure(druid, |s| bear_hits(s, bear, foe, 1))
         .damaged(foe)
@@ -1008,8 +1010,8 @@ fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
         .until_completed()
         .use_item_on(ItemId::DIFFUSAL_BLADE, foe)
         .until_completed()
-        .move_item_to("item_refresher", ItemSlot(6))
-        .move_item_to("item_black_king_bar", ItemSlot(7));
+        .move_item_to("item_refresher", ItemSlot::of::<6>())
+        .move_item_to("item_black_king_bar", ItemSlot::of::<7>());
     s.advance(1.5.s());
     let ref_cd_before = s.unit_view(bear).item_cooldown("item_refresher");
     let bkb_cd_before = s.unit_view(bear).item_cooldown("item_black_king_bar");

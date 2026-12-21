@@ -73,7 +73,9 @@ fn doom_base_stats_growth_l10r_mr_and_l20l_damage() {
         "Bare L11 Doom Dagon dmg (400 * 0.705 = 282)",
         279..=285,
     ));
-    s.hero(doom).talent(TalentSlot(1)).refresh_hero(true, true);
+    s.hero(doom)
+        .talent(TalentSlot::of::<1>())
+        .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());
     let m1 = s.checkpoint();
@@ -94,7 +96,7 @@ fn doom_base_stats_growth_l10r_mr_and_l20l_damage() {
         Fixed::from_ratio(849, 100)..=Fixed::from_ratio(851, 100),
     ));
     s.observe(doom).attack_damage.assert_eq(132);
-    s.hero(doom).talent(TalentSlot(4));
+    s.hero(doom).talent(TalentSlot::of::<4>());
     s.advance(100.ms());
     s.observe(doom).attack_damage.assert_eq(198);
 
@@ -579,7 +581,7 @@ fn scorched_earth_ranks_ms_l15r_duration_and_undispellable() {
     // R4 + L15R (+17% MS = 339.3), 90 mana, 36s CD!
     s.hero(doom)
         .learn(Ab::SCORCHED_EARTH, 3)
-        .talent(TalentSlot(3)) // L15R +7% MS -> 17%
+        .talent(TalentSlot::of::<3>()) // L15R +7% MS -> 17%
         .refresh_hero(true, true);
     s.hero(doom).set_vitals(None, Some(200));
     s.advance(100.ms());
@@ -600,7 +602,7 @@ fn scorched_earth_ranks_ms_l15r_duration_and_undispellable() {
 #[test]
 #[ignore = "pv3 RED: L25L Permanent Scorched Earth auto-activates immediately on learn in live Dota 7029 (dotaoss stays off until cast)"]
 fn scorched_earth_l25l_talent_activates_permanently_on_learn() {
-    // Live Dota 7029: learning L25L (`TalentSlot(6)` = `special_bonus_unique_doom_11`) immediately
+    // Live Dota 7029: learning L25L (`TalentSlot::of::<6>()` = `special_bonus_unique_doom_11`) immediately
     // activates `modifier_doom_bringer_scorched_earth_effect` permanently without needing a cast!
     // dotaoss (`doom_bringer.rs:285`) keeps Scorched Earth inactive (`false`) until manually cast!
     let (mut s, [doom, _foe]) = TestServer::arena([
@@ -619,7 +621,7 @@ fn scorched_earth_l25l_talent_activates_permanently_on_learn() {
         .assert_false();
 
     // Learn L25L without casting: live Dota 7029 auto-activates (`true`), dotaoss stays `false`!
-    s.hero(doom).talent(TalentSlot(6));
+    s.hero(doom).talent(TalentSlot::of::<6>());
     s.advance(200.ms());
     s.observe(doom).has_effect(Ef::SCORCHED_EARTH).assert_true();
     s.observe(doom).move_speed.assert_in(Interval::data(
@@ -765,8 +767,8 @@ fn infernal_blade_ranks_talents_timeline_dispel_bkb_soul_ring_and_tp_interrupt()
     // 2. L10L (+0.2s ministun -> 0.86s) + L15L (+1.5% max HP -> 5.75% = 151.1/s -> 110.3/s) + Basic dispel!
     s.hero(doom)
         .toggle_auto(Ab::INFERNAL_BLADE)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
         .refresh_hero(true, true);
     s.hero(sven).refresh_hero(true, true);
     s.advance(100.ms());
@@ -842,7 +844,9 @@ fn doom_ult_ranks_timeline_basic_dispel_bkb_antiheal_l20r_l25r_and_death_persist
     ])
     .passive()
     .build();
-    s.hero(doom).talent(TalentSlot(5)).talent(TalentSlot(7)); // L20R -10s CD (110s), L25R Mute!
+    s.hero(doom)
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<7>()); // L20R -10s CD (110s), L25R Mute!
     s.advance(100.ms());
 
     s.hero(lich).cast_on(Ab::FROST_SHIELD, foe).until_cast();

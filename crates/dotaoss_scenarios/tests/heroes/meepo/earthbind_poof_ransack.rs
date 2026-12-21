@@ -9,7 +9,7 @@ use super::{MEEPO_CLONE_KEY, fx, meepo_vs};
 
 #[test]
 fn meepo_earthbind_rank_sweep_flight_l10l_dispel_sr_bkb_and_aoe() {
-    // Earthbind (Q): mana 70/80/90/100, CD 16/14/12/10s (-1.5s L10L `TalentSlot(0)` = 8.5s at R4),
+    // Earthbind (Q): mana 70/80/90/100, CD 16/14/12/10s (-1.5s L10L `TalentSlot::of::<0>()` = 8.5s at R4),
     // range 750/900/1050/1200, cast point 0.3s, speed 1200 u/s, radius 220 (+60 Gleipnir = 280),
     // duration 2.0s (S&Y 16% SR -> 1.68s), Basic-dispellable (Lotus), dormant under BKB.
     let (mut s, [meepo, foe]) = TestServer::arena([
@@ -68,8 +68,10 @@ fn meepo_earthbind_rank_sweep_flight_l10l_dispel_sr_bkb_and_aoe() {
         }
     }
 
-    // L10L (`TalentSlot(0)` -1.5s CD -> 8.5s at R4) + Basic dispel via Lotus Orb!
-    s.hero(meepo).talent(TalentSlot(0)).refresh_hero(true, true);
+    // L10L (`TalentSlot::of::<0>()` -1.5s CD -> 8.5s at R4) + Basic dispel via Lotus Orb!
+    s.hero(meepo)
+        .talent(TalentSlot::of::<0>())
+        .refresh_hero(true, true);
     s.hero(meepo)
         .cast_on(Ab::EARTHBIND, arena_east(600))
         .until_cast();
@@ -112,7 +114,7 @@ fn meepo_earthbind_rank_sweep_flight_l10l_dispel_sr_bkb_and_aoe() {
 
 #[test]
 fn meepo_earthbind_l20r_true_strike_and_bkb_dormant_root() {
-    // 1. L20R (`TalentSlot(5)`): attacks on Earthbound target gain True Strike (hits Windrun 100% evasion!).
+    // 1. L20R (`TalentSlot::of::<5>()`): attacks on Earthbound target gain True Strike (hits Windrun 100% evasion!).
     //    Control (before L20R): 0 attack damage during Windrun; after L20R: attacks connect!
     // 2. BKB: Earthbind cast while foe has 1s of BKB remaining is dormant during BKB (not rooted)
     //    and roots foe once BKB ends!
@@ -143,9 +145,11 @@ fn meepo_earthbind_l20r_true_strike_and_bkb_dormant_root() {
     s.hero(meepo).stop();
     s.observe_damage_since(m_ctrl, wr).by_attack().assert_eq(0);
 
-    // With L20R (`TalentSlot(5)`): Earthbound Windranger is hit cleanly through Windrun!
+    // With L20R (`TalentSlot::of::<5>()`): Earthbound Windranger is hit cleanly through Windrun!
     s.advance(4.s());
-    s.hero(meepo).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(meepo)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
     s.hero(wr).refresh_hero(true, true);
     s.hero(wr).cast(Ab::WINDRUN).until_cast();
     s.hero(meepo)
@@ -175,8 +179,8 @@ fn meepo_earthbind_l20r_true_strike_and_bkb_dormant_root() {
 
 #[test]
 fn meepo_poof_rank_sweep_double_hit_l15l_l25l_kaya_bkb_cancel_root_and_aoe() {
-    // Poof (W): mana 80, CD 12/10/8/6s, cast point 1.5s (-0.75s L25L `TalentSlot(6)` = 0.75s),
-    // radius 400 (+60 Gleipnir = 460), damage 50/80/110/140 (+40 L15L `TalentSlot(2)` = 180) Magical.
+    // Poof (W): mana 80, CD 12/10/8/6s, cast point 1.5s (-0.75s L25L `TalentSlot::of::<6>()` = 0.75s),
+    // radius 400 (+60 Gleipnir = 460), damage 50/80/110/140 (+40 L15L `TalentSlot::of::<2>()` = 180) Magical.
     // Self-poof hits target inside 400u TWICE (departure + arrival = 2 * dmg * 0.73 on L1 Sven):
     //   R1: 100 * 0.73 = 73.0
     //   R2: 160 * 0.73 = 116.8
@@ -244,8 +248,8 @@ fn meepo_poof_rank_sweep_double_hit_l15l_l25l_kaya_bkb_cancel_root_and_aoe() {
     // L15L (+40 dmg -> 180/burst -> 262.8) + L25L (-0.75s cast point -> 0.75s: completes in <1.0s!)
     // + Kaya (+6% -> 278.6)!
     s.hero(meepo)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     let m_tal = s.checkpoint();
     s.hero(meepo).cast_on(Ab::POOF, meepo);
@@ -380,7 +384,7 @@ fn meepo_poof_cross_map_to_clone_own_illusion_and_root_disables() {
 
 #[test]
 fn meepo_ransack_rank_sweep_l20l_all_bodies_heal_creeps_bkb_and_break() {
-    // Ransack (E): Pure health steal 7/10/13/16 (+6 L20L `TalentSlot(4)` = 22) vs heroes,
+    // Ransack (E): Pure health steal 7/10/13/16 (+6 L20L `TalentSlot::of::<4>()` = 22) vs heroes,
     // 60% vs creeps (4.2/6/7.8/9.6; 13.2 with L20L), pierces BKB, heals ALL living Meepo bodies,
     // disabled by Break (Nyx Vendetta).
     // No auto-attacks: an idle Meepo next to Sven would land extra Ransack heals at random phases.
@@ -422,9 +426,9 @@ fn meepo_ransack_rank_sweep_l20l_all_bodies_heal_creeps_bkb_and_break() {
         s.advance(100.ms());
     }
 
-    // L20L (`TalentSlot(4)` +6 -> 22 Pure) + heals ALL living Meepo bodies (main + both distant clones)!
+    // L20L (`TalentSlot::of::<4>()` +6 -> 22 Pure) + heals ALL living Meepo bodies (main + both distant clones)!
     // Wait out the attack cooldown first, so the window from `set_hp` to the hit is one attack point.
-    s.hero(meepo).talent(TalentSlot(4));
+    s.hero(meepo).talent(TalentSlot::of::<4>());
     s.advance(2.s());
     s.set_hp(meepo, 600);
     s.set_hp(c0, 600);
@@ -481,7 +485,7 @@ fn meepo_ransack_pierces_bkb() {
         Seat::rad(HeroId::MEEPO)
             .level(20)
             .skills(&[(Ab::RANSACK, 4)])
-            .talent(TalentSlot(4)),
+            .talent(TalentSlot::of::<4>()),
         Seat::dire(HeroId::SVEN)
             .level(1)
             .east(110)
@@ -511,7 +515,7 @@ fn meepo_ransack_pierces_bkb() {
 fn meepo_ransack_heal_modified_by_holy_locket_and_skadi() {
     // Probes whether Ransack heal is amplified by Holy Locket (+10%) and reduced by Skadi (-50%).
     let (mut s, [meepo, foe]) = meepo_vs(20, &[(Ab::RANSACK, 4)], HeroId::LION, 110);
-    s.hero(meepo).talent(TalentSlot(4)); // 22 steal
+    s.hero(meepo).talent(TalentSlot::of::<4>()); // 22 steal
     s.hero(foe).item(ItemId::HEART).item("item_skadi");
 
     // 1. Control + Holy Locket (+10% -> 22 * 1.10 = 24.2) over 5 hits? Single hit with exact delta!

@@ -221,7 +221,7 @@ fn mist_coil_cast_range_boundary_l10l_talent_and_aether_lens() {
     s.hero(foe).set_pools(100, 100);
     s.hero(a)
         .at(ARENA_WEST)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true)
         .hold();
     s.hero(foe).at(arena_east(740)).hold();

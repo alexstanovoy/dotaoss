@@ -73,7 +73,7 @@ impl std::fmt::Display for BindingError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Configuration(message) => f.write_str(message),
-            Self::Session { slot, error } => write!(f, "seat {}: {error}", slot.0),
+            Self::Session { slot, error } => write!(f, "seat {}: {error}", slot.index()),
             Self::Source { path, reason } => write!(f, "module source {path:?}: {reason}"),
             Self::Lua(error) => error.fmt(f),
             Self::Callback(error) => write!(f, "callback setup failed: {error:?}"),

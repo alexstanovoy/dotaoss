@@ -530,7 +530,7 @@ mod tests {
             target: None,
         };
         let award = GoldAward {
-            recipient: SlotId(0),
+            recipient: SlotId::of::<0>(),
             team: Team::Radiant,
             kind: GoldAwardKind::KillBounty,
             amount: 100,
@@ -567,12 +567,10 @@ mod tests {
             match inbox.push(ServerMsg::Orders {
                 tick: Tick::new(tick),
                 orders: vec![
-                    dotaoss_proto::SlotOrder {
-                        slot: SlotId(0),
-                        unit: None,
-                        order: dotaoss_proto::Order::Glyph,
-                        queue: dotaoss_proto::QueueMode::Now,
-                    };
+                    dotaoss_proto::SlotOrder::seat(
+                        SlotId::of::<0>(),
+                        dotaoss_proto::SeatOrder::Glyph,
+                    );
                     per_batch
                 ],
             }) {
@@ -652,7 +650,7 @@ mod tests {
             inbox.push(ServerMsg::Tick(Box::new(rec))).expect("tick");
         }
         let pause = dotaoss_proto::PauseView {
-            paused_by: Some(SlotId(0)),
+            paused_by: Some(SlotId::of::<0>()),
             resume_countdown: dotaoss_proto::Ticks::ZERO,
             unpause_lock: dotaoss_proto::Ticks::new(30),
         };
@@ -718,7 +716,7 @@ mod tests {
                 WorldView {
                     tick: Tick::new(70),
                     pause: Some(dotaoss_proto::PauseView {
-                        paused_by: Some(SlotId(0)),
+                        paused_by: Some(SlotId::of::<0>()),
                         resume_countdown: dotaoss_proto::Ticks::ZERO,
                         unpause_lock: dotaoss_proto::Ticks::new(lock),
                     }),
@@ -751,7 +749,7 @@ mod tests {
             WorldView {
                 tick: Tick::new(71),
                 pause: Some(dotaoss_proto::PauseView {
-                    paused_by: Some(SlotId(0)),
+                    paused_by: Some(SlotId::of::<0>()),
                     resume_countdown: dotaoss_proto::Ticks::ZERO,
                     unpause_lock: dotaoss_proto::Ticks::new(30),
                 }),

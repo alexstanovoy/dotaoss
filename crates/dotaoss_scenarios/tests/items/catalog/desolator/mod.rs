@@ -144,7 +144,8 @@ fn desolator_soul_stealer_kill_drop_backpack_miss_and_illusions() {
     s.hero(lion).backpack("item_desolator", 0);
     s.observe(lion).attack_damage.assert_eq(61);
     s.advance(5500.ms());
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(lion).attack_damage.assert_eq(61);
     s.advance(3.5.s());

@@ -103,7 +103,8 @@ fn octarine_core_combine_stats_20pct_spell_item_tp_cdr_non_stacking_and_backpack
             "Casting Phase Boots while Octarine is backpacked uses full 8.0s CD",
             7700.ms()..=8050.ms(),
         ));
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(3));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<3>());
     s.advance(6.5.s());
     s.observe(lion).max_hp.assert_eq(1250);
 

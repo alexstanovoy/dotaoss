@@ -35,9 +35,9 @@ fn primal_beast_trample_ranks_live_atk_l10l_mr_l15r_cd_l20r_bkb_and_blink() {
 
     // 1. L10L (+25% MR during Trample) + L15R (-5s CD -> 16s) + L20R (+20% atk dmg -> 55%).
     s.hero(pb)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(5));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<5>());
     let m_pre = s.checkpoint();
     s.hero(caster).use_item_on("item_dagon_5", pb).until_cast();
     s.observe_damage_since(m_pre, pb).assert_in(Interval::data(

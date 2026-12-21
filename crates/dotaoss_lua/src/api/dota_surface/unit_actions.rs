@@ -2,7 +2,7 @@
 //! the movement actions, the item combine lock and the delay.
 
 use dotaoss_bot_sdk::bot_actions::{BotAction, BotActionMode, BotActionType};
-use dotaoss_proto::{Order, Target};
+use dotaoss_proto::{ItemSlot, NavTarget, Order};
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use crate::{
@@ -143,7 +143,7 @@ fn movement(
             (
                 BotActionType::MoveTo,
                 Order::Move {
-                    target: Target::Unit(target),
+                    target: NavTarget::Unit(target),
                 },
             )
         }
@@ -158,7 +158,7 @@ fn movement(
                     BotActionType::MoveTo
                 },
                 Order::Move {
-                    target: Target::Pos(pos),
+                    target: NavTarget::Pos(pos),
                 },
             )
         }
@@ -195,7 +195,7 @@ fn set_combine_lock(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usi
             "item belongs to another unit",
         )?;
         identity.and_then(|identity| match identity {
-            Identity::Item { slot, .. } => Some(slot),
+            Identity::Item { slot, .. } => ItemSlot::new(slot),
             _ => None,
         })
     };

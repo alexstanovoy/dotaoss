@@ -22,27 +22,21 @@ fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
     .build();
 
     let hook = Order::Cast {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
         target: Target::Pos(ARENA_EAST),
     };
     let foe_id = s.entity_of(pudge, foe).unwrap();
     let dagon = Order::Use {
-        slot: ItemSlot(1),
+        slot: ItemSlot::of::<1>(),
         target: Target::Unit(foe_id),
     };
 
-    assert_eq!(
-        s.hero(pudge).assert_exact_parity(hook.clone()),
-        Verdict::Legal
-    );
-    assert_eq!(
-        s.hero(pudge).assert_exact_parity(dagon.clone()),
-        Verdict::Legal
-    );
+    assert_eq!(s.hero(pudge).assert_exact_parity(hook), Verdict::Legal);
+    assert_eq!(s.hero(pudge).assert_exact_parity(dagon), Verdict::Legal);
 
     // Zero mana refuses Hook & Dagon with NotEnoughMana on both client and server.
     s.hero(pudge).set_pools(100, 0);
-    for ord in [hook.clone(), dagon.clone()] {
+    for ord in [hook, dagon] {
         assert_eq!(
             s.hero(pudge).assert_exact_parity(ord),
             Verdict::Illegal(RejectReason::NotEnoughMana)
@@ -61,28 +55,28 @@ fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
         (ControlKind::Silence, Verdict::Legal, Verdict::Legal),
     ] {
         s.hero(foe).control(pudge, ctrl, 1.5.s());
-        assert_eq!(s.hero(pudge).assert_exact_parity(hook.clone()), expect_cast);
-        assert_eq!(
-            s.hero(pudge).assert_exact_parity(dagon.clone()),
-            expect_item
-        );
+        assert_eq!(s.hero(pudge).assert_exact_parity(hook), expect_cast);
+        assert_eq!(s.hero(pudge).assert_exact_parity(dagon), expect_item);
         s.advance(1.7.s());
     }
 
     // Glyph: OnCooldown during pregame, Legal after 3:00 post-horn lockout, OnCooldown after use.
     assert_eq!(
-        s.hero(pudge).assert_exact_parity(Order::Glyph),
+        s.hero(pudge)
+            .assert_exact_seat_parity(dotaoss_proto::SeatOrder::Glyph),
         Verdict::Illegal(RejectReason::OnCooldown)
     );
     s.start_game();
     s.advance(181.s());
     assert_eq!(
-        s.hero(pudge).assert_exact_parity(Order::Glyph),
+        s.hero(pudge)
+            .assert_exact_seat_parity(dotaoss_proto::SeatOrder::Glyph),
         Verdict::Legal
     );
     s.hero(pudge).glyph();
     assert_eq!(
-        s.hero(pudge).assert_exact_parity(Order::Glyph),
+        s.hero(pudge)
+            .assert_exact_seat_parity(dotaoss_proto::SeatOrder::Glyph),
         Verdict::Illegal(RejectReason::OnCooldown)
     );
 
@@ -139,10 +133,10 @@ fn order_legality_taunt_refuses_item_use_put_and_take() {
         },
         Order::Put {
             slot: br_slot,
-            target: Target::None,
+            target: dotaoss_proto::PutTarget::None,
         },
         Order::Take {
-            target: Target::Unit(loot_id),
+            target: dotaoss_proto::TakeTarget(loot_id),
         },
     ] {
         assert_eq!(
@@ -172,14 +166,14 @@ fn order_legality_leash_refuses_blink_ability_and_item() {
     let dest = offset(s.view(qop).pos, 400, 0);
     assert_eq!(
         s.hero(qop).assert_exact_parity(Order::Cast {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
             target: Target::Pos(dest),
         }),
         Verdict::Illegal(RejectReason::Disabled)
     );
     assert_eq!(
         s.hero(qop).assert_exact_parity(Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::Pos(dest),
         }),
         Verdict::Illegal(RejectReason::Disabled)
@@ -199,38 +193,35 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
     .build();
     let courier = s.courier(rad).expect("courier");
 
-    // 1. Buyback parity across alive, dead, courier, and on-cooldown; dead hero can learn.
+    // 1. Buyback parity across alive, dead, and on-cooldown; dead hero can learn.
+    // (`SeatOrder::Buyback` carries no unit selector, so targeting a courier is unrepresentable.)
     assert_eq!(
-        s.hero(rad).assert_exact_parity(Order::Buyback),
+        s.hero(rad)
+            .assert_exact_seat_parity(dotaoss_proto::SeatOrder::Buyback),
         Verdict::Illegal(RejectReason::HeroAlive)
     );
     s.hero(rad).suicide();
     assert_eq!(
-        s.hero(rad).assert_exact_parity(Order::Buyback),
+        s.hero(rad)
+            .assert_exact_seat_parity(dotaoss_proto::SeatOrder::Buyback),
         Verdict::Legal
-    );
-    assert_eq!(
-        s.unit(courier).assert_exact_parity(Order::Buyback),
-        Verdict::Illegal(RejectReason::NotAHero)
     );
     for order in [
         Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         },
         Order::LearnTalent {
-            talent: TalentSlot(0),
+            talent: TalentSlot::of::<0>(),
         },
         Order::LearnAttributeBonus,
     ] {
-        assert_eq!(
-            s.hero(rad).assert_exact_parity(order.clone()),
-            Verdict::Legal
-        );
+        assert_eq!(s.hero(rad).assert_exact_parity(order), Verdict::Legal);
         s.hero(rad).order(order);
     }
     s.hero(rad).buyback().suicide();
     assert_eq!(
-        s.hero(rad).assert_exact_parity(Order::Buyback),
+        s.hero(rad)
+            .assert_exact_seat_parity(dotaoss_proto::SeatOrder::Buyback),
         Verdict::Illegal(RejectReason::OnCooldown)
     );
     s.hero(rad).respawn();
@@ -239,12 +230,9 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
     s.hero(rad).at(ARENA_WEST).demo_rune(RuneKind::Haste);
     let rune_id = s.view_of(rad).rune_of_kind(RuneKind::Haste).unwrap().id;
     let take_rune = Order::Take {
-        target: Target::Unit(rune_id),
+        target: dotaoss_proto::TakeTarget(rune_id),
     };
-    assert_eq!(
-        s.hero(rad).assert_exact_parity(take_rune.clone()),
-        Verdict::Legal
-    );
+    assert_eq!(s.hero(rad).assert_exact_parity(take_rune), Verdict::Legal);
     assert_eq!(
         s.unit(courier).assert_exact_parity(take_rune),
         Verdict::Illegal(RejectReason::WrongTargetKind)
@@ -254,7 +242,7 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
             rad,
             Some(courier.id()),
             Order::LearnTalent {
-                talent: TalentSlot(0),
+                talent: TalentSlot::of::<0>(),
             }
         ),
         Verdict::Unknown(UnknownReason::HiddenState)
@@ -263,43 +251,54 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
     // 3. Courier has no dedicated TP slot; out-of-range item slots rejected deterministically.
     assert_eq!(
         s.unit(courier).assert_exact_parity(Order::Swap {
-            from: ItemSlot(0),
+            from: ItemSlot::of::<0>(),
             to: ItemSlot::TOWN_PORTAL,
         }),
         Verdict::Illegal(RejectReason::EmptySlot)
     );
-    s.unit(courier)
-        .buy(ItemId::IRON_BRANCH)
-        .move_item(ItemSlot(HERO_ITEM_SLOTS as u8), ItemSlot(0));
+    s.unit(courier).buy(ItemId::IRON_BRANCH).move_item(
+        ItemSlot::new(HERO_ITEM_SLOTS as u8).expect("slot"),
+        ItemSlot::of::<0>(),
+    );
     assert_eq!(
         s.unit(courier).assert_exact_parity(Order::Swap {
-            from: ItemSlot(0),
+            from: ItemSlot::of::<0>(),
             to: ItemSlot::TOWN_PORTAL,
         }),
         Verdict::Illegal(RejectReason::WrongTargetKind)
     );
+    // Out-of-range item slots are unrepresentable and fail wire decode.
+    assert_eq!(ItemSlot::new(99), None);
+    let raw_bad_use = dotaoss_proto::encode_frame_to_vec(&(
+        3u8,
+        1u32,
+        None::<dotaoss_proto::EntityId>,
+        (3u8, 99u8, Target::Pos(ARENA_WEST)),
+        None::<dotaoss_proto::Tick>,
+        dotaoss_proto::QueueMode::Now,
+    ))
+    .expect("encode bad use");
     assert_eq!(
-        s.hero(rad).assert_exact_parity(Order::Use {
-            slot: ItemSlot(99),
-            target: Target::Pos(ARENA_WEST),
-        }),
-        Verdict::Illegal(RejectReason::WrongTargetKind)
+        dotaoss_proto::decode_payload::<dotaoss_proto::ClientMsg>(
+            &raw_bad_use[dotaoss_proto::LEN_PREFIX..]
+        ),
+        Err(dotaoss_proto::CodecError::Malformed)
     );
 
     // 4. Shift-queue accepts up to capacity and refuses overflow.
     s.hero(rad).move_to(arena_east(500));
     for i in 0..MAX_QUEUED_ORDERS {
         let ord = Order::Move {
-            target: Target::Pos(arena_east(500 + (i as i32) * 10)),
+            target: dotaoss_proto::NavTarget::Pos(arena_east(500 + (i as i32) * 10)),
         };
         assert_eq!(
-            s.assert_exact_parity(rad, None, ord.clone(), dotaoss_proto::QueueMode::Append),
+            s.assert_exact_parity(rad, None, ord, dotaoss_proto::QueueMode::Append),
             Verdict::Legal
         );
         s.hero(rad).order_queued(ord);
     }
     let overflow = Order::Move {
-        target: Target::Pos(arena_east(800)),
+        target: dotaoss_proto::NavTarget::Pos(arena_east(800)),
     };
     assert_eq!(
         s.assert_exact_parity(rad, None, overflow, dotaoss_proto::QueueMode::Append),
@@ -315,7 +314,7 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
         slot: s.view(rad).item_slot(ItemId::GEM_OF_TRUE_SIGHT),
     };
     assert_eq!(
-        s.assert_order_parity(rad, None, sell_gem.clone()),
+        s.assert_order_parity(rad, None, sell_gem),
         Verdict::Unknown(UnknownReason::PurchaseHistory)
     );
     s.hero(rad).try_order(sell_gem).expect_accepted();
@@ -334,7 +333,7 @@ fn order_legality_stun_castable_upgrades_scepter_shard_and_talent() {
                 spec = match upgrade {
                     0 => spec.scepter(),
                     1 => spec.shard(),
-                    _ => spec.talent(TalentSlot(6)),
+                    _ => spec.talent(TalentSlot::of::<6>()),
                 };
             }
             let (mut s, [rad, dire]) =
@@ -360,7 +359,10 @@ fn order_legality_huskar_blood_magic_pays_item_costs_with_health() {
     .build();
     assert_eq!(s.view(husk).mana, 0);
     let (husk_id, foe_id) = (s.view(husk).id, s.entity_of(husk, foe).unwrap());
-    for (slot, target) in [(ItemSlot(0), husk_id), (ItemSlot(1), foe_id)] {
+    for (slot, target) in [
+        (ItemSlot::of::<0>(), husk_id),
+        (ItemSlot::of::<1>(), foe_id),
+    ] {
         assert_eq!(
             s.hero(husk).assert_exact_parity(Order::Use {
                 slot,
@@ -421,7 +423,7 @@ fn order_legality_travel_boots_targets_and_alchemist_scepter_gift() {
     // Alchemist gifting Scepter to ally is Legal on both client and server.
     assert_eq!(
         s.hero(alch).assert_exact_parity(Order::Use {
-            slot: ItemSlot(1),
+            slot: ItemSlot::of::<1>(),
             target: Target::Unit(ally_id),
         }),
         Verdict::Legal
@@ -451,7 +453,7 @@ fn order_legality_hero_demo_free_buy_created_hero_and_dead_panel_cheats() {
     let created = s.spawn_created_hero(demo_hero, HeroId::PUDGE, true, DEMO_LANE_CORNERS[1]);
     assert_eq!(
         s.unit(created).assert_exact_parity(Order::Move {
-            target: Target::Pos(DEMO_LANE_CORNERS[2]),
+            target: dotaoss_proto::NavTarget::Pos(DEMO_LANE_CORNERS[2]),
         }),
         Verdict::Legal
     );
@@ -462,7 +464,7 @@ fn order_legality_hero_demo_free_buy_created_hero_and_dead_panel_cheats() {
         Cheat::UnlearnAbilities,
     ] {
         assert_eq!(
-            s.hero(demo_hero).assert_exact_parity(Order::cheat(cheat)),
+            s.hero(demo_hero).assert_exact_cheat_parity(cheat),
             Verdict::Illegal(RejectReason::HeroDead)
         );
     }
@@ -491,10 +493,10 @@ fn order_legality_meepo_clone_tempest_double_and_primal_split_substitution() {
     });
     for ord in [
         Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         },
         Order::LearnTalent {
-            talent: TalentSlot(0),
+            talent: TalentSlot::of::<0>(),
         },
         Order::LearnAttributeBonus,
     ] {
@@ -513,35 +515,39 @@ fn order_legality_meepo_clone_tempest_double_and_primal_split_substitution() {
     for (ord, reason) in [
         (
             Order::Learn {
-                slot: AbilitySlot(0),
+                slot: AbilitySlot::of::<0>(),
             },
             RejectReason::NotAHero,
         ),
         (
-            Order::Sell { slot: ItemSlot(0) },
+            Order::Sell {
+                slot: ItemSlot::of::<0>(),
+            },
             RejectReason::ItemRestricted,
         ),
         (
             Order::Swap {
-                from: ItemSlot(0),
-                to: ItemSlot(1),
+                from: ItemSlot::of::<0>(),
+                to: ItemSlot::of::<1>(),
             },
             RejectReason::ItemRestricted,
         ),
         (
             Order::Put {
-                slot: ItemSlot(0),
-                target: Target::None,
+                slot: ItemSlot::of::<0>(),
+                target: dotaoss_proto::PutTarget::None,
             },
             RejectReason::ItemRestricted,
         ),
         (
-            Order::Disassemble { slot: ItemSlot(0) },
+            Order::Disassemble {
+                slot: ItemSlot::of::<0>(),
+            },
             RejectReason::ItemRestricted,
         ),
         (
             Order::SetCombineLock {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 locked: true,
             },
             RejectReason::ItemRestricted,
@@ -556,7 +562,7 @@ fn order_legality_meepo_clone_tempest_double_and_primal_split_substitution() {
     // Brewmaster Primal Split substitutes Brewmaster: hero body refuses orders, Brewling accepts Move.
     s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
     let brewling = s.wait_spawn_within(brew, 1.5.s(), "Brewlings spawn", |u| {
-        u.owner == Some(SlotId(brew.index() as u8))
+        u.owner == Some(SlotId::new(brew.index() as u8).expect("slot"))
             && u.kind != UnitKind::Courier
             && u.hero.is_none()
     });
@@ -577,15 +583,15 @@ fn order_legality_kez_grappling_claw_tree_vs_empty_ground() {
     let (tree_pos, empty_pos) = (offset(open_kez, 450, 0), offset(open_kez, 100, 0));
     s.plant_tree(kez, tree_pos);
     let claw_tree = Order::Cast {
-        slot: AbilitySlot(1),
+        slot: AbilitySlot::of::<1>(),
         target: Target::Pos(tree_pos),
     };
     let claw_empty = Order::Cast {
-        slot: AbilitySlot(1),
+        slot: AbilitySlot::of::<1>(),
         target: Target::Pos(empty_pos),
     };
     assert_eq!(
-        s.assert_order_parity(kez, None, claw_tree.clone()),
+        s.assert_order_parity(kez, None, claw_tree),
         Verdict::Unknown(UnknownReason::DynamicGround)
     );
     assert_eq!(
@@ -613,7 +619,7 @@ fn order_legality_every_hero_projected_learnable_slot_is_accepted() {
                 }
                 if ab.learnable == Some(true) {
                     let ord = Order::Learn {
-                        slot: AbilitySlot(idx as u8),
+                        slot: AbilitySlot::new(idx as u8).expect("slot"),
                     };
                     assert_eq!(
                         s.server_admission(handle, None, ord, dotaoss_proto::QueueMode::Now),
@@ -639,7 +645,7 @@ fn client_legality_does_not_certify_attacking_teammate_loot() {
     s.hero(axe).drop_item("item_diadem", ARENA_WEST);
     let loot_id = s.wait_for_loot(am, "item_diadem", 1.s());
     let (verdict, res) = s.hero(am).try_order_with_parity(Order::Attack {
-        target: Target::Unit(loot_id),
+        target: dotaoss_proto::AttackTarget::Unit(loot_id),
     });
     res.expect_rejected(RejectReason::WrongTargetKind);
     assert!(
@@ -744,7 +750,9 @@ fn ringmaster_souvenir_client_legality_matches_server_rejection_while_muted() {
         .abilities
         .iter()
         .enumerate()
-        .find_map(|(i, a)| is_souvenir(a.id).then_some((AbilitySlot(i as u8), a.id)))
+        .find_map(|(i, a)| {
+            is_souvenir(a.id).then_some((AbilitySlot::new(i as u8).expect("slot"), a.id))
+        })
         .unwrap();
 
     s.hero(disruptor)

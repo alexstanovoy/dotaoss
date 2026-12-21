@@ -87,9 +87,9 @@ fn knob_off_by_default_blocks_crafting_and_emits_no_neutral_events() {
         .build();
     s.start_game();
     s.hero(rad)
-        .try_order(Order::cheat(Cheat::Madstone {
+        .try_cheat(Cheat::Madstone {
             amount: dotaoss_proto::CheatMadstone::of::<6>(),
-        }))
+        })
         .expect_rejected(RejectReason::NeutralItemsDisabled);
     s.hero(rad)
         .try_order(Order::CraftNeutral {
@@ -255,14 +255,14 @@ fn craft_equips_neutral_slot_applies_and_replaces_stats_and_enforces_slot_restri
     for forbidden in [
         Order::Put {
             slot: ItemSlot::NEUTRAL,
-            target: Target::Pos(ARENA_WEST),
+            target: dotaoss_proto::PutTarget::Pos(ARENA_WEST),
         },
         Order::Swap {
             from: ItemSlot::NEUTRAL,
-            to: ItemSlot(0),
+            to: ItemSlot::of::<0>(),
         },
         Order::Swap {
-            from: ItemSlot(6),
+            from: ItemSlot::of::<6>(),
             to: ItemSlot::NEUTRAL,
         },
         Order::Disassemble {
@@ -311,9 +311,9 @@ fn untrusted_craft_and_cheat_bounds_return_exact_reject_reasons() {
     }
     s.set_game_time(900);
     s.hero(rad)
-        .try_order(Order::cheat(Cheat::SetGameTime {
+        .try_cheat(Cheat::SetGameTime {
             seconds: dotaoss_proto::CheatGameTime::of::<600>(),
-        }))
+        })
         .expect_rejected(RejectReason::BadCheat);
 }
 
@@ -525,14 +525,13 @@ fn craft_neutral_rejects_unowned_unit_validates_at_delay_door_and_works_while_de
     let dire_id = s.entity_of(rad, dire).expect("dire visible");
     let issued = s.issue(
         rad,
-        IssuedOrder {
-            unit: Some(dire_id),
-            order: Order::CraftNeutral {
+        IssuedOrder::unit(
+            Some(dire_id),
+            Order::CraftNeutral {
                 artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
                 enchantment: dotaoss_proto::EnchantmentIndex::of::<0>(),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        },
+        ),
     );
     assert_eq!(
         s.step_orders_raw(&[&[issued], &[]])[0],

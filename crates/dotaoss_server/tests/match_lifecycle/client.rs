@@ -8,9 +8,7 @@ use std::thread;
 use dotaoss_bot_sdk::play_seat as play;
 use dotaoss_client::{IssuedOrder, Transport};
 use dotaoss_core::fountain_pos;
-use dotaoss_proto::{
-    ClientMsg, Codec, HeroId, ItemId, Order, ServerMsg, SlotId, Target, Team, TickMode,
-};
+use dotaoss_proto::{ClientMsg, Codec, HeroId, ItemId, Order, ServerMsg, SlotId, Team, TickMode};
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
 use dotaoss_server::spectators::Spectators;
 
@@ -165,7 +163,7 @@ fn the_attack_move_bot_plays_a_lockstep_match_to_its_end() {
                 item: ItemId::TANGO,
             })),
             Some(IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(enemy),
+                target: dotaoss_proto::AttackTarget::Pos(enemy),
             })),
         ]
         .into_iter()
@@ -178,7 +176,10 @@ fn the_attack_move_bot_plays_a_lockstep_match_to_its_end() {
         !stashed,
         "the available inventory takes priority over the stash"
     );
-    assert_eq!((outcome.slot, outcome.team), (SlotId(0), Team::Radiant));
+    assert_eq!(
+        (outcome.slot, outcome.team),
+        (SlotId::of::<0>(), Team::Radiant)
+    );
     assert!(outcome.ticks > 0);
     assert_eq!(
         outcome.rejections, 0,

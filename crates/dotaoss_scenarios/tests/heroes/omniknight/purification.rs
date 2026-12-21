@@ -10,9 +10,9 @@ use super::{fx, omni_passive_vs_pudge};
 #[test]
 fn purification_rank_sweep_mana_cd_heal_pure_bkb_gleipnir_l20l_l25r_and_locket() {
     // Ranks 1..4 (Dota 7.42a build 7029):
-    // Mana = 90 / 105 / 120 / 135, CD = 15 / 14 / 13 / 12s (-3s L20L TalentSlot(4) -> 9s),
+    // Mana = 90 / 105 / 120 / 135, CD = 15 / 14 / 13 / 12s (-3s L20L TalentSlot::of::<4>() -> 9s),
     // cast_point = 0.2s, range = 700, radius = 260 (+60 Gleipnir -> 320),
-    // heal & Pure AoE dmg = 90 / 160 / 230 / 300 (+160 L25R TalentSlot(7) -> 460), pierces BKB!
+    // heal & Pure AoE dmg = 90 / 160 / 230 / 300 (+160 L25R TalentSlot::of::<7>() -> 460), pierces BKB!
     for (rank, mana_cost, cd_s, amount) in [
         (1u8, 90, 15u64, 90),
         (2, 105, 14, 160),
@@ -54,8 +54,8 @@ fn purification_rank_sweep_mana_cd_heal_pure_bkb_gleipnir_l20l_l25r_and_locket()
     // L20L (-3s CD -> 9s), L25R (+160 -> 460), Holy Locket (+10% heal -> 506), Gleipnir (+60 -> 320u radius)!
     let (mut s2, [o2, p2]) = omni_passive_vs_pudge(25, &[(Ab::PURIFICATION, 4)], 310);
     s2.hero(o2)
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<7>())
         .item(ItemId::HOLY_LOCKET)
         .set_vitals(Some(200), None);
     s2.hero(p2).item(ItemId::HEART);

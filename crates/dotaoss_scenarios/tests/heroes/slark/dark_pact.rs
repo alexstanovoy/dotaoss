@@ -67,7 +67,7 @@ fn dark_pact_rank_sweep_mana_cd_timeline_non_lethal_self_dmg_and_strong_dispel()
 
 #[test]
 fn dark_pact_talents_kaya_bkb_gleipnir_death_cancel_and_mid_delay_amp_probe() {
-    // 1. L10R TalentSlot(1) (-0.75s CD -> 5.25s at R4) + L15R TalentSlot(3) (+70 dmg -> 370)
+    // 1. L10R TalentSlot::of::<1>() (-0.75s CD -> 5.25s at R4) + L15R TalentSlot::of::<3>() (+70 dmg -> 370)
     //    + Kaya (+6% -> 392.2 raw -> ~286 on Sven) + Gleipnir (+60 AoE -> 385u hits Sven at 360u)
     //    + BKB reduces damage by 60% (~114)!
     let (mut s, [slark, sven]) = TestServer::arena([
@@ -83,7 +83,9 @@ fn dark_pact_talents_kaya_bkb_gleipnir_death_cancel_and_mid_delay_amp_probe() {
     ])
     .passive()
     .build();
-    s.hero(slark).talent(TalentSlot(1)).talent(TalentSlot(3));
+    s.hero(slark)
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<3>());
     s.advance(100.ms());
 
     // Without Gleipnir: 360u > 325u -> misses Sven! Check L10R CD = 5.25s!

@@ -3,9 +3,7 @@
 //! Astral Imprisonment transferred Linken's, exact 16-pulse Cold Embrace heal log).
 
 use dotaoss_client::IssuedOrder;
-use dotaoss_proto::{
-    AbilitySlot, Cheat, DraftedKit, ItemSlot, ModifierSpec, Order, SlotId, Target,
-};
+use dotaoss_proto::{AbilitySlot, Cheat, DraftedKit, ItemSlot, ModifierSpec, Order, SlotId};
 use dotaoss_scenarios::helpers::prelude::*;
 
 fn me() -> Seat {
@@ -42,7 +40,7 @@ fn winter_wyvern_l1_stats_and_eldwurms_edda_unlock_consume_respawn_and_reset() {
     s.set_game_time(420);
     s.hero(ww)
         .try_order(Order::ConsumeEdda {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         })
         .expect_any_rejected();
 
@@ -50,7 +48,7 @@ fn winter_wyvern_l1_stats_and_eldwurms_edda_unlock_consume_respawn_and_reset() {
     // Cannot consume on ultimate slot 3.
     s.hero(ww)
         .try_order(Order::ConsumeEdda {
-            slot: AbilitySlot(3),
+            slot: AbilitySlot::of::<3>(),
         })
         .expect_any_rejected();
 
@@ -68,7 +66,7 @@ fn winter_wyvern_l1_stats_and_eldwurms_edda_unlock_consume_respawn_and_reset() {
     // Cannot consume twice.
     s.hero(ww)
         .try_order(Order::ConsumeEdda {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
         })
         .expect_any_rejected();
 
@@ -126,12 +124,12 @@ fn arctic_burn_overlapping_firefly_defers_tree_felling() {
         .facing_each_other()
         .ability_draft(vec![
             DraftedKit::from_picks(
-                SlotId(0),
+                SlotId::of::<0>(),
                 [Ab::ARCTIC_BURN, Ab::FIREFLY, Ab::COLD_EMBRACE],
                 Ab::WINTERS_CURSE,
             ),
             DraftedKit::from_picks(
-                SlotId(1),
+                SlotId::of::<1>(),
                 [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
                 Ab::DISMEMBER,
             ),
@@ -322,7 +320,7 @@ fn enemy_world_view_does_not_leak_eldwurms_edda_max_level() {
     s.hero(sven)
         .item(Item::ELDWURMS_EDDA)
         .order(Order::ConsumeEdda {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         });
     assert_eq!(s.view(sven).abilities[0].max_level, 5);
     s.hero(sven).at(arena_east(250));
@@ -351,8 +349,8 @@ fn eldwurms_edda_scales_only_from_base_intelligence_not_item_intelligence() {
         if with_staffs {
             for idx in 0..2u8 {
                 s.hero(ww).order(Order::Put {
-                    slot: ItemSlot(idx),
-                    target: Target::None,
+                    slot: ItemSlot::new(idx).expect("slot"),
+                    target: dotaoss_proto::PutTarget::None,
                 });
             }
             s.advance(100.ms());
@@ -384,7 +382,6 @@ fn dota_bug_eldwurms_edda_scales_base_int_only() {
     use dotaoss_proto::HeroId;
     use dotaoss_proto::ItemSlot;
     use dotaoss_proto::Order;
-    use dotaoss_proto::Target;
     use dotaoss_testkit::DurationExt;
     use dotaoss_testkit::Seat;
     use dotaoss_testkit::TestServer;
@@ -411,8 +408,8 @@ fn dota_bug_eldwurms_edda_scales_base_int_only() {
         if with_staffs {
             for idx in 0..2u8 {
                 s.hero(ww).order(Order::Put {
-                    slot: ItemSlot(idx),
-                    target: Target::None,
+                    slot: ItemSlot::new(idx).expect("slot"),
+                    target: dotaoss_proto::PutTarget::None,
                 });
             }
             s.advance(100.ms());

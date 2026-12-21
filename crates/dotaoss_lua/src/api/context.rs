@@ -91,6 +91,18 @@ impl ApiContext {
         state.require_own(vm, receiver)?;
         state.order(vm, IssuedOrder::hero(order))
     }
+
+    pub fn issue_seat(
+        &self,
+        vm: &mut Vm,
+        receiver: EntityId,
+        order: dotaoss_proto::SeatOrder,
+    ) -> Result<(), LuaError> {
+        vm.charge_fuel(2)?;
+        let mut state = self.state.borrow_mut();
+        state.require_own(vm, receiver)?;
+        state.order(vm, IssuedOrder::seat(order))
+    }
 }
 
 fn install_fn<F>(

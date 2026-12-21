@@ -23,7 +23,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
         support::local_with_modifiers(&[(Team::Radiant, h), (Team::Dire, opp)], Vec::new());
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
+        IssuedOrder::cheat(Cheat::Levels { count: 5 }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     let n_abs = sessions[0]
@@ -36,7 +36,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
         if let Ok(order) = support::try_issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(s as u8),
+                slot: AbilitySlot::new(s as u8).expect("slot"),
             }),
         ) {
             let streams = local.step(&[&[order], &[]]).expect("step learn");
@@ -51,7 +51,7 @@ fn level_six_learned_all(hero_key: &str) -> Vec<dotaoss_bot_sdk::BotSession> {
 
 fn run_workshop_on_session(session: &dotaoss_bot_sdk::BotSession, hero_key: &str, body: &str) {
     let source = format!("function Think()\n  local bot = GetBot()\n  {body}\nend\n");
-    let mut lua = workshop_team(Team::Radiant, SlotId(0), hero(hero_key), &source);
+    let mut lua = workshop_team(Team::Radiant, SlotId::of::<0>(), hero(hero_key), &source);
     let turn = lua.think(session).expect("workshop think");
     support::assert_ran_clean(&turn);
 }
@@ -98,7 +98,7 @@ fn r9_1_action_immediate_chat_from_team_hooks_does_not_panic() {
         .expect("bot_generic");
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         SCRIPT_LIMITS,
         support::DEFAULT_KEYS,
@@ -137,7 +137,7 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
 
     let lvls = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 5 })),
+        IssuedOrder::cheat(Cheat::Levels { count: 5 }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[lvls], &[]]);
     run_workshop_on_session(
@@ -155,11 +155,11 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
         dotaoss_core::fountain_pos(sessions[0].map(), Team::Dire) + Vec2::from_ints(-400, -400);
     let tp = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Teleport { at: dire_fountain })),
+        IssuedOrder::cheat(Cheat::Teleport { at: dire_fountain }),
     );
     let frail = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::ApplyModifier {
+        IssuedOrder::cheat(Cheat::ApplyModifier {
             target: Target::None,
             spec: dotaoss_proto::BoundedModifierSpec::new(ModifierSpec {
                 max_hp: ModifierSpec::MIN_SCALE,
@@ -167,7 +167,7 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
             })
             .expect("bounded spec"),
             ticks: dotaoss_proto::ModifierTicks::of::<1000>(),
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[tp, frail], &[]]);
     for _ in 0..180 {
@@ -175,7 +175,7 @@ fn r9_2_workshop_get_respawn_time_returns_full_duration_alive_and_dead() {
         if sessions[0]
             .current()
             .expect("view")
-            .player(SlotId(0))
+            .player(SlotId::of::<0>())
             .is_some_and(|p| !p.respawn_left.is_zero())
         {
             break;
@@ -293,9 +293,9 @@ fn r9_4_workshop_has_blink_silence_invisibility_ministun_match_dota_742a() {
     );
     let gold = crate::support::issue(
         &mut sessions[0],
-        IssuedOrder::hero(Order::cheat(Cheat::Gold {
+        IssuedOrder::cheat(Cheat::Gold {
             amount: dotaoss_proto::CheatGold::of::<20_000>(),
-        })),
+        }),
     );
     support::step_accepted(&mut local, &mut sessions, &[&[gold], &[]]);
     for item_key in [

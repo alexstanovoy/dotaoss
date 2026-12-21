@@ -76,8 +76,10 @@ fn rocket_barrage_ranks_1_to_4_mana_cd_mid_timeline_and_l20l() {
             ));
     }
 
-    // L20L (TalentSlot(4)): +14 dmg/rocket -> 40 raw/rocket (~28/hit vs L15 Pudge -> 29..30 hits = 805..870).
-    s.hero(g).talent(TalentSlot(4)).refresh_hero(true, true);
+    // L20L (TalentSlot::of::<4>()): +14 dmg/rocket -> 40 raw/rocket (~28/hit vs L15 Pudge -> 29..30 hits = 805..870).
+    s.hero(g)
+        .talent(TalentSlot::of::<4>())
+        .refresh_hero(true, true);
     s.hero(foe).refresh_hero(false, true);
     let m2 = s.checkpoint();
     s.hero(g).cast(Ab::ROCKET_BARRAGE).until_cast();

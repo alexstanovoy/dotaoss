@@ -28,7 +28,7 @@ fn mechanics_hash_distinguishes_a_pending_raze_from_a_plain_hit_and_other_stack_
 #[test]
 fn mechanics_hash_distinguishes_stack_sources_but_public_effects_do_not() {
     let (mut world, caster, target) = fixture();
-    let other = hero(&mut world, Team::Radiant, ORIGIN, SlotId(2));
+    let other = hero(&mut world, Team::Radiant, ORIGIN, SlotId::of::<2>());
     land(&mut world, caster, target, 0);
     let before = world.hash();
     let public = effects(&world, target);
@@ -47,7 +47,7 @@ fn mechanics_hash_includes_caster_generation_stack_count_and_ticks() {
     let (mut world, caster, target) = fixture();
     land(&mut world, caster, target, 0);
     assert!(world.despawn(caster));
-    let returned = hero(&mut world, Team::Radiant, ORIGIN, SlotId(0));
+    let returned = hero(&mut world, Team::Radiant, ORIGIN, SlotId::of::<0>());
     assert_eq!(returned.index(), caster.index());
     let mut before = world.hash();
     for (from, stacks, ticks) in [(returned, 1, 180), (returned, 2, 180), (returned, 2, 179)] {
@@ -79,7 +79,7 @@ fn hash_keeping(kept: Kept, stack: ItemStack) -> u64 {
     match kept {
         Kept::Bag => world.inventory.get_mut(caster).unwrap().slots[0] = Some(stack),
         Kept::Stash => {
-            seat(&mut world, SlotId(0), Team::Radiant, caster, 0);
+            seat(&mut world, SlotId::of::<0>(), Team::Radiant, caster, 0);
             world.seats[0].stash.slots[0] = Some(stack);
         }
         Kept::Ground => {
@@ -96,13 +96,13 @@ type StackChange = (&'static str, fn(&mut ItemStack));
 fn mechanics_hash_includes_every_merge_field_of_a_stack_wherever_it_is_kept() {
     let changes: [StackChange; 4] = [
         ("charges", |stack| stack.charges = 2),
-        ("owner", |stack| stack.owner = SlotId(1)),
+        ("owner", |stack| stack.owner = SlotId::of::<1>()),
         ("sale mark", |stack| stack.for_sale = true),
         ("mode", |stack| stack.mode = Some(Attribute::Agility)),
     ];
     for kept in [Kept::Bag, Kept::Stash, Kept::Ground] {
         for item in [ItemId::MANGO, ItemId::POWER_TREADS] {
-            let base = ItemStack::bought(item, SlotId(0), 0).unwrap();
+            let base = ItemStack::bought(item, SlotId::of::<0>(), 0).unwrap();
             for (name, change) in changes {
                 let mut changed = base;
                 change(&mut changed);
@@ -120,8 +120,8 @@ fn mechanics_hash_includes_every_merge_field_of_a_stack_wherever_it_is_kept() {
 #[test]
 fn a_dropped_mango_is_picked_up_with_its_charges_and_ownership() {
     let (mut world, caster, _) = fixture();
-    let mut stack = ItemStack::bought(ItemId::MANGO, SlotId(0), 0).unwrap();
-    (stack.charges, stack.owner, stack.for_sale) = (3, SlotId(1), true);
+    let mut stack = ItemStack::bought(ItemId::MANGO, SlotId::of::<0>(), 0).unwrap();
+    (stack.charges, stack.owner, stack.for_sale) = (3, SlotId::of::<1>(), true);
     let loot = world.lay_loot(stack, ORIGIN);
     let laid = world.loot.get(loot).unwrap().0;
     assert_eq!(

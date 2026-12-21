@@ -5,7 +5,7 @@
 //! 4. Maledict exact DoT tick counts (25 base / 33 L15L) with `immortal_heroes`.
 
 use dotaoss_core::Talent;
-use dotaoss_proto::{EntityId, EventKind, ItemSlot, Order, Target};
+use dotaoss_proto::{EntityId, EventKind, ItemSlot, Order};
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::arena_offset;
 
@@ -25,14 +25,14 @@ fn witch_doctor_grisgris_lifecycle_gold_death_capture_and_consume() {
     for bad in [
         Order::Put {
             slot: ItemSlot::NEUTRAL,
-            target: Target::Pos(ARENA_WEST),
+            target: dotaoss_proto::PutTarget::Pos(ARENA_WEST),
         },
         Order::Sell {
             slot: ItemSlot::NEUTRAL,
         },
         Order::Swap {
             from: ItemSlot::NEUTRAL,
-            to: ItemSlot(6),
+            to: ItemSlot::of::<6>(),
         },
     ] {
         s.hero(wd).try_order(bad).allow_rejected();

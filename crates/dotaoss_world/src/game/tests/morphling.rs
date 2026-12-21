@@ -35,7 +35,7 @@ fn press(fx: &mut HeroTestFixture, hud: u8, target: Target) {
     fx.order(
         0,
         Order::Cast {
-            slot: AbilitySlot(hud),
+            slot: AbilitySlot::new(hud).expect("slot fits"),
             target,
         },
     );
@@ -90,7 +90,7 @@ fn the_process_procs_talent_makes_waveform_attack_what_it_passes() {
     book.talent_keys = Some(&KEYS);
     book.talents = book
         .talents
-        .with(dotaoss_proto::TalentSlot(0))
+        .with(dotaoss_proto::TalentSlot::of::<0>())
         .expect("valid talent slot");
     let lost = |fx: &mut HeroTestFixture| {
         let disarm = ModifierKind::Disarmed;

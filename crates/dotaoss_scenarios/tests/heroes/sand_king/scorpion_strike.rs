@@ -12,8 +12,8 @@ fn scorpion_strike_rank_sweep_mana_cd_outer_dmg_slow_caustic_true_strike_and_tal
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana = 35 / 40 / 45 / 50, CD = 15 / 12 / 9 / 6s,
     // radius = 230 / 250 / 270 / 290, inner_radius = 120 / 140 / 160 / 180 (+40% base attack dmg),
-    // bonus attack_damage = 50 / 80 / 110 / 140 (+125 L25R TalentSlot(7)),
-    // slow = 10 / 12 / 14 / 16% (+12% L10R TalentSlot(1)) for 5.0s, True Strike, applies Caustic!
+    // bonus attack_damage = 50 / 80 / 110 / 140 (+125 L25R TalentSlot::of::<7>()),
+    // slow = 10 / 12 / 14 / 16% (+12% L10R TalentSlot::of::<1>()) for 5.0s, True Strike, applies Caustic!
     for (rank, mana_cost, cd_s, slow_pct) in [
         (1u8, 35, 15u64, 10),
         (2, 40, 12, 12),
@@ -84,8 +84,8 @@ fn scorpion_strike_rank_sweep_mana_cd_outer_dmg_slow_caustic_true_strike_and_tal
         Seat::rad(HeroId::SAND_KING)
             .level(25)
             .learn(Ab::SCORPION_STRIKE, 4)
-            .talent(TalentSlot(1)) // L10R +12% slow -> 28%
-            .talent(TalentSlot(7)), // L25R +125 dmg -> +265
+            .talent(TalentSlot::of::<1>()) // L10R +12% slow -> 28%
+            .talent(TalentSlot::of::<7>()), // L25R +125 dmg -> +265
         Seat::dire(HeroId::WINDRUNNER)
             .at(offset(ARENA_WEST, 150, 215))
             .level(7)

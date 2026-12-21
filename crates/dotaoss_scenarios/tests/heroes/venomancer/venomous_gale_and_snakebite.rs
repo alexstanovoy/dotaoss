@@ -10,7 +10,7 @@ fn venomancer_venomous_gale_ranks_slow_decay_dot_cd_bkb_l10r_and_shard() {
     // Venomous Gale R1..R4:
     // strike: 25/50/75/100, tick: 10/40/70/100 every 3s over 15s,
     // slow: -35/-40/-45/-50% decaying linearly over 15s,
-    // cd: 21/20/19/18 (-5s L10R TalentSlot(1) -> 13s), range: 800 (+200 Shard -> 1000),
+    // cd: 21/20/19/18 (-5s L10R TalentSlot::of::<1>() -> 13s), range: 800 (+200 Shard -> 1000),
     // BKB: still takes 60% mitigated Magical damage; Basic Dispel removes Gale!
     let (mut s, [v, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER)
@@ -82,7 +82,7 @@ fn venomancer_venomous_gale_ranks_slow_decay_dot_cd_bkb_l10r_and_shard() {
 
     // 3. L10R (-5s CD -> 13s) + Shard (+200 range -> 1000u, reaches 900u without walking, damages BKB enemy)!
     s.hero(v)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .shard()
         .refresh_hero(true, true);
     s.hero(foe).at(arena_east(900)).hold().set_pools(100, 100);
@@ -158,7 +158,7 @@ fn venomancer_snakebite_all_ranks_dot_attack_trigger_linkens_lotus_dispel_and_l2
     // base_damage: 40/70/100/130, tick_damage: 10/20/30/40 DPS (0.5s beats over 6s),
     // cd: 20/18/16/14, mana: 70/80/90/100, range: 600/650/700/750,
     // triggers base_damage again whenever debuffed target lands an attack!
-    // Linken's blocks, Lotus reflects, Basic Dispel removes bare, L20R TalentSlot(5) undispellable by Strong Dispel!
+    // Linken's blocks, Lotus reflects, Basic Dispel removes bare, L20R TalentSlot::of::<5>() undispellable by Strong Dispel!
     let (mut s, [v, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER).level(20).item(ItemId::HEART),
         Seat::dire(HeroId::AXE)
@@ -264,9 +264,9 @@ fn venomancer_snakebite_all_ranks_dot_attack_trigger_linkens_lotus_dispel_and_l2
     s.hero(v).dispel(false, false);
     s.hero(foe).dispel(false, false);
 
-    // 6. L20R TalentSlot(5): Snakebite becomes undispellable even by Strong Dispel!
+    // 6. L20R TalentSlot::of::<5>(): Snakebite becomes undispellable even by Strong Dispel!
     s.hero(v)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true)
         .cast_on(Ab::SNAKEBITE, foe)
         .until_cast();

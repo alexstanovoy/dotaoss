@@ -28,7 +28,7 @@ fn bex_cosmic_horrors_all_ranks_mana_cd_flight_damage_root_and_l10r() {
             s.advance(100.ms());
         }
         if rank == 4 {
-            s.hero(bex).talent(TalentSlot(1)); // L10R -2s CD -> 14s
+            s.hero(bex).talent(TalentSlot::of::<1>()); // L10R -2s CD -> 14s
         }
         s.set_mana(bex, 300);
         let m = s.checkpoint();
@@ -183,8 +183,8 @@ fn bex_cosmic_horrors_summon_all_ranks_and_l15r_l25r_talents() {
 
     // L15R (+175 HP -> 435) + L25R (+100 MS -> 480, +100 AS -> doubles attack cadence!)
     s.hero(bex)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(7))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<7>())
         .refresh_hero(true, true);
     s.advance(100.ms());
     s.hero(bex)

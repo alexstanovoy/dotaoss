@@ -11,7 +11,7 @@ fn failed_path_callback_releases_each_slot_and_later_seats_keep_their_turn() {
     ])
     .build();
     let seats = [first, second].map(|seat| BotSeat {
-        slot: SlotId(u8::try_from(seat.index()).expect("seat index")),
+        slot: SlotId::new(u8::try_from(seat.index()).expect("seat index")).expect("slot"),
         hero: seat.hero(),
     });
     let mut lua = LuaTeam::new(
@@ -118,7 +118,7 @@ fn a_turns_capture_time_is_its_own_not_the_sum_of_every_turn_before() {
     let mut lua = LuaTeam::new_measured(
         Team::Radiant,
         &[BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         Limits::DEFAULT,

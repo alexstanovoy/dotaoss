@@ -128,11 +128,13 @@ fn quarterstaff_backpack_drop_ally_mute_and_break_mute_invariance() {
     s.advance(2.2.s());
 
     // Backpack removes +10 damage; wait > 5s then return for 6s mute.
-    s.hero(shaker).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(shaker)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(shaker).attack_damage.assert_eq(56);
 
-    s.hero(shaker).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(shaker)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(2.s());
     s.observe(shaker).attack_damage.assert_eq(56);
     s.advance(4.5.s());

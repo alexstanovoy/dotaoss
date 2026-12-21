@@ -13,7 +13,7 @@
 //!   Chronosphere pause, Basic dispel, recast stacking, creep/BKB probes, Gleipnir AoE.
 //! - E — Time Lock (`faceless_void_time_lock`): ranks 1..4 damage + L15R +35, BKB-piercing 0.5s stun,
 //!   0.4s delayed 2nd True Strike attack, Break, Skull Basher exclusion, lane creep `duration_creep`.
-//! - R — Chronosphere (`faceless_void_chronosphere`) & L25R Backtrack (`TalentSlot(7)`):
+//! - R — Chronosphere (`faceless_void_chronosphere`) & L25R Backtrack (`TalentSlot::of::<7>()`):
 //!   ranks 1..3 mana/CD/duration, radius 500 + L25L +125 + Gleipnir, L20R +80 AS, caster haste,
 //!   freezes allies & BKB enemies, spares enemy Void, preserves Windrun evasion, Force Staff block,
 //!   True Sight reveal, Void Manta illusions move freely, L25R 20% Backtrack + Linken's + Break.

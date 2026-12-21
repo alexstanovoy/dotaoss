@@ -123,9 +123,9 @@ fn broodmother_insatiable_hunger_lifesteal_hero_creep_and_l10_talent() {
         139..=153,
     ));
 
-    // L10L (`special_bonus_unique_broodmother_6`, TalentSlot(0)): +20% -> 120% lifesteal (~170 + ~2 regen)!
+    // L10L (`special_bonus_unique_broodmother_6`, TalentSlot::of::<0>()): +20% -> 120% lifesteal (~170 + ~2 regen)!
     s.hero(b)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true)
         .cast(Ab::INSATIABLE_HUNGER)
         .until_cast();
@@ -198,7 +198,7 @@ fn broodmother_insatiable_hunger_spiderling_aura_radius_and_lifesteal() {
         25,
         &[(Ab::SPAWN_SPIDERLINGS, 3), (Ab::INSATIABLE_HUNGER, 4)],
     );
-    s.hero(b).talent(TalentSlot(7)); // L25R -0.15s BAT
+    s.hero(b).talent(TalentSlot::of::<7>()); // L25R -0.15s BAT
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
 
     let sp_in = spawn_single_spiderling(&mut s, b, arena_east(180), 3, 0);
@@ -414,7 +414,7 @@ fn broodmother_spin_web_l20_charge_restore_l25_break_cap_and_damage_immunity() {
         .item("item_travel_boots_2")
         .item("item_sange_and_yasha")
         .item("item_wind_lace")
-        .talent(TalentSlot(5)); // L20R -6s restore taken BEFORE spending first charge!
+        .talent(TalentSlot::of::<5>()); // L20R -6s restore taken BEFORE spending first charge!
 
     s.hero(b).cast_on(Ab::SPIN_WEB, ARENA_WEST).until_cast();
     s.advance(150.ms());
@@ -435,7 +435,7 @@ fn broodmother_spin_web_l20_charge_restore_l25_break_cap_and_damage_immunity() {
     s.observe(b).ability(Ab::SPIN_WEB).charges.assert_eq(9);
 
     // Take L25L, leave and re-enter web -> breaks 550 cap to 643.7!
-    s.hero(b).talent(TalentSlot(6));
+    s.hero(b).talent(TalentSlot::of::<6>());
     s.hero(b).at(arena_east(1500)).hold();
     s.advance(700.ms());
     s.hero(b).at(ARENA_WEST).hold();
@@ -453,7 +453,7 @@ fn broodmother_spin_web_applies_to_spiderlings_and_recharges_while_dead() {
         25,
         &[(Ab::SPIN_WEB, 4), (Ab::SPAWN_SPIDERLINGS, 1)],
     );
-    s.hero(b).talent(TalentSlot(5)); // 21s restore
+    s.hero(b).talent(TalentSlot::of::<5>()); // 21s restore
     let sp = spawn_single_spiderling(&mut s, b, arena_east(200), 1, 0);
     s.observe(sp).move_speed.assert_eq(fx(350));
 

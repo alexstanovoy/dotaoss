@@ -55,7 +55,7 @@ pub enum TalentRefusal {
 
 /// Why `slot` is locked by its level or learned state.
 pub fn talent_refusal(view: &TalentView, level: u8, slot: TalentSlot) -> Option<TalentRefusal> {
-    if slot.0 >= TalentSlot::COUNT || view.may_learn.is_some_and(|open| open.has(slot)) {
+    if slot.index() >= TalentSlot::COUNT || view.may_learn.is_some_and(|open| open.has(slot)) {
         return None;
     }
     if view.learned.has(slot) {

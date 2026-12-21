@@ -10,8 +10,8 @@ use super::{fx, omni_passive_vs_pudge};
 #[test]
 fn hammer_of_purity_rank_sweep_cd_pure_white_only_l10l_l15r_l25l_heal_and_break() {
     // Ranks 1..4 (Dota 7.42a build 7029):
-    // Mana = 0, CD = 13 / 10 / 7 / 4s (-0.5s L15R TalentSlot(3) -> 3.5s),
-    // Pure dmg = flat (25/45/65/85) + (30/50/70/90)% (+75% L25L TalentSlot(6) -> 165%) of white base dmg
+    // Mana = 0, CD = 13 / 10 / 7 / 4s (-0.5s L15R TalentSlot::of::<3>() -> 3.5s),
+    // Pure dmg = flat (25/45/65/85) + (30/50/70/90)% (+75% L25L TalentSlot::of::<6>() -> 165%) of white base dmg
     // (dotaoss uses white min 80 while live Dota 7029 rolls full white range 80..90 — pinned by
     // `hammer_of_purity_uses_white_damage_above_minimum`), ignores green item bonus dmg (`item_relic` +55),
     // DOES scale with L10L +30 white base dmg, heals 40% of total (physical + pure) over 4 ticks,
@@ -59,9 +59,9 @@ fn hammer_of_purity_rank_sweep_cd_pure_white_only_l10l_l15r_l25l_heal_and_break(
     // L10L (+30 white base) + L15R (-0.5s -> 3.5s CD) + L25L (+75% -> 165%) + Relic (+55 green ignored) + 4-tick heal!
     let (mut s2, [o2, p2]) = omni_passive_vs_pudge(25, &[(Ab::HAMMER_OF_PURITY, 4)], 150);
     s2.hero(o2)
-        .talent(TalentSlot(0)) // L10L +30 white base
-        .talent(TalentSlot(3)) // L15R -0.5s CD -> 3.5s
-        .talent(TalentSlot(6)) // L25L +75% -> 165%
+        .talent(TalentSlot::of::<0>()) // L10L +30 white base
+        .talent(TalentSlot::of::<3>()) // L15R -0.5s CD -> 3.5s
+        .talent(TalentSlot::of::<6>()) // L25L +75% -> 165%
         .item("item_relic") // +55 green bonus dmg -> must NOT scale Hammer Pure dmg!
         .set_vitals(Some(400), None);
     s2.hero(p2).item(ItemId::HEART);
@@ -107,7 +107,9 @@ fn hammer_of_purity_uses_full_white_damage_range_not_minimum() {
     // 3 casts of L25+L10L+L25L R4 Hammer (white 157..167 -> 344..361):
     // In dotaoss all 3 always equal exact min 344 (sum = 1032); in live Dota 7029 the sum averages ~1057.
     let (mut s, [omni, pudge]) = omni_passive_vs_pudge(25, &[(Ab::HAMMER_OF_PURITY, 4)], 150);
-    s.hero(omni).talent(TalentSlot(0)).talent(TalentSlot(6));
+    s.hero(omni)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<6>());
     s.hero(pudge).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());
 

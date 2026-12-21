@@ -103,15 +103,15 @@ fn topple(world: &mut World, team: Team) -> Entity {
 
 /// Seat 0 buying the first item of the catalog.
 fn late_buy() -> Command {
-    Command {
-        slot: SlotId(0),
-        unit: None,
-        order: Order::Buy {
+    Command::unit(
+        SlotId::of::<0>(),
+        None,
+        Order::Buy {
             item: ItemId::BOOTS,
         },
-        queue: dotaoss_proto::QueueMode::Now,
-        seq: 0,
-    }
+        dotaoss_proto::QueueMode::Now,
+        0,
+    )
 }
 
 #[test]

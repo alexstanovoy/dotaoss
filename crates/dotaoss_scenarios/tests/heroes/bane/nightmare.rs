@@ -66,7 +66,7 @@ fn nightmare_rank_sweep_mana_cd_range_invuln_flags_and_duration() {
 #[test]
 fn nightmare_vector_sleepwalk_l20r_cooldown_and_damage_wake() {
     // 1. Vector cast south -> victim sleepwalks south at 110 u/s (over 2.0s -> ~220u south).
-    //    L20R TalentSlot(5) reduces CD by 3s (16 -> 13s).
+    //    L20R TalentSlot::of::<5>() reduces CD by 3s (16 -> 13s).
     let (mut s, [bane, sven, ally]) = TestServer::arena([
         Seat::rad(HeroId::BANE)
             .level(20)
@@ -78,7 +78,7 @@ fn nightmare_vector_sleepwalk_l20r_cooldown_and_damage_wake() {
     ])
     .passive()
     .build();
-    s.hero(bane).talent(TalentSlot(5));
+    s.hero(bane).talent(TalentSlot::of::<5>());
     s.advance(100.ms());
 
     let start = arena_east(350);

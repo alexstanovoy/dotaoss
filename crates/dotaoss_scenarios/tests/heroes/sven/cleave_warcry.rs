@@ -89,7 +89,9 @@ fn great_cleave_ranks_geometry_bkb_break_l15l_gleipnir_battle_fury_and_manta() {
     s.wait_status_end(sven, StatusFlags::BROKEN);
 
     // L15L (+25% -> 115%: 161*0.708*1.15 = ~131) + Gleipnir (+75 distance -> 775u hits far_cone at 755u!).
-    s.hero(sven).talent(TalentSlot(2)).item("item_gungir");
+    s.hero(sven)
+        .talent(TalentSlot::of::<2>())
+        .item("item_gungir");
     let m_gl = s.checkpoint();
     s.hero(sven).attack(primary).until_hit_on(primary);
     s.hero(sven).stop();
@@ -189,8 +191,8 @@ fn warcry_ranks_1_to_4_heroes_only_talents_dispel_and_shard_barrier_check() {
     // L10R (+3.5s -> 11.5s) + L20L (+8 armor -> +22) + Shard (+200r -> 900u reaches far_ally at 820u,
     // +3% MS -> +18% = 383.5, undispellable, 350 physical barrier!).
     s.hero(sven)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<4>())
         .shard()
         .refresh_hero(true, true)
         .cast(Ab::WARCRY)

@@ -30,7 +30,7 @@ fn loot(world: &World, item: ItemId) -> crate::game::Entity {
         .expect("drop")
 }
 fn take_aegis(world: &mut World) -> (crate::game::Entity, usize) {
-    use dotaoss_proto::{Order, Target, Vec2};
+    use dotaoss_proto::{Order, Vec2};
     let dropped = loot(world, ItemId::AEGIS);
     let hero = world.seats[0].unit.expect("hero");
     world.transform.get_mut(hero).expect("hero").pos =
@@ -39,7 +39,7 @@ fn take_aegis(world: &mut World) -> (crate::game::Entity, usize) {
     seat_order(
         world,
         Order::Take {
-            target: Target::Unit(crate::game::wire_id(dropped)),
+            target: dotaoss_proto::TakeTarget(crate::game::wire_id(dropped)),
         },
     );
     run(world, 2);
@@ -86,7 +86,7 @@ fn physical_inventory_copied_sale_marks_never_pay_gold_including_on_the_illusion
         hand_item(&mut world, hero, ItemId::BOOTS, 1);
         world.transform.get_mut(hero).expect("hero").pos = Vec2::from_ints(8000, 9600);
         world.settle();
-        assert!(world.sell_item(SlotId(0), hero, 0));
+        assert!(world.sell_item(SlotId::of::<0>(), hero, 0));
         assert!(slot_of(&world, hero, 0).expect("Boots").for_sale);
         world.make_rune_illusions(hero);
         let copy = world

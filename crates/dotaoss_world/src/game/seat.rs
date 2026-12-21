@@ -463,7 +463,7 @@ mod tests {
 
     #[test]
     fn seat_new_clamps_negative_starting_gold_to_zero_before_earn_gold() {
-        let mut seat = Seat::new(SlotId(0), Team::Radiant, HeroId::AXE, -2, 6);
+        let mut seat = Seat::new(SlotId::of::<0>(), Team::Radiant, HeroId::AXE, -2, 6);
         assert_eq!(seat.gold, 0);
         assert_eq!(seat.net_worth, 0);
         assert_eq!(seat.reliable_gold(), 0);

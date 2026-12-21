@@ -6,7 +6,7 @@ use dotaoss_proto::{
 fn cheats(local: &mut LocalMatch, sessions: &mut [BotSession], seat: usize, values: &[Cheat]) {
     let sent: Vec<_> = values
         .iter()
-        .map(|&cheat| IssuedOrder::hero(Order::cheat(cheat)))
+        .map(|&cheat| IssuedOrder::cheat(cheat))
         .collect();
     advance(local, sessions, seat, &sent);
 }
@@ -39,7 +39,7 @@ fn attack(local: &mut LocalMatch, sessions: &mut [BotSession], target: dotaoss_p
         sessions,
         1,
         &[IssuedOrder::hero(Order::Attack {
-            target: Target::Unit(target),
+            target: dotaoss_proto::AttackTarget::Unit(target),
         })],
     );
 }
@@ -110,13 +110,16 @@ fn a_destroyed_mid_tower_leaves_the_pregame_slice() {
             && unit.hp > 0),
         "the attack destroys the real front"
     );
-    let sent = orders(&mut laning(Team::Radiant, SlotId(0), ""), &sessions[0]);
+    let sent = orders(
+        &mut laning(Team::Radiant, SlotId::of::<0>(), ""),
+        &sessions[0],
+    );
     assert!(
         matches!(
             sent.as_slice(),
-            [IssuedOrder {
+            [IssuedOrder::Unit {
                 order: Order::Attack {
-                    target: Target::Pos(_)
+                    target: dotaoss_proto::AttackTarget::Pos(_)
                 },
                 ..
             }]
@@ -164,7 +167,7 @@ fn a_dead_respawning_hero_receives_no_laning_body_order() {
         sessions[0].current().expect("view").players[0].respawn_left,
         dotaoss_proto::Ticks::new(12 * 30)
     );
-    let mut team = laning(Team::Radiant, SlotId(0), "");
+    let mut team = laning(Team::Radiant, SlotId::of::<0>(), "");
     assert!(orders(&mut team, &sessions[0]).is_empty());
     cheats(&mut local, &mut sessions, 0, &[Cheat::Respawn]);
     assert_eq!(
@@ -173,9 +176,9 @@ fn a_dead_respawning_hero_receives_no_laning_body_order() {
     );
     assert!(matches!(
         orders(&mut team, &sessions[0]).as_slice(),
-        [IssuedOrder {
+        [IssuedOrder::Unit {
             order: Order::Move {
-                target: Target::Pos(_)
+                target: dotaoss_proto::NavTarget::Pos(_)
             },
             ..
         }]
@@ -243,7 +246,13 @@ fn a_stunned_hero_receives_no_laning_body_order() {
         sessions[0].current().expect("view").game_tick().index()
             < sessions[0].statics().metadata().rules.pregame_ticks.count()
     );
-    assert!(orders(&mut laning(Team::Radiant, SlotId(0), ""), &sessions[0]).is_empty());
+    assert!(
+        orders(
+            &mut laning(Team::Radiant, SlotId::of::<0>(), ""),
+            &sessions[0]
+        )
+        .is_empty()
+    );
 }
 
 #[test]
@@ -272,7 +281,7 @@ fn a_feared_hero_receives_no_laning_body_order() {
     );
     cheats(&mut local, &mut sessions, 1, &[Cheat::Wtf { on: true }]);
     let slot = |id| {
-        AbilitySlot(
+        AbilitySlot::new(
             sessions[1]
                 .own_hero()
                 .expect("caster")
@@ -281,6 +290,7 @@ fn a_feared_hero_receives_no_laning_body_order() {
                 .position(|ability| ability.id == id)
                 .expect("ability") as u8,
         )
+        .expect("slot")
     };
     let raze = slot(AbilityId::RAZE_NEAR);
     let requiem = slot(AbilityId::REQUIEM);
@@ -366,5 +376,11 @@ fn a_feared_hero_receives_no_laning_body_order() {
         0,
         "isolate fear from other dispatcher guards"
     );
-    assert!(orders(&mut laning(Team::Radiant, SlotId(0), ""), &sessions[0]).is_empty());
+    assert!(
+        orders(
+            &mut laning(Team::Radiant, SlotId::of::<0>(), ""),
+            &sessions[0]
+        )
+        .is_empty()
+    );
 }

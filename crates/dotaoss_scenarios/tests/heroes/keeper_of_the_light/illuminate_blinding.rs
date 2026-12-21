@@ -9,8 +9,8 @@ use super::{fx, kotl_vs};
 
 #[test]
 fn kotl_illuminate_rank_sweep_l10l_l25l_kaya_bkb_and_aoe() {
-    // Illuminate (Q): mana 100/125/150/175, CD 13s (-2s L10L `TalentSlot(0)` = 11s), max channel 3.0s,
-    // total damage 185/290/395/500 (+175 L25L `TalentSlot(6)` = 675), radius 400 (+60 Gleipnir -> 460).
+    // Illuminate (Q): mana 100/125/150/175, CD 13s (-2s L10L `TalentSlot::of::<0>()` = 11s), max channel 3.0s,
+    // total damage 185/290/395/500 (+175 L25L `TalentSlot::of::<6>()` = 675), radius 400 (+60 Gleipnir -> 460).
     // L1 Sven MR = 27.0% (0.73x); Kaya (+6%): 0.7738x; BKB (+60% MR): 0.292x (0.30952x w/ Kaya).
     let (mut s, [kotl, foe]) = kotl_vs(HeroId::SVEN, 450, 25, &[]);
     s.hero(foe)
@@ -56,8 +56,8 @@ fn kotl_illuminate_rank_sweep_l10l_l25l_kaya_bkb_and_aoe() {
 
     // L10L (-2s CD -> 11s -> ~7s left after 4s) + L25L (+175 dmg -> 675) + Kaya (+6%): 522.32!
     s.hero(kotl)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<6>())
         .item("item_kaya")
         .refresh_hero(true, true);
     let m_tal = s.checkpoint();
@@ -245,7 +245,7 @@ fn kotl_spirit_form_ghost_illuminate_heal_shard_l25l_locket_and_skadi() {
     s.hero(kotl)
         .at(ARENA_WEST)
         .hold()
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<6>())
         .shard()
         .item("item_holy_locket")
         .refresh_hero(true, true);
@@ -288,7 +288,7 @@ fn kotl_spirit_form_ghost_releases_immediately_on_owner_death() {
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
             .level(25)
             .skills(&[(Ab::ILLUMINATE, 4), (Ab::SPIRIT_FORM, 3)])
-            .talent(TalentSlot(6)),
+            .talent(TalentSlot::of::<6>()),
         Seat::dire(HeroId::LION)
             .level(1)
             .east(550)
@@ -336,8 +336,8 @@ fn kotl_spirit_form_ghost_releases_immediately_on_owner_death() {
 #[test]
 fn kotl_blinding_light_rank_sweep_l15l_dispel_bkb_and_aoe() {
     // Blinding Light (W): mana 120/130/140/150, CD 24/21/18/15, range 500/575/650/725,
-    // radius 425/450/475/500 (+60 Gleipnir), dmg 90/140/190/240 (+90 L15L `TalentSlot(2)` = 330),
-    // blind 45% (+40% L10R `TalentSlot(1)` = 85%) for 4.0s (Basic dispellable).
+    // radius 425/450/475/500 (+60 Gleipnir), dmg 90/140/190/240 (+90 L15L `TalentSlot::of::<2>()` = 330),
+    // blind 45% (+40% L10R `TalentSlot::of::<1>()` = 85%) for 4.0s (Basic dispellable).
     // BKB takes 60%-MR Magical damage with NO knockback (blind modifier placed dormant).
     let (mut s, [kotl, foe]) = kotl_vs(HeroId::SVEN, 400, 20, &[]);
     s.hero(foe)
@@ -387,8 +387,10 @@ fn kotl_blinding_light_rank_sweep_l15l_dispel_bkb_and_aoe() {
     s.advance(800.ms());
     s.observe(foe).has_effect(Ef::BLINDING_LIGHT).assert_false();
 
-    // L15L (`TalentSlot(2)` +90 dmg -> 330 * 0.73 = 240.9) + Basic dispel by Lotus Orb.
-    s.hero(kotl).talent(TalentSlot(2)).refresh_hero(true, true);
+    // L15L (`TalentSlot::of::<2>()` +90 dmg -> 330 * 0.73 = 240.9) + Basic dispel by Lotus Orb.
+    s.hero(kotl)
+        .talent(TalentSlot::of::<2>())
+        .refresh_hero(true, true);
     s.hero(foe).at(arena_east(400)).hold();
     let m_tal = s.checkpoint();
     s.hero(kotl)
@@ -452,7 +454,7 @@ fn kotl_blinding_light_knockback_distance_and_l10r_blind() {
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
             .level(15)
             .skills(&[(Ab::BLINDING_LIGHT, 4)])
-            .talent(TalentSlot(1))
+            .talent(TalentSlot::of::<1>())
             .item(ItemId::HEART),
         Seat::dire(HeroId::SVEN)
             .level(1)

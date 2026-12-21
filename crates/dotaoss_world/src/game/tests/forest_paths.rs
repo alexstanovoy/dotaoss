@@ -155,7 +155,7 @@ impl Gridnav {
 /// sixteenths, or None when it does not get there within twenty seconds.
 fn walked(map: &'static dotaoss_core::MapDef, from: Vec2, to: Vec2) -> Option<i64> {
     let mut world = World::on_map(map);
-    let hero = world.spawn_hero(Team::Dire, from, SlotId(0), HeroId::SHADOW_FIEND);
+    let hero = world.spawn_hero(Team::Dire, from, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     world.settle();
     world.set_order(hero, UnitOrder::Move { pos: to });
     let mut way = 0;

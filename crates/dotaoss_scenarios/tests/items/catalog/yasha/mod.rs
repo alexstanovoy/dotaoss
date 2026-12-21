@@ -86,10 +86,12 @@ fn yasha_auto_combine_stats_lineage_stacking_backpack_and_drop() {
         .assert_eq(Fixed::from_ratio(315 * 110, 100));
 
     // Backpack slot 0 Yasha -> loses 16 AGI immediately (dmg 88+16(SnY)-16 = 88); wait 5.5s -> return -> 6s mute.
-    s.hero(am).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(am)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
     s.observe(am).attack_damage.assert_eq(88);
-    s.hero(am).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(am)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(3.s());
     s.observe(am).attack_damage.assert_eq(88);
     s.advance(3.2.s());

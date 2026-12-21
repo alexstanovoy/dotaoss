@@ -28,7 +28,7 @@ fn press(fx: &mut HeroTestFixture, hud: u8, target: Target) {
     fx.order(
         0,
         Order::Cast {
-            slot: AbilitySlot(hud),
+            slot: AbilitySlot::new(hud).expect("slot fits"),
             target,
         },
     );
@@ -76,20 +76,20 @@ fn a_drafted_invoke_works_with_the_orbs_its_drafter_holds() {
     fx.world.level.insert(fx.hero, crate::game::Level(10));
     for _ in 0..3 {
         fx.draft_order(Order::Cast {
-            slot: AbilitySlot(quas),
+            slot: AbilitySlot::new(quas).expect("slot fits"),
             target: Target::None,
         });
         fx.step(1);
     }
     fx.draft_order(Order::Cast {
-        slot: AbilitySlot(INVOKE),
+        slot: AbilitySlot::new(INVOKE).expect("slot fits"),
         target: Target::None,
     });
     fx.step(1);
     assert_eq!(hud(&fx.world, fx.hero)[3], Ab::COLD_SNAP);
     let foe = wire_id(fx.foe);
     fx.draft_order(Order::Cast {
-        slot: AbilitySlot(FRONT),
+        slot: AbilitySlot::new(FRONT).expect("slot fits"),
         target: Target::Unit(foe),
     });
     fx.step(5);

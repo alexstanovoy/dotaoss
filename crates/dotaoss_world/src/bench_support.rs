@@ -7,8 +7,8 @@ use dotaoss_core::{
     per_tick, rules,
 };
 use dotaoss_proto::{
-    AbilitySlot, EventKind, Fixed, HeroId, ItemId, MapId, Order, Pick, RulePreset, SlotId, Target,
-    Team, TickMode, Vec2, WorldView,
+    AbilitySlot, AttackTarget, EventKind, Fixed, HeroId, ItemId, MapId, NavTarget, Order, Pick,
+    QueueMode, RulePreset, SlotId, Target, Team, TickMode, Vec2, WorldView,
 };
 
 use crate::game::{
@@ -64,8 +64,8 @@ impl DummyBench {
         let cfg = two_fiends(MATCH_ID, MASTER_KEY, DUMMY_MAP, RulePreset::Default);
         let mut world = World::for_match(&cfg, cfg.rng());
         let heroes = [
-            hero_at(&world, SlotId(0)).expect("slot 0 has a hero"),
-            hero_at(&world, SlotId(1)).expect("slot 1 has a hero"),
+            hero_at(&world, SlotId::of::<0>()).expect("slot 0 has a hero"),
+            hero_at(&world, SlotId::of::<1>()).expect("slot 1 has a hero"),
         ];
         let stage = stage(world.map);
         place(&mut world, heroes[0], stage.patrol[0]);
@@ -133,17 +133,20 @@ impl DummyBench {
         let mut cmds = Vec::new();
         if now.is_multiple_of(PATROL_TICKS) {
             let at = (now / PATROL_TICKS) as usize;
-            for (index, slot) in [SlotId(0), SlotId(1)].into_iter().enumerate() {
+            for (index, slot) in [SlotId::of::<0>(), SlotId::of::<1>()]
+                .into_iter()
+                .enumerate()
+            {
                 let point = self.patrol[(at + index * self.patrol.len() / 2) % self.patrol.len()];
-                cmds.push(Command {
+                cmds.push(Command::unit(
                     slot,
-                    unit: None,
-                    order: Order::Move {
-                        target: Target::Pos(point),
+                    None,
+                    Order::Move {
+                        target: NavTarget::Pos(point),
                     },
-                    queue: dotaoss_proto::QueueMode::Now,
-                    seq: 0,
-                });
+                    QueueMode::Now,
+                    0,
+                ));
             }
         }
         self.world.advance_trusted(&cmds);
@@ -218,16 +221,13 @@ impl SkirmishBench {
     pub fn step(&mut self) {
         let mut commands = Vec::new();
         if self.world.tick.is_multiple_of(DECISION_TICKS) {
-            for (slot, front) in [SlotId(0), SlotId(1)].into_iter().zip(self.fronts) {
+            for (slot, front) in [SlotId::of::<0>(), SlotId::of::<1>()]
+                .into_iter()
+                .zip(self.fronts)
+            {
                 let order = self.order(front);
                 if self.world.validate_order(slot, None, &order).is_ok() {
-                    commands.push(Command {
-                        slot,
-                        unit: None,
-                        order,
-                        queue: dotaoss_proto::QueueMode::Now,
-                        seq: 0,
-                    });
+                    commands.push(Command::unit(slot, None, order, QueueMode::Now, 0));
                 }
             }
         }
@@ -259,11 +259,11 @@ impl SkirmishBench {
     fn order(&mut self, front: Vec2) -> Order {
         match self.draw() % 12 {
             0 => Order::Cast {
-                slot: AbilitySlot((self.draw() % 3) as u8),
+                slot: AbilitySlot::new((self.draw() % 3) as u8).expect("slot 0..3 fits"),
                 target: Target::None,
             },
             1 => Order::Learn {
-                slot: AbilitySlot((self.draw() % 4) as u8),
+                slot: AbilitySlot::new((self.draw() % 4) as u8).expect("slot 0..4 fits"),
             },
             2 => Order::Buy {
                 item: ItemId::MANGO,
@@ -273,7 +273,7 @@ impl SkirmishBench {
                 let dx = (self.draw() % span) as i32 - SPREAD as i32;
                 let dy = (self.draw() % span) as i32 - SPREAD as i32;
                 Order::Attack {
-                    target: Target::Pos(Vec2::from_ints(
+                    target: AttackTarget::Pos(Vec2::from_ints(
                         front.x.to_int() + dx,
                         front.y.to_int() + dy,
                     )),
@@ -361,7 +361,7 @@ impl Default for PlanBench {
 impl PlanBench {
     pub fn new() -> Self {
         let dummy = DummyBench::build(false);
-        let hero = hero_at(&dummy.world, SlotId(0)).expect("slot 0 has a hero");
+        let hero = hero_at(&dummy.world, SlotId::of::<0>()).expect("slot 0 has a hero");
         let transform = *dummy
             .world
             .transform
@@ -473,7 +473,7 @@ impl TargetingBench {
             dummy.step();
         }
         let world = &dummy.world;
-        let asks: Vec<(Entity, Fixed)> = [SlotId(0), SlotId(1)]
+        let asks: Vec<(Entity, Fixed)> = [SlotId::of::<0>(), SlotId::of::<1>()]
             .into_iter()
             .filter_map(|slot| hero_at(world, slot))
             .map(|hero| {
@@ -605,7 +605,7 @@ fn lerp(from: Vec2, to: Vec2, num: i32, den: i32) -> Vec2 {
 
 fn two_fiends(match_id: u64, master_key: [u8; 32], map: MapId, preset: RulePreset) -> MatchConfig {
     let pick = |slot, team| Pick {
-        slot: SlotId(slot),
+        slot,
         team,
         hero: HeroId::SHADOW_FIEND,
     };
@@ -615,7 +615,10 @@ fn two_fiends(match_id: u64, master_key: [u8; 32], map: MapId, preset: RulePrese
         match_id,
         stream: match_id,
         master_key,
-        picks: vec![pick(0, Team::Radiant), pick(1, Team::Dire)],
+        picks: vec![
+            pick(SlotId::of::<0>(), Team::Radiant),
+            pick(SlotId::of::<1>(), Team::Dire),
+        ],
         map,
         rules: dotaoss_core::rules_for(map, preset),
         mode: TickMode::Lockstep,

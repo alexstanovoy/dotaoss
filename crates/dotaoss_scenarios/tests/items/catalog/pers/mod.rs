@@ -79,9 +79,11 @@ fn pers_auto_combine_regen_timelines_stacking_backpack_and_drop() {
     s.advance(1.s());
 
     // Backpack slot 0 -> slot 6: drops to 1x Pers (7.8 HP/s, 3.2 mana/s); wait 5.5s -> return -> muted 6s.
-    s.hero(lion).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(5.5.s());
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.set_hp(lion, 100);
     s.set_mana(lion, 50);
     s.advance(5.s()); // still inside 6s mute -> only 1x Pers active (+39 HP / +16 mana)

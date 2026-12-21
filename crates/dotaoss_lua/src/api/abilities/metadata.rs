@@ -194,9 +194,9 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     let last_slot = if state.workshop_layout {
         crate::state::NEUTRAL_ENCHANTMENT_SLOT
     } else {
-        ItemSlot::NEUTRAL
+        ItemSlot::NEUTRAL.index()
     };
-    let slots = u64::from(last_slot.0) + 1;
+    let slots = u64::from(last_slot) + 1;
     let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
     vm.charge_fuel(16 + unit_lookup + snapshot.players.len() as u64 + slots)?;
     let unit = state.unit(id);
@@ -212,8 +212,8 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         return Err(vm.error("unit inventory is not observed"));
     }
     let key = string(vm, args, 1)?;
-    let found = (0..=last_slot.0).find(|&slot| {
-        State::item_on(player, unit, ItemSlot(slot), state.workshop_layout)
+    let found = (0..=last_slot).find(|&slot| {
+        State::item_on(player, unit, slot, state.workshop_layout)
             .and_then(|item| dotaoss_core::item_def(item.id))
             .is_some_and(|definition| definition.key.as_bytes() == key)
     });
@@ -442,8 +442,8 @@ fn item_toggle_state(state: &State, identity: Identity) -> bool {
     let Some(def) = dotaoss_core::item_def(id) else {
         return false;
     };
-    let working =
-        usize::from(slot.0) < dotaoss_core::rules::INVENTORY_SLOTS || slot == ItemSlot::NEUTRAL;
+    let working = usize::from(slot) < dotaoss_core::rules::INVENTORY_SLOTS
+        || slot == ItemSlot::NEUTRAL.index();
     if !working {
         return false;
     }
@@ -477,7 +477,8 @@ fn is_channeling(state: &State, identity: Identity) -> bool {
     if let Some(id) = identity.ability_id() {
         unit.channel.is_some_and(|channel| channel.ability == id)
     } else if let Identity::Item { slot, .. } = identity {
-        unit.active_item == Some(slot)
+        unit.active_item
+            .is_some_and(|active| active.index() == slot)
     } else {
         false
     }
@@ -1241,7 +1242,7 @@ mod tests {
         let def = dotaoss_core::ability_def(id).unwrap();
         let identity = Identity::Ability {
             unit: EntityId::new(1, 1),
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             id,
         };
 

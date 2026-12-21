@@ -241,7 +241,7 @@ fn meepo_legacy_clone_inventory_bottle_loot_disperser_and_mkb_apportionment() {
         .at(drop_spot)
         .hold()
         .try_order(Order::Take {
-            target: Target::Unit(loot),
+            target: dotaoss_proto::TakeTarget(loot),
         })
         .expect_any_rejected();
 

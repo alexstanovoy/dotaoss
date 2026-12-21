@@ -215,8 +215,8 @@ fn lua_captains_mode_full_draft_exercises_all_742a_apis_and_enters_live_match() 
         LocalLobby::with_cm_config(DOTA_ID, 42, CaptainsModeConfig::standard(Team::Radiant))
             .expect("CM LocalLobby");
 
-    let radiant_slots: Vec<SlotId> = (0..5).map(SlotId).collect();
-    let dire_slots: Vec<SlotId> = (5..10).map(SlotId).collect();
+    let radiant_slots: Vec<SlotId> = (0..5).map(|s| SlotId::new(s).expect("slot")).collect();
+    let dire_slots: Vec<SlotId> = (5..10).map(|s| SlotId::new(s).expect("slot")).collect();
     let mut radiant = make_team(
         Team::Radiant,
         &radiant_slots,
@@ -292,8 +292,8 @@ fn lua_captains_mode_full_draft_exercises_all_742a_apis_and_enters_live_match() 
     }
 
     let draft = lobby.cm_draft().expect("cm draft");
-    assert_eq!(draft.captain(Team::Radiant), Some(SlotId(0)));
-    assert_eq!(draft.captain(Team::Dire), Some(SlotId(5)));
+    assert_eq!(draft.captain(Team::Radiant), Some(SlotId::of::<0>()));
+    assert_eq!(draft.captain(Team::Dire), Some(SlotId::of::<5>()));
     assert_eq!(draft.bans().len(), 14);
     assert_eq!(draft.team_picks(Team::Radiant).len(), 5);
     assert_eq!(draft.team_picks(Team::Dire).len(), 5);
@@ -318,7 +318,7 @@ fn lua_captains_mode_full_draft_exercises_all_742a_apis_and_enters_live_match() 
         .map(|(i, stream)| {
             let mut session = BotSession::seat(
                 statics.clone(),
-                SlotId(i as u8),
+                SlotId::new(i as u8).expect("slot"),
                 None,
                 SessionOptions::default(),
             )
@@ -365,8 +365,8 @@ fn lua_captains_mode_mixed_human_and_bot_team_respects_human_captain_and_assigns
         LocalLobby::with_cm_config(DOTA_ID, 77, CaptainsModeConfig::standard(Team::Radiant))
             .expect("mixed CM LocalLobby");
 
-    let radiant_bot_slots: Vec<SlotId> = (1..5).map(SlotId).collect();
-    let dire_bot_slots: Vec<SlotId> = (5..10).map(SlotId).collect();
+    let radiant_bot_slots: Vec<SlotId> = (1..5).map(|s| SlotId::new(s).expect("slot")).collect();
+    let dire_bot_slots: Vec<SlotId> = (5..10).map(|s| SlotId::new(s).expect("slot")).collect();
     let mut radiant_bots = make_team(
         Team::Radiant,
         &radiant_bot_slots,
@@ -381,7 +381,7 @@ fn lua_captains_mode_mixed_human_and_bot_team_respects_human_captain_and_assigns
     );
 
     // Human claims captain for Radiant slot 0.
-    assert!(lobby.cm_set_captain(SlotId(0), SlotId(0)));
+    assert!(lobby.cm_set_captain(SlotId::of::<0>(), SlotId::of::<0>()));
 
     let mut human_hero_cursor = 50u16;
     let mut human_assigned = false;
@@ -413,7 +413,7 @@ fn lua_captains_mode_mixed_human_and_bot_team_respects_human_captain_and_assigns
                     team: Team::Radiant,
                     ..
                 } => {
-                    while !lobby.cm_ban(SlotId(0), HeroId(human_hero_cursor)) {
+                    while !lobby.cm_ban(SlotId::of::<0>(), HeroId(human_hero_cursor)) {
                         human_hero_cursor += 1;
                     }
                     human_hero_cursor += 1;
@@ -423,7 +423,7 @@ fn lua_captains_mode_mixed_human_and_bot_team_respects_human_captain_and_assigns
                     team: Team::Radiant,
                     ..
                 } => {
-                    while !lobby.cm_pick(SlotId(0), HeroId(human_hero_cursor)) {
+                    while !lobby.cm_pick(SlotId::of::<0>(), HeroId(human_hero_cursor)) {
                         human_hero_cursor += 1;
                     }
                     human_hero_cursor += 1;
@@ -432,7 +432,7 @@ fn lua_captains_mode_mixed_human_and_bot_team_respects_human_captain_and_assigns
                 CaptainsModePhase::HeroAssign => {
                     if !human_assigned {
                         let human_hero = cm.radiant_picks[0];
-                        assert!(lobby.pick_and_ready(SlotId(0), human_hero));
+                        assert!(lobby.pick_and_ready(SlotId::of::<0>(), human_hero));
                         human_assigned = true;
                         acted = true;
                     } else {
@@ -461,7 +461,7 @@ fn lua_captains_mode_mixed_human_and_bot_team_respects_human_captain_and_assigns
             let dire_turn = dire_bots.select_heroes(tick).expect("dire select");
             assert!(dire_turn.failures.is_empty(), "{:?}", dire_turn.failures);
             let dire_actions = dire_bots.take_cm_actions();
-            acted |= apply_cm_actions(&mut lobby, Team::Dire, SlotId(5), &dire_actions);
+            acted |= apply_cm_actions(&mut lobby, Team::Dire, SlotId::of::<5>(), &dire_actions);
             if public
                 .cm_state()
                 .is_some_and(|cm| cm.phase == CaptainsModePhase::HeroAssign)
@@ -496,7 +496,7 @@ fn lua_captains_mode_mixed_human_and_bot_team_respects_human_captain_and_assigns
         LocalLobby::with_cm_config(DOTA_ID, 88, CaptainsModeConfig::standard(Team::Dire))
             .expect("mixed timeout CM LocalLobby");
 
-    let rad_bots_b_slots: Vec<SlotId> = (0..4).map(SlotId).collect();
+    let rad_bots_b_slots: Vec<SlotId> = (0..4).map(|s| SlotId::new(s).expect("slot")).collect();
     let mut rad_bots_b = make_team(
         Team::Radiant,
         &rad_bots_b_slots,
@@ -514,7 +514,7 @@ fn lua_captains_mode_mixed_human_and_bot_team_respects_human_captain_and_assigns
     assert!(lobby_b.advance_cm(10_000));
     assert_eq!(
         lobby_b.cm_draft().unwrap().captain(Team::Radiant),
-        Some(SlotId(0))
+        Some(SlotId::of::<0>())
     );
 
     let mut tick_b = 1u32;
@@ -593,7 +593,7 @@ fn lua_captains_mode_rejects_invalid_lua_calls_without_crashing() {
     let mut lobby =
         LocalLobby::with_cm_config(DOTA_ID, 99, CaptainsModeConfig::standard(Team::Radiant))
             .expect("abusive CM LocalLobby");
-    let radiant_slots: Vec<SlotId> = (0..5).map(SlotId).collect();
+    let radiant_slots: Vec<SlotId> = (0..5).map(|s| SlotId::new(s).expect("slot")).collect();
     let mut radiant = make_team(
         Team::Radiant,
         &radiant_slots,
@@ -611,8 +611,8 @@ fn lua_captains_mode_rejects_invalid_lua_calls_without_crashing() {
     assert!(radiant.take_cm_actions().is_empty());
 
     // Advance into BAN1 with Radiant slot 0 as captain.
-    assert!(lobby.cm_set_captain(SlotId(0), SlotId(0)));
-    assert!(lobby.cm_set_captain(SlotId(5), SlotId(5)));
+    assert!(lobby.cm_set_captain(SlotId::of::<0>(), SlotId::of::<0>()));
+    assert!(lobby.cm_set_captain(SlotId::of::<5>(), SlotId::of::<5>()));
     let public = observed(&lobby.state(100));
     radiant
         .update_selection_lobby(DOTA_ID, RulePreset::CaptainsMode, &public)
@@ -625,9 +625,9 @@ fn lua_captains_mode_rejects_invalid_lua_calls_without_crashing() {
     for (i, step) in CM_DRAFT_ORDER.iter().enumerate() {
         let team = step.side.team(Team::Radiant);
         let cap = if team == Team::Radiant {
-            SlotId(0)
+            SlotId::of::<0>()
         } else {
-            SlotId(5)
+            SlotId::of::<5>()
         };
         let hero = HeroId(i as u16); // HeroId(0) == Anti-Mage (banned!)
         match step.action {
@@ -722,7 +722,7 @@ fn live_tcp_prepare_team_lobby_completes_captains_mode_draft_and_plays_match() {
         let mut net = Net::connect(&address).expect("connect net");
         let lobby = greet(&mut net, Role::Bot, &format!("tcp_cm_{i}"), None).expect("greet");
         let seated = lobby.seated().expect("seated");
-        if seated.slot.0.is_multiple_of(2) {
+        if seated.slot.index().is_multiple_of(2) {
             radiant_conns.push((net, seated));
         } else {
             dire_conns.push((net, seated));

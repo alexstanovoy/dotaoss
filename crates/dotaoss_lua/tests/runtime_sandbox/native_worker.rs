@@ -5,13 +5,13 @@ use std::time::Duration;
 use dotaoss_client::IssuedOrder;
 use dotaoss_lua::native::{NativeConfig, NativeError, NativeTeam};
 use dotaoss_lua::{BotSeat, Limits, ModuleBank};
-use dotaoss_proto::{HeroId, Order, SlotId, Target, Team};
+use dotaoss_proto::{HeroId, Order, SlotId, Team};
 
 fn config() -> NativeConfig {
     let mut config = NativeConfig::new(
         Team::Radiant,
         vec![BotSeat {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
         support::DEFAULT_KEYS,
@@ -46,7 +46,9 @@ fn native_worker_plays_shadow_fiend_to_match_over_through_real_orders() {
         let opponent = crate::support::issue(
             &mut sessions[1],
             IssuedOrder::hero(Order::Attack {
-                target: Target::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216)),
+                target: dotaoss_proto::AttackTarget::Pos(dotaoss_proto::Vec2::from_ints(
+                    9216, 9216,
+                )),
             }),
         );
         let streams = local.step(&[&orders, &[opponent]]).expect("step");
@@ -108,7 +110,7 @@ fn native_workshop_think_uses_fuel_by_default() {
     assert_eq!(
         turn.bots[0].orders,
         [IssuedOrder::hero(Order::Move {
-            target: Target::Pos(dotaoss_proto::Vec2::from_ints(9217, 9218)),
+            target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9217, 9218)),
         })]
     );
 }
@@ -149,10 +151,10 @@ fn a_pack_without_a_takeover_loads_its_generic_mode_override() {
         turn.bots[0].orders,
         vec![
             dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Move {
-                target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216))
+                target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9216, 9216))
             }),
             dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Learn {
-                slot: dotaoss_proto::AbilitySlot(0)
+                slot: dotaoss_proto::AbilitySlot::of::<0>()
             }),
             dotaoss_client::IssuedOrder::hero(dotaoss_proto::Order::Buy {
                 item: dotaoss_proto::ItemId::IRON_BRANCH
@@ -169,7 +171,7 @@ const UNSTALLABLE_DEADLINE: Duration = Duration::from_secs(10);
 #[test]
 fn live_fuel_limits_leave_margin_below_the_live_tick_deadline() {
     let seats = vec![BotSeat {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         hero: HeroId::SHADOW_FIEND,
     }];
     let default_deadline =
@@ -189,7 +191,7 @@ fn live_fuel_limits_leave_margin_below_the_live_tick_deadline() {
 fn live_deadline_keeps_four_fuel_exhausting_bots_available() {
     let seats: Vec<_> = (0..4)
         .map(|slot| BotSeat {
-            slot: SlotId(slot * 2),
+            slot: SlotId::new(slot * 2).expect("slot"),
             hero: HeroId::SHADOW_FIEND,
         })
         .collect();

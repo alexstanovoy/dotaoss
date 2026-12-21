@@ -1,9 +1,9 @@
 //! What a body is doing right now.
 
-use dotaoss_proto::{AbilitySlot, ItemSlot, Target};
+use dotaoss_proto::{ItemSlot, Target};
 
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{BookSlot, Entity};
 
 /// What a body is doing. One thing at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
@@ -12,7 +12,7 @@ pub struct Action {
     /// Beats until a swing may begin. Zero: it may.
     pub attack_cooldown: u32,
     /// Ability paid for when the current manual orb attack releases.
-    pub orb: Option<AbilitySlot>,
+    pub orb: Option<BookSlot>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,7 +26,7 @@ pub enum ActionState {
     /// The target is the order, resolved at the moment of effect.
     CastAbility {
         target: Target,
-        slot: AbilitySlot,
+        slot: BookSlot,
         phase: ActionPhase,
     },
     UseItem {

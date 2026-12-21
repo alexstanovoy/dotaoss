@@ -39,8 +39,8 @@ fn dark_seer_base_stats_every_level_1_to_30_and_l10l_armor_talent() {
         s.observe(d).move_speed.assert_eq(fx(295));
     }
 
-    // L10L (TalentSlot(0)): +4 armor -> 2 + 62.5/6 + 4 = 16.4167 = 197/12.
-    s.hero(d).talent(TalentSlot(0));
+    // L10L (TalentSlot::of::<0>()): +4 armor -> 2 + 62.5/6 + 4 = 16.4167 = 197/12.
+    s.hero(d).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(d)
         .armor

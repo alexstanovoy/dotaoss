@@ -894,7 +894,7 @@ fn bex_madness_strong_dispel_only_and_l20r_magic_resist() {
             .no_auto_attack(),
     ])
     .build();
-    s.hero(bex).talent(TalentSlot(5)); // L20R -0.2% MR per stack
+    s.hero(bex).talent(TalentSlot::of::<5>()); // L20R -0.2% MR per stack
 
     // Baseline Q impact at 0 stacks
     let m0 = s.checkpoint();
@@ -960,7 +960,9 @@ fn bex_madness_strong_dispel_only_and_l20r_magic_resist() {
 fn bex_madness_status_resistance_and_l25l_duration() {
     // Clean split without drop_item partial: test L25L (+1.0s -> 3.5s) first, then add S&Y (16% SR: 3.5 * 0.84 = 2.94s)!
     let (mut s, [bex, axe]) = bex_vs_axe(25, &[(Ab::BEX_SHRIEK, 4)], 350);
-    s.hero(bex).talent(TalentSlot(6)).item("item_moon_shard");
+    s.hero(bex)
+        .talent(TalentSlot::of::<6>())
+        .item("item_moon_shard");
     s.hero(axe).item(ItemId::HEART).item(ItemId::HEART);
 
     // L25L alone: 3.5s duration (active at 3.1s, gone at 3.8s)

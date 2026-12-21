@@ -20,7 +20,7 @@ fn run(source: &[u8]) {
         );
     }
     for (index, session) in sessions.iter().enumerate() {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         let mut lua = crate::support::default_team(session.team(), slot, HeroId::SHADOW_FIEND);
         lua.add_script(slot, ScriptKind::Takeover, "ability_extra", source)
             .unwrap();
@@ -56,12 +56,12 @@ fn power_treads_attribute_changes_after_real_item_uses() {
     );
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"treads_modes",b"local n=0 function Think() local expected={0,1,2}; n=n+1; assert(GetBot():GetItemInSlot(0):GetPowerTreadsStat()==expected[n]) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"treads_modes",b"local n=0 function Think() local expected={0,1,2}; n=n+1; assert(GetBot():GetItemInSlot(0):GetPowerTreadsStat()==expected[n]) end").unwrap();
     for phase in 0..3 {
         let turn = lua.think(&sessions[0]).unwrap();
         assert!(
@@ -73,7 +73,7 @@ fn power_treads_attribute_changes_after_real_item_uses() {
             let order = crate::support::issue(
                 &mut sessions[0],
                 IssuedOrder::hero(Order::Use {
-                    slot: ItemSlot(0),
+                    slot: ItemSlot::of::<0>(),
                     target: Target::None,
                 }),
             );
@@ -101,12 +101,12 @@ fn the_specific_spell_in_a_received_cast_point_is_in_ability_phase() {
     });
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::SHADOW_FIEND,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"cast_phase",b"function Think() local bot=GetBot(); assert(bot:GetAbilityByName('nevermore_shadowraze1'):IsInAbilityPhase()); assert(not bot:GetAbilityByName('nevermore_shadowraze2'):IsInAbilityPhase()) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"cast_phase",b"function Think() local bot=GetBot(); assert(bot:GetAbilityByName('nevermore_shadowraze1'):IsInAbilityPhase()); assert(not bot:GetAbilityByName('nevermore_shadowraze2'):IsInAbilityPhase()) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
 }
@@ -122,12 +122,12 @@ fn a_channelled_spell_reports_its_nonzero_base_channel() {
     );
     let mut lua = support::seat_team(
         Team::Radiant,
-        SlotId(0),
+        SlotId::of::<0>(),
         HeroId::PUDGE,
         Limits::DEFAULT,
         support::DEFAULT_KEYS,
     );
-    lua.add_script(SlotId(0),ScriptKind::Takeover,"channel_base",b"function Think() assert(GetBot():GetAbilityByName('pudge_dismember'):GetChannelTime()==2.75) end").unwrap();
+    lua.add_script(SlotId::of::<0>(),ScriptKind::Takeover,"channel_base",b"function Think() assert(GetBot():GetAbilityByName('pudge_dismember'):GetChannelTime()==2.75) end").unwrap();
     let turn = lua.think(&sessions[0]).unwrap();
     support::assert_ran_clean(&turn);
 }

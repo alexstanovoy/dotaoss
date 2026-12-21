@@ -162,7 +162,8 @@ fn pipe_stacking_aura_non_stacking_controls_backpack_cd_and_manta_illusion() {
             47600.ms()..=48200.ms(),
         ));
     // Move Pipe back out of backpack and wait out the full 6s backpack mute before 2x Pipe check!
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.5.s());
     s.hero(lion).refresh_hero(true, true).mute(2.s());
     s.advance(100.ms());

@@ -77,7 +77,11 @@ fn sphere_procs(replay: &DecodedReplay) -> Vec<(Option<EntityId>, Option<EntityI
 #[test]
 fn passive_linkens_block_emits_one_item_proc_for_its_carrier() {
     let replay = sphere_block(true);
-    let owner = replay.snapshots[0].player(SlotId(0)).unwrap().unit.unwrap();
+    let owner = replay.snapshots[0]
+        .player(SlotId::of::<0>())
+        .unwrap()
+        .unit
+        .unwrap();
     let item = |index: usize| {
         replay.snapshots[index].unit(owner).unwrap().items[0]
             .as_ref()
@@ -157,7 +161,11 @@ fn assert_transferred_linkens_block(mut msgs: Vec<(u32, Vec<u8>)>, delayed_remov
         });
     }
     let replay = convert_and_validate(demo.build());
-    let hero = replay.snapshots[0].player(SlotId(0)).unwrap().unit.unwrap();
+    let hero = replay.snapshots[0]
+        .player(SlotId::of::<0>())
+        .unwrap()
+        .unit
+        .unwrap();
     let has_block = |index: usize| {
         replay.snapshots[index]
             .unit(hero)

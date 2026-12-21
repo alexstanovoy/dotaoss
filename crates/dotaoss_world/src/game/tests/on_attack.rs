@@ -48,7 +48,7 @@ fn corruption_sources() -> (World, Entity, Entity, Entity) {
     let other = world.spawn_hero(
         Team::Radiant,
         at + Vec2::from_ints(0, 140),
-        dotaoss_proto::SlotId(2),
+        dotaoss_proto::SlotId::of::<2>(),
         dotaoss_proto::HeroId::SHADOW_FIEND,
     );
     let target = foe_hero(&mut world, at + Vec2::from_ints(120, 70));
@@ -129,7 +129,7 @@ fn attack_potency_changes_the_world_hash() {
 
 #[test]
 fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap() {
-    use dotaoss_proto::{HeroId, ItemSlot, Order, SlotId, Target, UnitKind};
+    use dotaoss_proto::{HeroId, ItemSlot, Order, SlotId, UnitKind};
 
     // 1. Uphill miss against a 0% evasion target must not initialize or advance PrdBank.evasion.
     let mut world = World::new();
@@ -181,12 +181,12 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
             cfg.master_key = [seed; 32];
             cfg.picks = vec![
                 dotaoss_proto::Pick {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     team: Team::Radiant,
                     hero: HeroId::AXE,
                 },
                 dotaoss_proto::Pick {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     team: Team::Dire,
                     hero: HeroId::SVEN,
                 },
@@ -197,7 +197,7 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
             w.transform.get_mut(a).unwrap().pos = Vec2::from_ints(8000, 5000);
             w.transform.get_mut(s).unwrap().pos = Vec2::from_ints(8250, 5000);
             for _ in 0..vanguards {
-                super::support::give_item(&mut w, a, SlotId(0), ItemId::VANGUARD);
+                super::support::give_item(&mut w, a, SlotId::of::<0>(), ItemId::VANGUARD);
             }
             super::support::run(&mut w, 2);
             let mut hit = Hit::spell(
@@ -243,14 +243,14 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
         HeroId::SVEN,
         Vec2::from_ints(8120, 5000),
     );
-    super::support::give_item(&mut swap_w, a, SlotId(0), ItemId::CRYSTALYS);
-    super::support::give_item(&mut swap_w, s, SlotId(1), ItemId::HEART);
-    super::support::give_item(&mut swap_w, s, SlotId(1), ItemId::HEART);
+    super::support::give_item(&mut swap_w, a, SlotId::of::<0>(), ItemId::CRYSTALYS);
+    super::support::give_item(&mut swap_w, s, SlotId::of::<1>(), ItemId::HEART);
+    super::support::give_item(&mut swap_w, s, SlotId::of::<1>(), ItemId::HEART);
     swap_w.settle();
     super::support::seat_order(
         &mut swap_w,
         Order::Attack {
-            target: Target::Unit(crate::game::wire_id(s)),
+            target: dotaoss_proto::AttackTarget::Unit(crate::game::wire_id(s)),
         },
     );
     super::support::run(&mut swap_w, 60);
@@ -267,8 +267,8 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
     super::support::seat_order(
         &mut swap_w,
         Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(1),
+            from: ItemSlot::of::<0>(),
+            to: ItemSlot::of::<1>(),
         },
     );
     swap_w.step();

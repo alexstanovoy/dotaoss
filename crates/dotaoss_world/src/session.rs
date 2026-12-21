@@ -200,6 +200,8 @@ pub enum MatchCommand {
         order: Order,
         queue: QueueMode,
     },
+    /// Seat-level order (`Glyph`, `Buyback`, `Scan`, `EjectFromStash`).
+    Seat(dotaoss_proto::SeatOrder),
     /// Interactive draft action (All Pick, Captains Mode, or Ability Draft).
     Draft(DraftAction),
     /// Match-level control action (pause, unpause, debug pause, permanent leave).
@@ -211,6 +213,22 @@ pub enum MatchCommand {
         unit: Option<EntityId>,
         cheat: Cheat,
     },
+}
+
+impl MatchCommand {
+    /// Convert a [`dotaoss_proto::RecordedOrder`] into the corresponding [`MatchCommand`].
+    pub fn from_recorded(order: dotaoss_proto::RecordedOrder) -> Self {
+        match order {
+            dotaoss_proto::RecordedOrder::Unit { unit, order, queue } => {
+                Self::Unit { unit, order, queue }
+            }
+            dotaoss_proto::RecordedOrder::Seat(order) => Self::Seat(order),
+            dotaoss_proto::RecordedOrder::Cheat { unit, cheat } => Self::Cheat {
+                unit,
+                cheat: *cheat,
+            },
+        }
+    }
 }
 
 /// Host-originated connection and lifecycle facts fed into a [`Match`].
@@ -257,7 +275,7 @@ impl fmt::Display for SubmitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MatchOver => f.write_str("match is already over"),
-            Self::NoSuchSeat(slot) => write!(f, "no seat with slot {}", slot.0),
+            Self::NoSuchSeat(slot) => write!(f, "no seat with slot {}", slot.index()),
             Self::Order(reason) => write!(f, "order refused: {reason:?}"),
             Self::Draft(error) => fmt::Display::fmt(error, f),
             Self::Chat(reason) => write!(f, "chat refused: {reason:?}"),
@@ -273,7 +291,7 @@ pub struct NoSuchSeat(pub SlotId);
 
 impl fmt::Display for NoSuchSeat {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "no seat with slot {}", self.0.0)
+        write!(f, "no seat with slot {}", self.0.index())
     }
 }
 
@@ -365,7 +383,6 @@ pub struct Match {
 
     // Reusable per-tick step scratch & output buffers (zero steady-state allocations).
     released: Vec<ReleasedOrder>,
-    recorded_cmds: Vec<Command>,
     recorded_slot_orders: Vec<SlotOrder>,
     events: Vec<Event>,
     refused: Vec<RefusedOrder>,
@@ -407,7 +424,6 @@ impl Clone for Match {
         cloned.forfeit_winner = self.forfeit_winner;
         cloned.chat_rates = self.chat_rates.clone();
         cloned.released = self.released.clone();
-        cloned.recorded_cmds = self.recorded_cmds.clone();
         cloned.recorded_slot_orders = self.recorded_slot_orders.clone();
         cloned.events = self.events.clone();
         cloned.refused = self.refused.clone();
@@ -459,7 +475,6 @@ impl Match {
             chat_rates: SeatRates::default(),
             seats: parts.seats,
             released: Vec::new(),
-            recorded_cmds: Vec::new(),
             recorded_slot_orders: Vec::new(),
             events: Vec::new(),
             refused: Vec::new(),
@@ -1005,13 +1020,6 @@ impl Match {
         &self.recorded_slot_orders
     }
 
-    /// Commands released on the most recent [`Self::step`], with ability-slot
-    /// orders in HUD/view slot numbering matching the projected bar on tick `T - 1`.
-    #[inline]
-    pub(crate) fn last_commands(&self) -> &[Command] {
-        &self.recorded_cmds
-    }
-
     /// Orders refused during the most recent [`Self::step`].
     #[inline]
     pub fn last_refused(&self) -> &[RefusedOrder] {
@@ -1287,19 +1295,27 @@ impl Match {
                 draft.submit(seat, action).map_err(SubmitError::Draft)
             }
             MatchCommand::Match(action) => self.submit_match_action(seat, team, abandoned, action),
-            MatchCommand::Unit { unit, order, queue } => self.submit_unit_order(
-                seat,
-                team,
+            MatchCommand::Unit { unit, order, queue } => self.submit_world_order(
                 abandoned,
-                (seq, unit, order, queue),
+                |handles| {
+                    let (unit, order) = handles.heard(team, unit, order);
+                    Command::unit(seat, unit, order, queue, seq)
+                },
                 seen,
                 connection,
             ),
-            MatchCommand::Cheat { unit, cheat } => self.submit_unit_order(
-                seat,
-                team,
+            MatchCommand::Seat(order) => self.submit_world_order(
                 abandoned,
-                (seq, unit, Order::cheat(cheat), QueueMode::Now),
+                |_| Command::seat(seat, order, seq),
+                seen,
+                connection,
+            ),
+            MatchCommand::Cheat { unit, cheat } => self.submit_world_order(
+                abandoned,
+                |handles| {
+                    let (unit, cheat) = handles.heard_cheat(team, unit, cheat);
+                    Command::cheat(seat, unit, cheat, seq)
+                },
                 seen,
                 connection,
             ),
@@ -1307,12 +1323,10 @@ impl Match {
         }
     }
 
-    fn submit_unit_order(
+    fn submit_world_order(
         &mut self,
-        seat: SlotId,
-        team: Team,
         abandoned: bool,
-        (seq, unit, order, queue): (u32, Option<EntityId>, Order, QueueMode),
+        build: impl FnOnce(&Handles) -> Command,
         seen: Option<Tick>,
         connection: Option<PlayerId>,
     ) -> Result<(), SubmitError> {
@@ -1326,14 +1340,7 @@ impl Match {
         if abandoned || self.pause.is_active() || world.pause.is_some() {
             return Err(SubmitError::Order(RejectReason::NotReady));
         }
-        let (unit, order) = handles.heard(team, unit, order);
-        let command = Command {
-            slot: seat,
-            unit,
-            order,
-            queue,
-            seq,
-        };
+        let command = build(handles);
         line.give_from(world, command, seen.map(Tick::index), connection)
             .map_err(SubmitError::Order)
     }
@@ -1377,6 +1384,7 @@ impl Match {
             }
             MatchAction::Pause => self.start_pause(seat, team, abandoned),
             MatchAction::Unpause => self.request_unpause(team, abandoned),
+            MatchAction::DebugPause => self.start_debug_pause(seat, team, abandoned),
         }
     }
 
@@ -1526,7 +1534,6 @@ impl Match {
     }
 
     fn step_draft(&mut self) {
-        self.recorded_cmds.clear();
         self.recorded_slot_orders.clear();
         self.events.clear();
         let finished = self.draft.as_deref_mut().and_then(ActiveDraft::step);
@@ -1536,7 +1543,6 @@ impl Match {
     }
 
     fn step_paused(&mut self) {
-        self.recorded_cmds.clear();
         self.recorded_slot_orders.clear();
         self.events.clear();
         let team_dc = self.teams_disconnected();
@@ -1565,23 +1571,14 @@ impl Match {
             world,
             &mut self.refused,
             &mut self.released,
-            &mut self.recorded_cmds,
+            &mut self.recorded_slot_orders,
             &mut self.events,
         );
-        let debug_pause = world.debug_pause_request.take();
-        self.recorded_slot_orders.clear();
-        self.recorded_slot_orders
-            .extend(self.recorded_cmds.iter().map(Command::told));
         handles.learn_disguises(world);
         self.spectator_tick = None;
         self.side_ticks = [None, None];
         self.castability_ticks = [None, None];
 
-        if let Some(slot) = debug_pause
-            && let Some(team) = self.seat_team(slot)
-        {
-            let _started = self.start_debug_pause(slot, team, false);
-        }
         self.advance_disconnect_grace();
         if !self.leaves.is_empty() {
             self.update_forfeit();
@@ -1592,7 +1589,7 @@ impl Match {
         let Some(grace) = self.disconnect_grace_ticks else {
             return;
         };
-        let mut timed_out = [SlotId(0); MAX_SEATS];
+        let mut timed_out = [SlotId::of::<0>(); MAX_SEATS];
         let mut count = 0usize;
         for seat in &mut self.seats {
             if seat.disconnected && !seat.abandoned && !seat.dummy {
@@ -1613,25 +1610,42 @@ impl Match {
         let Some(team) = self.seat_team(seat) else {
             return Err(NoSuchSeat(seat));
         };
-        let (unit, order, queue) = match cmd {
-            MatchCommand::Unit { unit, order, queue } => (*unit, order.clone(), *queue),
-            MatchCommand::Cheat { unit, cheat } => (*unit, Order::cheat(*cheat), QueueMode::Now),
-            MatchCommand::Draft(_) | MatchCommand::Match(_) | MatchCommand::Say(_) => {
-                return Ok(Verdict::Legal);
-            }
-        };
+        if matches!(
+            cmd,
+            MatchCommand::Draft(_) | MatchCommand::Match(_) | MatchCommand::Say(_)
+        ) {
+            return Ok(Verdict::Legal);
+        }
         let (Some(world), Some(handles)) = (self.world.as_deref(), self.handles.as_ref()) else {
             return Ok(Verdict::Illegal(RejectReason::NotReady));
         };
         if self.pause.is_active() || world.pause.is_some() {
             return Ok(Verdict::Illegal(RejectReason::NotReady));
         }
-        let (unit, order) = handles.heard(team, unit, order);
-        let resolved =
-            match world.resolve_order_slots(seat, unit, dotaoss_core::order_on_map(order)) {
-                Ok(order) => order,
-                Err(reason) => return Ok(Verdict::Illegal(reason)),
-            };
+        let (unit, order, queue) = match cmd {
+            MatchCommand::Unit { unit, order, queue } => {
+                let (unit, order) = handles.heard(team, *unit, *order);
+                (unit, crate::game::WorldOrder::from_hud(order), *queue)
+            }
+            MatchCommand::Seat(order) => {
+                (None, crate::game::WorldOrder::Seat(*order), QueueMode::Now)
+            }
+            MatchCommand::Cheat { unit, cheat } => {
+                let (unit, cheat) = handles.heard_cheat(team, *unit, *cheat);
+                (
+                    unit,
+                    crate::game::WorldOrder::Cheat(Box::new(cheat)),
+                    QueueMode::Now,
+                )
+            }
+            MatchCommand::Draft(_) | MatchCommand::Match(_) | MatchCommand::Say(_) => {
+                return Ok(Verdict::Legal);
+            }
+        };
+        let resolved = match world.resolve_order_slots(seat, unit, order.on_map()) {
+            Ok(order) => order,
+            Err(reason) => return Ok(Verdict::Illegal(reason)),
+        };
         match world.check_incoming_order(seat, unit, &resolved, queue, false) {
             Ok(()) => Ok(Verdict::Legal),
             Err(reason) => Ok(Verdict::Illegal(reason)),
@@ -1885,7 +1899,7 @@ impl Match {
     /// Authoritative wire [`EntityId`] named by `team`'s projected `handle`, while it still stands.
     pub(crate) fn wire_named(&self, team: Team, handle: EntityId) -> Option<EntityId> {
         let order = Order::Move {
-            target: dotaoss_proto::Target::None,
+            target: dotaoss_proto::NavTarget::None,
         };
         let (named, _) = self.handles.as_ref()?.heard(team, Some(handle), order);
         self.world
@@ -1898,7 +1912,7 @@ impl Match {
     #[cfg(any(test, feature = "unstable"))]
     pub(crate) fn entity_named(&self, team: Team, handle: EntityId) -> Option<crate::game::Entity> {
         let order = Order::Move {
-            target: dotaoss_proto::Target::None,
+            target: dotaoss_proto::NavTarget::None,
         };
         let (named, _) = self.handles.as_ref()?.heard(team, Some(handle), order);
         self.world.as_deref()?.of_wire(named?)
@@ -1931,13 +1945,10 @@ impl Match {
             world,
             &mut self.refused,
             &mut self.released,
-            &mut self.recorded_cmds,
+            &mut self.recorded_slot_orders,
             &mut self.events,
         );
         self.host_tick = self.host_tick.saturating_add(1);
-        self.recorded_slot_orders.clear();
-        self.recorded_slot_orders
-            .extend(self.recorded_cmds.iter().map(Command::told));
         handles.learn_disguises(world);
         self.spectator_tick = None;
         self.side_ticks = [None, None];
@@ -2043,7 +2054,7 @@ mod tests {
             .into_iter()
             .enumerate()
             .map(|(i, hero)| Pick {
-                slot: SlotId(i as u8),
+                slot: SlotId::new(i as u8).expect("slot fits"),
                 team: if i < 5 { Team::Radiant } else { Team::Dire },
                 hero,
             })
@@ -2141,7 +2152,7 @@ mod tests {
 
         // Tick 1: Radiant slot 0 buys an Iron Branch so tick 1 carries distinct orders & events.
         m.submit(
-            SlotId(0),
+            SlotId::of::<0>(),
             1,
             Some(m.tick()),
             MatchCommand::Unit {
@@ -2162,7 +2173,7 @@ mod tests {
 
         // Tick 2: Radiant slot 0 buys a Healing Salve so tick 2 has distinct orders & events.
         m.submit(
-            SlotId(0),
+            SlotId::of::<0>(),
             2,
             Some(m.tick()),
             MatchCommand::Unit {
@@ -2262,16 +2273,16 @@ mod tests {
     #[test]
     fn match_and_local_match_agree_per_tick() {
         use crate::local::{LocalMatch, LocalMessage};
-        use dotaoss_proto::{AbilitySlot, ItemId, OutgoingOrder, ReplayRecord, ServerMsg, Target};
+        use dotaoss_proto::{AbilitySlot, ItemId, OutgoingOrder, ReplayRecord, ServerMsg};
 
         let picks = vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::SHADOW_FIEND,
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: HeroId::QUEEN_OF_PAIN,
             },
@@ -2325,7 +2336,7 @@ mod tests {
         let check_tick = |machine: &mut Match,
                           local: &mut LocalMatch,
                           streams: &[Vec<LocalMessage>],
-                          expected_orders: Option<&[Command]>| {
+                          expected_orders: Option<&[SlotOrder]>| {
             let tick = machine.tick().index();
             assert_eq!(tick, local.tick(), "tick index diverged");
             assert_eq!(
@@ -2334,11 +2345,10 @@ mod tests {
                 "world hash diverged at tick {tick}"
             );
 
-            if let Some(cmds) = expected_orders {
-                let local_slot_orders: Vec<SlotOrder> = cmds.iter().map(Command::told).collect();
+            if let Some(local_slot_orders) = expected_orders {
                 assert_eq!(
                     machine.last_taken_orders(),
-                    local_slot_orders.as_slice(),
+                    local_slot_orders,
                     "taken orders diverged at tick {tick}"
                 );
             }
@@ -2413,92 +2423,89 @@ mod tests {
             let seen = machine.tick();
             if step_idx == 2 {
                 seq[0] += 1;
-                rad_orders.push(OutgoingOrder {
-                    seq: seq[0],
-                    unit: None,
-                    order: Order::Buy {
+                rad_orders.push(OutgoingOrder::unit(
+                    seq[0],
+                    None,
+                    Order::Buy {
                         item: ItemId::IRON_BRANCH,
                     },
-                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
-                });
+                    dotaoss_proto::QueueMode::Now,
+                ));
                 seq[1] += 1;
-                dire_orders.push(OutgoingOrder {
-                    seq: seq[1],
-                    unit: None,
-                    order: Order::Buy {
+                dire_orders.push(OutgoingOrder::unit(
+                    seq[1],
+                    None,
+                    Order::Buy {
                         item: ItemId::FAERIE_FIRE,
                     },
-                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
-                });
+                    dotaoss_proto::QueueMode::Now,
+                ));
             } else if step_idx == 5 {
                 seq[0] += 1;
-                rad_orders.push(OutgoingOrder {
-                    seq: seq[0],
-                    unit: None,
-                    order: Order::Learn {
-                        slot: AbilitySlot(0),
+                rad_orders.push(OutgoingOrder::unit(
+                    seq[0],
+                    None,
+                    Order::Learn {
+                        slot: AbilitySlot::of::<0>(),
                     },
-                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
-                });
+                    dotaoss_proto::QueueMode::Now,
+                ));
                 seq[1] += 1;
-                dire_orders.push(OutgoingOrder {
-                    seq: seq[1],
-                    unit: None,
-                    order: Order::Learn {
-                        slot: AbilitySlot(0),
+                dire_orders.push(OutgoingOrder::unit(
+                    seq[1],
+                    None,
+                    Order::Learn {
+                        slot: AbilitySlot::of::<0>(),
                     },
-                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
-                });
+                    dotaoss_proto::QueueMode::Now,
+                ));
             } else if step_idx == 10 || step_idx == machine.horn_tick() + 30 {
                 seq[0] += 1;
-                rad_orders.push(OutgoingOrder {
-                    seq: seq[0],
-                    unit: None,
-                    order: Order::Attack {
-                        target: Target::Pos(Vec2::from_ints(-200, -200)),
+                rad_orders.push(OutgoingOrder::unit(
+                    seq[0],
+                    None,
+                    Order::Attack {
+                        target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(-200, -200)),
                     },
-                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
-                });
+                    dotaoss_proto::QueueMode::Now,
+                ));
                 seq[1] += 1;
-                dire_orders.push(OutgoingOrder {
-                    seq: seq[1],
-                    unit: None,
-                    order: Order::Attack {
-                        target: Target::Pos(Vec2::from_ints(200, 200)),
+                dire_orders.push(OutgoingOrder::unit(
+                    seq[1],
+                    None,
+                    Order::Attack {
+                        target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(200, 200)),
                     },
-                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
-                });
+                    dotaoss_proto::QueueMode::Now,
+                ));
             } else if step_idx == 20 {
                 seq[0] += 1;
-                rad_orders.push(OutgoingOrder {
-                    seq: seq[0],
-                    unit: None,
-                    order: Order::Move {
-                        target: Target::Pos(Vec2::from_ints(-800, -800)),
+                rad_orders.push(OutgoingOrder::unit(
+                    seq[0],
+                    None,
+                    Order::Move {
+                        target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(-800, -800)),
                     },
-                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
-                });
+                    dotaoss_proto::QueueMode::Now,
+                ));
             }
 
             for (slot_idx, orders) in [(0u8, &rad_orders), (1u8, &dire_orders)] {
+                let slot = SlotId::new(slot_idx).expect("slot fits");
                 for o in orders {
                     machine
                         .submit(
-                            SlotId(slot_idx),
+                            slot,
                             o.seq,
                             Some(o.seen),
-                            MatchCommand::Unit {
-                                unit: o.unit,
-                                order: o.order.clone(),
-                                queue: o.queue,
-                            },
+                            MatchCommand::from_recorded(o.order.clone()),
                         )
                         .expect("match submit");
                 }
@@ -2638,8 +2645,8 @@ mod tests {
         for step_idx in 0..=60u32 {
             if step_idx == 2 {
                 for (slot, dest) in [
-                    (SlotId(0), Vec2::from_ints(9216, 9216)),
-                    (SlotId(5), Vec2::from_ints(9216, 9216)),
+                    (SlotId::of::<0>(), Vec2::from_ints(9216, 9216)),
+                    (SlotId::of::<5>(), Vec2::from_ints(9216, 9216)),
                 ] {
                     m.submit(
                         slot,
@@ -2648,7 +2655,7 @@ mod tests {
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Move {
-                                target: dotaoss_proto::Target::Pos(dest),
+                                target: dotaoss_proto::NavTarget::Pos(dest),
                             },
                             queue: dotaoss_proto::QueueMode::Now,
                         },
@@ -2695,7 +2702,7 @@ mod tests {
         .into_iter()
         .enumerate()
         .map(|(i, hero)| Pick {
-            slot: SlotId(i as u8),
+            slot: SlotId::new(i as u8).expect("slot fits"),
             team: if i < 5 { Team::Radiant } else { Team::Dire },
             hero,
         })
@@ -2767,7 +2774,7 @@ mod tests {
 
         let mut seqs = [0u32; 10];
         let mut submit = |m: &mut Match, slot: SlotId, cmd: MatchCommand| {
-            let idx = slot.0 as usize;
+            let idx = slot.index() as usize;
             seqs[idx] += 1;
             m.submit(slot, seqs[idx], Some(m.tick()), cmd)
                 .expect("submit combat command");
@@ -2783,7 +2790,7 @@ mod tests {
                 .iter()
                 .position(|a| a.id == id)
                 .unwrap_or_else(|| panic!("ability {id:?} on {slot:?}"));
-            AbilitySlot(idx as u8)
+            AbilitySlot::new(idx as u8).expect("ability slot fits")
         };
         let find_item = |view: &WorldView, slot: SlotId, id: ItemId| -> ItemSlot {
             let hero = view
@@ -2796,7 +2803,7 @@ mod tests {
                 .iter()
                 .position(|it| it.as_ref().is_some_and(|i| i.id == id))
                 .unwrap_or_else(|| panic!("item {id:?} on {slot:?}"));
-            ItemSlot(idx as u8)
+            ItemSlot::new(idx as u8).expect("item slot fits")
         };
         let hero_side_id = |view: &WorldView, slot: SlotId| -> Option<EntityId> {
             view.units
@@ -2824,7 +2831,7 @@ mod tests {
                 1 => {
                     submit(
                         &mut m,
-                        SlotId(0),
+                        SlotId::of::<0>(),
                         MatchCommand::Cheat {
                             unit: None,
                             cheat: Cheat::StartGame,
@@ -2835,7 +2842,7 @@ mod tests {
                     for slot_idx in [0u8, 1, 2, 3, 4, 5, 6, 7, 8] {
                         submit(
                             &mut m,
-                            SlotId(slot_idx),
+                            SlotId::new(slot_idx).expect("slot fits"),
                             MatchCommand::Cheat {
                                 unit: None,
                                 cheat: Cheat::Levels { count: 12 },
@@ -2843,15 +2850,15 @@ mod tests {
                         );
                     }
                     for (slot, item) in [
-                        (SlotId(1), ItemId::MANTA),
-                        (SlotId(2), ItemId::ESSENCE_DISTILLER),
-                        (SlotId(2), ItemId::OBSERVER_WARD),
-                        (SlotId(2), ItemId::DAGON),
-                        (SlotId(4), ItemId::SENTRY_WARD),
-                        (SlotId(5), ItemId::MANTA),
-                        (SlotId(6), ItemId::OBSERVER_WARD),
-                        (SlotId(6), ItemId::SHADOW_BLADE),
-                        (SlotId(8), ItemId::SENTRY_WARD),
+                        (SlotId::of::<1>(), ItemId::MANTA),
+                        (SlotId::of::<2>(), ItemId::ESSENCE_DISTILLER),
+                        (SlotId::of::<2>(), ItemId::OBSERVER_WARD),
+                        (SlotId::of::<2>(), ItemId::DAGON),
+                        (SlotId::of::<4>(), ItemId::SENTRY_WARD),
+                        (SlotId::of::<5>(), ItemId::MANTA),
+                        (SlotId::of::<6>(), ItemId::OBSERVER_WARD),
+                        (SlotId::of::<6>(), ItemId::SHADOW_BLADE),
+                        (SlotId::of::<8>(), ItemId::SENTRY_WARD),
                     ] {
                         submit(
                             &mut m,
@@ -2865,16 +2872,16 @@ mod tests {
                 }
                 2 => {
                     let spots = [
-                        (SlotId(0), Vec2::from_ints(8800, 8950)), // Monkey King
-                        (SlotId(1), Vec2::from_ints(8850, 9100)), // Terrorblade
-                        (SlotId(2), Vec2::from_ints(8950, 9000)), // Lina
-                        (SlotId(3), Vec2::from_ints(8900, 9200)), // Bounty Hunter
-                        (SlotId(4), Vec2::from_ints(9050, 9050)), // Axe
-                        (SlotId(5), Vec2::from_ints(9500, 9350)), // Phantom Lancer
-                        (SlotId(6), Vec2::from_ints(9450, 9200)), // Crystal Maiden
-                        (SlotId(7), Vec2::from_ints(9550, 9250)), // Lion
-                        (SlotId(8), Vec2::from_ints(9400, 9150)), // Sven
-                        (SlotId(9), Vec2::from_ints(9150, 9050)), // Zeus (level 1 burst target)
+                        (SlotId::of::<0>(), Vec2::from_ints(8800, 8950)), // Monkey King
+                        (SlotId::of::<1>(), Vec2::from_ints(8850, 9100)), // Terrorblade
+                        (SlotId::of::<2>(), Vec2::from_ints(8950, 9000)), // Lina
+                        (SlotId::of::<3>(), Vec2::from_ints(8900, 9200)), // Bounty Hunter
+                        (SlotId::of::<4>(), Vec2::from_ints(9050, 9050)), // Axe
+                        (SlotId::of::<5>(), Vec2::from_ints(9500, 9350)), // Phantom Lancer
+                        (SlotId::of::<6>(), Vec2::from_ints(9450, 9200)), // Crystal Maiden
+                        (SlotId::of::<7>(), Vec2::from_ints(9550, 9250)), // Lion
+                        (SlotId::of::<8>(), Vec2::from_ints(9400, 9150)), // Sven
+                        (SlotId::of::<9>(), Vec2::from_ints(9150, 9050)), // Zeus (level 1 burst target)
                     ];
                     for (slot, at) in spots {
                         submit(
@@ -2889,20 +2896,25 @@ mod tests {
                 }
                 3 => {
                     let rec = m.record().clone();
-                    let tb_conjure = find_ability(&rec.view, SlotId(1), AbilityId::CONJURE_IMAGE);
+                    let tb_conjure =
+                        find_ability(&rec.view, SlotId::of::<1>(), AbilityId::CONJURE_IMAGE);
                     let lina_lsa =
-                        find_ability(&rec.view, SlotId(2), AbilityId::LIGHT_STRIKE_ARRAY);
-                    let lina_laguna = find_ability(&rec.view, SlotId(2), AbilityId::LAGUNA_BLADE);
-                    let bh_invis = find_ability(&rec.view, SlotId(3), AbilityId::SHADOW_WALK);
-                    let lion_spike = find_ability(&rec.view, SlotId(7), AbilityId::EARTH_SPIKE);
-                    let viper_toxin = find_ability(&rec.view, SlotId(8), AbilityId::NETHERTOXIN);
+                        find_ability(&rec.view, SlotId::of::<2>(), AbilityId::LIGHT_STRIKE_ARRAY);
+                    let lina_laguna =
+                        find_ability(&rec.view, SlotId::of::<2>(), AbilityId::LAGUNA_BLADE);
+                    let bh_invis =
+                        find_ability(&rec.view, SlotId::of::<3>(), AbilityId::SHADOW_WALK);
+                    let lion_spike =
+                        find_ability(&rec.view, SlotId::of::<7>(), AbilityId::EARTH_SPIKE);
+                    let viper_toxin =
+                        find_ability(&rec.view, SlotId::of::<8>(), AbilityId::NETHERTOXIN);
                     for (slot, ab) in [
-                        (SlotId(1), tb_conjure),
-                        (SlotId(2), lina_lsa),
-                        (SlotId(2), lina_laguna),
-                        (SlotId(3), bh_invis),
-                        (SlotId(7), lion_spike),
-                        (SlotId(8), viper_toxin),
+                        (SlotId::of::<1>(), tb_conjure),
+                        (SlotId::of::<2>(), lina_lsa),
+                        (SlotId::of::<2>(), lina_laguna),
+                        (SlotId::of::<3>(), bh_invis),
+                        (SlotId::of::<7>(), lion_spike),
+                        (SlotId::of::<8>(), viper_toxin),
                     ] {
                         submit(
                             &mut m,
@@ -2919,12 +2931,13 @@ mod tests {
                     // Lina casts Laguna Blade + Dagon on level-1 Zeus -> kills Zeus and grants
                     // Essence Distiller charges to Lina.
                     let rad_view = m.side(Side::Radiant).view.clone();
-                    let lina_laguna = find_ability(&rad_view, SlotId(2), AbilityId::LAGUNA_BLADE);
-                    let lina_dagon = find_item(&rad_view, SlotId(2), ItemId::DAGON);
-                    let zeus_id = hero_side_id(&rad_view, SlotId(9)).expect("visible Zeus");
+                    let lina_laguna =
+                        find_ability(&rad_view, SlotId::of::<2>(), AbilityId::LAGUNA_BLADE);
+                    let lina_dagon = find_item(&rad_view, SlotId::of::<2>(), ItemId::DAGON);
+                    let zeus_id = hero_side_id(&rad_view, SlotId::of::<9>()).expect("visible Zeus");
                     submit(
                         &mut m,
-                        SlotId(2),
+                        SlotId::of::<2>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Cast {
@@ -2936,7 +2949,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(2),
+                        SlotId::of::<2>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Use {
@@ -2952,16 +2965,19 @@ mod tests {
                     // Manta on both sides, Shadow Walk, Shadow Blade, and plant Observer+Sentry wards.
                     let rad_view = m.side(Side::Radiant).view.clone();
                     let dire_view = m.side(Side::Dire).view.clone();
-                    let mk_mischief = find_ability(&rad_view, SlotId(0), AbilityId::MISCHIEF);
-                    let tb_conjure = find_ability(&rad_view, SlotId(1), AbilityId::CONJURE_IMAGE);
-                    let tb_manta = find_item(&rad_view, SlotId(1), ItemId::MANTA);
-                    let lina_obs = find_item(&rad_view, SlotId(2), ItemId::OBSERVER_WARD);
-                    let bh_invis = find_ability(&rad_view, SlotId(3), AbilityId::SHADOW_WALK);
-                    let pl_manta = find_item(&dire_view, SlotId(5), ItemId::MANTA);
-                    let cm_obs = find_item(&dire_view, SlotId(6), ItemId::OBSERVER_WARD);
+                    let mk_mischief =
+                        find_ability(&rad_view, SlotId::of::<0>(), AbilityId::MISCHIEF);
+                    let tb_conjure =
+                        find_ability(&rad_view, SlotId::of::<1>(), AbilityId::CONJURE_IMAGE);
+                    let tb_manta = find_item(&rad_view, SlotId::of::<1>(), ItemId::MANTA);
+                    let lina_obs = find_item(&rad_view, SlotId::of::<2>(), ItemId::OBSERVER_WARD);
+                    let bh_invis =
+                        find_ability(&rad_view, SlotId::of::<3>(), AbilityId::SHADOW_WALK);
+                    let pl_manta = find_item(&dire_view, SlotId::of::<5>(), ItemId::MANTA);
+                    let cm_obs = find_item(&dire_view, SlotId::of::<6>(), ItemId::OBSERVER_WARD);
                     submit(
                         &mut m,
-                        SlotId(0),
+                        SlotId::of::<0>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Cast {
@@ -2973,7 +2989,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(1),
+                        SlotId::of::<1>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Cast {
@@ -2985,7 +3001,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(1),
+                        SlotId::of::<1>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Use {
@@ -2997,7 +3013,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(2),
+                        SlotId::of::<2>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Use {
@@ -3009,7 +3025,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(3),
+                        SlotId::of::<3>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Cast {
@@ -3021,7 +3037,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(5),
+                        SlotId::of::<5>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Use {
@@ -3033,7 +3049,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(6),
+                        SlotId::of::<6>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Use {
@@ -3048,12 +3064,12 @@ mod tests {
                     // Plant Sentry Wards on both sides and activate Crystal Maiden's Shadow Blade.
                     let rad_view = m.side(Side::Radiant).view.clone();
                     let dire_view = m.side(Side::Dire).view.clone();
-                    let axe_sen = find_item(&rad_view, SlotId(4), ItemId::SENTRY_WARD);
-                    let sven_sen = find_item(&dire_view, SlotId(8), ItemId::SENTRY_WARD);
-                    let cm_sb = find_item(&dire_view, SlotId(6), ItemId::SHADOW_BLADE);
+                    let axe_sen = find_item(&rad_view, SlotId::of::<4>(), ItemId::SENTRY_WARD);
+                    let sven_sen = find_item(&dire_view, SlotId::of::<8>(), ItemId::SENTRY_WARD);
+                    let cm_sb = find_item(&dire_view, SlotId::of::<6>(), ItemId::SHADOW_BLADE);
                     submit(
                         &mut m,
-                        SlotId(4),
+                        SlotId::of::<4>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Use {
@@ -3065,7 +3081,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(8),
+                        SlotId::of::<8>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Use {
@@ -3077,7 +3093,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(6),
+                        SlotId::of::<6>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Use {
@@ -3093,14 +3109,17 @@ mod tests {
                     // and start mid-river combat engagement (LSA ground zone + Earth Spike + attacks).
                     let rad_view = m.side(Side::Radiant).view.clone();
                     let dire_view = m.side(Side::Dire).view.clone();
-                    let lina_distiller = find_item(&rad_view, SlotId(2), ItemId::ESSENCE_DISTILLER);
+                    let lina_distiller =
+                        find_item(&rad_view, SlotId::of::<2>(), ItemId::ESSENCE_DISTILLER);
                     let lina_lsa =
-                        find_ability(&rad_view, SlotId(2), AbilityId::LIGHT_STRIKE_ARRAY);
-                    let lion_spike = find_ability(&dire_view, SlotId(7), AbilityId::EARTH_SPIKE);
-                    let viper_toxin = find_ability(&dire_view, SlotId(8), AbilityId::NETHERTOXIN);
+                        find_ability(&rad_view, SlotId::of::<2>(), AbilityId::LIGHT_STRIKE_ARRAY);
+                    let lion_spike =
+                        find_ability(&dire_view, SlotId::of::<7>(), AbilityId::EARTH_SPIKE);
+                    let viper_toxin =
+                        find_ability(&dire_view, SlotId::of::<8>(), AbilityId::NETHERTOXIN);
                     submit(
                         &mut m,
-                        SlotId(2),
+                        SlotId::of::<2>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Use {
@@ -3112,7 +3131,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(2),
+                        SlotId::of::<2>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Cast {
@@ -3124,7 +3143,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(7),
+                        SlotId::of::<7>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Cast {
@@ -3136,7 +3155,7 @@ mod tests {
                     );
                     submit(
                         &mut m,
-                        SlotId(8),
+                        SlotId::of::<8>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Cast {
@@ -3149,18 +3168,18 @@ mod tests {
                     // Send frontliners and heroes into active combat across the ward/bottle area.
                     submit(
                         &mut m,
-                        SlotId(8),
+                        SlotId::of::<8>(),
                         MatchCommand::Unit {
                             unit: None,
                             order: Order::Attack {
-                                target: Target::Pos(bottle_spot),
+                                target: dotaoss_proto::AttackTarget::Pos(bottle_spot),
                             },
                             queue: dotaoss_proto::QueueMode::Append,
                         },
                     );
                     for (slot, dest) in [
-                        (SlotId(4), Vec2::from_ints(9400, 9150)),
-                        (SlotId(3), dire_sen_spot),
+                        (SlotId::of::<4>(), Vec2::from_ints(9400, 9150)),
+                        (SlotId::of::<3>(), dire_sen_spot),
                     ] {
                         submit(
                             &mut m,
@@ -3168,7 +3187,7 @@ mod tests {
                             MatchCommand::Unit {
                                 unit: None,
                                 order: Order::Attack {
-                                    target: Target::Pos(dest),
+                                    target: dotaoss_proto::AttackTarget::Pos(dest),
                                 },
                                 queue: dotaoss_proto::QueueMode::Now,
                             },

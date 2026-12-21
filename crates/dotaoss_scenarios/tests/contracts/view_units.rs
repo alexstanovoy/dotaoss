@@ -567,11 +567,14 @@ fn map_rule_buff_sources_item_forced_motion_inflictors_and_courier_roles_match_r
         .position(|a| dotaoss_core::courier_ability_role(a.id) == Some(Car::Deliver))
         .unwrap() as u8;
     assert_eq!(
-        (deliver.unit, deliver.order),
+        (
+            deliver.unit_selector(),
+            deliver.unit_order().cloned().expect("unit order")
+        ),
         (
             Some(s.unit_view(cour).id),
             Order::Cast {
-                slot: AbilitySlot(slot),
+                slot: AbilitySlot::new(slot).expect("slot"),
                 target: Target::None
             }
         )

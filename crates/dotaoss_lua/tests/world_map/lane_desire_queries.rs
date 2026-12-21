@@ -6,7 +6,7 @@ use dotaoss_proto::{SlotId, Team};
 use dotaoss_world::local::LocalMatch;
 
 fn team(side: Team, slots: &[SlotId]) -> LuaTeam {
-    let raw: Vec<u8> = slots.iter().map(|slot| slot.0).collect();
+    let raw: Vec<u8> = slots.iter().map(|slot| slot.index()).collect();
     let mut lua = support::sf_slots_team(side, &raw, Limits::DEFAULT);
     lua.set_gc_stress(GcStress::Full);
     lua
@@ -23,9 +23,12 @@ fn assert_move(turn: &dotaoss_lua::TeamTurn, slot: usize, x: i32) {
         "the getter hook reached its final action"
     );
     assert_eq!(
-        turn.bots[slot].orders[0].order,
+        turn.bots[slot].orders[0]
+            .unit_order()
+            .cloned()
+            .expect("unit order"),
         dotaoss_proto::Order::Move {
-            target: dotaoss_proto::Target::Pos(dotaoss_proto::Vec2::from_ints(9216 + x, 9416)),
+            target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(9216 + x, 9416)),
         }
     );
 }
@@ -34,11 +37,11 @@ fn assert_move(turn: &dotaoss_lua::TeamTurn, slot: usize, x: i32) {
 fn lane_desire_queries_map_engine_lanes_and_reset_nil_values_without_crossing_sides() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut teams = [
-        team(Team::Radiant, &[SlotId(0)]),
-        team(Team::Dire, &[SlotId(1)]),
+        team(Team::Radiant, &[SlotId::of::<0>()]),
+        team(Team::Dire, &[SlotId::of::<1>()]),
     ];
     for (index, lua) in teams.iter_mut().enumerate() {
-        let slot = SlotId(index as u8);
+        let slot = SlotId::new(index as u8).expect("slot");
         lua.add_script(
             slot,
             ScriptKind::TeamDesires,
@@ -99,8 +102,8 @@ fn lane_desire_queries_map_engine_lanes_and_reset_nil_values_without_crossing_si
 #[test]
 fn lane_desire_queries_keep_previous_pairs_on_lane_failure_and_publish_before_unrelated_errors() {
     for (side, slots, session) in [
-        (Team::Radiant, [SlotId(2), SlotId(0)], 0),
-        (Team::Dire, [SlotId(3), SlotId(1)], 1),
+        (Team::Radiant, [SlotId::of::<2>(), SlotId::of::<0>()], 0),
+        (Team::Dire, [SlotId::of::<3>(), SlotId::of::<1>()], 1),
     ] {
         let (mut local, mut sessions) =
             support::local(&[Team::Radiant, Team::Dire, Team::Radiant, Team::Dire]);
@@ -171,8 +174,8 @@ fn lane_desire_queries_keep_previous_pairs_on_lane_failure_and_publish_before_un
 #[test]
 fn lane_desire_queries_without_script_overrides_use_zero_baselines() {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = team(Team::Radiant, &[SlotId(0)]);
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "native_lane_baseline", br#"
+    let mut lua = team(Team::Radiant, &[SlotId::of::<0>()]);
+    lua.add_script(SlotId::of::<0>(), ScriptKind::Takeover, "native_lane_baseline", br#"
         function Think()
             for lane=1,3 do assert(GetPushLaneDesire(lane) == 0 and GetDefendLaneDesire(lane) == 0) end
             GetBot():Action_MoveToLocation(Vector(101,200,0))
@@ -185,12 +188,12 @@ fn lane_desire_queries_without_script_overrides_use_zero_baselines() {
 
 fn assert_rejected_lane_ids(cases: &str) {
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
-    let mut lua = team(Team::Radiant, &[SlotId(0)]);
+    let mut lua = team(Team::Radiant, &[SlotId::of::<0>()]);
     let source = format!(
         "function Think() assert(type(GetPushLaneDesire)=='function' and type(GetDefendLaneDesire)=='function') for _,query in ipairs({{GetPushLaneDesire,GetDefendLaneDesire}}) do for _,bad in ipairs({cases}) do local ok,reason=pcall(query,bad) assert(not ok and string.find(tostring(reason),'integer within bounds expected',1,true)) end end GetBot():Action_MoveToLocation(Vector(79,200,0)) end"
     );
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "=strict_lane_ids",
         source.as_bytes(),

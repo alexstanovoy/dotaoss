@@ -576,15 +576,15 @@ pub fn talent_slot_applies_to_abilities(
     slot: TalentSlot,
     owned: &[AbilityId],
 ) -> bool {
-    if slot.0 >= TalentSlot::COUNT {
+    if slot.index() >= TalentSlot::COUNT {
         return false;
     }
-    let side = if slot.0 % 2 == 1 {
+    let side = if slot.index() % 2 == 1 {
         TalentSide::Right
     } else {
         TalentSide::Left
     };
-    talent_applies_to_abilities(hero, slot.0 / 2, side, owned)
+    talent_applies_to_abilities(hero, slot.index() / 2, side, owned)
 }
 
 #[cfg(test)]
@@ -1529,7 +1529,7 @@ mod tests {
             // ability-specific talent must return false.
             let keys = hero_talent_keys(hero_def.id).expect("talent keys");
             for slot_idx in 0..8u8 {
-                let slot = TalentSlot(slot_idx);
+                let slot = TalentSlot::new(slot_idx).expect("talent slot");
                 let is_stat = stat_talent(keys[usize::from(slot_idx)]).is_some();
                 assert_eq!(
                     talent_slot_applies_to_abilities(hero_def.id, slot, &[]),

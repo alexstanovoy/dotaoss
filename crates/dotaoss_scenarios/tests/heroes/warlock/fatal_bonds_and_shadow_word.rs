@@ -8,7 +8,7 @@ use super::fx;
 #[test]
 fn warlock_fatal_bonds_rank_sweep_l10r_dispel_sr_linkens_lotus_gleipnir_bkb_and_non_recursive() {
     // Fatal Bonds (Q): mana 120/130/140/150, CD 42/34/26/18s, range 1000, duration 18s (S&Y 16% SR -> 15.12s),
-    // search_aoe 700 (+60 Gleipnir = 760), share 15/18/21/24% (+4% L10R `TalentSlot(1)` = 28%) of pre-mitigation dmg
+    // search_aoe 700 (+60 Gleipnir = 760), share 15/18/21/24% (+4% L10R `TalentSlot::of::<1>()` = 28%) of pre-mitigation dmg
     // with SAME DamageKind, non-recursive, Basic-dispellable (Lotus), Linken's block, Lotus reflect.
     // Allied Ogre Fireblast R4 = 250 Magical on foe1 (L1 Sven 0.73x -> 182.5 dmg on foe1):
     //   Shared pre-mitigation Magical to foe2 (L1 Sven 0.73x):
@@ -94,11 +94,11 @@ fn warlock_fatal_bonds_rank_sweep_l10r_dispel_sr_linkens_lotus_gleipnir_bkb_and_
         .until_cast();
     s.observe(foe1).has_effect(Ef::FATAL_BONDS).assert_false();
 
-    // 3. R4 + L10R (`TalentSlot(1)` +4% -> 28%) + Gleipnir (+60 -> 760u bonds edge_foe at 750u!) + Lotus reflect!
+    // 3. R4 + L10R (`TalentSlot::of::<1>()` +4% -> 28%) + Gleipnir (+60 -> 760u bonds edge_foe at 750u!) + Lotus reflect!
     s.advance(18.5.s());
     s.hero(warlock)
         .learn(Ab::FATAL_BONDS, 3)
-        .talent(TalentSlot(1))
+        .talent(TalentSlot::of::<1>())
         .item("item_gungir")
         .refresh_hero(true, true);
     s.hero(ogre).refresh_hero(true, true);
@@ -157,8 +157,8 @@ fn warlock_fatal_bonds_rank_sweep_l10r_dispel_sr_linkens_lotus_gleipnir_bkb_and_
 #[test]
 fn warlock_shadow_word_rank_sweep_timeline_aoe_gleipnir_l10l_l15l_kaya_dispel_linkens_lotus_bkb() {
     // Shadow Word (W): mana 110/120/130/140, CD 15/14/13/12s, duration 10s, tick_interval 0.5s (`unwired.txt` #5),
-    // DPS 15/25/35/45 (+15 L15L `TalentSlot(2)` = 60 -> 30 per 0.5s tick),
-    // spell_aoe 250 (+60 Gleipnir = 310), L10L (`TalentSlot(0)` +8% primary ally MS / -8% primary enemy MS),
+    // DPS 15/25/35/45 (+15 L15L `TalentSlot::of::<2>()` = 60 -> 30 per 0.5s tick),
+    // spell_aoe 250 (+60 Gleipnir = 310), L10L (`TalentSlot::of::<0>()` +8% primary ally MS / -8% primary enemy MS),
     // Basic-dispellable (Lotus), Linken's block, Lotus reflect, Kaya +6%, BKB takes reduced AoE DoT without slow!
     let (mut s, [warlock, ally, foe, near_foe]) = TestServer::arena([
         Seat::rad(HeroId::WARLOCK)
@@ -252,8 +252,8 @@ fn warlock_shadow_word_rank_sweep_timeline_aoe_gleipnir_l10l_l15l_kaya_dispel_li
     //    + Lotus reflects Shadow Word onto Warlock!
     s.hero(warlock)
         .learn(Ab::SHADOW_WORD, 3)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
         .item("item_kaya")
         .item("item_gungir")
         .refresh_hero(true, true);
@@ -359,7 +359,7 @@ fn warlock_shadow_word_l10l_aoe_secondary_units_do_not_get_ms_modifier() {
         Seat::rad(HeroId::WARLOCK)
             .level(10)
             .skills(&[(Ab::SHADOW_WORD, 4)])
-            .talent(TalentSlot(0)),
+            .talent(TalentSlot::of::<0>()),
         Seat::rad(HeroId::SVEN).level(1).offset(350, -150),
         Seat::dire(HeroId::SVEN)
             .level(1)

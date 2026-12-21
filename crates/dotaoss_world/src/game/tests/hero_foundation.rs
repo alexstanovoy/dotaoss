@@ -74,10 +74,10 @@ fn data_driven_talents_and_lv_readers_work_without_enum_tree() {
     let hp_before = stats_of(&f.world, f.hero).max_hp.to_int();
     let int_before = stats_of(&f.world, f.hero).attributes.intelligence.to_int();
 
-    assert!(f.world.can_learn_talent(f.hero, TalentSlot(0)));
-    assert!(f.world.learn_talent(f.hero, TalentSlot(0))); // special_bonus_intelligence_12
-    assert!(f.world.learn_talent(f.hero, TalentSlot(1))); // special_bonus_hp_200
-    assert!(f.world.learn_talent(f.hero, TalentSlot(6))); // special_bonus_unique_crystal_maiden_2 (+300 nova_damage)
+    assert!(f.world.can_learn_talent(f.hero, TalentSlot::of::<0>()));
+    assert!(f.world.learn_talent(f.hero, TalentSlot::of::<0>())); // special_bonus_intelligence_12
+    assert!(f.world.learn_talent(f.hero, TalentSlot::of::<1>())); // special_bonus_hp_200
+    assert!(f.world.learn_talent(f.hero, TalentSlot::of::<6>())); // special_bonus_unique_crystal_maiden_2 (+300 nova_damage)
     f.world.refresh_stats();
 
     let st = stats_of(&f.world, f.hero);
@@ -89,7 +89,7 @@ fn data_driven_talents_and_lv_readers_work_without_enum_tree() {
     assert!(
         view.talents
             .iter()
-            .any(|t| t.learned.has(TalentSlot(0)) && t.learned.has(TalentSlot(6))),
+            .any(|t| t.learned.has(TalentSlot::of::<0>()) && t.learned.has(TalentSlot::of::<6>())),
         "project_talents must include heroes using data-driven talent_keys"
     );
 
@@ -920,7 +920,7 @@ fn shared_fractional_health_regen_talent_applies_when_learned() {
     book.talent_keys = Some(&["special_bonus_hp_regen_4_5", "", "", "", "", "", "", ""]);
     let before = stats_of(&f.world, f.hero).hp_regen;
 
-    assert!(f.world.learn_talent(f.hero, TalentSlot(0)));
+    assert!(f.world.learn_talent(f.hero, TalentSlot::of::<0>()));
     f.world.refresh_stats();
     assert_eq!(
         stats_of(&f.world, f.hero).hp_regen - before,
@@ -1061,11 +1061,15 @@ fn assert_fog_of_war_privacy(def: &dotaoss_core::HeroDef, max_levels: &[u8]) {
                 end: fog.mid,
             },
         };
-        let order = Order::Cast {
-            slot: AbilitySlot(i as u8),
-            target,
+        let Some(slot) = AbilitySlot::new(i as u8) else {
+            continue;
         };
-        if fog.world.validate_order(SlotId(0), None, &order).is_ok() {
+        let order = Order::Cast { slot, target };
+        if fog
+            .world
+            .validate_order(SlotId::of::<0>(), None, &order)
+            .is_ok()
+        {
             fog.order(0, order);
             fog.step(5);
         }
@@ -1102,11 +1106,15 @@ fn full_kit_run_hash(def: &dotaoss_core::HeroDef, max_levels: &[u8]) -> u64 {
                 end: foe_pos + Vec2::from_ints(100, 0),
             },
         };
-        let order = Order::Cast {
-            slot: AbilitySlot(i as u8),
-            target,
+        let Some(slot) = AbilitySlot::new(i as u8) else {
+            continue;
         };
-        if sim.world.validate_order(SlotId(0), None, &order).is_ok() {
+        let order = Order::Cast { slot, target };
+        if sim
+            .world
+            .validate_order(SlotId::of::<0>(), None, &order)
+            .is_ok()
+        {
             sim.order(0, order);
             sim.step(10);
         }

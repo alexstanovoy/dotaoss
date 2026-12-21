@@ -9,7 +9,7 @@ use super::fixtures::*;
 
 const BUY_MANGO: Order = Order::Buy { item: MANGO };
 const USE_MANGO: Order = Order::Use {
-    slot: ItemSlot(0),
+    slot: ItemSlot::of::<0>(),
     target: Target::None,
 };
 
@@ -91,7 +91,7 @@ fn buy_order_does_not_count_foreign_or_marked_stack_room() {
     let (mut world, hero) = fixture();
     fill_storage(&mut world, hero);
     let mut foreign = mango(1);
-    foreign.owner = SlotId(1);
+    foreign.owner = SlotId::of::<1>();
     world.inventory.get_mut(hero).unwrap().slots[0] = Some(foreign);
     let mut marked = mango(1);
     marked.for_sale = true;
@@ -181,7 +181,7 @@ fn use_order_accepts_none_and_explicit_self_for_every_positive_deficit_boundary(
         world.mana.get_mut(hero).unwrap().mana = maximum - deficit;
         for target in [Target::None, Target::Unit(wire_id(hero))] {
             let order = Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target,
             };
             assert_eq!(world.validate_order(OWNER, None, &order), Ok(()));
@@ -200,7 +200,7 @@ fn use_order_allows_full_and_overfull_mana_for_mango() {
         world.mana.get_mut(hero).unwrap().mana = maximum + extra;
         for target in [Target::None, Target::Unit(wire_id(hero))] {
             let order = Order::Use {
-                slot: ItemSlot(0),
+                slot: ItemSlot::of::<0>(),
                 target,
             };
             assert_eq!(world.validate_order(OWNER, None, &order), Ok(()));
@@ -236,14 +236,14 @@ fn use_order_rejects_a_missing_or_empty_mana_pool_as_not_ready() {
 fn use_order_rejects_other_units_positions_and_stale_targets_as_wrong_target_kind() {
     let (mut world, hero) = fixture();
     put(&mut world, hero, 0, mango(3));
-    let ally = world.spawn_hero(Team::Radiant, AWAY, SlotId(1), HeroId::SHADOW_FIEND);
-    let enemy = world.spawn_hero(Team::Dire, AWAY, SlotId(2), HeroId::SHADOW_FIEND);
+    let ally = world.spawn_hero(Team::Radiant, AWAY, SlotId::of::<1>(), HeroId::SHADOW_FIEND);
+    let enemy = world.spawn_hero(Team::Dire, AWAY, SlotId::of::<2>(), HeroId::SHADOW_FIEND);
     world.settle();
     let own_position = world.transform.get(hero).unwrap().pos;
     // A Mango may be given to an ally within reach even at full mana (Dota 7.42a),
     // but not to one with no mana capacity at all.
     let on_ally = Order::Use {
-        slot: ItemSlot(0),
+        slot: ItemSlot::of::<0>(),
         target: Target::Unit(wire_id(ally)),
     };
     assert_eq!(world.validate_order(OWNER, None, &on_ally), Ok(()));
@@ -254,7 +254,7 @@ fn use_order_rejects_other_units_positions_and_stale_targets_as_wrong_target_kin
     );
     // A unit that is not there is no one to use it on, as for any other use at a unit.
     let stale = Order::Use {
-        slot: ItemSlot(0),
+        slot: ItemSlot::of::<0>(),
         target: Target::Unit(EntityId::new(u32::MAX, u32::MAX)),
     };
     assert_eq!(
@@ -267,7 +267,7 @@ fn use_order_rejects_other_units_positions_and_stale_targets_as_wrong_target_kin
         Target::Pos(AWAY),
     ] {
         let order = Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target,
         };
         assert_eq!(
@@ -301,7 +301,7 @@ fn use_order_rejects_backpack_and_stash_as_wrong_target_kind() {
     for at in [rules::INVENTORY_SLOTS, BAG_SLOTS] {
         for target in [Target::None, Target::Unit(wire_id(hero))] {
             let order = Order::Use {
-                slot: ItemSlot(at as u8),
+                slot: ItemSlot::new(at as u8).expect("slot fits"),
                 target,
             };
             assert_eq!(
@@ -338,7 +338,7 @@ fn use_order_rejects_empty_charges_as_no_charges_even_at_full_mana() {
     world.mana.get_mut(hero).unwrap().mana = world.stats.get(hero).unwrap().max_mana;
     for target in [Target::None, Target::Unit(wire_id(hero))] {
         let order = Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target,
         };
         assert_eq!(
@@ -389,7 +389,7 @@ fn non_mango_restore_keeps_none_only_targeting_and_no_deficit_requirement() {
     world.mana.get_mut(hero).unwrap().mana = world.stats.get(hero).unwrap().max_mana;
     assert_eq!(world.validate_order(OWNER, None, &USE_MANGO), Ok(()));
     let explicit_self = Order::Use {
-        slot: ItemSlot(0),
+        slot: ItemSlot::of::<0>(),
         target: Target::Unit(wire_id(hero)),
     };
     assert_eq!(

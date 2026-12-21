@@ -8,10 +8,10 @@ use std::time::Duration;
 #[cfg(feature = "parity")]
 use dotaoss_core::admission::Verdict;
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Cheat, ControlKind, DamageKind, DemoUnit, EffectId, EntityId,
-    EventKind, Fixed, FlightEnd, HeroId, Inflictor, ItemId, ItemSlot, ModifierSpec, Order,
-    QueueMode, RejectReason, RuneKind, StatusFlags, Target, Team, UnitActionPhase, UnitView,
-    UpgradeKind, Vec2,
+    AbilityId, AbilitySlot, AttackTarget, Cheat, ControlKind, DamageKind, DemoUnit, EffectId,
+    EntityId, EventKind, Fixed, FlightEnd, HeroId, Inflictor, ItemId, ItemSlot, MapPos,
+    ModifierSpec, NavTarget, Order, PutTarget, QueueMode, RecordedOrder, RejectReason, RuneKind,
+    SeatOrder, StatusFlags, TakeTarget, Target, Team, UnitActionPhase, UnitView, UpgradeKind, Vec2,
 };
 
 use crate::diag::format_duration;
@@ -72,7 +72,7 @@ impl UnitHandle {
 #[derive(Clone, Debug)]
 #[must_use]
 pub struct TryOrder {
-    order: Order,
+    order: RecordedOrder,
     rejected: Vec<RejectReason>,
     recorder: Weak<RefCell<ScenarioRecorder>>,
     /// The recorded order step, so that an asserted outcome is exported to the Dota oracle.
@@ -259,7 +259,7 @@ macro_rules! order_cmds {
 }
 macro_rules! seat_order_cmds {
     ($( $name:ident ( $( $arg:ident : $ty:ty ),* ) => $expr:expr ),* $(,)?) => {
-        $( #[track_caller] pub fn $name(self, $( $arg : $ty ),*) -> Self { self.server.order_raw(self.seat.index(), None, $expr, QueueMode::Now); self } )*
+        $( #[track_caller] pub fn $name(self, $( $arg : $ty ),*) -> Self { self.server.seat_order_raw(self.seat.index(), $expr); self } )*
     };
 }
 macro_rules! slot_order_cmds {
@@ -413,7 +413,7 @@ impl<'a> ActorCmd<'a> {
                 self.seat.index(),
                 uid,
                 Cheat::LearnAbility {
-                    slot: dotaoss_proto::AbilityListIndex::new(slot.0)
+                    slot: dotaoss_proto::AbilityListIndex::new(slot.index())
                         .expect("ability slot within ability list bounds"),
                 },
             );
@@ -540,17 +540,29 @@ impl<'a> ActorCmd<'a> {
         self
     }
 
-    seat_order_cmds!(buyback() => Order::Buyback, glyph() => Order::Glyph, scan(at: Vec2) => Order::Scan { at });
+    #[track_caller]
+    pub fn seat_order(self, order: SeatOrder) -> Self {
+        self.server.seat_order_raw(self.seat.index(), order);
+        self
+    }
+
+    seat_order_cmds!(
+        buyback() => SeatOrder::Buyback,
+        glyph() => SeatOrder::Glyph,
+        scan(at: Vec2) => SeatOrder::Scan { at: MapPos::clamped(at) },
+        eject_from_stash(slot: ItemSlot) => SeatOrder::EjectFromStash {
+            slot: dotaoss_proto::StashSlot::from_item_slot(slot).expect("stash slot in 9..15"),
+        },
+    );
     order_cmds!(
         level_attribute() => Order::LearnAttributeBonus,
         sell_slot(slot: ItemSlot) => Order::Sell { slot },
         move_item(from: ItemSlot, to: ItemSlot) => Order::Swap { from, to },
         disassemble_slot(slot: ItemSlot) => Order::Disassemble { slot },
-        eject_from_stash(slot: ItemSlot) => Order::EjectFromStash { slot: dotaoss_proto::StashSlot::from_item_slot(slot).expect("stash slot in 9..15") },
         choose_upgrade(upgrade: UpgradeKind, option: u8) => Order::ChooseUpgrade { upgrade, option: core::num::NonZeroU8::new(option).expect("upgrade option must be non-zero") },
         craft_neutral(artifact: u8, enchantment: u8) => Order::CraftNeutral { artifact: dotaoss_proto::ArtifactIndex::new(artifact).expect("artifact index < 8"), enchantment: dotaoss_proto::EnchantmentIndex::new(enchantment).expect("enchantment index < 8") },
-        stop() => Order::Move { target: Target::None },
-        hold() => Order::Attack { target: Target::None },
+        stop() => Order::Move { target: NavTarget::None },
+        hold() => Order::Attack { target: AttackTarget::None },
         move_direction(toward: Vec2) => Order::MoveDirection { toward },
     );
     slot_order_cmds!(
@@ -575,7 +587,13 @@ impl<'a> ActorCmd<'a> {
     }
     #[track_caller]
     pub fn put_item(self, item: impl IntoItem, target: impl IntoTarget) -> Self {
-        let (slot, target) = (self.item_slot(item.resolve_item()), self.resolve(target));
+        let slot = self.item_slot(item.resolve_item());
+        let target = match self.resolve(target) {
+            Target::None => PutTarget::None,
+            Target::Pos(p) => PutTarget::Pos(p),
+            Target::Unit(id) => PutTarget::Unit(id),
+            other => panic!("put_item requires None, Pos, or Unit target, got {other:?}"),
+        };
         self.order(Order::Put { slot, target })
     }
     #[track_caller]
@@ -585,7 +603,10 @@ impl<'a> ActorCmd<'a> {
     }
     #[track_caller]
     pub fn take(self, target: impl IntoTarget) -> Self {
-        let target = self.resolve(target);
+        let target = match self.resolve(target) {
+            Target::Unit(id) => TakeTarget(id),
+            other => panic!("take requires Unit target, got {other:?}"),
+        };
         self.order(Order::Take { target })
     }
     #[track_caller]
@@ -617,14 +638,19 @@ impl<'a> ActorCmd<'a> {
     pub fn move_to(self, dest: Vec2) -> OrderReceipt<'a> {
         self.send_order(
             Order::Move {
-                target: Target::Pos(dest),
+                target: NavTarget::Pos(dest),
             },
             PendingKind::Move(dest),
         )
     }
     #[track_caller]
     pub fn attack(self, target: impl IntoTarget) -> OrderReceipt<'a> {
-        let target = self.resolve(target);
+        let target = match self.resolve(target) {
+            Target::None => AttackTarget::None,
+            Target::Pos(p) => AttackTarget::Pos(p),
+            Target::Unit(id) => AttackTarget::Unit(id),
+            other => panic!("attack requires None, Pos, or Unit target, got {other:?}"),
+        };
         self.send_order(Order::Attack { target }, PendingKind::Attack)
     }
     #[track_caller]
@@ -673,13 +699,13 @@ impl<'a> ActorCmd<'a> {
         assert!(bp_idx < 3, "backpack index must be 0..3, got {bp_idx}");
         self.move_item_to(
             item,
-            ItemSlot(dotaoss_proto::INVENTORY_SLOTS as u8 + bp_idx),
+            ItemSlot::new(dotaoss_proto::INVENTORY_SLOTS as u8 + bp_idx).expect("backpack slot"),
         )
     }
     #[track_caller]
     pub fn unbackpack(self, item: impl IntoItem, bag_idx: u8) -> Self {
         assert!(bag_idx < 6, "inventory index must be 0..6, got {bag_idx}");
-        self.move_item_to(item, ItemSlot(bag_idx))
+        self.move_item_to(item, ItemSlot::new(bag_idx).expect("bag slot"))
     }
     #[track_caller]
     pub fn skills(mut self, list: &[(AbilityId, u8)]) -> Self {
@@ -720,9 +746,14 @@ impl<'a> ActorCmd<'a> {
 
     pub fn try_order(self, order: Order) -> TryOrder {
         let uid = self.unit_entity_id();
+        let recorded = RecordedOrder::Unit {
+            unit: uid,
+            order,
+            queue: QueueMode::Now,
+        };
         let rejected = self
             .server
-            .issue_raw(self.seat.index(), uid, order.clone(), QueueMode::Now);
+            .issue_raw(self.seat.index(), uid, order, QueueMode::Now);
         let recorded_step = self
             .server
             .recorder
@@ -735,7 +766,53 @@ impl<'a> ActorCmd<'a> {
             .map(Rc::downgrade)
             .unwrap_or_default();
         TryOrder {
-            order,
+            order: recorded,
+            rejected,
+            recorder,
+            recorded_step,
+        }
+    }
+    pub fn try_seat_order(self, order: SeatOrder) -> TryOrder {
+        let recorded = RecordedOrder::Seat(order);
+        let rejected = self.server.issue_seat_raw(self.seat.index(), order);
+        let recorded_step = self
+            .server
+            .recorder
+            .as_ref()
+            .and_then(|rec| rec.try_borrow_mut().ok()?.take_last_try_step());
+        let recorder = self
+            .server
+            .recorder
+            .as_ref()
+            .map(Rc::downgrade)
+            .unwrap_or_default();
+        TryOrder {
+            order: recorded,
+            rejected,
+            recorder,
+            recorded_step,
+        }
+    }
+    pub fn try_cheat(self, cheat: Cheat) -> TryOrder {
+        let uid = self.unit_entity_id();
+        let recorded = RecordedOrder::Cheat {
+            unit: uid,
+            cheat: Box::new(cheat),
+        };
+        let rejected = self.server.issue_cheat_raw(self.seat.index(), uid, cheat);
+        let recorded_step = self
+            .server
+            .recorder
+            .as_ref()
+            .and_then(|rec| rec.try_borrow_mut().ok()?.take_last_try_step());
+        let recorder = self
+            .server
+            .recorder
+            .as_ref()
+            .map(Rc::downgrade)
+            .unwrap_or_default();
+        TryOrder {
+            order: recorded,
             rejected,
             recorder,
             recorded_step,
@@ -750,8 +827,8 @@ impl<'a> ActorCmd<'a> {
             .session()
             .admission_facts()
             .expect("Facts")
-            .admit(uid, order.clone(), QueueMode::Now);
-        let outcome = self.try_order(order.clone());
+            .admit(uid, order, QueueMode::Now);
+        let outcome = self.try_order(order);
         match verdict {
             Verdict::Legal => assert!(
                 outcome.is_accepted(),
@@ -768,7 +845,7 @@ impl<'a> ActorCmd<'a> {
     }
     pub fn try_move_to(self, dest: Vec2) -> TryOrder {
         self.try_order(Order::Move {
-            target: Target::Pos(dest),
+            target: NavTarget::Pos(dest),
         })
     }
     #[track_caller]
@@ -799,7 +876,7 @@ impl<'a> ActorCmd<'a> {
     pub fn assert_order_parity(&self, order: Order, expected: Verdict) {
         assert_eq!(
             self.server
-                .assert_order_parity(self.seat, self.unit_entity_id(), order.clone()),
+                .assert_order_parity(self.seat, self.unit_entity_id(), order),
             expected,
             "order legality verdict for {order:?}"
         );
@@ -809,6 +886,17 @@ impl<'a> ActorCmd<'a> {
     pub fn assert_exact_parity(&self, order: Order) -> Verdict {
         self.server
             .assert_exact_parity(self.seat, self.unit_entity_id(), order, QueueMode::Now)
+    }
+    #[cfg(feature = "parity")]
+    #[track_caller]
+    pub fn assert_exact_seat_parity(&self, order: SeatOrder) -> Verdict {
+        self.server.assert_exact_seat_parity(self.seat, order)
+    }
+    #[cfg(feature = "parity")]
+    #[track_caller]
+    pub fn assert_exact_cheat_parity(&self, cheat: Cheat) -> Verdict {
+        self.server
+            .assert_exact_cheat_parity(self.seat, self.unit_entity_id(), cheat)
     }
     #[cfg(feature = "parity")]
     #[track_caller]

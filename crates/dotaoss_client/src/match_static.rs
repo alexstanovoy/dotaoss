@@ -349,12 +349,12 @@ pub(crate) fn seat_team(
     slot: SlotId,
     hero: Option<dotaoss_proto::HeroId>,
 ) -> Result<Team, SessionError> {
-    if usize::from(slot.0) >= MAX_SEATS {
-        return Err(SessionError::OwnSlotOutOfRange(slot.0));
+    if usize::from(slot.index()) >= MAX_SEATS {
+        return Err(SessionError::OwnSlotOutOfRange(slot.index()));
     }
     let own = statics
         .pick(slot)
-        .ok_or(SessionError::MissingOwnPick(slot.0))?;
+        .ok_or(SessionError::MissingOwnPick(slot.index()))?;
     if let Some(expected) = hero
         && own.hero != expected
     {

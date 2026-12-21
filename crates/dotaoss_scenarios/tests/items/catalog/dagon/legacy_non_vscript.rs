@@ -50,7 +50,9 @@ fn dagon_shop_full_five_tier_recipe_costs_sellback_and_disassemble_window() {
     // After 10s grace window: cannot disassemble; sells for 50% (7400 / 2 = 3700g).
     s.advance(11.s());
     s.hero(lion)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let g_sell = s.player(lion).gold();
     s.hero(lion).sell("item_dagon_5");

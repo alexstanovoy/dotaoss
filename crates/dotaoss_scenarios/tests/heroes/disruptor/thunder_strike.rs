@@ -92,12 +92,12 @@ fn disruptor_thunder_strike_all_ranks_mana_cd_timeline_and_slow() {
 
 #[test]
 fn disruptor_thunder_strike_talents_l10l_consecutive_and_l25l_ten_fast_strikes() {
-    // L10L TalentSlot(0): +15 damage per consecutive strike (R4: 120, 135, 150, 165 -> raw 570 -> ~418 on Axe).
-    // L25L TalentSlot(6): +6 strikes (10 total) & -50% interval (1.0s instead of 2.0s) -> t=0,1,...,9s!
+    // L10L TalentSlot::of::<0>(): +15 damage per consecutive strike (R4: 120, 135, 150, 165 -> raw 570 -> ~418 on Axe).
+    // L25L TalentSlot::of::<6>(): +6 strikes (10 total) & -50% interval (1.0s instead of 2.0s) -> t=0,1,...,9s!
     // Combined L10L + L25L: 120+135+...+255 = 1875 raw -> ~1369..1373 Magical on L1 Axe.
     let (mut s, [disr, foe]) = disruptor_passive_vs_axe(25, &[(Ab::THUNDER_STRIKE, 4)], 350);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
-    s.hero(disr).talent(TalentSlot(0));
+    s.hero(disr).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
 
     // 1. L10L only: strikes at t=0, 2, 4, 6s -> raw 120, 255, 405, 570 (~88, 187, 296, 418).
@@ -119,7 +119,9 @@ fn disruptor_thunder_strike_talents_l10l_consecutive_and_l25l_ten_fast_strikes()
 
     // 2. Add L25L (+6 strikes, -50% interval = 10 strikes every 1.0s):
     // t=1.5s = 2 strikes (255 raw -> 187), t=4.5s = 5 strikes (750 raw -> 549), t=9.7s = 10 strikes (1875 raw -> ~1369).
-    s.hero(disr).talent(TalentSlot(6)).refresh_hero(true, true);
+    s.hero(disr)
+        .talent(TalentSlot::of::<6>())
+        .refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.advance(100.ms());
     let m2 = s.checkpoint();

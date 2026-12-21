@@ -84,7 +84,8 @@ fn travel_boots_t1_and_t2_combine_ms_non_stacking_mute_break_backpack_drop_and_m
         .move_speed
         .assert_eq(Fixed::from_ratio(1961, 5));
     s.advance(5500.ms());
-    s.hero(es).move_item(ItemSlot(6), ItemSlot(1));
+    s.hero(es)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<1>());
     s.advance(3.s());
     s.observe(es)
         .move_speed

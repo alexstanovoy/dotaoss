@@ -942,10 +942,10 @@ impl World {
     fn create_hero(&mut self, hero: dotaoss_proto::HeroId, team: Team, at: Vec2) {
         // The lowest place no seat holds: one a removed hero left is taken again, so the
         // places stay within the seats a match may hold.
-        let free = (0..=u8::MAX)
-            .find(|slot| !self.seats.iter().any(|seat| seat.slot.0 == *slot))
+        let free = (0..dotaoss_proto::MAX_SEATS as u8)
+            .find(|slot| !self.seats.iter().any(|seat| seat.slot.index() == *slot))
             .expect("a place below the bound on seats");
-        let slot = SlotId(free);
+        let slot = SlotId::new(free).expect("a place below MAX_SEATS");
         let mut seat = Seat::new(slot, team, hero, 0, rules::STASH_SLOTS);
         seat.created = true;
         let unit = self.spawn_hero(team, at, slot, hero);

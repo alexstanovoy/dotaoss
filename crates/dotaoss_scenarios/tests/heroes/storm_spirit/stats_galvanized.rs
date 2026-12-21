@@ -60,7 +60,7 @@ fn storm_spirit_base_stats_every_level_1_to_30_and_l10_talents() {
     }
 
     // L10R (+175 HP): L30 HP 1780 -> 1955.
-    s.hero(storm).talent(TalentSlot(1));
+    s.hero(storm).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.observe(storm).max_hp.assert_eq(1955);
 
@@ -74,7 +74,7 @@ fn storm_spirit_base_stats_every_level_1_to_30_and_l10_talents() {
     ));
 
     s.hero(storm)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .set_vitals(None, Some(0));
     s.advance(4.0.s());
     s.observe(storm).mana.assert_in(Interval::data(

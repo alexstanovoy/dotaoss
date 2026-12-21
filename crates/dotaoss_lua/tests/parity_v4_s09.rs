@@ -23,7 +23,7 @@ fn enemy_ability_cooldown_and_castability_are_unobserved_even_when_visible() {
         &mut sessions,
         1,
         &[IssuedOrder::hero(Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         })],
     );
     support::step_issued(
@@ -31,7 +31,7 @@ fn enemy_ability_cooldown_and_castability_are_unobserved_even_when_visible() {
         &mut sessions,
         1,
         &[IssuedOrder::hero(Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::None,
         })],
     );
@@ -59,10 +59,10 @@ fn enemy_ability_cooldown_and_castability_are_unobserved_even_when_visible() {
 
     // S09-45: Like enemy items, enemy hero abilities must reject cooldown/castability queries
     // with "cooldown is not observed" instead of returning fabricated 0.0 / true / false.
-    let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
+    let mut lua = support::default_team(Team::Radiant, SlotId::of::<0>(), HeroId::SHADOW_FIEND);
     lua.set_gc_stress(GcStress::Full);
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "unobserved_enemy_ability_cooldown",
         br#"
@@ -117,7 +117,7 @@ fn dead_hero_retained_statistics_keep_attribute_and_bounty_formulas_after_body_t
     bank.prepare_workshop();
     lua.set_modules(bank).expect("Workshop bindings");
     lua.add_script(
-        SlotId(0),
+        SlotId::of::<0>(),
         ScriptKind::Takeover,
         "dead_hero_facts_after_track_expiry",
         br#"

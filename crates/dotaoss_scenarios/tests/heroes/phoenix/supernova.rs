@@ -93,7 +93,7 @@ fn supernova_ranks_1_to_3_mana_restore_status_burn_timeline_dying_light_rebirth_
 
     // R3 + L20L (+0.6s stun -> 3.0s) through BKB + 3 mid-beat burn timeline reads (full HP -> 0 Dying Light)!
     s.hero(phoenix)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .at(ARENA_WEST)
         .hold()
         .refresh_hero(true, true);
@@ -243,7 +243,7 @@ fn supernova_egg_hit_counts_scepter_and_l25r_nine_hits_kills_phoenix() {
             .level(25)
             .learn(Ab::SUPERNOVA, 1)
             .scepter()
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .passive(),
         Seat::dire(HeroId::SVEN)
             .east(120)

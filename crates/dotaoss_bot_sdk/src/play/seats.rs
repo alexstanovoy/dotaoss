@@ -77,17 +77,17 @@ pub fn select_bot_credentials(
             let Some(seat) = reservations.iter().find(|seat| seat.slot == slot) else {
                 return Err(format!(
                     "requested seat {} not found in {SEATS_ENV_VAR}",
-                    slot.0
+                    slot.index()
                 ));
             };
             if seat.kind == Some(Role::Player) {
-                return Err(format!("requested seat {} is not a bot seat", slot.0));
+                return Err(format!("requested seat {} is not a bot seat", slot.index()));
             }
             match resolved_team {
                 Some(expected) if seat.team != expected => {
                     return Err(format!(
                         "requested seat {} is not on the selected team",
-                        slot.0
+                        slot.index()
                     ));
                 }
                 None => resolved_team = Some(seat.team),
@@ -100,7 +100,7 @@ pub fn select_bot_credentials(
                 key: Some(seat.key),
             });
         }
-        matched.sort_unstable_by_key(|cred| cred.slot.map_or(u8::MAX, |s| s.0));
+        matched.sort_unstable_by_key(|cred| cred.slot.map_or(u8::MAX, |s| s.index()));
     } else {
         let side = resolved_team.unwrap_or(Team::Radiant);
         resolved_team = Some(side);
@@ -162,7 +162,7 @@ fn parse_reservation(slot: usize, entry: &str) -> Result<SeatReservation, String
     }
     let key = SeatKey::from_hex(key_hex).ok_or("a seat key must be 64 hex digits")?;
     Ok(SeatReservation {
-        slot: SlotId(slot as u8),
+        slot: SlotId::new(slot as u8).ok_or("seat slot out of range")?,
         team,
         name: name.to_owned(),
         kind,
@@ -251,20 +251,24 @@ mod tests {
         let k2 = key(0x03);
         // Slot 0 reserved as Dire (non-parity); slot 1 reserved as Radiant.
         let env = format!("{k0}:1:dire0:bot,{k1}:0:rad1:bot,{k2}:1:dire2:bot");
-        let (team, creds) = select_bot_credentials(&env, None, Some(&[SlotId(0), SlotId(2)]))
-            .expect("inferred dire team");
+        let (team, creds) =
+            select_bot_credentials(&env, None, Some(&[SlotId::of::<0>(), SlotId::of::<2>()]))
+                .expect("inferred dire team");
         assert_eq!(team, Team::Dire);
         assert_eq!(creds.len(), 2);
-        assert_eq!(creds[0].slot, Some(SlotId(0)));
-        assert_eq!(creds[1].slot, Some(SlotId(2)));
+        assert_eq!(creds[0].slot, Some(SlotId::of::<0>()));
+        assert_eq!(creds[1].slot, Some(SlotId::of::<2>()));
 
-        let (side, one) =
-            select_bot_credentials(&env, None, Some(&[SlotId(1)])).expect("inferred radiant");
+        let (side, one) = select_bot_credentials(&env, None, Some(&[SlotId::of::<1>()]))
+            .expect("inferred radiant");
         assert_eq!(side, Team::Radiant);
         assert_eq!(one.len(), 1);
 
         // Mixing sides in one requested slot list is rejected.
-        assert!(select_bot_credentials(&env, None, Some(&[SlotId(0), SlotId(1)])).is_err());
+        assert!(
+            select_bot_credentials(&env, None, Some(&[SlotId::of::<0>(), SlotId::of::<1>()]))
+                .is_err()
+        );
     }
 
     #[test]

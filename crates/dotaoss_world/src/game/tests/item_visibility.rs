@@ -64,11 +64,11 @@ fn hidden_and_pathing_transition_history_moves_the_world_fingerprint() {
 
     let mut world = World::new();
     let origin = Vec2::from_ints(5000, 5000);
-    let caster = world.spawn_hero(Team::Radiant, origin, SlotId(0), HeroId::SVEN);
+    let caster = world.spawn_hero(Team::Radiant, origin, SlotId::of::<0>(), HeroId::SVEN);
     let puck = world.spawn_hero(
         Team::Dire,
         origin + Vec2::from_ints(600, 0),
-        SlotId(1),
+        SlotId::of::<1>(),
         HeroId::PUCK,
     );
     world.settle();
@@ -109,7 +109,12 @@ fn corrosive_haze_on_neutral_retains_sight_when_source_slot_recycled_before_firs
     let far_radiant = Vec2::from_ints(1000, 1000);
     let creep_pos = Vec2::from_ints(9000, 9000);
     let probe_pos = creep_pos + Vec2::from_ints(150, 0);
-    let slardar = world.spawn_hero(Team::Radiant, far_radiant, SlotId(0), HeroId::SLARDAR);
+    let slardar = world.spawn_hero(
+        Team::Radiant,
+        far_radiant,
+        SlotId::of::<0>(),
+        HeroId::SLARDAR,
+    );
     let neutral = world.spawn_unit(&dotaoss_core::MELEE_CREEP, Team::Neutral, creep_pos);
     let bystander = world.spawn_unit(&dotaoss_core::MELEE_CREEP, Team::Neutral, probe_pos);
     let haze = ModifierKind::state(EffectId::SLARDAR_AMPLIFY_DAMAGE, ModFlags::NONE);

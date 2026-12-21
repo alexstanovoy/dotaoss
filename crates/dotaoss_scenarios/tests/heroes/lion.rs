@@ -65,7 +65,7 @@ fn lion_base_stats_growth_l1_to_l30_and_l10l_move_speed() {
     s.observe(lion).attack_damage.assert_eq(152);
 
     // L10L +20 MS -> 310.
-    s.hero(lion).talent(TalentSlot(0));
+    s.hero(lion).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(lion).move_speed.assert_eq(fx(310));
 }
@@ -348,8 +348,8 @@ fn earth_spike_ranks_air_time_overlapping_dispel_bkb_linkens_talents_and_tp() {
     // 5. L20L cone + L25L +600 range hits foe_side (650, 140) and far foe (1200, -100)!
     s.advance(8.5.s()); // wait out 9s BKB
     s.hero(lion)
-        .talent(TalentSlot(4)) // L20L cone
-        .talent(TalentSlot(6)) // L25L +600 range
+        .talent(TalentSlot::of::<4>()) // L20L cone
+        .talent(TalentSlot::of::<6>()) // L25L +600 range
         .refresh_hero(true, true);
     s.hero(foe)
         .at(arena_offset(1200, -100))
@@ -527,8 +527,8 @@ fn hex_ranks_ms_stacking_linkens_lotus_dispel_l15r_l25r_gleipnir_and_tp() {
 
     // 4. L15R (-2s CD -> 10s) + L25R (250 AoE ground-target) + Gleipnir (+60 -> 310 hits foe2 at 290u)!
     s.hero(lion)
-        .talent(TalentSlot(3)) // L15R -2s Hex CD
-        .talent(TalentSlot(7)) // L25R 250 AoE Hex
+        .talent(TalentSlot::of::<3>()) // L15R -2s Hex CD
+        .talent(TalentSlot::of::<7>()) // L25R 250 AoE Hex
         .refresh_hero(true, true);
     s.hero(foe2)
         .backpack(ItemId::LINKENS_SPHERE, 0)
@@ -619,8 +619,8 @@ fn mana_drain_enemy_empty_slow_ally_transfer_talents_shard_and_linkens_lotus() {
     // 3. Shard (+200 break dist = 1300, Debuff Immunity vs Earth Spike) + L10R (-40% slow = 168) + L15L!
     s.hero(lion)
         .shard()
-        .talent(TalentSlot(1)) // L10R +10% slow
-        .talent(TalentSlot(2)) // L15L +45 mana/s
+        .talent(TalentSlot::of::<1>()) // L10R +10% slow
+        .talent(TalentSlot::of::<2>()) // L15L +45 mana/s
         .refresh_hero(true, true);
     s.hero(foe).at(arena_east(400)).refresh_hero(true, true);
     s.advance(100.ms());
@@ -737,7 +737,7 @@ fn l25r_area_hex_destroys_enemy_illusions_inside_its_radius_only() {
     ])
     .passive()
     .build();
-    s.hero(lion).talent(TalentSlot(7)); // L25R 250 AoE Hex
+    s.hero(lion).talent(TalentSlot::of::<7>()); // L25R 250 AoE Hex
     s.advance(100.ms());
 
     s.hero(naga).cast(Ab::MIRROR_IMAGE).until_cast();
@@ -924,7 +924,9 @@ fn finger_punch_cleave_grace_stacks_and_l20r_spell_scaling() {
     s.observe(lion).attack_damage.assert_eq(197);
 
     // Learn L20R (+20 Finger dmg/kill -> +40/stack on Finger SPELL): R3 Scepter 900 + 2*40 = 980 * 0.73 = 715!
-    s.hero(lion).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(lion)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
     s.hero(foe_pri).refresh_hero(true, true);
     s.advance(100.ms());
     let mf = s.checkpoint();
@@ -1020,7 +1022,9 @@ fn finger_punch_l20r_talent_does_not_scale_punch_bonus_damage() {
 
     // Learn L20R: positive control proves L20R IS active on Finger SPELL (900+40=940 * 0.73 = 686),
     // while Finger Punch attack_damage remains 177 (live) vs 197 (dotaoss)!
-    s.hero(lion).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.hero(lion)
+        .talent(TalentSlot::of::<5>())
+        .refresh_hero(true, true);
     s.advance(100.ms());
     s.observe(lion).attack_damage.assert_eq(177);
 

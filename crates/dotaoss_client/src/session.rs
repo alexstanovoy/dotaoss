@@ -383,7 +383,7 @@ impl ClientSession {
             ServerMsg::ParticipantLeft { slot, .. } => {
                 if let Some(slot) = slot {
                     validate::roster_slot(&self.statics, slot)?;
-                    if let Some(entry) = self.seat_identities.get_mut(usize::from(slot.0)) {
+                    if let Some(entry) = self.seat_identities.get_mut(usize::from(slot.index())) {
                         *entry = None;
                     }
                 }
@@ -567,7 +567,7 @@ impl ClientSession {
             .ledger
             .standing_orders()
             .into_iter()
-            .filter(|order| crate::orders::body_alive(self, order.unit))
+            .filter(|order| crate::orders::body_alive(self, order.unit_selector()))
             .collect();
         let seen = self.tick().ok_or(SessionError::NoSnapshot)?;
         live.into_iter()
@@ -586,12 +586,15 @@ impl ClientSession {
     /// `ServerMsg::LobbyState`), if known.
     pub fn seat_identity(&self, seat: SlotId) -> Option<&SeatIdentity> {
         self.seat_identities
-            .get(usize::from(seat.0))
+            .get(usize::from(seat.index()))
             .and_then(Option::as_ref)
     }
 
     pub(crate) fn record_seat_identity(&mut self, identity: SeatIdentity) {
-        if let Some(entry) = self.seat_identities.get_mut(usize::from(identity.slot.0)) {
+        if let Some(entry) = self
+            .seat_identities
+            .get_mut(usize::from(identity.slot.index()))
+        {
             *entry = Some(identity);
         }
     }
@@ -601,7 +604,7 @@ impl ClientSession {
             if self.statics.pick(slot.slot).is_none() {
                 continue;
             }
-            let Some(entry) = self.seat_identities.get_mut(usize::from(slot.slot.0)) else {
+            let Some(entry) = self.seat_identities.get_mut(usize::from(slot.slot.index())) else {
                 continue;
             };
             if slot.name.is_empty() {
@@ -1402,7 +1405,7 @@ pub mod test_fixtures {
             opaque_cells: Vec::new(),
             mode: TickMode::Lockstep,
             picks: vec![Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::PUDGE,
             }],
@@ -1461,7 +1464,7 @@ pub mod test_fixtures {
             attributes: Attributes::ZERO,
             primary: None,
             hero: (kind == UnitKind::Hero).then_some(HeroId::PUDGE),
-            owner: Some(SlotId(0)),
+            owner: Some(SlotId::of::<0>()),
             level: 1,
             abilities: Vec::new(),
             items: Vec::new(),
@@ -1501,7 +1504,7 @@ pub mod test_fixtures {
             viewer: Some(Team::Radiant),
             units,
             players: vec![PlayerView {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::PUDGE,
                 unit: Some(hero_id),
@@ -1539,8 +1542,7 @@ pub(crate) mod tests {
     pub(crate) use super::test_fixtures::{side_record, test_match_info, unit_row, view_at};
     use super::*;
     use dotaoss_proto::{
-        EntityId, Fixed, FullRecord, Order, PauseView, SlotId, Target, Team, UnitKind, Vec2,
-        WorldView,
+        EntityId, Fixed, FullRecord, Order, PauseView, SlotId, Team, UnitKind, Vec2, WorldView,
     };
 
     fn test_statics() -> Arc<MatchStatic> {
@@ -1562,9 +1564,13 @@ pub(crate) mod tests {
 
     #[test]
     fn ingest_shared_tick_with_unit_observer_preserves_arc_pointer() {
-        let mut session =
-            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
-                .expect("seat");
+        let mut session = ClientSession::seat(
+            test_statics(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .expect("seat");
         let shared = Arc::new(side_record(view_at(
             1,
             vec![unit_row(1, UnitKind::Hero, 600)],
@@ -1686,9 +1692,13 @@ pub(crate) mod tests {
             }
         }
 
-        let mut session =
-            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
-                .unwrap();
+        let mut session = ClientSession::seat(
+            test_statics(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .unwrap();
         let hero = unit_row(1, UnitKind::Hero, 600);
         session
             .ingest_tick(side_record(view_at(1, vec![hero.clone()])), &mut ())
@@ -1698,7 +1708,7 @@ pub(crate) mod tests {
             let seen = seat.latest();
             seat.issue(
                 IssuedOrder::hero(Order::Move {
-                    target: Target::None,
+                    target: dotaoss_proto::NavTarget::None,
                 }),
                 seen,
                 |_| Ok::<_, ()>(()),
@@ -1708,7 +1718,7 @@ pub(crate) mod tests {
         let before = session.clone();
         let mut next = view_at(2, vec![hero]);
         next.order_delays.push(dotaoss_proto::OrderDelayView {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             ticks: Ticks::new(1),
             settled: Some(dotaoss_proto::OrderSettlement {
                 connection: None,
@@ -1760,9 +1770,13 @@ pub(crate) mod tests {
 
     #[test]
     fn shared_snapshots_reset_the_rejection_stream_budget() {
-        let mut session =
-            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
-                .expect("seat");
+        let mut session = ClientSession::seat(
+            test_statics(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .expect("seat");
         let hero = unit_row(1, UnitKind::Hero, 600);
         for tick in 1..=5_000 {
             session
@@ -1785,9 +1799,13 @@ pub(crate) mod tests {
 
     #[test]
     fn resume_omits_standing_orders_of_dead_or_missing_summons() {
-        let mut session =
-            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
-                .expect("seat");
+        let mut session = ClientSession::seat(
+            test_statics(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .expect("seat");
         let hero = unit_row(1, UnitKind::Hero, 600);
         let live_summon = unit_row(2, UnitKind::CreepNeutral, 400);
         let doomed_summon = unit_row(3, UnitKind::CreepNeutral, 400);
@@ -1801,32 +1819,20 @@ pub(crate) mod tests {
             )
             .expect("tick 1");
         let mv = Order::Move {
-            target: Target::Pos(Vec2::from_ints(700, 700)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(700, 700)),
         };
         {
             let mut seat = session.seated().expect("seated");
             let seen = seat.latest();
-            seat.issue(IssuedOrder::hero(mv.clone()), seen, |_| Ok::<_, ()>(()))
+            seat.issue(IssuedOrder::hero(mv), seen, |_| Ok::<_, ()>(()))
                 .expect("hero move");
-            seat.issue(
-                IssuedOrder {
-                    unit: Some(live_summon.id),
-                    order: mv.clone(),
-                    queue: dotaoss_proto::QueueMode::Now,
-                },
-                seen,
-                |_| Ok::<_, ()>(()),
-            )
+            seat.issue(IssuedOrder::unit(Some(live_summon.id), mv), seen, |_| {
+                Ok::<_, ()>(())
+            })
             .expect("live summon move");
-            seat.issue(
-                IssuedOrder {
-                    unit: Some(doomed_summon.id),
-                    order: mv,
-                    queue: dotaoss_proto::QueueMode::Now,
-                },
-                seen,
-                |_| Ok::<_, ()>(()),
-            )
+            seat.issue(IssuedOrder::unit(Some(doomed_summon.id), mv), seen, |_| {
+                Ok::<_, ()>(())
+            })
             .expect("doomed summon move");
         }
         session
@@ -1836,7 +1842,10 @@ pub(crate) mod tests {
             )
             .expect("tick 2 without doomed summon");
         let resumed = session.resume().expect("resume");
-        let units: Vec<Option<EntityId>> = resumed.iter().map(|o| o.unit).collect();
+        let units: Vec<Option<EntityId>> = resumed
+            .iter()
+            .map(|o| IssuedOrder::from(o.order.clone()).unit_selector())
+            .collect();
         assert_eq!(units, vec![None, Some(live_summon.id)]);
     }
 
@@ -1844,15 +1853,14 @@ pub(crate) mod tests {
     fn ledger_normalizes_explicit_hero_id_to_primary_hero() {
         let hero = unit_row(1, UnitKind::Hero, 600);
         let first = IssuedOrder::hero(Order::Move {
-            target: Target::Pos(Vec2::from_ints(600, 600)),
+            target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(600, 600)),
         });
-        let explicit = IssuedOrder {
-            unit: Some(hero.id),
-            order: Order::Move {
-                target: Target::Pos(Vec2::from_ints(800, 800)),
+        let explicit = IssuedOrder::unit(
+            Some(hero.id),
+            Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(Vec2::from_ints(800, 800)),
             },
-            queue: dotaoss_proto::QueueMode::Now,
-        };
+        );
         let mut ledger = OrderLedger::default();
         ledger.bind_hero(Some(hero.id));
         ledger.record(1, first, false).unwrap();
@@ -1864,9 +1872,13 @@ pub(crate) mod tests {
 
     #[test]
     fn scan_and_neutral_offer_read_directly_from_world_view() {
-        let mut session =
-            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
-                .expect("seat");
+        let mut session = ClientSession::seat(
+            test_statics(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .expect("seat");
         let hero = unit_row(1, UnitKind::Hero, 600);
         let mut view = view_at(10, vec![hero]);
         view.scans.push(ScanView {
@@ -1887,9 +1899,13 @@ pub(crate) mod tests {
 
     #[test]
     fn same_tick_pause_update_updates_pause_without_advancing_tick() {
-        let mut session =
-            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
-                .expect("seat");
+        let mut session = ClientSession::seat(
+            test_statics(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .expect("seat");
         let hero = unit_row(1, UnitKind::Hero, 600);
         let mut view = view_at(1, vec![hero]);
         assert_eq!(
@@ -1903,7 +1919,7 @@ pub(crate) mod tests {
             }
         );
         let pause = PauseView {
-            paused_by: Some(SlotId(0)),
+            paused_by: Some(SlotId::of::<0>()),
             resume_countdown: Ticks::ZERO,
             unpause_lock: Ticks::new(30),
         };
@@ -1982,7 +1998,7 @@ pub(crate) mod tests {
         }
         let mut pause_view = view_at(70, vec![hero.clone()]);
         pause_view.pause = Some(PauseView {
-            paused_by: Some(SlotId(0)),
+            paused_by: Some(SlotId::of::<0>()),
             resume_countdown: Ticks::ZERO,
             unpause_lock: Ticks::new(30),
         });
@@ -2000,9 +2016,13 @@ pub(crate) mod tests {
             .push(ServerMsg::Tick(Box::new(resume_rec)))
             .expect("tick 71");
 
-        let mut session =
-            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
-                .expect("seat");
+        let mut session = ClientSession::seat(
+            test_statics(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .expect("seat");
         for msg in inbox.take_all() {
             session
                 .ingest(msg, &mut ())
@@ -2033,7 +2053,7 @@ pub(crate) mod tests {
         .expect("tick 1 whole map");
 
         let pause = PauseView {
-            paused_by: Some(SlotId(0)),
+            paused_by: Some(SlotId::of::<0>()),
             resume_countdown: Ticks::ZERO,
             unpause_lock: Ticks::new(30),
         };
@@ -2080,9 +2100,13 @@ pub(crate) mod tests {
         assert_eq!(spec.tick(), Some(Tick::new(2)));
 
         // Negative control: a seated Radiant client receiving a Dire pause frame is still refused.
-        let mut seated =
-            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
-                .expect("seat");
+        let mut seated = ClientSession::seat(
+            test_statics(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .expect("seat");
         seated
             .ingest_tick(side_record(view_at(1, vec![rad.clone()])), &mut ())
             .expect("seated tick 1");
@@ -2125,9 +2149,13 @@ pub(crate) mod tests {
             .expect("whole-map spectator must ignore stale replay castability");
 
         // Negative control: a seated client still refuses stale castability.
-        let mut seated =
-            ClientSession::seat(test_statics(), SlotId(0), None, SessionOptions::default())
-                .expect("seat");
+        let mut seated = ClientSession::seat(
+            test_statics(),
+            SlotId::of::<0>(),
+            None,
+            SessionOptions::default(),
+        )
+        .expect("seat");
         seated
             .ingest_tick(side_record(view_at(900, vec![hero])), &mut ())
             .expect("seated tick 900");

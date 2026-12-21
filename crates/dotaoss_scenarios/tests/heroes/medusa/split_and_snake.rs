@@ -87,9 +87,9 @@ fn split_shot_ranks_primary_reduction_secondary_arrows_scepter_l20l_break_manta_
         .learn(Ab::SPLIT_SHOT, 3)
         .scepter()
         .item(ItemId::DESOLATOR)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4));
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>());
     let c3 = s.spawn_demo_melee_creep(medusa, Team::Dire, arena_offset(420, 180));
     s.unit(c3).hold();
     s.advance(1.s());
@@ -269,9 +269,9 @@ fn mystic_snake_ranks_bounces_mana_return_lotus_linkens_bkb_l15l_l20r_and_cold_b
     // 5. L15L (-4s CD -> 8s) + L20R (+40% dmg -> 336 raw -> 246 vs non-BKB foe); normal Snake does NOT petrify with Shard!
     s.advance(10.s()); // wait past 9s BKB
     s.hero(medusa)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2)) // -4s CD -> 8s
-        .talent(TalentSlot(5)) // +40% Snake dmg & mana
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>()) // -4s CD -> 8s
+        .talent(TalentSlot::of::<5>()) // +40% Snake dmg & mana
         .refresh();
     s.hero(foe).refresh();
     let m_t = s.checkpoint();

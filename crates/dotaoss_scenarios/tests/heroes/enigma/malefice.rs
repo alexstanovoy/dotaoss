@@ -81,10 +81,10 @@ fn malefice_rank_sweep_mana_cd_range_damage_stun_and_timeline() {
 
 #[test]
 fn malefice_l25r_instances_shard_stun_dispel_linkens_lotus_and_bkb_dormancy() {
-    // 1. L25R TalentSlot(7) (+4 instances -> 7 procs total) + Shard (+0.3s stun -> 1.2s at R4).
+    // 1. L25R TalentSlot::of::<7>() (+4 instances -> 7 procs total) + Shard (+0.3s stun -> 1.2s at R4).
     //    Pudge carries Linken's (+16 INT -> 28.6% MR -> 71 dmg/proc).
     let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(25, &[(Ab::MALEFICE, 4)], 450);
-    s.hero(enigma).talent(TalentSlot(7)).shard();
+    s.hero(enigma).talent(TalentSlot::of::<7>()).shard();
     s.hero(pudge)
         .item(ItemId::HEART)
         .item(ItemId::LINKENS_SPHERE)
@@ -161,7 +161,9 @@ fn malefice_l25r_instances_shard_stun_dispel_linkens_lotus_and_bkb_dormancy() {
 #[ignore = "pv3 RED: Malefice updates Kaya spell amp dynamically on drop in live Dota 7029 (219 over 3 post-drop procs), dotaoss snapshots Kaya at cast (234)"]
 fn malefice_kaya_drop_updates_dynamically() {
     let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(25, &[(Ab::MALEFICE, 4)], 450);
-    s.hero(enigma).talent(TalentSlot(7)).item("item_kaya");
+    s.hero(enigma)
+        .talent(TalentSlot::of::<7>())
+        .item("item_kaya");
     s.hero(pudge).item(ItemId::HEART);
     s.advance(100.ms());
 

@@ -101,8 +101,8 @@ fn boulder_smash_rank_sweep_talents_gleipnir_creep_and_basic_dispel() {
     // L10R (-2s CD -> 9s) + L15L (+80 dmg -> 400*0.7224=289) + Gleipnir (+60 AoE -> rock_search_aoe
     // reaches stone at +235u & radius widens 180->240 to hit off_axis_foe at 225u) + creep_multiplier=1.0!
     s.hero(es)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
         .item("item_gungir")
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
@@ -162,7 +162,7 @@ fn boulder_smash_kaya_spell_amp_is_dynamic_not_snapshotted() {
     .facing_each_other()
     .passive()
     .build();
-    s.hero(es).talent(TalentSlot(2)); // +80 dmg -> 400 base
+    s.hero(es).talent(TalentSlot::of::<2>()); // +80 dmg -> 400 base
     s.advance(100.ms());
 
     // Control with Kaya kept active.
@@ -439,7 +439,7 @@ fn rolling_boulder_ranks_travel_states_talents_stone_boost_bkb_and_creeps() {
     s.hero(es)
         .at(ARENA_WEST)
         .learn(Ab::ROLLING_BOULDER, 3)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true);
     let creep = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(350));
     s.unit(creep).root_self(10.s()).disarm_self(10.s());
@@ -475,8 +475,8 @@ fn rolling_boulder_ranks_travel_states_talents_stone_boost_bkb_and_creeps() {
     // 3. Stone boost + L15R (+0.4s stun -> 2.2s) + L25L (+250% STR -> 489*0.73 = 357) hits Sven at 1100u!
     s.hero(es)
         .at(ARENA_WEST)
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(foe).at(arena_east(1100)).refresh_hero(true, true);
     s.advance(100.ms());

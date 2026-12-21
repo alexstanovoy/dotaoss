@@ -83,14 +83,14 @@ fn cm_base_stats_level_1_to_30_growth_and_l10_talents() {
         }
     }
 
-    // L10L TalentSlot(0) (`special_bonus_intelligence_12`): +12 INT -> +144 mana, +12 atk dmg!
-    // L10R TalentSlot(1) (`special_bonus_hp_200`): +200 HP!
+    // L10L TalentSlot::of::<0>() (`special_bonus_intelligence_12`): +12 INT -> +144 mana, +12 atk dmg!
+    // L10R TalentSlot::of::<1>() (`special_bonus_hp_200`): +200 HP!
     // At L30: STR 80 (1800 HP), INT 115 (1455 mana, 146 atk dmg).
-    s.hero(cm).talent(TalentSlot(0));
+    s.hero(cm).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(cm).max_mana.assert_eq(1455 + 144);
     s.observe(cm).attack_damage.assert_eq(146 + 12);
-    s.hero(cm).talent(TalentSlot(1));
+    s.hero(cm).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.observe(cm).max_hp.assert_eq(1800 + 200);
 }
@@ -126,7 +126,7 @@ fn cm_glacial_guard_innate_level_is_1() {
 #[test]
 fn glacial_guard_barrier_scaling_soak_independent_durations_dispel_l20r_and_break() {
     // Glacial Guard innate: spending mana on spells grants an 8.0s Physical barrier of
-    // (30 + 2 * hero_level + 20 with L20R TalentSlot(5))% of mana spent; independent durations,
+    // (30 + 2 * hero_level + 20 with L20R TalentSlot::of::<5>())% of mana spent; independent durations,
     // basic-dispellable, suppressed by Break!
     let (mut s, [cm, slardar, oracle]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)
@@ -203,12 +203,12 @@ fn glacial_guard_barrier_scaling_soak_independent_durations_dispel_l20r_and_brea
         .has_effect(Ef::CRYSTAL_NOVA_BARRIER)
         .assert_false();
 
-    // 5. L20R TalentSlot(5) (+20% -> 90% of 175 = 157 barrier at L20):
+    // 5. L20R TalentSlot::of::<5>() (+20% -> 90% of 175 = 157 barrier at L20):
     //    L20 CM armor = 8.3667 -> mult 0.6657 -> Crush 300 * 0.6657 = 200 ->
     //    minus 157 barrier = 43 HP lost!
     s.hero(cm)
         .level(20)
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.hero(slardar).refresh_hero(true, true);
     s.advance(100.ms());

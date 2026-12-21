@@ -181,7 +181,7 @@ impl Refeed {
                     })?
                     .hero;
             }
-            config.seats.sort_unstable_by_key(|seat| seat.slot.0);
+            config.seats.sort_unstable_by_key(|seat| seat.slot.index());
             Some(super::worker::DraftReplay::new(
                 info.map,
                 info.rules.preset,

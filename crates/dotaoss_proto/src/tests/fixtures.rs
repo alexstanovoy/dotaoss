@@ -44,7 +44,7 @@ pub fn item_view(slot: u16) -> ItemView {
         mana_cost: 25,
         range: 400,
         aim: Some(Aim::Point),
-        owner: SlotId(0),
+        owner: SlotId::of::<0>(),
         selling: Some(false),
         dispenser: None,
         locked: Some(false),
@@ -114,10 +114,10 @@ pub fn hero_unit() -> UnitView {
         }),
         queue: vec![
             Order::Move {
-                target: Target::Pos(Vec2::from_ints(5000, 3300)),
+                target: NavTarget::Pos(Vec2::from_ints(5000, 3300)),
             },
             Order::Attack {
-                target: Target::Unit(entity(12)),
+                target: AttackTarget::Unit(entity(12)),
             },
         ],
         status_resist: Fixed { raw: 6553 },
@@ -154,7 +154,7 @@ pub fn hero_unit() -> UnitView {
             bits: StatusFlags::SLOWED | StatusFlags::DOT,
         },
         hero: Some(HeroId(0)),
-        owner: Some(SlotId(0)),
+        owner: Some(SlotId::of::<0>()),
         level: 6,
         abilities: (0..4).map(ability_view).collect(),
         items: (0..9)
@@ -279,7 +279,7 @@ pub fn projectile() -> ProjectileView {
 
 pub fn player_view(slot: u8) -> PlayerView {
     PlayerView {
-        slot: SlotId(slot),
+        slot: SlotId::new(slot).expect("fixture slot"),
         team: Team::Radiant,
         hero: HeroId(0),
         unit: Some(entity(7)),
@@ -309,7 +309,7 @@ pub fn player_view(slot: u8) -> PlayerView {
                 fell_at: Tick::new(1490),
                 killer: RecapKiller {
                     attacker: RecapAttacker::Hero(HeroId(3)),
-                    player: Some(SlotId(5)),
+                    player: Some(SlotId::of::<5>()),
                     level: 12,
                 },
                 rows: vec![
@@ -401,7 +401,7 @@ pub fn world_view(creeps: u32) -> WorldView {
         loot: vec![loot_view()],
         aggro: (0..creeps).map(|i| aggro_view(100 + i)).collect(),
         order_delays: vec![OrderDelayView {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             ticks: Ticks::new(3),
             settled: Some(OrderSettlement {
                 connection: None,
@@ -416,22 +416,22 @@ pub fn world_view(creeps: u32) -> WorldView {
         }],
         stock: vec![stock_view()],
         talents: vec![TalentView {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             learned: Talents::default()
-                .with(TalentSlot(1))
+                .with(TalentSlot::of::<1>())
                 .expect("valid talent slot"),
             attribute_bonus: 2,
             may_learn: Some(
                 Talents::default()
-                    .with(TalentSlot(2))
+                    .with(TalentSlot::of::<2>())
                     .expect("valid talent slot")
-                    .with(TalentSlot(3))
+                    .with(TalentSlot::of::<3>())
                     .expect("valid talent slot"),
             ),
             may_learn_attribute_bonus: Some(true),
         }],
         teleports: vec![TeleportView {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             team: Team::Dire,
             building: entity(40),
             destination: Vec2::from_ints(15000, 14000),
@@ -466,7 +466,7 @@ pub fn world_view(creeps: u32) -> WorldView {
             formation_ticks: Ticks::ZERO,
         }],
         pause: Some(PauseView {
-            paused_by: Some(SlotId(0)),
+            paused_by: Some(SlotId::of::<0>()),
             resume_countdown: Ticks::new(u32::from(PAUSE_RESUME_TICKS)),
             unpause_lock: Ticks::ZERO,
         }),
@@ -592,12 +592,12 @@ pub fn match_info() -> MatchInfo {
         ],
         picks: vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId(0),
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: HeroId(0),
             },
@@ -607,7 +607,7 @@ pub fn match_info() -> MatchInfo {
 
 pub fn lobby_slot() -> LobbySlot {
     LobbySlot {
-        slot: SlotId(0),
+        slot: SlotId::of::<0>(),
         team: Team::Radiant,
         name: "fan".to_string(),
         role: Some(Role::Bot),
@@ -620,11 +620,11 @@ pub fn match_stats() -> MatchStats {
     MatchStats {
         duration: Ticks::new(54_000),
         leaves: vec![MatchLeave {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             tick: Tick::new(53_999),
         }],
         slots: vec![SlotStats {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             kills: 3,
             deaths: 1,
             assists: 0,
@@ -638,74 +638,90 @@ pub fn match_stats() -> MatchStats {
     }
 }
 
-/// Every [`Order`] variant, with every [`Target`] shape it takes.
+/// Every [`Order`] variant, with every narrowed target shape it takes.
 pub fn all_orders() -> Vec<Order> {
     let mut orders = vec![
         Order::Move {
-            target: Target::None,
+            target: NavTarget::None,
         },
         Order::Attack {
-            target: Target::None,
+            target: AttackTarget::None,
         },
         Order::Move {
-            target: Target::Pos(Vec2::from_ints(100, -100)),
+            target: NavTarget::Pos(Vec2::from_ints(100, -100)),
         },
         Order::Attack {
-            target: Target::Pos(Vec2::from_ints(0, 0)),
+            target: AttackTarget::Pos(Vec2::from_ints(0, 0)),
         },
         Order::Attack {
-            target: Target::Unit(entity(7)),
+            target: AttackTarget::Unit(entity(7)),
         },
         Order::Move {
-            target: Target::Unit(entity(6)),
+            target: NavTarget::Unit(entity(6)),
         },
         Order::Cast {
-            slot: AbilitySlot(3),
+            slot: AbilitySlot::of::<3>(),
             target: Target::None,
         },
         Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::Pos(Vec2::from_ints(512, 512)),
         },
         Order::Cast {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
             target: Target::Unit(entity(8)),
         },
         Order::Learn {
-            slot: AbilitySlot(2),
+            slot: AbilitySlot::of::<2>(),
         },
         Order::LearnTalent {
-            talent: TalentSlot(7),
+            talent: TalentSlot::of::<7>(),
         },
         Order::LearnAttributeBonus,
         Order::MoveDirection {
             toward: Vec2::from_ints(-40, 2500),
         },
-        Order::Glyph,
-        Order::Buyback,
-        Order::Scan {
-            at: Vec2::from_ints(7000, 9000),
-        },
         Order::CraftNeutral {
             artifact: ArtifactIndex::of::<1>(),
             enchantment: EnchantmentIndex::of::<2>(),
         },
+        Order::ToggleAuto {
+            slot: AbilitySlot::of::<0>(),
+        },
+        Order::ConsumeEdda {
+            slot: AbilitySlot::of::<1>(),
+        },
+        Order::Patrol {
+            to: Vec2::from_ints(2000, 3000),
+        },
     ];
     orders.extend(item_orders());
-    orders.extend(cheat_orders());
     orders
+}
+
+/// Every [`SeatOrder`] variant.
+pub fn all_seat_orders() -> Vec<SeatOrder> {
+    vec![
+        SeatOrder::Glyph,
+        SeatOrder::Buyback,
+        SeatOrder::Scan {
+            at: MapPos::from_ints(7000, 9000).expect("scan pos"),
+        },
+        SeatOrder::EjectFromStash {
+            slot: StashSlot::of::<9>(),
+        },
+    ]
 }
 
 fn item_orders() -> Vec<Order> {
     vec![
         Order::Use {
-            slot: ItemSlot(2),
+            slot: ItemSlot::of::<2>(),
             target: Target::Unit(entity(9)),
         },
         Order::Buy { item: ItemId(4) },
-        Order::Sell { slot: ItemSlot(5) },
-        Order::EjectFromStash {
-            slot: StashSlot::of::<9>(),
+        Order::Sell {
+            slot: ItemSlot::of::<5>(),
         },
         Order::ChooseUpgrade {
             upgrade: UpgradeKind::Scepter,
@@ -715,35 +731,37 @@ fn item_orders() -> Vec<Order> {
             upgrade: UpgradeKind::Shard,
             option: core::num::NonZeroU8::new(2).expect("nonzero"),
         },
-        Order::Disassemble { slot: ItemSlot(3) },
+        Order::Disassemble {
+            slot: ItemSlot::of::<3>(),
+        },
         Order::SetCombineLock {
-            slot: ItemSlot(4),
+            slot: ItemSlot::of::<4>(),
             locked: true,
         },
         Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(7),
+            from: ItemSlot::of::<0>(),
+            to: ItemSlot::of::<7>(),
         },
         Order::Put {
-            slot: ItemSlot(1),
-            target: Target::None,
+            slot: ItemSlot::of::<1>(),
+            target: PutTarget::None,
         },
         Order::Put {
-            slot: ItemSlot(0),
-            target: Target::Pos(Vec2::from_ints(700, 900)),
+            slot: ItemSlot::of::<0>(),
+            target: PutTarget::Pos(Vec2::from_ints(700, 900)),
         },
         Order::Put {
-            slot: ItemSlot(6),
-            target: Target::Unit(entity(10)),
+            slot: ItemSlot::of::<6>(),
+            target: PutTarget::Unit(entity(10)),
         },
         Order::Take {
-            target: Target::Unit(entity(21)),
+            target: TakeTarget::unit(entity(21)),
         },
     ]
 }
 
-fn cheat_orders() -> Vec<Order> {
-    [
+pub fn all_cheats() -> Vec<Cheat> {
+    vec![
         Cheat::Gold {
             amount: CheatGold::of::<500>(),
         },
@@ -831,9 +849,6 @@ fn cheat_orders() -> Vec<Order> {
             amount: CheatGold::of::<1200>(),
         },
     ]
-    .into_iter()
-    .map(Order::cheat)
-    .collect()
 }
 
 /// A modifier cheat on `entity(7)` with every field off nominal.
@@ -909,21 +924,21 @@ pub fn all_events() -> Vec<EventKind> {
             assists: 0b0000_0110,
             awards: Some(Box::new(vec![
                 GoldAward {
-                    recipient: SlotId(0),
+                    recipient: SlotId::of::<0>(),
                     team: Team::Radiant,
                     kind: GoldAwardKind::KillBounty,
                     amount: 37,
                     gross: 37,
                 },
                 GoldAward {
-                    recipient: SlotId(0),
+                    recipient: SlotId::of::<0>(),
                     team: Team::Radiant,
                     kind: GoldAwardKind::FlagbearerBonus,
                     amount: 49,
                     gross: 49,
                 },
                 GoldAward {
-                    recipient: SlotId(2),
+                    recipient: SlotId::of::<2>(),
                     team: Team::Radiant,
                     kind: GoldAwardKind::FlagbearerBonus,
                     amount: 49,
@@ -946,7 +961,7 @@ pub fn all_events() -> Vec<EventKind> {
             level: 7,
         },
         EventKind::ItemBought {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             item: ItemId(4),
         },
         EventKind::StructureDestroyed {
@@ -958,7 +973,7 @@ pub fn all_events() -> Vec<EventKind> {
             ranged: None,
         },
         EventKind::Teleported {
-            slot: SlotId(1),
+            slot: SlotId::of::<1>(),
             landed: true,
         },
         EventKind::Landed {
@@ -1046,11 +1061,12 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
         ClientMsg::Match(MatchAction::Pause),
         ClientMsg::Match(MatchAction::Unpause),
         ClientMsg::Match(MatchAction::Leave),
+        ClientMsg::Match(MatchAction::DebugPause),
         ClientMsg::Order {
             unit: None,
             seq: 12345,
             order: Order::Attack {
-                target: Target::Unit(entity(7)),
+                target: AttackTarget::Unit(entity(7)),
             },
             seen: Some(Tick::new(5399)),
             queue: QueueMode::Append,
@@ -1059,10 +1075,21 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
             unit: None,
             seq: 12346,
             order: Order::Move {
-                target: Target::Pos(Vec2::from_ints(1200, 1400)),
+                target: NavTarget::Pos(Vec2::from_ints(1200, 1400)),
             },
             seen: Some(Tick::new(5399)),
             queue: QueueMode::ReplaceQueued,
+        },
+        ClientMsg::SeatOrder {
+            seq: 12347,
+            order: SeatOrder::Glyph,
+            seen: Some(Tick::new(5399)),
+        },
+        ClientMsg::Cheat {
+            seq: 12348,
+            unit: None,
+            cheat: Box::new(modifier_cheat()),
+            seen: Some(Tick::new(5399)),
         },
         ClientMsg::Ack {
             tick: Tick::new(5400),
@@ -1094,18 +1121,18 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
 
 /// One accepted order as the wire carries it.
 pub fn slot_order(slot: u8) -> SlotOrder {
-    SlotOrder {
-        slot: SlotId(slot),
-        unit: Some(entity(30 + u32::from(slot))),
-        order: Order::Attack {
-            target: Target::Unit(entity(7)),
+    SlotOrder::unit(
+        SlotId::new(slot).expect("fixture slot"),
+        Some(entity(30 + u32::from(slot))),
+        Order::Attack {
+            target: AttackTarget::Unit(entity(7)),
         },
-        queue: if slot % 2 == 1 {
+        if slot % 2 == 1 {
             QueueMode::Append
         } else {
             QueueMode::Now
         },
-    }
+    )
 }
 
 /// Every [`ServerMsg`] variant.
@@ -1122,19 +1149,19 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
                 entity(3),
                 WorkshopCastability {
                     abilities: 0b101,
-                    items: 1 << ItemSlot::TOWN_PORTAL.0,
+                    items: 1 << ItemSlot::TOWN_PORTAL.index(),
                 },
             )],
         }),
         ServerMsg::SeatIdentity(SeatIdentity {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             name: "engine".into(),
             bot: true,
             version: Some("v1 (sample)".into()),
         }),
         ServerMsg::Welcome {
             player_id: PlayerId(3),
-            slot: Some(SlotId(0)),
+            slot: Some(SlotId::of::<0>()),
             tick_rate: 30,
             mode: TickMode::Realtime,
             rejoin: SeatKey([9; 32]),
@@ -1210,7 +1237,7 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
         },
         ServerMsg::ParticipantLeft {
             player_id: PlayerId(3),
-            slot: Some(SlotId(0)),
+            slot: Some(SlotId::of::<0>()),
         },
         ServerMsg::Orders {
             tick: Tick::new(5400),
@@ -1259,7 +1286,7 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
 fn heard() -> Heard {
     Heard {
         tick: Some(Tick::new(5400)),
-        from: Speaker::Seat(SlotId(1)),
+        from: Speaker::Seat(SlotId::of::<1>()),
         line: Line {
             to: Audience::Team,
             body: Body::Text("мид 下路 ok".to_string()),
@@ -1278,14 +1305,15 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
         ReplayRecord::Orders {
             tick: Tick::new(5400),
             orders: vec![
-                SlotOrder {
-                    slot: SlotId(0),
-                    unit: None,
-                    order: Order::Move {
-                        target: Target::None,
+                SlotOrder::unit(
+                    SlotId::of::<0>(),
+                    None,
+                    Order::Move {
+                        target: NavTarget::None,
                     },
-                    queue: QueueMode::Now,
-                },
+                    QueueMode::Now,
+                ),
+                SlotOrder::seat(SlotId::of::<0>(), SeatOrder::Glyph),
                 slot_order(1),
             ],
         },
@@ -1299,10 +1327,10 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
         }),
         ReplayRecord::Leave {
             tick: Tick::new(5400),
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
         },
         ReplayRecord::SeatName {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             name: "recorded player".to_owned(),
             bot: false,
         },
@@ -1316,7 +1344,7 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
         }),
         ReplayRecord::Camera {
             tick: Tick::new(5400),
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             view: ReplayCamera::DotaEye {
                 eye: Vec2::from_ints(8192, 7424),
                 ground: Fixed::from_int(128),
@@ -1341,6 +1369,8 @@ pub fn client_msg_name(msg: &ClientMsg) -> &'static str {
         ClientMsg::Compress(_) => "Compress",
         ClientMsg::Probe { .. } => "Probe",
         ClientMsg::Camera(_) => "Camera",
+        ClientMsg::SeatOrder { .. } => "SeatOrder",
+        ClientMsg::Cheat { .. } => "Cheat",
     }
 }
 

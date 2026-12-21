@@ -21,7 +21,9 @@ fn horn_of_battle_greater_spawns_upgraded_wave_and_is_unbuyable_unsellable() {
 
     s.hero(hero).item("item_horn_of_battle_greater");
     s.hero(hero)
-        .try_order(Order::Sell { slot: ItemSlot(0) })
+        .try_order(Order::Sell {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::Unsellable);
 
     let before = s.lane_creeps(hero, Team::Radiant).len();

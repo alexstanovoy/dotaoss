@@ -3,7 +3,7 @@
 //! neutral/wave creep conversion, Tombstone pip heal / XP / `exact_attack_speed`).
 
 use dotaoss_core::{NeutralKind, QUARTERS_A_PIP, exact_attack_speed, rules};
-use dotaoss_proto::{DraftedKit, Order, SlotId};
+use dotaoss_proto::{DraftedKit, SlotId};
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_testkit::arena_offset;
 
@@ -18,12 +18,12 @@ fn undying_abilities_work_on_non_undying_body_in_ability_draft() {
         .facing_each_other()
         .ability_draft(vec![
             DraftedKit::from_picks(
-                SlotId(0),
+                SlotId::of::<0>(),
                 [Ab::DECAY, Ab::SOUL_RIP, Ab::TOMBSTONE],
                 Ab::FLESH_GOLEM,
             ),
             DraftedKit::from_picks(
-                SlotId(1),
+                SlotId::of::<1>(),
                 [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
                 Ab::DISMEMBER,
             ),
@@ -64,7 +64,11 @@ fn undying_ceaseless_dirge_auto_respawn_blocks_buyback() {
     s.advance(480.s());
     s.deal_damage_unit(sven, und_for_sven, 3000, Dk::Pure);
     s.wait_death(undying);
-    assert!(!s.hero(undying).try_order(Order::Buyback).is_accepted());
+    assert!(
+        !s.hero(undying)
+            .try_seat_order(dotaoss_proto::SeatOrder::Buyback)
+            .is_accepted()
+    );
 }
 
 #[test]
@@ -149,7 +153,7 @@ fn destroying_a_tombstone_gives_no_experience() {
         .cast_on(Ab::TOMBSTONE, arena_east(500))
         .until_cast();
     let stone = s.wait_spawn(und, "Tombstone", |u| {
-        u.owner == Some(SlotId(0)) && u.kind == UnitKind::WardCombat
+        u.owner == Some(SlotId::of::<0>()) && u.kind == UnitKind::WardCombat
     });
     let xp0 = s.player(sven).xp;
     s.hero(sven).attack(stone);
@@ -185,7 +189,7 @@ fn undying_bite_shop_buy_neutral_convert_and_l15l_zombie_damage() {
     s.hero(u).cast_on(Ab::UNDYING_BITE, khan).until_cast();
     s.wait_gone(khan);
     assert!(s.view_of(u).units().any(|unit| {
-        unit.owner == Some(SlotId(0))
+        unit.owner == Some(SlotId::of::<0>())
             && unit.kind != UnitKind::Hero
             && unit.kind != UnitKind::Courier
             && unit.pos.within(arena_east(200), rules::units(220))
@@ -194,7 +198,7 @@ fn undying_bite_shop_buy_neutral_convert_and_l15l_zombie_damage() {
     // Creep-converted zombies inherit L15L +20 Zombie Damage talent!
     let measure = |with_talent: bool| -> i32 {
         let rad = if with_talent {
-            me().level(15).shard().talent(TalentSlot(2))
+            me().level(15).shard().talent(TalentSlot::of::<2>())
         } else {
             me().level(15).shard()
         };

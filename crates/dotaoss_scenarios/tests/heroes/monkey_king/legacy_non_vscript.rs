@@ -95,7 +95,7 @@ fn tree_dance_bare_ground_admission_and_reset_hero_determinism() {
         target: Target::Pos(tree),
     };
     assert_eq!(
-        s.server_admission(mk, None, order.clone(), dotaoss_proto::QueueMode::Now),
+        s.server_admission(mk, None, order, dotaoss_proto::QueueMode::Now),
         Err(RejectReason::UnknownTarget),
         "bare ground must be refused"
     );
@@ -140,18 +140,23 @@ fn mischief_projects_disguise_conceals_identity_and_hides_replay_aggro() {
         ],
         450,
     );
-    s.hero(mk).talent(TalentSlot(0));
+    s.hero(mk).talent(TalentSlot::of::<0>());
 
     let before = s.view_of(foe);
     let founding_id = before
         .players
         .iter()
-        .find(|p| p.slot == SlotId(0))
+        .find(|p| p.slot == SlotId::of::<0>())
         .and_then(|p| p.unit)
         .expect("MK visible before Mischief");
     let (before_seen_at, before_level) = (before.players[0].seen_at, before.players[0].level);
-    assert!(!before.talents.iter().any(|t| t.slot == SlotId(0)));
-    assert!(s.view_of(mk).talents.iter().any(|t| t.slot == SlotId(0)));
+    assert!(!before.talents.iter().any(|t| t.slot == SlotId::of::<0>()));
+    assert!(
+        s.view_of(mk)
+            .talents
+            .iter()
+            .any(|t| t.slot == SlotId::of::<0>())
+    );
 
     s.hero(mk).cast(Ab::MISCHIEF).until_cast();
     s.hero(mk).level(12);
@@ -164,7 +169,12 @@ fn mischief_projects_disguise_conceals_identity_and_hides_replay_aggro() {
         .expect("disguised MK projected as melee creep");
     assert_ne!(unit.id, founding_id, "Mischief allocates alias EntityId");
     assert!(disguised.players[0].unit.is_none());
-    assert!(!disguised.talents.iter().any(|t| t.slot == SlotId(0)));
+    assert!(
+        !disguised
+            .talents
+            .iter()
+            .any(|t| t.slot == SlotId::of::<0>())
+    );
     assert_eq!(
         (disguised.players[0].seen_at, disguised.players[0].level),
         (before_seen_at, before_level)

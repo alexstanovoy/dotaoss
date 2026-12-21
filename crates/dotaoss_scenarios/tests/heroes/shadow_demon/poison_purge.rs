@@ -10,8 +10,8 @@ use super::fx;
 
 #[test]
 fn shadow_poison_ranks_exponential_5_and_6_stacks_talents_kaya_dispel_and_disrupted_hit() {
-    // Shadow Poison: hit_damage = stack_damage = 24/36/48/60 (+15% L10R TalentSlot(1) -> 69),
-    // bonus_stack_damage beyond 5 = 60 (+15% -> 69), mana 40, CD 2.5s (-1s L15L TalentSlot(2) -> 1.5s),
+    // Shadow Poison: hit_damage = stack_damage = 24/36/48/60 (+15% L10R TalentSlot::of::<1>() -> 69),
+    // bonus_stack_damage beyond 5 = 60 (+15% -> 69), mana 40, CD 2.5s (-1s L15L TalentSlot::of::<2>() -> 1.5s),
     // 10s duration, undispellable (survives Strong dispel), hits Disrupted targets!
     // L1 Lina (0.285 MR -> 0.715 mult):
     //   R4 6 stacks release: (960 + 60) = 1020 raw -> 729 post-MR!
@@ -60,8 +60,8 @@ fn shadow_poison_ranks_exponential_5_and_6_stacks_talents_kaya_dispel_and_disrup
         ));
 
     s.hero(sd)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(2))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<2>())
         .item("item_kaya")
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
@@ -161,9 +161,9 @@ fn demonic_purge_ranks_slow_ramp_bkb_scepter_break_charges_l20l_and_cleanse_shar
     //    BKB end damage = 550 * 0.715 * 0.4 = ~157!
     s.hero(sd)
         .item("item_ultimate_scepter")
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.advance(100.ms());
@@ -240,10 +240,10 @@ fn demonic_purge_l25r_shadow_poison_deals_hit_damage_each_second() {
         Seat::rad(HeroId::SHADOW_DEMON)
             .level(25)
             .skills(&[(Ab::SHADOW_POISON, 4), (Ab::DEMONIC_PURGE, 3)])
-            .talent(TalentSlot(0))
-            .talent(TalentSlot(2))
-            .talent(TalentSlot(4))
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<0>())
+            .talent(TalentSlot::of::<2>())
+            .talent(TalentSlot::of::<4>())
+            .talent(TalentSlot::of::<7>())
             .item("item_energy_booster"),
         Seat::dire(HeroId::LINA).level(1).east(350).items([
             "item_black_king_bar",

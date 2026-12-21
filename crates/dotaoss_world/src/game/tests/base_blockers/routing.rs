@@ -10,24 +10,20 @@ fn a_plan_to_a_blocked_field_centre_ends_outside_the_field_and_stays_stopped() {
             let mut world = match_world();
             let seat = usize::from(owner == Team::Radiant);
             let unit = world.seats[seat].unit.expect("hero");
+            issue(&mut world, seat, Cheat::CreepSpawning { on: false });
             issue(
                 &mut world,
                 seat,
-                Order::cheat(Cheat::CreepSpawning { on: false }),
-            );
-            issue(
-                &mut world,
-                seat,
-                Order::cheat(Cheat::KillCreeps {
+                Cheat::KillCreeps {
                     which: dotaoss_proto::CreepSide::All,
-                }),
+                },
             );
             issue(
                 &mut world,
                 seat,
-                Order::cheat(Cheat::Teleport {
+                Cheat::Teleport {
                     at: centre + perpendicular(vertical, approach * 200),
-                }),
+                },
             );
             let from = at(&world, unit);
             let radius = collision_radius(&world, unit);
@@ -40,7 +36,7 @@ fn a_plan_to_a_blocked_field_centre_ends_outside_the_field_and_stays_stopped() {
                 &mut world,
                 seat,
                 Order::Move {
-                    target: Target::Pos(centre),
+                    target: dotaoss_proto::NavTarget::Pos(centre),
                 },
             );
             for _ in 0..900 {

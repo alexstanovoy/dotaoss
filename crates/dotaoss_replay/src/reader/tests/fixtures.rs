@@ -20,7 +20,7 @@ pub fn match_start(tick_rate: u16) -> ReplayRecord {
             opaque_cells: Vec::new(),
             mode: TickMode::Lockstep,
             picks: vec![Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::PUDGE,
             }],
@@ -49,7 +49,7 @@ pub fn snapshot(tick: u32) -> ReplayRecord {
         view: WorldView {
             tick,
             players: vec![PlayerView {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::PUDGE,
                 unit: None,

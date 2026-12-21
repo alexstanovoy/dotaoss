@@ -88,7 +88,9 @@ fn void_spirit_dissimilate_flags_ranks_root_lock_disjoint_l25l_root_and_tp_cance
 
     // 3. Learn L25L (2.0s Root): Dissimilate disjoints Magic Missile AND interrupts Lion's TP Scroll
     //    on emergence with Basic-dispellable Root!
-    s.hero(vs).talent(TalentSlot(6)).refresh_hero(true, true);
+    s.hero(vs)
+        .talent(TalentSlot::of::<6>())
+        .refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.hero(foe)
         .use_item_on(ItemId::TOWN_PORTAL_SCROLL, Vec2::from_ints(15_000, 15_000));
@@ -118,7 +120,7 @@ fn void_spirit_dissimilate_l25l_root_uses_generic_modifier_rooted() {
         Seat::rad(HeroId::VOID_SPIRIT)
             .level(25)
             .learn(Ab::DISSIMILATE, 4)
-            .talent(TalentSlot(6)) // L25L 2.0s Root
+            .talent(TalentSlot::of::<6>()) // L25L 2.0s Root
             .held()
             .no_auto_attack(),
         Seat::dire(HeroId::LION)

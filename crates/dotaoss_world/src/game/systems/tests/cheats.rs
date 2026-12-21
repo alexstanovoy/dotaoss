@@ -3,10 +3,10 @@
 //! All protocol-observable cheat E2E tests live in `crates/dotaoss_scenarios/tests/vision_lanes_modes/cheats_and_client.rs`.
 
 use dotaoss_core::rules;
-use dotaoss_proto::{Cheat, ModifierSpec, Order, SlotId, Target};
+use dotaoss_proto::{Cheat, ModifierSpec, SlotId, Target};
 
 use super::support::{a_spec, spec};
-use crate::game::tests::support::{self, seat_order};
+use crate::game::tests::support::{self, seat_cheat};
 use crate::game::{Entity, Event, MatchConfig, World};
 
 fn config(cheats: bool) -> MatchConfig {
@@ -26,7 +26,7 @@ fn world_with(cheats: bool) -> (World, Entity) {
 }
 
 fn cheat(world: &mut World, cheat: Cheat) -> Vec<Event> {
-    seat_order(world, Order::cheat(cheat))
+    seat_cheat(world, cheat)
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn an_unbounded_cheat_is_turned_away_even_when_it_skips_the_gate() {
     // Cross-field invalid SetVitals is still turned away even if constructed in memory.
     let hp_before = world.health.get(hero).unwrap().hp;
     world.cheat(
-        SlotId(0),
+        SlotId::of::<0>(),
         Some(hero),
         Cheat::SetVitals {
             target: Target::None,
@@ -211,12 +211,12 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
         skip_fountain_linger: true,
         picks: vec![
             dotaoss_proto::Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: dotaoss_proto::HeroId::SHADOW_FIEND,
             },
             dotaoss_proto::Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Dire,
                 hero: dotaoss_proto::HeroId::AXE,
             },
@@ -233,7 +233,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
     // 1. SetVitals sets HP and mana directly without firing EventKind::Damaged.
     assert_eq!(
         world.check_cheat(
-            SlotId(0),
+            SlotId::of::<0>(),
             Some(hero),
             &Cheat::SetVitals {
                 target: Target::None,
@@ -276,7 +276,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
     let pos = world.pos(hero).unwrap();
     assert_eq!(
         world.check_cheat(
-            SlotId(0),
+            SlotId::of::<0>(),
             Some(hero),
             &Cheat::SetFacing {
                 target: Target::None,
@@ -366,7 +366,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
     let quick = dotaoss_core::item_by_key("item_enhancement_quickened").unwrap();
     assert_eq!(
         world.check_cheat(
-            SlotId(0),
+            SlotId::of::<0>(),
             Some(hero),
             &Cheat::EquipNeutral {
                 tier: dotaoss_proto::CheatNeutralTier::of::<1>(),
@@ -401,7 +401,7 @@ fn v10_staging_cheats_apply_and_validate_bounds() {
             .neutral_items_rt
             .curio_boost
             .iter()
-            .any(|&(s, _)| s == SlotId(0))
+            .any(|&(s, _)| s == SlotId::of::<0>())
     );
     // Tier 1 artifact carried to Tier 2 has level 2 and clears Curio when curio_boost = false.
     cheat(

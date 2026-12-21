@@ -51,7 +51,7 @@ pub(super) mod item_numbers {
 
     /// An enemy hero at a spot.
     pub(crate) fn foe_hero(world: &mut World, at: Vec2) -> Entity {
-        world.spawn_hero(Team::Dire, at, SlotId(1), HeroId::SHADOW_FIEND)
+        world.spawn_hero(Team::Dire, at, SlotId::of::<1>(), HeroId::SHADOW_FIEND)
     }
 
     /// 7.41f's Guardian Greaves low-health bonus (effect 112) stays in the rules, laid by no aura since
@@ -264,7 +264,7 @@ mod slot_charges {
 
     #[test]
     fn item_stack_recharge_left_only_hashes_when_nonzero() {
-        let base = ItemStack::bought(ItemId::HAND_OF_MIDAS, SlotId(0), 0).expect("midas");
+        let base = ItemStack::bought(ItemId::HAND_OF_MIDAS, SlotId::of::<0>(), 0).expect("midas");
         assert_eq!(base.recharge_left, 0);
 
         let mut nonzero = base;

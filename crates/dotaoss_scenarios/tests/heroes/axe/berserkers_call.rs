@@ -82,7 +82,7 @@ fn berserkers_call_rank_sweep_mana_cd_armor_and_duration_timeline() {
 #[test]
 fn berserkers_call_radius_boundaries_bare_l25r_and_gleipnir() {
     // Base radius = 315 (+24 hero hull -> 339 center-to-center; test 320 inside vs 360 outside).
-    // L25R TalentSlot(7) (+70 -> 385 + 24 = 409; test 395 inside vs 430 outside).
+    // L25R TalentSlot::of::<7>() (+70 -> 385 + 24 = 409; test 395 inside vs 430 outside).
     // Gleipnir (+60 -> 445 + 24 = 469; test 455 inside vs 490 outside).
     let (mut s, [axe, sven]) = axe_passive_vs_sven(25, &[(Ab::BERSERKERS_CALL, 4)], 360);
     s.hero(axe).cast(Ab::BERSERKERS_CALL).until_cast();
@@ -95,7 +95,9 @@ fn berserkers_call_radius_boundaries_bare_l25r_and_gleipnir() {
     s.observe(sven).taunted.assert_true();
     s.advance(3.2.s());
 
-    s.hero(axe).talent(TalentSlot(7)).refresh_hero(true, true);
+    s.hero(axe)
+        .talent(TalentSlot::of::<7>())
+        .refresh_hero(true, true);
     s.hero(sven).at(arena_east(395));
     s.advance(100.ms());
     s.hero(axe).cast(Ab::BERSERKERS_CALL).until_cast();
@@ -129,7 +131,7 @@ fn berserkers_call_l15l_armor_bkb_pierce_dormant_shard_bh_forced_attack_and_deat
             .level(15)
             .learn(Ab::BERSERKERS_CALL, 4)
             .learn(Ab::BATTLE_HUNGER, 2)
-            .talent(TalentSlot(2)) // L15L +10 Call armor -> +25 total
+            .talent(TalentSlot::of::<2>()) // L15L +10 Call armor -> +25 total
             .shard()
             .held()
             .no_auto_attack(),

@@ -602,15 +602,12 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         );
         support::set_gold(&mut local, &mut sessions, 0, 10_000);
         let shard = dotaoss_core::item_by_key("item_aghanims_shard").unwrap();
-        let start = crate::support::issue(
-            &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::StartGame)),
-        );
+        let start = crate::support::issue(&mut sessions[0], IssuedOrder::cheat(Cheat::StartGame));
         let time = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::SetGameTime {
+            IssuedOrder::cheat(Cheat::SetGameTime {
                 seconds: dotaoss_proto::CheatGameTime::of::<1000>(),
-            })),
+            }),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[start, time], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
@@ -618,7 +615,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let check_hidden = |sessions: &[dotaoss_bot_sdk::BotSession], expect_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(
                 Team::Radiant,
-                SlotId(0),
+                SlotId::of::<0>(),
                 HeroId::SNIPER,
                 &format!(
                     "function Think() \
@@ -651,7 +648,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let check_hidden = |sessions: &[dotaoss_bot_sdk::BotSession], expect_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(
                 Team::Radiant,
-                SlotId(0),
+                SlotId::of::<0>(),
                 HeroId::LINA,
                 &format!(
                     "function Think() \
@@ -665,9 +662,9 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         check_hidden(&sessions, true);
         let buy = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: dotaoss_core::SCEPTER_ITEM,
-            })),
+            }),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[buy], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
@@ -675,7 +672,9 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
 
         let sell = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::Sell { slot: ItemSlot(0) }),
+            IssuedOrder::hero(Order::Sell {
+                slot: ItemSlot::of::<0>(),
+            }),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[sell], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
@@ -694,7 +693,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let learn = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Learn {
-                slot: AbilitySlot(1),
+                slot: AbilitySlot::of::<1>(),
             }),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[learn], &[]]);
@@ -705,7 +704,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
                      throw_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(
                 Team::Radiant,
-                SlotId(0),
+                SlotId::of::<0>(),
                 HeroId::ALCHEMIST,
                 &format!(
                     "function Think() \
@@ -723,7 +722,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let cast = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Cast {
-                slot: AbilitySlot(1),
+                slot: AbilitySlot::of::<1>(),
                 target: Target::None,
             }),
         );
@@ -745,7 +744,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
                      sai_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(
                 Team::Radiant,
-                SlotId(0),
+                SlotId::of::<0>(),
                 HeroId::KEZ,
                 &format!(
                     "function Think() \
@@ -774,7 +773,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let cast = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Cast {
-                slot: AbilitySlot(switch_slot),
+                slot: AbilitySlot::new(switch_slot).expect("slot"),
                 target: Target::None,
             }),
         );
@@ -794,17 +793,14 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         );
         let lvl = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::Levels { count: 10 })),
+            IssuedOrder::cheat(Cheat::Levels { count: 10 }),
         );
-        let max = crate::support::issue(
-            &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::MaxAbilities)),
-        );
+        let max = crate::support::issue(&mut sessions[0], IssuedOrder::cheat(Cheat::MaxAbilities));
         let scepter = crate::support::issue(
             &mut sessions[0],
-            IssuedOrder::hero(Order::cheat(Cheat::Item {
+            IssuedOrder::cheat(Cheat::Item {
                 item: dotaoss_core::SCEPTER_ITEM,
-            })),
+            }),
         );
         support::step_accepted(&mut local, &mut sessions, &[&[lvl, max, scepter], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 2);
@@ -814,7 +810,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
                      stop_hidden: bool| {
             let mut lua = super::dota_conformance::workshop_team(
                 Team::Radiant,
-                SlotId(0),
+                SlotId::of::<0>(),
                 HeroId::CRYSTAL_MAIDEN,
                 &format!(
                     "function Think() \
@@ -843,7 +839,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let cast = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Cast {
-                slot: AbilitySlot(ff_slot),
+                slot: AbilitySlot::new(ff_slot).expect("slot"),
                 target: Target::None,
             }),
         );
@@ -867,7 +863,7 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         let cancel = crate::support::issue(
             &mut sessions[0],
             IssuedOrder::hero(Order::Cast {
-                slot: AbilitySlot(stop_slot),
+                slot: AbilitySlot::new(stop_slot).expect("slot"),
                 target: Target::None,
             }),
         );

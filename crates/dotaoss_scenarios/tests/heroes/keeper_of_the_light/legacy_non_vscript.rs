@@ -4,8 +4,8 @@
 //! Will-O-Wisp non-interrupt channel + per-source hypnosis.
 
 use dotaoss_proto::{
-    AbilityId as Ab, Cheat, EffectId as Ef, Fixed, HeroId, ItemId, Order, OutgoingOrder,
-    RejectReason, Team, UnitKind, Vec2,
+    AbilityId as Ab, Cheat, EffectId as Ef, Fixed, HeroId, ItemId, OutgoingOrder, RejectReason,
+    Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, dist_units,
@@ -55,7 +55,7 @@ fn kotl_legacy_blinding_light_destroys_trees_in_150_radius_on_landing() {
     let try_tp = |s: &mut TestServer, seat: dotaoss_testkit::SeatHandle, at| {
         let ord = s.issue(
             seat,
-            dotaoss_client::IssuedOrder::hero(Order::cheat(Cheat::Teleport { at })),
+            dotaoss_client::IssuedOrder::cheat(Cheat::Teleport { at }),
         );
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; 2];
         let slice = [ord];

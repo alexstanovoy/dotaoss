@@ -12,7 +12,7 @@ fn pugna_base_stats_growth_l10l_hp_and_oblivion_savant_channel_and_scepter_recas
     // L1:  HP 200+380=580,  Mana 75+348=423,  Armor 0+16/6=2.667.
     // L11: STR 39 (HP 980), AGI 31 (5.167),   INT 74 (Mana 963).
     // L21: STR 59 (HP 1380), AGI 46 (7.667),  INT 119 (Mana 1503).
-    // L10L (`TalentSlot(0)`): +200 HP (1380 -> 1580).
+    // L10L (`TalentSlot::of::<0>()`): +200 HP (1380 -> 1580).
     // Oblivion Savant innate: allows casting spells & non-channeled items during Life Drain without breaking channel!
     // Scepter: grants 2 Oblivion Savant charges (0.25s recast_min_cooldown) allowing immediate recast of spells on CD!
     let (mut s, [pugna, foe]) = TestServer::arena([
@@ -52,7 +52,7 @@ fn pugna_base_stats_growth_l10l_hp_and_oblivion_savant_channel_and_scepter_recas
     s.advance(100.ms());
     s.observe(pugna).max_hp.assert_eq(1380);
     s.observe(pugna).max_mana.assert_eq(1503);
-    s.hero(pugna).talent(TalentSlot(0));
+    s.hero(pugna).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(pugna).max_hp.assert_eq(1580);
 

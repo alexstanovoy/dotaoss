@@ -120,9 +120,9 @@ fn enfeeble_reduces_only_base_damage_not_bonus_damage() {
 #[test]
 #[ignore = "pv3 RED: Enfeeble omits final expiry tick (live Dota 7029: 10 ticks = 430 / 344 remaining after t=1.25s with L15R, dotaoss: 9 ticks = 387 / 301 remaining)"]
 fn enfeeble_deals_10_ticks_including_expiry_tick_and_dynamic_kaya() {
-    // R4 Enfeeble (30) + L15R TalentSlot(3) (+13 -> 43 Pure/tick) over full 9.0s.
+    // R4 Enfeeble (30) + L15R TalentSlot::of::<3>() (+13 -> 43 Pure/tick) over full 9.0s.
     let (mut s, [bane, sven]) = bane_passive_vs_sven(15, &[(Ab::ENFEEBLE, 4)], 400);
-    s.hero(bane).talent(TalentSlot(3)).item("item_kaya");
+    s.hero(bane).talent(TalentSlot::of::<3>()).item("item_kaya");
     s.hero(sven).item(ItemId::HEART);
     s.advance(100.ms());
 
@@ -162,7 +162,7 @@ fn enfeeble_deals_10_ticks_including_expiry_tick_and_dynamic_kaya() {
 
 #[test]
 fn enfeeble_cast_range_reduction_base_l10l_and_bkb_dormancy() {
-    // Enfeeble reduces cast range by 30% (Pudge Meat Hook 1300 -> 910) and with L10L TalentSlot(0)
+    // Enfeeble reduces cast range by 30% (Pudge Meat Hook 1300 -> 910) and with L10L TalentSlot::of::<0>()
     // by 50% (1300 -> 650).
     let (mut s, [bane, pudge]) = TestServer::arena([
         Seat::rad(HeroId::BANE).level(10).learn(Ab::ENFEEBLE, 4),
@@ -190,13 +190,13 @@ fn enfeeble_cast_range_reduction_base_l10l_and_bkb_dormancy() {
     s.observe(pudge).pos.assert_outside(arena_east(400), fx(40));
     s.advance(1.2.s());
 
-    // L10L TalentSlot(0) (-50% -> 650): Hook at 750u away (east(1150)) forces Pudge to walk east!
+    // L10L TalentSlot::of::<0>() (-50% -> 650): Hook at 750u away (east(1150)) forces Pudge to walk east!
     s.hero(pudge)
         .at(arena_east(400))
         .refresh_hero(true, true)
         .hold();
     s.hero(bane)
-        .talent(TalentSlot(0))
+        .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true)
         .cast_on(Ab::ENFEEBLE, pudge)
         .until_cast();

@@ -8,7 +8,7 @@ use dotaoss_scenarios::helpers::fx;
 
 #[test]
 fn broodmother_spawn_spiderlings_rank_sweep_mana_cd_nuke_slow_and_l10_talent() {
-    // Ranks 1/2/3: mana 100/125/150, CD 9/8/7, damage 220/320/420 (+80 L10R `TalentSlot(1)`),
+    // Ranks 1/2/3: mana 100/125/150, CD 9/8/7, damage 220/320/420 (+80 L10R `TalentSlot::of::<1>()`),
     // slow -25/-35/-45% for 4.0s, mark duration 20s.
     let (mut s, [b, foe]) = brood_passive_vs(HeroId::SVEN, 400, 18, &[]);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
@@ -52,8 +52,10 @@ fn broodmother_spawn_spiderlings_rank_sweep_mana_cd_nuke_slow_and_l10_talent() {
         s.wait_effect_end(foe, Ef::SPAWN_SPIDERLINGS_SLOW);
     }
 
-    // L10R talent (`TalentSlot(1)`): +80 damage -> 500 * 0.7311 = 365.55 (365 floor / 366 round).
-    s.hero(b).talent(TalentSlot(1)).refresh_hero(true, true);
+    // L10R talent (`TalentSlot::of::<1>()`): +80 damage -> 500 * 0.7311 = 365.55 (365 floor / 366 round).
+    s.hero(b)
+        .talent(TalentSlot::of::<1>())
+        .refresh_hero(true, true);
     let m_tal = s.checkpoint();
     s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
     s.wait_for_damage_on(b, foe, 1.5.s());
@@ -105,7 +107,7 @@ fn broodmother_spawn_spiderlings_count_stats_by_rank_and_l20_hp_talent() {
     // R3 (+2 levels from R1) + L20L (+350 HP -> 675 HP, 6 spiderlings, avg damage 30.5).
     s.hero(b)
         .learn(Ab::SPAWN_SPIDERLINGS, 2)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     let c2 = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(250));
     s.set_hp(c2, 1);

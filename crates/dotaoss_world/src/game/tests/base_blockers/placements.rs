@@ -20,9 +20,9 @@ fn rune_copies_spawn_with_clear_hulls_beside_every_enemy_base_field() {
             issue(
                 &mut world,
                 seat,
-                Order::cheat(Cheat::Teleport {
+                Cheat::Teleport {
                     at: centre + perpendicular(vertical, 60 * approach),
-                }),
+                },
             );
             world.make_rune_illusions(hero);
             let copies: Vec<_> = world
@@ -46,11 +46,7 @@ fn teleport_cheats_place_grounded_hulls_outside_enemy_base_fields() {
             let mut world = match_world();
             let seat = usize::from(team == Team::Dire);
             let unit = world.seats[seat].unit.expect("hero");
-            issue(
-                &mut world,
-                seat,
-                Order::cheat(Cheat::Teleport { at: centre }),
-            );
+            issue(&mut world, seat, Cheat::Teleport { at: centre });
             if team == owner {
                 assert!(at(&world, unit).within(centre, rules::units(1)));
             } else {
@@ -68,11 +64,11 @@ fn created_heroes_start_with_clear_hulls_beside_every_enemy_base_field() {
         issue(
             &mut world,
             seat,
-            Order::cheat(Cheat::CreateHero {
+            Cheat::CreateHero {
                 hero: HeroId::SHADOW_FIEND,
                 enemy: false,
                 at: centre,
-            }),
+            },
         );
         let unit = world
             .seats
@@ -109,7 +105,7 @@ fn raised_skeletons_start_with_clear_hulls_beside_both_teams_fields() {
             0,
             Some(caster),
             Order::Cast {
-                slot: AbilitySlot(slot as u8),
+                slot: AbilitySlot::new(slot as u8).expect("slot fits"),
                 target: Target::None,
             },
         );

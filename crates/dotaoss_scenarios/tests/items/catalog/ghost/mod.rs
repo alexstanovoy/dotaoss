@@ -104,7 +104,8 @@ fn ghost_scepter_shared_cd_bkb_suppresses_ethereal_dispel_drop_and_backpack_half
 
     // 3. Move Ghost Scepter to backpack (slot 0 -> slot 6): CD ticks at 0.5x!
     // Wait 6.0s -> CD drops by only ~3.0s (from ~21.8s to ~18.8s, NOT ~15.8s!).
-    s.hero(lina).move_item(ItemSlot(0), ItemSlot(6));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<0>(), ItemSlot::of::<6>());
     s.advance(6.0.s());
     s.observe(lina)
         .item("item_ghost")
@@ -116,7 +117,8 @@ fn ghost_scepter_shared_cd_bkb_suppresses_ethereal_dispel_drop_and_backpack_half
 
     // 4. Move back to active slot, wait past 6s backpack mute, cast while Silenced, drop mid-buff,
     //    then basic dispel removes Ghost Form; finally verify Mute blocks cast (keep reject last).
-    s.hero(lina).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.5.s());
     s.hero(lina)
         .refresh()

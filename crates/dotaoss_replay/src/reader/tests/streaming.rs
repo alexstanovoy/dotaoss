@@ -71,7 +71,7 @@ fn a_packed_replay_plays_as_its_frames_do() {
         3,
         ReplayRecord::Heard(Heard {
             tick: Some(Tick::new(2)),
-            from: Speaker::Seat(SlotId(1)),
+            from: Speaker::Seat(SlotId::of::<1>()),
             line: Line {
                 to: Audience::Team,
                 body: Body::Text("мид 下路 한국어".to_string()),
@@ -384,16 +384,16 @@ fn a_camera_sample_waits_for_its_tick_and_only_changes_its_seat() {
         snapshot(2),
         ReplayRecord::Camera {
             tick: Tick::new(2),
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             view: camera,
         },
     ];
     let mut player = ReplayPlayer::from_bytes(wire(&records));
     assert_eq!(player.read_messages_through(1).len(), 2);
-    assert_eq!(player.camera(SlotId(0)), None);
+    assert_eq!(player.camera(SlotId::of::<0>()), None);
     assert_eq!(player.read_messages_through(2).len(), 1);
-    assert_eq!(player.camera(SlotId(0)), Some(camera));
-    assert_eq!(player.camera(SlotId(1)), None);
+    assert_eq!(player.camera(SlotId::of::<0>()), Some(camera));
+    assert_eq!(player.camera(SlotId::of::<1>()), None);
 }
 
 #[test]
@@ -401,7 +401,7 @@ fn a_camera_sample_for_an_out_of_range_seat_names_the_error() {
     use dotaoss_proto::{Fixed, ReplayCamera, Vec2};
     let mut player = ReplayPlayer::from_bytes(wire(&[ReplayRecord::Camera {
         tick: Tick::ZERO,
-        slot: SlotId(u8::MAX),
+        slot: SlotId::UNOWNED,
         view: ReplayCamera::DotaEye {
             eye: Vec2::ZERO,
             ground: Fixed::ZERO,
@@ -416,7 +416,7 @@ fn a_camera_sample_for_an_out_of_range_seat_names_the_error() {
 }
 
 fn tick_records(tick: u32) -> Vec<ReplayRecord> {
-    use dotaoss_proto::{Order, SlotOrder, Target, Team};
+    use dotaoss_proto::{Order, SlotOrder, Team};
     let mut rec = snapshot(tick);
     if let ReplayRecord::Msg(ServerMsg::Spectate(full)) = &mut rec {
         full.events.push(EventKind::StructureDestroyed {
@@ -433,12 +433,14 @@ fn tick_records(tick: u32) -> Vec<ReplayRecord> {
         ReplayRecord::Orders {
             tick: Tick::new(tick),
             orders: vec![SlotOrder {
-                slot: SlotId(0),
-                unit: None,
-                order: Order::Move {
-                    target: Target::None,
+                slot: SlotId::of::<0>(),
+                order: dotaoss_proto::RecordedOrder::Unit {
+                    unit: None,
+                    order: Order::Move {
+                        target: dotaoss_proto::NavTarget::None,
+                    },
+                    queue: dotaoss_proto::QueueMode::Now,
                 },
-                queue: dotaoss_proto::QueueMode::Now,
             }],
         },
     ]
@@ -499,7 +501,7 @@ fn future_paused_spectate_waits_for_its_tick() {
     let mut pause_msg = snapshot(5);
     if let ReplayRecord::Msg(ServerMsg::Spectate(rec)) = &mut pause_msg {
         rec.view.pause = Some(dotaoss_proto::PauseView {
-            paused_by: Some(SlotId(0)),
+            paused_by: Some(SlotId::of::<0>()),
             resume_countdown: Ticks::ZERO,
             unpause_lock: Ticks::ZERO,
         });

@@ -11,7 +11,7 @@ use dotaoss_scenarios::helpers::{base_setup, submit};
 fn four_seats() -> Vec<DraftSeat> {
     (0..4u8)
         .map(|i| DraftSeat {
-            slot: SlotId(i),
+            slot: SlotId::new(i).expect("slot"),
             team: if i % 2 == 0 {
                 Team::Radiant
             } else {
@@ -43,7 +43,7 @@ fn ability_draft_7029_timings_snake_order_and_quotas() {
         panic!("expected AbilityDraft phase");
     };
     let active = first.active_slot.expect("first turn seat");
-    let other = SlotId((active.0 + 1) % 4);
+    let other = SlotId::new((active.index() + 1) % 4).expect("slot");
     let hero0 = pool.heroes[0].hero;
     assert!(
         submit(

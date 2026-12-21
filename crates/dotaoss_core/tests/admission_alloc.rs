@@ -161,7 +161,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let mut hero = sample_unit(
         1,
         Team::Radiant,
-        Some(SlotId(0)),
+        Some(SlotId::of::<0>()),
         UnitKind::Hero,
         map.fountains[0],
     );
@@ -190,7 +190,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         mana_cost: 0,
         range: 1200,
         aim: Some(Aim::Point),
-        owner: SlotId(0),
+        owner: SlotId::of::<0>(),
         selling: Some(false),
         dispenser: None,
         locked: Some(false),
@@ -203,14 +203,14 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let courier = sample_unit(
         2,
         Team::Radiant,
-        Some(SlotId(0)),
+        Some(SlotId::of::<0>()),
         UnitKind::Courier,
         map.secret_shops[0].pos,
     );
     let mut shared_ally = sample_unit(
         3,
         Team::Radiant,
-        Some(SlotId(1)),
+        Some(SlotId::of::<1>()),
         UnitKind::Hero,
         map.fountains[0],
     );
@@ -218,7 +218,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let enemy = sample_unit(
         4,
         Team::Dire,
-        Some(SlotId(2)),
+        Some(SlotId::of::<2>()),
         UnitKind::Hero,
         map.fountains[1],
     );
@@ -226,7 +226,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let hero_id = hero.id;
     let shared_ally_id = shared_ally.id;
     let enemy_id = enemy.id;
-    let mut player0 = sample_player(SlotId(0), Team::Radiant, Some(hero_id));
+    let mut player0 = sample_player(SlotId::of::<0>(), Team::Radiant, Some(hero_id));
     player0.neutral_offer = Some(NeutralOfferView {
         madstone: 10,
         madstone_cap: Some(15),
@@ -240,12 +240,12 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             level: 1,
         }],
     });
-    let player1 = sample_player(SlotId(1), Team::Radiant, Some(shared_ally_id));
-    let mut dead_player = sample_player(SlotId(2), Team::Dire, Some(enemy_id));
+    let player1 = sample_player(SlotId::of::<1>(), Team::Radiant, Some(shared_ally_id));
+    let mut dead_player = sample_player(SlotId::of::<2>(), Team::Dire, Some(enemy_id));
     dead_player.respawn_left = Ticks::new(120);
     let mut dead_items = hero.items.clone();
     if let Some(item) = dead_items[0].as_mut() {
-        item.owner = SlotId(2);
+        item.owner = SlotId::of::<2>();
     }
     dead_player.kit = Some(Kit {
         abilities: hero.abilities.clone(),
@@ -311,17 +311,17 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         mode: TickMode::Lockstep,
         picks: vec![
             Pick {
-                slot: SlotId(0),
+                slot: SlotId::of::<0>(),
                 team: Team::Radiant,
                 hero: HeroId::LINA,
             },
             Pick {
-                slot: SlotId(1),
+                slot: SlotId::of::<1>(),
                 team: Team::Radiant,
                 hero: HeroId::LINA,
             },
             Pick {
-                slot: SlotId(2),
+                slot: SlotId::of::<2>(),
                 team: Team::Dire,
                 hero: HeroId::LINA,
             },
@@ -337,21 +337,16 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let geometry = MatchGeometry::new(&match_info).expect("geometry");
     let mut pending = PendingOrders::default();
     pending.bind_hero(Some(hero_id));
-    pending.push(PendingOrder {
-        seq: 1,
-        unit: None,
-        order: Order::Cast {
-            slot: AbilitySlot(0),
+    pending.push(PendingOrder::unit(
+        1,
+        None,
+        Order::Cast {
+            slot: AbilitySlot::of::<0>(),
             target: Target::Unit(enemy_id),
         },
-        queue: QueueMode::Now,
-    });
-    pending.push(PendingOrder {
-        seq: 2,
-        unit: None,
-        order: Order::Glyph,
-        queue: QueueMode::Now,
-    });
+        QueueMode::Now,
+    ));
+    pending.push(PendingOrder::seat(2, dotaoss_proto::SeatOrder::Glyph));
 
     ALLOC_COUNT.store(0, Ordering::SeqCst);
     TRACKING.store(true, Ordering::SeqCst);
@@ -366,20 +361,15 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             legal_count += 1;
         }
     }
-    let scan_verdict = admit(
-        &facts,
-        None,
-        Order::Scan {
-            at: map.fountains[1],
-        },
-        QueueMode::Now,
-    );
-    let glyph_verdict = admit(&facts, None, Order::Glyph, QueueMode::Now);
+    let scan_verdict = facts.admit_seat(dotaoss_proto::SeatOrder::Scan {
+        at: dotaoss_proto::MapPos::clamped(map.fountains[1]),
+    });
+    let glyph_verdict = facts.admit_seat(dotaoss_proto::SeatOrder::Glyph);
     let cast_verdict = admit(
         &facts,
         None,
         Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::Unit(enemy_id),
         },
         QueueMode::Now,
@@ -388,27 +378,29 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         &facts,
         None,
         Order::Use {
-            slot: ItemSlot(0),
+            slot: ItemSlot::of::<0>(),
             target: Target::Pos(map.fountains[1]),
         },
         QueueMode::Now,
     );
     let mut body_admit_checks = 0usize;
     for order in [
-        Order::Sell { slot: ItemSlot(0) },
+        Order::Sell {
+            slot: ItemSlot::of::<0>(),
+        },
         Order::Swap {
-            from: ItemSlot(0),
-            to: ItemSlot(1),
+            from: ItemSlot::of::<0>(),
+            to: ItemSlot::of::<1>(),
         },
         Order::Learn {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
         },
         Order::Take {
-            target: Target::Unit(enemy_id),
+            target: dotaoss_proto::TakeTarget::unit(enemy_id),
         },
         Order::Put {
-            slot: ItemSlot(0),
-            target: Target::Pos(map.fountains[0]),
+            slot: ItemSlot::of::<0>(),
+            target: dotaoss_proto::PutTarget::Pos(map.fountains[0]),
         },
         Order::CraftNeutral {
             artifact: dotaoss_proto::ArtifactIndex::of::<0>(),
@@ -425,7 +417,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         &facts,
         Some(shared_ally_id),
         Order::Move {
-            target: Target::Pos(map.fountains[1]),
+            target: dotaoss_proto::NavTarget::Pos(map.fountains[1]),
         },
         QueueMode::Now,
     );
@@ -442,12 +434,14 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     let dead_sell = admit(
         &dead_facts,
         None,
-        Order::Sell { slot: ItemSlot(0) },
+        Order::Sell {
+            slot: ItemSlot::of::<0>(),
+        },
         QueueMode::Now,
     );
 
     // SpectatorRecord oracle path (view-embedded ScanView + NeutralOfferView).
-    let spec_facts = Facts::from_spectator(&record, SlotId(0), &geometry);
+    let spec_facts = Facts::from_spectator(&record, SlotId::of::<0>(), &geometry);
     let spec_craft = spec_facts.as_ref().map(|f| {
         admit(
             f,
@@ -465,9 +459,9 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     for query in [
         TargetQuery::Move,
         TargetQuery::Attack,
-        TargetQuery::Cast(AbilitySlot(0)),
-        TargetQuery::Use(ItemSlot(0)),
-        TargetQuery::Put(ItemSlot(0)),
+        TargetQuery::Cast(AbilitySlot::of::<0>()),
+        TargetQuery::Use(ItemSlot::of::<0>()),
+        TargetQuery::Put(ItemSlot::of::<0>()),
         TargetQuery::Take,
     ] {
         let prep = prepare(&facts, None, query);

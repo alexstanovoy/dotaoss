@@ -45,7 +45,9 @@ fn glimmer_cape_shop_recipe_cost_sellback_and_disassemble_window() {
     assert!(s.view(lion).has_item("item_glimmer_cape"));
     s.advance(11.s());
     s.hero(lion)
-        .try_order(Order::Disassemble { slot: ItemSlot(0) })
+        .try_order(Order::Disassemble {
+            slot: ItemSlot::of::<0>(),
+        })
         .expect_rejected(RejectReason::NotDisassemblable);
     let before_sell = s.player(lion).gold();
     s.hero(lion).sell("item_glimmer_cape");

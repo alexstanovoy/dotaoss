@@ -1692,12 +1692,12 @@ mod tests {
             mode: TickMode::Lockstep,
             picks: vec![
                 Pick {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     team: Team::Radiant,
                     hero: HeroId::NIGHT_STALKER,
                 },
                 Pick {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     team: Team::Dire,
                     hero: HeroId::PUDGE,
                 },
@@ -1758,7 +1758,7 @@ mod tests {
             attributes: Attributes::ZERO,
             primary: None,
             hero: Some(HeroId::NIGHT_STALKER),
-            owner: Some(SlotId(0)),
+            owner: Some(SlotId::of::<0>()),
             level: 6,
             abilities: Vec::new(),
             items: Vec::new(),
@@ -1954,12 +1954,12 @@ mod tests {
             mode: TickMode::Lockstep,
             picks: vec![
                 Pick {
-                    slot: SlotId(0),
+                    slot: SlotId::of::<0>(),
                     team: Team::Radiant,
                     hero: HeroId::NIGHT_STALKER,
                 },
                 Pick {
-                    slot: SlotId(1),
+                    slot: SlotId::of::<1>(),
                     team: Team::Dire,
                     hero: HeroId::PUDGE,
                 },

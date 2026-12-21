@@ -94,9 +94,9 @@ fn tidehunter_gush_ranks_talents_dispel_linkens_lotus_disjoint_and_scepter_wave(
     // 3. Learn L10L (-20% slow -> -60% = 116 MS), L15R (+90 dmg -> 370 -> ~269), L20L (-4 armor -> -10)
     //    and cast onto Lotus'd foe: foe takes ~269 + -60% slow (116 MS), Lotus reflects Gush onto Tide!
     s.hero(tide)
-        .talent(TalentSlot(0))
-        .talent(TalentSlot(3))
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<3>())
+        .talent(TalentSlot::of::<4>())
         .refresh_hero(true, true);
     s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
     let m_t = s.checkpoint();

@@ -1,7 +1,7 @@
 //! Non-VScript Secret Shop, unsellable, non-backpackable, non-disassemblable, ownership/drop, and
 //! courier rejection coverage for Divine Rapier (`item_rapier`, Dota 7.42a build 7029).
 
-use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Target, Team};
+use dotaoss_proto::{HeroId, ItemSlot, Order, RejectReason, Team};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, item};
 
 #[test]
@@ -35,7 +35,7 @@ fn rapier_secret_shop_5600_unsellable_no_backpack_ownership_drop_and_courier() {
     s.hero(owner)
         .try_order(Order::Swap {
             from: slot,
-            to: ItemSlot(6),
+            to: ItemSlot::of::<6>(),
         })
         .expect_rejected(RejectReason::ItemRestricted);
 
@@ -50,7 +50,7 @@ fn rapier_secret_shop_5600_unsellable_no_backpack_ownership_drop_and_courier() {
     s.unit(cour).at(ARENA_WEST);
     s.unit(cour)
         .try_order(Order::Take {
-            target: Target::Unit(loot),
+            target: dotaoss_proto::TakeTarget(loot),
         })
         .expect_rejected(RejectReason::WrongTargetKind);
 

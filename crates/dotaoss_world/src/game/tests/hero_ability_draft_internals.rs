@@ -105,7 +105,7 @@ mod faceless_void {
         super::super::support::give_item(
             &mut f.world,
             f.hero,
-            SlotId(0),
+            SlotId::of::<0>(),
             dotaoss_proto::ItemId::SKULL_BASHER,
         );
         let attack = crate::game::InstantAttackSpec::with_procs(f.hero, f.foe);
@@ -154,7 +154,7 @@ mod gyrocopter {
             };
             assert!(fx.world.begin_ability(
                 fx.hero,
-                dotaoss_proto::AbilitySlot(slot_idx as u8),
+                crate::game::BookSlot::new(slot_idx as u8),
                 Target::None
             ));
             if ability == AbilityId::LIL_SHREDDER {
@@ -165,7 +165,7 @@ mod gyrocopter {
             fx.order(
                 0,
                 Order::Attack {
-                    target: Target::Unit(wire_id(fx.foe)),
+                    target: dotaoss_proto::AttackTarget::Unit(wire_id(fx.foe)),
                 },
             );
             fx.step(35);
@@ -218,7 +218,7 @@ mod rattletrap {
 
     #[test]
     fn draft_grants_cannot_reserve_more_than_eight_cast_buttons() {
-        let slot = SlotId(0);
+        let slot = SlotId::of::<0>();
         let picks = [Pick {
             slot,
             team: Team::Radiant,

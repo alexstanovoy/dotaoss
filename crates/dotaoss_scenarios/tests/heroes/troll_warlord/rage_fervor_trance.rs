@@ -41,7 +41,7 @@ fn berserkers_rage_ranks_l10l_break_ensnare_bkb_and_maim() {
         s.advance(100.ms());
         s.observe(troll).move_speed.assert_eq(fx(ms));
     }
-    s.hero(troll).talent(TalentSlot(0));
+    s.hero(troll).talent(TalentSlot::of::<0>());
     s.advance(100.ms());
     s.observe(troll).move_speed.assert_eq(fx(340));
 
@@ -149,7 +149,7 @@ fn fervor_stacking_cap_target_switch_reset_l15r_and_shard_extra_attacks() {
     ));
 
     // L15R (+4 AS/stack -> 10*34 = +340 AS -> +11.33 armor = 35.64 after attacking).
-    s.hero(troll).talent(TalentSlot(3));
+    s.hero(troll).talent(TalentSlot::of::<3>());
     s.hero(troll).attack(foe).until_hit_on(foe);
     s.hero(troll).hold();
     s.advance(100.ms());
@@ -218,7 +218,7 @@ fn fervor_l15r_talent_updates_existing_stacks_immediately() {
 
     // Learn L15R WITHOUT attacking again: live Dota immediately recalculates (+40/30 = +1.333 -> 35.64);
     // dotaoss stays stale at 34.31 until the next hit lands.
-    s.hero(troll).talent(TalentSlot(3));
+    s.hero(troll).talent(TalentSlot::of::<3>());
     s.advance(100.ms());
     s.observe(troll).armor.assert_in(Interval::data(
         "10 Fervor stacks immediately after learning L15R (35.64)",
@@ -368,13 +368,13 @@ fn battle_trance_ranks_sr_lifesteal_undying_culling_l20r_l25l_and_lock_states() 
         }
     }
 
-    // 2. L25L (`TalentSlot(6)`) cannot be cast while Hexed or Silenced, ONLY while Stunned
-    //    (where it Strong-dispels the stun); L15L (`TalentSlot(2)`) extends duration to 7.5s;
-    //    L20R (`TalentSlot(5)`) grants BATTLE_TRANCE_ALLY globally (near & far ally, AS only, no MS).
+    // 2. L25L (`TalentSlot::of::<6>()`) cannot be cast while Hexed or Silenced, ONLY while Stunned
+    //    (where it Strong-dispels the stun); L15L (`TalentSlot::of::<2>()`) extends duration to 7.5s;
+    //    L20R (`TalentSlot::of::<5>()`) grants BATTLE_TRANCE_ALLY globally (near & far ally, AS only, no MS).
     s.hero(troll)
-        .talent(TalentSlot(2))
-        .talent(TalentSlot(5))
-        .talent(TalentSlot(6))
+        .talent(TalentSlot::of::<2>())
+        .talent(TalentSlot::of::<5>())
+        .talent(TalentSlot::of::<6>())
         .refresh_hero(true, true);
     s.hero(axe).refresh_hero(true, true);
 
@@ -535,7 +535,7 @@ fn battle_trance_l20r_ally_buff_is_basic_dispellable_by_enemies() {
     ])
     .passive()
     .build();
-    s.hero(troll).talent(TalentSlot(5));
+    s.hero(troll).talent(TalentSlot::of::<5>());
     s.advance(200.ms());
 
     s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();

@@ -23,7 +23,7 @@ fn melee_creep() -> RecapAttacker {
 fn by_the(attacker: RecapAttacker) -> RecapKiller {
     RecapKiller {
         attacker,
-        player: Some(SlotId(1)),
+        player: Some(SlotId::of::<1>()),
         level: 5,
     }
 }

@@ -1526,7 +1526,7 @@ fn red_vengeful_spirit_aghs_hybrid_illusion_must_emit_vengeance_hybrid_effect() 
         hybrid_unit.effects
     );
 
-    let player = view.player(SlotId(0)).expect("Radiant player");
+    let player = view.player(SlotId::of::<0>()).expect("Radiant player");
     let target = view
         .units
         .iter()
@@ -1544,7 +1544,7 @@ fn red_vengeful_spirit_aghs_hybrid_illusion_must_emit_vengeance_hybrid_effect() 
     let verdict = ctx.admit(
         Some(hybrid_unit.id),
         Order::Cast {
-            slot: AbilitySlot(0),
+            slot: AbilitySlot::of::<0>(),
             target: Target::Unit(target.id),
         },
         dotaoss_proto::QueueMode::Now,
@@ -1653,7 +1653,7 @@ fn red_player_view_level_must_not_lag_hero_entity_level() {
         .iter()
         .find(|u| u.hero == Some(HeroId::ABADDON))
         .expect("Abaddon must exist");
-    let player = view.player(SlotId(0)).expect("Radiant player");
+    let player = view.player(SlotId::of::<0>()).expect("Radiant player");
     assert_eq!(unit.level, 15, "fixture hero entity is level 15");
     assert_eq!(
         player.level, unit.level,
@@ -1681,7 +1681,7 @@ fn red_synthesize_attribute_bonus_must_not_emit_illegal_order_without_skill_poin
     let replay = convert_and_decode(m.build());
     assert!(replay.snapshots.len() >= 2, "must emit at least 2 ticks");
     let prev = &replay.snapshots[0];
-    let player = prev.player(SlotId(0)).expect("Radiant player");
+    let player = prev.player(SlotId::of::<0>()).expect("Radiant player");
     let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
     let ctx = Facts::new(
         prev,
@@ -1694,8 +1694,14 @@ fn red_synthesize_attribute_bonus_must_not_emit_illegal_order_without_skill_poin
 
     for (tick, batch) in &replay.orders {
         for rec in batch {
-            if rec.slot == SlotId(0) && rec.order == Order::LearnAttributeBonus {
-                let verdict = ctx.admit(rec.unit, rec.order.clone(), rec.queue);
+            if rec.slot == SlotId::of::<0>()
+                && let dotaoss_proto::RecordedOrder::Unit {
+                    unit,
+                    order: ref ord @ Order::LearnAttributeBonus,
+                    queue,
+                } = rec.order
+            {
+                let verdict = ctx.admit(unit, *ord, queue);
                 assert_eq!(
                     verdict,
                     Verdict::Legal,
@@ -1756,13 +1762,13 @@ fn red_aegis_regen_and_wraith_delay_must_not_mark_dead_hero_as_reincarnating() {
     let replay = convert_and_decode(m.build());
     let view = &replay.snapshots[0];
     let rad_kit = view
-        .player(SlotId(0))
+        .player(SlotId::of::<0>())
         .expect("Radiant player")
         .kit
         .as_ref()
         .expect("dead Radiant hero must have Kit");
     let dire_kit = view
-        .player(SlotId(5))
+        .player(SlotId::of::<5>())
         .expect("Dire player")
         .kit
         .as_ref()
@@ -1970,23 +1976,36 @@ fn red_dark_seer_shard_surge_alt_cast_must_emit_toggle_auto() {
         replay
             .orders
             .iter()
-            .any(|(_, batch)| batch.iter().any(|ord| ord.slot == SlotId(0)
-                && ord.order
-                    == Order::Move {
-                        target: Target::None
-                    })),
+            .any(
+                |(_, batch)| batch.iter().any(|ord| ord.slot == SlotId::of::<0>()
+                    && matches!(
+                        ord.order,
+                        dotaoss_proto::RecordedOrder::Unit {
+                            order: Order::Move {
+                                target: dotaoss_proto::NavTarget::None
+                            },
+                            ..
+                        }
+                    ))
+            ),
         "fixture sanity check: control Order::Stop on tick 2 must be decoded, got {:?}",
         replay.orders
     );
     let has_toggle = replay.orders.iter().any(|(_, batch)| {
         batch.iter().any(|ord| {
-            ord.slot == SlotId(0)
-                && matches!(ord.order, Order::ToggleAuto { slot } if slot == AbilitySlot(2))
+            ord.slot == SlotId::of::<0>()
+                && matches!(
+                    ord.order,
+                    dotaoss_proto::RecordedOrder::Unit {
+                        order: Order::ToggleAuto { slot },
+                        ..
+                    } if slot == AbilitySlot::of::<2>()
+                )
         })
     });
     assert!(
         has_toggle,
-        "Dark Seer Shard Surge CAST_TOGGLE_ALT must emit Order::ToggleAuto {{ slot: AbilitySlot(2) }}, got orders={:?}",
+        "Dark Seer Shard Surge CAST_TOGGLE_ALT must emit Order::ToggleAuto {{ slot: AbilitySlot::of::<2>() }}, got orders={:?}",
         replay.orders
     );
 }
@@ -2280,7 +2299,7 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
     let statics = MatchStatic::new(&replay.match_info).expect("MatchStatic");
     let mut session = ClientSession::seat(
         std::sync::Arc::clone(&statics),
-        SlotId(0),
+        SlotId::of::<0>(),
         Some(HeroId::RUBICK),
         SessionOptions::default(),
     )
@@ -2301,7 +2320,7 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
     }
 
     // Order legality must allow Rubick Tempest Double to cast Fade Bolt (not Illegal(NotCastable)).
-    let player = view.player(SlotId(0)).expect("Radiant player");
+    let player = view.player(SlotId::of::<0>()).expect("Radiant player");
     let target = view
         .units
         .iter()
@@ -2319,7 +2338,7 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
     let verdict = ctx.admit(
         Some(clone_unit.id),
         Order::Cast {
-            slot: AbilitySlot(1),
+            slot: AbilitySlot::of::<1>(),
             target: Target::Unit(target.id),
         },
         dotaoss_proto::QueueMode::Now,
@@ -2521,7 +2540,16 @@ fn red_cross_player_train_ability_must_not_emit_learn_for_wrong_seat() {
         .orders
         .iter()
         .flat_map(|(_, os)| os.iter())
-        .filter(|o| o.slot == SlotId(0) && matches!(o.order, Order::Learn { .. }))
+        .filter(|o| {
+            o.slot == SlotId::of::<0>()
+                && matches!(
+                    o.order,
+                    dotaoss_proto::RecordedOrder::Unit {
+                        order: Order::Learn { .. },
+                        ..
+                    }
+                )
+        })
         .collect();
     assert!(
         axe_learns.is_empty(),

@@ -153,8 +153,8 @@ fn moment_of_courage_l20l_three_hit_and_l25r_crit_counterattack() {
             .level(25)
             .learn(Ab::MOMENT_OF_COURAGE, 4)
             .learn(Ab::DUEL, 3)
-            .talent(TalentSlot(4)) // -1 Moment of Courage trigger attack (4 -> 3)
-            .talent(TalentSlot(7)) // Moment of Courage 180% crit
+            .talent(TalentSlot::of::<4>()) // -1 Moment of Courage trigger attack (4 -> 3)
+            .talent(TalentSlot::of::<7>()) // Moment of Courage 180% crit
             .item(ItemId::HEART)
             .item(ItemId::HEART)
             .held()
@@ -216,8 +216,8 @@ fn moment_of_courage_counterattacks_duel_target_not_third_party_attacker() {
             .level(25)
             .learn(Ab::MOMENT_OF_COURAGE, 4)
             .learn(Ab::DUEL, 3)
-            .talent(TalentSlot(4)) // -1 trigger (3 attacks)
-            .talent(TalentSlot(7)) // 180% crit
+            .talent(TalentSlot::of::<4>()) // -1 trigger (3 attacks)
+            .talent(TalentSlot::of::<7>()) // 180% crit
             .item(ItemId::HEART)
             .item(ItemId::HEART)
             .held()
@@ -281,8 +281,8 @@ fn duel_ranks_flags_bkb_oo_pta_scepter_l20r_l25l_and_linkens() {
             .learn(Ab::PRESS_THE_ATTACK, 4)
             .learn(Ab::DUEL, 3)
             .scepter()
-            .talent(TalentSlot(5)) // +0.75s Duel duration
-            .talent(TalentSlot(6)) // -25s Duel CD on victory
+            .talent(TalentSlot::of::<5>()) // +0.75s Duel duration
+            .talent(TalentSlot::of::<6>()) // -25s Duel CD on victory
             .held()
             .no_auto_attack(),
         Seat::dire(HeroId::LION)

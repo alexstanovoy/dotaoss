@@ -93,7 +93,7 @@ fn mind_flare_rank_sweep_mana_cd_max_mana_damage_mana_burn_and_zero_mana_target(
 
 #[test]
 fn mind_flare_l15l_cd_linkens_lotus_and_bkb() {
-    // L15L TalentSlot(2) (-2s CD -> 4.5s at R4), Linken's Sphere blocks, Lotus Orb reflects, BKB reduces dmg!
+    // L15L TalentSlot::of::<2>() (-2s CD -> 4.5s at R4), Linken's Sphere blocks, Lotus Orb reflects, BKB reduces dmg!
     let (mut s, [nyx, lina]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)
             .level(15)
@@ -109,7 +109,7 @@ fn mind_flare_l15l_cd_linkens_lotus_and_bkb() {
     ])
     .passive()
     .build();
-    s.hero(nyx).talent(TalentSlot(2));
+    s.hero(nyx).talent(TalentSlot::of::<2>());
     s.advance(100.ms());
 
     // 1. Linken's Sphere blocks Mind Flare (0 damage, pops Linken's CD, Nyx gets 4.5s L15L CD)!

@@ -140,7 +140,7 @@ fn illusions_in_a_5v5_wear_their_seen_heros_sheet_and_their_side_sees_their_own(
             .iter()
             .enumerate()
             .map(|(slot, &hero)| Pick {
-                slot: SlotId(slot as u8),
+                slot: SlotId::new(slot as u8).expect("slot fits"),
                 team: if slot % 2 == 0 {
                     Team::Radiant
                 } else {
@@ -198,14 +198,14 @@ fn illusions_in_a_5v5_wear_their_seen_heros_sheet_and_their_side_sees_their_own(
                 let slot = world.seats[seat].slot;
                 let order = match draw() % 8 {
                     0 => Order::Cast {
-                        slot: AbilitySlot((draw() % 4) as u8),
+                        slot: AbilitySlot::new((draw() % 4) as u8).expect("slot fits"),
                         target: Target::None,
                     },
                     1 => {
                         let dx = (draw() % 1601) as i32 - 800;
                         let dy = (draw() % 1601) as i32 - 800;
                         Order::Cast {
-                            slot: AbilitySlot((draw() % 4) as u8),
+                            slot: AbilitySlot::new((draw() % 4) as u8).expect("slot fits"),
                             target: Target::Pos(Vec2::from_ints(
                                 middle.x.to_int() + dx,
                                 middle.y.to_int() + dy,
@@ -216,7 +216,7 @@ fn illusions_in_a_5v5_wear_their_seen_heros_sheet_and_their_side_sees_their_own(
                         let dx = (draw() % 1601) as i32 - 800;
                         let dy = (draw() % 1601) as i32 - 800;
                         Order::Attack {
-                            target: Target::Pos(Vec2::from_ints(
+                            target: dotaoss_proto::AttackTarget::Pos(Vec2::from_ints(
                                 middle.x.to_int() + dx,
                                 middle.y.to_int() + dy,
                             )),
@@ -224,13 +224,13 @@ fn illusions_in_a_5v5_wear_their_seen_heros_sheet_and_their_side_sees_their_own(
                     }
                 };
                 if world.validate_order(slot, None, &order).is_ok() {
-                    commands.push(crate::game::Command {
+                    commands.push(crate::game::Command::unit(
                         slot,
-                        unit: None,
+                        None,
                         order,
-                        queue: dotaoss_proto::QueueMode::Now,
-                        seq: 0,
-                    });
+                        dotaoss_proto::QueueMode::Now,
+                        0,
+                    ));
                 }
             }
         }

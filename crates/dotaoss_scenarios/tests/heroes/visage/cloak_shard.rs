@@ -10,7 +10,7 @@ use dotaoss_testkit::Interval;
 
 /// Ranks 1..4 4-layer DR (32/48/64/80% on R4 Bane Brain Sap 300 Pure -> 204/156/108/60),
 /// shedding layers (60 -> 120 at 3 layers -> 180 at 2 layers), base R4 recovery (4s) vs
-/// L25R TalentSlot(7) (-2s -> 2s), and 900u Familiar Cloak aura (60 inside vs 300 outside).
+/// L25R TalentSlot::of::<7>() (-2s -> 2s), and 900u Familiar Cloak aura (60 inside vs 300 outside).
 #[test]
 fn gravekeepers_cloak_rank_sweep_recovery_and_familiar_aura() {
     let (mut s, [vis, bane]) = TestServer::arena([
@@ -82,10 +82,10 @@ fn gravekeepers_cloak_rank_sweep_recovery_and_familiar_aura() {
         .by(Ab::BRAIN_SAP)
         .assert_eq(60);
 
-    // L25R TalentSlot(7): -2s recovery time (4s -> 2s). Wait 4.5s for full layers, take L25R,
+    // L25R TalentSlot::of::<7>(): -2s recovery time (4s -> 2s). Wait 4.5s for full layers, take L25R,
     // shed 1 layer (60), wait 2.3s -> recovered back to 4 layers (60)!
     s.advance(4.5.s());
-    s.hero(vis).talent(TalentSlot(7));
+    s.hero(vis).talent(TalentSlot::of::<7>());
     s.hero(bane).refresh_hero(true, true);
     s.hero(bane).cast_on(Ab::BRAIN_SAP, vis).until_cast();
     s.advance(2.3.s());

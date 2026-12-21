@@ -59,7 +59,7 @@ fn impale_rank_sweep_mana_cd_damage_and_stun_duration() {
 
 #[test]
 fn impale_talents_kaya_bkb_dormant_wakeup_dispel_sr_gleipnir_line_and_invis() {
-    // 1. L10L TalentSlot(0) (+0.2s -> 2.2s stun) + L20L TalentSlot(4) (+140 -> 420 dmg) + Kaya (+6% -> 445.2 raw -> ~325 on Sven)
+    // 1. L10L TalentSlot::of::<0>() (+0.2s -> 2.2s stun) + L20L TalentSlot::of::<4>() (+140 -> 420 dmg) + Kaya (+6% -> 445.2 raw -> ~325 on Sven)
     //    + hits multiple targets in a line (including invisible enemy Nyx!)
     //    + BKB reduces Magical damage by 60% without stunning, and short immunity ending mid-Impale wakes dormant stun!
     let (mut s, [nyx, sven, invis_nyx]) = TestServer::arena([
@@ -79,7 +79,9 @@ fn impale_talents_kaya_bkb_dormant_wakeup_dispel_sr_gleipnir_line_and_invis() {
     ])
     .passive()
     .build();
-    s.hero(nyx).talent(TalentSlot(0)).talent(TalentSlot(4));
+    s.hero(nyx)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<4>());
     s.hero(invis_nyx).cast(Ab::VENDETTA).until_cast();
     s.advance(150.ms());
 

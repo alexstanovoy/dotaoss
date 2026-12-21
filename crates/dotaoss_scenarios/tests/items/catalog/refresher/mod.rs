@@ -215,7 +215,8 @@ fn refresher_shared_cd_with_shard_pauses_in_backpack_and_mute_vs_silence() {
             "Refresher CD pauses (0x) in backpack over 6s (~179.5..180s)",
             179.2.s()..=180.0.s(),
         ));
-    s.hero(lina).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lina)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.2.s());
 
     // 3. Mute blocks Refresher Orb; Silence allows Refresher Orb.

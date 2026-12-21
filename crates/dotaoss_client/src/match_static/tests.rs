@@ -15,7 +15,7 @@ fn info(shop: Vec<ShopEntry>) -> MatchInfo {
         opaque_cells: Vec::new(),
         mode: TickMode::Lockstep,
         picks: vec![Pick {
-            slot: SlotId(0),
+            slot: SlotId::of::<0>(),
             team: Team::Radiant,
             hero: HeroId::PUDGE,
         }],

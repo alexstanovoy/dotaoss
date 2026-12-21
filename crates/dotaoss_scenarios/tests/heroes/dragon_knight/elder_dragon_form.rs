@@ -294,7 +294,7 @@ fn elder_dragon_form_scepter_backpack_keeps_black_dragon_frost_slow() {
 
     // Backpack Scepter mid-EDF: MS stays 350 (control), and attack still applies Black Dragon -45% Frost slow!
     s.hero(dk)
-        .move_item_to("item_ultimate_scepter", ItemSlot(6));
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(200.ms());
     s.observe(dk).move_speed.assert_eq(fx(350));
 

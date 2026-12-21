@@ -161,7 +161,8 @@ fn centaur_aegis_reincarnation_and_scepter_backpack_mid_cart() {
     s.advance(0.7.s());
     s.observe(ally).invulnerable.assert_true();
 
-    s.hero(c).move_item_to("item_ultimate_scepter", ItemSlot(6));
+    s.hero(c)
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(200.ms());
     s.observe(ally).invulnerable.assert_true();
 

@@ -31,9 +31,13 @@ fn switch_discipline(s: &mut TestServer, kez: SeatHandle) {
 
 fn ad_kits(q: Ab) -> Vec<DraftedKit> {
     vec![
-        DraftedKit::from_picks(SlotId(0), [q, Ab::HEX, Ab::MANA_DRAIN], Ab::FINGER_OF_DEATH),
         DraftedKit::from_picks(
-            SlotId(1),
+            SlotId::of::<0>(),
+            [q, Ab::HEX, Ab::MANA_DRAIN],
+            Ab::FINGER_OF_DEATH,
+        ),
+        DraftedKit::from_picks(
+            SlotId::of::<1>(),
             [Ab::MEAT_HOOK, Ab::ROT, Ab::FLESH_HEAP],
             Ab::DISMEMBER,
         ),
@@ -97,7 +101,7 @@ fn kez_legacy_hud_wtf_respawn_and_stale_queued_slot() {
     let (mut sq, [kq, _]) = kez_duel(500);
     sq.hero(kq).move_to(arena_offset(-100, 0));
     sq.hero(kq).order_queued(Order::Cast {
-        slot: AbilitySlot(0),
+        slot: AbilitySlot::of::<0>(),
         target: Target::None,
     });
     sq.hero(kq).cast(Ab::SWITCH_DISCIPLINE).until_cast();

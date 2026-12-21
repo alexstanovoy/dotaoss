@@ -93,7 +93,8 @@ fn dagon_2_upgrade_stats_nuke_range_illusion_kill_no_lifesteal_and_shared_cd() {
             "Dagon 2 0.5x backpack CD (~23.4s - 3.0s = 20.4s)",
             19.6.s()..=21.2.s(),
         ));
-    s.hero(lion).move_item(ItemSlot(6), ItemSlot(0));
+    s.hero(lion)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<0>());
     s.advance(6.2.s());
 
     // Instant-kills enemy illusion regardless of HP (Heart gives illusion 1000+ HP, Dagon 2 one-shots it!).

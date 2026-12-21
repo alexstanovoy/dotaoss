@@ -1706,10 +1706,20 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
                                 .iter()
                                 .filter(|order| Some(order.slot) == session.slot())
                                 .map(|order| {
-                                    (
-                                        order.clone(),
-                                        facts.admit(order.unit, order.order.clone(), order.queue),
-                                    )
+                                    let verdict = match &order.order {
+                                        dotaoss_proto::RecordedOrder::Unit {
+                                            unit,
+                                            order: unit_order,
+                                            queue,
+                                        } => facts.admit(*unit, *unit_order, *queue),
+                                        dotaoss_proto::RecordedOrder::Seat(seat_order) => {
+                                            facts.admit_seat(*seat_order)
+                                        }
+                                        dotaoss_proto::RecordedOrder::Cheat { .. } => {
+                                            Verdict::Legal
+                                        }
+                                    };
+                                    (order.clone(), verdict)
                                 }),
                         );
                     }
@@ -1737,8 +1747,13 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
                         SessionOptions::default(),
                     ));
                     team_sessions = Some([
-                        ClientSession::seat(st.clone(), SlotId(0), None, SessionOptions::default())
-                            .expect("rad seat session"),
+                        ClientSession::seat(
+                            st.clone(),
+                            SlotId::of::<0>(),
+                            None,
+                            SessionOptions::default(),
+                        )
+                        .expect("rad seat session"),
                         ClientSession::seat(st, dire_slot, None, SessionOptions::default())
                             .expect("dire seat session"),
                     ]);

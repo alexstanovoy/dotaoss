@@ -213,10 +213,10 @@ fn summon_familiars_ranks_stats_talents_recast_and_death_persistence() {
         prev_fam = Some(fam0);
     }
 
-    // L25L TalentSlot(6): +1 Familiar (3 total) and recast replaces previous Familiars.
+    // L25L TalentSlot::of::<6>(): +1 Familiar (3 total) and recast replaces previous Familiars.
     s.hero(vis)
-        .talent(TalentSlot(6))
-        .talent(TalentSlot(4)) // L20L -1 armor per hit for 10s
+        .talent(TalentSlot::of::<6>())
+        .talent(TalentSlot::of::<4>()) // L20L -1 armor per hit for 10s
         .refresh_hero(true, true)
         .cast(Ab::SUMMON_FAMILIARS)
         .until_cast();

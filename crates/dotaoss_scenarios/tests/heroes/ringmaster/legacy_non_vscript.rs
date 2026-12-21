@@ -39,7 +39,7 @@ fn queued_wheel_of_wonder_keeps_identity_when_shard_opens_spotlight() {
         .expect("Wheel slot") as u8;
     s.hero(rm).move_to(home_at(0, 120));
     s.hero(rm).order_queued(Order::Cast {
-        slot: AbilitySlot(wheel_slot),
+        slot: AbilitySlot::new(wheel_slot).expect("slot"),
         target: Target::Pos(home_dx(700)),
     });
     assert!(!s.view(rm).queue.is_empty());

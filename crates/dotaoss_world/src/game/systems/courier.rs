@@ -725,7 +725,7 @@ impl World {
                     continue;
                 }
                 let allowed = ally_owner == Some(stack.owner)
-                    || stack.owner == SlotId(u8::MAX)
+                    || stack.owner == SlotId::UNOWNED
                     || item_def(stack.id).is_some_and(|def| def.shareable_with_allies());
                 if !allowed {
                     continue;

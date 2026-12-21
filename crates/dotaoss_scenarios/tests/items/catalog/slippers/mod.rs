@@ -96,7 +96,8 @@ fn slippers_stacking_backpack_drop_mute_break_and_manta_illusion() {
     s.observe(sniper).attack_damage.assert_eq(72);
     // Wait past 5s first-entry grace, then unbackpack slot 6 -> slot 1 -> 6s mute (56/6 at +3s, 59/6 after +6.5s).
     s.advance(5500.ms());
-    s.hero(sniper).move_item(ItemSlot(6), ItemSlot(1));
+    s.hero(sniper)
+        .move_item(ItemSlot::of::<6>(), ItemSlot::of::<1>());
     s.advance(3.s());
     s.observe(sniper).armor.assert_eq(Fixed::from_ratio(56, 6));
     s.advance(3.5.s());

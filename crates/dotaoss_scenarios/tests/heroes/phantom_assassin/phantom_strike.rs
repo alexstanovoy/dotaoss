@@ -61,9 +61,9 @@ fn phantom_assassin_phantom_strike_ranks_charges_as_talents_ally_dispel_and_dead
 
     // Learn L10R (+0.5s dur -> 3.5s), L20L (+60 AS -> +210), L20R (+200 range -> 1150).
     s.hero(pa)
-        .talent(TalentSlot(1))
-        .talent(TalentSlot(4))
-        .talent(TalentSlot(5))
+        .talent(TalentSlot::of::<1>())
+        .talent(TalentSlot::of::<4>())
+        .talent(TalentSlot::of::<5>())
         .at(ARENA_WEST)
         .stop()
         .refresh_hero(true, true);

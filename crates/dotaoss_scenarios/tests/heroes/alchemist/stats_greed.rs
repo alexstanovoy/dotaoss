@@ -99,7 +99,9 @@ fn goblins_greed_l15l_stack_damage_uses_bonus_gold_counter() {
     // In-test control passing in both engines before learning L15L.
     s.observe(alch).attack_damage.assert_eq(90);
 
-    s.hero(alch).talent(TalentSlot(0)).talent(TalentSlot(2));
+    s.hero(alch)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     // Base 2 bonus-gold stacks -> 90 + 6 = 96 in live Dota 7029 (dotaoss: 90).
     s.observe(alch).attack_damage.assert_eq(96);
@@ -174,7 +176,9 @@ fn goblins_greed_l15l_learned_after_kills_updates_damage_retroactively() {
     }
     s.observe(alch).attack_damage.assert_eq(90);
 
-    s.hero(alch).talent(TalentSlot(0)).talent(TalentSlot(2));
+    s.hero(alch)
+        .talent(TalentSlot::of::<0>())
+        .talent(TalentSlot::of::<2>());
     s.advance(100.ms());
     s.observe(alch).attack_damage.assert_eq(108);
 }

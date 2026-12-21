@@ -108,7 +108,7 @@ fn marci_unleash_all_ranks_mana_cd_ms_flurry_5_hits_recovery_pulse_gleipnir_and_
     s.wait_for_effect_end(marci, Ef::MARCI_UNLEASH, 17.s());
     s.hero(witness).at(arena_east(970));
     s.hero(marci)
-        .talent(TalentSlot(4))
+        .talent(TalentSlot::of::<4>())
         .item("item_gungir")
         .refresh_hero(true, true)
         .cast(Ab::MARCI_UNLEASH)
@@ -235,7 +235,7 @@ fn marci_unleash_scepter_cd_basic_dispel_ability_cast_pulse_silence_and_octarine
 
     // Backpack Scepter mid-Unleash -> casting Bodyguard again does NOT emit a pulse!
     s.hero(marci)
-        .move_item_to("item_ultimate_scepter", ItemSlot(6));
+        .move_item_to("item_ultimate_scepter", ItemSlot::of::<6>());
     s.advance(200.ms());
     s.hero(foe).dispel(false, false);
     let m_bp = s.checkpoint();
@@ -260,7 +260,7 @@ fn marci_unleash_l25r_extends_on_real_hero_kill_not_illusion_and_aegis_clears_un
         Seat::rad(HeroId::MARCI)
             .level(25)
             .learn(Ab::MARCI_UNLEASH, 3)
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .item(ItemId::DAGON_5)
             .item(ItemId::AEGIS)
             .held()
@@ -329,7 +329,7 @@ fn marci_unleash_l25r_does_not_extend_on_untouched_dagon_kill() {
         Seat::rad(HeroId::MARCI)
             .level(25)
             .learn(Ab::MARCI_UNLEASH, 3)
-            .talent(TalentSlot(7))
+            .talent(TalentSlot::of::<7>())
             .item(ItemId::DAGON_5)
             .held()
             .no_auto_attack(),
