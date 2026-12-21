@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use dotaoss_proto::Tick;
 
-use crate::ping::smooth;
+use crate::ping::{elapsed, smooth};
 
 /// Orders awaiting their receipt at most; the oldest is given up on past them.
 const MAX_PENDING: usize = 64;
@@ -51,7 +51,7 @@ impl OrderReceipts {
         let Some((_, sent)) = self.pending.remove(at) else {
             return;
         };
-        let latency = now.saturating_sub(sent);
+        let latency = elapsed(sent, now);
         self.last = Some(Receipt { latency, tick });
         self.smoothed = Some(smooth(self.smoothed, latency));
     }

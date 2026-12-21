@@ -16,7 +16,7 @@ pub const PROBE_INTERVAL: Duration = Duration::from_secs(1);
 /// Each sample moves the smoothed ping this fraction of the way to it: a running average that
 /// follows a change in a few seconds yet does not jump with one slow packet, as the ping Dota
 /// shows.
-const SMOOTHING: u32 = 4;
+const SMOOTHING: u64 = 4;
 
 /// The probe in flight, the smoothed ping so far.
 #[derive(Clone, Debug, Default)]
@@ -56,8 +56,7 @@ impl PingMeter {
             return;
         }
         self.in_flight = None;
-        let sample = now.saturating_sub(sent);
-        self.smoothed = Some(smooth(self.smoothed, sample));
+        self.smoothed = Some(smooth(self.smoothed, elapsed(sent, now)));
     }
 
     /// The smoothed round trip, once an echo has come back.
@@ -66,21 +65,62 @@ impl PingMeter {
     }
 }
 
+/// A time as a number to reckon with. A server's messages set the reckoning off, and `Duration`'s
+/// own has panics that the compiler cannot rule out.
+fn nanos(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// The time from `sent` to `now`, zero should `now` be the earlier.
+pub(crate) fn elapsed(sent: Duration, now: Duration) -> Duration {
+    Duration::from_nanos(nanos(now).saturating_sub(nanos(sent)))
+}
+
 /// The running average moved towards `sample`.
 pub(crate) fn smooth(average: Option<Duration>, sample: Duration) -> Duration {
-    match average {
-        None => sample,
-        Some(average) if sample >= average => average.saturating_add(
-            sample
-                .saturating_sub(average)
-                .checked_div(SMOOTHING)
-                .unwrap_or(Duration::ZERO),
-        ),
-        Some(average) => average.saturating_sub(
-            average
-                .saturating_sub(sample)
-                .checked_div(SMOOTHING)
-                .unwrap_or(Duration::ZERO),
-        ),
+    let Some(average) = average else {
+        return sample;
+    };
+    let (average, sample) = (nanos(average), nanos(sample));
+    let step = average.abs_diff(sample).checked_div(SMOOTHING).unwrap_or(0);
+    Duration::from_nanos(if sample >= average {
+        average.saturating_add(step)
+    } else {
+        average.saturating_sub(step)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sample_moves_the_average_a_fourth_of_the_way_to_it() {
+        let millis = Duration::from_millis;
+        assert_eq!(smooth(None, millis(80)), millis(80));
+        assert_eq!(smooth(Some(millis(100)), millis(200)), millis(125));
+        assert_eq!(smooth(Some(millis(200)), millis(100)), millis(175));
+        assert_eq!(smooth(Some(millis(100)), millis(100)), millis(100));
+        assert_eq!(
+            smooth(Some(millis(1)), Duration::from_secs(5)),
+            Duration::from_micros(1_250_750)
+        );
+    }
+
+    #[test]
+    fn an_echo_that_seems_to_precede_its_probe_took_no_time() {
+        let (sent, now) = (Duration::new(3, 900_000_000), Duration::new(5, 100_000_000));
+        assert_eq!(elapsed(sent, now), Duration::from_millis(1200));
+        assert_eq!(elapsed(now, sent), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_step_is_rounded_down_to_the_nanosecond_and_no_sample_overflows_it() {
+        let nanos = Duration::from_nanos;
+        assert_eq!(smooth(Some(nanos(10)), nanos(17)), nanos(11));
+        assert_eq!(smooth(Some(nanos(17)), nanos(10)), nanos(16));
+        assert_eq!(smooth(Some(nanos(10)), nanos(13)), nanos(10));
+        let furthest = smooth(Some(Duration::ZERO), Duration::MAX);
+        assert_eq!(furthest, nanos(u64::MAX / 4));
     }
 }

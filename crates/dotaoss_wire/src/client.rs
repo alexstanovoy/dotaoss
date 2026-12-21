@@ -1,6 +1,7 @@
 //! Connection control shared by native, browser and in-process clients.
 //! All times are elapsed since this driver started, never remote timestamps.
 
+use std::fmt;
 use std::io;
 use std::time::Duration;
 
@@ -79,28 +80,54 @@ pub fn encode(message: &ClientMsg) -> io::Result<Vec<u8>> {
     Ok(frame)
 }
 
+/// Why a server's bytes are not a message. It is worded when it is shown: refusing them runs no
+/// formatting, which has a panic of its own.
+#[derive(Debug)]
+enum MessageError {
+    Undecodable(CodecError),
+    LengthMismatch { prefix: u32, held: usize },
+    NoPrefix,
+}
+
+impl fmt::Display for MessageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Undecodable(error) => write!(
+                f,
+                "failed to decode server message: {error}; likely a protocol mismatch, build \
+client and server from matching commits"
+            ),
+            Self::LengthMismatch { prefix, held } => write!(
+                f,
+                "a frame prefix says {prefix} bytes but the message holds {held}"
+            ),
+            Self::NoPrefix => f.write_str("a WebSocket message shorter than a frame prefix"),
+        }
+    }
+}
+
+impl std::error::Error for MessageError {}
+
+impl From<MessageError> for io::Error {
+    fn from(error: MessageError) -> Self {
+        Self::new(io::ErrorKind::InvalidData, error)
+    }
+}
+
 pub(crate) fn undecodable(error: CodecError) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        format!(
-            "failed to decode server message: {error}; likely a protocol mismatch, build client \
-and server from matching commits"
-        ),
-    )
+    MessageError::Undecodable(error).into()
 }
 
 /// A WebSocket message must hold exactly one complete frame.
 pub fn decode(frame: &[u8]) -> io::Result<ServerMsg> {
     let bytes = payload::<MAX_PAYLOAD_LEN>(frame).map_err(|_| {
-        let reason = match frame.split_first_chunk::<LEN_PREFIX>() {
-            Some((prefix, bytes)) => format!(
-                "a frame prefix says {} bytes but the message holds {}",
-                u32::from_le_bytes(*prefix),
-                bytes.len()
-            ),
-            None => "a WebSocket message shorter than a frame prefix".to_owned(),
-        };
-        io::Error::new(io::ErrorKind::InvalidData, reason)
+        match frame.split_first_chunk::<LEN_PREFIX>() {
+            Some((prefix, bytes)) => MessageError::LengthMismatch {
+                prefix: u32::from_le_bytes(*prefix),
+                held: bytes.len(),
+            },
+            None => MessageError::NoPrefix,
+        }
     })?;
     decode_payload(bytes).map_err(undecodable)
 }
@@ -193,5 +220,45 @@ pub(crate) fn unpack(
         if let Some(message) = unpacker.take(message).map_err(undecodable)? {
             return Ok(Some(message));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dotaoss_proto::encode_preamble;
+
+    use super::*;
+
+    const UNDECODABLE: &str = "failed to decode server message: frame payload did not decode; \
+likely a protocol mismatch, build client and server from matching commits";
+
+    fn refusal(result: io::Result<impl fmt::Debug>) -> String {
+        let error = result.expect_err("no message");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        error.to_string()
+    }
+
+    #[test]
+    fn a_websocket_message_that_is_not_one_whole_frame_is_refused_with_what_is_wrong() {
+        assert_eq!(
+            refusal(decode(&[5, 0])),
+            "a WebSocket message shorter than a frame prefix"
+        );
+        assert_eq!(
+            refusal(decode(&[5, 0, 0, 0, 1, 2])),
+            "a frame prefix says 5 bytes but the message holds 2"
+        );
+    }
+
+    #[test]
+    fn a_payload_that_does_not_decode_is_refused_with_the_likely_cause_on_every_carrier() {
+        let frame = [1, 0, 0, 0, 0xff];
+        assert_eq!(refusal(decode(&frame)), UNDECODABLE);
+
+        let build_id = [7; 32];
+        let mut bytes = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id).to_vec();
+        bytes.extend_from_slice(&frame);
+        let refused = Stream::new(build_id).next(&mut bytes.as_slice());
+        assert_eq!(refusal(refused), UNDECODABLE);
     }
 }

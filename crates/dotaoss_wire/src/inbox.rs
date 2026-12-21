@@ -85,6 +85,12 @@ fn into_tick_view(message: ServerMsg) -> Option<(WorldView, Vec<EventKind>)> {
     }
 }
 
+/// Drops the first `count` ticks. There are never fewer, which the compiler cannot tell: without the
+/// bound it would keep the panic of `drain`.
+fn drop_oldest(ticks: &mut Vec<SkippedTick>, count: usize) {
+    ticks.drain(..count.min(ticks.len()));
+}
+
 /// What the app has not taken yet, in the order it came.
 #[derive(Default)]
 pub struct Inbox {
@@ -238,7 +244,7 @@ impl Inbox {
             cost = cost.saturating_sub(oldest_cost);
             dropped = dropped.saturating_add(1);
         }
-        folded.drain(..dropped);
+        drop_oldest(&mut folded, dropped);
         folded.extend(arrived);
         newer.skipped_ticks = folded;
         cost
@@ -270,7 +276,7 @@ impl Inbox {
                 dropped = dropped.saturating_add(1);
             }
             if dropped > 0 {
-                view.skipped_ticks.drain(..dropped);
+                drop_oldest(&mut view.skipped_ticks, dropped);
                 debug_assert!(
                     entry.carried >= freed,
                     "entry carried {} bytes, shedding {freed}",
