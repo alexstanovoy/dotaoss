@@ -271,10 +271,10 @@ class FeatureBuilds(unittest.TestCase):
         return {b.features for b in builds if b.crate == "dotaoss_world"}
 
     def test_a_game_change_lists_only_the_plain_world_build(self):
-        self.assertEqual(self.listed(f"{WORLD}/game/systems/walk.rs"), {()})
+        self.assertEqual(self.listed(f"{WORLD}/game/systems/walk.rs"), {("bench",)})
 
     def test_a_change_to_the_profiler_lists_its_feature_build(self):
-        self.assertIn(("phase-profile",), self.listed(f"{WORLD}/profile/tests.rs"))
+        self.assertIn(("bench", "phase-profile"), self.listed(f"{WORLD}/profile/tests.rs"))
 
     def test_a_changed_file_that_names_the_feature_lists_its_build(self):
         scratch = tempfile.TemporaryDirectory()
@@ -284,7 +284,7 @@ class FeatureBuilds(unittest.TestCase):
         root = test_groups.ROOT
         test_groups.ROOT = Path(scratch.name)
         self.addCleanup(setattr, test_groups, "ROOT", root)
-        self.assertIn(("phase-profile",), self.listed(f"{WORLD}/game/systems/walk.rs"))
+        self.assertIn(("bench", "phase-profile"), self.listed(f"{WORLD}/game/systems/walk.rs"))
 
     def test_a_file_only_a_feature_build_compiles_must_run_a_group_of_that_build(self):
         plain = test_groups.plain_build(CRATES["dotaoss_world"])
@@ -294,7 +294,7 @@ class FeatureBuilds(unittest.TestCase):
             profiled: test_groups.Listed({}, {}, sources={f"{WORLD}/lib.rs", f"{WORLD}/profile/record.rs", f"{WORLD}/game/systems/walk.rs"}),
         }
         problems = test_groups.check_feature_files(CRATES, GROUPS, ROUTER, listings)
-        self.assertEqual(problems, [f"{WORLD}/game/systems/walk.rs: only the dotaoss_world build with phase-profile (test-release) "
+        self.assertEqual(problems, [f"{WORLD}/game/systems/walk.rs: only the dotaoss_world build with bench,phase-profile (dev) "
                                     "compiles it, but a change to it runs no group of that build (server_profile)"])
 
 
@@ -356,8 +356,8 @@ class Proofs(unittest.TestCase):
         test_groups.list_build = fake_listing
         self.addCleanup(setattr, test_groups, "list_build", original)
         problems = test_groups.check_tests(CRATES, GROUPS, ROUTER, {"dotaoss_world"}, [walk])
-        self.assertIn(("phase-profile",), {b.features for b in listed})
-        self.assertTrue(any(p.startswith(f"{walk}: only the dotaoss_world build with phase-profile") for p in problems), problems)
+        self.assertIn(("bench", "phase-profile"), {b.features for b in listed})
+        self.assertTrue(any(p.startswith(f"{walk}: only the dotaoss_world build with bench,phase-profile") for p in problems), problems)
 
     def test_a_history_of_values_that_are_no_count_is_as_none(self):
         root = self.scratch_root({"h.json": '{"text": {"seconds": "4", "cores": 1}, "less": {"seconds": -1, "cores": 1}, '
@@ -694,9 +694,12 @@ class Running(unittest.TestCase):
         started = self.scratch / "started"
         pool = self.pool()
         pool.failure = "an earlier failure"
-        pool.take(1)
-        pool.execute(self.python("late", f"open({str(started)!r}, 'w')"), self.scratch / "late.log")
+        pool.used = 1
+        pool.active = 1
+        with redirect_stdout(io.StringIO()):
+            pool.execute(self.python("late", f"open({str(started)!r}, 'w')"), self.scratch / "late.log")
         self.assertFalse(started.exists())
+        self.assertEqual((pool.used, pool.active), (0, 0))
 
     def test_sigterm_stops_every_binary_and_what_it_started(self):
         child = self.scratch / "child"
@@ -973,10 +976,17 @@ class Share(unittest.TestCase):
         self.assertEqual(test_groups.cost_of({"seconds": 30.0, "cores": 31.0}, 12), 12)
 
     def test_a_run_larger_than_the_share_runs_alone(self):
-        pool = test_groups.Pool(4, None, Path(tempfile.gettempdir()))
-        pool.take(16)
-        self.assertEqual(pool.used, 16)  # it did not wait: nothing else ran
-        pool.give(16)
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        runs = [
+            test_groups.Invocation("big", [sys.executable, "-c", "pass"], Path(scratch.name), {}, None, {"g1"}, cost=16),
+            test_groups.Invocation("small", [sys.executable, "-c", "pass"], Path(scratch.name), {}, None, {"g2"}, cost=2),
+        ]
+        pool = test_groups.Pool(4, None, Path(scratch.name) / "logs")
+        with redirect_stdout(io.StringIO()):
+            passed = pool.run(runs)
+        self.assertTrue(passed)
+        self.assertEqual(pool.most, 16)
 
     def test_heavy_cpus_bounds_the_share(self):
         environment = os.environ.get("HEAVY_CPUS")
@@ -1165,6 +1175,348 @@ class FastIterationTest(unittest.TestCase):
             self.assertEqual(test_groups.cargo_env(release)["RUSTC_WRAPPER"], "/usr/bin/sccache")
         self.assertEqual(test_groups.command_env(["cargo", "build", "--profile", "test-fast"]), {"RUSTC_WRAPPER": ""})
         self.assertEqual(test_groups.command_env(["cargo", "build", "--release"]), {})
+
+
+class BatchingAndDagTest(unittest.TestCase):
+    def test_batch_builds_combines_all_plain_workspace_builds_and_splits_feature_variants(self):
+        all_builds = sorted(
+            (b for b in test_groups.builds_to_list(CRATES, GROUPS, ROUTER, set(CRATES), None) if b.profile != test_groups.UNITTEST),
+            key=str,
+        )
+        batches = test_groups.batch_builds(CRATES, all_builds)
+        self.assertEqual(sum(len(b) for b in batches), len(all_builds))
+        self.assertLessEqual(len(batches), 7, batches)
+        plain_tr = [b for b in all_builds if b.profile == test_groups.PROFILE and CRATES[b.crate].manifest is None]
+        self.assertIn(sorted(plain_tr, key=lambda b: (b.crate, b.features)), [sorted(x, key=lambda b: (b.crate, b.features)) for x in batches])
+        dev_batches = [sorted(b.crate for b in batch) for batch in batches if batch[0].profile == "dev"]
+        self.assertIn(["dotaoss_server", "dotaoss_world"], dev_batches)
+
+    def test_batch_builds_splits_conflicting_feature_resolution(self):
+        plain_world = test_groups.plain_build(CRATES["dotaoss_world"])
+        profiled_server = test_groups.Build("dotaoss_server", test_groups.PROFILE, ("phase-profile", "server", "test-support", "websocket"))
+        batches = test_groups.batch_builds(CRATES, [plain_world, profiled_server])
+        self.assertEqual(len(batches), 2, f"phase-profile server enables dotaoss_world/phase-profile and must not batch with plain world: {batches}")
+
+    def test_assign_doc_tests_maps_batched_rustdoc_output_to_owning_crates(self):
+        proto = test_groups.plain_build(CRATES["dotaoss_proto"])
+        client = test_groups.plain_build(CRATES["dotaoss_client"])
+        core = test_groups.plain_build(CRATES["dotaoss_core"])
+        stdout = (
+            "   Doc-tests dotaoss_client\n"
+            "crates/dotaoss_client/src/lib.rs - (line 7): test\n"
+            "   Doc-tests dotaoss_core\n"
+            "   Doc-tests dotaoss_proto\n"
+            "crates/dotaoss_proto/src/codec.rs - codec::FrameReader (line 102): test\n"
+        )
+        assigned = test_groups.assign_doc_tests(CRATES, [proto, client, core], stdout)
+        self.assertEqual(assigned[client], ["crates/dotaoss_client/src/lib.rs - (line 7)"])
+        self.assertEqual(assigned[core], [])
+        self.assertEqual(assigned[proto], ["crates/dotaoss_proto/src/codec.rs - codec::FrameReader (line 102)"])
+
+    def test_only_pending_skips_crates_without_pending_reason_marker(self):
+        chosen = [g for g in GROUPS if g.name in ("proto", "core", "tooling")]
+        with patch.object(test_groups, "list_build", side_effect=AssertionError("should not build crates without pv3 RED:")):
+            runs = test_groups.invocations(CRATES, chosen, {"target_dir": "/fake"}, only_pending=True)
+        self.assertEqual(runs, [])
+
+    def test_only_pending_preserves_run_batching_and_skips_non_pending_batches(self):
+        chosen = [g for g in GROUPS if g.name in ("game_heroes_a_d", "server_profile", "import_items")]
+        seen_batches: list[tuple[list[str], set[str]]] = []
+
+        def fake_list_batch(crates, batch, include_doc_builds, inspect_builds=None):
+            seen_batches.append(([b.crate for b in batch], {b.crate for b in (inspect_builds or set())}))
+            return {
+                b: test_groups.Listed(
+                    {"test:heroes_a_d": ["a::t"]} if b.crate == "dotaoss_scenarios" else {},
+                    {"test:heroes_a_d": test_groups.ROOT / "crates/dotaoss_scenarios/tests/_targets/heroes_a_d.rs"} if b.crate == "dotaoss_scenarios" else {},
+                    executables={"test:heroes_a_d": Path("/fake/heroes_a_d")} if b.crate == "dotaoss_scenarios" else {},
+                    pending={"test:heroes_a_d": frozenset({"a::t"})} if b.crate == "dotaoss_scenarios" else {},
+                )
+                for b in batch
+            }
+
+        with patch.object(test_groups, "list_batch", side_effect=fake_list_batch):
+            runs = test_groups.invocations(CRATES, chosen, {"target_dir": "/fake"}, only_pending=True)
+        self.assertEqual(len(seen_batches), 1, "only the test-release batch holding dotaoss_scenarios should build")
+        batch_crates, inspected = seen_batches[0]
+        self.assertEqual(set(batch_crates), {"dotaoss_world", "dotaoss_scenarios"})
+        self.assertEqual(inspected, {"dotaoss_scenarios"})
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0].pending, ("a::t",))
+
+    def test_batch_command_orders_dotaoss_world_first(self):
+        batch = [
+            test_groups.plain_build(CRATES["dotaoss_bot"]),
+            test_groups.plain_build(CRATES["dotaoss_scenarios"]),
+            test_groups.plain_build(CRATES["dotaoss_world"]),
+        ]
+        cmd = test_groups.batch_command(CRATES, batch)
+        p_idx = cmd.index("-p")
+        self.assertEqual(cmd[p_idx + 1], "dotaoss_world")
+
+    def test_dev_probe_batching_keeps_server_profile_isolated(self):
+        all_builds = sorted(
+            (b for b in test_groups.builds_to_list(CRATES, GROUPS, ROUTER, set(CRATES), None) if b.profile == "dev"),
+            key=str,
+        )
+        batches = test_groups.batch_builds(CRATES, all_builds)
+        by_feats = [sorted((b.crate, b.features) for b in batch) for batch in batches]
+        self.assertIn(
+            [("dotaoss_world", ("bench", "phase-profile"))],
+            by_feats,
+            f"server_profile dev build should stay isolated to match `run`: {by_feats}",
+        )
+
+    def test_batched_doc_command_keeps_non_doc_dependency_features(self):
+        batch = [
+            test_groups.plain_build(CRATES["dotaoss_lua"]),
+            test_groups.plain_build(CRATES["dotaoss_testkit"]),
+            test_groups.plain_build(CRATES["dotaoss_scenarios"]),
+            test_groups.plain_build(CRATES["dotaoss_proto"]),
+        ]
+        doc_scope = [b for b in batch if b.crate in ("dotaoss_lua", "dotaoss_proto")]
+        cmd = test_groups.batched_doc_command(CRATES, batch, doc_scope)
+        self.assertIn("-p", cmd)
+        self.assertNotIn("dotaoss_testkit", [cmd[i + 1] for i in range(len(cmd) - 1) if cmd[i] == "-p"])
+        feats = cmd[cmd.index("--features") + 1].split(",")
+        self.assertIn("dotaoss_testkit/default", feats)
+        self.assertIn("dotaoss_testkit/host", feats)
+        self.assertIn("dotaoss_testkit/parity", feats)
+        self.assertIn("dotaoss_lua/native", feats)
+        self.assertEqual(cmd[-2:], ["--doc", "--"])
+
+    def test_build_scope_preserves_batch_across_record_fast_and_heavy_splits(self):
+        all_chosen = [g for g in GROUPS if g.name in ("client", "bot_sdk", "game_determinism", "radovid")]
+        heavy_only = [g for g in all_chosen if g.name in ("game_determinism", "radovid")]
+        seen_batches: list[tuple[set[str], set[str]]] = []
+
+        def fake_list_batch(crates, batch, include_doc_builds, inspect_builds=None):
+            seen_batches.append(({b.crate for b in batch}, {b.crate for b in (inspect_builds or set())}))
+            result = {}
+            for b in batch:
+                if b.crate == "dotaoss_world":
+                    result[b] = test_groups.Listed(
+                        {"lib": ["game::tests::determinism::a"], "test:coverage_determinism": ["full_coverage_determinism_pins"]},
+                        {
+                            "lib": test_groups.ROOT / "crates/dotaoss_world/src/lib.rs",
+                            "test:coverage_determinism": test_groups.ROOT / "crates/dotaoss_world/tests/coverage_determinism.rs",
+                        },
+                        executables={"lib": Path("/fake/dotaoss_world"), "test:coverage_determinism": Path("/fake/coverage_determinism")},
+                    )
+                elif b.crate == "dotaoss_radovid":
+                    result[b] = test_groups.Listed(
+                        {"lib": ["r::a"]},
+                        {"lib": test_groups.ROOT / "crates/dotaoss_radovid/src/lib.rs"},
+                        executables={"lib": Path("/fake/dotaoss_radovid")},
+                    )
+                else:
+                    result[b] = test_groups.Listed({}, {})
+            return result
+
+        with patch.object(test_groups, "list_batch", side_effect=fake_list_batch):
+            runs = test_groups.invocations(CRATES, heavy_only, {"target_dir": "/fake"}, build_scope=all_chosen)
+        self.assertEqual(len(seen_batches), 1)
+        batch_crates, inspected = seen_batches[0]
+        self.assertEqual(batch_crates, {"dotaoss_client", "dotaoss_bot_sdk", "dotaoss_world", "dotaoss_radovid"})
+        self.assertEqual(inspected, {"dotaoss_world", "dotaoss_radovid"})
+        self.assertTrue(runs)
+
+    def test_pool_runs_independent_invocations_while_blocking_dependent_until_prerequisite_passes(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        prereq_done = root / "prereq_done"
+        indep_ran = root / "indep_ran"
+        dep_saw_prereq = root / "dep_saw_prereq"
+        # Prereq waits for independent invocation to start/finish, proving they overlap;
+        # dependent checks that prereq_done exists before running.
+        prereq = test_groups.Invocation(
+            "before_cmd",
+            [sys.executable, "-c", f"import pathlib, time; deadline=time.monotonic()+30\nwhile not pathlib.Path({str(indep_ran)!r}).exists() and time.monotonic()<deadline: time.sleep(0.02)\nassert pathlib.Path({str(indep_ran)!r}).exists()\npathlib.Path({str(prereq_done)!r}).write_text('ok')"],
+            root, {}, None, {"radovid"}, cost=1,
+        )
+        indep = test_groups.Invocation(
+            "indep_cmd",
+            [sys.executable, "-c", f"import pathlib; pathlib.Path({str(indep_ran)!r}).write_text('ok')"],
+            root, {}, None, {"core"}, cost=1,
+        )
+        dep = test_groups.Invocation(
+            "dep_cmd",
+            [sys.executable, "-c", f"import pathlib; assert pathlib.Path({str(prereq_done)!r}).exists(); pathlib.Path({str(dep_saw_prereq)!r}).write_text('ok')"],
+            root, {}, None, {"radovid"}, cost=1, requires=("before_cmd",),
+        )
+        pool = test_groups.Pool(4, None, root / "logs")
+        with redirect_stdout(io.StringIO()):
+            passed = pool.run([prereq, dep, indep])
+        self.assertTrue(passed)
+        self.assertTrue(dep_saw_prereq.exists())
+
+    def test_pool_does_not_start_dependent_when_prerequisite_fails(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        dep_ran = root / "dep_ran"
+        prereq = test_groups.Invocation("before_fail", [sys.executable, "-c", "raise SystemExit(2)"], root, {}, None, {"radovid"}, cost=1)
+        dep = test_groups.Invocation("dep_cmd", [sys.executable, "-c", f"import pathlib; pathlib.Path({str(dep_ran)!r}).write_text('bad')"], root, {}, None, {"radovid"}, cost=1, requires=("before_fail",))
+        pool = test_groups.Pool(4, None, root / "logs")
+        with redirect_stdout(io.StringIO()):
+            passed = pool.run([prereq, dep])
+        self.assertFalse(passed)
+        self.assertFalse(dep_ran.exists())
+
+    def test_drifted_batch_builds_detects_transitive_dependency_feature_drift_on_real_workspace(self):
+        all_builds = sorted(
+            (b for b in test_groups.builds_to_list(CRATES, GROUPS, ROUTER, set(CRATES), None) if b.profile == test_groups.PROFILE and CRATES[b.crate].manifest is None),
+            key=str,
+        )
+        batches = test_groups.batch_builds(CRATES, all_builds)
+        self.assertEqual(len(batches), 1)
+        drifted = {b.crate for b in test_groups.drifted_batch_builds(CRATES, batches[0])}
+        for expected_drifted in ("dotaoss_bot_sdk", "dotaoss_lua", "dotaoss_radovid", "dotaoss_testkit", "dotaoss_scenarios", "dotaoss_gym"):
+            self.assertIn(expected_drifted, drifted)
+        for expected_clean in ("dotaoss_proto", "dotaoss_core", "dotaoss_replay", "dotaoss_wire"):
+            self.assertNotIn(expected_clean, drifted)
+
+    def test_standalone_check_catches_feature_masking_in_batched_workspace(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        ws = Path(scratch.name)
+        (ws / "Cargo.toml").write_text('[workspace]\nmembers = ["a", "b", "c"]\nresolver = "2"\n')
+        (ws / "a/src").mkdir(parents=True)
+        (ws / "a/Cargo.toml").write_text('[package]\nname = "a"\nversion = "0.1.0"\nedition = "2024"\n[features]\nx = []\n')
+        (ws / "a/src/lib.rs").write_text('#[cfg(feature = "x")]\npub fn only_x() -> u32 { 7 }\n')
+        (ws / "b/src").mkdir(parents=True)
+        (ws / "b/Cargo.toml").write_text('[package]\nname = "b"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\na = { path = "../a" }\n')
+        (ws / "b/src/lib.rs").write_text('#[test]\nfn uses_undeclared_feature() { assert_eq!(a::only_x(), 7); }\n')
+        (ws / "c/src").mkdir(parents=True)
+        (ws / "c/Cargo.toml").write_text('[package]\nname = "c"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\na = { path = "../a", features = ["x"] }\n')
+        (ws / "c/src/lib.rs").write_text('#[test]\nfn enables_feature() { assert_eq!(a::only_x(), 7); }\n')
+
+        syn_crates = {
+            name: test_groups.Crate(
+                name=name,
+                directory=name,
+                manifest=None,
+                routed=False,
+                features=[],
+                profile="dev",
+                all_features=("x",) if name == "a" else (),
+                has_default=False,
+                profiles={},
+            )
+            for name in ("a", "b", "c")
+        }
+        builds = [test_groups.Build("b", "dev", ()), test_groups.Build("c", "dev", ())]
+        env_patch = {"CARGO_TARGET_DIR": str(ws / "target"), "RUSTC_WRAPPER": ""}
+        subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=ws, check=True, capture_output=True)
+        old_root = test_groups.ROOT
+        test_groups.ROOT = ws
+        self.addCleanup(setattr, test_groups, "ROOT", old_root)
+        with patch.dict(os.environ, env_patch, clear=False):
+            # Batched compilation alone masks b's missing `a/x` declaration.
+            listings = test_groups.list_builds(syn_crates, builds, verify_standalone=False)
+            self.assertIn("uses_undeclared_feature", listings[builds[0]].tests["lib"])
+            # With standalone verification enabled (as in `check`), b's drifted standalone check fails.
+            with self.assertRaises(test_groups.Failure) as raised:
+                test_groups.list_builds(syn_crates, builds, verify_standalone=True)
+            self.assertIn("standalone check of Build(crate='b'", str(raised.exception))
+
+    def test_crate_has_pending_marker_scans_src_target_subdir_and_skips_crate_target(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        (root / "crate_src_target/src/target").mkdir(parents=True)
+        (root / "crate_src_target/src/target/mod.rs").write_text('#[ignore = "pv3 RED: pending"]\n')
+        (root / "crate_build_target/target/debug").mkdir(parents=True)
+        (root / "crate_build_target/target/debug/gen.rs").write_text('#[ignore = "pv3 RED: ignored"]\n')
+        (root / "crate_build_target/src").mkdir(parents=True)
+        (root / "crate_build_target/src/lib.rs").write_text("pub fn ok() {}\n")
+        old_root = test_groups.ROOT
+        test_groups.ROOT = root
+        self.addCleanup(setattr, test_groups, "ROOT", old_root)
+        c_src = test_groups.Crate("crate_src_target", "crate_src_target", None, False, [], "dev", (), False)
+        c_tgt = test_groups.Crate("crate_build_target", "crate_build_target", None, False, [], "dev", (), False)
+        self.assertTrue(test_groups.crate_has_pending_marker(c_src))
+        self.assertFalse(test_groups.crate_has_pending_marker(c_tgt))
+
+    def test_batched_doc_scope_excludes_unlisted_builds_from_build_scope(self):
+        all_chosen = [g for g in GROUPS if g.name in ("proto", "client")]
+        proto_only = [g for g in all_chosen if g.name == "proto"]
+
+        def fake_list_batch(crates, batch, include_doc_builds, inspect_builds=None):
+            result = {}
+            for b in batch:
+                if b.crate == "dotaoss_proto":
+                    result[b] = test_groups.Listed(
+                        {"doc": ["crates/dotaoss_proto/src/lib.rs - (line 1)"]},
+                        {},
+                        has_doc=True,
+                    )
+                else:
+                    # In a half-split build_scope, unlisted crates have has_doc=True but no "doc" key.
+                    result[b] = test_groups.Listed({}, {}, has_doc=True)
+            return result
+
+        with patch.object(test_groups, "list_batch", side_effect=fake_list_batch):
+            runs = test_groups.invocations(CRATES, proto_only, {"target_dir": "/fake"}, build_scope=all_chosen)
+        doc_runs = [r for r in runs if r.key.startswith("doc-batch ")]
+        self.assertEqual(len(doc_runs), 1)
+        cmd = doc_runs[0].command
+        pkgs = [cmd[i + 1] for i in range(len(cmd) - 1) if cmd[i] == "-p"]
+        self.assertEqual(pkgs, ["dotaoss_proto"])
+
+    def test_run_batch_costs_before_and_cargo_unittest_modules_accurately(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = Path(scratch.name)
+        chosen = [g for g in GROUPS if g.name in ("radovid", "tooling")]
+        captured: list[test_groups.Invocation] = []
+
+        def fake_pool_run(pool_self, runs):
+            captured.extend(runs)
+            return True
+
+        fake_invs = [
+            test_groups.Invocation("unittest tools test_rules_identity", ["python3"], root, {}, 2, {"tooling"}),
+            test_groups.Invocation("unittest tools test_tcb_audit", ["python3"], root, {}, 2, {"tooling"}),
+        ]
+        history = {
+            "cargo build --release -p dotaoss_server": {"seconds": 100.0, "cores": 11.2},
+            "unittest tools test_rules_identity": {"seconds": 30.0, "cores": 6.4},
+        }
+        with (
+            patch.object(test_groups, "invocations", return_value=fake_invs),
+            patch.object(test_groups.Pool, "run", fake_pool_run),
+        ):
+            passed, _ = test_groups.run_batch(
+                CRATES, chosen, None, share=30, cap=30, places={"target_dir": str(root)},
+                logs=root / "logs", history_file=root / "hist.json", history=history,
+            )
+        self.assertTrue(passed)
+        by_key = {inv.key: inv.cost for inv in captured}
+        self.assertEqual(by_key["cargo build --release -p dotaoss_server"], 12)
+        self.assertEqual(by_key["unittest tools test_rules_identity"], 7)
+        self.assertEqual(by_key["unittest tools test_tcb_audit"], 1)
+
+        # Unmeasured cold costs: cargo unittest module reserves > 1 CPU while pure python stays at 1.
+        captured.clear()
+        fake_invs_cold = [
+            test_groups.Invocation("unittest tools test_fuzz_smoke", ["python3"], root, {}, 2, {"tooling"}),
+            test_groups.Invocation("unittest tools test_tcb_audit", ["python3"], root, {}, 2, {"tooling"}),
+        ]
+        with (
+            patch.object(test_groups, "invocations", return_value=fake_invs_cold),
+            patch.object(test_groups.Pool, "run", fake_pool_run),
+        ):
+            passed, _ = test_groups.run_batch(
+                CRATES, chosen, None, share=30, cap=30, places={"target_dir": str(root)},
+                logs=root / "logs", history_file=root / "hist.json", history={},
+            )
+        self.assertTrue(passed)
+        by_key_cold = {inv.key: inv.cost for inv in captured}
+        self.assertEqual(by_key_cold["cargo build --release -p dotaoss_server"], 7)
+        self.assertEqual(by_key_cold["unittest tools test_fuzz_smoke"], 4)
+        self.assertEqual(by_key_cold["unittest tools test_tcb_audit"], 1)
 
 
 if __name__ == "__main__":

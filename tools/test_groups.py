@@ -54,6 +54,7 @@ import time
 import tomllib
 from collections import deque
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -174,6 +175,7 @@ class Listed:
     unread_doc: bool = False  # read from the source: the doc tests it may hold are not among `tests`
     pending: dict[str, frozenset[str]] = field(default_factory=dict)  # per target: the tests its source ignores as pending parity contracts
     module_paths: dict[tuple[str, tuple[str, ...]], Path] = field(default_factory=dict)  # (target, module segments) -> resolved file (follows #[path])
+    has_doc: bool = False  # True when Cargo reports a lib target with `doctest = true`
 
 
 def git(*args: str) -> str:
@@ -494,11 +496,13 @@ def cargo_env(build: Build) -> dict[str, str]:
 
 
 def rewrite_fast_command(command: tuple[str, ...]) -> tuple[str, ...]:
-    """Rewrites release-only helper builds and bench checks onto `test-fast` when running with `--profile test-fast`."""
+    """Rewrites release-only helper builds and test-release/bench checks onto `test-fast` when running with `--profile test-fast`."""
     if len(command) >= 3 and command[:3] == ("cargo", "build", "--release"):
         return ("cargo", "build", "--profile", "test-fast", *command[3:])
     if len(command) >= 2 and command[:2] == ("cargo", "bench"):
         return ("cargo", "test", "--profile", "test-fast", *command[2:])
+    if len(command) >= 4 and command[:4] == ("cargo", "test", "--profile", PROFILE):
+        return ("cargo", "test", "--profile", "test-fast", *command[4:])
     return command
 
 
@@ -526,48 +530,339 @@ def with_profile(chosen: list[Group], profile: str | None) -> list[Group]:
     return replaced
 
 
+def batch_command(crates: dict[str, Crate], batch: list[Build]) -> list[str]:
+    """One `cargo test` command covering every `Build` in `batch` (all share manifest and profile)."""
+    if len(batch) == 1:
+        return cargo_test(crates, batch[0])
+    ordered = sorted(batch, key=lambda b: (0 if b.crate == "dotaoss_world" else 1, b.crate, b.features))
+    manifest = crates[ordered[0].crate].manifest
+    profile = ordered[0].profile
+    command = ["cargo", "test"]
+    if manifest:
+        command += ["--manifest-path", manifest]
+    command += ["--profile", profile]
+    features: list[str] = []
+    for build in ordered:
+        command += ["-p", build.crate]
+        for feature in build.features:
+            features.append(f"{build.crate}/{feature}")
+    if features:
+        command += ["--features", ",".join(features)]
+    return command
+
+
+def batch_feature_conflicts(crates: dict[str, Crate], batch: list[Build]) -> set[str]:
+    """Return crate names in `batch` whose own root Cargo features (`--depth 0`) would change if
+    built together. Transitive dependency feature drift is checked separately via
+    `drifted_batch_builds` and standalone `cargo check --all-targets` during `check`."""
+    if len(batch) <= 1:
+        return set()
+    manifest = crates[batch[0].crate].manifest
+    command = ["cargo", "tree", "--offline", "--locked", "--edges", "normal,build,dev", "--depth", "0",
+               "--prefix", "none", "--format", "{p}\t{f}"]
+    if manifest:
+        command += ["--manifest-path", manifest]
+    features: list[str] = []
+    for build in batch:
+        command += ["-p", build.crate]
+        for feature in build.features:
+            features.append(f"{build.crate}/{feature}")
+    if features:
+        command += ["--features", ",".join(features)]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        return {b.crate for b in batch[1:]}
+    resolved: dict[str, tuple[str, ...]] = {}
+    for line in result.stdout.splitlines():
+        if "\t" not in line:
+            continue
+        pkg, feat_text = line.split("\t", 1)
+        name = pkg.split()[0]
+        resolved[name] = tuple(sorted(set(feat_text.strip().split(",")) - {"default", ""}))
+    return {b.crate for b in batch if resolved.get(b.crate) != b.features}
+
+
+@functools.cache
+def _cargo_tree_graph(
+    root: Path,
+    manifest: str | None,
+    pkg_features: tuple[tuple[str, tuple[str, ...]], ...],
+) -> dict[str, frozenset[tuple[str, ...]]]:
+    """Resolve the full transitive normal+build+dev feature graph for one or more packages."""
+    command = [
+        "cargo", "tree", "--offline", "--locked",
+        "--edges", "normal,build,dev", "--prefix", "none", "--format", "{p}\t{f}",
+    ]
+    if manifest:
+        command += ["--manifest-path", manifest]
+    multi = len(pkg_features) > 1
+    features: list[str] = []
+    for crate_name, feats in pkg_features:
+        command += ["-p", crate_name]
+        for feature in feats:
+            features.append(f"{crate_name}/{feature}" if multi else feature)
+    if features:
+        command += ["--features", ",".join(features)]
+    result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        raise Failure(f"cannot resolve dependency graph for {pkg_features}: {result.stderr.strip()}")
+    graph: dict[str, set[tuple[str, ...]]] = {}
+    for line in result.stdout.splitlines():
+        if "\t" not in line:
+            continue
+        pkg, feat_text = line.split("\t", 1)
+        feat_text = feat_text.removesuffix(" (*)").strip()
+        fset = tuple(sorted(set(feat_text.split(",")) - {"default", ""}))
+        graph.setdefault(pkg.strip(), set()).add(fset)
+    return {pkg: frozenset(sets) for pkg, sets in graph.items()}
+
+
+def drifted_batch_builds(crates: dict[str, Crate], batch: list[Build]) -> list[Build]:
+    """Return builds in `batch` whose transitive dependency feature graph differs from standalone."""
+    if len(batch) <= 1:
+        return []
+    manifest = crates[batch[0].crate].manifest
+    batch_key = tuple(sorted((b.crate, b.features) for b in batch))
+    batch_graph = _cargo_tree_graph(ROOT, manifest, batch_key)
+    drifted: list[Build] = []
+    for build in batch:
+        standalone_graph = _cargo_tree_graph(ROOT, manifest, ((build.crate, build.features),))
+        if any(batch_graph.get(pkg) != feats for pkg, feats in standalone_graph.items()):
+            drifted.append(build)
+    return drifted
+
+
+def standalone_check_command(crates: dict[str, Crate], build: Build) -> tuple[str, list[str]]:
+    """Fast check-only standalone command matching `build`'s exact features and debug_assertions cfg."""
+    crate = crates[build.crate]
+    check_profile = "dev" if profile_debug_assertions(crate.profiles, build.profile) else build.profile
+    command = ["cargo", "check"]
+    if crate.manifest:
+        command += ["--manifest-path", crate.manifest]
+    command += ["-p", build.crate, "--profile", check_profile, "--all-targets"]
+    if build.features:
+        command += ["--features", ",".join(build.features)]
+    return check_profile, command
+
+
+def batch_builds(crates: dict[str, Crate], builds: list[Build]) -> list[list[Build]]:
+    """Partition Cargo `builds` into minimal feature-isolated batches sharing `(manifest, profile)`."""
+    buckets: dict[tuple[str | None, str], list[Build]] = {}
+    for build in builds:
+        manifest = crates[build.crate].manifest
+        buckets.setdefault((manifest, build.profile), []).append(build)
+    batches: list[list[Build]] = []
+    for (manifest, _profile), group in sorted(buckets.items(), key=lambda kv: (kv[0][0] or "", kv[0][1])):
+        if manifest is not None or len(group) == 1:
+            batches.extend([b] for b in group)
+            continue
+        # Prefer grouping plain builds together in layer 0, then remaining builds by descending
+        # feature count so probe-only all_features builds batch together while narrower executed
+        # feature builds (e.g. `server_profile`) stay identical across `check` and `run`.
+        remaining = sorted(group, key=lambda b: (0 if b == plain_build(crates[b.crate]) else 1, -len(b.features), b.crate, b.features))
+        while remaining:
+            candidate: list[Build] = []
+            seen: set[str] = set()
+            next_remaining: list[Build] = []
+            for build in remaining:
+                if build.crate in seen:
+                    next_remaining.append(build)
+                else:
+                    candidate.append(build)
+                    seen.add(build.crate)
+            while len(candidate) > 1:
+                conflicts = batch_feature_conflicts(crates, candidate)
+                if not conflicts:
+                    break
+                kept, split_out = [], []
+                for build in candidate:
+                    if build.crate in conflicts and (kept or len(split_out) < len(candidate) - 1):
+                        split_out.append(build)
+                    else:
+                        kept.append(build)
+                if not split_out:
+                    split_out.append(candidate.pop())
+                    kept = candidate
+                candidate = kept
+                next_remaining = split_out + next_remaining
+            batches.append(candidate)
+            remaining = next_remaining
+    return batches
+
+
+def inspect_test_binary(crate: Crate, target: dict, executable: Path) -> tuple[str, list[str], Path, Path, set[str], frozenset[str], dict[tuple[str, ...], Path]]:
+    """Run `--list --format terse` on one compiled test binary and read its dep-info, pending contracts, and #[path] map."""
+    name = target_name(target)
+    if name.startswith("test:") and target["name"] in crate.harnessless:
+        raise Failure(f"{crate.name}: test target {target['name']} has `harness = false`; it cannot be listed, so no group can hold it")
+    list_env = os.environ | {"LD_LIBRARY_PATH": test_binary_ld_path(executable, os.environ.get("LD_LIBRARY_PATH"))}
+    listing = subprocess.run([str(executable), "--list", "--format", "terse"], cwd=ROOT / crate.directory, env=list_env, capture_output=True, text=True, check=True)
+    tests = tests_of(listing.stdout)
+    root_path = Path(target["src_path"])
+    built_from = dep_info(executable.with_suffix(".d"), crate)
+    root_rel = str(root_path.relative_to(ROOT))
+    pending = pending_contracts(root_rel, built_from)
+    mod_paths = {mod_path: ROOT / rel_file for mod_path, rel_file in target_module_paths(root_rel, built_from).items()}
+    return name, tests, root_path, executable, built_from, pending, mod_paths
+
+
+def assign_doc_tests(crates: dict[str, Crate], doc_builds: list[Build], stdout: str) -> dict[Build, list[str]]:
+    """Assign batched `cargo test --doc -- --list --format terse` lines back to their owning builds."""
+    result = {build: [] for build in doc_builds}
+    by_name = {build.crate: build for build in doc_builds}
+    # Match longest crate directory prefix first.
+    by_dir = sorted(((crates[b.crate].directory + "/", b) for b in doc_builds), key=lambda kv: -len(kv[0]))
+    current: Build | None = doc_builds[0] if len(doc_builds) == 1 else None
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Doc-tests "):
+            crate_name = stripped.removeprefix("Doc-tests ").strip()
+            current = by_name.get(crate_name)
+            continue
+        if not line.endswith(": test"):
+            continue
+        name = line[: -len(": test")]
+        file_rel = name.split(" - ", 1)[0]
+        owner = next((b for prefix, b in by_dir if file_rel.startswith(prefix)), current)
+        if owner is None:
+            raise Failure(f"cannot assign doc test `{name}` to any crate in {[b.crate for b in doc_builds]}")
+        result[owner].append(name)
+    return result
+
+
+def list_batch(
+    crates: dict[str, Crate],
+    batch: list[Build],
+    include_doc_builds: set[Build],
+    inspect_builds: set[Build] | None = None,
+) -> dict[Build, Listed]:
+    """Build all test targets of `batch` in one Cargo invocation, then list binaries and doc tests."""
+    command = batch_command(crates, batch) + ["--no-run", "--message-format=json-render-diagnostics"]
+    env = cargo_env(batch[0])
+    built = subprocess.run(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
+    if built.returncode != 0:
+        raise Failure(f"building the tests of {batch} failed: {' '.join(command)}")
+    by_manifest = {(ROOT / crates[b.crate].directory / "Cargo.toml").resolve(): b for b in batch}
+    listings = {b: Listed({}, {}) for b in batch}
+    has_lib = {b: False for b in batch}
+    has_doc = {b: False for b in batch}
+    to_inspect: list[tuple[Build, Crate, dict, Path]] = []
+    for line in built.stdout.splitlines():
+        if not line.startswith("{"):
+            continue
+        message = json.loads(line)
+        if message.get("reason") != "compiler-artifact":
+            continue
+        manifest_path = message.get("manifest_path")
+        if not manifest_path:
+            continue
+        build = by_manifest.get(Path(manifest_path).resolve())
+        if build is None:
+            continue
+        crate = crates[build.crate]
+        target = message["target"]
+        if not Path(target["src_path"]).is_relative_to(ROOT / crate.directory):
+            continue
+        compiled_features = tuple(sorted(set(message.get("features", ())) - {"default"}))
+        if compiled_features != build.features:
+            raise Failure(
+                f"batched build feature mismatch for {build.crate}: expected {build.features}, "
+                f"Cargo compiled with {compiled_features}"
+            )
+        if target_name(target) == "lib":
+            has_lib[build] = True
+            if target.get("doctest", False):
+                has_doc[build] = True
+                listings[build].has_doc = True
+        if not message["profile"]["test"] or not message.get("executable"):
+            continue
+        if inspect_builds is not None and build not in inspect_builds:
+            continue
+        to_inspect.append((build, crate, target, Path(message["executable"])))
+    if to_inspect:
+        workers = min(len(to_inspect), max(1, min(16, os.cpu_count() or 4)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [(b, pool.submit(inspect_test_binary, crate, target, exe)) for b, crate, target, exe in to_inspect]
+            for build, future in futures:
+                name, tests, root_path, exe, built_from, pending, mod_paths = future.result()
+                listed = listings[build]
+                listed.tests[name] = tests
+                listed.roots[name] = root_path
+                listed.executables[name] = exe
+                listed.sources |= built_from
+                listed.pending[name] = pending
+                for mod_path, full_path in mod_paths.items():
+                    listed.module_paths[(name, mod_path)] = full_path
+    doc_builds = [b for b in batch if b in include_doc_builds and has_doc[b]]
+    if doc_builds:
+        # Keep the full batch package/feature set whenever every crate in `batch` has a `[lib]` target,
+        # so Cargo reuses the exact feature-unified rlibs built above (e.g., crates with `doctest = false`
+        # still keep their feature flags and avoid triggering a recompile).
+        doc_scope = batch if all(has_lib[b] for b in batch) else doc_builds
+        doc_cmd = batch_command(crates, doc_scope) + ["--doc", "--", "--list", "--format", "terse"]
+        doc = subprocess.run(doc_cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+        if doc.returncode != 0:
+            raise Failure(f"listing the doc tests of {doc_builds} failed:\n{doc.stderr[-2000:]}")
+        doc_build_set = set(doc_builds)
+        for build, names in assign_doc_tests(crates, doc_scope, doc.stdout).items():
+            if build in doc_build_set:
+                listings[build].tests["doc"] = names
+    return listings
+
+
 def list_build(crates: dict[str, Crate], build: Build, include_doc: bool = True) -> Listed:
     """Builds the test targets of `build` and asks each for its tests (libtest's `--list`), the doc tests too."""
     if build.profile == UNITTEST:
         return list_unittest(build.crate)
-    crate = crates[build.crate]
-    command = cargo_test(crates, build) + ["--no-run", "--message-format=json-render-diagnostics"]
-    env = cargo_env(build)
-    built = subprocess.run(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
-    if built.returncode != 0:
-        raise Failure(f"building the tests of {build} failed: {' '.join(command)}")
-    listed = Listed({}, {})
-    has_doc = False
-    for line in built.stdout.splitlines():
-        message = json.loads(line)
-        if message.get("reason") != "compiler-artifact":
+    return list_batch(crates, [build], {build} if include_doc else set())[build]
+
+
+_DEFAULT_LIST_BUILD = list_build
+
+
+def list_builds(
+    crates: dict[str, Crate],
+    builds: list[Build],
+    include_doc_builds: set[Build] | None = None,
+    inspect_builds: set[Build] | None = None,
+    verify_standalone: bool = False,
+) -> dict[Build, Listed]:
+    """List every build in `builds`, batching compatible Cargo builds into shared invocations.
+    When `verify_standalone` is True, every batched build whose transitive dependency feature graph
+    differs from its standalone graph is also type-checked in isolation (`cargo check --all-targets`)
+    so batching can never mask missing dependency feature declarations."""
+    doc_set = set(builds) if include_doc_builds is None else include_doc_builds
+    if list_build is not _DEFAULT_LIST_BUILD:
+        selected = builds if inspect_builds is None else [b for b in builds if b in inspect_builds]
+        if include_doc_builds is None:
+            return {build: list_build(crates, build) for build in selected}
+        return {build: list_build(crates, build, include_doc=build in doc_set) for build in selected}
+    listings: dict[Build, Listed] = {}
+    cargo_builds: list[Build] = []
+    for build in builds:
+        if build.profile == UNITTEST:
+            if inspect_builds is None or build in inspect_builds:
+                listings[build] = list_unittest(build.crate)
+        else:
+            cargo_builds.append(build)
+    checked_standalone: set[tuple[str | None, str, str, tuple[str, ...]]] = set()
+    for batch in batch_builds(crates, cargo_builds):
+        if inspect_builds is not None and not any(b in inspect_builds for b in batch):
             continue
-        target = message["target"]
-        if not Path(target["src_path"]).is_relative_to(ROOT / crate.directory):
-            continue  # a crate it builds on
-        has_doc |= target_name(target) == "lib" and target.get("doctest", False)
-        if not message["profile"]["test"] or not message.get("executable"):
-            continue
-        name = target_name(target)
-        if name.startswith("test:") and target["name"] in crate.harnessless:
-            raise Failure(f"{build.crate}: test target {target['name']} has `harness = false`; it cannot be listed, so no group can hold it")
-        list_env = os.environ | {"LD_LIBRARY_PATH": test_binary_ld_path(Path(message["executable"]), os.environ.get("LD_LIBRARY_PATH"))}
-        listing = subprocess.run([message["executable"], "--list", "--format", "terse"], cwd=ROOT / crate.directory, env=list_env, capture_output=True, text=True, check=True)
-        listed.tests[name] = tests_of(listing.stdout)
-        listed.roots[name] = Path(target["src_path"])
-        listed.executables[name] = Path(message["executable"])
-        built_from = dep_info(Path(message["executable"]).with_suffix(".d"), crate)
-        listed.sources |= built_from
-        root_rel = str(Path(target["src_path"]).relative_to(ROOT))
-        listed.pending[name] = pending_contracts(root_rel, built_from)
-        for mod_path, rel_file in target_module_paths(root_rel, built_from).items():
-            listed.module_paths[(name, mod_path)] = ROOT / rel_file
-    if include_doc and has_doc:
-        doc = subprocess.run(cargo_test(crates, build) + ["--doc", "--", "--list", "--format", "terse"], cwd=ROOT, env=env, capture_output=True, text=True)
-        if doc.returncode != 0:
-            raise Failure(f"listing the doc tests of {build} failed:\n{doc.stderr[-2000:]}")
-        listed.tests["doc"] = tests_of(doc.stdout)
-    return listed
+        listings.update(list_batch(crates, batch, doc_set, inspect_builds=inspect_builds))
+        if verify_standalone and len(batch) > 1:
+            for build in drifted_batch_builds(crates, batch):
+                if inspect_builds is not None and build not in inspect_builds:
+                    continue
+                check_profile, cmd = standalone_check_command(crates, build)
+                key = (crates[build.crate].manifest, build.crate, check_profile, build.features)
+                if key in checked_standalone:
+                    continue
+                checked_standalone.add(key)
+                checked = subprocess.run(cmd, cwd=ROOT, env=cargo_env(replace(build, profile=check_profile)), capture_output=True, text=True)
+                if checked.returncode != 0:
+                    raise Failure(f"standalone check of {build} failed: {' '.join(cmd)}\n{checked.stderr[-4000:]}")
+    return listings
 
 
 def dep_info(path: Path, crate: Crate) -> set[str]:
@@ -584,8 +879,8 @@ def dep_info(path: Path, crate: Crate) -> set[str]:
     return {str(p.relative_to(ROOT)) for p in found if p.is_relative_to(ROOT / crate.directory)}
 
 
-def unittest_command(directory: str) -> list[str]:
-    return [sys.executable, "-B", "-m", "unittest", "discover", "-s", directory, "-t", directory, "-p", "test_*.py"]
+def unittest_command(directory: str, pattern: str = "test_*.py") -> list[str]:
+    return [sys.executable, "-B", "-m", "unittest", "discover", "-s", directory, "-t", directory, "-p", pattern]
 
 
 def list_unittest(directory: str) -> Listed:
@@ -1414,10 +1709,12 @@ def check_tests(crates: dict[str, Crate], groups: list[Group], router: Router, s
     such a file or gated in its own file, which then names the feature."""
     candidates = builds_to_list(crates, groups, router, scope, None)
     ordered = sorted(builds_to_list(crates, groups, router, scope, paths), key=str)
-    listings = {build: list_build(crates, build) for build in ordered}
+    listings = list_builds(crates, ordered, verify_standalone=True)
     if paths is not None:
         outside = beyond_plain(crates, listings, paths)
-        listings |= {b: list_build(crates, b) for b in sorted(candidates - set(listings), key=str) if b.crate in outside}
+        extra = [b for b in sorted(candidates - set(listings), key=str) if b.crate in outside]
+        if extra:
+            listings |= list_builds(crates, extra, verify_standalone=True)
     problems = assess(groups, router, listings) + check_feature_files(crates, groups, router, listings)
     builds = [build for build in listings if build.profile != UNITTEST]
     sources, unknown, unexpanded = list_source(crates, builds, read_source, set(files()))
@@ -1456,7 +1753,15 @@ def beyond_plain(crates: dict[str, Crate], listings: dict[Build, Listed], paths:
 
 def builds_to_list(crates: dict[str, Crate], groups: list[Group], router: Router, scope: set[str], paths: list[str] | None) -> set[Build]:
     builds = {s.build for g in groups for s in g.selectors if s.build.crate in scope or s.build.profile == UNITTEST}
-    builds |= {Build(c, crates[c].profile, crates[c].all_features) for c in scope}
+    # Probe-only all_features builds (not executed by any group) only run `--list` and read
+    # `.d` dep-info: building them in `dev` (same debug_assertions=true cfg as `test-release`)
+    # avoids optimizing unexecuted code while proving the exact same test inventory.
+    covered_features = {(b.crate, b.features) for b in builds}
+    for c in scope:
+        if (c, crates[c].all_features) not in covered_features:
+            is_extra_probe = crates[c].all_features != plain_build(crates[c]).features
+            probe_profile = "dev" if (is_extra_probe and crates[c].profile == PROFILE) else crates[c].profile
+            builds.add(Build(c, probe_profile, crates[c].all_features))
     if paths is None:
         return builds
     chosen = plan(router, paths)[0]
@@ -1491,7 +1796,9 @@ def check_feature_files(crates: dict[str, Crate], groups: list[Group], router: R
         users = {g.name for g in groups if any(s.build == build for s in g.selectors)}
         covered = set()
         for other, other_listed in listings.items():
-            if other != build and other.crate == build.crate and other.profile == build.profile and set(other.features) < set(build.features):
+            if (other != build and other.crate == build.crate
+                    and profile_debug_assertions(crates[build.crate].profiles, other.profile) == profile_debug_assertions(crates[build.crate].profiles, build.profile)
+                    and set(other.features) < set(build.features)):
                 other_users = {g.name for g in groups if any(s.build == other for s in g.selectors)}
                 if other_users:
                     for path in other_listed.sources:
@@ -1603,6 +1910,7 @@ class Invocation:
     pending: tuple[str, ...] = ()  # the pending parity contracts among its selected tests, which it must not execute
     ignored: int = 0  # the tests libtest must report ignored: the pending ones, unless the run takes ignored tests along
     still_red: bool = False  # the run of `pending` instead: runs the pending contracts with --ignored, and each must fail
+    requires: tuple[str, ...] = ()  # keys of prerequisite invocations that must succeed before this one starts
 
 
 @dataclass(frozen=True)
@@ -1616,40 +1924,188 @@ class Target:
     env: tuple[tuple[str, str], ...]
 
 
-def invocations(crates: dict[str, Crate], chosen: list[Group], places: dict[str, str]) -> list[Invocation]:
+@functools.cache
+def _dir_has_pending_marker(base: Path) -> bool:
+    if not base.is_dir():
+        return False
+    for dirpath, dirs, filenames in os.walk(base):
+        if Path(dirpath) == base and "target" in dirs:
+            dirs.remove("target")
+        for filename in filenames:
+            if not filename.endswith(".rs"):
+                continue
+            try:
+                if PENDING_REASON in (Path(dirpath) / filename).read_text(errors="replace"):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def crate_has_pending_marker(crate: Crate) -> bool:
+    """Whether any Rust source inside `crate.directory` names PENDING_REASON (`pv3 RED:`).
+    Since `dep_info` scopes `pending_contracts` strictly to `crate.directory`, a crate without
+    this marker cannot have pending parity contracts."""
+    return _dir_has_pending_marker(ROOT / crate.directory)
+
+
+def batched_doc_command(crates: dict[str, Crate], batch: list[Build], doc_scope: list[Build]) -> list[str]:
+    """One `cargo test --doc` command over `doc_scope` that preserves `batch`'s exact feature graph."""
+    ordered = sorted(doc_scope, key=lambda b: (0 if b.crate == "dotaoss_world" else 1, b.crate, b.features))
+    manifest = crates[ordered[0].crate].manifest
+    profile = ordered[0].profile
+    command = ["cargo", "test"]
+    if manifest:
+        command += ["--manifest-path", manifest]
+    command += ["--profile", profile]
+    features: list[str] = []
+    doc_crates = {b.crate for b in ordered}
+    for build in ordered:
+        command += ["-p", build.crate]
+        for feature in build.features:
+            features.append(f"{build.crate}/{feature}")
+    for other in batch:
+        if other.crate in doc_crates:
+            continue
+        # Only workspace dependencies of crates in `doc_scope` can carry `--features <dep>/<f>`.
+        if crates[other.crate].dependents & doc_crates:
+            if crates[other.crate].has_default:
+                features.append(f"{other.crate}/default")
+            for feature in other.features:
+                features.append(f"{other.crate}/{feature}")
+    if features:
+        command += ["--features", ",".join(sorted(set(features)))]
+    return command + ["--doc", "--"]
+
+
+def invocations(
+    crates: dict[str, Crate],
+    chosen: list[Group],
+    places: dict[str, str],
+    only_pending: bool = False,
+    build_scope: list[Group] | None = None,
+) -> list[Invocation]:
     """The processes of the chosen groups: per build, environment and extra arguments, each test binary once with the union of
     its groups' filters (none when a group takes it whole), the doc tests through cargo, the unittest suites through Python."""
-    keyed: dict[tuple, dict[str, tuple[set[str] | None, set[str]]]] = {}
+    keyed: dict[tuple, dict[str, tuple[set[str] | None, set[str], set[tuple[str, ...]]]]] = {}
     for group in chosen:
         for selector in group.selectors:
+            if only_pending:
+                if selector.build.profile == UNITTEST:
+                    continue
+                crate = crates.get(selector.build.crate)
+                if crate is not None and not crate_has_pending_marker(crate):
+                    continue
             targets = keyed.setdefault((selector.build, selector.args, selector.env), {})
             for target in [selector.target] if selector.target else ["*"]:
-                filters, owners = targets.get(target, (set(), set()))
+                filters, owners, reqs = targets.get(target, (set(), set(), set()))
                 merged = None if filters is None or not selector.filters else filters | set(selector.filters)
-                targets[target] = (merged, owners | {group.name})
+                targets[target] = (merged, owners | {group.name}, reqs | set(selector.before))
     needs_doc: set[Build] = set()
-    for (build, _, _), targets in keyed.items():
-        if "*" in targets or "doc" in targets:
-            needs_doc.add(build)
-    listed_by_build: dict[Build, Listed] = {}
+    if not only_pending:
+        for (build, _, _), targets in keyed.items():
+            if "*" in targets or "doc" in targets:
+                needs_doc.add(build)
+    unique_builds = list(dict.fromkeys(build for build, _, _ in keyed))
+    scope_groups = build_scope if build_scope is not None else chosen
+    if only_pending or build_scope is not None:
+        # Preserve the exact workspace batching of `scope_groups` (e.g. full `chosen` across
+        # `fast`/`heavy` --record splits or `run` -> `pending`) so Cargo reuses compiled binaries
+        # instead of recompiling under a narrower feature graph, while only inspecting binaries
+        # needed by `chosen`.
+        batch_scope = list(dict.fromkeys(
+            s.build for g in scope_groups for s in g.selectors if s.build.profile != UNITTEST
+        ))
+        unit_builds = [b for b in unique_builds if b.profile == UNITTEST]
+        listed_by_build = list_builds(
+            crates,
+            batch_scope + unit_builds,
+            include_doc_builds=set() if only_pending else needs_doc,
+            inspect_builds=set(unique_builds),
+        )
+    else:
+        listed_by_build = list_builds(crates, unique_builds, include_doc_builds=needs_doc)
+    batch_by_build: dict[Build, list[Build]] = {}
+    if not only_pending and list_build is _DEFAULT_LIST_BUILD:
+        cargo_scope = list(dict.fromkeys(
+            s.build for g in scope_groups for s in g.selectors if s.build.profile != UNITTEST
+        ))
+        for batch in batch_builds(crates, cargo_scope):
+            if len(batch) > 1:
+                for b in batch:
+                    batch_by_build[b] = batch
     runs = []
+    batch_docs: dict[tuple[tuple[Build, ...], tuple[str, ...]], list[tuple[Build, Invocation]]] = {}
     for (build, args, env), targets in keyed.items():
-        listed = listed_by_build.get(build)
-        if listed is None:
-            listed = list_build(crates, build, include_doc=build in needs_doc)
-            listed_by_build[build] = listed
+        listed = listed_by_build[build]
         if build.profile == UNITTEST:
-            owners = {o for _, owned in targets.values() for o in owned}
-            runs.append(Invocation(f"unittest {build.crate}", unittest_command(build.crate), ROOT, {}, len(listed.tests[UNITTEST]), owners))
+            owners = {o for _, owned, _ in targets.values() for o in owned}
+            reqs = tuple(sorted({" ".join(cmd) for _, _, rs in targets.values() for cmd in rs}))
+            by_module: dict[str, list[str]] = {}
+            fallback: list[str] = []
+            for test_id in listed.tests[UNITTEST]:
+                mod = test_id.split(".", 1)[0]
+                if (ROOT / build.crate / f"{mod}.py").is_file():
+                    by_module.setdefault(mod, []).append(test_id)
+                else:
+                    fallback.append(test_id)
+            if by_module and not fallback:
+                for mod, mod_tests in sorted(by_module.items()):
+                    runs.append(Invocation(f"unittest {build.crate} {mod}", unittest_command(build.crate, f"{mod}.py"), ROOT, {}, len(mod_tests), owners, requires=reqs))
+            else:
+                runs.append(Invocation(f"unittest {build.crate}", unittest_command(build.crate), ROOT, {}, len(listed.tests[UNITTEST]), owners, requires=reqs))
             continue
         if "*" in targets:  # the whole crate
-            filters, owners = targets.pop("*")
+            filters, owners, reqs = targets.pop("*")
             if filters is not None:
                 raise Failure("filters without a target reached the runner (load_group refuses them)")
-            targets = {t: (None, owners | targets.get(t, (None, set()))[1]) for t in listed.tests}
-        for name, (filters, owners) in sorted(targets.items()):
+            targets = {
+                t: (None, owners | targets.get(t, (None, set(), set()))[1], reqs | targets.get(t, (None, set(), set()))[2])
+                for t in listed.tests
+            }
+        for name, (filters, owners, reqs) in sorted(targets.items()):
             target = Target(build, name, tuple(sorted(filters or ())), args, env)
-            runs.append(invocation(crates, listed, target, owners, places))
+            inv = invocation(crates, listed, target, owners, places)
+            if name == "doc" and inv.expected == 0 and not inv.pending:
+                continue  # list_builds already asked rustdoc --list and confirmed 0 doc tests
+            if reqs:
+                inv = replace(inv, requires=tuple(sorted(" ".join(c) for c in reqs)))
+            # Merge unfiltered multi-crate batch doc runs sharing the same extra args into one
+            # cargo --doc invocation carrying the batch's unified feature set so rustdoc reuses
+            # the compiled rlibs (0.05s) instead of recompiling single-crate dependency graphs.
+            batch = batch_by_build.get(build)
+            if (
+                name == "doc"
+                and batch is not None
+                and not filters
+                and not env
+                and not reqs
+                and not inv.pending
+                and not inv.ignored
+            ):
+                batch_docs.setdefault((tuple(batch), args), []).append((build, inv))
+                continue
+            runs.append(inv)
+    for (batch_key, doc_args), build_and_invs in batch_docs.items():
+        batch = list(batch_key)
+        merged_builds = {b for b, _ in build_and_invs}
+        doc_invs = [inv for _, inv in build_and_invs]
+        doc_scope = [
+            b for b in batch
+            if listed_by_build[b].has_doc
+            and (b in merged_builds or listed_by_build[b].tests.get("doc") == [])
+        ]
+        if not doc_scope:
+            runs.extend(doc_invs)
+            continue
+        doc_cmd = batched_doc_command(crates, batch, doc_scope) + list(doc_args)
+        doc_env: dict[str, str] = {}
+        if batch[0].profile == "test-fast":
+            doc_env["RUSTC_WRAPPER"] = ""
+        doc_groups = set().union(*(inv.groups for inv in doc_invs))
+        doc_expected = sum(inv.expected or 0 for inv in doc_invs)
+        doc_key = f"doc-batch {batch[0].profile} {' '.join(sorted(doc_groups))}"
+        runs.append(Invocation(doc_key, doc_cmd, ROOT, doc_env, doc_expected, doc_groups))
     return runs
 
 
@@ -1734,34 +2190,73 @@ def still_red_run(each: Invocation) -> Invocation:
     return replace(each, key=f"pending {each.key}", command=command, expected=len(each.pending), ignored=0, still_red=True)
 
 
+# Python unittest modules that spawn Cargo builds and therefore consume multiple CPUs.
+CARGO_UNITTEST_MODULES = frozenset({"test_rules_identity", "test_fuzz_smoke", "test_clippy_bans"})
+
+
 def run_batch(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int, cap: int,
               places: dict[str, str], logs: Path, history_file: Path, history: dict[str, dict[str, float]],
-              still_red: bool = False) -> tuple[bool, dict[str, dict[str, float]]]:
-    runs = None
+              still_red: bool = False, build_scope: list[Group] | None = None) -> tuple[bool, dict[str, dict[str, float]]]:
     if still_red:  # only the groups that hold pending contracts need their `before` commands
-        runs = [still_red_run(each) for each in invocations(crates, chosen, places) if each.pending]
+        runs = [still_red_run(each) for each in invocations(crates, chosen, places, only_pending=True, build_scope=build_scope) if each.pending]
         owners = {name for each in runs for name in each.groups}
         chosen = [group for group in chosen if group.name in owners]
+    else:
+        runs = invocations(crates, chosen, places, build_scope=build_scope)
     befores: dict[tuple[str, ...], str] = {}  # each command once, for the first group that asks for it
     for group in chosen:
         for selector in group.selectors:
             for command in selector.before:
                 befores.setdefault(command, group.name)
-    for command, name in befores.items():
-        if not Pool(share, record, logs).run([Invocation(" ".join(command), list(command), ROOT, command_env(command), None, {name}, share)]):
-            return False, history
-    if runs is None:
-        runs = invocations(crates, chosen, places)
+    default_before_cost = max(1, min(cap, max(2, share // 4)))
+    before_runs = [
+        Invocation(
+            " ".join(command),
+            list(command),
+            ROOT,
+            command_env(command),
+            None,
+            {name},
+            cost_of(entry, cap) if (entry := history.get(" ".join(command))) else default_before_cost,
+        )
+        for command, name in befores.items()
+    ]
+    cargo_before_keys = tuple(sorted(b.key for b in before_runs if b.command and b.command[0] == "cargo"))
+    # Cap unmeasured initial costs to the share left beside `before` prerequisites so cold runs
+    # overlap independent test binaries alongside `cargo build --release -p dotaoss_server`
+    # instead of starving every full-width binary behind a prerequisite, without oversubscribing
+    # two full-width binaries on top of each other.
+    before_cost = sum(b.cost for b in before_runs)
+    default_cost_cap = max(1, share - before_cost) if 0 < before_cost < share else share
     for each in runs:
-        threads = 1 if each.key.startswith(f"{UNITTEST} ") else max(1, min(cap, each.expected or 1))
+        is_unittest = each.key.startswith(f"{UNITTEST} ")
+        threads = 1 if is_unittest else max(1, min(cap, each.expected or 1))
         each.env["RUST_TEST_THREADS"] = str(threads)
-        each.cost = cost_of(history.get(each.key), threads)
+        entry = history.get(each.key)
+        if is_unittest:
+            parts = each.key.split()
+            mod = parts[2] if len(parts) >= 3 else None
+            if mod is None or mod in CARGO_UNITTEST_MODULES:
+                each.cost = cost_of(entry, cap) if entry else min(cap, 4, default_cost_cap)
+            else:
+                each.cost = cost_of(entry, 1) if entry else 1
+        else:
+            each.cost = cost_of(entry, threads) if entry else min(threads, default_cost_cap)
+        if cargo_before_keys and each.command and each.command[0] == "cargo":
+            each.requires = tuple(sorted(set(each.requires) | set(cargo_before_keys)))
     if not still_red:
-        runs += [Invocation(" ".join(c), c, ROOT, command_env(c), None, {group.name}, cost_of(history.get(" ".join(c)), cap))
-                 for group in chosen for c in group.commands]
-    runs.sort(key=lambda each: -history.get(each.key, {}).get("seconds", float("inf")))
+        for group in chosen:
+            for c in group.commands:
+                key = " ".join(c)
+                entry = history.get(key)
+                cost = cost_of(entry, cap) if entry else min(cap, default_cost_cap)
+                reqs = cargo_before_keys if (c and c[0] == "cargo") else ()
+                runs.append(Invocation(key, c, ROOT, command_env(c), None, {group.name}, cost, requires=reqs))
+    required_keys = {req for each in runs for req in each.requires}
+    all_runs = before_runs + runs
+    all_runs.sort(key=lambda each: (0 if each.key in required_keys else 1, -history.get(each.key, {}).get("seconds", float("inf"))))
     pool = Pool(share, record, logs, keep_going=still_red)
-    passed = pool.run(runs)
+    passed = pool.run(all_runs)
     updated = history | pool.history
     write_history(history_file, updated)
     if passed:
@@ -1793,7 +2288,10 @@ def run_logged(crates: dict[str, Crate], chosen: list[Group], record: Path | Non
         if fast and heavy:
             batches = [fast, heavy]
     for batch in batches:
-        passed, history = run_batch(crates, batch, record, share, cap, places, logs, history_file, history, still_red)
+        passed, history = run_batch(
+            crates, batch, record, share, cap, places, logs, history_file, history, still_red,
+            build_scope=chosen if len(batches) > 1 else None,
+        )
         if not passed:
             return False
     names = " ".join(g.name for g in chosen)
@@ -1851,6 +2349,8 @@ class Pool:
         self.keep_going = keep_going
         self.used = 0  # threads of the invocations in flight
         self.most = 0  # the most threads in flight at once
+        self.active = 0  # invocations currently in flight
+        self.done: set[str] = set()  # keys of invocations that completed cleanly
         self.room = threading.Condition()
         self.record = record
         self.logs = logs
@@ -1861,6 +2361,10 @@ class Pool:
 
     def run(self, runs: list[Invocation]) -> bool:
         self.logs.mkdir(parents=True, exist_ok=True)
+        known = {each.key for each in runs}
+        missing = [(each.key, req) for each in runs for req in each.requires if req not in known]
+        if missing:
+            raise Failure(f"test-groups: unknown invocation prerequisite(s): {missing}")
         interrupted: list[int] = []
 
         def interrupt(number, _frame):
@@ -1869,13 +2373,36 @@ class Pool:
                 self.fail(f"test-groups: interrupted by {signal.Signals(number).name}", set())
 
         handlers = {number: signal.signal(number, interrupt) for number in (signal.SIGINT, signal.SIGTERM)}
+        pending = list(enumerate(runs))
         threads = []
         try:
-            for index, each in enumerate(runs):
-                self.take(each.cost)
-                if self.failure is not None and not self.keep_going:
-                    self.give(each.cost)
+            while pending:
+                picked: tuple[int, Invocation] | None = None
+                with self.room:
+                    while True:
+                        if self.failure is not None and not self.keep_going:
+                            break
+                        ready_idx = next(
+                            (
+                                pos
+                                for pos, (_, candidate) in enumerate(pending)
+                                if all(req in self.done for req in candidate.requires)
+                                and (self.used == 0 or self.used + candidate.cost <= self.share)
+                            ),
+                            None,
+                        )
+                        if ready_idx is not None:
+                            picked = pending.pop(ready_idx)
+                            self.used += picked[1].cost
+                            self.most = max(self.most, self.used)
+                            self.active += 1
+                            break
+                        if self.active == 0:
+                            break
+                        self.room.wait(timeout=0.2)
+                if picked is None:
                     break
+                index, each = picked
                 thread = threading.Thread(target=self.execute, args=(each, self.logs / f"{index}.log"))
                 thread.start()
                 threads.append(thread)
@@ -1884,6 +2411,10 @@ class Pool:
                 thread.join()
             for number, handler in handlers.items():
                 signal.signal(number, handler)
+        if pending and self.failure is None and not interrupted:
+            stuck = ", ".join(each.key for _, each in pending)
+            with self.lock:
+                self.fail(f"test-groups: cyclic or unsatisfied prerequisites: {stuck}", set())
         if self.failure is not None:
             print(self.failure, flush=True)  # last, where a tail of the output finds it
         if interrupted:
@@ -1892,6 +2423,7 @@ class Pool:
 
     def execute(self, each: Invocation, log: Path) -> None:
         began = time.monotonic()
+        passed = False
         try:
             shown = " ".join(f"{k}={v}" for k, v in each.env.items() if not k.startswith("CARGO_")) + " " + " ".join(each.command)
             print(f"test-groups: [{' '.join(sorted(each.groups))}] {shown.strip()}", flush=True)
@@ -1901,26 +2433,19 @@ class Pool:
                 if self.failure is not None and status != 0 and not self.keep_going:
                     return  # stopped because another one failed
                 if self.report(each, log, status, seconds):
+                    passed = True
                     self.history[each.key] = {"seconds": round(seconds, 1), "cores": round(cpu_seconds / max(seconds, 0.1), 2)}
         except BaseException as error:  # the runner itself failed: never a pass
             groups = " ".join(sorted(each.groups))
             with self.lock:
                 self.fail(f"test-groups: FAILED after {time.monotonic() - began:.0f} s (the runner: {error!r}): groups {groups}", each.groups)
         finally:
-            self.give(each.cost)
-
-    def take(self, threads: int) -> None:
-        """Waits until the share has room for `threads` (or nothing runs), then holds them."""
-        with self.room:
-            while self.used and self.used + threads > self.share:
-                self.room.wait()
-            self.used += threads
-            self.most = max(self.most, self.used)
-
-    def give(self, threads: int) -> None:
-        with self.room:
-            self.used -= threads
-            self.room.notify_all()
+            with self.room:
+                self.used -= each.cost
+                self.active = max(0, self.active - 1)
+                if passed:
+                    self.done.add(each.key)
+                self.room.notify_all()
 
     def spawn(self, each: Invocation, log: Path) -> tuple[int, float]:
         """Runs one invocation to its end or the timeout, its output into `log`, and leaves nothing of its process group

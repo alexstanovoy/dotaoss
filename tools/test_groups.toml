@@ -25,7 +25,7 @@ features = ["reader", "writer"]
 features = ["native"]
 
 [crate.dotaoss_client]
-# `web` is the browser's (wasm32 only; the gate's wasm steps check it).
+# `web` is the browser's (wasm32 only; `GATE_WASM=1 tools/gate.sh` checks it).
 features = ["replay", "tokio", "websocket", "test-support"]
 wasm_only_features = ["web"]
 
@@ -48,6 +48,7 @@ features = ["cli"]
 
 [crate.dotaoss_world]
 routed = true
+features = ["bench"]
 
 [crate.dotaoss_server]
 routed = true
@@ -80,7 +81,7 @@ paths = ["tools/import_common/**"]
 groups = ["import_items", "import_map"]
 
 [[route]]
-# Documents, the licence, and the fuzz targets (the gate's fuzz-check builds them); deny.toml is the gate's
+# Documents, the licence, and the fuzz targets (the gate's fuzz-smoke step builds and exercises them); deny.toml is the gate's
 # deny step, which always runs.
 paths = ["**.md", "LICENSE", ".gitignore", "deny.toml", "fuzz/**"]
 groups = []
@@ -462,8 +463,8 @@ tests = [
     { crate = "dotaoss_world", target = "lib", filters = ["game::tests::determinism::"] },
     { crate = "dotaoss_world", target = "test:coverage_determinism", env = { DOTAOSS_COVERAGE_VERIFY = "1" } },
 ]
-# the bench's digest checks (criterion's --test mode), on the product build
-commands = [["cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"]]
+# the bench's digest checks (criterion's --test mode), sharing the test-release dotaoss_world build
+commands = [["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"]]
 
 [[group]]
 name = "game_movement"
@@ -1184,7 +1185,7 @@ tests = [{ crate = "dotaoss_server", target = "test:match_lifecycle", filters = 
 name = "server_profile"
 about = "the tick's phase timing, which only the phase-profile feature builds"
 paths = ["crates/dotaoss_world/src/profile/**"]
-tests = [{ crate = "dotaoss_world", features = ["phase-profile"], target = "lib", filters = ["profile::"] }]
+tests = [{ crate = "dotaoss_world", profile = "dev", features = ["phase-profile"], target = "lib", filters = ["profile::"] }]
 
 [[route]]
 paths = ["crates/dotaoss_world/src/game/systems/reincarnation.rs"]
