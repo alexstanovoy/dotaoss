@@ -11,34 +11,45 @@
 #   gate ok <time>            tools/gate.sh passed what the change affects
 #   gate-full ok <time>       tools/gate.sh passed in full (GATE_FULL=1)
 
-tree_key() { # fails, saying why, when cargo fmt cannot read the crates (their Rust would drop out of the key)
-    local idx real_idx formatted stored='\tcrates/(?!dotaoss_lua/fuzz/).*\.rs$'
+tree_key() { # fails, saying why, when cargo fmt or git indexing cannot read the tree
+    local idx real_idx formatted listing stored='\tcrates/(?!dotaoss_lua/fuzz/).*\.rs$'
     formatted=$(mktemp)
+    listing=$(mktemp)
     if ! cargo fmt --all -- --emit stdout > "$formatted" 2> "$formatted.err"; then
         echo "stamp: \`cargo fmt --all\` failed, so this tree has no key:" >&2
         cat "$formatted.err" >&2
-        rm -f "$formatted" "$formatted.err"
+        rm -f "$formatted" "$formatted.err" "$listing"
         return 1
     fi
     idx=$(mktemp) && rm -f "$idx"
-    real_idx=$(git rev-parse --git-path index)
-    {
-        (
-            export GIT_INDEX_FILE=$idx
-            git read-tree HEAD
-            git add -A -- . > /dev/null 2>&1
-            # files this checkout keeps different from the commit on purpose (skip-worktree): the commit's version
-            GIT_INDEX_FILE=$real_idx git ls-files -v | sed -n 's/^S //p' | while IFS= read -r f; do
-                if h=$(git rev-parse -q --verify "HEAD:$f" 2> /dev/null); then
-                    git update-index --add --cacheinfo "$(git ls-tree HEAD -- "$f" | cut -d' ' -f1),$h,$f"
-                fi
-            done
-            # the Rust of the workspace crates as `cargo fmt --all` writes it below; the rest (fuzz/, the importer) as stored
-            git ls-files -s | grep -vP "$stored"
-        )
-        cat "$formatted"
-    } | sha256sum | cut -c1-32
-    rm -f "$idx" "$formatted" "$formatted.err"
+    real_idx=$(git rev-parse --git-path index) || { rm -f "$formatted" "$formatted.err" "$listing"; return 1; }
+    if ! (
+        export GIT_INDEX_FILE=$idx
+        git read-tree HEAD || exit 1
+        git add -A -- . > /dev/null || exit 1
+        # files this checkout keeps different from the commit on purpose (skip-worktree): the commit's version
+        while IFS= read -r f; do
+            if h=$(git rev-parse -q --verify "HEAD:$f" 2> /dev/null); then
+                git update-index --add --cacheinfo "$(git ls-tree HEAD -- "$f" | cut -d' ' -f1),$h,$f" || exit 1
+            fi
+        done < <(GIT_INDEX_FILE=$real_idx git ls-files -v | sed -n 's/^S //p')
+        # the Rust of the workspace crates as `cargo fmt --all` writes it below; the rest (fuzz/, the importer) as stored
+        git ls-files -s > "$listing.all" || exit 1
+        grep -vP "$stored" "$listing.all" > "$listing"
+        rc=$?
+        [ "$rc" -eq 0 ] || [ "$rc" -eq 1 ] || exit "$rc"
+    ) 2> "$listing.err"; then
+        echo "stamp: git index snapshot failed, so this tree has no key:" >&2
+        cat "$listing.err" >&2
+        rm -f "$idx" "$formatted" "$formatted.err" "$listing" "$listing.all" "$listing.err"
+        return 1
+    fi
+    local digest rc
+    digest=$(cat "$listing" "$formatted" | sha256sum | cut -c1-32)
+    rc=$?
+    rm -f "$idx" "$formatted" "$formatted.err" "$listing" "$listing.all" "$listing.err"
+    [ "$rc" -eq 0 ] && [ -n "$digest" ] || return 1
+    printf '%s\n' "$digest"
 }
 
 stamp_file() { # key

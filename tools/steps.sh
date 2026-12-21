@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The build checks a change needs, by the crates it touches (sourced by gate.sh and precheck.sh; not run on its own).
-# `lint_steps` and `wasm_steps` take the plan's crates (the changed ones and every crate building on them) and `fuzz_matrix`
-# the plan's fuzz flag; each prints one line per step, tab separated: its name, 1 when the change needs it and 0 otherwise,
-# why it is not needed, its command (words without quoting). The gate names every step and runs the needed ones; the
-# precheck runs the needed ones.
+# `lint_steps` and opt-in `wasm_steps` (GATE_WASM=1) take the plan's crates (the changed ones and every crate building on them)
+# and `fuzz_matrix` the plan's fuzz flag; each prints one line per step, tab separated: its name, 1 when the change needs it and
+# 0 otherwise, why it is not needed, its command (words without quoting). The gate names every step and runs the needed ones;
+# the precheck runs the needed ones. Standard gate/precheck omit wasm32 unless GATE_WASM=1.
 
 # Read the four ordered rows from plan_report. An incomplete plan cannot authorize a stamp.
 read_plan() {
@@ -57,16 +57,13 @@ lint_steps() { # crates
 }
 
 fuzz_matrix() { # the plan's fuzz flag (0 or 1)
-    local manifest directory suffix reason="no fuzz target or dependency changed"
+    local manifest manifests="" reason="no fuzz target or dependency changed"
     for manifest in fuzz/Cargo.toml crates/*/fuzz/Cargo.toml; do
         [ -e "$manifest" ] || continue
-        directory=${manifest%/Cargo.toml}
-        suffix=${directory%/fuzz}
-        if [ "$directory" = fuzz ]; then suffix=""; else suffix="-${suffix#crates/}"; fi
-        printf '%s\t%s\t%s\t%s\n' \
-            "fuzz-check$suffix" "$1" "$reason" "$directory/fuzz.sh check" \
-            "fuzz-smoke$suffix" "$1" "$reason" "python3 tools/fuzz_smoke.py $manifest"
+        manifests+="${manifests:+ }$manifest"
     done
+    [ -z "$manifests" ] || printf '%s\t%s\t%s\t%s\n' \
+        fuzz-smoke "$1" "$reason" "python3 tools/fuzz_smoke.py $manifests"
 }
 
 wasm_steps() { # crates

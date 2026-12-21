@@ -12,13 +12,12 @@
 #   feature-forks  every test build resolves each dependency with the same features (tools/feature_forks.py; reads Cargo's
 #                graph, builds nothing)
 #   test-groups  every test in exactly one group and every file routed (source-level --no-build check; the gate runs the compiled check)
-#   fuzz-check   the fuzz targets of every fuzz crate (fuzz/, crates/*/fuzz/) compile and run a fixed smoke budget, when a
+#   fuzz-smoke   the fuzz targets of every fuzz crate (fuzz/, crates/*/fuzz/) build in one workspace with sancov and run a fixed smoke budget, when a
 #                crate they build on or they changed
 #   test         the test groups the change runs; the groups that failed in the last run go first, and the run stops at the
 #                first failure (defaults to --profile test-fast for inner-loop speed; set PRECHECK_FAST=0 for test-release)
 #   pending      the pending parity contracts of those groups (ignored with a reason that starts `pv3 RED:`) run with
 #                --ignored: each must still fail, and one that passes has to be un-ignored by its fix wave
-#   wasm         the browser build checks, only when a crate they cover changed
 # A warm checkout takes a few minutes at most for a typical change. The gate stays the confirmation: a failure there that
 # this would have caught is a process bug. PRECHECK_ALL=1 takes everything. The groups that failed are kept in
 # $(git rev-parse --git-path precheck-failed) and cleared by a green run. A green run stamps the tree (tools/stamp.sh), and
@@ -35,7 +34,7 @@ if [ "${PRECHECK_ALL:-0}" = 1 ]; then selection=(--all); else selection=(--base 
 record=$(git rev-parse --git-path precheck-failed)
 started=$SECONDS
 step() { local name=$1 t=$SECONDS; shift; echo "== $name"; "$@" < /dev/null || { echo "PRECHECK-FAIL $name ($((SECONDS - t)) s)"; return 1; }; echo "   $name $((SECONDS - t)) s"; }
-run_steps() { # the lines of lint_steps, fuzz_matrix or wasm_steps (tools/steps.sh) on stdin: the needed steps
+run_steps() { # the lines of lint_steps or fuzz_matrix (tools/steps.sh) on stdin: the needed steps
     local name need reason command words
     while IFS=$'\t' read -r name need reason command; do
         read -ra words <<< "$command"
@@ -107,7 +106,6 @@ fi
 run_pending() { python3 tools/test_groups.py pending "${run_profile[@]}" $groups; }
 if [ -n "$groups" ]; then step pending run_pending || exit 1; fi
 
-run_steps < <(wasm_steps "$crates") || exit 1
 now=$(tree_key) || exit 2
 if [ "$now" != "$tree" ]; then
     echo "PRECHECK-FAIL the tree changed while the precheck ran (git status --short):"

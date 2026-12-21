@@ -13,10 +13,19 @@ INSTALL = ".steam/steam/steamapps/common/dota 2 beta/game/dota/pak01_dir.vpk"
 # `cargo fmt --emit stdout` is what tree_key hashes the crates' Rust by; every other call is only traced.
 CARGO = """#!/usr/bin/env python3
 import os, sys
+from pathlib import Path
 if sys.argv[1:2] == ["fmt"] and "--emit" in sys.argv:
     if os.environ.get("FLOW_FMT_FAILS"):
         sys.exit("error: expected item, found `}`")
-    print("fn sample() {}")
+    if os.environ.get("FLOW_FMT_MUTATES"):
+        marker = Path(os.environ["FLOW_FMT_MUTATES"])
+        if marker.exists():
+            print("fn sample() { /* sibling path dep edited mid-run */ }")
+        else:
+            marker.write_text("seen")
+            print("fn sample() {}")
+    else:
+        print("fn sample() {}")
 with open(os.environ["FLOW_TRACE"], "a") as trace:
     print("cargo", *sys.argv[1:], file=trace)
 """
@@ -50,6 +59,10 @@ elif arguments[0] == "run" and os.environ.get("FLOW_FAIL_ON_COV_ENV"):
         sys.exit(f"leaked coverage env: {leaked}")
 elif arguments[0] == "run" and os.environ.get("FLOW_MUTATES"):
     Path("mutation.txt").write_text("written while the checks ran")
+elif arguments[0] == "run" and os.environ.get("FLOW_UNREADABLE"):
+    target = Path("unreadable.txt")
+    target.write_text("cannot be indexed")
+    target.chmod(0)
 elif arguments[0] == "run" and os.environ.get("FLOW_FAILS") in arguments:
     Path(arguments[arguments.index("--record") + 1]).write_text(os.environ["FLOW_FAILS"] + "\\n")
     sys.exit(1)
@@ -81,7 +94,7 @@ class GateFlow(unittest.TestCase):
         self.write("tools/ignored_audit.sh", "#!/bin/sh\n", executable=True)
         self.write("tools/fuzz_smoke.py", """import os, sys
 with open(os.environ['FLOW_TRACE'], 'a') as trace:
-    print('smoke', sys.argv[1], file=trace)
+    print('smoke', *sys.argv[1:], file=trace)
 sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
 """)
         self.write("fuzz/Cargo.toml", "")
@@ -240,65 +253,97 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
             self.refused("gate", 1, "GATE-FAIL steps were skipped", GATE_SKIP=skip)
         self.passes("gate")
 
-    def fuzz_checks(self):
-        return [line for line in self.trace.read_text().splitlines() if line.startswith("fuzz.sh")]
-
     def test_both_gates_run_the_seed_corpus_of_each_affected_fuzz_workspace(self):
         self.passes("precheck")
         self.assertEqual(self.traced("smoke"), [])
         self.passes("precheck", FLOW_FUZZ="1")
-        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml", "smoke crates/dotaoss_lua/fuzz/Cargo.toml"])
+        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
         self.refused("gate", 1, "GATE-FAIL fuzz-smoke", FLOW_FUZZ="1", FLOW_SMOKE_FAILS="1")
 
-    def test_the_precheck_compiles_the_fuzz_targets_when_the_plan_says_so(self):
+    def test_the_precheck_runs_fuzz_smoke_when_the_plan_says_so(self):
         self.passes("precheck", FLOW_FUZZ="1")
-        self.assertEqual(self.fuzz_checks(), ["fuzz.sh check"])
+        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
 
     def test_the_precheck_leaves_the_fuzz_targets_alone_when_nothing_they_build_on_changed(self):
         self.passes("precheck", FLOW_FUZZ="0")
-        self.assertEqual(self.fuzz_checks(), [])
+        self.assertEqual(self.traced("smoke"), [])
 
-    def test_a_fuzz_target_that_does_not_compile_fails_the_precheck(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL fuzz-check", FLOW_FUZZ="1", FLOW_FUZZ_FAILS="1")
+    def test_a_failing_fuzz_smoke_stops_the_precheck(self):
+        self.refused("precheck", 1, "PRECHECK-FAIL fuzz-smoke", FLOW_FUZZ="1", FLOW_SMOKE_FAILS="1")
 
     def test_a_change_to_the_fuzz_targets_alone_is_still_checked_by_the_precheck(self):
         (self.repo / "crates/sample/src/extra.rs").unlink()
         self.write("fuzz/fuzz_targets/sample.rs", "fn main() {}\n")
         self.passes("precheck", FLOW_GROUPS="", FLOW_FUZZ="1")
-        self.assertEqual(self.fuzz_checks(), ["fuzz.sh check"])
+        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
 
-    def test_the_gate_compiles_the_fuzz_targets_when_the_plan_says_so_and_not_otherwise(self):
+    def test_the_gate_runs_fuzz_smoke_when_the_plan_says_so_and_not_otherwise(self):
         self.passes("precheck", FLOW_FUZZ="1")
         self.trace.write_text("")
         self.passes("gate", FLOW_FUZZ="1")
-        self.assertEqual(self.fuzz_checks(), ["fuzz.sh check"])
+        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
         self.passes("precheck", FLOW_FUZZ="0", PRECHECK_ALL="1")
         self.trace.write_text("")
-        self.assertIn("fuzz-check: not affected", self.passes("gate", FLOW_FUZZ="0", GATE_AGAIN="1").stdout)
-        self.assertEqual(self.fuzz_checks(), [])
+        self.assertIn("fuzz-smoke: not affected", self.passes("gate", FLOW_FUZZ="0", GATE_AGAIN="1").stdout)
+        self.assertEqual(self.traced("smoke"), [])
 
     def traced(self, prefix):
         return [line for line in self.trace.read_text().splitlines() if line.startswith(prefix)]
 
-    def test_every_fuzz_crate_compiles_when_the_plan_says_so_the_bot_script_hosts_too(self):
+    def test_every_fuzz_crate_is_covered_when_the_plan_says_so_the_bot_script_hosts_too(self):
         self.passes("precheck", FLOW_FUZZ="1")
-        self.assertEqual(self.fuzz_checks(), ["fuzz.sh check"])
-        self.assertEqual(self.traced("lua-fuzz.sh"), ["lua-fuzz.sh check"])
-
-    def test_a_fuzz_crate_of_a_crate_that_does_not_compile_fails_the_precheck_and_the_gate(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL fuzz-check-dotaoss_lua", FLOW_FUZZ="1", FLOW_LUA_FUZZ_FAILS="1")
-        self.passes("precheck", FLOW_FUZZ="1")
-        self.refused("gate", 1, "GATE-FAIL fuzz-check-dotaoss_lua", FLOW_FUZZ="1", FLOW_LUA_FUZZ_FAILS="1")
+        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
 
     def test_the_bot_script_host_is_checked_with_all_its_features_where_the_plan_names_it(self):
         self.passes("precheck", FLOW_CRATES="dotaoss_core dotaoss_lua")
-        self.assertIn("cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings",
-                      self.traced("cargo clippy"))
-        self.assertIn("cargo clippy -p dotaoss_core --all-targets -- -D warnings", self.traced("cargo clippy"))
+        self.assertIn(
+            "cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings",
+            self.traced("cargo clippy"),
+        )
 
-    def test_the_bot_script_host_is_left_out_of_the_workspace_clippy_run(self):
-        self.passes("precheck", FLOW_CRATES="dotaoss_lua")
-        self.assertNotIn("cargo clippy -p dotaoss_lua --all-targets -- -D warnings", self.traced("cargo clippy"))
+    def test_isolated_full_feature_clippy_steps_run_for_bot_radovid_and_lua(self):
+        self.passes("precheck", FLOW_CRATES="dotaoss_bot dotaoss_bot_sdk dotaoss_lua dotaoss_radovid")
+        traced = self.traced("cargo clippy")
+        self.assertIn(
+            "cargo clippy -p dotaoss_bot -p dotaoss_bot_sdk --all-targets -- -D warnings",
+            traced,
+        )
+        self.assertIn(
+            "cargo clippy -p dotaoss_bot_sdk --no-default-features --all-targets -- -D warnings",
+            traced,
+        )
+        self.assertIn(
+            "cargo clippy -p dotaoss_bot_sdk --all-targets --all-features -- -D warnings",
+            traced,
+        )
+        self.assertIn(
+            "cargo clippy -p dotaoss_bot --no-default-features --all-targets -- -D warnings",
+            traced,
+        )
+        self.assertIn(
+            "cargo clippy -p dotaoss_bot --all-targets --all-features -- -D warnings",
+            traced,
+        )
+        self.assertIn(
+            "cargo clippy -p dotaoss_radovid --all-targets --features e2e -- -D warnings",
+            traced,
+        )
+        self.assertIn(
+            "cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings",
+            traced,
+        )
+
+    def test_standard_precheck_and_gate_omit_wasm32_checks_and_gate_wasm_opts_in(self):
+        self.passes("precheck", FLOW_CRATES="dotaoss_client dotaoss_world dotaoss_lua dotaoss_radovid")
+        self.assertEqual([line for line in self.traced("cargo") if "wasm32" in line], [])
+        self.trace.write_text("")
+        self.passes("gate", FLOW_CRATES="dotaoss_client dotaoss_world dotaoss_lua dotaoss_radovid")
+        self.assertEqual([line for line in self.traced("cargo") if "wasm32" in line], [])
+        self.trace.write_text("")
+        self.passes("gate", GATE_AGAIN="1", GATE_WASM="1", FLOW_CRATES="dotaoss_client dotaoss_world dotaoss_lua dotaoss_radovid")
+        wasm_traced = [line for line in self.traced("cargo") if "wasm32" in line]
+        self.assertIn("cargo check --target wasm32-unknown-unknown -p dotaoss_client -p dotaoss_proto", wasm_traced)
+        self.assertIn("cargo check --target wasm32-unknown-unknown -p dotaoss_radovid --features web", wasm_traced)
 
     def test_the_bot_script_host_is_left_alone_where_the_plan_does_not_name_it(self):
         self.passes("precheck", FLOW_CRATES="dotaoss_core")
@@ -312,10 +357,41 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
     def test_a_tree_changed_while_the_checks_ran_gets_no_stamp(self):
         self.refused("precheck", 1, "PRECHECK-FAIL the tree changed", FLOW_MUTATES="1")
         (self.repo / "mutation.txt").unlink()
+        self.trace.write_text("")
         self.passes("precheck")
+        # Both start and end recompute full `tree_key()` so edits to sibling path deps are caught.
+        self.assertEqual(
+            [line for line in self.traced("cargo fmt") if "--emit stdout" in line],
+            ["cargo fmt --all -- --emit stdout", "cargo fmt --all -- --emit stdout"],
+        )
         self.refused("gate", 1, "GATE-FAIL the tree changed", FLOW_MUTATES="1")
         stamps = (self.repo / ".git/checked-trees").glob("*")
         self.assertFalse(any(" gate " in f" {stamp.read_text()}" for stamp in stamps))
+
+    def test_a_sibling_dependency_change_in_cargo_fmt_output_gets_no_stamp(self):
+        marker = self.root / "fmt-seen"
+        self.refused("precheck", 1, "PRECHECK-FAIL the tree changed", FLOW_FMT_MUTATES=str(marker))
+        marker.unlink()
+        self.refused("gate", 1, "GATE-FAIL the tree changed", FLOW_FMT_MUTATES=str(marker))
+        stamps = list((self.repo / ".git/checked-trees").glob("*"))
+        self.assertEqual(stamps, [])
+
+    def test_an_unreadable_file_created_mid_run_fails_closed_and_gets_no_stamp(self):
+        unreadable = self.repo / "unreadable.txt"
+
+        def restore_perms():
+            if unreadable.exists():
+                unreadable.chmod(0o600)
+
+        self.addCleanup(restore_perms)
+        self.refused("precheck", 2, "git index snapshot failed", FLOW_UNREADABLE="1")
+        restore_perms()
+        unreadable.unlink()
+        self.refused("gate", 2, "git index snapshot failed", FLOW_UNREADABLE="1")
+        restore_perms()
+        unreadable.unlink()
+        stamps = list((self.repo / ".git/checked-trees").glob("*"))
+        self.assertEqual(stamps, [])
 
     def test_the_importer_needs_a_dota_install_only_when_its_group_runs(self):
         (self.root / "home" / INSTALL).unlink()

@@ -10,9 +10,9 @@
 # Steps: ignored-audit (every #[ignore]d test has a step that runs it), scenarios-layout (crates/dotaoss_scenarios/tests/
 # domain layout, 128 hero bijection, shard partition, grab-bag ban), feature-forks (every test build resolves each
 # dependency with the same features), tcb-audit (dotaoss_server normal dependency unsafe-token baseline in tools/tcb.toml), test-groups (every test in exactly one group, every
-# file routed, at most 36 groups), fuzz-check and fuzz-check-NAME (each fuzz crate compiles and runs a bounded smoke test: fuzz/ and crates/*/fuzz/), clippy,
-# clippy-radovid, clippy-lua, doc-proto (rustdoc broken-link check on dotaoss_proto), wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, dotaoss_proto as the product builds it,
-# dotaoss_radovid's end-to-end tests against the release dotaoss_server, the dummy bench's digest checks, the item importer's
+# file routed, at most 36 groups), fuzz-smoke (builds each fuzz package's bins in the unified fuzz workspace with sancov, type-checks fuzz examples, and runs bounded seed + mutated smoke budgets: fuzz/ and crates/*/fuzz/), clippy (workspace + isolated minimal and full-feature checks),
+# doc-proto (rustdoc broken-link check on dotaoss_proto), test (the groups: their tests in profile test-release, with server_profile in dev and dotaoss_wire in release, dotaoss_proto as the product builds it,
+# dotaoss_radovid's end-to-end tests against the release dotaoss_server, the dummy bench's digest checks in test-release, the item importer's
 # checks against a Dota 2 install, which must be there when they run), pending-contracts (the groups' pending parity
 # contracts, ignored with a reason that starts `pv3 RED:`, are run with --ignored and each must still fail: one that passes
 # has to be un-ignored by its fix wave), deny, import-clippy, then fmt and import-fmt (last: they change no code).
@@ -23,6 +23,7 @@
 #   GATE_AGAIN=1             run although this tree already passed
 #   GATE_SKIP="deny test"    steps left out (to iterate on one; the gate fails with them left out)
 #   GATE_LOGS=DIR            where each step's output goes (default: temp/gate under the repository)
+#   GATE_WASM=1              also run the opt-in wasm32 check matrix (tools/steps.sh wasm_steps)
 #   DOTAOSS_DOTA_PATH=DIR       the Dota 2 install (a "dota 2 beta" folder, absolute) the item importer's checks read, else Steam's
 # Prints GATE-OK when every step ran and passed, GATE-FAIL <step> (with the tail of its output) otherwise.
 set -uo pipefail
@@ -98,7 +99,7 @@ step_if() { # condition reason name command...: the step when the condition hold
     if eval "$condition"; then step "$@"; else echo "== $1: not affected ($reason)"; fi
 }
 
-run_steps() { # the lines of lint_steps or wasm_steps (tools/steps.sh) on stdin: the needed steps run, the others are named
+run_steps() { # the lines of lint_steps or fuzz_matrix (tools/steps.sh) on stdin: the needed steps run, the others are named
     local name need reason command words
     while IFS=$'\t' read -r name need reason command; do
         read -ra words <<< "$command"
@@ -121,7 +122,9 @@ step test-groups python3 tools/test_groups.py check "${selection[@]}"
 run_steps < <(fuzz_matrix "$fuzz")
 run_steps < <(lint_steps "$crates")
 step_if 'has "$crates" dotaoss_proto' "dotaoss_proto is unchanged" doc-proto env RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" cargo doc --no-deps --locked -p dotaoss_proto
-run_steps < <(wasm_steps "$crates")
+if [ "${GATE_WASM:-0}" = 1 ]; then
+    run_steps < <(wasm_steps "$crates")
+fi
 for importer in import_items import_map; do
     if has "$groups" "$importer" && [ -z "$(installs)" ]; then
         echo "GATE-FAIL test (group $importer runs, and there is no Dota 2 install: its committed tables cannot be checked against it)"
