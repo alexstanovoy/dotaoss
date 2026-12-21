@@ -632,6 +632,9 @@ print("#1\\tDONE   cov: 12 ft: 20 corp: 1/4b")
             encoding="utf-8",
         )
         (self.repo / "fuzz" / "fuzz.sh").chmod(0o755)
+        # Stub the Kani runner: its own flow is tested in test_kani_gate.py
+        (self.repo / "tools" / "kani.sh").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (self.repo / "tools" / "kani.sh").chmod(0o755)
 
         self.trace = root / "trace.jsonl"
         self.trace.touch()

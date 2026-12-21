@@ -96,6 +96,11 @@ with open(os.environ['FLOW_TRACE'], 'a') as trace:
     print('panic_audit', *sys.argv[1:], file=trace)
 sys.exit(int('FLOW_PANIC_AUDIT_FAILS' in os.environ))
 """)
+        self.write(
+            "tools/kani.sh",
+            '#!/bin/sh\necho "kani.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_KANI_FAILS" ]\n',
+            executable=True,
+        )
         self.write("tools/ignored_audit.sh", "#!/bin/sh\n", executable=True)
         self.write("tools/fuzz_smoke.py", """import os, sys
 with open(os.environ['FLOW_TRACE'], 'a') as trace:
@@ -196,6 +201,25 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
     def test_a_panic_within_reach_of_a_peer_stops_the_gate(self):
         self.refused("gate", 1, "GATE-FAIL panic-audit", FLOW_CRATES="dotaoss_wire", FLOW_PANIC_AUDIT_FAILS="1")
         self.passes("gate", FLOW_CRATES="dotaoss_wire")
+
+    def test_kani_fast_runs_only_for_verified_crates_the_runner_or_full_gate(self):
+        self.write("tools/test_kani_gate.py", "# changed\n")
+        output = self.passes("gate", FLOW_CRATES="dotaoss_client").stdout
+        unchanged = "dotaoss_proto, dotaoss_wire, dotaoss_core and tools/kani.sh are unchanged"
+        self.assertIn(f"== kani-fast: not affected ({unchanged})", output)
+        self.assertEqual(self.traced("kani.sh"), [])
+        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
+            self.trace.write_text("")
+            self.passes("gate", FLOW_CRATES=crate, GATE_AGAIN="1")
+            self.assertEqual(self.traced("kani.sh"), ["kani.sh --lane gate"])
+        self.trace.write_text("")
+        self.passes("gate", GATE_FULL="1", GATE_AGAIN="1")
+        self.assertEqual(self.traced("kani.sh"), ["kani.sh --lane gate"])
+        self.refused("gate", 1, "GATE-FAIL kani-fast", FLOW_CRATES="dotaoss_proto", FLOW_KANI_FAILS="1", GATE_AGAIN="1")
+        self.trace.write_text("")
+        self.write("tools/kani.sh", (self.repo / "tools/kani.sh").read_text() + "# changed\n", executable=True)
+        self.passes("gate", FLOW_CRATES="dotaoss_client")
+        self.assertEqual(self.traced("kani.sh"), ["kani.sh --lane gate"])
 
     def test_default_client_is_linted_and_tested_when_client_changes(self):
         self.passes("precheck", FLOW_CRATES="dotaoss_client")

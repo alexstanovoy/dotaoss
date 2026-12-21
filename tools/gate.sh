@@ -12,7 +12,8 @@
 # dependency with the same features), tcb-audit (dotaoss_server normal dependency unsafe-token baseline in tools/tcb.toml), test-groups (every test in exactly one group, every
 # file routed, at most 36 groups), fuzz-smoke (builds each fuzz package's bins in the unified fuzz workspace with sancov, type-checks fuzz examples, and runs bounded seed + mutated smoke budgets: fuzz/ and crates/*/fuzz/), clippy (workspace + isolated minimal and full-feature checks),
 # doc-proto (rustdoc broken-link check on dotaoss_proto), panic-audit (nothing a peer sends reaches a panic in dotaoss_proto
-# or dotaoss_wire, proved on the linked x86_64 code: tools/panic_audit.py), panic-audit-clippy, test (the groups: their tests in profile test-release, with server_profile in dev and dotaoss_wire in release, dotaoss_proto as the product builds it,
+# or dotaoss_wire, proved on the linked x86_64 code: tools/panic_audit.py), panic-audit-clippy, kani-fast (tools/kani.sh --lane gate
+# when dotaoss_proto/dotaoss_wire/dotaoss_core or the runner changes or GATE_FULL=1), test (the groups: their tests in profile test-release, with server_profile in dev and dotaoss_wire in release, dotaoss_proto as the product builds it,
 # dotaoss_radovid's end-to-end tests against the release dotaoss_server, the dummy bench's digest checks in test-release, the item importer's
 # checks against a Dota 2 install, which must be there when they run), pending-contracts (the groups' pending parity
 # contracts, ignored with a reason that starts `pv3 RED:`, are run with --ignored and each must still fail: one that passes
@@ -126,7 +127,9 @@ step_if 'has "$crates" dotaoss_proto' "dotaoss_proto is unchanged" doc-proto env
 if [ "${GATE_WASM:-0}" = 1 ]; then
     run_steps < <(wasm_steps "$crates")
 fi
-run_steps < <(panic_audit_steps "$crates" "$(changed_files "$base")")
+changed=$(changed_files "$base")
+run_steps < <(panic_audit_steps "$crates" "$changed")
+step_if 'has "$crates" dotaoss_proto || has "$crates" dotaoss_wire || has "$crates" dotaoss_core || grep -q "^tools/kani\.sh$" <<< "$changed" || [ "${GATE_FULL:-0}" = 1 ]' "dotaoss_proto, dotaoss_wire, dotaoss_core and tools/kani.sh are unchanged" kani-fast tools/kani.sh --lane gate
 for importer in import_items import_map; do
     if has "$groups" "$importer" && [ -z "$(installs)" ]; then
         echo "GATE-FAIL test (group $importer runs, and there is no Dota 2 install: its committed tables cannot be checked against it)"

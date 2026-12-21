@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Extended merge/nightly gate: standard tools/gate.sh, allocation budgets,
-# minimal full-coverage determinism pins (128/128 heroes, 100% items/neutrals,
-# 100% map objectives), pinned top-2 public Git Workshop 5v5 determinism
+# Kani extended formal proofs, minimal full-coverage determinism pins (128/128
+# heroes, 100% items/neutrals, 100% map objectives), pinned top-2 public Git Workshop 5v5 determinism
 # verification (Linux only), and optional local .dem conformance.
 #
 #   tools/extended_gate.sh                    full extended gate
 #   EXTENDED_ONLY=1 tools/extended_gate.sh    skip standard tools/gate.sh
+#   SKIP_KANI=1 tools/extended_gate.sh        skip Kani extended formal proofs
 #   SKIP_COVERAGE=1 tools/extended_gate.sh    skip the full-coverage determinism check
 #   SKIP_WORKSHOP=1 tools/extended_gate.sh    skip the 5v5 Workshop determinism check
 #   SKIP_FUZZ_ASAN=1 tools/extended_gate.sh   skip the release-profile ASan fuzz smoke check
@@ -14,6 +15,7 @@
 #
 # Environment:
 #   EXTENDED_ONLY=1                      skip tools/gate.sh (run extended checks only)
+#   SKIP_KANI=1                          skip Kani extended formal proofs
 #   SKIP_COVERAGE=1                      skip full-coverage determinism check
 #   SKIP_WORKSHOP=1                      skip Workshop 5v5 determinism check
 #   SKIP_FUZZ_ASAN=1                     skip release-profile ASan fuzz smoke check
@@ -317,7 +319,14 @@ fi
 run_step alloc-budgets cargo test --profile test-release -p dotaoss_world --features bench \
     --test steady_state_alloc --test laning_alloc_budget
 
-# 3. Full-coverage determinism pins (unless SKIP_COVERAGE=1)
+# 5. Kani extended formal proofs (unless SKIP_KANI=1)
+if [ "${SKIP_KANI:-0}" = 1 ]; then
+    echo "== extended:kani-ext: skipped (SKIP_KANI=1)"
+else
+    run_step kani-ext tools/kani.sh --lane ext
+fi
+
+# 6. Full-coverage determinism pins (unless SKIP_COVERAGE=1)
 if [ "${SKIP_COVERAGE:-0}" = 1 ]; then
     echo "== extended:coverage-determinism: skipped (SKIP_COVERAGE=1)"
 else
@@ -361,7 +370,7 @@ else
     echo "   extended:coverage-determinism ok ($((SECONDS - began))s)"
 fi
 
-# 4. Top-2 public Git Workshop 5v5 determinism gate (unless SKIP_WORKSHOP=1)
+# 7. Top-2 public Git Workshop 5v5 determinism gate (unless SKIP_WORKSHOP=1)
 if [ "${SKIP_WORKSHOP:-0}" = 1 ]; then
     echo "== extended:workshop-determinism: skipped (SKIP_WORKSHOP=1)"
 else
@@ -407,7 +416,7 @@ else
     echo "   extended:workshop-determinism ok ($((SECONDS - began))s)"
 fi
 
-# 5. Optional local .dem conformance
+# 8. Optional local .dem conformance
 if [ -n "$dem_dir" ]; then
     run_step dem-conformance env "DOTAOSS_TEST_DEM_DIR=$dem_dir" \
         cargo test --profile test-release -p dotaoss_dem_convert \
@@ -419,6 +428,9 @@ fi
 skipped_steps=()
 if [ "${SKIP_FUZZ_ASAN:-0}" = 1 ]; then
     skipped_steps+=("fuzz-asan")
+fi
+if [ "${SKIP_KANI:-0}" = 1 ]; then
+    skipped_steps+=("kani")
 fi
 if [ "${SKIP_COVERAGE:-0}" = 1 ]; then
     skipped_steps+=("coverage")
