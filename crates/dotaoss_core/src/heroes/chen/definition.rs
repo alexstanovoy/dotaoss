@@ -24,7 +24,6 @@ abilities!(
     ANOINT.with_procs_magic_stick(false).with_granted_at(1),
     MARTYRDOM
         .with_block(BlockTiming::Impact)
-        .with_procs_magic_stick(false)
         .with_granted_at(1),
 );
 
