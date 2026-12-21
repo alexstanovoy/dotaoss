@@ -13,9 +13,20 @@
 # Lanes:
 #   gate   Fast subset across proto, wire, and core (target <= 5 min total)
 #   ext    Full gate + extended verification set (P1-P17, W1-W9/W12/W13, C1-C5/C10)
-#   night  Heavy full-enum postcard decode and roundtrip harnesses (default timeout 1800s)
+#   night  Heavy postcard decode (P2) and roundtrip (P3) harnesses (default timeout 1800s)
 #   all    Every registered harness (gate + ext + night; default timeout 1800s)
 #   list   Print registered harnesses as tab-separated rows (no cargo-kani required)
+#
+# What some proofs leave out:
+#   P2  Decodes every ClientMsg, Order, SeatOrder and Cheat tag, each with a valid payload among those
+#       tried, but at fixed short lengths: Cheats with long fields complete only without a target.
+#   P3  Roundtrips every Order and SeatOrder, and every ClientMsg but Say and Cheat, so none of the
+#       Cheats. Numbers in P3d-P3f are ones postcard writes in one byte (seq also in two), and Hello
+#       has no name, key or agent.
+#   W3, W12  Take what the inflater and the packer do from models. The codec's own tests and
+#       tools/panic_audit.py answer for the two.
+#   W9  Drives the server's per-peer counters, but takes the shared buckets from AtomicBuckets, a
+#       stand-in for the tokio semaphores the server uses.
 #
 # Environment:
 #   KANI_MEM_LIMIT_KB     Per-process virtual memory cap in KiB (default: 10485760 = 10 GiB)
@@ -58,12 +69,16 @@ HARNESSES=(
     "P9c|ext|dotaoss_proto|proofs::fixed_checked_ratio_corners||"
     "P14b|ext|dotaoss_proto|proofs::seat_key_from_hex||-Z stubbing"
     "P15|ext|dotaoss_proto|proofs::valid_version_total||"
+    "P15b|ext|dotaoss_proto|proofs::valid_version_length_limit||"
     "P17|ext|dotaoss_proto|proofs::preamble_accumulator||"
     "P2a1|night|dotaoss_proto|proofs::client_msg_hello_decode_no_panic||"
+    "P2a1b|night|dotaoss_proto|proofs::client_msg_hello_agent_decode_no_panic||"
     "P2a2|night|dotaoss_proto|proofs::client_msg_control_decode_no_panic||"
     "P2a3|night|dotaoss_proto|proofs::client_msg_order_decode_no_panic||"
     "P2a4|night|dotaoss_proto|proofs::client_msg_seat_order_decode_no_panic||"
     "P2a5|night|dotaoss_proto|proofs::client_msg_cheat_decode_no_panic||"
+    "P2a6|night|dotaoss_proto|proofs::client_msg_say_decode_no_panic||"
+    "P2a6b|night|dotaoss_proto|proofs::client_msg_say_ping_decode_no_panic||"
     "P2b1a|night|dotaoss_proto|proofs::order_target_low_decode_no_panic||"
     "P2b1b|night|dotaoss_proto|proofs::order_target_high_decode_no_panic||"
     "P2b2|night|dotaoss_proto|proofs::order_other_decode_no_panic||"

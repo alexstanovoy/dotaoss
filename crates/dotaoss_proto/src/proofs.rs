@@ -523,12 +523,22 @@ fn check_unknown_tags_refused<T: de::DeserializeOwned>(first_unknown: u8) {
 #[kani::proof]
 #[kani::unwind(10)]
 fn client_msg_hello_decode_no_panic() {
-    // Concrete outer discriminant tag 0 (ClientMsg::Hello) at concrete 6-byte length
-    // (minimum valid Hello is 5 bytes; 6 bytes reaches non-empty name/agent and malformed paths).
+    // The shortest valid Hello is 5 bytes: tag, role, name length, no key, no agent. The sixth can
+    // hold a one-byte name.
     let mut bytes: [u8; 6] = kani::any();
     bytes[0] = 0;
     let accepted = decode_tag!(ClientMsg, 0 Hello, &bytes);
     kani::cover!(!accepted, "malformed ClientMsg::Hello rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn client_msg_hello_agent_decode_no_panic() {
+    // A one-byte agent takes a seventh byte, framed here without a name or a key. This is apart
+    // from the six arbitrary bytes because one harness for both runs out of memory.
+    let payload = [0, kani::any(), 0, 0, 1, 1, kani::any()];
+    let accepted = decode_tag!(ClientMsg, 0 Hello, &payload);
+    kani::cover!(!accepted, "ClientMsg::Hello with an invalid agent rejected");
 }
 
 #[kani::proof]
@@ -630,6 +640,26 @@ fn client_msg_cheat_decode_no_panic() {
         }
     };
     kani::cover!(!accepted, "malformed ClientMsg::Cheat rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn client_msg_say_decode_no_panic() {
+    // The ClientMsg::Say envelope around any four bytes of Line, which Text and Call complete. P2d
+    // decodes every shorter Line, cut short or not.
+    let payload = [7, kani::any(), kani::any(), kani::any(), kani::any()];
+    let accepted = decode_tag!(ClientMsg, 7 Say, &payload);
+    kani::cover!(!accepted, "malformed ClientMsg::Say rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn client_msg_say_ping_decode_no_panic() {
+    // A Ping needs two bytes more. The audience is fixed so that CBMC, which would otherwise expand
+    // every kind of Line here too, reads the Ping tag as a constant.
+    let payload = [7, 1, 1, kani::any(), kani::any(), kani::any(), kani::any()];
+    let accepted = decode_tag!(ClientMsg, 7 Say, &payload);
+    kani::cover!(!accepted, "malformed Ping rejected");
 }
 
 #[kani::proof]
@@ -963,9 +993,10 @@ fn assume_some<T>(checked: Option<T>) -> T {
 }
 
 fn any_role() -> crate::Role {
-    match kani::any::<u8>() % 3 {
+    match kani::any::<u8>() % 4 {
         0 => crate::Role::Player,
-        1 => crate::Role::Spectator,
+        1 => crate::Role::Bot,
+        2 => crate::Role::Spectator,
         _ => crate::Role::Referee,
     }
 }
@@ -1040,9 +1071,9 @@ macro_rules! roundtrip {
 #[kani::proof]
 #[kani::unwind(10)]
 fn client_msg_hello_roundtrip() {
-    // Forward encode-decode roundtrip of ClientMsg::Hello across all 3 Roles (empty String
-    // avoids a heap allocation in a niche enum field; non-empty name/agent UTF-8 bytes are
-    // verified for decode totality in P2a1 and valid_version in P15).
+    // Every Role; the exhaustive match below stops compiling when one is added. The name is empty
+    // to avoid a heap allocation in a niche enum field: P2a1 decodes a one-byte name, P2a1b a
+    // one-byte agent, and P15 checks which agents are valid.
     let role = any_role();
     roundtrip!(
         ClientMsg[5] = [0, role as u8, 0, 0, 0],
@@ -1053,14 +1084,12 @@ fn client_msg_hello_roundtrip() {
             agent: None,
         }
     );
-    kani::cover!(
-        matches!(role, crate::Role::Player),
-        "Hello(Player) roundtripped"
-    );
-    kani::cover!(
-        matches!(role, crate::Role::Referee),
-        "Hello(Referee) roundtripped"
-    );
+    match role {
+        crate::Role::Player => kani::cover!(true, "Hello(Player) roundtripped"),
+        crate::Role::Bot => kani::cover!(true, "Hello(Bot) roundtripped"),
+        crate::Role::Spectator => kani::cover!(true, "Hello(Spectator) roundtripped"),
+        crate::Role::Referee => kani::cover!(true, "Hello(Referee) roundtripped"),
+    }
 }
 
 #[kani::proof]
@@ -1564,7 +1593,7 @@ fn frame_reader_sequence() {
 }
 
 // ---------------------------------------------------------------------------
-// P6: bounded_bytes_alloc (gate)
+// P6: bounded_bytes_alloc (ext)
 // ---------------------------------------------------------------------------
 #[kani::proof]
 #[kani::unwind(12)]
@@ -1689,7 +1718,7 @@ fn bounded_reserve_cap() {
 }
 
 // ---------------------------------------------------------------------------
-// P7: capped_seq_alloc (gate)
+// P7: capped_seq_alloc (ext)
 // ---------------------------------------------------------------------------
 #[kani::proof]
 #[kani::unwind(12)]
@@ -1854,7 +1883,7 @@ fn skipped_events_budget() {
 }
 
 // ---------------------------------------------------------------------------
-// P9: fixed_checked_ops (+ fixed_ratio_rational_spec, fixed_checked_ratio_corners)
+// P9: fixed_checked_ops, fixed_ratio_rational_spec, fixed_checked_ratio_corners (ext)
 // ---------------------------------------------------------------------------
 #[kani::proof]
 fn fixed_checked_ops() {
@@ -1990,7 +2019,7 @@ fn fixed_checked_ratio_corners() {
 }
 
 // ---------------------------------------------------------------------------
-// P10: vec2_distance_saturates (gate) & vec2_monotonic_saturation (gate)
+// P10: vec2_distance_saturates (gate) & vec2_monotonic_saturation (ext)
 // ---------------------------------------------------------------------------
 #[kani::proof]
 fn vec2_distance_saturates() {
@@ -2276,7 +2305,7 @@ fn seat_key_from_hex_radix_lemma() {
 }
 
 // ---------------------------------------------------------------------------
-// P14: seat_key_from_hex (gate)
+// P14: seat_key_from_hex (ext; the radix lemma above runs in gate)
 // ---------------------------------------------------------------------------
 #[kani::proof]
 #[kani::unwind(34)]
@@ -2354,15 +2383,14 @@ const fn hex_nibble(b: u8) -> u8 {
 }
 
 // ---------------------------------------------------------------------------
-// P15: valid_version_total (ext)
+// P15: valid_version_total & valid_version_length_limit (ext)
 // ---------------------------------------------------------------------------
 #[kani::proof]
 #[kani::unwind(7)]
 fn valid_version_total() {
-    // 1. Exhaustive over ALL byte sequences of length 0..=4 (all 256 byte values:
-    //    empty, ASCII whitespace, controls, graphic ASCII, and valid multi-byte UTF-8).
-    //    (Full 33-byte arbitrary UTF-8 unwinds core::str::validations::run_utf8_validation
-    //    beyond budget; length boundaries 32 and 33 are checked directly below.)
+    // Every byte sequence of length 0..=4: empty, ASCII whitespace, controls, graphic ASCII and
+    // multi-byte UTF-8. Validating longer symbolic UTF-8 exceeds the budget, so
+    // valid_version_length_limit checks MAX_VERSION_LEN on fixed strings.
     let buf: [u8; 4] = kani::any();
     let len: usize = kani::any();
     kani::assume(len <= buf.len());
@@ -2385,14 +2413,30 @@ fn valid_version_total() {
         }
     }
 
-    // 2. Exact MAX_VERSION_LEN + 1 (33B) rejection before trim()/byte scan,
-    //    and None -> Ok(None).
-    assert!(!valid_version(THIRTY_THREE_AS));
-    assert!(crate::identity::version(OptionalStrDeserializer(Some(THIRTY_THREE_AS))).is_err());
     assert_eq!(
         crate::identity::version(OptionalStrDeserializer(None)),
         Ok(None)
     );
+}
+
+#[kani::proof]
+#[kani::unwind(34)]
+fn valid_version_length_limit() {
+    // A graphic string of MAX_VERSION_LEN bytes is accepted and one byte more is refused.
+    let (longest, _) = THIRTY_THREE_AS.split_at(MAX_VERSION_LEN);
+    assert_eq!(THIRTY_THREE_AS.len(), MAX_VERSION_LEN + 1);
+    assert!(valid_version(longest));
+    let decoded = crate::identity::version(OptionalStrDeserializer(Some(longest)));
+    assert_eq!(
+        decoded.as_ref().ok().and_then(|o| o.as_deref()),
+        Some(longest)
+    );
+    kani::cover!(decoded.is_ok(), "version of MAX_VERSION_LEN bytes accepted");
+
+    assert!(!valid_version(THIRTY_THREE_AS));
+    let refused = crate::identity::version(OptionalStrDeserializer(Some(THIRTY_THREE_AS)));
+    assert!(refused.is_err());
+    kani::cover!(refused.is_err(), "version of one byte more rejected");
 }
 
 // ---------------------------------------------------------------------------
@@ -2451,7 +2495,7 @@ fn cheat_modifier_duration() {
 }
 
 // ---------------------------------------------------------------------------
-// P17: preamble_accumulator (gate)
+// P17: preamble_accumulator (ext)
 // ---------------------------------------------------------------------------
 #[kani::proof]
 #[kani::unwind(42)]
