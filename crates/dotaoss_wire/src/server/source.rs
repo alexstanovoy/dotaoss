@@ -172,7 +172,11 @@ impl Places {
                 }
             }
         }
-        let free_slots = self.entries.iter().filter(|slot| slot.is_none()).count();
+        let free_slots = self
+            .entries
+            .iter()
+            .map(|slot| usize::from(slot.is_none()))
+            .fold(0usize, usize::saturating_add);
         if free_slots < needed_slots {
             return None;
         }
