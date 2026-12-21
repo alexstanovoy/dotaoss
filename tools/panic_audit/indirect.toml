@@ -41,7 +41,7 @@ reason = """
 The admission deadline of a connection that ends is cancelled, through the functions tokio made for its task: they schedule
 its end, and free it. The task only sleeps, and would then have ended the connection."""
 
-[audited."<dotaoss_wire::server::inbound::PeerBudget>::standing"]
+[audited."dotaoss_wire::server::inbound::log_unknown_standing"]
 calls = 3
 reason = """
 The log's subscriber, which the server installs, is told of a standing that no code stores. Nothing of a peer's is in it."""
@@ -59,7 +59,7 @@ The writer is told that the reader has ended, which wakes it: tokio's waker of t
 [assumed."<tracing_core::callsite::DefaultCallsite>::register"]
 calls = 2
 reason = """
-The log's subscriber is asked whether it takes the line of `PeerBudget::standing`. It sees the line's name and level only."""
+The log's subscriber is asked whether it takes the line of `log_unknown_standing`. It sees the line's name and level only."""
 
 [assumed."<alloc::sync::Arc<dyn tracing_core::subscriber::Subscriber + core::marker::Send + core::marker::Sync>>::drop_slow"]
 calls = 1

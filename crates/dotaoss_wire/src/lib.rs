@@ -78,6 +78,9 @@ pub mod redial;
 pub mod socket;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use redial::Redial;
+
+#[cfg(all(test, feature = "server", not(target_arch = "wasm32")))]
+mod proofs;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub use socket::*;
 #[cfg(all(feature = "tokio", not(target_arch = "wasm32")))]

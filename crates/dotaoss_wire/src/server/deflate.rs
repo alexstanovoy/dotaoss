@@ -51,6 +51,14 @@ impl Deflater {
     }
 }
 
+/// Stands for [`Packer::pack`] in the proofs. [`Packer`] has no name outside this module, so the
+/// model itself is over there.
+#[cfg(all(test, kani))]
+#[allow(dead_code, reason = "Kani stub referenced via #[kani::stub]")]
+fn stub_pack(_packer: &mut Packer, plain: &[u8]) -> Vec<u8> {
+    crate::proofs::packer_model(plain)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -23,9 +23,7 @@
 //! What is held stays bounded by messages and by bytes, counted as it is held; the messages that
 //! cannot be folded have the caps.
 
-use std::collections::VecDeque;
-
-use dotaoss_proto::{EventKind, MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, Tick, WorldView};
+use dotaoss_proto::{EventKind, MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, Team, Tick, WorldView};
 
 use crate::weight::{message_weight, skipped_cost};
 
@@ -45,8 +43,8 @@ const FOLD_FROM: usize = 64;
 pub struct InboxOverflow;
 
 /// One message held, with its payload bytes and the bytes of the folded ticks' events it carries.
-struct Entry {
-    message: ServerMsg,
+pub(crate) struct Entry<M> {
+    message: M,
     own: usize,
     carried: usize,
     /// True when this entry repeated a tick already received (for example, a pause update after
@@ -55,12 +53,89 @@ struct Entry {
     repeat: bool,
 }
 
-impl Entry {
+impl<M> Entry<M> {
     fn size(&self) -> usize {
         self.own.saturating_add(self.carried)
     }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_dummy(message: M) -> Self {
+        Self {
+            message,
+            own: 0,
+            carried: 0,
+            repeat: false,
+        }
+    }
 }
 
+/// Sequence storage backing [`InboxCore`]: `Vec<Entry<M>>` in production, fixed stack storage in
+/// bounded proofs so the exact admission/folding/shedding core is verified without heap `memmove`.
+pub(crate) trait EntryStore<M>: Default {
+    fn len(&self) -> usize;
+    fn as_slice(&self) -> &[Entry<M>];
+    fn as_mut_slice(&mut self) -> &mut [Entry<M>];
+    fn push(&mut self, entry: Entry<M>);
+    fn remove(&mut self, index: usize) -> Option<Entry<M>>;
+    fn drain_messages(&mut self) -> Vec<M>;
+}
+
+impl<M> EntryStore<M> for Vec<Entry<M>> {
+    fn len(&self) -> usize {
+        Vec::len(self)
+    }
+
+    fn as_slice(&self) -> &[Entry<M>] {
+        Vec::as_slice(self)
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [Entry<M>] {
+        Vec::as_mut_slice(self)
+    }
+
+    fn push(&mut self, entry: Entry<M>) {
+        Vec::push(self, entry);
+    }
+
+    fn remove(&mut self, index: usize) -> Option<Entry<M>> {
+        // `Vec::remove` would bring its panic along, which the compiler cannot tell is out of reach.
+        let from_here = self.get_mut(index..).filter(|rest| !rest.is_empty())?;
+        from_here.rotate_left(1);
+        self.pop()
+    }
+
+    fn drain_messages(&mut self) -> Vec<M> {
+        self.drain(..).map(|entry| entry.message).collect()
+    }
+}
+
+/// Pure payload interface separating [`InboxCore`]'s bounded folding/shedding state machine from
+/// [`ServerMsg`]'s concrete view representation.
+pub(crate) trait InboxPayload: Sized {
+    type Skipped;
+    type SkippedBuf;
+    type Events;
+
+    fn weight(&self) -> usize;
+    fn skipped_item_cost(skipped: &Self::Skipped) -> usize;
+
+    /// Returns `(tick, viewer, has_pause, events_empty)` when this message is an atomic tick.
+    fn tick_meta(&self) -> Option<(Tick, Option<Team>, bool, bool)>;
+    fn skipped_slice(&self) -> &[Self::Skipped];
+    fn take_skipped(&mut self) -> Self::SkippedBuf;
+    fn set_skipped(&mut self, skipped: Self::SkippedBuf);
+    fn drain_skipped(&mut self, count: usize);
+
+    fn into_tick_parts(self) -> Option<(Tick, Self::SkippedBuf, Self::Events)>;
+    fn make_skipped(tick: Tick, events: Self::Events) -> Self::Skipped;
+
+    fn buf_slice(buf: &Self::SkippedBuf) -> &[Self::Skipped];
+    fn buf_push(buf: &mut Self::SkippedBuf, item: Self::Skipped);
+    fn buf_drain_prefix(buf: &mut Self::SkippedBuf, count: usize);
+    fn buf_extend(buf: &mut Self::SkippedBuf, extra: Self::SkippedBuf);
+}
+
+#[cfg(test)]
 fn tick_view_ref(message: &ServerMsg) -> Option<(&WorldView, &[EventKind])> {
     match message {
         ServerMsg::Tick(record) => Some((&record.view, &record.events)),
@@ -91,10 +166,88 @@ fn drop_oldest(ticks: &mut Vec<SkippedTick>, count: usize) {
     ticks.drain(..count.min(ticks.len()));
 }
 
-/// What the app has not taken yet, in the order it came.
-#[derive(Default)]
-pub struct Inbox {
-    entries: VecDeque<Entry>,
+impl InboxPayload for ServerMsg {
+    type Skipped = SkippedTick;
+    type SkippedBuf = Vec<SkippedTick>;
+    type Events = Vec<EventKind>;
+
+    fn weight(&self) -> usize {
+        message_weight(self)
+    }
+
+    fn skipped_item_cost(skipped: &Self::Skipped) -> usize {
+        skipped_cost(skipped)
+    }
+
+    fn tick_meta(&self) -> Option<(Tick, Option<Team>, bool, bool)> {
+        let (view, events) = match self {
+            ServerMsg::Tick(record) => (&record.view, &record.events),
+            ServerMsg::Spectate(record) => (&record.view, &record.events),
+            _ => return None,
+        };
+        Some((
+            view.tick,
+            view.viewer,
+            view.pause.is_some(),
+            events.is_empty(),
+        ))
+    }
+
+    fn skipped_slice(&self) -> &[Self::Skipped] {
+        match self {
+            ServerMsg::Tick(record) => &record.view.skipped_ticks,
+            ServerMsg::Spectate(record) => &record.view.skipped_ticks,
+            _ => &[],
+        }
+    }
+
+    fn take_skipped(&mut self) -> Self::SkippedBuf {
+        tick_view_mut(self).map_or_else(Vec::new, |(view, _)| {
+            std::mem::take(&mut view.skipped_ticks)
+        })
+    }
+
+    fn set_skipped(&mut self, skipped: Self::SkippedBuf) {
+        if let Some((view, _)) = tick_view_mut(self) {
+            view.skipped_ticks = skipped;
+        }
+    }
+
+    fn drain_skipped(&mut self, count: usize) {
+        if let Some((view, _)) = tick_view_mut(self) {
+            drop_oldest(&mut view.skipped_ticks, count);
+        }
+    }
+
+    fn into_tick_parts(self) -> Option<(Tick, Self::SkippedBuf, Self::Events)> {
+        let (view, events) = into_tick_view(self)?;
+        Some((view.tick, view.skipped_ticks, events))
+    }
+
+    fn make_skipped(tick: Tick, events: Self::Events) -> Self::Skipped {
+        SkippedTick { tick, events }
+    }
+
+    fn buf_slice(buf: &Self::SkippedBuf) -> &[Self::Skipped] {
+        buf.as_slice()
+    }
+
+    fn buf_push(buf: &mut Self::SkippedBuf, item: Self::Skipped) {
+        buf.push(item);
+    }
+
+    fn buf_drain_prefix(buf: &mut Self::SkippedBuf, count: usize) {
+        drop_oldest(buf, count);
+    }
+
+    fn buf_extend(buf: &mut Self::SkippedBuf, extra: Self::SkippedBuf) {
+        buf.extend(extra);
+    }
+}
+
+/// Core bounded folding/shedding state machine behind [`Inbox`].
+pub(crate) struct InboxCore<M, S = Vec<Entry<M>>> {
+    entries: S,
     held: usize,
     /// The first tick is the state the app starts from and is never folded away, as the server
     /// keeps the first tick it queues.
@@ -104,17 +257,29 @@ pub struct Inbox {
     last_tick: Option<Tick>,
     /// Messages ever held, so that a caller can tell whether one came in.
     received: u64,
+    _marker: std::marker::PhantomData<M>,
 }
 
-impl Inbox {
-    /// Number of messages accepted so far, including messages since drained or folded.
-    pub fn received(&self) -> u64 {
+impl<M, S: Default> Default for InboxCore<M, S> {
+    fn default() -> Self {
+        Self {
+            entries: S::default(),
+            held: 0,
+            first_tick: None,
+            last_tick: None,
+            received: 0,
+            _marker: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<M: InboxPayload, S: EntryStore<M>> InboxCore<M, S> {
+    pub(crate) fn received(&self) -> u64 {
         self.received
     }
 
-    /// Holds `message`; an atomic tick first takes in the one before it when the inbox has filled up.
-    pub fn push(&mut self, message: ServerMsg) -> Result<(), InboxOverflow> {
-        let own = message_weight(&message);
+    pub(crate) fn push(&mut self, message: M) -> Result<(), InboxOverflow> {
+        let own = message.weight();
         let mut entry = Entry {
             message,
             own,
@@ -122,14 +287,22 @@ impl Inbox {
             repeat: false,
         };
         let mut next_last_tick = self.last_tick;
-        if let Some((view, events)) = tick_view_mut(&mut entry.message) {
-            self.first_tick.get_or_insert(view.tick);
-            entry.repeat = self.last_tick == Some(view.tick);
-            if self.last_tick.is_none_or(|prev| view.tick > prev) {
-                next_last_tick = Some(view.tick);
+        if let Some((tick, viewer, has_pause, events_empty)) = entry.message.tick_meta() {
+            self.first_tick.get_or_insert(tick);
+            entry.repeat = self.last_tick == Some(tick);
+            if self.last_tick.is_none_or(|prev| tick > prev) {
+                next_last_tick = Some(tick);
             }
             if self.is_filling() {
-                entry.carried = self.fold_previous_into(view, events, own, &mut entry.repeat);
+                entry.carried = self.fold_previous_into(
+                    &mut entry.message,
+                    tick,
+                    viewer,
+                    has_pause,
+                    events_empty,
+                    own,
+                    &mut entry.repeat,
+                );
             }
         }
         let size = entry.size();
@@ -144,24 +317,41 @@ impl Inbox {
         self.last_tick = next_last_tick;
         self.held = self.held.saturating_add(size);
         self.received = self.received.saturating_add(1);
-        self.entries.push_back(entry);
+        self.entries.push(entry);
         Ok(())
     }
 
-    /// Everything held, oldest first.
-    pub fn take_all(&mut self) -> Vec<ServerMsg> {
+    pub(crate) fn take_all(&mut self) -> Vec<M> {
         self.held = 0;
-        self.entries.drain(..).map(|entry| entry.message).collect()
+        self.entries.drain_messages()
     }
 
-    #[cfg(test)]
-    fn len(&self) -> usize {
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_len(&self) -> usize {
         self.entries.len()
     }
 
-    #[cfg(test)]
-    fn held(&self) -> usize {
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_held(&self) -> usize {
         self.held
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_sum_sizes(&self) -> usize {
+        let mut sum = 0usize;
+        for entry in self.entries.as_slice() {
+            sum = sum.saturating_add(entry.size());
+        }
+        sum
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_max_skipped_len(&self) -> usize {
+        let mut best = 0usize;
+        for entry in self.entries.as_slice() {
+            best = best.max(entry.message.skipped_slice().len());
+        }
+        best
     }
 
     fn is_filling(&self) -> bool {
@@ -170,31 +360,41 @@ impl Inbox {
 
     /// Takes the latest held atomic tick out and folds it into `newer`'s skipped ticks,
     /// before the ones `newer` came with; returns the bytes the ticks put there are counted as.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal folding helper carrying unpacked tick metadata without extra structs"
+    )]
     fn fold_previous_into(
         &mut self,
-        newer: &mut WorldView,
-        newer_events: &[EventKind],
+        newer: &mut M,
+        newer_tick: Tick,
+        newer_viewer: Option<Team>,
+        newer_has_pause: bool,
+        newer_events_empty: bool,
         own: usize,
         newer_repeat: &mut bool,
     ) -> usize {
-        let Some(at) = self.entries.iter().rposition(|entry| {
-            tick_view_ref(&entry.message)
-                .is_some_and(|(view, _)| Some(view.tick) != self.first_tick)
+        let Some(at) = self.entries.as_slice().iter().rposition(|entry| {
+            entry
+                .message
+                .tick_meta()
+                .is_some_and(|(tick, _, _, _)| Some(tick) != self.first_tick)
         }) else {
             return 0;
         };
         let same_tick_pause = match self
             .entries
+            .as_slice()
             .get(at)
-            .and_then(|entry| tick_view_ref(&entry.message))
+            .and_then(|entry| entry.message.tick_meta())
         {
-            Some((view, _)) if view.viewer == newer.viewer && view.tick < newer.tick => false,
-            Some((view, events))
-                if view.viewer == newer.viewer
-                    && view.tick == newer.tick
-                    && events.is_empty()
-                    && newer_events.is_empty()
-                    && (view.pause.is_some() || newer.pause.is_some()) =>
+            Some((tick, viewer, _, _)) if viewer == newer_viewer && tick < newer_tick => false,
+            Some((tick, viewer, has_pause, events_empty))
+                if viewer == newer_viewer
+                    && tick == newer_tick
+                    && events_empty
+                    && newer_events_empty
+                    && (has_pause || newer_has_pause) =>
             {
                 true
             }
@@ -211,32 +411,29 @@ impl Inbox {
         );
         self.held = self.held.saturating_sub(released);
         let older_repeat = older.repeat;
-        let Some((older_view, older_events)) = into_tick_view(older.message) else {
+        let Some((older_tick, mut folded, older_events)) = older.message.into_tick_parts() else {
             return 0;
         };
-        let mut folded = older_view.skipped_ticks;
         if same_tick_pause {
             *newer_repeat = older_repeat;
         } else if !older_repeat {
-            folded.push(SkippedTick {
-                tick: older_view.tick,
-                events: older_events,
-            });
+            M::buf_push(&mut folded, M::make_skipped(older_tick, older_events));
         }
-        let arrived = std::mem::take(&mut newer.skipped_ticks);
-        let mut cost: usize = folded
+        let arrived = newer.take_skipped();
+        let arrived_len = M::buf_slice(&arrived).len();
+        let mut cost: usize = M::buf_slice(&folded)
             .iter()
-            .map(skipped_cost)
+            .map(M::skipped_item_cost)
             .fold(0usize, usize::saturating_add);
         let mut dropped = 0usize;
-        while let Some(oldest) = folded.get(dropped) {
-            let remaining = folded.len().saturating_sub(dropped);
-            let total_ticks = remaining.saturating_add(arrived.len());
+        while let Some(oldest) = M::buf_slice(&folded).get(dropped) {
+            let remaining = M::buf_slice(&folded).len().saturating_sub(dropped);
+            let total_ticks = remaining.saturating_add(arrived_len);
             let total_bytes = self.held.saturating_add(own).saturating_add(cost);
             if total_ticks <= MAX_SKIPPED_TICKS && total_bytes <= MAX_INBOX_BYTES {
                 break;
             }
-            let oldest_cost = skipped_cost(oldest);
+            let oldest_cost = M::skipped_item_cost(oldest);
             debug_assert!(
                 cost >= oldest_cost,
                 "folded skipped cost {cost} underflowed removing {oldest_cost}"
@@ -244,31 +441,32 @@ impl Inbox {
             cost = cost.saturating_sub(oldest_cost);
             dropped = dropped.saturating_add(1);
         }
-        drop_oldest(&mut folded, dropped);
-        folded.extend(arrived);
-        newer.skipped_ticks = folded;
+        M::buf_drain_prefix(&mut folded, dropped);
+        M::buf_extend(&mut folded, arrived);
+        newer.set_skipped(folded);
         cost
     }
 
     /// Drops the oldest folded ticks' events from held ticks to free at least `needed` bytes.
     fn shed_skipped(&mut self, mut needed: usize) {
-        for entry in &mut self.entries {
+        for entry in self.entries.as_mut_slice() {
             if needed == 0 {
                 break;
             }
             if entry.carried == 0 {
                 continue;
             }
-            let Some((view, _)) = tick_view_mut(&mut entry.message) else {
+            if entry.message.tick_meta().is_none() {
                 continue;
-            };
+            }
             let mut dropped = 0usize;
             let mut freed = 0usize;
-            while let Some(skipped) = view.skipped_ticks.get(dropped) {
+            let skipped = entry.message.skipped_slice();
+            while let Some(item) = skipped.get(dropped) {
                 if freed >= needed {
                     break;
                 }
-                let cost = skipped_cost(skipped);
+                let cost = M::skipped_item_cost(item);
                 if cost > entry.carried.saturating_sub(freed) {
                     break;
                 }
@@ -276,7 +474,7 @@ impl Inbox {
                 dropped = dropped.saturating_add(1);
             }
             if dropped > 0 {
-                drop_oldest(&mut view.skipped_ticks, dropped);
+                entry.message.drain_skipped(dropped);
                 debug_assert!(
                     entry.carried >= freed,
                     "entry carried {} bytes, shedding {freed}",
@@ -292,6 +490,39 @@ impl Inbox {
                 needed = needed.saturating_sub(freed);
             }
         }
+    }
+}
+
+/// What the app has not taken yet, in the order it came.
+#[derive(Default)]
+pub struct Inbox {
+    core: InboxCore<ServerMsg>,
+}
+
+impl Inbox {
+    /// Number of messages accepted so far, including messages since drained or folded.
+    pub fn received(&self) -> u64 {
+        self.core.received()
+    }
+
+    /// Holds `message`; an atomic tick first takes in the one before it when the inbox has filled up.
+    pub fn push(&mut self, message: ServerMsg) -> Result<(), InboxOverflow> {
+        self.core.push(message)
+    }
+
+    /// Everything held, oldest first.
+    pub fn take_all(&mut self) -> Vec<ServerMsg> {
+        self.core.take_all()
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.core.entries.len()
+    }
+
+    #[cfg(test)]
+    fn held(&self) -> usize {
+        self.core.held
     }
 }
 
@@ -411,6 +642,31 @@ mod tests {
     }
 
     #[test]
+    fn a_tick_folded_from_before_other_messages_leaves_them_in_their_order() {
+        let mut inbox = Inbox::default();
+        let last = u32::try_from(FOLD_FROM).expect("small");
+        push_ticks(&mut inbox, 1..=last);
+        for id in [1, 2] {
+            inbox.push(ServerMsg::Echo { id }).expect("room");
+        }
+        push_ticks(&mut inbox, last + 1..=last + 1);
+
+        let taken = inbox.take_all();
+        let (older, newer) = taken.split_at(FOLD_FROM - 1);
+        let older = snapshots(older);
+        assert_eq!(older.len(), FOLD_FROM - 1);
+        assert_eq!(older.last().unwrap().tick, Tick::new(last - 1));
+        assert_eq!(
+            newer[..2],
+            [ServerMsg::Echo { id: 1 }, ServerMsg::Echo { id: 2 }]
+        );
+        let newest = snapshots(newer)[0];
+        assert_eq!(newest.tick, Tick::new(last + 1));
+        assert_eq!(newest.skipped_ticks.len(), 1);
+        assert_eq!(newest.skipped_ticks[0].tick, Tick::new(last));
+    }
+
+    #[test]
     fn the_first_snapshot_is_never_folded_away() {
         let mut inbox = Inbox::default();
         push_ticks(&mut inbox, 1..=500);
@@ -450,10 +706,11 @@ mod tests {
             let held = inbox.held();
             assert_eq!(
                 held,
-                inbox.entries.iter().map(Entry::size).sum::<usize>(),
+                inbox.core.entries.iter().map(Entry::size).sum::<usize>(),
                 "{multiple} times the bound: the count is what the entries are"
             );
             let last = inbox
+                .core
                 .entries
                 .iter()
                 .rev()

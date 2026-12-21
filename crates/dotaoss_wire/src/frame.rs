@@ -59,3 +59,10 @@ impl<const LIMIT: usize> Decoder<LIMIT> {
         }
     }
 }
+
+#[cfg(all(test, kani, feature = "server", not(target_arch = "wasm32")))]
+impl<const LIMIT: usize> Decoder<LIMIT> {
+    pub(crate) fn kani_buffered_len(&self) -> usize {
+        self.0.len()
+    }
+}

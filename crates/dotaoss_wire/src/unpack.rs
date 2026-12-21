@@ -118,6 +118,35 @@ impl Unpacker {
     }
 }
 
+#[cfg(all(test, kani))]
+impl Unpacker {
+    pub(crate) fn kani_from_parts(part: Vec<u8>, step_len: usize, unpacked: usize) -> Self {
+        Self {
+            state: Some(Box::new(Inflater::new())),
+            step: vec![0; step_len],
+            part,
+            used: 0,
+            unpacked,
+            pending: true,
+            frames: FrameReader::new(),
+            zeroed: step_len,
+        }
+    }
+
+    pub(crate) fn kani_unpacked(&self) -> usize {
+        self.unpacked
+    }
+
+    pub(crate) fn kani_buffered_len(&self) -> usize {
+        self.frames.buffered_len()
+    }
+
+    /// Whether the part was read to its end and the inflater flushed.
+    pub(crate) fn kani_part_done(&self) -> bool {
+        self.used == self.part.len() && !self.pending
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

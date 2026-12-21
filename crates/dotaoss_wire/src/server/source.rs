@@ -22,10 +22,50 @@ const _: () = assert!(MAX_PLACE_GROUPS >= 2 * super::MAX_PENDING_CONNECTIONS);
 const _: () = assert!(MAX_PLACE_GROUPS <= u16::MAX as usize);
 
 /// A group of addresses a bound counts: its prefix, and how many bits long the prefix is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Eq)]
 pub struct Group {
     prefix: IpAddr,
     bits: u8,
+}
+
+impl PartialEq for Group {
+    fn eq(&self, other: &Self) -> bool {
+        if self.bits != other.bits {
+            return false;
+        }
+        match (self.prefix, other.prefix) {
+            (IpAddr::V4(a), IpAddr::V4(b)) => a.to_bits() == b.to_bits(),
+            (IpAddr::V6(a), IpAddr::V6(b)) => a.to_bits() == b.to_bits(),
+            _ => false,
+        }
+    }
+}
+
+impl std::hash::Hash for Group {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.bits.hash(state);
+        match self.prefix {
+            IpAddr::V4(v4) => {
+                4u8.hash(state);
+                v4.to_bits().hash(state);
+            }
+            IpAddr::V6(v6) => {
+                6u8.hash(state);
+                v6.to_bits().hash(state);
+            }
+        }
+    }
+}
+
+#[cfg(all(test, kani))]
+impl Group {
+    pub(crate) const fn kani_prefix(self) -> IpAddr {
+        self.prefix
+    }
+
+    pub(crate) const fn kani_bits(self) -> u8 {
+        self.bits
+    }
 }
 
 /// The one or two address groups an IP counts in, narrowest first, each with its bound.
@@ -35,10 +75,29 @@ pub struct Groups {
     pub wide: Option<(Group, usize)>,
 }
 
+/// Fixed two-step iterator over [`Groups`], narrowest first.
+pub struct GroupsIter {
+    items: [Option<(Group, usize)>; 2],
+    index: u8,
+}
+
+impl Iterator for GroupsIter {
+    type Item = (Group, usize);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let slot = self.items.get(usize::from(self.index))?;
+        self.index = self.index.saturating_add(1);
+        *slot
+    }
+}
+
 impl Groups {
     /// Iterates over the one or two `(group, bound)` pairs, narrowest first.
-    pub fn iter(&self) -> impl Iterator<Item = (Group, usize)> {
-        core::iter::once(self.narrow).chain(self.wide)
+    pub fn iter(&self) -> GroupsIter {
+        GroupsIter {
+            items: [Some(self.narrow), self.wide],
+            index: 0,
+        }
     }
 
     /// Captures the one or two [`Group`] keys without heap allocation.
@@ -79,6 +138,16 @@ impl ReservedGroups {
 
     pub fn as_slice(&self) -> &[Group] {
         self.groups.get(..usize::from(self.len)).unwrap_or_default()
+    }
+
+    pub(crate) const fn narrow(&self) -> Group {
+        let [narrow, _] = self.groups;
+        narrow
+    }
+
+    pub(crate) const fn wide(&self) -> Option<Group> {
+        let [_, wide] = self.groups;
+        if self.len > 1 { Some(wide) } else { None }
     }
 }
 
@@ -130,26 +199,64 @@ fn prefixed(prefix: IpAddr, bits: u8) -> Group {
 /// How many places each group holds of something bounded per source.
 ///
 /// Uses a bounded fixed-capacity array rather than a hash map: bounded memory, zero OS RNG,
-/// and deterministic linear scan over at most [`MAX_PLACE_GROUPS`] entries.
+/// and deterministic linear scan over at most `CAP` entries.
 /// Owned exclusively by the async admission coordinator task (no locks required).
-pub struct Places {
-    entries: [Option<(Group, u16)>; MAX_PLACE_GROUPS],
+pub struct PlacesTable<const CAP: usize> {
+    entries: [Option<(Group, u16)>; CAP],
 }
 
-impl Default for Places {
+/// Default-sized [`PlacesTable`] for [`MAX_PLACE_GROUPS`] pending admission groups.
+pub type Places = PlacesTable<MAX_PLACE_GROUPS>;
+
+impl<const CAP: usize> Default for PlacesTable<CAP> {
     fn default() -> Self {
         Self {
-            entries: [None; MAX_PLACE_GROUPS],
+            entries: [None; CAP],
         }
     }
 }
 
-impl Places {
+impl<const CAP: usize> PlacesTable<CAP> {
     fn count_of(&self, group: &Group) -> Option<u16> {
-        self.entries.iter().find_map(|slot| {
-            slot.filter(|(held, _)| held == group)
-                .map(|(_, count)| count)
-        })
+        for slot in &self.entries {
+            if let Some((held, count)) = slot
+                && held == group
+            {
+                return Some(*count);
+            }
+        }
+        None
+    }
+
+    fn increment_group(&mut self, group: Group) {
+        for slot in &mut self.entries {
+            if let Some((held, count)) = slot
+                && *held == group
+            {
+                *count = count.saturating_add(1);
+                return;
+            }
+        }
+        for slot in &mut self.entries {
+            if slot.is_none() {
+                *slot = Some((group, 1));
+                return;
+            }
+        }
+    }
+
+    fn decrement_group(&mut self, group: Group) {
+        for slot in &mut self.entries {
+            if let Some((held, count)) = slot
+                && *held == group
+            {
+                match count.checked_sub(1) {
+                    Some(0) | None => *slot = None,
+                    Some(next) => *count = next,
+                }
+                return;
+            }
+        }
     }
 
     /// Reserves a place in every group of `ip`, returning the reserved groups to release later;
@@ -180,37 +287,29 @@ impl Places {
         if free_slots < needed_slots {
             return None;
         }
-        for (group, _) in ip_groups.iter() {
-            if let Some(slot) = self
-                .entries
-                .iter_mut()
-                .find(|slot| matches!(slot, Some((held, _)) if *held == group))
-            {
-                if let Some((_, count)) = slot {
-                    *count = count.saturating_add(1);
-                }
-            } else if let Some(empty) = self.entries.iter_mut().find(|slot| slot.is_none()) {
-                *empty = Some((group, 1));
-            }
+        self.increment_group(ip_groups.narrow.0);
+        if let Some((wide, _)) = ip_groups.wide {
+            self.increment_group(wide);
         }
         Some(ip_groups.keys())
     }
 
     /// Consumes a previously reserved token and releases its groups without underflow.
     pub fn release(&mut self, groups: ReservedGroups) {
-        for group in groups.as_slice() {
-            if let Some(slot) = self
-                .entries
-                .iter_mut()
-                .find(|slot| matches!(slot, Some((held, _)) if held == group))
-                && let Some((_, count)) = slot
-            {
-                match count.checked_sub(1) {
-                    Some(0) | None => *slot = None,
-                    Some(next) => *count = next,
-                }
-            }
+        self.decrement_group(groups.narrow());
+        if let Some(wide) = groups.wide() {
+            self.decrement_group(wide);
         }
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_count_of(&self, group: &Group) -> u16 {
+        self.count_of(group).unwrap_or(0)
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_entry_count(&self) -> usize {
+        self.entries.iter().filter(|slot| slot.is_some()).count()
     }
 }
 

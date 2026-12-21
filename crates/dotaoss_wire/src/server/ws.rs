@@ -54,11 +54,11 @@ const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
 /// discard its connection, even if a game frame is already queued.
 const CLOSE_GRACE: Duration = Duration::from_secs(1);
 /// Handshakes do not consume the adoption slots used by the TCP listener.
-const MAX_HANDSHAKES: usize = 64;
+pub(crate) const MAX_HANDSHAKES: usize = 64;
 /// Concurrent pre-auth handshakes one IPv4 address or IPv6 /64 may hold.
-const MAX_HANDSHAKES_PER_SOURCE: usize = 4;
+pub(crate) const MAX_HANDSHAKES_PER_SOURCE: usize = 4;
 /// Concurrent pre-auth handshakes one IPv6 /48 may hold.
-const MAX_HANDSHAKES_PER_IPV6_48: usize = 16;
+pub(crate) const MAX_HANDSHAKES_PER_IPV6_48: usize = 16;
 /// Distinct address groups [`HandshakeTable`] tracks at most (two per active handshake).
 const MAX_HANDSHAKE_GROUPS: usize = 2 * MAX_HANDSHAKES;
 const _: () = assert!(MAX_HANDSHAKE_GROUPS >= 2 * MAX_HANDSHAKES);
@@ -185,31 +185,65 @@ struct ActiveHandshake {
 }
 
 /// Handshake admission table owned directly by [`accept_all`] (zero locks, bounded fixed arrays).
-struct HandshakeTable {
+pub(crate) struct HandshakePool<const CAP: usize, const GROUP_CAP: usize> {
     next_id: u64,
-    active: [Option<ActiveHandshake>; MAX_HANDSHAKES],
-    by_group: [Option<(Group, u16)>; MAX_HANDSHAKE_GROUPS],
+    active: [Option<ActiveHandshake>; CAP],
+    by_group: [Option<(Group, u16)>; GROUP_CAP],
 }
 
-impl Default for HandshakeTable {
+type HandshakeTable = HandshakePool<MAX_HANDSHAKES, MAX_HANDSHAKE_GROUPS>;
+
+impl<const CAP: usize, const GROUP_CAP: usize> Default for HandshakePool<CAP, GROUP_CAP> {
     fn default() -> Self {
         Self {
             next_id: 0,
             active: std::array::from_fn(|_| None),
-            by_group: [None; MAX_HANDSHAKE_GROUPS],
+            by_group: [None; GROUP_CAP],
         }
     }
 }
 
-impl HandshakeTable {
+impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
     fn group_count(&self, group: &Group) -> u16 {
-        self.by_group
-            .iter()
-            .find_map(|slot| {
-                slot.filter(|(held, _)| held == group)
-                    .map(|(_, count)| count)
-            })
-            .unwrap_or(0)
+        for slot in &self.by_group {
+            if let Some((held, count)) = slot
+                && held == group
+            {
+                return *count;
+            }
+        }
+        0
+    }
+
+    fn increment_group(&mut self, group: Group) {
+        for slot in &mut self.by_group {
+            if let Some((held, count)) = slot
+                && *held == group
+            {
+                *count = count.saturating_add(1);
+                return;
+            }
+        }
+        for slot in &mut self.by_group {
+            if slot.is_none() {
+                *slot = Some((group, 1));
+                return;
+            }
+        }
+    }
+
+    fn decrement_group(&mut self, group: Group) {
+        for slot in &mut self.by_group {
+            if let Some((held, count)) = slot
+                && *held == group
+            {
+                match count.checked_sub(1) {
+                    Some(0) | None => *slot = None,
+                    Some(next) => *count = next,
+                }
+                return;
+            }
+        }
     }
 
     fn reserve(&mut self, ip: IpAddr) -> Option<u64> {
@@ -237,28 +271,28 @@ impl HandshakeTable {
         if free_group_slots < needed_group_slots {
             return None;
         }
-        let active_slot = self.active.iter_mut().find(|slot| slot.is_none())?;
+        let mut inserted = false;
         let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1);
         let group_keys = groups.keys();
-        *active_slot = Some(ActiveHandshake {
-            id,
-            source,
-            groups: group_keys,
-            abort: None,
-        });
-        for (group, _) in groups.iter() {
-            if let Some(slot) = self
-                .by_group
-                .iter_mut()
-                .find(|slot| matches!(slot, Some((held, _)) if *held == group))
-            {
-                if let Some((_, count)) = slot {
-                    *count = count.saturating_add(1);
-                }
-            } else if let Some(empty) = self.by_group.iter_mut().find(|slot| slot.is_none()) {
-                *empty = Some((group, 1));
+        for slot in &mut self.active {
+            if slot.is_none() {
+                *slot = Some(ActiveHandshake {
+                    id,
+                    source,
+                    groups: group_keys,
+                    abort: None,
+                });
+                inserted = true;
+                break;
             }
+        }
+        if !inserted {
+            return None;
+        }
+        self.next_id = self.next_id.wrapping_add(1);
+        self.increment_group(groups.narrow.0);
+        if let Some((wide, _)) = groups.wide {
+            self.increment_group(wide);
         }
         Some(id)
     }
@@ -275,23 +309,29 @@ impl HandshakeTable {
     }
 
     fn evict_for(&mut self, newcomer: Group) -> bool {
-        let victim = self
-            .active
-            .iter()
-            .enumerate()
-            .filter_map(|(index, slot)| slot.as_ref().map(|entry| (index, entry)))
-            .max_by_key(|(_, entry)| {
-                let count = self.group_count(&entry.source);
-                let other = entry.source != newcomer;
-                (count, other, std::cmp::Reverse(entry.id))
-            })
-            .map(|(index, entry)| (index, entry.source));
-        let Some((index, source)) = victim else {
+        let mut best: Option<(usize, u16, bool, u64)> = None;
+        for (index, slot) in self.active.iter().enumerate() {
+            let Some(entry) = slot.as_ref() else {
+                continue;
+            };
+            let count = self.group_count(&entry.source);
+            let other = entry.source != newcomer;
+            let better = match best {
+                None => true,
+                Some((_, best_count, best_other, best_id)) => {
+                    count > best_count
+                        || (count == best_count
+                            && ((other && !best_other)
+                                || (other == best_other && entry.id < best_id)))
+                }
+            };
+            if better {
+                best = Some((index, count, other, entry.id));
+            }
+        }
+        let Some((index, _, true, _)) = best else {
             return false;
         };
-        if source == newcomer {
-            return false;
-        }
         let Some(evicted) = self.active.get_mut(index).and_then(Option::take) else {
             return false;
         };
@@ -303,30 +343,53 @@ impl HandshakeTable {
     }
 
     fn decrement(&mut self, groups: ReservedGroups) {
-        for group in groups.as_slice() {
-            if let Some(slot) = self
-                .by_group
-                .iter_mut()
-                .find(|slot| matches!(slot, Some((held, _)) if held == group))
-                && let Some((_, count)) = slot
-            {
-                match count.checked_sub(1) {
-                    Some(0) | None => *slot = None,
-                    Some(next) => *count = next,
-                }
-            }
+        self.decrement_group(groups.narrow());
+        if let Some(wide) = groups.wide() {
+            self.decrement_group(wide);
         }
     }
 
     fn release(&mut self, id: u64) {
-        if let Some(slot) = self
-            .active
-            .iter_mut()
-            .find(|slot| matches!(slot, Some(entry) if entry.id == id))
-            && let Some(entry) = slot.take()
-        {
+        let mut released = None;
+        for slot in &mut self.active {
+            if matches!(slot, Some(entry) if entry.id == id) {
+                released = slot.take();
+                break;
+            }
+        }
+        if let Some(entry) = released {
             self.decrement(entry.groups);
         }
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_reserve(&mut self, ip: IpAddr) -> Option<u64> {
+        self.reserve(ip)
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_release(&mut self, id: u64) {
+        self.release(id)
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_evict_for(&mut self, newcomer: Group) -> bool {
+        self.evict_for(newcomer)
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_active_count(&self) -> usize {
+        self.active.iter().filter(|slot| slot.is_some()).count()
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_group_count(&self, group: &Group) -> u16 {
+        self.group_count(group)
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_contains_id(&self, id: u64) -> bool {
+        self.active.iter().flatten().any(|entry| entry.id == id)
     }
 }
 

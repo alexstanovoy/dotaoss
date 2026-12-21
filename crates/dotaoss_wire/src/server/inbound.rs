@@ -69,18 +69,28 @@ impl TryFrom<u8> for Standing {
     }
 }
 
+#[cold]
+pub(crate) fn log_unknown_standing(invalid: u8) {
+    tracing::error!(
+        raw = invalid,
+        "unknown Standing discriminant; failing closed to Handshake"
+    );
+}
+
 impl Standing {
     fn from_u8(raw: u8) -> Self {
         match Self::try_from(raw) {
             Ok(standing) => standing,
             Err(UnknownStanding(invalid)) => {
-                tracing::error!(
-                    raw = invalid,
-                    "unknown Standing discriminant; failing closed to Handshake"
-                );
+                log_unknown_standing(invalid);
                 Self::Handshake
             }
         }
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_from_u8(raw: u8) -> Self {
+        Self::from_u8(raw)
     }
 }
 
@@ -508,10 +518,22 @@ enum WaitOutcome {
     Closed,
 }
 
+const fn checked_increment(held: usize, limit: usize) -> Option<usize> {
+    if held < limit {
+        held.checked_add(1)
+    } else {
+        None
+    }
+}
+
+const fn checked_decrement(held: usize) -> Option<usize> {
+    held.checked_sub(1)
+}
+
 fn reserve(count: &AtomicUsize, limit: usize) -> bool {
     count
         .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
-            (held < limit).then_some(held.saturating_add(1))
+            checked_increment(held, limit)
         })
         .is_ok()
 }
@@ -539,9 +561,104 @@ impl Drop for Reservation {
         let queued_underflow = self
             .peer
             .queued
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+            .try_update(Ordering::AcqRel, Ordering::Acquire, checked_decrement)
             .is_err();
         debug_assert!(!queued_underflow, "peer inbound reservation underflow");
+    }
+}
+
+/// Pure, lock-free counter core mirroring [`PeerBudget`] + [`Shares`] + [`Reservation`]
+/// accounting for bounded model checking (`W9`).
+#[cfg(all(test, kani))]
+pub(crate) struct InboundCounterCore<const PEERS: usize> {
+    unseated: usize,
+    seated: usize,
+    peer_queued: [usize; PEERS],
+    peer_standing: [Standing; PEERS],
+    handshake_spent: [bool; PEERS],
+}
+
+#[cfg(all(test, kani))]
+impl<const PEERS: usize> InboundCounterCore<PEERS> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            unseated: 0,
+            seated: 0,
+            peer_queued: [0; PEERS],
+            peer_standing: [Standing::Handshake; PEERS],
+            handshake_spent: [false; PEERS],
+        }
+    }
+
+    pub(crate) fn greet(&mut self, peer: usize) {
+        if let Some(standing) = self.peer_standing.get_mut(peer)
+            && *standing == Standing::Handshake
+        {
+            *standing = Standing::Unseated;
+        }
+    }
+
+    pub(crate) fn seat(&mut self, peer: usize) {
+        if let Some(standing) = self.peer_standing.get_mut(peer) {
+            *standing = Standing::Seated;
+        }
+    }
+
+    /// Reserves a per-peer slot and the standing's shared slot, returning the
+    /// [`Standing`] charged on success (which the matching [`Self::release`] carries).
+    pub(crate) fn try_reserve(&mut self, peer: usize) -> Option<Standing> {
+        let standing = *self.peer_standing.get(peer)?;
+        let next_peer =
+            checked_increment(*self.peer_queued.get(peer)?, MAX_QUEUED_MESSAGES_PER_PEER)?;
+        match standing {
+            Standing::Handshake => {
+                let spent = self.handshake_spent.get_mut(peer)?;
+                if *spent {
+                    return None;
+                }
+                *spent = true;
+            }
+            Standing::Unseated => {
+                self.unseated = checked_increment(self.unseated, MAX_QUEUED_CLIENT_MESSAGES)?;
+            }
+            Standing::Seated => {
+                self.seated = checked_increment(self.seated, MAX_QUEUED_SEATED_MESSAGES)?;
+            }
+        }
+        if let Some(slot) = self.peer_queued.get_mut(peer) {
+            *slot = next_peer;
+        }
+        Some(standing)
+    }
+
+    /// Releases a previously reserved `(peer, standing)` pair, returning `None` on underflow.
+    pub(crate) fn release(&mut self, peer: usize, charged: Standing) -> Option<()> {
+        let next_peer = checked_decrement(*self.peer_queued.get(peer)?)?;
+        match charged {
+            Standing::Handshake => {}
+            Standing::Unseated => {
+                self.unseated = checked_decrement(self.unseated)?;
+            }
+            Standing::Seated => {
+                self.seated = checked_decrement(self.seated)?;
+            }
+        }
+        if let Some(slot) = self.peer_queued.get_mut(peer) {
+            *slot = next_peer;
+        }
+        Some(())
+    }
+
+    pub(crate) const fn unseated(&self) -> usize {
+        self.unseated
+    }
+
+    pub(crate) const fn seated(&self) -> usize {
+        self.seated
+    }
+
+    pub(crate) fn peer_queued(&self, peer: usize) -> usize {
+        self.peer_queued.get(peer).copied().unwrap_or(0)
     }
 }
 

@@ -38,5 +38,17 @@ mod pending_tests;
 #[cfg(test)]
 mod tests;
 
+#[cfg(all(test, kani))]
+pub(crate) use deflate::Deflater;
+#[cfg(all(test, kani))]
+#[allow(unused_imports, reason = "referenced by #[kani::stub] in proofs.rs")]
+pub(crate) use inbound::log_unknown_standing;
+#[cfg(all(test, kani))]
+pub(crate) use inbound::{InboundCounterCore, Standing, UnknownStanding};
+#[cfg(all(test, kani))]
+pub(crate) use ws::{
+    HandshakePool, MAX_HANDSHAKES, MAX_HANDSHAKES_PER_IPV6_48, MAX_HANDSHAKES_PER_SOURCE,
+};
+
 /// Maximum wait for a connected peer's greeting.
 pub const HELLO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
