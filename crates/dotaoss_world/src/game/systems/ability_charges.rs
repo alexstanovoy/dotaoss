@@ -1,7 +1,8 @@
-use dotaoss_core::ability_charges::{ability_charge_spec, charged_cast_interval};
+use dotaoss_core::ability_charges::{GROWS_EMPTY, ability_charge_spec, charged_cast_interval};
 use dotaoss_core::heroes::{
     ember_spirit::data::EMBER_SPIRIT_FIRE_REMNANT_V, mirana::data::MIRANA_LEAP_V,
 };
+use dotaoss_core::rank::Rank;
 use dotaoss_proto::AbilityId as A;
 
 use crate::game::{
@@ -12,12 +13,21 @@ use crate::game::{
 pub type AbilityCharges = Vec<AbilityChargeSlot>;
 
 /// Pools that begin with no charges and fill from when the ability is first held (build 6997:
-/// Lich's Sacrifice "begins the game on cooldown and with no charges"). Such a pool keeps its
-/// slot once full, so a missing slot always means a pool not yet started.
+/// Lich's Sacrifice "begins the game on cooldown and with no charges").
 const STARTS_EMPTY: [A; 1] = [A::DEATH_CHARGE];
 
 fn starts_empty(key: A) -> bool {
     STARTS_EMPTY.contains(&key)
+}
+
+fn grows_empty(key: A) -> bool {
+    GROWS_EMPTY.contains(&key)
+}
+
+/// Whether a pool keeps its slot while full. Any other pool without one is full, whatever its size
+/// has become: these two have to remember what they hold.
+fn keeps_slot(key: A) -> bool {
+    starts_empty(key) || grows_empty(key)
 }
 
 #[derive(Clone, Copy)]
@@ -27,16 +37,49 @@ struct Pool {
     period: u32,
 }
 
+impl Pool {
+    /// What it holds before anything was spent.
+    fn first_charges(self) -> u8 {
+        if starts_empty(self.key) {
+            0
+        } else {
+            self.capacity
+        }
+    }
+
+    /// What `slot` holds now that the pool may have another size than when it was last counted.
+    fn charges_in(self, slot: &AbilityChargeSlot) -> u8 {
+        if grows_empty(self.key) {
+            return slot.charges.min(self.capacity);
+        }
+        let spent = slot.max_charges.saturating_sub(slot.charges);
+        self.capacity.saturating_sub(spent)
+    }
+
+    fn slot(self, owner: Entity, charges: u8) -> AbilityChargeSlot {
+        AbilityChargeSlot {
+            owner,
+            ability: self.key,
+            charges,
+            max_charges: self.capacity,
+            recharge_left: if charges < self.capacity {
+                self.period
+            } else {
+                0
+            },
+        }
+    }
+}
+
 impl World {
-    fn stored_charge_rank(&self, unit: Entity, ability: A) -> u8 {
-        self.abilities.get(unit).map_or(0, |book| {
-            book.slots
-                .iter()
-                .filter(|held| held.id == ability)
-                .map(|held| held.level)
-                .max()
-                .unwrap_or(0)
-        })
+    fn stored_charge_rank(&self, unit: Entity, ability: A) -> Option<Rank> {
+        self.abilities
+            .get(unit)?
+            .slots
+            .iter()
+            .filter(|held| held.id == ability)
+            .filter_map(AbilityState::rank)
+            .max()
     }
 
     fn charge_key(&self, _unit: Entity, ability: A) -> A {
@@ -46,8 +89,8 @@ impl World {
     fn charge_pool(&self, unit: Entity, ability: A) -> Option<Pool> {
         let key = self.charge_key(unit, ability);
         let spec = ability_charge_spec(key)?;
-        let rank = self.stored_charge_rank(unit, key);
-        let level = usize::from(rank.checked_sub(1)?);
+        let rank = self.stored_charge_rank(unit, key)?;
+        let level = rank.index();
         let mut capacity = self.lv_int(unit, spec.capacity, level);
         match key {
             A::FIRE_REMNANT => {
@@ -64,7 +107,7 @@ impl World {
         }
         let capacity = u8::try_from(capacity).ok().filter(|&max| max > 0)?;
         let period = spec.restore.map_or_else(
-            || self.ability_cooldown(unit, key, rank),
+            || self.ability_cooldown(unit, key, rank.level()),
             |restore| self.cooldown_after_rate(unit, self.lv_ticks(unit, restore, level)),
         );
         Some(Pool {
@@ -88,16 +131,11 @@ impl World {
 
     pub(super) fn effective_charges(&self, unit: Entity, ability: A) -> Option<(u8, u32)> {
         let pool = self.charge_pool(unit, ability)?;
-        let unstarted = if starts_empty(pool.key) {
-            (0, pool.period)
-        } else {
-            (pool.capacity, 0)
-        };
-        let (available, left) = self.charge_slot(unit, pool.key).map_or(unstarted, |at| {
-            let slot = self.death_prophet.charges[at];
-            let spent = slot.max_charges.saturating_sub(slot.charges);
-            (pool.capacity.saturating_sub(spent), slot.recharge_left)
-        });
+        let slot = self.charge_slot(unit, pool.key).map_or_else(
+            || pool.slot(unit, pool.first_charges()),
+            |at| self.death_prophet.charges[at],
+        );
+        let (available, left) = (pool.charges_in(&slot), slot.recharge_left);
         let temporary = if ability == A::CELESTIAL_QUIVER {
             self.temporary_quiver_charges(unit)
         } else {
@@ -163,23 +201,15 @@ impl World {
     fn spend_pool(&mut self, unit: Entity, pool: Pool) -> Option<()> {
         if let Some(at) = self.charge_slot(unit, pool.key) {
             let slot = &mut self.death_prophet.charges[at];
-            let spent = slot.max_charges.saturating_sub(slot.charges);
-            slot.charges = pool.capacity.checked_sub(spent)?.checked_sub(1)?;
+            slot.charges = pool.charges_in(slot).checked_sub(1)?;
             slot.max_charges = pool.capacity;
-            if spent == 0 {
+            if slot.recharge_left == 0 {
                 // A kept full slot starts recharging with its first spend.
                 slot.recharge_left = pool.period;
             }
-        } else if starts_empty(pool.key) {
-            return None;
         } else {
-            self.death_prophet.charges.push(AbilityChargeSlot {
-                owner: unit,
-                ability: pool.key,
-                charges: pool.capacity - 1,
-                max_charges: pool.capacity,
-                recharge_left: pool.period,
-            });
+            let left = pool.first_charges().checked_sub(1)?;
+            self.death_prophet.charges.push(pool.slot(unit, left));
         }
         Some(())
     }
@@ -189,7 +219,7 @@ impl World {
             let slot = &mut self.death_prophet.charges[at];
             slot.charges += 1;
             if slot.charges >= slot.max_charges {
-                if starts_empty(slot.ability) {
+                if keeps_slot(slot.ability) {
                     slot.recharge_left = 0;
                 } else {
                     self.death_prophet.charges.remove(at);
@@ -319,57 +349,48 @@ impl World {
             keep_recharging(slot, pool, ticks)
         });
         self.death_prophet.charges = slots;
-        for key in STARTS_EMPTY {
-            self.start_empty_pools(key);
+        for key in STARTS_EMPTY.into_iter().chain(GROWS_EMPTY) {
+            self.open_kept_slots(key);
         }
     }
 
-    /// Opens an empty, recharging pool for each holder of `key` that has none yet.
-    fn start_empty_pools(&mut self, key: A) {
+    /// Opens the slot of `key` for each holder that has none yet.
+    fn open_kept_slots(&mut self, key: A) {
         let holders = self.snapshot_carrier(crate::game::carriers::Carrier::Ability(key), false);
         for unit in holders.iter().copied() {
             if self.charge_slot(unit, key).is_some() {
                 continue;
             }
             if let Some(pool) = self.charge_pool(unit, key).filter(|pool| pool.key == key) {
-                self.death_prophet.charges.push(AbilityChargeSlot {
-                    owner: unit,
-                    ability: key,
-                    charges: 0,
-                    max_charges: pool.capacity,
-                    recharge_left: pool.period,
-                });
+                let charges = pool.first_charges();
+                self.death_prophet.charges.push(pool.slot(unit, charges));
             }
         }
         self.recycle_entity_snapshot(holders);
     }
 }
 
-/// Advances a slot's recharge, answering whether the slot stays: while it recharges, or, for a
-/// pool that starts empty, for good once full.
+/// Advances a slot's recharge, answering whether the slot stays: while it recharges, and once full
+/// where its pool [`keeps_slot`].
 fn keep_recharging(slot: &mut AbilityChargeSlot, pool: Pool, ticks: u32) -> bool {
-    if advance_recharge(slot, pool, ticks) {
+    slot.charges = pool.charges_in(slot);
+    slot.max_charges = pool.capacity;
+    if slot.charges < pool.capacity {
+        advance_recharge(slot, pool, ticks);
+    }
+    if slot.charges < pool.capacity {
         return true;
     }
-    if starts_empty(pool.key) {
-        slot.charges = pool.capacity;
-        slot.max_charges = pool.capacity;
-        slot.recharge_left = 0;
-        return true;
-    }
-    false
+    slot.recharge_left = 0;
+    keeps_slot(pool.key)
 }
 
-fn advance_recharge(slot: &mut AbilityChargeSlot, pool: Pool, ticks: u32) -> bool {
-    let spent = slot
-        .max_charges
-        .saturating_sub(slot.charges)
-        .min(pool.capacity);
-    if spent == 0 {
-        return false;
+fn advance_recharge(slot: &mut AbilityChargeSlot, pool: Pool, ticks: u32) {
+    if slot.recharge_left == 0 {
+        // A full pool has just grown: the wait for the first new charge starts here.
+        slot.recharge_left = pool.period;
+        return;
     }
-    slot.max_charges = pool.capacity;
-    slot.charges = pool.capacity - spent;
     slot.recharge_left = slot.recharge_left.min(pool.period);
     if ticks >= slot.recharge_left {
         slot.charges += 1;
@@ -377,7 +398,6 @@ fn advance_recharge(slot: &mut AbilityChargeSlot, pool: Pool, ticks: u32) -> boo
     } else {
         slot.recharge_left -= ticks;
     }
-    slot.charges < pool.capacity
 }
 
 fn remaining_remembered_charges(
@@ -407,4 +427,84 @@ fn remaining_remembered_charges(
     };
     let spent = spent.min(capacity);
     (spent > 0).then_some((spent, recharge_left))
+}
+
+#[cfg(test)]
+mod tests {
+    use dotaoss_proto::{HeroId, TalentSlot};
+
+    use super::*;
+    use crate::game::tests::support::HeroTestFixture;
+
+    /// `hero` at level 25 with `ability` at `rank`, its pool counted.
+    fn holder(hero: HeroId, ability: A, rank: u8) -> HeroTestFixture {
+        let mut fx = HeroTestFixture::new(hero, 900);
+        fx.set_level_and_skills(fx.hero, 25, []);
+        set_rank(&mut fx, ability, rank);
+        fx.step(2);
+        fx
+    }
+
+    fn set_rank(fx: &mut HeroTestFixture, ability: A, rank: u8) {
+        let book = fx.world.abilities.get_mut(fx.hero).expect("a hero's book");
+        let slot = book.slots.iter_mut().find(|held| held.id == ability);
+        slot.expect("the hero's own ability").level = rank;
+    }
+
+    fn charges(fx: &HeroTestFixture, ability: A) -> u8 {
+        let held = fx.world.remaining_charges(fx.hero, ability);
+        held.expect("a pool")
+    }
+
+    /// Hoodwink's talent of one more Scurry charge.
+    fn take_scurry_talent(fx: &mut HeroTestFixture) {
+        let book = fx.world.abilities.get_mut(fx.hero).expect("a hero's book");
+        let talents = book.talents.with(TalentSlot::of::<3>());
+        book.talents = talents.expect("the other talent of its tier is untaken");
+    }
+
+    /// Dota 7.42a (build 7029): a full Scurry still holds two charges as its talent makes room for
+    /// a third.
+    #[test]
+    fn room_a_talent_adds_to_a_full_pool_comes_empty_and_recharges() {
+        let mut fx = holder(HeroId::HOODWINK, A::HOODWINK_SCURRY, 4);
+        assert_eq!(charges(&fx, A::HOODWINK_SCURRY), 2);
+        take_scurry_talent(&mut fx);
+        assert_eq!(charges(&fx, A::HOODWINK_SCURRY), 2);
+        let period = fx
+            .world
+            .ability_recharge_period(fx.hero, A::HOODWINK_SCURRY);
+        fx.step(period);
+        assert_eq!(charges(&fx, A::HOODWINK_SCURRY), 2);
+        fx.step(1);
+        assert_eq!(charges(&fx, A::HOODWINK_SCURRY), 3);
+    }
+
+    #[test]
+    fn a_refresh_fills_a_grown_pool_to_its_present_size() {
+        let mut fx = holder(HeroId::HOODWINK, A::HOODWINK_SCURRY, 4);
+        take_scurry_talent(&mut fx);
+        fx.step(2);
+        fx.world.refresh_ability_charges(fx.hero);
+        assert_eq!(charges(&fx, A::HOODWINK_SCURRY), 3);
+        fx.step(2);
+        assert_eq!(charges(&fx, A::HOODWINK_SCURRY), 3);
+    }
+
+    /// Dota 7.42a (build 7029): Spin Web goes from three charges to five as it is ranked up, and
+    /// from four to six with one of them spent.
+    #[test]
+    fn a_rank_brings_its_new_charges_at_once() {
+        let mut fx = holder(HeroId::BROODMOTHER, A::SPIN_WEB, 1);
+        assert_eq!(charges(&fx, A::SPIN_WEB), 3);
+        set_rank(&mut fx, A::SPIN_WEB, 2);
+        assert_eq!(charges(&fx, A::SPIN_WEB), 5);
+        assert!(
+            fx.world
+                .consume_ability_charge(fx.hero, A::SPIN_WEB)
+                .is_some()
+        );
+        set_rank(&mut fx, A::SPIN_WEB, 3);
+        assert_eq!(charges(&fx, A::SPIN_WEB), 6);
+    }
 }

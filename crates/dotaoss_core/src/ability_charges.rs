@@ -50,6 +50,17 @@ pub struct AbilityChargeSpec {
     pub restore: Option<&'static Lv>,
 }
 
+/// Pools a hero level or a talent makes larger. Such room comes empty and recharges, while the new
+/// charges of a rank, a Scepter or a Shard come at once (Dota 7.42a, build 7029). Dota leaves some
+/// of these pools waiting for the next cast before they recharge; here the wait starts at once.
+pub const GROWS_EMPTY: [A; 5] = [
+    A::STONE_CALLER,
+    A::CELESTIAL_QUIVER,
+    A::HOODWINK_SCURRY,
+    A::IMPALEMENT_ARTS,
+    A::PROXIMITY_MINES,
+];
+
 /// Minimum cast interval retained while the ability uses charges.
 pub const fn charged_cast_interval(ability: A) -> Option<u32> {
     charged_cast_interval_at(ability, TickRate::DOTA)
@@ -206,4 +217,27 @@ pub fn ability_charge_spec(ability: A) -> Option<AbilityChargeSpec> {
         _ => return None,
     };
     Some(AbilityChargeSpec { capacity, restore })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::BonusRef;
+
+    #[test]
+    fn a_pool_grows_empty_when_a_hero_level_or_a_talent_adds_to_charges_it_already_has() {
+        for ability in crate::ABILITIES.iter().map(|entry| entry.id) {
+            let Some(spec) = ability_charge_spec(ability) else {
+                assert!(!GROWS_EMPTY.contains(&ability), "{ability:?} has no pool");
+                continue;
+            };
+            let grown = spec
+                .capacity
+                .bonus
+                .iter()
+                .any(|by| matches!(by, BonusRef::HeroLevel | BonusRef::Talent { .. }));
+            let grows_empty = grown && spec.capacity.first().int() > 0;
+            assert_eq!(GROWS_EMPTY.contains(&ability), grows_empty, "{ability:?}");
+        }
+    }
 }
