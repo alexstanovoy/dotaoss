@@ -12,7 +12,7 @@
 #
 # Lanes:
 #   gate   Fast subset across proto, wire, and core (target <= 5 min total)
-#   ext    Full gate + extended verification set (P1-P17, W1-W9/W12/W13, C1-C5/C10)
+#   ext    Full gate + extended verification set (P1-P17, W1-W13, C1-C5/C10)
 #   night  Heavy postcard decode (P2) and roundtrip (P3) harnesses (default timeout 1800s)
 #   all    Every registered harness (gate + ext + night; default timeout 1800s)
 #   list   Print registered harnesses as tab-separated rows (no cargo-kani required)
@@ -27,6 +27,10 @@
 #       tools/panic_audit.py answer for the two.
 #   W9  Drives the server's per-peer counters, but takes the shared buckets from AtomicBuckets, a
 #       stand-in for the tokio semaphores the server uses.
+#   W10  Drives the server's outbox queue on an array of three entries, with lengths for frames, costs
+#       for events and caps of a few entries and 64 bytes, so that every cap is met in a few steps.
+#   W11  Ends at the connection's state machine, given any decoded message or a failure to decode one.
+#       What the tasks around it do with timers and sockets is tested, not proved.
 #
 # Environment:
 #   KANI_MEM_LIMIT_KB     Per-process virtual memory cap in KiB (default: 10485760 = 10 GiB)
@@ -106,7 +110,7 @@ HARNESSES=(
     "P3e1b|night|dotaoss_proto|proofs::order_target_high_roundtrip||"
     "P3e2|night|dotaoss_proto|proofs::order_other_roundtrip||"
 
-    # --- dotaoss_wire (W1-W9, W12, W13) ---
+    # --- dotaoss_wire (W1-W13) ---
     "W1|gate|dotaoss_wire|proofs::frame_length_limit|--features server|"
     "W4|gate|dotaoss_wire|proofs::allowance_take|--features server|"
     "W5|gate|dotaoss_wire|proofs::groups_shape|--features server|"
@@ -118,6 +122,12 @@ HARNESSES=(
     "W6|ext|dotaoss_wire|proofs::places_balance|--features server|"
     "W7a|ext|dotaoss_wire|proofs::handshake_table|--features server|"
     "W7b|ext|dotaoss_wire|proofs::handshake_eviction_order|--features server|"
+    "W10a|ext|dotaoss_wire|server::transport_proofs::outbox_byte_budget|--features server|"
+    "W10b|ext|dotaoss_wire|server::transport_proofs::outbox_seat_coalesce|--features server|"
+    "W10c|ext|dotaoss_wire|server::transport_proofs::outbox_ops_accounting|--features server|"
+    "W11a|ext|dotaoss_wire|server::transport_proofs::conn_preamble_total|--features server|"
+    "W11b|ext|dotaoss_wire|server::transport_proofs::conn_typestate_total|--features server|"
+    "W11c|ext|dotaoss_wire|server::transport_proofs::conn_receive_frame_total|--features server|"
     "W12|ext|dotaoss_wire|proofs::deflate_part_bounds|--features server|-Z stubbing"
     "W13a|ext|dotaoss_wire|proofs::inbox_push_bounds|--features server|"
     "W13b|ext|dotaoss_wire|proofs::inbox_shed_bounds|--features server|"
@@ -240,7 +250,7 @@ for entry in "${HARNESSES[@]}"; do
     if [ -n "$filter_crate" ] && [ "$crate" != "$filter_crate" ]; then
         continue
     fi
-    if [ -n "$filter_harness" ] && [ "$id" != "$filter_harness" ] && [ "$harness" != "$filter_harness" ] && [ "${harness#proofs::}" != "$filter_harness" ]; then
+    if [ -n "$filter_harness" ] && [ "$id" != "$filter_harness" ] && [ "$harness" != "$filter_harness" ] && [ "${harness##*::}" != "$filter_harness" ]; then
         continue
     fi
     selected+=("$entry")
@@ -315,7 +325,7 @@ for entry in "${selected[@]}"; do
     fi
     cmd+=(--exact --harness "$harness")
 
-    log_file="$log_dir/${id}_${crate}_${harness#proofs::}.log"
+    log_file="$log_dir/${id}_${crate}_${harness##*::}.log"
     # Run each harness strictly sequentially in an isolated subshell with a hard
     # virtual-memory cap (ulimit -v) and wall-clock timeout so CBMC can never OOM the host.
     metrics=$(

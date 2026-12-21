@@ -18,14 +18,23 @@ CORE_PROOFS = REPO / "crates/dotaoss_core/src/proofs.rs"
 CLIENT_ENUMS = ("ClientMsg", "Order", "SeatOrder", "Cheat")
 
 
+def proof_modules() -> list[tuple[str, str, str]]:
+    """Return (crate, module, source) for every file under crates/ with a #[kani::proof]; the module is as Kani names it,
+    'server::transport_proofs' for src/server/transport_proofs.rs."""
+    found = []
+    for path in sorted((REPO / "crates").rglob("*.rs")):
+        source = path.read_text(encoding="utf-8", errors="replace")
+        if "#[kani::proof]" in source:
+            crate, _, *module = path.relative_to(REPO / "crates").with_suffix("").parts
+            found.append((crate, "::".join(module), source))
+    return found
+
+
 def parse_proof_sources() -> dict[tuple[str, str], bool]:
-    """Return {(crate, 'proofs::<fn>'): uses_stubbing} for every #[kani::proof] under crates/."""
+    """Return {(crate, '<module>::<fn>'): uses_stubbing} for every #[kani::proof] under crates/."""
     found: dict[tuple[str, str], bool] = {}
-    crates_dir = REPO / "crates"
-    for path in sorted(crates_dir.rglob("*.rs")):
-        rel = path.relative_to(crates_dir)
-        crate = rel.parts[0]
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    for crate, module, source in proof_modules():
+        lines = source.splitlines()
         for i, line in enumerate(lines):
             if line.strip() != "#[kani::proof]":
                 continue
@@ -37,8 +46,8 @@ def parse_proof_sources() -> dict[tuple[str, str], bool]:
                 j += 1
             match = re.match(r"fn\s+([A-Za-z0-9_]+)", lines[j].strip())
             if not match:
-                raise AssertionError(f"missing fn after #[kani::proof] at {path}:{i + 1}")
-            key = (crate, f"proofs::{match.group(1)}")
+                raise AssertionError(f"missing fn after #[kani::proof] in {crate} {module}, line {i + 1}")
+            key = (crate, f"{module}::{match.group(1)}")
             if key in found:
                 raise AssertionError(f"duplicate harness {key}")
             found[key] = uses_stub
@@ -158,7 +167,8 @@ class KaniManifestTest(unittest.TestCase):
         )
         for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
             with self.subTest(crate=crate):
-                proofs = (REPO / "crates" / crate / "src/proofs.rs").read_text(encoding="utf-8")
+                # Every proof module of the crate at once: two of them must not have statics that start alike either.
+                proofs = "\n".join(source for owner, _, source in proof_modules() if owner == crate)
                 unshared = re.search(r"^const UNSHARED: \w+ = (\w+);$", proofs, flags=re.MULTILINE)
                 self.assertIsNotNone(unshared)
                 self.assertNotEqual(int(unshared[1], 0), 0)
@@ -183,7 +193,7 @@ class KaniManifestTest(unittest.TestCase):
         for prefix in (
             "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10",
             "P11", "P12", "P13", "P14", "P15", "P16", "P17",
-            "W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W12", "W13",
+            "W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W10", "W11", "W12", "W13",
             "C1", "C2", "C3", "C4", "C5", "C10",
         ):
             self.assertTrue(
@@ -197,6 +207,15 @@ class KaniManifestTest(unittest.TestCase):
         single = list_kani("--lane", "all", "--harness", "P11", "--list")
         self.assertEqual(len(single), 1)
         self.assertEqual(single[0][3], "proofs::slot_domains")
+
+        # A proof answers to its bare name in whatever module it is.
+        for name, harness in (
+            ("slot_domains", "proofs::slot_domains"),
+            ("outbox_byte_budget", "server::transport_proofs::outbox_byte_budget"),
+        ):
+            with self.subTest(name=name):
+                named = list_kani("--lane", "all", "--harness", name, "--list")
+                self.assertEqual([row[3] for row in named], [harness])
 
     def test_unknown_lane_and_invalid_limits_fail_closed(self) -> None:
         bad_lane = subprocess.run(

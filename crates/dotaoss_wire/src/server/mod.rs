@@ -19,6 +19,10 @@ mod ws;
 use admission_deadlines::AdmissionDeadline;
 pub use admission_deadlines::AdmissionDeadlines;
 pub use allowance::*;
+pub use conn::state::{
+    AwaitHello, AwaitPreamble, CloseReason, Conn as ConnState, ConnEvent, Greeted, InboundPermit,
+    PreambleTransition, Seated, Welcomed,
+};
 pub use conn::*;
 pub use inbound::{
     InboundBudget, MAX_QUEUED_CLIENT_MESSAGES, MAX_QUEUED_MESSAGES_PER_PEER,
@@ -39,6 +43,8 @@ mod inbound_tests;
 mod pending_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transport_proofs;
 
 #[cfg(all(test, kani))]
 pub(crate) use deflate::Deflater;

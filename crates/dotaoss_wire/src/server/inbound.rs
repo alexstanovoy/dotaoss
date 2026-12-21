@@ -420,7 +420,7 @@ pub(super) struct PeerBudget {
 }
 
 impl PeerBudget {
-    fn standing(&self) -> Standing {
+    pub(super) fn standing(&self) -> Standing {
         self.gate.standing()
     }
 

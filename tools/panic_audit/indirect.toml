@@ -42,11 +42,6 @@ calls = 3
 reason = """
 The log's subscriber, which the server installs, is told of a standing that no code stores. Nothing of a peer's is in it."""
 
-[audited."core::ptr::drop_glue::<dotaoss_wire::server::conn::NetEvent>"]
-calls = 1
-reason = """
-The stream in `NetEvent::Connected` is dropped. Only a listener makes that event: `Conn::receive` never does."""
-
 [assumed."<tokio::sync::batch_semaphore::Semaphore>::add_permits_locked"]
 calls = 2
 reason = """

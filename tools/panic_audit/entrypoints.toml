@@ -7,6 +7,8 @@ entrypoints = [
     "audit_client_rejoin_heard",
     "audit_client_stream_next",
     "audit_conn_receive",
+    "audit_conn_state_receive",
+    "audit_conn_state_receive_ws_binary",
     "audit_decode_client_message",
     "audit_decode_match_report",
     "audit_decode_preamble",

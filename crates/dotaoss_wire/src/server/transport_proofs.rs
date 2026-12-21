@@ -1,0 +1,769 @@
+//! Kani bounded model-checking proofs for `dotaoss_wire`'s transport core: the outbox's queue (W10)
+//! and the connection's state machine (W11).
+//!
+//! `tools/kani.sh --lane all --harness W10a` runs one of them within its limits of memory and time.
+
+#![cfg(kani)]
+
+use std::num::NonZeroU32;
+use std::ops::{Deref, DerefMut};
+use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
+
+use dotaoss_proto::{
+    Audience, Body, CameraTarget, Cheat, ClientMsg, Codec, DraftAction, Fixed, Line, MatchAction,
+    NavTarget, Order, PREAMBLE_LEN, QueueMode, Role, SeatOrder, SlotId, Tick, Vec2,
+    WIRE_PREAMBLE_MAGIC, encode_preamble,
+};
+
+use super::conn::state::{AwaitPreamble, CloseReason, Conn, ConnEvent, PreambleTransition};
+use super::outbox::{
+    OutboxBox, OutboxCore, OutboxEvents, OutboxLimits, OutboxPayload, OutboxQueue, QueueFamily,
+    QueuedEntry, QueuedTickEntry,
+};
+use super::{Allowance, Breach, Parting, STRANGER_CLOSE_GRACE};
+use crate::MonoTime;
+
+const TEST_BUILD_ID: [u8; 32] = [0x42u8; 32];
+const WRONG_BUILD_ID: [u8; 32] = {
+    let mut b = TEST_BUILD_ID;
+    b[0] ^= 0xFF;
+    b
+};
+const VALID_PREAMBLE: [u8; PREAMBLE_LEN] = encode_preamble(WIRE_PREAMBLE_MAGIC, TEST_BUILD_ID);
+const WRONG_PREAMBLE: [u8; PREAMBLE_LEN] = encode_preamble(WIRE_PREAMBLE_MAGIC, WRONG_BUILD_ID);
+
+/// The byte budget of the proofs, instead of 8 MiB: small enough for a frame of 0 to 80 bytes to be
+/// within it, at it and past it, alone or after another.
+const PROOF_MAX_BYTES: usize = 64;
+
+/// Zero-heap fixed-capacity stack queue implementing [`OutboxQueue`] so Kani verifies the exact
+/// production `OutboxCore` state machine without CBMC `VecDeque` ring-buffer/reallocation blowup.
+struct FixedQueue<T, const N: usize> {
+    items: [Option<T>; N],
+    len: usize,
+}
+
+impl<T, const N: usize> OutboxQueue<T> for FixedQueue<T, N> {
+    fn with_bound(_bound: usize) -> Self {
+        Self {
+            items: [const { None }; N],
+            len: 0,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn push_back(&mut self, item: T) {
+        assert!(self.len < N, "FixedQueue capacity exceeded");
+        self.items[self.len] = Some(item);
+        self.len += 1;
+    }
+
+    fn pop_front(&mut self) -> Option<T> {
+        self.remove_at(0)
+    }
+
+    fn remove_at(&mut self, at: usize) -> Option<T> {
+        if at >= self.len {
+            return None;
+        }
+        let out = self.items[at].take();
+        let mut i = at;
+        while i + 1 < N {
+            if i + 1 < self.len {
+                self.items[i] = self.items[i + 1].take();
+            }
+            i += 1;
+        }
+        self.len -= 1;
+        out
+    }
+
+    fn clear(&mut self) {
+        let mut i = 0;
+        while i < N {
+            self.items[i] = None;
+            i += 1;
+        }
+        self.len = 0;
+    }
+
+    fn position<F: FnMut(&T) -> bool>(&self, mut pred: F) -> Option<usize> {
+        let mut i = 0;
+        while i < N {
+            if i < self.len
+                && let Some(ref item) = self.items[i]
+                && pred(item)
+            {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    fn for_each<F: FnMut(&T)>(&self, mut f: F) {
+        let mut i = 0;
+        while i < N {
+            if i < self.len
+                && let Some(ref item) = self.items[i]
+            {
+                f(item);
+            }
+            i += 1;
+        }
+    }
+}
+
+struct FixedQueueFamily;
+
+impl QueueFamily for FixedQueueFamily {
+    type Queue<T> = FixedQueue<T, 3>;
+}
+
+/// Zero-heap inline wrapper implementing [`OutboxBox`] for Kani proofs.
+struct InlineSlot<T>(T);
+
+impl<T> Deref for InlineSlot<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> DerefMut for InlineSlot<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
+}
+
+struct InlineBox;
+
+impl OutboxBox for InlineBox {
+    type Slot<T> = InlineSlot<T>;
+
+    fn wrap<T>(value: T) -> InlineSlot<T> {
+        InlineSlot(value)
+    }
+
+    fn unwrap<T>(slot: InlineSlot<T>) -> T {
+        slot.0
+    }
+}
+
+/// Zero-allocation symbolic payload carrying a bounded byte length (0..=80 B).
+#[derive(Clone, Copy)]
+struct SymbolicPayload(usize);
+
+impl OutboxPayload for SymbolicPayload {
+    fn byte_len(&self) -> usize {
+        self.0
+    }
+}
+
+/// Zero-allocation symbolic event weight container and skipped-tick accumulator for proofs.
+#[derive(Clone, Copy)]
+struct SymbolicEvents(usize);
+
+#[derive(Clone, Copy, Default)]
+struct SymbolicSkipped {
+    count: usize,
+    bytes: usize,
+}
+
+impl OutboxEvents for SymbolicEvents {
+    type SkippedList = SymbolicSkipped;
+
+    fn skipped_len(list: &Self::SkippedList) -> usize {
+        list.count
+    }
+
+    fn push_skipped(list: &mut Self::SkippedList, _tick: Tick, events: Self) -> usize {
+        let cost = 1usize.saturating_add(events.0);
+        list.count = list.count.saturating_add(1);
+        list.bytes = list.bytes.saturating_add(cost);
+        cost
+    }
+
+    fn append_skipped(dst: &mut Self::SkippedList, src: &mut Self::SkippedList) -> usize {
+        let moved = src.bytes;
+        dst.count = dst.count.saturating_add(src.count);
+        dst.bytes = dst.bytes.saturating_add(moved);
+        *src = SymbolicSkipped::default();
+        moved
+    }
+}
+
+type ProofOutbox = OutboxCore<SymbolicEvents, SymbolicPayload, FixedQueueFamily, InlineBox>;
+type ProofEntry = QueuedEntry<SymbolicEvents, SymbolicPayload, InlineBox>;
+
+fn any_payload() -> SymbolicPayload {
+    let n: u8 = kani::any();
+    kani::assume(n <= 80);
+    SymbolicPayload(usize::from(n))
+}
+
+fn any_ev_cost() -> usize {
+    let n: u8 = kani::any();
+    kani::assume(n <= 32);
+    usize::from(n)
+}
+
+fn proof_outbox_limits() -> OutboxLimits {
+    OutboxLimits {
+        max_queue: 2,
+        max_bytes: PROOF_MAX_BYTES,
+        max_skipped: 2,
+        max_urgent: 2,
+    }
+}
+
+fn tick_entry(
+    frame: SymbolicPayload,
+    tick: u32,
+    ev_cost: usize,
+    workshop: Option<SymbolicPayload>,
+    pause_update: bool,
+) -> ProofEntry {
+    QueuedEntry::Tick(InlineBox::wrap(QueuedTickEntry::new(
+        frame,
+        Tick::new(tick),
+        SymbolicEvents(ev_cost),
+        workshop,
+        pause_update,
+    )))
+}
+
+fn apply_outbox_op(core: &mut ProofOutbox, last_tick: &mut u32, op: u8) {
+    match op % 7 {
+        0 => core.enqueue(QueuedEntry::Frame(any_payload())),
+        1 => core.enqueue(QueuedEntry::Lobby(any_payload())),
+        2 => {
+            if kani::any() {
+                core.enqueue(QueuedEntry::Chat(any_payload()));
+            } else {
+                core.enqueue(QueuedEntry::Compress);
+            }
+        }
+        3 => {
+            let pause_update: bool = kani::any();
+            let tick_val = if pause_update {
+                *last_tick
+            } else {
+                *last_tick = last_tick.saturating_add(1);
+                *last_tick
+            };
+            let workshop = if kani::any() {
+                Some(any_payload())
+            } else {
+                None
+            };
+            core.enqueue(tick_entry(
+                any_payload(),
+                tick_val,
+                any_ev_cost(),
+                workshop,
+                pause_update,
+            ));
+        }
+        4 => core.push_urgent(any_payload()),
+        5 => {
+            let _ = core.next(kani::any());
+        }
+        _ => {
+            if kani::any() {
+                core.close(if kani::any() {
+                    Parting::LetGo
+                } else {
+                    Parting::MatchOver
+                });
+            } else {
+                core.abort();
+            }
+        }
+    }
+}
+
+/// Proves `OutboxCore` enforces queue count, per-connection byte budget, skipped-tick cap, exact
+/// zero-drift byte accounting, spectator disconnect on overflow, and seat coalescing via tick skip.
+#[kani::proof]
+#[kani::unwind(4)]
+fn outbox_byte_budget() {
+    let limits = proof_outbox_limits();
+    let mut core = ProofOutbox::with_limits(limits);
+    let seated: bool = kani::any();
+    core.set_seated(seated);
+
+    let t1 = any_payload();
+    let t2 = any_payload();
+    let ev1 = any_ev_cost();
+    let ws2 = if kani::any() {
+        Some(any_payload())
+    } else {
+        None
+    };
+
+    core.enqueue(tick_entry(t1, 1, ev1, None, false));
+    let was_ok_after_t1 = !core.is_aborted();
+    core.enqueue(tick_entry(t2, 2, 2, ws2, false));
+
+    let skip1 = 1usize.saturating_add(ev1);
+    let overflowed_pair = was_ok_after_t1 && t1.0.saturating_add(t2.0) > PROOF_MAX_BYTES;
+    if overflowed_pair && t2.0.saturating_add(skip1) <= PROOF_MAX_BYTES {
+        if seated {
+            assert!(!core.is_aborted());
+            assert_eq!(core.queue_len(), 1);
+            assert_eq!(core.max_skipped_len(), 1);
+            kani::cover!(true, "seated peer coalesces opening tick on byte overflow");
+        } else {
+            assert!(core.is_aborted());
+            kani::cover!(true, "spectator disconnects cleanly on byte overflow");
+        }
+    }
+    kani::cover!(
+        seated && core.is_aborted(),
+        "seated peer disconnects cleanly when still over budget after coalescing"
+    );
+    kani::cover!(
+        !core.is_aborted() && core.queue_len() == 2,
+        "two in-budget ticks stay queued without coalescing"
+    );
+    core.check_invariants();
+}
+
+/// Proves non-tick byte-budget overflow (`coalesce_queued_ticks_for_seat` vs spectator abort),
+/// 3rd-tick coalescing, and draining back to zero without byte underflow.
+#[kani::proof]
+#[kani::unwind(4)]
+fn outbox_seat_coalesce() {
+    let limits = proof_outbox_limits();
+    let mut core = ProofOutbox::with_limits(limits);
+    let seated: bool = kani::any();
+    core.set_seated(seated);
+
+    let t1: u8 = kani::any();
+    let t2: u8 = kani::any();
+    kani::assume(t1 <= 32);
+    kani::assume(t2 <= 32);
+    let t1 = usize::from(t1);
+    let t2 = usize::from(t2);
+
+    core.enqueue(tick_entry(SymbolicPayload(t1), 1, 2, None, false));
+    core.enqueue(tick_entry(SymbolicPayload(t2), 2, 2, None, false));
+
+    if kani::any() {
+        let frame = any_payload();
+        core.enqueue(QueuedEntry::Frame(frame));
+        if !seated && t1.saturating_add(t2).saturating_add(frame.0) > PROOF_MAX_BYTES {
+            assert!(core.is_aborted());
+            kani::cover!(true, "spectator aborts cleanly on non-tick byte overflow");
+        }
+        kani::cover!(
+            seated && !core.is_aborted() && t1 + t2 + frame.0 > PROOF_MAX_BYTES,
+            "seated peer survives non-tick overflow by coalescing queued ticks"
+        );
+    } else {
+        core.enqueue(tick_entry(any_payload(), 3, 2, None, false));
+        kani::cover!(
+            !core.is_aborted() && core.max_skipped_len() >= 1,
+            "third advancing tick coalesces cleanly into queued tick"
+        );
+    }
+    core.check_invariants();
+    let _ = core.next(false);
+    let _ = core.next(false);
+    kani::cover!(
+        !core.is_aborted() && core.queued_bytes() == 0,
+        "draining queued entries returns byte count to zero without underflow"
+    );
+    core.check_invariants();
+}
+
+/// Proves arbitrary 2-step entry/lifecycle sequences (`Frame`, `Lobby`, `Chat`, `Compress`,
+/// advancing/pause `Tick`, `Urgent`, `next`, `close`, `abort`), lobby latest-wins replacement,
+/// urgent cap, and exact zero-drift byte accounting.
+#[kani::proof]
+#[kani::unwind(4)]
+fn outbox_ops_accounting() {
+    let limits = proof_outbox_limits();
+    let mut core = ProofOutbox::with_limits(limits);
+    core.set_seated(kani::any());
+    let mut last_tick: u32 = 0;
+
+    let op1: u8 = kani::any();
+    apply_outbox_op(&mut core, &mut last_tick, op1);
+    let op2: u8 = kani::any();
+    apply_outbox_op(&mut core, &mut last_tick, op2);
+
+    core.check_invariants();
+    kani::cover!(core.is_aborted(), "ops sequence reaches abort cleanly");
+    kani::cover!(
+        !core.is_aborted() && core.lobby_count() == 1,
+        "lobby entry stays single latest-wins"
+    );
+    kani::cover!(
+        !core.is_aborted() && core.urgent_len() >= 1,
+        "urgent probe fits within byte budget and urgent cap"
+    );
+    kani::cover!(
+        !core.is_aborted() && core.queued_bytes() == 0,
+        "draining returns byte count to zero without underflow"
+    );
+}
+
+fn any_client_msg() -> ClientMsg {
+    let tag: u8 = kani::any();
+    match tag % 13 {
+        0 => ClientMsg::Hello {
+            role: if kani::any() {
+                Role::Bot
+            } else {
+                Role::Spectator
+            },
+            name: String::new(),
+            key: None,
+            agent: None,
+        },
+        1 => ClientMsg::Pong,
+        2 => ClientMsg::Probe { id: kani::any() },
+        3 => ClientMsg::Order {
+            seq: kani::any(),
+            unit: None,
+            order: Order::Move {
+                target: NavTarget::None,
+            },
+            seen: Some(Tick::new(kani::any())),
+            queue: QueueMode::Now,
+        },
+        4 => ClientMsg::Draft(DraftAction::SetReady(kani::any())),
+        5 => ClientMsg::Ack {
+            tick: Tick::new(kani::any()),
+        },
+        6 => ClientMsg::Camera(CameraTarget {
+            position: Vec2::ZERO,
+            height: Fixed::ZERO,
+            distance: Fixed::ZERO,
+        }),
+        7 => ClientMsg::Match(MatchAction::Leave),
+        8 => ClientMsg::ViewAs { seat: None },
+        9 => ClientMsg::Say(Line {
+            to: Audience::All,
+            body: Body::Text(String::new()),
+        }),
+        10 => ClientMsg::Compress(Codec::Deflate),
+        11 => ClientMsg::SeatOrder {
+            seq: kani::any(),
+            order: SeatOrder::Glyph,
+            seen: None,
+        },
+        _ => ClientMsg::Cheat {
+            seq: kani::any(),
+            unit: None,
+            cheat: Box::new(Cheat::Refresh),
+            seen: None,
+        },
+    }
+}
+
+fn symbolic_decode(_body: &[u8]) -> Result<ClientMsg, ()> {
+    if kani::any() {
+        Ok(any_client_msg())
+    } else {
+        Err(())
+    }
+}
+
+fn check_deadline_invariant(conn: &Conn, hello_deadline: MonoTime, hard_cutoff: MonoTime) {
+    if conn.is_awaiting_preamble() || conn.is_awaiting_hello() {
+        assert_eq!(conn.deadline(), Some(hello_deadline));
+    } else if conn.is_draining() {
+        assert!(conn.deadline().is_some_and(|until| until <= hard_cutoff));
+    } else if conn.is_post_hello() || conn.is_closed() {
+        assert!(conn.deadline().is_none());
+    }
+}
+
+/// Proves `AwaitPreamble::feed` is total across split, whole, build-mismatch, bad-magic, and
+/// deadline-expired preambles, and preserves the pre-Hello deadline bound.
+#[kani::proof]
+#[kani::unwind(34)]
+fn conn_preamble_total() {
+    let opened_ms: u32 = kani::any();
+    let window_ms: u32 = kani::any();
+    kani::assume(window_ms > 0 && window_ms <= 60_000);
+    kani::assume(opened_ms <= 1_000_000);
+    let opened = MonoTime(u64::from(opened_ms) * 1_000_000);
+    let hello_deadline = MonoTime(u64::from(opened_ms + window_ms) * 1_000_000);
+    let linger_ns = u64::try_from(STRANGER_CLOSE_GRACE.as_nanos()).unwrap_or(0);
+    let hard_cutoff = MonoTime(hello_deadline.0 + linger_ns);
+
+    let now_delta_ms: u32 = kani::any();
+    kani::assume(now_delta_ms <= window_ms + 20_000);
+    let now = MonoTime(u64::from(opened_ms + now_delta_ms) * 1_000_000);
+
+    let rate = Allowance::new(
+        NonZeroU32::new(60).unwrap_or(NonZeroU32::MIN),
+        Arc::new(AtomicU32::new(0)),
+        opened,
+    );
+    let pre_state = AwaitPreamble::new(TEST_BUILD_ID, hello_deadline, rate);
+    assert_eq!(pre_state.deadline(), hello_deadline);
+
+    let mode: u8 = kani::any();
+    let next = match mode % 4 {
+        0 => {
+            let split: usize = kani::any();
+            kani::assume(split > 0 && split < VALID_PREAMBLE.len());
+            let mut p1 = &VALID_PREAMBLE[..split];
+            match pre_state.feed(now, &mut p1) {
+                Ok(PreambleTransition::Pending(still)) => {
+                    assert!(now < hello_deadline);
+                    let mut p2 = &VALID_PREAMBLE[split..];
+                    match still.feed(now, &mut p2) {
+                        Ok(PreambleTransition::Ready(h)) => {
+                            assert!(p2.is_empty());
+                            kani::cover!(true, "split preamble completes to AwaitHello");
+                            Conn::AwaitHello(h)
+                        }
+                        Ok(PreambleTransition::Pending(_)) => {
+                            panic!("40 bytes must complete preamble")
+                        }
+                        Err(r) => Conn::Closed(r),
+                    }
+                }
+                Ok(PreambleTransition::Ready(_)) => panic!("strict prefix cannot complete"),
+                Err(r) => {
+                    assert!(now >= hello_deadline);
+                    assert_eq!(r, CloseReason::Gone);
+                    kani::cover!(true, "expired preamble closes cleanly with Gone");
+                    Conn::Closed(r)
+                }
+            }
+        }
+        1 => {
+            let mut slice = VALID_PREAMBLE.as_slice();
+            match pre_state.feed(now, &mut slice) {
+                Ok(PreambleTransition::Ready(h)) => {
+                    assert!(now < hello_deadline);
+                    assert!(slice.is_empty());
+                    Conn::AwaitHello(h)
+                }
+                Ok(PreambleTransition::Pending(_)) => panic!("40 bytes must complete"),
+                Err(r) => {
+                    assert!(now >= hello_deadline);
+                    Conn::Closed(r)
+                }
+            }
+        }
+        2 => {
+            let mut slice = WRONG_PREAMBLE.as_slice();
+            match pre_state.feed(now, &mut slice) {
+                Err(r) => {
+                    if now < hello_deadline {
+                        assert_eq!(
+                            r,
+                            CloseReason::Breach(Breach::BuildMismatch {
+                                theirs: WRONG_BUILD_ID,
+                            })
+                        );
+                        kani::cover!(true, "wrong build id breaches BuildMismatch");
+                    }
+                    Conn::Closed(r)
+                }
+                Ok(_) => panic!("mismatched build must never succeed"),
+            }
+        }
+        _ => {
+            let bad_byte: u8 = kani::any();
+            kani::assume(bad_byte != WIRE_PREAMBLE_MAGIC[0]);
+            let buf = [bad_byte; PREAMBLE_LEN];
+            let mut slice = buf.as_slice();
+            match pre_state.feed(now, &mut slice) {
+                Err(r) => {
+                    if now < hello_deadline {
+                        assert_eq!(r, CloseReason::Breach(Breach::Unframed));
+                        kani::cover!(true, "bad magic breaches Unframed");
+                    }
+                    Conn::Closed(r)
+                }
+                Ok(_) => panic!("bad magic must never succeed"),
+            }
+        }
+    };
+    check_deadline_invariant(&next, hello_deadline, hard_cutoff);
+    let done = next.expire(hard_cutoff);
+    assert!(done.is_closed() || done.is_post_hello());
+}
+
+/// Inductive proof over all 6 states and all 13 `ClientMsg` variants of `state::Conn`:
+/// - `step_decoded`, `welcome`, `enter_draining`, `drain_bytes`, and `expire` never panic.
+/// - Seated-only and post-Hello messages can never produce `ConnEvent::Message` before `Hello`.
+/// - `seated_order_seq: Some(_)` is reachable only from `Seated`.
+/// - Every pre-Hello or draining state terminates in `Closed` by `hello_deadline + LINGER`.
+#[kani::proof]
+#[kani::unwind(6)]
+fn conn_typestate_total() {
+    let opened_ms: u32 = kani::any();
+    let window_ms: u32 = kani::any();
+    kani::assume(window_ms > 0 && window_ms <= 60_000);
+    kani::assume(opened_ms <= 1_000_000);
+    let opened = MonoTime(u64::from(opened_ms) * 1_000_000);
+    let hello_deadline = MonoTime(u64::from(opened_ms + window_ms) * 1_000_000);
+    let linger_ns = u64::try_from(STRANGER_CLOSE_GRACE.as_nanos()).unwrap_or(0);
+    let hard_cutoff = MonoTime(hello_deadline.0 + linger_ns);
+
+    let now_delta_ms: u32 = kani::any();
+    kani::assume(now_delta_ms <= window_ms + 20_000);
+    let now = MonoTime(u64::from(opened_ms + now_delta_ms) * 1_000_000);
+
+    let rate = Allowance::new(
+        NonZeroU32::new(60).unwrap_or(NonZeroU32::MIN),
+        Arc::new(AtomicU32::new(0)),
+        opened,
+    );
+
+    let state_kind: u8 = kani::any();
+    let conn = match state_kind % 6 {
+        0 => Conn::new(TEST_BUILD_ID, hello_deadline, rate),
+        1 => Conn::awaiting_hello(hello_deadline, rate),
+        2 => Conn::awaiting_hello(hello_deadline, rate).welcome(Role::Spectator, None),
+        3 => Conn::awaiting_hello(hello_deadline, rate)
+            .welcome(Role::Player, Some(SlotId::of::<0>())),
+        4 => {
+            let until_ns: u64 = kani::any();
+            Conn::awaiting_hello(hello_deadline, rate).enter_draining(MonoTime(until_ns))
+        }
+        _ => Conn::Closed(CloseReason::Gone),
+    };
+    check_deadline_invariant(&conn, hello_deadline, hard_cutoff);
+
+    let was_pre_hello = conn.is_awaiting_preamble() || conn.is_awaiting_hello();
+    let was_seated = conn.is_seated();
+    let action: u8 = kani::any();
+    let next = match action % 5 {
+        0 => {
+            let msg = any_client_msg();
+            let is_hello = matches!(msg, ClientMsg::Hello { .. });
+            let is_control = matches!(msg, ClientMsg::Pong | ClientMsg::Probe { .. });
+            let (next, ev) = conn.step_decoded(msg);
+            if was_pre_hello {
+                assert!(!matches!(ev, Some(ConnEvent::Message { .. })));
+                if !is_hello && !is_control && !next.is_awaiting_preamble() {
+                    assert!(next.is_closed());
+                    kani::cover!(true, "non-Hello message in AwaitHello closes cleanly");
+                }
+            }
+            if let Some(ConnEvent::Message {
+                seated_order_seq: Some(_),
+                ..
+            }) = ev
+            {
+                assert!(was_seated);
+                kani::cover!(true, "Seated emits seated_order_seq for Order");
+            }
+            next
+        }
+        1 => {
+            let seat = if kani::any() {
+                Some(SlotId::of::<0>())
+            } else {
+                None
+            };
+            let promoted = conn.welcome(Role::Player, seat);
+            kani::cover!(
+                promoted.is_seated(),
+                "welcome promotes AwaitHello to Seated"
+            );
+            promoted
+        }
+        2 => {
+            let drain_until: u64 = kani::any();
+            let next = conn.enter_draining(MonoTime(drain_until));
+            if was_pre_hello {
+                assert!(next.deadline().is_some_and(|d| d <= hard_cutoff));
+                kani::cover!(true, "pre-Hello enter_draining clamps to hard_cutoff");
+            }
+            next
+        }
+        3 => {
+            let count: usize = kani::any();
+            let (next, ev) = conn.drain_bytes(now, count);
+            assert!(!matches!(ev, Some(ConnEvent::Message { .. })));
+            next
+        }
+        _ => conn.expire(now),
+    };
+    if was_pre_hello && !next.is_post_hello() {
+        check_deadline_invariant(&next, hello_deadline, hard_cutoff);
+        assert!(next.expire(hard_cutoff).is_closed());
+    }
+}
+
+/// Proves framing + rate-limit + symbolic decode totality (`receive_frame_with`) across
+/// `AwaitHello`, `Greeted`, `Seated`, `Draining`, and `Closed`.
+#[kani::proof]
+#[kani::unwind(6)]
+fn conn_receive_frame_total() {
+    let opened_ms: u32 = kani::any();
+    let window_ms: u32 = kani::any();
+    kani::assume(window_ms > 0 && window_ms <= 60_000);
+    kani::assume(opened_ms <= 1_000_000);
+    let opened = MonoTime(u64::from(opened_ms) * 1_000_000);
+    let hello_deadline = MonoTime(u64::from(opened_ms + window_ms) * 1_000_000);
+    let linger_ns = u64::try_from(STRANGER_CLOSE_GRACE.as_nanos()).unwrap_or(0);
+    let hard_cutoff = MonoTime(hello_deadline.0 + linger_ns);
+
+    let now_delta_ms: u32 = kani::any();
+    kani::assume(now_delta_ms <= window_ms + 20_000);
+    let now = MonoTime(u64::from(opened_ms + now_delta_ms) * 1_000_000);
+
+    let rate = Allowance::new(
+        NonZeroU32::new(60).unwrap_or(NonZeroU32::MIN),
+        Arc::new(AtomicU32::new(0)),
+        opened,
+    );
+
+    let state_kind: u8 = kani::any();
+    let conn = match state_kind % 5 {
+        0 => Conn::awaiting_hello(hello_deadline, rate),
+        1 => Conn::awaiting_hello(hello_deadline, rate).welcome(Role::Spectator, None),
+        2 => Conn::awaiting_hello(hello_deadline, rate)
+            .welcome(Role::Player, Some(SlotId::of::<0>())),
+        3 => Conn::awaiting_hello(hello_deadline, rate).enter_draining(hard_cutoff),
+        _ => Conn::Closed(CloseReason::Gone),
+    };
+    let was_pre_hello = conn.is_awaiting_hello();
+    let was_seated = conn.is_seated();
+    let frame: [u8; 6] = kani::any();
+    let (next, ev) = conn.receive_frame_with(now, &frame, symbolic_decode);
+    if was_pre_hello {
+        assert!(!matches!(ev, Some(ConnEvent::Message { .. })));
+        assert!(next.expire(hard_cutoff).is_closed());
+    }
+    if let Some(ConnEvent::Message {
+        seated_order_seq: Some(_),
+        ..
+    }) = ev
+    {
+        assert!(was_seated);
+    }
+    kani::cover!(
+        matches!(
+            ev,
+            Some(ConnEvent::Closed(CloseReason::Breach(
+                Breach::Oversized { .. }
+            )))
+        ),
+        "receive_frame_with rejects oversized frame prefix"
+    );
+    kani::cover!(
+        matches!(
+            ev,
+            Some(ConnEvent::Closed(CloseReason::Breach(Breach::Undecodable)))
+        ),
+        "receive_frame_with rejects undecodable frame payload"
+    );
+}

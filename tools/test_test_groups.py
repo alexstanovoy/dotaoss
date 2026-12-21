@@ -46,7 +46,7 @@ class Routing(unittest.TestCase):
         self.assertEqual(groups_of("tools/bot_api_reference.tsv"), {"tooling"})
 
     def test_the_wire_layout_the_proofs_and_the_lint_bans_run_the_tests_that_read_them(self):
-        read = ["crates/dotaoss_proto/registry/wire.txt"]
+        read = ["crates/dotaoss_proto/registry/wire.txt", "crates/dotaoss_wire/src/server/transport_proofs.rs"]
         for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
             read += [f"crates/{crate}/src/proofs.rs", f"crates/{crate}/clippy.toml"]
         for path in read:

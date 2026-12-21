@@ -19,7 +19,8 @@ use dotaoss_wire::server::audit::{
     Deflater, FrameDecoder, FrameError, OutboxCommand, frame_length, frame_payload, outbox_enqueue,
 };
 use dotaoss_wire::server::{
-    Allowance, Conn, Groups, NetEvent, OutboxReader, Places, ReservedGroups, groups,
+    Allowance, Conn, ConnEvent, ConnState, Groups, NetEvent, OutboxReader, Places, ReservedGroups,
+    groups,
 };
 use dotaoss_wire::{Inbox, InboxOverflow, MonoTime, Unpacker};
 use tracing_core::field::{Field, Visit};
@@ -191,6 +192,22 @@ entrypoints! {
 
     fn audit_outbox_enqueue(outbox: &mut OutboxReader, command: OutboxCommand) {
         outbox_enqueue(outbox, command);
+    }
+
+    fn audit_conn_state_receive(
+        state: ConnState,
+        now: MonoTime,
+        input: &mut &[u8]
+    ) -> (ConnState, Option<ConnEvent>) {
+        state.receive(now, input)
+    }
+
+    fn audit_conn_state_receive_ws_binary(
+        state: ConnState,
+        now: MonoTime,
+        message: &[u8]
+    ) -> (ConnState, Option<ConnEvent>) {
+        state.receive_ws_binary(now, message)
     }
 
     fn audit_conn_receive(

@@ -18,8 +18,8 @@ use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, PREAMBLE_LEN, PlayerId,
-    PreambleAccumulator, PreambleError, PreambleStep, WIRE_PREAMBLE_MAGIC, encode_preamble,
+    LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, PlayerId, WIRE_PREAMBLE_MAGIC,
+    encode_preamble,
 };
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
@@ -39,7 +39,11 @@ use tokio_tungstenite::tungstenite::protocol::{
 use tokio_tungstenite::tungstenite::{Bytes, Error as WsError, Message};
 
 use super::admission_deadlines::{TaskClock, TaskObserver, spawn_tracked};
-use super::conn::{Receiver, wait_true};
+use super::conn::{
+    Receiver,
+    state::{Conn as ConnState, ConnEvent},
+    wait_true,
+};
 use super::listeners::{AcceptExit, is_transient_accept_error, supervise_accept_loop};
 use super::outbox::{Write, Writer};
 use super::socket_control::{Accepted, Acceptor, JoinedStream, SocketControl, read_first_byte};
@@ -741,40 +745,8 @@ fn ws_message_drain_bytes(msg: &Message) -> usize {
     raw.max(64)
 }
 
-async fn drain_ws_after_let_go<S>(
-    stream: &mut SplitStream<WebSocketStream<S>>,
-    mut drained: usize,
-    idle_timeout: Option<Duration>,
-    shut_read: &mut watch::Receiver<bool>,
-    abort_rx: &mut watch::Receiver<bool>,
-) where
-    S: AsyncRead + AsyncWrite + Unpin,
-{
-    while drained <= super::conn::MAX_LET_GO_DRAIN_BYTES {
-        if *abort_rx.borrow() || *shut_read.borrow() {
-            return;
-        }
-        let has_timeout = idle_timeout.is_some();
-        let timeout = tokio::time::sleep(idle_timeout.unwrap_or(Duration::ZERO));
-        tokio::pin!(timeout);
-        let next = tokio::select! {
-            biased;
-            _ = wait_true(shut_read) => return,
-            _ = wait_true(abort_rx) => return,
-            next = stream.next() => next,
-            _ = &mut timeout, if has_timeout => return,
-        };
-        match next {
-            Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
-            Some(Ok(msg)) => {
-                drained = drained.saturating_add(ws_message_drain_bytes(&msg));
-            }
-        }
-    }
-}
-
-/// Reads messages directly into [`Receiver`] until the peer is gone, breaks the protocol, or
-/// stays silent past `idle_timeout`.
+/// Reads messages directly into the canonical [`ConnState`] typestate machine and [`Receiver`]
+/// until the peer is gone, breaks the protocol, or stays silent past `idle_timeout`.
 #[expect(
     clippy::too_many_arguments,
     reason = "async task owns all per-connection halves directly without a wrapper mutex"
@@ -797,20 +769,34 @@ async fn ws_read_task<S>(
         Arc::new(AtomicU32::new(0)),
         clock.now(),
     );
-    let mut preamble = PreambleAccumulator::new(WIRE_PREAMBLE_MAGIC, expected_build_id);
-    let mut listening = true;
+    let mut conn = receiver.take_conn(expected_build_id);
+    let mut hello_delivered = false;
 
     let end = loop {
         if *abort_rx.borrow() || *shut_read.borrow() {
             break ReadEnd::Gone;
         }
-        if !listening || receiver.budget.is_closed() {
-            drain_ws_after_let_go(&mut stream, 0, idle_timeout, &mut shut_read, &mut abort_rx)
-                .await;
-            break ReadEnd::Gone;
+        let now = clock.now();
+        conn = receiver.sync_conn(conn).expire(now);
+        if let ConnState::Closed(reason) = conn {
+            break reason.into();
         }
-        let has_timeout = idle_timeout.is_some();
-        let timeout = tokio::time::sleep(idle_timeout.unwrap_or(Duration::ZERO));
+        let state_wait = conn
+            .deadline()
+            .map(|due| due.saturating_duration_since(now));
+        let effective = match (idle_timeout, state_wait) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) => Some(a),
+            (None, Some(b)) => Some(b),
+            (None, None) => None,
+        };
+        let idle_fires_first = match (idle_timeout, state_wait) {
+            (Some(idle), Some(state)) => idle <= state,
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        let has_timeout = effective.is_some();
+        let timeout = tokio::time::sleep(effective.unwrap_or(Duration::ZERO));
         tokio::pin!(timeout);
         let next = tokio::select! {
             biased;
@@ -818,58 +804,79 @@ async fn ws_read_task<S>(
             _ = wait_true(&mut abort_rx) => break ReadEnd::Gone,
             next = stream.next() => next,
             _ = &mut timeout, if has_timeout => {
-                log.ended(
-                    LogEnd::Failure,
-                    format_args!("closed after {idle_timeout:?} without inbound traffic"),
-                );
-                announce_idle(&receiver.outbox).await;
+                if !conn.is_draining() && idle_fires_first {
+                    log.ended(
+                        LogEnd::Failure,
+                        format_args!("closed after {idle_timeout:?} without inbound traffic"),
+                    );
+                    announce_idle(&receiver.outbox).await;
+                }
                 break ReadEnd::Gone;
             }
         };
-        if !listening || receiver.budget.is_closed() {
-            let first = match next {
+        let step_now = clock.now();
+        conn = receiver.sync_conn(conn).expire(step_now);
+        if let ConnState::Closed(reason) = conn {
+            break reason.into();
+        }
+        if conn.is_draining() {
+            let drained = match next {
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break ReadEnd::Gone,
                 Some(Ok(ref msg)) => ws_message_drain_bytes(msg),
             };
-            drain_ws_after_let_go(
-                &mut stream,
-                first,
-                idle_timeout,
-                &mut shut_read,
-                &mut abort_rx,
-            )
-            .await;
-            break ReadEnd::Gone;
+            let (next_conn, event) = conn.drain_bytes(step_now, drained);
+            conn = next_conn;
+            if let Some(ConnEvent::Closed(reason)) = event {
+                break reason.into();
+            }
+            continue;
         }
-        let frame = match frame_of(next, &log, !preamble.is_complete()) {
-            Ok(None) => {
-                if control_allowance.take(clock.now()) {
+        let bytes = match classify_ws_message(next, &log) {
+            Ok(WsInbound::Binary(bytes)) => bytes,
+            Ok(WsInbound::Text) => break ReadEnd::Breach(Breach::Unframed),
+            Ok(WsInbound::Control) => {
+                if control_allowance.take(step_now) {
                     continue;
                 }
                 break ReadEnd::Breach(Breach::Flood);
             }
-            Ok(Some(frame)) => frame,
             Err(end) => break end,
         };
-        if !preamble.is_complete() {
-            let mut slice = frame.as_slice();
-            match preamble.feed(&mut slice) {
-                Ok(PreambleStep::Complete) if slice.is_empty() => continue,
-                Ok(PreambleStep::Complete | PreambleStep::NeedMore)
-                | Err(PreambleError::BadMagic(_)) => {
-                    break ReadEnd::Breach(Breach::Unframed);
+        if conn.is_awaiting_hello() && hello_delivered {
+            if crate::frame::payload::<MAX_CLIENT_PAYLOAD_LEN>(&bytes).is_err() {
+                break ReadEnd::Breach(Breach::Unframed);
+            }
+            match receiver
+                .handle_pipelined_after_hello(
+                    conn,
+                    &bytes,
+                    || clock.now(),
+                    |event| events.send(event).is_ok(),
+                )
+                .await
+            {
+                Ok(next) => {
+                    conn = next;
+                    continue;
                 }
-                Err(PreambleError::BuildMismatch { theirs, .. }) => {
-                    break ReadEnd::Breach(Breach::BuildMismatch { theirs });
-                }
+                Err(end) => break end,
             }
         }
-        match receiver
-            .on_frame_async(&frame, || clock.now(), |event| events.send(event).is_ok())
-            .await
-        {
-            Ok(active) => listening = active,
-            Err(end) => break end,
+        let (next_conn, event) = conn.receive_ws_binary(step_now, &bytes);
+        conn = receiver.sync_conn(next_conn);
+        if let Some(event) = event {
+            match receiver
+                .handle_event_async(conn, event, || clock.now(), |ev| events.send(ev).is_ok())
+                .await
+            {
+                Ok((next, delivered_hello)) => {
+                    conn = next;
+                    if delivered_hello {
+                        hello_delivered = true;
+                    }
+                }
+                Err(end) => break end,
+            }
         }
     };
     #[expect(
@@ -888,13 +895,17 @@ async fn announce_idle(outbox: &Outbox) {
     }
 }
 
-/// What one WebSocket read brings: a frame, nothing (a control message answered by tungstenite),
-/// or the end.
-fn frame_of(
+enum WsInbound {
+    Binary(Bytes),
+    Control,
+    Text,
+}
+
+/// Classifies one WebSocket read into binary payload, control frame, text frame, or end.
+fn classify_ws_message(
     next: Option<Result<Message, WsError>>,
     log: &SocketLog,
-    expect_preamble: bool,
-) -> Result<Option<Vec<u8>>, ReadEnd> {
+) -> Result<WsInbound, ReadEnd> {
     let message = match next {
         Some(Ok(message)) => message,
         Some(Err(WsError::Capacity(CapacityError::MessageTooLong { size, .. }))) => {
@@ -910,18 +921,9 @@ fn frame_of(
         }
     };
     match message {
-        Message::Binary(bytes) if expect_preamble => {
-            if bytes.len() == PREAMBLE_LEN {
-                Ok(Some(Vec::from(bytes)))
-            } else {
-                Err(ReadEnd::Breach(Breach::Unframed))
-            }
-        }
-        Message::Binary(bytes) => whole_frame(bytes)
-            .map(Some)
-            .ok_or(ReadEnd::Breach(Breach::Unframed)),
-        Message::Text(_) => Err(ReadEnd::Breach(Breach::Unframed)),
-        Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => Ok(None),
+        Message::Binary(bytes) => Ok(WsInbound::Binary(bytes)),
+        Message::Text(_) => Ok(WsInbound::Text),
+        Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => Ok(WsInbound::Control),
         Message::Close(frame) => {
             let code = frame.as_ref().map(|frame| u16::from(frame.code));
             log.ended(
@@ -931,12 +933,6 @@ fn frame_of(
             Err(ReadEnd::Gone)
         }
     }
-}
-
-/// A binary message as a frame, when its length prefix announces exactly the rest of it.
-fn whole_frame(bytes: Bytes) -> Option<Vec<u8>> {
-    crate::frame::payload::<MAX_CLIENT_PAYLOAD_LEN>(&bytes).ok()?;
-    Some(Vec::from(bytes))
 }
 
 /// Drives outbound framing, deflate, pings, WebSocket control heartbeats, idle close (`4001`),
