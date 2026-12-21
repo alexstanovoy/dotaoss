@@ -3984,11 +3984,15 @@ impl World {
             .union(self.cast_windup_states(entity))
             .status_flags()
             .bits;
+        // The hero others stand in for, as the Brewlings do in Primal Split: its own body is concealed
+        // and held in a stun.
+        let replaced = self.specialist_substituted(entity);
         // Concealment and invisibility both hide a unit from sight. Only invisibility sets the bit.
-        let invisible = stats.hides
-            && (!states.contains(State::CONCEALED) || states.contains(State::INVISIBLE));
+        let concealed = replaced || states.contains(State::CONCEALED);
+        let invisible = stats.hides && (!concealed || states.contains(State::INVISIBLE));
         for (set, flag) in [
             (invisible, StatusFlags::INVISIBLE),
+            (replaced, StatusFlags::STUNNED),
             (stats.invulnerable, StatusFlags::INVULNERABLE),
             (stats.song_sleep_only, StatusFlags::SONG_SLEEP_ONLY),
             (stats.spell_immune, StatusFlags::MAGIC_IMMUNE),
@@ -4803,5 +4807,24 @@ mod ability_roster_tests {
             ),
         );
         assert!(!reads_on(&fixture, AbilityId::AMPHIBIAN_RHAPSODY));
+    }
+
+    #[test]
+    fn a_hero_split_into_others_is_stunned_and_hidden_but_not_invisible() {
+        let mut fixture = HeroTestFixture::new(HeroId::BREWMASTER, 900);
+        grow(&mut fixture);
+        press(&mut fixture, AbilityId::PRIMAL_SPLIT);
+        fixture.step(60);
+        assert!(fixture.world.specialist_substituted(fixture.hero));
+        let split = own_view(&fixture).statuses.bits;
+        for (flag, name) in [
+            (StatusFlags::HIDDEN_BODY, "hidden"),
+            (StatusFlags::INVULNERABLE, "invulnerable"),
+            (StatusFlags::OUT_OF_GAME, "out of the game"),
+            (StatusFlags::STUNNED, "stunned"),
+        ] {
+            assert_ne!(split & flag, 0, "the split hero is {name}");
+        }
+        assert_eq!(split & StatusFlags::INVISIBLE, 0, "it is not invisible");
     }
 }
