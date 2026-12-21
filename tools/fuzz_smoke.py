@@ -133,37 +133,115 @@ def exercise(
     return parse_coverage(completed.stdout, target.name)
 
 
-def build_instrumented(manifest: Path, targets: set[str]) -> dict[str, Path]:
-    """Build all fuzz bins in `manifest` with sancov coverage instrumentation."""
-    triple = host_triple()
-    env = os.environ.copy()
-    existing = env.get("RUSTFLAGS", "").strip()
-    env["RUSTFLAGS"] = f"{existing} {SANCOV_FLAGS}".strip() if existing else SANCOV_FLAGS
-    result = subprocess.run(
+def rustflags_config(
+    triple: str, flags: list[str], env: dict[str, str]
+) -> tuple[list[str], dict[str, str]]:
+    """Pass `flags` via Cargo `--config` when neither RUSTFLAGS nor CARGO_ENCODED_RUSTFLAGS is
+    set so host target rustflags (e.g. linker or target-cpu from `.cargo/config.toml`) are
+    preserved instead of overwritten. Blank RUSTFLAGS / CARGO_ENCODED_RUSTFLAGS are dropped so
+    Cargo never treats an exported empty variable as shadowing `--config`."""
+    updated = env.copy()
+    encoded = updated.get("CARGO_ENCODED_RUSTFLAGS", "")
+    if encoded:
+        sep = "\x1f"
+        existing_parts = [part for part in encoded.split(sep) if part]
+        updated["CARGO_ENCODED_RUSTFLAGS"] = sep.join(existing_parts + flags)
+        return [], updated
+    updated.pop("CARGO_ENCODED_RUSTFLAGS", None)
+    existing = updated.get("RUSTFLAGS", "").strip()
+    if existing:
+        updated["RUSTFLAGS"] = f"{existing} {' '.join(flags)}"
+        return [], updated
+    updated.pop("RUSTFLAGS", None)
+    return ["--config", f"target.{triple}.rustflags={json.dumps(flags)}"], updated
+
+
+def workspace_root_of(manifest: Path) -> Path:
+    """Resolve the Cargo workspace root containing `manifest`."""
+    raw = subprocess.check_output(
         [
             "cargo",
-            "build",
+            "metadata",
             "--manifest-path",
             str(manifest),
-            "--locked",
-            "--release",
-            "--bins",
-            "--target",
-            triple,
-            "--message-format=json-render-diagnostics",
+            "--no-deps",
+            "--offline",
+            "--format-version",
+            "1",
         ],
-        check=True,
         text=True,
-        stdout=subprocess.PIPE,
-        env=env,
     )
+    return Path(json.loads(raw)["workspace_root"]).resolve()
+
+
+def build_instrumented(
+    manifests: Path | list[Path],
+    targets: set[str],
+    profile: str = "fuzz-smoke",
+) -> dict[str, Path]:
+    """Build each fuzz package's bins in its own Cargo invocation inside its workspace (sharing
+    the target dir and lockfile while preserving each package's exact standalone feature graph)."""
+    manifest_list = [manifests] if isinstance(manifests, Path) else list(manifests)
+    triple = host_triple()
+    extra_args, env = rustflags_config(triple, SANCOV_FLAGS.split(), os.environ.copy())
+
+    profile_args = ["--release"] if profile == "release" else ["--profile", profile]
     executables: dict[str, Path] = {}
-    for row in result.stdout.splitlines():
-        message = json.loads(row)
-        if message["reason"] == "compiler-artifact" and message["executable"]:
-            name = message["target"]["name"]
-            if name in targets:
-                executables[name] = Path(message["executable"])
+    for manifest in manifest_list:
+        ws_root = workspace_root_of(manifest)
+        ws_manifest = ws_root / "Cargo.toml"
+        pkg_name = tomllib.loads(manifest.read_text())["package"]["name"]
+        result = subprocess.run(
+            [
+                "cargo",
+                "build",
+                "--manifest-path",
+                str(ws_manifest),
+                "--locked",
+                *profile_args,
+                "-p",
+                pkg_name,
+                "--bins",
+                "--target",
+                triple,
+                "--message-format=json-render-diagnostics",
+                *extra_args,
+            ],
+            check=True,
+            text=True,
+            stdout=subprocess.PIPE,
+            env=env,
+        )
+        # Also type-check any example targets (e.g. `fuzz/examples/seeds.rs`) without
+        # sancov instrumentation (matching `cargo run --example seeds`) so helper generators
+        # cannot silently bit-rot.
+        if (manifest.parent / "examples").is_dir():
+            subprocess.run(
+                [
+                    "cargo",
+                    "check",
+                    "--manifest-path",
+                    str(ws_manifest),
+                    "--locked",
+                    "-p",
+                    pkg_name,
+                    "--examples",
+                ],
+                check=True,
+                env=os.environ,
+            )
+        for row in result.stdout.splitlines():
+            if not row.startswith("{"):
+                continue
+            message = json.loads(row)
+            if (
+                message["reason"] == "compiler-artifact"
+                and message["executable"]
+                and "bin" in message["target"]["kind"]
+            ):
+                name = message["target"]["name"]
+                if name in targets:
+                    executables[name] = Path(message["executable"])
     return executables
 
 
@@ -176,7 +254,7 @@ def worker_count(target_count: int) -> int:
 
 def run_targets(
     ordered: list[tuple[str, Path]],
-    root: Path,
+    root: Path | dict[str, Path],
     jobs: int,
     timeout: int = 120,
 ) -> list[tuple[str, int, int, float]]:
@@ -186,9 +264,10 @@ def run_targets(
     def run_one(name: str, executable: Path) -> tuple[str, int, int, float] | None:
         if stop.is_set():
             return None
+        target_root = root[name] if isinstance(root, dict) else root
         t0 = time.monotonic()
         try:
-            counters, cov = exercise(executable, root, timeout=timeout)
+            counters, cov = exercise(executable, target_root, timeout=timeout)
         except Exception:
             stop.set()
             raise
@@ -226,31 +305,44 @@ def run_targets(
     return results
 
 
-def smoke(manifest: Path) -> None:
-    root = manifest.parent
-    targets = {entry["name"] for entry in tomllib.loads(manifest.read_text())["bin"]}
-    files = {path.stem for path in (root / "fuzz_targets").glob("*.rs")}
-    if not targets or targets != files:
-        sys.exit(
-            f"{manifest}: fuzz target declarations differ from sources: {sorted(files ^ targets)}"
-        )
-    missing_seeds = sorted(
-        name
-        for name in targets
-        if not any(p.is_file() for p in (root / "seeds" / name).glob("*"))
-    )
-    if missing_seeds:
-        sys.exit(f"{manifest}: fuzz targets missing committed seeds under seeds/: {missing_seeds}")
+def smoke(manifests: Path | list[Path]) -> None:
+    manifest_list = [manifests] if isinstance(manifests, Path) else list(manifests)
+    if not manifest_list:
+        sys.exit("fuzz_smoke: expected at least one fuzz Cargo.toml manifest")
 
-    executables = build_instrumented(manifest, targets)
-    missing_bins = sorted(targets - executables.keys())
+    target_roots: dict[str, Path] = {}
+    for manifest in manifest_list:
+        root = manifest.parent
+        targets = {entry["name"] for entry in tomllib.loads(manifest.read_text())["bin"]}
+        files = {path.stem for path in (root / "fuzz_targets").glob("*.rs")}
+        if not targets or targets != files:
+            sys.exit(
+                f"{manifest}: fuzz target declarations differ from sources: {sorted(files ^ targets)}"
+            )
+        missing_seeds = sorted(
+            name
+            for name in targets
+            if not any(p.is_file() for p in (root / "seeds" / name).glob("*"))
+        )
+        if missing_seeds:
+            sys.exit(
+                f"{manifest}: fuzz targets missing committed seeds under seeds/: {missing_seeds}"
+            )
+        for name in targets:
+            if name in target_roots:
+                sys.exit(f"{manifest}: duplicate fuzz target name {name!r}")
+            target_roots[name] = root
+
+    profile = os.environ.get("FUZZ_SMOKE_PROFILE", "fuzz-smoke")
+    executables = build_instrumented(manifest_list, set(target_roots), profile=profile)
+    missing_bins = sorted(set(target_roots) - executables.keys())
     if missing_bins:
-        sys.exit(f"{manifest}: missing fuzz executables: {missing_bins}")
+        sys.exit(f"fuzz_smoke: missing fuzz executables: {missing_bins}")
 
     ordered = sorted(executables.items())
     jobs = worker_count(len(ordered))
     started = time.monotonic()
-    results = run_targets(ordered, root, jobs)
+    results = run_targets(ordered, target_roots, jobs)
 
     for name, counters, cov, elapsed in sorted(results):
         print(
@@ -262,4 +354,4 @@ def smoke(manifest: Path) -> None:
 
 
 if __name__ == "__main__":
-    smoke(Path(sys.argv[1]).resolve())
+    smoke([Path(arg).resolve() for arg in sys.argv[1:]])

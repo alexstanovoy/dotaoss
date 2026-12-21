@@ -1,6 +1,7 @@
-# The fuzz target of the bot-script host, a workspace of its own like fuzz/: the fuzzer's flags and libFuzzer stay out of
-# the main build. `fuzz.sh` is the one of fuzz/, linked here: it builds and runs the targets of the directory it is called
-# from.
+# The fuzz target of the bot-script host, a member of the shared `fuzz/`
+# workspace so instrumented crates compile once across all fuzz targets.
+# `fuzz.sh` is linked from `fuzz/` and builds/runs the targets of the directory
+# it is called from.
 [package]
 name = "dotaoss_lua_fuzz"
 version = "0.0.0"
@@ -8,6 +9,7 @@ edition = "2024"
 rust-version = "1.100"
 license = "BSD-3-Clause"
 publish = false
+workspace = "../../../fuzz"
 
 [package.metadata]
 cargo-fuzz = true
@@ -21,14 +23,6 @@ dotaoss_proto = { path = "../../dotaoss_proto" }
 dotaoss_world = { path = "../../dotaoss_world" }
 luagee = { version = "1.0.0", default-features = false }
 libfuzzer-sys = "0.4"
-
-[workspace]
-members = ["."]
-
-[profile.release]
-debug = 1
-debug-assertions = true
-overflow-checks = true
 
 [[bin]]
 name = "lua_binding"

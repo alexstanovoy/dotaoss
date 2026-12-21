@@ -23,19 +23,39 @@
 # finds to fuzz/artifacts/<target> (override for `run`/`asan` via FUZZ_CORPUS_DIR / FUZZ_ARTIFACTS_DIR).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+workspace_root=$(cd "$(dirname -- "$(readlink -f "$0")")" && pwd)
 sancov_flags="-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 \
 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters -Cllvm-args=-sanitizer-coverage-pc-table \
 -Cllvm-args=-sanitizer-coverage-trace-compares --cfg fuzzing -Cdebug-assertions -Coverflow-checks"
-export RUSTFLAGS="$sancov_flags"
-target_root=${CARGO_TARGET_DIR:-$here/target}
+target_root=${CARGO_TARGET_DIR:-$workspace_root/target}
 # An explicit target keeps the flags off build scripts and proc macros.
 host_triple() {
     rustc -vV | sed -n 's/^host: //p'
 }
+# Pass extra flags via Cargo `--config` when neither RUSTFLAGS nor
+# CARGO_ENCODED_RUSTFLAGS is set so host target rustflags from `.cargo/config.toml`
+# (e.g. linker or target-cpu) are preserved. Always drop blank RUSTFLAGS /
+# CARGO_ENCODED_RUSTFLAGS so an exported empty variable never shadows `--config`.
+cargo_with_target_flags() {
+    local triple=$1 flags=$2
+    shift 2
+    if [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
+        local encoded
+        encoded=$(python3 -c 'import os, sys; sep = "\x1f"; parts = [p for p in os.environ["CARGO_ENCODED_RUSTFLAGS"].split(sep) if p]; print(sep.join(parts + sys.argv[1].split()), end="")' "$flags")
+        CARGO_ENCODED_RUSTFLAGS="$encoded" "$@"
+    elif [ -n "${RUSTFLAGS:-}" ] && [ -n "${RUSTFLAGS//[[:space:]]/}" ]; then
+        env -u CARGO_ENCODED_RUSTFLAGS RUSTFLAGS="$RUSTFLAGS $flags" "$@"
+    else
+        local json_flags
+        json_flags=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1].split()))' "$flags")
+        env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS "$@" --config "target.$triple.rustflags=$json_flags"
+    fi
+}
 build() {
     local triple
     triple=$(host_triple)
-    cargo build --manifest-path "$here/Cargo.toml" --release --bins --target "$triple"
+    cargo_with_target_flags "$triple" "$sancov_flags" \
+        cargo build --manifest-path "$here/Cargo.toml" --release --bins --target "$triple"
 }
 asan_build() {
     local toolchain=${NIGHTLY_TOOLCHAIN:-nightly}
@@ -46,6 +66,11 @@ asan_build() {
     local asan_triple
     asan_triple=$(rustc +"$toolchain" -vV | sed -n 's/^host: //p')
     local asan_target_dir="$target_root/asan"
+    local profile=${FUZZ_ASAN_PROFILE:-release}
+    local profile_args=(--release)
+    if [ "$profile" != "release" ]; then
+        profile_args=(--profile "$profile")
+    fi
     local bin_args=()
     local t
     for t in "$@"; do
@@ -54,14 +79,18 @@ asan_build() {
     # Instrument Rust via -Zsanitizer=address and C dependencies (zstd-sys, ring) via CFLAGS.
     # Never export UBSan in CXXFLAGS: libfuzzer-sys compiles libFuzzer's own C++ and C++ vptr
     # UBSan checks require libubsan's C++ runtime which rustc's ASan runtime does not ship.
-    RUSTFLAGS="$sancov_flags -Zsanitizer=address" \
     CFLAGS="${CFLAGS:+$CFLAGS }-fsanitize=address,undefined" \
-        cargo +"$toolchain" build --manifest-path "$here/Cargo.toml" --release \
+        cargo_with_target_flags "$asan_triple" "$sancov_flags -Zsanitizer=address" \
+        cargo +"$toolchain" build --manifest-path "$here/Cargo.toml" "${profile_args[@]}" \
             "${bin_args[@]}" --target "$asan_triple" --target-dir "$asan_target_dir"
 }
 case "${1:-}" in
 build) build ;;
-check) RUSTFLAGS="--cfg fuzzing" cargo check --manifest-path "$here/Cargo.toml" --all-targets ;;
+check)
+    triple=$(host_triple)
+    cargo_with_target_flags "$triple" "--cfg fuzzing" \
+        cargo check --manifest-path "$here/Cargo.toml" --all-targets --target "$triple"
+    ;;
 run)
     target=${2:?which target}
     shift 2
@@ -92,6 +121,11 @@ asan)
     toolchain=${NIGHTLY_TOOLCHAIN:-nightly}
     asan_triple=$(rustc +"$toolchain" -vV | sed -n 's/^host: //p')
     asan_target_dir="$target_root/asan"
+    asan_profile=${FUZZ_ASAN_PROFILE:-release}
+    asan_dir=$asan_profile
+    if [ "$asan_profile" = "dev" ]; then
+        asan_dir="debug"
+    fi
     corpus_dir=${FUZZ_CORPUS_DIR:-$here/corpus/$target}
     artifacts_dir=${FUZZ_ARTIFACTS_DIR:-$here/artifacts/$target}
     mkdir -p "$corpus_dir" "$artifacts_dir"
@@ -99,7 +133,7 @@ asan)
     if [ -d "$here/seeds/$target" ]; then
         seed_args+=("$here/seeds/$target")
     fi
-    exec "$asan_target_dir/$asan_triple/release/$target" \
+    exec "$asan_target_dir/$asan_triple/$asan_dir/$target" \
         -artifact_prefix="$artifacts_dir/" \
         "$corpus_dir" "${seed_args[@]}" "$@"
     ;;

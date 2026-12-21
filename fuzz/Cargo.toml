@@ -25,12 +25,29 @@ libfuzzer-sys = "0.4"
 serde = "1"
 
 [workspace]
-members = ["."]
+members = [".", "../crates/dotaoss_lua/fuzz"]
+
+[profile.dev.build-override]
+opt-level = 3
 
 [profile.release]
 debug = 1
 debug-assertions = true
 overflow-checks = true
+
+[profile.release.build-override]
+opt-level = 3
+
+# Bounded gate smoke runs: keeps sancov coverage instrumentation, debug assertions,
+# overflow checks, and line tables while cutting instrumented compile time. Long
+# fuzzing campaigns (`fuzz.sh run/campaign`) stay on `[profile.release]`.
+[profile.fuzz-smoke]
+inherits = "release"
+opt-level = 1
+codegen-units = 64
+
+[profile.fuzz-smoke.build-override]
+opt-level = 3
 
 [[bin]]
 name = "proto_decode"

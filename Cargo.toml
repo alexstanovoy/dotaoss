@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["fuzz", "crates/dotaoss_lua/fuzz"]
 members = [
     "crates/dotaoss_bot",
     "crates/dotaoss_bot_sdk",
