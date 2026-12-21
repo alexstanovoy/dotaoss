@@ -486,6 +486,11 @@ fn bounded_groups(ip: IpAddr, narrow_bound: usize, wide_bound: usize) -> Groups 
     }
 }
 
+fn any_group_at_bound(groups: &Groups, count_of: impl Fn(&Group) -> usize) -> bool {
+    let at_bound = |(group, bound): (Group, usize)| count_of(&group) >= bound;
+    at_bound(groups.narrow) || groups.wide.is_some_and(at_bound)
+}
+
 fn count_held_group(held: &[Option<ReservedGroups>], group: &Group) -> usize {
     let mut count = 0usize;
     for slot in held {
@@ -534,6 +539,9 @@ fn places_balance() {
                 held[step] = Some(token);
                 kani::cover!(true, "Places::try_take_groups succeeded");
             } else {
+                // The table has a slot for every group, so only a group at its bound refuses.
+                let count_of = |group: &Group| usize::from(places.kani_count_of(group));
+                assert!(any_group_at_bound(&pool[pick], count_of));
                 kani::cover!(
                     had_room,
                     "Places::try_take_groups refused at per-group bound"
@@ -585,21 +593,25 @@ fn places_balance() {
 #[kani::proof]
 #[kani::unwind(6)]
 fn handshake_table() {
-    // Drive HandshakePool::<2, 4> through reserve_groups with tight bounds (narrow=1, wide=2)
-    // so per-group refusal fires while active_count < 2 AND eviction fires at active_count == 2.
-    let v4_a = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
-    let v4_b = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2));
+    // Drive HandshakePool::<2, 4> through reserve_groups. A second handshake from one IPv4 address
+    // or /64 meets the narrow bound while active_count < 2. The two /64s share a /48 where v6_b
+    // tolerates no other handshake, so with v6_a there it meets the wide bound alone; v6_a
+    // tolerates one, so it can come third at active_count == 2 and evict.
+    let v4_ip = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
     let v6_a = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 0, 0, 0, 0, 1));
+    let v6_b = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 1, 0, 0, 0, 1));
     let pool = [
-        bounded_groups(v4_a, 1, 2),
-        bounded_groups(v4_b, 1, 2),
+        bounded_groups(v4_ip, 1, 1),
         bounded_groups(v6_a, 1, 2),
+        bounded_groups(v6_b, 1, 1),
     ];
+    let shared_48 = pool[1].wide.expect("v6_a has /48").0;
+    assert!(pool[2].contains(shared_48));
     let distinct_groups = [
         pool[0].narrow.0,
         pool[1].narrow.0,
         pool[2].narrow.0,
-        pool[2].wide.expect("v6_a has /48").0,
+        shared_48,
     ];
     let group_bounds = [1usize, 1usize, 1usize, 2usize];
 
@@ -611,7 +623,12 @@ fn handshake_table() {
             let pick: usize = kani::any();
             kani::assume(pick < pool.len());
             let before_active = table.kani_active_count();
+            let narrow_free = table.kani_group_count(&pool[pick].narrow.0) == 0;
+            let refusal_due = any_group_at_bound(&pool[pick], |group| {
+                usize::from(table.kani_group_count(group))
+            });
             if let Some(id) = table.kani_reserve_groups(pool[pick]) {
+                assert!(!refusal_due);
                 ids[step] = Some(id);
                 kani::cover!(before_active < 2, "reserve_groups succeeded into free slot");
                 kani::cover!(
@@ -619,10 +636,12 @@ fn handshake_table() {
                     "reserve_groups succeeded via full-table eviction"
                 );
             } else {
+                assert!(refusal_due);
                 kani::cover!(
                     before_active < 2,
                     "reserve_groups refused at per-group bound"
                 );
+                kani::cover!(narrow_free, "reserve_groups refused at the /48 bound alone");
             }
         } else {
             let rel: usize = kani::any();
@@ -746,23 +765,39 @@ fn inbound_counters() {
         Standing,
         Option<AtomicBucketPermit<'_, UNSEATED_CAP, SEATED_CAP>>,
     )>; 4] = [None, None, None, None];
+    let mut handshake_spent = [false; 2];
 
     for step in 0..4 {
         let peer: usize = if kani::any::<bool>() { 0 } else { 1 };
+        let standing_before = peers[peer].standing();
+        let closed_before = peers[peer].is_closed();
         match kani::any::<u8>() % 5 {
             0 => {
-                let _ = peers[peer].greet();
+                // Greeting promotes a handshake and never demotes a seat.
+                let greeted = peers[peer].greet();
+                assert_eq!(greeted, standing_before == Standing::Handshake);
+                let standing = if greeted {
+                    Standing::Unseated
+                } else {
+                    standing_before
+                };
+                assert_eq!(peers[peer].standing(), standing);
+                kani::cover!(standing_before == Standing::Seated, "seated peer greeted");
             }
             1 => {
                 peers[peer].seat();
+                assert_eq!(peers[peer].standing(), Standing::Seated);
             }
             2 => {
-                let _ = peers[peer].close();
+                assert_eq!(peers[peer].close(), !closed_before);
+                assert!(peers[peer].is_closed());
             }
             3 => {
-                let standing_before = peers[peer].standing();
                 match peers[peer].try_reserve() {
                     Ok((charged, permit)) => {
+                        assert!(!closed_before, "a closed peer reserves nothing");
+                        assert_eq!(charged, standing_before);
+                        handshake_spent[peer] |= charged == Standing::Handshake;
                         held[step] = Some((peer, charged, permit));
                         kani::cover!(charged == Standing::Handshake, "handshake slot reserved");
                         kani::cover!(charged == Standing::Unseated, "unseated slot reserved");
@@ -773,6 +808,12 @@ fn inbound_counters() {
                         kani::cover!(true, "PeerBacklog refusal at PER_PEER_CAP reachable");
                     }
                     Err(Refused::TimedOut) => {
+                        // Only a spent handshake slot or a full bucket makes an open peer wait.
+                        assert!(match standing_before {
+                            Standing::Handshake => handshake_spent[peer],
+                            Standing::Unseated => buckets.unseated() == UNSEATED_CAP,
+                            Standing::Seated => buckets.seated() == SEATED_CAP,
+                        });
                         kani::cover!(
                             standing_before == Standing::Handshake,
                             "second Handshake message refused"
@@ -788,7 +829,7 @@ fn inbound_counters() {
                         );
                     }
                     Err(Refused::Closed) => {
-                        assert!(peers[peer].is_closed());
+                        assert!(closed_before);
                         kani::cover!(true, "Closed refusal reachable");
                     }
                 }
@@ -1030,6 +1071,8 @@ impl KaniSkipped {
     }
 
     fn drain_prefix(&mut self, count: usize) {
+        // Production drops what there is when asked for more, and says that it never is.
+        assert!(count <= self.len);
         match count {
             0 => {}
             1 => {
@@ -1332,6 +1375,7 @@ fn inbox_push_bounds() {
     assert!(inbox.kani_len() <= MAX_ENTRIES);
     assert!(inbox.kani_held() <= MAX_INBOX_BYTES);
     assert_eq!(inbox.kani_held(), inbox.kani_sum_sizes());
+    assert!(inbox.kani_carried_matches_skipped());
     assert!(inbox.kani_max_skipped_len() <= MAX_SKIPPED);
 
     // Push 4: when Tick(3) folded Tick(2), pushing Tick(4) temporarily accumulates 2 skipped
@@ -1359,6 +1403,7 @@ fn inbox_push_bounds() {
         assert!(inbox.kani_len() <= MAX_ENTRIES);
         assert!(inbox.kani_held() <= MAX_INBOX_BYTES);
         assert_eq!(inbox.kani_held(), inbox.kani_sum_sizes());
+        assert!(inbox.kani_carried_matches_skipped());
     }
 }
 
@@ -1429,5 +1474,6 @@ fn inbox_shed_bounds() {
     assert!(inbox.kani_len() <= MAX_ENTRIES);
     assert!(inbox.kani_held() <= MAX_INBOX_BYTES);
     assert_eq!(inbox.kani_held(), inbox.kani_sum_sizes());
+    assert!(inbox.kani_carried_matches_skipped());
     assert!(inbox.kani_max_skipped_len() <= MAX_SKIPPED);
 }

@@ -373,6 +373,19 @@ impl<
         sum
     }
 
+    /// Whether every entry's `carried` is the summed cost of the skipped ticks it holds. Exact
+    /// while no message arrives with skipped ticks of its own, which its weight already counts.
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_carried_matches_skipped(&self) -> bool {
+        self.entries.as_slice().iter().all(|entry| {
+            let mut cost = 0usize;
+            for skipped in entry.message.skipped_slice() {
+                cost = cost.saturating_add(M::skipped_item_cost(skipped));
+            }
+            entry.carried == cost
+        })
+    }
+
     #[cfg(all(test, kani))]
     pub(crate) fn kani_max_skipped_len(&self) -> usize {
         let mut best = 0usize;
