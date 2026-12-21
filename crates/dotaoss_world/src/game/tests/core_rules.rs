@@ -22,6 +22,9 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
         let hero = seated_hero(&mut world, Vec2::from_ints(5000, 5000), id);
         for level in 1..=rules::HERO_MAX_LEVEL {
             world.level.insert(hero, Level(level));
+            // The room a level adds to a pool of charges recharges over time; these are the numbers
+            // of a full one.
+            world.clear_ability_charges(hero);
             world.ensure_stats(hero);
             world.fill_pools(hero);
             world.step();
