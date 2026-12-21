@@ -103,13 +103,7 @@ fn raw_script_value(key: &str, level: u8, name: &str) -> Option<i32> {
 
 fn channel(state: &State, identity: Identity) -> Value {
     let time = if let Some(id) = identity.ability_id() {
-        let level = match identity {
-            Identity::Innate { .. } => 1,
-            _ => identity
-                .active_entry(state)
-                .and_then(|a| a.level)
-                .unwrap_or(0),
-        };
+        let level = super::view(state, identity).map_or(0, |view| view.level);
         if state.workshop_layout {
             if level == 0 {
                 return Value::Number(0.0);

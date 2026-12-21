@@ -430,19 +430,50 @@ fn has_attribute_bonus(state: &State, unit: EntityId) -> bool {
             .is_none_or(|data| data.script_slots.len() < SCRIPT_SLOT_LIMIT)
 }
 
+/// What the view tells of an ability `owner` holds off its bar, which it tells the unit's own side.
+fn hidden_entry(state: &State, owner: EntityId, id: AbilityId) -> Option<&AbilityView> {
+    state
+        .unit(owner)?
+        .hidden_abilities
+        .iter()
+        .find(|held| held.id == id)
+}
+
+/// The level of an ability off `owner`'s bar. Where the view does not tell it, of an enemy or of a fallen hero whose body is
+/// forgotten, what everyone knows stands in: a hero has its innate from the start, and a linked action follows the rank of the
+/// ability it belongs to.
+fn hidden_level(state: &State, owner: EntityId, definition: &dotaoss_core::AbilityDef) -> u8 {
+    let id = definition.id;
+    if let Some(level) = hidden_entry(state, owner, id).and_then(|held| held.level) {
+        return level;
+    }
+    let rank = dotaoss_core::linked_rank_parent(id)
+        .and_then(|parent| {
+            let book = state.ability_book(owner)?;
+            book.iter().find(|entry| entry.id == parent)?.level
+        })
+        .map_or(0, |rank| rank.min(definition.max_level));
+    let from_the_start =
+        definition.granted_at.is_some() || definition.innate || dotaoss_core::is_hero_innate(id);
+    rank.max(u8::from(from_the_start))
+}
+
 fn innate_view(state: &State, owner: EntityId, id: AbilityId) -> Option<View> {
     let innate = state.hero(owner).and_then(dotaoss_core::hero_def)?.innate?;
     if innate != id {
         return None;
     }
     let definition = dotaoss_core::ability_def(id)?;
+    let level = hidden_level(state, owner, definition);
     Some(View {
-        range: dotaoss_core::ability_cast_range(id, 1),
-        mana_cost: dotaoss_core::ability_mana_cost(id, 1),
-        // Passive innates have no running cooldown. Active ones need a received slot.
-        cooldown_left: definition.passive.then_some(0),
+        range: dotaoss_core::ability_cast_range(id, level),
+        mana_cost: dotaoss_core::ability_mana_cost(id, level),
+        // Passive innates have no running cooldown. Active ones need a received entry.
+        cooldown_left: hidden_entry(state, owner, id)
+            .map(|held| held.cooldown_left.count())
+            .or(definition.passive.then_some(0)),
         hidden: flagged_hidden(definition),
-        ..View::inactive(definition.dota_key(), 1)
+        ..View::inactive(definition.dota_key(), level)
     })
 }
 
@@ -522,19 +553,8 @@ fn ability_view(
     if !hero_owns_ability(state, owner, id) {
         return None;
     }
-    let player = state.player(owner);
-    let hero_level = player
-        .map(|player| player.level)
-        .or_else(|| unit.map(|unit| unit.level))
-        .unwrap_or(1);
-    let granted = definition.granted_at.is_some_and(|from| hero_level >= from)
-        || (hero_level >= 1 && (definition.innate || dotaoss_core::is_hero_innate(id)));
-    let level = dotaoss_core::linked_rank_parent(id)
-        .and_then(|parent| book.iter().find(|entry| entry.id == parent))
-        .and_then(|entry| entry.level)
-        .map(|parent_level| parent_level.min(definition.max_level))
-        .unwrap_or(0)
-        .max(u8::from(granted));
+    let held = hidden_entry(state, owner, id);
+    let level = hidden_level(state, owner, definition);
     let learnable = state.workshop_layout
         && workshop_ability_can_upgrade(state, owner, id, definition, level, None);
     // Dota 7.42a (round-5 run probe14) hides what the script flags, a grant the hero lacks and the ability its action has swapped
@@ -564,7 +584,9 @@ fn ability_view(
         mana_cost,
         castable: observed.then_some(false),
         learnable,
-        cooldown_left: observed.then_some(0),
+        cooldown_left: observed.then(|| held.map_or(0, |held| held.cooldown_left.count())),
+        charges: held.map_or(0, |held| held.charges),
+        charge_restore_left: held.map_or(0, |held| held.charge_restore_left.count()),
         hidden: script_hidden || swapped_out || grant_missing(state, owner, definition),
         ..View::inactive(definition.dota_key(), level)
     })

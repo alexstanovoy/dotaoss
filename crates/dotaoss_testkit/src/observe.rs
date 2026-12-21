@@ -21,7 +21,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, StatusFlags, TickRate, Ticks, Vec2,
+    AbilityId, AbilityView, DamageKind, EffectId, Fixed, Inflictor, StatusFlags, TickRate, Ticks,
+    Vec2,
 };
 
 use crate::Interval;
@@ -1888,34 +1889,87 @@ impl<'a> ObservedActor<'a> {
         Observed::new(present, self.meta(prop))
     }
 
-    /// Observes an ability's level, remaining cooldown, and charges on this actor.
+    /// The abilities this actor's own side is told it holds: its bar, then what it holds off the bar.
+    /// Of a fallen hero the view tells the bar alone.
+    #[track_caller]
+    fn told_abilities(&self) -> (&[AbilityView], &[AbilityView]) {
+        if let ActorRef::Seat(seat) = self.actor
+            && let Some(player) = self.server.own_player_view(seat.index())
+            && let Some(kit) = &player.kit
+        {
+            return (&kit.abilities, &[]);
+        }
+        let unit = self.server.actor_view(self.actor).as_view();
+        (&unit.abilities, &unit.hidden_abilities)
+    }
+
+    /// Observes an ability's level, remaining cooldown, charges and toggle on this actor, whether it
+    /// stands on the bar or off it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the actor is not in view, or is not seen to hold the ability: that is not the same as
+    /// one it has yet to learn. [`Self::assert_lacks_ability`] asks for an ability to be missing.
     #[must_use]
+    #[track_caller]
     pub fn ability(&self, ability: AbilityId) -> ObservedAbility {
         let _guard = self.server.suppress_vscript_recording();
         let key = ability_key(ability)
             .unwrap_or("unknown_ability")
             .to_string();
-        let (level, cooldown, charges, on) =
-            self.server
-                .try_actor_view(self.actor)
-                .map_or((0, Duration::ZERO, 0, false), |u| {
-                    if let Some(ab) = u.try_ability(ability) {
-                        (
-                            u.ability_level(ability).unwrap_or(0),
-                            u.ability_cooldown_remaining(ability),
-                            u.ability_charges(ability),
-                            ab.on,
-                        )
-                    } else {
-                        (0, Duration::ZERO, 0, false)
-                    }
-                });
+        let (bar, hidden) = self.told_abilities();
+        let held = bar
+            .iter()
+            .chain(hidden)
+            .find(|held| held.id == ability)
+            .unwrap_or_else(|| {
+                panic!(
+                    "dotaoss_testkit: {:?} is not seen to hold {key}: its bar is {:?}, off it are {:?}",
+                    self.actor,
+                    ability_keys(bar),
+                    ability_keys(hidden)
+                )
+            });
+        let level = held.level.unwrap_or_else(|| {
+            panic!(
+                "dotaoss_testkit: the level of {key} on {:?} is its own side's to know",
+                self.actor
+            )
+        });
+        let cooldown = crate::ticks_to_duration(held.cooldown_left, self.server.tick_rate());
+        let (charges, on) = (held.charges, held.on);
         ObservedAbility {
             level: Observed::new(level, self.meta(PropKind::AbilityLevel(key.clone()))),
             cooldown: Observed::new(cooldown, self.meta(PropKind::AbilityCooldown(key.clone()))),
             charges: Observed::new(charges, self.meta(PropKind::AbilityCharges(key.clone()))),
             on: Observed::new(on, self.meta(PropKind::AbilityOn(key))),
         }
+    }
+
+    /// Asserts that this actor does not hold an ability at all, on its bar or off it. Live Dota is
+    /// asked for its level, which it answers with 0 for an ability a unit does not have.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the actor is not in view or holds the ability.
+    #[track_caller]
+    pub fn assert_lacks_ability(&self, ability: AbilityId) {
+        let key = ability_key(ability)
+            .unwrap_or("unknown_ability")
+            .to_string();
+        let (bar, hidden) = {
+            let _guard = self.server.suppress_vscript_recording();
+            self.told_abilities()
+        };
+        for (held, place) in [(bar, "on its bar"), (hidden, "off its bar")] {
+            assert!(
+                held.iter().all(|held| held.id != ability),
+                "dotaoss_testkit: {:?} holds {key} {place}: {:?}",
+                self.actor,
+                ability_keys(held)
+            );
+        }
+        Observed::new(0u8, self.meta(PropKind::AbilityLevel(key))).assert_eq(0);
     }
 
     /// Observes an item's presence, remaining cooldown, and charges on this actor.
@@ -1941,6 +1995,14 @@ impl<'a> ObservedActor<'a> {
             charges: Observed::new(charges, self.meta(PropKind::ItemCharges(key))),
         }
     }
+}
+
+/// The internal names of the abilities of a list, for a failure to tell.
+fn ability_keys(held: &[AbilityView]) -> Vec<&'static str> {
+    held.iter()
+        .filter(|held| held.id != AbilityId::EMPTY)
+        .map(|held| ability_key(held.id).unwrap_or("unknown_ability"))
+        .collect()
 }
 
 /// Observed ability state returned by [`ObservedActor::ability`].
@@ -2220,6 +2282,25 @@ mod fixed_ord_recording_tests {
     }
 
     #[test]
+    fn a_missing_ability_is_exported_as_a_level_of_0() {
+        let (s, sven) = recorded_sven();
+        s.observe(sven)
+            .assert_lacks_ability(dotaoss_proto::AbilityId::DRAGON_SLAVE);
+        let ir = recorded_ir(s);
+        assert!(ir.unsupported.is_none(), "{:?}", ir.unsupported);
+        assert_eq!(ir.assertion_count(), 1);
+        let exported = ir.steps.iter().any(|step| {
+            matches!(step, StepIr::Checkpoint(checkpoint) if checkpoint.assertions.iter().any(
+                |assertion| assertion.kind == AssertionKind::AbilityLevelEq {
+                    ability_key: "lina_dragon_slave".into(),
+                    expected: 0,
+                }
+            ))
+        });
+        assert!(exported, "{:?}", ir.steps);
+    }
+
+    #[test]
     fn assert_ne_marks_the_export_unsupported() {
         let (s, sven) = recorded_sven();
         s.observe(sven).hp.assert_ne(1);
@@ -2345,5 +2426,84 @@ mod fixed_ord_recording_tests {
         );
         assert!(lua.contains(r#""move_speed""#));
         assert!(lua.contains(r#""armor""#));
+    }
+}
+
+#[cfg(test)]
+mod ability_observation_tests {
+    use std::time::Duration;
+
+    use dotaoss_proto::{AbilityId, HeroId};
+
+    use crate::{ARENA_WEST, ScenarioBuilder, Seat, SeatHandle, TestServer};
+
+    fn sven() -> (TestServer, SeatHandle) {
+        let (server, [sven]) = ScenarioBuilder::new()
+            .no_creeps()
+            .seats([Seat::rad(HeroId::SVEN).at(ARENA_WEST).level(6).passive()])
+            .build();
+        (server, sven)
+    }
+
+    #[test]
+    fn an_ability_off_the_bar_is_observed_at_its_level() {
+        let (server, sven) = sven();
+        let innate = AbilityId::WRATH_OF_GOD;
+        assert!(!server.actor_view(sven).ability_bar().contains(&innate));
+        server.observe(sven).ability(innate).level.assert_eq(1);
+    }
+
+    #[test]
+    fn an_ability_on_the_bar_that_is_not_learned_is_observed_at_level_0() {
+        let (server, sven) = sven();
+        let unlearned = AbilityId::STORM_BOLT;
+        server.observe(sven).ability(unlearned).level.assert_eq(0);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "not seen to hold lina_dragon_slave: its bar is [\"sven_storm_bolt\""
+    )]
+    fn observing_an_ability_the_actor_does_not_hold_panics_with_what_it_holds() {
+        let (server, sven) = sven();
+        let foreign = AbilityId::DRAGON_SLAVE;
+        server.observe(sven).ability(foreign).level.assert_eq(0);
+    }
+
+    #[test]
+    fn an_actor_lacks_an_ability_of_another_hero() {
+        let (server, sven) = sven();
+        server
+            .observe(sven)
+            .assert_lacks_ability(AbilityId::DRAGON_SLAVE);
+    }
+
+    #[test]
+    #[should_panic(expected = "holds sven_storm_bolt on its bar")]
+    fn an_actor_does_not_lack_an_ability_it_has_yet_to_learn() {
+        let (server, sven) = sven();
+        server
+            .observe(sven)
+            .assert_lacks_ability(AbilityId::STORM_BOLT);
+    }
+
+    #[test]
+    #[should_panic(expected = "holds sven_wrath_of_god off its bar")]
+    fn an_actor_does_not_lack_an_ability_off_its_bar() {
+        let (server, sven) = sven();
+        server
+            .observe(sven)
+            .assert_lacks_ability(AbilityId::WRATH_OF_GOD);
+    }
+
+    #[test]
+    fn the_abilities_of_a_fallen_hero_are_observed_from_its_kit() {
+        let (mut server, sven) = sven();
+        server.hero(sven).learn(AbilityId::STORM_BOLT, 2).suicide();
+        server.advance(Duration::from_millis(200));
+        let fallen = server.observe(sven);
+        fallen.alive.assert_false();
+        fallen.ability(AbilityId::STORM_BOLT).level.assert_eq(2);
+        fallen.assert_lacks_ability(AbilityId::DRAGON_SLAVE);
     }
 }
