@@ -1,6 +1,7 @@
 //! Putting an entity into the world with everything its kind needs.
 
 use dotaoss_core::Spell;
+use dotaoss_core::bounded_pool::SUMMON_BUDGET;
 use dotaoss_core::{
     COURIER, COURIER_ABILITIES, HERO, ModifierKind, NeutralKind, UnitDef, effect_def, hero_def,
     neutral_ability_level, rules,
@@ -968,8 +969,11 @@ impl World {
         })
     }
 
-    /// Prunes dead timed summons and enforces both `(owner, ability)` `owner_cap` (in `O(n)`)
-    /// and a per-side FIFO summon cap so one team can never evict an opposing team's summon.
+    /// Makes room for one more timed summon of `owner`, forgetting the dead ones first.
+    ///
+    /// `owner_cap` is a rule of the ability (a recast that replaces the last cast's units, the
+    /// oldest first), never a bound on memory: an ability without that rule passes zero. What
+    /// bounds the match is [`SUMMON_BUDGET`], which `side` can never spend on the other's behalf.
     pub(crate) fn reserve_timed_summon_slot(
         &mut self,
         owner: Entity,
@@ -977,10 +981,7 @@ impl World {
         ability: AbilityId,
         owner_cap: usize,
     ) {
-        const MAX_SIDE_TIMED_SUMMONS: usize = 60;
-        const _: () = assert!(crate::game::MAX_TIMED_SUMMONS >= 2 * MAX_SIDE_TIMED_SUMMONS);
-        const MAX_NEUTRAL_TIMED_SUMMONS: usize =
-            crate::game::MAX_TIMED_SUMMONS - 2 * MAX_SIDE_TIMED_SUMMONS;
+        const _: () = assert!(crate::game::MAX_TIMED_SUMMONS == SUMMON_BUDGET.total());
         let mut existing = std::mem::take(&mut self.timed_summons.0);
         existing.retain(|s| self.alive(s.entity));
         let mut evicted = Vec::new();
@@ -1002,15 +1003,12 @@ impl World {
                 });
             }
         }
-        let side_cap = match side {
-            Team::Radiant | Team::Dire => MAX_SIDE_TIMED_SUMMONS,
-            Team::Neutral | Team::Demo => MAX_NEUTRAL_TIMED_SUMMONS,
-        };
         let side_count = existing
             .iter()
             .filter(|s| self.team.get(s.entity).copied().unwrap_or(Team::Neutral) == side)
             .count();
-        if side_count >= side_cap || existing.len() >= crate::game::MAX_TIMED_SUMMONS {
+        let spent = existing.len() >= SUMMON_BUDGET.total();
+        if side_count >= SUMMON_BUDGET.share(side) || spent {
             let victim = existing
                 .iter()
                 .position(|s| s.owner == owner)
@@ -1019,7 +1017,7 @@ impl World {
                         self.team.get(s.entity).copied().unwrap_or(Team::Neutral) == side
                     })
                 })
-                .or_else(|| (existing.len() >= crate::game::MAX_TIMED_SUMMONS).then_some(0));
+                .or_else(|| spent.then_some(0));
             if let Some(idx) = victim {
                 evicted.push(existing.remove(idx).entity);
             }
