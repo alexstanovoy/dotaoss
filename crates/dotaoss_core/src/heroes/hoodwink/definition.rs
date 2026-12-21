@@ -45,7 +45,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(fleeting, HOODWINK_SCURRY_ACTIVE)
         .with_stat(stats::scurry_active)
         .with_states(crate::StateRow::always(crate::State::PHASED)),
-    effect!(fleeting, HOODWINK_DECOY_INVIS)
+    effect!(buff, HOODWINK_DECOY_INVIS)
         .with_stat(stats::decoy_invis)
         .with_states(crate::StateRow::always(
             crate::State::INVISIBLE.union(crate::State::PHASED),

@@ -29,7 +29,7 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 const EFFECTS: &[EffectDef] = &[
     effect!(fleeting, COUNTERSPELL),
-    effect!(fleeting, EMPOWERED_MANA_BREAK),
+    effect!(crate::effect::buff, EMPOWERED_MANA_BREAK),
     effect!(debuff, EMPOWERED_MANA_BREAK_DEBUFF),
     effect!(dispellable_debuff, PERSECUTOR_SLOW).with_stat(stats::persecutor_slow),
 ];

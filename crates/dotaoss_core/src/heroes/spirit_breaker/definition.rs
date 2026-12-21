@@ -53,7 +53,7 @@ pub const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..effect!(buff, PLANAR_POCKET_AURA)
     },
-    effect!(buff, BULL_RUSH).with_stat(stats::bull_rush),
+    effect!(fleeting, BULL_RUSH).with_stat(stats::bull_rush),
 ];
 
 hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

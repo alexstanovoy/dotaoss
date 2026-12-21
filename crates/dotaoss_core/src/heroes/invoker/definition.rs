@@ -186,7 +186,7 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(buff, ALACRITY).with_stat(stats::alacrity)
     },
     effect!(dispellable_debuff, CHAOS_METEOR_BURN),
-    effect!(crate::effect::debuff, ICE_WALL_SLOW).with_stat(stats::ice_wall_slow),
+    effect!(dispellable_debuff, ICE_WALL_SLOW).with_stat(stats::ice_wall_slow),
     effect!(crate::effect::debuff, MELTING_STRIKE).with_stat(stats::melting_strike),
     effect!(dispellable_debuff, DEAFENING_BLAST_DISARM)
         .with_states(crate::StateRow::always(crate::State::DISARMED)),

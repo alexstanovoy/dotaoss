@@ -29,7 +29,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, DOOM_AURA_SELF),
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, LVL_PAIN_DEBUFF)
+        ..effect!(debuff, LVL_PAIN_DEBUFF)
     },
 ];
 
