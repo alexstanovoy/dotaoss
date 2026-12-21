@@ -1,5 +1,7 @@
 //! What an entity can cast.
 
+use dotaoss_core::passive_policy::autocast_on_learn;
+use dotaoss_core::rank::Rank;
 use dotaoss_core::{
     AbilityValue, BonusRef, Dec, Lv, Talent, TalentTree, ability_def, attribute_bonus_floor,
     has_talent_key, learn_group, level_floor, rules,
@@ -19,6 +21,21 @@ pub struct AbilityState {
     pub cooldown: u32,
     /// Whether autocast / alt-cast is toggled on for this slot.
     pub auto_cast: bool,
+}
+
+impl AbilityState {
+    /// The rank it stands at, once it is learned.
+    pub fn rank(&self) -> Option<Rank> {
+        Rank::learned(self.level)
+    }
+
+    /// Puts it at `level`. Learning it turns on an autocast that starts on.
+    fn set_level(&mut self, level: u8) {
+        if self.rank().is_none() && level > 0 && autocast_on_learn(self.id) {
+            self.auto_cast = true;
+        }
+        self.level = level;
+    }
 }
 
 pub const MAX_BOOK_ENTRIES: usize = 32;
@@ -697,7 +714,7 @@ impl AbilityBook {
         let group = learn_group(self.slots[slot].id);
         for held in &mut self.slots {
             if learn_group(held.id) == group {
-                held.level += 1;
+                held.set_level(held.level + 1);
             }
         }
         self.sync_linked_levels();
@@ -716,10 +733,10 @@ impl AbilityBook {
                     let next = parent.level.min(def.max_level);
                     if def.innate || dotaoss_core::is_hero_innate(child) || def.granted_at.is_some()
                     {
-                        held.level = held.level.max(next);
+                        held.set_level(held.level.max(next));
                         continue;
                     }
-                    held.level = next;
+                    held.set_level(next);
                 }
             }
         }
@@ -737,7 +754,7 @@ impl AbilityBook {
                 || (level >= 1
                     && (dotaoss_core::is_hero_innate(held.id) || def.is_some_and(|def| def.innate)))
             {
-                held.level = held.level.max(1);
+                held.set_level(held.level.max(1));
             }
         }
     }
@@ -1072,4 +1089,35 @@ fn is_automatic_slot(id: AbilityId) -> bool {
     (crate::game::is_non_learnable_extra_ability(id)
         && !matches!(id, AbilityId::RAZE_MID | AbilityId::RAZE_FAR))
         || dotaoss_core::NeutralAbility::of(id).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Dota 7.42a (build 7029): Geminate Attack is off while unlearned and on from its first rank,
+    /// and Frost Arrows wait to be turned on.
+    #[test]
+    fn learning_turns_on_an_autocast_that_starts_on_and_later_ranks_leave_it_alone() {
+        let unlearned = |id| AbilityState {
+            id,
+            level: 0,
+            cooldown: 0,
+            auto_cast: false,
+        };
+        let mut book = AbilityBook {
+            slots: vec![
+                unlearned(AbilityId::GEMINATE_ATTACK),
+                unlearned(AbilityId::FROST_ARROWS),
+            ],
+            ..AbilityBook::default()
+        };
+        let on = |book: &AbilityBook| [book.slots[0].auto_cast, book.slots[1].auto_cast];
+        book.raise_slot(0);
+        book.raise_slot(1);
+        assert_eq!(on(&book), [true, false]);
+        book.slots[0].auto_cast = false;
+        book.raise_slot(0);
+        assert_eq!(on(&book), [false, false]);
+    }
 }

@@ -247,12 +247,6 @@ impl World {
         let mut book = hero_kit(hero);
         book.grant(1);
         for slot in &mut book.slots {
-            if matches!(
-                slot.id,
-                dotaoss_proto::AbilityId::JINADA | dotaoss_proto::AbilityId::GUNSLINGER
-            ) {
-                slot.auto_cast = true;
-            }
             if slot.level > 0
                 && dotaoss_core::ability_def(slot.id)
                     .is_some_and(|def| dotaoss_core::cast_plan::cast_plan(def).cooldown_at_spawn)
