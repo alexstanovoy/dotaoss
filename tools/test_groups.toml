@@ -172,6 +172,7 @@ about = "the gate's own machinery: test groups, routing, stamps and the gate and
 paths = [
     "tools/test_*.py",
     "tools/bisect_workshop_determinism.py",
+    "tools/bisect_coverage_determinism.py",
     "tools/bot_api_census.py",
     "tools/bot_api_reference.tsv",
     "tools/debug_assert_audit.py",
