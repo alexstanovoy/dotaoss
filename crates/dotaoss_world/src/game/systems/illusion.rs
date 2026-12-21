@@ -143,7 +143,14 @@ impl World {
             .filter(shows_on_illusions)
             .map(|held| self.modifiers.input_from(held))
             .collect();
-        for held in shown {
+        for mut held in shown {
+            // The strength an item lends grows on the illusion from nothing, as it did on the hero.
+            if let ModifierKind::UnholyStrength {
+                ramp_ticks, since, ..
+            } = &mut held.modifier.kind
+            {
+                (*ramp_ticks, *since) = (0, self.tick);
+            }
             self.put_modifier(illusion, held);
         }
         level
