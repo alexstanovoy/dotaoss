@@ -4,13 +4,14 @@
 use std::mem::size_of;
 
 use dotaoss_proto::{
-    AbilityId, AbilityView, AggroView, Body, DraftAbilitySlot, DraftHeroSlot, EffectView, EntityId,
-    EventKind, GlyphView, GoldAward, GroundZoneView, HeroId, ItemId, ItemView, LairView, LobbySlot,
-    LootView, MatchInfo, MatchLeave, MatchStats, NeutralEnchantmentView, Order, OrderDelayView,
-    Pick, PlantedTreeView, PlayerView, PoolView, ProjectileView, RadarView, RelocateWarning,
-    RuneView, ScanView, SeatDraftState, ServerMsg, ShopEntry, ShopZoneView, SkippedTick, SlotOrder,
-    SlotStats, StockView, TalentView, TeleportView, TetherSpan, TetherView, UnitView, Vec2,
-    WorldView, payload_len,
+    AbilityDraftSnapshot, AbilityId, AbilityView, AggroView, Body, CaptainsModeState,
+    DraftAbilitySlot, DraftHeroSlot, EffectView, EntityId, EventKind, FullRecord, GlyphView,
+    GoldAward, GroundZoneView, HeroId, ItemId, ItemView, LairView, LobbySlot, LootView, MatchInfo,
+    MatchLeave, MatchStats, NeutralEnchantmentView, Order, OrderDelayView, Pick, PickPhase,
+    PlantedTreeView, PlayerView, PoolView, ProjectileView, RadarView, RelocateWarning, RuneView,
+    ScanView, SeatDraftState, ServerMsg, ShopEntry, ShopZoneView, SideRecord, SkippedTick,
+    SlotOrder, SlotStats, StockView, TalentView, TeleportView, TetherSpan, TetherView, UnitView,
+    Vec2, WorldView, payload_len,
 };
 
 /// What a skipped tick is counted as besides its events.
@@ -55,10 +56,12 @@ pub(crate) fn event_cost(event: &EventKind) -> usize {
 
 fn decoded_weight(message: &ServerMsg) -> usize {
     let heap = match message {
-        ServerMsg::Tick(record) => snapshot_weight(&record.view)
+        ServerMsg::Tick(record) => size_of::<SideRecord>()
+            .saturating_add(snapshot_weight(&record.view))
             .saturating_add(sum_sat(record.events.iter().map(event_cost)))
             .saturating_add(record.orders.len().saturating_mul(size_of::<SlotOrder>())),
-        ServerMsg::Spectate(record) => snapshot_weight(&record.view)
+        ServerMsg::Spectate(record) => size_of::<FullRecord>()
+            .saturating_add(snapshot_weight(&record.view))
             .saturating_add(sum_sat(record.events.iter().map(event_cost))),
         ServerMsg::Orders { orders, .. } => orders.len().saturating_mul(size_of::<SlotOrder>()),
         ServerMsg::Scenery { trees, .. } => trees.len().saturating_mul(size_of::<Vec2>()),
@@ -68,18 +71,21 @@ fn decoded_weight(message: &ServerMsg) -> usize {
             pick,
             ..
         } => {
-            let phase_heap = match pick.as_ref() {
-                dotaoss_proto::PickPhase::CaptainsMode(cm) => cm
-                    .bans
-                    .len()
-                    .saturating_add(cm.radiant_picks.len())
-                    .saturating_add(cm.dire_picks.len())
-                    .saturating_mul(size_of::<HeroId>()),
-                dotaoss_proto::PickPhase::AbilityDraft(ad) => ad
-                    .pool
-                    .heroes
-                    .len()
-                    .saturating_mul(size_of::<DraftHeroSlot>())
+            let phase_heap = size_of::<PickPhase>().saturating_add(match pick.as_ref() {
+                PickPhase::CaptainsMode(cm) => size_of::<CaptainsModeState>().saturating_add(
+                    cm.bans
+                        .len()
+                        .saturating_add(cm.radiant_picks.len())
+                        .saturating_add(cm.dire_picks.len())
+                        .saturating_mul(size_of::<HeroId>()),
+                ),
+                PickPhase::AbilityDraft(ad) => size_of::<AbilityDraftSnapshot>()
+                    .saturating_add(
+                        ad.pool
+                            .heroes
+                            .len()
+                            .saturating_mul(size_of::<DraftHeroSlot>()),
+                    )
                     .saturating_add(
                         ad.pool
                             .abilities
@@ -91,7 +97,7 @@ fn decoded_weight(message: &ServerMsg) -> usize {
                             .saturating_add(s.basics.len().saturating_mul(size_of::<AbilityId>()))
                     }))),
                 _ => 0,
-            };
+            });
             sum_sat(
                 slots
                     .iter()
@@ -263,4 +269,131 @@ fn player_weight(player: &PlayerView) -> usize {
                         .saturating_mul(size_of::<NeutralEnchantmentView>()),
                 )
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotaoss_proto::{
+        AbilityDraftPool, CaptainsModePhase, GameSpan, LaneSet, MapId, MatchRules, ObjectiveSet,
+        RulePreset, RuneSet, Team, Tick, TickMode, Ticks,
+    };
+
+    #[test]
+    fn decoded_weight_charges_boxed_server_msg_payloads() {
+        let tick_msg = ServerMsg::Tick(Box::new(SideRecord::empty(Team::Radiant)));
+        assert_eq!(
+            decoded_weight(&tick_msg),
+            size_of::<ServerMsg>() + size_of::<SideRecord>()
+        );
+        assert!(message_weight(&tick_msg) >= size_of::<ServerMsg>() + size_of::<SideRecord>());
+
+        let spectate_msg = ServerMsg::Spectate(Box::new(FullRecord::new(
+            Tick::ZERO,
+            WorldView::default(),
+            Vec::new(),
+        )));
+        assert_eq!(
+            decoded_weight(&spectate_msg),
+            size_of::<ServerMsg>() + size_of::<FullRecord>()
+        );
+        assert!(message_weight(&spectate_msg) >= size_of::<ServerMsg>() + size_of::<FullRecord>());
+
+        let waiting_lobby = ServerMsg::LobbyState {
+            slots: Vec::new(),
+            same_heroes: false,
+            pick: Box::new(PickPhase::Waiting),
+            heroes: Vec::new(),
+        };
+        assert_eq!(
+            decoded_weight(&waiting_lobby),
+            size_of::<ServerMsg>() + size_of::<PickPhase>()
+        );
+
+        let cm_lobby = ServerMsg::LobbyState {
+            slots: Vec::new(),
+            same_heroes: false,
+            pick: Box::new(PickPhase::CaptainsMode(Box::new(CaptainsModeState {
+                phase: CaptainsModePhase::Intro,
+                first_pick: Team::Radiant,
+                radiant_captain: None,
+                dire_captain: None,
+                bans: Vec::new(),
+                radiant_picks: Vec::new(),
+                dire_picks: Vec::new(),
+                phase_left: GameSpan::ZERO,
+                radiant_reserve: GameSpan::ZERO,
+                dire_reserve: GameSpan::ZERO,
+            }))),
+            heroes: Vec::new(),
+        };
+        assert_eq!(
+            decoded_weight(&cm_lobby),
+            size_of::<ServerMsg>() + size_of::<PickPhase>() + size_of::<CaptainsModeState>()
+        );
+
+        let ad_lobby = ServerMsg::LobbyState {
+            slots: Vec::new(),
+            same_heroes: false,
+            pick: Box::new(PickPhase::AbilityDraft(Box::new(AbilityDraftSnapshot {
+                pool: AbilityDraftPool::default(),
+                seats: Vec::new(),
+                round: 0,
+                turn: 0,
+                active_slot: None,
+                left: GameSpan::ZERO,
+            }))),
+            heroes: Vec::new(),
+        };
+        assert_eq!(
+            decoded_weight(&ad_lobby),
+            size_of::<ServerMsg>() + size_of::<PickPhase>() + size_of::<AbilityDraftSnapshot>()
+        );
+
+        let match_start = ServerMsg::MatchStart {
+            info: Box::new(MatchInfo {
+                match_id: 1,
+                map: MapId::DOTA,
+                tick_rate: 30,
+                trees: Vec::new(),
+                terrain_cells: 0,
+                terrain_rle: Vec::new(),
+                opaque_cells: Vec::new(),
+                mode: TickMode::Realtime,
+                picks: Vec::new(),
+                shop: Vec::new(),
+                fountains: [Vec2::ZERO; 2],
+                cheats: false,
+                catalogue: 0,
+                secret_shops: Vec::new(),
+                neutral_items: false,
+                rules: MatchRules {
+                    preset: RulePreset::Default,
+                    wave_lanes: LaneSet::NONE,
+                    objectives: ObjectiveSet::NONE,
+                    runes: RuneSet::NONE,
+                    opening_runes: false,
+                    pregame_ticks: Ticks::ZERO,
+                    universal_shop: false,
+                    shop_range: 0,
+                    free_purchases: false,
+                    death_limit: 0,
+                    tower_ends_it: false,
+                    side_towers_invulnerable: false,
+                    base_blockers: false,
+                    simultaneous_end: false,
+                    default_hero: None,
+                    fixed_respawn_ticks: None,
+                    respawn_where_fell: false,
+                    use_hero_starts: false,
+                    needs_cheats: false,
+                    easy_buy: false,
+                },
+            }),
+        };
+        assert_eq!(
+            decoded_weight(&match_start),
+            size_of::<ServerMsg>() + size_of::<MatchInfo>()
+        );
+    }
 }

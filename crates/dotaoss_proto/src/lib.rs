@@ -75,6 +75,8 @@ mod unpack {
 mod view;
 
 #[cfg(test)]
+mod proofs;
+#[cfg(test)]
 mod tests;
 
 pub use ability_draft::*;

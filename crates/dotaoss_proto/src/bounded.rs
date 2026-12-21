@@ -313,6 +313,44 @@ impl SkippedTicksBudget {
     }
 }
 
+#[cfg(all(test, kani))]
+pub(crate) mod kani_support {
+    use super::SkippedTicksBudget;
+    use serde::de::Error;
+
+    pub(crate) struct BudgetHarness(SkippedTicksBudget);
+
+    impl BudgetHarness {
+        pub(crate) fn with_limits(remaining_events: usize, remaining_bytes: usize) -> Self {
+            Self(SkippedTicksBudget {
+                remaining_events,
+                remaining_bytes,
+            })
+        }
+
+        pub(crate) fn remaining_events(&self) -> usize {
+            self.0.remaining_events
+        }
+
+        pub(crate) fn remaining_bytes(&self) -> usize {
+            self.0.remaining_bytes
+        }
+
+        pub(crate) fn charge_bytes<E: Error>(&mut self, bytes: usize) -> Result<(), E> {
+            self.0.charge_bytes::<E>(bytes)
+        }
+
+        pub(crate) fn grow_vec<T, E: Error>(
+            &mut self,
+            items: &mut Vec<T>,
+            hard_limit: usize,
+            declared: Option<usize>,
+        ) -> Result<(), E> {
+            self.0.grow_vec::<T, E>(items, hard_limit, declared)
+        }
+    }
+}
+
 struct SkippedEventsSeed<'a> {
     budget: &'a mut SkippedTicksBudget,
 }

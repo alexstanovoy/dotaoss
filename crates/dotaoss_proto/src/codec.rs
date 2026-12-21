@@ -261,3 +261,31 @@ impl FrameReader {
         Ok((unread.len() >= end).then_some(end))
     }
 }
+
+#[cfg(all(test, kani))]
+impl FrameReader {
+    pub(crate) fn kani_from_parts(buf: Vec<u8>, start: usize, max_payload: usize) -> Self {
+        Self {
+            buf,
+            start,
+            max_payload: max_payload.min(MAX_PAYLOAD_LEN),
+            moved: 0,
+        }
+    }
+
+    pub(crate) fn kani_frame_end(&self) -> Result<Option<usize>, CodecError> {
+        self.frame_end()
+    }
+
+    pub(crate) fn kani_buf_len(&self) -> usize {
+        self.buf.len()
+    }
+
+    pub(crate) fn kani_start(&self) -> usize {
+        self.start
+    }
+
+    pub(crate) fn kani_max_payload(&self) -> usize {
+        self.max_payload
+    }
+}
