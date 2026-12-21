@@ -2,6 +2,10 @@
 # Sequential, memory-capped Kani formal verification runner for dotaoss_proto,
 # dotaoss_wire, and dotaoss_core.
 #
+# Pinned toolchain: kani-verifier 0.68.0 (CBMC 6.11.0).
+# Install once with:
+#   cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup
+#
 # Usage:
 #   tools/kani.sh [--lane gate|ext|night|all|list] [--list] [--crate NAME] [--harness ID|NAME]
 #   tools/kani.sh [gate|ext|night|all|list]
@@ -9,13 +13,13 @@
 # Lanes:
 #   gate   Fast subset across proto, wire, and core (target <= 5 min total)
 #   ext    Full gate + extended verification set (P1-P17, W1-W9/W12/W13, C1-C5/C10)
-#   night  Heavy full-enum postcard decode and roundtrip harnesses
-#   all    Every registered harness (gate + ext + night)
+#   night  Heavy full-enum postcard decode and roundtrip harnesses (default timeout 1800s)
+#   all    Every registered harness (gate + ext + night; default timeout 1800s)
 #   list   Print registered harnesses as tab-separated rows (no cargo-kani required)
 #
 # Environment:
 #   KANI_MEM_LIMIT_KB     Per-process virtual memory cap in KiB (default: 10485760 = 10 GiB)
-#   KANI_HARNESS_TIMEOUT  Per-harness wall-clock timeout in seconds (default: 300)
+#   KANI_HARNESS_TIMEOUT  Per-harness wall-clock timeout in seconds (default: 300; 1800 for night/all)
 #   KANI_LOGS             Optional directory for per-harness raw Kani logs
 #   CARGO_TARGET_DIR      Honored directly when set
 set -uo pipefail
@@ -30,17 +34,22 @@ HARNESSES=(
     # --- dotaoss_proto (P1-P17) ---
     "P1|gate|dotaoss_proto|proofs::preamble_total||"
     "P4|gate|dotaoss_proto|proofs::frame_end_bounds||"
+    "P6b|gate|dotaoss_proto|proofs::bounded_reserve_cap||"
     "P8|gate|dotaoss_proto|proofs::skipped_ticks_budget||"
+    "P8b|ext|dotaoss_proto|proofs::skipped_events_budget||"
     "P10|gate|dotaoss_proto|proofs::vec2_distance_saturates||"
+    "P10b|ext|dotaoss_proto|proofs::vec2_monotonic_saturation||"
     "P11|gate|dotaoss_proto|proofs::slot_domains||"
     "P12|gate|dotaoss_proto|proofs::talents_with||"
     "P13|gate|dotaoss_proto|proofs::seat_key_eq||"
     "P14a|gate|dotaoss_proto|proofs::seat_key_from_hex_radix_lemma||"
     "P16|gate|dotaoss_proto|proofs::cheat_modifier_duration||"
     "P2d|ext|dotaoss_proto|proofs::line_decode_no_panic||"
+    "P2e|ext|dotaoss_proto|proofs::seat_order_decode_no_panic||"
     "P3a|ext|dotaoss_proto|proofs::match_action_roundtrip||"
     "P3b|ext|dotaoss_proto|proofs::draft_action_roundtrip||"
     "P3c|ext|dotaoss_proto|proofs::camera_target_roundtrip||"
+    "P3f|ext|dotaoss_proto|proofs::seat_order_roundtrip||"
     "P5|ext|dotaoss_proto|proofs::frame_reader_sequence||"
     "P6|ext|dotaoss_proto|proofs::bounded_bytes_alloc||"
     "P7|ext|dotaoss_proto|proofs::capped_seq_alloc||"
@@ -50,18 +59,41 @@ HARNESSES=(
     "P14b|ext|dotaoss_proto|proofs::seat_key_from_hex||-Z stubbing"
     "P15|ext|dotaoss_proto|proofs::valid_version_total||"
     "P17|ext|dotaoss_proto|proofs::preamble_accumulator||"
-    "P2a|night|dotaoss_proto|proofs::client_msg_decode_no_panic||"
-    "P2b|night|dotaoss_proto|proofs::order_decode_no_panic||"
-    "P2c|night|dotaoss_proto|proofs::cheat_decode_no_panic||"
-    "P3d|night|dotaoss_proto|proofs::client_msg_roundtrip||"
-    "P3e|night|dotaoss_proto|proofs::order_roundtrip||"
+    "P2a1|night|dotaoss_proto|proofs::client_msg_hello_decode_no_panic||"
+    "P2a2|night|dotaoss_proto|proofs::client_msg_control_decode_no_panic||"
+    "P2a3|night|dotaoss_proto|proofs::client_msg_order_decode_no_panic||"
+    "P2a4|night|dotaoss_proto|proofs::client_msg_seat_order_decode_no_panic||"
+    "P2a5|night|dotaoss_proto|proofs::client_msg_cheat_decode_no_panic||"
+    "P2b1a|night|dotaoss_proto|proofs::order_target_low_decode_no_panic||"
+    "P2b1b|night|dotaoss_proto|proofs::order_target_high_decode_no_panic||"
+    "P2b2|night|dotaoss_proto|proofs::order_other_decode_no_panic||"
+    "P2c1|night|dotaoss_proto|proofs::cheat_0_to_6_decode_no_panic||"
+    "P2c2|night|dotaoss_proto|proofs::cheat_apply_modifier_decode_no_panic||"
+    "P2c3|night|dotaoss_proto|proofs::cheat_7_to_12_decode_no_panic||"
+    "P2c4|night|dotaoss_proto|proofs::cheat_13_to_18_decode_no_panic||"
+    "P2c5|night|dotaoss_proto|proofs::cheat_19_to_24_decode_no_panic||"
+    "P2c6|night|dotaoss_proto|proofs::cheat_25_to_28_decode_no_panic||"
+    "P2c7|night|dotaoss_proto|proofs::cheat_29_to_32_decode_no_panic||"
+    "P2c8|night|dotaoss_proto|proofs::cheat_33_to_37_decode_no_panic||"
+    "P2c9|night|dotaoss_proto|proofs::cheat_38_to_43_decode_no_panic||"
+    "P2c10|night|dotaoss_proto|proofs::cheat_44_to_47_decode_no_panic||"
+    "P2c11|night|dotaoss_proto|proofs::cheat_48_to_50_decode_no_panic||"
+    "P2c12|night|dotaoss_proto|proofs::cheat_51_to_54_decode_no_panic||"
+    "P2c13|night|dotaoss_proto|proofs::cheat_unknown_tags_refused||"
+    "P3d1|night|dotaoss_proto|proofs::client_msg_hello_roundtrip||"
+    "P3d2|night|dotaoss_proto|proofs::client_msg_control_roundtrip||"
+    "P3d3|night|dotaoss_proto|proofs::client_msg_order_roundtrip||"
+    "P3d4|night|dotaoss_proto|proofs::client_msg_seat_order_roundtrip||"
+    "P3e1a|night|dotaoss_proto|proofs::order_target_low_roundtrip||"
+    "P3e1b|night|dotaoss_proto|proofs::order_target_high_roundtrip||"
+    "P3e2|night|dotaoss_proto|proofs::order_other_roundtrip||"
 
     # --- dotaoss_wire (W1-W9, W12, W13) ---
     "W1|gate|dotaoss_wire|proofs::frame_length_limit|--features server|"
     "W4|gate|dotaoss_wire|proofs::allowance_take|--features server|"
     "W5|gate|dotaoss_wire|proofs::groups_shape|--features server|"
     "W8|gate|dotaoss_wire|proofs::standing_fail_closed|--features server|-Z stubbing"
-    "W9|gate|dotaoss_wire|proofs::inbound_counters|--features server|"
+    "W9|gate|dotaoss_wire|proofs::inbound_counters|--features server|-Z stubbing"
     "W2|ext|dotaoss_wire|proofs::frame_decoder_chunks|--features server|"
     "W3a|ext|dotaoss_wire|proofs::unpacker_bomb_bound|--features server|-Z stubbing"
     "W3b|ext|dotaoss_wire|proofs::unpacker_plain_and_nested|--features server|-Z stubbing"
@@ -211,7 +243,11 @@ if [ "${#selected[@]}" -eq 0 ]; then
 fi
 
 mem_limit_kb=${KANI_MEM_LIMIT_KB:-10485760}
-harness_timeout=${KANI_HARNESS_TIMEOUT:-300}
+default_timeout=300
+if [ "$lane" = "night" ] || [ "$lane" = "all" ]; then
+    default_timeout=1800
+fi
+harness_timeout=${KANI_HARNESS_TIMEOUT:-$default_timeout}
 if ! [[ "$mem_limit_kb" =~ ^[1-9][0-9]*$ ]]; then
     echo "kani: KANI_MEM_LIMIT_KB must be a positive integer KiB value, got '$mem_limit_kb'" >&2
     exit 2
@@ -222,7 +258,7 @@ if ! [[ "$harness_timeout" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 if ! command -v cargo-kani >/dev/null 2>&1; then
-    echo "KANI-FAIL lane=$lane reason=cargo-kani-missing (install kani-verifier and ensure cargo-kani is on PATH)" >&2
+    echo "KANI-FAIL lane=$lane reason=cargo-kani-missing (install kani-verifier 0.68.0 via 'cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup')" >&2
     exit 1
 fi
 
@@ -260,7 +296,8 @@ for entry in "${selected[@]}"; do
     # Run each harness strictly sequentially in an isolated subshell with a hard
     # virtual-memory cap (ulimit -v) and wall-clock timeout so CBMC can never OOM the host.
     metrics=$(
-        python3 - "$mem_limit_kb" "$harness_timeout" "$log_file" "${cmd[@]}" <<'PY'
+        python3 - "$mem_limit_kb" "$harness_timeout" "$log_file" "$crate" "$harness" "${cmd[@]}" <<'PY'
+import pathlib
 import re
 import resource
 import subprocess
@@ -270,7 +307,38 @@ import time
 mem_limit_kb = int(sys.argv[1])
 timeout_s = int(sys.argv[2])
 log_path = sys.argv[3]
-argv = sys.argv[4:]
+crate = sys.argv[4]
+harness = sys.argv[5]
+argv = sys.argv[6:]
+
+
+def harness_expects_cover(crate_name: str, harness_path: str) -> bool:
+    fn_name = harness_path.rsplit("::", 1)[-1]
+    fn_re = re.compile(rf"^\s*fn\s+{re.escape(fn_name)}\b")
+    src_root = pathlib.Path("crates") / crate_name / "src"
+    if not src_root.is_dir():
+        return False
+    for rs_path in sorted(src_root.rglob("*.rs")):
+        lines = rs_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        for idx, line in enumerate(lines):
+            if not fn_re.match(line):
+                continue
+            depth = 0
+            started = False
+            for body_line in lines[idx:]:
+                code = body_line.split("//", 1)[0]
+                if "{" in code:
+                    started = True
+                depth += code.count("{") - code.count("}")
+                if "kani::cover!" in code:
+                    return True
+                if started and depth <= 0:
+                    return False
+            return False
+    return False
+
+
+expects_cover = harness_expects_cover(crate, harness)
 
 t0 = time.monotonic()
 with open(log_path, "wb") as log_out:
@@ -278,7 +346,7 @@ with open(log_path, "wb") as log_out:
         [
             "bash",
             "-c",
-            'ulimit -v "$1"; shift; exec timeout --kill-after=5 "$@"',
+            'ulimit -v "$1" || exit 125; shift; exec timeout --kill-after=5 "$@"',
             "kani-capped",
             str(mem_limit_kb),
             str(timeout_s),
@@ -296,6 +364,7 @@ cbmc_match = re.findall(r"Verification Time:\s*([0-9.]+)s", text)
 cbmc_s = cbmc_match[-1] if cbmc_match else "-"
 
 cover_ok = True
+cover_missing = False
 cover_summary = "-"
 cover_matches = re.findall(r"\*\*\s+(\d+)\s+of\s+(\d+)\s+cover properties satisfied", text)
 if cover_matches:
@@ -303,16 +372,22 @@ if cover_matches:
     cover_summary = f"{sat}/{total}"
     if sat != total:
         cover_ok = False
+elif expects_cover:
+    cover_missing = True
 if re.search(r"Status:\s*UNSATISFIABLE", text):
     cover_ok = False
 
 status = "OK"
 if proc.returncode == 124:
     status = "TIMEOUT"
+elif proc.returncode == 125:
+    status = "ULIMIT-FAIL"
 elif proc.returncode != 0:
     status = "RC"
 elif not verified:
     status = "NO-SENTINEL"
+elif cover_missing:
+    status = "COVER-MISSING"
 elif not cover_ok:
     status = "COVER-FAIL"
 

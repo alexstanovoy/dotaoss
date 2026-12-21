@@ -44,7 +44,9 @@ pub(crate) use deflate::Deflater;
 #[allow(unused_imports, reason = "referenced by #[kani::stub] in proofs.rs")]
 pub(crate) use inbound::log_unknown_standing;
 #[cfg(all(test, kani))]
-pub(crate) use inbound::{InboundCounterCore, Standing, UnknownStanding};
+pub(crate) use inbound::{
+    AtomicBucketPermit, AtomicBuckets, PeerGate, Refused, Standing, UnknownStanding,
+};
 #[cfg(all(test, kani))]
 pub(crate) use ws::{
     HandshakePool, MAX_HANDSHAKES, MAX_HANDSHAKES_PER_IPV6_48, MAX_HANDSHAKES_PER_SOURCE,

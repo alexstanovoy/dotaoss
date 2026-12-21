@@ -245,8 +245,23 @@ impl InboxPayload for ServerMsg {
     }
 }
 
+/// Metadata of an incoming atomic tick being folded into older held ticks.
+struct FoldContext {
+    tick: Tick,
+    viewer: Option<Team>,
+    has_pause: bool,
+    events_empty: bool,
+    own: usize,
+}
+
 /// Core bounded folding/shedding state machine behind [`Inbox`].
-pub(crate) struct InboxCore<M, S = Vec<Entry<M>>> {
+pub(crate) struct InboxCore<
+    M,
+    S = Vec<Entry<M>>,
+    const MAX_ENTRIES: usize = MAX_INBOX,
+    const FOLD_AT: usize = FOLD_FROM,
+    const MAX_SKIPPED: usize = MAX_SKIPPED_TICKS,
+> {
     entries: S,
     held: usize,
     /// The first tick is the state the app starts from and is never folded away, as the server
@@ -260,7 +275,9 @@ pub(crate) struct InboxCore<M, S = Vec<Entry<M>>> {
     _marker: std::marker::PhantomData<M>,
 }
 
-impl<M, S: Default> Default for InboxCore<M, S> {
+impl<M, S: Default, const MAX_ENTRIES: usize, const FOLD_AT: usize, const MAX_SKIPPED: usize>
+    Default for InboxCore<M, S, MAX_ENTRIES, FOLD_AT, MAX_SKIPPED>
+{
     fn default() -> Self {
         Self {
             entries: S::default(),
@@ -273,7 +290,14 @@ impl<M, S: Default> Default for InboxCore<M, S> {
     }
 }
 
-impl<M: InboxPayload, S: EntryStore<M>> InboxCore<M, S> {
+impl<
+    M: InboxPayload,
+    S: EntryStore<M>,
+    const MAX_ENTRIES: usize,
+    const FOLD_AT: usize,
+    const MAX_SKIPPED: usize,
+> InboxCore<M, S, MAX_ENTRIES, FOLD_AT, MAX_SKIPPED>
+{
     pub(crate) fn received(&self) -> u64 {
         self.received
     }
@@ -296,22 +320,26 @@ impl<M: InboxPayload, S: EntryStore<M>> InboxCore<M, S> {
             if self.is_filling() {
                 entry.carried = self.fold_previous_into(
                     &mut entry.message,
-                    tick,
-                    viewer,
-                    has_pause,
-                    events_empty,
-                    own,
+                    FoldContext {
+                        tick,
+                        viewer,
+                        has_pause,
+                        events_empty,
+                        own,
+                    },
                     &mut entry.repeat,
                 );
             }
         }
         let size = entry.size();
         let projected = self.held.saturating_add(size);
-        if self.entries.len() < MAX_INBOX && size <= MAX_INBOX_BYTES && projected > MAX_INBOX_BYTES
+        if self.entries.len() < MAX_ENTRIES
+            && size <= MAX_INBOX_BYTES
+            && projected > MAX_INBOX_BYTES
         {
             self.shed_skipped(projected.saturating_sub(MAX_INBOX_BYTES));
         }
-        if self.entries.len() >= MAX_INBOX || self.held.saturating_add(size) > MAX_INBOX_BYTES {
+        if self.entries.len() >= MAX_ENTRIES || self.held.saturating_add(size) > MAX_INBOX_BYTES {
             return Err(InboxOverflow);
         }
         self.last_tick = next_last_tick;
@@ -355,23 +383,15 @@ impl<M: InboxPayload, S: EntryStore<M>> InboxCore<M, S> {
     }
 
     fn is_filling(&self) -> bool {
-        self.entries.len() >= FOLD_FROM || self.held >= FOLD_BYTES
+        self.entries.len() >= FOLD_AT || self.held >= FOLD_BYTES
     }
 
     /// Takes the latest held atomic tick out and folds it into `newer`'s skipped ticks,
     /// before the ones `newer` came with; returns the bytes the ticks put there are counted as.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "internal folding helper carrying unpacked tick metadata without extra structs"
-    )]
     fn fold_previous_into(
         &mut self,
         newer: &mut M,
-        newer_tick: Tick,
-        newer_viewer: Option<Team>,
-        newer_has_pause: bool,
-        newer_events_empty: bool,
-        own: usize,
+        ctx: FoldContext,
         newer_repeat: &mut bool,
     ) -> usize {
         let Some(at) = self.entries.as_slice().iter().rposition(|entry| {
@@ -388,13 +408,13 @@ impl<M: InboxPayload, S: EntryStore<M>> InboxCore<M, S> {
             .get(at)
             .and_then(|entry| entry.message.tick_meta())
         {
-            Some((tick, viewer, _, _)) if viewer == newer_viewer && tick < newer_tick => false,
+            Some((tick, viewer, _, _)) if viewer == ctx.viewer && tick < ctx.tick => false,
             Some((tick, viewer, has_pause, events_empty))
-                if viewer == newer_viewer
-                    && tick == newer_tick
+                if viewer == ctx.viewer
+                    && tick == ctx.tick
                     && events_empty
-                    && newer_events_empty
-                    && (has_pause || newer_has_pause) =>
+                    && ctx.events_empty
+                    && (has_pause || ctx.has_pause) =>
             {
                 true
             }
@@ -429,8 +449,8 @@ impl<M: InboxPayload, S: EntryStore<M>> InboxCore<M, S> {
         while let Some(oldest) = M::buf_slice(&folded).get(dropped) {
             let remaining = M::buf_slice(&folded).len().saturating_sub(dropped);
             let total_ticks = remaining.saturating_add(arrived_len);
-            let total_bytes = self.held.saturating_add(own).saturating_add(cost);
-            if total_ticks <= MAX_SKIPPED_TICKS && total_bytes <= MAX_INBOX_BYTES {
+            let total_bytes = self.held.saturating_add(ctx.own).saturating_add(cost);
+            if total_ticks <= MAX_SKIPPED && total_bytes <= MAX_INBOX_BYTES {
                 break;
             }
             let oldest_cost = M::skipped_item_cost(oldest);

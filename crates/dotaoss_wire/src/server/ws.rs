@@ -247,7 +247,10 @@ impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
     }
 
     fn reserve(&mut self, ip: IpAddr) -> Option<u64> {
-        let groups = handshake_groups(ip);
+        self.reserve_groups(handshake_groups(ip))
+    }
+
+    pub(crate) fn reserve_groups(&mut self, groups: Groups) -> Option<u64> {
         let source = groups.narrow.0;
         if groups
             .iter()
@@ -368,6 +371,11 @@ impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
     }
 
     #[cfg(all(test, kani))]
+    pub(crate) fn kani_reserve_groups(&mut self, groups: Groups) -> Option<u64> {
+        self.reserve_groups(groups)
+    }
+
+    #[cfg(all(test, kani))]
     pub(crate) fn kani_release(&mut self, id: u64) {
         self.release(id)
     }
@@ -385,6 +393,25 @@ impl<const CAP: usize, const GROUP_CAP: usize> HandshakePool<CAP, GROUP_CAP> {
     #[cfg(all(test, kani))]
     pub(crate) fn kani_group_count(&self, group: &Group) -> u16 {
         self.group_count(group)
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_active_group_count(&self, group: &Group) -> usize {
+        let mut count = 0usize;
+        for slot in &self.active {
+            if let Some(entry) = slot
+                && (entry.groups.narrow() == *group
+                    || entry.groups.wide().is_some_and(|w| w == *group))
+            {
+                count = count.saturating_add(1);
+            }
+        }
+        count
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_by_group_entry_count(&self) -> usize {
+        self.by_group.iter().filter(|slot| slot.is_some()).count()
     }
 
     #[cfg(all(test, kani))]

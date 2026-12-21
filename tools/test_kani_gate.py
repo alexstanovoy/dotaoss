@@ -14,11 +14,13 @@ REPO = TOOLS.parent
 
 
 def parse_proof_sources() -> dict[tuple[str, str], bool]:
-    """Return {(crate, 'proofs::<fn>'): uses_stubbing} for every #[kani::proof]."""
+    """Return {(crate, 'proofs::<fn>'): uses_stubbing} for every #[kani::proof] under crates/."""
     found: dict[tuple[str, str], bool] = {}
-    for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
-        path = REPO / "crates" / crate / "src" / "proofs.rs"
-        lines = path.read_text(encoding="utf-8").splitlines()
+    crates_dir = REPO / "crates"
+    for path in sorted(crates_dir.rglob("*.rs")):
+        rel = path.relative_to(crates_dir)
+        crate = rel.parts[0]
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         for i, line in enumerate(lines):
             if line.strip() != "#[kani::proof]":
                 continue
@@ -177,6 +179,11 @@ case "${FAKE_MODE:-ok}" in
     echo "VERIFICATION:- SUCCESSFUL"
     exit 0
     ;;
+  cover-missing)
+    echo " ** 0 of 12 failed"
+    echo "VERIFICATION:- SUCCESSFUL"
+    exit 0
+    ;;
   timeout)
     sleep 5
     exit 0
@@ -242,19 +249,25 @@ esac
             self.assertIn("--features server", argv)
 
     def test_fails_closed_on_missing_sentinel_cover_fail_rc_and_timeout(self) -> None:
-        for mode, expected_status in (
-            ("no-sentinel", "status=NO-SENTINEL"),
-            ("cover-fail", "status=COVER-FAIL"),
-            ("fail", "status=RC"),
-            ("timeout", "status=TIMEOUT"),
+        for mode, harness, expected_status in (
+            ("no-sentinel", "P11", "status=NO-SENTINEL"),
+            ("cover-fail", "P11", "status=COVER-FAIL"),
+            ("cover-missing", "P1", "status=COVER-MISSING"),
+            ("fail", "P11", "status=RC"),
+            ("timeout", "P11", "status=TIMEOUT"),
         ):
             with self.subTest(mode=mode):
                 extra = {"FAKE_MODE": mode}
                 if mode == "timeout":
                     extra["KANI_HARNESS_TIMEOUT"] = "1"
-                proc = self.run_kani("--lane", "gate", "--harness", "P11", **extra)
+                proc = self.run_kani("--lane", "gate", "--harness", harness, **extra)
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
                 self.assertIn(expected_status, proc.stderr)
+
+    def test_night_lane_uses_extended_default_timeout(self) -> None:
+        proc = self.run_kani("--lane", "night", "--harness", "P2a1")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("timeout_s=1800", proc.stdout)
 
 
 class ExtendedGateKaniWiringTest(unittest.TestCase):
@@ -326,6 +339,48 @@ echo "kani.sh $*" >> "$EXT_TRACE"
         proc_fail = self.run_ext(EXTENDED_ONLY="1", SKIP_WORKSHOP="1", EXT_KANI_FAILS="1")
         self.assertEqual(proc_fail.returncode, 1)
         self.assertIn("EXTENDED-GATE-FAIL kani-ext", proc_fail.stderr)
+
+    def test_extended_gate_preserves_custom_pin_qualifier_with_skip_kani(self) -> None:
+        custom_pin = self.root / "custom_pin.json"
+        custom_pin.write_text("{}", encoding="utf-8")
+        (self.repo / "tools/bisect_workshop_determinism.py").write_text(
+            "import sys\nprint('/tmp/rad')\nprint('/tmp/dire')\n",
+            encoding="utf-8",
+        )
+        bin_dir = self.root / "bin_ws"
+        bin_dir.mkdir()
+        cargo_ws = bin_dir / "cargo"
+        cargo_ws.write_text(
+            '#!/bin/sh\necho "WORKSHOP-PIN-VERIFIED 0x0123456789abcdef"\nexit 0\n',
+            encoding="utf-8",
+        )
+        cargo_ws.chmod(0o755)
+
+        # The Workshop step ran against the custom pin: the skip is listed beside it, not instead.
+        proc = self.run_ext(
+            EXTENDED_ONLY="1",
+            SKIP_KANI="1",
+            DOTAOSS_WORKSHOP_PIN_FILE=str(custom_pin),
+            PATH=f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(
+            proc.stdout.strip().splitlines()[-1],
+            "EXTENDED-GATE-OK (skipped: fuzz-asan, kani, coverage; custom pin)",
+        )
+
+        # The pinned step itself is skipped: the custom pin took no part, and the skip qualifies.
+        proc_skip = self.run_ext(
+            EXTENDED_ONLY="1",
+            SKIP_KANI="1",
+            SKIP_WORKSHOP="1",
+            DOTAOSS_WORKSHOP_PIN_FILE=str(custom_pin),
+        )
+        self.assertEqual(proc_skip.returncode, 0, proc_skip.stdout + proc_skip.stderr)
+        self.assertEqual(
+            proc_skip.stdout.strip().splitlines()[-1],
+            "EXTENDED-GATE-OK (skipped: fuzz-asan, kani, coverage, workshop)",
+        )
 
 
 if __name__ == "__main__":

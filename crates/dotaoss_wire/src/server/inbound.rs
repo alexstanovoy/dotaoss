@@ -150,6 +150,205 @@ impl Drop for WaiterGuard<'_> {
 #[derive(Clone, Default)]
 pub struct InboundBudget(Arc<Shares>);
 
+/// Shared queue buckets drawn on by greeted peers ([`Standing::Unseated`] and [`Standing::Seated`]).
+pub(crate) trait ShareBuckets {
+    type Permit;
+
+    fn try_acquire(&self, standing: Standing) -> Option<Self::Permit>;
+}
+
+impl ShareBuckets for Arc<Shares> {
+    type Permit = OwnedSemaphorePermit;
+
+    fn try_acquire(&self, standing: Standing) -> Option<Self::Permit> {
+        match standing {
+            Standing::Handshake => None,
+            Standing::Unseated => Arc::clone(&self.unseated).try_acquire_owned().ok(),
+            Standing::Seated => Arc::clone(&self.seated).try_acquire_owned().ok(),
+        }
+    }
+}
+
+/// Per-peer atomic admission counters and standing transitions, shared directly between
+/// production [`PeerBudget`] and bounded Kani proofs.
+pub(crate) struct PeerGate<B, const PER_PEER: usize = MAX_QUEUED_MESSAGES_PER_PEER> {
+    shares: B,
+    queued: AtomicUsize,
+    standing: AtomicU8,
+    handshake_spent: AtomicBool,
+    closed: AtomicBool,
+}
+
+impl<B, const PER_PEER: usize> PeerGate<B, PER_PEER> {
+    pub(crate) fn new(shares: B) -> Self {
+        Self {
+            shares,
+            queued: AtomicUsize::new(0),
+            standing: AtomicU8::new(Standing::Handshake as u8),
+            handshake_spent: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn standing(&self) -> Standing {
+        Standing::from_u8(self.standing.load(Ordering::Acquire))
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
+    /// Promotes `Handshake` -> `Unseated`. Returns `true` iff the transition occurred.
+    pub(crate) fn greet(&self) -> bool {
+        self.standing
+            .compare_exchange(
+                Standing::Handshake as u8,
+                Standing::Unseated as u8,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_ok()
+    }
+
+    /// Promotes to `Seated` unconditionally.
+    pub(crate) fn seat(&self) {
+        self.standing
+            .store(Standing::Seated as u8, Ordering::Release);
+    }
+
+    /// Marks the peer closed. Returns `true` on the first close call.
+    pub(crate) fn close(&self) -> bool {
+        !self.closed.swap(true, Ordering::AcqRel)
+    }
+
+    pub(crate) fn try_reserve_peer(&self) -> bool {
+        reserve(&self.queued, PER_PEER)
+    }
+
+    pub(crate) fn release_peer(&self) {
+        let queued_underflow = self
+            .queued
+            .try_update(Ordering::AcqRel, Ordering::Acquire, checked_decrement)
+            .is_err();
+        debug_assert!(!queued_underflow, "peer inbound reservation underflow");
+    }
+
+    pub(crate) fn try_acquire_slot(&self, standing: Standing) -> Option<Option<B::Permit>>
+    where
+        B: ShareBuckets,
+    {
+        match standing {
+            Standing::Handshake => self
+                .handshake_spent
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .ok()
+                .map(|_| None),
+            Standing::Unseated | Standing::Seated => self.shares.try_acquire(standing).map(Some),
+        }
+    }
+
+    /// Reserves one per-peer slot and the standing's shared slot synchronously.
+    /// Rolls back the per-peer slot if the shared slot cannot be acquired.
+    pub(crate) fn try_reserve(&self) -> Result<(Standing, Option<B::Permit>), Refused>
+    where
+        B: ShareBuckets,
+    {
+        if self.is_closed() {
+            return Err(Refused::Closed);
+        }
+        if !self.try_reserve_peer() {
+            return Err(Refused::PeerBacklog);
+        }
+        let standing = self.standing();
+        match self.try_acquire_slot(standing) {
+            Some(permit) => Ok((standing, permit)),
+            None => {
+                self.release_peer();
+                Err(if self.is_closed() {
+                    Refused::Closed
+                } else {
+                    Refused::TimedOut
+                })
+            }
+        }
+    }
+
+    #[cfg(all(test, kani))]
+    pub(crate) fn kani_queued(&self) -> usize {
+        self.queued.load(Ordering::Acquire)
+    }
+}
+
+/// Pure atomic shared-bucket implementation for bounded proofs, using the exact same
+/// `reserve` / `checked_decrement` primitives as [`PeerGate`].
+#[cfg(all(test, kani))]
+pub(crate) struct AtomicBuckets<const UNSEATED: usize, const SEATED: usize> {
+    unseated: AtomicUsize,
+    seated: AtomicUsize,
+}
+
+#[cfg(all(test, kani))]
+pub(crate) struct AtomicBucketPermit<'a, const UNSEATED: usize, const SEATED: usize> {
+    buckets: &'a AtomicBuckets<UNSEATED, SEATED>,
+    standing: Standing,
+}
+
+#[cfg(all(test, kani))]
+impl<const UNSEATED: usize, const SEATED: usize> Drop for AtomicBucketPermit<'_, UNSEATED, SEATED> {
+    fn drop(&mut self) {
+        let counter = match self.standing {
+            Standing::Unseated => &self.buckets.unseated,
+            Standing::Seated => &self.buckets.seated,
+            Standing::Handshake => return,
+        };
+        let underflow = counter
+            .try_update(Ordering::AcqRel, Ordering::Acquire, checked_decrement)
+            .is_err();
+        debug_assert!(!underflow, "shared bucket reservation underflow");
+    }
+}
+
+#[cfg(all(test, kani))]
+impl<const UNSEATED: usize, const SEATED: usize> AtomicBuckets<UNSEATED, SEATED> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            unseated: AtomicUsize::new(0),
+            seated: AtomicUsize::new(0),
+        }
+    }
+
+    pub(crate) fn unseated(&self) -> usize {
+        self.unseated.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn seated(&self) -> usize {
+        self.seated.load(Ordering::Acquire)
+    }
+}
+
+#[cfg(all(test, kani))]
+impl<'a, const UNSEATED: usize, const SEATED: usize> ShareBuckets
+    for &'a AtomicBuckets<UNSEATED, SEATED>
+{
+    type Permit = AtomicBucketPermit<'a, UNSEATED, SEATED>;
+
+    fn try_acquire(&self, standing: Standing) -> Option<Self::Permit> {
+        let (counter, limit) = match standing {
+            Standing::Handshake => return None,
+            Standing::Unseated => (&self.unseated, UNSEATED),
+            Standing::Seated => (&self.seated, SEATED),
+        };
+        if reserve(counter, limit) {
+            Some(AtomicBucketPermit {
+                buckets: self,
+                standing,
+            })
+        } else {
+            None
+        }
+    }
+}
+
 impl InboundBudget {
     #[cfg(test)]
     pub(super) fn with_wait_limit(limit: Duration) -> Self {
@@ -196,11 +395,7 @@ impl InboundBudget {
     pub(super) fn peer_with_wait(&self, wait_limit: Duration) -> Arc<PeerBudget> {
         let (state_tx, _) = watch::channel((Standing::Handshake, false));
         Arc::new(PeerBudget {
-            shares: Arc::clone(&self.0),
-            queued: AtomicUsize::new(0),
-            standing: AtomicU8::new(Standing::Handshake as u8),
-            handshake_spent: AtomicBool::new(false),
-            closed: AtomicBool::new(false),
+            gate: PeerGate::new(Arc::clone(&self.0)),
             wait_limit,
             state_tx,
         })
@@ -209,7 +404,7 @@ impl InboundBudget {
 
 /// Why a message was not queued.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Refused {
+pub(crate) enum Refused {
     /// The peer holds [`MAX_QUEUED_MESSAGES_PER_PEER`] messages the simulation has not heard.
     PeerBacklog,
     /// The connection was closed while its message waited for room.
@@ -219,18 +414,14 @@ pub(super) enum Refused {
 }
 
 pub(super) struct PeerBudget {
-    shares: Arc<Shares>,
-    queued: AtomicUsize,
-    standing: AtomicU8,
-    handshake_spent: AtomicBool,
-    closed: AtomicBool,
+    gate: PeerGate<Arc<Shares>>,
     wait_limit: Duration,
     state_tx: watch::Sender<(Standing, bool)>,
 }
 
 impl PeerBudget {
     fn standing(&self) -> Standing {
-        Standing::from_u8(self.standing.load(Ordering::Acquire))
+        self.gate.standing()
     }
 
     pub(super) fn awaiting_hello(&self) -> bool {
@@ -238,7 +429,7 @@ impl PeerBudget {
     }
 
     pub(super) fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::Acquire)
+        self.gate.is_closed()
     }
 
     pub(super) fn is_seated(&self) -> bool {
@@ -248,16 +439,7 @@ impl PeerBudget {
     /// Promotes a greeted non-seat peer (spectator or referee) from its one-frame handshake slot
     /// onto the shared unseated queue. Never demotes a seated peer.
     pub(super) fn greet(&self) {
-        if self
-            .standing
-            .compare_exchange(
-                Standing::Handshake as u8,
-                Standing::Unseated as u8,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_ok()
-        {
+        if self.gate.greet() {
             self.state_tx.send_modify(|state| {
                 if state.0 == Standing::Handshake {
                     state.0 = Standing::Unseated;
@@ -269,8 +451,7 @@ impl PeerBudget {
     /// From now on the peer's messages draw on the seats' share. Messages it queued before keep
     /// the share they took.
     pub(super) fn seat(&self) {
-        self.standing
-            .store(Standing::Seated as u8, Ordering::Release);
+        self.gate.seat();
         self.state_tx.send_modify(|state| {
             state.0 = Standing::Seated;
         });
@@ -279,7 +460,7 @@ impl PeerBudget {
     /// Wakes a reader waiting for room and has it give up: the connection is being closed or
     /// dropped.
     pub(super) fn close(&self) {
-        if self.closed.swap(true, Ordering::AcqRel) {
+        if !self.gate.close() {
             return;
         }
         self.state_tx.send_modify(|state| {
@@ -293,29 +474,14 @@ impl PeerBudget {
         self: &Arc<Self>,
         message: ClientMsg,
     ) -> Result<QueuedClientMessage, Refused> {
-        if self.closed.load(Ordering::Acquire) {
-            return Err(Refused::Closed);
-        }
-        if !reserve(&self.queued, MAX_QUEUED_MESSAGES_PER_PEER) {
-            return Err(Refused::PeerBacklog);
-        }
-        match self.try_acquire_slot(self.standing()) {
-            Some(permit) => Ok(QueuedClientMessage {
-                message,
-                _reservation: Reservation {
-                    peer: Arc::clone(self),
-                    _permit: permit,
-                },
-            }),
-            None => {
-                self.queued.fetch_sub(1, Ordering::AcqRel);
-                Err(if self.closed.load(Ordering::Acquire) {
-                    Refused::Closed
-                } else {
-                    Refused::TimedOut
-                })
-            }
-        }
+        let (_, permit) = self.gate.try_reserve()?;
+        Ok(QueuedClientMessage {
+            message,
+            _reservation: Reservation {
+                peer: Arc::clone(self),
+                _permit: permit,
+            },
+        })
     }
 
     /// Asynchronously queues `message`, waiting in strict FIFO order up to `wait_limit` when the
@@ -327,13 +493,13 @@ impl PeerBudget {
         self: &Arc<Self>,
         message: ClientMsg,
     ) -> Result<QueuedClientMessage, Refused> {
-        if self.closed.load(Ordering::Acquire) {
+        if self.gate.is_closed() {
             return Err(Refused::Closed);
         }
-        if !reserve(&self.queued, MAX_QUEUED_MESSAGES_PER_PEER) {
+        if !self.gate.try_reserve_peer() {
             return Err(Refused::PeerBacklog);
         }
-        let guard = QueuedGuard::new(&self.queued);
+        let guard = QueuedGuard::new(&self.gate.queued);
         let permit = self.acquire_slot_async().await?;
         guard.disarm();
         Ok(QueuedClientMessage {
@@ -345,24 +511,6 @@ impl PeerBudget {
         })
     }
 
-    fn try_acquire_slot(&self, standing: Standing) -> Option<Option<OwnedSemaphorePermit>> {
-        match standing {
-            Standing::Handshake => self
-                .handshake_spent
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                .ok()
-                .map(|_| None),
-            Standing::Unseated => Arc::clone(&self.shares.unseated)
-                .try_acquire_owned()
-                .ok()
-                .map(Some),
-            Standing::Seated => Arc::clone(&self.shares.seated)
-                .try_acquire_owned()
-                .ok()
-                .map(Some),
-        }
-    }
-
     async fn acquire_slot_async(&self) -> Result<Option<OwnedSemaphorePermit>, Refused> {
         let deadline = if self.wait_limit.is_zero() {
             None
@@ -372,10 +520,10 @@ impl PeerBudget {
         let mut state_rx = self.state_tx.subscribe();
         loop {
             let (standing, closed) = *state_rx.borrow_and_update();
-            if closed || self.closed.load(Ordering::Acquire) {
+            if closed || self.gate.is_closed() {
                 return Err(Refused::Closed);
             }
-            if let Some(permit) = self.try_acquire_slot(standing) {
+            if let Some(permit) = self.gate.try_acquire_slot(standing) {
                 return Ok(permit);
             }
             let Some(due) = deadline else {
@@ -396,8 +544,8 @@ impl PeerBudget {
                 }
                 Standing::Unseated | Standing::Seated => {
                     let semaphore = match standing {
-                        Standing::Unseated => Arc::clone(&self.shares.unseated),
-                        Standing::Seated => Arc::clone(&self.shares.seated),
+                        Standing::Unseated => Arc::clone(&self.gate.shares.unseated),
+                        Standing::Seated => Arc::clone(&self.gate.shares.seated),
                         Standing::Handshake => continue,
                     };
                     match self.wait_semaphore(semaphore, &mut state_rx, due).await {
@@ -405,7 +553,7 @@ impl PeerBudget {
                         WaitOutcome::TimedOut => return Err(Refused::TimedOut),
                         WaitOutcome::Closed => return Err(Refused::Closed),
                         WaitOutcome::Permit(permit) => {
-                            if self.closed.load(Ordering::Acquire) {
+                            if self.gate.is_closed() {
                                 drop(permit);
                                 return Err(Refused::Closed);
                             }
@@ -435,7 +583,7 @@ impl PeerBudget {
             }
             #[cfg(test)]
             if guard.is_none() {
-                guard = Some(self.shares.enter_wait());
+                guard = Some(self.gate.shares.enter_wait());
             }
             if sleep.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(WaitOutcome::TimedOut);
@@ -473,7 +621,7 @@ impl PeerBudget {
             // its FIFO node is registered in `tokio::sync::Semaphore` so no fresh arrival can barge.
             #[cfg(test)]
             if guard.is_none() {
-                guard = Some(self.shares.enter_wait());
+                guard = Some(self.gate.shares.enter_wait());
             }
             if sleep.as_mut().poll(cx).is_ready() {
                 return Poll::Ready(WaitOutcome::TimedOut);
@@ -558,107 +706,7 @@ struct Reservation {
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        let queued_underflow = self
-            .peer
-            .queued
-            .try_update(Ordering::AcqRel, Ordering::Acquire, checked_decrement)
-            .is_err();
-        debug_assert!(!queued_underflow, "peer inbound reservation underflow");
-    }
-}
-
-/// Pure, lock-free counter core mirroring [`PeerBudget`] + [`Shares`] + [`Reservation`]
-/// accounting for bounded model checking (`W9`).
-#[cfg(all(test, kani))]
-pub(crate) struct InboundCounterCore<const PEERS: usize> {
-    unseated: usize,
-    seated: usize,
-    peer_queued: [usize; PEERS],
-    peer_standing: [Standing; PEERS],
-    handshake_spent: [bool; PEERS],
-}
-
-#[cfg(all(test, kani))]
-impl<const PEERS: usize> InboundCounterCore<PEERS> {
-    pub(crate) const fn new() -> Self {
-        Self {
-            unseated: 0,
-            seated: 0,
-            peer_queued: [0; PEERS],
-            peer_standing: [Standing::Handshake; PEERS],
-            handshake_spent: [false; PEERS],
-        }
-    }
-
-    pub(crate) fn greet(&mut self, peer: usize) {
-        if let Some(standing) = self.peer_standing.get_mut(peer)
-            && *standing == Standing::Handshake
-        {
-            *standing = Standing::Unseated;
-        }
-    }
-
-    pub(crate) fn seat(&mut self, peer: usize) {
-        if let Some(standing) = self.peer_standing.get_mut(peer) {
-            *standing = Standing::Seated;
-        }
-    }
-
-    /// Reserves a per-peer slot and the standing's shared slot, returning the
-    /// [`Standing`] charged on success (which the matching [`Self::release`] carries).
-    pub(crate) fn try_reserve(&mut self, peer: usize) -> Option<Standing> {
-        let standing = *self.peer_standing.get(peer)?;
-        let next_peer =
-            checked_increment(*self.peer_queued.get(peer)?, MAX_QUEUED_MESSAGES_PER_PEER)?;
-        match standing {
-            Standing::Handshake => {
-                let spent = self.handshake_spent.get_mut(peer)?;
-                if *spent {
-                    return None;
-                }
-                *spent = true;
-            }
-            Standing::Unseated => {
-                self.unseated = checked_increment(self.unseated, MAX_QUEUED_CLIENT_MESSAGES)?;
-            }
-            Standing::Seated => {
-                self.seated = checked_increment(self.seated, MAX_QUEUED_SEATED_MESSAGES)?;
-            }
-        }
-        if let Some(slot) = self.peer_queued.get_mut(peer) {
-            *slot = next_peer;
-        }
-        Some(standing)
-    }
-
-    /// Releases a previously reserved `(peer, standing)` pair, returning `None` on underflow.
-    pub(crate) fn release(&mut self, peer: usize, charged: Standing) -> Option<()> {
-        let next_peer = checked_decrement(*self.peer_queued.get(peer)?)?;
-        match charged {
-            Standing::Handshake => {}
-            Standing::Unseated => {
-                self.unseated = checked_decrement(self.unseated)?;
-            }
-            Standing::Seated => {
-                self.seated = checked_decrement(self.seated)?;
-            }
-        }
-        if let Some(slot) = self.peer_queued.get_mut(peer) {
-            *slot = next_peer;
-        }
-        Some(())
-    }
-
-    pub(crate) const fn unseated(&self) -> usize {
-        self.unseated
-    }
-
-    pub(crate) const fn seated(&self) -> usize {
-        self.seated
-    }
-
-    pub(crate) fn peer_queued(&self, peer: usize) -> usize {
-        self.peer_queued.get(peer).copied().unwrap_or(0)
+        self.peer.gate.release_peer();
     }
 }
 

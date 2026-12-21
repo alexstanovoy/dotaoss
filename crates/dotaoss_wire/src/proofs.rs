@@ -12,19 +12,15 @@ use std::time::Duration;
 
 use dotaoss_proto::{
     CodecError, FrameReader, LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN,
-    MAX_SKIPPED_TICKS, MAX_UNPACKED_PART_LEN, ServerMsg, Team, Tick,
+    MAX_UNPACKED_PART_LEN, ServerMsg, Team, Tick,
 };
 
 use crate::frame::{Decoder, FrameError, length as frame_length, payload as frame_payload};
-use crate::inbox::{
-    Entry, EntryStore, InboxCore, InboxOverflow, InboxPayload, MAX_INBOX, MAX_INBOX_BYTES,
-};
+use crate::inbox::{Entry, EntryStore, InboxCore, InboxOverflow, InboxPayload, MAX_INBOX_BYTES};
 use crate::server::{
-    Allowance, BURST, Deflater, HandshakePool, InboundCounterCore, MAX_HANDSHAKES,
-    MAX_HANDSHAKES_PER_IPV6_48, MAX_HANDSHAKES_PER_SOURCE, MAX_PER_IPV4, MAX_PER_IPV6_48,
-    MAX_PER_IPV6_64, MAX_QUEUED_CLIENT_MESSAGES, MAX_QUEUED_MESSAGES_PER_PEER,
-    MAX_QUEUED_SEATED_MESSAGES, MESSAGES_PER_TICK, PlacesTable, ReservedGroups, Standing,
-    UnknownStanding, groups, source,
+    Allowance, AtomicBucketPermit, AtomicBuckets, BURST, Deflater, Group, Groups, HandshakePool,
+    MAX_PER_IPV4, MAX_PER_IPV6_48, MAX_PER_IPV6_64, PeerGate, PlacesTable, Refused, ReservedGroups,
+    Standing, UnknownStanding, groups, source,
 };
 use crate::unpack::inflate::{Inflater, Status, Step};
 use crate::{MonoTime, Unpacker};
@@ -343,7 +339,7 @@ fn allowance_take() {
     kani::assume(raw_rate >= 1);
     let per_sec = NonZeroU32::new(raw_rate).expect("raw_rate >= 1");
 
-    // Symbolic non-decreasing timestamps in [0, 10_000s] (plus extreme near-MAX edge).
+    // Symbolic non-decreasing timestamps in [0, 1_030s] (d0 <= 1_000s, d1..d3 <= 10s each).
     let d0: u64 = kani::any();
     let d1: u64 = kani::any();
     let d2: u64 = kani::any();
@@ -355,11 +351,19 @@ fn allowance_take() {
     let t2 = t1.saturating_add(Duration::from_nanos(d2));
     let t3 = t2.saturating_add(Duration::from_nanos(d3));
 
-    // 1. Zero-tick window bound: with no tick credits, grants in [t0, t3] cannot exceed
-    //    floor((BURST + (t3 - t0)) / spacing).
+    // 1. Zero-tick window bound (fresh or pre-used starting state): with no tick credits,
+    //    total grants in [t0, t3] cannot exceed floor((BURST + (t3 - t0)) / spacing).
     let sent = Arc::new(AtomicU32::new(0));
     let mut allowance = Allowance::new(per_sec, Arc::clone(&sent), t0);
+    let pre_takes: u8 = kani::any();
+    kani::assume(pre_takes <= 2);
     let mut grants = 0u64;
+    if pre_takes >= 1 && allowance.take(t0) {
+        grants += 1;
+    }
+    if pre_takes >= 2 && allowance.take(t0) {
+        grants += 1;
+    }
     for t in [t0, t1, t2, t3] {
         if allowance.take(t) {
             grants += 1;
@@ -373,33 +377,36 @@ fn allowance_take() {
     let budget_ns = BURST.as_nanos() + window_ns;
     assert!(u128::from(grants) * spacing_ns <= budget_ns);
 
-    // At 1 msg/sec (spacing = 1s, BURST = 2s), four instantaneous calls grant exactly 2.
-    let sent_burst = Arc::new(AtomicU32::new(0));
-    let mut one_per_sec = Allowance::new(
-        NonZeroU32::new(1).expect("nonzero"),
-        Arc::clone(&sent_burst),
-        t0,
-    );
-    assert!(one_per_sec.take(t0));
-    assert!(one_per_sec.take(t0));
-    assert!(!one_per_sec.take(t0));
-    assert!(!one_per_sec.take(t0));
-
-    // 2. Tick-credit wraparound safety (u32 wrapping_sub) + extreme MonoTime saturation safety.
+    // At 1 msg/sec (spacing = 1s, BURST = 2s), two instantaneous calls exhaust burst and
+    // subsequent calls at t0 refuse until tick credits arrive.
     let init_sent: u32 = kani::any();
     let tick_delta: u32 = kani::any();
-    let sent_wrap = Arc::new(AtomicU32::new(init_sent));
-    let mut credited = Allowance::new(per_sec, Arc::clone(&sent_wrap), t0);
-    let _ = credited.take(t0);
-    sent_wrap.store(init_sent.wrapping_add(tick_delta), Ordering::Relaxed);
-    let _ = credited.take(t1);
-    let _ = credited.take(MonoTime::ZERO.saturating_add(Duration::MAX));
+    let sent_credit = Arc::new(AtomicU32::new(init_sent));
+    let mut credited = Allowance::new(
+        NonZeroU32::new(1).expect("nonzero"),
+        Arc::clone(&sent_credit),
+        t0,
+    );
+    assert!(credited.take(t0));
+    assert!(credited.take(t0));
+    assert!(!credited.take(t0));
+    // Delivering tick_delta > 0 (including across u32::MAX wraparound) unlocks a grant at t0.
+    sent_credit.store(init_sent.wrapping_add(tick_delta), Ordering::Relaxed);
+    let granted_by_tick = credited.take(t0);
+    assert_eq!(granted_by_tick, tick_delta > 0);
 
-    kani::cover!(grants == 4, "4 grants within window reachable");
+    // Extreme MonoTime saturation safety for arbitrary rate.
+    let sent_extreme = Arc::new(AtomicU32::new(init_sent));
+    let mut extreme = Allowance::new(per_sec, Arc::clone(&sent_extreme), t0);
+    let _ = extreme.take(t0);
+    sent_extreme.store(init_sent.wrapping_add(tick_delta), Ordering::Relaxed);
+    let _ = extreme.take(MonoTime::ZERO.saturating_add(Duration::MAX));
+
+    kani::cover!(grants >= 4, "4+ grants within window reachable");
     kani::cover!(grants < 4, "rate-limited refusal reachable");
     kani::cover!(
-        tick_delta > 0 && MESSAGES_PER_TICK > 0,
-        "tick credit path reachable"
+        granted_by_tick && init_sent == u32::MAX,
+        "tick credit unlocked grant across u32 wraparound at exhausted burst"
     );
 }
 
@@ -471,53 +478,66 @@ fn groups_shape() {
 // ---------------------------------------------------------------------------
 // W6: places_balance (ext)
 // ---------------------------------------------------------------------------
-fn symbolic_ip_pool() -> [IpAddr; 3] {
-    let a: u8 = kani::any();
-    let b: u8 = kani::any();
-    [
-        IpAddr::V4(Ipv4Addr::new(10, 0, 0, a & 1)),
-        IpAddr::V6(Ipv6Addr::new(
-            0x2001,
-            0xdb8,
-            1,
-            u16::from(b & 1),
-            0,
-            0,
-            0,
-            1,
-        )),
-        IpAddr::V6(Ipv6Addr::new(
-            0,
-            0,
-            0,
-            0,
-            0,
-            0xffff,
-            0x0a00,
-            u16::from(a & 1),
-        )),
-    ]
+fn bounded_groups(ip: IpAddr, narrow_bound: usize, wide_bound: usize) -> Groups {
+    let base = groups(ip);
+    Groups {
+        narrow: (base.narrow.0, narrow_bound),
+        wide: base.wide.map(|(w, _)| (w, wide_bound)),
+    }
+}
+
+fn count_held_group(held: &[Option<ReservedGroups>], group: &Group) -> usize {
+    let mut count = 0usize;
+    for slot in held {
+        if let Some(token) = slot
+            && (token.narrow() == *group || token.wide().is_some_and(|w| w == *group))
+        {
+            count += 1;
+        }
+    }
+    count
 }
 
 #[kani::proof]
 #[kani::unwind(6)]
 fn places_balance() {
-    let ips = symbolic_ip_pool();
-    // Sized to 2 group slots so IPv4 (1 slot) + IPv6 (2 slots) exercises both shared-group
-    // counting (IPv4 + IPv4-mapped) and fail-closed refusal when the fixed table is full.
-    let mut places = PlacesTable::<2>::default();
+    // 3 IPs spanning IPv4, native IPv6 (/64 + /48), and a second IPv6 sharing the same /48,
+    // driven with tight per-group bounds 1..=2 so the actual `count >= most` refusal fires
+    // while the table still has free slots.
+    let v4_ip = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
+    let v6_a = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 0, 0, 0, 0, 1));
+    let v6_b = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 1, 0, 0, 0, 1));
+    let narrow_bound: usize = if kani::any::<bool>() { 1 } else { 2 };
+    let wide_bound: usize = 2;
+    let pool = [
+        bounded_groups(v4_ip, narrow_bound, wide_bound),
+        bounded_groups(v6_a, narrow_bound, wide_bound),
+        bounded_groups(v6_b, narrow_bound, wide_bound),
+    ];
+    let distinct_groups = [
+        pool[0].narrow.0,
+        pool[1].narrow.0,
+        pool[2].narrow.0,
+        pool[1].wide.expect("v6_a has /48").0,
+    ];
+    let group_bounds = [narrow_bound, narrow_bound, narrow_bound, wide_bound];
+
+    let mut places = PlacesTable::<4>::default();
     let mut held: [Option<ReservedGroups>; 4] = [None, None, None, None];
 
-    // 4 symbolic ops (try_take / release) across 3 IPs (IPv4, native IPv6, IPv4-mapped IPv6).
     for step in 0..4 {
         if step == 0 || kani::any::<bool>() {
             let pick: usize = kani::any();
-            kani::assume(pick < ips.len());
-            if let Some(token) = places.try_take(ips[pick]) {
+            kani::assume(pick < pool.len());
+            let had_room = places.kani_entry_count() < 4;
+            if let Some(token) = places.try_take_groups(pool[pick]) {
                 held[step] = Some(token);
-                kani::cover!(true, "Places::try_take succeeded");
+                kani::cover!(true, "Places::try_take_groups succeeded");
             } else {
-                kani::cover!(true, "Places::try_take refused when table full");
+                kani::cover!(
+                    had_room,
+                    "Places::try_take_groups refused at per-group bound"
+                );
             }
         } else {
             let rel: usize = kani::any();
@@ -527,25 +547,36 @@ fn places_balance() {
                 kani::cover!(true, "Places::release decremented cleanly");
             }
         }
-        assert!(places.kani_entry_count() <= 2);
-    }
 
-    // Check bounds before draining: every group count <= its configured cap.
-    for ip in ips {
-        let g = groups(ip);
-        assert!(usize::from(places.kani_count_of(&g.narrow.0)) <= g.narrow.1);
-        if let Some((w, wb)) = g.wide {
-            assert!(usize::from(places.kani_count_of(&w)) <= wb);
+        // Exact bookkeeping invariant: every group's stored count equals the number of live
+        // reservations covering that group, never exceeds its bound, and entry_count matches
+        // the exact count of non-zero groups.
+        let mut nonzero = 0usize;
+        for idx in 0..distinct_groups.len() {
+            let g = distinct_groups[idx];
+            let expected = count_held_group(&held, &g);
+            let actual = usize::from(places.kani_count_of(&g));
+            assert_eq!(actual, expected);
+            assert!(actual <= group_bounds[idx]);
+            if expected > 0 {
+                nonzero += 1;
+            }
         }
+        assert_eq!(places.kani_entry_count(), nonzero);
     }
 
-    // Releasing every held reservation restores the table to empty with zero underflow.
+    // Releasing every held reservation restores every count and entry_count to 0.
     for slot in &mut held {
         if let Some(token) = slot.take() {
             places.release(token);
         }
     }
     assert_eq!(places.kani_entry_count(), 0);
+
+    // Table-capacity refusal: a 1-slot table cannot admit a 2-group IPv6 address.
+    let mut tiny = PlacesTable::<1>::default();
+    assert!(tiny.try_take_groups(pool[1]).is_none());
+    assert_eq!(tiny.kani_entry_count(), 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -554,21 +585,44 @@ fn places_balance() {
 #[kani::proof]
 #[kani::unwind(6)]
 fn handshake_table() {
-    let ips = symbolic_ip_pool();
-    // Sized to 2 active slots / 3 group slots so 4 ops exercise normal reserve/release,
-    // full-table eviction inside HandshakePool::reserve, and fail-closed refusal.
-    let mut table = HandshakePool::<2, 3>::default();
+    // Drive HandshakePool::<2, 4> through reserve_groups with tight bounds (narrow=1, wide=2)
+    // so per-group refusal fires while active_count < 2 AND eviction fires at active_count == 2.
+    let v4_a = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1));
+    let v4_b = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 2));
+    let v6_a = IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 1, 0, 0, 0, 0, 1));
+    let pool = [
+        bounded_groups(v4_a, 1, 2),
+        bounded_groups(v4_b, 1, 2),
+        bounded_groups(v6_a, 1, 2),
+    ];
+    let distinct_groups = [
+        pool[0].narrow.0,
+        pool[1].narrow.0,
+        pool[2].narrow.0,
+        pool[2].wide.expect("v6_a has /48").0,
+    ];
+    let group_bounds = [1usize, 1usize, 1usize, 2usize];
+
+    let mut table = HandshakePool::<2, 4>::default();
     let mut ids: [Option<u64>; 4] = [None; 4];
 
     for step in 0..4 {
         if step == 0 || kani::any::<bool>() {
             let pick: usize = kani::any();
-            kani::assume(pick < ips.len());
-            if let Some(id) = table.kani_reserve(ips[pick]) {
+            kani::assume(pick < pool.len());
+            let before_active = table.kani_active_count();
+            if let Some(id) = table.kani_reserve_groups(pool[pick]) {
                 ids[step] = Some(id);
-                kani::cover!(true, "HandshakeTable::reserve succeeded");
+                kani::cover!(before_active < 2, "reserve_groups succeeded into free slot");
+                kani::cover!(
+                    before_active == 2,
+                    "reserve_groups succeeded via full-table eviction"
+                );
             } else {
-                kani::cover!(true, "HandshakeTable::reserve refused");
+                kani::cover!(
+                    before_active < 2,
+                    "reserve_groups refused at per-group bound"
+                );
             }
         } else {
             let rel: usize = kani::any();
@@ -576,18 +630,24 @@ fn handshake_table() {
             if let Some(id) = ids[rel].take() {
                 table.kani_release(id);
                 assert!(!table.kani_contains_id(id));
-                kani::cover!(true, "HandshakeTable::release removed entry");
+                kani::cover!(true, "HandshakePool::release removed entry");
             }
         }
-        assert!(table.kani_active_count() <= 2 && table.kani_active_count() <= MAX_HANDSHAKES);
-    }
 
-    for ip in ips {
-        let g = groups(ip);
-        assert!(usize::from(table.kani_group_count(&g.narrow.0)) <= MAX_HANDSHAKES_PER_SOURCE);
-        if let Some((w, _)) = g.wide {
-            assert!(usize::from(table.kani_group_count(&w)) <= MAX_HANDSHAKES_PER_IPV6_48);
+        // Exact bookkeeping invariant: by_group counts equal active entries in each group,
+        // never exceed the group's configured bound, and zero stale rows remain in by_group.
+        let mut nonzero = 0usize;
+        for idx in 0..distinct_groups.len() {
+            let g = distinct_groups[idx];
+            let actual = usize::from(table.kani_group_count(&g));
+            let active = table.kani_active_group_count(&g);
+            assert_eq!(actual, active);
+            assert!(actual <= group_bounds[idx]);
+            if active > 0 {
+                nonzero += 1;
+            }
         }
+        assert_eq!(table.kani_by_group_entry_count(), nonzero);
     }
 }
 
@@ -663,55 +723,128 @@ fn standing_fail_closed() {
 }
 
 // ---------------------------------------------------------------------------
-// W9: inbound_counters (ext)
+// W9: inbound_counters (gate)
 // ---------------------------------------------------------------------------
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(5)]
+#[kani::stub(crate::server::log_unknown_standing, stub_log_unknown_standing)]
 fn inbound_counters() {
-    let mut core = InboundCounterCore::<2>::new();
-    let mut held: [Option<(usize, Standing)>; 4] = [None, None, None, None];
+    // Drives the production PeerGate state machine (try_reserve, greet, seat, close,
+    // release_peer, Standing::from_u8, reserve, checked_decrement) with tight const caps
+    // (UNSEATED=1, SEATED=1, PER_PEER=2) so every cap refusal genuinely triggers in <= 4 ops.
+    const UNSEATED_CAP: usize = 1;
+    const SEATED_CAP: usize = 1;
+    const PER_PEER_CAP: usize = 2;
+
+    let buckets = AtomicBuckets::<UNSEATED_CAP, SEATED_CAP>::new();
+    let peers = [
+        PeerGate::<&AtomicBuckets<UNSEATED_CAP, SEATED_CAP>, PER_PEER_CAP>::new(&buckets),
+        PeerGate::<&AtomicBuckets<UNSEATED_CAP, SEATED_CAP>, PER_PEER_CAP>::new(&buckets),
+    ];
+    let mut held: [Option<(
+        usize,
+        Standing,
+        Option<AtomicBucketPermit<'_, UNSEATED_CAP, SEATED_CAP>>,
+    )>; 4] = [None, None, None, None];
 
     for step in 0..4 {
         let peer: usize = if kani::any::<bool>() { 0 } else { 1 };
-        match kani::any::<u8>() % 4 {
-            0 => core.greet(peer),
-            1 => core.seat(peer),
+        match kani::any::<u8>() % 5 {
+            0 => {
+                let _ = peers[peer].greet();
+            }
+            1 => {
+                peers[peer].seat();
+            }
             2 => {
-                if let Some(charged) = core.try_reserve(peer) {
-                    held[step] = Some((peer, charged));
-                    kani::cover!(charged == Standing::Handshake, "handshake slot reserved");
-                    kani::cover!(charged == Standing::Unseated, "unseated slot reserved");
-                    kani::cover!(charged == Standing::Seated, "seated slot reserved");
+                let _ = peers[peer].close();
+            }
+            3 => {
+                let standing_before = peers[peer].standing();
+                match peers[peer].try_reserve() {
+                    Ok((charged, permit)) => {
+                        held[step] = Some((peer, charged, permit));
+                        kani::cover!(charged == Standing::Handshake, "handshake slot reserved");
+                        kani::cover!(charged == Standing::Unseated, "unseated slot reserved");
+                        kani::cover!(charged == Standing::Seated, "seated slot reserved");
+                    }
+                    Err(Refused::PeerBacklog) => {
+                        assert_eq!(peers[peer].kani_queued(), PER_PEER_CAP);
+                        kani::cover!(true, "PeerBacklog refusal at PER_PEER_CAP reachable");
+                    }
+                    Err(Refused::TimedOut) => {
+                        kani::cover!(
+                            standing_before == Standing::Handshake,
+                            "second Handshake message refused"
+                        );
+                        kani::cover!(
+                            standing_before == Standing::Unseated
+                                && buckets.unseated() == UNSEATED_CAP,
+                            "Unseated bucket cap refusal reachable"
+                        );
+                        kani::cover!(
+                            standing_before == Standing::Seated && buckets.seated() == SEATED_CAP,
+                            "Seated bucket cap refusal reachable"
+                        );
+                    }
+                    Err(Refused::Closed) => {
+                        assert!(peers[peer].is_closed());
+                        kani::cover!(true, "Closed refusal reachable");
+                    }
                 }
             }
             _ => {
                 let rel: usize = kani::any();
                 kani::assume(rel < step);
-                if let Some((p, charged)) = held[rel].take() {
-                    assert!(
-                        core.release(p, charged).is_some(),
-                        "releasing a held reservation must never underflow"
-                    );
+                if let Some((p, _charged, permit)) = held[rel].take() {
+                    drop(permit);
+                    peers[p].release_peer();
                     kani::cover!(true, "reservation released without underflow");
                 }
             }
         }
-        assert!(core.unseated() <= MAX_QUEUED_CLIENT_MESSAGES);
-        assert!(core.seated() <= MAX_QUEUED_SEATED_MESSAGES);
-        assert!(core.peer_queued(0) <= MAX_QUEUED_MESSAGES_PER_PEER);
-        assert!(core.peer_queued(1) <= MAX_QUEUED_MESSAGES_PER_PEER);
+
+        // Exact bookkeeping invariant: every counter matches the exact count of held
+        // reservations and never exceeds its configured cap.
+        let mut active_p0 = 0usize;
+        let mut active_p1 = 0usize;
+        let mut active_unseated = 0usize;
+        let mut active_seated = 0usize;
+        for slot in &held {
+            if let Some((p, charged, _)) = slot {
+                if *p == 0 {
+                    active_p0 += 1;
+                } else {
+                    active_p1 += 1;
+                }
+                match charged {
+                    Standing::Handshake => {}
+                    Standing::Unseated => active_unseated += 1,
+                    Standing::Seated => active_seated += 1,
+                }
+            }
+        }
+        assert_eq!(peers[0].kani_queued(), active_p0);
+        assert_eq!(peers[1].kani_queued(), active_p1);
+        assert_eq!(buckets.unseated(), active_unseated);
+        assert_eq!(buckets.seated(), active_seated);
+        assert!(active_p0 <= PER_PEER_CAP);
+        assert!(active_p1 <= PER_PEER_CAP);
+        assert!(active_unseated <= UNSEATED_CAP);
+        assert!(active_seated <= SEATED_CAP);
     }
 
-    // Drain every remaining reservation: must never underflow and must return all counters to 0.
+    // Drain every remaining reservation: must return all counters to 0 with zero underflow.
     for slot in &mut held {
-        if let Some((p, charged)) = slot.take() {
-            assert!(core.release(p, charged).is_some());
+        if let Some((p, _charged, permit)) = slot.take() {
+            drop(permit);
+            peers[p].release_peer();
         }
     }
-    assert_eq!(core.unseated(), 0);
-    assert_eq!(core.seated(), 0);
-    assert_eq!(core.peer_queued(0), 0);
-    assert_eq!(core.peer_queued(1), 0);
+    assert_eq!(buckets.unseated(), 0);
+    assert_eq!(buckets.seated(), 0);
+    assert_eq!(peers[0].kani_queued(), 0);
+    assert_eq!(peers[1].kani_queued(), 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -892,7 +1025,7 @@ impl KaniSkipped {
                 self.items[1] = value;
                 self.len = 2;
             }
-            _ => {}
+            _ => panic!("KaniSkipped mock capacity exceeded"),
         }
     }
 
@@ -1073,7 +1206,7 @@ impl EntryStore<KaniInboxMsg> for KaniFlatEntries {
                 self.items[2] = entry;
                 self.len = 3;
             }
-            _ => {}
+            _ => panic!("KaniFlatEntries mock capacity exceeded"),
         }
     }
 
@@ -1108,11 +1241,17 @@ impl EntryStore<KaniInboxMsg> for KaniFlatEntries {
 fn inbox_push_bounds() {
     init_skipped_costs();
 
-    let mut inbox = InboxCore::<KaniInboxMsg, KaniFlatEntries>::default();
+    // Instantiate InboxCore at tight const limits (MAX_ENTRIES=2, FOLD_AT=2, MAX_SKIPPED=1)
+    // so entry-cap refusal, folding, skipped-tick trimming, and byte-cap refusal all trigger.
+    const MAX_ENTRIES: usize = 2;
+    const FOLD_AT: usize = 2;
+    const MAX_SKIPPED: usize = 1;
+    let mut inbox =
+        InboxCore::<KaniInboxMsg, KaniFlatEntries, MAX_ENTRIES, FOLD_AT, MAX_SKIPPED>::default();
 
     // Push 1: initial tick (sets first_tick, never folded away).
     let w0: usize = kani::any();
-    kani::assume((1..=MAX_INBOX_BYTES / 2).contains(&w0));
+    kani::assume((1..=MAX_INBOX_BYTES / 4).contains(&w0));
     assert!(
         inbox
             .push(KaniInboxMsg::Tick {
@@ -1125,59 +1264,102 @@ fn inbox_push_bounds() {
             })
             .is_ok()
     );
-    assert!(inbox.kani_len() <= MAX_INBOX && inbox.kani_held() <= MAX_INBOX_BYTES);
+    assert!(inbox.kani_len() <= MAX_ENTRIES && inbox.kani_held() <= MAX_INBOX_BYTES);
 
-    // Push 2: second tick (fold candidate; symbolic weight can push held >= FOLD_BYTES).
+    // Push 2: second tick reaches FOLD_AT == MAX_ENTRIES == 2.
     let w1: usize = kani::any();
-    kani::assume((1..=MAX_INBOX_BYTES).contains(&w1));
-    let _ = inbox.push(KaniInboxMsg::Tick {
-        weight: w1,
-        tick: Tick::new(2),
-        viewer: None,
-        pause: kani::any(),
-        has_events: kani::any(),
-        skipped: KaniSkipped::empty(),
-    });
-    assert!(inbox.kani_len() <= MAX_INBOX && inbox.kani_held() <= MAX_INBOX_BYTES);
+    kani::assume((1..=MAX_INBOX_BYTES / 4).contains(&w1));
+    assert!(
+        inbox
+            .push(KaniInboxMsg::Tick {
+                weight: w1,
+                tick: Tick::new(2),
+                viewer: None,
+                pause: kani::any(),
+                has_events: kani::any(),
+                skipped: KaniSkipped::empty(),
+            })
+            .is_ok()
+    );
+    assert!(inbox.kani_len() <= MAX_ENTRIES && inbox.kani_held() <= MAX_INBOX_BYTES);
 
-    // Push 3: symbolic Tick(3) or same-tick pause Tick(2) -> exercises fold_previous_into
-    // (carried > 0, cost trimming without underflow), pause replacement, and InboxOverflow.
+    // Push 3: symbolic choice between non-foldable Ping (hits MAX_ENTRIES=2 entry cap!),
+    // same-tick pause Tick(2), or advancing Tick(3) (folds Tick(2) -> skipped.len() == 1).
     let w2: usize = kani::any();
     kani::assume((1..=MAX_INBOX_BYTES + 256).contains(&w2));
-    let msg2 = if kani::any::<bool>() {
-        KaniInboxMsg::Tick {
-            weight: w2,
-            tick: Tick::new(3),
-            viewer: None,
-            pause: false,
-            has_events: false,
-            skipped: KaniSkipped::empty(),
-        }
-    } else {
-        KaniInboxMsg::Tick {
+    let kind: u8 = kani::any();
+    let msg2 = match kind % 3 {
+        0 => KaniInboxMsg::Ping { weight: w2 },
+        1 => KaniInboxMsg::Tick {
             weight: w2,
             tick: Tick::new(2),
             viewer: None,
             pause: true,
             has_events: false,
             skipped: KaniSkipped::empty(),
-        }
+        },
+        _ => KaniInboxMsg::Tick {
+            weight: w2,
+            tick: Tick::new(3),
+            viewer: None,
+            pause: false,
+            has_events: false,
+            skipped: KaniSkipped::empty(),
+        },
     };
-    match inbox.push(msg2) {
+    let held_before_p3 = inbox.kani_held();
+    let p3_ok = match inbox.push(msg2) {
         Ok(()) => {
+            assert_ne!(kind % 3, 0, "Ping at MAX_ENTRIES must be refused");
             kani::cover!(
-                inbox.kani_max_skipped_len() > 0,
+                inbox.kani_max_skipped_len() == MAX_SKIPPED,
                 "Inbox::push folded previous tick into skipped_ticks"
             );
+            true
         }
         Err(InboxOverflow) => {
-            kani::cover!(true, "Inbox::push refused overflow on tick push");
+            kani::cover!(
+                kind % 3 == 0 && held_before_p3.saturating_add(w2) <= MAX_INBOX_BYTES,
+                "Inbox::push refused at MAX_ENTRIES count cap"
+            );
+            kani::cover!(
+                kind % 3 == 2 && w2 > MAX_INBOX_BYTES,
+                "Inbox::push refused byte overflow on tick push"
+            );
+            false
         }
-    }
-    assert!(inbox.kani_len() <= MAX_INBOX);
+    };
+    assert!(inbox.kani_len() <= MAX_ENTRIES);
     assert!(inbox.kani_held() <= MAX_INBOX_BYTES);
     assert_eq!(inbox.kani_held(), inbox.kani_sum_sizes());
-    assert!(inbox.kani_max_skipped_len() <= MAX_SKIPPED_TICKS);
+    assert!(inbox.kani_max_skipped_len() <= MAX_SKIPPED);
+
+    // Push 4: when Tick(3) folded Tick(2), pushing Tick(4) temporarily accumulates 2 skipped
+    // ticks and must trim back to MAX_SKIPPED == 1 without underflow.
+    if p3_ok && kind % 3 == 2 && inbox.kani_max_skipped_len() == MAX_SKIPPED {
+        let w3: usize = kani::any();
+        kani::assume((1..=MAX_INBOX_BYTES / 4).contains(&w3));
+        if inbox
+            .push(KaniInboxMsg::Tick {
+                weight: w3,
+                tick: Tick::new(4),
+                viewer: None,
+                pause: false,
+                has_events: false,
+                skipped: KaniSkipped::empty(),
+            })
+            .is_ok()
+        {
+            assert!(inbox.kani_max_skipped_len() <= MAX_SKIPPED);
+            kani::cover!(
+                inbox.kani_max_skipped_len() == MAX_SKIPPED,
+                "Inbox::push trimmed folded ticks at MAX_SKIPPED cap"
+            );
+        }
+        assert!(inbox.kani_len() <= MAX_ENTRIES);
+        assert!(inbox.kani_held() <= MAX_INBOX_BYTES);
+        assert_eq!(inbox.kani_held(), inbox.kani_sum_sizes());
+    }
 }
 
 #[kani::proof]
@@ -1185,9 +1367,14 @@ fn inbox_push_bounds() {
 fn inbox_shed_bounds() {
     init_skipped_costs();
 
-    let mut inbox = InboxCore::<KaniInboxMsg, KaniFlatEntries>::default();
-    // Deterministic 3-tick setup that enters fold_previous_into (producing carried > 0)
-    // followed by a symbolic Ping that exercises shed_skipped and overflow without underflow.
+    // MAX_ENTRIES=3, FOLD_AT=2, MAX_SKIPPED=1: Tick(1)+Tick(2) hits FOLD_AT=2, Tick(3) folds
+    // Tick(2) producing carried > 0 at len=2, and Ping exercises shed_skipped & byte overflow.
+    const MAX_ENTRIES: usize = 3;
+    const FOLD_AT: usize = 2;
+    const MAX_SKIPPED: usize = 1;
+    let mut inbox =
+        InboxCore::<KaniInboxMsg, KaniFlatEntries, MAX_ENTRIES, FOLD_AT, MAX_SKIPPED>::default();
+
     let w0: usize = kani::any();
     let w1: usize = kani::any();
     let w2: usize = kani::any();
@@ -1231,15 +1418,16 @@ fn inbox_shed_bounds() {
     });
     assert!(inbox.kani_held() <= MAX_INBOX_BYTES);
 
+    let held_before_ping = inbox.kani_held();
     match inbox.push(KaniInboxMsg::Ping { weight: w3 }) {
         Ok(()) => kani::cover!(
-            true,
+            held_before_ping.saturating_add(w3) > MAX_INBOX_BYTES,
             "Inbox::push accepted Ping after shedding carried bytes"
         ),
         Err(InboxOverflow) => kani::cover!(true, "Inbox::push refused overflowing Ping"),
     }
-    assert!(inbox.kani_len() <= MAX_INBOX);
+    assert!(inbox.kani_len() <= MAX_ENTRIES);
     assert!(inbox.kani_held() <= MAX_INBOX_BYTES);
     assert_eq!(inbox.kani_held(), inbox.kani_sum_sizes());
-    assert!(inbox.kani_max_skipped_len() <= MAX_SKIPPED_TICKS);
+    assert!(inbox.kani_max_skipped_len() <= MAX_SKIPPED);
 }

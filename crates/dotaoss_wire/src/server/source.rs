@@ -262,7 +262,12 @@ impl<const CAP: usize> PlacesTable<CAP> {
     /// Reserves a place in every group of `ip`, returning the reserved groups to release later;
     /// `None` when any group already holds its bound or the fixed table is full.
     pub fn try_take(&mut self, ip: IpAddr) -> Option<ReservedGroups> {
-        let ip_groups = groups(ip);
+        self.try_take_groups(groups(ip))
+    }
+
+    /// Reserves a place in every `(group, bound)` of `ip_groups`, returning the reserved groups
+    /// to release later; `None` when any group already holds its bound or the fixed table is full.
+    pub(crate) fn try_take_groups(&mut self, ip_groups: Groups) -> Option<ReservedGroups> {
         let mut needed_slots: usize = 0;
         for (group, most) in ip_groups.iter() {
             match self.count_of(&group) {

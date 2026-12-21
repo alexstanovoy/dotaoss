@@ -315,8 +315,10 @@ impl SkippedTicksBudget {
 
 #[cfg(all(test, kani))]
 pub(crate) mod kani_support {
-    use super::SkippedTicksBudget;
-    use serde::de::Error;
+    use super::{RESERVE_BYTES, SkippedEventsSeed, SkippedTicksBudget};
+    use serde::de::{DeserializeSeed, Deserializer, Error};
+
+    pub(crate) const KANI_RESERVE_BYTES: usize = RESERVE_BYTES;
 
     pub(crate) struct BudgetHarness(SkippedTicksBudget);
 
@@ -347,6 +349,16 @@ pub(crate) mod kani_support {
             declared: Option<usize>,
         ) -> Result<(), E> {
             self.0.grow_vec::<T, E>(items, hard_limit, declared)
+        }
+
+        pub(crate) fn decode_events<'de, D: Deserializer<'de>>(
+            &mut self,
+            deserializer: D,
+        ) -> Result<Vec<crate::EventKind>, D::Error> {
+            SkippedEventsSeed {
+                budget: &mut self.0,
+            }
+            .deserialize(deserializer)
         }
     }
 }
