@@ -1106,8 +1106,24 @@ fn a_service_launched_game_keeps_the_authenticated_version_over_a_client_claim()
         Ok(_) => panic!("client must reject an unfit agent version locally"),
         Err(err) => assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput),
     }
-    // Even if a raw peer sends that malformed Hello over the wire, the server keeps the
-    // service-authenticated version instead of the client's claim.
+    // Even if a raw peer sends that malformed Hello over the wire, SEC-1 wire validation closes
+    // the connection at decode without sending any reply.
+    let mut bad_link = dotaoss_radovid::connect(&handoffs[0], &env.tls).unwrap();
+    let bad_hello = dotaoss_radovid::seat_hello(&handoffs[0], dotaoss_proto::Role::Bot).unwrap();
+    bad_link.send(&bad_hello).unwrap();
+    assert!(
+        bad_link.recv().unwrap().is_none(),
+        "malformed Hello agent must be closed at wire decode without a reply"
+    );
+    drop(bad_link);
+    // When a peer sends a wire-valid spoofed claim, the server keeps the service-authenticated
+    // version instead of the client's claim.
+    handoffs[0]
+        .seats
+        .iter_mut()
+        .find(|seat| seat.slot == slot)
+        .unwrap()
+        .version = Some("v0 (spoofed)".into());
     let mut link = dotaoss_radovid::connect(&handoffs[0], &env.tls).unwrap();
     let raw_hello = dotaoss_radovid::seat_hello(&handoffs[0], dotaoss_proto::Role::Bot).unwrap();
     link.send(&raw_hello).unwrap();
