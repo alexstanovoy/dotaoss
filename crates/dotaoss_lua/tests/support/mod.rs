@@ -827,6 +827,7 @@ pub fn ingest_tick(
 pub fn redact_enemy_unit(unit: &mut dotaoss_proto::UnitView) {
     unit.queue.clear();
     unit.ability_layout_epoch = 0;
+    unit.hidden_abilities.clear();
     unit.active_item = None;
     unit.cast_rates = None;
     unit.vision_grant = None;
