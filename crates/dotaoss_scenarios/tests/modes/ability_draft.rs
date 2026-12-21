@@ -663,8 +663,13 @@ fn ad_compacted_wire_slots_shadow_poison_release_and_cc_blocking() {
 
     let geminate = s.view(demon).ability_slot(Ab::GEMINATE_ATTACK);
     learn_slot(&mut s, demon, geminate);
+    // Dota 7.42a (build 7029): it starts on for whoever learns it, not for Weaver alone.
+    let on = |s: &TestServer| s.view(demon).abilities[usize::from(geminate.index())].on;
+    assert!(on(&s));
     toggle_auto_slot(&mut s, demon, geminate);
-    assert!(s.view(demon).abilities[usize::from(geminate.index())].on);
+    assert!(!on(&s));
+    toggle_auto_slot(&mut s, demon, geminate);
+    assert!(on(&s));
 
     // 2. Drafted Shadow Poison releases into Disruption via ToggleAuto, blocked while Hexed.
     let (mut s2, [caster, target]) = ad_arena(
