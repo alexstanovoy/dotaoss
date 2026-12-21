@@ -13,8 +13,7 @@ abilities!(
     WISP_RELOCATE.with_range(0).with_teleport(true),
     WISP_TETHER_BREAK
         .with_hidden(false)
-        .with_behavior_flags(crate::Behavior::IMMEDIATE)
-        .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL),
+        .with_behavior_flags(crate::Behavior::IMMEDIATE),
     WISP_EQUILIBRIUM.with_granted_at(1),
 );
 
