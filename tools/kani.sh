@@ -2,8 +2,8 @@
 # Sequential, memory-capped Kani formal verification runner for dotaoss_proto,
 # dotaoss_wire, and dotaoss_core.
 #
-# Pinned toolchain: kani-verifier 0.68.0 (CBMC 6.11.0).
-# Install once with:
+# Pinned toolchain: kani-verifier 0.68.0 (CBMC 6.11.0). Any other version fails the run: what a
+# harness covers, and what it costs, is only known for this one. Install once with:
 #   cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup
 #
 # Usage:
@@ -34,6 +34,9 @@
 #   KANI_LOGS             Optional directory for per-harness raw Kani logs
 #   CARGO_TARGET_DIR      Honored directly when set
 set -uo pipefail
+
+pinned_version="0.68.0"
+install_hint="install kani-verifier $pinned_version via 'cargo install --locked kani-verifier --version $pinned_version && cargo kani setup'"
 
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$here" || exit 2
@@ -273,7 +276,12 @@ if ! [[ "$harness_timeout" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 if ! command -v cargo-kani >/dev/null 2>&1; then
-    echo "KANI-FAIL lane=$lane reason=cargo-kani-missing (install kani-verifier 0.68.0 via 'cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup')" >&2
+    echo "KANI-FAIL lane=$lane reason=cargo-kani-missing ($install_hint)" >&2
+    exit 1
+fi
+installed_version=$(cargo kani --version 2>/dev/null | sed -nE 's/^Kani Rust Verifier ([^ ]+).*/\1/p')
+if [ "$installed_version" != "$pinned_version" ]; then
+    echo "KANI-FAIL lane=$lane reason=kani-version-mismatch installed=${installed_version:-unknown} pinned=$pinned_version ($install_hint)" >&2
     exit 1
 fi
 

@@ -159,6 +159,10 @@ class KaniRunnerBehaviorTest(unittest.TestCase):
         fake_cargo.write_text(
             """#!/usr/bin/env bash
 set -euo pipefail
+if [ "$*" = "kani --version" ]; then
+  echo "Kani Rust Verifier ${FAKE_VERSION-0.68.0} (cargo plugin)"
+  exit 0
+fi
 ulim=$(ulimit -v)
 printf '%s\t%s\n' "$ulim" "$*" >> "$FAKE_TRACE"
 case "${FAKE_MODE:-ok}" in
@@ -224,6 +228,15 @@ esac
         proc = self.run_kani("--lane", "gate", "--harness", "P11")
         self.assertEqual(proc.returncode, 1)
         self.assertIn("reason=cargo-kani-missing", proc.stderr)
+
+    def test_any_version_but_the_pinned_one_fails_closed_before_a_harness_runs(self) -> None:
+        for version, installed in (("0.67.0", "0.67.0"), ("0.68.0-dev", "0.68.0-dev"), ("0.68.01", "0.68.01"), ("", "unknown")):
+            with self.subTest(version=version):
+                proc = self.run_kani("--lane", "gate", "--harness", "P11", FAKE_VERSION=version)
+                self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+                self.assertIn(f"reason=kani-version-mismatch installed={installed} pinned=0.68.0", proc.stderr)
+                self.assertNotIn("KANI-OK", proc.stdout)
+        self.assertEqual(self.trace.read_text(encoding="utf-8"), "")
 
     def test_zero_matched_harnesses_fails_closed(self) -> None:
         proc = self.run_kani("--lane", "gate", "--harness", "does_not_exist")
