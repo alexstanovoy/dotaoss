@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Batch headless Dota 7.42a (build 6997) VScript oracle runner and DotaOSS diff comparator.
+"""Batch headless Dota 7.42a VScript oracle runner and DotaOSS diff comparator.
 
 Executes batches of 20-100+ compiled `dotaoss_testkit` VScript `.lua` scenarios inside ONE single
 headless `dota2 -dedicated` session, parses `ORACLE_JSON` and `ORACLE_CASE_RESULT` records,
-compares checkpoint captures against optional `DotaOSS` results, and emits a structured JSON report.
+compares checkpoint captures against optional `DotaOSS` results, supports multi-offset `--stability`
+sweeps and automatic single-case retries, and emits a structured JSON report.
 
 All local paths are passed strictly via CLI arguments or environment variables (zero hardcoded
 machine paths).
@@ -232,16 +233,88 @@ class NetConsole:
             self.sock.close()
 
 
+def detect_dota_build(game_dir: Path) -> str:
+    """Reads `ClientVersion` / `ServerVersion` (and optional `PatchVersion`) from `<game_dir>/dota/steam.inf`."""
+    steam_inf = game_dir / "dota" / "steam.inf"
+    try:
+        text = read_limited(steam_inf, MAX_SCENARIO_BYTES).decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return "build unknown"
+    version: str | None = None
+    for key in ("ClientVersion", "ServerVersion"):
+        m = re.search(rf"^\s*{key}\s*=\s*(\S+)", text, re.MULTILINE)
+        if m:
+            version = m.group(1).strip()
+            break
+    patch_m = re.search(r"^\s*PatchVersion\s*=\s*(\S+)", text, re.MULTILINE)
+    patch = patch_m.group(1).strip() if patch_m else None
+    if version and patch:
+        return f"{patch} (build {version})"
+    if version:
+        return f"build {version}"
+    return "build unknown"
+
+
+def validate_export_files(lua_path: Path, *, allow_truncated: bool = False) -> str | None:
+    """Guards against truncated `.lua` or `.scenario.json` exports before launching Dota."""
+    try:
+        lua_text = read_limited(lua_path, MAX_SCENARIO_BYTES).decode("utf-8", "replace")
+    except (OSError, ValueError) as err:
+        return f"unreadable lua export: {err}"
+    stripped = lua_text.strip()
+    if not stripped:
+        return "truncated lua export: empty file"
+    if "-- Auto-generated Dota 7.42a VScript oracle scenario" in stripped:
+        has_footer = stripped.endswith("-- ORACLE_EOF") or (
+            "if _G.ORACLE_BATCH_MODE then" in stripped and stripped.endswith("end")
+        )
+        if not has_footer:
+            return "truncated lua export: missing footer (-- ORACLE_EOF)"
+
+    ir_path = lua_path.with_name(lua_path.name[: -len(".lua")] + ".scenario.json")
+    if ir_path.exists():
+        try:
+            ir = json.loads(read_limited(ir_path, MAX_SCENARIO_BYTES))
+        except (OSError, ValueError, json.JSONDecodeError) as err:
+            return f"truncated scenario JSON: {err}"
+        if not allow_truncated and isinstance(ir, dict) and ir.get("truncated"):
+            return "truncated export: Rust test panicked mid-scenario (pass --allow-truncated for ON_FAIL RED probes)"
+    return None
+
+
+def stability_delays(runs: int) -> list[float]:
+    """Deterministic 30 Hz tick offsets covering all three 10 Hz clock phases (`k ≡ i (mod 3)`)."""
+    if runs <= 1:
+        return [0.0]
+    # Exact server ticks k = i + 3 * (i // 3) -> 0, 1, 2, 6, 7, 8, ...
+    # Every run satisfies round(delay * 30) % 3 == i % 3, sampling all 3 phases for runs >= 3.
+    return [round((i + 3 * (i // 3)) / 30.0, 6) for i in range(runs)]
+
+
 def build_batch_driver_lua(
     batch_id: str,
-    modules: list[tuple[str, str]],
+    modules: list[tuple[str, str]] | list[tuple[str, str, int, float]],
     per_case_game_timeout: float,
     shift: tuple[float, float] = (0.0, 0.0),
 ) -> str:
-    entries = ",\n".join(
-        f'  {{ name = {json.dumps(name)}, mod = {json.dumps(mod)} }}'
-        for name, mod in modules
-    )
+    has_stability = any(len(item) > 2 and item[2] > 1 for item in modules)
+    rows: list[str] = []
+    for item in modules:
+        if len(item) == 2:
+            name, mod = item
+            run_no, delay = 1, 0.0
+        else:
+            name, mod, run_no, delay = item
+        target_phase = (run_no - 1) % 3
+        delay_ticks = max(0, int(round(delay * 30.0)))
+        extra_ticks = max(0, delay_ticks - target_phase)
+        align_lua = "true" if has_stability else "false"
+        rows.append(
+            f'  {{ name = {json.dumps(name)}, mod = {json.dumps(mod)}, run = {run_no}, '
+            f'delay = {delay:.6f}, target_phase = {target_phase}, extra_ticks = {extra_ticks}, '
+            f'align_phase = {align_lua} }}'
+        )
+    entries = ",\n".join(rows)
     return f"""-- Auto-generated Dota 7.42a VScript batch runner ({batch_id})
 _G.ORACLE_BATCH_MODE = true
 _G.ORACLE_SHIFT = {{ x = {shift[0]:.1f}, y = {shift[1]:.1f} }}
@@ -284,17 +357,48 @@ local function launch_next()
     driver:SetContextThink("oracle_launch_" .. idx, next_case, 0)
   end
 
-  package.loaded[entry.mod] = nil
-  local ok_req, mod = pcall(require, entry.mod)
-  if not ok_req or type(mod) ~= "table" or type(mod.run) ~= "function" then
-    abort("load failed: " .. tostring(mod))
-    return
+  local function start_entry()
+    if active ~= entry then return end
+    local gt = GameRules and GameRules.GetGameTime and GameRules:GetGameTime() or 0
+    local esc_name = tostring(entry.name):gsub("\\\\", "\\\\\\\\"):gsub('"', '\\\\"')
+    print(string.format('ORACLE_RUN_START {{"game_time":%.4f,"run":%d,"scenario":"%s"}}', gt, entry.run, esc_name))
+    package.loaded[entry.mod] = nil
+    local ok_req, mod = pcall(require, entry.mod)
+    if not ok_req or type(mod) ~= "table" or type(mod.run) ~= "function" then
+      abort("load failed: " .. tostring(mod))
+      return
+    end
+    driver:SetContextThink("oracle_watchdog", function()
+      abort("game-time watchdog timeout")
+    end, {per_case_game_timeout:.1f})
+    local ok_run, err_run = pcall(mod.run, cleaned)
+    if not ok_run then abort("run failed: " .. tostring(err_run)) end
   end
-  driver:SetContextThink("oracle_watchdog", function()
-    abort("game-time watchdog timeout")
-  end, {per_case_game_timeout:.1f})
-  local ok_run, err_run = pcall(mod.run, cleaned)
-  if not ok_run then abort("run failed: " .. tostring(err_run)) end
+
+  local function wait_ticks(n, fn)
+    if n <= 0 then fn(); return end
+    local rem = n
+    driver:SetContextThink("oracle_stagger_" .. idx, function()
+      if active ~= entry then return nil end
+      rem = rem - 1
+      if rem <= 0 then
+        fn()
+        return nil
+      end
+      return 1.0 / 30.0
+    end, 1.0 / 30.0)
+  end
+
+  if entry.align_phase then
+    local gt0 = GameRules and GameRules.GetGameTime and GameRules:GetGameTime() or 0
+    local cur_tick = math.floor(gt0 * 30.0 + 0.5)
+    local phase_delta = (entry.target_phase - (cur_tick % 3)) % 3
+    wait_ticks(phase_delta + (entry.extra_ticks or 0), start_entry)
+  elseif entry.delay and entry.delay > 0 then
+    driver:SetContextThink("oracle_stagger_" .. idx, start_entry, entry.delay)
+  else
+    start_entry()
+  end
 end
 
 next_case = function()
@@ -302,6 +406,159 @@ next_case = function()
 end
 driver:SetContextThink("oracle_launch_1", next_case, 0)
 """
+
+
+def parse_oracle_output_runs(
+    net_lines: list[str],
+) -> list[dict[str, Any]]:
+    """Parses sequential per-run records (supports repeated scenarios under `--stability N`)."""
+    runs: list[dict[str, Any]] = []
+    cur: dict[str, Any] | None = None
+
+    for line in net_lines:
+        if line.startswith("ORACLE_RUN_START "):
+            payload = line[len("ORACLE_RUN_START "):].strip()
+            try:
+                obj = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            cur = {
+                "scenario": str(obj.get("scenario", "")),
+                "run": int(obj.get("run", 1)),
+                "game_time": float(obj.get("game_time", 0.0)),
+                "result": None,
+                "assertions": [],
+                "captures": [],
+            }
+            runs.append(cur)
+        elif line.startswith("ORACLE_JSON "):
+            payload = line[len("ORACLE_JSON "):].strip()
+            try:
+                obj = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            sc = str(obj.get("scenario", ""))
+            if cur is None or cur["scenario"] != sc:
+                cur = {
+                    "scenario": sc,
+                    "run": 1,
+                    "game_time": 0.0,
+                    "result": None,
+                    "assertions": [],
+                    "captures": [],
+                }
+                runs.append(cur)
+            kind = obj.get("type")
+            if kind == "assert":
+                cur["assertions"].append(obj)
+            elif kind == "capture":
+                cur["captures"].append(obj)
+        elif line.startswith("ORACLE_CASE_RESULT "):
+            payload = line[len("ORACLE_CASE_RESULT "):].strip()
+            try:
+                obj = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            sc = str(obj.get("scenario", ""))
+            if cur is None or cur["scenario"] != sc:
+                cur = {
+                    "scenario": sc,
+                    "run": 1,
+                    "game_time": 0.0,
+                    "result": obj,
+                    "assertions": [],
+                    "captures": [],
+                }
+                runs.append(cur)
+            elif cur["result"] is not None:
+                cur["result"]["error"] = cur["result"].get("error") or "duplicate ORACLE_CASE_RESULT"
+            else:
+                cur["result"] = obj
+    return runs
+
+
+def summarize_stability(
+    run_records: list[dict[str, Any]],
+    *,
+    expected_runs: int | None = None,
+    float_tol: float = 1e-4,
+) -> dict[str, Any]:
+    """Summarizes assertion value ranges across `--stability N` staggered runs."""
+    by_key: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+    order: list[tuple[str, str, str, str]] = []
+    for rec in run_records:
+        for a in rec.get("assertions", []):
+            key = (
+                str(a.get("checkpoint", "")),
+                str(a.get("id", "")),
+                str(a.get("actor", "")),
+                str(a.get("property", "")),
+            )
+            if key not in by_key:
+                by_key[key] = []
+                order.append(key)
+            by_key[key].append(a)
+
+    assertions_summary: list[dict[str, Any]] = []
+    varying: list[str] = []
+    complete_assertions = True
+    for key in order:
+        cp, aid, actor, prop = key
+        entries = by_key[key]
+        if len(entries) != len(run_records):
+            complete_assertions = False
+        vals = [str(e.get("actual", "")) for e in entries]
+        outcomes = [str(e.get("outcome", "pass" if e.get("passed") else "fail")) for e in entries]
+        numeric: list[float] = []
+        all_numeric = bool(vals)
+        for v in vals:
+            try:
+                numeric.append(float(v))
+            except ValueError:
+                all_numeric = False
+                break
+        if all_numeric and numeric:
+            val_varies = (max(numeric) - min(numeric)) > float_tol
+        else:
+            val_varies = len(set(vals)) > 1
+        varies = val_varies or len(set(outcomes)) > 1
+        item: dict[str, Any] = {
+            "checkpoint": cp,
+            "id": aid,
+            "actor": actor,
+            "property": prop,
+            "values": vals,
+            "outcomes": outcomes,
+            "varies": varies,
+        }
+        if all_numeric and numeric:
+            item["min"] = min(numeric)
+            item["max"] = max(numeric)
+        if varies:
+            varying.append(f"{cp}/{aid}:{actor}.{prop}")
+        assertions_summary.append(item)
+
+    game_times = [round(float(r.get("game_time", 0.0)), 4) for r in run_records]
+    start_phases = [int(round(gt * 30.0)) % 3 for gt in game_times]
+    runs_ok = bool(run_records) and (expected_runs is None or len(run_records) == expected_runs)
+    all_passed = bool(run_records) and all(
+        isinstance(r.get("result"), dict) and bool(r["result"].get("passed"))
+        for r in run_records
+    )
+
+    out: dict[str, Any] = {
+        "runs": len(run_records),
+        "game_times": game_times,
+        "start_phases": start_phases,
+        "phases_covered": sorted(set(start_phases)),
+        "all_passed": all_passed,
+        "stable": runs_ok and complete_assertions and all_passed and len(varying) == 0,
+        "varying_assertions": varying,
+        "assertions": assertions_summary,
+    }
+    if expected_runs is not None:
+        out["expected_runs"] = expected_runs
+    return out
 
 
 def parse_oracle_output(net_lines: list[str]) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
@@ -350,6 +607,8 @@ def run_dota_batch(
     case_timeout: float,
     map_name: str,
     shift: tuple[float, float] = (0.0, 0.0),
+    stability_runs: int = 1,
+    runs_out: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]], float]:
     vscripts_dir = mirror_game / "dota" / "scripts" / "vscripts"
     batch_tag = f"oracle_batch_{batch_idx:03d}"
@@ -358,11 +617,13 @@ def run_dota_batch(
         shutil.rmtree(batch_dir)
     batch_dir.mkdir(parents=True, exist_ok=True)
 
-    modules: list[tuple[str, str]] = []
+    delays = stability_delays(max(1, stability_runs))
+    modules: list[tuple[str, str, int, float]] = []
     for i, (name, lua_path) in enumerate(cases, start=1):
         mod_file = f"case_{i:04d}"
         shutil.copy2(lua_path, batch_dir / f"{mod_file}.lua")
-        modules.append((name, f"{batch_tag}/{mod_file}"))
+        for run_no, delay in enumerate(delays, start=1):
+            modules.append((name, f"{batch_tag}/{mod_file}", run_no, delay))
 
     driver_name = f"oracle_driver_{batch_idx:03d}.lua"
     per_case_game_timeout = max(40.0, case_timeout * max(timescale, 1.0))
@@ -418,10 +679,13 @@ def run_dota_batch(
             return {}, {}, {}, time.monotonic() - t0
         console.send(f"script_reload_code {driver_name}")
 
-        batch_deadline = max(30.0, len(cases) * case_timeout)
+        batch_deadline = max(30.0, len(modules) * case_timeout)
         console.wait(r"ORACLE_BATCH_DONE", batch_deadline, source="net")
         elapsed = time.monotonic() - t0
-        res, asserts, caps = parse_oracle_output(console.net_lines())
+        lines = console.net_lines()
+        if runs_out is not None:
+            runs_out.extend(parse_oracle_output_runs(lines))
+        res, asserts, caps = parse_oracle_output(lines)
         return res, asserts, caps, elapsed
     finally:
         try:
@@ -657,12 +921,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--map", default="dota", help="Map name to load (default: dota).")
     parser.add_argument("--limit", type=int, default=0, help="Optional cap on number of scenarios to execute (0 = all).")
     parser.add_argument(
+        "--stability", type=int, default=1,
+        help="Run each scenario N times at staggered start times in one session and report assertion value ranges.",
+    )
+    parser.add_argument(
+        "--no-retry", action="store_true",
+        help="Disable the automatic 1x batch-size-1 retry on errored batch cases.",
+    )
+    parser.add_argument(
+        "--allow-truncated", action="store_true",
+        help="Allow running DOTAOSS_EXPORT_VSCRIPT_ON_FAIL exports whose Rust test panicked mid-scenario.",
+    )
+    parser.add_argument(
         "--dota-shift", default="0,0",
         help="Diagnostic: move every scenario by DX,DY on Dota's map (e.g. off blocked terrain); "
              "the terrain then differs from DotaOSS's, so a shifted run is evidence, not a verdict.",
     )
     args = parser.parse_args(argv)
 
+    if args.stability < 1:
+        print(f"error: --stability must be >= 1, got {args.stability}", file=sys.stderr)
+        return 2
     try:
         shift_x, shift_y = (float(v) for v in args.dota_shift.split(","))
     except ValueError:
@@ -680,22 +959,103 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --dota-game-dir is required when mirror is not yet prepared", file=sys.stderr)
         return 2
 
+    dota_build = detect_dota_build(Path(args.dota_game_dir).resolve() if args.dota_game_dir else mirror_game)
     lua_cases, unsupported = discover_inputs(args.scenarios)
     if args.limit > 0:
         lua_cases = lua_cases[: args.limit]
     dotaoss_map = load_dotaoss_results(args.dotaoss_results or None)
 
+    def build_case_entry(
+        name: str,
+        lua_path: Path,
+        res: dict[str, Any] | None,
+        dota_asserts: list[dict[str, Any]],
+        dota_caps: list[dict[str, Any]],
+        *,
+        stability_records: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        if res is None:
+            entry: dict[str, Any] = {
+                "scenario": name,
+                "lua_path": str(lua_path),
+                "status": "error",
+                "error": "missing ORACLE_CASE_RESULT (server exited or timed out)",
+                "assertions": dota_asserts,
+                "captures": dota_caps,
+                "diffs": [],
+            }
+            if stability_records is not None:
+                entry["stability"] = summarize_stability(stability_records, expected_runs=args.stability)
+            return entry
+
+        dotaoss_res = dotaoss_map.get(name)
+        err = case_error(res, dota_asserts)
+        prop_diffs = (
+            compare_captures(dotaoss_res.get("captures", []), dota_caps)
+            if dotaoss_res is not None
+            else []
+        )
+        raw_reads = scenario_raw_reads(lua_path)
+        status, failed_asserts, xfail_asserts, xpass_asserts = classify_case_outcome(
+            res, dota_asserts, prop_diffs, raw_reads
+        )
+        entry = {
+            "scenario": name,
+            "lua_path": str(lua_path),
+            "status": status,
+            "error": err,
+            "ticks": res.get("ticks", 0),
+            "assertions_total": res.get("assertions_total", len(dota_asserts)),
+            "assertions_passed": res.get("assertions_passed", len(dota_asserts) - len(failed_asserts) - len(xfail_asserts)),
+            "assertions_failed": res.get("assertions_failed", len(failed_asserts)),
+            "assertions_xfail": res.get("assertions_xfail", len(xfail_asserts)),
+            "assertions_xpass": res.get("assertions_xpass", len(xpass_asserts)),
+            "assertions": dota_asserts,
+            "failed_assertions": failed_asserts,
+            "xfail_assertions": xfail_asserts,
+            "xpass_assertions": xpass_asserts,
+            "captures": dota_caps,
+            "diffs": prop_diffs,
+            "raw_reads": raw_reads,
+            # False: the step thinker thought after the units, the case's timing may be a tick off.
+            "think_order_ok": res.get("think_order_ok", True),
+        }
+        if res.get("expected_dota_bug"):
+            entry["expected_dota_bug"] = res["expected_dota_bug"]
+        if stability_records is not None:
+            entry["stability"] = summarize_stability(stability_records, expected_runs=args.stability)
+        return entry
+
+    # Guard against truncated exports before launching Dota.
+    valid_cases: list[tuple[str, Path]] = []
     all_case_reports: list[dict[str, Any]] = []
+    for name, lua_path in lua_cases:
+        trunc_err = validate_export_files(lua_path, allow_truncated=args.allow_truncated)
+        if trunc_err is not None:
+            all_case_reports.append({
+                "scenario": name,
+                "lua_path": str(lua_path),
+                "status": "error",
+                "error": trunc_err,
+                "assertions": [],
+                "captures": [],
+                "diffs": [],
+            })
+        else:
+            valid_cases.append((name, lua_path))
+
     total_wall = 0.0
     batch_size = max(1, args.batch_size)
+    next_batch_idx = 1
 
-    for b_idx, start in enumerate(range(0, len(lua_cases), batch_size), start=1):
-        chunk = lua_cases[start : start + batch_size]
+    for start in range(0, len(valid_cases), batch_size):
+        chunk = valid_cases[start : start + batch_size]
+        run_records: list[dict[str, Any]] = []
         res_map, asserts_map, caps_map, elapsed = run_dota_batch(
             mirror_game,
             home_dir,
             run_dir,
-            b_idx,
+            next_batch_idx,
             chunk,
             game_port=args.port,
             netcon_port=args.netcon_port,
@@ -704,61 +1064,80 @@ def main(argv: list[str] | None = None) -> int:
             case_timeout=args.case_timeout,
             map_name=args.map,
             shift=(shift_x, shift_y),
+            stability_runs=args.stability,
+            runs_out=run_records if args.stability > 1 else None,
         )
+        next_batch_idx += 1
         total_wall += elapsed
 
+        by_sc_runs: dict[str, list[dict[str, Any]]] = {}
+        for rec in run_records:
+            by_sc_runs.setdefault(rec["scenario"], []).append(rec)
+
         for name, lua_path in chunk:
-            res = res_map.get(name)
-            dota_asserts = asserts_map.get(name, [])
-            dota_caps = caps_map.get(name, [])
-            dotaoss_res = dotaoss_map.get(name)
+            if args.stability > 1:
+                sc_runs = by_sc_runs.get(name, [])
+                # Use the first run (or first failing/errored run) as the primary outcome,
+                # plus full stability value-range summary across all N runs.
+                primary = next((r for r in sc_runs if r["result"] is None or not r["result"].get("passed")), sc_runs[0] if sc_runs else None)
+                res = primary["result"] if primary else None
+                dota_asserts = primary["assertions"] if primary else []
+                dota_caps = primary["captures"] if primary else []
+                entry = build_case_entry(name, lua_path, res, dota_asserts, dota_caps, stability_records=sc_runs)
+            else:
+                entry = build_case_entry(
+                    name,
+                    lua_path,
+                    res_map.get(name),
+                    asserts_map.get(name, []),
+                    caps_map.get(name, []),
+                )
 
-            if res is None:
-                all_case_reports.append({
-                    "scenario": name,
-                    "lua_path": str(lua_path),
-                    "status": "error",
-                    "error": "missing ORACLE_CASE_RESULT (server exited or timed out)",
-                    "assertions": dota_asserts,
-                    "captures": dota_caps,
-                    "diffs": [],
-                })
-                continue
+            # Automatic 1x retry at batch size 1 whenever a multi-case batch errors on a case.
+            if entry["status"] == "error" and len(chunk) > 1 and not args.no_retry:
+                first_error = entry.get("error")
+                retry_runs: list[dict[str, Any]] = []
+                r_res, r_asserts, r_caps, r_elapsed = run_dota_batch(
+                    mirror_game,
+                    home_dir,
+                    run_dir,
+                    next_batch_idx,
+                    [(name, lua_path)],
+                    game_port=args.port,
+                    netcon_port=args.netcon_port,
+                    timescale=args.timescale,
+                    boot_timeout=args.boot_timeout,
+                    case_timeout=args.case_timeout,
+                    map_name=args.map,
+                    shift=(shift_x, shift_y),
+                    stability_runs=args.stability,
+                    runs_out=retry_runs if args.stability > 1 else None,
+                )
+                next_batch_idx += 1
+                total_wall += r_elapsed
+                if args.stability > 1:
+                    r_sc = [r for r in retry_runs if r["scenario"] == name]
+                    primary = next((r for r in r_sc if r["result"] is None or not r["result"].get("passed")), r_sc[0] if r_sc else None)
+                    entry = build_case_entry(
+                        name,
+                        lua_path,
+                        primary["result"] if primary else None,
+                        primary["assertions"] if primary else [],
+                        primary["captures"] if primary else [],
+                        stability_records=r_sc,
+                    )
+                else:
+                    entry = build_case_entry(
+                        name,
+                        lua_path,
+                        r_res.get(name),
+                        r_asserts.get(name, []),
+                        r_caps.get(name, []),
+                    )
+                entry["retried"] = True
+                entry["first_error"] = first_error
 
-            err = case_error(res, dota_asserts)
-            prop_diffs = (
-                compare_captures(dotaoss_res.get("captures", []), dota_caps)
-                if dotaoss_res is not None
-                else []
-            )
-            raw_reads = scenario_raw_reads(lua_path)
-            status, failed_asserts, xfail_asserts, xpass_asserts = classify_case_outcome(
-                res, dota_asserts, prop_diffs, raw_reads
-            )
-
-            case_entry: dict[str, Any] = {
-                "scenario": name,
-                "lua_path": str(lua_path),
-                "status": status,
-                "error": err,
-                "ticks": res.get("ticks", 0),
-                "assertions_total": res.get("assertions_total", len(dota_asserts)),
-                "assertions_passed": res.get("assertions_passed", len(dota_asserts) - len(failed_asserts) - len(xfail_asserts)),
-                "assertions_failed": res.get("assertions_failed", len(failed_asserts)),
-                "assertions_xfail": res.get("assertions_xfail", len(xfail_asserts)),
-                "assertions_xpass": res.get("assertions_xpass", len(xpass_asserts)),
-                "failed_assertions": failed_asserts,
-                "xfail_assertions": xfail_asserts,
-                "xpass_assertions": xpass_asserts,
-                "captures": dota_caps,
-                "diffs": prop_diffs,
-                "raw_reads": raw_reads,
-                # False: the step thinker thought after the units, the case's timing may be a tick off.
-                "think_order_ok": res.get("think_order_ok", True),
-            }
-            if res.get("expected_dota_bug"):
-                case_entry["expected_dota_bug"] = res["expected_dota_bug"]
-            all_case_reports.append(case_entry)
+            all_case_reports.append(entry)
 
     counts = {
         "pass": sum(1 for r in all_case_reports if r["status"] == "pass"),
@@ -770,16 +1149,23 @@ def main(argv: list[str] | None = None) -> int:
         "unsupported": len(unsupported),
     }
     executed = len(all_case_reports)
+    retried_count = sum(1 for r in all_case_reports if r.get("retried"))
     spm = (executed / total_wall * 60.0) if total_wall > 0 else 0.0
+    varying_cases = sum(
+        1 for r in all_case_reports if isinstance(r.get("stability"), dict) and not r["stability"].get("stable", True)
+    )
     summary = {
-        "dota_build": "7.42a (build 6997)",
+        "dota_build": dota_build,
         "executed": executed,
+        "retried": retried_count,
         "counts": counts,
         "wall_secs": round(total_wall, 3),
         "scenarios_per_min": round(spm, 2),
         "timescale": args.timescale,
         "dota_shift": [shift_x, shift_y],
         "batch_size": batch_size,
+        "stability_runs": args.stability,
+        "varying_cases": varying_cases,
         "run_dir": str(run_dir),
         "cases": all_case_reports,
         "unsupported_cases": unsupported,
@@ -789,10 +1175,11 @@ def main(argv: list[str] | None = None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
+    stab_note = f" stability={args.stability} varying={varying_cases}" if args.stability > 1 else ""
     print(
-        f"vscript_oracle: executed={executed} pass={counts['pass']} xfail={counts['xfail']} "
+        f"vscript_oracle [{dota_build}]: executed={executed} pass={counts['pass']} xfail={counts['xfail']} "
         f"xpass={counts['xpass']} partial={counts['partial']} mismatch={counts['mismatch']} "
-        f"error={counts['error']} unsupported={counts['unsupported']} "
+        f"error={counts['error']} unsupported={counts['unsupported']}{stab_note} "
         f"wall={total_wall:.2f}s throughput={spm:.1f} scenarios/min -> {out_path}"
     )
     return 0

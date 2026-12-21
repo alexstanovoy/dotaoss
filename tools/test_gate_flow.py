@@ -73,6 +73,7 @@ class GateFlow(unittest.TestCase):
         self.write("tools/debug_assert_audit.py", 'import os, sys\nsys.exit(int("FLOW_DEBUG_ASSERT_FAILS" in os.environ))\n')
         self.write("tools/no_hand_unitdefs.py", 'import os, sys\nsys.exit(int("FLOW_HAND_UNITDEFS_FAILS" in os.environ))\n')
         self.write("tools/no_systems_gameplay_consts.py", 'import os, sys\nsys.exit(int("FLOW_SYSTEMS_CONSTS_FAILS" in os.environ))\n')
+        self.write("tools/no_amp_snapshot.py", 'import os, sys\nsys.exit(int("FLOW_NO_AMP_SNAPSHOT_FAILS" in os.environ))\n')
         self.write("tools/crate_graph.py", 'import os, sys\nsys.exit(int("FLOW_GRAPH_FAILS" in os.environ))\n')
         self.write("tools/feature_forks.py", "import sys\nsys.exit(0)\n")
         self.write("tools/tcb_audit.py", 'import os, sys\nsys.exit(int("FLOW_TCB_FAILS" in os.environ))\n')
@@ -408,6 +409,10 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         }
         self.passes("precheck", **leaked)
         self.passes("gate", **leaked)
+
+    def test_no_amp_snapshot_failure_stops_both_checks(self):
+        self.refused("precheck", 1, "PRECHECK-FAIL no-amp-snapshot", FLOW_NO_AMP_SNAPSHOT_FAILS="1")
+        self.refused("gate", 1, "GATE-FAIL no-amp-snapshot", FLOW_NO_AMP_SNAPSHOT_FAILS="1")
 
 
 class IgnoredAudit(unittest.TestCase):

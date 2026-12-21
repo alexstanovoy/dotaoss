@@ -254,6 +254,145 @@ class VscriptOracleTests(unittest.TestCase):
         self.assertNotIn("if idx > total and not running then", lua)
         self.assertIn("if launch_next() then", lua)
 
+    def test_detect_dota_build_reads_steam_inf(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            game_dir = Path(td)
+            self.assertEqual(oracle.detect_dota_build(game_dir), "build unknown")
+            (game_dir / "dota").mkdir()
+            (game_dir / "dota" / "steam.inf").write_text(
+                "ClientVersion=7029\nServerVersion=7029\n", encoding="utf-8"
+            )
+            self.assertEqual(oracle.detect_dota_build(game_dir), "build 7029")
+            (game_dir / "dota" / "steam.inf").write_text(
+                "ClientVersion=7029\nPatchVersion=7.42a\n", encoding="utf-8"
+            )
+            self.assertEqual(oracle.detect_dota_build(game_dir), "7.42a (build 7029)")
+
+    def test_validate_export_files_catches_truncated_lua_and_json(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            good = root / "good.lua"
+            good.write_text(
+                "-- Auto-generated Dota 7.42a VScript oracle scenario\n"
+                "if _G.ORACLE_BATCH_MODE then\n  return {}\nend\n-- ORACLE_EOF\n",
+                encoding="utf-8",
+            )
+            self.assertIsNone(oracle.validate_export_files(good))
+
+            trunc_lua = root / "trunc.lua"
+            trunc_lua.write_text(
+                "-- Auto-generated Dota 7.42a VScript oracle scenario\nlocal x = 1\n",
+                encoding="utf-8",
+            )
+            self.assertIn("missing footer", oracle.validate_export_files(trunc_lua) or "")
+
+            trunc_json = root / "panicked.lua"
+            trunc_json.write_text(good.read_text(encoding="utf-8"), encoding="utf-8")
+            (root / "panicked.scenario.json").write_text(
+                json.dumps({"name": "panicked", "truncated": True}), encoding="utf-8"
+            )
+            self.assertIn("panicked", oracle.validate_export_files(trunc_json) or "")
+            self.assertIsNone(oracle.validate_export_files(trunc_json, allow_truncated=True))
+
+    def test_stability_runs_and_summary_report_value_ranges(self) -> None:
+        # Phase coverage: delays hit all three 10 Hz clock phases mod 3 for N >= 3.
+        delays = oracle.stability_delays(6)
+        self.assertEqual(len(delays), 6)
+        ticks = [int(round(d * 30.0)) for d in delays]
+        self.assertEqual([t % 3 for t in ticks], [0, 1, 2, 0, 1, 2])
+        self.assertEqual(set(t % 3 for t in ticks[:3]), {0, 1, 2})
+
+        lines = [
+            'ORACLE_RUN_START {"scenario":"dot","run":1,"game_time":10.0}',
+            'ORACLE_JSON {"type":"assert","scenario":"dot","checkpoint":"cp_0","id":"a_0","actor":"dire_1","property":"damage_taken","passed":true,"outcome":"pass","expected":"[39, 40]","actual":"39","tick":300}',
+            'ORACLE_CASE_RESULT {"scenario":"dot","passed":true,"assertions_total":1,"assertions_passed":1,"assertions_failed":0,"ticks":300}',
+            'ORACLE_RUN_START {"scenario":"dot","run":2,"game_time":10.0333}',
+            'ORACLE_JSON {"type":"assert","scenario":"dot","checkpoint":"cp_0","id":"a_0","actor":"dire_1","property":"damage_taken","passed":true,"outcome":"pass","expected":"[39, 40]","actual":"40","tick":300}',
+            'ORACLE_CASE_RESULT {"scenario":"dot","passed":true,"assertions_total":1,"assertions_passed":1,"assertions_failed":0,"ticks":300}',
+        ]
+        runs = oracle.parse_oracle_output_runs(lines)
+        self.assertEqual(len(runs), 2)
+        summary = oracle.summarize_stability(runs, expected_runs=2)
+        self.assertEqual(summary["runs"], 2)
+        self.assertFalse(summary["stable"])
+        self.assertEqual(summary["varying_assertions"], ["cp_0/a_0:dire_1.damage_taken"])
+        self.assertEqual(summary["assertions"][0]["min"], 39.0)
+        self.assertEqual(summary["assertions"][0]["max"], 40.0)
+
+        # Float noise within 1e-4 must not falsely trigger varies; missing runs (< N) must report stable=False.
+        noisy_lines = [
+            'ORACLE_RUN_START {"scenario":"ff","run":1,"game_time":10.0}',
+            'ORACLE_JSON {"type":"assert","scenario":"ff","checkpoint":"cp_0","id":"a_0","actor":"rad_0","property":"item_cd","passed":true,"outcome":"pass","expected":"4.8","actual":"4.7099981","tick":10}',
+            'ORACLE_CASE_RESULT {"scenario":"ff","passed":true,"assertions_total":1,"assertions_passed":1,"assertions_failed":0,"ticks":10}',
+            'ORACLE_RUN_START {"scenario":"ff","run":2,"game_time":10.0333}',
+            'ORACLE_JSON {"type":"assert","scenario":"ff","checkpoint":"cp_0","id":"a_0","actor":"rad_0","property":"item_cd","passed":true,"outcome":"pass","expected":"4.8","actual":"4.7100019","tick":10}',
+            'ORACLE_CASE_RESULT {"scenario":"ff","passed":true,"assertions_total":1,"assertions_passed":1,"assertions_failed":0,"ticks":10}',
+        ]
+        noisy_runs = oracle.parse_oracle_output_runs(noisy_lines)
+        s_ok = oracle.summarize_stability(noisy_runs, expected_runs=2)
+        self.assertTrue(s_ok["stable"])
+        self.assertEqual(s_ok["varying_assertions"], [])
+        self.assertFalse(s_ok["assertions"][0]["varies"])
+        s_short = oracle.summarize_stability(noisy_runs, expected_runs=5)
+        self.assertFalse(s_short["stable"])
+
+    def test_errored_batch_case_retries_once_at_batch_size_1(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mirror_bin = root / "work" / "mirror" / "game" / "bin" / "linuxsteamrt64"
+            mirror_bin.mkdir(parents=True)
+            (mirror_bin / "dota2").write_text("", encoding="utf-8")
+            (root / "work" / "mirror" / "game" / "dota").mkdir(parents=True)
+            (root / "work" / "mirror" / "game" / "dota" / "steam.inf").write_text(
+                "ClientVersion=7029\n", encoding="utf-8"
+            )
+            sc_dir = root / "sc"
+            sc_dir.mkdir()
+            for nm in ("case_a", "case_b"):
+                (sc_dir / f"{nm}.lua").write_text(
+                    f"-- Auto-generated Dota 7.42a VScript oracle scenario\n-- Scenario: {nm}\n"
+                    "if _G.ORACLE_BATCH_MODE then\n  return {}\nend\n-- ORACLE_EOF\n",
+                    encoding="utf-8",
+                )
+
+            calls: list[list[str]] = []
+
+            def fake_run(_m, _h, _r, _idx, cases, **_kw):
+                names = [c[0] for c in cases]
+                calls.append(names)
+                if len(names) == 2:
+                    return (
+                        {"case_a": {"scenario": "case_a", "passed": True, "assertions_total": 1, "assertions_passed": 1, "assertions_failed": 0, "ticks": 5}},
+                        {"case_a": [{"id": "a_0", "passed": True, "outcome": "pass", "actual": "10"}]},
+                        {},
+                        0.1,
+                    )
+                return (
+                    {"case_b": {"scenario": "case_b", "passed": True, "assertions_total": 1, "assertions_passed": 1, "assertions_failed": 0, "ticks": 5}},
+                    {"case_b": [{"id": "a_0", "passed": True, "outcome": "pass", "actual": "20"}]},
+                    {},
+                    0.1,
+                )
+
+            out_json = root / "out.json"
+            with patch.object(oracle, "run_dota_batch", side_effect=fake_run):
+                rc = oracle.main([
+                    "--work-dir", str(root / "work"),
+                    "--scenarios", str(sc_dir),
+                    "--out-json", str(out_json),
+                    "--batch-size", "2",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls, [["case_a", "case_b"], ["case_b"]])
+            report = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual(report["dota_build"], "build 7029")
+            self.assertEqual(report["counts"]["pass"], 2)
+            self.assertEqual(report["retried"], 1)
+            by_name = {c["scenario"]: c for c in report["cases"]}
+            self.assertTrue(by_name["case_b"].get("retried"))
+            self.assertIn("missing ORACLE_CASE_RESULT", by_name["case_b"].get("first_error") or "")
+            self.assertEqual(len(by_name["case_a"]["assertions"]), 1)
+
     def test_no_hardcoded_local_paths_in_script(self) -> None:
         src = Path(oracle.__file__).read_text(encoding="utf-8")
         for prefix in ("/" + "home/", "/" + "Users/", "C:\\" + "Users"):
