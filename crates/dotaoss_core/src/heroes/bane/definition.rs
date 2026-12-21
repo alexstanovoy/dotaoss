@@ -52,7 +52,7 @@ pub const HERO_DEF: HeroDef = hero_def!(
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, BANE_ENFEEBLE)
         .with_stat(stats::enfeeble)
-        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
+        .with_tick_schedule(crate::TickSchedule::ImmediateAndFinal),
     effect!(dispellable_debuff, BANE_NIGHTMARE_INVULN)
         .with_states(crate::StateRow::always(crate::State::INVULNERABLE)),
     effect!(dispellable_debuff, BANE_NIGHTMARE).with_states(crate::StateRow::always(

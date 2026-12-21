@@ -54,6 +54,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, POISON_TOUCH)
         .with_stat(stats::poison_touch)
+        .with_tick_schedule(crate::TickSchedule::ImmediateAndFinal)
         .with_fixed_duration(),
     EffectDef {
         strong_dispellable: true,
