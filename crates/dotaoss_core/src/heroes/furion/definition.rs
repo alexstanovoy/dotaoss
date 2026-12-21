@@ -5,6 +5,8 @@ unit!(600);
 pub const TREANT_UNIT: UnitDef = crate::unit_data::FURION_TREANT_DEF
     .with_kind(UnitKind::CreepNeutral)
     .with_attack_backswing(533)
+    // The spell gives its Treants one damage, so the spread of their own script never shows.
+    .with_damage(crate::unit_data::FURION_TREANT_DEF.damage, 0)
     .with_tree_walking(true)
     .with_vision(
         data::FURION_FORCE_OF_NATURE_V
