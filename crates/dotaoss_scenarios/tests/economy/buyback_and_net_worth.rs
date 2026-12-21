@@ -423,7 +423,7 @@ fn buyback_targeting_rules_and_simultaneous_spam_guard() {
     let bb_for = |unit| IssuedOrder {
         unit: Some(unit),
         order: Order::Buyback,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     assert_eq!(
         s.step_seat_orders_raw(&[(rad, bb_for(cour_id))])[rad.index()],

@@ -1547,7 +1547,7 @@ fn red_vengeful_spirit_aghs_hybrid_illusion_must_emit_vengeance_hybrid_effect() 
             slot: AbilitySlot(0),
             target: Target::Unit(target.id),
         },
-        false,
+        dotaoss_proto::QueueMode::Now,
     );
     assert_eq!(
         verdict,
@@ -2322,7 +2322,7 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
             slot: AbilitySlot(1),
             target: Target::Unit(target.id),
         },
-        false,
+        dotaoss_proto::QueueMode::Now,
     );
     assert_eq!(
         verdict,

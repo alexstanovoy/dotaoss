@@ -186,7 +186,7 @@ fn permanent_leave_revokes_keys_blocks_open_socket_and_forfeits_cleanly() {
                     item: dotaoss_proto::ItemId::BOOTS,
                 },
                 seen: Some(Tick::new(1)),
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         );
         send_msg(&mut host, p0, &say(Audience::All, "after leaving"));
@@ -433,7 +433,7 @@ fn wire_pause_early_ban_dummy_exclusion_reconnect_lock_and_episode_reuse() {
                 target: Target::Pos(Vec2::from_ints(500, 500)),
             },
             seen: Some(Tick::new(1)),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     assert!(

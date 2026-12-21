@@ -228,7 +228,7 @@ fn illusions_in_a_5v5_wear_their_seen_heros_sheet_and_their_side_sees_their_own(
                         slot,
                         unit: None,
                         order,
-                        queue: false,
+                        queue: dotaoss_proto::QueueMode::Now,
                         seq: 0,
                     });
                 }

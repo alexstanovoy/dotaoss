@@ -225,7 +225,7 @@ impl DelayLine {
         // is no order to a body, and neither replaces nor is replaced:
         // several on a tick all go through, as Dota's purchases do.
         let body = |order: &Order| dotaoss_core::order_queues(order);
-        if !cmd.queued() && body(&cmd.order) && !deferred {
+        if cmd.queue == dotaoss_proto::QueueMode::Now && body(&cmd.order) && !deferred {
             line.held
                 .retain(|held| !(held.due == due && held.key == key && body(&held.cmd.order)));
         }

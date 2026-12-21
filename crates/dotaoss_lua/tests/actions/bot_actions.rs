@@ -1357,8 +1357,9 @@ fn a_move_queued_behind_a_town_portal_channel_is_handed_to_the_unit_queued_and_w
         .filter(|order| matches!(order.order, Order::Move { .. }))
         .collect();
     assert_eq!(moves.len(), 1, "one move is handed over: {turns:?}");
-    assert!(
+    assert_eq!(
         moves[0].queue,
+        dotaoss_proto::QueueMode::Append,
         "the unit takes the move up when its channel ends: {turns:?}"
     );
     let hero = session.own_hero().unwrap();
@@ -1418,7 +1419,11 @@ fn a_move_that_replaces_a_town_portal_channel_waits_for_the_landing_and_is_then_
         sent_at >= read_began + 90,
         "the move waits for the 3 s read to end: read at tick {read_began}, move sent at tick {sent_at}"
     );
-    assert!(!sent.queue, "the unit is free when it is sent");
+    assert_eq!(
+        sent.queue,
+        dotaoss_proto::QueueMode::Now,
+        "the unit is free when it is sent"
+    );
     let hero = session.own_hero().unwrap();
     assert_eq!(hero.statuses.bits & StatusFlags::CHANNELLING, 0);
     let Order::Move {
@@ -1456,7 +1461,7 @@ fn moves_given_every_frame_of_a_town_portal_read_leave_one_move_for_the_landing(
     );
     let moves = moves_of(&turns);
     assert_eq!(moves.len(), 1, "one move is sent: {turns:?}");
-    assert!(!moves[0].1.queue);
+    assert_eq!(moves[0].1.queue, dotaoss_proto::QueueMode::Now);
     let Order::Move {
         target: dotaoss_proto::Target::Pos(goal),
     } = moves[0].1.order
@@ -1515,7 +1520,11 @@ fn human_town_portal_read_with_a_move(queue: bool) -> (dotaoss_proto::UnitView, 
     }
     assert!(channelling(&sessions[0]), "the read has begun");
     let walk = IssuedOrder {
-        queue,
+        queue: if queue {
+            dotaoss_proto::QueueMode::Append
+        } else {
+            dotaoss_proto::QueueMode::Now
+        },
         ..IssuedOrder::hero(Order::Move {
             target: Target::Pos(goal),
         })

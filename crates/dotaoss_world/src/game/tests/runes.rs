@@ -439,7 +439,7 @@ fn advance_validated(
         slot: dotaoss_proto::SlotId(0),
         unit: unit.map(crate::game::wire_id),
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     };
     assert_eq!(

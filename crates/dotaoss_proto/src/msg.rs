@@ -2,7 +2,7 @@
 
 use crate::{
     AbilityDraftSnapshot, AbilityId, AbilitySlot, DraftChoice, EntityId, EventKind, Fixed,
-    GameSpan, Heard, HeroId, ItemId, ItemSlot, Line, MapId, MatchRules, Order, PlayerId,
+    GameSpan, Heard, HeroId, ItemId, ItemSlot, Line, MapId, MatchRules, Order, PlayerId, QueueMode,
     SayRefusal, SeatKey, SlotId, Team, Tick, Ticks, Vec2, WorldView,
 };
 use serde::{Deserialize, Serialize};
@@ -339,6 +339,8 @@ pub enum RejectReason {
     NoUpgradeToChoose,
     /// A [`ChooseUpgrade`](crate::Order::ChooseUpgrade) whose option is none the upgrade offers.
     InvalidUpgradeOption,
+    /// The unit is silenced and cannot cast this ability.
+    Silenced,
 }
 
 /// Final numbers for one seat.
@@ -413,9 +415,8 @@ pub struct SlotOrder {
     pub unit: Option<EntityId>,
     /// The order itself.
     pub order: Order,
-    /// Whether it was given queued, to wait its turn behind what the unit
-    /// does and has queued. Last on the wire.
-    pub queue: bool,
+    /// How the order interacts with the unit's current action and pending queue. Last on the wire.
+    pub queue: QueueMode,
 }
 
 /// An order as a client sends it: the fields of [`ClientMsg::Order`], with the
@@ -431,8 +432,8 @@ pub struct OutgoingOrder {
     /// The tick of the snapshot it was decided on, from which the server
     /// measures the order delay.
     pub seen: Tick,
-    /// Whether it waits its turn in the unit's queue (Dota's Shift).
-    pub queue: bool,
+    /// How it interacts with the unit's current action and pending queue.
+    pub queue: QueueMode,
 }
 
 impl OutgoingOrder {
@@ -658,10 +659,8 @@ pub enum ClientMsg {
         /// The tick of the view the order was given on. Absent when the
         /// sender does not say; the server measures no delay from it then.
         seen: Option<Tick>,
-        /// Whether the order waits its turn behind what the unit does and has
-        /// queued, as Dota's Shift-queue; unqueued, an order that
-        /// queues (`dotaoss_core::order_queues`) replaces the unit's queue.
-        queue: bool,
+        /// How the order interacts with the unit's current action and pending queue.
+        queue: QueueMode,
     },
     /// Declare that this participant has finished thinking about a tick.
     ///

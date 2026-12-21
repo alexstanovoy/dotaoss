@@ -75,6 +75,7 @@ fn dummy_body(mana: i32, casting: bool) -> UnitView {
         control_host: None,
         template: None,
         summoned_by: None,
+        hidden_abilities: Vec::new(),
     }
 }
 
@@ -384,7 +385,7 @@ fn learn_order_validates_slot_bounds_and_learnable_state() {
             Order::Learn {
                 slot: AbilitySlot(slot),
             },
-            false,
+            QueueMode::Now,
         )
     };
     assert_eq!(check(0), Verdict::Legal);
@@ -429,7 +430,7 @@ fn grisgris_in_the_neutral_slot_can_be_consumed() {
                 slot: ItemSlot::NEUTRAL,
                 target: Target::None,
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Legal
     );
@@ -560,7 +561,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
         facts.check_use_neutral(
             Some(courier.id),
             Target::Pos(Vec2::from_ints(500, 500)),
-            false,
+            QueueMode::Now,
         ),
         Verdict::Illegal(RejectReason::EmptySlot),
         "courier cannot use hero neutral slot"
@@ -599,7 +600,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
         false,
     );
     assert_eq!(
-        facts_inf.check_use_neutral(None, Target::Pos(Vec2::from_ints(500, 500)), false),
+        facts_inf.check_use_neutral(None, Target::Pos(Vec2::from_ints(500, 500)), QueueMode::Now),
         Verdict::Illegal(RejectReason::Disabled),
         "check_use_neutral must enforce command_control (Infest)"
     );
@@ -639,7 +640,7 @@ fn check_use_neutral_and_consume_edda_enforce_control_slot_and_unit_kind() {
             Order::ConsumeEdda {
                 slot: AbilitySlot(0),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Illegal(RejectReason::NotCastable),
         "ConsumeEdda must not search backpack slots"
@@ -701,7 +702,7 @@ fn shard_poison_attack_allows_enemy_structures() {
                 slot: AbilitySlot(0),
                 target: Target::Unit(target),
             },
-            false,
+            QueueMode::Now,
         )
     };
     assert_eq!(
@@ -807,7 +808,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
                 slot: AbilitySlot(0),
                 target: Target::Unit(caster.id),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Legal
     );
@@ -819,7 +820,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
                 slot: ItemSlot(0),
                 target: Target::Unit(caster.id),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Legal
     );
@@ -831,7 +832,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
                 slot: AbilitySlot(0),
                 target: Target::Unit(ally.id),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::HiddenState)
     );
@@ -843,7 +844,7 @@ fn riki_smoke_screen_marks_ally_ability_and_item_targeting_unknown_while_self_st
                 slot: ItemSlot(0),
                 target: Target::Unit(ally.id),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::HiddenState)
     );
@@ -877,7 +878,7 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
                 kind: DamageKind::Pure,
                 attributed: true,
             }),
-            false,
+            QueueMode::Now,
         ),
         Verdict::Illegal(RejectReason::BadCheat)
     );
@@ -904,7 +905,7 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
         },
     ] {
         assert_eq!(
-            admit(&facts_on, None, Order::cheat(cheat), false),
+            admit(&facts_on, None, Order::cheat(cheat), QueueMode::Now),
             Verdict::Illegal(RejectReason::HeroDead),
             "{cheat:?}"
         );
@@ -922,7 +923,7 @@ fn cheats_reject_unbounded_dead_and_no_cheats_consistently() {
             &facts_off,
             None,
             Order::cheat(Cheat::ReliableGold { amount: 100 }),
-            false,
+            QueueMode::Now,
         ),
         Verdict::Illegal(RejectReason::NoCheats)
     );
@@ -944,7 +945,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         at: map.fountains[1],
     };
     assert_eq!(
-        admit(&base, None, scan_order.clone(), false),
+        admit(&base, None, scan_order.clone(), QueueMode::Now),
         Verdict::Unknown(UnknownReason::HiddenState)
     );
 
@@ -964,7 +965,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         false,
     );
     assert_eq!(
-        admit(&with_scan, None, scan_order.clone(), false),
+        admit(&with_scan, None, scan_order.clone(), QueueMode::Now),
         Verdict::Legal
     );
 
@@ -983,7 +984,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         false,
     );
     assert_eq!(
-        admit(&no_charge, None, scan_order.clone(), false),
+        admit(&no_charge, None, scan_order.clone(), QueueMode::Now),
         Verdict::Illegal(RejectReason::NoScanCharge)
     );
 
@@ -1009,7 +1010,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         false,
     );
     assert_eq!(
-        admit(&radar_cap, None, scan_order.clone(), false),
+        admit(&radar_cap, None, scan_order.clone(), QueueMode::Now),
         Verdict::Illegal(RejectReason::NoScanCharge)
     );
 
@@ -1018,7 +1019,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         seq: 1,
         unit: None,
         order: scan_order.clone(),
-        queue: false,
+        queue: QueueMode::Now,
     });
     view.scans = vec![ready_scan];
     let with_pending = Facts::new(
@@ -1031,7 +1032,7 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
     )
     .with_pending(&pending);
     assert_eq!(
-        admit(&with_pending, None, scan_order.clone(), false),
+        admit(&with_pending, None, scan_order.clone(), QueueMode::Now),
         Verdict::Unknown(UnknownReason::QueueState)
     );
     pending.settle_through(1);
@@ -1044,7 +1045,10 @@ fn scan_order_is_folded_into_admit_and_respects_pending_orders() {
         false,
     )
     .with_pending(&pending);
-    assert_eq!(admit(&settled, None, scan_order, false), Verdict::Legal);
+    assert_eq!(
+        admit(&settled, None, scan_order, QueueMode::Now),
+        Verdict::Legal
+    );
 }
 
 #[test]
@@ -1055,7 +1059,7 @@ fn pending_orders_track_eviction_rejection_settlement_and_never_mask_illegal() {
             seq,
             unit: None,
             order: Order::Glyph,
-            queue: false,
+            queue: QueueMode::Now,
         });
     }
     assert_eq!(pending.len(), MAX_PENDING_ORDERS);
@@ -1087,7 +1091,7 @@ fn pending_orders_track_eviction_rejection_settlement_and_never_mask_illegal() {
     )
     .with_pending(&pending);
     assert_eq!(
-        admit(&facts, None, Order::Glyph, false),
+        admit(&facts, None, Order::Glyph, QueueMode::Now),
         Verdict::Illegal(RejectReason::OnCooldown),
         "a proven server refusal must never be downgraded to QueueState by pending orders"
     );
@@ -1105,14 +1109,14 @@ fn assert_prepared_matches_fresh(view: &WorldView, map: &MapDef, malformed: bool
         assert_eq!(
             actual,
             context().admit(unit, order.clone(), queue),
-            "{unit:?} {order:?} {queue}"
+            "{unit:?} {order:?} {queue:?}"
         );
         if malformed {
             assert_eq!(actual, Verdict::Unknown(UnknownReason::MalformedView));
         }
     };
     for item in Catalogue::FULL.sold_items().chain([ItemId(u16::MAX)]) {
-        compare(None, Order::Buy { item }, false);
+        compare(None, Order::Buy { item }, QueueMode::Now);
     }
     for unit in [None, Some(view.units[0].id), Some(view.units[1].id)] {
         for target in [
@@ -1120,7 +1124,7 @@ fn assert_prepared_matches_fresh(view: &WorldView, map: &MapDef, malformed: bool
             Target::Pos(map.fountains[1]),
             Target::Unit(view.units[0].id),
         ] {
-            for queue in [false, true] {
+            for queue in [QueueMode::Now, QueueMode::Append, QueueMode::ReplaceQueued] {
                 for slot in (0..dotaoss_proto::limits::MAX_ABILITY_SLOTS as u8).chain([u8::MAX]) {
                     compare(
                         unit,
@@ -1265,7 +1269,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
         for query in queries {
             let prep = prepare(&facts, unit, query);
             for target in targets {
-                let expected = admit(&facts, unit, query.order(target), false);
+                let expected = admit(&facts, unit, query.order(target), QueueMode::Now);
                 let actual = prep.check(target);
                 assert_eq!(
                     actual, expected,
@@ -1276,7 +1280,12 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
                 }
             }
             for mark in &view.units {
-                let exp_u = admit(&facts, unit, query.order(Target::Unit(mark.id)), false);
+                let exp_u = admit(
+                    &facts,
+                    unit,
+                    query.order(Target::Unit(mark.id)),
+                    QueueMode::Now,
+                );
                 let act_u = prep.check_unit(mark);
                 assert_eq!(
                     act_u, exp_u,
@@ -1290,7 +1299,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
                     &facts,
                     unit,
                     query.order(Target::VectorUnit { unit: mark.id, end }),
-                    false,
+                    QueueMode::Now,
                 );
                 let act_vu = prep.check_vector_unit(mark, end);
                 assert_eq!(
@@ -1315,7 +1324,7 @@ fn prepared_matches_admit_exactly_across_actions_targets_and_fogged_omniscient_u
             Order::Attack {
                 target: Target::Unit(EntityId::new(11, 1)),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Illegal(RejectReason::UnknownTarget)
     );
@@ -1342,7 +1351,7 @@ fn shared_control_rejects_an_out_of_range_seat_as_malformed() {
             Order::Move {
                 target: Target::Pos(map.fountains[1]),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::MalformedView)
     );
@@ -1359,7 +1368,10 @@ fn courier_shop_access_follows_the_current_view() {
     let order = Order::Buy {
         item: ItemId::DEMON_EDGE,
     };
-    assert_eq!(admit(&facts, None, order.clone(), false), Verdict::Legal);
+    assert_eq!(
+        admit(&facts, None, order.clone(), QueueMode::Now),
+        Verdict::Legal
+    );
     assert!(
         crate::courier_shop_access(
             &MapShop::new(map, &facts.rules()),
@@ -1368,14 +1380,17 @@ fn courier_shop_access_follows_the_current_view() {
         )
         .secret
     );
-    assert_eq!(admit(&facts, None, order.clone(), false), Verdict::Legal);
+    assert_eq!(
+        admit(&facts, None, order.clone(), QueueMode::Now),
+        Verdict::Legal
+    );
 
     let away_facts = Facts::new(&away, &away.players[0], map, rules, Catalogue::FULL, false);
     assert_eq!(
-        admit(&away_facts, None, order.clone(), false),
+        admit(&away_facts, None, order.clone(), QueueMode::Now),
         Verdict::Illegal(RejectReason::NotAtShop)
     );
-    assert_eq!(admit(&facts, None, order, false), Verdict::Legal);
+    assert_eq!(admit(&facts, None, order, QueueMode::Now), Verdict::Legal);
 }
 
 #[test]
@@ -1389,14 +1404,14 @@ fn purchase_access_follows_the_current_rules() {
         item: ItemId::DEMON_EDGE,
     };
     assert_eq!(
-        admit(&facts, None, secret_item.clone(), false),
+        admit(&facts, None, secret_item.clone(), QueueMode::Now),
         Verdict::Illegal(RejectReason::NotAtShop)
     );
 
     rules.universal_shop = true;
     let universal_facts = Facts::new(&away, &away.players[0], map, rules, Catalogue::FULL, false);
     assert_eq!(
-        admit(&universal_facts, None, secret_item, false),
+        admit(&universal_facts, None, secret_item, QueueMode::Now),
         Verdict::Legal
     );
 
@@ -1419,7 +1434,7 @@ fn purchase_access_follows_the_current_rules() {
         item: ItemId::CIRCLET,
     };
     assert_eq!(
-        admit(&range_facts, None, home_item.clone(), false),
+        admit(&range_facts, None, home_item.clone(), QueueMode::Now),
         Verdict::Legal
     );
     wide_rules.shop_range = 100;
@@ -1432,7 +1447,7 @@ fn purchase_access_follows_the_current_rules() {
         false,
     );
     assert_eq!(
-        admit(&narrow_facts, None, home_item, false),
+        admit(&narrow_facts, None, home_item, QueueMode::Now),
         Verdict::Illegal(RejectReason::InventoryFull)
     );
 }
@@ -1471,8 +1486,8 @@ fn prepared_buy_prefix_matches_uncached_across_full_catalogue_and_stock() {
         for item in Catalogue::FULL.sold_items() {
             let fresh = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false);
             assert_eq!(
-                admit(&prepared, None, Order::Buy { item }, false),
-                admit(&fresh, None, Order::Buy { item }, false),
+                admit(&prepared, None, Order::Buy { item }, QueueMode::Now),
+                admit(&fresh, None, Order::Buy { item }, QueueMode::Now),
                 "gold={gold} item={item:?}"
             );
         }
@@ -1498,7 +1513,7 @@ fn buy_checks_payment_and_placement_before_relying_on_private_stock() {
             Order::Buy {
                 item: ItemId::SMOKE_OF_DECEIT,
             },
-            false,
+            QueueMode::Now,
         )
     };
     assert_eq!(check(&view), Verdict::Unknown(UnknownReason::HiddenState));
@@ -1791,7 +1806,7 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
             seq: 1,
             unit: None,
             order: Order::Glyph,
-            queue: false,
+            queue: QueueMode::Now,
         },
         Tick::new(100),
     );
@@ -1802,7 +1817,7 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
             seq: 1,
             unit: None,
             order: Order::Glyph,
-            queue: false,
+            queue: QueueMode::Now,
         },
         Tick::new(100),
     );
@@ -1827,7 +1842,7 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
             seq: 2,
             unit: None,
             order: Order::Glyph,
-            queue: false,
+            queue: QueueMode::Now,
         },
         Tick::new(102),
     );
@@ -1838,7 +1853,7 @@ fn pending_orders_settlement_requires_connection_and_exact_seen_and_survives_rej
             order: Order::Buy {
                 item: ItemId::CIRCLET,
             },
-            queue: false,
+            queue: QueueMode::Now,
         },
         Tick::new(102),
     );
@@ -1893,7 +1908,7 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
             slot: AbilitySlot(0),
             target: Target::Unit(enemy.id),
         },
-        queue: false,
+        queue: QueueMode::Now,
     });
     pending.push(PendingOrder {
         seq: 2,
@@ -1901,13 +1916,13 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
         order: Order::Buy {
             item: ItemId::CIRCLET,
         },
-        queue: false,
+        queue: QueueMode::Now,
     });
     pending.push(PendingOrder {
         seq: 3,
         unit: None,
         order: Order::Glyph,
-        queue: false,
+        queue: QueueMode::Now,
     });
 
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
@@ -1927,7 +1942,7 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
                 slot: AbilitySlot(0),
                 target: Target::Unit(enemy.id),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::HostilitySight)
     );
@@ -1944,7 +1959,7 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
                 slot: ItemSlot(0),
                 target: Target::Pos(map.fountains[0]),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::DynamicGround)
     );
@@ -1984,14 +1999,19 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
             for target in targets {
                 assert_eq!(
                     prep.check(target),
-                    admit(&facts, selector, query.order(target), false),
+                    admit(&facts, selector, query.order(target), QueueMode::Now),
                     "selector={selector:?} query={query:?} target={target:?}"
                 );
             }
             for unit in &view.units {
                 assert_eq!(
                     prep.check_unit(unit),
-                    admit(&facts, selector, query.order(Target::Unit(unit.id)), false),
+                    admit(
+                        &facts,
+                        selector,
+                        query.order(Target::Unit(unit.id)),
+                        QueueMode::Now
+                    ),
                     "check_unit selector={selector:?} query={query:?} unit={:?}",
                     unit.id
                 );
@@ -2004,7 +2024,7 @@ fn prepared_matches_admit_exactly_with_non_empty_pending_orders() {
                             unit: unit.id,
                             end: map.fountains[1],
                         }),
-                        false,
+                        QueueMode::Now,
                     ),
                     "check_vector_unit selector={selector:?} query={query:?} unit={:?}",
                     unit.id
@@ -2059,17 +2079,20 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
         .with_neutral_items(true);
 
-    assert_eq!(admit(&facts, None, order.clone(), false), Verdict::Legal);
     assert_eq!(
-        admit(&facts, Some(courier_id), order.clone(), false),
+        admit(&facts, None, order.clone(), QueueMode::Now),
         Verdict::Legal
     );
     assert_eq!(
-        admit(&facts, Some(enemy.id), order.clone(), false),
+        admit(&facts, Some(courier_id), order.clone(), QueueMode::Now),
+        Verdict::Legal
+    );
+    assert_eq!(
+        admit(&facts, Some(enemy.id), order.clone(), QueueMode::Now),
         Verdict::Illegal(RejectReason::NotYourUnit)
     );
     assert_eq!(
-        admit(&facts, Some(ally.id), order.clone(), false),
+        admit(&facts, Some(ally.id), order.clone(), QueueMode::Now),
         Verdict::Unknown(UnknownReason::HiddenState),
         "delegated shared ally hero must not consult issuer's own NeutralOfferView"
     );
@@ -2088,7 +2111,7 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     )
     .with_neutral_items(true);
     assert_eq!(
-        admit(&omni_no_hero, None, order.clone(), false),
+        admit(&omni_no_hero, None, order.clone(), QueueMode::Now),
         Verdict::Illegal(RejectReason::HeroDead)
     );
     no_hero.viewer = Some(Team::Radiant);
@@ -2102,7 +2125,7 @@ fn craft_neutral_respects_body_resolution_and_acting_seat_control() {
     )
     .with_neutral_items(true);
     assert_eq!(
-        admit(&proj_no_hero, None, order, false),
+        admit(&proj_no_hero, None, order, QueueMode::Now),
         Verdict::Unknown(UnknownReason::HiddenState)
     );
 }
@@ -2128,12 +2151,12 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
         v.players[0].team = team;
         let f = Facts::new(&v, &v.players[0], map, rules, Catalogue::FULL, false);
         assert_eq!(
-            admit(&f, None, Order::Scan { at: Vec2::ZERO }, false),
+            admit(&f, None, Order::Scan { at: Vec2::ZERO }, QueueMode::Now),
             Verdict::Illegal(RejectReason::NotYourUnit),
             "scan for {team:?}"
         );
         assert_eq!(
-            admit(&f, None, Order::Glyph, false),
+            admit(&f, None, Order::Glyph, QueueMode::Now),
             Verdict::Illegal(RejectReason::NotYourUnit),
             "glyph for {team:?}"
         );
@@ -2177,7 +2200,7 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
         order: Order::Buy {
             item: ItemId::CIRCLET,
         },
-        queue: false,
+        queue: QueueMode::Now,
     });
     let f_bb = Facts::new(
         &buy_view,
@@ -2189,7 +2212,7 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
     )
     .with_pending(&p_buy);
     assert_eq!(
-        admit(&f_bb, None, Order::Buyback, false),
+        admit(&f_bb, None, Order::Buyback, QueueMode::Now),
         Verdict::Unknown(UnknownReason::QueueState)
     );
 
@@ -2202,7 +2225,7 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
         order: Order::Learn {
             slot: AbilitySlot(0),
         },
-        queue: false,
+        queue: QueueMode::Now,
     });
     let f_learn_buy = Facts::new(&live, &live.players[0], map, rules, Catalogue::FULL, false)
         .with_pending(&p_learn);
@@ -2213,7 +2236,7 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
             Order::Buy {
                 item: ItemId::CIRCLET
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::QueueState)
     );
@@ -2227,7 +2250,7 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
                 slot: ItemSlot(0),
                 target: Target::Pos(map.fountains[0]),
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::QueueState)
     );
@@ -2240,7 +2263,7 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
         seq: 1,
         unit: None,
         order: Order::Sell { slot: ItemSlot(0) },
-        queue: false,
+        queue: QueueMode::Now,
     });
     let f_broke = Facts::new(
         &broke,
@@ -2258,7 +2281,7 @@ fn safety_edges_slot_shift_demo_team_item_vector_aim_and_pending_asymmetries() {
             Order::Buy {
                 item: ItemId::CIRCLET
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Illegal(RejectReason::NotEnoughGold)
     );
@@ -2350,7 +2373,7 @@ fn prepared_buy_stock_overflow_and_first_report_dedup_match_uncached_reference()
                 Order::Buy {
                     item: ItemId::OBSERVER_WARD
                 },
-                false,
+                QueueMode::Now,
             ),
             Verdict::Illegal(RejectReason::OutOfStock),
             "{label}: first report (left=0) must win over duplicate (left=3)"
@@ -2362,7 +2385,7 @@ fn prepared_buy_stock_overflow_and_first_report_dedup_match_uncached_reference()
                 Order::Buy {
                     item: ItemId::SMOKE_OF_DECEIT
                 },
-                false,
+                QueueMode::Now,
             ),
             Verdict::Legal,
             "{label}: first report (left=2) must win over duplicate (left=0)"
@@ -2391,7 +2414,7 @@ fn prepared_buy_stock_overflow_and_first_report_dedup_match_uncached_reference()
             Order::Sell {
                 slot: ItemSlot::TOWN_PORTAL
             },
-            false,
+            QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::PurchaseHistory)
     );

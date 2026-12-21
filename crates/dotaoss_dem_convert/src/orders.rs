@@ -989,7 +989,11 @@ impl OrderDecoder {
                 slot,
                 unit,
                 order,
-                queue,
+                queue: if queue {
+                    dotaoss_proto::QueueMode::Append
+                } else {
+                    dotaoss_proto::QueueMode::Now
+                },
             });
         }
     }
@@ -1338,7 +1342,7 @@ mod tests {
             slot: SlotId(0),
             unit: Some(actor),
             order: Order::Sell { slot: item_slot },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         assert_eq!(decoder.drain_tick(), [toggle.clone(), toggle]);
 
@@ -1924,7 +1928,7 @@ mod tests {
         let out = dec.drain_tick();
         assert_eq!(out.len(), 4);
         assert_eq!(out[3].unit, None);
-        assert!(!out[3].queue);
+        assert_eq!(out[3].queue, dotaoss_proto::QueueMode::Now);
         assert_eq!(out[3].order, Order::EjectFromStash { slot: ItemSlot(10) });
         assert_eq!(
             out[1].unit, None,

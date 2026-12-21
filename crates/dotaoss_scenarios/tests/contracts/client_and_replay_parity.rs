@@ -140,11 +140,11 @@ fn dead_hero_client_legality_matches_wire_for_empty_sell_unlearnable_and_living_
         slot: AbilitySlot(0),
     };
     assert_eq!(
-        s.assert_exact_parity(axe, None, sell0.clone(), false),
+        s.assert_exact_parity(axe, None, sell0.clone(), dotaoss_proto::QueueMode::Now),
         Verdict::Illegal(Rj::EmptySlot)
     );
     assert_eq!(
-        s.assert_exact_parity(axe, None, learn0, false),
+        s.assert_exact_parity(axe, None, learn0, dotaoss_proto::QueueMode::Now),
         Verdict::Illegal(Rj::CannotLearn)
     );
 
@@ -158,7 +158,7 @@ fn dead_hero_client_legality_matches_wire_for_empty_sell_unlearnable_and_living_
         s.unit_view(courier).has_item(ItemId::CIRCLET)
     });
     assert_eq!(
-        s.assert_exact_parity(axe, Some(courier_id), sell0, false),
+        s.assert_exact_parity(axe, Some(courier_id), sell0, dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
 }
@@ -223,7 +223,7 @@ fn craft_neutral_legality_uses_observable_match_state_when_disabled() {
             artifact: 0,
             enchantment: 0,
         },
-        false,
+        dotaoss_proto::QueueMode::Now,
     );
     assert_ne!(verdict, Verdict::Unknown(UnknownReason::HiddenState));
     assert!(matches!(verdict, Verdict::Illegal(_)));
@@ -284,7 +284,12 @@ fn channel_allows_casting_during_pugna_life_drain() {
         target: Target::Pos(arena_east(120)),
     };
     assert_eq!(
-        s.assert_exact_parity(pugna, None, cast_ward.clone(), false),
+        s.assert_exact_parity(
+            pugna,
+            None,
+            cast_ward.clone(),
+            dotaoss_proto::QueueMode::Now
+        ),
         Verdict::Legal
     );
     s.hero(pugna).order(cast_ward);
@@ -320,7 +325,7 @@ fn channel_preserves_freezing_field_on_ignores_channel_mango_and_stops_on_stop()
         target: Target::None,
     };
     assert_eq!(
-        s.assert_exact_parity(cm, None, use_mango.clone(), false),
+        s.assert_exact_parity(cm, None, use_mango.clone(), dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
     s.hero(cm).order(use_mango);
@@ -338,7 +343,7 @@ fn channel_preserves_freezing_field_on_ignores_channel_mango_and_stops_on_stop()
         target: Target::Pos(arena_east(300)),
     };
     assert_eq!(
-        s.assert_exact_parity(cm, None, move_ord, false),
+        s.assert_exact_parity(cm, None, move_ord, dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
 }
@@ -378,7 +383,7 @@ fn blink_fountain_target_is_legal_while_enemy_point_cast_and_backpack_use_are_re
                     slot,
                     target: fountain,
                 },
-                false,
+                dotaoss_proto::QueueMode::Now,
             ),
             Verdict::Legal
         );
@@ -393,7 +398,7 @@ fn blink_fountain_target_is_legal_while_enemy_point_cast_and_backpack_use_are_re
                 slot: blink_ab,
                 target: fountain,
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         ),
         Verdict::Legal
     );
@@ -408,7 +413,7 @@ fn blink_fountain_target_is_legal_while_enemy_point_cast_and_backpack_use_are_re
                     slot,
                     target: fountain,
                 },
-                false,
+                dotaoss_proto::QueueMode::Now,
             )
             .is_illegal(),
             "enemy unit-target item {enemy_item:?} must refuse point target"
@@ -422,7 +427,7 @@ fn blink_fountain_target_is_legal_while_enemy_point_cast_and_backpack_use_are_re
                 slot: ItemSlot(6),
                 target: Target::None,
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         )
         .is_illegal(),
         "backpack slot 6 item cannot be used"
@@ -473,7 +478,7 @@ fn play_holds_back_explicit_dead_hero_orders_and_dead_stash_disassemble_is_admit
             order: Order::Move {
                 target: Target::Pos(arena_east(100)),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         }]
     })
     .expect("play completes");
@@ -489,7 +494,12 @@ fn play_holds_back_explicit_dead_hero_orders_and_dead_stash_disassemble_is_admit
 
     let stash_slot = ItemSlot(BAG_SLOTS as u8);
     assert_eq!(
-        s.assert_exact_parity(sf, None, Order::Disassemble { slot: stash_slot }, false),
+        s.assert_exact_parity(
+            sf,
+            None,
+            Order::Disassemble { slot: stash_slot },
+            dotaoss_proto::QueueMode::Now
+        ),
         Verdict::Legal
     );
     s.hero(sf).order(Order::Disassemble { slot: stash_slot });
@@ -954,7 +964,7 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
         slot: SlotId(0),
         unit,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     let move_ord = slot_ord(
         Some(hero_raw),
@@ -1961,10 +1971,13 @@ fn client_session_chat_and_passive_slot_admission() {
         !s2.session(sven)
             .admission_facts()
             .unwrap()
-            .admit(None, cast_storm.clone(), false)
+            .admit(None, cast_storm.clone(), dotaoss_proto::QueueMode::Now)
             .is_illegal()
     );
-    assert_eq!(s2.server_admission(sven, None, cast_storm, false), Ok(()));
+    assert_eq!(
+        s2.server_admission(sven, None, cast_storm, dotaoss_proto::QueueMode::Now),
+        Ok(())
+    );
     assert_eq!(
         s2.assert_exact_parity(
             sven,
@@ -1973,7 +1986,7 @@ fn client_session_chat_and_passive_slot_admission() {
                 slot: cleave_slot,
                 target: Target::None,
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         ),
         dotaoss_core::admission::Verdict::Illegal(Rj::NotCastable)
     );

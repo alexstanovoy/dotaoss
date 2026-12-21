@@ -43,7 +43,7 @@ fn same_tick_queued_orders_fill_the_remaining_space_then_report_queue_full() {
         }),
     )]);
     let queued_move = IssuedOrder {
-        queue: true,
+        queue: dotaoss_proto::QueueMode::Append,
         ..IssuedOrder::hero(Order::Move {
             target: Target::Pos(pt(8000, 8000)),
         })
@@ -238,4 +238,204 @@ fn refused_shift_queued_order_preserves_move_on_session_resume() {
     assert!(s.view(sf).queue.is_empty());
     let resumed: Vec<Order> = s.resume_seat(sf).into_iter().map(|o| o.order).collect();
     assert_eq!(resumed, vec![walk]);
+}
+
+#[test]
+fn replace_queued_keeps_tp_channel_replaces_pending_queue_and_fires_on_landing() {
+    use dotaoss_proto::{ItemSlot, MapId, QueueMode, StatusFlags};
+
+    let (mut s, [rad, _dire]) = TestServer::builder()
+        .map(MapId::DOTA)
+        .cheats(true)
+        .no_creeps()
+        .seats([Seat::rad(HeroId::SHADOW_FIEND), Seat::dire(HeroId::AXE)])
+        .build();
+
+    s.hero(rad)
+        .item(ItemId::TOWN_PORTAL_SCROLL)
+        .refresh_hero(true, true);
+
+    let tower = s
+        .view_of(rad)
+        .as_view()
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Tower && u.team == Team::Radiant)
+        .map(|u| (u.id, u.pos))
+        .expect("Radiant tower");
+    let tp_start = s.view(rad).pos;
+    let p1 = offset(tower.1, 200, 0);
+    let p2 = offset(tower.1, 0, 200);
+    let p3 = offset(tower.1, -200, 0);
+    let p4 = offset(tower.1, 300, 0);
+
+    let mark = s.checkpoint();
+    s.hero(rad).order(Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::Unit(tower.0),
+    });
+    assert!(
+        s.view(rad).statuses.bits & StatusFlags::CHANNELLING != 0,
+        "TP scroll channel must start immediately"
+    );
+
+    // Append two shift-queued moves behind the TP channel.
+    s.hero(rad)
+        .order_queued(Order::Move {
+            target: Target::Pos(p1),
+        })
+        .order_queued(Order::Move {
+            target: Target::Pos(p2),
+        });
+    assert!(s.view(rad).statuses.bits & StatusFlags::CHANNELLING != 0);
+    assert_eq!(s.view(rad).queue.len(), 2);
+
+    // ReplaceQueued keeps the TP channel intact and replaces both queued moves with p3.
+    s.hero(rad).order_replace_queued(Order::Move {
+        target: Target::Pos(p3),
+    });
+    assert!(s.view(rad).statuses.bits & StatusFlags::CHANNELLING != 0);
+    assert_eq!(
+        s.view(rad).queue,
+        vec![Order::Move {
+            target: Target::Pos(p3)
+        }]
+    );
+
+    // A second ReplaceQueued overwrites the 1-slot pending queue with p4 without breaking TP.
+    s.hero(rad).order_replace_queued(Order::Move {
+        target: Target::Pos(p4),
+    });
+    assert!(s.view(rad).statuses.bits & StatusFlags::CHANNELLING != 0);
+    assert_eq!(
+        s.view(rad).queue,
+        vec![Order::Move {
+            target: Target::Pos(p4)
+        }]
+    );
+    assert_eq!(
+        s.server_admission(
+            rad,
+            None,
+            Order::Move {
+                target: Target::Pos(p4)
+            },
+            QueueMode::ReplaceQueued,
+        ),
+        Ok(())
+    );
+
+    // Wait for TP completion and verify the hero landed near the tower and immediately walks to p4.
+    s.wait_until(5.s(), "TP scroll completes", |s| {
+        s.events_for(rad)
+            .since(mark)
+            .all()
+            .any(|e| matches!(e.kind, dotaoss_proto::EventKind::Teleported { .. }))
+    });
+    let landed_pos = s.view(rad).pos;
+    assert!(
+        dist(landed_pos, tp_start) > 500.0,
+        "hero must have teleported away from fountain"
+    );
+    assert!(
+        dist(landed_pos, tower.1) < 700.0,
+        "hero must have landed near the target tower"
+    );
+    // Zero-latency handoff: on the very next simulation beat after landing, the hero starts moving toward p4.
+    s.advance(34.ms());
+    assert!(
+        s.view(rad).queue.is_empty(),
+        "queued ReplaceQueued move must be taken up immediately after TP landing"
+    );
+    assert!(
+        dist(s.view(rad).pos, p4) < dist(landed_pos, p4),
+        "hero must advance toward p4 immediately after TP landing"
+    );
+    s.wait_within_timeout(rad, p4, 30, 4.s());
+}
+
+#[test]
+fn replace_queued_non_channeling_states_and_full_queue_override() {
+    use dotaoss_proto::QueueMode;
+
+    let (mut s, [sf, _axe]) = TestServer::arena_duel(HeroId::SHADOW_FIEND, HeroId::AXE);
+    let start = ARENA_WEST;
+    let p1 = offset(start, 300, 0);
+    let p2 = offset(p1, 0, 300);
+    let p3 = offset(p2, -250, 0);
+    s.hero(sf).at(start);
+
+    // 1. Idle hero: ReplaceQueued executes immediately without sitting in the queue.
+    s.hero(sf).order_replace_queued(Order::Move {
+        target: Target::Pos(p1),
+    });
+    assert!(s.view(sf).queue.is_empty());
+    s.advance(100.ms());
+    assert!(
+        dist(s.view(sf).pos, p1) < dist(start, p1),
+        "idle hero must execute ReplaceQueued immediately"
+    );
+
+    // 2. Active walk with a full 32-entry shift-queue: Append fails with QueueFull,
+    //    while ReplaceQueued succeeds and replaces all 32 queued orders with a single slot.
+    let fill_move = IssuedOrder::hero(Order::Move {
+        target: Target::Pos(p3),
+    })
+    .queued();
+    let mut rem = rules::MAX_QUEUED_ORDERS;
+    while rem > 0 {
+        let n = rem.min(rules::MAX_ORDERS_PER_TICK);
+        s.step_seat_orders(&vec![(sf, fill_move.clone()); n]);
+        rem -= n;
+    }
+    assert_eq!(s.view(sf).queue.len(), rules::MAX_QUEUED_ORDERS);
+    assert_eq!(
+        s.server_admission(
+            sf,
+            None,
+            Order::Move {
+                target: Target::Pos(p2)
+            },
+            QueueMode::Append,
+        ),
+        Err(RejectReason::QueueFull)
+    );
+    assert_eq!(
+        s.server_admission(
+            sf,
+            None,
+            Order::Move {
+                target: Target::Pos(p2)
+            },
+            QueueMode::ReplaceQueued,
+        ),
+        Ok(())
+    );
+    s.hero(sf).order_replace_queued(Order::Move {
+        target: Target::Pos(p2),
+    });
+    assert_eq!(
+        s.view(sf).queue,
+        vec![Order::Move {
+            target: Target::Pos(p2)
+        }]
+    );
+
+    // Current walk to p1 completes first, then hero automatically transitions to p2.
+    s.wait_within_timeout(sf, p1, 30, 3.s());
+    s.wait_within_timeout(sf, p2, 30, 3.s());
+
+    // 3. QueueMode::Now still interrupts an active walk and clears the pending queue.
+    s.hero(sf)
+        .order(Order::Move {
+            target: Target::Pos(start),
+        })
+        .order_replace_queued(Order::Move {
+            target: Target::Pos(p3),
+        });
+    assert_eq!(s.view(sf).queue.len(), 1);
+    s.hero(sf).order(Order::Move {
+        target: Target::None,
+    });
+    assert!(s.view(sf).queue.is_empty());
 }

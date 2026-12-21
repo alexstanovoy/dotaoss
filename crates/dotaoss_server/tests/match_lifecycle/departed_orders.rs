@@ -63,7 +63,7 @@ impl Transport for LeaveThenOrder {
                         target: Target::Pos(Vec2::from_ints(7500, 7500)),
                     },
                     seen: Some(*tick),
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 })
             }
             _ => Ok(()),

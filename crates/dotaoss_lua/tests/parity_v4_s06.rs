@@ -133,11 +133,13 @@ fn action_queue_pickup_rune_emits_after_move_and_preserves_order_sequence() {
         "fixture: expected 2 emitted orders (Move then queued Take), got {orders:?}"
     );
     assert!(
-        matches!(orders[0].order, Order::Move { .. }) && !orders[0].queue,
+        matches!(orders[0].order, Order::Move { .. })
+            && orders[0].queue == dotaoss_proto::QueueMode::Now,
         "first emitted order must be unqueued Move, got {orders:?}"
     );
     assert!(
-        matches!(orders[1].order, Order::Take { .. }) && orders[1].queue,
+        matches!(orders[1].order, Order::Take { .. })
+            && orders[1].queue == dotaoss_proto::QueueMode::Append,
         "second emitted order must be queued Take (not emitted before Move), got {orders:?}"
     );
 }

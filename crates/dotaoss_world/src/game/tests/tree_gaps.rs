@@ -166,7 +166,7 @@ fn order(world: &mut World, slot: u8, order: Order) {
         slot: SlotId(slot),
         unit: None,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }]);
 }

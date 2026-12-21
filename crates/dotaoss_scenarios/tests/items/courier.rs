@@ -46,7 +46,7 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
             Order::Move {
                 target: Target::Pos(ARENA_WEST),
             },
-            false
+            dotaoss_proto::QueueMode::Now
         ),
         Err(RejectReason::NotYourUnit)
     );

@@ -71,6 +71,7 @@ impl World {
     /// Puts a queued order last in its unit's queue, or refuses it when the
     /// queue is full.
     pub(crate) fn enqueue(&mut self, unit: Entity, giver: dotaoss_proto::SlotId, cmd: &Command) {
+        debug_assert_eq!(cmd.queue, dotaoss_proto::QueueMode::Append);
         debug_assert!(cmd.queued());
         let queued = Queued {
             order: cmd.order.clone(),
@@ -93,6 +94,31 @@ impl World {
                 seq: cmd.seq,
                 reason: dotaoss_proto::RejectReason::QueueFull,
             });
+        }
+    }
+
+    /// Replaces the unit's pending queue with this single order, leaving its current action intact.
+    pub(crate) fn replace_queue(
+        &mut self,
+        unit: Entity,
+        giver: dotaoss_proto::SlotId,
+        cmd: &Command,
+    ) {
+        debug_assert_eq!(cmd.queue, dotaoss_proto::QueueMode::ReplaceQueued);
+        debug_assert!(cmd.queued());
+        let queued = Queued {
+            order: cmd.order.clone(),
+            seq: cmd.seq,
+            giver: (giver != cmd.slot).then_some(giver),
+            layout_epoch: self.ability_order_epoch(unit, &cmd.order),
+        };
+        match self.queue.get_mut(unit) {
+            Some(queue) => queue.replace_with(queued),
+            None => {
+                let mut queue = crate::game::OrderQueue::default();
+                queue.replace_with(queued);
+                self.queue.insert(unit, queue);
+            }
         }
     }
 

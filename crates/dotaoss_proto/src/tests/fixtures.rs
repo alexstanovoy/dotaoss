@@ -187,6 +187,7 @@ pub fn hero_unit() -> UnitView {
         control_host: None,
         template: None,
         summoned_by: None,
+        hidden_abilities: Vec::new(),
     }
 }
 
@@ -256,6 +257,7 @@ pub fn creep_unit(idx: u32) -> UnitView {
         control_host: None,
         template: None,
         summoned_by: None,
+        hidden_abilities: Vec::new(),
     }
 }
 
@@ -1038,7 +1040,16 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
                 target: Target::Unit(entity(7)),
             },
             seen: Some(Tick::new(5399)),
-            queue: true,
+            queue: QueueMode::Append,
+        },
+        ClientMsg::Order {
+            unit: None,
+            seq: 12346,
+            order: Order::Move {
+                target: Target::Pos(Vec2::from_ints(1200, 1400)),
+            },
+            seen: Some(Tick::new(5399)),
+            queue: QueueMode::ReplaceQueued,
         },
         ClientMsg::Ack {
             tick: Tick::new(5400),
@@ -1076,7 +1087,11 @@ pub fn slot_order(slot: u8) -> SlotOrder {
         order: Order::Attack {
             target: Target::Unit(entity(7)),
         },
-        queue: slot % 2 == 1,
+        queue: if slot % 2 == 1 {
+            QueueMode::Append
+        } else {
+            QueueMode::Now
+        },
     }
 }
 
@@ -1172,6 +1187,10 @@ pub fn all_server_msgs() -> Vec<ServerMsg> {
             seq: 64,
             reason: RejectReason::InvalidUpgradeOption,
         },
+        ServerMsg::OrderRejected {
+            seq: 65,
+            reason: RejectReason::Silenced,
+        },
         ServerMsg::MatchOver {
             winner: Team::Radiant,
             stats: match_stats(),
@@ -1252,7 +1271,7 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
                     order: Order::Move {
                         target: Target::None,
                     },
-                    queue: false,
+                    queue: QueueMode::Now,
                 },
                 slot_order(1),
             ],

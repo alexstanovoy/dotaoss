@@ -102,14 +102,14 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                     seen: dotaoss_proto::Tick::ZERO,
                     unit: None,
                     order: Order::cheat(Cheat::CreepSpawning { on: false }),
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 },
                 OutgoingOrder {
                     seq: 2,
                     seen: dotaoss_proto::Tick::ZERO,
                     unit: None,
                     order: Order::cheat(Cheat::Teleport { at: WEST }),
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 },
                 OutgoingOrder {
                     seq: 3,
@@ -118,7 +118,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                     order: Order::cheat(Cheat::Item {
                         item: ItemId::CRYSTALYS,
                     }),
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 },
             ];
             let dire_tp = [OutgoingOrder {
@@ -126,7 +126,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                 seen: dotaoss_proto::Tick::ZERO,
                 unit: None,
                 order: Order::cheat(Cheat::Teleport { at: FAR_FOG }),
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             }];
             let _ = local.step(&[&setup, &dire_tp]).unwrap();
             for _ in 0..(rules::FOUNTAIN_HEAL_LINGER_TICKS + 2) {
@@ -147,7 +147,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                 order: Order::cheat(Cheat::Teleport {
                     at: WEST + Vec2::from_ints(120, 0),
                 }),
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             }];
             let _ = m.step(&[&[], &tp]).unwrap();
         };
@@ -161,7 +161,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                 order: Order::Attack {
                     target: Target::Unit(dire_h),
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             }];
             let mut streams = m.step(&[&atk, &[]]).unwrap();
             for _ in 0..(3 * SECOND) {
@@ -179,7 +179,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                         order: Order::Move {
                             target: Target::None,
                         },
-                        queue: false,
+                        queue: dotaoss_proto::QueueMode::Now,
                     }];
                     let _ = m.step(&[&stop, &[]]).unwrap();
                     return !crit;
@@ -198,7 +198,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
                     from: ItemSlot(0),
                     to: ItemSlot(1),
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             }];
             let _ = m.step(&[&sw, &[]]).unwrap();
         };
@@ -260,7 +260,7 @@ fn state_hash_distinguishes_relocated_item_prd_streams() {
             order: Order::Attack {
                 target: Target::Unit(target),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         }];
         let _ = m.step(&[&atk, &[]]).unwrap();
     };

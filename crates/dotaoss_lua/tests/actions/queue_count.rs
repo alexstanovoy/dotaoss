@@ -30,7 +30,7 @@ fn a_fresh_script_controller_does_not_adopt_an_external_server_shift_queue() {
     let mut intent = IssuedOrder::hero(Order::Move {
         target: Target::Pos(position + Vec2::from_ints(0, 1000)),
     });
-    intent.queue = true;
+    intent.queue = dotaoss_proto::QueueMode::Append;
     let second = crate::support::issue(&mut sessions[0], intent);
     for (session, stream) in sessions
         .iter_mut()

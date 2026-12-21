@@ -133,7 +133,7 @@ fn hero_demo_free_everywhere_shops_on_demo_and_dota_maps() {
                 Order::Buy {
                     item: ItemId::DEMON_EDGE
                 },
-                false
+                dotaoss_proto::QueueMode::Now
             ),
             Verdict::Legal
         );
@@ -211,18 +211,23 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
     let pudge_id = pudge.id();
     s.unit(pudge).suicide();
     assert!(
-        s.server_admission(p1, Some(pudge_id), Order::Buyback, false)
-            .is_err()
+        s.server_admission(
+            p1,
+            Some(pudge_id),
+            Order::Buyback,
+            dotaoss_proto::QueueMode::Now
+        )
+        .is_err()
     );
     let tp_ord = Order::cheat(Cheat::Teleport { at: spot });
     assert_eq!(
-        s.server_admission(p1, Some(pudge_id), tp_ord, false),
+        s.server_admission(p1, Some(pudge_id), tp_ord, dotaoss_proto::QueueMode::Now),
         Err(RejectReason::HeroDead)
     );
     let resp_ord = IssuedOrder {
         unit: Some(pudge_id),
         order: Order::cheat(Cheat::Respawn),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     s.step_seat_orders_raw(&[(p1, resp_ord)]);
     s.wait_until(0.5.s(), "created Pudge respawns", |s| {
@@ -264,8 +269,13 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
         })
         .expect_accepted();
     assert!(
-        s.server_admission(p1, Some(old_id), mv_pos(spot), false)
-            .is_err()
+        s.server_admission(
+            p1,
+            Some(old_id),
+            mv_pos(spot),
+            dotaoss_proto::QueueMode::Now
+        )
+        .is_err()
     );
     s.hero(p1)
         .try_order(Order::cheat(Cheat::RemoveHero))
@@ -313,7 +323,10 @@ fn hero_demo_permissions_refresh_toggle_upgrades_and_non_cheat_hiding() {
         Order::Learn { slot: s0 },
         Order::cheat(Cheat::Levels { count: 1 }),
     ] {
-        assert!(s.server_admission(p1, Some(p2_id), ord, false).is_err());
+        assert!(
+            s.server_admission(p1, Some(p2_id), ord, dotaoss_proto::QueueMode::Now)
+                .is_err()
+        );
     }
 
     // Selective RefreshHero (cooldowns vs vitals), Shard/Scepter toggles, MaxAbilities.
@@ -440,8 +453,13 @@ fn hero_demo_panel_towers_swap_dummy_change_hero_creeps_runes_neutrals_and_meepo
     });
     for clone in s.find_units(hero, |u| u.hero == Some(HeroId::MEEPO)) {
         assert!(
-            s.server_admission(hero, Some(clone.id()), mv_pos(spot), false)
-                .is_ok()
+            s.server_admission(
+                hero,
+                Some(clone.id()),
+                mv_pos(spot),
+                dotaoss_proto::QueueMode::Now
+            )
+            .is_ok()
         );
     }
 }

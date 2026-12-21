@@ -109,7 +109,7 @@ fn late_buy() -> Command {
         order: Order::Buy {
             item: ItemId::BOOTS,
         },
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }
 }

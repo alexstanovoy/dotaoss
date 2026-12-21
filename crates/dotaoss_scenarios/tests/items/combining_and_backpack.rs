@@ -152,7 +152,7 @@ fn minimal_catalogue_rejects_uncatalogued_composite_build() {
             Order::Buy {
                 item: item("item_power_treads"),
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         )
         .is_err()
     );
@@ -1196,14 +1196,14 @@ fn same_tick_purchases_refuse_the_second_and_record_both_attempts_in_replay() {
             unit: None,
             order: buy.clone(),
             seen: dotaoss_proto::Tick::new(1),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
         OutgoingOrder {
             seq: 11,
             unit: None,
             order: buy.clone(),
             seen: dotaoss_proto::Tick::new(1),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     ];
     let step2 = local.step(&[&orders]).expect("tick 2");

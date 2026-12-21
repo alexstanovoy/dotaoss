@@ -83,7 +83,7 @@ mod tests {
                 slot: ItemSlot(0),
                 target: Target::None,
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         }
     }
     #[test]

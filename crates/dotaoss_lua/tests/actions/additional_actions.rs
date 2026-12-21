@@ -75,7 +75,7 @@ fn a_finite_path_has_an_interrupting_first_move_and_a_queued_tail() {
         }
     );
     assert!(
-        !orders[0].queue,
+        orders[0].queue == dotaoss_proto::QueueMode::Now,
         "waiting waypoints are client state, not server Shift orders"
     );
     support::step_issued(&mut local, &mut sessions, 0, orders);

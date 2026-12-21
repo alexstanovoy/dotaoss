@@ -72,6 +72,8 @@ limits! {
     MAX_SEATS: usize = crate::game_limits::MAX_SEATS;
     /// Most ability slots on any unit.
     MAX_ABILITY_SLOTS: usize = crate::game_limits::MAX_ABILITY_SLOTS;
+    /// Most hidden abilities disclosed on one unit.
+    MAX_HIDDEN_ABILITIES: usize = crate::game_limits::MAX_HIDDEN_ABILITIES;
     /// Stored modifiers plus projected movement-controller effects.
     MAX_EFFECTS_PER_UNIT: usize = crate::game_limits::MAX_EFFECTS_PER_UNIT;
     /// Damage barriers one unit wears: one for each modifier at most.
@@ -174,7 +176,8 @@ const _: () = {
         + MAX_DENY_ISSUERS * size_of::<crate::EntityId>()
         + MAX_QUEUED_ORDERS * size_of::<crate::Order>()
         + HERO_ITEM_SLOTS * size_of::<Option<crate::ItemView>>()
-        + MAX_ABILITY_SLOTS * size_of::<crate::AbilityView>();
+        + MAX_ABILITY_SLOTS * size_of::<crate::AbilityView>()
+        + MAX_HIDDEN_ABILITIES * size_of::<crate::AbilityView>();
     // A hero's fall names its assists as one bit for each seat.
     assert!(MAX_SEATS <= u16::BITS as usize);
     assert!(MAX_VIEW_UNITS * unit <= MAX_DECODED_BYTES);

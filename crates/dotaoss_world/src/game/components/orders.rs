@@ -129,6 +129,12 @@ impl OrderQueue {
         true
     }
 
+    /// Replaces the entire queue with a single order.
+    pub fn replace_with(&mut self, queued: Queued) {
+        self.waiting.clear();
+        self.waiting.push_back(queued);
+    }
+
     /// Takes the next order out.
     pub fn pop(&mut self) -> Option<Queued> {
         self.waiting.pop_front()

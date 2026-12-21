@@ -662,8 +662,10 @@ pub(crate) fn copy_unit_view(target: &mut UnitView, source: &UnitView) {
     let mut effects = std::mem::take(&mut target.effects);
     let mut barriers = std::mem::take(&mut target.barriers);
     let mut queue = std::mem::take(&mut target.queue);
+    let mut hidden_abilities = std::mem::take(&mut target.hidden_abilities);
     let mut deny = std::mem::take(&mut target.deny);
     abilities.clone_from(&source.abilities);
+    hidden_abilities.clone_from(&source.hidden_abilities);
     items.clone_from(&source.items);
     effects.clone_from(&source.effects);
     barriers.clone_from(&source.barriers);
@@ -671,6 +673,7 @@ pub(crate) fn copy_unit_view(target: &mut UnitView, source: &UnitView) {
     deny.clone_from(&source.deny);
     *target = UnitView {
         abilities,
+        hidden_abilities,
         items,
         effects,
         barriers,
@@ -773,6 +776,7 @@ mod tests {
             control_host: None,
             template: None,
             summoned_by: None,
+            hidden_abilities: Vec::new(),
         }
     }
 

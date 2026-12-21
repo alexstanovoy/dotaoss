@@ -90,7 +90,7 @@ fn order_double(fx: &mut HeroTestFixture, body: Entity, order: Order) {
         slot: SlotId(0),
         unit: Some(wire_id(body)),
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }]);
 }

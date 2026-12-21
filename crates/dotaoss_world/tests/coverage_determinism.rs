@@ -859,7 +859,7 @@ impl<'a> MatchDriver<'a> {
             other => MatchCommand::Unit {
                 unit,
                 order: other,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         };
         matches!(self.game.check(seat, &cmd), Ok(Verdict::Legal))
@@ -884,12 +884,12 @@ impl<'a> MatchDriver<'a> {
             seen: tick,
             unit,
             order: order.clone(),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let cmd = MatchCommand::Unit {
             unit,
             order,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         if self.game.submit(seat, seq, Some(tick), cmd).is_ok() {
             self.pending_orders.push((seat, outgoing));
@@ -912,7 +912,7 @@ impl<'a> MatchDriver<'a> {
             seen: tick,
             unit,
             order: Order::cheat(cheat),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let cmd = MatchCommand::Cheat { unit, cheat };
         self.game

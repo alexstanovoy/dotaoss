@@ -172,6 +172,7 @@ fn enemy_unit_leaks(unit: &dotaoss_proto::UnitView) -> bool {
                         && effect.ticks_left.is_some())
             }))
         || !unit.queue.is_empty()
+        || !unit.hidden_abilities.is_empty()
         || unit.ability_layout_epoch != 0
         || unit.active_item.is_some()
         || unit.cast_rates.is_some()
@@ -806,6 +807,11 @@ fn unit_limits(unit: &dotaoss_proto::UnitView) -> Result<(), SessionError> {
         "UnitView.abilities",
         unit.abilities.len(),
         MAX_ABILITY_SLOTS,
+    )?;
+    check_limit(
+        "UnitView.hidden_abilities",
+        unit.hidden_abilities.len(),
+        dotaoss_proto::limits::MAX_HIDDEN_ABILITIES,
     )?;
     check_limit("UnitView.items", unit.items.len(), HERO_ITEM_SLOTS)?;
     check_limit("UnitView.effects", unit.effects.len(), MAX_EFFECTS_PER_UNIT)?;
@@ -1554,6 +1560,7 @@ mod leak_tests {
             control_host: None,
             template: None,
             summoned_by: None,
+            hidden_abilities: Vec::new(),
         }
     }
 

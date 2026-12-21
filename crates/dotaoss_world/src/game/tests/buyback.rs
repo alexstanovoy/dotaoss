@@ -27,7 +27,7 @@ fn step_radiant(local: &mut LocalMatch, seq: u32, order: Order) {
         seq,
         unit: None,
         seen: dotaoss_proto::Tick::new(local.tick()),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         order,
     };
     local.step(&[&[outgoing], &[]]).expect("step");

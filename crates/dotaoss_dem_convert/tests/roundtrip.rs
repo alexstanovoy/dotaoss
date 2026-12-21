@@ -903,6 +903,7 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
         control_host: None,
         template: None,
         summoned_by: None,
+        hidden_abilities: Vec::new(),
     };
 
     let make_player = |slot, team, hero, unit| PlayerView {

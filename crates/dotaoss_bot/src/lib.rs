@@ -287,11 +287,12 @@ impl Seat<'_> {
             return Err("order limit exceeded");
         }
         let source = order.unit.or_else(|| self.own_id());
-        let replaces_action = !order.queue && self.breaks_once(source, order.order.clone());
+        let replaces_action = order.queue == dotaoss_proto::QueueMode::Now
+            && self.breaks_once(source, order.order.clone());
         let body = order
             .unit
             .map_or(Some(0), |unit| self.controller_body(unit));
-        if order.queue
+        if order.queue != dotaoss_proto::QueueMode::Now
             && let Some(body) = body
             && self.bot.actions[body].needs_start()
         {
@@ -348,9 +349,14 @@ impl Seat<'_> {
             self.orders.push(IssuedOrder {
                 unit: if body == 0 { None } else { source },
                 order,
-                queue: controller
+                queue: if controller
                     .running()
-                    .is_some_and(|running| running.behind_cast),
+                    .is_some_and(|running| running.behind_cast)
+                {
+                    dotaoss_proto::QueueMode::Append
+                } else {
+                    dotaoss_proto::QueueMode::Now
+                },
             });
         }
     }

@@ -141,7 +141,7 @@ impl DummyBench {
                     order: Order::Move {
                         target: Target::Pos(point),
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                     seq: 0,
                 });
             }
@@ -225,7 +225,7 @@ impl SkirmishBench {
                         slot,
                         unit: None,
                         order,
-                        queue: false,
+                        queue: dotaoss_proto::QueueMode::Now,
                         seq: 0,
                     });
                 }

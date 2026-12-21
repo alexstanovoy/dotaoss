@@ -520,7 +520,7 @@ fn craft_neutral_rejects_unowned_unit_validates_at_delay_door_and_works_while_de
                 artifact: 0,
                 enchantment: 0,
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     assert_eq!(

@@ -16,8 +16,8 @@ use dotaoss_core::{CaptainsModeDraft, Catalogue};
 use dotaoss_proto::{
     AbilityDraftPool, Cheat, DraftedKit, EntityId, EventKind, Fixed, GameSpan, GameTick, Heard,
     HeroId, Line, MAX_SEATS, MapId, MatchInfo, MatchLeave, MatchRules, MatchStats, Order,
-    PauseView, Pick, PickPhase, PlayerId, RejectReason, SayRefusal, SlotId, SlotOrder, Speaker,
-    Team, Tick, TickMode, Vec2, WorkshopCastabilityView, WorldView,
+    PauseView, Pick, PickPhase, PlayerId, QueueMode, RejectReason, SayRefusal, SlotId, SlotOrder,
+    Speaker, Team, Tick, TickMode, Vec2, WorkshopCastabilityView, WorldView,
 };
 
 use crate::chat::{SeatChat, SeatRates};
@@ -198,7 +198,7 @@ pub enum MatchCommand {
     Unit {
         unit: Option<EntityId>,
         order: Order,
-        queue: bool,
+        queue: QueueMode,
     },
     /// Interactive draft action (All Pick, Captains Mode, or Ability Draft).
     Draft(DraftAction),
@@ -1299,7 +1299,7 @@ impl Match {
                 seat,
                 team,
                 abandoned,
-                (seq, unit, Order::cheat(cheat), false),
+                (seq, unit, Order::cheat(cheat), QueueMode::Now),
                 seen,
                 connection,
             ),
@@ -1312,7 +1312,7 @@ impl Match {
         seat: SlotId,
         team: Team,
         abandoned: bool,
-        (seq, unit, order, queue): (u32, Option<EntityId>, Order, bool),
+        (seq, unit, order, queue): (u32, Option<EntityId>, Order, QueueMode),
         seen: Option<Tick>,
         connection: Option<PlayerId>,
     ) -> Result<(), SubmitError> {
@@ -1615,7 +1615,7 @@ impl Match {
         };
         let (unit, order, queue) = match cmd {
             MatchCommand::Unit { unit, order, queue } => (*unit, order.clone(), *queue),
-            MatchCommand::Cheat { unit, cheat } => (*unit, Order::cheat(*cheat), false),
+            MatchCommand::Cheat { unit, cheat } => (*unit, Order::cheat(*cheat), QueueMode::Now),
             MatchCommand::Draft(_) | MatchCommand::Match(_) | MatchCommand::Say(_) => {
                 return Ok(Verdict::Legal);
             }
@@ -2149,7 +2149,7 @@ mod tests {
                 order: Order::Buy {
                     item: ItemId::IRON_BRANCH,
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         )
         .expect("buy branch");
@@ -2170,7 +2170,7 @@ mod tests {
                 order: Order::Buy {
                     item: ItemId::HEALING_SALVE,
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         )
         .expect("buy salve");
@@ -2419,7 +2419,7 @@ mod tests {
                     order: Order::Buy {
                         item: ItemId::IRON_BRANCH,
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
                 });
                 seq[1] += 1;
@@ -2429,7 +2429,7 @@ mod tests {
                     order: Order::Buy {
                         item: ItemId::FAERIE_FIRE,
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
                 });
             } else if step_idx == 5 {
@@ -2440,7 +2440,7 @@ mod tests {
                     order: Order::Learn {
                         slot: AbilitySlot(0),
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
                 });
                 seq[1] += 1;
@@ -2450,7 +2450,7 @@ mod tests {
                     order: Order::Learn {
                         slot: AbilitySlot(0),
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
                 });
             } else if step_idx == 10 || step_idx == machine.horn_tick() + 30 {
@@ -2461,7 +2461,7 @@ mod tests {
                     order: Order::Attack {
                         target: Target::Pos(Vec2::from_ints(-200, -200)),
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
                 });
                 seq[1] += 1;
@@ -2471,7 +2471,7 @@ mod tests {
                     order: Order::Attack {
                         target: Target::Pos(Vec2::from_ints(200, 200)),
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
                 });
             } else if step_idx == 20 {
@@ -2482,7 +2482,7 @@ mod tests {
                     order: Order::Move {
                         target: Target::Pos(Vec2::from_ints(-800, -800)),
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                     seen,
                 });
             }
@@ -2650,7 +2650,7 @@ mod tests {
                             order: Order::Move {
                                 target: dotaoss_proto::Target::Pos(dest),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     )
                     .expect("submit move");
@@ -2910,7 +2910,7 @@ mod tests {
                             MatchCommand::Unit {
                                 unit: None,
                                 order: Order::Learn { slot: ab },
-                                queue: false,
+                                queue: dotaoss_proto::QueueMode::Now,
                             },
                         );
                     }
@@ -2931,7 +2931,7 @@ mod tests {
                                 slot: lina_laguna,
                                 target: Target::Unit(zeus_id),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -2943,7 +2943,7 @@ mod tests {
                                 slot: lina_dagon,
                                 target: Target::Unit(zeus_id),
                             },
-                            queue: true,
+                            queue: dotaoss_proto::QueueMode::Append,
                         },
                     );
                 }
@@ -2968,7 +2968,7 @@ mod tests {
                                 slot: mk_mischief,
                                 target: Target::None,
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -2980,7 +2980,7 @@ mod tests {
                                 slot: tb_conjure,
                                 target: Target::None,
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -2992,7 +2992,7 @@ mod tests {
                                 slot: tb_manta,
                                 target: Target::None,
                             },
-                            queue: true,
+                            queue: dotaoss_proto::QueueMode::Append,
                         },
                     );
                     submit(
@@ -3004,7 +3004,7 @@ mod tests {
                                 slot: lina_obs,
                                 target: Target::Pos(rad_obs_spot),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -3016,7 +3016,7 @@ mod tests {
                                 slot: bh_invis,
                                 target: Target::None,
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -3028,7 +3028,7 @@ mod tests {
                                 slot: pl_manta,
                                 target: Target::None,
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -3040,7 +3040,7 @@ mod tests {
                                 slot: cm_obs,
                                 target: Target::Pos(dire_obs_spot),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                 }
@@ -3060,7 +3060,7 @@ mod tests {
                                 slot: axe_sen,
                                 target: Target::Pos(rad_sen_spot),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -3072,7 +3072,7 @@ mod tests {
                                 slot: sven_sen,
                                 target: Target::Pos(dire_sen_spot),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -3084,7 +3084,7 @@ mod tests {
                                 slot: cm_sb,
                                 target: Target::None,
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                 }
@@ -3107,7 +3107,7 @@ mod tests {
                                 slot: lina_distiller,
                                 target: Target::Pos(bottle_spot),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -3119,7 +3119,7 @@ mod tests {
                                 slot: lina_lsa,
                                 target: Target::Pos(Vec2::from_ints(9400, 9150)),
                             },
-                            queue: true,
+                            queue: dotaoss_proto::QueueMode::Append,
                         },
                     );
                     submit(
@@ -3131,7 +3131,7 @@ mod tests {
                                 slot: lion_spike,
                                 target: Target::Pos(Vec2::from_ints(9050, 9050)),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     submit(
@@ -3143,7 +3143,7 @@ mod tests {
                                 slot: viper_toxin,
                                 target: Target::Pos(bottle_spot),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     );
                     // Send frontliners and heroes into active combat across the ward/bottle area.
@@ -3155,7 +3155,7 @@ mod tests {
                             order: Order::Attack {
                                 target: Target::Pos(bottle_spot),
                             },
-                            queue: true,
+                            queue: dotaoss_proto::QueueMode::Append,
                         },
                     );
                     for (slot, dest) in [
@@ -3170,7 +3170,7 @@ mod tests {
                                 order: Order::Attack {
                                     target: Target::Pos(dest),
                                 },
-                                queue: false,
+                                queue: dotaoss_proto::QueueMode::Now,
                             },
                         );
                     }

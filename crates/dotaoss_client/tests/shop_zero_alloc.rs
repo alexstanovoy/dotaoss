@@ -184,6 +184,7 @@ fn unit(idx: u32, kind: UnitKind, team: Team, owner: SlotId, hero: Option<HeroId
         control_host: None,
         template: None,
         summoned_by: None,
+        hidden_abilities: Vec::new(),
     }
 }
 

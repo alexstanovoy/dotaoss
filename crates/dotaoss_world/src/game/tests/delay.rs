@@ -11,7 +11,7 @@ fn hero_order(seq: u32, order: Order) -> Command {
         slot: SlotId(0),
         unit: None,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq,
     }
 }
@@ -385,7 +385,7 @@ fn enemy_held_order_never_changes_my_admission() {
                     order: Order::Learn {
                         slot: AbilitySlot(0),
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                     seq: 1,
                 },
                 seen,
@@ -400,7 +400,7 @@ fn enemy_held_order_never_changes_my_admission() {
                 slot: AbilitySlot(0),
                 target: Target::Pos(Vec2::from_ints(100, 100)),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
             seq: 1,
         };
         assert_eq!(

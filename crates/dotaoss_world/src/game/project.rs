@@ -1677,6 +1677,7 @@ impl World {
             control_host: None,
             template: None,
             summoned_by: None,
+            hidden_abilities: Vec::new(),
         }
     }
 
@@ -1996,6 +1997,7 @@ impl ProjectScratch {
             || buffers.effects.capacity() > 0
             || buffers.barriers.capacity() > 0
             || buffers.queue.capacity() > 0
+            || buffers.hidden_abilities.capacity() > 0
             || buffers.deny_issuers.capacity() > 0
         {
             self.units.push(buffers);
@@ -2007,6 +2009,7 @@ impl ProjectScratch {
 #[derive(Clone, Default)]
 struct UnitBuffers {
     abilities: Vec<AbilityView>,
+    hidden_abilities: Vec<AbilityView>,
     items: Vec<Option<dotaoss_proto::ItemView>>,
     effects: Vec<EffectView>,
     barriers: Vec<dotaoss_proto::BarrierView>,
@@ -2021,8 +2024,11 @@ impl UnitBuffers {
             _ => Vec::new(),
         };
         deny_issuers.clear();
+        let mut hidden_abilities = core::mem::take(&mut unit.hidden_abilities);
+        hidden_abilities.clear();
         Self {
             abilities: core::mem::take(&mut unit.abilities),
+            hidden_abilities,
             items: core::mem::take(&mut unit.items),
             effects: core::mem::take(&mut unit.effects),
             barriers: core::mem::take(&mut unit.barriers),
@@ -2033,6 +2039,7 @@ impl UnitBuffers {
 
     fn put_into(self, unit: &mut UnitView) {
         unit.abilities = self.abilities;
+        unit.hidden_abilities = self.hidden_abilities;
         unit.items = self.items;
         unit.effects = self.effects;
         unit.barriers = self.barriers;
@@ -2148,6 +2155,7 @@ fn recyclable_buffer<T>(buffer: &Vec<T>, limit: usize) -> bool {
 fn unit_buffers_fit(unit: &UnitView) -> bool {
     use dotaoss_proto::game_limits::*;
     recyclable_buffer(&unit.abilities, MAX_ABILITY_SLOTS)
+        && recyclable_buffer(&unit.hidden_abilities, MAX_HIDDEN_ABILITIES)
         && recyclable_buffer(&unit.items, HERO_ITEM_SLOTS)
         && recyclable_buffer(&unit.effects, MAX_EFFECTS_PER_UNIT)
         && recyclable_buffer(&unit.barriers, MAX_BARRIERS_PER_UNIT)
@@ -2262,6 +2270,7 @@ fn within_limits(view: &WorldView) -> bool {
         .all(|len| len <= MAX_SEATS)
         && view.units.iter().all(|unit| {
             unit.abilities.len() <= MAX_ABILITY_SLOTS
+                && unit.hidden_abilities.len() <= MAX_HIDDEN_ABILITIES
                 && unit.items.len() <= HERO_ITEM_SLOTS
                 && unit.effects.len() <= MAX_EFFECTS_PER_UNIT
                 && unit.queue.len() <= MAX_QUEUED_ORDERS
@@ -2274,8 +2283,11 @@ fn within_limits(view: &WorldView) -> bool {
 /// them must then be left out too. A world grows that crowded only past what a match holds, but
 /// a view past the bounds would be refused by every client, or not encode at all.
 fn keep_within_bounds(viewer: Option<Team>, units: &mut Vec<UnitView>) -> bool {
-    use dotaoss_proto::game_limits::{MAX_EFFECTS_PER_UNIT, MAX_QUEUED_ORDERS, MAX_VIEW_UNITS};
+    use dotaoss_proto::game_limits::{
+        MAX_EFFECTS_PER_UNIT, MAX_HIDDEN_ABILITIES, MAX_QUEUED_ORDERS, MAX_VIEW_UNITS,
+    };
     for unit in units.iter_mut() {
+        unit.hidden_abilities.truncate(MAX_HIDDEN_ABILITIES);
         unit.effects.truncate(MAX_EFFECTS_PER_UNIT);
         unit.queue.truncate(MAX_QUEUED_ORDERS);
     }
@@ -2364,8 +2376,10 @@ fn keep_to_its_side(unit: &mut UnitView) {
         template: _,
         objective_ready: _,
         deny,
+        hidden_abilities,
     } = unit;
     *deny = None;
+    hidden_abilities.clear();
     barriers.retain(|barrier| barrier.effect.is_some());
     *vision_radius = None;
     *true_sight_radius = None;

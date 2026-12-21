@@ -2,8 +2,8 @@
 //! and targeting setup across many candidate targets for the same `(body, action)` pair.
 
 use dotaoss_proto::{
-    AbilityId, AbilitySlot, Aim, EntityId, ItemId, ItemSlot, ItemView, Order, RejectReason, Target,
-    Ticks, UnitKind, UnitView, Vec2,
+    AbilityId, AbilitySlot, Aim, EntityId, ItemId, ItemSlot, ItemView, Order, QueueMode,
+    RejectReason, Target, Ticks, UnitKind, UnitView, Vec2,
 };
 
 use crate::control::{Act, observed_control};
@@ -225,9 +225,9 @@ impl<'a> Facts<'a> {
         }
         // Keep `pending` out of `prefix` and compose it last, matching `Facts::admit_bounded`
         // so target-dependent `UnknownReason`s take precedence over `QueueState`.
-        let pending = self
-            .pending
-            .pending_for_body(body, self.player.unit, &sample, false);
+        let pending =
+            self.pending
+                .pending_for_body(body, self.player.unit, &sample, QueueMode::Now);
         let queue_prefix = if body.cast.is_some() && self.waits_for_cast(body, &sample) {
             Verdict::Unknown(UnknownReason::QueueState)
         } else {
@@ -509,7 +509,7 @@ impl Prepared<'_, '_> {
             PreparedKind::Constant(v) => *v,
             PreparedKind::Direct => {
                 self.facts
-                    .admit_bounded(self.unit, &self.query.order(target), false)
+                    .admit_bounded(self.unit, &self.query.order(target), QueueMode::Now)
             }
             PreparedKind::Navigation {
                 body,
@@ -611,7 +611,7 @@ impl Prepared<'_, '_> {
                 PreparedKind::Direct => self.facts.admit_bounded(
                     self.unit,
                     &self.query.order(Target::Unit(mark.id)),
-                    false,
+                    QueueMode::Now,
                 ),
                 PreparedKind::Cast { accepts_unit, .. } if !*accepts_unit => {
                     Verdict::Illegal(RejectReason::WrongTargetKind)
@@ -622,10 +622,11 @@ impl Prepared<'_, '_> {
         }
         match &self.kind {
             PreparedKind::Constant(v) => *v,
-            PreparedKind::Direct => {
-                self.facts
-                    .admit_bounded(self.unit, &self.query.order(Target::Unit(mark.id)), false)
-            }
+            PreparedKind::Direct => self.facts.admit_bounded(
+                self.unit,
+                &self.query.order(Target::Unit(mark.id)),
+                QueueMode::Now,
+            ),
             PreparedKind::Navigation { body, prefix, .. } => {
                 prefix.and(self.facts.objective_navigation(body, mark))
             }
@@ -689,7 +690,7 @@ impl Prepared<'_, '_> {
                 PreparedKind::Direct => self.facts.admit_bounded(
                     self.unit,
                     &self.query.order(Target::VectorUnit { unit: mark.id, end }),
-                    false,
+                    QueueMode::Now,
                 ),
                 PreparedKind::Cast {
                     accepts_vector_unit,
@@ -706,7 +707,7 @@ impl Prepared<'_, '_> {
             PreparedKind::Direct => self.facts.admit_bounded(
                 self.unit,
                 &self.query.order(Target::VectorUnit { unit: mark.id, end }),
-                false,
+                QueueMode::Now,
             ),
             PreparedKind::Cast {
                 body,

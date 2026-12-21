@@ -8,6 +8,19 @@
 use crate::{AbilitySlot, EntityId, HeroId, ItemId, ItemSlot, RuneKind, TalentSlot, Ticks, Vec2};
 use serde::{Deserialize, Serialize};
 
+/// How a unit order interacts with the unit's current action and pending queue.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum QueueMode {
+    /// Execute immediately, interrupting current action/channel and clearing pending queue.
+    #[default]
+    Now,
+    /// Shift-queue: append behind the unit's current action and pending queue.
+    Append,
+    /// Keep the current action/channel running and replace the pending queue with this single order,
+    /// firing it as soon as the current action finishes with zero latency.
+    ReplaceQueued,
+}
+
 /// Where an order is aimed.
 ///
 /// Which variant is legal depends on the order carrying it. A mismatch is

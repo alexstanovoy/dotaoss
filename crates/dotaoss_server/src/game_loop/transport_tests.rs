@@ -225,7 +225,7 @@ fn a_stalled_client_slows_neither_the_tick_nor_the_other_player() {
                         seq: 1,
                         unit: None,
                         seen: Some(dotaoss_proto::Tick::new(BEFORE)),
-                        queue: false,
+                        queue: dotaoss_proto::QueueMode::Now,
                         order: Order::Buy {
                             item: dotaoss_proto::ItemId::HEALING_SALVE,
                         },

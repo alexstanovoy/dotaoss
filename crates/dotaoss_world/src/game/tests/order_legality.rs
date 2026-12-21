@@ -17,7 +17,7 @@ fn send(local: &mut LocalMatch, order: Order, seq: u32) -> Vec<ServerMsg> {
         seq,
         unit: None,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seen: dotaoss_proto::Tick::new(local.tick()),
     };
     local.step(&[&[given], &[]]).expect("step").remove(0)
@@ -111,7 +111,7 @@ fn snapshot(local: &mut LocalMatch) -> WorldView {
         .expect("snapshot")
 }
 
-fn compare(local: LocalMatch, order: Order, queue: bool) -> Verdict {
+fn compare(local: LocalMatch, order: Order, queue: dotaoss_proto::QueueMode) -> Verdict {
     compare_for(local, None, order, queue)
 }
 
@@ -119,7 +119,7 @@ fn compare_for(
     mut local: LocalMatch,
     unit: Option<EntityId>,
     order: Order,
-    queue: bool,
+    queue: dotaoss_proto::QueueMode,
 ) -> Verdict {
     let view = snapshot(&mut local);
     let player = view
@@ -200,13 +200,13 @@ fn order_legality_uses_the_issued_ledger_for_a_full_cast_point_queue() {
         target: Target::None,
     };
     assert_eq!(
-        context.admit(None, cast.clone(), false),
+        context.admit(None, cast.clone(), dotaoss_proto::QueueMode::Now),
         Verdict::Unknown(UnknownReason::QueueState)
     );
     let owed = ledger.owed(ControlledUnit::Hero);
     assert!(owed.casts_waiting());
     assert!(owed.len() >= dotaoss_core::rules::MAX_QUEUED_ORDERS);
-    let verdict = match context.admit(None, cast.clone(), false) {
+    let verdict = match context.admit(None, cast.clone(), dotaoss_proto::QueueMode::Now) {
         Verdict::Unknown(UnknownReason::QueueState)
             if dotaoss_core::order_is_cast(&cast)
                 && owed.casts_waiting()
@@ -258,7 +258,7 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
             Order::Move {
                 target: Target::None
             },
-            false
+            dotaoss_proto::QueueMode::Now
         ),
         Verdict::Unknown(UnknownReason::MalformedView)
     );
@@ -266,7 +266,11 @@ fn order_legality_handles_oversized_and_extreme_public_views_without_panicking()
     view.units
         .resize(dotaoss_proto::limits::MAX_VIEW_UNITS + 1, template);
     assert_eq!(
-        ctx(&local, &view, &view.players[0], true).admit(None, Order::Glyph, false),
+        ctx(&local, &view, &view.players[0], true).admit(
+            None,
+            Order::Glyph,
+            dotaoss_proto::QueueMode::Now
+        ),
         Verdict::Unknown(UnknownReason::MalformedView)
     );
 }
@@ -314,11 +318,15 @@ fn order_legality_keeps_fractional_and_exact_one_mana_admission_distinct_from_th
         target: Target::Unit(fountain),
     };
     assert_eq!(
-        compare(fraction.clone(), order.clone(), false),
+        compare(
+            fraction.clone(),
+            order.clone(),
+            dotaoss_proto::QueueMode::Now
+        ),
         Verdict::Unknown(UnknownReason::RoundedMana)
     );
     assert_eq!(
-        compare(exact.clone(), order.clone(), false),
+        compare(exact.clone(), order.clone(), dotaoss_proto::QueueMode::Now),
         Verdict::Unknown(UnknownReason::RoundedMana)
     );
     let refused = send(&mut fraction, order.clone(), 6000);
@@ -364,8 +372,18 @@ fn order_legality_does_not_infer_an_empty_mana_capacity_from_a_rounded_zero_maxi
         target: Target::None,
     };
     let unknown = Verdict::Unknown(UnknownReason::RoundedMana);
-    assert_eq!(compare(has_pool.clone(), order.clone(), false), unknown);
-    assert_eq!(compare(empty.clone(), order.clone(), false), unknown);
+    assert_eq!(
+        compare(
+            has_pool.clone(),
+            order.clone(),
+            dotaoss_proto::QueueMode::Now
+        ),
+        unknown
+    );
+    assert_eq!(
+        compare(empty.clone(), order.clone(), dotaoss_proto::QueueMode::Now),
+        unknown
+    );
     let accepted = send(&mut has_pool, order.clone(), 7000);
     assert!(!is_rejected(&accepted));
     let refused = send(&mut empty, order, 7000);
@@ -385,14 +403,14 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
         seq: 8000,
         unit: None,
         seen: dotaoss_proto::Tick::new(stale.tick()),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         order: Order::cheat(Cheat::AllVision { on: false }),
     };
     let stop = OutgoingOrder {
         seq: 8000,
         unit: None,
         seen: dotaoss_proto::Tick::new(stale.tick()),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         order: Order::Move {
             target: Target::None,
         },
@@ -452,8 +470,8 @@ fn order_legality_does_not_equate_a_shown_target_with_cached_hostility_sight() {
         slot: AbilitySlot(0),
         target: Target::Unit(target),
     };
-    let before = compare(stale.clone(), order.clone(), false);
-    let after = compare(fresh.clone(), order.clone(), false);
+    let before = compare(stale.clone(), order.clone(), dotaoss_proto::QueueMode::Now);
+    let after = compare(fresh.clone(), order.clone(), dotaoss_proto::QueueMode::Now);
     assert!(matches!(before, Verdict::Unknown(_)));
     assert_eq!(before, after);
     let refused = send(&mut stale, order.clone(), 8001);
@@ -584,7 +602,7 @@ fn projected_action_control_agrees_with_server_for_each_visible_control() {
         target: Target::None,
     };
     assert_eq!(
-        compare(local, walk, false),
+        compare(local, walk, dotaoss_proto::QueueMode::Now),
         Verdict::Illegal(dotaoss_proto::RejectReason::HeroDead)
     );
 }
@@ -601,7 +619,7 @@ fn learn_rejection(
         order: Order::Learn {
             slot: AbilitySlot(slot),
         },
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seen: dotaoss_proto::Tick::new(local.tick()),
     };
     local

@@ -124,7 +124,7 @@ fn tick_records(tick: u32) -> Vec<ReplayRecord> {
                 order: Order::Move {
                     target: Target::None,
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             }],
         },
     ]

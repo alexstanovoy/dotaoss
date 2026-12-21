@@ -529,7 +529,7 @@ fn replay_parity_and_spectator_and_simultaneous_seat_orders_and_wire_legality() 
             artifact: 0,
             enchantment: 0,
         },
-        false,
+        dotaoss_proto::QueueMode::Now,
     );
     assert!(
         matches!(craft_verdict, Verdict::Illegal(_)),
@@ -585,7 +585,7 @@ fn replay_parity_and_spectator_and_simultaneous_seat_orders_and_wire_legality() 
                 slot: AbilitySlot(1),
                 target: Target::Unit(lina_id),
             },
-            queue: true,
+            queue: dotaoss_proto::QueueMode::Append,
         },
     )]);
     assert!(queued_rej[axe.index()].contains(&RejectReason::NotLearned));

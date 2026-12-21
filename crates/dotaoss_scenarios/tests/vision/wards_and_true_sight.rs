@@ -157,8 +157,13 @@ fn ward_placement_rejected_in_exclusions_and_unwalkable_terrain() {
 
     s.hero(rad).item(SEN);
     let can_tp = |s: &TestServer, at: Vec2| {
-        s.server_admission(rad, None, Order::cheat(Cheat::Teleport { at }), false)
-            .is_ok()
+        s.server_admission(
+            rad,
+            None,
+            Order::cheat(Cheat::Teleport { at }),
+            dotaoss_proto::QueueMode::Now,
+        )
+        .is_ok()
     };
     let (stand, wall) = (0..180)
         .flat_map(|x| (0..180).map(move |y| Vec2::from_ints(x * 100, y * 100)))
@@ -530,7 +535,7 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
     .build();
 
     assert_eq!(
-        s.assert_exact_parity(rad, None, use_bp(ARENA_WEST), false),
+        s.assert_exact_parity(rad, None, use_bp(ARENA_WEST), dotaoss_proto::QueueMode::Now),
         Verdict::Illegal(Rj::EmptySlot)
     );
 
@@ -555,7 +560,7 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
     s.wait_status_end(rad, Sf::STUNNED);
 
     assert_eq!(
-        s.assert_exact_parity(rad, None, bp_ord.clone(), false),
+        s.assert_exact_parity(rad, None, bp_ord.clone(), dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
     s.hero(rad).order(bp_ord);

@@ -198,7 +198,8 @@ fn naga_siren_legacy_reel_in_foreign_net_tree_banish_and_song_roshan_dual_and_di
         slot: s.view(naga1).ability_slot(Ab::ENSNARE),
         target: Target::Unit(s.entity_of(naga1, foe).expect("foe visible")),
     };
-    let (client_verdict, wire_res) = s.order_parity(naga1, None, cast, false);
+    let (client_verdict, wire_res) =
+        s.order_parity(naga1, None, cast, dotaoss_proto::QueueMode::Now);
     assert!(wire_res.is_ok() && client_verdict.is_ok());
     s.hero(naga1).suicide();
     s.wait_death(naga1);

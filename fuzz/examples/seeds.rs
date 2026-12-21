@@ -60,8 +60,12 @@ fn order(seq: u32, order: Order) -> ClientMsg {
         unit: None,
         order,
         seen: Some(Tick::new(seq)),
-        // Every other order queued, so the corpus reaches the queues.
-        queue: seq % 2 == 0,
+        // Mix Now, Append, and ReplaceQueued so the corpus exercises all queue modes.
+        queue: match seq % 3 {
+            0 => dotaoss_proto::QueueMode::Append,
+            2 => dotaoss_proto::QueueMode::ReplaceQueued,
+            _ => dotaoss_proto::QueueMode::Now,
+        },
     }
 }
 
@@ -170,7 +174,7 @@ fn proto_decode_seeds() {
                     target: Target::Pos(Vec2::from_ints(7000, 7000)),
                 },
                 seen: Some(Tick::new(10)),
-                queue: true,
+                queue: dotaoss_proto::QueueMode::Append,
             }),
         ),
         (
@@ -216,7 +220,7 @@ fn proto_decode_seeds() {
                     slot: SlotId(0),
                     unit: None,
                     order: Order::Glyph,
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 }],
             }),
         ),
@@ -326,7 +330,7 @@ fn client_replay_seeds() {
                 order: Order::Move {
                     target: Target::Pos(Vec2::from_ints(1500, 1500)),
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             }],
         },
         ReplayRecord::Msg(ServerMsg::MatchOver {
@@ -516,7 +520,7 @@ fn neutral_order_seeds() {
         slot: SlotId(0),
         unit: None,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     let frame = |tick, orders: Vec<SlotOrder>| {
         let body = &encode_frame_to_vec(&ReplayRecord::Orders {

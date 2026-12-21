@@ -3484,7 +3484,7 @@ impl Server {
             u32,
             Option<dotaoss_proto::EntityId>,
             dotaoss_proto::Order,
-            bool,
+            dotaoss_proto::QueueMode,
         ),
         seen: Option<Tick>,
         game: &mut WorldMatch,
@@ -4035,7 +4035,7 @@ mod tests {
                             order: Order::Learn {
                                 slot: AbilitySlot(ability_slot),
                             },
-                            queue: false,
+                            queue: dotaoss_proto::QueueMode::Now,
                         },
                     ) {
                         Ok(()) | Err(dotaoss_world::SubmitError::Order(_)) => {}
@@ -4090,7 +4090,7 @@ mod tests {
                     let cmd = super::MatchCommand::Unit {
                         unit: None,
                         order,
-                        queue: false,
+                        queue: dotaoss_proto::QueueMode::Now,
                     };
                     if self.game.submit(slot, self.seq, None, cmd).is_ok() {
                         self.seq += 1;
@@ -4355,7 +4355,7 @@ mod tests {
                 unit: None,
                 order: move_order.clone(),
                 seen: Some(Tick::new(1)),
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         );
         send(ids[0], ClientMsg::Ack { tick: Tick::new(1) });
@@ -4647,7 +4647,7 @@ mod tests {
                 target: Target::Pos(dotaoss_proto::Vec2::ZERO),
             },
             seen: Some(Tick::new(1)),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         })
         .expect("order frame");
         let mut slice = order_frame.as_slice();
@@ -4751,7 +4751,7 @@ mod tests {
                     target: Target::Pos(dotaoss_proto::Vec2::ZERO),
                 },
                 seen: Some(Tick::ZERO),
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             });
         tx.send(event).expect("send order event");
         let end = server.run_ticks(&mut game, &mut replay, &mut pace, &mut inbox);

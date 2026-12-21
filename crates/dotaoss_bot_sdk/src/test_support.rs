@@ -98,7 +98,7 @@ pub fn hash_issued_order(hash: &mut u64, tick: u32, slot: SlotId, order: IssuedO
         }
         None => hash_bytes(hash, &[0]),
     }
-    hash_bytes(hash, &[u8::from(order.queue)]);
+    hash_bytes(hash, &[order.queue as u8]);
     let encoded = dotaoss_proto::encode_frame_to_vec(&order.order).expect("encode order");
     hash_bytes(hash, &encoded);
 }

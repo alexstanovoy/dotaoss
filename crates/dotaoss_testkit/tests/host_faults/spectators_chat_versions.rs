@@ -178,7 +178,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
                 unit: None,
                 order: Order::cheat(cheat),
                 seen: None,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         );
     }
@@ -196,7 +196,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
                 enchantment: 0,
             },
             seen: None,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     // Give Dire enough Madstone to hold a private neutral offer while open spectator joins.
@@ -208,7 +208,7 @@ fn spectators_open_keyed_privacy_and_mid_match_neutral_rehydration() {
             unit: None,
             order: Order::cheat(dotaoss_proto::Cheat::Madstone { amount: 5 }),
             seen: None,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     for tick in 5..8u32 {

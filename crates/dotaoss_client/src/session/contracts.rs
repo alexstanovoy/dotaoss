@@ -902,7 +902,10 @@ fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect
 
     // Ready Glyph is Legal before issuance.
     let facts = session.admission_facts().expect("facts");
-    assert_eq!(admit(&facts, None, Order::Glyph, false), Verdict::Legal);
+    assert_eq!(
+        admit(&facts, None, Order::Glyph, dotaoss_proto::QueueMode::Now),
+        Verdict::Legal
+    );
 
     // Issue Glyph: pending_orders records seq 1; conflicting Glyph becomes Unknown(QueueState)
     // in ReadySeat::check, yet ReadySeat::issue does not refuse Unknown so the host can arbitrate.

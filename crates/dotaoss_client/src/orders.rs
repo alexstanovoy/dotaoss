@@ -1,7 +1,7 @@
 //! The orders a client gives: what it asked for, what went out on the wire,
 //! and what stands after the server's answers.
 
-use dotaoss_proto::{EntityId, ItemSlot, Order, UnitView};
+use dotaoss_proto::{EntityId, ItemSlot, Order, QueueMode, UnitView};
 
 use crate::session::{ClientSession, SessionError};
 
@@ -25,8 +25,8 @@ pub struct IssuedOrder {
     /// summon, an illusion or a dominated creep).
     pub unit: Option<EntityId>,
     pub order: Order,
-    /// Whether it waits its turn in the unit's queue (Dota's Shift).
-    pub queue: bool,
+    /// How it interacts with the unit's current action and pending queue.
+    pub queue: QueueMode,
 }
 
 impl IssuedOrder {
@@ -35,7 +35,7 @@ impl IssuedOrder {
         IssuedOrder {
             unit: None,
             order,
-            queue: false,
+            queue: QueueMode::Now,
         }
     }
 
@@ -44,22 +44,30 @@ impl IssuedOrder {
         IssuedOrder {
             unit: Some(id),
             order,
-            queue: false,
+            queue: QueueMode::Now,
         }
     }
 
     /// The same order, queued behind what the unit does and has queued.
     pub fn queued(self) -> IssuedOrder {
         IssuedOrder {
-            queue: true,
+            queue: QueueMode::Append,
             ..self
         }
     }
 
-    /// Whether it goes into its unit's queue: given queued, and of the
+    /// The same order, keeping the current action running and replacing the pending queue.
+    pub fn replace_queued(self) -> IssuedOrder {
+        IssuedOrder {
+            queue: QueueMode::ReplaceQueued,
+            ..self
+        }
+    }
+
+    /// Whether it waits behind the current action: given queued, and of the
     /// orders that queue.
     pub const fn waits(&self) -> bool {
-        self.queue && dotaoss_core::order_queues(&self.order)
+        !matches!(self.queue, QueueMode::Now) && dotaoss_core::order_queues(&self.order)
     }
 }
 
@@ -207,7 +215,7 @@ impl OrderLedger {
         let issued = self.normalized_order(issued);
         let body = self.body(issued.unit);
         is_standing(&issued.order)
-            && !issued.queue
+            && issued.queue == QueueMode::Now
             && !body.queued.any()
             && body
                 .current
@@ -469,14 +477,14 @@ mod tests {
             order: Order::Attack {
                 target: Target::Pos(Vec2::from_ints(300, 300)),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let clone_atk = IssuedOrder {
             unit: Some(clone),
             order: Order::Attack {
                 target: Target::Pos(Vec2::from_ints(400, 400)),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
 
         let mut ledger = OrderLedger::default();
@@ -560,7 +568,7 @@ mod tests {
                 slot: ItemSlot::TOWN_PORTAL,
                 target: Target::None,
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let mut sent = None;
         {
@@ -586,7 +594,7 @@ mod tests {
                 slot: ItemSlot::NEUTRAL,
                 target: Target::Pos(Vec2::from_ints(500, 500)),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         assert_eq!(
             ends_body(&session, explicit_neutral.clone()),
@@ -606,7 +614,7 @@ mod tests {
                 from: ItemSlot(6),
                 to: ItemSlot(0),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let mut swap = None;
         {

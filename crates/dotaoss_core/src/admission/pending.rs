@@ -8,7 +8,9 @@
 
 use std::collections::VecDeque;
 
-use dotaoss_proto::{EntityId, Order, OrderSettlement, PlayerId, ScanView, Tick, UnitView};
+use dotaoss_proto::{
+    EntityId, Order, OrderSettlement, PlayerId, QueueMode, ScanView, Tick, UnitView,
+};
 
 use super::{UnknownReason, Verdict};
 
@@ -23,7 +25,7 @@ pub struct PendingOrder {
     pub seq: u32,
     pub unit: Option<EntityId>,
     pub order: Order,
-    pub queue: bool,
+    pub queue: QueueMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,16 +260,16 @@ impl PendingOrders {
         body: &UnitView,
         hero: Option<EntityId>,
         order: &Order,
-        queue: bool,
+        queue: QueueMode,
     ) -> Verdict {
         if self.is_empty() {
             return Verdict::Legal;
         }
-        if queue && crate::order_queues(order) {
+        if queue == QueueMode::Append && crate::order_queues(order) {
             let pending_queued = self
                 .iter()
                 .filter(|entry| {
-                    entry.queue
+                    entry.queue != QueueMode::Now
                         && crate::order_queues(&entry.order)
                         && self.same_body(entry.unit, body.id, hero)
                 })

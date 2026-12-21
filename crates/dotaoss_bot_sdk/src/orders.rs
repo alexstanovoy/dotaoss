@@ -174,9 +174,14 @@ impl Controllers {
                 orders.push(IssuedOrder {
                     unit: if body == 0 { None } else { source },
                     order,
-                    queue: controller
+                    queue: if controller
                         .running()
-                        .is_some_and(|running| running.behind_cast),
+                        .is_some_and(|running| running.behind_cast)
+                    {
+                        dotaoss_proto::QueueMode::Append
+                    } else {
+                        dotaoss_proto::QueueMode::Now
+                    },
                 });
             }
         }
@@ -371,7 +376,7 @@ mod reconcile_tests {
                 IssuedOrder {
                     unit: Some(hero_id),
                     order: move_order,
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 },
             ),
             Delivery::Bodiless

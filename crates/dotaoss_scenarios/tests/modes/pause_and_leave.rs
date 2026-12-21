@@ -77,7 +77,7 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
         MatchCommand::Unit {
             unit: None,
             order: Order::DebugPause,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     )
     .expect("debug pause order");
@@ -101,7 +101,7 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
                 order: Order::Move {
                     target: Target::Pos(Vec2::from_ints(500, 500)),
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         ),
         Err(SubmitError::Order(RejectReason::NotReady))
@@ -153,7 +153,7 @@ fn pause_enforces_7029_early_ban_cooldown_locks_resume_and_max_duration() {
         MatchCommand::Unit {
             unit: None,
             order: Order::DebugPause,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     )
     .expect("second debug pause order");
@@ -326,7 +326,7 @@ fn leave_in_draft_or_strategy_cancels_match_and_mid_match_forfeits_team() {
             order: Order::Buy {
                 item: dotaoss_proto::ItemId::BOOTS,
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     )
     .expect("delayed order accepted before leave");
@@ -343,7 +343,7 @@ fn leave_in_draft_or_strategy_cancels_match_and_mid_match_forfeits_team() {
             MatchCommand::Unit {
                 unit: None,
                 order: Order::Glyph,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         ),
         Err(SubmitError::Order(RejectReason::NotReady))

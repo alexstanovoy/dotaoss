@@ -181,7 +181,9 @@ impl PseudoQueue {
         body: &UnitView,
         neutral: Option<&ItemView>,
     ) {
-        if issued.queue || !dotaoss_core::order_queues(&issued.order) {
+        if issued.queue != dotaoss_proto::QueueMode::Now
+            || !dotaoss_core::order_queues(&issued.order)
+        {
             return;
         }
         if issued.unit.is_none() {
@@ -432,6 +434,7 @@ pub(crate) mod tests {
             control_host: None,
             template: None,
             summoned_by: None,
+            hidden_abilities: Vec::new(),
         }
     }
 
@@ -577,7 +580,7 @@ pub(crate) mod tests {
                 order: Order::Move {
                     target: Target::Pos(Vec2::from_ints(200, 200)),
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
             1,
             &summon,

@@ -191,7 +191,7 @@ pub(super) fn pick_up_rune(
                 IssuedOrder {
                     unit: None,
                     order,
-                    queue: true,
+                    queue: dotaoss_proto::QueueMode::Append,
                 },
             )?;
             state.record_server_queued_action(vm, unit, action)?;

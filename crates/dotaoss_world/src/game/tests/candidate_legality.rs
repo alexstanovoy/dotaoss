@@ -99,7 +99,7 @@ impl Counts {
         resolved: super::candidate_table::ResolvedCandidate,
     ) -> Option<Result<(), dotaoss_proto::RejectReason>> {
         let issued = resolved.issued;
-        if !issued.queue {
+        if issued.queue == dotaoss_proto::QueueMode::Now {
             let query = match issued.order {
                 Order::Move { target } => {
                     Some((dotaoss_core::admission::TargetQuery::Move, target))
@@ -137,9 +137,9 @@ impl Counts {
         let behind = |id: EntityId| wire_id(local.entity_named(0, id).expect("projected handle"));
         let named = issued.unit.map(behind);
         order.visit_ids(&mut |id| *id = behind(*id));
-        let admission = if issued.queue {
+        let admission = if issued.queue != dotaoss_proto::QueueMode::Now {
             self.queued += 1;
-            local.world().check_order(SEAT, named, &order, true)
+            local.world().check_order(SEAT, named, &order, issued.queue)
         } else {
             local.world().validate_order(SEAT, named, &order)
         };
@@ -201,15 +201,21 @@ fn differential_admission_from_projected_seat_candidates() {
             let table = SeatCandidateTable::from_session(&session).expect("authorized table");
             assert_projection(&session, &table, state);
             let mut compare = |candidate, expected| {
-                for queue in [false, true] {
+                for queue in [
+                    dotaoss_proto::QueueMode::Now,
+                    dotaoss_proto::QueueMode::Append,
+                    dotaoss_proto::QueueMode::ReplaceQueued,
+                ] {
                     let resolved = table.resolve(candidate, queue).expect("candidate decodes");
-                    if !queue && let Some(expected) = expected {
+                    if queue == dotaoss_proto::QueueMode::Now
+                        && let Some(expected) = expected
+                    {
                         assert_eq!(resolved.legality, expected, "{candidate:?}");
                     }
                     if let Some(admission) = counts.compare(&local, &facts, resolved.clone()) {
                         let shape = order_shape(&table, candidate, resolved.issued.order);
                         counts.examples.insert(format!(
-                            "hero={hero:?} state={state:?} cheats={cheats} queue={queue} {shape}: {:?} vs {admission:?}",
+                            "hero={hero:?} state={state:?} cheats={cheats} queue={queue:?} {shape}: {:?} vs {admission:?}",
                             resolved.legality,
                         ));
                     }
@@ -228,7 +234,7 @@ fn differential_admission_from_projected_seat_candidates() {
                     slot: AbilitySlot(0),
                     target: Target::Pos(points(bits)[0]),
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             });
             pending.push(PendingOrder {
                 seq: 2,
@@ -236,13 +242,13 @@ fn differential_admission_from_projected_seat_candidates() {
                 order: Order::Buy {
                     item: ItemId::CIRCLET,
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             });
             pending.push(PendingOrder {
                 seq: 3,
                 unit: None,
                 order: Order::Glyph,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             });
             let pending_facts = session
                 .admission_facts()
@@ -261,7 +267,12 @@ fn differential_admission_from_projected_seat_candidates() {
                 let prep = prepare(&pending_facts, None, query);
                 for target in [Target::None, Target::Pos(points(bits)[0])] {
                     let actual = prep.check(target);
-                    let expected = admit(&pending_facts, None, query.order(target), false);
+                    let expected = admit(
+                        &pending_facts,
+                        None,
+                        query.order(target),
+                        dotaoss_proto::QueueMode::Now,
+                    );
                     pending_prepared_checks += 1;
                     if actual != expected {
                         counts.prepared_mismatch += 1;
@@ -276,7 +287,7 @@ fn differential_admission_from_projected_seat_candidates() {
                         &pending_facts,
                         None,
                         query.order(Target::Unit(unit.id)),
-                        false,
+                        dotaoss_proto::QueueMode::Now,
                     );
                     let v_actual = prep.check_vector_unit(unit, points(bits)[1]);
                     let v_expected = admit(
@@ -286,7 +297,7 @@ fn differential_admission_from_projected_seat_candidates() {
                             unit: unit.id,
                             end: points(bits)[1],
                         }),
-                        false,
+                        dotaoss_proto::QueueMode::Now,
                     );
                     pending_prepared_checks += 2;
                     if u_actual != u_expected {
@@ -552,7 +563,7 @@ fn scenario_with_cheats(hero: HeroId, state: State, bits: u64, cheats: bool) -> 
             seq: index as u32 + 1,
             unit: None,
             order: Order::cheat(cheat),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
             seen: dotaoss_proto::Tick::new(local.tick()),
         })
         .collect();
@@ -571,7 +582,7 @@ fn scenario_with_cheats(hero: HeroId, state: State, bits: u64, cheats: bool) -> 
                 artifact: 0,
                 enchantment: 0,
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
             seen: dotaoss_proto::Tick::new(local.tick()),
         };
         let stream = local.step(&[&[craft], &[]]).expect("craft");
@@ -893,13 +904,19 @@ fn check_candidates(
             assert!(!legal && !unknown);
             assert!(
                 table
-                    .decode(CandidateOrder::Buy(index as u16), false)
+                    .decode(
+                        CandidateOrder::Buy(index as u16),
+                        dotaoss_proto::QueueMode::Now
+                    )
                     .is_none()
             );
             continue;
         }
         let candidate = CandidateOrder::Buy(index as u16);
-        let verdict = table.resolve(candidate, false).unwrap().legality;
+        let verdict = table
+            .resolve(candidate, dotaoss_proto::QueueMode::Now)
+            .unwrap()
+            .legality;
         assert_eq!(legal, verdict.is_legal());
         assert_eq!(unknown, matches!(verdict, OrderLegality::Unknown(_)));
         check(candidate, Some(verdict));
@@ -1038,7 +1055,7 @@ fn parity_match_on(hero: HeroId, catalogue: dotaoss_core::Catalogue) -> Parity {
             seq: index as u32 + 1,
             unit: None,
             order: Order::cheat(cheat),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
             seen: dotaoss_proto::Tick::new(local.tick()),
         })
         .collect();
@@ -1059,7 +1076,7 @@ fn client_and_server(
     let client = session
         .admission_facts()
         .expect("seat admission facts")
-        .admit(None, order.clone(), false);
+        .admit(None, order.clone(), dotaoss_proto::QueueMode::Now);
     let mut server_order = order;
     server_order.visit_ids(&mut |id| *id = wire_id(local.entity_named(0, *id).expect("handle")));
     (
@@ -1277,7 +1294,7 @@ fn seat_order(local: &LocalMatch, seq: u32, order: Order) -> OutgoingOrder {
         seq,
         unit: None,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seen: dotaoss_proto::Tick::new(local.tick()),
     }
 }
@@ -1746,6 +1763,11 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             // account for every expected non-view Unknown (PurchaseHistory, DynamicGround, and
             // delegated shared-ally CraftNeutral whose private offer belongs to the ally seat).
             for (unit, order, queue) in orders {
+                let queue = if queue {
+                    dotaoss_proto::QueueMode::Append
+                } else {
+                    dotaoss_proto::QueueMode::Now
+                };
                 let verdict = admit(&facts, unit, order.clone(), queue);
                 let expected: Verdict =
                     m.test_world().check_order(seat, unit, &order, queue).into();
@@ -1774,14 +1796,14 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     }
                     Verdict::Unknown(_) => {
                         panic!(
-                            "phase={label} seat={seat:?} unit={unit:?} order={order:?} queue={queue}: SpectatorRecord returned {verdict:?} (server={expected:?})"
+                            "phase={label} seat={seat:?} unit={unit:?} order={order:?} queue={queue:?}: SpectatorRecord returned {verdict:?} (server={expected:?})"
                         );
                     }
                     _ => {}
                 }
                 assert_eq!(
                     verdict, expected,
-                    "phase={label} seat={seat:?} unit={unit:?} order={order:?} queue={queue}: exactness mismatch"
+                    "phase={label} seat={seat:?} unit={unit:?} order={order:?} queue={queue:?}: exactness mismatch"
                 );
                 checked += 1;
                 if verdict.is_legal() {
@@ -1803,7 +1825,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                         slot: AbilitySlot(0),
                         target: Target::Pos(fountain),
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 });
                 pending.push(PendingOrder {
                     seq: 2,
@@ -1811,13 +1833,13 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                     order: Order::Buy {
                         item: ItemId::CIRCLET,
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 });
                 pending.push(PendingOrder {
                     seq: 3,
                     unit: None,
                     order: Order::Glyph,
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 });
                 let pending_facts = Facts::from_spectator(&record, seat, &geometry)
                     .expect("spectator facts")
@@ -1837,14 +1859,19 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                         for target in [Target::None, Target::Pos(fountain)] {
                             assert_eq!(
                                 prep.check(target),
-                                admit(f, None, query.order(target), false),
+                                admit(f, None, query.order(target), dotaoss_proto::QueueMode::Now),
                                 "phase={label} mode={mode} seat={seat:?} query={query:?} target={target:?}"
                             );
                         }
                         for mark in &record.view.units {
                             assert_eq!(
                                 prep.check_unit(mark),
-                                admit(f, None, query.order(Target::Unit(mark.id)), false),
+                                admit(
+                                    f,
+                                    None,
+                                    query.order(Target::Unit(mark.id)),
+                                    dotaoss_proto::QueueMode::Now
+                                ),
                                 "phase={label} mode={mode} seat={seat:?} query={query:?} mark={:?}",
                                 mark.id
                             );
@@ -1857,7 +1884,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                                         unit: mark.id,
                                         end: fountain,
                                     }),
-                                    false,
+                                    dotaoss_proto::QueueMode::Now,
                                 ),
                                 "phase={label} mode={mode} seat={seat:?} query={query:?} vec_mark={:?}",
                                 mark.id
@@ -1962,7 +1989,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                 artifact: 0,
                 enchantment: 0,
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         ),
         Verdict::Legal
     );
@@ -1978,7 +2005,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                 order: Order::Scan {
                     at: Vec2::from_ints(7_250, 7_000),
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         )
         .expect("submit scan");
@@ -2005,7 +2032,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
             Order::Scan {
                 at: Vec2::from_ints(7_000, 7_000),
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         ),
         Verdict::Illegal(dotaoss_proto::RejectReason::NoScanCharge)
     );
@@ -2038,7 +2065,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                 slot: AbilitySlot(laguna_slot),
                 target: Target::Unit(visible_lion),
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         ),
         Verdict::Unknown(UnknownReason::HostilitySight)
     );
@@ -2050,7 +2077,7 @@ fn admission_spectator_record_completeness_and_exactness_contract() {
                 slot: AbilitySlot(laguna_slot),
                 target: Target::Unit(fogged_pudge),
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         ),
         Verdict::Illegal(dotaoss_proto::RejectReason::UnknownTarget)
     );

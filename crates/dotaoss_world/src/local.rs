@@ -874,15 +874,28 @@ mod tests {
 
     #[test]
     fn recycling_rejects_excess_capacity_and_neutral_views() {
-        use dotaoss_proto::limits::{MAX_QUEUED_ORDERS, MAX_VIEW_UNITS};
+        use dotaoss_proto::limits::{MAX_HIDDEN_ABILITIES, MAX_QUEUED_ORDERS, MAX_VIEW_UNITS};
 
         let cfg = crate::game::tests::support::config();
         let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
-        let mut unit = game.world().view_full().units.remove(0);
-        unit.queue = Vec::with_capacity(MAX_QUEUED_ORDERS + 1);
+        let full = game.world().view_full();
+        let sample_ability = full
+            .units
+            .iter()
+            .find_map(|u| u.abilities.first().copied())
+            .expect("hero ability");
+        let base_unit = full.units[0].clone();
+        let mut queue_unit = base_unit.clone();
+        queue_unit.queue = Vec::with_capacity(MAX_QUEUED_ORDERS + 1);
+        let mut hidden_cap_unit = base_unit.clone();
+        hidden_cap_unit.hidden_abilities = Vec::with_capacity(MAX_HIDDEN_ABILITIES + 1);
+        let mut hidden_len_unit = base_unit;
+        hidden_len_unit.hidden_abilities = vec![sample_ability; MAX_HIDDEN_ABILITIES + 8];
         for (viewer, units) in [
             (Team::Radiant, Vec::with_capacity(MAX_VIEW_UNITS + 1)),
-            (Team::Radiant, vec![unit]),
+            (Team::Radiant, vec![queue_unit]),
+            (Team::Radiant, vec![hidden_cap_unit]),
+            (Team::Radiant, vec![hidden_len_unit]),
             (Team::Neutral, Vec::new()),
         ] {
             recycle_view(
@@ -904,12 +917,18 @@ mod tests {
         };
 
         let mut view = game.world().view_full();
+        let hidden = view
+            .units
+            .iter()
+            .find_map(|u| u.abilities.first().copied())
+            .expect("hero ability");
         let item = crate::game::ItemStack::bought(ItemId::CIRCLET, SlotId(0), 0).unwrap();
         let item = crate::game::item_view(&item, dotaoss_core::rules::NOMINAL_BP, &[], 0);
         view.tick = Tick::new(u32::MAX);
         view.viewer = Some(viewer);
         view.units.extend_from_within(..);
         for unit in &mut view.units {
+            unit.hidden_abilities = vec![hidden];
             unit.queue = vec![Order::Move {
                 target: Target::Unit(unit.id),
             }];
@@ -1054,7 +1073,7 @@ mod tests {
             order: Order::Buy {
                 item: ItemId::CIRCLET,
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
             seq: 42,
         };
         let gold = game.world().seats[0].gold;
@@ -1189,7 +1208,7 @@ mod tests {
             unit: None,
             order: Order::cheat(Cheat::Teleport { at }),
             seen,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let seen = Tick::new(game.tick());
         game.step(&[&[tp(1, seen, p0)], &[tp(1, seen, p1)]])
@@ -1201,7 +1220,7 @@ mod tests {
                 target: Target::None,
             },
             seen,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let seen = Tick::new(game.tick());
         game.step(&[&[hold(2, seen)], &[hold(2, seen)]])
@@ -1237,7 +1256,7 @@ mod tests {
                 target: Target::Unit(sniper_handle),
             },
             seen,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         game.step(&[&[atk], &[]]).expect("explicit attack");
         let mut dealt = false;
@@ -1299,7 +1318,7 @@ mod tests {
                 item: ItemId::CIRCLET,
             },
             seen,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let step = game
             .step_shared(&[std::slice::from_ref(&buy)], &[])
@@ -1521,7 +1540,7 @@ mod tests {
                     target: Target::None,
                 },
                 seen,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             };
             let attack = OutgoingOrder {
                 seq: 1,
@@ -1530,7 +1549,7 @@ mod tests {
                     target: Target::Unit(neutral_handle),
                 },
                 seen,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             };
             {
                 let world = local.world_mut();

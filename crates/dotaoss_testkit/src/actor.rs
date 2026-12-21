@@ -10,8 +10,8 @@ use dotaoss_core::admission::Verdict;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, DamageKind, DemoUnit, EffectId, EntityId,
     EventKind, Fixed, FlightEnd, HeroId, Inflictor, ItemId, ItemSlot, ModifierSpec, Order,
-    RejectReason, RuneKind, StatusFlags, Target, Team, UnitActionPhase, UnitView, UpgradeKind,
-    Vec2,
+    QueueMode, RejectReason, RuneKind, StatusFlags, Target, Team, UnitActionPhase, UnitView,
+    UpgradeKind, Vec2,
 };
 
 use crate::diag::format_duration;
@@ -258,7 +258,7 @@ macro_rules! order_cmds {
 }
 macro_rules! seat_order_cmds {
     ($( $name:ident ( $( $arg:ident : $ty:ty ),* ) => $expr:expr ),* $(,)?) => {
-        $( #[track_caller] pub fn $name(self, $( $arg : $ty ),*) -> Self { self.server.order_raw(self.seat.index(), None, $expr, false); self } )*
+        $( #[track_caller] pub fn $name(self, $( $arg : $ty ),*) -> Self { self.server.order_raw(self.seat.index(), None, $expr, QueueMode::Now); self } )*
     };
 }
 macro_rules! slot_order_cmds {
@@ -364,7 +364,7 @@ impl<'a> ActorCmd<'a> {
             .map(|p| p.id)
             .collect();
         let uid = self.unit_entity_id();
-        self.server.order_raw(seat_idx, uid, order, false);
+        self.server.order_raw(seat_idx, uid, order, QueueMode::Now);
         OrderReceipt {
             cmd: self,
             kind,
@@ -509,13 +509,22 @@ impl<'a> ActorCmd<'a> {
     #[track_caller]
     pub fn order(self, order: Order) -> Self {
         let uid = self.unit_entity_id();
-        self.server.order_raw(self.seat.index(), uid, order, false);
+        self.server
+            .order_raw(self.seat.index(), uid, order, QueueMode::Now);
         self
     }
     #[track_caller]
     pub fn order_queued(self, order: Order) -> Self {
         let uid = self.unit_entity_id();
-        self.server.order_raw(self.seat.index(), uid, order, true);
+        self.server
+            .order_raw(self.seat.index(), uid, order, QueueMode::Append);
+        self
+    }
+    #[track_caller]
+    pub fn order_replace_queued(self, order: Order) -> Self {
+        let uid = self.unit_entity_id();
+        self.server
+            .order_raw(self.seat.index(), uid, order, QueueMode::ReplaceQueued);
         self
     }
 
@@ -701,7 +710,7 @@ impl<'a> ActorCmd<'a> {
         let uid = self.unit_entity_id();
         let rejected = self
             .server
-            .issue_raw(self.seat.index(), uid, order.clone(), false);
+            .issue_raw(self.seat.index(), uid, order.clone(), QueueMode::Now);
         let recorded_step = self
             .server
             .recorder
@@ -729,7 +738,7 @@ impl<'a> ActorCmd<'a> {
             .session()
             .admission_facts()
             .expect("Facts")
-            .admit(uid, order.clone(), false);
+            .admit(uid, order.clone(), QueueMode::Now);
         let outcome = self.try_order(order.clone());
         match verdict {
             Verdict::Legal => assert!(
@@ -787,7 +796,7 @@ impl<'a> ActorCmd<'a> {
     #[track_caller]
     pub fn assert_exact_parity(&self, order: Order) -> Verdict {
         self.server
-            .assert_exact_parity(self.seat, self.unit_entity_id(), order, false)
+            .assert_exact_parity(self.seat, self.unit_entity_id(), order, QueueMode::Now)
     }
     #[cfg(feature = "parity")]
     #[track_caller]

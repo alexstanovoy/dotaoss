@@ -306,7 +306,7 @@ fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
             seen: None,
             unit: None,
             order: Order::Glyph,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         })
         .unwrap();
         for tick in 1..=4 {

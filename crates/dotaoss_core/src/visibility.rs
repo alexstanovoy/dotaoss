@@ -346,6 +346,7 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
         control_host: None,
         template: crate::template_key(def, team).and_then(dotaoss_proto::UnitTemplateId::of_key),
         summoned_by: None,
+        hidden_abilities: Vec::new(),
     }
 }
 

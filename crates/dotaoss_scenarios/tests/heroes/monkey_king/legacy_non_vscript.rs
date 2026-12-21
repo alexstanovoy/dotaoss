@@ -95,12 +95,15 @@ fn tree_dance_bare_ground_admission_and_reset_hero_determinism() {
         target: Target::Pos(tree),
     };
     assert_eq!(
-        s.server_admission(mk, None, order.clone(), false),
+        s.server_admission(mk, None, order.clone(), dotaoss_proto::QueueMode::Now),
         Err(RejectReason::UnknownTarget),
         "bare ground must be refused"
     );
     s.plant_tree(mk, tree);
-    assert_eq!(s.server_admission(mk, None, order, false), Ok(()));
+    assert_eq!(
+        s.server_admission(mk, None, order, dotaoss_proto::QueueMode::Now),
+        Ok(())
+    );
 
     let run = || {
         let (mut s, [mk, foe]) = TestServer::arena([

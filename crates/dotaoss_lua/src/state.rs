@@ -647,7 +647,7 @@ impl State {
             self.orders.push(IssuedOrder {
                 unit: if body == 0 { None } else { Some(id) },
                 order,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             });
         }
         Ok(())

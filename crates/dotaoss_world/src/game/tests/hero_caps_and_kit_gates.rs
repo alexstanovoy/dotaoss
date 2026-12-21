@@ -420,7 +420,7 @@ mod meepo {
                 seq: at as u32 + 1,
                 unit: None,
                 order: Order::cheat(cheat),
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
                 seen: dotaoss_proto::Tick::new(local.tick()),
             })
             .collect();

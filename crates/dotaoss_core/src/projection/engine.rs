@@ -846,6 +846,7 @@ pub(super) fn project_view_inner_into(
         if u.team != team {
             u.deny = None;
             u.queue.clear();
+            u.hidden_abilities.clear();
             u.vision_radius = None;
             u.true_sight_radius = None;
             u.controllable_by = None;

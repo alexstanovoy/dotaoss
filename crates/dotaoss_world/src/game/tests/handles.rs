@@ -80,7 +80,7 @@ fn play(busy: bool) -> Seen {
             unit: None,
             order,
             seen: dotaoss_proto::Tick::new(tick),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         });
         streams = local.step(&[&[], dire.as_slice()]).expect("a step");
     }

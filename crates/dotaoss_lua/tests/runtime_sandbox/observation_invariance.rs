@@ -112,7 +112,7 @@ fn hidden_trees_creeps_courier_orders_and_foreign_queues_cannot_change_observati
         let mut queued = IssuedOrder::hero(Order::Move {
             target: Target::Pos(destination + Vec2::from_ints(300, 0)),
         });
-        queued.queue = true;
+        queued.queue = dotaoss_proto::QueueMode::Append;
         cb[enemy].push(crate::support::issue(&mut sb[enemy], queued));
         let courier = sb[enemy].own_courier().unwrap();
         let courier_id = courier.id;

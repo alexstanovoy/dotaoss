@@ -256,7 +256,7 @@ pub(super) fn run_action(
             IssuedOrder {
                 unit,
                 order,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         )?;
         return Ok(0);

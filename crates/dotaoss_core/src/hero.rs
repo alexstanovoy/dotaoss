@@ -39,6 +39,10 @@ pub const HEROES: [HeroDef; HERO_COUNT] = {
         let id = row.id.0 as usize;
         assert!(id < HERO_COUNT, "an id runs past the table");
         assert!(!placed[id], "two rows share an id");
+        assert!(
+            row.abilities.len() <= dotaoss_proto::MAX_HIDDEN_ABILITIES,
+            "hero ability book exceeds MAX_HIDDEN_ABILITIES"
+        );
         placed[id] = true;
         table[id] = row;
         at += 1;

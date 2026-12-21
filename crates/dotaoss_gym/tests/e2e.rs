@@ -486,7 +486,7 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
                     mana: None,
                 }),
                 seen,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
             OutgoingOrder {
                 seq: 2,
@@ -496,7 +496,7 @@ fn a_lane_creep_killing_the_first_mid_tower_finishes_the_match_for_both_seats() 
                     at: pos + Vec2::from_ints(offset, offset),
                 }),
                 seen,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         ];
         let before_creeps: Vec<_> = full
@@ -749,7 +749,7 @@ fn match_rule_overrides_apply_end_to_end() {
             unit: None,
             order: Order::cheat(Cheat::Suicide),
             seen: Tick::new(game.tick()),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         seq += 1;
         game.step(&[Some(suicide), None]).expect("death tick");
@@ -924,7 +924,7 @@ fn a_spec_that_takes_cheats_accepts_one_mid_game_and_one_that_does_not_refuses_i
             unit: None,
             order: dotaoss_proto::Order::cheat(Cheat::Gold { amount: 777 }),
             seen: Tick::new(game.tick()),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let told = game.step(&[Some(gift), None]).expect("a step");
         let refused = told[0].iter().find_map(|message| match message {

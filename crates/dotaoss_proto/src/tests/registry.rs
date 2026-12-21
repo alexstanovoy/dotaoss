@@ -224,6 +224,7 @@ fn trace_wire() -> Registry {
     trace::<ReplayCamera>(&mut tracer, &mut enums);
     trace::<MatchReport>(&mut tracer, &mut enums);
     trace::<Order>(&mut tracer, &mut enums);
+    trace::<QueueMode>(&mut tracer, &mut enums);
     trace::<Target>(&mut tracer, &mut enums);
     trace::<Cheat>(&mut tracer, &mut enums);
     trace::<DemoUnit>(&mut tracer, &mut enums);
@@ -835,6 +836,25 @@ fn no_live_effect_has_a_key_of_our_own() {
             entry.name
         );
     }
+}
+
+#[test]
+fn queue_mode_and_silenced_keep_wire_indices_and_round_trip() {
+    for (index, mode) in [
+        (0u8, QueueMode::Now),
+        (1, QueueMode::Append),
+        (2, QueueMode::ReplaceQueued),
+    ] {
+        let encoded = postcard::to_allocvec(&mode).expect("encode QueueMode");
+        assert_eq!(encoded, vec![index], "{mode:?}");
+        assert_eq!(postcard::from_bytes::<QueueMode>(&encoded), Ok(mode));
+    }
+    let encoded = postcard::to_allocvec(&RejectReason::Silenced).expect("encode Silenced");
+    assert_eq!(encoded, vec![43]);
+    assert_eq!(
+        postcard::from_bytes::<RejectReason>(&encoded),
+        Ok(RejectReason::Silenced)
+    );
 }
 
 #[test]

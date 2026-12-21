@@ -1292,6 +1292,7 @@ mod courier_handoff_tests {
             control_host: None,
             template: None,
             summoned_by: None,
+            hidden_abilities: Vec::new(),
         }
     }
 

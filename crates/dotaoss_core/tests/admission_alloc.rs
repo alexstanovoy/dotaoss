@@ -16,8 +16,8 @@ use dotaoss_core::{Catalogue, default_rules, map_of};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, AbilityView, Aim, Angle, Attributes, EntityId, Fixed, GameSpan,
     GlyphView, HeroId, HeroUpgrades, ItemId, ItemSlot, ItemView, Kit, MapId, MatchInfo,
-    NeutralOfferView, Order, Pick, PlayerView, ScanView, SlotId, StatusFlags, StockView, Target,
-    Team, Tick, TickMode, Ticks, UnitKind, UnitView, Vec2, WorldView,
+    NeutralOfferView, Order, Pick, PlayerView, QueueMode, ScanView, SlotId, StatusFlags, StockView,
+    Target, Team, Tick, TickMode, Ticks, UnitKind, UnitView, Vec2, WorldView,
 };
 
 struct CountingAlloc;
@@ -118,6 +118,7 @@ fn sample_unit(id: u32, team: Team, owner: Option<SlotId>, kind: UnitKind, pos: 
         control_host: None,
         template: None,
         summoned_by: None,
+        hidden_abilities: Vec::new(),
     }
 }
 
@@ -343,13 +344,13 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             slot: AbilitySlot(0),
             target: Target::Unit(enemy_id),
         },
-        queue: false,
+        queue: QueueMode::Now,
     });
     pending.push(PendingOrder {
         seq: 2,
         unit: None,
         order: Order::Glyph,
-        queue: false,
+        queue: QueueMode::Now,
     });
 
     ALLOC_COUNT.store(0, Ordering::SeqCst);
@@ -361,7 +362,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
 
     let mut legal_count = 0usize;
     for item in Catalogue::FULL.sold_items() {
-        if !admit(&facts, None, Order::Buy { item }, false).is_illegal() {
+        if !admit(&facts, None, Order::Buy { item }, QueueMode::Now).is_illegal() {
             legal_count += 1;
         }
     }
@@ -371,9 +372,9 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         Order::Scan {
             at: map.fountains[1],
         },
-        false,
+        QueueMode::Now,
     );
-    let glyph_verdict = admit(&facts, None, Order::Glyph, false);
+    let glyph_verdict = admit(&facts, None, Order::Glyph, QueueMode::Now);
     let cast_verdict = admit(
         &facts,
         None,
@@ -381,7 +382,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             slot: AbilitySlot(0),
             target: Target::Unit(enemy_id),
         },
-        false,
+        QueueMode::Now,
     );
     let use_verdict = admit(
         &facts,
@@ -390,7 +391,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             slot: ItemSlot(0),
             target: Target::Pos(map.fountains[1]),
         },
-        false,
+        QueueMode::Now,
     );
     let mut body_admit_checks = 0usize;
     for order in [
@@ -414,7 +415,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
             enchantment: 0,
         },
     ] {
-        if !admit(&facts, None, order, false).is_illegal() {
+        if !admit(&facts, None, order, QueueMode::Now).is_illegal() {
             body_admit_checks += 1;
         }
     }
@@ -426,7 +427,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         Order::Move {
             target: Target::Pos(map.fountains[1]),
         },
-        false,
+        QueueMode::Now,
     );
 
     // Dead-hero path (on omniscient spectator view so Dire seat's kit is readable).
@@ -438,7 +439,12 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         Catalogue::FULL,
         false,
     );
-    let dead_sell = admit(&dead_facts, None, Order::Sell { slot: ItemSlot(0) }, false);
+    let dead_sell = admit(
+        &dead_facts,
+        None,
+        Order::Sell { slot: ItemSlot(0) },
+        QueueMode::Now,
+    );
 
     // SpectatorRecord oracle path (view-embedded ScanView + NeutralOfferView).
     let spec_facts = Facts::from_spectator(&record, SlotId(0), &geometry);
@@ -450,7 +456,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
                 artifact: 0,
                 enchantment: 0,
             },
-            false,
+            QueueMode::Now,
         )
     });
 

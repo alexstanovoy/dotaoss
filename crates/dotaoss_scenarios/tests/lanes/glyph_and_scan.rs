@@ -336,8 +336,17 @@ fn scan_charges_schedule_shared_pool_dead_caster_spam_clamping_refresh_and_legal
             .session(seat)
             .admission_facts()
             .expect("admission facts")
-            .admit(None, Order::Scan { at: spot }, false);
-        let server = s.server_admission(seat, None, Order::Scan { at: spot }, false);
+            .admit(
+                None,
+                Order::Scan { at: spot },
+                dotaoss_proto::QueueMode::Now,
+            );
+        let server = s.server_admission(
+            seat,
+            None,
+            Order::Scan { at: spot },
+            dotaoss_proto::QueueMode::Now,
+        );
         assert_eq!(client, want);
         assert_eq!(via_facts, want);
         match (client, server) {

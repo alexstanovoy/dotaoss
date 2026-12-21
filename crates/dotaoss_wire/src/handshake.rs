@@ -9,7 +9,8 @@ use std::io;
 
 use dotaoss_proto::{
     CameraTarget, ClientMsg, Codec, DraftAction, EntityId, HeroId, Line, MatchAction, Order,
-    PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId, Tick, TickMode, build_id_short_hex,
+    PlayerId, QueueMode, RejectReason, Role, SeatKey, ServerMsg, SlotId, Tick, TickMode,
+    build_id_short_hex,
 };
 
 use crate::Transport;
@@ -62,7 +63,7 @@ pub enum NonHello {
         unit: Option<EntityId>,
         order: Order,
         seen: Option<Tick>,
-        queue: bool,
+        queue: QueueMode,
     },
     Ack {
         tick: Tick,

@@ -282,7 +282,7 @@ pub(crate) fn seat_order(world: &mut World, order: Order) -> Vec<Event> {
         slot: SlotId(0),
         unit: None,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }])
 }
@@ -488,7 +488,7 @@ impl<const N: usize> LocalDriver<N> {
                         unit: *unit,
                         order: order.clone(),
                         seen,
-                        queue: false,
+                        queue: dotaoss_proto::QueueMode::Now,
                     }
                 })
                 .collect()
@@ -593,7 +593,7 @@ impl HeroTestFixture {
             slot: SlotId(0),
             unit: None,
             order: order.clone(),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
             seq: 0,
         }]);
         assert!(
@@ -780,7 +780,7 @@ pub(crate) fn order_for(world: &mut World, slot: u8, order: Order) {
         slot: SlotId(slot),
         unit: None,
         order: order.clone(),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }]);
     assert!(

@@ -116,7 +116,7 @@ fn steady_state_step_allocates_nothing() {
                 order: Order::Move {
                     target: Target::Pos(dest),
                 },
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         )
         .expect("move order accepted");
@@ -326,7 +326,7 @@ fn steady_state_step_allocates_nothing() {
             MatchCommand::Unit {
                 unit: None,
                 order,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         );
         if must_accept {

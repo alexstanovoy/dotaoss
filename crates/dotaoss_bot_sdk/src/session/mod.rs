@@ -721,7 +721,7 @@ pub(crate) mod tests {
             order: Order::Move {
                 target: Target::Pos(Vec2::from_ints(800, 800)),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let mut pq = PseudoQueue::default();
         pq.observe(Some(&hero), None);

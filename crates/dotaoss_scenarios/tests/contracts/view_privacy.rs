@@ -200,7 +200,11 @@ fn control_table_all_27_orders_across_11_control_states() {
         let cheat = |cheat| Order::cheat(cheat);
         let mut check = |order: Order, exact: bool| {
             covered[order_kind(&order)] = true;
-            for queue in [false, true] {
+            for queue in [
+                dotaoss_proto::QueueMode::Now,
+                dotaoss_proto::QueueMode::Append,
+                dotaoss_proto::QueueMode::ReplaceQueued,
+            ] {
                 let v = if exact {
                     s.assert_exact_parity(pudge, None, order.clone(), queue)
                 } else {
@@ -275,7 +279,7 @@ fn control_table_solo_loot_attack_parity() {
                 Order::Attack {
                     target: Target::Unit(id)
                 },
-                false
+                dotaoss_proto::QueueMode::Now
             ),
             Verdict::Legal
         );
@@ -880,7 +884,7 @@ fn hidden_body_puck_phase_shift_collision_and_replay() {
         target: Target::Unit(a.s.entity_of(foe, puck).unwrap()),
     };
     assert_eq!(
-        a.s.assert_exact_parity(foe, None, atk.clone(), false),
+        a.s.assert_exact_parity(foe, None, atk.clone(), dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
 
@@ -891,7 +895,7 @@ fn hidden_body_puck_phase_shift_collision_and_replay() {
     assert_eq!((a.s.view(puck).collision, a.s.view(puck).pos), (coll, pos));
     a.s.expect_no_status(puck, Sf::PHASED);
     assert_eq!(
-        a.s.assert_exact_parity(foe, None, atk, false),
+        a.s.assert_exact_parity(foe, None, atk, dotaoss_proto::QueueMode::Now),
         Verdict::Illegal(Rj::UnknownTarget)
     );
     a.end_hide(puck, Ef::PHASE_SHIFT);
@@ -1013,7 +1017,7 @@ fn hidden_body_meepo_fling_and_snapfire_gobble() {
         target: Target::Unit(a.s.unit_view(foe_c).id),
     };
     assert_eq!(
-        a.s.assert_exact_parity(foe, None, atk.clone(), false),
+        a.s.assert_exact_parity(foe, None, atk.clone(), dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
     a.s.wait_effect_end(mp, Ef::FLING_CARRIER);
@@ -1764,7 +1768,7 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
         true,
     );
     assert_eq!(
-        ctx.admit(None, mv, false),
+        ctx.admit(None, mv, dotaoss_proto::QueueMode::Now),
         Verdict::Unknown(UnknownReason::HiddenState)
     );
 }

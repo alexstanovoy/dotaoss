@@ -480,33 +480,33 @@ fn blood_rite_survives_death_and_aegis_until_reset_or_despawn() {
 
 #[test]
 fn migrated_effects_replay_to_pinned_gameplay_streams() {
-    // These pins cover encoded atomic `ServerMsg::Tick` streams on wire version 9 (W9 batched break).
+    // These pins cover encoded atomic `ServerMsg::Tick` streams (including `UnitView.hidden_abilities`).
     let cases: [(HeroId, Option<AbilityId>, u64); 5] = [
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
             // Macropyre publishes its active ground zones in WorldView.ground_zones.
-            0x88ff_287d_5f58_dc7a,
+            0x7b1a_a667_7d1a_af3e,
         ),
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
-            // Blood Rite publishes its active ground zone in WorldView.ground_zones (W4 S01-01).
-            0x1dc1_57e7_e785_8e4b,
+            // Blood Rite publishes its active ground zone in WorldView.ground_zones.
+            0x5a72_24f0_5bf7_da4d,
         ),
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
             // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a.
-            0x5ca6_1639_9570_f5ea,
+            0xafcb_d62a_4f49_a053,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
             // Ice Vortex no longer drags enemies and pulses every 1.0s (30 ticks) in Dota 7.42a.
-            0xee75_83b0_cb95_41fe,
+            0x4f70_aa48_1c74_f9c0,
         ),
-        (HeroId::SVEN, None, 0x40ae_da83_75bf_f15b),
+        (HeroId::SVEN, None, 0x41b8_72a4_855e_9d13),
     ];
     let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));
     assert_eq!(
@@ -556,7 +556,7 @@ fn migrated_effect_stream(hero: HeroId, ability: Option<AbilityId>) -> u64 {
         slot: SlotId(0),
         unit: None,
         order: order.clone(),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }][..];
     for _ in 0..120 {

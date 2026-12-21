@@ -487,6 +487,11 @@ pub struct UnitView {
     /// Who on this unit's own side may currently deny it, as the simulation's own attack rules
     /// decide it. Absent when no ally may deny it and on every unit of an opposing side.
     pub deny: Option<crate::DenyEligibility>,
+    /// Hidden abilities in the unit's book, disclosed to its own side and full views.
+    #[serde(
+        deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_HIDDEN_ABILITIES }>"
+    )]
+    pub hidden_abilities: Vec<AbilityView>,
 }
 
 /// A body's current action stage, with no information about whom it acts on.

@@ -1082,7 +1082,7 @@ fn timed_summon_eviction_and_remove_hero_leave_zero_table_rows() {
         slot: SlotId(0),
         unit: Some(wire_id(created)),
         order: Order::cheat(Cheat::RemoveHero),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }]);
     assert_no_tables_hold(&fx.world, created, "removed created hero");

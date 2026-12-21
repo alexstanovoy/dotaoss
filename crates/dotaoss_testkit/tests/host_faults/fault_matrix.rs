@@ -625,7 +625,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
                 unit: None,
                 order: Order::cheat(cheat),
                 seen: None,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         );
     }
@@ -637,7 +637,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
             unit: None,
             order: Order::cheat(dotaoss_proto::Cheat::Madstone { amount: 6 }),
             seen: None,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     for tick in 1..=5u32 {
@@ -654,7 +654,7 @@ fn fault_8_reconnect_rejoin_key_neutral_catchup_ack_guard_and_breach_pause() {
                 enchantment: 0,
             },
             seen: None,
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     step_lockstep(&mut host, &[p0, p1], 6);

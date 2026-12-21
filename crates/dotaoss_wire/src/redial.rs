@@ -271,7 +271,7 @@ mod tests {
             unit: None,
             order: Order::Glyph,
             seen: Some(dotaoss_proto::Tick::new(7)),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         rejoin.unsent(order.clone());
 
@@ -348,7 +348,7 @@ mod faults {
                 unit: None,
                 order: Order::Glyph,
                 seen: Some(dotaoss_proto::Tick::new(4)),
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             };
             join.unsent(order.clone());
             let mut spent = 0;

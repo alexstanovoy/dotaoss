@@ -364,8 +364,8 @@ pub struct Command {
     pub unit: Option<dotaoss_proto::EntityId>,
     /// The order itself, in the simulation's handles.
     pub order: dotaoss_proto::Order,
-    /// Whether it waits its turn in the unit's queue.
-    pub queue: bool,
+    /// How it interacts with the unit's current action and pending queue.
+    pub queue: dotaoss_proto::QueueMode,
     /// The number its seat gave it, to answer a refusal with.
     pub seq: u32,
 }
@@ -381,10 +381,13 @@ impl Command {
         }
     }
 
-    /// Whether it goes into its unit's queue rather than replace it: given
-    /// queued, and of the orders that queue.
+    /// Whether it waits behind the current action rather than interrupting it: given with
+    /// [`QueueMode::Append`](dotaoss_proto::QueueMode::Append) or
+    /// [`QueueMode::ReplaceQueued`](dotaoss_proto::QueueMode::ReplaceQueued), and of the orders
+    /// that queue.
     pub const fn queued(&self) -> bool {
-        self.queue && dotaoss_core::order_queues(&self.order)
+        !matches!(self.queue, dotaoss_proto::QueueMode::Now)
+            && dotaoss_core::order_queues(&self.order)
     }
 }
 

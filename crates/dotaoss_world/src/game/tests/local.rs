@@ -90,7 +90,7 @@ fn a_recorded_match_keeps_the_records_of_a_servers_replay() {
             target: Target::Pos(map_of(cfg.map).fountains[1]),
         },
         seen: dotaoss_proto::Tick::new(1),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     local.step(&[&[attack], &[]]).expect("a step");
     local.step(&[&[], &[]]).expect("a step");
@@ -198,7 +198,7 @@ fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
             unit: None,
             order: walk.clone(),
             seen: dotaoss_proto::Tick::new(seen),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let tick = local.tick();
         let streams = local.step(&[&[order], &[]]).expect("a step");
@@ -211,7 +211,7 @@ fn a_local_order_from_a_view_still_to_come_is_refused_and_the_match_goes_on() {
         unit: None,
         order: walk,
         seen: dotaoss_proto::Tick::new(local.tick()),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     let streams = local.step(&[&[order], &[]]).expect("a step");
     assert_eq!(refusals(&streams[0]), []);

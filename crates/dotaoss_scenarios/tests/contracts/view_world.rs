@@ -1037,7 +1037,7 @@ fn assert_clicks_as(
     let t = Target::Unit(tgt);
     for order in [Order::Attack { target: t }, Order::Move { target: t }] {
         assert_eq!(
-            s.assert_exact_parity(seat, unit, order.clone(), false),
+            s.assert_exact_parity(seat, unit, order.clone(), dotaoss_proto::QueueMode::Now),
             want,
             "{order:?}"
         );

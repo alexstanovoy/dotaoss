@@ -31,11 +31,11 @@ fn a_hero_with_an_active_item_lifetime_fits_352_bytes() {
     assert!(len <= 352, "hero unit grew to {len} bytes");
 }
 
-/// Full-view creep with present vision and true-sight radii.
+/// Full-view creep with present vision and true-sight radii (+1 byte for `UnitView::hidden_abilities`).
 #[test]
-fn a_creep_fits_107_bytes() {
+fn a_creep_fits_108_bytes() {
     let len = encoded_len(&creep_unit(1));
-    assert!(len <= 107, "creep unit grew to {len} bytes");
+    assert!(len <= 108, "creep unit grew to {len} bytes");
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn an_order_stays_small() {
             unit: None,
             order,
             seen: Some(Tick::new(u32::MAX)),
-            queue: true,
+            queue: QueueMode::Append,
         };
         let len = encoded_len(&msg);
         assert!(len <= budget, "order encoded to {len} bytes: {msg:?}");
@@ -104,7 +104,7 @@ fn the_widest_cheat_order_fits_its_budget() {
             ticks: Ticks::new(MAX_MODIFIER_TICKS),
         }),
         seen: Some(Tick::new(u32::MAX)),
-        queue: true,
+        queue: QueueMode::Append,
     };
     let len = encoded_len(&msg);
     assert_eq!(len, 79, "the widest cheat order is pinned");

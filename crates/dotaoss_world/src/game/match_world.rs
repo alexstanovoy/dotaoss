@@ -5,7 +5,9 @@ use dotaoss_core::order_halts as is_halt;
 use dotaoss_core::{
     AllyUse, ItemDef, ItemTarget, clamp_to_map, hero_start_for_slot, item_def, map_of, rules,
 };
-use dotaoss_proto::{Aim, Fixed, MatchStats, Order, RejectReason, SlotId, SlotStats, Target, Team};
+use dotaoss_proto::{
+    Aim, Fixed, MatchStats, Order, QueueMode, RejectReason, SlotId, SlotStats, Target, Team,
+};
 
 use crate::game::{
     ActionPhase, ActionState, Command, Entity, Event, MatchConfig, MatchRng, PendingCast, Seat,
@@ -357,17 +359,37 @@ impl World {
                 Some(unit),
             );
         }
-        if cmd.queued() && !self.free_to_take_up(unit) {
-            self.enqueue(unit, giver, cmd);
-            return;
+        match cmd.queue {
+            QueueMode::Now => {
+                // An order to the body given unqueued replaces the queue; what goes
+                // off beside the body, and what needs no body, leaves it be.
+                if dotaoss_core::order_queues(&cmd.order)
+                    && self.immediate_cast(unit, &cmd.order).is_none()
+                {
+                    self.queue.remove(unit);
+                }
+                self.carry_out(cmd.slot, giver, unit, cmd.order.clone(), cmd.seq, events);
+            }
+            QueueMode::Append => {
+                if dotaoss_core::order_queues(&cmd.order) && !self.free_to_take_up(unit) {
+                    self.enqueue(unit, giver, cmd);
+                    return;
+                }
+                self.carry_out(cmd.slot, giver, unit, cmd.order.clone(), cmd.seq, events);
+            }
+            QueueMode::ReplaceQueued => {
+                if dotaoss_core::order_queues(&cmd.order) {
+                    if self.order_done(unit) {
+                        self.queue.remove(unit);
+                        self.carry_out(cmd.slot, giver, unit, cmd.order.clone(), cmd.seq, events);
+                    } else {
+                        self.replace_queue(unit, giver, cmd);
+                    }
+                    return;
+                }
+                self.carry_out(cmd.slot, giver, unit, cmd.order.clone(), cmd.seq, events);
+            }
         }
-        // An order to the body given unqueued replaces the queue; what goes
-        // off beside the body, and what needs no body, leaves it be.
-        if dotaoss_core::order_queues(&cmd.order) && self.immediate_cast(unit, &cmd.order).is_none()
-        {
-            self.queue.remove(unit);
-        }
-        self.carry_out(cmd.slot, giver, unit, cmd.order.clone(), cmd.seq, events);
     }
 
     /// Carries one order out on a unit of the seat that acts for it, with
@@ -1038,7 +1060,7 @@ impl World {
         slot: SlotId,
         named: Option<dotaoss_proto::EntityId>,
         order: &Order,
-        queue: bool,
+        queue: QueueMode,
         has_pending_inventory_tx: bool,
     ) -> Result<(), RejectReason> {
         let slot = self.acting_seat(slot, named, order);
@@ -1322,7 +1344,7 @@ impl World {
         slot: SlotId,
         named: Option<dotaoss_proto::EntityId>,
         order: &Order,
-        queue: bool,
+        queue: QueueMode,
     ) -> Result<(), RejectReason> {
         self.check_order_inner(slot, named, order, queue, true)
     }
@@ -1332,15 +1354,15 @@ impl World {
         slot: SlotId,
         named: Option<dotaoss_proto::EntityId>,
         order: &Order,
-        queue: bool,
+        queue: QueueMode,
         from_view: bool,
     ) -> Result<(), RejectReason> {
         self.validate_order_inner(slot, named, order, from_view)?;
-        if *order == Order::DebugPause && queue {
+        if *order == Order::DebugPause && queue != QueueMode::Now {
             return Err(RejectReason::WrongTargetKind);
         }
         let slot = self.acting_seat(slot, named, order);
-        let full = queue
+        let full = queue == QueueMode::Append
             && dotaoss_core::order_queues(order)
             && self
                 .driven_by(slot, named)

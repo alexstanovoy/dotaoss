@@ -211,7 +211,7 @@ fn the_view_keeps_the_fountains_regeneration_for_its_three_seconds_after_a_telep
         slot: dotaoss_proto::SlotId(0),
         unit: None,
         order: Order::cheat(cheat),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     };
     let [radiant, dire] = world.map.fountains;

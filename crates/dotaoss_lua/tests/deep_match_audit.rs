@@ -809,7 +809,7 @@ fn dominated_ranged_neutral_projectile_ingests_cleanly_in_client_session() {
                     order: Order::Attack {
                         target: Target::Unit(enemy_id),
                     },
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 },
             )
         {

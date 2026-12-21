@@ -149,7 +149,7 @@ fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
     assert!(s.session(hero).statics().metadata().cheats);
     for c in cmds {
         assert!(
-            s.server_admission(hero, None, Order::cheat(c), false)
+            s.server_admission(hero, None, Order::cheat(c), dotaoss_proto::QueueMode::Now)
                 .is_ok()
         );
     }
@@ -167,7 +167,7 @@ fn cheats_refusal_without_flag_and_dead_hero_gate_across_all_commands() {
                 | Cheat::ApplyModifier { .. }
                 | Cheat::ClearModifiers { .. }
         );
-        let res = s.server_admission(hero, None, Order::cheat(c), false);
+        let res = s.server_admission(hero, None, Order::cheat(c), dotaoss_proto::QueueMode::Now);
         assert_eq!(
             res,
             if want_dead { Err(Rj::HeroDead) } else { Ok(()) },
@@ -453,8 +453,14 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
         target: Target::None,
         ticks: dotaoss_proto::Ticks::new(MAX_MODIFIER_TICKS),
     });
-    assert!(s.server_admission(rad, None, max_mod, false).is_ok());
-    assert!(s.server_admission(rad, None, max_stun, false).is_ok());
+    assert!(
+        s.server_admission(rad, None, max_mod, dotaoss_proto::QueueMode::Now)
+            .is_ok()
+    );
+    assert!(
+        s.server_admission(rad, None, max_stun, dotaoss_proto::QueueMode::Now)
+            .is_ok()
+    );
 
     let pos_mod = apply_mod(Target::Pos(ARENA_WEST), sample_spec(), 10);
     expect_cheat_rejected(&mut s, rad, pos_mod, Rj::WrongTargetKind);

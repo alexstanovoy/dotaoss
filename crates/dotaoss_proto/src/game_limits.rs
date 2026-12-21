@@ -23,6 +23,8 @@ pub const MAX_SEATS: usize = 10;
 /// At most one bounty, assist share and flagbearer bonus per seat.
 pub const MAX_DEATH_GOLD_AWARDS: usize = 3 * MAX_SEATS;
 pub const MAX_ABILITY_SLOTS: usize = 8;
+/// Most hidden abilities carried in [`crate::UnitView::hidden_abilities`].
+pub const MAX_HIDDEN_ABILITIES: usize = 32;
 /// Physical modifier storage is independent of the projected movement-controller rows.
 pub const MAX_MODIFIERS_PER_UNIT: usize = 128;
 pub const MAX_EFFECTS_PER_UNIT: usize = MAX_MODIFIERS_PER_UNIT + 2;

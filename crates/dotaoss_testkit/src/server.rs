@@ -13,9 +13,9 @@ use dotaoss_core::admission::Verdict;
 use dotaoss_core::rules::MatchSchedule;
 use dotaoss_proto::{
     AbilityId, Cheat, CreepSide, DraftedKit, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
-    Inflictor, ItemId, Line, MatchInfo, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason,
-    ReplayRecord, RuneKind, ServerMsg, SlotId, StatusFlags, Target, Team, Tick, TickRate, Ticks,
-    UnitKind, UnitView, Vec2, WorldView,
+    Inflictor, ItemId, Line, MatchInfo, MatchStats, Order, OutgoingOrder, PlayerView, QueueMode,
+    RejectReason, ReplayRecord, RuneKind, ServerMsg, SlotId, StatusFlags, Target, Team, Tick,
+    TickRate, Ticks, UnitKind, UnitView, Vec2, WorldView,
 };
 use dotaoss_world::local::LocalMatch;
 use dotaoss_world::{MatchConfig, OrderDelay};
@@ -129,7 +129,12 @@ impl SeatFeed {
     }
 
     #[track_caller]
-    fn issue_raw(&mut self, unit: Option<EntityId>, order: Order, queue: bool) -> OutgoingOrder {
+    fn issue_raw(
+        &mut self,
+        unit: Option<EntityId>,
+        order: Order,
+        queue: QueueMode,
+    ) -> OutgoingOrder {
         issue_session_order(&mut self.0, IssuedOrder { unit, order, queue })
     }
 }
@@ -199,7 +204,12 @@ impl SeatFeed {
         }
     }
 
-    fn issue_raw(&mut self, unit: Option<EntityId>, order: Order, queue: bool) -> OutgoingOrder {
+    fn issue_raw(
+        &mut self,
+        unit: Option<EntityId>,
+        order: Order,
+        queue: QueueMode,
+    ) -> OutgoingOrder {
         let seq = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1).max(1);
         let seen = self.current.as_ref().map_or(Tick::ZERO, |v| v.tick);
@@ -1966,7 +1976,7 @@ impl TestServer {
         seat: SeatHandle,
         unit: Option<EntityId>,
         order: Order,
-        queue: bool,
+        queue: QueueMode,
     ) -> Result<(), RejectReason> {
         self.note_raw_read(|| "server admission probe".into());
         let idx = seat.index();
@@ -1996,7 +2006,7 @@ impl TestServer {
         seat: SeatHandle,
         unit: Option<EntityId>,
         order: Order,
-        queue: bool,
+        queue: QueueMode,
     ) -> (Result<Verdict, String>, Result<(), RejectReason>) {
         let idx = seat.index();
         let verdict = self.sessions[idx]
@@ -2011,7 +2021,7 @@ impl TestServer {
             _ => None,
         };
         let checked = bad.map_or(Ok(verdict), |said| {
-            Err(format!("seat {idx} unit {unit:?} order {order:?} queue={queue}: client {verdict:?}, {said}: {admitted:?}"))
+            Err(format!("seat {idx} unit {unit:?} order {order:?} queue={queue:?}: client {verdict:?}, {said}: {admitted:?}"))
         });
         (checked, admitted)
     }
@@ -2024,7 +2034,7 @@ impl TestServer {
         unit: Option<EntityId>,
         order: Order,
     ) -> Verdict {
-        self.assert_order_parity_queued(seat, unit, order, false)
+        self.assert_order_parity_queued(seat, unit, order, QueueMode::Now)
     }
 
     #[cfg(feature = "parity")]
@@ -2034,7 +2044,7 @@ impl TestServer {
         seat: SeatHandle,
         unit: Option<EntityId>,
         order: Order,
-        queue: bool,
+        queue: QueueMode,
     ) -> Verdict {
         self.order_parity(seat, unit, order, queue)
             .0
@@ -2048,14 +2058,14 @@ impl TestServer {
         seat: SeatHandle,
         unit: Option<EntityId>,
         order: Order,
-        queue: bool,
+        queue: QueueMode,
     ) -> Verdict {
         let (checked, admitted) = self.order_parity(seat, unit, order.clone(), queue);
         let verdict = checked.unwrap_or_else(|c| panic!("{c}"));
         assert_eq!(
             verdict,
             Verdict::from(admitted),
-            "seat {} unit {unit:?} order {order:?} queue={queue}: client {verdict:?}, wire {admitted:?}",
+            "seat {} unit {unit:?} order {order:?} queue={queue:?}: client {verdict:?}, wire {admitted:?}",
             seat.seat
         );
         verdict
@@ -2216,7 +2226,7 @@ impl TestServer {
         seat: usize,
         unit: Option<EntityId>,
         order: Order,
-        queue: bool,
+        queue: QueueMode,
     ) -> Vec<RejectReason> {
         self.issue_raw_impl(seat, unit, order, queue, true)
     }
@@ -2226,7 +2236,7 @@ impl TestServer {
         seat: usize,
         unit: Option<EntityId>,
         order: Order,
-        queue: bool,
+        queue: QueueMode,
         was_try: bool,
     ) -> Vec<RejectReason> {
         let tick_before = self.current_tick();
@@ -2325,7 +2335,7 @@ impl TestServer {
                 ));
                 return rejected;
             };
-            if queue {
+            if queue != QueueMode::Now {
                 r.mark_unsupported(UnsupportedReason::Other(
                     "queued order has no VScript timeline equivalent".into(),
                 ));
@@ -2360,13 +2370,15 @@ impl TestServer {
         seat: usize,
         unit: Option<EntityId>,
         order: Order,
-        queue: bool,
+        queue: QueueMode,
     ) {
         let (seq, time) = (self.current_seq(), self.game_time());
         let rejected = self.issue_raw_impl(seat, unit, order.clone(), queue, false);
         if !rejected.is_empty() {
             self.fail_diag(
-                &format!("order {order:?} (queue={queue}) for seat {seat} rejected: {rejected:?}"),
+                &format!(
+                    "order {order:?} (queue={queue:?}) for seat {seat} rejected: {rejected:?}"
+                ),
                 Some(seat),
                 unit,
                 seq,
@@ -2377,7 +2389,7 @@ impl TestServer {
 
     #[track_caller]
     pub(crate) fn cheat_raw(&mut self, seat: usize, unit: Option<EntityId>, cheat: Cheat) {
-        self.order_raw(seat, unit, Order::cheat(cheat), false);
+        self.order_raw(seat, unit, Order::cheat(cheat), QueueMode::Now);
     }
 
     /// Places all seats of a team in the same tick (then stops them on the next tick, matching
@@ -2392,7 +2404,7 @@ impl TestServer {
             let tp = self.sessions[seat].issue_raw(
                 None,
                 Order::cheat(Cheat::Teleport { at: pos }),
-                false,
+                QueueMode::Now,
             );
             per_seat[seat].push(tp);
         }
@@ -2411,7 +2423,7 @@ impl TestServer {
                 Order::Move {
                     target: Target::None,
                 },
-                false,
+                QueueMode::Now,
             );
             stop_per_seat[seat].push(stop);
         }

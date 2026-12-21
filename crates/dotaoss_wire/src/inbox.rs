@@ -571,7 +571,7 @@ mod tests {
                         slot: SlotId(0),
                         unit: None,
                         order: dotaoss_proto::Order::Glyph,
-                        queue: false,
+                        queue: dotaoss_proto::QueueMode::Now,
                     };
                     per_batch
                 ],

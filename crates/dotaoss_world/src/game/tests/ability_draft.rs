@@ -1043,7 +1043,7 @@ fn a_press_from_before_x_marks_return_appeared_is_refused_and_never_returns() {
         slot: SlotId(0),
         unit: None,
         seq: 7,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         order: Order::Cast {
             slot: AbilitySlot(button as u8),
             target: Target::None,

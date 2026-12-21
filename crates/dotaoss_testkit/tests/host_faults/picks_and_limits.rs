@@ -892,7 +892,7 @@ fn forged_entity_id_generation_rejected_with_unknown_target() {
                 target: Target::Pos(Vec2::from_ints(9_000, 9_000)),
             },
             seen: Some(Tick::new(1)),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     // Forged target EntityId with non-zero generation resolves to NOBODY -> UnknownTarget.
@@ -906,7 +906,7 @@ fn forged_entity_id_generation_rejected_with_unknown_target() {
                 target: Target::Unit(forged),
             },
             seen: Some(Tick::new(1)),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     send_msg(
@@ -919,7 +919,7 @@ fn forged_entity_id_generation_rejected_with_unknown_target() {
                 target: Target::Unit(forged),
             },
             seen: Some(Tick::new(1)),
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
 

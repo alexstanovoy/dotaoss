@@ -1146,7 +1146,7 @@ fn client_sold_items_matches_wire_statics_and_server_admission() {
             Order::Buy {
                 item: item("item_demon_edge"),
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         )
         .is_err()
     );
@@ -1162,8 +1162,13 @@ fn client_sold_items_matches_wire_statics_and_server_admission() {
     s.unit(cour).at(sec);
     let accepted: BTreeSet<u16> = (0..ITEMS.len() as u16)
         .filter(|&id| {
-            s.server_admission(hero, None, Order::Buy { item: ItemId(id) }, false)
-                .is_ok()
+            s.server_admission(
+                hero,
+                None,
+                Order::Buy { item: ItemId(id) },
+                dotaoss_proto::QueueMode::Now,
+            )
+            .is_ok()
         })
         .collect();
     assert_eq!(listed, accepted);
@@ -1214,7 +1219,12 @@ fn client_purchase_fits_matches_server_across_storage_states() {
                 let it = ItemId(id);
                 let fits = purchase_fits(view.as_view(), player.as_view(), statics, it);
                 let ok = srv
-                    .server_admission(h, None, Order::Buy { item: it }, false)
+                    .server_admission(
+                        h,
+                        None,
+                        Order::Buy { item: it },
+                        dotaoss_proto::QueueMode::Now,
+                    )
                     .is_ok();
                 (fits != ok).then_some((id, fits, ok))
             })
@@ -1229,7 +1239,7 @@ fn client_purchase_fits_matches_server_across_storage_states() {
                     Order::Buy {
                         item: ItemId::TOWN_PORTAL_SCROLL
                     },
-                    false
+                    dotaoss_proto::QueueMode::Now
                 )
                 .is_ok()
             );
@@ -1240,15 +1250,20 @@ fn client_purchase_fits_matches_server_across_storage_states() {
                     Order::Buy {
                         item: ItemId::BOOTS
                     },
-                    false
+                    dotaoss_proto::QueueMode::Now
                 )
                 .is_err()
             );
         }
         if name == "salves everywhere" {
             assert!(
-                srv.server_admission(h, None, Order::Buy { item: salve }, false)
-                    .is_ok()
+                srv.server_admission(
+                    h,
+                    None,
+                    Order::Buy { item: salve },
+                    dotaoss_proto::QueueMode::Now
+                )
+                .is_ok()
             );
             assert!(
                 srv.server_admission(
@@ -1257,7 +1272,7 @@ fn client_purchase_fits_matches_server_across_storage_states() {
                     Order::Buy {
                         item: item("item_clarity")
                     },
-                    false
+                    dotaoss_proto::QueueMode::Now
                 )
                 .is_err()
             );
@@ -1450,7 +1465,7 @@ fn same_tick_swaps_duplicate_sell_and_gold_double_spend_rejection() {
                 from: ItemSlot(0),
                 to: ItemSlot(1),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         },
     );
     let bad_slot = s.issue(

@@ -279,7 +279,7 @@ impl<A: Access> Game<A> {
                 unit: None,
                 order: dotaoss_proto::Order::cheat(setup.cheat),
                 seen,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             });
         }
         let empty: Vec<Vec<OutgoingOrder>> = vec![Vec::new(); self.seats];

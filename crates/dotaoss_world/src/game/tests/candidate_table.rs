@@ -278,7 +278,11 @@ impl<'a> SeatCandidateTable<'a> {
 
     /// Decode snapshot indices to an order and its unit selector. For target-dependent and
     /// queued actions, [`Self::resolve`] also checks the decoded order.
-    pub fn decode(&self, candidate: CandidateOrder, queue: bool) -> Option<IssuedOrder> {
+    pub fn decode(
+        &self,
+        candidate: CandidateOrder,
+        queue: dotaoss_proto::QueueMode,
+    ) -> Option<IssuedOrder> {
         let (unit, order) = match candidate {
             CandidateOrder::Body { body, verb } => {
                 let body = self.controlled_bodies.get(body)?;
@@ -311,7 +315,11 @@ impl<'a> SeatCandidateTable<'a> {
         Some(IssuedOrder { unit, order, queue })
     }
 
-    pub fn resolve(&self, candidate: CandidateOrder, queue: bool) -> Option<ResolvedCandidate> {
+    pub fn resolve(
+        &self,
+        candidate: CandidateOrder,
+        queue: dotaoss_proto::QueueMode,
+    ) -> Option<ResolvedCandidate> {
         let issued = self.decode(candidate, queue)?;
         let legality = match candidate {
             CandidateOrder::Learn(index) => self.learn_candidates[index].legality,
@@ -544,7 +552,7 @@ fn body_row(context: &Facts<'_>, unit: Option<EntityId>, kit: BodyKit<'_>) -> Bo
             IssuedOrder {
                 unit,
                 order,
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             },
         )
     };
@@ -661,7 +669,12 @@ fn shop_masks(context: &Facts<'_>) -> (ShopMask, ShopMask) {
     let mut unknown = [0; SHOP_BANK / 8];
     // Root recipes and quickbuy components use the same Buy order.
     for (index, &item) in shop_bank_items().iter().enumerate() {
-        match admit(context, None, Order::Buy { item }, false) {
+        match admit(
+            context,
+            None,
+            Order::Buy { item },
+            dotaoss_proto::QueueMode::Now,
+        ) {
             OrderLegality::Legal => legal[index / 8] |= 1 << (index % 8),
             OrderLegality::Unknown(_) => unknown[index / 8] |= 1 << (index % 8),
             OrderLegality::Illegal(_) => (),
@@ -680,7 +693,14 @@ fn learn_order(choice: LearnChoice) -> Order {
 
 fn learning(context: &Facts<'_>, main: Option<&BodyCandidate>) -> Vec<LearnCandidate> {
     let mut rows = Vec::new();
-    let check = |choice| admit(context, None, learn_order(choice), false);
+    let check = |choice| {
+        admit(
+            context,
+            None,
+            learn_order(choice),
+            dotaoss_proto::QueueMode::Now,
+        )
+    };
     if let Some(body) = main.filter(|body| Some(body.id) == context.player().unit) {
         let projected = context
             .view()
@@ -740,16 +760,21 @@ fn seat_actions(session: &ClientSession, context: &Facts<'_>) -> SeatActions {
                             artifact: artifact_index as u8,
                             enchantment: enchantment_index as u8,
                         },
-                        false,
+                        dotaoss_proto::QueueMode::Now,
                     ),
                 });
             }
         }
     }
     SeatActions {
-        buyback: admit(context, None, Order::Buyback, false),
-        glyph: admit(context, None, Order::Glyph, false),
-        scan: admit(context, None, Order::Scan { at: Vec2::ZERO }, false),
+        buyback: admit(context, None, Order::Buyback, dotaoss_proto::QueueMode::Now),
+        glyph: admit(context, None, Order::Glyph, dotaoss_proto::QueueMode::Now),
+        scan: admit(
+            context,
+            None,
+            Order::Scan { at: Vec2::ZERO },
+            dotaoss_proto::QueueMode::Now,
+        ),
         neutral_craft,
     }
 }

@@ -41,8 +41,8 @@ use std::sync::OnceLock;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, AbilityView, Aim, Cheat, EffectId, EntityId, Fixed, HeroUpgrades,
     ItemId, ItemSlot, ItemView, LootView, MatchRules, NeutralOfferView, Order, PlayerView,
-    RejectReason, RuneView, ScanView, SlotId, StatusFlags, TalentSlot, Target, Ticks, UnitKind,
-    UnitView, UpgradeKind, WorldView,
+    QueueMode, RejectReason, RuneView, ScanView, SlotId, StatusFlags, TalentSlot, Target, Ticks,
+    UnitKind, UnitView, UpgradeKind, WorldView,
 };
 
 use crate::control::{Act, ActionControl, Admission, observed_control};
@@ -475,7 +475,7 @@ impl<'a> Facts<'a> {
     }
 
     /// Checks one order against these facts (shorthand for [`admit`]).
-    pub fn admit(&self, unit: Option<EntityId>, order: Order, queue: bool) -> Verdict {
+    pub fn admit(&self, unit: Option<EntityId>, order: Order, queue: QueueMode) -> Verdict {
         admit(self, unit, order, queue)
     }
 
@@ -485,7 +485,7 @@ impl<'a> Facts<'a> {
         &self,
         unit: Option<EntityId>,
         target: Target,
-        queue: bool,
+        queue: QueueMode,
     ) -> Verdict {
         self.admit(
             unit,
@@ -645,12 +645,17 @@ impl<'a> Facts<'a> {
         }
     }
 
-    fn seat_order(&self, unit: Option<EntityId>, order: &Order, queue: bool) -> Option<Verdict> {
+    fn seat_order(
+        &self,
+        unit: Option<EntityId>,
+        order: &Order,
+        queue: QueueMode,
+    ) -> Option<Verdict> {
         match *order {
             Order::Glyph => Some(self.glyph().and(self.pending.pending_glyph())),
             Order::Buyback => Some(self.buyback(unit).and(self.pending.pending_buyback())),
             Order::DebugPause => Some(Verdict::from_check(
-                unit.is_none() && !queue,
+                unit.is_none() && queue == QueueMode::Now,
                 RejectReason::WrongTargetKind,
             )),
             Order::EjectFromStash { slot } => Some(self.stash_ejection(unit, slot)),
@@ -665,7 +670,7 @@ impl<'a> Facts<'a> {
         &self,
         unit: Option<EntityId>,
         order: &Order,
-        queue: bool,
+        queue: QueueMode,
     ) -> Verdict {
         if self
             .view
@@ -711,14 +716,15 @@ impl<'a> Facts<'a> {
         // Only promote to `QueueFull` when validation is proven `Legal`; an earlier `Unknown`
         // (such as `DynamicGround`) may refuse before reaching the queue capacity check.
         if verdict.is_legal()
-            && queue
+            && queue == QueueMode::Append
             && crate::order_queues(order)
             && body.queue.len() >= crate::rules::MAX_QUEUED_ORDERS
         {
             return Verdict::Illegal(RejectReason::QueueFull);
         }
         if body.cast.is_some()
-            && (queue && crate::order_queues(order) || self.waits_for_cast(body, order))
+            && ((queue != QueueMode::Now && crate::order_queues(order))
+                || self.waits_for_cast(body, order))
         {
             verdict = Verdict::Unknown(UnknownReason::QueueState).and(verdict);
         }
@@ -1776,7 +1782,7 @@ fn item_target_fits(
 
 /// Checks one order against `facts`, validating bounds and consulting [`Facts::pending`] and
 /// [`Facts::scan_view`] with zero steady-state heap allocations.
-pub fn admit(facts: &Facts<'_>, unit: Option<EntityId>, order: Order, queue: bool) -> Verdict {
+pub fn admit(facts: &Facts<'_>, unit: Option<EntityId>, order: Order, queue: QueueMode) -> Verdict {
     if !facts.bounded() {
         return Verdict::Unknown(UnknownReason::MalformedView);
     }
@@ -1823,6 +1829,7 @@ fn check_bounded(view: &WorldView, player: &PlayerView) -> bool {
         && view.runes.windows(2).all(|pair| pair[0].id < pair[1].id)
         && view.units.iter().all(|unit| {
             unit.abilities.len() <= MAX_ABILITY_SLOTS
+                && unit.hidden_abilities.len() <= MAX_HIDDEN_ABILITIES
                 && unit.items.len() <= HERO_ITEM_SLOTS
                 && unit.effects.len() <= MAX_EFFECTS_PER_UNIT
                 && unit.queue.len() <= MAX_QUEUED_ORDERS

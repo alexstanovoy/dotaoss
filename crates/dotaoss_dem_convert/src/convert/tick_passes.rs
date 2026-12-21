@@ -2216,6 +2216,7 @@ impl Converter {
             control_host: None,
             template,
             summoned_by,
+            hidden_abilities: Vec::new(),
         });
     }
 

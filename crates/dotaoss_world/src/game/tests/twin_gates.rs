@@ -68,7 +68,7 @@ fn order(
     slot: usize,
     unit: Option<Entity>,
     order: Order,
-    queue: bool,
+    queue: dotaoss_proto::QueueMode,
 ) -> Vec<Event> {
     let slot = world.seats[slot].slot;
     let named = unit.map(wire_id);
@@ -139,7 +139,13 @@ fn a_warp_whose_exit_is_walled_off_lands_nowhere_and_gives_its_mana_back() {
     before_gate(&mut world, caster, 1);
     let (from, before) = (pos(&world, caster), mana(&world, caster));
     let at = gate(&world, 1);
-    order(&mut world, 0, None, click(at), false);
+    order(
+        &mut world,
+        0,
+        None,
+        click(at),
+        dotaoss_proto::QueueMode::Now,
+    );
     until_channelling(&mut world, caster);
     assert!(
         until_warped(&mut world, 2 * WARP_CHANNEL_TICKS).is_none(),
@@ -161,7 +167,13 @@ fn a_warp_shows_its_caster_to_the_gates_neutral_side_as_any_cast_at_a_unit_does(
     let caster = hero(&world, 0);
     before_gate(&mut world, caster, 1);
     let at = gate(&world, 1);
-    order(&mut world, 0, None, click(at), false);
+    order(
+        &mut world,
+        0,
+        None,
+        click(at),
+        dotaoss_proto::QueueMode::Now,
+    );
     until_channelling(&mut world, caster);
     assert!(
         world

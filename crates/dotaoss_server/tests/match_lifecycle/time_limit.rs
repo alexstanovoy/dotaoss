@@ -551,7 +551,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
         unit: None,
         order: Order::cheat(Cheat::SetGameTime { seconds: 20 * 60 }),
         seen: dotaoss_proto::Tick::new(game.tick()),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     for message in game.step(&[&[jump]]).expect("clock jump tick").remove(0) {
         client.ingest(message, &mut ()).expect("clock jump stream");
@@ -572,7 +572,7 @@ fn an_uncapped_map2_match_applies_orders_past_twenty_minutes() {
             item: ItemId::CIRCLET,
         },
         seen: dotaoss_proto::Tick::new(tick),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     let messages = game.step(&[&[buy]]).expect("one server tick").remove(0);
     assert_eq!(game.tick(), tick + 1);

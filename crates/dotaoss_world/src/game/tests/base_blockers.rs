@@ -50,7 +50,7 @@ fn issue_to(world: &mut World, seat: usize, unit: Option<Entity>, order: Order) 
         slot,
         unit: named,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }]);
 }

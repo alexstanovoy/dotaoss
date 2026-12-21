@@ -194,7 +194,7 @@ fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
                     target: Target::None,
                 },
                 seen: Some(dotaoss_proto::Tick::new(1)),
-                queue: false,
+                queue: dotaoss_proto::QueueMode::Now,
             })
             .unwrap();
             assert!(
@@ -263,7 +263,7 @@ fn broken_sink_queues_reconnect_orders_instead_of_writing_to_dead_channel() {
         unit: None,
         order: Order::Glyph,
         seen: Some(dotaoss_proto::Tick::new(3)),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     shared
         .lock()

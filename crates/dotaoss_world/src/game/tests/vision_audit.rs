@@ -337,7 +337,7 @@ fn light(world: &mut World, slot: usize, watcher: Entity, at: Vec2) {
         slot: seat,
         unit: None,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     };
     world.advance_trusted(&[command]);
@@ -475,7 +475,7 @@ fn audits_agree_with_the_views_while_ten_heroes_walk_to_the_middle() {
             order: Order::Move {
                 target: Target::Pos(middle),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
             seq: 0,
         })
         .collect();
@@ -504,7 +504,7 @@ fn ordered(world: &mut World, slot: u8, order: Order) {
         slot,
         unit: None,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }]);
 }

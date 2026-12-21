@@ -476,21 +476,21 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
         unit: None,
         order: Order::Glyph,
         seen: Some(dotaoss_proto::Tick::new(1)),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     let order_b = ClientMsg::Order {
         seq: 12,
         unit: None,
         order: Order::Buyback,
         seen: Some(dotaoss_proto::Tick::new(2)),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     let order_c = ClientMsg::Order {
         seq: 13,
         unit: None,
         order: Order::Glyph,
         seen: Some(dotaoss_proto::Tick::new(3)),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
 
     let server = thread::spawn(move || {
@@ -628,21 +628,21 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
         unit: None,
         order: Order::Glyph,
         seen: Some(dotaoss_proto::Tick::new(1)),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     let order_2 = ClientMsg::Order {
         seq: 22,
         unit: None,
         order: Order::Buyback,
         seen: Some(dotaoss_proto::Tick::new(2)),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
     let order_3 = ClientMsg::Order {
         seq: 23,
         unit: None,
         order: Order::Glyph,
         seen: Some(dotaoss_proto::Tick::new(3)),
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
     };
 
     let server = thread::spawn(move || {

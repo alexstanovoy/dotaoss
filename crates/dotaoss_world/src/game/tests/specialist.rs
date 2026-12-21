@@ -329,7 +329,7 @@ fn a_delayed_click_and_a_new_click_on_the_old_view_are_refused() {
         slot: SlotId(0),
         unit: None,
         seq: 1,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         order: Order::Cast {
             slot: AbilitySlot(0),
             target: Target::None,
@@ -376,7 +376,7 @@ fn a_command_phase_edit_rejects_the_previous_view_and_accepts_unstamped_orders()
         slot: SlotId(0),
         unit: None,
         seq: 1,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         order: Order::Cast {
             slot: AbilitySlot(0),
             target: Target::None,
@@ -462,7 +462,7 @@ fn a_shift_queued_cast_cannot_jump_to_the_replacement() {
         slot: SlotId(0),
         unit: None,
         seq: 1,
-        queue: true,
+        queue: dotaoss_proto::QueueMode::Append,
         order: Order::Cast {
             slot: AbilitySlot(0),
             target: Target::None,
@@ -1447,7 +1447,7 @@ fn reads_to_a_tower(
         slot: SlotId(0),
         unit: Some(wire_id(body)),
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }]);
     let mut shown = false;
@@ -1504,7 +1504,7 @@ fn a_tempest_double_that_falls_mid_channel_leaves_no_teleport_behind() {
         slot: SlotId(0),
         unit: Some(wire_id(double)),
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }]);
     fx.step(10);

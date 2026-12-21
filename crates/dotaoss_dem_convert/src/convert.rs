@@ -6290,6 +6290,7 @@ mod tests {
             control_host: None,
             template: None,
             summoned_by: None,
+            hidden_abilities: Vec::new(),
         }
     }
 
@@ -6719,6 +6720,7 @@ mod tests {
                 control_host: None,
                 template: None,
                 summoned_by: None,
+                hidden_abilities: Vec::new(),
             },
             UnitView {
                 activity: Default::default(),
@@ -6785,6 +6787,7 @@ mod tests {
                 control_host: None,
                 template: None,
                 summoned_by: None,
+                hidden_abilities: Vec::new(),
             },
         ];
         units.sort_unstable_by_key(|u| u.id);
@@ -7264,6 +7267,7 @@ mod tests {
             control_host: None,
             template: None,
             summoned_by: None,
+            hidden_abilities: Vec::new(),
         };
         let units = vec![
             mk_pool_unit(pool_a, Vec2::from_ints(1500, 12000)),

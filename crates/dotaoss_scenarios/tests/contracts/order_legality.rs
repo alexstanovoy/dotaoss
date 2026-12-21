@@ -293,7 +293,7 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
             target: Target::Pos(arena_east(500 + (i as i32) * 10)),
         };
         assert_eq!(
-            s.assert_exact_parity(rad, None, ord.clone(), true),
+            s.assert_exact_parity(rad, None, ord.clone(), dotaoss_proto::QueueMode::Append),
             Verdict::Legal
         );
         s.hero(rad).order_queued(ord);
@@ -302,7 +302,7 @@ fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
         target: Target::Pos(arena_east(800)),
     };
     assert_eq!(
-        s.assert_exact_parity(rad, None, overflow, true),
+        s.assert_exact_parity(rad, None, overflow, dotaoss_proto::QueueMode::Append),
         Verdict::Illegal(RejectReason::QueueFull)
     );
 
@@ -588,9 +588,12 @@ fn order_legality_kez_grappling_claw_tree_vs_empty_ground() {
         s.assert_order_parity(kez, None, claw_tree.clone()),
         Verdict::Unknown(UnknownReason::DynamicGround)
     );
-    assert_eq!(s.server_admission(kez, None, claw_tree, false), Ok(()));
     assert_eq!(
-        s.server_admission(kez, None, claw_empty, false),
+        s.server_admission(kez, None, claw_tree, dotaoss_proto::QueueMode::Now),
+        Ok(())
+    );
+    assert_eq!(
+        s.server_admission(kez, None, claw_empty, dotaoss_proto::QueueMode::Now),
         Err(RejectReason::WrongTargetKind)
     );
 }
@@ -613,7 +616,7 @@ fn order_legality_every_hero_projected_learnable_slot_is_accepted() {
                         slot: AbilitySlot(idx as u8),
                     };
                     assert_eq!(
-                        s.server_admission(handle, None, ord, false),
+                        s.server_admission(handle, None, ord, dotaoss_proto::QueueMode::Now),
                         Ok(()),
                         "hero {:?} slot {idx} ({:?}) projected learnable=true but Order::Learn refused",
                         hero_def.id,

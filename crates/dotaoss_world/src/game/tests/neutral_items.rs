@@ -27,7 +27,7 @@ fn cmd(slot: SlotId, order: Order) -> Command {
         slot,
         unit: None,
         order,
-        queue: false,
+        queue: dotaoss_proto::QueueMode::Now,
         seq: 0,
     }
 }

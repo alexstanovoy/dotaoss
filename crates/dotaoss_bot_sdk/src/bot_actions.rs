@@ -101,7 +101,7 @@ pub struct RunningBotAction {
 struct Waiting {
     action: BotAction,
     mode: BotActionMode,
-    /// Already transmitted to the server with `queue: true`; track queue/current state without re-sending.
+    /// Already transmitted to the server with `queue: dotaoss_proto::QueueMode::Append`; track queue/current state without re-sending.
     server_queued: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

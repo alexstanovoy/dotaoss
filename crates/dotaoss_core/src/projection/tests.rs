@@ -6,8 +6,8 @@ use super::*;
 use dotaoss_proto::{
     AbilityId, AbilityView, AggroView, Aim, Angle, Attributes, CastView, EffectView, Fixed,
     GameSpan, GlyphView, GroundZoneView, HeroId, Inflictor, ItemId, ItemView, LairView,
-    NeutralOfferView, OrderDelayView, PlayerView, ScanView, SeenBy, StatusFlags, StockView,
-    SwingView, TalentView, Talents, TeleportView, TetherView, Ticks, UnitKind, UnitView,
+    NeutralOfferView, OrderDelayView, PlayerView, QueueMode, ScanView, SeenBy, StatusFlags,
+    StockView, SwingView, TalentView, Talents, TeleportView, TetherView, Ticks, UnitKind, UnitView,
 };
 
 fn project_events_for_team(events: &[EventKind], view: &WorldView, team: Team) -> Vec<EventKind> {
@@ -239,6 +239,7 @@ fn test_hero(id: EntityId, team: Team, slot: SlotId, hero: HeroId, seen_by: Seen
         control_host: None,
         template: None,
         summoned_by: None,
+        hidden_abilities: Vec::new(),
     }
 }
 
@@ -1077,7 +1078,7 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
                 order: Order::Move {
                     target: Target::None,
                 },
-                queue: false,
+                queue: QueueMode::Now,
             },
             SlotOrder {
                 slot: SlotId(5),
@@ -1085,7 +1086,7 @@ fn project_view_and_events_enforce_truesight_immune_sighted_objectives_and_event
                 order: Order::Move {
                     target: Target::None,
                 },
-                queue: false,
+                queue: QueueMode::Now,
             },
         ],
     };
@@ -1291,7 +1292,7 @@ fn project_closes_smoke_blur_mischief_neutral_active_nonhero_died_tp_pools_and_n
             order: Order::Move {
                 target: Target::None,
             },
-            queue: false,
+            queue: QueueMode::Now,
         }],
     };
     let Some(ServerMsg::Orders { orders, .. }) =
@@ -2653,7 +2654,7 @@ fn order_targets_use_existing_handles_including_their_generation() {
         order: Order::Attack {
             target: Target::Unit(id),
         },
-        queue: true,
+        queue: QueueMode::Append,
     };
     let mut projector = SideProjector::for_replay(Team::Radiant);
     assert_eq!(projector.project_view(&raw).tick, raw.tick);
@@ -2689,7 +2690,7 @@ fn order_frame_can_name_a_rune_first_disclosed_in_its_snapshot() {
     let order = SlotOrder {
         slot: SlotId(0),
         unit: None,
-        queue: false,
+        queue: QueueMode::Now,
         order: Order::Take {
             target: Target::Unit(rune),
         },
@@ -4351,7 +4352,7 @@ fn resolve_visible_and_remap_orders_never_mint_handles() {
             order: Order::Attack {
                 target: Target::Unit(hidden_dire),
             },
-            queue: false,
+            queue: QueueMode::Now,
         },
         SlotOrder {
             slot: SlotId(0),
@@ -4359,7 +4360,7 @@ fn resolve_visible_and_remap_orders_never_mint_handles() {
             order: Order::Move {
                 target: Target::None,
             },
-            queue: true,
+            queue: QueueMode::Append,
         },
         SlotOrder {
             slot: SlotId(5),
@@ -4367,13 +4368,13 @@ fn resolve_visible_and_remap_orders_never_mint_handles() {
             order: Order::Move {
                 target: Target::None,
             },
-            queue: false,
+            queue: QueueMode::Now,
         },
     ];
     proj.remap_orders_into(SlotId(0), &orders, &mut remapped);
     assert_eq!(remapped.len(), 1);
     assert_eq!(remapped[0].unit, Some(rad_local));
-    assert!(remapped[0].queue);
+    assert_eq!(remapped[0].queue, QueueMode::Append);
     assert_eq!(proj.state(), before, "read-only queries must never mint");
 }
 

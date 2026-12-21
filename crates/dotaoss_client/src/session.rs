@@ -1329,7 +1329,7 @@ impl ClientSession {
         let Some(facts) = self.admission_facts() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        facts.check_use_neutral(None, target, false)
+        facts.check_use_neutral(None, target, dotaoss_proto::QueueMode::Now)
     }
 
     /// Whether the seat's offer and the current match clock permit this choice.
@@ -1347,7 +1347,7 @@ impl ClientSession {
                 artifact,
                 enchantment,
             },
-            false,
+            dotaoss_proto::QueueMode::Now,
         )
     }
 }
@@ -1483,6 +1483,7 @@ pub mod test_fixtures {
             control_host: None,
             template: None,
             summoned_by: None,
+            hidden_abilities: Vec::new(),
         }
     }
 
@@ -1805,7 +1806,7 @@ pub(crate) mod tests {
                 IssuedOrder {
                     unit: Some(live_summon.id),
                     order: mv.clone(),
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 },
                 seen,
                 |_| Ok::<_, ()>(()),
@@ -1815,7 +1816,7 @@ pub(crate) mod tests {
                 IssuedOrder {
                     unit: Some(doomed_summon.id),
                     order: mv,
-                    queue: false,
+                    queue: dotaoss_proto::QueueMode::Now,
                 },
                 seen,
                 |_| Ok::<_, ()>(()),
@@ -1844,7 +1845,7 @@ pub(crate) mod tests {
             order: Order::Move {
                 target: Target::Pos(Vec2::from_ints(800, 800)),
             },
-            queue: false,
+            queue: dotaoss_proto::QueueMode::Now,
         };
         let mut ledger = OrderLedger::default();
         ledger.bind_hero(Some(hero.id));

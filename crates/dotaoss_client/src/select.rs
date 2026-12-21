@@ -1,5 +1,5 @@
 //! Orders for explicitly named units in the current observation.
-use dotaoss_proto::{EntityId, MAX_ORDERS_PER_TICK, Order, UnitView};
+use dotaoss_proto::{EntityId, MAX_ORDERS_PER_TICK, Order, QueueMode, UnitView};
 
 use crate::{ClientSession, IssuedOrder};
 
@@ -24,7 +24,7 @@ pub enum SelectionError {
 pub fn group(
     units: &[EntityId],
     order: Order,
-    queue: bool,
+    queue: QueueMode,
 ) -> Result<Vec<IssuedOrder>, SelectionError> {
     if units.len() > MAX_ORDERS_PER_TICK {
         return Err(SelectionError::TooManyUnits);
@@ -86,18 +86,18 @@ mod tests {
         let order = Order::Attack {
             target: Target::None,
         };
-        let issued = group(&[b, a, b], order.clone(), true).unwrap();
+        let issued = group(&[b, a, b], order.clone(), QueueMode::Append).unwrap();
         assert_eq!(
             issued,
             [b, a].map(|id| IssuedOrder {
                 unit: Some(id),
                 order: order.clone(),
-                queue: true
+                queue: QueueMode::Append
             })
         );
         let too_many = vec![a; MAX_ORDERS_PER_TICK + 1];
         assert_eq!(
-            group(&too_many, order, false),
+            group(&too_many, order, QueueMode::Now),
             Err(SelectionError::TooManyUnits)
         );
     }
