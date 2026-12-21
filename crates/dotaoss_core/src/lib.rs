@@ -40,6 +40,7 @@ mod cast_rule;
 mod catalogue;
 mod cells;
 mod chance;
+pub mod contextual_swap;
 pub mod control;
 pub mod creep_data;
 mod creep_stats;

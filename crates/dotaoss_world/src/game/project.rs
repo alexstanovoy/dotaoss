@@ -1,8 +1,9 @@
 //! The world as a side is allowed to see it.
 
 use dotaoss_core::{
-    ModifierKind, ability_mana_cost, disclosure::own_side_ability_swap, effect_def, kind_def,
-    phase_ticks_left, rules,
+    ModifierKind, ability_mana_cost,
+    contextual_swap::{comes_and_goes, contextual_sub, is_contextual_sub},
+    effect_def, kind_def, phase_ticks_left, rules,
 };
 use dotaoss_proto::{
     AbilityId, AbilityView, AggroView, BarrierView, CastView, CreepTier, EffectView, Fixed,
@@ -2492,36 +2493,10 @@ fn has_hidden_before_shown(book: &crate::game::AbilityBook) -> bool {
         .any(slot_shown)
 }
 
+/// Whether the buttons of a book's bar come and go as its holder plays, so that they are numbered as
+/// they stand.
 fn has_contextual_hud(book: &crate::game::AbilityBook) -> bool {
-    book.slots.iter().any(|held| {
-        dotaoss_core::ability_def(held.id).is_some_and(|def| {
-            def.granted_by_scepter
-                || def.granted_by_shard
-                || def.bar != dotaoss_core::BarRule::Ordinary
-        }) || matches!(
-            held.id,
-            AbilityId::CHAKRAM
-                | AbilityId::TINY_TOSS_TREE
-                | AbilityId::HOODWINK_SHARPSHOOTER_RELEASE
-                | AbilityId::PRIMAL_SPRING_EARLY
-                | AbilityId::UNTRANSFORM
-                | AbilityId::WHIRLING_AXES_MELEE
-                | AbilityId::TRANSFIGURATION
-                | AbilityId::SONG_OF_THE_SIREN_CANCEL
-                | AbilityId::REACTIVE_TAZER_STOP
-                | AbilityId::FOCUSED_DETONATE
-                | AbilityId::ILLUMINATE_END
-                | AbilityId::RETURN_SPIRIT
-                | AbilityId::SPOTLIGHT
-                | AbilityId::TAME_THE_BEASTS_CRACK
-                | AbilityId::LARGO_SONG_FIGHT_SONG
-                | AbilityId::LARGO_SONG_DOUBLE_TIME
-                | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
-                | AbilityId::WISP_TETHER_BREAK
-                | AbilityId::WISP_SPIRITS_IN
-                | AbilityId::WISP_SPIRITS_OUT
-        )
-    })
+    book.slots.iter().any(|held| comes_and_goes(held.id))
 }
 
 fn empty_ability_view() -> AbilityView {
@@ -2608,26 +2583,7 @@ impl World {
         if let Some(shown) = self.ad_slot_visibility(held.id) {
             return shown;
         }
-        if matches!(
-            held.id,
-            AbilityId::RETURN_CHAKRAM
-                | AbilityId::SONG_OF_THE_SIREN_CANCEL
-                | AbilityId::REEL_IN_AD
-                | AbilityId::PRIMAL_SPRING_EARLY
-                | AbilityId::UNTRANSFORM
-                | AbilityId::WHIRLING_AXES_MELEE
-                | AbilityId::TRANSFIGURATION
-                | AbilityId::REACTIVE_TAZER_STOP
-                | AbilityId::FOCUSED_DETONATE
-                | AbilityId::ILLUMINATE_END
-                | AbilityId::RETURN_SPIRIT
-                | AbilityId::TAME_THE_BEASTS_CRACK
-                | AbilityId::LARGO_SONG_FIGHT_SONG
-                | AbilityId::LARGO_SONG_DOUBLE_TIME
-                | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
-                | AbilityId::WISP_TETHER_BREAK
-        ) || !slot_shown(held)
-        {
+        if is_contextual_sub(held.id) || !slot_shown(held) {
             return false;
         }
         let active_effect = match held.id {
@@ -3044,21 +3000,25 @@ impl World {
         let ability = |index: usize| &book.slots[index];
         if own_side
             && self.is_burrowed(entity)
-            && let Some((base, action)) = own_side_ability_swap(AbilityId::BURROW)
-            && let Some(button) = shown.iter_mut().find(|index| ability(**index).id == base)
-            && let Some(exit) = book
-                .slots
-                .iter()
-                .position(|a| a.id == action && a.level > 0)
+            && let Some(button) = shown
+                .iter_mut()
+                .find(|index| ability(**index).id == AbilityId::BURROW)
+            && let Some(exit) = book.slots.iter().position(|held| {
+                Some(held.id) == contextual_sub(AbilityId::BURROW) && held.level > 0
+            })
         {
             *button = exit;
         }
         self.trim_visible_ability_slots(entity, book, shown);
         if own_side
             && self.can_recall_chakram(entity)
-            && let Some((base, action)) = own_side_ability_swap(AbilityId::CHAKRAM)
-            && let Some(chakram) = shown.iter_mut().find(|index| ability(**index).id == base)
-            && let Some(recall) = book.slots.iter().position(|held| held.id == action)
+            && let Some(chakram) = shown
+                .iter_mut()
+                .find(|index| ability(**index).id == AbilityId::CHAKRAM)
+            && let Some(recall) = book
+                .slots
+                .iter()
+                .position(|held| Some(held.id) == contextual_sub(AbilityId::CHAKRAM))
         {
             *chakram = recall;
         }
@@ -3250,24 +3210,13 @@ impl World {
                             .iter()
                             .position(|&song| song == action.id)
                             == Some(shown_pos)
+                            || contextual_sub(held.id) == Some(action.id)
                             || Self::ad_contextual_hud_pair(held.id, action.id)
                             || matches!(
                                 (held.id, action.id),
                                 (AbilityId::TIME_WALK, AbilityId::TIME_WALK_REVERSE)
                                     | (AbilityId::JETPACK, AbilityId::JETPACK_TOGGLE)
-                                    | (AbilityId::REACTIVE_TAZER, AbilityId::REACTIVE_TAZER_STOP)
-                                    | (
-                                        AbilityId::MUTUALLY_ASSURED_DESTRUCTION,
-                                        AbilityId::FOCUSED_DETONATE
-                                    )
-                                    | (AbilityId::ILLUMINATE, AbilityId::ILLUMINATE_END)
-                                    | (AbilityId::ANCESTRAL_SPIRIT, AbilityId::RETURN_SPIRIT)
                                     | (AbilityId::SPIRIT_FORM, AbilityId::SOLAR_BIND)
-                                    | (
-                                        AbilityId::TAME_THE_BEASTS,
-                                        AbilityId::TAME_THE_BEASTS_CRACK
-                                    )
-                                    | (AbilityId::WISP_TETHER, AbilityId::WISP_TETHER_BREAK)
                                     | (AbilityId::WISP_SPIRITS_IN, AbilityId::WISP_SPIRITS_OUT)
                                     | (AbilityId::WISP_SPIRITS_OUT, AbilityId::WISP_SPIRITS_IN)
                             )
@@ -3339,9 +3288,7 @@ impl World {
                 (index < 3 && original.id != AbilityId::AMPHIBIAN_RHAPSODY)
                     .then(|| crate::game::LARGO_SONGS[index])
             } else {
-                own_side_ability_swap(original.id).and_then(|(base, action)| {
-                    (base == original.id && Self::is_largo_song(action)).then_some(action)
-                })
+                contextual_sub(original.id).filter(|&action| Self::is_largo_song(action))
             };
             if let Some(song) = song
                 && let Some(found) = book
@@ -3391,6 +3338,7 @@ impl World {
             .unwrap_or((index, original))
     }
 
+    /// The action that stands on the button of `original` now, if one does.
     fn contextual_replacement(
         &self,
         entity: Entity,
@@ -3408,42 +3356,43 @@ impl World {
             AbilityId::UNTOUCHABLE if self.drafted_kits.enabled && self.has_shard(entity) => {
                 AbilityId::BUNNY_HOP
             }
-            AbilityId::PRIMAL_SPRING if self.is_channeling_primal_spring(entity) => {
-                AbilityId::PRIMAL_SPRING_EARLY
-            }
-            AbilityId::MISCHIEF if self.is_mischief_active(entity) => AbilityId::UNTRANSFORM,
-            AbilityId::WUKONGS_COMMAND if self.has_wukong_arena(entity) => {
-                AbilityId::TRANSFIGURATION
-            }
-            AbilityId::REACTIVE_TAZER if self.has_active_reactive_tazer(entity) => {
-                AbilityId::REACTIVE_TAZER_STOP
-            }
-            AbilityId::MUTUALLY_ASSURED_DESTRUCTION if self.has_planted_mad_barrel(entity) => {
-                AbilityId::FOCUSED_DETONATE
-            }
-            AbilityId::ILLUMINATE if self.has_active_illuminate_charge(entity) => {
-                AbilityId::ILLUMINATE_END
-            }
-            AbilityId::ANCESTRAL_SPIRIT if self.has_active_astral_spirit(entity) => {
-                AbilityId::RETURN_SPIRIT
-            }
             AbilityId::SPIRIT_FORM if self.drafted_kits.enabled && self.has_spirit_form(entity) => {
                 AbilityId::SOLAR_BIND
             }
-            AbilityId::TAME_THE_BEASTS if self.is_channeling_tame_the_beasts(entity) => {
-                AbilityId::TAME_THE_BEASTS_CRACK
+            _ => {
+                return contextual_sub(original.id)
+                    .filter(|&sub| self.offers_contextual_sub(entity, original, sub));
             }
-            AbilityId::WISP_TETHER if self.is_wisp_tethered(entity) => AbilityId::WISP_TETHER_BREAK,
-            AbilityId::WHIRLING_AXES_RANGED
-                if self.is_troll_melee(entity)
-                    || (original.auto_cast
-                        && !self.has_ability_slot(entity, AbilityId::SWITCH_STANCE)) =>
-            {
-                AbilityId::WHIRLING_AXES_MELEE
-            }
-            _ => return None,
         };
         Some(replacement)
+    }
+
+    /// Whether the state that puts `sub` on the button of `original` holds now.
+    fn offers_contextual_sub(
+        &self,
+        entity: Entity,
+        original: &crate::game::AbilityState,
+        sub: AbilityId,
+    ) -> bool {
+        match sub {
+            AbilityId::FOCUSED_DETONATE => self.has_planted_mad_barrel(entity),
+            AbilityId::ILLUMINATE_END => self.has_active_illuminate_charge(entity),
+            AbilityId::PRIMAL_SPRING_EARLY => self.is_channeling_primal_spring(entity),
+            AbilityId::REACTIVE_TAZER_STOP => self.has_active_reactive_tazer(entity),
+            AbilityId::RETURN_SPIRIT => self.has_active_astral_spirit(entity),
+            AbilityId::TAME_THE_BEASTS_CRACK => self.is_channeling_tame_the_beasts(entity),
+            AbilityId::TRANSFIGURATION => self.has_wukong_arena(entity),
+            AbilityId::UNTRANSFORM => self.is_mischief_active(entity),
+            AbilityId::WHIRLING_AXES_MELEE => {
+                self.is_troll_melee(entity)
+                    || (original.auto_cast
+                        && !self.has_ability_slot(entity, AbilityId::SWITCH_STANCE))
+            }
+            AbilityId::WISP_TETHER_BREAK => self.is_wisp_tethered(entity),
+            // Chakram's return and Unburrow are laid out with the bar itself, and the songs and
+            // the Song's cancel are found before this.
+            _ => false,
+        }
     }
 
     /// Everything showing on one entity: its active modifiers but those Dota
@@ -4325,5 +4274,104 @@ mod ground_sight_tests {
             view.unit(wire_id(creep)).unwrap().deny,
             Some(dotaoss_proto::DenyEligibility::Only(vec![wire_id(muerta)]))
         );
+    }
+}
+
+#[cfg(test)]
+mod ability_roster_tests {
+    use super::*;
+    use crate::game::tests::support::{
+        HeroTestFixture, grant_scepter, grant_shard, order_for, shown,
+    };
+    use dotaoss_core::contextual_swap::{CONTEXTUAL_SWAPS, ContextualSwap};
+    use dotaoss_proto::{AbilitySlot, Aim, HeroId, Target, Vec2};
+
+    /// Seat 0's hero of each kind as it spawns, then with every rank and both upgrades.
+    fn every_hero_fresh_and_grown(mut check: impl FnMut(&str, &HeroTestFixture)) {
+        for def in &dotaoss_core::HEROES {
+            let mut fixture = HeroTestFixture::new(def.id, 900);
+            check(def.key, &fixture);
+            grow(&mut fixture);
+            check(def.key, &fixture);
+        }
+    }
+
+    fn grow(fixture: &mut HeroTestFixture) {
+        let ranks: Vec<u8> = book_of(fixture)
+            .slots
+            .iter()
+            .map(|held| dotaoss_core::ability_def(held.id).map_or(0, |def| def.max_level))
+            .collect();
+        fixture.set_level_and_skills(fixture.hero, 30, ranks);
+        grant_scepter(&mut fixture.world, fixture.hero);
+        grant_shard(&mut fixture.world, fixture.hero);
+    }
+
+    fn book_of(fixture: &HeroTestFixture) -> &crate::game::AbilityBook {
+        fixture.world.abilities.get(fixture.hero).expect("a kit")
+    }
+
+    fn own_view(fixture: &HeroTestFixture) -> UnitView {
+        shown(&fixture.world, Some(Team::Radiant), fixture.hero)
+    }
+
+    /// Where the bar of seat 0's hero shows `id`.
+    #[track_caller]
+    fn button_of(fixture: &HeroTestFixture, id: AbilityId) -> AbilitySlot {
+        let bar = own_view(fixture).abilities;
+        let at = bar.iter().position(|button| button.id == id);
+        at.and_then(|at| AbilitySlot::new(at as u8))
+            .unwrap_or_else(|| panic!("{id:?} has no button: {bar:?}"))
+    }
+
+    /// Presses the button of `id`, at a spot nearby if it takes one.
+    #[track_caller]
+    fn press(fixture: &mut HeroTestFixture, id: AbilityId) {
+        let slot = button_of(fixture, id);
+        let target = match dotaoss_core::ability_def(id).map(|def| def.aim) {
+            Some(Aim::Point) => Target::Pos(fixture.mid + Vec2::from_ints(0, 600)),
+            _ => Target::None,
+        };
+        order_for(&mut fixture.world, 0, Order::Cast { slot, target });
+    }
+
+    #[test]
+    fn a_book_holds_both_abilities_of_a_swap_or_neither() {
+        every_hero_fresh_and_grown(|key, fixture| {
+            let holds = |id| book_of(fixture).slots.iter().any(|held| held.id == id);
+            for &ContextualSwap { primary, sub } in CONTEXTUAL_SWAPS {
+                assert_eq!(holds(primary), holds(sub), "{key}: {primary:?}, {sub:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_queued_action_stays_on_the_button_it_was_pressed_on_once_its_state_ends() {
+        let mut fixture = HeroTestFixture::new(HeroId::TROLL_WARLORD, 900);
+        grow(&mut fixture);
+        press(&mut fixture, AbilityId::SWITCH_STANCE);
+        let away = dotaoss_proto::NavTarget::Pos(fixture.mid + Vec2::from_ints(0, 2000));
+        order_for(&mut fixture.world, 0, Order::Move { target: away });
+        let slot = button_of(&fixture, AbilityId::WHIRLING_AXES_MELEE);
+        let axes = Order::Cast {
+            slot,
+            target: Target::None,
+        };
+        fixture.world.advance_trusted(&[crate::game::Command::unit(
+            dotaoss_proto::SlotId::of::<0>(),
+            None,
+            axes,
+            dotaoss_proto::QueueMode::Append,
+            0,
+        )]);
+        assert_eq!(own_view(&fixture).queue, [axes], "in melee stance");
+
+        fixture.world.remove_modifiers_where(
+            fixture.hero,
+            crate::game::RemovalReason::Consumed,
+            |held| held.effect_id() == dotaoss_proto::EffectId::TROLL_MELEE_STANCE,
+        );
+        assert_eq!(button_of(&fixture, AbilityId::WHIRLING_AXES_RANGED), slot);
+        assert_eq!(own_view(&fixture).queue, [axes], "back in ranged stance");
     }
 }
