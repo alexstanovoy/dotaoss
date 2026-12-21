@@ -40,7 +40,7 @@ pub fn probe_scale_pct(a: Fixed) -> Fixed {
 
 
 class ClippyDisallowedMethodsTests(unittest.TestCase):
-    def test_proto_and_wire_clippy_bans_catch_div_and_panicking_fixed_ratios(self):
+    def test_proto_wire_and_core_clippy_bans_catch_div_and_panicking_fixed_ratios(self):
         probe_target = (
             Path(os.environ["CARGO_TARGET_DIR"]) / "clippy-bans-probe"
             if os.environ.get("CARGO_TARGET_DIR")
@@ -48,7 +48,7 @@ class ClippyDisallowedMethodsTests(unittest.TestCase):
         )
         proto_path = (REPO_ROOT / "crates/dotaoss_proto").as_posix()
 
-        for crate_name in ("dotaoss_proto", "dotaoss_wire"):
+        for crate_name in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
             clippy_cfg = REPO_ROOT / "crates" / crate_name / "clippy.toml"
             with self.subTest(crate=crate_name):
                 with tempfile.TemporaryDirectory(prefix=f"clippy-probe-{crate_name}-") as tmp:

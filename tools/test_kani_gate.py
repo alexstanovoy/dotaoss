@@ -11,6 +11,11 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parent
+WIRE_LAYOUT = REPO / "crates/dotaoss_proto/registry/wire.txt"
+PROTO_PROOFS = REPO / "crates/dotaoss_proto/src/proofs.rs"
+CORE_PROOFS = REPO / "crates/dotaoss_core/src/proofs.rs"
+# What a client sends: the enums whose decoding is proved one tag at a time.
+CLIENT_ENUMS = ("ClientMsg", "Order", "SeatOrder", "Cheat")
 
 
 def parse_proof_sources() -> dict[tuple[str, str], bool]:
@@ -38,6 +43,54 @@ def parse_proof_sources() -> dict[tuple[str, str], bool]:
                 raise AssertionError(f"duplicate harness {key}")
             found[key] = uses_stub
     return found
+
+
+def wire_variants(layout: str, enum: str) -> set[tuple[int, str]]:
+    """Return the (tag, variant) rows of one enum in the committed wire layout."""
+    rows = re.findall(rf"^variant {enum} (\d+) (\w+)", layout, flags=re.MULTILINE)
+    return {(int(tag), variant) for tag, variant in rows}
+
+
+def proof_bodies(source: str) -> str:
+    """Return the text of every #[kani::proof] function, without its comments."""
+    bodies = re.findall(r"^#\[kani::proof\]\n.*?^}$", source, flags=re.MULTILINE | re.DOTALL)
+    return re.sub(r"//.*", "", "\n".join(bodies))
+
+
+def decoded_variants(proofs: str, enum: str) -> set[tuple[int, str]]:
+    """Return the (tag, variant) pairs of one enum that the proofs decode."""
+    bodies = proof_bodies(proofs)
+    arms = re.findall(rf"decode_tag!\(\s*{enum},\s*(\d+) (\w+),", bodies)
+    for table in re.findall(rf"decode_tags!\(\s*{enum},\s*\w+:(.*?)\)", bodies, flags=re.DOTALL):
+        arms += re.findall(r"(\d+) (\w+)\[\d+\]", table)
+    return {(int(tag), variant) for tag, variant in arms}
+
+
+def decode_drift(layout: str, proofs: str, enum: str) -> list[str]:
+    """Say where the tags the proofs decode for one enum differ from the committed wire layout."""
+    wire = wire_variants(layout, enum)
+    decoded = decoded_variants(proofs, enum)
+    drift = [f"{enum} {tag} {variant}: no proof decodes it" for tag, variant in sorted(wire - decoded)]
+    drift += [f"{enum} {tag} {variant}: not in the wire layout" for tag, variant in sorted(decoded - wire)]
+    refused = re.findall(rf"check_unknown_tags_refused::<{enum}>\((\d+)\)", proof_bodies(proofs))
+    if refused != [str(len(wire))]:
+        drift.append(f"{enum}: first unknown tag is {len(wire)}, the proofs refuse {refused}")
+    return drift
+
+
+def shared_statics(proofs: str) -> list[str]:
+    """Name the statics of a proof module that may start with the bytes of a constant or of another static."""
+    code = re.sub(r"\s*//.*", "", proofs)
+    statics = re.findall(
+        r"^\s*(?:pub(?:\([^)]*\))?\s+)?static\s+(?:mut\s+)?(\w+):(.*?);$", code, flags=re.MULTILINE | re.DOTALL
+    )
+    shared, taken = [], []
+    for name, rest in statics:
+        starts = re.findall(r"::new\((.*?)\)", rest) or [rest.partition("=")[2].strip()]
+        if starts in taken or not all(re.fullmatch(r"UNSHARED(?: \+ [1-9]\d*)?", start) for start in starts):
+            shared.append(name)
+        taken.append(starts)
+    return shared
 
 
 def list_kani(*args: str) -> list[tuple[str, str, str, str, str]]:
@@ -81,6 +134,35 @@ class KaniManifestTest(unittest.TestCase):
                 self.assertIn("-Z stubbing", flags, f"{crate} {harness} requires -Z stubbing")
             if crate == "dotaoss_wire":
                 self.assertIn("--features server", flags, f"{crate} {harness} requires --features server")
+
+    def test_statics_of_the_proofs_start_at_values_nothing_else_has(self) -> None:
+        # Kani 0.68 may keep a static and a constant of the same bytes as one. A write to a static that starts at zero
+        # then changes, say, the capacity of every new vector, and the proof is about another program.
+        self.assertEqual(
+            shared_statics(
+                "static CALLS: AtomicUsize = AtomicUsize::new(0);\n"
+                "static SEEN: AtomicBool =\n    AtomicBool::new(false);\n"
+                "static COSTS: [AtomicUsize; 2] = [\n    AtomicUsize::new(UNSHARED),\n    AtomicUsize::new(7),\n];\n"
+                "pub static OPEN: AtomicUsize = AtomicUsize::new(1); // a note\n"
+                "pub(crate) static CRATE: AtomicUsize = AtomicUsize::new(2);\n"
+                "pub(in crate::server) static mut INNER: usize = 3;\n"
+                "fn stub() {\n    static LOCAL: AtomicUsize = AtomicUsize::new(4);\n}\n"
+                "static TOTAL: AtomicUsize = AtomicUsize::new(UNSHARED);\n"
+                "static NEXT: AtomicUsize = AtomicUsize::new(UNSHARED + 1);\n"
+                "static mut LAST: usize = UNSHARED + 2;\n"
+                "static PAIR: [AtomicUsize; 2] = [AtomicUsize::new(UNSHARED), AtomicUsize::new(UNSHARED)];\n"
+                "static TWIN: AtomicUsize = AtomicUsize::new(UNSHARED + 1);\n"
+                "static SAME: AtomicUsize = AtomicUsize::new(UNSHARED + 0);\n"
+            ),
+            ["CALLS", "SEEN", "COSTS", "OPEN", "CRATE", "INNER", "LOCAL", "TWIN", "SAME"],
+        )
+        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
+            with self.subTest(crate=crate):
+                proofs = (REPO / "crates" / crate / "src/proofs.rs").read_text(encoding="utf-8")
+                unshared = re.search(r"^const UNSHARED: \w+ = (\w+);$", proofs, flags=re.MULTILINE)
+                self.assertIsNotNone(unshared)
+                self.assertNotEqual(int(unshared[1], 0), 0)
+                self.assertEqual(shared_statics(proofs), [])
 
     def test_lane_selection_and_filters(self) -> None:
         gate_rows = list_kani("--lane", "gate", "--list")
@@ -142,6 +224,64 @@ class KaniManifestTest(unittest.TestCase):
             text=True,
         )
         self.assertEqual(bad_timeout.returncode, 2)
+
+
+class WireTagTableTest(unittest.TestCase):
+    """The proofs name wire tags by number. No lane notices a tag they miss, and only the night lane one that
+    moved, so their tables must follow the layout the types are checked against."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.layout = WIRE_LAYOUT.read_text(encoding="utf-8")
+        cls.proto = PROTO_PROOFS.read_text(encoding="utf-8")
+        cls.core = CORE_PROOFS.read_text(encoding="utf-8")
+
+    def test_decode_proofs_cover_every_client_tag_and_no_stale_one(self) -> None:
+        for enum in CLIENT_ENUMS:
+            with self.subTest(enum=enum):
+                self.assertEqual(decode_drift(self.layout, self.proto, enum), [])
+
+    def test_missing_moved_commented_out_and_unproved_arms_are_drift(self) -> None:
+        layout = "variant Order 0 Move {}\nvariant Order 1 Learn(Slot)\nvariant Order 2 Sell\nvariant Order 3 Buy\n"
+        proofs = """
+#[kani::proof]
+fn order_decode() {
+    check_unknown_tags_refused::<Order>(3);
+    decode_tag!(Order, 0 Move, &payload);
+    // decode_tag!(Order, 1 Learn, &payload);
+    decode_tags!(Order, bytes: 2 Buy[3]);
+}
+
+fn not_a_proof() {
+    decode_tag!(Order, 3 Buy, &payload);
+}
+"""
+        self.assertEqual(
+            decode_drift(layout, proofs, "Order"),
+            [
+                "Order 1 Learn: no proof decodes it",
+                "Order 2 Sell: no proof decodes it",
+                "Order 3 Buy: no proof decodes it",
+                "Order 2 Buy: not in the wire layout",
+                "Order: first unknown tag is 4, the proofs refuse ['3']",
+            ],
+        )
+
+    def test_roundtrip_proofs_leave_out_only_what_the_runner_says(self) -> None:
+        bodies = proof_bodies(self.proto)
+        for enum, left_out in (("ClientMsg", {"Say", "Cheat"}), ("Order", set()), ("SeatOrder", set())):
+            with self.subTest(enum=enum):
+                tags = {int(tag) for tag in re.findall(rf"roundtrip!\(\s*{enum}\[\d+\] = \[(\d+)", bodies)}
+                wire = wire_variants(self.layout, enum)
+                self.assertEqual({variant for tag, variant in wire if tag not in tags}, left_out)
+
+    def test_core_proofs_draw_every_order_and_cheat(self) -> None:
+        for enum, generator in (("Order", "any_order"), ("Cheat", "any_cheat")):
+            with self.subTest(enum=enum):
+                body = re.search(rf"^fn {generator}\(.*?^}}$", self.core, flags=re.MULTILINE | re.DOTALL)
+                self.assertIsNotNone(body)
+                drawn = set(re.findall(rf"=> {enum}::(\w+)", body.group()))
+                self.assertEqual(drawn, {variant for _, variant in wire_variants(self.layout, enum)})
 
 
 class KaniRunnerBehaviorTest(unittest.TestCase):

@@ -45,6 +45,14 @@ class Routing(unittest.TestCase):
         self.assertEqual(groups_of("tools/bot_api_census.py"), {"tooling"})
         self.assertEqual(groups_of("tools/bot_api_reference.tsv"), {"tooling"})
 
+    def test_the_wire_layout_the_proofs_and_the_lint_bans_run_the_tests_that_read_them(self):
+        read = ["crates/dotaoss_proto/registry/wire.txt"]
+        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
+            read += [f"crates/{crate}/src/proofs.rs", f"crates/{crate}/clippy.toml"]
+        for path in read:
+            with self.subTest(path=path):
+                self.assertIn("tooling", groups_of(path))
+
     def test_a_game_system_runs_its_group_the_pins_and_the_whole_matches_but_not_the_practice_map(self):
         self.assertEqual(
             groups_of(f"{WORLD}/game/systems/walk.rs"),
