@@ -33,6 +33,8 @@ pub(crate) use frames::FrameSink;
 use frames::{FrameSource, FrameStream, send_message};
 
 pub use frames::Endpoint;
+#[cfg(any(test, feature = "test-support"))]
+pub use tcp::TcpTestClient;
 pub use tcp::open_tcp;
 #[cfg(feature = "websocket")]
 pub use ws::TlsConfig;

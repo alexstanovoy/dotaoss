@@ -18,6 +18,8 @@ mod ws;
 
 use admission_deadlines::AdmissionDeadline;
 pub use admission_deadlines::AdmissionDeadlines;
+#[cfg(any(test, feature = "test-support"))]
+pub use admission_deadlines::TaskObserver;
 pub use allowance::*;
 pub use conn::state::{
     AwaitHello, AwaitPreamble, CloseReason, Conn as ConnState, ConnEvent, Greeted, InboundPermit,

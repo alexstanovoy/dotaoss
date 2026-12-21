@@ -44,7 +44,7 @@ impl TaskClock {
 
 /// Optional sink recording every spawned transport task's `JoinHandle<()>` so deterministic
 /// tests and fuzz targets can assert zero task panics via `JoinSet` / `JoinError::is_panic`.
-pub(crate) type TaskObserver = mpsc::UnboundedSender<JoinHandle<()>>;
+pub type TaskObserver = mpsc::UnboundedSender<JoinHandle<()>>;
 
 /// Spawns `future` onto `handle`, forwarding its `JoinHandle<()>` to `observer` when attached.
 pub(crate) fn spawn_tracked<F>(

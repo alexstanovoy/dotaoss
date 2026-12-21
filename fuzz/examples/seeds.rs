@@ -1,4 +1,4 @@
-//! Writes deterministic, compact seed inputs for all 8 fuzz targets under both `fuzz/corpus/`
+//! Writes deterministic, compact seed inputs for all 13 fuzz targets under both `fuzz/corpus/`
 //! and `fuzz/seeds/`:
 //! `cargo run --manifest-path fuzz/Cargo.toml --example seeds`.
 
@@ -165,6 +165,11 @@ fn main() {
     server_session_seeds();
     session_ingest_seeds();
     preamble_decode_seeds();
+    wire_tcp_server_seeds();
+    wire_ws_server_seeds();
+    wire_outbox_seeds();
+    wire_client_socket_seeds();
+    wire_admission_seeds();
 }
 
 fn proto_decode_seeds() {
@@ -941,4 +946,386 @@ fn preamble_decode_seeds() {
             std::fs::write(dir.join(name), bytes).expect("write preamble_decode seed");
         }
     }
+}
+
+fn wire_tcp_server_seeds() {
+    // Header: [rate_raw, idle_secs]; ops: op % 10.
+    // 0: Connect(slot, ip), 1: SendRaw(slot, u16 len, bytes), 2: Preamble(slot, flags),
+    // 3: ClientFrame(slot, kind, u16 extra_len, extra), 4: Credit(slot, u16),
+    // 5: Advance(u16 ms), 6: Adopt(auto_mode), 7: ServerAct(idx, act), 8: HalfClose(slot), 9: Drop(slot).
+    let happy = vec![
+        64, 3, // header: rate=64, idle=3s
+        0, 0, 0, // Connect slot 0, ip 0
+        2, 0, 0, // Valid full preamble on slot 0
+        6, 1, // Adopt & auto-seat on Hello
+        3, 0, 0, 0, 0, // Send Hello(Player)
+        6, 1, // Process Hello -> seat & send Welcome
+        4, 0, 0, 4, // Client drains 1024 B
+        3, 0, 4, 0, 0, // Send Compress(Deflate)
+        3, 0, 3, 0, 0, // Send Probe
+        3, 0, 5, 0, 0, // Send Order
+        6, 1, // Process messages
+        7, 0, 0, // Server sends Ping
+        4, 0, 0, 4, // Drain server bytes
+        8, 0, // Half-close write
+        5, 200, 0, // Advance 200ms
+        6, 1, // Drain disconnect
+    ];
+    write_seed("wire_tcp_server", "seed-happy-greet-seat", &happy);
+
+    let first_byte_timeout = vec![
+        32, 0, // header
+        0, 0, 0, // Connect silent peer 0
+        0, 1, 3, // Connect silent IPv6 peer 1
+        5, 0xE8, 0x03, // Advance 1000ms
+        5, 0xD0, 0x07, // Advance 2000ms (> 2s first-byte deadline)
+        6, 0, // Drain events
+    ];
+    write_seed(
+        "wire_tcp_server",
+        "seed-first-byte-timeout",
+        &first_byte_timeout,
+    );
+
+    let bad_preamble = vec![
+        32, 0, // header
+        0, 0, 1, // Connect peer 0
+        2, 0, 1, // Mismatched build_id preamble (flags & 1 != 0)
+        6, 0, // Adopt & observe Breach::BuildMismatch
+        4, 0, 0, 2, // Drain
+    ];
+    write_seed(
+        "wire_tcp_server",
+        "seed-bad-preamble-mismatch",
+        &bad_preamble,
+    );
+
+    let oversized_and_junk = vec![
+        32, 0, // header
+        0, 0, 0, // Peer 0
+        2, 0, 0, // Valid preamble
+        6, 0, // Adopt
+        3, 0, 7, 0, 0, // Oversized frame prefix
+        6, 0, // Observe Breach::Oversized
+        0, 1, 2, // Peer 1 (mapped IPv4)
+        2, 1, 0, // Valid preamble
+        6, 0, // Adopt
+        3, 1, 8, 6, 0, 0xff, 0xfe, 0xfd, 0xfc, 0xfb, 0xfa, // Undecodable payload
+        6, 0, // Observe Breach::Undecodable
+    ];
+    write_seed(
+        "wire_tcp_server",
+        "seed-oversized-and-junk",
+        &oversized_and_junk,
+    );
+
+    let mut burst = vec![16, 2];
+    for slot in 0..8u8 {
+        burst.extend_from_slice(&[0x80, slot, slot]); // Connect with fail_opts=true
+        burst.extend_from_slice(&[2, slot, 40]); // Split preamble at byte 20
+    }
+    burst.extend_from_slice(&[6, 0, 7, 0, 4, 7, 1, 5, 5, 0xE8, 0x03, 6, 0]);
+    write_seed("wire_tcp_server", "seed-source-burst-options-fail", &burst);
+}
+
+fn wire_ws_server_seeds() {
+    // Header: [rate_raw, idle_secs]; ops: op % 10.
+    // 0: Connect(slot, ip), 1: ValidUpgrade(slot, split), 2: Raw(slot, u16 len, bytes),
+    // 3: WsFrame(slot, hdr, kind, u16 extra_len, extra), 4: ControlFlood(slot, count),
+    // 5: Credit(slot, u16), 6: Advance(u16 ms), 7: ServerStep(auto_mode), 8: ServerAct, 9: Close/Drop.
+    let happy = vec![
+        64, 3, // header
+        0, 0, 0, // Connect slot 0
+        1, 0, 32, // Split valid HTTP upgrade at byte 32 (even -> sends both halves)
+        5, 0, 0, 4, // Drain HTTP 101 Switching Protocols
+        7, 1, // Adopt pending WS stream
+        3, 0, 0x82, 0, 0, 0, // Masked FIN Binary: valid 40-byte preamble
+        3, 0, 0x82, 2, 0, 0, // Masked FIN Binary: Hello(Player)
+        7, 1, // Greet/seat + send Welcome
+        5, 0, 0, 4, // Drain server WS frames
+        3, 0, 0x82, 6, 0, 0, // Compress(Deflate)
+        3, 0, 0x82, 5, 0, 0, // Probe
+        3, 0, 0x82, 4, 0, 0, // Pong
+        7, 1, // Process messages
+        8, 0, 0, // Server Ping
+        5, 0, 0, 4, // Drain
+    ];
+    write_seed("wire_ws_server", "seed-ws-happy-upgrade-hello", &happy);
+
+    let control_flood = vec![
+        64, 0, // header
+        0, 0, 1, // Connect slot 0
+        1, 0, 255, // Complete HTTP upgrade
+        5, 0, 0, 4, // Drain HTTP 101
+        7, 0, // Adopt
+        3, 0, 0x82, 0, 0, 0, // Valid preamble
+        4, 0, 180, // 180 masked WS Ping control frames (> 128/s limit)
+        7, 0, // Observe Breach::Flood
+    ];
+    write_seed("wire_ws_server", "seed-ws-control-flood", &control_flood);
+
+    let oversized = vec![
+        64, 0, // header
+        0, 0, 2, // Connect slot 0
+        1, 0, 255, // Valid upgrade
+        5, 0, 0, 4, // Drain 101
+        7, 0, // Adopt
+        3, 0, 0x82, 0, 0, 0, // Valid preamble
+        3, 0, 0x82, 7, 0, 0, // Binary frame > MAX_CLIENT_MESSAGE (1029 B)
+        7, 0, // Observe Breach::Oversized
+    ];
+    write_seed("wire_ws_server", "seed-ws-oversized-binary", &oversized);
+
+    let bad_upgrade = vec![
+        32, 0, // header
+        0, 0, 3, // Peer 0
+        2, 0, 12, 0, b'G', b'E', b'T', b' ', b'/', b' ', b'B', b'A', b'D', b'\r', b'\n', b'\r', 0,
+        1, 4, // Peer 1 (stalled partial upgrade)
+        1, 1, 15, // Odd split -> sends only first 15 bytes
+        6, 0x10, 0x27, // Advance 10_000ms (HANDSHAKE_DEADLINE)
+        7, 0,
+    ];
+    write_seed(
+        "wire_ws_server",
+        "seed-ws-fragmented-bad-upgrade",
+        &bad_upgrade,
+    );
+
+    let wrong_build = vec![
+        32, 0, // header
+        0, 0, 5, // Connect slot 0
+        1, 0, 255, // Valid upgrade
+        5, 0, 0, 4, // Drain 101
+        7, 0, // Adopt
+        3, 0, 0x82, 1, 0, 0, // Wrong-build 40-byte preamble
+        7, 0, // Observe Breach::BuildMismatch
+    ];
+    write_seed(
+        "wire_ws_server",
+        "seed-ws-wrong-build-preamble",
+        &wrong_build,
+    );
+}
+
+fn wire_outbox_seeds() {
+    // Init byte: bit 0 = seated, bit 1 = use_spectate.
+    // Ops (op % 11): 0: Frame(count_tag, u16 id), 1: Lobby, 2: Chat(len), 3: Urgent(u16),
+    // 4: Compress, 5: Tick(ev_count), 6: PauseUpdate, 7: SetSeated, 8: DrainInbox,
+    // 9: PollWrite(u16 ms), 10: Close/Abort.
+    let seated_coalesce = vec![
+        0x01, // seated=true, SideRecord
+        4,    // Compress
+        1, 1, // Lobby x2 (latest-wins)
+        5, 3, // Tick 1 (opening, 3 events)
+        6, // Pause update on tick 1
+        5, 4, // Tick 2 (4 events)
+        0x85, 2, // Tick 3 (2 events + workshop) -> folds tick 2
+        2, 12, // Chat (must stay uncompressed)
+        3, 7, 0, // Urgent Echo
+        5, 5, // Tick 4 (5 events) -> folds tick 3
+        9, 50, 0, // PollWrite
+        9, 50, 0, // PollWrite
+        9, 50, 0, // PollWrite
+    ];
+    write_seed(
+        "wire_outbox",
+        "seed-seated-coalesce-compress",
+        &seated_coalesce,
+    );
+
+    // Spectator hitting 8 MiB byte budget via large Orders batches.
+    let mut spectator_overflow = vec![0x00]; // seated=false
+    for _ in 0..40 {
+        spectator_overflow.extend_from_slice(&[0, 5]); // 24,000 orders (~240 KB each)
+        spectator_overflow.push(8); // DrainInbox into OutboxCore
+    }
+    write_seed(
+        "wire_outbox",
+        "seed-spectator-byte-overflow",
+        &spectator_overflow,
+    );
+
+    // Seated peer hitting 8 MiB byte pressure -> coalesces opening tick & drops workshop.
+    let mut seated_pressure = vec![0x01]; // seated=true
+    seated_pressure.extend_from_slice(&[0x85, 3, 0x85, 3, 8]);
+    for _ in 0..38 {
+        seated_pressure.extend_from_slice(&[0, 5, 8]);
+    }
+    seated_pressure.extend_from_slice(&[9, 10, 0, 9, 10, 0]);
+    write_seed("wire_outbox", "seed-seated-byte-coalesce", &seated_pressure);
+
+    let spectate_pause = vec![
+        0x02, // seated=false, FullRecord (Spectate)
+        5, 2, // Tick 1
+        6, // Pause update
+        6, // Second pause update replaces first
+        5, 3,    // Tick 2 drops pause update
+        0x87, // SetSeated(true)
+        5, 4, // Tick 3 folds tick 2
+        2, 8, // Chat
+        9, 250, 10, // PollWrite (triggers ping too)
+        10, // Close(MatchOver)
+    ];
+    write_seed(
+        "wire_outbox",
+        "seed-spectate-pause-updates",
+        &spectate_pause,
+    );
+
+    let close_abort = vec![
+        0x01, 5, 2, 0, 1, 10, 5, 2, 0x8A, // Push, Close, post-close push, Abort
+    ];
+    write_seed("wire_outbox", "seed-close-and-abort", &close_abort);
+}
+
+fn wire_client_socket_seeds() {
+    use dotaoss_wire::MonoTime;
+    use dotaoss_wire::server::{Linger, Outbox, OutboxDriver, OutboxPoll, Parting};
+
+    let welcome = ServerMsg::Welcome {
+        player_id: PlayerId(1),
+        slot: Some(SlotId::of::<0>()),
+        tick_rate: 30,
+        mode: TickMode::Lockstep,
+        rejoin: SeatKey([5; 32]),
+    };
+    let tick = ServerMsg::Spectate(Box::new(FullRecord {
+        tick: Tick::new(1),
+        view: WorldView {
+            tick: Tick::new(1),
+            ..WorldView::default()
+        },
+        events: vec![EventKind::BoughtBack {
+            slot: SlotId::of::<0>(),
+        }],
+    }));
+
+    // Seed 1: Mode 0 (sync TcpTestClient) with valid preamble + valid frames.
+    let mut sync_valid = vec![0x00, 0x03, 17]; // mode=0, flags=valid_preamble|periodic_drain, chunk_seed=17
+    for msg in [&welcome, &ServerMsg::Ping, &tick, &compact_lobby_state()] {
+        sync_valid.extend_from_slice(&encode_frame_to_vec(msg).expect("encode"));
+    }
+    write_seed("wire_client_socket", "seed-sync-valid-stream", &sync_valid);
+
+    // Seed 2: Mode 0 with real server deflate-compressed frames via Outbox + OutboxDriver.
+    let (outbox, mut reader, _sent) = Outbox::pair(&Linger::SERVED);
+    outbox.compress();
+    outbox.push(encode_frame_to_vec(&welcome).expect("welcome"));
+    outbox.push(encode_frame_to_vec(&tick).expect("tick"));
+    outbox.close(Parting::MatchOver);
+    let mut driver = OutboxDriver::new(MonoTime::ZERO);
+    let mut compressed_bytes = Vec::new();
+    while let OutboxPoll::Bytes(chunk) = driver.poll(&mut reader, MonoTime::ZERO) {
+        compressed_bytes.extend_from_slice(&chunk);
+    }
+    let mut sync_compressed = vec![0x00, 0x01, 23];
+    sync_compressed.extend_from_slice(&compressed_bytes);
+    write_seed(
+        "wire_client_socket",
+        "seed-sync-compressed-stream",
+        &sync_compressed,
+    );
+
+    // Seed 3: Mode 0 with corrupt preamble + Interrupted injection (chunk_seed & 0x80).
+    let mut sync_bad = vec![0x00, 0x00, 0x87];
+    sync_bad.extend_from_slice(b"NOT_A_VALID_PREAMBLE_BYTES_HERE");
+    write_seed(
+        "wire_client_socket",
+        "seed-sync-bad-magic-and-truncated",
+        &sync_bad,
+    );
+
+    // Seed 4: Mode 1 (AsyncLink::from_stream) with ping storm + compressed + tick.
+    let mut async_pings = vec![0x01, 0x01, 11];
+    for _ in 0..5 {
+        async_pings.extend_from_slice(&encode_frame_to_vec(&ServerMsg::Ping).expect("ping"));
+    }
+    async_pings.extend_from_slice(&compressed_bytes);
+    write_seed(
+        "wire_client_socket",
+        "seed-async-ping-storm-and-ticks",
+        &async_pings,
+    );
+
+    // Seed 5: Mode 2 (AsyncLink::greet) receiving Ping + Welcome.
+    let mut async_greet = vec![0x02, 0x01, 9];
+    async_greet.extend_from_slice(&encode_frame_to_vec(&ServerMsg::Ping).expect("ping"));
+    async_greet.extend_from_slice(&encode_frame_to_vec(&welcome).expect("welcome"));
+    write_seed(
+        "wire_client_socket",
+        "seed-async-greet-welcome",
+        &async_greet,
+    );
+
+    // Seed 6: Mode 1 with write backpressure + stall timeout before EOF.
+    let mut async_stall = vec![0x01, 0x0D, 5]; // valid_preamble | stall_before_eof | no_drain
+    async_stall.extend_from_slice(&encode_frame_to_vec(&ServerMsg::Ping).expect("ping"));
+    write_seed(
+        "wire_client_socket",
+        "seed-async-backpressure-timeout",
+        &async_stall,
+    );
+}
+
+fn wire_admission_seeds() {
+    // Mode 0: Places across IPv4, mapped IPv4, IPv6 /64, IPv6 /48.
+    let mut places = vec![0u8];
+    for i in 0..48u8 {
+        places.extend_from_slice(&[0, i]); // try_take(sample_ip(i))
+    }
+    for i in 0..16u8 {
+        places.extend_from_slice(&[1, i]); // release
+    }
+    write_seed("wire_admission", "seed-places-ipv4-ipv6-bounds", &places);
+
+    // Mode 1: HandshakeTable::for_ws filling 64 slots + busiest-source eviction.
+    let mut hs_ws = vec![1u8];
+    for i in 0..80u8 {
+        hs_ws.extend_from_slice(&[1, i]); // reserve
+    }
+    for i in 0..20u8 {
+        hs_ws.extend_from_slice(&[0, i]); // release
+    }
+    write_seed("wire_admission", "seed-handshake-ws-eviction", &hs_ws);
+
+    // Mode 2: HandshakeTable::for_tcp filling 64 slots + eviction.
+    let mut hs_tcp = vec![2u8];
+    for i in 0..80u8 {
+        hs_tcp.extend_from_slice(&[1, i.wrapping_mul(3)]);
+    }
+    for i in 0..16u8 {
+        hs_tcp.extend_from_slice(&[0, i]);
+    }
+    write_seed("wire_admission", "seed-handshake-tcp-eviction", &hs_tcp);
+
+    // Mode 3: InboundBudget handshake -> greet -> seat -> per-peer backlog -> permit drops.
+    let mut inbound = vec![3u8];
+    inbound.extend_from_slice(&[0, 0, 2, 0]); // peer 0 Hello, then Greet
+    for _ in 0..66 {
+        inbound.extend_from_slice(&[0, 0]); // exceed 64 per-peer backlog -> InputBacklog
+    }
+    inbound.extend_from_slice(&[0, 1, 3, 1, 0, 1, 0, 1, 5, 0, 6, 0, 8, 4, 1, 0, 1]);
+    write_seed("wire_admission", "seed-inbound-budget-shares", &inbound);
+
+    // Mode 4: Allowance burst exhaustion, monotonic + non-monotonic timestamps, tick credits.
+    let mut allowance = vec![
+        4u8, // mode 4
+        20, 0, // per_sec = 20
+        0, 0, 0, 0, // start_ns = 0
+        0, 0, 0, 0, // initial sent = 0
+    ];
+    for _ in 0..45 {
+        allowance.push(3); // take at constant time (exhausts 2s burst of 40)
+    }
+    allowance.extend_from_slice(&[
+        0, 100, 0, // advance 100ms
+        2, 5, // credit 5 ticks
+        0x81, 10, 0, // extreme near-u64::MAX timestamp
+        1, 50, 0, // backwards timestamp
+    ]);
+    write_seed(
+        "wire_admission",
+        "seed-allowance-burst-and-ticks",
+        &allowance,
+    );
 }

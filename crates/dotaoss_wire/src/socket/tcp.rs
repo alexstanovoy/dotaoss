@@ -15,15 +15,15 @@ const MAX_RESOLVED_ADDRESSES: usize = 16;
 
 /// The reading side of a TCP connection, which also holds its stream and so
 /// can stand for the whole connection.
-pub(crate) struct TcpFrames {
-    stream: TcpStream,
+pub(crate) struct TcpFrames<S = TcpStream> {
+    stream: S,
     reader: FrameReader,
     buffer: Box<[u8]>,
     wait: Duration,
     preamble: PreambleAccumulator,
 }
 
-impl TcpFrames {
+impl TcpFrames<TcpStream> {
     pub fn open(
         address: &str,
         build_id: [u8; 32],
@@ -36,8 +36,10 @@ impl TcpFrames {
             .map_err(|error| io_context("failed to send build preamble", error))?;
         Ok(Self::new(stream, build_id))
     }
+}
 
-    fn new(stream: TcpStream, expected_build_id: [u8; 32]) -> Self {
+impl<S> TcpFrames<S> {
+    fn new(stream: S, expected_build_id: [u8; 32]) -> Self {
         Self {
             stream,
             reader: FrameReader::new(),
@@ -48,7 +50,7 @@ impl TcpFrames {
     }
 }
 
-impl FrameSource for TcpFrames {
+impl<S: Read + Send> FrameSource for TcpFrames<S> {
     fn read_message(&mut self) -> std::io::Result<Option<ServerMsg>> {
         loop {
             if self.preamble.is_complete()
@@ -102,6 +104,59 @@ impl FrameSource for TcpFrames {
 
     fn take_wait(&mut self) -> Duration {
         std::mem::take(&mut self.wait)
+    }
+}
+
+/// Deterministic test/fuzz adapter exercising [`TcpFrames`] and [`crate::Unpacker`] over any
+/// in-memory `Read + Write` stream without real OS sockets.
+#[cfg(any(test, feature = "test-support"))]
+pub struct TcpTestClient<S> {
+    frames: TcpFrames<S>,
+    unpacker: crate::Unpacker,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<S> TcpTestClient<S> {
+    #[must_use]
+    pub fn new(stream: S, expected_build_id: [u8; 32]) -> Self {
+        Self {
+            frames: TcpFrames::new(stream, expected_build_id),
+            unpacker: crate::Unpacker::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn into_inner(self) -> S {
+        self.frames.stream
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<S: Read + Send> TcpTestClient<S> {
+    /// Reads and unpacks the next [`ServerMsg`] through the production TCP framing and
+    /// decompression pipeline.
+    pub fn read_message(&mut self) -> std::io::Result<Option<ServerMsg>> {
+        crate::client::unpack(&mut self.unpacker, || self.frames.read_message())
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl<S: Write> TcpTestClient<S> {
+    /// Writes the client's 40-byte wire build preamble to the underlying stream.
+    pub fn send_preamble(&mut self, build_id: [u8; 32]) -> std::io::Result<()> {
+        self.frames
+            .stream
+            .write_all(&encode_preamble(WIRE_PREAMBLE_MAGIC, build_id))
+            .map_err(|error| io_context("failed to send build preamble", error))
+    }
+
+    /// Encodes and writes one [`dotaoss_proto::ClientMsg`] frame to the underlying stream.
+    pub fn send_message(&mut self, message: &dotaoss_proto::ClientMsg) -> std::io::Result<()> {
+        let frame = crate::client::encode(message)?;
+        self.frames
+            .stream
+            .write_all(&frame)
+            .map_err(|error| io_context("failed to send client message", error))
     }
 }
 
@@ -198,4 +253,32 @@ fn connect(address: &str, timeout: Duration) -> std::io::Result<TcpStream> {
     Err(std::io::Error::other(format!(
         "failed to connect to server at {address} within {timeout:?}: {detail}"
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotaoss_proto::encode_frame_to_vec;
+    use std::io::Cursor;
+
+    #[test]
+    fn tcp_test_client_decodes_valid_frames_and_rejects_partial_preamble_eof() {
+        let build_id = [0x61; 32];
+        let mut wire = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id).to_vec();
+        wire.extend_from_slice(&encode_frame_to_vec(&ServerMsg::Echo { id: 42 }).expect("echo"));
+
+        let mut client = TcpTestClient::new(Cursor::new(wire), build_id);
+        assert_eq!(
+            client.read_message().expect("echo"),
+            Some(ServerMsg::Echo { id: 42 })
+        );
+        assert_eq!(client.read_message().expect("eof"), None);
+
+        let partial = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id)[..12].to_vec();
+        let mut short = TcpTestClient::new(Cursor::new(partial), build_id);
+        let err = short
+            .read_message()
+            .expect_err("truncated preamble must fail with UnexpectedEof");
+        assert_eq!(err.kind(), ErrorKind::UnexpectedEof);
+    }
 }

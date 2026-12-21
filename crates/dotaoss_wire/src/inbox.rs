@@ -32,6 +32,12 @@ pub(crate) const MAX_INBOX: usize = 1024;
 /// Bytes held for the app at most, counted by the larger of wire payload length and decoded heap
 /// weight, past which the link closes as well.
 pub(crate) const MAX_INBOX_BYTES: usize = 16 * 1024 * 1024;
+/// Public view of [`MAX_INBOX`] for transport tests and fuzz oracles.
+#[cfg(any(test, feature = "test-support"))]
+pub const MAX_INBOX_ENTRIES: usize = MAX_INBOX;
+/// Public view of [`MAX_INBOX_BYTES`] for transport tests and fuzz oracles.
+#[cfg(any(test, feature = "test-support"))]
+pub const MAX_INBOX_HELD_BYTES: usize = MAX_INBOX_BYTES;
 /// Half of [`MAX_INBOX_BYTES`], where folding begins before the byte cap is reached.
 const FOLD_BYTES: usize = MAX_INBOX_BYTES >> 1;
 /// Messages held from which a new snapshot takes the previous one in. A page that draws every
@@ -548,13 +554,21 @@ impl Inbox {
         self.core.take_all()
     }
 
-    #[cfg(test)]
-    fn len(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn len(&self) -> usize {
         self.core.entries.len()
     }
 
-    #[cfg(test)]
-    fn held(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.core.entries.is_empty()
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn held(&self) -> usize {
         self.core.held
     }
 }

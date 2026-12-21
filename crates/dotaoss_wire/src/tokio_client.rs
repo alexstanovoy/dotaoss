@@ -8,7 +8,7 @@ use std::io::{self, ErrorKind};
 use std::time::Duration;
 
 use dotaoss_proto::{ClientMsg, ServerMsg, WIRE_PREAMBLE_MAGIC, encode_preamble};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use crate::client::Stream;
@@ -26,8 +26,8 @@ const READ_BUFFER_LEN: usize = 64 * 1024;
 /// finish flushing the partial frame on the next call rather than corrupting the wire stream.
 /// Any write error or write timeout poisons the link so later calls fail immediately with
 /// [`ErrorKind::BrokenPipe`].
-pub struct AsyncLink {
-    stream: TcpStream,
+pub struct AsyncLink<S = TcpStream> {
+    stream: S,
     decoder: Stream,
     read_buf: Box<[u8]>,
     read_pos: usize,
@@ -38,7 +38,7 @@ pub struct AsyncLink {
     poisoned: bool,
 }
 
-impl AsyncLink {
+impl AsyncLink<TcpStream> {
     /// Connects to `address` within `timeout`, enables `TCP_NODELAY`, and sends the 40-byte
     /// wire build preamble.
     pub async fn connect(
@@ -52,7 +52,7 @@ impl AsyncLink {
                 "server I/O timeout must be positive",
             ));
         }
-        let mut stream = tokio::time::timeout(timeout, TcpStream::connect(address))
+        let stream = tokio::time::timeout(timeout, TcpStream::connect(address))
             .await
             .map_err(|_| {
                 io::Error::new(
@@ -61,6 +61,33 @@ impl AsyncLink {
                 )
             })??;
         stream.set_nodelay(true)?;
+        Self::init_stream(stream, timeout, config).await
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncLink<S> {
+    /// Wraps an already-connected async byte stream (e.g. `tokio::io::DuplexStream`) and sends
+    /// the 40-byte wire build preamble within `timeout`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn from_stream(
+        stream: S,
+        timeout: Duration,
+        config: ClientConfig,
+    ) -> io::Result<Self> {
+        if timeout.is_zero() {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "server I/O timeout must be positive",
+            ));
+        }
+        Self::init_stream(stream, timeout, config).await
+    }
+
+    async fn init_stream(
+        mut stream: S,
+        timeout: Duration,
+        config: ClientConfig,
+    ) -> io::Result<Self> {
         let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, config.build_id);
         tokio::time::timeout(timeout, stream.write_all(&preamble))
             .await
@@ -247,5 +274,72 @@ impl AsyncLink {
         self.ensure_healthy()?;
         self.flush_write().await?;
         self.stream.shutdown().await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotaoss_proto::{PREAMBLE_LEN, Role, encode_frame_to_vec};
+
+    #[test]
+    fn from_stream_exchanges_preambles_answers_ping_and_times_out_deterministically() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .expect("paused runtime");
+        rt.block_on(async {
+            let build_id = [0x33; 32];
+            let (client_io, mut server_io) = tokio::io::duplex(4096);
+            let server = tokio::spawn(async move {
+                let mut client_preamble = [0u8; PREAMBLE_LEN];
+                server_io
+                    .read_exact(&mut client_preamble)
+                    .await
+                    .expect("client preamble");
+                assert_eq!(
+                    client_preamble,
+                    encode_preamble(WIRE_PREAMBLE_MAGIC, build_id)
+                );
+                server_io
+                    .write_all(&encode_preamble(WIRE_PREAMBLE_MAGIC, build_id))
+                    .await
+                    .expect("server preamble");
+                server_io
+                    .write_all(&encode_frame_to_vec(&ServerMsg::Ping).expect("ping"))
+                    .await
+                    .expect("send ping");
+                server_io
+                    .write_all(&encode_frame_to_vec(&ServerMsg::Echo { id: 9 }).expect("echo"))
+                    .await
+                    .expect("send echo");
+                // Read client Pong reply triggered automatically by AsyncLink::recv.
+                let pong = encode_frame_to_vec(&ClientMsg::Pong).expect("pong");
+                let mut got = vec![0u8; pong.len()];
+                server_io.read_exact(&mut got).await.expect("pong");
+                assert_eq!(got, pong);
+                // Stay silent past timeout so client times out deterministically.
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            });
+
+            let mut link = AsyncLink::from_stream(
+                client_io,
+                Duration::from_secs(2),
+                ClientConfig { build_id },
+            )
+            .await
+            .expect("from_stream");
+            let msg = link.recv().await.expect("recv echo");
+            assert_eq!(msg, Some(ServerMsg::Echo { id: 9 }));
+
+            let err = link.recv().await.expect_err("silent server times out");
+            assert_eq!(err.kind(), ErrorKind::TimedOut);
+
+            link.send(&ClientMsg::hello(Role::Spectator, "t", None))
+                .await
+                .expect("send after read timeout still works");
+            server.abort();
+        });
     }
 }

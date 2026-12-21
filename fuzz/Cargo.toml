@@ -19,10 +19,11 @@ dotaoss_core = { path = "../crates/dotaoss_core" }
 dotaoss_proto = { path = "../crates/dotaoss_proto" }
 dotaoss_replay = { path = "../crates/dotaoss_replay", features = ["reader"] }
 dotaoss_server = { path = "../crates/dotaoss_server", features = ["test-support"] }
-dotaoss_wire = { path = "../crates/dotaoss_wire", default-features = false }
+dotaoss_wire = { path = "../crates/dotaoss_wire", default-features = false, features = ["native", "server", "tokio", "test-support"] }
 dotaoss_world = { path = "../crates/dotaoss_world" }
 libfuzzer-sys = "0.4"
 serde = "1"
+tokio = { version = "1.53.3", default-features = false, features = ["io-util", "rt", "sync", "time", "test-util"] }
 
 [workspace]
 members = [".", "../crates/dotaoss_lua/fuzz"]
@@ -101,6 +102,41 @@ bench = false
 [[bin]]
 name = "preamble_decode"
 path = "fuzz_targets/preamble_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wire_tcp_server"
+path = "fuzz_targets/wire_tcp_server.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wire_ws_server"
+path = "fuzz_targets/wire_ws_server.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wire_outbox"
+path = "fuzz_targets/wire_outbox.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wire_client_socket"
+path = "fuzz_targets/wire_client_socket.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wire_admission"
+path = "fuzz_targets/wire_admission.rs"
 test = false
 doc = false
 bench = false
