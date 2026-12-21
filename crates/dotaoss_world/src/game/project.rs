@@ -22,6 +22,9 @@ use dotaoss_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTL
 
 const _: () = assert!(rules::TOWN_PORTAL_SLOT < u32::BITS as usize);
 const _: () = assert!(dotaoss_proto::MAX_ABILITY_SLOTS <= u8::BITS as usize);
+// Whatever part of a book is off the bar, its own side is told all of it. The few abilities a hero
+// may hold beside its book fit as well: its bar shows more of the book than that.
+const _: () = assert!(crate::game::MAX_BOOK_ENTRIES <= dotaoss_proto::MAX_HIDDEN_ABILITIES);
 
 /// The handle as it travels on the wire.
 pub fn wire_id(entity: Entity) -> dotaoss_proto::EntityId {
@@ -1799,21 +1802,23 @@ impl World {
             dotaoss_proto::HeroUpgrades::default()
         };
         let observe_castability = observe_castability && view.hp > 0;
+        let mode = if own_side {
+            AbilityProjectionMode::Own {
+                level: view.level,
+                mana_rate,
+                upgrades,
+            }
+        } else {
+            AbilityProjectionMode::Enemy
+        };
         let abilities = self.ability_views(
             entity,
-            if own_side {
-                AbilityProjectionMode::Own {
-                    level: view.level,
-                    mana_rate,
-                    upgrades,
-                }
-            } else {
-                AbilityProjectionMode::Enemy
-            },
+            mode,
             &mut view.abilities,
             slots,
             observe_castability,
         );
+        self.hidden_ability_views(entity, mode, &view.abilities, &mut view.hidden_abilities);
         view.ability_layout_epoch = self
             .abilities
             .get(entity)
@@ -2757,6 +2762,124 @@ impl World {
         ready
     }
 
+    /// What a unit holds off its bar, for its own side alone: every ability of its book that the bar
+    /// `shown` leaves out, in the book's order, then what it holds beside the book. Each is in exactly
+    /// one of the two lists, and no order addresses this one.
+    fn hidden_ability_views(
+        &self,
+        entity: Entity,
+        mode: AbilityProjectionMode,
+        shown: &[AbilityView],
+        hidden: &mut Vec<AbilityView>,
+    ) {
+        hidden.clear();
+        let AbilityProjectionMode::Own {
+            level,
+            mana_rate,
+            upgrades,
+        } = mode
+        else {
+            return;
+        };
+        let Some(book) = self.abilities.get(entity) else {
+            return;
+        };
+        let innate = self
+            .hero_innate(entity)
+            .map(|id| crate::game::AbilityState {
+                id,
+                level: 1,
+                cooldown: 0,
+                auto_cast: false,
+            });
+        let beside_the_book = book
+            .slots
+            .iter()
+            .filter_map(|held| self.ability_turned_into(entity, held))
+            .chain(innate)
+            .filter(|beside| book.slots.iter().all(|held| held.id != beside.id));
+        let off_the_bar = book
+            .slots
+            .iter()
+            .filter(|held| shown.iter().all(|button| button.id != held.id))
+            .copied()
+            .chain(beside_the_book);
+        hidden.extend(off_the_bar.map(|held| {
+            let mut view = self.project_held_ability(entity, book, &held, (mana_rate, upgrades));
+            // Dota grants some actions with a hero level, before the ability they belong to is
+            // learned. The book holds them at the rank of that ability, so that none is used early.
+            let granted = dotaoss_core::ability_def(held.id)
+                .and_then(|def| def.granted_at)
+                .is_some_and(|from| level >= from);
+            view.level = view.level.max(Some(u8::from(granted)));
+            view
+        }));
+        debug_assert!(
+            hidden.len() <= dotaoss_proto::MAX_HIDDEN_ABILITIES,
+            "{entity:?} holds {} abilities off its bar",
+            hidden.len()
+        );
+        debug_assert!(
+            book.slots.iter().all(|held| {
+                let told = shown.iter().chain(&*hidden);
+                told.filter(|view| view.id == held.id).count() == 1
+            }),
+            "{entity:?} is not told each ability it holds once"
+        );
+    }
+
+    /// The ability whose entry in the book is its own `action` for now, its cooldown running on.
+    /// Phoenix, Pangolier and Bex keep the two in one entry, where Dota has a unit hold both.
+    fn ability_turned_into(
+        &self,
+        entity: Entity,
+        action: &crate::game::AbilityState,
+    ) -> Option<crate::game::AbilityState> {
+        let (phoenix, pangolier, bex) = (&self.phoenix, &self.pangolier, &self.bex);
+        let (id, cooldown_end) = match action.id {
+            AbilityId::ICARUS_DIVE_STOP => {
+                let dive = phoenix.dives.iter().find(|dive| dive.caster == entity)?;
+                (AbilityId::ICARUS_DIVE, dive.cd_end_tick)
+            }
+            AbilityId::LAUNCH_FIRE_SPIRIT => {
+                let spirits = phoenix.spirits.iter().find(|held| held.caster == entity)?;
+                (AbilityId::FIRE_SPIRITS, spirits.cd_end_tick)
+            }
+            AbilityId::SUN_RAY_STOP => {
+                let ray = phoenix.rays.iter().find(|ray| ray.caster == entity)?;
+                (AbilityId::SUN_RAY, ray.cd_end_tick)
+            }
+            AbilityId::ROLLUP_STOP => {
+                let rollup = pangolier
+                    .rollups
+                    .iter()
+                    .find(|roll| roll.caster == entity)?;
+                (AbilityId::ROLLUP, rollup.cd_end_tick)
+            }
+            AbilityId::GYROSHELL_STOP => {
+                let roll = pangolier.rolls.iter().find(|roll| roll.caster == entity)?;
+                (AbilityId::GYROSHELL, roll.cd_end_tick)
+            }
+            AbilityId::BEX_SHRIEK_STOP => {
+                let shriek = bex.shrieks.iter().find(|held| held.caster == entity)?;
+                (AbilityId::BEX_SHRIEK, shriek.swap.cd_end)
+            }
+            AbilityId::BEX_ENGORGE => {
+                let mass = bex
+                    .howling_masses
+                    .iter()
+                    .find(|held| held.caster == entity)?;
+                (AbilityId::BEX_HOWLING_MASS, mass.swap.cd_end)
+            }
+            _ => return None,
+        };
+        Some(crate::game::AbilityState {
+            id,
+            cooldown: cooldown_end.saturating_sub(self.tick),
+            ..*action
+        })
+    }
+
     /// Dota 7.42a's targetless bot query checks rank, cooldown and mana. It still answers true
     /// for a ready Torrent under silence, stun or hex, since controls are checked at order time.
     fn workshop_castable_ability(
@@ -2818,35 +2941,52 @@ impl World {
         view
     }
 
+    /// A button of a unit's own bar: the ability it holds, and what its place on the bar adds.
     fn project_own_ability(
         &self,
         entity: Entity,
         book: &crate::game::AbilityBook,
         (index, ability): (usize, &crate::game::AbilityState),
         level: u8,
-        (mana_rate, upgrades): (i32, dotaoss_proto::HeroUpgrades),
+        rates: (i32, dotaoss_proto::HeroUpgrades),
         points_spent: &std::cell::OnceCell<u8>,
     ) -> AbilityView {
-        let on = self.ability_on(entity, ability.id)
-            || ability.auto_cast
-            || self
-                .ensnare_reel_in_slot(entity, index)
-                .and_then(|extra| book.slot(extra))
-                .is_some_and(|held| held.auto_cast);
-        let learnable = self.may_learn_directly(entity)
-            && ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
-            && dotaoss_core::ability_def(ability.id).is_some_and(|def| !def.hidden)
-            && book.can_raise_with_points(index, level, || {
-                *points_spent.get_or_init(|| book.points_spent())
-            });
-        let mut view = ability_view(ability, on, learnable, mana_rate, upgrades);
-        view.max_level = book.max_level(ability.id);
+        let mut view = self.project_held_ability(entity, book, ability, rates);
+        // Ensnare's alt-cast is a drafted ability of its own.
+        view.on |= self
+            .ensnare_reel_in_slot(entity, index)
+            .and_then(|extra| book.slot(extra))
+            .is_some_and(|held| held.auto_cast);
+        view.learnable = Some(
+            self.may_learn_directly(entity)
+                && ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
+                && dotaoss_core::ability_def(ability.id).is_some_and(|def| !def.hidden)
+                && book.can_raise_with_points(index, level, || {
+                    *points_spent.get_or_init(|| book.points_spent())
+                }),
+        );
         view.visible = dotaoss_core::ability_visible(ability.id, self.has_scepter(entity), |e| {
             self.has_effect(entity, e)
         });
         if !self.linked_command_active(entity, ability.id) {
             view.level = Some(0);
         }
+        view
+    }
+
+    /// An ability of a unit's book as its own side knows it, on the bar or off it: its rank, its
+    /// clocks and its price. A point goes into a button, so none goes into it here.
+    fn project_held_ability(
+        &self,
+        entity: Entity,
+        book: &crate::game::AbilityBook,
+        ability: &crate::game::AbilityState,
+        (mana_rate, upgrades): (i32, dotaoss_proto::HeroUpgrades),
+    ) -> AbilityView {
+        let on = self.ability_on(entity, ability.id) || ability.auto_cast;
+        let mut view = ability_view(ability, on, false, mana_rate, upgrades);
+        view.max_level = book.max_level(ability.id);
+        view.visible = false;
         if self.has_elder_dragon_form(entity)
             || matches!(
                 ability.id,
@@ -4284,10 +4424,10 @@ mod ground_sight_tests {
 mod ability_roster_tests {
     use super::*;
     use crate::game::tests::support::{
-        HeroTestFixture, grant_scepter, grant_shard, order_for, shown,
+        HeroTestFixture, config_on, grant_scepter, grant_shard, order_for, shown,
     };
     use dotaoss_core::contextual_swap::{CONTEXTUAL_SWAPS, ContextualSwap};
-    use dotaoss_proto::{AbilitySlot, Aim, HeroId, Target, Vec2};
+    use dotaoss_proto::{AbilitySlot, Aim, HeroId, MapId, Target, Vec2};
 
     /// Seat 0's hero of each kind as it spawns, then with every rank and both upgrades.
     fn every_hero_fresh_and_grown(mut check: impl FnMut(&str, &HeroTestFixture)) {
@@ -4318,6 +4458,25 @@ mod ability_roster_tests {
         shown(&fixture.world, Some(Team::Radiant), fixture.hero)
     }
 
+    /// Asserts that `view` tells of every ability of `unit` once, and of no other: those of its book
+    /// and the innate it may hold beside it.
+    #[track_caller]
+    fn assert_tells_every_ability(world: &World, unit: Entity, view: &UnitView, whose: &str) {
+        let mut told: Vec<AbilityId> = view
+            .abilities
+            .iter()
+            .chain(&view.hidden_abilities)
+            .map(|ability| ability.id)
+            .filter(|&id| id != AbilityId::EMPTY)
+            .collect();
+        let book = world.abilities.get(unit).expect("a kit");
+        let mut held: Vec<AbilityId> = book.slots.iter().map(|slot| slot.id).collect();
+        held.extend(world.hero_innate(unit).filter(|id| !held.contains(id)));
+        told.sort_unstable();
+        held.sort_unstable();
+        assert_eq!(told, held, "{whose}");
+    }
+
     /// Where the bar of seat 0's hero shows `id`.
     #[track_caller]
     fn button_of(fixture: &HeroTestFixture, id: AbilityId) -> AbilitySlot {
@@ -4339,6 +4498,65 @@ mod ability_roster_tests {
     }
 
     #[test]
+    fn a_side_is_told_every_ability_of_its_hero_once_on_the_bar_or_hidden() {
+        every_hero_fresh_and_grown(|key, fixture| {
+            for viewer in [Some(Team::Radiant), None] {
+                let view = shown(&fixture.world, viewer, fixture.hero);
+                assert_tells_every_ability(&fixture.world, fixture.hero, &view, key);
+            }
+        });
+    }
+
+    #[test]
+    fn a_side_is_told_the_innate_of_its_hero_at_level_1_from_the_start() {
+        let mut slotless = 0;
+        for def in &dotaoss_core::HEROES {
+            let Some(innate) = def.innate else { continue };
+            let fixture = HeroTestFixture::new(def.id, 900);
+            let view = own_view(&fixture);
+            let mut told = view.abilities.iter().chain(&view.hidden_abilities);
+            let held = told.find(|held| held.id == innate);
+            assert_eq!(held.and_then(|held| held.level), Some(1), "{}", def.key);
+            slotless += usize::from(!def.abilities.contains(&innate));
+        }
+        assert!(slotless > 0, "some innates sit in no slot");
+    }
+
+    #[test]
+    fn the_enemy_is_told_of_no_hidden_ability() {
+        every_hero_fresh_and_grown(|key, fixture| {
+            let view = shown(&fixture.world, Some(Team::Dire), fixture.hero);
+            assert!(!view.abilities.is_empty(), "{key} is seen");
+            assert_eq!(view.hidden_abilities, [], "{key}");
+        });
+    }
+
+    #[test]
+    fn a_match_tells_its_side_of_the_objectives_abilities_it_holds_hidden() {
+        let config = config_on(MapId(0));
+        let mut world = World::for_match(&config, config.rng());
+        world.step();
+        let interactions: Vec<AbilityId> = world.interactions().collect();
+        assert!(!interactions.is_empty(), "the map has objectives");
+        let hero = world.seats[0].unit.expect("stood up");
+        let view = shown(&world, Some(Team::Radiant), hero);
+        for id in interactions {
+            let hidden = view.hidden_abilities.iter().find(|held| held.id == id);
+            assert_eq!(
+                hidden.map(|held| (held.level, held.visible, held.learnable)),
+                Some((Some(1), false, Some(false))),
+                "{id:?}"
+            );
+        }
+        for (unit, _) in world.abilities.iter() {
+            if world.team.get(unit) == Some(&Team::Radiant) && world.pos(unit).is_some() {
+                let view = shown(&world, Some(Team::Radiant), unit);
+                assert_tells_every_ability(&world, unit, &view, "a Radiant unit");
+            }
+        }
+    }
+
+    #[test]
     fn a_book_holds_both_abilities_of_a_swap_or_neither() {
         every_hero_fresh_and_grown(|key, fixture| {
             let holds = |id| book_of(fixture).slots.iter().any(|held| held.id == id);
@@ -4346,6 +4564,125 @@ mod ability_roster_tests {
                 assert_eq!(holds(primary), holds(sub), "{key}: {primary:?}, {sub:?}");
             }
         });
+    }
+
+    #[test]
+    fn an_ability_swapped_off_the_bar_keeps_its_rank_and_cooldown_in_the_hidden_list() {
+        let mut fixture = HeroTestFixture::new(HeroId::MONKEY_KING, 900);
+        grow(&mut fixture);
+        press(&mut fixture, AbilityId::MISCHIEF);
+        let view = own_view(&fixture);
+        let on_bar = |id| view.abilities.iter().any(|button| button.id == id);
+        assert!(on_bar(AbilityId::UNTRANSFORM));
+        assert!(!on_bar(AbilityId::MISCHIEF));
+        let mischief = view
+            .hidden_abilities
+            .iter()
+            .find(|held| held.id == AbilityId::MISCHIEF)
+            .expect("hidden behind Untransform");
+        let held = book_of(&fixture)
+            .slots
+            .iter()
+            .find(|held| held.id == AbilityId::MISCHIEF)
+            .expect("in the book");
+        assert!(held.cooldown > 0, "the cast put it on cooldown");
+        assert_eq!(mischief.level, Some(held.level));
+        assert_eq!(mischief.cooldown_left, Ticks::new(held.cooldown));
+        assert_eq!(mischief.learnable, Some(false));
+        assert!(!mischief.visible);
+    }
+
+    /// Phoenix, Pangolier and Bex hold an ability and its action in one entry of their book.
+    #[test]
+    fn an_ability_whose_entry_is_its_action_for_now_is_hidden_with_its_cooldown_running() {
+        for (hero, ability, action) in [
+            (
+                HeroId::PHOENIX,
+                AbilityId::ICARUS_DIVE,
+                AbilityId::ICARUS_DIVE_STOP,
+            ),
+            (
+                HeroId::PHOENIX,
+                AbilityId::FIRE_SPIRITS,
+                AbilityId::LAUNCH_FIRE_SPIRIT,
+            ),
+            (HeroId::PHOENIX, AbilityId::SUN_RAY, AbilityId::SUN_RAY_STOP),
+            (HeroId::PANGOLIER, AbilityId::ROLLUP, AbilityId::ROLLUP_STOP),
+            (
+                HeroId::PANGOLIER,
+                AbilityId::GYROSHELL,
+                AbilityId::GYROSHELL_STOP,
+            ),
+            (
+                HeroId::BEX,
+                AbilityId::BEX_SHRIEK,
+                AbilityId::BEX_SHRIEK_STOP,
+            ),
+            (
+                HeroId::BEX,
+                AbilityId::BEX_HOWLING_MASS,
+                AbilityId::BEX_ENGORGE,
+            ),
+        ] {
+            let mut fixture = HeroTestFixture::new(hero, 900);
+            grow(&mut fixture);
+            let bar = own_view(&fixture).abilities;
+            let rank = bar
+                .iter()
+                .find(|held| held.id == ability)
+                .expect("on the bar")
+                .level;
+            press(&mut fixture, ability);
+            let mut hidden_at = Vec::new();
+            for _ in 0..1_500 {
+                fixture.step(1);
+                let view = own_view(&fixture);
+                let on = |list: &[AbilityView], id| list.iter().find(|held| held.id == id).copied();
+                let (button, hidden) = (
+                    on(&view.abilities, ability),
+                    on(&view.hidden_abilities, ability),
+                );
+                assert_ne!(
+                    button.is_some(),
+                    hidden.is_some(),
+                    "{ability:?} is told once"
+                );
+                if let Some(hidden) = hidden {
+                    assert!(on(&view.abilities, action).is_some(), "behind {action:?}");
+                    assert_eq!(hidden.level, rank, "{ability:?}");
+                }
+                let told = button.or(hidden).expect("told").cooldown_left.count();
+                if let Some(&before) = hidden_at.last() {
+                    assert_eq!(told, before - 1, "{ability:?} cools down as time passes");
+                }
+                match hidden {
+                    Some(_) => hidden_at.push(told),
+                    None if hidden_at.is_empty() => {}
+                    None => break,
+                }
+            }
+            assert!(
+                hidden_at.len() > 1,
+                "{action:?} took the entry of {ability:?}"
+            );
+            button_of(&fixture, ability);
+        }
+    }
+
+    #[test]
+    fn an_action_granted_with_a_hero_level_is_told_at_level_1_before_its_parent_is_learned() {
+        let fixture = HeroTestFixture::new(HeroId::ELDER_TITAN, 900);
+        let view = own_view(&fixture);
+        for (id, level) in [
+            (AbilityId::ANCESTRAL_SPIRIT, 0),
+            (AbilityId::MOVE_SPIRIT, 1),
+            (AbilityId::RETURN_SPIRIT, 1),
+        ] {
+            let mut told = view.abilities.iter().chain(&view.hidden_abilities);
+            let held = told.find(|held| held.id == id).expect("in the book");
+            assert_eq!(held.level, Some(level), "{id:?}");
+            assert_ne!(held.enabled, Some(true), "{id:?} cannot be used yet");
+        }
     }
 
     #[test]
