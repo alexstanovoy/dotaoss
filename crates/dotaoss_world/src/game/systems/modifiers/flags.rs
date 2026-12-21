@@ -270,12 +270,19 @@ impl World {
         self.effect_states(entity).contains(State::FEARED)
     }
 
-    /// Whether this entity's seat explicitly suppresses idle/hold auto-attack acquisition
-    /// (created dummy hero or test-harness `no_auto_attack`).
+    /// Whether this entity's seat keeps it from acquiring anybody while idle or on hold: a created
+    /// dummy hero, or the hero of a player who turned auto-attack off and the illusions of it. A
+    /// ward or a summon fights on its own either way.
     pub fn seat_auto_attack_disabled(&self, entity: Entity) -> bool {
-        self.seats
-            .iter()
-            .any(|seat| (seat.created || seat.no_auto_attack) && seat.unit == Some(entity))
+        let illusion_of = self
+            .owner
+            .get(entity)
+            .filter(|_| self.illusion.contains(entity));
+        self.seats.iter().any(|seat| {
+            let hero = seat.unit == Some(entity);
+            (seat.created && hero)
+                || (seat.no_auto_attack && (hero || illusion_of == Some(&seat.slot)))
+        })
     }
 
     /// Whether an entity wears what keeps it from taking anybody on of its
@@ -385,5 +392,24 @@ mod tests {
             let active = fx.world.passive_active(fx.hero, ability);
             assert_eq!(active, works, "{ability:?}");
         }
+    }
+
+    #[test]
+    fn a_player_without_auto_attack_holds_back_the_hero_and_not_its_wards() {
+        let mut fx = HeroTestFixture::new(HeroId::SHADOW_SHAMAN, 600);
+        let ward = fx.world.spawn_timed_summon(
+            fx.hero,
+            AbilityId::MASS_SERPENT_WARD,
+            &dotaoss_core::MELEE_CREEP,
+            fx.mid,
+            600,
+            None,
+            0,
+        );
+        assert!(!fx.world.seat_auto_attack_disabled(fx.hero));
+        fx.world.seats[0].no_auto_attack = true;
+        assert!(fx.world.seat_auto_attack_disabled(fx.hero));
+        assert!(!fx.world.seat_auto_attack_disabled(ward));
+        assert!(!fx.world.seat_auto_attack_disabled(fx.foe));
     }
 }
