@@ -71,6 +71,8 @@ pub(crate) enum PropKind {
     ItemHas(String),
     ItemCooldown(String),
     ItemCharges(String),
+    CooldownReadyElapsed(String),
+    VisibleTo(String),
     RuneExists,
     DamageTaken {
         window: Option<String>,
@@ -106,6 +108,8 @@ impl PropKind {
             Self::ItemHas(k) => format!("has_item.{k}"),
             Self::ItemCooldown(k) => format!("item_cd.{k}"),
             Self::ItemCharges(k) => format!("item_charges.{k}"),
+            Self::CooldownReadyElapsed(k) => format!("cooldown_ready_at.{k}"),
+            Self::VisibleTo(v) => format!("visible_to.{v}"),
             Self::RuneExists => "rune_exists".into(),
             Self::DamageTaken { inflictor, .. } => match inflictor {
                 Some(k) => format!("damage_taken.{k}"),
@@ -226,15 +230,34 @@ impl<T> Observed<T> {
 
     /// Records the Dota form of an assertion, or, when it has none, marks the export unsupported:
     /// an assertion the oracle cannot check must never pass there silently.
-    fn record_lowered(&self, lowered: Option<AssertionKind>, op: &str) {
-        self.record_check(lowered, op, None);
+    fn record_lowered(
+        &self,
+        lowered: Option<AssertionKind>,
+        op: &str,
+        passed: bool,
+        actual: String,
+    ) {
+        self.record_check(lowered, op, None, passed, actual);
     }
 
-    fn record_interval(&self, lowered: Option<AssertionKind>, derivation: &str) {
-        self.record_check(lowered, "assert_in", Some(derivation));
+    fn record_interval(
+        &self,
+        lowered: Option<AssertionKind>,
+        derivation: &str,
+        passed: bool,
+        actual: String,
+    ) {
+        self.record_check(lowered, "assert_in", Some(derivation), passed, actual);
     }
 
-    fn record_check(&self, lowered: Option<AssertionKind>, op: &str, derivation: Option<&str>) {
+    fn record_check(
+        &self,
+        lowered: Option<AssertionKind>,
+        op: &str,
+        derivation: Option<&str>,
+        passed: bool,
+        actual: String,
+    ) {
         let Some(meta) = &self.meta else {
             return;
         };
@@ -252,9 +275,12 @@ impl<T> Observed<T> {
                 rec.record_explicit_assertion(
                     meta.tick,
                     meta.actor,
+                    meta.prop.label(),
                     kind,
                     meta.dota_bug.clone(),
                     derivation,
+                    passed,
+                    actual,
                 );
             }
             None => rec.mark_unsupported(UnsupportedReason::Other(format!(
@@ -262,6 +288,46 @@ impl<T> Observed<T> {
                 meta.prop.label()
             ))),
         }
+    }
+}
+
+trait TraceValue {
+    fn trace_value(&self) -> String;
+}
+
+impl TraceValue for i32 {
+    fn trace_value(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl TraceValue for u8 {
+    fn trace_value(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl TraceValue for bool {
+    fn trace_value(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl TraceValue for Fixed {
+    fn trace_value(&self) -> String {
+        self.shortest_decimal().to_string()
+    }
+}
+
+impl TraceValue for Duration {
+    fn trace_value(&self) -> String {
+        format!("{:.4}", self.as_secs_f64())
+    }
+}
+
+impl TraceValue for Vec2 {
+    fn trace_value(&self) -> String {
+        format!("({:.2}, {:.2})", fixed_to_f64(self.x), fixed_to_f64(self.y))
     }
 }
 
@@ -562,20 +628,44 @@ fn lower_i32_eq(prop: &PropKind, expected: i32) -> Option<AssertionKind> {
 }
 
 fn lower_i32_range(prop: &PropKind, lo: i32, hi: i32) -> Option<AssertionKind> {
+    lower_i32_range_exact(prop, lo, hi, None)
+}
+
+fn lower_i32_range_exact(
+    prop: &PropKind,
+    lo: i32,
+    hi: i32,
+    dotaoss_exact: Option<i32>,
+) -> Option<AssertionKind> {
     match prop {
         PropKind::MaxHp => Some(AssertionKind::MaxHpRange { min: lo, max: hi }),
         PropKind::MaxMana => Some(AssertionKind::MaxManaRange { min: lo, max: hi }),
-        PropKind::Hp { .. } => Some(AssertionKind::HpRange { min: lo, max: hi }),
+        PropKind::Hp { .. } => match dotaoss_exact {
+            Some(exact) => Some(AssertionKind::HpBeatRange {
+                exact,
+                min: lo,
+                max: hi,
+            }),
+            None => Some(AssertionKind::HpRange { min: lo, max: hi }),
+        },
         PropKind::HpDelta {
             from_checkpoint,
             negated,
         } => {
             let (min, max) = if *negated { (-hi, -lo) } else { (lo, hi) };
-            Some(AssertionKind::HpDeltaRange {
-                from_checkpoint: from_checkpoint.clone(),
-                min,
-                max,
-            })
+            match dotaoss_exact {
+                Some(v) => Some(AssertionKind::HpDeltaBeatRange {
+                    from_checkpoint: from_checkpoint.clone(),
+                    exact: if *negated { -v } else { v },
+                    min,
+                    max,
+                }),
+                None => Some(AssertionKind::HpDeltaRange {
+                    from_checkpoint: from_checkpoint.clone(),
+                    min,
+                    max,
+                }),
+            }
         }
         PropKind::Xp { .. } => Some(AssertionKind::XpRange { min: lo, max: hi }),
         PropKind::XpDelta {
@@ -595,13 +685,23 @@ fn lower_i32_range(prop: &PropKind, lo: i32, hi: i32) -> Option<AssertionKind> {
             window,
             damage_kind,
             inflictor,
-        } => Some(AssertionKind::DamageTakenRange {
-            window: window.clone(),
-            damage_kind: *damage_kind,
-            inflictor: inflictor.clone(),
-            min: lo,
-            max: hi,
-        }),
+        } => match dotaoss_exact {
+            Some(exact) => Some(AssertionKind::DamageTakenBeatRange {
+                window: window.clone(),
+                damage_kind: *damage_kind,
+                inflictor: inflictor.clone(),
+                exact,
+                min: lo,
+                max: hi,
+            }),
+            None => Some(AssertionKind::DamageTakenRange {
+                window: window.clone(),
+                damage_kind: *damage_kind,
+                inflictor: inflictor.clone(),
+                min: lo,
+                max: hi,
+            }),
+        },
         _ => None,
     }
 }
@@ -652,6 +752,10 @@ fn lower_bool_eq(prop: &PropKind, expected: bool) -> Option<AssertionKind> {
             expected,
         }),
         PropKind::RuneExists => Some(AssertionKind::RuneExists { expected }),
+        PropKind::VisibleTo(viewer) => Some(AssertionKind::VisibleTo {
+            viewer: viewer.clone(),
+            expected,
+        }),
         _ => None,
     }
 }
@@ -675,14 +779,34 @@ fn lower_u8_eq(prop: &PropKind, expected: u8) -> Option<AssertionKind> {
 }
 
 fn lower_dur_eq(prop: &PropKind, expected: Duration) -> Option<AssertionKind> {
+    lower_dur_eq_mode(prop, expected, false)
+}
+
+fn lower_dur_eq_mode(
+    prop: &PropKind,
+    expected: Duration,
+    clock_10hz: bool,
+) -> Option<AssertionKind> {
     match prop {
+        PropKind::AbilityCooldown(k) if clock_10hz => Some(AssertionKind::AbilityCooldownEq10Hz {
+            ability_key: k.clone(),
+            expected,
+        }),
         PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownEq {
             ability_key: k.clone(),
+            expected,
+        }),
+        PropKind::ItemCooldown(k) if clock_10hz => Some(AssertionKind::ItemCooldownEq10Hz {
+            item_key: k.clone(),
             expected,
         }),
         PropKind::ItemCooldown(k) => Some(AssertionKind::ItemCooldownEq {
             item_key: k.clone(),
             expected,
+        }),
+        PropKind::CooldownReadyElapsed(_) => Some(AssertionKind::CooldownReadyElapsedEq {
+            expected,
+            clock_10hz,
         }),
         _ => None,
     }
@@ -692,9 +816,30 @@ fn lower_dur_eq(prop: &PropKind, expected: Duration) -> Option<AssertionKind> {
 const DURATION_CEILING: Duration = Duration::from_secs(1_000_000);
 
 fn lower_dur_range(prop: &PropKind, min: Duration, max: Duration) -> Option<AssertionKind> {
+    lower_dur_range_mode(prop, min, max, false)
+}
+
+fn lower_dur_range_mode(
+    prop: &PropKind,
+    min: Duration,
+    max: Duration,
+    clock_10hz: bool,
+) -> Option<AssertionKind> {
     match prop {
+        PropKind::AbilityCooldown(k) if clock_10hz => {
+            Some(AssertionKind::AbilityCooldownRange10Hz {
+                ability_key: k.clone(),
+                min,
+                max,
+            })
+        }
         PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownRange {
             ability_key: k.clone(),
+            min,
+            max,
+        }),
+        PropKind::ItemCooldown(k) if clock_10hz => Some(AssertionKind::ItemCooldownRange10Hz {
+            item_key: k.clone(),
             min,
             max,
         }),
@@ -702,6 +847,11 @@ fn lower_dur_range(prop: &PropKind, min: Duration, max: Duration) -> Option<Asse
             item_key: k.clone(),
             min,
             max,
+        }),
+        PropKind::CooldownReadyElapsed(_) => Some(AssertionKind::CooldownReadyElapsedRange {
+            min,
+            max,
+            clock_10hz,
         }),
         _ => None,
     }
@@ -717,8 +867,9 @@ impl AssertEq<i32> for Observed<i32> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: i32) {
-        self.record_lowered(None, "assert_ne");
-        verdict(self.value != unexpected, || {
+        let holds = self.value != unexpected;
+        self.record_lowered(None, "assert_ne", holds, self.value.trace_value());
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected != {unexpected}, got {}",
                 self.prop_label(),
@@ -731,13 +882,16 @@ impl AssertEq<i32> for Observed<i32> {
 impl AssertOrd<i32> for Observed<i32> {
     #[track_caller]
     fn assert_lt(&self, bound: i32) {
+        let holds = self.value < bound;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_i32_range(&m.prop, i32::MIN / 2, bound.saturating_sub(1))),
             "assert_lt",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value < bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected < {bound}, got {}",
                 self.prop_label(),
@@ -748,13 +902,16 @@ impl AssertOrd<i32> for Observed<i32> {
 
     #[track_caller]
     fn assert_le(&self, bound: i32) {
+        let holds = self.value <= bound;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_i32_range(&m.prop, i32::MIN / 2, bound)),
             "assert_le",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value <= bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected <= {bound}, got {}",
                 self.prop_label(),
@@ -765,13 +922,16 @@ impl AssertOrd<i32> for Observed<i32> {
 
     #[track_caller]
     fn assert_gt(&self, bound: i32) {
+        let holds = self.value > bound;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_i32_range(&m.prop, bound.saturating_add(1), i32::MAX / 2)),
             "assert_gt",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value > bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected > {bound}, got {}",
                 self.prop_label(),
@@ -782,13 +942,16 @@ impl AssertOrd<i32> for Observed<i32> {
 
     #[track_caller]
     fn assert_ge(&self, bound: i32) {
+        let holds = self.value >= bound;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_i32_range(&m.prop, bound, i32::MAX / 2)),
             "assert_ge",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value >= bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected >= {bound}, got {}",
                 self.prop_label(),
@@ -800,13 +963,16 @@ impl AssertOrd<i32> for Observed<i32> {
     #[track_caller]
     fn assert_in(&self, range: Interval<i32>) {
         let (lo, hi) = range.endpoints();
+        let holds = range.contains(self.value);
         self.record_interval(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_i32_range(&m.prop, lo, hi)),
             range.derivation(),
+            holds,
+            self.value.trace_value(),
         );
-        verdict(range.contains(self.value), || {
+        verdict(holds, || {
             format!(
                 "{} expected {lo:?}..={hi:?} from {}, got {:?}",
                 self.prop_label(),
@@ -822,13 +988,16 @@ impl AssertOrd<i32> for Observed<i32> {
 impl AssertEq<u8> for Observed<u8> {
     #[track_caller]
     fn assert_eq(&self, expected: u8) {
+        let holds = self.value == expected;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_u8_eq(&m.prop, expected)),
             "assert_eq",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value == expected, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected == {expected}, got {}",
                 self.prop_label(),
@@ -839,8 +1008,9 @@ impl AssertEq<u8> for Observed<u8> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: u8) {
-        self.record_lowered(None, "assert_ne");
-        verdict(self.value != unexpected, || {
+        let holds = self.value != unexpected;
+        self.record_lowered(None, "assert_ne", holds, self.value.trace_value());
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected != {unexpected}, got {}",
                 self.prop_label(),
@@ -853,8 +1023,9 @@ impl AssertEq<u8> for Observed<u8> {
 impl AssertOrd<u8> for Observed<u8> {
     #[track_caller]
     fn assert_lt(&self, bound: u8) {
-        self.record_lowered(None, "assert_lt");
-        verdict(self.value < bound, || {
+        let holds = self.value < bound;
+        self.record_lowered(None, "assert_lt", holds, self.value.trace_value());
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected < {bound}, got {}",
                 self.prop_label(),
@@ -864,8 +1035,9 @@ impl AssertOrd<u8> for Observed<u8> {
     }
     #[track_caller]
     fn assert_le(&self, bound: u8) {
-        self.record_lowered(None, "assert_le");
-        verdict(self.value <= bound, || {
+        let holds = self.value <= bound;
+        self.record_lowered(None, "assert_le", holds, self.value.trace_value());
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected <= {bound}, got {}",
                 self.prop_label(),
@@ -875,8 +1047,9 @@ impl AssertOrd<u8> for Observed<u8> {
     }
     #[track_caller]
     fn assert_gt(&self, bound: u8) {
-        self.record_lowered(None, "assert_gt");
-        verdict(self.value > bound, || {
+        let holds = self.value > bound;
+        self.record_lowered(None, "assert_gt", holds, self.value.trace_value());
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected > {bound}, got {}",
                 self.prop_label(),
@@ -886,8 +1059,9 @@ impl AssertOrd<u8> for Observed<u8> {
     }
     #[track_caller]
     fn assert_ge(&self, bound: u8) {
-        self.record_lowered(None, "assert_ge");
-        verdict(self.value >= bound, || {
+        let holds = self.value >= bound;
+        self.record_lowered(None, "assert_ge", holds, self.value.trace_value());
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected >= {bound}, got {}",
                 self.prop_label(),
@@ -897,9 +1071,10 @@ impl AssertOrd<u8> for Observed<u8> {
     }
     #[track_caller]
     fn assert_in(&self, range: Interval<u8>) {
-        self.record_lowered(None, "assert_in");
+        let holds = range.contains(self.value);
+        self.record_lowered(None, "assert_in", holds, self.value.trace_value());
         let (lo, hi) = range.endpoints();
-        verdict(range.contains(self.value), || {
+        verdict(holds, || {
             format!(
                 "{} expected {lo:?}..={hi:?} from {}, got {:?}",
                 self.prop_label(),
@@ -915,13 +1090,16 @@ impl AssertOrd<u8> for Observed<u8> {
 impl AssertEq<bool> for Observed<bool> {
     #[track_caller]
     fn assert_eq(&self, expected: bool) {
+        let holds = self.value == expected;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_bool_eq(&m.prop, expected)),
             "assert_eq",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value == expected, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected == {expected}, got {}",
                 self.prop_label(),
@@ -958,8 +1136,9 @@ impl AssertEq<Fixed> for Observed<Fixed> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: Fixed) {
-        self.record_lowered(None, "assert_ne");
-        verdict(self.value != unexpected, || {
+        let holds = self.value != unexpected;
+        self.record_lowered(None, "assert_ne", holds, self.value.trace_value());
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected != {unexpected:?}, got {:?}",
                 self.prop_label(),
@@ -972,6 +1151,7 @@ impl AssertEq<Fixed> for Observed<Fixed> {
 impl AssertOrd<Fixed> for Observed<Fixed> {
     #[track_caller]
     fn assert_lt(&self, bound: Fixed) {
+        let holds = self.value < bound;
         self.record_lowered(
             self.meta.as_ref().and_then(|m| {
                 lower_fixed_range(
@@ -983,8 +1163,10 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
                 )
             }),
             "assert_lt",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value < bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected < {bound:?}, got {:?}",
                 self.prop_label(),
@@ -994,13 +1176,16 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_le(&self, bound: Fixed) {
+        let holds = self.value <= bound;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_fixed_range(&m.prop, Fixed::MIN, bound)),
             "assert_le",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value <= bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected <= {bound:?}, got {:?}",
                 self.prop_label(),
@@ -1010,6 +1195,7 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_gt(&self, bound: Fixed) {
+        let holds = self.value > bound;
         self.record_lowered(
             self.meta.as_ref().and_then(|m| {
                 lower_fixed_range(
@@ -1021,8 +1207,10 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
                 )
             }),
             "assert_gt",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value > bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected > {bound:?}, got {:?}",
                 self.prop_label(),
@@ -1032,13 +1220,16 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_ge(&self, bound: Fixed) {
+        let holds = self.value >= bound;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_fixed_range(&m.prop, bound, Fixed::MAX)),
             "assert_ge",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value >= bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected >= {bound:?}, got {:?}",
                 self.prop_label(),
@@ -1049,13 +1240,16 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     #[track_caller]
     fn assert_in(&self, range: Interval<Fixed>) {
         let (lo, hi) = range.endpoints();
+        let holds = range.contains(self.value);
         self.record_interval(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_fixed_range(&m.prop, lo, hi)),
             range.derivation(),
+            holds,
+            self.value.trace_value(),
         );
-        verdict(range.contains(self.value), || {
+        verdict(holds, || {
             format!(
                 "{} expected {lo:?}..={hi:?} from {}, got {:?}",
                 self.prop_label(),
@@ -1076,8 +1270,9 @@ impl AssertEq<Duration> for Observed<Duration> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: Duration) {
-        self.record_lowered(None, "assert_ne");
-        verdict(self.value != unexpected, || {
+        let holds = self.value != unexpected;
+        self.record_lowered(None, "assert_ne", holds, self.value.trace_value());
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected != {unexpected:?}, got {:?}",
                 self.prop_label(),
@@ -1090,6 +1285,7 @@ impl AssertEq<Duration> for Observed<Duration> {
 impl AssertOrd<Duration> for Observed<Duration> {
     #[track_caller]
     fn assert_lt(&self, bound: Duration) {
+        let holds = self.value < bound;
         self.record_lowered(
             self.meta.as_ref().and_then(|m| {
                 lower_dur_range(
@@ -1099,8 +1295,10 @@ impl AssertOrd<Duration> for Observed<Duration> {
                 )
             }),
             "assert_lt",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value < bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected < {bound:?}, got {:?}",
                 self.prop_label(),
@@ -1110,13 +1308,16 @@ impl AssertOrd<Duration> for Observed<Duration> {
     }
     #[track_caller]
     fn assert_le(&self, bound: Duration) {
+        let holds = self.value <= bound;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_dur_range(&m.prop, Duration::ZERO, bound)),
             "assert_le",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value <= bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected <= {bound:?}, got {:?}",
                 self.prop_label(),
@@ -1126,6 +1327,7 @@ impl AssertOrd<Duration> for Observed<Duration> {
     }
     #[track_caller]
     fn assert_gt(&self, bound: Duration) {
+        let holds = self.value > bound;
         self.record_lowered(
             self.meta.as_ref().and_then(|m| {
                 lower_dur_range(
@@ -1135,8 +1337,10 @@ impl AssertOrd<Duration> for Observed<Duration> {
                 )
             }),
             "assert_gt",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value > bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected > {bound:?}, got {:?}",
                 self.prop_label(),
@@ -1146,13 +1350,16 @@ impl AssertOrd<Duration> for Observed<Duration> {
     }
     #[track_caller]
     fn assert_ge(&self, bound: Duration) {
+        let holds = self.value >= bound;
         self.record_lowered(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_dur_range(&m.prop, bound, DURATION_CEILING)),
             "assert_ge",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value >= bound, || {
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected >= {bound:?}, got {:?}",
                 self.prop_label(),
@@ -1163,13 +1370,16 @@ impl AssertOrd<Duration> for Observed<Duration> {
     #[track_caller]
     fn assert_in(&self, range: Interval<Duration>) {
         let (lo, hi) = range.endpoints();
+        let holds = range.contains(self.value);
         self.record_interval(
             self.meta
                 .as_ref()
                 .and_then(|m| lower_dur_range(&m.prop, lo, hi)),
             range.derivation(),
+            holds,
+            self.value.trace_value(),
         );
-        verdict(range.contains(self.value), || {
+        verdict(holds, || {
             format!(
                 "{} expected {lo:?}..={hi:?} from {}, got {:?}",
                 self.prop_label(),
@@ -1185,8 +1395,14 @@ impl AssertOrd<Duration> for Observed<Duration> {
 impl AssertEq<Vec2> for Observed<Vec2> {
     #[track_caller]
     fn assert_eq(&self, expected: Vec2) {
-        self.record_lowered(Some(AssertionKind::PosEq { expected }), "assert_eq");
-        verdict(self.value == expected, || {
+        let holds = self.value == expected;
+        self.record_lowered(
+            Some(AssertionKind::PosEq { expected }),
+            "assert_eq",
+            holds,
+            self.value.trace_value(),
+        );
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected == {expected:?}, got {:?}",
                 self.prop_label(),
@@ -1197,8 +1413,9 @@ impl AssertEq<Vec2> for Observed<Vec2> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: Vec2) {
-        self.record_lowered(None, "assert_ne");
-        verdict(self.value != unexpected, || {
+        let holds = self.value != unexpected;
+        self.record_lowered(None, "assert_ne", holds, self.value.trace_value());
+        verdict(holds, || {
             format!(
                 "dotaoss_testkit: {} expected != {unexpected:?}, got {:?}",
                 self.prop_label(),
@@ -1262,16 +1479,21 @@ impl<T: Copy + PartialEq + fmt::Debug> Observed<T> {
         expected: T,
         source: Option<&str>,
         lower: fn(&PropKind, T) -> Option<AssertionKind>,
-    ) {
+    ) where
+        T: TraceValue,
+    {
         assert!(
             source.is_none_or(|source| !source.trim().is_empty()),
             "expected a source for the derived value"
         );
+        let holds = self.value == expected;
         self.record_lowered(
             self.meta.as_ref().and_then(|m| lower(&m.prop, expected)),
             "assert_eq",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value == expected, || {
+        verdict(holds, || {
             let origin = source.map_or_else(String::new, |s| format!(" from {s}"));
             format!(
                 "dotaoss_testkit: {} expected == {expected:?}{origin}, got {:?}",
@@ -1290,6 +1512,39 @@ impl Observed<i32> {
             .checked_div(denominator)
             .unwrap_or_else(|| panic!("{source}: invalid point ratio {numerator}/{denominator}"));
         self.assert_value(expected, Some(source), lower_i32_eq);
+    }
+
+    /// Asserts an **exact** beat-based total in deterministic `DotaOSS`, while lowering to
+    /// `live_range` in emitted Dota 7.42a VScript where float32 think timing can land across a
+    /// boundary (P-15).
+    #[track_caller]
+    pub fn assert_beat_count(&self, exact: i32, live_range: Interval<i32>) {
+        let (lo, hi) = live_range.endpoints();
+        assert!(
+            (lo..=hi).contains(&exact),
+            "dotaoss_testkit: assert_beat_count exact {exact} must lie inside live_range {lo}..={hi}"
+        );
+        let holds = self.value == exact;
+        let derivation = format!(
+            "exact {exact} in DotaOSS; live range {lo}..={hi} ({})",
+            live_range.derivation()
+        );
+        self.record_interval(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_i32_range_exact(&m.prop, lo, hi, Some(exact))),
+            &derivation,
+            holds,
+            self.value.trace_value(),
+        );
+        verdict(holds, || {
+            format!(
+                "dotaoss_testkit: {} expected exact {exact} (live {lo}..={hi} from {}), got {}",
+                self.prop_label(),
+                live_range.derivation(),
+                self.value
+            )
+        });
     }
 }
 
@@ -1316,6 +1571,63 @@ impl Observed<Duration> {
             lower_dur_eq,
         );
     }
+
+    /// Asserts **exact** nominal cooldown equality in deterministic `DotaOSS`, while lowering to
+    /// a lag-only 10 Hz clock-aware check in live Dota 7.42a VScript (P-06: live cooldown getters
+    /// step on a 10 Hz think clock anchored at cast/use + 1 tick and become ready 0..4 ticks after
+    /// nominal expiry).
+    ///
+    /// **Read-grid requirement:** callers must read on live's `0.1 s` grid (multiples of 3 ticks
+    /// from cast/use, e.g. `+200 ms`, `+500 ms`, `+1.2 s`). Off-grid reads (e.g. `+7` ticks) can
+    /// quantize down up to `~0.09 s` below nominal on live and will be rejected by the lag-only
+    /// `[expected - 0.002 s, expected + 4/30 s + 0.002 s]` live window.
+    #[track_caller]
+    pub fn assert_eq_10hz(&self, expected: Duration) {
+        let holds = self.value == expected;
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_dur_eq_mode(&m.prop, expected, true)),
+            "assert_eq_10hz",
+            holds,
+            self.value.trace_value(),
+        );
+        verdict(holds, || {
+            format!(
+                "dotaoss_testkit: {} expected == {expected:?} (10Hz live clock), got {:?}",
+                self.prop_label(),
+                self.value
+            )
+        });
+    }
+
+    /// Asserts nominal cooldown range containment in deterministic `DotaOSS`, while widening only
+    /// the emitted Dota 7.42a VScript check for the live 10 Hz cooldown think clock (P-06).
+    ///
+    /// **Read-grid requirement:** callers must read on live's `0.1 s` grid (multiples of 3 ticks
+    /// from cast/use); off-grid reads can quantize down up to `~0.09 s` below nominal on live and
+    /// will be rejected by the lag-only `[lo - 0.002 s, hi + 4/30 s + 0.002 s]` live window.
+    #[track_caller]
+    pub fn assert_in_10hz(&self, range: Interval<Duration>) {
+        let (lo, hi) = range.endpoints();
+        let holds = range.contains(self.value);
+        self.record_interval(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_dur_range_mode(&m.prop, lo, hi, true)),
+            range.derivation(),
+            holds,
+            self.value.trace_value(),
+        );
+        verdict(holds, || {
+            format!(
+                "{} expected {lo:?}..={hi:?} from {} (10Hz live clock), got {:?}",
+                self.prop_label(),
+                range.derivation(),
+                self.value,
+            )
+        });
+    }
 }
 impl Observed<bool> {
     #[track_caller]
@@ -1332,11 +1644,14 @@ impl Observed<bool> {
 impl Observed<Vec2> {
     #[track_caller]
     pub fn assert_outside(&self, center: Vec2, radius: Fixed) {
+        let holds = !self.value.within(center, radius);
         self.record_lowered(
             Some(AssertionKind::PositionOutside { center, radius }),
             "assert_outside",
+            holds,
+            self.value.trace_value(),
         );
-        verdict(!self.value.within(center, radius), || {
+        verdict(holds, || {
             format!(
                 "expected {:?} to lie outside {radius:?} of {center:?}",
                 self.value
@@ -1352,11 +1667,14 @@ impl Observed<Vec2> {
             lo <= Fixed::ZERO && radius >= Fixed::ZERO,
             "area must include its centre"
         );
+        let holds = self.value.within(center, radius);
         self.record_interval(
             Some(AssertionKind::PosWithin { center, radius }),
             area.derivation(),
+            holds,
+            self.value.trace_value(),
         );
-        verdict(self.value.within(center, radius), || {
+        verdict(holds, || {
             format!(
                 "{} expected within {radius:?} of {center:?} from {}, got {:?} (distance {})",
                 self.prop_label(),
@@ -1788,6 +2106,12 @@ impl<'a> ObservedDamage<'a> {
     #[track_caller]
     pub fn assert_in(&self, range: Interval<i32>) {
         self.total().assert_in(range);
+    }
+
+    /// Asserts exact beat-based damage in `DotaOSS` while allowing `live_range` in live Dota 7.42a.
+    #[track_caller]
+    pub fn assert_beat_count(&self, exact: i32, live_range: Interval<i32>) {
+        self.total().assert_beat_count(exact, live_range);
     }
 
     #[track_caller]

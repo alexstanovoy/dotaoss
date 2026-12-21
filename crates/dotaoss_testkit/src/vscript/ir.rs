@@ -50,6 +50,9 @@ pub struct ScenarioIr {
     /// asserted on them is invisible to the export, so a run on Dota can at best be partial.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raw_reads: Vec<String>,
+    /// True when the Rust test panicked mid-run and exported a partial timeline.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub truncated: bool,
 }
 
 fn check_version<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<u32, D::Error> {
@@ -75,6 +78,7 @@ impl ScenarioIr {
             steps: Vec::new(),
             unsupported: None,
             raw_reads: Vec::new(),
+            truncated: false,
         }
     }
 
@@ -261,6 +265,9 @@ pub struct NeutralItemIr {
     pub artifact_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enchantment_key: Option<String>,
+    /// True when equipped with Dormant Curio (+30% artifact bonus, lowered via `art:SetLevel(2)`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub curio_boost: bool,
 }
 
 /// Initial modifier/buff applied during hero setup.
@@ -327,6 +334,9 @@ pub struct HeroSetupIr {
     pub disarmed: bool,
     #[serde(default)]
     pub no_auto_attack: bool,
+    /// Per-seat "Teleport Requires Hold/Stop" mode (`true` = bot-owned hero, `false` = ownerless).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub teleport_requires_halt: bool,
 }
 
 impl HeroSetupIr {
@@ -363,6 +373,7 @@ impl HeroSetupIr {
             held: false,
             disarmed: false,
             no_auto_attack: false,
+            teleport_requires_halt: true,
         }
     }
 }
@@ -370,6 +381,18 @@ impl HeroSetupIr {
 /// Lane creep upgrade tier.
 fn is_zero_u8(v: &u8) -> bool {
     *v == 0
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
+const fn default_true() -> bool {
+    true
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -465,6 +488,10 @@ pub enum WaitEventIr {
     },
     /// Wait until a spawned rune entity disappears (taken, denied, or expired).
     RuneGone { rune: String },
+    /// Wait until `actor`'s `ability_key` reports cooldown ready (`IsCooldownReady()`).
+    AbilityCooldownReady { actor: String, ability_key: String },
+    /// Wait until `actor`'s `item_key` reports cooldown ready (`IsCooldownReady()`).
+    ItemCooldownReady { actor: String, item_key: String },
 }
 
 /// One ordered timeline event in a [`ScenarioIr`].
@@ -784,12 +811,25 @@ pub enum AssertionKind {
         min: i32,
         max: i32,
     },
+    /// Exact beat-based HP check in `DotaOSS`, lowered to `[min, max]` in live Dota 7.42a.
+    HpBeatRange {
+        exact: i32,
+        min: i32,
+        max: i32,
+    },
     HpDeltaEq {
         from_checkpoint: String,
         expected: i32,
     },
     HpDeltaRange {
         from_checkpoint: String,
+        min: i32,
+        max: i32,
+    },
+    /// Exact beat-based HP delta in `DotaOSS`, lowered to `[min, max]` in live Dota 7.42a.
+    HpDeltaBeatRange {
+        from_checkpoint: String,
+        exact: i32,
         min: i32,
         max: i32,
     },
@@ -822,7 +862,16 @@ pub enum AssertionKind {
         ability_key: String,
         expected: Duration,
     },
+    AbilityCooldownEq10Hz {
+        ability_key: String,
+        expected: Duration,
+    },
     AbilityCooldownRange {
+        ability_key: String,
+        min: Duration,
+        max: Duration,
+    },
+    AbilityCooldownRange10Hz {
         ability_key: String,
         min: Duration,
         max: Duration,
@@ -839,10 +888,31 @@ pub enum AssertionKind {
         item_key: String,
         expected: Duration,
     },
+    ItemCooldownEq10Hz {
+        item_key: String,
+        expected: Duration,
+    },
     ItemCooldownRange {
         item_key: String,
         min: Duration,
         max: Duration,
+    },
+    ItemCooldownRange10Hz {
+        item_key: String,
+        min: Duration,
+        max: Duration,
+    },
+    /// Elapsed time until the most recent `AbilityCooldownReady`/`ItemCooldownReady` wait finished.
+    CooldownReadyElapsedEq {
+        expected: Duration,
+        #[serde(default, skip_serializing_if = "is_false")]
+        clock_10hz: bool,
+    },
+    CooldownReadyElapsedRange {
+        min: Duration,
+        max: Duration,
+        #[serde(default, skip_serializing_if = "is_false")]
+        clock_10hz: bool,
     },
     ItemChargesEq {
         item_key: String,
@@ -889,6 +959,18 @@ pub enum AssertionKind {
         damage_kind: Option<DamageKindIr>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         inflictor: Option<String>,
+        min: i32,
+        max: i32,
+    },
+    /// Exact beat-based damage total in `DotaOSS`, lowered to `[min, max]` in live Dota 7.42a.
+    DamageTakenBeatRange {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        damage_kind: Option<DamageKindIr>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        inflictor: Option<String>,
+        exact: i32,
         min: i32,
         max: i32,
     },
@@ -940,6 +1022,11 @@ pub enum AssertionKind {
     RuneExists {
         expected: bool,
     },
+    /// Whether `actor` is currently visible (outside fog of war and undetected invis) to `viewer`.
+    VisibleTo {
+        viewer: String,
+        expected: bool,
+    },
 }
 
 /// Snapshot probe + assertion bundle evaluated at one timeline tick.
@@ -985,6 +1072,8 @@ pub struct AssertionOutcome {
     pub id: String,
     pub checkpoint: String,
     pub actor: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub property: String,
     pub passed: bool,
     pub expected: String,
     pub actual: String,

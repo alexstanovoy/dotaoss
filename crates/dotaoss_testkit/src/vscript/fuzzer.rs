@@ -744,6 +744,7 @@ pub fn generate_neutral_passive_scenario(
             tier,
             artifact_key: artifact_key.into(),
             enchantment_key: enchantment_key.clone(),
+            curio_boost: false,
         });
     }
     calibrate_catalogue_scenario(scenario)

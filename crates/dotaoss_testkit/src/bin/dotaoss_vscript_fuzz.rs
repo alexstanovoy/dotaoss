@@ -233,6 +233,8 @@ fn parse_fuzz_cli(args: &[String]) -> Result<FuzzCli, String> {
 #[derive(Debug, Deserialize)]
 struct OracleReport {
     #[serde(default)]
+    dota_build: String,
+    #[serde(default)]
     wall_secs: f64,
     #[serde(default)]
     cases: Vec<OracleCaseReport>,
@@ -453,7 +455,11 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
                                 });
                             }
                             let evidence = OracleEvidence {
-                                dota_build: "7.42a (build 6997)".to_string(),
+                                dota_build: if report.dota_build.is_empty() {
+                                    "7.42a (build unknown)".to_string()
+                                } else {
+                                    report.dota_build.clone()
+                                },
                                 seed: Some(cli.seed),
                                 summary: format!(
                                     "{} mismatch(es) between DotaOSS and Dota 7.42a",

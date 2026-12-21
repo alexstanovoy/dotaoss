@@ -380,6 +380,13 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                         u.testkit_imports.insert("fixed");
                         u.used_actors.insert(actor.clone());
                     }
+                    WaitEventIr::AbilityCooldownReady { actor, .. } => {
+                        u.testkit_imports.insert("ability");
+                        u.used_actors.insert(actor.clone());
+                    }
+                    WaitEventIr::ItemCooldownReady { actor, .. } => {
+                        u.used_actors.insert(actor.clone());
+                    }
                 }
             }
             StepIr::Order { actor, order, .. } => {
@@ -484,6 +491,9 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                         }
                         | AssertionKind::HpDeltaRange {
                             from_checkpoint, ..
+                        }
+                        | AssertionKind::HpDeltaBeatRange {
+                            from_checkpoint, ..
                         } => {
                             u.hp_snapshots
                                 .insert((from_checkpoint.clone(), a.actor.clone()));
@@ -503,7 +513,9 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                             u.testkit_imports.insert("effect");
                         }
                         AssertionKind::AbilityCooldownEq { .. }
-                        | AssertionKind::AbilityCooldownRange { .. } => {
+                        | AssertionKind::AbilityCooldownEq10Hz { .. }
+                        | AssertionKind::AbilityCooldownRange { .. }
+                        | AssertionKind::AbilityCooldownRange10Hz { .. } => {
                             u.testkit_imports.insert("ability");
                             u.testkit_imports.insert("DurationExt");
                         }
@@ -516,8 +528,15 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                             mark_viewer(&mut u);
                         }
                         AssertionKind::ItemCooldownEq { .. }
-                        | AssertionKind::ItemCooldownRange { .. } => {
+                        | AssertionKind::ItemCooldownEq10Hz { .. }
+                        | AssertionKind::ItemCooldownRange { .. }
+                        | AssertionKind::ItemCooldownRange10Hz { .. }
+                        | AssertionKind::CooldownReadyElapsedEq { .. }
+                        | AssertionKind::CooldownReadyElapsedRange { .. } => {
                             u.testkit_imports.insert("DurationExt");
+                        }
+                        AssertionKind::VisibleTo { viewer, .. } => {
+                            u.used_actors.insert(viewer.clone());
                         }
                         AssertionKind::DamageTakenEq {
                             window,
@@ -526,6 +545,12 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                             ..
                         }
                         | AssertionKind::DamageTakenRange {
+                            window,
+                            damage_kind,
+                            inflictor,
+                            ..
+                        }
+                        | AssertionKind::DamageTakenBeatRange {
                             window,
                             damage_kind,
                             inflictor,
@@ -662,6 +687,21 @@ fn emit_seat_spec(out: &mut String, h: &HeroSetupIr) {
     }
     for it in &h.items {
         write!(out, ".item({it:?})").expect("write to String");
+    }
+    if let Some(n) = &h.neutral_item {
+        let m = if n.curio_boost {
+            "neutral_curio"
+        } else {
+            "neutral"
+        };
+        let ench = n.enchantment_key.as_deref().map_or_else(
+            || "None".to_string(),
+            |k| format!("Some(dotaoss_testkit::item({k:?}))"),
+        );
+        write!(out, ".{m}({}, {:?}, {ench})", n.tier, n.artifact_key).expect("write to String");
+    }
+    if !h.teleport_requires_halt {
+        write!(out, ".teleport_requires_halt(false)").expect("write to String");
     }
     if h.shard {
         write!(out, ".shard()").expect("write to String");
@@ -1212,6 +1252,24 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
                 rust_vec2(*pos)
             ).expect("write to String");
         }
+        WaitEventIr::AbilityCooldownReady { actor, ability_key } => {
+            let a = sanitize_ident(actor);
+            writeln!(
+                out,
+                "    let ready_{a} = s.cooldown_ready_at({a}, ability({ability_key:?}), {});",
+                rust_ms(timeout_ms)
+            )
+            .expect("write to String");
+        }
+        WaitEventIr::ItemCooldownReady { actor, item_key } => {
+            let a = sanitize_ident(actor);
+            writeln!(
+                out,
+                "    let ready_{a} = s.cooldown_ready_at({a}, {item_key:?}, {});",
+                rust_ms(timeout_ms)
+            )
+            .expect("write to String");
+        }
     }
 }
 
@@ -1253,6 +1311,12 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
                 "    s.observe({var}).hp{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
             ).expect("write to String");
         }
+        AssertionKind::HpBeatRange { exact, min, max } => {
+            writeln!(
+                out,
+                "    s.observe({var}).hp{bug}.assert_beat_count({exact}, dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
+            ).expect("write to String");
+        }
         AssertionKind::MaxHpRange { min, max } => {
             writeln!(
                 out,
@@ -1285,6 +1349,18 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             writeln!(
                 out,
                 "    (s.observe({var}).hp - hp_{fc}_{var}.clone()){bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
+            ).expect("write to String");
+        }
+        AssertionKind::HpDeltaBeatRange {
+            from_checkpoint,
+            exact,
+            min,
+            max,
+        } => {
+            let fc = sanitize_ident(from_checkpoint);
+            writeln!(
+                out,
+                "    (s.observe({var}).hp - hp_{fc}_{var}.clone()){bug}.assert_beat_count({exact}, dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
             ).expect("write to String");
         }
         AssertionKind::ManaEq { expected } => {
@@ -1368,6 +1444,16 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
                 rust_secs(expected.as_secs_f64())
             ).expect("write to String");
         }
+        AssertionKind::AbilityCooldownEq10Hz {
+            ability_key,
+            expected,
+        } => {
+            writeln!(
+                out,
+                "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_eq_10hz({});",
+                rust_secs(expected.as_secs_f64())
+            ).expect("write to String");
+        }
         AssertionKind::AbilityCooldownRange {
             ability_key,
             min,
@@ -1376,6 +1462,18 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             writeln!(
                 out,
                 "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {}..={}));",
+                rust_secs(min.as_secs_f64()),
+                rust_secs(max.as_secs_f64())
+            ).expect("write to String");
+        }
+        AssertionKind::AbilityCooldownRange10Hz {
+            ability_key,
+            min,
+            max,
+        } => {
+            writeln!(
+                out,
+                "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_in_10hz(dotaoss_testkit::Interval::data({source:?}, {}..={}));",
                 rust_secs(min.as_secs_f64()),
                 rust_secs(max.as_secs_f64())
             ).expect("write to String");
@@ -1406,6 +1504,14 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             )
             .expect("write to String");
         }
+        AssertionKind::ItemCooldownEq10Hz { item_key, expected } => {
+            writeln!(
+                out,
+                "    s.observe({var}).item({item_key:?}).cooldown{bug}.assert_eq_10hz({});",
+                rust_secs(expected.as_secs_f64())
+            )
+            .expect("write to String");
+        }
         AssertionKind::ItemCooldownRange { item_key, min, max } => {
             writeln!(
                 out,
@@ -1413,6 +1519,48 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
                 rust_secs(min.as_secs_f64()),
                 rust_secs(max.as_secs_f64())
             ).expect("write to String");
+        }
+        AssertionKind::ItemCooldownRange10Hz { item_key, min, max } => {
+            writeln!(
+                out,
+                "    s.observe({var}).item({item_key:?}).cooldown{bug}.assert_in_10hz(dotaoss_testkit::Interval::data({source:?}, {}..={}));",
+                rust_secs(min.as_secs_f64()),
+                rust_secs(max.as_secs_f64())
+            ).expect("write to String");
+        }
+        AssertionKind::CooldownReadyElapsedEq {
+            expected,
+            clock_10hz,
+        } => {
+            let m = if *clock_10hz {
+                "assert_eq_10hz"
+            } else {
+                "assert_eq"
+            };
+            writeln!(
+                out,
+                "    ready_{var}{bug}.{m}({});",
+                rust_secs(expected.as_secs_f64())
+            )
+            .expect("write to String");
+        }
+        AssertionKind::CooldownReadyElapsedRange {
+            min,
+            max,
+            clock_10hz,
+        } => {
+            let m = if *clock_10hz {
+                "assert_in_10hz"
+            } else {
+                "assert_in"
+            };
+            writeln!(
+                out,
+                "    ready_{var}{bug}.{m}(dotaoss_testkit::Interval::data({source:?}, {}..={}));",
+                rust_secs(min.as_secs_f64()),
+                rust_secs(max.as_secs_f64())
+            )
+            .expect("write to String");
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
             writeln!(
@@ -1502,6 +1650,21 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
                 "    {chain}{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
             ).expect("write to String");
         }
+        AssertionKind::DamageTakenBeatRange {
+            window,
+            damage_kind,
+            inflictor,
+            exact,
+            min,
+            max,
+        } => {
+            let chain =
+                rust_damage_chain(&var, window.as_deref(), *damage_kind, inflictor.as_deref());
+            writeln!(
+                out,
+                "    {chain}{bug}.assert_beat_count({exact}, dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
+            ).expect("write to String");
+        }
         AssertionKind::OrderRejected { .. } => {}
         AssertionKind::XpEq { expected } => {
             writeln!(out, "    s.observe({var}).xp{bug}.assert_eq({expected});")
@@ -1560,6 +1723,19 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
                 "    s.observe_rune_exists({viewer}, {var}){bug}.{m}();"
             )
             .expect("write to String");
+        }
+        AssertionKind::VisibleTo {
+            viewer: vis_viewer,
+            expected,
+        } => {
+            let vvar = sanitize_ident(vis_viewer);
+            let m = if *expected {
+                "assert_true"
+            } else {
+                "assert_false"
+            };
+            writeln!(out, "    s.observe_visible({vvar}, {var}){bug}.{m}();")
+                .expect("write to String");
         }
     }
 }

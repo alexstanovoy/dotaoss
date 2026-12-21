@@ -236,6 +236,7 @@ pub struct SeatSpec {
     team: Team,
     hero: HeroId,
     pos: Option<Vec2>,
+    teleport_requires_halt: bool,
     setup: Vec<SetupOp>,
 }
 
@@ -270,8 +271,19 @@ impl SeatSpec {
             team,
             hero,
             pos: None,
+            teleport_requires_halt: true,
             setup: Vec::new(),
         }
+    }
+    /// Controls Dota's per-seat "Teleport Requires Hold/Stop" option for VScript oracle lowering.
+    ///
+    /// - `true` (default): hero is spawned owned by a bot seat, matching live Dota's default.
+    /// - `false`: hero is spawned ownerless (`CreateUnitByName(..., nil, nil, team)`), which
+    ///   cancels teleport channels on incoming orders in live Dota 7.42a without a no-op convar.
+    #[must_use]
+    pub fn teleport_requires_halt(mut self, enabled: bool) -> Self {
+        self.teleport_requires_halt = enabled;
+        self
     }
     #[must_use]
     pub fn at(mut self, pos: Vec2) -> Self {
@@ -384,6 +396,19 @@ impl SeatSpec {
     }
     pub(crate) const fn pos_value(&self) -> Option<Vec2> {
         self.pos
+    }
+    pub(crate) const fn teleport_requires_halt_value(&self) -> bool {
+        self.teleport_requires_halt
+    }
+    pub(crate) fn has_neutral_curio(&self) -> bool {
+        self.setup
+            .iter()
+            .rev()
+            .find_map(|op| match *op {
+                SetupOp::Neutral(_, _, _, curio) => Some(curio),
+                _ => None,
+            })
+            .unwrap_or(false)
     }
     pub(crate) fn is_held(&self) -> bool {
         self.setup.iter().any(|op| matches!(op, SetupOp::Held))

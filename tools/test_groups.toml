@@ -181,6 +181,7 @@ paths = [
     "tools/feature_forks.py",
     "tools/crate_graph.py",
     "tools/fuzz_smoke.py",
+    "tools/live_f32_growth.tsv",
     "tools/scenarios_layout.py",
     "tools/tcb_audit.py",
     "tools/tcb.toml",
@@ -1039,7 +1040,7 @@ paths = [
     "crates/dotaoss_scenarios/tests/contracts/**",
     "crates/dotaoss_scenarios/tests/oracle/**",
 ]
-also_paths = ["crates/dotaoss_world/src/game/project.rs"]
+also_paths = ["crates/dotaoss_world/src/game/project.rs", "tools/live_f32_growth.tsv"]
 tests = [
     { crate = "dotaoss_testkit" },
     { crate = "dotaoss_scenarios", target = "test:contracts" },

@@ -13,7 +13,7 @@ use dotaoss_core::admission::Verdict;
 use dotaoss_core::rules::MatchSchedule;
 use dotaoss_proto::{
     AbilityId, Cheat, CreepSide, DraftedKit, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
-    Inflictor, Line, MatchInfo, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason,
+    Inflictor, ItemId, Line, MatchInfo, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason,
     ReplayRecord, RuneKind, ServerMsg, SlotId, StatusFlags, Target, Team, Tick, TickRate, Ticks,
     UnitKind, UnitView, Vec2, WorldView,
 };
@@ -26,13 +26,51 @@ use crate::observe::{
     Observed, ObservedActor, ObservedDamage, ObservedMeta, OwnedRecCtx, PropKind,
 };
 use crate::view::{DeliveredEvent, EventLog, HeroSnap, PlayerSnap, TeamView, UnitRecCtx, UnitSnap};
-use crate::vscript::catalog::status_flag_from_bit;
+use crate::vscript::catalog::{ability_key, item_key, status_flag_from_bit};
 use crate::vscript::ir::{DotaBugRef, UnsupportedReason, WaitEventIr};
 use crate::vscript::recorder::{ActorRecId, ScenarioRecorder, SuppressGuard};
 use crate::{
-    ActorRef, Checkpoint, DEFAULT_WAIT, EventSeq, IntoActor, IntoInflictor, duration_to_ticks_ceil,
-    duration_to_ticks_min1, instant_to_duration, ticks_to_duration,
+    ActorRef, Checkpoint, DEFAULT_WAIT, EventSeq, IntoActor, IntoInflictor, IntoItem,
+    duration_to_ticks_ceil, duration_to_ticks_min1, instant_to_duration, ticks_to_duration,
 };
+
+/// Target whose cooldown readiness can be observed with [`TestServer::cooldown_ready_at`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CooldownTarget {
+    Ability(AbilityId),
+    Item(ItemId),
+}
+
+/// Converts an [`AbilityId`], [`ItemId`], or item key string (`"item_..."`) into a
+/// [`CooldownTarget`] for [`TestServer::cooldown_ready_at`].
+pub trait IntoCooldownTarget {
+    fn resolve_cooldown_target(self) -> CooldownTarget;
+}
+
+impl IntoCooldownTarget for CooldownTarget {
+    fn resolve_cooldown_target(self) -> CooldownTarget {
+        self
+    }
+}
+
+impl IntoCooldownTarget for AbilityId {
+    fn resolve_cooldown_target(self) -> CooldownTarget {
+        CooldownTarget::Ability(self)
+    }
+}
+
+impl IntoCooldownTarget for ItemId {
+    fn resolve_cooldown_target(self) -> CooldownTarget {
+        CooldownTarget::Item(self)
+    }
+}
+
+impl IntoCooldownTarget for &str {
+    #[track_caller]
+    fn resolve_cooldown_target(self) -> CooldownTarget {
+        CooldownTarget::Item(self.resolve_item())
+    }
+}
 
 #[cfg(feature = "parity")]
 #[derive(Clone)]
@@ -394,6 +432,148 @@ impl TestServer {
         victim: impl IntoActor,
     ) -> ObservedDamage<'_> {
         ObservedDamage::new(self, victim, Some(mark))
+    }
+
+    /// Minimum settle delay (4 ticks at 30 Hz) after creating a new charge pool (e.g. acquiring
+    /// Aghanim's Scepter) so live Dota 7.42a's `GetCurrentAbilityCharges()` finishes its 3-tick
+    /// initialization window (probe P-07: live transiently reads `1` for 3 ticks and settles to
+    /// full charges on tick 4).
+    pub const CHARGE_POOL_SETTLE_DELAY: Duration = Duration::from_millis(133);
+
+    /// Advances 4 ticks past live Dota 7.42a's 3-tick charge-pool initialization window (P-07).
+    pub fn settle_charge_pool(&mut self) {
+        self.advance(Self::CHARGE_POOL_SETTLE_DELAY);
+    }
+
+    /// Observes whether `target` is currently visible to `viewer`'s team (outside fog of war and
+    /// undetected invisibility), lowering to `IsLocationVisible` + `CanEntityBeSeenByMyTeam` in
+    /// Dota 7.42a VScript.
+    #[must_use]
+    pub fn observe_visible(&self, viewer: SeatHandle, target: impl IntoActor) -> Observed<bool> {
+        let tick = self.current_tick();
+        let target_ref = target.into_actor();
+        let visible = {
+            let _guard = self.suppress_vscript_recording();
+            match target_ref {
+                ActorRef::Seat(seat) => {
+                    self.try_resolve_seat_entity(viewer.index(), seat).is_some()
+                }
+                ActorRef::Unit(unit) => {
+                    self.try_resolve_unit_entity(viewer.index(), unit).is_some()
+                }
+            }
+        };
+        let meta =
+            self.vscript_owned_rec(target_ref)
+                .and_then(|(recorder, suppress, rec_actor)| {
+                    let viewer_name = recorder
+                        .try_borrow()
+                        .ok()
+                        .and_then(|r| r.seat_name(viewer.index()).map(str::to_string));
+                    let Some(viewer_name) = viewer_name else {
+                        if let Ok(mut r) = recorder.try_borrow_mut() {
+                            r.mark_unsupported(UnsupportedReason::DynamicUnitLookup(format!(
+                                "observe_visible viewer seat {}",
+                                viewer.index()
+                            )));
+                        }
+                        return None;
+                    };
+                    Some(ObservedMeta {
+                        actor: rec_actor,
+                        prop: PropKind::VisibleTo(viewer_name),
+                        tick,
+                        rec: Some(OwnedRecCtx { recorder, suppress }),
+                        dota_bug: None,
+                    })
+                });
+        Observed::new(visible, meta)
+    }
+
+    /// Polls tick-by-tick up to `max_wait` until `target` (an ability or item on `actor`) is off
+    /// cooldown (`Duration::ZERO` in `DotaOSS`, `IsCooldownReady()` in live Dota 7.42a), returning
+    /// the elapsed wait duration as a VScript-exportable [`Observed<Duration>`] (probe P-06).
+    #[track_caller]
+    pub fn cooldown_ready_at(
+        &mut self,
+        actor: impl IntoActor,
+        target: impl IntoCooldownTarget,
+        max_wait: Duration,
+    ) -> Observed<Duration> {
+        let actor_ref = actor.into_actor();
+        let target = target.resolve_cooldown_target();
+        let max_ticks = duration_to_ticks_ceil(max_wait, self.tick_rate()).max(1);
+        let tick_before = self.current_tick();
+        let mut waited = 0u32;
+        {
+            let depth = Rc::clone(&self.suppress_depth);
+            depth.set(depth.get().saturating_add(1));
+            let _guard = SuppressGuard::new(&depth);
+            loop {
+                let ready = match target {
+                    CooldownTarget::Ability(ab) => {
+                        self.try_actor_view(actor_ref).is_some_and(|u| {
+                            u.try_ability(ab).is_some()
+                                && u.ability_cooldown_remaining(ab).is_zero()
+                        })
+                    }
+                    CooldownTarget::Item(it) => self
+                        .try_actor_view(actor_ref)
+                        .is_some_and(|u| u.has_item(it) && u.item_cooldown(it).is_zero()),
+                };
+                if ready {
+                    break;
+                }
+                assert!(
+                    waited < max_ticks,
+                    "dotaoss_testkit: cooldown_ready_at({target:?}) timed out after {max_wait:?}"
+                );
+                self.step_ticks(1);
+                waited += 1;
+            }
+        }
+        let tick_after = self.current_tick();
+        let elapsed = ticks_to_duration(Ticks::new(waited), self.tick_rate());
+
+        let actor_name = self
+            .vscript_owned_rec(actor_ref)
+            .and_then(|(rec, _, rec_id)| rec.try_borrow().ok()?.actor_name(rec_id));
+        let (key_label, wait_event) = match target {
+            CooldownTarget::Ability(ab) => {
+                let ak = ability_key(ab).unwrap_or("unknown_ability").to_string();
+                let ev = actor_name.map(|actor| WaitEventIr::AbilityCooldownReady {
+                    actor,
+                    ability_key: ak.clone(),
+                });
+                (ak, ev)
+            }
+            CooldownTarget::Item(it) => {
+                let ik = item_key(it).unwrap_or("unknown_item").to_string();
+                let ev = actor_name.map(|actor| WaitEventIr::ItemCooldownReady {
+                    actor,
+                    item_key: ik.clone(),
+                });
+                (ik, ev)
+            }
+        };
+        if let Some(event) = wait_event
+            && !self.is_recording_suppressed()
+            && let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.record_causal_wait(tick_before, tick_after, event, max_ticks);
+        }
+
+        let meta = self
+            .vscript_owned_rec(actor_ref)
+            .map(|(recorder, suppress, rec_actor)| ObservedMeta {
+                actor: rec_actor,
+                prop: PropKind::CooldownReadyElapsed(key_label),
+                tick: tick_after,
+                rec: Some(OwnedRecCtx { recorder, suppress }),
+                dota_bug: None,
+            });
+        Observed::new(elapsed, meta)
     }
 
     /// Observes whether a spawned ground rune `rune` currently exists in `viewer`'s world view.

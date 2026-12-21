@@ -156,11 +156,18 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 }
                 for a in &cp.assertions {
                     check_actor(&actors, &a.actor)?;
+                    if let AssertionKind::VisibleTo { viewer, .. } = &a.kind {
+                        check_actor(&actors, viewer)?;
+                    }
                     if let AssertionKind::DamageTakenEq {
                         damage_kind: Some(_),
                         ..
                     }
                     | AssertionKind::DamageTakenRange {
+                        damage_kind: Some(_),
+                        ..
+                    }
+                    | AssertionKind::DamageTakenBeatRange {
                         damage_kind: Some(_),
                         ..
                     } = &a.kind
@@ -180,6 +187,18 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 | WaitEventIr::ItemUsed { actor, .. }
                 | WaitEventIr::Arrived { actor, .. }
                 | WaitEventIr::HealthDecreased { actor, .. } => check_actor(&actors, actor)?,
+                WaitEventIr::AbilityCooldownReady { actor, ability_key } => {
+                    check_actor(&actors, actor)?;
+                    if resolve_ability_key(ability_key).is_none() {
+                        return Err(CompileError::UnknownAbility(ability_key.clone()));
+                    }
+                }
+                WaitEventIr::ItemCooldownReady { actor, item_key } => {
+                    check_actor(&actors, actor)?;
+                    if resolve_item_key(item_key).is_none() {
+                        return Err(CompileError::UnknownItem(item_key.clone()));
+                    }
+                }
                 WaitEventIr::RuneGone { rune } => check_actor(&actors, rune)?,
             },
             StepIr::AdvanceTicks { .. } => {}
@@ -358,6 +377,24 @@ fn emit_header(out: &mut String, scenario: &ScenarioIr) {
         scenario.assertion_count()
     )
     .expect("write to String");
+    let tp_off: Vec<&str> = scenario
+        .setup
+        .heroes
+        .iter()
+        .filter(|h| !h.teleport_requires_halt)
+        .map(|h| h.id.as_str())
+        .collect();
+    if !tp_off.is_empty() {
+        writeln!(
+            out,
+            "-- TP hold mode: ownerless (teleport_requires_halt=false) for [{}]",
+            tp_off.join(", ")
+        )
+        .expect("write to String");
+    }
+    if !scenario.setup.all_vision {
+        writeln!(out, "-- Vision mode: fog of war (dota_all_vision 0)").expect("write to String");
+    }
     writeln!(out).expect("write to String");
 }
 
@@ -446,6 +483,17 @@ local function find_item_by_name(u, name)
     end
   end
   return nil
+end
+
+local function item_in_inventory(u, target)
+  if not safe_valid(u) or not safe_valid(target) then return false end
+  for slot = 0, 16 do
+    local it = u:GetItemInSlot(slot)
+    if it == target then
+      return true
+    end
+  end
+  return false
 end
 
 local function read_magic_resist(u)
@@ -618,6 +666,8 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     writeln!(out, "  local actors = {{}}").expect("write to String");
     writeln!(out, "  local spawned = {{}}").expect("write to String");
     writeln!(out, "  local temp_trees = {{}}").expect("write to String");
+    writeln!(out, "  local fow_viewers = {{}}").expect("write to String");
+    writeln!(out, "  local wait_elapsed = 0").expect("write to String");
     writeln!(out, "  local damage_taken = {{}}").expect("write to String");
     writeln!(out, "  local damage_taken_by_infl = {{}}").expect("write to String");
     writeln!(out, "  local damage_windows = {{}}").expect("write to String");
@@ -625,6 +675,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     writeln!(out, "  local checkpoint_hp = {{}}").expect("write to String");
     writeln!(out, "  local checkpoint_xp = {{}}").expect("write to String");
     writeln!(out, "  local last_order_rejected = {{}}").expect("write to String");
+    writeln!(out, "  local last_ready_elapsed = {{}}").expect("write to String");
     writeln!(out, "  local pending_order_checks = {{}}").expect("write to String");
     writeln!(out, "  local damage_hits = {{}}").expect("write to String");
     writeln!(out, "  local damage_hits_by_infl = {{}}").expect("write to String");
@@ -764,6 +815,29 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     assert_range(cp, aid, actor, prop, actual, expected - step, expected + step, ...)
   end
 
+  local function assert_cooldown_10hz(cp, aid, actor, prop, actual, lo, hi, ...)
+    -- Live Dota 7.42a steps cooldown getters on a 10 Hz think clock anchored at cast/use + 1 tick
+    -- and ends cooldowns up to 4 ticks after nominal expiry (probe P-06). Callers must read on
+    -- live's 0.1 s grid (multiples of 3 ticks from cast/use): off-grid reads quantize down up to
+    -- ~0.09 s below nominal and are rejected by this lag-only window (0.002 s float32 epsilon
+    -- below `lo`, up to 4 ticks = +0.135 s above `hi`).
+    local adj_lo = math.max(0, lo - 0.002)
+    local adj_hi = hi + (4.0 / 30.0) + 0.002
+    assert_range(cp, aid, actor, prop, actual, adj_lo, adj_hi, ...)
+  end
+
+  local function assert_cooldown_ready_10hz(cp, aid, actor, prop, actual, lo, hi, ...)
+    -- `IsCooldownReady()` flips true 0..4 ticks after nominal expiry on live's 10 Hz clock (P-06).
+    -- Lag-only: zero early slack (0.002 s float32 representation epsilon only) and up to 4 ticks lag.
+    local adj_lo = math.max(0, lo - 0.002)
+    local adj_hi = hi + (4.0 / 30.0) + 0.002
+    assert_range(cp, aid, actor, prop, actual, adj_lo, adj_hi, ...)
+  end
+
+  local function assert_missing_ability(cp, aid, actor, prop, expected, ability_key, bug_id, bug_reason)
+    record_assert(cp, aid, actor, prop, false, expected, "missing ability: " .. tostring(ability_key), bug_id, bug_reason)
+  end
+
   local function assert_whole(cp, aid, actor, prop, actual, expected, ...)
     -- Whole-number displays can differ by a final fractional point. Death is exact.
     local step = (prop == "hp" and (actual == 0 or expected == 0)) and 0 or 1
@@ -842,17 +916,31 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     if GridNav and GridNav.RegrowAllTrees then
       GridNav:RegrowAllTrees()
     end
+    for _, fv in ipairs(fow_viewers) do
+      if RemoveFOWViewer and fv[2] ~= nil then RemoveFOWViewer(fv[1], fv[2]) end
+    end
+    Convars:SetInt("dota_all_vision", 1)
+    if SendToServerConsole then SendToServerConsole("dota_all_vision 1") end
   end
 
+  -- Reuse a bounded pool of bot seats per team (<= 24/team; Dota caps ~28 bot seats/team) so
+  -- large multi-case batches never exhaust player controllers.
+  local MAX_SEATS_PER_TEAM = 24
   local function ensure_seat_owner(team, slot)
-    _G.__oracle_seat_owners = _G.__oracle_seat_owners or {}
-    local key = tostring(team) .. ":" .. tostring(slot)
-    local pid = _G.__oracle_seat_owners[key]
+    _G.__oracle_team_seats = _G.__oracle_team_seats or {}
+    local pool = _G.__oracle_team_seats[team]
+    if not pool then
+      pool = {}
+      _G.__oracle_team_seats[team] = pool
+    end
+    local idx = (slot % MAX_SEATS_PER_TEAM) + 1
+    local pid = pool[idx]
     if pid ~= nil then
       local p = PlayerResource and PlayerResource:GetPlayer(pid) or nil
       if p ~= nil then return p end
     end
     if GameRules and GameRules.AddBotPlayerWithEntityScript then
+      local key = tostring(team) .. ":" .. tostring(idx)
       local ok, bot = pcall(function()
         return GameRules:AddBotPlayerWithEntityScript("npc_dota_hero_wisp", "oracle_" .. key, team, "", false)
       end)
@@ -860,7 +948,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         local bpid = bot:GetPlayerOwnerID()
         UTIL_Remove(bot)
         if bpid ~= nil and bpid >= 0 then
-          _G.__oracle_seat_owners[key] = bpid
+          pool[idx] = bpid
           return PlayerResource and PlayerResource:GetPlayer(bpid) or nil
         end
       end
@@ -871,13 +959,12 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     );
 
     // Arena setup (tree regrow, vision, time of day, heroes, units, trees).
-    // The step thinker exists before the scenario's units: Dota thinks entities in index order,
-    // and a thinker that thinks before the units lands every order in the same tick of the
-    // units' movement in every run. A thinker given a higher index (an index an earlier case
-    // freed is reused) is reported, the run's timing may then be a tick off.
+    // Attach the step thinker to `dota_gamerules` (a map-load entity at entindex ~93, permanently
+    // lower than every hero/unit spawned in any batch case), so Dota always runs `oracle_step`
+    // before the scenario's units even after edict recycling across large multi-case batches.
     writeln!(
         out,
-        "  local thinker = SpawnEntityFromTableSynchronous(\"info_target\", {{targetname = \"oracle_thinker\"}})"
+        "  local thinker = (Entities and Entities.FindByClassname) and Entities:FindByClassname(nil, \"dota_gamerules\") or nil\n  local thinker_owned = false\n  if not safe_valid(thinker) then\n    thinker = SpawnEntityFromTableSynchronous(\"info_target\", {{targetname = \"oracle_thinker\"}})\n    thinker_owned = true\n  end"
     ).expect("write to String");
     writeln!(out, "  local setup_ok, setup_err = pcall(function()").expect("write to String");
     writeln!(
@@ -900,14 +987,27 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     if scenario.setup.all_vision {
         let dur_secs = (scenario.total_ticks() / u32::from(hz)).max(1) + 30;
         let r = options.vision_radius;
+        writeln!(out, "    Convars:SetInt(\"dota_all_vision\", 1)").expect("write to String");
         writeln!(
             out,
-            "    AddFOWViewer(DOTA_TEAM_GOODGUYS, anchor, {r}, {dur_secs}, false)"
+            "    if SendToServerConsole then SendToServerConsole(\"dota_all_vision 1\") end"
         )
         .expect("write to String");
         writeln!(
             out,
-            "    AddFOWViewer(DOTA_TEAM_BADGUYS, anchor, {r}, {dur_secs}, false)"
+            "    fow_viewers[#fow_viewers + 1] = {{ DOTA_TEAM_GOODGUYS, AddFOWViewer(DOTA_TEAM_GOODGUYS, anchor, {r}, {dur_secs}, false) }}"
+        )
+        .expect("write to String");
+        writeln!(
+            out,
+            "    fow_viewers[#fow_viewers + 1] = {{ DOTA_TEAM_BADGUYS, AddFOWViewer(DOTA_TEAM_BADGUYS, anchor, {r}, {dur_secs}, false) }}"
+        )
+        .expect("write to String");
+    } else {
+        writeln!(out, "    Convars:SetInt(\"dota_all_vision\", 0)").expect("write to String");
+        writeln!(
+            out,
+            "    if SendToServerConsole then SendToServerConsole(\"dota_all_vision 0\") end"
         )
         .expect("write to String");
     }
@@ -955,7 +1055,10 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         r#"  if not setup_ok then
     fatal_error = "setup: " .. tostring(setup_err)
     cleanup()
-    if safe_valid(thinker) then UTIL_Remove(thinker) end
+    if safe_valid(thinker) then
+      thinker:SetContextThink("oracle_step", nil, 0)
+      if thinker_owned then UTIL_Remove(thinker) end
+    end
     emit_json("ORACLE_CASE_RESULT", {
       scenario = scenario_name, passed = false,
       assertions_total = assertions_total, assertions_passed = assertions_passed,
@@ -1052,7 +1155,6 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
   end
   local step_idx = 1
   local wait_rem = 0
-  local wait_elapsed = 0
   local wait_ctx = nil
 
   local function finish_case()
@@ -1060,7 +1162,10 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
       fatal_error = string.format("incomplete checks: expected %d, ran %d", expected_checks, assertions_total)
     end
     cleanup()
-    if safe_valid(thinker) then UTIL_Remove(thinker) end
+    if safe_valid(thinker) then
+      thinker:SetContextThink("oracle_step", nil, 0)
+      if thinker_owned then UTIL_Remove(thinker) end
+    end
     local res = {
       scenario = scenario_name,
       passed = (fatal_error == nil and assertions_failed == 0),
@@ -1386,11 +1491,11 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
             let ak = lua_str(ability_key);
             writeln!(
                 out,
-                "    init = function(ctx) local u = actors[{a}]; local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local sk = {a} .. \":\" .. {ak}; local sn = pre_cast_snap[sk]; pre_cast_snap[sk] = nil; ctx.base_cd = sn and sn.cd or (ab and ab:GetCooldownTimeRemaining() or 0); ctx.base_mana = sn and sn.mana or (safe_alive(u) and u:GetMana() or 0); ctx.saw_phase = false end,"
+                "    init = function(ctx) local u = actors[{a}]; local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local sk = {a} .. \":\" .. {ak}; local sn = pre_cast_snap[sk]; pre_cast_snap[sk] = nil; ctx.ent = sn and sn.ent or (ab and ab:entindex() or nil); ctx.base_cd = sn and sn.cd or (ab and ab:GetCooldownTimeRemaining() or 0); ctx.base_mana = sn and sn.mana or (safe_alive(u) and u:GetMana() or 0); ctx.saw_phase = false end,"
             ).expect("write to String");
             writeln!(
                 out,
-                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local ab = u:FindAbilityByName({ak}); if not ab then return false end; if ab:IsInAbilityPhase() then ctx.saw_phase = true end; if ab:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 then return true end; if ctx.saw_phase and not ab:IsInAbilityPhase() and not u:IsChanneling() then return true end; if u:GetMana() < ctx.base_mana - 1 then return true end; return false end,"
+                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local ab = nil; if ctx.ent ~= nil then ab = EntIndexToHScript(ctx.ent) else ab = u:FindAbilityByName({ak}) end; if not safe_valid(ab) then return false end; if ab:IsInAbilityPhase() then ctx.saw_phase = true end; if ab:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 then return true end; if ctx.saw_phase and not ab:IsInAbilityPhase() and not u:IsChanneling() then return true end; if u:GetMana() < ctx.base_mana - 1 then return true end; return false end,"
             ).expect("write to String");
         }
         WaitEventIr::ItemUsed { actor, item_key } => {
@@ -1398,11 +1503,11 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
             let ik = lua_str(item_key);
             writeln!(
                 out,
-                "    init = function(ctx) local u = actors[{a}]; local it = find_item_by_name(u, {ik}); local sk = {a} .. \":\" .. {ik}; local sn = pre_item_snap[sk]; pre_item_snap[sk] = nil; if sn ~= nil then ctx.existed = sn.existed; ctx.base_cd = sn.cd; ctx.base_ch = sn.ch else ctx.existed = (it ~= nil); ctx.base_cd = it and it:GetCooldownTimeRemaining() or 0; ctx.base_ch = it and it:GetCurrentCharges() or 0 end end,"
+                "    init = function(ctx) local u = actors[{a}]; local it = find_item_by_name(u, {ik}); local sk = {a} .. \":\" .. {ik}; local sn = pre_item_snap[sk]; pre_item_snap[sk] = nil; if sn ~= nil then ctx.existed = sn.existed; ctx.ent = sn.ent; ctx.base_cd = sn.cd; ctx.base_ch = sn.ch else ctx.existed = (it ~= nil); ctx.ent = it and it:entindex() or nil; ctx.base_cd = it and it:GetCooldownTimeRemaining() or 0; ctx.base_ch = it and it:GetCurrentCharges() or 0 end end,"
             ).expect("write to String");
             writeln!(
                 out,
-                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local it = find_item_by_name(u, {ik}); if ctx.existed and it == nil then return true end; if it and (it:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 or it:GetCurrentCharges() < ctx.base_ch) then return true end; return false end,"
+                "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local it = nil; if ctx.ent ~= nil then it = EntIndexToHScript(ctx.ent) else it = find_item_by_name(u, {ik}) end; if ctx.existed and (it == nil or not safe_valid(it) or not item_in_inventory(u, it)) then return true end; if safe_valid(it) and (it:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 or it:GetCurrentCharges() < ctx.base_ch) then return true end; return false end,"
             ).expect("write to String");
         }
         WaitEventIr::Arrived { actor, pos, radius } => {
@@ -1412,6 +1517,22 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
             writeln!(
                 out,
                 "    done = function() local u = actors[{a}]; if not safe_alive(u) then return false end; local d = u:GetAbsOrigin() - {target}; d.z = 0; return d:Length2D() <= {r:.3} end,"
+            ).expect("write to String");
+        }
+        WaitEventIr::AbilityCooldownReady { actor, ability_key } => {
+            let a = lua_str(actor);
+            let ak = lua_str(ability_key);
+            writeln!(
+                out,
+                "    done = function() local u = actors[{a}]; if not safe_valid(u) then return false end; local ab = u:FindAbilityByName({ak}); if not ab then error(\"missing ability: \" .. {ak}) end; if ab:IsCooldownReady() then last_ready_elapsed[{a}] = wait_elapsed * tick_duration; return true end; return false end,"
+            ).expect("write to String");
+        }
+        WaitEventIr::ItemCooldownReady { actor, item_key } => {
+            let a = lua_str(actor);
+            let ik = lua_str(item_key);
+            writeln!(
+                out,
+                "    done = function() local u = actors[{a}]; if not safe_valid(u) then return false end; local it = find_item_by_name(u, {ik}); if not it then error(\"missing item: \" .. {ik}) end; if it:IsCooldownReady() then last_ready_elapsed[{a}] = wait_elapsed * tick_duration; return true end; return false end,"
             ).expect("write to String");
         }
     }
@@ -1433,16 +1554,26 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments
     }
     writeln!(out, "    do").expect("write to String");
     writeln!(out, "      local p = {pos}").expect("write to String");
-    writeln!(
-        out,
-        "      local owner = ensure_seat_owner({team}, {team_slot})"
-    )
-    .expect("write to String");
-    writeln!(
-        out,
-        "      local u = CreateUnitByName({key}, p, true, nil, owner, {team})"
-    )
-    .expect("write to String");
+    if h.teleport_requires_halt {
+        writeln!(
+            out,
+            "      local owner = ensure_seat_owner({team}, {team_slot})"
+        )
+        .expect("write to String");
+        writeln!(
+            out,
+            "      local u = CreateUnitByName({key}, p, true, nil, owner, {team})"
+        )
+        .expect("write to String");
+    } else {
+        // Probe P-01: `dota_player_teleport_requires_halt` is a client-only convar; an ownerless
+        // hero cancels teleport channels on incoming orders on dedicated server.
+        writeln!(
+            out,
+            "      local u = CreateUnitByName({key}, p, true, nil, nil, {team})"
+        )
+        .expect("write to String");
+    }
     writeln!(out, "      spawned[#spawned + 1] = u").expect("write to String");
     writeln!(out, "      place_exact({id}, u, p)").expect("write to String");
     writeln!(out, "      u:SetIdleAcquire(false)").expect("write to String");
@@ -1493,7 +1624,17 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments
     }
     if let Some(n) = &h.neutral_item {
         let ak = lua_str(&n.artifact_key);
-        writeln!(out, "      u:AddItemByName({ak})").expect("write to String");
+        if n.curio_boost {
+            // Live Dota 7.42a represents a Dormant Curio-boosted (+30%) artifact at item level 2;
+            // set level before `AddItem` so intrinsic modifiers cache the boosted values.
+            writeln!(
+                out,
+                "      do local art = CreateItem({ak}, u, u); if art then art:SetLevel(2); u:AddItem(art) end end"
+            )
+            .expect("write to String");
+        } else {
+            writeln!(out, "      u:AddItemByName({ak})").expect("write to String");
+        }
         let enchantment = match &n.enchantment_key {
             Some(key) => resolve_item_key(key).and_then(|item| {
                 dotaoss_core::neutral_enchantment_level(n.tier, item)
@@ -1736,7 +1877,7 @@ fn emit_order(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
                 .expect("write to String");
@@ -1754,7 +1895,7 @@ fn emit_order(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             ).expect("write to String");
             writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
@@ -1770,7 +1911,7 @@ fn emit_order(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
                 .expect("write to String");
@@ -1788,6 +1929,10 @@ fn emit_order(
                 "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = ab:entindex(), Queue = false}}) end"
             ).expect("write to String");
         }
+        // Note (R-07): on Dota 7.42a dedicated server, VScript `ExecuteOrderFromTable` leaves
+        // `DOTA_UNIT_ORDER_VECTOR_TARGET_POSITION` at map origin `(0, 0, 0)` regardless of
+        // ownership or player controller; vector-cast scenarios must align along the ray toward
+        // `(0, 0)` when verifying against live Dota.
         OrderIr::CastVector {
             ability_key,
             start,
@@ -1799,7 +1944,7 @@ fn emit_order(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
                 .expect("write to String");
@@ -1819,7 +1964,7 @@ fn emit_order(
             writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
             writeln!(
                 out,
-                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
+                "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ ent = ab and ab:entindex() or nil, cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             ).expect("write to String");
             writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
             writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
@@ -1840,7 +1985,7 @@ fn emit_order(
                 .expect("write to String");
             writeln!(
                 out,
-                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
+                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), ent = it and it:entindex() or nil, cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
                 .expect("write to String");
@@ -1856,7 +2001,7 @@ fn emit_order(
                 .expect("write to String");
             writeln!(
                 out,
-                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
+                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), ent = it and it:entindex() or nil, cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
             ).expect("write to String");
             writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
             writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
@@ -1873,7 +2018,7 @@ fn emit_order(
                 .expect("write to String");
             writeln!(
                 out,
-                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
+                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), ent = it and it:entindex() or nil, cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
                 .expect("write to String");
@@ -1908,7 +2053,7 @@ fn emit_order(
                 .expect("write to String");
             writeln!(
                 out,
-                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
+                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), ent = it and it:entindex() or nil, cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
             ).expect("write to String");
             writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
                 .expect("write to String");
@@ -2080,7 +2225,7 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             target,
             amount,
             kind,
-            ..
+            attributed,
         } => {
             let t = lua_str(target);
             let atk_expr = attacker.as_deref().map_or_else(
@@ -2088,9 +2233,17 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
                 |a| format!("actors[{}]", lua_str(a)),
             );
             let dt = dota_damage_type_const(*kind);
+            // Probe P-05: unattributed hits (`damage_on` / `attacker == None`) must carry
+            // `DOTA_DAMAGE_FLAG_NO_SPELL_AMPLIFICATION` so the victim's own Kaya/spell amp does
+            // not inflate self-attributed `ApplyDamage`.
+            let flags = if attacker.is_none() || !*attributed {
+                "DOTA_DAMAGE_FLAG_NO_SPELL_AMPLIFICATION"
+            } else {
+                "DOTA_DAMAGE_FLAG_NONE"
+            };
             writeln!(
                 out,
-                "    do local v = actors[{t}]; local atk = {atk_expr}; if safe_alive(v) and safe_valid(atk) then ApplyDamage({{victim = v, attacker = atk, damage = {amount}, damage_type = {dt}, damage_flags = DOTA_DAMAGE_FLAG_NONE}}) end end"
+                "    do local v = actors[{t}]; local atk = {atk_expr}; if safe_alive(v) and safe_valid(atk) then ApplyDamage({{victim = v, attacker = atk, damage = {amount}, damage_type = {dt}, damage_flags = {flags}}}) end end"
             ).expect("write to String");
         }
         CheatOpIr::ResetCooldowns {
@@ -2350,7 +2503,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
                 "        assert_whole({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}{bug})"
             ).expect("write to String");
         }
-        AssertionKind::HpRange { min, max } => {
+        AssertionKind::HpRange { min, max } | AssertionKind::HpBeatRange { min, max, .. } => {
             writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {min}, {max}{bug})"
@@ -2391,6 +2544,12 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             from_checkpoint,
             min,
             max,
+        }
+        | AssertionKind::HpDeltaBeatRange {
+            from_checkpoint,
+            min,
+            max,
+            ..
         } => {
             let fc = lua_str(from_checkpoint);
             writeln!(
@@ -2476,9 +2635,10 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             ability_key,
             expected,
         } => {
-            let expected = expected.as_secs_f64();
+            let expected_s = expected.as_secs_f64();
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_cd.{ability_key}"));
+            let bug_only = lua_bug_args(a.expected_dota_bug.as_ref());
             writeln!(
                 out,
                 "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
@@ -2486,7 +2646,25 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             .expect("write to String");
             writeln!(
                 out,
-                "        assert_cooldown({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected}{bug})"
+                "        if ab == nil then assert_missing_ability({cp}, {aid}, {actor}, {prop}, {expected_s}, {ak}{bug_only}) else assert_cooldown({cp}, {aid}, {actor}, {prop}, ab:GetCooldownTimeRemaining(), {expected_s}{bug}) end"
+            ).expect("write to String");
+        }
+        AssertionKind::AbilityCooldownEq10Hz {
+            ability_key,
+            expected,
+        } => {
+            let expected_s = expected.as_secs_f64();
+            let ak = lua_str(ability_key);
+            let prop = lua_str(&format!("ability_cd.{ability_key}"));
+            let bug_only = lua_bug_args(a.expected_dota_bug.as_ref());
+            writeln!(
+                out,
+                "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
+            )
+            .expect("write to String");
+            writeln!(
+                out,
+                "        if ab == nil then assert_missing_ability({cp}, {aid}, {actor}, {prop}, {expected_s}, {ak}{bug_only}) else assert_cooldown_10hz({cp}, {aid}, {actor}, {prop}, ab:GetCooldownTimeRemaining(), {expected_s}, {expected_s}{bug}) end"
             ).expect("write to String");
         }
         AssertionKind::AbilityCooldownRange {
@@ -2494,9 +2672,11 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             min,
             max,
         } => {
-            let (min, max) = (min.as_secs_f64(), max.as_secs_f64());
+            let (min_s, max_s) = (min.as_secs_f64(), max.as_secs_f64());
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_cd.{ability_key}"));
+            let bug_only = lua_bug_args(a.expected_dota_bug.as_ref());
+            let exp_range = lua_str(&format!("[{min_s}, {max_s}]"));
             writeln!(
                 out,
                 "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
@@ -2504,7 +2684,27 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             .expect("write to String");
             writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {min}, {max}{bug})"
+                "        if ab == nil then assert_missing_ability({cp}, {aid}, {actor}, {prop}, {exp_range}, {ak}{bug_only}) else assert_range({cp}, {aid}, {actor}, {prop}, ab:GetCooldownTimeRemaining(), {min_s}, {max_s}{bug}) end"
+            ).expect("write to String");
+        }
+        AssertionKind::AbilityCooldownRange10Hz {
+            ability_key,
+            min,
+            max,
+        } => {
+            let (min_s, max_s) = (min.as_secs_f64(), max.as_secs_f64());
+            let ak = lua_str(ability_key);
+            let prop = lua_str(&format!("ability_cd.{ability_key}"));
+            let bug_only = lua_bug_args(a.expected_dota_bug.as_ref());
+            let exp_range = lua_str(&format!("[{min_s}, {max_s}]"));
+            writeln!(
+                out,
+                "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
+            )
+            .expect("write to String");
+            writeln!(
+                out,
+                "        if ab == nil then assert_missing_ability({cp}, {aid}, {actor}, {prop}, {exp_range}, {ak}{bug_only}) else assert_cooldown_10hz({cp}, {aid}, {actor}, {prop}, ab:GetCooldownTimeRemaining(), {min_s}, {max_s}{bug}) end"
             ).expect("write to String");
         }
         AssertionKind::AbilityChargesEq {
@@ -2513,6 +2713,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_charges.{ability_key}"));
+            let bug_only = lua_bug_args(a.expected_dota_bug.as_ref());
             writeln!(
                 out,
                 "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
@@ -2520,7 +2721,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             .expect("write to String");
             writeln!(
                 out,
-                "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetCurrentAbilityCharges() or -1, {expected}{bug})"
+                "        if ab == nil then assert_missing_ability({cp}, {aid}, {actor}, {prop}, {expected}, {ak}{bug_only}) else assert_eq({cp}, {aid}, {actor}, {prop}, ab:GetCurrentAbilityCharges(), {expected}{bug}) end"
             ).expect("write to String");
         }
         AssertionKind::AbilityLevelEq {
@@ -2529,37 +2730,110 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_level.{ability_key}"));
+            let bug_only = lua_bug_args(a.expected_dota_bug.as_ref());
             writeln!(
                 out,
                 "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
             )
             .expect("write to String");
-            writeln!(
-                out,
-                "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetLevel() or 0, {expected}{bug})"
-            ).expect("write to String");
+            if *expected > 0 {
+                writeln!(
+                    out,
+                    "        if ab == nil then assert_missing_ability({cp}, {aid}, {actor}, {prop}, {expected}, {ak}{bug_only}) else assert_eq({cp}, {aid}, {actor}, {prop}, ab:GetLevel(), {expected}{bug}) end"
+                ).expect("write to String");
+            } else {
+                writeln!(
+                    out,
+                    "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetLevel() or 0, {expected}{bug})"
+                ).expect("write to String");
+            }
         }
         AssertionKind::ItemCooldownEq { item_key, expected } => {
-            let expected = expected.as_secs_f64();
+            let expected_s = expected.as_secs_f64();
             let ik = lua_str(item_key);
             let prop = lua_str(&format!("item_cd.{item_key}"));
             writeln!(out, "        local it = find_item_by_name(u, {ik})")
                 .expect("write to String");
             writeln!(
                 out,
-                "        assert_cooldown({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected}{bug})"
+                "        assert_cooldown({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected_s}{bug})"
+            ).expect("write to String");
+        }
+        AssertionKind::ItemCooldownEq10Hz { item_key, expected } => {
+            let expected_s = expected.as_secs_f64();
+            let ik = lua_str(item_key);
+            let prop = lua_str(&format!("item_cd.{item_key}"));
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(
+                out,
+                "        assert_cooldown_10hz({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected_s}, {expected_s}{bug})"
             ).expect("write to String");
         }
         AssertionKind::ItemCooldownRange { item_key, min, max } => {
-            let (min, max) = (min.as_secs_f64(), max.as_secs_f64());
+            let (min_s, max_s) = (min.as_secs_f64(), max.as_secs_f64());
             let ik = lua_str(item_key);
             let prop = lua_str(&format!("item_cd.{item_key}"));
             writeln!(out, "        local it = find_item_by_name(u, {ik})")
                 .expect("write to String");
             writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {min}, {max}{bug})"
+                "        assert_range({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {min_s}, {max_s}{bug})"
             ).expect("write to String");
+        }
+        AssertionKind::ItemCooldownRange10Hz { item_key, min, max } => {
+            let (min_s, max_s) = (min.as_secs_f64(), max.as_secs_f64());
+            let ik = lua_str(item_key);
+            let prop = lua_str(&format!("item_cd.{item_key}"));
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(
+                out,
+                "        assert_cooldown_10hz({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {min_s}, {max_s}{bug})"
+            ).expect("write to String");
+        }
+        AssertionKind::CooldownReadyElapsedEq {
+            expected,
+            clock_10hz,
+        } => {
+            let expected_s = expected.as_secs_f64();
+            writeln!(
+                out,
+                "        local elapsed = last_ready_elapsed[{actor}]; if elapsed == nil then error(\"missing cooldown_ready_at wait\") end"
+            ).expect("write to String");
+            if *clock_10hz {
+                writeln!(
+                    out,
+                    "        assert_cooldown_ready_10hz({cp}, {aid}, {actor}, \"cooldown_ready_at\", elapsed, {expected_s}, {expected_s}{bug})"
+                ).expect("write to String");
+            } else {
+                writeln!(
+                    out,
+                    "        assert_cooldown({cp}, {aid}, {actor}, \"cooldown_ready_at\", elapsed, {expected_s}{bug})"
+                ).expect("write to String");
+            }
+        }
+        AssertionKind::CooldownReadyElapsedRange {
+            min,
+            max,
+            clock_10hz,
+        } => {
+            let (min_s, max_s) = (min.as_secs_f64(), max.as_secs_f64());
+            writeln!(
+                out,
+                "        local elapsed = last_ready_elapsed[{actor}]; if elapsed == nil then error(\"missing cooldown_ready_at wait\") end"
+            ).expect("write to String");
+            if *clock_10hz {
+                writeln!(
+                    out,
+                    "        assert_cooldown_ready_10hz({cp}, {aid}, {actor}, \"cooldown_ready_at\", elapsed, {min_s}, {max_s}{bug})"
+                ).expect("write to String");
+            } else {
+                writeln!(
+                    out,
+                    "        assert_range({cp}, {aid}, {actor}, \"cooldown_ready_at\", elapsed, {min_s}, {max_s}{bug})"
+                ).expect("write to String");
+            }
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
             let ik = lua_str(item_key);
@@ -2649,6 +2923,14 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             inflictor,
             min,
             max,
+        }
+        | AssertionKind::DamageTakenBeatRange {
+            window,
+            damage_kind,
+            inflictor,
+            min,
+            max,
+            ..
         } => {
             let prop = damage_prop_lua(damage_kind.as_ref(), inflictor.as_deref());
             emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
@@ -2711,10 +2993,12 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             expected,
         } => {
             let ak = lua_str(ability_key);
+            let prop = lua_str(&format!("ability_on.{ability_key}"));
             let exp = if *expected { "true" } else { "false" };
+            let bug_only = lua_bug_args(a.expected_dota_bug.as_ref());
             writeln!(
                 out,
-                "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local on = (ab ~= nil) and ((ab.GetToggleState and ab:GetToggleState()) or (ab.GetAutoCastState and ab:GetAutoCastState()) or false); assert_bool({cp}, {aid}, {actor}, \"ability_on.{ability_key}\", on, {exp}{bug})"
+                "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; if ab == nil then assert_missing_ability({cp}, {aid}, {actor}, {prop}, {exp}, {ak}{bug_only}) else local on = ((ab.GetToggleState and ab:GetToggleState()) or (ab.GetAutoCastState and ab:GetAutoCastState()) or false); assert_bool({cp}, {aid}, {actor}, {prop}, on, {exp}{bug}) end"
             ).expect("write to String");
         }
         AssertionKind::RuneExists { expected } => {
@@ -2723,6 +3007,20 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
                 out,
                 "        assert_bool({cp}, {aid}, {actor}, \"rune_exists\", safe_valid(u), {exp}{bug})"
             ).expect("write to String");
+        }
+        AssertionKind::VisibleTo { viewer, expected } => {
+            let v = lua_str(viewer);
+            let prop = lua_str(&format!("visible_to.{viewer}"));
+            let exp = if *expected { "true" } else { "false" };
+            writeln!(
+                out,
+                "        local viewer_u = actors[{v}]; local vis = safe_valid(viewer_u) and safe_alive(u) and IsLocationVisible(viewer_u:GetTeamNumber(), u:GetAbsOrigin()) and viewer_u:CanEntityBeSeenByMyTeam(u) or false"
+            ).expect("write to String");
+            writeln!(
+                out,
+                "        assert_bool({cp}, {aid}, {actor}, {prop}, vis, {exp}{bug})"
+            )
+            .expect("write to String");
         }
     }
     writeln!(out, "      end").expect("write to String");
@@ -2830,4 +3128,251 @@ fn emit_footer(out: &mut String, scenario: &ScenarioIr) {
     writeln!(out, "else").expect("write to String");
     writeln!(out, "  run_scenario(function() end)").expect("write to String");
     writeln!(out, "end").expect("write to String");
+    writeln!(out, "-- ORACLE_EOF").expect("write to String");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use dotaoss_core::DOTA_ID;
+    use dotaoss_proto::{AbilityId, DamageKind, HeroId, RulePreset};
+
+    use super::{VscriptOptions, compile_to_vscript};
+    use crate::vscript::ir::{AssertionKind, CheatOpIr, OrderIr, StepIr};
+    use crate::vscript::recorder::ScenarioRecorder;
+    use crate::vscript::run_in_dotaoss;
+    use crate::{ARENA_WEST, DurationExt, Interval, ScenarioBuilder, Seat, arena_east};
+
+    fn attach_recorder(
+        s: &mut crate::TestServer,
+        seats: &[crate::SeatSpec],
+        all_vision: Option<bool>,
+    ) {
+        let mut rec = ScenarioRecorder::new(
+            PathBuf::new(),
+            s.tick_rate(),
+            1,
+            DOTA_ID,
+            RulePreset::default(),
+            false,
+            false,
+            false,
+            all_vision,
+            true,
+            None,
+            None,
+            false,
+            false,
+            false,
+            seats,
+        );
+        let views: Vec<_> = (0..seats.len()).map(|i| s.own_hero_view(i)).collect();
+        let flags = vec![false; seats.len()];
+        let attr = vec![0u8; seats.len()];
+        rec.finalize_setup(
+            s.current_tick(),
+            seats,
+            &views,
+            &flags,
+            &flags,
+            &attr,
+            true,
+            true,
+        );
+        s.attach_vscript_recorder(rec);
+    }
+
+    fn take_ir(mut s: crate::TestServer) -> crate::vscript::ScenarioIr {
+        s.recorder
+            .take()
+            .expect("attached recorder")
+            .borrow()
+            .scenario_clone()
+    }
+
+    #[test]
+    fn unattributed_damage_on_emits_no_spell_amplification_flag() {
+        let seats = [
+            Seat::rad(HeroId::ABADDON)
+                .at(ARENA_WEST)
+                .item("item_kaya")
+                .passive(),
+            Seat::dire(HeroId::PUDGE).east(300).passive(),
+        ];
+        let (mut s, [a, foe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats(seats.clone())
+            .build();
+        attach_recorder(&mut s, &seats, Some(true));
+        s.hero(foe).damage_on(a, 100, DamageKind::Pure);
+        s.hero(foe).hit(a, 50, DamageKind::Pure);
+        let ir = take_ir(s);
+        let lua = compile_to_vscript(&ir, &VscriptOptions::default()).expect("compile lua");
+        assert!(
+            lua.contains("damage = 100, damage_type = DAMAGE_TYPE_PURE, damage_flags = DOTA_DAMAGE_FLAG_NO_SPELL_AMPLIFICATION"),
+            "{lua}"
+        );
+        assert!(
+            lua.contains(
+                "damage = 50, damage_type = DAMAGE_TYPE_PURE, damage_flags = DOTA_DAMAGE_FLAG_NONE"
+            ),
+            "{lua}"
+        );
+        assert!(lua.trim_end().ends_with("-- ORACLE_EOF"));
+    }
+
+    #[test]
+    fn fog_curio_tp_hold_and_power_treads_lower_cleanly() {
+        let seats = [
+            Seat::rad(HeroId::LION)
+                .at(ARENA_WEST)
+                .item("item_power_treads")
+                .neutral_curio(2, "item_mana_draught", None)
+                .teleport_requires_halt(false)
+                .passive(),
+            Seat::dire(HeroId::SVEN).east(1950).passive(),
+        ];
+        let (mut s, [lion, foe]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .all_vision(false)
+            .seats(seats.clone())
+            .build();
+        attach_recorder(&mut s, &seats, Some(false));
+        s.hero(lion).use_item("item_power_treads");
+        s.observe_visible(lion, foe).assert_false();
+        let ir = take_ir(s);
+        assert!(ir.unsupported.is_none(), "{:?}", ir.unsupported);
+        assert!(!ir.setup.all_vision);
+        assert!(!ir.setup.heroes[0].teleport_requires_halt);
+        assert!(
+            ir.setup.heroes[0]
+                .neutral_item
+                .as_ref()
+                .unwrap()
+                .curio_boost
+        );
+        assert!(ir.steps.iter().any(|st| matches!(
+            st,
+            StepIr::Order {
+                order: OrderIr::UseItemNoTarget { item_key },
+                ..
+            } if item_key == "item_power_treads"
+        )));
+
+        let lua = compile_to_vscript(&ir, &VscriptOptions::default()).expect("compile lua");
+        assert!(lua.contains("Convars:SetInt(\"dota_all_vision\", 0)"));
+        assert!(lua.contains("Convars:SetInt(\"dota_all_vision\", 1)"));
+        assert!(lua.contains("IsLocationVisible(viewer_u:GetTeamNumber(), u:GetAbsOrigin())"));
+        assert!(lua.contains("art:SetLevel(2); u:AddItem(art)"));
+        assert!(lua.contains(
+            "CreateUnitByName(\"npc_dota_hero_lion\", p, true, nil, nil, DOTA_TEAM_GOODGUYS)"
+        ));
+        assert!(lua.contains("DOTA_UNIT_ORDER_CAST_NO_TARGET"));
+        assert!(!lua.contains("DOTA_UNIT_ORDER_CAST_TOGGLE"));
+        assert!(lua.contains("MAX_SEATS_PER_TEAM = 24"));
+    }
+
+    #[test]
+    fn cooldown_10hz_ready_at_beat_count_entity_tracking_and_missing_ability_lower_cleanly() {
+        let seats = [
+            Seat::rad(HeroId::LINA)
+                .at(ARENA_WEST)
+                .learn(AbilityId::LIGHT_STRIKE_ARRAY, 1)
+                .item("item_faerie_fire")
+                .item("item_faerie_fire")
+                .passive(),
+            Seat::dire(HeroId::PUDGE).at(arena_east(500)).passive(),
+        ];
+        let (mut s, [lina, pudge]) = ScenarioBuilder::new()
+            .arena_defaults()
+            .seats(seats.clone())
+            .build();
+        attach_recorder(&mut s, &seats, Some(true));
+        s.hero(lina).set_vitals(Some(200), None);
+        s.hero(lina).use_item("item_faerie_fire").until_cast();
+        s.hero(lina)
+            .cast_on(AbilityId::LIGHT_STRIKE_ARRAY, arena_east(300))
+            .until_cast();
+        s.observe(lina)
+            .item("item_faerie_fire")
+            .cooldown
+            .assert_in_10hz(Interval::data("shared CD", 4.0.s()..=5.0.s()));
+        let ready = s.cooldown_ready_at(lina, "item_faerie_fire", 6.s());
+        ready.assert_in_10hz(Interval::data("ready at 5s", 4.0.s()..=5.1.s()));
+        s.observe(pudge).hp.assert_beat_count(
+            s.observe(pudge).hp.value(),
+            Interval::data("beat", 1..=10_000),
+        );
+        s.observe(lina)
+            .ability(AbilityId::DRAGON_SLAVE)
+            .cooldown
+            .assert_eq_10hz(Duration::ZERO);
+        let ir = take_ir(s);
+        assert!(ir.unsupported.is_none(), "{:?}", ir.unsupported);
+        // Mid-scenario cheats execute synchronously in Dota Lua without emitting an extra
+        // live advance tick (preserving base timeline parity across existing scenarios).
+        let cheat_idx = ir
+            .steps
+            .iter()
+            .position(|st| {
+                matches!(
+                    st,
+                    StepIr::Cheat {
+                        op: CheatOpIr::SetVitals { .. }
+                    }
+                )
+            })
+            .expect("SetVitals recorded");
+        assert!(
+            !matches!(
+                ir.steps.get(cheat_idx + 1),
+                Some(StepIr::AdvanceTicks { ticks: 1 })
+            ),
+            "mid-scenario cheat must not emit a synthetic 1-tick live advance: {:?}",
+            ir.steps
+        );
+        // Beat-count check enforces exact in runner.rs and range in Lua.
+        let lua = compile_to_vscript(&ir, &VscriptOptions::default()).expect("compile lua");
+        assert!(lua.contains("assert_cooldown_10hz("));
+        assert!(lua.contains("assert_cooldown_ready_10hz("));
+        assert!(lua.contains("it:IsCooldownReady()"));
+        assert!(lua.contains("assert_missing_ability("));
+        // Exact-entity tracking without by-name fallback when `ctx.ent` is set (P1-2), and
+        // lag-only 10 Hz windows (P0-1: zero early slack).
+        assert!(lua.contains(
+            "local it = nil; if ctx.ent ~= nil then it = EntIndexToHScript(ctx.ent) else it = find_item_by_name("
+        ));
+        assert!(lua.contains(
+            "if ctx.existed and (it == nil or not safe_valid(it) or not item_in_inventory(u, it)) then return true end"
+        ));
+        assert!(lua.contains(
+            "local ab = nil; if ctx.ent ~= nil then ab = EntIndexToHScript(ctx.ent) else ab = u:FindAbilityByName("
+        ));
+        assert!(
+            !lua.contains("or find_item_by_name("),
+            "ItemUsed must never fall back to by-name lookup when ctx.ent is set"
+        );
+        assert!(
+            !lua.contains("or u:FindAbilityByName("),
+            "CastComplete must never fall back to by-name lookup when ctx.ent is set"
+        );
+        assert!(lua.contains("local adj_lo = math.max(0, lo - 0.002)"));
+        assert!(lua.contains("local adj_hi = hi + (4.0 / 30.0) + 0.002"));
+        assert!(!lua.contains("lo - 0.22"));
+        assert!(!lua.contains("lo - 0.14"));
+        let mut wrong_exact = ir.clone();
+        for step in &mut wrong_exact.steps {
+            if let StepIr::Checkpoint(cp) = step {
+                for a in &mut cp.assertions {
+                    if let AssertionKind::HpBeatRange { exact, .. } = &mut a.kind {
+                        *exact += 1;
+                    }
+                }
+            }
+        }
+        let run_res = run_in_dotaoss(&wrong_exact).expect("run in dotaoss");
+        assert!(!run_res.passed, "HpBeatRange must enforce exact in DotaOSS");
+    }
 }

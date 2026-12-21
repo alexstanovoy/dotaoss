@@ -89,7 +89,14 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
                 ),
                 None => None,
             };
-            spec = spec.neutral(n.tier, art, ench);
+            if n.curio_boost {
+                spec = spec.neutral_curio(n.tier, art, ench);
+            } else {
+                spec = spec.neutral(n.tier, art, ench);
+            }
+        }
+        if !h.teleport_requires_halt {
+            spec = spec.teleport_requires_halt(false);
         }
         if h.shard {
             spec = spec.shard();
@@ -195,6 +202,9 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
     let mut checkpoint_xp: BTreeMap<String, BTreeMap<String, i32>> = BTreeMap::new();
     let mut runes: BTreeMap<String, dotaoss_proto::EntityId> = BTreeMap::new();
     let mut last_order_rejected: BTreeMap<String, bool> = BTreeMap::new();
+    let mut last_ready_elapsed: BTreeMap<String, std::time::Duration> = BTreeMap::new();
+    let mut pre_cast_snap: BTreeMap<(String, String), f64> = BTreeMap::new();
+    let mut pre_item_snap: BTreeMap<(String, String), (bool, f64, u8)> = BTreeMap::new();
     let mut assertions = Vec::new();
     let mut captures = Vec::new();
     let mut virtual_tick = 0u32;
@@ -214,8 +224,21 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
                     &actors,
                     &runes,
                     &checkpoint_hp,
+                    &mut pre_cast_snap,
+                    &mut pre_item_snap,
                 )?;
                 virtual_tick = virtual_tick.saturating_add(waited);
+                match event {
+                    WaitEventIr::AbilityCooldownReady { actor, .. }
+                    | WaitEventIr::ItemCooldownReady { actor, .. } => {
+                        let elapsed = crate::ticks_to_duration(
+                            dotaoss_proto::Ticks::new(waited),
+                            server.tick_rate(),
+                        );
+                        last_ready_elapsed.insert(actor.clone(), elapsed);
+                    }
+                    _ => {}
+                }
             }
             StepIr::Order {
                 actor,
@@ -225,6 +248,39 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
                 let a = *actors
                     .get(actor)
                     .ok_or_else(|| format!("unknown actor '{actor}'"))?;
+                match order {
+                    OrderIr::CastNoTarget { ability_key }
+                    | OrderIr::CastTarget { ability_key, .. }
+                    | OrderIr::CastPoint { ability_key, .. }
+                    | OrderIr::CastVector { ability_key, .. }
+                    | OrderIr::CastVectorUnit { ability_key, .. } => {
+                        if let Some(ab) = resolve_ability_key(ability_key) {
+                            let cd = server
+                                .try_actor_view(a)
+                                .filter(|u| u.try_ability(ab).is_some())
+                                .map_or(0.0, |u| u.ability_cooldown_remaining(ab).as_secs_f64());
+                            pre_cast_snap.insert((actor.clone(), ability_key.clone()), cd);
+                        }
+                    }
+                    OrderIr::UseItemNoTarget { item_key }
+                    | OrderIr::UseItemTarget { item_key, .. }
+                    | OrderIr::UseItemPoint { item_key, .. }
+                    | OrderIr::ToggleItem { item_key } => {
+                        if let Some(it) = resolve_item_key(item_key)
+                            && let Some(u) = server.try_actor_view(a)
+                        {
+                            pre_item_snap.insert(
+                                (actor.clone(), item_key.clone()),
+                                (
+                                    u.has_item(it),
+                                    u.item_cooldown(it).as_secs_f64(),
+                                    u.item_charges(it),
+                                ),
+                            );
+                        }
+                    }
+                    _ => {}
+                }
                 let rejected = apply_ir_order(&mut server, a, order, &actors, &runes)?;
                 last_order_rejected.insert(actor.clone(), rejected);
                 if let Some(expected) = *expect_rejected {
@@ -232,6 +288,7 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
                         id: format!("order_rejected_{virtual_tick}"),
                         checkpoint: "order".to_string(),
                         actor: actor.clone(),
+                        property: "order_rejected".to_string(),
                         passed: rejected == expected,
                         expected: expected.to_string(),
                         actual: rejected.to_string(),
@@ -336,6 +393,7 @@ pub fn run_in_dotaoss(scenario: &ScenarioIr) -> Result<DotaOSSRunResult, String>
                         &checkpoint_xp,
                         &damage_windows,
                         &last_order_rejected,
+                        &last_ready_elapsed,
                     )?;
                     assertions.push(outcome);
                 }
@@ -898,6 +956,7 @@ fn eval_dotaoss_assertion(
     checkpoint_xp: &BTreeMap<String, BTreeMap<String, i32>>,
     damage_windows: &BTreeMap<String, Checkpoint>,
     last_order_rejected: &BTreeMap<String, bool>,
+    last_ready_elapsed: &BTreeMap<String, std::time::Duration>,
 ) -> Result<AssertionOutcome, String> {
     if let AssertionKind::RuneExists { expected } = &a.kind {
         let rune_id = *runes
@@ -912,6 +971,7 @@ fn eval_dotaoss_assertion(
             id: a.id.clone(),
             checkpoint: cp_label.to_string(),
             actor: a.actor.clone(),
+            property: "rune_exists".to_string(),
             passed: cur == *expected,
             expected: expected.to_string(),
             actual: cur.to_string(),
@@ -954,6 +1014,10 @@ fn eval_dotaoss_assertion(
                 format!("[{min}, {max}]"),
                 cur.to_string(),
             )
+        }
+        AssertionKind::HpBeatRange { exact, .. } => {
+            let cur = snap.map_or(0, |u| u.hp);
+            (cur == *exact, exact.to_string(), cur.to_string())
         }
         AssertionKind::MaxHpRange { min, max } => {
             let cur = snap.map_or(0, |u| u.max_hp);
@@ -999,6 +1063,19 @@ fn eval_dotaoss_assertion(
                 format!("[{min}, {max}]"),
                 delta.to_string(),
             )
+        }
+        AssertionKind::HpDeltaBeatRange {
+            from_checkpoint,
+            exact,
+            ..
+        } => {
+            let base = checkpoint_hp
+                .get(from_checkpoint)
+                .and_then(|m| m.get(&a.actor))
+                .copied()
+                .unwrap_or(0);
+            let delta = snap.map_or(0, |u| u.hp) - base;
+            (delta == *exact, exact.to_string(), delta.to_string())
         }
         AssertionKind::ManaEq { expected } => {
             let cur = snap.map_or(0, |u| u.mana);
@@ -1056,6 +1133,10 @@ fn eval_dotaoss_assertion(
         AssertionKind::AbilityCooldownEq {
             ability_key,
             expected,
+        }
+        | AssertionKind::AbilityCooldownEq10Hz {
+            ability_key,
+            expected,
         } => {
             let ab = resolve_ability_key(ability_key)
                 .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
@@ -1067,6 +1148,11 @@ fn eval_dotaoss_assertion(
             )
         }
         AssertionKind::AbilityCooldownRange {
+            ability_key,
+            min,
+            max,
+        }
+        | AssertionKind::AbilityCooldownRange10Hz {
             ability_key,
             min,
             max,
@@ -1086,14 +1172,17 @@ fn eval_dotaoss_assertion(
         } => {
             let ab = resolve_ability_key(ability_key)
                 .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
-            let cur = snap.map_or(0, |u| {
-                if u.try_ability(ab).is_some() {
-                    u.ability_charges(ab)
-                } else {
-                    0
-                }
-            });
-            (cur == *expected, expected.to_string(), cur.to_string())
+            let cur = snap
+                .filter(|u| u.try_ability(ab).is_some())
+                .map(|u| u.ability_charges(ab));
+            match cur {
+                Some(v) => (v == *expected, expected.to_string(), v.to_string()),
+                None => (
+                    false,
+                    expected.to_string(),
+                    format!("missing ability: {ability_key}"),
+                ),
+            }
         }
         AssertionKind::AbilityLevelEq {
             ability_key,
@@ -1104,15 +1193,25 @@ fn eval_dotaoss_assertion(
             let cur = snap.and_then(|u| u.ability_level(ab)).unwrap_or(0);
             (cur == *expected, expected.to_string(), cur.to_string())
         }
-        AssertionKind::ItemCooldownEq { item_key, expected } => {
+        AssertionKind::ItemCooldownEq { item_key, expected }
+        | AssertionKind::ItemCooldownEq10Hz { item_key, expected } => {
             let it =
                 resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
             compare(snap.map(|u| u.item_cooldown(it)), *expected, *expected)
         }
-        AssertionKind::ItemCooldownRange { item_key, min, max } => {
+        AssertionKind::ItemCooldownRange { item_key, min, max }
+        | AssertionKind::ItemCooldownRange10Hz { item_key, min, max } => {
             let it =
                 resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
             compare(snap.map(|u| u.item_cooldown(it)), *min, *max)
+        }
+        AssertionKind::CooldownReadyElapsedEq { expected, .. } => compare(
+            last_ready_elapsed.get(&a.actor).copied(),
+            *expected,
+            *expected,
+        ),
+        AssertionKind::CooldownReadyElapsedRange { min, max, .. } => {
+            compare(last_ready_elapsed.get(&a.actor).copied(), *min, *max)
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
             let it =
@@ -1203,6 +1302,33 @@ fn eval_dotaoss_assertion(
                 total.to_string(),
             )
         }
+        AssertionKind::DamageTakenBeatRange {
+            window,
+            damage_kind,
+            inflictor,
+            exact,
+            ..
+        } => {
+            let mark = window
+                .as_deref()
+                .and_then(|w| damage_windows.get(w).copied())
+                .unwrap_or(start_mark);
+            let mut q = server.events_for(viewer).since(mark).damaged(aref);
+            if let Some(dk) = *damage_kind {
+                q = q.kind(ir_to_damage_kind(dk));
+            }
+            if let Some(ik) = inflictor.as_deref() {
+                if ik == "__attack__" {
+                    q = q.by_attack();
+                } else if let Some(ab) = resolve_ability_key(ik) {
+                    q = q.by_ability(ab);
+                } else if let Some(it) = resolve_item_key(ik) {
+                    q = q.by_item(it);
+                }
+            }
+            let total = q.total();
+            (total == *exact, exact.to_string(), total.to_string())
+        }
         AssertionKind::OrderRejected { expected } => {
             let cur = last_order_rejected.get(&a.actor).copied().unwrap_or(false);
             (cur == *expected, expected.to_string(), cur.to_string())
@@ -1268,7 +1394,26 @@ fn eval_dotaoss_assertion(
         } => {
             let ab = resolve_ability_key(ability_key)
                 .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
-            let cur = snap.and_then(|u| u.try_ability(ab)).is_some_and(|a| a.on);
+            match snap.and_then(|u| u.try_ability(ab)) {
+                Some(a) => (a.on == *expected, expected.to_string(), a.on.to_string()),
+                None => (
+                    false,
+                    expected.to_string(),
+                    format!("missing ability: {ability_key}"),
+                ),
+            }
+        }
+        AssertionKind::VisibleTo {
+            viewer: viewer_name,
+            expected,
+        } => {
+            let Some(ActorRef::Seat(vseat)) = actors.get(viewer_name).copied() else {
+                return Err(format!("unknown visibility viewer '{viewer_name}'"));
+            };
+            let cur = match aref {
+                ActorRef::Seat(s) => server.try_resolve_seat_entity(vseat.index(), s).is_some(),
+                ActorRef::Unit(u) => server.try_resolve_unit_entity(vseat.index(), u).is_some(),
+            };
             (cur == *expected, expected.to_string(), cur.to_string())
         }
         AssertionKind::RuneExists { .. } => unreachable!("handled before actor lookup"),
@@ -1278,6 +1423,7 @@ fn eval_dotaoss_assertion(
         id: a.id.clone(),
         checkpoint: cp_label.to_string(),
         actor: a.actor.clone(),
+        property: String::new(),
         passed,
         expected: match &a.derivation {
             Some(source) => format!("{expected} from {source}"),
@@ -1290,7 +1436,8 @@ fn eval_dotaoss_assertion(
 
 #[allow(
     clippy::float_arithmetic,
-    reason = "causal arrival distance check compares Pos2 coordinates"
+    clippy::too_many_arguments,
+    reason = "causal arrival distance check compares Pos2 coordinates and reads pre-order snapshots"
 )]
 fn run_dotaoss_wait_until(
     server: &mut TestServer,
@@ -1300,6 +1447,8 @@ fn run_dotaoss_wait_until(
     actors: &BTreeMap<String, ActorRef>,
     runes: &BTreeMap<String, dotaoss_proto::EntityId>,
     checkpoint_hp: &BTreeMap<String, BTreeMap<String, i32>>,
+    pre_cast_snap: &mut BTreeMap<(String, String), f64>,
+    pre_item_snap: &mut BTreeMap<(String, String), (bool, f64, u8)>,
 ) -> Result<u32, String> {
     let get = |name: &str| -> Result<ActorRef, String> {
         actors
@@ -1313,22 +1462,34 @@ fn run_dotaoss_wait_until(
     let mut item_existed = false;
     match event {
         WaitEventIr::CastComplete { actor, ability_key } => {
-            let a = get(actor)?;
-            if let Some(ab) = resolve_ability_key(ability_key) {
-                base_cd = server
-                    .try_actor_view(a)
-                    .filter(|u| u.try_ability(ab).is_some())
-                    .map_or(0.0, |u| u.ability_cooldown_remaining(ab).as_secs_f64());
+            if let Some(cd) = pre_cast_snap.remove(&(actor.clone(), ability_key.clone())) {
+                base_cd = cd;
+            } else {
+                let a = get(actor)?;
+                if let Some(ab) = resolve_ability_key(ability_key) {
+                    base_cd = server
+                        .try_actor_view(a)
+                        .filter(|u| u.try_ability(ab).is_some())
+                        .map_or(0.0, |u| u.ability_cooldown_remaining(ab).as_secs_f64());
+                }
             }
         }
         WaitEventIr::ItemUsed { actor, item_key } => {
-            let a = get(actor)?;
-            if let Some(it) = resolve_item_key(item_key)
-                && let Some(u) = server.try_actor_view(a)
+            if let Some((existed, cd, ch)) =
+                pre_item_snap.remove(&(actor.clone(), item_key.clone()))
             {
-                item_existed = u.has_item(it);
-                base_cd = u.item_cooldown(it).as_secs_f64();
-                base_charges = u.item_charges(it);
+                item_existed = existed;
+                base_cd = cd;
+                base_charges = ch;
+            } else {
+                let a = get(actor)?;
+                if let Some(it) = resolve_item_key(item_key)
+                    && let Some(u) = server.try_actor_view(a)
+                {
+                    item_existed = u.has_item(it);
+                    base_cd = u.item_cooldown(it).as_secs_f64();
+                    base_charges = u.item_charges(it);
+                }
             }
         }
         _ => {}
@@ -1428,6 +1589,22 @@ fn run_dotaoss_wait_until(
                     let p = Pos2::from_vec2(u.pos);
                     (p.x - pos.x).hypot(p.y - pos.y) <= *radius
                 })
+            }
+            WaitEventIr::AbilityCooldownReady { actor, ability_key } => {
+                let a = get(actor)?;
+                let ab = resolve_ability_key(ability_key)
+                    .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+                server.try_actor_view(a).is_some_and(|u| {
+                    u.try_ability(ab).is_some() && u.ability_cooldown_remaining(ab).is_zero()
+                })
+            }
+            WaitEventIr::ItemCooldownReady { actor, item_key } => {
+                let a = get(actor)?;
+                let it = resolve_item_key(item_key)
+                    .ok_or_else(|| format!("unknown item '{item_key}'"))?;
+                server
+                    .try_actor_view(a)
+                    .is_some_and(|u| u.has_item(it) && u.item_cooldown(it).is_zero())
             }
         };
         if done {

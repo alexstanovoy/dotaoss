@@ -12,6 +12,7 @@ mod actor;
 mod builder;
 mod combat;
 mod diag;
+pub mod f32_growth;
 #[cfg(feature = "host")]
 pub mod host;
 mod interval;
@@ -50,7 +51,7 @@ pub use observe::{
     ObservedItem,
 };
 pub use replay::without_handles;
-pub use server::TestServer;
+pub use server::{CooldownTarget, IntoCooldownTarget, TestServer};
 pub use view::{
     AttackLaunchQuery, CastQuery, CausalEvent, DamageQuery, DeathQuery, DeliveredEvent,
     EventFilter, EventLog, EventQuery, HealQuery, HeroSnap, ItemProcQuery, ItemUseQuery,

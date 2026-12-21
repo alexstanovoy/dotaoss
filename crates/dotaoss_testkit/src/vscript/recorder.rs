@@ -23,9 +23,9 @@ use super::catalog::{
 };
 use super::compiler::{VscriptOptions, compile_to_vscript};
 use super::ir::{
-    AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, DamageKindIr, DotaBugRef, HeroSetupIr,
-    LearnedAbilityIr, NeutralItemIr, OrderIr, Pos2, ScenarioIr, StepIr, UnitSetupIr,
-    UnsupportedReason, WaitEventIr,
+    AssertionIr, AssertionKind, AssertionOutcome, CheatOpIr, CheckpointIr, DamageKindIr,
+    DotaBugRef, DotaOSSRunResult, HeroSetupIr, LearnedAbilityIr, NeutralItemIr, OrderIr, Pos2,
+    ScenarioIr, StepIr, UnitSetupIr, UnsupportedReason, WaitEventIr,
 };
 use crate::{ARENA_WEST, SeatHandle, SeatSpec, neutral_tier_of};
 
@@ -94,6 +94,8 @@ pub(crate) struct ScenarioRecorder {
     last_try_step: Option<usize>,
     /// The tick each cheat-spawned unit appeared on.
     spawn_ticks: Vec<(EntityId, u32)>,
+    /// Per-assertion value trace recorded during `DotaOSS` execution for `tools/oracle_diff.py`.
+    dotaoss_trace: Vec<AssertionOutcome>,
     disabled: bool,
     pub(crate) suppress_depth: Cell<u32>,
 }
@@ -137,7 +139,7 @@ impl ScenarioRecorder {
 
         if recorded {
             scenario.unsupported = Some(UnsupportedReason::ReplayParity);
-        } else if spectator || all_vision == Some(false) {
+        } else if spectator {
             scenario.unsupported = Some(UnsupportedReason::FogOfWarOrSpectator);
         } else if has_ability_draft {
             scenario.unsupported = Some(UnsupportedReason::AbilityDraft);
@@ -180,6 +182,7 @@ impl ScenarioRecorder {
             seen_views: BTreeSet::new(),
             seen_asserts: BTreeSet::new(),
             damage_marks: BTreeMap::new(),
+            dotaoss_trace: Vec::new(),
             disabled: false,
             suppress_depth: Cell::new(0),
         }
@@ -260,6 +263,7 @@ impl ScenarioRecorder {
             h.held = spec.is_held() || passive_all;
             h.no_auto_attack = spec.is_no_auto_attack() || passive_all || no_auto_attack_all;
             h.disarmed = spec.is_disarmed();
+            h.teleport_requires_halt = spec.teleport_requires_halt_value();
             h.talents = spec
                 .talent_slots()
                 .into_iter()
@@ -303,6 +307,7 @@ impl ScenarioRecorder {
                             .enchantment
                             .and_then(|e| item_key(e.item))
                             .map(str::to_string),
+                        curio_boost: spec.has_neutral_curio(),
                     });
                 }
             }
@@ -866,13 +871,20 @@ impl ScenarioRecorder {
         self.last_tick = Tick::new(tick_after);
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal assertion recorder capturing IR kind and DotaOSS value trace"
+    )]
     pub(crate) fn record_explicit_assertion(
         &mut self,
         current_tick: u32,
         actor_id: ActorRecId,
+        property: String,
         kind: AssertionKind,
         expected_dota_bug: Option<DotaBugRef>,
         derivation: Option<&str>,
+        passed: bool,
+        actual: String,
     ) {
         if self.is_suppressed() || self.scenario.unsupported.is_some() {
             return;
@@ -882,13 +894,28 @@ impl ScenarioRecorder {
         };
         let id = format!("a_{}", self.next_assert_idx);
         self.next_assert_idx = self.next_assert_idx.saturating_add(1);
+        let expected_str = format_expected_kind(&kind, derivation);
+        let rel_tick = Tick::new(current_tick)
+            .since(self.base_tick)
+            .map_or(0, |d| d.count());
         let cp = self.ensure_checkpoint(current_tick);
+        let cp_label = cp.label.clone();
         cp.assertions.push(AssertionIr {
-            id,
-            actor,
+            id: id.clone(),
+            actor: actor.clone(),
             kind,
             derivation: derivation.map(str::to_owned),
             expected_dota_bug,
+        });
+        self.dotaoss_trace.push(AssertionOutcome {
+            id,
+            checkpoint: cp_label,
+            actor,
+            property,
+            passed,
+            expected: expected_str,
+            actual,
+            tick: rel_tick,
         });
     }
 
@@ -1214,7 +1241,8 @@ impl ScenarioRecorder {
     pub(crate) fn export_on_drop(&mut self) {
         let export_on_fail = std::env::var_os("DOTAOSS_EXPORT_VSCRIPT_ON_FAIL")
             .is_some_and(|v| !v.is_empty() && v != "0");
-        if self.disabled || (std::thread::panicking() && !export_on_fail) {
+        let panicking = std::thread::panicking();
+        if self.disabled || (panicking && !export_on_fail) {
             return;
         }
         if self.scenario.unsupported.is_none()
@@ -1226,6 +1254,7 @@ impl ScenarioRecorder {
         if fs::create_dir_all(&self.export_dir).is_err() {
             return;
         }
+        self.scenario.truncated = panicking;
         if self.scenario.unsupported.is_none()
             && self.scenario.expected_dota_bug.is_some()
             && self.scenario.assertion_count() == 0
@@ -1238,27 +1267,47 @@ impl ScenarioRecorder {
         if self.scenario.unsupported.is_some() {
             let path = self.export_dir.join(format!("{stem}.unsupported.json"));
             if let Ok(json) = serde_json::to_string_pretty(&self.scenario)
-                && let Err(err) = fs::write(&path, json)
+                && let Err(err) = write_atomic(&path, json.as_bytes())
             {
                 eprintln!("dotaoss_testkit: failed to write {}: {err}", path.display());
             }
             return;
         }
 
-        // Write ScenarioIr JSON + compiled Dota 7.42a VScript Lua.
+        // Write ScenarioIr JSON, DotaOSS per-assertion value trace, and compiled VScript Lua
+        // atomically (temp file + rename) so truncated exports cannot be observed on disk.
         let json_path = self.export_dir.join(format!("{stem}.scenario.json"));
         if let Ok(json) = serde_json::to_string_pretty(&self.scenario)
-            && let Err(err) = fs::write(&json_path, json)
+            && let Err(err) = write_atomic(&json_path, json.as_bytes())
         {
             eprintln!(
                 "dotaoss_testkit: failed to write {}: {err}",
                 json_path.display()
             );
         }
+        let trace = DotaOSSRunResult {
+            scenario: self.scenario.name.clone(),
+            passed: !panicking && self.dotaoss_trace.iter().all(|a| a.passed),
+            total_ticks: self
+                .last_tick
+                .since(self.base_tick)
+                .map_or(0, |d| d.count()),
+            assertions: self.dotaoss_trace.clone(),
+            captures: Vec::new(),
+        };
+        let trace_path = self.export_dir.join(format!("{stem}.dotaoss.json"));
+        if let Ok(trace_json) = serde_json::to_string_pretty(&trace)
+            && let Err(err) = write_atomic(&trace_path, trace_json.as_bytes())
+        {
+            eprintln!(
+                "dotaoss_testkit: failed to write {}: {err}",
+                trace_path.display()
+            );
+        }
         match compile_to_vscript(&self.scenario, &VscriptOptions::default()) {
             Ok(lua) => {
                 let lua_path = self.export_dir.join(format!("{stem}.lua"));
-                match fs::write(&lua_path, lua) {
+                match write_atomic(&lua_path, lua.as_bytes()) {
                     Ok(()) => {
                         // A supported re-export supersedes this scenario's earlier marker.
                         let marker = self.export_dir.join(format!("{stem}.unsupported.json"));
@@ -1283,7 +1332,7 @@ impl ScenarioRecorder {
                 self.scenario.unsupported = Some(UnsupportedReason::Other(err.to_string()));
                 let path = self.export_dir.join(format!("{stem}.unsupported.json"));
                 if let Ok(json) = serde_json::to_string_pretty(&self.scenario)
-                    && let Err(write_err) = fs::write(&path, json)
+                    && let Err(write_err) = write_atomic(&path, json.as_bytes())
                 {
                     eprintln!(
                         "dotaoss_testkit: failed to write {}: {write_err}",
@@ -1392,11 +1441,12 @@ fn lower_order(
         }
         Order::Use { slot, target } => {
             let ik = item_at(slot)?;
+            // Power Treads uses `DOTA_UNIT_ORDER_CAST_NO_TARGET` in Dota 7.42a (probe P-01:
+            // `CAST_TOGGLE` on Treads is a silent no-op).
             let is_toggle = matches!(
                 ik.as_str(),
                 "item_armlet"
                     | "item_berserkers_sabatons"
-                    | "item_power_treads"
                     | "item_radiance"
                     | "item_ring_of_basilius"
                     | "item_buckler"
@@ -1487,6 +1537,92 @@ fn sanitize_filename(raw: &str) -> String {
         "scenario".to_string()
     } else {
         out
+    }
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let pid = std::process::id();
+    let tid = format!("{:?}", std::thread::current().id());
+    let clean_tid: String = tid.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let tmp = path.with_file_name(format!(
+        ".{}.{pid}.{clean_tid}.tmp",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("export")
+    ));
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
+}
+
+fn format_expected_kind(kind: &AssertionKind, derivation: Option<&str>) -> String {
+    let base = match kind {
+        AssertionKind::HpEq { expected }
+        | AssertionKind::HpDeltaEq { expected, .. }
+        | AssertionKind::ManaEq { expected }
+        | AssertionKind::AttackDamageEq { expected }
+        | AssertionKind::DamageTakenEq { expected, .. }
+        | AssertionKind::XpEq { expected }
+        | AssertionKind::XpDeltaEq { expected, .. } => expected.to_string(),
+        AssertionKind::HpBeatRange { exact, min, max }
+        | AssertionKind::HpDeltaBeatRange {
+            exact, min, max, ..
+        }
+        | AssertionKind::DamageTakenBeatRange {
+            exact, min, max, ..
+        } => format!("{exact} (live [{min}, {max}])"),
+        AssertionKind::HpRange { min, max }
+        | AssertionKind::HpDeltaRange { min, max, .. }
+        | AssertionKind::DamageTakenRange { min, max, .. }
+        | AssertionKind::ManaRange { min, max }
+        | AssertionKind::MaxHpRange { min, max }
+        | AssertionKind::MaxManaRange { min, max }
+        | AssertionKind::AttackDamageRange { min, max }
+        | AssertionKind::XpRange { min, max }
+        | AssertionKind::XpDeltaRange { min, max, .. } => format!("[{min}, {max}]"),
+        AssertionKind::Alive { expected }
+        | AssertionKind::StatusFlag { expected, .. }
+        | AssertionKind::HasEffect { expected, .. }
+        | AssertionKind::HasItem { expected, .. }
+        | AssertionKind::OrderRejected { expected }
+        | AssertionKind::AbilityOn { expected, .. }
+        | AssertionKind::RuneExists { expected }
+        | AssertionKind::VisibleTo { expected, .. } => expected.to_string(),
+        AssertionKind::AbilityChargesEq { expected, .. }
+        | AssertionKind::AbilityLevelEq { expected, .. }
+        | AssertionKind::ItemChargesEq { expected, .. } => expected.to_string(),
+        AssertionKind::AbilityCooldownEq { expected, .. }
+        | AssertionKind::AbilityCooldownEq10Hz { expected, .. }
+        | AssertionKind::ItemCooldownEq { expected, .. }
+        | AssertionKind::ItemCooldownEq10Hz { expected, .. }
+        | AssertionKind::CooldownReadyElapsedEq { expected, .. } => {
+            format!("{:.4}", expected.as_secs_f64())
+        }
+        AssertionKind::AbilityCooldownRange { min, max, .. }
+        | AssertionKind::AbilityCooldownRange10Hz { min, max, .. }
+        | AssertionKind::ItemCooldownRange { min, max, .. }
+        | AssertionKind::ItemCooldownRange10Hz { min, max, .. }
+        | AssertionKind::CooldownReadyElapsedRange { min, max, .. } => {
+            format!("[{:.4}, {:.4}]", min.as_secs_f64(), max.as_secs_f64())
+        }
+        AssertionKind::ArmorEq { expected }
+        | AssertionKind::MoveSpeedEq { expected }
+        | AssertionKind::HealthFractionEq { expected } => expected.shortest_decimal().to_string(),
+        AssertionKind::ArmorRange { min, max }
+        | AssertionKind::MoveSpeedRange { min, max }
+        | AssertionKind::HealthFractionRange { min, max } => {
+            format!("[{}, {}]", min.shortest_decimal(), max.shortest_decimal())
+        }
+        AssertionKind::PosEq { expected } => format!("{expected:?}"),
+        AssertionKind::PosWithin { center, radius } => {
+            format!("within {} of {center:?}", radius.shortest_decimal())
+        }
+        AssertionKind::PositionOutside { center, radius } => {
+            format!("outside {} of {center:?}", radius.shortest_decimal())
+        }
+    };
+    match derivation {
+        Some(source) => format!("{base} from {source}"),
+        None => base,
     }
 }
 
