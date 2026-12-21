@@ -697,9 +697,6 @@ impl AbilityBook {
         let group = learn_group(self.slots[slot].id);
         for held in &mut self.slots {
             if learn_group(held.id) == group {
-                if held.id == AbilityId::KEEN_TELEPORT && held.level == 0 {
-                    held.cooldown = dotaoss_core::heroes::tinker::KEEN_STARTING_COOLDOWN;
-                }
                 held.level += 1;
             }
         }
@@ -721,9 +718,6 @@ impl AbilityBook {
                     {
                         held.level = held.level.max(next);
                         continue;
-                    }
-                    if held.id == AbilityId::KEEN_TELEPORT && held.level == 0 && next > 0 {
-                        held.cooldown = dotaoss_core::heroes::tinker::KEEN_STARTING_COOLDOWN;
                     }
                     held.level = next;
                 }
