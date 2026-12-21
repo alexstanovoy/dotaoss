@@ -583,6 +583,123 @@ raise SystemExit(0)
             wt_list = _git(repo, "worktree", "list", "--porcelain")
             self.assertEqual(wt_list.count("worktree "), 1, f"leaked worktree:\n{wt_list}")
 
+    def test_p1_bisect_worktree_preserves_sibling_relative_path_deps(self) -> None:
+        """P1-3 regression: bisect worktree sits beside repo root so ../sibling path deps resolve cleanly."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            sibling_dep = base / "dotadem"
+            sibling_dep.mkdir()
+            (sibling_dep / "Cargo.toml").write_text('[package]\nname = "dotadem"\n', encoding="utf-8")
+
+            rad_bare, rad_c1, _ = _make_local_bot_repo(base / "rad_src", "", "return 1\n")
+            dire_bare, dire_c1, _ = _make_local_bot_repo(base / "dire_src", "", "return 2\n")
+            probe_cache = base / "probe"
+            rad_probe = bwd.ensure_pack_checked_out(
+                bwd.PackSpec("radiant", "r-bot", str(rad_bare), rad_c1, "", 0, ""),
+                probe_cache,
+                verify_digest=False,
+            )
+            dire_probe = bwd.ensure_pack_checked_out(
+                bwd.PackSpec("dire", "d-bot", str(dire_bare), dire_c1, "", 0, ""),
+                probe_cache,
+                verify_digest=False,
+            )
+            rc, rd = bwd.compute_pack_digest(rad_probe)
+            dc, dd = bwd.compute_pack_digest(dire_probe)
+            pin_path = base / "pin.json"
+            pin_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "radiant": {
+                            "name": "r-bot",
+                            "repo": str(rad_bare),
+                            "commit": rad_c1,
+                            "subdir": "",
+                            "lua_file_count": rc,
+                            "content_digest": rd,
+                        },
+                        "dire": {
+                            "name": "d-bot",
+                            "repo": str(dire_bare),
+                            "commit": dire_c1,
+                            "subdir": "",
+                            "lua_file_count": dc,
+                            "content_digest": dd,
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            repo = base / "dotaoss"
+            repo.mkdir()
+            _git(repo, "init")
+            (repo / "Cargo.toml").write_text('[dependencies]\ndotadem = { path = "../dotadem" }\n', encoding="utf-8")
+            (repo / "state.txt").write_text("good\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "good baseline")
+            c0 = _git(repo, "rev-parse", "HEAD")
+
+            (repo / "state.txt").write_text("bad\n", encoding="utf-8")
+            _git(repo, "add", "state.txt")
+            _git(repo, "commit", "-m", "bad drift")
+            c1 = _git(repo, "rev-parse", "HEAD")
+
+            fake_runner = base / "sibling_runner.py"
+            fake_runner.write_text(
+                f"""#!/usr/bin/env python3
+import os, sys
+from pathlib import Path
+sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
+import bisect_workshop_determinism as bwd
+
+# Emulate Cargo resolving path = "../dotadem" relative to the worktree root.
+dep_manifest = (Path.cwd() / "../dotadem/Cargo.toml").resolve()
+if not dep_manifest.is_file():
+    sys.stderr.write(f"failed to read {{dep_manifest}}\\n")
+    raise SystemExit(101)
+state = Path("state.txt").read_text(encoding="utf-8").strip()
+if os.environ.get("DOTAOSS_WORKSHOP_DUMP_TICK") is not None:
+    print(f"WORKSHOP_TICK_DUMP [T] state={{state}}")
+    raise SystemExit(0)
+entries = [(i + 1, 10 + i) for i in range(5)]
+if state == "bad":
+    entries[3] = (0xBAD, 13)
+    entries[4] = (0xBAD2, 14)
+bwd.write_tape(Path(os.environ["DOTAOSS_WORKSHOP_DUMP_TAPE"]), entries)
+""",
+                encoding="utf-8",
+            )
+            fake_runner.chmod(0o755)
+
+            out = io.StringIO()
+            with redirect_stdout(out):
+                rc_bisect = bwd.main(
+                    [
+                        "bisect",
+                        "--repo",
+                        str(repo),
+                        "--good-rev",
+                        c0,
+                        "--bad-rev",
+                        c1,
+                        "--pin",
+                        str(pin_path),
+                        "--cache-dir",
+                        str(base / "cache"),
+                        "--runner",
+                        f"{sys.executable} {fake_runner}",
+                    ]
+                )
+            self.assertEqual(rc_bisect, 0, out.getvalue())
+            self.assertIn(f"FIRST BAD COMMIT: {c1}", out.getvalue())
+            self.assertIn("T = 3", out.getvalue())
+            # Sibling temporary worktree directory must be removed cleanly.
+            leftovers = [p.name for p in base.iterdir() if p.name.startswith(".dotaoss-workshop-bisect-")]
+            self.assertEqual(leftovers, [])
+            self.assertEqual(_git(repo, "worktree", "list", "--porcelain").count("worktree "), 1)
+
     def test_p2_detect_runner_uses_heavy_env_never_path_sniffing(self) -> None:
         """P2-6 regression: detect_runner uses explicit --runner or HEAVY env var, never sniffs ../heavy/heavy.py."""
         with tempfile.TemporaryDirectory() as tmp:

@@ -765,138 +765,153 @@ def commit_range(root: Path, good_rev: str, bad_rev: str) -> list[str]:
     return [good_sha, *rev_list]
 
 
-@dataclass
-class _BisectContext:
-    root: Path
-    wt: Path
-    runner: list[str]
-    profile: str
-    rad_dir: Path
-    dire_dir: Path
-    pin_path: Path
-    tapes_dir: Path
-    target_dir: Path
-    tapes_cache: dict[str, Path]
+@dataclass(frozen=True)
+class CommitBisectOutcome:
+    last_good: str
+    first_bad: str
+    skipped_between: list[str]
+    last_good_tape: Tape
+    first_bad_tape: Tape
+    diff: TapeDiff
 
 
-def _checkout_worktree(wt: Path, sha: str) -> None:
+def checkout_worktree(wt: Path, sha: str) -> None:
     run_git(["checkout", "--detach", "--force", sha], cwd=wt)
     run_git(["clean", "-ffdx"], cwd=wt)
 
 
-def _evaluate_bisect_commit(
-    ctx: _BisectContext, sha: str
-) -> tuple[Tape | None, subprocess.CompletedProcess[str] | None]:
-    if sha in ctx.tapes_cache:
-        return read_tape(ctx.tapes_cache[sha]), None
-    _checkout_worktree(ctx.wt, sha)
-    tape_out = ctx.tapes_dir / f"{sha}.bin"
-    if tape_out.exists():
-        tape_out.unlink()
-    print(f"bisect: running {sha[:12]} ({commit_subject(ctx.root, sha)})", flush=True)
-    proc = run_workshop_in_worktree(
-        ctx.wt,
-        runner=ctx.runner,
-        profile=ctx.profile,
-        rad_dir=ctx.rad_dir,
-        dire_dir=ctx.dire_dir,
-        pin_path=ctx.pin_path,
-        dump_tape=tape_out,
-        target_dir=ctx.target_dir,
-    )
-    if not tape_out.is_file():
-        print(f"  -> SKIP (no tape produced, rc={proc.returncode})", flush=True)
-        return None, proc
-    tape = read_tape(tape_out)
-    ctx.tapes_cache[sha] = tape_out
-    print(
-        f"  -> entries={len(tape.entries)} final_world_hash={fmt_hex(tape.final_world_hash)} "
-        f"final_orders_hash={fmt_hex(tape.final_orders_hash)}",
-        flush=True,
-    )
-    return tape, proc
+def _create_sibling_worktree_dir(root: Path, worktree_prefix: str) -> tuple[Path, Path | None]:
+    """Create a temporary detached-worktree directory whose parent sees root's sibling path deps.
+
+    Prefers placing the worktree directly in root.parent so relative workspace path dependencies
+    (e.g. ../dotadem, ../heatel, ../radovid) resolve identically to root. Falls back to a temp dir
+    with symlinks to sibling entries only when root.parent is not writable.
+    """
+    try:
+        wt = Path(tempfile.mkdtemp(prefix=f".{worktree_prefix}-", dir=root.parent))
+        return wt, None
+    except OSError:
+        scratch = Path(tempfile.mkdtemp(prefix=f"{worktree_prefix}-"))
+        for entry in root.parent.iterdir():
+            if entry.name == root.name:
+                continue
+            link = scratch / entry.name
+            if not link.exists():
+                os.symlink(str(entry.resolve()), str(link))
+        wt = scratch / root.name
+        return wt, scratch
 
 
-def _search_bisect_range(
-    ctx: _BisectContext, commits: list[str]
-) -> tuple[str, str, list[str], TapeDiff] | None:
-    good_tape, good_proc = _evaluate_bisect_commit(ctx, commits[0])
-    if good_tape is None:
-        stderr_tail = good_proc.stderr[-1500:] if good_proc else ""
-        raise WorkshopError(f"good-rev {commits[0][:12]} failed to produce a tape:\n{stderr_tail}")
-    bad_tape, bad_proc = _evaluate_bisect_commit(ctx, commits[-1])
-    if bad_tape is None:
-        stderr_tail = bad_proc.stderr[-1500:] if bad_proc else ""
-        raise WorkshopError(f"bad-rev {commits[-1][:12]} failed to produce a tape:\n{stderr_tail}")
+def run_worktree_commit_bisect(
+    *,
+    root: Path,
+    commits: list[str],
+    worktree_prefix: str,
+    tapes_dir: Path,
+    evaluate_commit: Callable[[Path, str, Path], tuple[Path | None, subprocess.CompletedProcess[str]]],
+    dump_commit: Callable[[Path, str, int], tuple[str, list[str], subprocess.CompletedProcess[str]]],
+    format_diff: Callable[[Tape, Tape, TapeDiff], str],
+    header_lines: list[str] | None = None,
+    subject_tag: str = "",
+) -> CommitBisectOutcome | None:
+    """Binary-search first-parent commits in an isolated sibling detached worktree."""
+    tapes_dir.mkdir(parents=True, exist_ok=True)
+    wt, fallback_scratch = _create_sibling_worktree_dir(root, worktree_prefix)
+    tapes_cache: dict[str, Path] = {}
+    prefix = f"[{subject_tag}] " if subject_tag else ""
 
-    overall = diff_tapes(good_tape.entries, bad_tape.entries)
-    if overall.first_tick is None and overall.first_orders_tick is None:
+    def eval_sha(sha: str) -> tuple[Tape | None, subprocess.CompletedProcess[str] | None]:
+        if sha in tapes_cache:
+            return read_tape(tapes_cache[sha]), None
+        checkout_worktree(wt, sha)
+        print(f"bisect: running {prefix}{sha[:12]} ({commit_subject(root, sha)})", flush=True)
+        tape_path, proc = evaluate_commit(wt, sha, tapes_dir)
+        if tape_path is None or not tape_path.is_file():
+            print(f"  -> SKIP (no tape produced, rc={proc.returncode})", flush=True)
+            return None, proc
+        tape = read_tape(tape_path)
+        tapes_cache[sha] = tape_path
         print(
-            f"bisect: good ({commits[0][:12]}) and bad ({commits[-1][:12]}) produced identical "
-            f"world/orders tapes ({len(good_tape.entries)} entries, final={fmt_hex(overall.ref_final)})."
+            f"  -> entries={len(tape.entries)} final_world_hash={fmt_hex(tape.final_world_hash)} "
+            f"final_orders_hash={fmt_hex(tape.final_orders_hash)}",
+            flush=True,
         )
-        return None
+        return tape, proc
 
-    def probe(sha: str) -> str:
-        tape, _ = _evaluate_bisect_commit(ctx, sha)
-        if tape is None:
-            return "skip"
-        d = diff_tapes(good_tape.entries, tape.entries)
-        return "good" if (d.first_tick is None and d.first_orders_tick is None) else "bad"
+    worktree_added = False
+    try:
+        run_git(["worktree", "add", "--detach", "--", str(wt), commits[0]], cwd=root)
+        worktree_added = True
 
-    last_good, first_bad, skipped_between = binary_search_first_bad(commits, probe)
-    last_good_tape, _ = _evaluate_bisect_commit(ctx, last_good)
-    first_bad_tape, _ = _evaluate_bisect_commit(ctx, first_bad)
-    assert last_good_tape is not None and first_bad_tape is not None
-    exact = diff_tapes(last_good_tape.entries, first_bad_tape.entries)
-    return last_good, first_bad, skipped_between, exact
+        good_tape, good_proc = eval_sha(commits[0])
+        if good_tape is None:
+            stderr_tail = good_proc.stderr[-1500:] if good_proc else ""
+            raise WorkshopError(f"good-rev {commits[0][:12]} failed to produce a tape:\n{stderr_tail}")
+        bad_tape, bad_proc = eval_sha(commits[-1])
+        if bad_tape is None:
+            stderr_tail = bad_proc.stderr[-1500:] if bad_proc else ""
+            raise WorkshopError(f"bad-rev {commits[-1][:12]} failed to produce a tape:\n{stderr_tail}")
 
+        overall = diff_tapes(good_tape.entries, bad_tape.entries)
+        if overall.first_tick is None and overall.first_orders_tick is None:
+            print(
+                f"bisect: good ({commits[0][:12]}) and bad ({commits[-1][:12]}) produced identical "
+                f"world/orders tapes ({len(good_tape.entries)} entries, final={fmt_hex(overall.ref_final)})."
+            )
+            return None
 
-def _report_bisect_result(
-    ctx: _BisectContext,
-    last_good: str,
-    first_bad: str,
-    skipped_between: list[str],
-    exact: TapeDiff,
-) -> None:
-    print("\n==============================================================================")
-    print(f"FIRST BAD COMMIT: {first_bad}  {commit_subject(ctx.root, first_bad)}")
-    print(f"LAST GOOD COMMIT: {last_good}  {commit_subject(ctx.root, last_good)}")
-    if skipped_between:
-        print(f"SKIPPED UNBUILDABLE COMMITS BETWEEN THEM ({len(skipped_between)}):")
-        for sha in skipped_between:
-            print(f"  - {sha}  {commit_subject(ctx.root, sha)}")
-    print(format_tape_diff(exact))
-    print("==============================================================================")
+        def probe(sha: str) -> str:
+            tape, _ = eval_sha(sha)
+            if tape is None:
+                return "skip"
+            d = diff_tapes(good_tape.entries, tape.entries)
+            return "good" if (d.first_tick is None and d.first_orders_tick is None) else "bad"
 
-    dump_target = exact.first_tick if exact.first_tick is not None else exact.first_orders_tick
-    if dump_target is None:
-        return
-    for label, sha in (("LAST_GOOD", last_good), ("FIRST_BAD", first_bad)):
-        _checkout_worktree(ctx.wt, sha)
-        dump_proc = run_workshop_in_worktree(
-            ctx.wt,
-            runner=ctx.runner,
-            profile=ctx.profile,
-            rad_dir=ctx.rad_dir,
-            dire_dir=ctx.dire_dir,
-            pin_path=ctx.pin_path,
-            dump_tick=dump_target,
-            stop_after_dump=True,
-            target_dir=ctx.target_dir,
+        last_good, first_bad, skipped_between = binary_search_first_bad(commits, probe)
+        last_good_tape, _ = eval_sha(last_good)
+        first_bad_tape, _ = eval_sha(first_bad)
+        assert last_good_tape is not None and first_bad_tape is not None
+        exact = diff_tapes(last_good_tape.entries, first_bad_tape.entries)
+
+        print("\n==============================================================================")
+        for line in header_lines or []:
+            print(line)
+        print(f"FIRST BAD COMMIT: {first_bad}  {commit_subject(root, first_bad)}")
+        print(f"LAST GOOD COMMIT: {last_good}  {commit_subject(root, last_good)}")
+        if skipped_between:
+            print(f"SKIPPED UNBUILDABLE COMMITS BETWEEN THEM ({len(skipped_between)}):")
+            for sha in skipped_between:
+                print(f"  - {sha}  {commit_subject(root, sha)}")
+        print(format_diff(last_good_tape, first_bad_tape, exact))
+        print("==============================================================================")
+
+        dump_target = exact.first_tick if exact.first_tick is not None else exact.first_orders_tick
+        if dump_target is not None:
+            for label, sha in (("LAST_GOOD", last_good), ("FIRST_BAD", first_bad)):
+                checkout_worktree(wt, sha)
+                banner, dump_lines, dump_proc = dump_commit(wt, sha, dump_target)
+                print(f"\n--- {label} ({sha[:12]}){banner} tick dump around T={dump_target} ---")
+                if dump_lines:
+                    print("\n".join(dump_lines))
+                else:
+                    print(dump_proc.stdout[-2000:])
+                    if dump_proc.stderr:
+                        print(dump_proc.stderr[-1000:])
+
+        return CommitBisectOutcome(
+            last_good=last_good,
+            first_bad=first_bad,
+            skipped_between=skipped_between,
+            last_good_tape=last_good_tape,
+            first_bad_tape=first_bad_tape,
+            diff=exact,
         )
-        print(f"\n--- {label} ({sha[:12]}) tick dump around T={dump_target} ---")
-        dump_lines = [
-            line
-            for line in dump_proc.stdout.splitlines()
-            if line.startswith(("WORKSHOP_TICK_DUMP", "  order ", "  event ", "workshop_determinism "))
-        ]
-        if dump_lines:
-            print("\n".join(dump_lines))
-        else:
-            print(dump_proc.stdout[-2000:])
-            if dump_proc.stderr:
-                print(dump_proc.stderr[-1000:])
+    finally:
+        if worktree_added:
+            run_git(["worktree", "remove", "--force", "--", str(wt)], cwd=root, check=False)
+        shutil.rmtree(wt, ignore_errors=True)
+        if fallback_scratch is not None:
+            shutil.rmtree(fallback_scratch, ignore_errors=True)
 
 
 def run_bisect(args: argparse.Namespace) -> int:
@@ -909,41 +924,64 @@ def run_bisect(args: argparse.Namespace) -> int:
 
     commits = commit_range(root, args.good_rev, args.bad_rev)
     rad_dir, dire_dir = fetch_packs(pin_path, cache_dir, git_cache, verify_digest=True)
-
-    scratch = Path(tempfile.mkdtemp(prefix="dotaoss-workshop-bisect-"))
-    wt = scratch / "worktree"
-    tapes_dir = Path(args.keep_tapes).resolve() if args.keep_tapes else (scratch / "tapes")
-    tapes_dir.mkdir(parents=True, exist_ok=True)
     target_dir = (
         Path(args.target_dir).resolve() if args.target_dir else (root / "target" / "bisect-workshop").resolve()
     )
-    ctx = _BisectContext(
-        root=root,
-        wt=wt,
-        runner=runner,
-        profile=args.profile,
-        rad_dir=rad_dir,
-        dire_dir=dire_dir,
-        pin_path=pin_path,
-        tapes_dir=tapes_dir,
-        target_dir=target_dir,
-        tapes_cache={},
-    )
+    temp_tapes = Path(tempfile.mkdtemp(prefix="dotaoss-workshop-tapes-")) if not args.keep_tapes else None
+    tapes_dir = Path(args.keep_tapes).resolve() if args.keep_tapes else temp_tapes
+    assert tapes_dir is not None
 
-    worktree_added = False
+    def evaluate_commit(
+        wt: Path, sha: str, out_dir: Path
+    ) -> tuple[Path | None, subprocess.CompletedProcess[str]]:
+        tape_out = out_dir / f"{sha}.bin"
+        if tape_out.exists():
+            tape_out.unlink()
+        proc = run_workshop_in_worktree(
+            wt,
+            runner=runner,
+            profile=args.profile,
+            rad_dir=rad_dir,
+            dire_dir=dire_dir,
+            pin_path=pin_path,
+            dump_tape=tape_out,
+            target_dir=target_dir,
+        )
+        return (tape_out if tape_out.is_file() else None), proc
+
+    def dump_commit(wt: Path, _sha: str, dump_target: int) -> tuple[str, list[str], subprocess.CompletedProcess[str]]:
+        dump_proc = run_workshop_in_worktree(
+            wt,
+            runner=runner,
+            profile=args.profile,
+            rad_dir=rad_dir,
+            dire_dir=dire_dir,
+            pin_path=pin_path,
+            dump_tick=dump_target,
+            stop_after_dump=True,
+            target_dir=target_dir,
+        )
+        dump_lines = [
+            line
+            for line in dump_proc.stdout.splitlines()
+            if line.startswith(("WORKSHOP_TICK_DUMP", "  order ", "  event ", "workshop_determinism "))
+        ]
+        return "", dump_lines, dump_proc
+
     try:
-        run_git(["worktree", "add", "--detach", "--", str(wt), commits[0]], cwd=root)
-        worktree_added = True
-        found = _search_bisect_range(ctx, commits)
-        if found is None:
-            return 3
-        last_good, first_bad, skipped_between, exact = found
-        _report_bisect_result(ctx, last_good, first_bad, skipped_between, exact)
-        return 0
+        found = run_worktree_commit_bisect(
+            root=root,
+            commits=commits,
+            worktree_prefix="dotaoss-workshop-bisect",
+            tapes_dir=tapes_dir,
+            evaluate_commit=evaluate_commit,
+            dump_commit=dump_commit,
+            format_diff=lambda _good, _bad, exact: format_tape_diff(exact),
+        )
+        return 3 if found is None else 0
     finally:
-        if worktree_added:
-            run_git(["worktree", "remove", "--force", "--", str(wt)], cwd=root, check=False)
-        shutil.rmtree(scratch, ignore_errors=True)
+        if temp_tapes is not None:
+            shutil.rmtree(temp_tapes, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
