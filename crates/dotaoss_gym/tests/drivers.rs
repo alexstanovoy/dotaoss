@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
-use std::time::Duration;
 
 use dotaoss_gym::{Episode, GameId, GymError, Lockstep, Tournament, WorkerConfig, Workers};
 
@@ -83,20 +82,20 @@ fn steps(env: &Lockstep<'_, Steps>) -> Vec<u64> {
 
 /// Runs `test` on its own thread and fails, rather than hangs, when it does not end in time.
 /// The deadline is a hang guard only: a passing run ends in milliseconds.
-fn within_a_minute(test: impl FnOnce() + Send + 'static) {
+fn or_hangs(test: impl FnOnce() + Send + 'static) {
     let (done, finished) = channel();
     std::thread::spawn(move || {
         test();
         done.send(()).expect("the watchdog waits");
     });
     finished
-        .recv_timeout(Duration::from_secs(60))
+        .recv_timeout(dotaoss_dev_features::hang_guard())
         .expect("the test finished: a driver hung or the test panicked");
 }
 
 #[test]
 fn a_panic_whose_payload_panics_when_dropped_is_answered_and_the_worker_lives_on() {
-    within_a_minute(|| {
+    or_hangs(|| {
         std::thread::scope(|scope| {
             let workers = Workers::spawn(scope, one_worker(), &()).expect("workers");
             let mut failing: Lockstep<Steps> =
@@ -483,7 +482,7 @@ fn fuse(threads: usize, jobs: usize) -> (usize, usize) {
 
 #[test]
 fn the_first_undroppable_payload_stops_the_pool_and_leaks_the_queued_jobs_whole() {
-    within_a_minute(|| {
+    or_hangs(|| {
         let (ran, alive) = fuse(1, 32);
         assert_eq!(ran, 1, "nothing runs once the pool turned terminal");
         assert_eq!(
@@ -503,7 +502,7 @@ fn the_first_undroppable_payload_stops_the_pool_and_leaks_the_queued_jobs_whole(
 
 #[test]
 fn several_workers_run_at_most_one_job_each_before_the_pool_turns_terminal() {
-    within_a_minute(|| {
+    or_hangs(|| {
         let threads = 4;
         let (ran, alive) = fuse(threads, 64);
         // At most one job per worker ran: those a worker took before the pool turned terminal.
@@ -673,7 +672,7 @@ impl<'scope> Episode for Captive<'scope> {
 /// Plays one round of three games that hold handles to their own pool, the first failing when
 /// `fail`, then drops every handle the caller owns: the pool must shut down all the same.
 fn shut_down_with_captive_handles(fail: bool) {
-    within_a_minute(move || {
+    or_hangs(move || {
         let gate = Gate::default();
         std::thread::scope(|scope| {
             let config = WorkerConfig {

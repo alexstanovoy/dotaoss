@@ -20,7 +20,7 @@ fn opts() -> ServerOpts {
         rules: dotaoss_proto::RulePreset::Default,
         cheats: true,
         immortal_heroes: true,
-        empty_after: Some(Duration::from_millis(50)),
+        empty_after: Some(Duration::ZERO),
         ..crate::common::server_opts()
     }
 }

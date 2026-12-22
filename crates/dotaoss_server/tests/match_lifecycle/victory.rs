@@ -17,10 +17,7 @@ use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
 use dotaoss_server::outside::{Clock, Outside, StopRequest, VirtualClock};
 
 /// How long a test waits for the server to speak or end. It guards against a hang only.
-const WAIT: Duration = Duration::from_secs(300);
-
-/// What a test waits for a connection to answer or end: real time, generous for a loaded machine.
-const LINK_WAIT: Duration = Duration::from_secs(30);
+const WAIT: Duration = crate::common::IO_GUARD;
 
 /// A linger no test lets run out by itself: its clock is moved by hand.
 const LINGER: Duration = Duration::from_secs(60);
@@ -240,9 +237,7 @@ fn decided_and_lingering() -> Lingering {
 
 /// Wait for the server thread's result without polling sleeps.
 fn ended<T>(server: mpsc::Receiver<T>) -> T {
-    server
-        .recv_timeout(LINK_WAIT)
-        .expect("the server did not end within LINK_WAIT")
+    server.recv_timeout(WAIT).expect("the server ends")
 }
 
 /// Whether the connection still answers: its probe is echoed. The server's side answers it on

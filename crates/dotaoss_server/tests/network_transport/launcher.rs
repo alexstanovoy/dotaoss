@@ -44,14 +44,14 @@ impl Drop for Server {
 
 impl Server {
     /// The next line on stdout.
-    fn line(&self, limit: Duration) -> String {
-        self.stdout.recv_timeout(limit).expect("a line on stdout")
+    fn line(&self) -> String {
+        self.stdout.recv_timeout(WAIT).expect("a line on stdout")
     }
 
-    /// Waits for the exit, within `limit`.
-    fn exit(&mut self, limit: Duration) -> ExitStatus {
+    /// Waits for the exit.
+    fn exit(&mut self) -> ExitStatus {
         self.stdout_closed
-            .recv_timeout(limit)
+            .recv_timeout(WAIT)
             .expect("the server closes stdout");
         self.child.wait().expect("the server exits")
     }
@@ -133,13 +133,13 @@ fn start_with(args: &[&str], fsize_kib: Option<u32>, env: &[(&str, &str)]) -> Se
         stdout,
         stdout_closed,
     };
-    let listening = server.line(WAIT);
+    let listening = server.line();
     server.addr = listening
         .strip_prefix("dotaoss_server listening on ")
         .expect("the port is announced first")
         .to_owned();
     assert!(server.addr.starts_with("127.0.0.1:"), "{listening}");
-    assert_eq!(server.line(WAIT), "READY");
+    assert_eq!(server.line(), "READY");
     server
 }
 
@@ -178,7 +178,7 @@ fn a_match_played_to_its_end_says_its_result_on_one_line_and_exits_0() {
         (SlotId::of::<1>(), Team::Radiant)
     );
 
-    let result = server.line(WAIT);
+    let result = server.line();
     let fields: Vec<&str> = result
         .strip_prefix("RESULT ")
         .expect("a result line")
@@ -214,7 +214,7 @@ fn a_match_played_to_its_end_says_its_result_on_one_line_and_exits_0() {
     // Game time at 30 ticks a second.
     let ms = u64::from(report.stats.duration.count()) * 1000 / 30;
     assert_eq!(duration, format!("duration_ms={ms}"));
-    assert!(server.exit(WAIT).success());
+    assert!(server.exit().success());
 }
 
 /// The frames of a replay, unpacked to the end of its stream: a stream cut off mid-way fails.
@@ -255,7 +255,7 @@ fn truncated_replay_under_limit(version: &str) {
     first.join().expect("the first seat plays to the end");
     second.join().expect("the second seat plays to the end");
 
-    let result = server.line(WAIT);
+    let result = server.line();
     assert!(result.starts_with("RESULT winner="), "{result}");
     if version == "1" {
         assert_eq!(
@@ -274,7 +274,7 @@ fn truncated_replay_under_limit(version: &str) {
             "and that it is closed, whole as far as it goes: {result}"
         );
     }
-    assert!(server.exit(WAIT).success());
+    assert!(server.exit().success());
     let size = std::fs::metadata(&path).expect("the replay").len();
     assert!(size <= u64::from(limit_kib) << 10, "{size} bytes");
     let records = replay_records(&path);
@@ -305,8 +305,8 @@ fn a_file_size_signal_does_not_end_the_server() {
     let second = play(server.addr.clone(), KEYS[1], HeroId::SHADOW_FIEND);
     first.join().expect("the first seat plays to the end");
     second.join().expect("the second seat plays to the end");
-    assert!(server.line(WAIT).starts_with("RESULT winner="));
-    assert!(server.exit(WAIT).success());
+    assert!(server.line().starts_with("RESULT winner="));
+    assert!(server.exit().success());
 }
 
 /// The seats of a match the service ends: they play on until the server tells them it is over,
@@ -350,8 +350,8 @@ fn play_until_told(
 #[test]
 fn the_limit_a_launcher_gave_is_read_and_ends_a_match_nobody_came_to_as_a_time_limit() {
     let mut server = start_env(&[], &[("RADOVID_MAX_DURATION_SECS", "1")]);
-    assert_eq!(server.line(WAIT), "ABORTED reason=time_limit");
-    assert_eq!(server.exit(WAIT).code(), Some(3));
+    assert_eq!(server.line(), "ABORTED reason=time_limit");
+    assert_eq!(server.exit().code(), Some(3));
     assert_eq!(
         server.stdout.recv_timeout(WAIT),
         Err(mpsc::RecvTimeoutError::Disconnected),
@@ -380,16 +380,16 @@ fn a_launcher_that_asks_with_sigterm_gets_the_match_ended_as_stopped() {
     assert!(sent.success());
     assert_eq!(first.join().expect("first"), Some(AbortReason::Stopped));
     assert_eq!(second.join().expect("second"), Some(AbortReason::Stopped));
-    assert_eq!(server.line(WAIT), "ABORTED reason=stopped");
-    let result = server.line(WAIT);
+    assert_eq!(server.line(), "ABORTED reason=stopped");
+    let result = server.line();
     assert!(result.contains(" aborted=stopped v=3"), "{result}");
-    assert!(server.exit(WAIT).success());
+    assert!(server.exit().success());
 }
 
 #[test]
 fn a_match_nobody_came_to_is_abandoned_with_exit_code_3() {
     let mut server = start(&["--start-after-secs", "1", "--abandon-unjoined"]);
-    assert_eq!(server.exit(WAIT).code(), Some(3));
+    assert_eq!(server.exit().code(), Some(3));
     let output: Vec<_> = server.stdout.iter().collect();
     assert_eq!(
         output,
@@ -406,7 +406,7 @@ fn a_match_everyone_left_is_abandoned_with_exit_code_3() {
     while !matches!(link_recv(&mut first), ServerMsg::Tick(_)) {}
     drop(first);
     drop(second);
-    assert_eq!(server.exit(WAIT).code(), Some(3));
+    assert_eq!(server.exit().code(), Some(3));
     assert_eq!(
         server.stdout.recv_timeout(WAIT),
         Err(mpsc::RecvTimeoutError::Disconnected),
@@ -474,7 +474,7 @@ fn a_pick_phase_departure_is_reported_before_the_abandoned_server_exits() {
     greet(&mut link, Role::Player, "first", Some(KEYS[0])).expect("reserved seat");
     link.send(&ClientMsg::Match(dotaoss_proto::MatchAction::Leave))
         .expect("permanent departure");
-    assert_eq!(server.exit(WAIT).code(), Some(3));
+    assert_eq!(server.exit().code(), Some(3));
     let output: Vec<_> = server.stdout.iter().collect();
     assert!(
         output.iter().any(|line| line == "ABANDONED leaves=0@0"),

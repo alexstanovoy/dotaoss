@@ -1,5 +1,6 @@
 use super::*;
-const HANG_GUARD: Duration = Duration::from_secs(30);
+
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
 
 /// A Radiant team around a hand-driven worker thread, as `start_sources` builds one.
 fn native_team(
@@ -79,7 +80,7 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
         support::fold(session, stream);
     }
     // The first deadline is real; retry timing is not the contract under test.
-    native.timeout = Duration::from_secs(1);
+    native.timeout = HANG_GUARD;
     let retried = native.think(&sessions[0]).expect("retry");
     assert_eq!(
         native.deadline_ticks(),

@@ -18,7 +18,7 @@ fn opts(map: MapId, rules: dotaoss_proto::RulePreset) -> ServerOpts {
         rules,
         seated_start: true,
         order_delays: vec![OrderDelay { base: 1, jitter: 0 }; 10],
-        empty_after: Some(Duration::from_secs(5)),
+        empty_after: Some(Duration::ZERO),
         ..crate::common::server_opts()
     }
 }

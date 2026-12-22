@@ -100,7 +100,7 @@ fn botscript_reports_escaped_script_errors_to_stderr() {
         spectators: Spectators::Off,
         heroes: None,
         abandon_unjoined: false,
-        empty_after: Some(Duration::from_secs(1)),
+        empty_after: Some(Duration::ZERO),
         pick_time: Duration::from_secs(30),
         pick_penalty_time: Duration::from_secs(5),
         tactical_time: Duration::ZERO,
@@ -110,7 +110,7 @@ fn botscript_reports_escaped_script_errors_to_stderr() {
     };
     let stop = Arc::new(AtomicBool::new(false));
     let outside = Outside::new(
-        TimeLimit::new(Duration::from_secs(10), Duration::ZERO),
+        TimeLimit::new(dotaoss_dev_features::hang_guard(), Duration::ZERO),
         StopRequest::on(stop.clone()),
     );
     let server = thread::spawn(move || run_with(listener, opts, outside));

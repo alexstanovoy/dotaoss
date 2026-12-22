@@ -374,7 +374,7 @@ impl Account {
 /// How long a test waits for the service or a match to do what it must. It guards against a
 /// hang only: a match is played at the pace of a busy machine, and nothing asserts how long
 /// anything took.
-const HANG_GUARD: Duration = Duration::from_secs(600);
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
 
 /// Polls every account until `done` holds for all of them: automatic answers happen while an
 /// account is polled, so accounts that wait on each other are polled together.

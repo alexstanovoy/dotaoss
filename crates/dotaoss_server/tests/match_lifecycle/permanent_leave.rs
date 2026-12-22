@@ -21,7 +21,7 @@ fn opts(reserved: Vec<ReservedSeat>) -> ServerOpts {
         players: 3,
         reserved,
         order_delays: vec![OrderDelay { base: 1, jitter: 0 }; 3],
-        empty_after: Some(Duration::from_secs(5)),
+        empty_after: Some(Duration::ZERO),
         ..crate::common::server_opts()
     }
 }

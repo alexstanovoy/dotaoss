@@ -17,14 +17,14 @@ use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run};
 use dotaoss_server::lobby::ReservedSeat;
 
 /// How long a test waits for what must come, at most: a hang guard, not a measure.
-const HANG_GUARD: Duration = Duration::from_secs(300);
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
 
 fn opts(reserved: Vec<ReservedSeat>) -> ServerOpts {
     ServerOpts {
         players: 3,
         reserved,
         order_delays: vec![OrderDelay { base: 1, jitter: 0 }; 3],
-        empty_after: Some(Duration::from_secs(5)),
+        empty_after: Some(Duration::ZERO),
         ..crate::common::server_opts()
     }
 }

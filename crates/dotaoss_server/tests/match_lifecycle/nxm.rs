@@ -38,7 +38,7 @@ fn opts(players: u8, reserved: Vec<ReservedSeat>, replay: Option<PathBuf>) -> Se
         cheats,
         immortal_heroes: cheats,
         ack_timeout_ticks: 900,
-        empty_after: Some(Duration::from_secs(5)),
+        empty_after: Some(Duration::ZERO),
         ..crate::common::server_opts()
     }
 }
@@ -354,7 +354,8 @@ fn replayed(path: &std::path::Path) -> Replayed {
 #[test]
 fn five_pushing_three_lanes_break_them_in_dotas_order_and_win_by_the_ancient() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
-    let replay = dir.join("nxm-5v5.drp");
+    // Another run of this test may share the directory.
+    let replay = dir.join(format!("nxm-5v5-{}.drp", std::process::id()));
     let (address, server) = serve(opts(10, Vec::new(), Some(replay.clone())));
     let broken = Arc::new(AtomicU8::new(0));
     // Even slots are Radiant: two push top, one mid, two bottom; Dire's five stand at home.
@@ -399,6 +400,7 @@ fn five_pushing_three_lanes_break_them_in_dotas_order_and_win_by_the_ancient() {
         MatchEnd::Aborted { .. } => panic!("ended from outside"),
     }
     let seen = replayed(&replay);
+    std::fs::remove_file(&replay).expect("the replay is removed");
     assert_eq!(
         seen.winner,
         Some(Team::Radiant),

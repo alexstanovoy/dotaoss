@@ -707,7 +707,7 @@ fn live_tcp_prepare_team_lobby_completes_captains_mode_draft_and_plays_match() {
         spectators: Spectators::Off,
         heroes: None,
         abandon_unjoined: false,
-        empty_after: Some(Duration::from_millis(200)),
+        empty_after: Some(Duration::ZERO),
     };
 
     let cm_cfg = CaptainsModeConfig::standard(Team::Radiant);

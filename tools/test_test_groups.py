@@ -6,6 +6,7 @@ import shutil
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -517,8 +518,9 @@ class SourceListing(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         log = Path(scratch.name) / "cargo.log"
+        # With the caller's PATH, or a wrapper that runs the next cargo on it would come back here.
         (Path(scratch.name) / "cargo").write_text(
-            f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\n{{ [ "$1" = metadata ] || [ "$1" = tree ]; }} && exec "{shutil.which("cargo")}" "$@"\n'
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\n{{ [ "$1" = metadata ] || [ "$1" = tree ]; }} && PATH="{os.environ["PATH"]}" exec "{shutil.which("cargo")}" "$@"\n'
             'echo "cargo $1: this check must build nothing" >&2\nexit 97\n')
         (Path(scratch.name) / "cargo").chmod(0o755)
         done = subprocess.run([sys.executable, "-B", str(test_groups.ROOT / "tools/test_groups.py"), "check", "--no-build", "--all"],
@@ -662,7 +664,7 @@ class Running(unittest.TestCase):
         wait = (
             "import pathlib, sys, time\n"
             "here = pathlib.Path(sys.argv[1]); (here / sys.argv[2]).touch()\n"
-            "deadline = time.monotonic() + 120\n"
+            "deadline = time.monotonic() + 600\n"
             "while len(list(here.glob('arrived-*'))) < 3:\n"
             "    if time.monotonic() > deadline: sys.exit('the others never came')\n"
             "    time.sleep(0.05)\n"
@@ -674,7 +676,7 @@ class Running(unittest.TestCase):
 
     def test_the_first_failure_stops_the_runs_in_flight_and_the_rest(self):
         finished = self.scratch / "finished"
-        slow = f"import time; time.sleep(60); open({str(finished)!r}, 'w')"
+        slow = f"import time; time.sleep(600); open({str(finished)!r}, 'w')"
         passed, _ = self.run_pool(self.python("slow", slow), self.python("broken", "raise SystemExit(3)"), self.python("never", slow))
         self.assertFalse(passed)
         self.assertEqual(self.recorded(), "broken\n")
@@ -711,17 +713,17 @@ class Running(unittest.TestCase):
 
     def test_sigterm_stops_every_binary_and_what_it_started(self):
         child = self.scratch / "child"
+        os.mkfifo(child)
         code = (
             "import subprocess, sys, time\n"
-            "server = subprocess.Popen(['sleep', '300'])\n"
+            "server = subprocess.Popen(['sleep', '600'])\n"
             f"open({str(child)!r}, 'w').write(str(server.pid))\n"
-            "time.sleep(300)\n"
+            "time.sleep(600)\n"
         )
+        started = []
 
         def terminate_once_started():
-            deadline = time.monotonic() + 120
-            while not (child.exists() and child.read_text()) and time.monotonic() < deadline:
-                time.sleep(0.05)
+            started.append(os.pidfd_open(int(child.read_text())))
             os.kill(os.getpid(), signal.SIGTERM)
 
         threading.Thread(target=terminate_once_started, daemon=True).start()
@@ -729,10 +731,9 @@ class Running(unittest.TestCase):
             self.run_pool(self.python("server", code))
         self.assertEqual(stopped.exception.code, 128 + signal.SIGTERM)
         self.assertEqual(self.recorded(), "")
-        deadline = time.monotonic() + 30  # a hang guard: the kill is sent before run returns
-        while Path(f"/proc/{child.read_text()}").exists() and "Z" not in Path(f"/proc/{child.read_text()}/stat").read_text().split()[2]:
-            self.assertLess(time.monotonic(), deadline, "the server a binary started outlived the run")
-            time.sleep(0.05)
+        self.addCleanup(os.close, started[0])
+        exited, _, _ = select.select(started, [], [], 600)  # a hang guard: the kill is sent before run returns
+        self.assertEqual(exited, started, "the server a binary started outlived the run")
 
 
 RED = '#[ignore = "pv3 RED: un-ignored by its fix wave"]'
@@ -1340,7 +1341,7 @@ class BatchingAndDagTest(unittest.TestCase):
         # dependent checks that prereq_done exists before running.
         prereq = test_groups.Invocation(
             "before_cmd",
-            [sys.executable, "-c", f"import pathlib, time; deadline=time.monotonic()+30\nwhile not pathlib.Path({str(indep_ran)!r}).exists() and time.monotonic()<deadline: time.sleep(0.02)\nassert pathlib.Path({str(indep_ran)!r}).exists()\npathlib.Path({str(prereq_done)!r}).write_text('ok')"],
+            [sys.executable, "-c", f"import pathlib, time; deadline=time.monotonic()+600\nwhile not pathlib.Path({str(indep_ran)!r}).exists() and time.monotonic()<deadline: time.sleep(0.02)\nassert pathlib.Path({str(indep_ran)!r}).exists()\npathlib.Path({str(prereq_done)!r}).write_text('ok')"],
             root, {}, None, {"radovid"}, cost=1,
         )
         indep = test_groups.Invocation(

@@ -547,7 +547,6 @@ mod tests {
     fn waiting_with_an_embedding_waker_reports_the_background_error() {
         use std::sync::{Arc, mpsc};
         use std::task::Wake;
-        use std::time::Duration;
 
         struct Notify(mpsc::Sender<()>);
         impl Wake for Notify {
@@ -568,7 +567,7 @@ mod tests {
             .try_recv()
             .expect("the embedding caller is woken on registration");
         assert!(matches!(
-            client.wait(Duration::from_secs(5)),
+            client.wait(dotaoss_dev_features::hang_guard()),
             Err(ClientError::BadUrl(_))
         ));
     }

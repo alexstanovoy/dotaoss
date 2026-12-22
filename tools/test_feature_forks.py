@@ -31,7 +31,7 @@ class FeatureForkTests(unittest.TestCase):
         self.package("dotaoss_lua", '\n[features]\nnative = []\n')
         (self.root / "tools").mkdir()
         (self.root / "tools/test_groups.toml").write_text(f'[crate.a]\n[crate.b]\n{crate_tables}\n[[group]]\nname = "g"\ntests = [{groups}]\n')
-        subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=self.root, check=True, capture_output=True, text=True, timeout=30)
+        subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=self.root, check=True, capture_output=True, text=True, timeout=600)
 
     def check(self):
         output = io.StringIO()

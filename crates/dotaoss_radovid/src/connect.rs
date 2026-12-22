@@ -110,7 +110,7 @@ mod tests {
             refused.to_string().contains("timeout must be positive"),
             "{refused}"
         );
-        let link = connect_within(&handoff, &tls, Duration::from_secs(1));
+        let link = connect_within(&handoff, &tls, dotaoss_dev_features::hang_guard());
         assert!(link.is_ok(), "the game is reached within the time given");
         listener.accept().expect("the connection came");
     }

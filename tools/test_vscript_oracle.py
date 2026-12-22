@@ -26,7 +26,7 @@ class VscriptOracleTests(unittest.TestCase):
         with patch.object(oracle, "MAX_LINE_BYTES", 8):
             console = self.console(b"012345678")
             with self.assertRaisesRegex(ValueError, "out line exceeds 8 bytes"):
-                console.wait("READY", timeout=2)
+                console.wait("READY", timeout=600)
 
     def test_fragmented_netcon_line_cannot_reset_the_budget(self):
         console = self.console()
@@ -44,7 +44,7 @@ class VscriptOracleTests(unittest.TestCase):
         with patch.object(oracle, "MAX_CONSOLE_BYTES", 8):
             console = self.console(b"ok\nready\n")
             with self.assertRaisesRegex(ValueError, "console exceeds 8 bytes"):
-                console.wait("ready", timeout=2)
+                console.wait("ready", timeout=600)
 
     def test_net_wait_ignores_command_echoes_and_sees_already_buffered_output(self):
         console = self.console()
@@ -239,7 +239,7 @@ class VscriptOracleTests(unittest.TestCase):
                 with patch.object(oracle, "NetConsole", return_value=console), patch("subprocess.Popen"):
                     results, _, _, _ = oracle.run_dota_batch(
                         root, root, root, 1, [], game_port=1, netcon_port=2, timescale=4,
-                        boot_timeout=1, case_timeout=1, map_name="dota", shift=(0, -616),
+                        boot_timeout=600, case_timeout=600, map_name="dota", shift=(0, -616),
                     )
                 self.assertEqual(results, {})
                 commands = [call.args[0] for call in console.send.call_args_list]

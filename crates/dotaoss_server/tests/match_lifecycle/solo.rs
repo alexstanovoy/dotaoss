@@ -33,7 +33,7 @@ fn opts(
         rules,
         cheats: true,
         immortal_heroes: !scripted,
-        empty_after: Some(Duration::from_secs(5)),
+        empty_after: Some(Duration::ZERO),
         ..crate::common::server_opts()
     }
 }

@@ -161,7 +161,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             result = subprocess.run(
                 ["cargo", "check", "--offline", "-p", "identity_probe"],
                 cwd=tree, capture_output=True, text=True,
-                env=self.cargo_env(tree), timeout=300,
+                env=self.cargo_env(tree), timeout=1800,
             )
             self.assertNotEqual(result.returncode, 0, "rustc must reject invalid production source")
             self.assertIn("expected expression", result.stderr)
@@ -262,7 +262,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
                 probe_bin = Path(message["executable"])
         self.assertIsNotNone(build_script, "dotaoss_core build script executable must be built")
         self.assertIsNotNone(probe_bin, "identity_probe executable must be built")
-        ran = subprocess.run([str(probe_bin)], cwd=tree, capture_output=True, text=True, timeout=60)
+        ran = subprocess.run([str(probe_bin)], cwd=tree, capture_output=True, text=True, timeout=600)
         self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
         return tuple(ran.stdout.strip().split()), build_script
 
@@ -273,7 +273,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
                 "CARGO_MANIFEST_DIR": str((tree / "crates/dotaoss_core").resolve()),
                 "OUT_DIR": out_dir,
             }
-            ran = subprocess.run([str(build_script)], cwd=tree, capture_output=True, text=True, env=env, timeout=60)
+            ran = subprocess.run([str(build_script)], cwd=tree, capture_output=True, text=True, env=env, timeout=600)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
             self.assertNotIn("raw-source fallbacks", ran.stdout, ran.stdout)
             watched = set()
@@ -302,7 +302,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
     def command(self, tree, *arguments):
         result = subprocess.run(
             arguments, cwd=tree, capture_output=True, text=True,
-            env=self.cargo_env(tree), timeout=300,
+            env=self.cargo_env(tree), timeout=1800,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout.strip()

@@ -18,7 +18,7 @@ fn opts(reserved: Vec<ReservedSeat>) -> ServerOpts {
         players: 3,
         reserved,
         order_delays: vec![OrderDelay { base: 1, jitter: 0 }; 3],
-        empty_after: Some(Duration::from_secs(5)),
+        empty_after: Some(Duration::ZERO),
         ..crate::common::server_opts()
     }
 }
@@ -85,7 +85,7 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
         })
     };
     admitted
-        .recv_timeout(Duration::from_secs(300))
+        .recv_timeout(crate::common::IO_GUARD)
         .expect("watcher admission");
     let host = {
         let address = address.clone();

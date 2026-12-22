@@ -70,7 +70,7 @@ fn server_options(reserved: Vec<ReservedSeat>) -> ServerOpts {
         spectators: Spectators::Off,
         heroes: None,
         abandon_unjoined: false,
-        empty_after: Some(Duration::from_secs(1)),
+        empty_after: Some(Duration::ZERO),
         pick_time: Duration::from_secs(30),
         pick_penalty_time: Duration::from_secs(5),
         tactical_time: Duration::ZERO,
@@ -204,7 +204,7 @@ fn two_live_packs_with_overlapping_preferences_draft_ten_distinct_heroes() {
     let opts = server_options(reservations.clone());
     let stop = Arc::new(AtomicBool::new(false));
     let outside = Outside::new(
-        TimeLimit::new(Duration::from_secs(10), Duration::ZERO),
+        TimeLimit::new(dotaoss_dev_features::hang_guard(), Duration::ZERO),
         StopRequest::on(stop.clone()),
     );
     let server = thread::spawn(move || run_with(listener, opts, outside));

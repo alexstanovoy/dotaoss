@@ -18,6 +18,7 @@ use std::time::Duration;
 use dotaoss_client::{Endpoint, Ingested, Link, Redial, Seat, Seated, SessionOptions, Transport};
 use dotaoss_proto::{AbortReason, ClientMsg, HeroId, ReplayRecord, Role, ServerMsg};
 use dotaoss_server::game_loop::{MatchEnd, ServerOpts, run_with};
+use dotaoss_server::net::{HeldTime, Listeners};
 use dotaoss_server::outside::{Clock, Outside, StopRequest, TimeLimit, VirtualClock};
 
 fn opts(replay: Option<std::path::PathBuf>) -> ServerOpts {
@@ -27,7 +28,7 @@ fn opts(replay: Option<std::path::PathBuf>) -> ServerOpts {
         immortal_structures: true,
         immortal_heroes: true,
         dummy_seat: true,
-        empty_after: Some(Duration::from_secs(30)),
+        empty_after: None,
         ..crate::common::server_opts()
     }
 }
@@ -298,15 +299,14 @@ fn a_connection_that_breaks_is_told_no_ending_and_its_seat_waits() {
     ));
 }
 
-/// Starts a server whose only seat takes the first tick and then never acknowledges it, with an
-/// acknowledgement timeout (30 s) far longer than any wait of these tests, and gives the seat's
-/// line once the server holds the tick for it.
-fn server_held_by_a_seat_that_does_not_acknowledge(outside: Outside) -> Link {
+/// Starts a server whose only seat takes the first tick and then never acknowledges it, and gives
+/// the seat's line once the server holds the tick for it. The server lives in `held` time, which
+/// no test moves: its acknowledgement timeout never comes, so only the outside can end the match.
+fn server_held_by_a_seat_that_does_not_acknowledge(held: &HeldTime, outside: Outside) -> Link {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
-    let mut options = opts(None);
-    options.ack_timeout_ticks = 900;
-    thread::spawn(move || run_with(listener, options, outside));
+    let listeners = Listeners::from(listener).held_by(held);
+    thread::spawn(move || run_with(listeners, opts(None), outside));
     let (mut link, seated) =
         crate::common::join_seat(&address, "stalling", HeroId::SHADOW_FIEND, None).unwrap();
     let mut seat = Seat::new(seated, SessionOptions::default());
@@ -322,48 +322,41 @@ fn server_held_by_a_seat_that_does_not_acknowledge(outside: Outside) -> Link {
     link
 }
 
-/// The reason the stream ends with, within `within`, or none.
-fn abort_reason_within(mut link: Link, within: Duration) -> Option<AbortReason> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    thread::spawn(move || {
-        while let Ok(Some(msg)) = link.recv() {
-            if let ServerMsg::MatchAborted { reason, .. } = msg {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "waiter may have timed out before abort arrived"
-                )]
-                let _ = tx.send(reason);
-                return;
-            }
+/// The reason the stream ends with.
+fn abort_reason(mut link: Link) -> AbortReason {
+    loop {
+        if let ServerMsg::MatchAborted { reason, .. } = link.recv().unwrap().unwrap() {
+            return reason;
         }
-    });
-    rx.recv_timeout(within).ok()
+    }
 }
 
 #[test]
 fn a_request_to_stop_ends_a_lockstep_match_held_by_a_seat_that_does_not_acknowledge() {
+    let time = HeldTime::start().expect("runtime");
     let flag = Arc::new(AtomicBool::new(false));
     let outside = Outside::new(None, StopRequest::on(Arc::clone(&flag)));
-    let link = server_held_by_a_seat_that_does_not_acknowledge(outside);
+    let link = server_held_by_a_seat_that_does_not_acknowledge(&time, outside);
     flag.store(true, Ordering::Relaxed);
     assert_eq!(
-        abort_reason_within(link, Duration::from_secs(10)),
-        Some(AbortReason::Stopped),
-        "the stop does not wait for the 30 s acknowledgement timeout"
+        abort_reason(link),
+        AbortReason::Stopped,
+        "the stop does not wait for the acknowledgement timeout"
     );
 }
 
 #[test]
 fn a_time_limit_ends_a_lockstep_match_held_by_a_seat_that_does_not_acknowledge() {
+    let time = HeldTime::start().expect("runtime");
     let limit = TimeLimit::new(Duration::from_secs(4), Duration::from_secs(1));
     let clock = VirtualClock::new();
     let outside = Outside::on_clock(limit, StopRequest::NEVER, Clock::Virtual(clock.clone()));
-    let link = server_held_by_a_seat_that_does_not_acknowledge(outside);
+    let link = server_held_by_a_seat_that_does_not_acknowledge(&time, outside);
     clock.set_elapsed(Duration::from_secs(4));
     assert_eq!(
-        abort_reason_within(link, Duration::from_secs(15)),
-        Some(AbortReason::TimeLimit),
-        "the limit does not wait for the 30 s acknowledgement timeout"
+        abort_reason(link),
+        AbortReason::TimeLimit,
+        "the limit does not wait for the acknowledgement timeout"
     );
 }
 

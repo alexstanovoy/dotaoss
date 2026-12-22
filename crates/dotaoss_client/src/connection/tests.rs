@@ -16,6 +16,8 @@ use dotaoss_proto::{
 
 use crate::{Endpoint, Link, Net, Redial, Transport};
 
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
+
 fn hello() -> ClientMsg {
     ClientMsg::hello(Role::Bot, "net", None)
 }
@@ -49,7 +51,7 @@ fn wake_events(link: &Net) -> mpsc::Receiver<()> {
     let (notify, wakes) = mpsc::channel();
     link.set_waker(Waker::from(Arc::new(Notify(notify))));
     wakes
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(HANG_GUARD)
         .expect("registration wakes for any queued data");
     wakes
 }
@@ -76,7 +78,7 @@ fn an_inbound_message_and_link_end_wake_a_caller_without_polling() {
     let wakes = wake_events(&link);
     advance.send(()).expect("send a message");
     wakes
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(HANG_GUARD)
         .expect("inbound message must wake its caller");
     assert!(matches!(
         link.poll().as_slice(),
@@ -86,7 +88,7 @@ fn an_inbound_message_and_link_end_wake_a_caller_without_polling() {
     ));
     advance.send(()).expect("close the link");
     wakes
-        .recv_timeout(Duration::from_secs(10))
+        .recv_timeout(HANG_GUARD)
         .expect("link end must wake its caller");
     assert!(link.is_closed());
     peer.join().expect("peer closed");
@@ -159,9 +161,7 @@ fn a_redial_lasts_until_the_server_answers_on_the_fresh_connection() {
     assert!(net.is_redialing(), "no word from the fresh connection yet");
     let wakes = wake_events(&net);
     answer.send(()).expect("the server waits");
-    wakes
-        .recv_timeout(Duration::from_secs(300))
-        .expect("the server answered");
+    wakes.recv_timeout(HANG_GUARD).expect("the server answered");
     assert!(!net.is_redialing());
     assert!(!net.is_closed());
     drop(answer);
@@ -174,40 +174,56 @@ fn a_redial_lasts_until_the_server_answers_on_the_fresh_connection() {
 /// message can take sixteen times its payload.
 #[test]
 fn a_stalled_caller_holds_a_bounded_inbox_of_a_flooding_server() {
-    use dotaoss_proto::{LobbySlot, SlotId, Team};
+    // Twice what an inbox bounded by its message count alone would take.
+    const FRAMES: usize = 2048;
+    const TAKEN_IN: usize = 40 * 1024 * 1024;
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr").to_string();
-    let slot = LobbySlot {
-        slot: SlotId::of::<0>(),
-        team: Team::Radiant,
-        name: "x".repeat(64 * 1024),
-        role: None,
-        hero: None,
-        ready: false,
-    };
-    let frame = encode_frame_to_vec(&ServerMsg::LobbyState {
-        slots: vec![slot],
-        same_heroes: true,
-        pick: Box::new(dotaoss_proto::PickPhase::Waiting),
-        heroes: Vec::new(),
+    let far = dotaoss_proto::Fixed::from_int(16_000);
+    let frame = encode_frame_to_vec(&ServerMsg::Scenery {
+        map: dotaoss_proto::MapId(0),
+        trees: vec![
+            dotaoss_proto::Vec2 { x: far, y: far };
+            dotaoss_proto::limits::MAX_STATIC_TREES
+        ],
     })
     .expect("encode");
+    // A frame the client refuses would end the connection before the inbox held anything.
+    let mut frames = dotaoss_proto::FrameReader::new();
+    frames.push(&frame).expect("push");
+    assert!(matches!(
+        frames.next_message::<ServerMsg>(),
+        Ok(Some(ServerMsg::Scenery { .. }))
+    ));
+    assert!(
+        FRAMES * frame.len() > TAKEN_IN,
+        "the flood is longer than what may be taken in"
+    );
+    let (stalled, full) = mpsc::channel();
     let server = thread::spawn(move || {
         let (mut peer, _) = listener.accept().expect("accept");
-        peer.set_write_timeout(Some(Duration::from_secs(2)))
-            .expect("timeout");
+        let mut client = peer.try_clone().expect("another handle");
+        thread::spawn(move || {
+            let _ = read_client_preamble(&mut client);
+            // Nothing pings the client: it says so by itself once it has had no room for a while.
+            assert_eq!(read_hello(&mut client), ClientMsg::Pong);
+            stalled.send(()).expect("the test waits");
+        });
         peer.write_all(&server_preamble()).expect("preamble");
         let mut written = 0usize;
-        while written < 1024 * frame.len() && peer.write_all(&frame).is_ok() {
+        while written < FRAMES * frame.len() && peer.write_all(&frame).is_ok() {
             written += frame.len();
         }
         written
     });
     let net = Net::connect_with(&addr, Redial::OFF).expect("connect");
-    let written = server.join().expect("the server side ends");
+    full.recv_timeout(HANG_GUARD)
+        .expect("the client stops reading");
+    // Now it is gone, and the server's write that waits for it fails.
     drop(net);
+    let written = server.join().expect("the server side ends");
     assert!(
-        written < 40 * 1024 * 1024,
+        written < TAKEN_IN,
         "{written} bytes were taken in for a caller that read none"
     );
 }
@@ -261,7 +277,7 @@ fn a_seat_still_held_for_the_old_connection_is_taken_once_it_is_let_go() {
         "net",
         HeroId::SHADOW_FIEND,
         key,
-        Duration::from_secs(30),
+        HANG_GUARD,
         redial,
     )
     .expect("the seat, once the old connection let it go");
@@ -297,7 +313,7 @@ fn join_once(addr: &str) -> std::io::Result<crate::Seated> {
         "net",
         HeroId::SHADOW_FIEND,
         None,
-        Duration::from_secs(30),
+        HANG_GUARD,
         redial,
     )
     .map(|(_, seated)| seated)
@@ -425,7 +441,7 @@ fn a_link_opens_to_a_wss_server_named_by_an_ipv6_address() {
         let stream = rustls::StreamOwned::new(connection, tcp);
         let socket = tungstenite::accept(stream).map_err(|error| error.to_string());
         finished
-            .recv_timeout(Duration::from_secs(10))
+            .recv_timeout(HANG_GUARD)
             .expect("client finished handshake test");
         socket.map(|_| ())
     });
@@ -434,7 +450,7 @@ fn a_link_opens_to_a_wss_server_named_by_an_ipv6_address() {
         .expect("an endpoint")
         .with_tls(tls);
 
-    let opened = Link::open(endpoint, Duration::from_secs(10));
+    let opened = Link::open(endpoint, HANG_GUARD);
     let opened = opened.err().map(|error| error.to_string());
     done.send(()).expect("the server waits");
 
@@ -559,9 +575,7 @@ fn redialing_net_preserves_orders_across_seat_held_and_flushes_on_welcome() {
         .expect("queue order_b after greet while REDIALING");
     send_welcome_tx.send(()).expect("trigger Welcome");
 
-    let welcome = net
-        .recv_timeout(Duration::from_secs(5))
-        .expect("recv Welcome");
+    let welcome = net.recv_timeout(HANG_GUARD).expect("recv Welcome");
     assert!(matches!(welcome, Some(ServerMsg::Welcome { .. })));
     assert!(!net.is_redialing(), "UP once Welcome is received");
     net.send(&order_c).expect("send order_c once UP");
@@ -712,9 +726,7 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
         .expect("queue order_2 after greet while REDIALING");
     send_welcome_tx.send(()).expect("send Welcome");
 
-    let welcome = net
-        .recv_timeout(Duration::from_secs(5))
-        .expect("recv Welcome");
+    let welcome = net.recv_timeout(HANG_GUARD).expect("recv Welcome");
     assert!(matches!(welcome, Some(ServerMsg::Welcome { .. })));
     assert!(!net.is_redialing());
     net.send(&order_3).expect("send order_3 once UP");

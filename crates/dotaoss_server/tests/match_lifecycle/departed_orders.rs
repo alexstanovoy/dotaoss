@@ -23,7 +23,7 @@ fn opts(reserved: Vec<ReservedSeat>, replay: PathBuf) -> ServerOpts {
         replay: Some(replay),
         reserved,
         order_delays: vec![OrderDelay { base: 1, jitter: 0 }; 3],
-        empty_after: Some(Duration::from_secs(5)),
+        empty_after: Some(Duration::ZERO),
         ..crate::common::server_opts()
     }
 }
