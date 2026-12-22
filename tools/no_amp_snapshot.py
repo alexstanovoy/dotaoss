@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # BEGIN CEILINGS (managed by `tools/no_amp_snapshot.py --shrink`)
 CEILINGS: dict[str, int] = {
-    "stored_amp_bp": 215,
+    "stored_amp_bp": 19,
     "raw_broken": 198,
     "hand_beat_is_multiple_of": 75,
     "raw_widened_of": 244,
