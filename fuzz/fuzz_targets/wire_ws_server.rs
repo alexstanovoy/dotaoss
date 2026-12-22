@@ -519,10 +519,11 @@ fuzz_target!(|data: &[u8]| {
                 }
             }
 
+            let held = pending.active_count().await;
             assert!(
-                pending.active_count() <= MAX_PENDING_CONNECTIONS,
+                held <= MAX_PENDING_CONNECTIONS,
                 "WS pending count exceeded cap: {}",
-                pending.active_count()
+                held
             );
             assert!(
                 live.count() <= 64,

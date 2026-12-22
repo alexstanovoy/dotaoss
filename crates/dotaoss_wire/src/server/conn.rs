@@ -33,7 +33,7 @@ use crate::server::{
 use state::InboundPermit;
 
 /// How long a newly accepted TCP peer has to send its first byte before its pre-admission slot
-/// closes (matching WebSocket's [`super::HANDSHAKE_FIRST_BYTE`]).
+/// closes: as long as a WebSocket peer.
 pub const TCP_FIRST_BYTE_DEADLINE: Duration = Duration::from_secs(2);
 
 /// Maximum raw bytes drained after a peer has been let go before cutting off its reader.
@@ -48,7 +48,7 @@ pub(super) const MAX_LET_GO_DRAIN_BYTES: usize = 64 * 1024;
 /// ends, whatever the peer and the host do. Before its Hello nothing of the peer's gets through,
 /// and what it says between the Hello and the welcome is marked as early. `receive` and `expire`
 /// are total.
-pub mod state {
+pub(crate) mod state {
     use dotaoss_proto::{
         ClientMsg, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PreambleAccumulator, PreambleError,
         PreambleStep, WIRE_PREAMBLE_MAGIC, decode_payload,
@@ -279,6 +279,7 @@ pub mod state {
         }
 
         /// Whether the host has let the peer in, and not let it go since.
+        #[cfg(any(test, feature = "test-support"))]
         #[must_use]
         pub const fn is_welcomed(&self) -> bool {
             matches!(self, Self::Greeted(_) | Self::Seated(_))
@@ -289,11 +290,13 @@ pub mod state {
             matches!(self, Self::AwaitPreamble(_))
         }
 
+        #[cfg(any(test, feature = "test-support"))]
         #[must_use]
         pub const fn is_awaiting_hello(&self) -> bool {
             matches!(self, Self::AwaitHello(_))
         }
 
+        #[cfg(any(test, feature = "test-support"))]
         #[must_use]
         pub const fn is_awaiting_welcome(&self) -> bool {
             matches!(self, Self::AwaitWelcome(_))
@@ -1226,7 +1229,7 @@ pub(crate) fn spawn_tcp_stream(
 }
 
 /// Generic framed TCP stream over arbitrary async halves and their [`SocketControl`].
-pub struct GenericTcpStream<R, W> {
+pub(crate) struct GenericTcpStream<R, W> {
     read: R,
     write: W,
     control: SocketControl,
@@ -2117,7 +2120,7 @@ mod tests {
                 tokio::task::yield_now().await;
             }
             assert_eq!(
-                pending.active_count(),
+                pending.active_count().await,
                 0,
                 "silent TCP peer must not occupy a pending admission slot before byte 0"
             );
@@ -2129,7 +2132,7 @@ mod tests {
             for _ in 0..8 {
                 tokio::task::yield_now().await;
             }
-            assert_eq!(pending.active_count(), 0);
+            assert_eq!(pending.active_count().await, 0);
             assert!(rx.try_recv().is_err());
             let early = silent_client.read(&mut probe).now_or_never();
             assert!(early.is_none(), "closed ahead of its deadline: {early:?}");
@@ -2139,7 +2142,7 @@ mod tests {
             for _ in 0..8 {
                 tokio::task::yield_now().await;
             }
-            assert_eq!(pending.active_count(), 0);
+            assert_eq!(pending.active_count().await, 0);
             assert!(rx.try_recv().is_err());
             let read_res = silent_client.read(&mut probe).now_or_never();
             assert!(
@@ -2167,7 +2170,7 @@ mod tests {
             for _ in 0..8 {
                 tokio::task::yield_now().await;
             }
-            assert_eq!(pending.active_count(), 1);
+            assert_eq!(pending.active_count().await, 1);
             let NetEvent::Connected(stream) = rx.try_recv().expect("honest peer admitted") else {
                 panic!("expected Connected");
             };
@@ -2247,7 +2250,7 @@ mod tests {
                 tokio::task::yield_now().await;
             }
             assert_eq!(
-                pending.active_count(),
+                pending.active_count().await,
                 0,
                 "64 silent TCP attackers must hold zero PendingAdmissions slots"
             );
@@ -2263,7 +2266,7 @@ mod tests {
             for _ in 0..16 {
                 tokio::task::yield_now().await;
             }
-            assert_eq!(pending.active_count(), 1);
+            assert_eq!(pending.active_count().await, 1);
             assert!(matches!(rx.try_recv(), Ok(NetEvent::Connected(_))));
             drop(attackers);
         });

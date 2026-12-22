@@ -40,10 +40,17 @@ impl std::error::Error for ListenerFailure {}
 
 /// Normal vs unexpected return of a supervised accept loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AcceptExit {
+pub(crate) enum AcceptExit {
     /// Server event channel closed or a finite test acceptor reached clean EOF.
     Shutdown,
     /// Accept loop terminated while the server was still running.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "neither loop ends so today, and one that did must not go unseen"
+        )
+    )]
     Unexpected,
 }
 

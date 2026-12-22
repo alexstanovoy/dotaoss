@@ -21,10 +21,8 @@ pub use admission_deadlines::AdmissionDeadlines;
 #[cfg(any(test, feature = "test-support"))]
 pub use admission_deadlines::TaskObserver;
 pub use allowance::*;
-pub use conn::state::{
-    AwaitHello, AwaitPreamble, AwaitWelcome, CloseReason, Conn as ConnState, ConnEvent, Greeted,
-    InboundPermit, PreambleTransition, Seated,
-};
+#[cfg(any(test, feature = "test-support", feature = "panic-audit"))]
+pub use conn::state::{CloseReason, Conn as ConnState, ConnEvent};
 pub use conn::*;
 pub use inbound::{
     InboundBudget, MAX_QUEUED_CLIENT_MESSAGES, MAX_QUEUED_MESSAGES_PER_PEER,
@@ -33,11 +31,23 @@ pub use inbound::{
 pub use listeners::*;
 pub(crate) use outbox::LINGER as STRANGER_CLOSE_GRACE;
 pub use outbox::*;
-pub use pending::{MAX_PENDING_CONNECTIONS, PendingAdmissions};
-pub use socket_control::*;
+pub use pending::MAX_PENDING_CONNECTIONS;
 pub use source::*;
 pub use stream::*;
-pub use ws::*;
+pub use ws::{Tls, WsListener};
+
+/// The parts tests and fuzz targets put together themselves, over streams of their own.
+#[cfg(any(test, feature = "test-support"))]
+mod parts {
+    pub use super::pending::PendingAdmissions;
+    pub use super::socket_control::{Accepted, Acceptor, SocketControl};
+    pub use super::ws::{
+        HANDSHAKE_DEADLINE, HandshakeTable, MAX_CLIENT_MESSAGE, MAX_HANDSHAKES,
+        MAX_HANDSHAKES_PER_IPV6_48, MAX_HANDSHAKES_PER_SOURCE, handshake_groups,
+    };
+}
+#[cfg(any(test, feature = "test-support"))]
+pub use parts::*;
 
 #[cfg(test)]
 mod inbound_tests;
@@ -58,9 +68,7 @@ pub(crate) use inbound::{
     AtomicBucketPermit, AtomicBuckets, PeerGate, Refused, Standing, UnknownStanding,
 };
 #[cfg(all(test, kani))]
-pub(crate) use ws::{
-    HandshakePool, MAX_HANDSHAKES, MAX_HANDSHAKES_PER_IPV6_48, MAX_HANDSHAKES_PER_SOURCE,
-};
+pub(crate) use ws::HandshakePool;
 
 /// Maximum wait for a connected peer's greeting.
 pub const HELLO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);

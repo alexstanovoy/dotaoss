@@ -8,8 +8,6 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::runtime::Handle;
@@ -49,6 +47,10 @@ enum PendingCmd {
     Release {
         id: u64,
     },
+    #[cfg(any(test, feature = "test-support"))]
+    Count {
+        reply: oneshot::Sender<usize>,
+    },
 }
 
 struct PendingEntry {
@@ -82,7 +84,6 @@ impl PendingClock {
 #[derive(Clone)]
 pub struct PendingAdmissions {
     tx: mpsc::UnboundedSender<PendingCmd>,
-    active_count: Arc<AtomicUsize>,
 }
 
 impl PendingAdmissions {
@@ -97,10 +98,8 @@ impl PendingAdmissions {
         observer: Option<TaskObserver>,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        let active_count = Arc::new(AtomicUsize::new(0));
         let actor_tx = tx.clone();
         let timer_handle = handle.clone();
-        let actor_count = Arc::clone(&active_count);
         let timer_observer = observer.clone();
         let _abort = spawn_tracked(
             handle,
@@ -110,11 +109,10 @@ impl PendingAdmissions {
                 actor_tx,
                 timer_handle,
                 PendingClock::Task(clock),
-                actor_count,
                 timer_observer,
             ),
         );
-        Self { tx, active_count }
+        Self { tx }
     }
 
     /// Starts a pending-admission pool attached to `deadlines` (sharing its deterministic clock
@@ -132,29 +130,22 @@ impl PendingAdmissions {
     #[cfg(test)]
     pub(super) fn start_on_clock(handle: &Handle, clock: Clock) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        let active_count = Arc::new(AtomicUsize::new(0));
         let actor_tx = tx.clone();
         let timer_handle = handle.clone();
-        let actor_count = Arc::clone(&active_count);
         let pending_clock = match clock {
             Clock::Wall => PendingClock::Task(TaskClock::Wall),
             Clock::Virtual(virtual_clock) => PendingClock::Virtual(virtual_clock),
         };
-        handle.spawn(run_actor(
-            rx,
-            actor_tx,
-            timer_handle,
-            pending_clock,
-            actor_count,
-            None,
-        ));
-        Self { tx, active_count }
+        handle.spawn(run_actor(rx, actor_tx, timer_handle, pending_clock, None));
+        Self { tx }
     }
 
-    /// Current number of pending admissions held in the bounded pool.
-    #[must_use]
-    pub fn active_count(&self) -> usize {
-        self.active_count.load(Ordering::Acquire)
+    /// How many connections the pool holds, once it has done all it was told to before.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn active_count(&self) -> usize {
+        let (reply, count) = oneshot::channel();
+        drop(self.tx.send(PendingCmd::Count { reply }));
+        count.await.unwrap_or(0)
     }
 
     /// Attempts to admit `stream` from `peer` into the bounded pending queue.
@@ -207,7 +198,6 @@ async fn run_actor(
     actor_tx: mpsc::UnboundedSender<PendingCmd>,
     handle: Handle,
     clock: PendingClock,
-    active_count: Arc<AtomicUsize>,
     observer: Option<TaskObserver>,
 ) {
     let mut places = Places::default();
@@ -222,11 +212,12 @@ async fn run_actor(
             batch.push(more);
         }
         let mut admits = Vec::new();
+        #[cfg(any(test, feature = "test-support"))]
+        let mut counts = Vec::new();
         for item in batch {
             match item {
                 PendingCmd::Release { id } => {
                     if let Some(entry) = entries.remove(&id) {
-                        active_count.store(entries.len(), Ordering::Release);
                         if let Some(abort) = entry.expire_abort {
                             abort.abort();
                         }
@@ -258,7 +249,6 @@ async fn run_actor(
                 PendingCmd::Adopt { id, ctx } => {
                     let now = clock.now();
                     let live_stream = entries.remove(&id).and_then(|entry| {
-                        active_count.store(entries.len(), Ordering::Release);
                         if let Some(abort) = entry.expire_abort {
                             abort.abort();
                         }
@@ -295,6 +285,8 @@ async fn run_actor(
                     stream,
                     reply,
                 } => admits.push((peer, stream, reply)),
+                #[cfg(any(test, feature = "test-support"))]
+                PendingCmd::Count { reply } => counts.push(reply),
             }
         }
         for (peer, stream, reply) in admits {
@@ -341,7 +333,6 @@ async fn run_actor(
                     expire_abort,
                 },
             );
-            active_count.store(entries.len(), Ordering::Release);
             let pending = PendingStream {
                 id: Some(id),
                 peer: stream_peer,
@@ -350,7 +341,6 @@ async fn run_actor(
             if reply.send(Some(pending)).is_err()
                 && let Some(entry) = entries.remove(&id)
             {
-                active_count.store(entries.len(), Ordering::Release);
                 if let Some(abort) = entry.expire_abort {
                     abort.abort();
                 }
@@ -358,8 +348,15 @@ async fn run_actor(
                 drop(entry.stream);
             }
         }
+        #[cfg(any(test, feature = "test-support"))]
+        for reply in counts {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "caller may have dropped reply receiver"
+            )]
+            let _ = reply.send(entries.len());
+        }
     }
-    active_count.store(0, Ordering::Release);
 }
 
 struct PendingStream {

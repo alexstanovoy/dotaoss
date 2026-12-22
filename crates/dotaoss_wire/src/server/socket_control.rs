@@ -251,7 +251,14 @@ pub(crate) async fn read_first_byte<R: AsyncRead + Unpin>(
 pub enum Accepted<R, W> {
     /// A newly accepted peer connection ready for pre-admission checks.
     Stream(R, W, SocketControl, IpAddr),
-    /// Clean end of stream (used by finite deterministic test/fuzz acceptors).
+    /// Clean end of stream.
+    #[cfg_attr(
+        not(any(test, feature = "test-support")),
+        expect(
+            dead_code,
+            reason = "only the acceptors of tests run out of connections"
+        )
+    )]
     Closed,
 }
 
@@ -340,7 +347,7 @@ mod tests {
             let (read, write, control, _peer) = accepted().await;
             let inode = Inode::of(socket(&write));
             assert_eq!(inode.descriptors(), 1);
-            let stream = crate::server::GenericTcpStream::new(read, write, control);
+            let stream = crate::server::conn::GenericTcpStream::new(read, write, control);
             assert_eq!(inode.descriptors(), 1);
             drop(stream);
             assert_eq!(inode.descriptors(), 0);
