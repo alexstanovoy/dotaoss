@@ -6,7 +6,7 @@
 use luagee::{LuaError, TableId, Value, Vm};
 use std::{
     collections::HashMap,
-    hash::Hash,
+    hash::{BuildHasherDefault, Hash, Hasher},
     sync::{Arc, Mutex, Weak},
 };
 
@@ -14,9 +14,38 @@ use std::{
 // The small empty-map capacity is covered by the fixed host storage reserve.
 const IDENTITY_STORAGE_BYTES: usize = 1024;
 
+/// A lookup by handle. Scripts pass a handle with almost every call.
+type Index<K, V> = HashMap<K, V, BuildHasherDefault<HandleHasher>>;
+
+/// Multiplies the fields of a handle together. The host and the heap count handles up themselves, so
+/// there is no chosen input to defend against.
+#[derive(Clone, Copy, Default)]
+struct HandleHasher(u64);
+
+impl Hasher for HandleHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u64(byte.into());
+        }
+    }
+
+    fn write_u32(&mut self, field: u32) {
+        self.write_u64(field.into());
+    }
+
+    fn write_u64(&mut self, field: u64) {
+        self.0 = (self.0 ^ field).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+
+    /// A map takes the bucket from the low bits, and a product mixes best in its high ones.
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(26)
+    }
+}
+
 struct Registry<I: Copy + Eq + Hash> {
-    by_value: HashMap<I, TableId>,
-    by_table: HashMap<TableId, I>,
+    by_value: Index<I, TableId>,
+    by_table: Index<TableId, I>,
 }
 struct Identity<I: Copy + Eq + Hash> {
     table: TableId,
@@ -39,7 +68,7 @@ impl<I: Copy + Eq + Hash> Drop for Identity<I> {
         compact(&mut registry.by_table);
     }
 }
-fn compact<K: Eq + Hash, V>(index: &mut HashMap<K, V>) {
+fn compact<K: Eq + Hash, V>(index: &mut Index<K, V>) {
     if index.capacity() > 16 && index.len().saturating_mul(4) < index.capacity() {
         index.shrink_to(index.len().saturating_mul(2).max(4));
     }
@@ -52,8 +81,8 @@ impl<I: Copy + Eq + Hash + Send + Sync + 'static> Identities<I> {
     pub fn new() -> Self {
         Self {
             registry: Arc::new(Mutex::new(Registry {
-                by_value: HashMap::new(),
-                by_table: HashMap::new(),
+                by_value: Index::default(),
+                by_table: Index::default(),
             })),
         }
     }
@@ -144,15 +173,15 @@ impl<I: Copy + Eq + Hash + Send + Sync + 'static> Identities<I> {
 /// entries are ever iterated, so retirement stays independent of hashing.
 pub(crate) struct Pinned<I: Copy + Eq + Hash> {
     entries: Vec<(I, TableId)>,
-    by_value: HashMap<I, TableId>,
-    by_table: HashMap<TableId, I>,
+    by_value: Index<I, TableId>,
+    by_table: Index<TableId, I>,
 }
 impl<I: Copy + Eq + Hash> Pinned<I> {
     pub fn new() -> Self {
         Self {
             entries: Vec::new(),
-            by_value: HashMap::new(),
-            by_table: HashMap::new(),
+            by_value: Index::default(),
+            by_table: Index::default(),
         }
     }
 
@@ -239,8 +268,23 @@ pub(crate) fn recover_handle<I: Copy + Eq + Hash + Send + Sync + 'static>(
 mod tests {
     use super::*;
     use luagee::{Error, Limit, Limits, Lua};
+    use std::hash::BuildHasher;
 
     use crate::test_support as support;
+
+    #[test]
+    fn handles_counted_up_spread_over_the_buckets_of_a_map() {
+        let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
+        let build = BuildHasherDefault::<HandleHasher>::default();
+        let mut buckets = std::collections::BTreeSet::new();
+        for number in 0..512_u32 {
+            let table = lua.vm().new_table().expect("table");
+            buckets.insert((false, build.hash_one(table) % 1024));
+            buckets.insert((true, build.hash_one(number) % 1024));
+        }
+        // Drawn at random, 512 numbers would meet 403 of 1024 buckets.
+        assert!(buckets.len() > 2 * 380, "{} buckets", buckets.len());
+    }
 
     #[test]
     fn pinned_handles_resolve_both_ways_and_retire_in_pinning_order() {
