@@ -578,9 +578,14 @@ fn real_cast_points_backswings_and_item_channels_publish_their_own_progress() {
             "an item channel must discard the previous spell identity: {:?}",
             activity.activity
         );
-        // The actor reads its own read: the move its script gives meanwhile is held back until it lands, so no order.
+        // The actor reads its own read: the move its script gives meanwhile is sent to wait for the landing.
         let turn = query_turn(&sessions[actor], actor, actor, 1520);
-        assert!(turn.bots[0].orders.is_empty(), "{:?}", turn.bots[0].orders);
+        let modes: Vec<_> = turn.bots[0]
+            .orders
+            .iter()
+            .map(IssuedOrder::queue_mode)
+            .collect();
+        assert_eq!(modes, [dotaoss_proto::QueueMode::ReplaceQueued]);
         step(&mut local, &mut sessions, &[&[], &[]]);
         let next = sessions[actor]
             .own_hero()

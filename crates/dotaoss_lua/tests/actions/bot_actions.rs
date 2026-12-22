@@ -746,11 +746,6 @@ fn rejected_item_case(case: &str, expected: dotaoss_proto::RejectReason) {
             from: ItemSlot::of::<0>(),
             to: ItemSlot::of::<1>(),
         })),
-
-        "stunned" => before.push(IssuedOrder::cheat(Cheat::Stun {
-            target: Target::None,
-            ticks: dotaoss_proto::ModifierTicks::of::<60>(),
-        })),
         "target_dies" => before.push(IssuedOrder::cheat(Cheat::KillCreeps {
             which: dotaoss_proto::CreepSide::All,
         })),
@@ -818,10 +813,6 @@ fn item_controller_swapped_item_refusal_releases_the_tail() {
     rejected_item_case("swapped", dotaoss_proto::RejectReason::WrongTargetKind);
 }
 #[test]
-fn item_controller_stunned_refusal_releases_the_tail() {
-    rejected_item_case("stunned", dotaoss_proto::RejectReason::Disabled);
-}
-#[test]
 fn item_controller_dead_target_refusal_releases_the_tail() {
     rejected_item_case("target_dies", dotaoss_proto::RejectReason::UnknownTarget);
 }
@@ -836,6 +827,59 @@ fn item_controller_backpack_wait_refusal_releases_the_tail() {
 #[test]
 fn item_controller_wrong_target_refusal_releases_the_tail() {
     rejected_item_case("wrong_target", dotaoss_proto::RejectReason::WrongTargetKind);
+}
+
+#[test]
+fn item_controller_a_use_requested_in_a_stun_goes_off_once_it_ends_and_then_releases_the_tail() {
+    // Dota 7.42a: a stunned hero takes the order and carries it out when the stun ends.
+    use dotaoss_proto::{ItemId, ServerMsg, StatusFlags, Target};
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    step(
+        &mut local,
+        &mut sessions,
+        &[
+            IssuedOrder::cheat(Cheat::Item {
+                item: ItemId::MANGO,
+            }),
+            IssuedOrder::cheat(Cheat::Stun {
+                target: Target::None,
+                ticks: dotaoss_proto::ModifierTicks::of::<60>(),
+            }),
+        ],
+    );
+    let goal = sessions[0].own_hero().unwrap().pos + Vec2::from_ints(256, 0);
+    let mut lua=host(b"local done=false function Think() if not done then local b=GetBot();b:Action_UseAbility(b:GetItemInSlot(0));b:ActionQueue_MoveToLocation(b:GetLocation()+Vector(256,0,0));done=true end end");
+    let mut sent = Vec::new();
+    let mut uses = 0;
+    for _ in 0..120 {
+        let turn = lua.think(&sessions[0]).unwrap();
+        support::assert_ran_clean(&turn);
+        let orders = &turn.bots[0].orders;
+        sent.extend(orders.iter().map(|order| (uses, order.clone())));
+        for message in step(&mut local, &mut sessions, orders).swap_remove(0) {
+            let ServerMsg::Tick(record) = message else {
+                assert!(!matches!(message, ServerMsg::OrderRejected { .. }));
+                continue;
+            };
+            uses += record
+                .events
+                .iter()
+                .filter(|event| matches!(event, EventKind::ItemUsed { .. }))
+                .count();
+        }
+        let hero = sessions[0].own_hero().unwrap();
+        assert!(uses == 0 || hero.statuses.bits & StatusFlags::STUNNED == 0);
+    }
+    assert_eq!(uses, 1, "the stun held the use back and did not lose it");
+    let [(0, first), (1, tail)] = sent.as_slice() else {
+        panic!("the use, then its tail once it went off: {sent:?}");
+    };
+    assert!(matches!(first.unit_order(), Some(Order::Use { .. })));
+    let walk = Order::Move {
+        target: dotaoss_proto::NavTarget::Pos(goal),
+    };
+    assert_eq!(*tail, IssuedOrder::hero(walk));
 }
 
 #[test]
@@ -1025,9 +1069,9 @@ fn item_controller_two_queued_uses_require_two_applications() {
 }
 
 #[test]
-fn item_controller_observed_stun_sale_and_swap_fail_even_without_a_refusal_reply() {
-    use dotaoss_proto::{ItemId, ItemSlot, Target};
-    for case in ["stun", "sale", "swap"] {
+fn item_controller_observed_sale_and_swap_fail_even_without_a_refusal_reply() {
+    use dotaoss_proto::{ItemId, ItemSlot};
+    for case in ["sale", "swap"] {
         let (mut local, mut sessions) =
             support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
         step(
@@ -1052,10 +1096,6 @@ fn item_controller_observed_stun_sale_and_swap_fail_even_without_a_refusal_reply
         ));
         // The item request is deliberately held while another ordinary operation changes its prerequisites.
         let mutation = match case {
-            "stun" => IssuedOrder::cheat(Cheat::Stun {
-                target: Target::None,
-                ticks: dotaoss_proto::ModifierTicks::of::<60>(),
-            }),
             "sale" => IssuedOrder::hero(Order::Sell {
                 slot: ItemSlot::of::<0>(),
             }),
@@ -1419,9 +1459,10 @@ fn moves_of(turns: &[(u32, Vec<IssuedOrder>)]) -> Vec<(u32, IssuedOrder)> {
 }
 
 #[test]
-fn a_move_that_replaces_a_town_portal_channel_waits_for_the_landing_and_is_then_sent_unqueued() {
+fn a_move_given_during_a_town_portal_read_is_sent_to_wait_for_the_landing() {
     // Dota 7.42a (round-5 runs probe8 to probe10): the move does not break the read; the hero lands, then walks it.
-    // The server breaks every channel an unqueued order meets, so the client holds the order back until the read ends.
+    // The server breaks every channel an ordinary order meets, so the client sends the move to wait for the landing,
+    // as it does for a player who has "Teleports Require Hold/Stop to Cancel" on.
     use dotaoss_proto::StatusFlags;
     let (turns, session) = play_scroll_script(
         b"local issued, moved = false, false
@@ -1444,13 +1485,13 @@ fn a_move_that_replaces_a_town_portal_channel_waits_for_the_landing_and_is_then_
     let (sent_at, sent) = &moves[0];
     let sent_at = *sent_at;
     assert!(
-        sent_at >= read_began + 90,
-        "the move waits for the 3 s read to end: read at tick {read_began}, move sent at tick {sent_at}"
+        sent_at < read_began + 90,
+        "the move is sent within the 3 s read: read at tick {read_began}, move sent at tick {sent_at}"
     );
     assert_eq!(
         sent.queue_mode(),
-        dotaoss_proto::QueueMode::Now,
-        "the unit is free when it is sent"
+        dotaoss_proto::QueueMode::ReplaceQueued,
+        "the unit keeps the move until it lands"
     );
     let hero = session.own_hero().unwrap();
     assert_eq!(hero.statuses.bits & StatusFlags::CHANNELLING, 0);
@@ -1468,9 +1509,9 @@ fn a_move_that_replaces_a_town_portal_channel_waits_for_the_landing_and_is_then_
 }
 
 #[test]
-fn moves_given_every_frame_of_a_town_portal_read_leave_one_move_for_the_landing() {
-    // A pack's mode issues a move each frame. Dota keeps the read and the last order given stands once it is over; the
-    // server's queue of 32 is not filled with a move per frame.
+fn moves_given_every_frame_of_a_town_portal_read_leave_the_last_one_for_the_landing() {
+    // A pack's mode issues a move each frame. Dota keeps the read and the last order given stands once it is over; each
+    // move takes the place of the one that waits, so they do not fill the server's queue.
     let (turns, session) = play_scroll_script(
         b"local issued, frames = false, 0
         function Think()
@@ -1488,11 +1529,15 @@ fn moves_given_every_frame_of_a_town_portal_read_leave_one_move_for_the_landing(
         240,
     );
     let moves = moves_of(&turns);
-    assert_eq!(moves.len(), 1, "one move is sent: {turns:?}");
-    assert_eq!(moves[0].1.queue_mode(), dotaoss_proto::QueueMode::Now);
+    assert!(moves.len() > dotaoss_proto::limits::MAX_QUEUED_ORDERS);
+    for (_, sent) in &moves {
+        assert_eq!(sent.queue_mode(), dotaoss_proto::QueueMode::ReplaceQueued);
+    }
     let Some(Order::Move {
         target: dotaoss_proto::NavTarget::Pos(goal),
-    }) = moves[0].1.unit_order().cloned()
+    }) = moves
+        .last()
+        .and_then(|(_, sent)| sent.unit_order().cloned())
     else {
         panic!("a move to a point");
     };

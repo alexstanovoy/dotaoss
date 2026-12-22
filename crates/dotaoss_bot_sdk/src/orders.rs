@@ -172,14 +172,9 @@ impl Controllers {
                 orders.push(IssuedOrder::Unit {
                     unit: if body == 0 { None } else { source },
                     order,
-                    queue: if controller
+                    queue: controller
                         .running()
-                        .is_some_and(|running| running.behind_cast)
-                    {
-                        dotaoss_proto::QueueMode::Append
-                    } else {
-                        dotaoss_proto::QueueMode::Now
-                    },
+                        .map_or(dotaoss_proto::QueueMode::Now, |running| running.queue),
                 });
             }
         }

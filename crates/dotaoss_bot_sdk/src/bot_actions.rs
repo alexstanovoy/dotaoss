@@ -1,7 +1,7 @@
 //! Controller intent belongs to the client that issues it, independently of unit animation.
 use dotaoss_proto::{
-    AbilityId, EntityId, EventKind, Fixed, Inflictor, ItemId, Order, StatusFlags, Target,
-    UnitActionPhase, UnitView,
+    AbilityId, EntityId, EventKind, Fixed, Inflictor, ItemId, Order, QueueMode, StatusFlags,
+    Target, UnitActionPhase, UnitView,
 };
 
 /// Maximum waiting entries per controlled body.
@@ -91,10 +91,40 @@ pub struct BotAction {
 pub struct RunningBotAction {
     pub action: BotAction,
     pub started_at: u32,
+    /// Since when its unit has been free to carry it out: the safety bounds count from here.
+    free_since: u32,
     pub cast_observed: bool,
-    /// Handed to its unit behind a cast or channel the unit is still in, as Dota hands a queued action
-    /// on: the unit takes it up when that ends, where an ordinary order would break it off.
-    pub behind_cast: bool,
+    /// How it was handed to its unit. A queued action goes behind the cast or channel its unit is
+    /// still in, and an action given during a teleport asks to wait for the landing
+    /// ([`teleport_halt_mode`](dotaoss_core::teleport_halt_mode)), as Dota hands them on; an
+    /// ordinary order would break either off.
+    pub queue: QueueMode,
+}
+
+impl RunningBotAction {
+    const fn new(action: BotAction, tick: u32) -> Self {
+        Self {
+            action,
+            started_at: tick,
+            free_since: tick,
+            cast_observed: false,
+            queue: QueueMode::Now,
+        }
+    }
+
+    /// Whether the server holds the action's order back, as far as `unit` shows: until the
+    /// teleport it was given in lands, or until a stun ends that caught it before its cast.
+    fn held_back(&self, unit: &UnitView) -> bool {
+        let behind_teleport = match self.queue {
+            QueueMode::Now => false,
+            QueueMode::Append => dotaoss_core::channels_teleport(unit),
+            QueueMode::ReplaceQueued => dotaoss_core::waits_for_teleport(unit, &self.action.order),
+        };
+        let in_a_stun = self.action.kind == BotActionType::UseAbility
+            && !self.cast_observed
+            && unit.statuses.bits & StatusFlags::STUNNED != 0;
+        behind_teleport || in_a_stun
+    }
 }
 /// A waiting action and the mode it was requested in: only a queued action waits for a busy unit.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,10 +153,6 @@ pub struct BotActions {
     len: usize,
     current: Option<RunningBotAction>,
     deaths: Option<u16>,
-    /// The order of an action that started while the unit read an item channel. The read is
-    /// not broken by it: the unit takes the order up when the read ends, and a later one given
-    /// meanwhile stands in its place, as in Dota.
-    held: Option<Order>,
 }
 impl Default for BotActions {
     fn default() -> Self {
@@ -136,7 +162,6 @@ impl Default for BotActions {
             len: 0,
             current: None,
             deaths: None,
-            held: None,
         }
     }
 }
@@ -217,7 +242,6 @@ impl BotActions {
                 self.len += 1;
             }
             BotActionMode::Push => {
-                self.held = None;
                 if let Some(current) = self.current.take() {
                     self.push_front(current.action, mode);
                 }
@@ -256,7 +280,6 @@ impl BotActions {
         self.waiting.fill(None);
         self.len = 0;
         self.current = None;
-        self.held = None;
         stop.then_some(Order::Move {
             target: dotaoss_proto::NavTarget::None,
         })
@@ -274,12 +297,7 @@ impl BotActions {
         self.len -= 1;
         self.waiting[self.len] = None;
         let emit = (action.kind != BotActionType::Delay).then_some(action.order);
-        self.current = Some(RunningBotAction {
-            action,
-            started_at: tick,
-            cast_observed: false,
-            behind_cast: false,
-        });
+        self.current = Some(RunningBotAction::new(action, tick));
         emit
     }
     /// Completion is fed by observed facts, never inferred from a script-writable table.
@@ -423,22 +441,26 @@ impl BotActions {
             self.clear(false);
         }
         self.deaths = deaths;
+        let mut held_back = false;
         if let Some(current) = &mut self.current
-            && self.held.is_none()
-            && current.action.kind == BotActionType::UseAbility
-            && view
-                .visible_unit(source)
-                .is_some_and(|unit| action_cast_active(unit, current.action.effect))
+            && let Some(unit) = view.visible_unit(source)
         {
-            current.cast_observed = true;
+            held_back = current.held_back(unit);
+            if held_back {
+                current.free_since = view.tick();
+            } else if current.action.kind == BotActionType::UseAbility
+                && action_cast_active(unit, current.action.effect)
+            {
+                current.cast_observed = true;
+            }
         }
         let mut stop = false;
         if let Some(current) = self.current.as_ref() {
-            if self.held.is_some() {
-                // The order waits for an active item channel and has not been transmitted yet;
-                // do not time it out or emit a Stop that would break the channel.
-                if self.invalid_target(view, &current.action) {
-                    self.held = None;
+            if held_back {
+                // No Stop follows it, which would end the teleport it waits for.
+                if Self::observed_item_ending(view, source, current).is_some()
+                    || self.invalid_target(view, &current.action)
+                {
                     self.complete();
                 }
             } else {
@@ -468,9 +490,6 @@ impl BotActions {
     /// O(capacity * unit lookup). Start newly requested work after a callback, without
     /// consuming the same received completion evidence a second time.
     pub fn start_ready(&mut self, view: &impl BotActionView) -> Option<Order> {
-        if let Some(order) = self.release_held(view) {
-            return Some(order);
-        }
         if self.current.is_some() || self.len == 0 {
             return None;
         }
@@ -490,46 +509,22 @@ impl BotActions {
                 self.complete();
                 continue;
             }
-            let unit = view.visible_unit(source);
-            // Dota hands an action given during an item's channel (a Town Portal read) to the unit without
-            // breaking the channel, and the unit takes it up once the channel is over. The server breaks
-            // every channel an unqueued order meets, so the order waits here until the channel ends.
-            if next.mode != BotActionMode::Queue && unit.is_some_and(reads_item_channel) {
-                self.held = Some(order);
-                return None;
-            }
-            self.held = None;
-            let busy = unit.is_some_and(|unit| {
-                unit.cast.is_some()
+            if let Some(current) = &mut self.current
+                && let Some(unit) = view.visible_unit(source)
+            {
+                let busy = unit.cast.is_some()
                     || unit.channel.is_some()
                     || reads_item_channel(unit)
-                    || unit.statuses.bits & (StatusFlags::CASTING | StatusFlags::CHANNELLING) != 0
-            });
-            if let Some(current) = &mut self.current {
-                current.behind_cast = busy && next.mode == BotActionMode::Queue;
+                    || unit.statuses.bits & (StatusFlags::CASTING | StatusFlags::CHANNELLING) != 0;
+                current.queue = if busy && next.mode == BotActionMode::Queue {
+                    QueueMode::Append
+                } else {
+                    dotaoss_core::teleport_halt_mode(unit)
+                };
             }
             return Some(order);
         }
         None
-    }
-    /// The order held behind an item channel, once the unit no longer stands in one.
-    fn release_held(&mut self, view: &impl BotActionView) -> Option<Order> {
-        let held = self.held?;
-        let unit = view.visible_unit(self.owner?)?;
-        if unit.hp <= 0 || reads_item_channel(unit) {
-            return None;
-        }
-        self.held = None;
-        if let Some(current) = &self.current {
-            if self.invalid_target(view, &current.action) {
-                self.current = None;
-                return None;
-            }
-            if let Some(running) = &mut self.current {
-                running.started_at = view.tick();
-            }
-        }
-        Some(held)
     }
     fn invalid_target(&self, view: &impl BotActionView, action: &BotAction) -> bool {
         match action.order {
@@ -572,7 +567,7 @@ impl BotActions {
         let unit = view.visible_unit(source)?;
         if self.invalid_target(view, &current.action)
             || unit.statuses.bits & StatusFlags::STUNNED != 0
-            || view.tick().saturating_sub(current.started_at) >= ITEM_ACTION_TIMEOUT_TICKS
+            || view.tick().saturating_sub(current.free_since) >= ITEM_ACTION_TIMEOUT_TICKS
         {
             return Some(ItemActionEnd::Failed);
         }
@@ -650,7 +645,7 @@ impl BotActions {
             }
             BotActionType::UseAbility => {
                 let Some(effect) = current.action.effect else {
-                    return view.tick().saturating_sub(current.started_at)
+                    return view.tick().saturating_sub(current.free_since)
                         >= UNKNOWN_EFFECT_TIMEOUT_TICKS;
                 };
                 if view.impacts().any(|impact| {
@@ -767,15 +762,10 @@ impl BotActions {
     /// The embedder's native policy can adopt an already-published ordinary order.
     pub fn adopt(&mut self, action: BotAction, tick: u32) {
         self.clear(false);
-        self.current = Some(RunningBotAction {
-            action,
-            started_at: tick,
-            cast_observed: false,
-            behind_cast: false,
-        });
+        self.current = Some(RunningBotAction::new(action, tick));
     }
     pub fn needs_start(&self) -> bool {
-        (self.current.is_none() && self.len > 0) || self.held.is_some()
+        self.current.is_none() && self.len > 0
     }
 }
 
@@ -986,5 +976,59 @@ mod r7_action_tests {
         view.tick = 24;
         assert_eq!(state.update(&view), None);
         assert_eq!(state.current_type(), BotActionType::Idle);
+    }
+
+    /// `unit` two seconds into the read of a Town Portal Scroll.
+    fn reading_a_scroll(mut unit: UnitView) -> UnitView {
+        unit.statuses.bits |= StatusFlags::CHANNELLING;
+        unit.active_item = Some(ItemSlot::TOWN_PORTAL);
+        unit.action_phase = Some(dotaoss_proto::ActionPhaseView {
+            phase: UnitActionPhase::Channel,
+            elapsed: Ticks::new(60),
+        });
+        unit
+    }
+
+    /// A toggle and what else goes off beside a channel is done the moment it is given; only what
+    /// waits for the landing keeps the actions behind it waiting too.
+    #[test]
+    fn an_action_a_teleport_does_not_hold_lets_the_next_one_go() {
+        for (item, holds) in [
+            ("item_phase_boots", false),
+            ("item_shivas_guard", false),
+            ("item_black_king_bar", true),
+        ] {
+            let item = dotaoss_core::item_by_key(item).expect("a known item");
+            let unit = reading_a_scroll(unit_with_item(Some(item)));
+            let hero = unit.id;
+            let using = Order::Use {
+                slot: ItemSlot::of::<0>(),
+                target: Target::None,
+            };
+            let mut state = BotActions::default();
+            state.bind(Some(hero));
+            state
+                .request(
+                    BotAction::ordinary(using, &unit).unwrap(),
+                    BotActionMode::Replace,
+                )
+                .unwrap();
+            let mut view = StubView {
+                tick: 10,
+                unit,
+                loot: None,
+            };
+            assert_eq!(state.start_ready(&view), Some(using), "{item:?}");
+            assert_eq!(
+                state.running().map(|running| running.queue),
+                Some(QueueMode::ReplaceQueued),
+                "{item:?}"
+            );
+            // Nothing tells of the use: one the teleport holds back is given all the time it
+            // needs, any other runs out.
+            view.tick += ITEM_ACTION_TIMEOUT_TICKS;
+            state.update(&view);
+            assert_eq!(state.running().is_some(), holds, "{item:?}");
+        }
     }
 }
