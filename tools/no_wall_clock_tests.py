@@ -56,7 +56,8 @@ FUNCTION = re.compile(r"\bfn\s+(?P<name>\w+)")
 GUARD_CALL = re.compile(r"(?:\w+::)*hang_guard\(\)")
 CONSTANT = re.compile(r"\bconst\s+(?P<name>\w+)\s*:\s*(?:\w+::)*Duration\s*=\s*(?P<value>[^;]+);")
 PAUSED = re.compile(r"start_paused\s*(?:=\s*true|\(\s*true\s*\))|\btime::pause\s*\(|\bstart_held\s*\(")
-OWN_CLOCK = re.compile(r"\b(?:HeldTime|VirtualClock|MemoryHost)\b")
+# A clock that the test moves, or a time that the caller of a helper tells it.
+OWN_CLOCK = re.compile(r"\b(?:HeldTime|VirtualClock|MemoryHost)\b|\bfn\s+\w+\s*\([^)]*:\s*(?:\w+\s*::\s*)*MonoTime\b")
 SLEEP_IMPORT = re.compile(r"\buse\s+(?:std|tokio)::[^;]*\bsleep\b[^;]*;")
 CALL = re.compile(r"(?P<path>(?:\b\w+\s*::\s*)*|\.\s*)\b(?P<name>\w+)\s*\(")
 BOUNDED_WAITS = {
@@ -147,6 +148,7 @@ class RustSource:
         self.imports_sleep = bool(SLEEP_IMPORT.search(self.code))
         self.spans = [(0, len(self.code))] if is_test_file(relative) else list(self.marked_spans())
         self.pausing = {name for start, end, name in self.functions if PAUSED.search(self.code, start, end)}
+        self.timing = {name for start, end, name in self.functions if OWN_CLOCK.search(self.code, start, end)}
 
     def marked_spans(self):
         for found in TEST_ATTRIBUTE.finditer(self.code):
@@ -174,6 +176,14 @@ class RustSource:
             if any(re.search(rf"\b{helper}\s*\(", self.code[start:end]) for helper in self.pausing):
                 return True
         return False
+
+    def keeps_its_own_time(self, offset: int) -> bool:
+        """Whether the function around `offset`, or a helper of this file that it calls, has a clock of its own."""
+        return any(
+            OWN_CLOCK.search(self.code, start, end)
+            or any(re.search(rf"(?:(?<![\w:.])|\bself\s*\.\s*|\bSelf\s*::\s*){helper}\s*\(", self.code[start:end]) for helper in self.timing)
+            for start, end, _ in self.enclosing(offset)
+        )
 
 
 class RustTests:
@@ -218,11 +228,9 @@ class RustTests:
         return sorted(found)
 
     def windows(self, source: RustSource, start: int, end: int):
-        if OWN_CLOCK.search(source.code):
-            return
         for window in WINDOW.finditer(source.code, start, end):
             seconds = int(window["count"].replace("_", "")) * UNIT_SECONDS[window["unit"]]
-            if 0 < seconds < SHORTEST_GUARD_SECONDS:
+            if 0 < seconds < SHORTEST_GUARD_SECONDS and not source.keeps_its_own_time(window.start()):
                 yield self.finding(source, window.start(), "short-window")
 
     def allocators(self, source: RustSource, start: int, end: int):

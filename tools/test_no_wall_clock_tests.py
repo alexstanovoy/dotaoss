@@ -111,9 +111,29 @@ class RustRules(unittest.TestCase):
         self.assertEqual(rules(rust(window)), ["short-window"])
         self.assertEqual(rules(rust("fn t() { opts.idle_timeout = Some(Duration::from_secs(5)); }")), ["short-window"])
         self.assertEqual(rules(rust("fn t() { ServerOpts { pick_time: Duration::from_secs(30) } }")), ["short-window"])
-        self.assertEqual(rust(window + "\nfn t() { HeldTime::start(); }"), [])
         self.assertEqual(rust(window.replace("from_millis(50)", "from_secs(60)")), [])
         self.assertEqual(rust(window.replace("Duration::from_millis(50)", "Duration::ZERO")), [])
+
+    def test_a_clock_held_in_one_test_does_not_excuse_the_window_of_another(self):
+        window = "opts.idle_timeout = Some(Duration::from_millis(50));"
+        for own in ("let time = HeldTime::start();", "let clock = VirtualClock::new();", "let host = MemoryHost::new();"):
+            body = f"use wire::{{HeldTime, VirtualClock, MemoryHost}};\nfn held() {{ {own} {window} }}\nfn live() {{ {window} }}"
+            self.assertEqual([(found.symbol, found.rule) for found in rust(body)], [("live", "short-window")], own)
+
+    def test_a_window_is_excused_by_a_helper_that_holds_the_clock_and_by_no_other_of_its_name(self):
+        window = "opts.idle_timeout = Some(Duration::from_millis(50));"
+        helper = "fn serve(opts: Opts) -> Served { Served { time: HeldTime::start(), opts } }\n"
+        self.assertEqual(rust(helper + f"fn t() {{ {window} serve(opts); }}"), [])
+        self.assertEqual(rust(f"impl Rig {{ {helper} fn t(&self) {{ {window} self.serve(opts); Self::serve(opts); }} }}"), [])
+        self.assertEqual(rules(rust(helper + f"fn t() {{ {window} live::serve(opts); }}")), ["short-window"])
+        self.assertEqual(rules(rust(helper + f"fn t() {{ {window} runtime.serve(opts); }}")), ["short-window"])
+
+    def test_a_window_is_excused_where_the_caller_tells_the_time(self):
+        body = "fn pair(now: %s) -> Conn { connect(Terms { idle_timeout: Some(Duration::from_secs(5)) }, now) }"
+        self.assertEqual(rust(body % "MonoTime"), [])
+        self.assertEqual(rust(body % "crate::MonoTime"), [])
+        self.assertEqual(rules(rust(body % "Instant")), ["short-window"])
+        self.assertEqual(rules(rust("fn t() { let now: MonoTime = clock.now(); opts.idle_timeout = Some(Duration::from_secs(5)); }")), ["short-window"])
 
     def test_only_test_code_is_judged(self):
         product = "fn run() { thread::sleep(TICK); }\n"
