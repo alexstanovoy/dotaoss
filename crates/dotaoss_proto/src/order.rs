@@ -17,15 +17,29 @@ use crate::{
 use serde::{Deserialize, Serialize};
 
 /// How a unit order interacts with the unit's current action and pending queue.
+///
+/// In every mode a stunned unit takes the order and carries it out when the stun ends.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum QueueMode {
-    /// Execute immediately, interrupting current action/channel and clearing pending queue.
+    /// Execute immediately, interrupting current action/channel and clearing pending queue. An
+    /// immediate cast goes off beside the current action instead and leaves the queue be; beside a
+    /// channel only a toggle and an immediate cast that ignores channels do.
     #[default]
     Now,
-    /// Shift-queue: append behind the unit's current action and pending queue.
+    /// Shift-queue: append behind the unit's current action and pending queue, whatever the order:
+    /// a toggle, an immediate cast and a Stop wait their turn too. A unit with neither an action
+    /// nor a queue carries it out at once.
     Append,
     /// Keep the current action/channel running and replace the pending queue with this single order,
-    /// firing it as soon as the current action finishes with zero latency.
+    /// firing it as soon as the current action finishes with zero latency. A cast leaves the other
+    /// immediate casts pending, which go off before it.
+    ///
+    /// What goes off beside a channel with [`Now`](Self::Now) does so here too. Stop, Hold Position
+    /// and a cast that waits for no channel, such as one that goes off through a stun, still end
+    /// the action at once.
+    ///
+    /// A client sends this during a teleport while its player's "Teleports Require Hold/Stop to
+    /// Cancel" is on, and [`Now`](Self::Now), which ends the teleport, while it is off.
     ReplaceQueued,
 }
 
