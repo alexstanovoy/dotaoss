@@ -125,6 +125,7 @@ HARNESSES=(
     "W10a|ext|dotaoss_wire|server::transport_proofs::outbox_byte_budget|--features server|"
     "W10b|ext|dotaoss_wire|server::transport_proofs::outbox_tick_replacement|--features server|"
     "W10c|ext|dotaoss_wire|server::transport_proofs::outbox_ops_accounting|--features server|"
+    "W10d|ext|dotaoss_wire|server::transport_proofs::outbox_urgent_cap|--features server|"
     "W11a|ext|dotaoss_wire|server::transport_proofs::conn_preamble_total|--features server|"
     "W11b|ext|dotaoss_wire|server::transport_proofs::conn_typestate_total|--features server|"
     "W11c|ext|dotaoss_wire|server::transport_proofs::conn_receive_frame_total|--features server|"

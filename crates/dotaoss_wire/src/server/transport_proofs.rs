@@ -213,12 +213,13 @@ fn any_ev_cost() -> usize {
     usize::from(n)
 }
 
+/// Small enough for a few steps to pass each of them: a cap no harness passes proves nothing.
 fn proof_outbox_limits() -> OutboxLimits {
     OutboxLimits {
         max_queue: 2,
         max_bytes: PROOF_MAX_BYTES,
-        max_skipped: 2,
-        max_urgent: 2,
+        max_skipped: 1,
+        max_urgent: 1,
     }
 }
 
@@ -354,34 +355,81 @@ fn outbox_byte_budget() {
     );
 }
 
-/// Proves that the first tick goes out as it was queued whatever comes after it, that each later
-/// one takes the place of the one before it and tells of it, and that sending them all leaves
-/// nothing on the byte count.
+/// Proves that the first tick goes out as it was queued whatever comes after it, and that each
+/// later one takes the place of the one before it and tells of it. A tick that would tell of more
+/// than the cap drops the connection, and so does an entry past the count, however small they are.
 #[kani::proof]
 #[kani::unwind(4)]
 fn outbox_tick_replacement() {
     let mut core = ProofOutbox::with_limits(proof_outbox_limits());
-    let [first, second, third] = [any_payload(), any_payload(), any_payload()];
-    let second_events = any_ev_cost();
+    let [first, second, third, last] = [any_payload(), any_payload(), any_payload(), any_payload()];
+    let [second_events, third_events] = [any_ev_cost(), any_ev_cost()];
     core.enqueue(tick_entry(first, 1, any_ev_cost(), None, false));
     core.enqueue(tick_entry(second, 2, second_events, None, false));
-    core.enqueue(tick_entry(third, 3, any_ev_cost(), None, false));
+    core.enqueue(tick_entry(third, 3, third_events, None, false));
 
-    let within_budget = first.0 + second.0 <= PROOF_MAX_BYTES
-        && first.0 + third.0 + skipped_cost(second_events) <= PROOF_MAX_BYTES;
+    let queued = first.0 + third.0 + skipped_cost(second_events);
+    let within_budget = first.0 + second.0 <= PROOF_MAX_BYTES && queued <= PROOF_MAX_BYTES;
     assert!(core.is_aborted() != within_budget);
     core.check_invariants();
-    kani::cover!(within_budget, "three ticks fit, the second in the third");
     kani::cover!(
         !within_budget && first.0 + second.0 <= PROOF_MAX_BYTES,
         "a tick past the budget in place of the one before it drops the connection"
     );
-    if within_budget {
+    if within_budget && kani::any() {
+        core.enqueue(tick_entry(last, 4, 0, None, false));
+        assert!(core.is_aborted());
+        let told = skipped_cost(second_events) + skipped_cost(third_events);
+        kani::cover!(
+            first.0 + last.0 + told <= PROOF_MAX_BYTES,
+            "a tick within the budget drops the connection when it tells of more than the cap"
+        );
+    } else if within_budget && kani::any() {
+        core.enqueue(QueuedEntry::Frame(last));
+        assert!(core.is_aborted());
+        kani::cover!(
+            queued + last.0 <= PROOF_MAX_BYTES,
+            "an entry within the budget drops the connection when it is past the count"
+        );
+    } else if within_budget {
         assert!(sent_tick(&mut core) == Some((1, first.0, 0)));
         assert!(sent_tick(&mut core) == Some((3, third.0, 1)));
         assert!(core.next(false).is_none());
         assert_eq!(core.queued_bytes(), 0);
+        kani::cover!(
+            true,
+            "the first tick goes out whole, the third tells of the second"
+        );
     }
+    core.check_invariants();
+}
+
+/// Proves that an answer to a probe past the cap or the byte budget is left out, and that the
+/// connection lives on with the one that waits.
+#[kani::proof]
+#[kani::unwind(4)]
+fn outbox_urgent_cap() {
+    let mut core = ProofOutbox::with_limits(proof_outbox_limits());
+    let [first, second] = [any_payload(), any_payload()];
+    core.push_urgent(first);
+    core.push_urgent(second);
+
+    let waiting = if first.0 <= PROOF_MAX_BYTES {
+        Some(first.0)
+    } else if second.0 <= PROOF_MAX_BYTES {
+        Some(second.0)
+    } else {
+        None
+    };
+    assert!(!core.is_aborted());
+    assert_eq!(core.urgent_len(), usize::from(waiting.is_some()));
+    assert!(core.queued_bytes() == waiting.unwrap_or(0));
+    core.check_invariants();
+    kani::cover!(
+        first.0 + second.0 <= PROOF_MAX_BYTES,
+        "an answer within the budget is left out when it is past the cap"
+    );
+    kani::cover!(waiting.is_none(), "an answer past the budget is left out");
 }
 
 /// Proves arbitrary 2-step entry/lifecycle sequences (`Frame`, `Lobby`, `Chat`, `Compress`,
