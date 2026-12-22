@@ -18,7 +18,7 @@ use dotaoss_server::net::DEFAULT_MESSAGES_PER_SEC;
 use dotaoss_server::spectators::Spectators;
 
 /// A hang guard for an integration test that is waiting for I/O or a protocol reply.
-pub const IO_GUARD: Duration = Duration::from_secs(300);
+pub const IO_GUARD: Duration = dotaoss_dev_features::hang_guard();
 
 pub fn join_seat(
     address: &str,
@@ -70,7 +70,7 @@ pub fn server_opts() -> ServerOpts {
         spectators: Spectators::Off,
         heroes: None,
         abandon_unjoined: false,
-        empty_after: Some(Duration::from_secs(1)),
+        empty_after: Some(Duration::ZERO),
     }
 }
 

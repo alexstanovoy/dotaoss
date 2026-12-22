@@ -392,7 +392,7 @@ mod tests {
             let (read, write, control, mut peer) = accepted().await;
             control.reset_on_close();
             drop((read, write));
-            peer.set_read_timeout(Some(Duration::from_secs(2)))
+            peer.set_read_timeout(Some(dotaoss_dev_features::hang_guard()))
                 .expect("timeout");
             let end = peer.read(&mut [0; 1]).map_err(|err| err.kind());
             assert_eq!(end, Err(io::ErrorKind::ConnectionReset));

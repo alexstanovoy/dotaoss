@@ -13,6 +13,8 @@ use dotaoss_proto::{
 use super::*;
 use crate::MonoTime;
 
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
+
 fn test_preamble() -> [u8; PREAMBLE_LEN] {
     encode_preamble(WIRE_PREAMBLE_MAGIC, crate::test_config().build_id)
 }
@@ -469,7 +471,8 @@ fn tcp_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
     let live = LiveConnections::default();
     let inbound = InboundBudget::default();
     let tick = Arc::new(AtomicU32::new(0));
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
 
     let client_thread = std::thread::spawn(move || {
         let cfg = crate::ClientConfig {
@@ -477,7 +480,7 @@ fn tcp_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
         };
         let mut link = crate::Link::open(
             crate::Endpoint::parse(&addr.to_string()).expect("endpoint"),
-            Duration::from_secs(5),
+            HANG_GUARD,
             cfg,
         )
         .expect("open tcp");
@@ -511,9 +514,7 @@ fn tcp_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
         HELLO_DEADLINE,
     )
     .expect("spawn");
-    let event = rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("server event");
+    let event = rx.recv_timeout(HANG_GUARD).expect("server event");
     assert!(
         matches!(event, NetEvent::Breached(PlayerId(1), Breach::BuildMismatch { theirs }) if theirs == client_id),
         "expected server BuildMismatch breach"
@@ -548,7 +549,8 @@ fn websocket_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
     let live = LiveConnections::default();
     let inbound = InboundBudget::default();
     let tick = Arc::new(AtomicU32::new(0));
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
     let ws_tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ws");
     let addr = ws_tcp.local_addr().expect("ws addr");
     let ws_listener = crate::server::WsListener::new(ws_tcp, None);
@@ -564,7 +566,7 @@ fn websocket_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
         };
         let mut link = crate::Link::open(
             crate::Endpoint::parse(&format!("ws://{addr}")).expect("endpoint"),
-            Duration::from_secs(5),
+            HANG_GUARD,
             cfg,
         )
         .expect("open ws");
@@ -579,8 +581,7 @@ fn websocket_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
         )
     });
 
-    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
-    else {
+    let NetEvent::Connected(stream) = rx.recv_timeout(HANG_GUARD).expect("connected") else {
         panic!("expected Connected event");
     };
     let terms = Terms {
@@ -595,9 +596,7 @@ fn websocket_preamble_mismatch_closes_and_reports_build_mismatch_both_sides() {
     };
     let conn =
         Connection::spawn(PlayerId(2), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
-    let event = rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("server event");
+    let event = rx.recv_timeout(HANG_GUARD).expect("server event");
     assert!(
         matches!(event, NetEvent::Breached(PlayerId(2), Breach::BuildMismatch { theirs }) if theirs == client_id),
         "expected server BuildMismatch breach on WS"
@@ -623,7 +622,8 @@ fn async_tokio_client_speaks_to_async_tokio_server_driver() {
     let live = LiveConnections::default();
     let inbound = InboundBudget::default();
     let tick = Arc::new(AtomicU32::new(0));
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
     Listeners::from(tcp)
         .start_with_deadlines(&tx, deadlines.clone())
         .expect("listeners start");
@@ -636,10 +636,9 @@ fn async_tokio_client_speaks_to_async_tokio_server_driver() {
             .expect("client runtime");
         rt.block_on(async move {
             let cfg = crate::ClientConfig { build_id };
-            let mut link =
-                crate::AsyncLink::connect(&addr.to_string(), Duration::from_secs(5), cfg)
-                    .await
-                    .expect("async connect");
+            let mut link = crate::AsyncLink::connect(&addr.to_string(), HANG_GUARD, cfg)
+                .await
+                .expect("async connect");
             let welcome = link
                 .greet(Greeting {
                     role: Role::Bot,
@@ -657,8 +656,7 @@ fn async_tokio_client_speaks_to_async_tokio_server_driver() {
         });
     });
 
-    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
-    else {
+    let NetEvent::Connected(stream) = rx.recv_timeout(HANG_GUARD).expect("connected") else {
         panic!("expected Connected event");
     };
     let terms = Terms {
@@ -673,9 +671,7 @@ fn async_tokio_client_speaks_to_async_tokio_server_driver() {
     };
     let conn =
         Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
-    let NetEvent::Msg(PlayerId(1), queued) =
-        rx.recv_timeout(Duration::from_secs(5)).expect("hello")
-    else {
+    let NetEvent::Msg(PlayerId(1), queued) = rx.recv_timeout(HANG_GUARD).expect("hello") else {
         panic!("expected Hello message");
     };
     assert!(Greeting::from_message(queued.into_message()).is_ok());
@@ -703,7 +699,8 @@ fn async_tokio_client_compresses_and_answers_compressed_pings() {
     let live = LiveConnections::default();
     let inbound = InboundBudget::default();
     let tick = Arc::new(AtomicU32::new(0));
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
     Listeners::from(tcp)
         .start_with_deadlines(&tx, deadlines.clone())
         .expect("listeners start");
@@ -716,10 +713,9 @@ fn async_tokio_client_compresses_and_answers_compressed_pings() {
             .expect("client runtime");
         rt.block_on(async move {
             let cfg = crate::ClientConfig { build_id };
-            let mut link =
-                crate::AsyncLink::connect(&addr.to_string(), Duration::from_secs(5), cfg)
-                    .await
-                    .expect("async connect");
+            let mut link = crate::AsyncLink::connect(&addr.to_string(), HANG_GUARD, cfg)
+                .await
+                .expect("async connect");
             let welcome = link
                 .greet(Greeting {
                     role: Role::Bot,
@@ -742,8 +738,7 @@ fn async_tokio_client_compresses_and_answers_compressed_pings() {
         });
     });
 
-    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
-    else {
+    let NetEvent::Connected(stream) = rx.recv_timeout(HANG_GUARD).expect("connected") else {
         panic!("expected Connected");
     };
     let terms = Terms {
@@ -758,8 +753,7 @@ fn async_tokio_client_compresses_and_answers_compressed_pings() {
     };
     let conn =
         Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
-    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
-    else {
+    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(HANG_GUARD).expect("hello") else {
         panic!("expected Hello");
     };
     conn.seat();
@@ -770,9 +764,8 @@ fn async_tokio_client_compresses_and_answers_compressed_pings() {
         mode: TickMode::Realtime,
         rejoin: SeatKey([0x77; 32]),
     });
-    let NetEvent::Msg(PlayerId(1), compress_msg) = rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("compress request")
+    let NetEvent::Msg(PlayerId(1), compress_msg) =
+        rx.recv_timeout(HANG_GUARD).expect("compress request")
     else {
         panic!("expected Compress message");
     };
@@ -789,56 +782,50 @@ fn async_tokio_client_compresses_and_answers_compressed_pings() {
     drop(deadlines);
 }
 
+/// Runs on one thread, in time that moves on by itself when everything waits for it.
+fn paused<T>(test: impl Future<Output = T>) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .expect("paused runtime")
+        .block_on(test)
+}
+
 #[test]
 fn async_tokio_client_greet_times_out_under_ping_only_server() {
-    use std::io::Write;
+    use tokio::io::AsyncWriteExt;
 
+    const TIMEOUT: Duration = Duration::from_millis(120);
     let build_id = crate::test_config().build_id;
-    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = tcp.local_addr().expect("addr");
-    let (done_tx, done_rx) = mpsc::channel::<()>();
-
-    let server = std::thread::spawn(move || {
-        let (mut sock, _) = tcp.accept().expect("accept");
-        sock.write_all(&dotaoss_proto::encode_preamble(
-            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
-            build_id,
-        ))
-        .expect("preamble");
-        let ping = dotaoss_proto::encode_frame_to_vec(&ServerMsg::Ping).expect("ping");
-        while done_rx.try_recv().is_err() {
-            if sock.write_all(&ping).is_err() {
-                break;
+    let (greeted, waited) = paused(async {
+        let (client, mut server) = tokio::io::duplex(4096);
+        tokio::spawn(async move {
+            server.write_all(&test_preamble()).await.expect("preamble");
+            let ping = encode_frame_to_vec(&ServerMsg::Ping).expect("ping");
+            // Often enough that no single read of the client runs into its timeout.
+            while server.write_all(&ping).await.is_ok() {
+                tokio::time::sleep(TIMEOUT / 12).await;
             }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    });
-
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .enable_time()
-        .build()
-        .expect("client runtime");
-    let res = rt.block_on(async move {
-        let cfg = crate::ClientConfig { build_id };
+        });
+        let began = tokio::time::Instant::now();
         let mut link =
-            crate::AsyncLink::connect(&addr.to_string(), Duration::from_millis(120), cfg)
+            crate::AsyncLink::from_stream(client, TIMEOUT, crate::ClientConfig { build_id })
                 .await
                 .expect("connect");
-        link.greet(Greeting {
+        let greeting = Greeting {
             role: Role::Bot,
             name: "ping-only".into(),
             key: None,
             agent: None,
-        })
-        .await
+        };
+        (link.greet(greeting).await, began.elapsed())
     });
-    let _done = done_tx.send(());
-    server.join().expect("server thread");
     assert!(
-        matches!(res, Err(crate::HandshakeError::Io(ref err)) if err.kind() == std::io::ErrorKind::TimedOut),
-        "greet must time out under a ping-only server, got {res:?}"
+        matches!(greeted, Err(crate::HandshakeError::Io(ref err)) if err.kind() == std::io::ErrorKind::TimedOut),
+        "greet must time out under a ping-only server, got {greeted:?}"
     );
+    assert_eq!(waited, TIMEOUT);
 }
 
 #[test]
@@ -853,16 +840,15 @@ fn tcp_abort_sends_connection_reset_not_eof() {
     let live = LiveConnections::default();
     let inbound = InboundBudget::default();
     let tick = Arc::new(AtomicU32::new(0));
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
     Listeners::from(tcp)
         .start_with_deadlines(&tx, deadlines.clone())
         .expect("listeners start");
 
     let mut client = TcpStream::connect(addr).expect("connect");
     client.set_nodelay(true).expect("nodelay");
-    client
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("timeout");
+    client.set_read_timeout(Some(HANG_GUARD)).expect("timeout");
     client
         .write_all(&dotaoss_proto::encode_preamble(
             dotaoss_proto::WIRE_PREAMBLE_MAGIC,
@@ -876,8 +862,7 @@ fn tcp_abort_sends_connection_reset_not_eof() {
         )
         .expect("write hello");
 
-    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
-    else {
+    let NetEvent::Connected(stream) = rx.recv_timeout(HANG_GUARD).expect("connected") else {
         panic!("expected Connected");
     };
     let terms = Terms {
@@ -892,8 +877,7 @@ fn tcp_abort_sends_connection_reset_not_eof() {
     };
     let conn =
         Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
-    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
-    else {
+    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(HANG_GUARD).expect("hello") else {
         panic!("expected Hello");
     };
     conn.seat();
@@ -936,14 +920,15 @@ fn let_go_tcp_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     let tick = Arc::new(AtomicU32::new(0));
     let switch = LingerSwitch::default();
     let linger = Linger::Held(switch.clone());
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
     Listeners::from(tcp)
         .start_with_deadlines(&tx, deadlines.clone())
         .expect("listeners start");
 
     let mut client = TcpStream::connect(addr).expect("connect");
     client
-        .set_write_timeout(Some(Duration::from_secs(2)))
+        .set_write_timeout(Some(HANG_GUARD))
         .expect("write timeout");
     client
         .write_all(&dotaoss_proto::encode_preamble(
@@ -958,8 +943,7 @@ fn let_go_tcp_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
         )
         .expect("hello");
 
-    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
-    else {
+    let NetEvent::Connected(stream) = rx.recv_timeout(HANG_GUARD).expect("connected") else {
         panic!("expected Connected");
     };
     let terms = Terms {
@@ -974,8 +958,7 @@ fn let_go_tcp_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     };
     let conn =
         Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
-    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
-    else {
+    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(HANG_GUARD).expect("hello") else {
         panic!("expected Hello");
     };
     // Refuse and let go while linger is held indefinitely — the reader must still cut off a
@@ -989,7 +972,7 @@ fn let_go_tcp_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     drop(client.write_all(&flood));
 
     let event = rx
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(HANG_GUARD)
         .expect("flooding let-go TCP peer must terminate instead of burning the I/O thread");
     assert!(
         matches!(event, NetEvent::Disconnected(PlayerId(1))),
@@ -1002,103 +985,83 @@ fn let_go_tcp_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
 
 #[test]
 fn slow_but_steady_tcp_reader_survives_write_longer_than_idle_timeout() {
-    use std::io::{Read, Write};
-    use std::net::TcpStream;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let build_id = crate::test_config().build_id;
-    let tcp = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = tcp.local_addr().expect("addr");
-    let (tx, rx) = mpsc::channel();
-    let live = LiveConnections::default();
-    let inbound = InboundBudget::default();
-    let tick = Arc::new(AtomicU32::new(0));
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
-    Listeners::from(tcp)
-        .start_with_deadlines(&tx, deadlines.clone())
-        .expect("listeners start");
-
-    let mut client = TcpStream::connect(addr).expect("connect");
-    // Bound client receive buffer at 64 KiB (>= 2x server SEND_BUFFER_BYTES so loopback skbs
-    // are accepted cleanly while a 2 MiB write still experiences steady backpressure).
-    drop(socket2::SockRef::from(&client).set_recv_buffer_size(64 * 1024));
-    client
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("read timeout");
-    client
-        .write_all(&dotaoss_proto::encode_preamble(
-            dotaoss_proto::WIRE_PREAMBLE_MAGIC,
-            build_id,
-        ))
-        .expect("preamble");
-    client
-        .write_all(
-            &dotaoss_proto::encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "slow-peer", None))
-                .expect("hello"),
-        )
-        .expect("hello");
-
-    let NetEvent::Connected(stream) = rx.recv_timeout(Duration::from_secs(5)).expect("connected")
-    else {
-        panic!("expected Connected");
-    };
-    let terms = Terms {
-        events: &tx,
-        inbound: &inbound,
-        idle_timeout: Some(Duration::from_millis(200)),
-        messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
-        world_tick: &tick,
-        live: &live,
-        linger: &Linger::SERVED,
-        build_id,
-    };
-    let conn =
-        Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE).expect("spawn");
-    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
-    else {
-        panic!("expected Hello");
-    };
-    conn.seat();
-
-    // Push a single large frame (~1.5 MiB) followed by clean close.
-    // The client drains 16 KiB every 8 ms (~768 ms total >> 200 ms idle timeout) while sending
-    // periodic Pongs so read-side idle stays healthy and write-side progress must reset timeout.
+    const IDLE: Duration = Duration::from_millis(200);
+    // The peer takes 16 KiB every 8 ms, so the frame takes it almost four idle timeouts. It answers often enough
+    // that only the writer could give up on it.
+    const PACE: Duration = Duration::from_millis(8);
     let big_msg = ServerMsg::Compressed(vec![0x5Au8; 1536 * 1024]);
-    let expected_frame = dotaoss_proto::encode_frame_to_vec(&big_msg).expect("encode big");
-    conn.send(&big_msg);
-    conn.close();
+    let expected_frame = encode_frame_to_vec(&big_msg).expect("encode big");
+    let hello = encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "slow-peer", None)).unwrap();
+    let pong = encode_frame_to_vec(&ClientMsg::Pong).expect("pong");
 
-    let pong = dotaoss_proto::encode_frame_to_vec(&ClientMsg::Pong).expect("pong");
-    let mut preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
-    client.read_exact(&mut preamble).expect("server preamble");
-    let mut received = Vec::with_capacity(expected_frame.len());
-    let mut buf = [0u8; 16 * 1024];
-    let mut steps = 0usize;
-    loop {
-        match client.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                received.extend_from_slice(&buf[..n]);
-                steps += 1;
-                if steps.is_multiple_of(4) {
-                    drop(client.write_all(&pong));
+    let (received, took) = paused(async {
+        let deadlines = AdmissionDeadlines::from_handle(tokio::runtime::Handle::current());
+        let (mut client, server) = tokio::io::duplex(SEND_BUFFER_BYTES);
+        let (read, write) = tokio::io::split(server);
+        let stream = GenericTcpStream::new(read, write, SocketControl::new(None));
+        let (tx, _rx) = mpsc::channel();
+        let terms = Terms {
+            events: &tx,
+            inbound: &InboundBudget::default(),
+            idle_timeout: Some(IDLE),
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &Arc::default(),
+            live: &LiveConnections::default(),
+            linger: &Linger::SERVED,
+            build_id: crate::test_config().build_id,
+        };
+        let conn = Connection::spawn(
+            PlayerId(1),
+            Box::new(stream),
+            &terms,
+            &deadlines,
+            HELLO_DEADLINE,
+        )
+        .expect("spawn");
+        client.write_all(&test_preamble()).await.expect("preamble");
+        client.write_all(&hello).await.expect("hello");
+        conn.seat();
+        conn.send(&big_msg);
+        conn.close();
+
+        let mut preamble = [0u8; PREAMBLE_LEN];
+        client
+            .read_exact(&mut preamble)
+            .await
+            .expect("server preamble");
+        let began = tokio::time::Instant::now();
+        let mut received = Vec::with_capacity(expected_frame.len());
+        let mut buf = [0u8; 16 * 1024];
+        let mut steps = 0usize;
+        loop {
+            match client.read(&mut buf).await {
+                Ok(0) => break,
+                Ok(n) => {
+                    received.extend_from_slice(&buf[..n]);
+                    steps += 1;
+                    if steps.is_multiple_of(4) {
+                        drop(client.write_all(&pong).await);
+                    }
+                    tokio::time::sleep(PACE).await;
                 }
-                std::thread::sleep(Duration::from_millis(8));
+                Err(err) => panic!(
+                    "slow-but-steady reader aborted after {} / {} bytes: {err:?}",
+                    received.len(),
+                    expected_frame.len()
+                ),
             }
-            Err(err) => panic!(
-                "slow-but-steady reader aborted after {} / {} bytes: {err:?}",
-                received.len(),
-                expected_frame.len()
-            ),
         }
-    }
+        (received, began.elapsed())
+    });
+    assert!(took > 3 * IDLE, "the peer read it all within {took:?}");
     assert!(
-        received.len() >= expected_frame.len(),
+        received.starts_with(&expected_frame),
         "truncated frame: got {} bytes, expected at least {}",
         received.len(),
         expected_frame.len()
     );
-    drop(conn);
-    drop(deadlines);
 }
 
 #[test]

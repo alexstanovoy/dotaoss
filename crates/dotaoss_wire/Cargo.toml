@@ -23,7 +23,8 @@ server = [
     "dep:tokio-tungstenite",
 ]
 tokio = ["dep:tokio"]
-test-support = ["dep:miniz_oxide"]
+# Tests of a server hold its time still, which takes the paused clock of tokio.
+test-support = ["dep:miniz_oxide", "tokio?/test-util"]
 panic-audit = ["server"]
 websocket = ["native", "dep:rustls", "rustls/tls12", "dep:tungstenite", "dep:webpki-roots"]
 web = ["dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]

@@ -2,6 +2,8 @@ use super::*;
 use dotaoss_proto::{Role, encode_frame_to_vec};
 use std::sync::mpsc;
 
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
+
 struct TestBuild;
 impl Build for TestBuild {
     fn config() -> ClientConfig {
@@ -344,7 +346,7 @@ fn link_recv_drains_buffered_messages_after_peer_closed_send_before_redial() {
         Link {
             endpoint: closed.clone(),
             build_id: crate::test_config().build_id,
-            timeout: Duration::from_millis(50),
+            timeout: HANG_GUARD,
             redial: Redial {
                 attempts: 1,
                 first_wait: Duration::ZERO,
@@ -436,7 +438,7 @@ fn link_reconnect_clears_stale_broken_after_seat_held_drain() {
     let peer = thread::spawn(move || {
         let (mut stream, _) = listener.accept().expect("accept redial");
         stream
-            .set_read_timeout(Some(Duration::from_secs(2)))
+            .set_read_timeout(Some(HANG_GUARD))
             .expect("read timeout");
         let mut preamble = [0u8; PREAMBLE_LEN];
         stream.read_exact(&mut preamble).expect("client preamble");
@@ -480,7 +482,7 @@ fn link_reconnect_clears_stale_broken_after_seat_held_drain() {
     let mut link = Link {
         endpoint: Endpoint::parse(&addr.to_string()).expect("endpoint"),
         build_id,
-        timeout: Duration::from_secs(2),
+        timeout: HANG_GUARD,
         redial: Redial {
             attempts: 2,
             first_wait: Duration::ZERO,
@@ -523,7 +525,7 @@ fn link_redial_off_preserves_failed_pong_until_eof_and_clears_on_match_over() {
     let make_off_link = |inbound: Vec<std::io::Result<Option<ServerMsg>>>| Link {
         endpoint: closed.clone(),
         build_id: crate::test_config().build_id,
-        timeout: Duration::from_millis(50),
+        timeout: HANG_GUARD,
         redial: Redial::OFF,
         rejoin: Rejoin::new(),
         stream: Box::new(ScriptedStream {

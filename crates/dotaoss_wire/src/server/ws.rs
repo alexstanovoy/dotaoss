@@ -1139,11 +1139,14 @@ fn frame_len(frames: &[u8]) -> io::Result<usize> {
 }
 
 #[cfg(test)]
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::server::{
-        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, Terms,
+        Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, HeldTime, InboundBudget, Linger,
+        LiveConnections, Terms,
     };
     use std::net::TcpStream as StdTcpStream;
 
@@ -1157,7 +1160,7 @@ mod tests {
             let stream = upgrade(JoinedStream::new(read, write), control).await;
             upgraded.send(stream).expect("the test waits");
         });
-        let stream = stream.recv_timeout(Duration::from_secs(5));
+        let stream = stream.recv_timeout(HANG_GUARD);
         stream.expect("upgraded in time").expect("upgraded")
     }
 
@@ -1174,7 +1177,8 @@ mod tests {
                 .0
         });
         let (socket, _) = listener.accept().expect("connected");
-        let deadlines = AdmissionDeadlines::start().expect("runtime");
+        let time = HeldTime::start().expect("runtime");
+        let deadlines = time.deadlines();
         let (handle, _) = deadlines.runtime_handle().expect("handle");
         let ws_stream = upgraded(&handle, socket);
         let peer = peer.join().expect("upgraded peer");
@@ -1195,9 +1199,7 @@ mod tests {
         let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
             .expect("spawn");
         conn.abort();
-        let event = rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("disconnect event");
+        let event = rx.recv_timeout(HANG_GUARD).expect("disconnect event");
         assert!(matches!(event, NetEvent::Disconnected(PlayerId(1))));
         while live.count() > 0 {
             std::thread::yield_now();
@@ -1226,7 +1228,8 @@ mod tests {
             drop(ws);
         });
         let (socket, _) = listener.accept().expect("connected");
-        let deadlines = AdmissionDeadlines::start().expect("runtime");
+        let time = HeldTime::start().expect("runtime");
+        let deadlines = time.deadlines();
         let (handle, _) = deadlines.runtime_handle().expect("handle");
         let ws_stream = upgraded(&handle, socket);
         let (tx, rx) = std_mpsc::channel();
@@ -1245,9 +1248,7 @@ mod tests {
         };
         let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
             .expect("spawn");
-        let event = rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("breach event");
+        let event = rx.recv_timeout(HANG_GUARD).expect("breach event");
         done_tx.send(()).expect("peer thread still waiting");
         peer.join().expect("peer finished");
         conn.abort();
@@ -1264,8 +1265,8 @@ mod tests {
 #[test]
 fn ws_hang_up_flushes_match_over_before_returning() {
     use crate::server::{
-        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, Terms,
+        Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, HeldTime, InboundBudget, Linger,
+        LiveConnections, Terms,
     };
     use dotaoss_proto::{MatchStats, ServerMsg, Team, decode_payload};
     use std::net::TcpStream as StdTcpStream;
@@ -1287,7 +1288,7 @@ fn ws_hang_up_flushes_match_over_before_returning() {
     let peer = std::thread::spawn(move || {
         let socket = StdTcpStream::connect(address).expect("socket");
         socket
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(HANG_GUARD))
             .expect("read timeout");
         let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
         let first = ws.read().expect("read preamble binary message");
@@ -1297,7 +1298,8 @@ fn ws_hang_up_flushes_match_over_before_returning() {
     });
 
     let (socket, _) = listener.accept().expect("connected");
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
     let (handle, _) = deadlines.runtime_handle().expect("handle");
     let ws_stream = tests::upgraded(&handle, socket);
 
@@ -1351,61 +1353,35 @@ fn ws_hang_up_flushes_match_over_before_returning() {
 #[test]
 fn permanently_backlogged_ws_peer_still_receives_control_pings() {
     use crate::server::{
-        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, Terms,
+        Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, HeldTime, InboundBudget, Linger,
+        LiveConnections, Terms,
     };
     use dotaoss_proto::ServerMsg;
     use std::net::TcpStream as StdTcpStream;
     use tokio_tungstenite::tungstenite::client;
 
+    const IDLE: Duration = Duration::from_millis(240);
+    /// 1.6 MiB: many times what the socket's buffers hold.
+    const BACKLOG: usize = 200;
     let build_id = [0x43u8; 32];
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listener");
     let address = listener.local_addr().expect("address");
-    let (stop_tx, stop_rx) = std_mpsc::channel::<()>();
-    let (ready_tx, ready_rx) = std_mpsc::channel::<()>();
-
     let peer = std::thread::spawn(move || {
         let socket = StdTcpStream::connect(address).expect("socket");
         drop(socket2::SockRef::from(&socket).set_recv_buffer_size(64 * 1024));
         socket
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(HANG_GUARD))
             .expect("read timeout");
-        let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
-        let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
-        ws.send(Message::Binary(Bytes::copy_from_slice(&preamble)))
-            .expect("send preamble");
-        ready_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("ready");
-        let _ = ws.read().expect("preamble");
-        let mut saw_ping = false;
-        let mut frames = 0usize;
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while std::time::Instant::now() < deadline {
-            match ws.read() {
-                Ok(Message::Ping(_)) => {
-                    saw_ping = true;
-                    break;
-                }
-                Ok(Message::Binary(_)) => {
-                    frames += 1;
-                    // Pace slowly enough to keep the outbox permanently non-empty across multiple
-                    // heartbeat periods while draining well inside `idle_timeout`.
-                    std::thread::sleep(Duration::from_millis(3));
-                }
-                Ok(_) => {}
-                Err(_) => break,
-            }
-        }
-        assert!(frames > 0, "expected binary backlog frames before Ping");
-        let _stopped = stop_tx.send(());
-        saw_ping
+        client(format!("ws://{address}"), socket)
+            .expect("upgrade")
+            .0
     });
-
     let (socket, _) = listener.accept().expect("connected");
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
     let (handle, _) = deadlines.runtime_handle().expect("handle");
     let ws_stream = tests::upgraded(&handle, socket);
+    let mut peer = peer.join().expect("upgraded peer");
 
     let (tx, _rx) = std_mpsc::channel();
     let live = LiveConnections::default();
@@ -1414,7 +1390,7 @@ fn permanently_backlogged_ws_peer_still_receives_control_pings() {
     let terms = Terms {
         events: &tx,
         inbound: &inbound,
-        idle_timeout: Some(Duration::from_millis(240)),
+        idle_timeout: Some(IDLE),
         messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
         world_tick: &tick,
         live: &live,
@@ -1424,33 +1400,44 @@ fn permanently_backlogged_ws_peer_still_receives_control_pings() {
     let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
         .expect("spawn");
     conn.seat();
+    let preamble = Message::Binary(Bytes::copy_from_slice(&encode_preamble(
+        WIRE_PREAMBLE_MAGIC,
+        build_id,
+    )));
+    peer.send(preamble.clone()).expect("send preamble");
+    assert_eq!(peer.read().expect("the server's preamble"), preamble);
 
-    // Pre-load 200 x 8 KiB frames (~1.6 MiB) so the outbox stays permanently non-empty across
-    // multiple heartbeat periods and `ws_write_task` never reaches `Write::Wait`.
     let chunk = ServerMsg::Compressed(vec![0x11u8; 8 * 1024]);
-    for _ in 0..200 {
+    for _ in 0..BACKLOG {
         conn.send(&chunk);
     }
-    ready_tx.send(()).expect("signal ready");
-    stop_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("peer done");
-    let saw_ping = peer.join().expect("peer joined");
+    // The heartbeat falls due while the writer has more to write than the peer takes.
+    time.advance(IDLE / 3);
+    let mut frames_before_ping = 0;
+    loop {
+        match peer.read().expect("a message") {
+            Message::Ping(_) => break,
+            Message::Binary(_) => frames_before_ping += 1,
+            other => panic!("neither a frame nor a heartbeat: {other:?}"),
+        }
+    }
     assert!(
-        saw_ping,
-        "permanently backlogged WebSocket peer must still receive control Ping heartbeats"
+        (1..BACKLOG).contains(&frames_before_ping),
+        "the heartbeat came amid the backlog, not behind {frames_before_ping} frames"
     );
+    for _ in frames_before_ping..BACKLOG {
+        let message = peer.read().expect("the rest of the backlog");
+        assert!(matches!(message, Message::Binary(_)), "{message:?}");
+    }
     conn.abort();
-    drop(conn);
-    drop(deadlines);
 }
 
 #[cfg(test)]
 #[test]
 fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     use crate::server::{
-        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LingerSwitch, LiveConnections, Terms,
+        Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, HeldTime, InboundBudget, Linger,
+        LingerSwitch, LiveConnections, Terms,
     };
     use dotaoss_proto::{ClientMsg, Role, ServerMsg, encode_frame_to_vec};
     use std::net::TcpStream as StdTcpStream;
@@ -1465,7 +1452,7 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     let peer = std::thread::spawn(move || {
         let socket = StdTcpStream::connect(address).expect("socket");
         socket
-            .set_write_timeout(Some(Duration::from_secs(2)))
+            .set_write_timeout(Some(HANG_GUARD))
             .expect("write timeout");
         let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
         let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
@@ -1474,9 +1461,7 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
         let hello = encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "ws-flood", None)).unwrap();
         ws.send(Message::Binary(Bytes::from(hello)))
             .expect("send hello");
-        flood_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("flood start");
+        flood_rx.recv_timeout(HANG_GUARD).expect("flood start");
         for _ in 0..2048 {
             if ws
                 .send(Message::Binary(Bytes::from_static(&[0, 0, 0, 0])))
@@ -1486,11 +1471,12 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
             }
         }
         // Hold the socket open so the server must cut off the flooder itself rather than seeing EOF.
-        let _done = done_rx.recv_timeout(Duration::from_secs(5));
+        let _done = done_rx.recv_timeout(HANG_GUARD);
     });
 
     let (socket, _) = listener.accept().expect("connected");
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
+    let deadlines = time.deadlines();
     let (handle, _) = deadlines.runtime_handle().expect("handle");
     let ws_stream = tests::upgraded(&handle, socket);
 
@@ -1512,8 +1498,7 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     };
     let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
         .expect("spawn");
-    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(Duration::from_secs(5)).expect("hello")
-    else {
+    let NetEvent::Msg(PlayerId(1), _) = rx.recv_timeout(HANG_GUARD).expect("hello") else {
         panic!("expected Hello");
     };
     conn.send(&ServerMsg::Refused {
@@ -1522,7 +1507,7 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     conn.close();
     flood_tx.send(()).expect("start flood");
 
-    let event = rx.recv_timeout(Duration::from_secs(2));
+    let event = rx.recv_timeout(HANG_GUARD);
     let _done = done_tx.send(());
     switch.fire();
     peer.join().expect("peer joined");
@@ -1539,8 +1524,8 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
 #[test]
 fn first_ws_binary_message_pins_oversized_unframed_and_exact_build_mismatch() {
     use crate::server::{
-        AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, Terms,
+        Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, HeldTime, InboundBudget, Linger,
+        LiveConnections, Terms,
     };
     use std::net::TcpStream as StdTcpStream;
     use tokio_tungstenite::tungstenite::client;
@@ -1558,7 +1543,7 @@ fn first_ws_binary_message_pins_oversized_unframed_and_exact_build_mismatch() {
         let peer = std::thread::spawn(move || {
             let socket = StdTcpStream::connect(address).expect("socket");
             socket
-                .set_write_timeout(Some(Duration::from_secs(2)))
+                .set_write_timeout(Some(HANG_GUARD))
                 .expect("write timeout");
             let (mut ws, _) = client(format!("ws://{address}"), socket).expect("upgrade");
             let _sent = ws.send(Message::Binary(Bytes::from(payload)));
@@ -1566,7 +1551,8 @@ fn first_ws_binary_message_pins_oversized_unframed_and_exact_build_mismatch() {
         });
 
         let (socket, _) = listener.accept().expect("connected");
-        let deadlines = AdmissionDeadlines::start().expect("runtime");
+        let time = HeldTime::start().expect("runtime");
+        let deadlines = time.deadlines();
         let (handle, _) = deadlines.runtime_handle().expect("handle");
         let ws_stream = tests::upgraded(&handle, socket);
 
@@ -1586,9 +1572,7 @@ fn first_ws_binary_message_pins_oversized_unframed_and_exact_build_mismatch() {
         };
         let conn = Connection::spawn(PlayerId(1), ws_stream, &terms, &deadlines, HELLO_DEADLINE)
             .expect("spawn");
-        let event = rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("breach event");
+        let event = rx.recv_timeout(HANG_GUARD).expect("breach event");
         peer.join().expect("peer joined");
         if expect_mismatch {
             assert!(

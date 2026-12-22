@@ -15,10 +15,13 @@ use tokio::time::Instant;
 use super::ACCEPT_RETRY;
 use super::admission_deadlines::{TaskObserver, spawn_tracked};
 #[cfg(any(test, feature = "test-support"))]
-use crate::server::Acceptor;
+use crate::server::{Acceptor, HeldTime};
 use crate::server::{
     AdmissionDeadlines, NetEvent, WsListener, conn::accept_tcp, pending::PendingAdmissions,
 };
+use crate::time::Clock;
+#[cfg(any(test, feature = "test-support"))]
+use crate::time::VirtualClock;
 
 /// Fatal failure of a supervised accept loop reported to the server so it exits cleanly for
 /// launcher restart instead of running silently without accepting new connections.
@@ -175,18 +178,45 @@ pub(crate) fn supervise_accept_loop<F>(
 pub struct Listeners {
     tcp: TcpListener,
     ws: Option<WsListener>,
+    #[cfg(any(test, feature = "test-support"))]
+    held: Option<(AdmissionDeadlines, VirtualClock)>,
 }
 
 impl From<TcpListener> for Listeners {
     fn from(tcp: TcpListener) -> Listeners {
-        Listeners { tcp, ws: None }
+        Listeners {
+            tcp,
+            ws: None,
+            #[cfg(any(test, feature = "test-support"))]
+            held: None,
+        }
     }
 }
 
 impl Listeners {
     /// The TCP listener with a WebSocket listener beside it.
     pub fn with_websocket(tcp: TcpListener, ws: WsListener) -> Listeners {
-        Listeners { tcp, ws: Some(ws) }
+        Listeners {
+            ws: Some(ws),
+            ..Listeners::from(tcp)
+        }
+    }
+
+    /// Has the server behind these listeners live in `time` instead of the wall clock's.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn held_by(mut self, time: &HeldTime) -> Listeners {
+        self.held = Some((time.deadlines(), time.clock()));
+        self
+    }
+
+    /// The runtime for these listeners and their connections, and the clock of the server behind them.
+    pub fn time(&self) -> io::Result<(AdmissionDeadlines, Clock)> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some((deadlines, clock)) = &self.held {
+            return Ok((deadlines.clone(), Clock::Virtual(clock.clone())));
+        }
+        Ok((AdmissionDeadlines::start()?, Clock::Wall))
     }
 
     /// Starts accepting on every listener on `deadlines`'s single `tokio` runtime under an
@@ -465,15 +495,15 @@ Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSoc
     fn a_listening_socket_that_is_really_gone_is_reported() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let other = listener.try_clone().expect("another handle of the socket");
-        let deadlines = AdmissionDeadlines::start().expect("runtime");
+        let time = HeldTime::start().expect("runtime");
         let (tx, rx) = std_mpsc::channel();
         Listeners::from(listener)
-            .start_with_deadlines(&tx, deadlines.clone())
+            .start_with_deadlines(&tx, time.deadlines())
             .expect("listening");
         socket2::SockRef::from(&other)
             .shutdown(std::net::Shutdown::Both)
             .expect("shut down");
-        match rx.recv_timeout(Duration::from_secs(10)) {
+        match rx.recv_timeout(dotaoss_dev_features::hang_guard()) {
             Ok(NetEvent::ListenerFailed(failure)) => {
                 assert_eq!(failure.listener, "tcp");
                 assert!(

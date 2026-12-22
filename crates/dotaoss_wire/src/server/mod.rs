@@ -39,6 +39,8 @@ pub use ws::{Tls, WsListener};
 /// The parts tests and fuzz targets put together themselves, over streams of their own.
 #[cfg(any(test, feature = "test-support"))]
 mod parts {
+    pub use crate::held_time::HeldTime;
+
     pub use super::pending::PendingAdmissions;
     pub use super::socket_control::{Accepted, Acceptor, SocketControl};
     pub use super::ws::{

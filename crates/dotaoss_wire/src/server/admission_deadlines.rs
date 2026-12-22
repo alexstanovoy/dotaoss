@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use tokio::runtime::Handle;
+use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinHandle};
 
@@ -74,10 +74,29 @@ pub(crate) struct DriverRuntime {
 
 impl DriverRuntime {
     pub(crate) fn start() -> io::Result<Arc<Self>> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
+        let runtime = Builder::new_current_thread()
             .enable_io()
             .enable_time()
             .build()?;
+        Self::drive(runtime, ())
+    }
+
+    /// As [`Self::start`], in time that moves only by `tokio::time::advance`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn start_held() -> io::Result<Arc<Self>> {
+        let runtime = Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .start_paused(true)
+            .build()?;
+        // A runtime with nothing to do moves paused time on by itself, but not while a blocking call runs.
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        drop(runtime.spawn_blocking(move || held.recv()));
+        Self::drive(runtime, release)
+    }
+
+    /// Runs `runtime` on a thread of its own until the server lets go of it, then drops `kept`.
+    fn drive(runtime: Runtime, kept: impl Send + 'static) -> io::Result<Arc<Self>> {
         let handle = runtime.handle().clone();
         let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
         thread::Builder::new()
@@ -90,6 +109,7 @@ impl DriverRuntime {
                     )]
                     let _ = shutdown_rx.await;
                 });
+                drop(kept);
                 runtime.shutdown_background();
             })?;
         Ok(Arc::new(Self {
@@ -145,6 +165,17 @@ impl AdmissionDeadlines {
         })
     }
 
+    /// As [`Self::start`], in time that stands still (see [`super::HeldTime`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn start_held() -> io::Result<Self> {
+        let runtime = DriverRuntime::start_held()?;
+        let deadlines = Self::from_handle(runtime.handle());
+        Ok(Self {
+            runtime: Some(runtime),
+            ..deadlines
+        })
+    }
+
     /// Attaches to a caller-managed `tokio` runtime handle (for paused-time tests and duplex
     /// fuzz targets). Uses `tokio::time::Instant` so all deadlines and schedules advance strictly
     /// with `tokio::time::advance`.
@@ -177,6 +208,14 @@ impl AdmissionDeadlines {
             return TaskClock::Tokio { origin };
         }
         TaskClock::Wall
+    }
+
+    /// The time by [`Self::task_clock`], on whatever thread. Paused time can be read only inside its runtime:
+    /// elsewhere tokio gives the wall clock's.
+    pub(crate) fn now(&self) -> io::Result<MonoTime> {
+        let (runtime, _guard) = self.runtime_handle()?;
+        let _entered = runtime.enter();
+        Ok(self.task_clock().now())
     }
 
     pub(crate) fn task_observer(&self) -> Option<TaskObserver> {

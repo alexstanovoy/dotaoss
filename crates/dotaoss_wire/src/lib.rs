@@ -43,6 +43,12 @@ mod unpack;
 pub use unpack::Unpacker;
 #[cfg(all(
     feature = "server",
+    any(test, feature = "test-support"),
+    not(target_arch = "wasm32")
+))]
+mod held_time;
+#[cfg(all(
+    feature = "server",
     not(target_arch = "wasm32"),
     any(test, feature = "test-support")
 ))]

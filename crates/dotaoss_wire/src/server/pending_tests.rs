@@ -9,7 +9,7 @@ use std::time::Duration;
 const UPGRADE: &[u8] = b"GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n\
 Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
 
-const WAIT: Duration = Duration::from_secs(10);
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
 
 #[derive(Clone, Copy)]
 enum ConnectMode {
@@ -32,7 +32,9 @@ fn connect_from(source: u8, port: u16, mode: ConnectMode) -> TcpStream {
         .connect(&std::net::SocketAddr::from(([127, 0, 0, 1], port)).into())
         .expect("connect");
     let mut stream: TcpStream = socket.into();
-    stream.set_read_timeout(Some(WAIT)).expect("a hang guard");
+    stream
+        .set_read_timeout(Some(HANG_GUARD))
+        .expect("a hang guard");
     match mode {
         ConnectMode::TcpAdmit => {
             stream.write_all(b"D").expect("tcp first byte");
@@ -52,20 +54,20 @@ fn connect_from(source: u8, port: u16, mode: ConnectMode) -> TcpStream {
     stream
 }
 
-fn listeners() -> (u16, u16, mpsc::Receiver<NetEvent>, AdmissionDeadlines) {
+fn listeners() -> (u16, u16, mpsc::Receiver<NetEvent>, HeldTime) {
     let tcp = TcpListener::bind("127.0.0.1:0").expect("TCP listener");
     let ws = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
     let ports = (
         tcp.local_addr().unwrap().port(),
         ws.local_addr().unwrap().port(),
     );
-    let deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
     let listeners = Listeners::with_websocket(tcp, WsListener::new(ws, None));
     let (send, recv) = mpsc::channel();
     listeners
-        .start_with_deadlines(&send, deadlines.clone())
+        .start_with_deadlines(&send, time.deadlines())
         .expect("listeners start");
-    (ports.0, ports.1, recv, deadlines)
+    (ports.0, ports.1, recv, time)
 }
 
 fn rejected(stream: &mut TcpStream) {
@@ -78,7 +80,7 @@ fn rejected(stream: &mut TcpStream) {
 }
 
 fn take_pending(recv: &mpsc::Receiver<NetEvent>) -> Box<dyn FrameStream> {
-    match recv.recv_timeout(WAIT).expect("an admitted stream") {
+    match recv.recv_timeout(HANG_GUARD).expect("an admitted stream") {
         NetEvent::Connected(stream) => stream,
         _ => panic!("only incoming connections are queued before adoption"),
     }
@@ -86,7 +88,7 @@ fn take_pending(recv: &mpsc::Receiver<NetEvent>) -> Box<dyn FrameStream> {
 
 #[test]
 fn pending_admissions_share_a_source_bound_across_tcp_and_websocket() {
-    let (tcp, ws, recv, _deadlines) = listeners();
+    let (tcp, ws, recv, _time) = listeners();
     let mut clients = Vec::new();
     let mut held = Vec::new();
     for n in 0..MAX_PER_IPV4 {
@@ -120,7 +122,7 @@ fn pending_admissions_share_a_source_bound_across_tcp_and_websocket() {
 
 #[test]
 fn pending_admissions_share_a_global_bound_across_tcp_and_websocket() {
-    let (tcp, ws, recv, _deadlines) = listeners();
+    let (tcp, ws, recv, _time) = listeners();
     let mut clients = Vec::new();
     let mut held = Vec::new();
     for n in 0..MAX_PENDING_CONNECTIONS {
@@ -157,16 +159,16 @@ fn stalled_websocket_handshakes_leave_tcp_adoption_capacity() {
     let (started, handshakes) = mpsc::channel();
     let ws = WsListener::new(ws, None).hold_handshakes(started);
     let (events, incoming) = mpsc::channel();
-    let _deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
     Listeners::with_websocket(tcp, ws)
-        .start_with_deadlines(&events, _deadlines.clone())
+        .start_with_deadlines(&events, time.deadlines())
         .expect("listeners start");
     let stalled: Vec<_> = (0..64)
         .map(|n| connect_from(n / 4 + 1, ws_port, ConnectMode::Silent))
         .collect();
     for _ in 0..64 {
         handshakes
-            .recv_timeout(WAIT)
+            .recv_timeout(HANG_GUARD)
             .expect("all stalled upgrades entered their pool");
     }
     let client = connect_from(200, tcp_port, ConnectMode::TcpAdmit);
@@ -182,9 +184,9 @@ fn idle_websocket_sockets_from_four_sources_cannot_block_an_honest_upgrade() {
     let (started, handshakes) = mpsc::channel();
     let ws = WsListener::new(ws, None).hold_handshakes(started);
     let (events, incoming) = mpsc::channel();
-    let _deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
     Listeners::with_websocket(tcp, ws)
-        .start_with_deadlines(&events, _deadlines.clone())
+        .start_with_deadlines(&events, time.deadlines())
         .expect("listeners start");
     let stalled: Vec<_> = (0..64)
         .map(|n| connect_from(n / 16 + 1, ws_port, ConnectMode::Silent))
@@ -192,7 +194,7 @@ fn idle_websocket_sockets_from_four_sources_cannot_block_an_honest_upgrade() {
     // Each of the 4 sources fills its per-source cap (4), occupying 16 slots in total.
     for _ in 0..16 {
         handshakes
-            .recv_timeout(WAIT)
+            .recv_timeout(HANG_GUARD)
             .expect("per-source stalled upgrades entered the pool");
     }
     let honest = connect_from(5, ws_port, ConnectMode::WsUpgrade);
@@ -208,16 +210,16 @@ fn full_websocket_handshake_pool_evicts_busiest_source_for_newcomer() {
     let (started, handshakes) = mpsc::channel();
     let ws = WsListener::new(ws, None).hold_handshakes(started);
     let (events, incoming) = mpsc::channel();
-    let _deadlines = AdmissionDeadlines::start().expect("runtime");
+    let time = HeldTime::start().expect("runtime");
     Listeners::with_websocket(tcp, ws)
-        .start_with_deadlines(&events, _deadlines.clone())
+        .start_with_deadlines(&events, time.deadlines())
         .expect("listeners start");
     let stalled: Vec<_> = (0..64)
         .map(|n| connect_from(n / 4 + 1, ws_port, ConnectMode::Silent))
         .collect();
     for _ in 0..64 {
         handshakes
-            .recv_timeout(WAIT)
+            .recv_timeout(HANG_GUARD)
             .expect("all 64 handshake slots filled");
     }
     let honest = connect_from(200, ws_port, ConnectMode::WsUpgrade);

@@ -668,7 +668,7 @@ impl Connection {
         let (runtime, runtime_guard) = deadlines.runtime_handle()?;
         let clock = deadlines.task_clock();
         let task_observer = deadlines.task_observer();
-        let opened = clock.now();
+        let opened = deadlines.now()?;
         let hello_deadline = opened.checked_add(hello_window).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "hello deadline overflows")
         })?;
@@ -1813,14 +1813,12 @@ impl ControlledInput {
     /// Advances the controlled transport's virtual silence timer by `by`, blocking until the
     /// reader task has processed the step.
     #[expect(clippy::expect_used, reason = "test-support helper")]
-    pub fn advance(&self, by: Duration, timeout: Duration) {
+    pub fn advance(&self, by: Duration) {
         let (done, advanced) = std::sync::mpsc::sync_channel(0);
         self.0
             .send(ControlledRead::Advance(by, done))
             .expect("controlled transport reader is open");
-        advanced
-            .recv_timeout(timeout)
-            .expect("the simulated read clock advanced");
+        advanced.recv().expect("the simulated read clock advanced");
     }
 }
 

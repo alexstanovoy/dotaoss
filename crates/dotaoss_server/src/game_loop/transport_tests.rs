@@ -6,10 +6,10 @@ use dotaoss_client::{Ingested, IssuedOrder, Seat, Seated, SessionOptions};
 use dotaoss_proto::{AttackTarget, FrameReader, Order, SkippedTick};
 
 use super::*;
-use crate::net::{ControlledInput, ControlledStream};
+use crate::net::{ControlledInput, ControlledStream, HeldTime};
 
 const IDLE: Duration = Duration::from_secs(2);
-const HANG_GUARD: Duration = Duration::from_secs(120);
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
 const KEYS: [SeatKey; 2] = [SeatKey([1; 32]), SeatKey([2; 32])];
 const HERO: HeroId = HeroId::SHADOW_FIEND;
 
@@ -29,7 +29,8 @@ fn server(mode: TickMode, tick_rate: u16, idle: Option<Duration>) -> Server {
         replay: ReplayWriter::disabled(),
         channels: channel(),
         outside: Outside::default(),
-        admission_deadlines: AdmissionDeadlines::start().expect("test runtime"),
+        clock: Clock::Wall,
+        admission_deadlines: HeldTime::start().expect("test runtime").deadlines(),
         cm_config: None,
         ad_config: None,
         hooks: TestHooks::default(),
@@ -512,7 +513,7 @@ fn a_half_open_connection_is_released_and_its_client_comes_back() {
         }
     }
     output(&game.server, watcher);
-    let advance = |span| commands.advance(span, HANG_GUARD);
+    let advance = |span| commands.advance(span);
     let quantum = Duration::from_nanos(1);
     advance(IDLE - quantum);
     let premature = peer(&mut game.server);

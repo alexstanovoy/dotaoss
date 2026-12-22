@@ -20,9 +20,9 @@ use dotaoss_proto::{
 use dotaoss_wire::MonoTime;
 #[cfg(any(test, feature = "test-support"))]
 use dotaoss_wire::memory::FaultPipe;
+use dotaoss_wire::time::Clock;
 #[cfg(any(test, feature = "test-support"))]
 use dotaoss_wire::time::VirtualClock;
-use dotaoss_wire::time::{Clock, WallClock};
 
 use self::chat::Rates;
 use crate::chat::ChatOpts;
@@ -419,10 +419,9 @@ fn run_inner(
         profiles,
     )?;
     let (tx, rx) = channel();
-    let admission_deadlines = AdmissionDeadlines::start()?;
-    listeners
-        .into()
-        .start_with_deadlines(&tx, admission_deadlines.clone())?;
+    let listeners = listeners.into();
+    let (admission_deadlines, clock) = listeners.time()?;
+    listeners.start_with_deadlines(&tx, admission_deadlines.clone())?;
     let ad_config = opts.ability_draft.then(AbilityDraftConfig::default);
     let mut server = configured_server(ServerInit {
         opts,
@@ -430,6 +429,7 @@ fn run_inner(
         replay,
         channels: (tx, rx),
         outside,
+        clock,
         admission_deadlines,
         cm_config: cm_config_override,
         ad_config,
@@ -521,6 +521,7 @@ struct ServerInit {
     replay: ReplayWriter,
     channels: (Sender<NetEvent>, Receiver<NetEvent>),
     outside: Outside,
+    clock: Clock,
     admission_deadlines: AdmissionDeadlines,
     cm_config: Option<CaptainsModeConfig>,
     ad_config: Option<AbilityDraftConfig>,
@@ -535,13 +536,13 @@ fn configured_server(init: ServerInit) -> std::io::Result<Server> {
         replay,
         channels: (tx, rx),
         outside,
+        clock,
         admission_deadlines,
         cm_config,
         ad_config,
         #[cfg(test)]
         hooks,
     } = init;
-    let clock = Clock::Wall;
     let roster = match_roster(&opts);
     let draft_match = build_draft_match(&opts, &roster, &secrets, cm_config, ad_config)?;
     if opts.spectators == Spectators::Open {
@@ -571,6 +572,7 @@ fn configured_server(init: ServerInit) -> std::io::Result<Server> {
         told: participants::Told::default(),
         started: clock.now(),
         clock,
+        driven: false,
         outside,
         draft_match: Some(draft_match),
         draft_origin: None,
@@ -679,22 +681,21 @@ impl MemoryHost {
             ReplayWriter::disabled()
         };
         let ad_config = ad_config.or_else(|| opts.ability_draft.then(AbilityDraftConfig::default));
+        let virtual_clock = VirtualClock::new();
         let mut server = configured_server(ServerInit {
             opts,
             secrets,
             replay,
             channels: channel(),
             outside: Outside::default(),
+            clock: Clock::Virtual(virtual_clock.clone()),
             admission_deadlines: AdmissionDeadlines::default(),
             cm_config,
             ad_config,
             #[cfg(test)]
             hooks: TestHooks::default(),
         })?;
-        let virtual_clock = VirtualClock::new();
-        server.started = MonoTime::ZERO;
-        server.clock = Clock::Virtual(virtual_clock.clone());
-        server.rates = Rates::new(MonoTime::ZERO);
+        server.driven = true;
         let (start, abandon) = server.lobby_deadlines(MonoTime::ZERO);
         Ok(Self {
             server,
@@ -1418,6 +1419,8 @@ struct Server {
     started: MonoTime,
     /// The lobby's time.
     clock: Clock,
+    /// Whether the caller feeds each turn its input ([`MemoryHost`]) instead of the server waiting for it.
+    driven: bool,
     /// What the service that runs the server asks of it: a time limit, a request to stop.
     outside: Outside,
     admission_deadlines: AdmissionDeadlines,
@@ -1557,6 +1560,7 @@ struct Pace {
     period: Duration,
     /// Lockstep: how long to wait for a straggler's acknowledgement.
     ack_timeout: Duration,
+    clock: Clock,
     now: Option<MonoTime>,
 }
 
@@ -1566,10 +1570,7 @@ impl Pace {
     }
 
     fn now(&self) -> MonoTime {
-        if let Some(now) = self.now {
-            return now;
-        }
-        WallClock::now()
+        self.now.unwrap_or_else(|| self.clock.now())
     }
 }
 
@@ -2408,8 +2409,7 @@ impl Server {
     }
 
     /// When the lobby has to look at what the service asks again, if it watches anything.
-    /// The time given as `now` is the caller's own: the lobby's clock in the lobby, the wall
-    /// clock for the match's waits.
+    /// `now` is the time of [`Server::clock`], which the service's own clock may differ from.
     fn outside_looks_again(&self, now: MonoTime) -> Option<MonoTime> {
         let after = self.outside.look_again_in(self.outside.elapsed())?;
         now.checked_add(after)
@@ -2489,7 +2489,6 @@ impl Server {
             if deadline.is_some_and(|deadline| now >= deadline) {
                 return None;
             }
-            // A stranger's deadline is the wall clock's, as its connection's opening is.
             let wait = deadline
                 .map(|deadline| deadline.saturating_duration_since(now))
                 .into_iter()
@@ -2716,6 +2715,7 @@ impl Server {
             started: self.clock.now(),
             period,
             ack_timeout: period * self.opts.ack_timeout_ticks.max(1),
+            clock: self.clock.clone(),
             now: None,
         };
         let inbox = Inbox {
@@ -2776,7 +2776,7 @@ impl Server {
         if game.pause().is_some() && inbox.pause_clock.is_none() {
             let _ = self.update_pause(game, inbox, pace, replay);
         }
-        if self.clock.is_virtual() {
+        if self.driven {
             if let Some(reason) = self.outside_ends() {
                 return Some(self.abort_match(reason, game, replay));
             }
@@ -2894,7 +2894,7 @@ impl Server {
     fn linger(&mut self, decided_at: Duration) {
         let until = decided_at.saturating_add(self.outside.linger());
         while self.watched(until) {
-            let now = WallClock::now();
+            let now = self.clock.now();
             self.drop_strangers(now);
             let linger_due = now + until.saturating_sub(self.outside.elapsed());
             let wake = linger_due
@@ -4352,6 +4352,7 @@ mod tests {
             replay: super::ReplayWriter::disabled(),
             channels: (tx.clone(), rx),
             outside: super::Outside::default(),
+            clock: super::Clock::Wall,
             admission_deadlines: super::AdmissionDeadlines::default(),
             cm_config: None,
             ad_config: None,
@@ -4447,6 +4448,7 @@ mod tests {
             started: pause_started,
             period: pace.period,
             ack_timeout: pace.ack_timeout,
+            clock: super::Clock::Wall,
             now: Some(now),
         };
         let mut check_replay = super::ReplayWriter::disabled();
@@ -4797,6 +4799,7 @@ mod tests {
             replay: super::ReplayWriter::disabled(),
             channels: (tx.clone(), rx),
             outside: super::Outside::default(),
+            clock: super::Clock::Wall,
             admission_deadlines: super::AdmissionDeadlines::default(),
             cm_config: None,
             ad_config: None,
@@ -4954,6 +4957,7 @@ mod tests {
             replay,
             channels: (tx, rx),
             outside: super::Outside::default(),
+            clock: super::Clock::Wall,
             admission_deadlines: super::AdmissionDeadlines::default(),
             cm_config: None,
             ad_config: None,

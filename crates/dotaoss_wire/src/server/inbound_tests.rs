@@ -8,7 +8,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
-const HANG_GUARD: Duration = Duration::from_secs(300);
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
 
 struct WatchedStream(TcpStream, mpsc::Sender<()>);
 
@@ -61,12 +61,12 @@ fn connection_with_linger(
         messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
         build_id: crate::test_config().build_id,
     };
-    let deadlines = AdmissionDeadlines::start().expect("test runtime");
+    let time = HeldTime::start().expect("test runtime");
     let connection = Connection::spawn(
         dotaoss_proto::PlayerId(id),
         Box::new(WatchedStream(stream, ended)),
         &terms,
-        &deadlines,
+        &time.deadlines(),
         HELLO_DEADLINE,
     )
     .expect("connection tasks");

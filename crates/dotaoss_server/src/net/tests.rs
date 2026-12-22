@@ -15,7 +15,7 @@ use crate::game_loop::{DEFAULT_SPECTATORS_PER_SEAT, ServerOpts, run};
 use crate::net::DEFAULT_MESSAGES_PER_SEC;
 use crate::spectators::Spectators;
 
-const HANG_GUARD: Duration = Duration::from_secs(300);
+const HANG_GUARD: Duration = dotaoss_dev_features::hang_guard();
 
 /// Base `ServerOpts` shared with `game_loop::transport_tests`.
 pub(crate) fn realtime(seed: u64) -> ServerOpts {
@@ -238,201 +238,233 @@ fn order_delays_for_other_seats_are_refused_with_the_options() {
     );
 }
 
+/// WebSocket peers of a lobby over real sockets, in time that only the test moves.
 #[cfg(feature = "websocket")]
-fn game_websocket(
-    idle: Duration,
-    hello_deadline: Option<Duration>,
-) -> tokio_tungstenite::tungstenite::WebSocket<std::net::TcpStream> {
-    use tokio_tungstenite::tungstenite::client;
+mod websocket_silence {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{SocketAddr, TcpStream};
 
-    let mut opts = realtime(12);
-    opts.idle_timeout = Some(idle);
-    opts.pick_time = Duration::from_secs(90);
-    let tcp = TcpListener::bind("127.0.0.1:0").expect("TCP listener");
-    let ws = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
-    let address = ws.local_addr().expect("bound");
-    let listeners =
-        crate::net::Listeners::with_websocket(tcp, crate::net::WsListener::new(ws, None));
-    let hooks = crate::game_loop::TestHooks { hello_deadline };
-    thread::spawn(move || crate::game_loop::run_hooked(listeners, opts, hooks));
-    let socket = std::net::TcpStream::connect(address).expect("connection");
-    socket
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .expect("read guard");
-    client(format!("ws://{address}"), socket)
-        .expect("upgrade")
-        .0
-}
+    use dotaoss_proto::{ClientMsg, Role, ServerMsg, encode_frame_to_vec};
+    use tokio_tungstenite::tungstenite::{Message, WebSocket, client};
 
-#[cfg(feature = "websocket")]
-fn seated_websocket(
-    idle: Duration,
-) -> tokio_tungstenite::tungstenite::WebSocket<std::net::TcpStream> {
-    use dotaoss_proto::{ClientMsg, Role, encode_frame_to_vec};
-    use tokio_tungstenite::tungstenite::Message;
+    use super::*;
+    use crate::game_loop::{TestHooks, run_hooked};
+    use crate::net::{HeldTime, Listeners, WsListener};
 
-    let mut link = game_websocket(idle, None);
-    link.send(Message::Binary(
-        encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID)
-            .to_vec()
-            .into(),
-    ))
-    .expect("send preamble");
-    let hello = ClientMsg::hello(Role::Player, "slow browser", None);
-    link.send(Message::Binary(
-        encode_frame_to_vec(&hello).expect("a greeting").into(),
-    ))
-    .expect("send greeting");
-    link
-}
+    const IDLE: Duration = Duration::from_millis(300);
+    /// The server sends three heartbeats in each idle timeout.
+    const HEARTBEAT: Duration = Duration::from_millis(100);
 
-#[cfg(feature = "websocket")]
-#[test]
-fn a_seat_with_only_websocket_control_replies_outlives_six_idle_windows() {
-    use dotaoss_proto::ServerMsg;
-    use tokio_tungstenite::tungstenite::Message;
+    struct Lobby {
+        time: HeldTime,
+        address: SocketAddr,
+    }
 
-    let mut link = seated_websocket(Duration::from_millis(300));
-    let mut replies = 0;
-    let mut preamble_seen = false;
-    let mut seated = false;
-    for _ in 0..4096 {
-        match link
-            .read()
-            .expect("the transport still answers so the seat stays open")
-        {
-            Message::Ping(_) => {
-                link.flush().expect("automatically queued control Pong");
-                replies += 1;
-                if replies == 18 {
-                    assert!(seated, "the peer held a seat");
+    impl Lobby {
+        /// Waits for its second player, so it never becomes a match.
+        fn open(hello_deadline: Option<Duration>) -> Self {
+            let mut opts = realtime(12);
+            opts.idle_timeout = Some(IDLE);
+            opts.pick_time = Duration::from_secs(90);
+            let tcp = TcpListener::bind("127.0.0.1:0").expect("TCP listener");
+            let ws = TcpListener::bind("127.0.0.1:0").expect("WebSocket listener");
+            let address = ws.local_addr().expect("bound");
+            let time = HeldTime::start().expect("runtime");
+            let listeners =
+                Listeners::with_websocket(tcp, WsListener::new(ws, None)).held_by(&time);
+            thread::spawn(move || run_hooked(listeners, opts, TestHooks { hello_deadline }));
+            Self { time, address }
+        }
+
+        fn dial(&self) -> TcpStream {
+            let socket = TcpStream::connect(self.address).expect("connection");
+            socket
+                .set_read_timeout(Some(HANG_GUARD))
+                .expect("read guard");
+            socket
+        }
+
+        fn websocket(&self) -> WebSocket<TcpStream> {
+            let url = format!("ws://{}", self.address);
+            client(url, self.dial()).expect("upgrade").0
+        }
+    }
+
+    fn preamble() -> Vec<u8> {
+        encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).to_vec()
+    }
+
+    fn hello() -> Vec<u8> {
+        let hello = ClientMsg::hello(Role::Player, "slow browser", None);
+        encode_frame_to_vec(&hello).expect("a greeting")
+    }
+
+    fn gives_a_seat(frame: &[u8]) -> bool {
+        matches!(
+            dotaoss_proto::decode_payload::<ServerMsg>(&frame[dotaoss_proto::LEN_PREFIX..]),
+            Ok(ServerMsg::Welcome { slot: Some(_), .. })
+        )
+    }
+
+    const BINARY: u8 = 2;
+    const CLOSE: u8 = 8;
+    const PING: u8 = 9;
+    const PONG: u8 = 10;
+
+    /// A peer that answers nothing by itself. One buffer holds all that is read: the server's first frame
+    /// may come in one packet with the end of its upgrade response.
+    struct RawWebSocket(BufReader<TcpStream>);
+
+    impl RawWebSocket {
+        fn open(lobby: &Lobby) -> Self {
+            let mut link = Self(BufReader::new(lobby.dial()));
+            let request = "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n\
+Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+            link.0
+                .get_mut()
+                .write_all(request.as_bytes())
+                .expect("upgrade request");
+            let mut response = String::new();
+            while !response.ends_with("\r\n\r\n") {
+                let read = link.0.read_line(&mut response).expect("upgrade response");
+                assert_ne!(read, 0, "closed during the upgrade: {response}");
+            }
+            assert!(response.starts_with("HTTP/1.1 101"), "{response}");
+            link
+        }
+
+        fn send(&mut self, opcode: u8, payload: &[u8]) {
+            let mask = [1, 2, 3, 4];
+            let size = u8::try_from(payload.len()).expect("a small frame");
+            assert!(size < 126, "a small frame");
+            let mut frame = vec![0x80 | opcode, 0x80 | size];
+            frame.extend(mask);
+            frame.extend(payload.iter().zip(mask.iter().cycle()).map(|(b, m)| b ^ m));
+            self.0.get_mut().write_all(&frame).expect("a frame is sent");
+        }
+
+        fn receive(&mut self) -> (u8, Vec<u8>) {
+            let mut header = [0; 2];
+            self.0.read_exact(&mut header).expect("a frame");
+            assert_eq!(header[1] & 0x80, 0, "server frames are unmasked");
+            let size = match header[1] {
+                126 => {
+                    let mut encoded = [0; 2];
+                    self.0.read_exact(&mut encoded).expect("a frame size");
+                    u16::from_be_bytes(encoded).into()
+                }
+                127 => panic!("the waiting lobby should only send small frames"),
+                size => usize::from(size),
+            };
+            let mut payload = vec![0; size];
+            self.0
+                .read_exact(&mut payload)
+                .expect("a complete WebSocket frame");
+            (header[0] & 0x0f, payload)
+        }
+
+        /// The next frame that is no message of the game.
+        fn receive_control(&mut self) -> (u8, Vec<u8>) {
+            loop {
+                let (opcode, payload) = self.receive();
+                if opcode != BINARY {
+                    return (opcode, payload);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_seat_with_only_websocket_control_replies_outlives_six_idle_windows() {
+        let lobby = Lobby::open(None);
+        let mut link = lobby.websocket();
+        for greeting in [preamble(), hello()] {
+            link.send(Message::Binary(greeting.into())).expect("sent");
+        }
+        let answer = |link: &mut WebSocket<TcpStream>| {
+            let message = link.read();
+            message.expect("the transport still answers so the seat stays open")
+        };
+        assert_eq!(answer(&mut link), Message::Binary(preamble().into()));
+        while !matches!(answer(&mut link), Message::Binary(frame) if gives_a_seat(&frame)) {}
+
+        while lobby.time.now() < dotaoss_wire::MonoTime::ZERO + 6 * IDLE {
+            lobby.time.advance(HEARTBEAT);
+            loop {
+                match answer(&mut link) {
+                    Message::Ping(_) => break,
+                    Message::Close(close) => panic!("transport-only seat closed: {close:?}"),
+                    _ => {}
+                }
+            }
+            link.flush().expect("automatically queued control Pong");
+        }
+    }
+
+    #[test]
+    fn a_websocket_transport_that_stops_answering_gets_a_close_reason() {
+        let lobby = Lobby::open(None);
+        let mut link = RawWebSocket::open(&lobby);
+        link.send(BINARY, &preamble());
+        link.send(BINARY, &hello());
+        assert_eq!(link.receive(), (BINARY, preamble()));
+        while !matches!(link.receive(), (BINARY, frame) if gives_a_seat(&frame)) {}
+
+        lobby.time.advance(HEARTBEAT);
+        let (opcode, heartbeat) = link.receive_control();
+        assert_eq!(opcode, PING);
+        link.send(PONG, &heartbeat);
+
+        // From here on it is silent. The server may read the last answer only after the next heartbeat or two.
+        let mut silent_for = Duration::ZERO;
+        let reason = loop {
+            assert!(
+                silent_for < 2 * IDLE,
+                "the silent transport was never closed"
+            );
+            lobby.time.advance(HEARTBEAT);
+            silent_for += HEARTBEAT;
+            match link.receive_control() {
+                (PING, _) => {}
+                (CLOSE, reason) => break reason,
+                other => panic!("neither a heartbeat nor a close frame: {other:?}"),
+            }
+        };
+        assert!(silent_for >= IDLE, "closed after only {silent_for:?}");
+        assert!(reason.starts_with(&4001u16.to_be_bytes()), "{reason:?}");
+        assert_eq!(&reason[2..], b"game transport idle");
+    }
+
+    #[test]
+    fn a_websocket_stranger_answering_control_pings_still_needs_hello() {
+        let lobby = Lobby::open(Some(2 * IDLE + HEARTBEAT / 2));
+        let mut link = lobby.websocket();
+        // The server counts its heartbeats from its first message on.
+        let first = link.read().expect("the server's preamble");
+        assert_eq!(first, Message::Binary(preamble().into()));
+        for _ in 0..6 {
+            lobby.time.advance(HEARTBEAT);
+            while !matches!(
+                link.read().expect("no close before the Hello deadline"),
+                Message::Ping(_)
+            ) {}
+            link.flush().expect("the automatic WebSocket reply");
+        }
+        lobby.time.advance(HEARTBEAT / 2);
+        loop {
+            match link.read().expect("the peer is let go with a close frame") {
+                Message::Close(close) => {
+                    assert!(
+                        close.is_none(),
+                        "Hello deadline, not transport idle: {close:?}"
+                    );
                     return;
                 }
-            }
-            Message::Binary(frame) => {
-                if !preamble_seen {
-                    assert_eq!(
-                        frame.as_ref(),
-                        encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).as_slice()
-                    );
-                    preamble_seen = true;
-                    continue;
+                Message::Ping(_) => {
+                    panic!("control replies kept a connection that never sent Hello")
                 }
-                seated |= matches!(
-                    dotaoss_proto::decode_payload::<ServerMsg>(&frame[dotaoss_proto::LEN_PREFIX..]),
-                    Ok(ServerMsg::Welcome { slot: Some(_), .. })
-                );
+                _ => {}
             }
-            Message::Close(close) => panic!("transport-only seat closed: {close:?}"),
-            _ => {}
         }
     }
-    panic!("the transport did not send enough heartbeats");
-}
-
-#[cfg(feature = "websocket")]
-#[test]
-fn a_websocket_transport_that_stops_answering_gets_a_close_reason() {
-    use dotaoss_proto::ServerMsg;
-    use std::io::{Read, Write};
-
-    let mut link = seated_websocket(Duration::from_millis(300));
-    let socket = link.get_mut();
-    let mut preamble_seen = false;
-    let mut seated = false;
-    let mut replied = false;
-
-    for _ in 0..256 {
-        let mut header = [0; 2];
-        socket
-            .read_exact(&mut header)
-            .expect("a frame with the server's close reason");
-        assert_eq!(header[1] & 0x80, 0, "server frames are unmasked");
-        let size = match header[1] {
-            126 => {
-                let mut encoded = [0; 2];
-                socket.read_exact(&mut encoded).expect("a frame size");
-                u16::from_be_bytes(encoded).into()
-            }
-            127 => panic!("the waiting lobby should only send small frames"),
-            size => usize::from(size),
-        };
-        let mut frame = vec![0; size];
-        socket
-            .read_exact(&mut frame)
-            .expect("a complete WebSocket frame");
-        match header[0] & 0x0f {
-            2 => {
-                if !preamble_seen {
-                    assert_eq!(
-                        frame.as_slice(),
-                        encode_preamble(WIRE_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID).as_slice()
-                    );
-                    preamble_seen = true;
-                    continue;
-                }
-                seated |= matches!(
-                    dotaoss_proto::decode_payload::<ServerMsg>(&frame[dotaoss_proto::LEN_PREFIX..]),
-                    Ok(ServerMsg::Welcome { slot: Some(_), .. })
-                );
-            }
-            9 if !replied => {
-                let mask = [1, 2, 3, 4];
-                let mut pong = vec![0x8a, 0x80 | u8::try_from(size).expect("control frame size")];
-                pong.extend(mask);
-                pong.extend(
-                    frame
-                        .iter()
-                        .zip(mask.iter().cycle())
-                        .map(|(byte, mask)| byte ^ mask),
-                );
-                socket
-                    .write_all(&pong)
-                    .expect("reply to the first transport heartbeat");
-                replied = true;
-            }
-            8 => {
-                assert!(
-                    seated,
-                    "the peer held a seat before its transport went silent"
-                );
-                assert!(frame.starts_with(&4001u16.to_be_bytes()), "{frame:?}");
-                assert_eq!(&frame[2..], b"game transport idle");
-                assert!(replied, "the transport first replied, then went silent");
-                return;
-            }
-            _ => {}
-        }
-    }
-    panic!("the silent transport never received a close frame");
-}
-
-#[cfg(feature = "websocket")]
-#[test]
-fn a_websocket_stranger_answering_control_pings_still_needs_hello() {
-    use tokio_tungstenite::tungstenite::Message;
-
-    let mut link = game_websocket(Duration::from_millis(300), Some(Duration::from_millis(650)));
-    let mut replied = false;
-    for _ in 0..32 {
-        match link.read().expect("the peer is let go with a close frame") {
-            Message::Ping(_) => {
-                link.flush().expect("the automatic WebSocket reply");
-                replied = true;
-            }
-            Message::Close(close) => {
-                assert!(
-                    replied,
-                    "the transport answered control pings before the Hello deadline"
-                );
-                assert!(
-                    close.is_none(),
-                    "Hello deadline, not transport idle: {close:?}"
-                );
-                return;
-            }
-            _ => {}
-        }
-    }
-    panic!("control replies kept a connection that never sent Hello");
 }
