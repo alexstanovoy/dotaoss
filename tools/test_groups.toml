@@ -823,6 +823,7 @@ paths = [
     "crates/dotaoss_world/src/game/systems/techies.rs",
     "crates/dotaoss_world/src/game/systems/templar_assassin.rs",
     "crates/dotaoss_world/src/game/systems/terrorblade.rs",
+    "crates/dotaoss_world/src/game/systems/tests/plague.rs",
     "crates/dotaoss_world/src/game/systems/tests/raze/**",
     "crates/dotaoss_world/src/game/systems/tidehunter.rs",
     "crates/dotaoss_world/src/game/systems/tinker.rs",
@@ -849,7 +850,7 @@ paths = [
     "crates/dotaoss_world/src/game/tests/tinker.rs",
 ]
 tests = [
-    { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = ["game::tests::shredder::", "game::tests::tinker::", "game::systems::tests::raze::", "game::systems::troll_warlord::tests::"] },
+    { crate = "dotaoss_world", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = ["game::tests::shredder::", "game::tests::tinker::", "game::systems::tests::plague::", "game::systems::tests::raze::", "game::systems::troll_warlord::tests::"] },
     { crate = "dotaoss_scenarios", target = "test:heroes_s_z" },
 ]
 
