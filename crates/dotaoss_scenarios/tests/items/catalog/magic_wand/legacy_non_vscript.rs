@@ -92,12 +92,9 @@ fn magic_wand_shop_cost_460_disassemble_preserves_charges_and_sellback() {
     assert_eq!(s.player(hero).gold(), g2 + 75);
 }
 
-/// A player's Magic Wand order (`IMMEDIATE | NO_TARGET`, no `IGNORE_CHANNEL` in 7029
-/// `items.txt`) interrupts a TP Scroll channel and spends the charges at once.
-///
-/// Not oracle-verifiable: on live 7029 a VScript `ExecuteOrderFromTable` order to a channeling
-/// hero waits for the channel to end, even a plain `MOVE_TO_POSITION` with or without `PlayerID`,
-/// so the oracle cannot issue a player's channel-breaking order.
+/// A Magic Wand order (`IMMEDIATE | NO_TARGET`, no `IGNORE_CHANNEL` in 7029 `items.txt`) interrupts
+/// a TP Scroll channel and spends the charges at once, for a player who has "Teleports Require
+/// Hold/Stop to Cancel" off. With the option on, the order waits for the channel to end.
 #[test]
 fn magic_wand_player_order_mid_tp_scroll_interrupts_the_channel() {
     let (mut s, [es, foe]) = TestServer::builder()
@@ -108,7 +105,8 @@ fn magic_wand_player_order_mid_tp_scroll_interrupts_the_channel() {
             Seat::rad(HeroId::EARTHSHAKER)
                 .at(ARENA_WEST)
                 .item("item_magic_wand")
-                .item("item_tpscroll"),
+                .item("item_tpscroll")
+                .teleport_requires_halt(false),
             Seat::dire(HeroId::LINA)
                 .east(400)
                 .level(1)

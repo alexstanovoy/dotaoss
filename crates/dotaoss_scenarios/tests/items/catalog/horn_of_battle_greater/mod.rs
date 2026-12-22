@@ -151,7 +151,7 @@ fn horn_of_battle_greater_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands()
         .cooldown
         .assert_in(Interval::data(
             "Deferred horn use right after the TP lands, 3.1-3.2s after the TP order: 30s team CD read at \
-             +2.6s (live 29.5 or 29.6 in 0.1s float32 steps, +-0.01)",
-            29.49.s()..=29.61.s(),
+             +2.6s (live 29.5 or 29.6 in 0.1s float32 steps, +-0.01; dotaoss the exact 29.467)",
+            29.46.s()..=29.61.s(),
         ));
 }

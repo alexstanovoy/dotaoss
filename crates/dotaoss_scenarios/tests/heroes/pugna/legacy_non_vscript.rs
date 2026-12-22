@@ -207,7 +207,8 @@ fn pugna_legacy_structures_edda_wards_blood_magic_scepter_dual_drain_tp_and_illu
         Seat::rad(HeroId::PUGNA)
             .level(18)
             .max_abilities()
-            .item(ItemId::BLINK_DAGGER),
+            .item(ItemId::BLINK_DAGGER)
+            .teleport_requires_halt(false),
         Seat::dire(HeroId::AXE).at(ARENA_EAST),
     ]);
     s.hero(pugna).refresh();

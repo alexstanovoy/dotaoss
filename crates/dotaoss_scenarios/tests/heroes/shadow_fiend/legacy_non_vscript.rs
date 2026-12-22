@@ -7,9 +7,9 @@
 
 use dotaoss_core::item_by_key;
 use dotaoss_proto::{
-    AbilityId as Ab, AbilitySlot, CastView, EffectId as Ef, EntityId, EventKind, Fixed, HeroId,
-    Inflictor, ItemId, LEN_PREFIX, ModifierSpec, Order, RejectReason, StatusFlags, Target, Team,
-    UnitKind, Vec2, WorldView, decode_payload, encode_frame_to_vec,
+    AbilityId as Ab, AbilitySlot, CastView, ControlKind, EffectId as Ef, EntityId, EventKind,
+    Fixed, HeroId, Inflictor, ItemId, LEN_PREFIX, ModifierSpec, Order, RejectReason, StatusFlags,
+    Target, Team, UnitKind, Vec2, WorldView, decode_payload, encode_frame_to_vec,
 };
 use dotaoss_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
@@ -462,7 +462,7 @@ fn raze_zero_vs_sub_one_damage_and_failed_casts_preserve_stacks() {
         .expect_rejected(RejectReason::NotEnoughMana);
     s.hero(sf)
         .refresh()
-        .stun_self(1.s())
+        .control(sf, ControlKind::Hex, 1.s())
         .try_cast(Ab::RAZE_MID)
         .expect_rejected(RejectReason::Disabled);
     let raze_mid_slot = AbilitySlot::new(

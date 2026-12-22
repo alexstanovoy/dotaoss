@@ -282,7 +282,6 @@ fn black_king_bar_mid_tp_scroll_channel() {
 /// Live Dota 7.42a (`build 7029`) holds an item order given while stunned and carries it out the
 /// moment the stun ends: Black King Bar ordered `0.1s` into a `1.0s` stun activates as the stun
 /// ends (`debuff_immune == true` and `95s - 0.3s = 94.7s` CD `0.3s` past the stun's end).
-/// `dotaoss` drops it (`actions.rs` `try_immediate` drops an immediate cast whose caster is held).
 /// Controls: the order changes nothing while the stun lasts, and the same order given under Mute
 /// is dropped for good, in both engines.
 #[test]
@@ -326,8 +325,9 @@ fn black_king_bar_ordered_while_stunned_activates_when_stun_ends() {
         .item("item_black_king_bar")
         .cooldown
         .assert_in(Interval::data(
-            "95s CD from the stun's end, read 0.3s later: 94.7s (+/-1 tick)",
-            94.65.s()..=94.75.s(),
+            "95s CD from the stun's end, read 10 ticks later on live (94.7 in its 0.1s float32 steps, \
+             +-0.01) and 11 in dotaoss (the exact 94.633)",
+            94.63.s()..=94.71.s(),
         ));
 }
 

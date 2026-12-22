@@ -7,7 +7,7 @@ use std::time::Duration;
 use dotaoss_core::{ItemPotency, ROSHAN_DAY_PIT, item_def};
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, EntityId, Fixed, HeroId, ItemId, ObjectiveKind, ObjectiveSet,
-    Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
+    Order, RejectReason, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,
@@ -389,10 +389,12 @@ fn diffusal_mana_burn_inhibit_and_disperser_dispel_slow_resist_bkb() {
     // Diffusal refuses self without CD.
     let diff_slot = s.view(sf).item_slot("item_diffusal_blade");
     let sf_id = s.view(sf).id;
-    s.hero(sf).order(Order::Use {
-        slot: diff_slot,
-        target: Target::Unit(sf_id),
-    });
+    s.hero(sf)
+        .try_order(Order::Use {
+            slot: diff_slot,
+            target: Target::Unit(sf_id),
+        })
+        .expect_rejected(RejectReason::WrongTargetKind);
     s.advance(150.ms());
     assert!(s.view(sf).item_ready("item_diffusal_blade"));
     s.expect_no_effect(sf, EffectId::DIFFUSAL_BLADE_SLOW);

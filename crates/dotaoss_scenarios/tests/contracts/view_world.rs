@@ -1140,11 +1140,12 @@ fn objectives_click_legality_parity_watcher() {
     });
     assert_legal(&s, rad, w_rad_id);
     assert_legal(&s, dire, w_dire_id);
-    for ctrl in [Ck::Silence, Ck::Root] {
+    // A click made in a stun waits for its end; a hexed hero is refused it.
+    for ctrl in [Ck::Silence, Ck::Root, Ck::Stun] {
         s.hero(rad).control(rad, ctrl, 3.s());
         assert_legal(&s, rad, w_rad_id);
     }
-    s.hero(rad).stun(rad, 2.s());
+    s.hero(rad).control(rad, Ck::Hex, 2.s());
     assert_disabled(&s, rad, w_rad_id);
 }
 
@@ -1179,7 +1180,10 @@ fn objectives_click_legality_parity_outpost() {
     });
     assert_legal(&s, dire, op_d_id);
     assert_legal(&s, rad, op_r_id);
+    // A click made in a stun waits for its end; a hexed hero is refused it.
     s.hero(rad).stun(rad, 2.s());
+    assert_legal(&s, rad, op_r_id);
+    s.hero(rad).control(rad, Ck::Hex, 2.s());
     assert_disabled(&s, rad, op_r_id);
     assert_legal(&s, dire, op_d_id);
 }

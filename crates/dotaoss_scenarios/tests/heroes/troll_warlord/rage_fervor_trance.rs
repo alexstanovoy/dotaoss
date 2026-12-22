@@ -383,7 +383,9 @@ fn battle_trance_ranks_sr_lifesteal_undying_culling_l20r_l25l_and_lock_states() 
         .until_cast();
     s.advance(100.ms());
     s.observe(troll).hexed.assert_true();
-    s.hero(troll).cast(Ab::BATTLE_TRANCE);
+    s.hero(troll)
+        .try_cast(Ab::BATTLE_TRANCE)
+        .expect_any_rejected();
     s.advance(200.ms());
     s.observe(troll)
         .has_effect(Ef::BATTLE_TRANCE)
@@ -393,7 +395,9 @@ fn battle_trance_ranks_sr_lifesteal_undying_culling_l20r_l25l_and_lock_states() 
     s.hero(axe).use_item_on("item_orchid", troll).until_cast();
     s.advance(100.ms());
     s.observe(troll).silenced.assert_true();
-    s.hero(troll).cast(Ab::BATTLE_TRANCE);
+    s.hero(troll)
+        .try_cast(Ab::BATTLE_TRANCE)
+        .expect_any_rejected();
     s.advance(200.ms());
     s.observe(troll)
         .has_effect(Ef::BATTLE_TRANCE)

@@ -7,9 +7,9 @@ use dotaoss_core::{
     fountain_landing_aim, map_of, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Cheat, CreepSide, DamageKind, DispenserView, EffectId as Ef, EntityId, Fixed,
-    HeroId, ItemId, ItemSlot, Order, RejectReason as Rj, RulePreset, RuneKind, StatusFlags as Sf,
-    Target, Team, UnitKind as Uk, Vec2,
+    AbilityId as Ab, Cheat, ControlKind, CreepSide, DamageKind, DispenserView, EffectId as Ef,
+    EntityId, Fixed, HeroId, ItemId, ItemSlot, Order, RejectReason as Rj, RulePreset, RuneKind,
+    StatusFlags as Sf, Target, Team, UnitKind as Uk, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_offset,
@@ -558,9 +558,11 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
     s.unit(illu)
         .try_order(bp_ord)
         .expect_rejected(Rj::NotCastable);
-    s.hero(rad).destroy(illu).stun(rad, 0.3.s());
+    s.hero(rad)
+        .destroy(illu)
+        .control(rad, ControlKind::Hex, 0.3.s());
     s.hero(rad).try_order(bp_ord).expect_rejected(Rj::Disabled);
-    s.wait_status_end(rad, Sf::STUNNED);
+    s.wait_status_end(rad, Sf::HEXED);
 
     assert_eq!(
         s.assert_exact_parity(rad, None, bp_ord, dotaoss_proto::QueueMode::Now),

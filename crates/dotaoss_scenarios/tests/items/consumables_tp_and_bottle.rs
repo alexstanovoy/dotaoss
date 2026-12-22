@@ -631,11 +631,11 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
             .is_some()
     );
 
-    // Move, Stun, and Root interrupt TP (Teleported(landed=false) + CD > 50s).
+    // Stop, Stun, and Root interrupt TP (Teleported(landed=false) + CD > 50s).
     for _ in 0..4 {
         s.hero(hero).item(ItemId::TOWN_PORTAL_SCROLL);
     }
-    for reason in ["move", "stun", "root"] {
+    for reason in ["stop", "stun", "root"] {
         s.hero(hero).at(ARENA_WEST).refresh();
         if s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL) == 0 {
             s.hero(hero).item(ItemId::TOWN_PORTAL_SCROLL);
@@ -644,8 +644,8 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
         s.hero(hero).use_item_on(ItemId::TOWN_PORTAL_SCROLL, home);
         s.advance(150.ms());
         match reason {
-            "move" => {
-                s.hero(hero).move_to(arena_east(100));
+            "stop" => {
+                s.hero(hero).stop();
             }
             "stun" => {
                 s.hero(foe).stun(hero, 1.s());
@@ -1192,7 +1192,7 @@ fn bottle_regeneration_survives_basic_dispel() {
 }
 
 #[test]
-fn enchanted_mango_is_usable_at_full_mana_and_does_not_interrupt_channel() {
+fn enchanted_mango_is_usable_at_full_mana_and_ends_a_channel() {
     let (mut s, [cm, _]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)
             .level(11)
@@ -1211,7 +1211,7 @@ fn enchanted_mango_is_usable_at_full_mana_and_does_not_interrupt_channel() {
 
     assert!(s.hero(cm).try_use_item(ItemId::MANGO).is_accepted());
     assert!(!s.view(cm).has_item(ItemId::MANGO));
-    s.expect_status(cm, StatusFlags::CHANNELLING);
+    s.expect_no_status(cm, StatusFlags::CHANNELLING);
 }
 
 #[test]

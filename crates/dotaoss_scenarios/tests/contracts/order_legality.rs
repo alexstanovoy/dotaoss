@@ -1,5 +1,7 @@
 //! Client-vs-server wire order-legality parity suite.
 
+use std::time::Duration;
+
 use dotaoss_core::admission::{UnknownReason, Verdict};
 use dotaoss_core::{DEMO_ID, DOTA_ID, HEROES, fountain_pos, map_of, rules::DEMO_LANE_CORNERS};
 use dotaoss_proto::{
@@ -44,15 +46,21 @@ fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
     }
     s.hero(pudge).set_pools(100, 100);
 
-    // Stun refuses Cast/Use with Disabled; Disarm & Silence admit at wire admission.
+    // A stunned hero takes Cast/Use and carries them out when the stun ends; Disarm bars neither;
+    // Silence refuses the spell alone, by its own reason; Hex refuses both.
     for (ctrl, expect_cast, expect_item) in [
+        (ControlKind::Stun, Verdict::Legal, Verdict::Legal),
+        (ControlKind::Disarm, Verdict::Legal, Verdict::Legal),
         (
-            ControlKind::Stun,
+            ControlKind::Silence,
+            Verdict::Illegal(RejectReason::Silenced),
+            Verdict::Legal,
+        ),
+        (
+            ControlKind::Hex,
             Verdict::Illegal(RejectReason::Disabled),
             Verdict::Illegal(RejectReason::Disabled),
         ),
-        (ControlKind::Disarm, Verdict::Legal, Verdict::Legal),
-        (ControlKind::Silence, Verdict::Legal, Verdict::Legal),
     ] {
         s.hero(foe).control(pudge, ctrl, 1.5.s());
         assert_eq!(s.hero(pudge).assert_exact_parity(hook), expect_cast);
@@ -339,13 +347,22 @@ fn order_legality_stun_castable_upgrades_scepter_shard_and_talent() {
             let (mut s, [rad, dire]) =
                 TestServer::arena([spec, Seat::dire(HeroId::PUDGE).at(ARENA_EAST)]).build();
             s.hero(dire).stun(rad, 3.s());
-            let expected = if upgraded {
-                Verdict::Legal
-            } else {
-                Verdict::Illegal(RejectReason::Disabled)
-            };
+            // The order is taken either way: the upgraded spell goes off within the stun, the other
+            // waits for its end.
             s.hero(rad)
-                .assert_cast_parity(ability, Target::None, expected);
+                .assert_cast_parity(ability, Target::None, Verdict::Legal);
+            s.hero(rad).cast(ability);
+            s.advance(500.ms());
+            assert_eq!(
+                s.view(rad).ability_cooldown_remaining(ability) > Duration::ZERO,
+                upgraded,
+                "{ability:?}, upgraded: {upgraded}"
+            );
+            s.advance(3.s());
+            assert!(
+                s.view(rad).ability_cooldown_remaining(ability) > Duration::ZERO,
+                "{ability:?} goes off once the stun is over"
+            );
         }
     }
 }
@@ -678,7 +695,11 @@ fn client_order_legality_does_not_certify_legal_when_server_rejects_ally_cast_in
 {
     let axe_spot = arena_east(180);
     let (mut s, [abaddon, axe, riki]) = TestServer::arena([
-        Seat::rad(HeroId::ABADDON).level(18).max_abilities(),
+        // In cast range of Axe and clear of the smoke, which would silence him.
+        Seat::rad(HeroId::ABADDON)
+            .east(-280)
+            .level(18)
+            .max_abilities(),
         Seat::rad(HeroId::AXE).at(axe_spot).level(18),
         Seat::dire(HeroId::RIKI)
             .east(360)

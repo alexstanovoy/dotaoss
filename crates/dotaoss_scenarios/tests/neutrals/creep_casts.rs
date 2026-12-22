@@ -2228,7 +2228,7 @@ fn satyr_hellcaller_shockwave_accepts_unit_target_cast() {
 }
 
 #[test]
-fn froglet_mage_water_bubble_cannot_target_debuff_immune_ally() {
+fn froglet_mage_water_bubble_lands_on_an_ally_under_black_king_bar() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_black_king_bar"),
         Seat::dire(HeroId::SVEN).east(2000),
@@ -2248,11 +2248,11 @@ fn froglet_mage_water_bubble_cannot_target_debuff_immune_ally() {
         .at(DRY)
         .use_item("item_black_king_bar")
         .until_cast();
+    // Dota 7.42a: `NOT_MAGIC_IMMUNE_ALLIES` keeps no spell off a debuff-immune ally.
     s.unit(frog)
-        .try_cast_on(NeutralAbility::WaterBubbleSmall.id(), axe)
-        .allow_rejected();
-    s.advance(600.ms());
-    s.expect_no_effect(axe, WATER_BUBBLE_EFFECT);
+        .cast_on(NeutralAbility::WaterBubbleSmall.id(), axe)
+        .until_effect(axe, WATER_BUBBLE_EFFECT);
+    s.expect_status(axe, StatusFlags::DEBUFF_IMMUNE);
 }
 
 #[test]

@@ -303,13 +303,13 @@ fn channel_allows_casting_during_pugna_life_drain() {
 }
 
 #[test]
-fn channel_preserves_freezing_field_on_ignores_channel_mango_and_stops_on_stop() {
-    let mango = item("item_enchanted_mango");
+fn channel_preserves_freezing_field_on_ignores_channel_phase_boots_and_stops_on_stop() {
+    let boots = item("item_phase_boots");
     let (mut s, [cm, _]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)
             .level(6)
             .learn(Ab::FREEZING_FIELD, 1)
-            .item(mango),
+            .item(boots),
         Seat::dire(HeroId::AXE),
     ])
     .build();
@@ -320,21 +320,21 @@ fn channel_preserves_freezing_field_on_ignores_channel_mango_and_stops_on_stop()
             .is_some_and(|ch| ch.ability == Ab::FREEZING_FIELD)
     );
 
-    let use_mango = Order::Use {
-        slot: s.view(cm).item_slot(mango),
+    let use_boots = Order::Use {
+        slot: s.view(cm).item_slot(boots),
         target: Target::None,
     };
     assert_eq!(
-        s.assert_exact_parity(cm, None, use_mango, dotaoss_proto::QueueMode::Now),
+        s.assert_exact_parity(cm, None, use_boots, dotaoss_proto::QueueMode::Now),
         Verdict::Legal
     );
-    s.hero(cm).order(use_mango);
+    s.hero(cm).order(use_boots);
     s.advance(100.ms());
     assert!(
         s.view(cm)
             .channel
             .is_some_and(|ch| ch.ability == Ab::FREEZING_FIELD),
-        "Mango ignores channel"
+        "Phase Boots ignore the channel"
     );
 
     s.hero(cm).stop();

@@ -105,7 +105,7 @@ fn borrowed_time_active_cast_controls_strong_dispel_and_undispellable() {
     s.hero(a).refresh_hero(true, true);
     s.hero(foe).control(a, ControlKind::Silence, 1.s());
     s.observe(a).silenced.assert_true();
-    s.hero(a).cast(Ab::BORROWED_TIME);
+    s.hero(a).try_cast(Ab::BORROWED_TIME).expect_any_rejected();
     s.advance(200.ms());
     s.observe(a).has_effect(Ef::BORROWED_TIME).assert_false();
     s.observe(a)
@@ -117,7 +117,7 @@ fn borrowed_time_active_cast_controls_strong_dispel_and_undispellable() {
 
     s.hero(foe).control(a, ControlKind::Hex, 1.s());
     s.observe(a).hexed.assert_true();
-    s.hero(a).cast(Ab::BORROWED_TIME);
+    s.hero(a).try_cast(Ab::BORROWED_TIME).expect_any_rejected();
     s.advance(200.ms());
     s.observe(a).has_effect(Ef::BORROWED_TIME).assert_false();
     s.observe(a)

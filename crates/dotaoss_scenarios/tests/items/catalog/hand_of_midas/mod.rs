@@ -115,7 +115,9 @@ fn hand_of_midas_target_restrictions_cast_range_and_aether_lens() {
     s.advance(200.ms());
     s.hero(lion).use_item_on("item_hand_of_midas", ancient);
     s.advance(200.ms());
-    s.hero(lion).use_item_on("item_hand_of_midas", ally_creep);
+    s.hero(lion)
+        .try_use_item_on("item_hand_of_midas", ally_creep)
+        .expect_any_rejected();
     s.advance(200.ms());
     s.observe(foe).alive.assert_true();
     s.observe(ancient).alive.assert_true();

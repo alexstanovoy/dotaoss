@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use dotaoss_proto::{EffectId, HeroId, Order, RejectReason, Target};
+use dotaoss_proto::{EffectId, HeroId, ItemSlot, Order, RejectReason, Target};
 use dotaoss_scenarios::helpers::prelude::*;
 use dotaoss_scenarios::helpers::try_use_neutral;
 use dotaoss_testkit::{Interval, TestServer, item};
@@ -35,10 +35,15 @@ fn mana_draught_unpurchasable_wrong_targets_and_stacks_with_clarity() {
     try_use_neutral(&mut s, hero, creep).expect_rejected(RejectReason::WrongTargetKind);
     assert_eq!(s.view(hero).neutral_cooldown_remaining(), Duration::ZERO);
 
-    // 3. Enemy hero target spends no cooldown and does not grant enemy Mana Draught.
+    // 3. Enemy hero target is refused: it spends no cooldown and does not grant enemy Mana Draught.
     s.hero(foe).set_vitals(None, Some(0));
     let foe_id = s.entity_of(hero, foe).unwrap();
-    s.hero(hero).use_neutral_on(Target::Unit(foe_id));
+    s.hero(hero)
+        .try_order(Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::Unit(foe_id),
+        })
+        .expect_rejected(RejectReason::WrongTargetKind);
     s.advance(1.s());
     assert_eq!(s.view(hero).neutral_cooldown_remaining(), Duration::ZERO);
     s.observe(foe)

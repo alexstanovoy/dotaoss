@@ -41,12 +41,9 @@ fn faerie_fire_costs_65_does_not_stack_and_sellback_rules() {
     assert_eq!(s.player(hero).gold(), g2 + 32);
 }
 
-/// A player's Faerie Fire order (`IMMEDIATE | NO_TARGET`, no `IGNORE_CHANNEL` in 7029
-/// `items.txt`) interrupts a TP Scroll channel and consumes Faerie Fire at once.
-///
-/// Not oracle-verifiable: on live 7029 a VScript `ExecuteOrderFromTable` order to a channeling
-/// hero waits for the channel to end, even a plain `MOVE_TO_POSITION` with or without `PlayerID`,
-/// so the oracle cannot issue a player's channel-breaking order.
+/// A Faerie Fire order (`IMMEDIATE | NO_TARGET`, no `IGNORE_CHANNEL` in 7029 `items.txt`) interrupts
+/// a TP Scroll channel and consumes Faerie Fire at once, for a player who has "Teleports Require
+/// Hold/Stop to Cancel" off. With the option on, the order waits for the channel to end.
 #[test]
 fn faerie_fire_player_order_mid_tp_scroll_interrupts_the_channel() {
     let (mut s, [lina, _foe]) = TestServer::builder()
@@ -57,7 +54,8 @@ fn faerie_fire_player_order_mid_tp_scroll_interrupts_the_channel() {
             Seat::rad(HeroId::LINA)
                 .at(ARENA_WEST)
                 .item("item_faerie_fire")
-                .item("item_tpscroll"),
+                .item("item_tpscroll")
+                .teleport_requires_halt(false),
             Seat::dire(HeroId::EARTHSHAKER).east(800),
         ])
         .passive()

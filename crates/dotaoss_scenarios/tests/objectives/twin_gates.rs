@@ -348,8 +348,8 @@ fn a_side_by_the_exit_sees_its_gate_glow_through_the_whole_channel_but_not_who_c
 }
 
 #[test]
-fn a_click_on_a_gate_is_refused_to_a_stunned_or_rooted_hero_and_never_warps_it_later() {
-    for disable in [ControlKind::Stun, ControlKind::Root] {
+fn a_click_on_a_gate_is_refused_to_a_hexed_or_rooted_hero_and_never_warps_it_later() {
+    for disable in [ControlKind::Hex, ControlKind::Root] {
         let (mut s, rad, se_id) = sf_at_se();
         s.hero(rad).control(rad, disable, 0.5.s());
         let mark = s.checkpoint();
@@ -362,8 +362,19 @@ fn a_click_on_a_gate_is_refused_to_a_stunned_or_rooted_hero_and_never_warps_it_l
     }
 }
 
+/// Dota 7.42a: the order waits for the stun to end, as any other does.
 #[test]
-fn a_click_on_a_watcher_is_refused_to_a_stunned_hero() {
+fn a_click_on_a_gate_made_in_a_stun_begins_the_warp_once_it_ends() {
+    let (mut s, rad, se_id) = sf_at_se();
+    s.hero(rad).stun(rad, 0.5.s());
+    let mark = begin_warp(&mut s, rad, se_id);
+    s.expect_no_status(rad, StatusFlags::STUNNED);
+    wait_warped(&mut s, rad, mark, 5.0, "warp ordered in a stun");
+}
+
+/// Dota 7.42a: the order waits for the stun to end, as any other does.
+#[test]
+fn a_click_on_a_watcher_made_in_a_stun_begins_the_channel_once_it_ends() {
     let watcher_pos = map_of(DOTA_ID).watchers[4];
     let (mut s, [rad]) =
         gates_match([Seat::rad(HeroId::SHADOW_FIEND).at(watcher_pos + pt(100, 0))]);
@@ -375,6 +386,25 @@ fn a_click_on_a_watcher_is_refused_to_a_stunned_hero() {
         .unwrap()
         .id;
     s.hero(rad).stun(rad, 0.5.s());
+    s.hero(rad).order(click(wid));
+    s.expect_no_status(rad, StatusFlags::CHANNELLING);
+    s.wait_for_status(rad, StatusFlags::CHANNELLING, 1.s());
+    s.expect_no_status(rad, StatusFlags::STUNNED);
+}
+
+#[test]
+fn a_click_on_a_watcher_is_refused_to_a_hexed_hero() {
+    let watcher_pos = map_of(DOTA_ID).watchers[4];
+    let (mut s, [rad]) =
+        gates_match([Seat::rad(HeroId::SHADOW_FIEND).at(watcher_pos + pt(100, 0))]);
+    let wid = s
+        .view_of(rad)
+        .units
+        .iter()
+        .find(|u| u.kind == UnitKind::Watcher && u.pos == watcher_pos)
+        .unwrap()
+        .id;
+    s.hero(rad).control(rad, ControlKind::Hex, 0.5.s());
     s.hero(rad)
         .try_order(click(wid))
         .expect_rejected(RejectReason::Disabled);
@@ -490,7 +520,7 @@ fn a_caster_dead_before_its_lamp_begins_never_lights_the_watcher() {
 #[test]
 fn a_refused_click_is_told_back_and_leaves_nothing_pending() {
     let (mut s, rad, se_id) = sf_at_se();
-    s.hero(rad).stun(rad, 0.5.s());
+    s.hero(rad).control(rad, ControlKind::Root, 0.5.s());
     s.hero(rad)
         .try_order(click(se_id))
         .expect_rejected(RejectReason::Disabled);

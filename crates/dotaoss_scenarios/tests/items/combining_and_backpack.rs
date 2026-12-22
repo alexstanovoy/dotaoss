@@ -782,7 +782,8 @@ fn shared_cooldowns_ghost_scepter_stick_wand_and_spirit_bear_rate() {
         .until_cast();
     let wand_slot = s.view(hero).slot_of("item_magic_wand").unwrap();
     let stick_slot = s.view(hero).slot_of("item_magic_stick").unwrap();
-    s.hero(hero).use_slot_on(wand_slot, Target::None);
+    // The enemy's cast charges the first of them alone.
+    s.hero(hero).use_slot_on(stick_slot, Target::None);
     assert!(
         s.ticks_to_dur(s.view(hero).item_in(wand_slot).unwrap().cooldown_left) > Duration::ZERO
     );

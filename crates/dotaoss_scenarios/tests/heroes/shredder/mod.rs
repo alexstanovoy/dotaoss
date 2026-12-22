@@ -177,9 +177,12 @@ fn shredder_whirling_death_ranks_trees_l25r_dispel_and_guards() {
         let m = s.checkpoint();
         s.hero(ts).cast(Ab::WHIRLING_DEATH).until_cast();
         s.advance(0.1.s());
+        // Exposure Therapy gives `2 * (4 + 0.5 * 25) = 33` mana back for the felled trees, after
+        // the cost is paid.
+        let restored = if with_trees { 33 } else { 0 };
         s.observe(ts).mana.assert_in(Interval::data(
             "Whirling Death 100 mana cost",
-            (full_mp - 102)..=(full_mp - 98),
+            (full_mp - 102)..=(full_mp - 98 + restored),
         ));
         s.observe(ts)
             .ability(Ab::WHIRLING_DEATH)
