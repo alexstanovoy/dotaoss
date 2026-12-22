@@ -338,14 +338,11 @@ impl World {
         true
     }
 
-    /// Casts Eclipse: requires Lucent Beam learned; turns day into temporary night for 10s and
+    /// Casts Eclipse: turns day into temporary night for 10s and
     /// calls down `beams` Lucent Beams (no stun) on random nearby enemies capped at `hit_count`
     /// per target. With Scepter, can target an allied unit or ground spot within 2500u.
     pub(crate) fn cast_eclipse(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        if !self.alive(caster)
-            || (!self.drafted_kits.enabled
-                && self.carried_level(caster, AbilityId::LUCENT_BEAM) == 0)
-        {
+        if !self.alive(caster) {
             return false;
         }
         let Some(team) = self.team.get(caster).copied() else {
@@ -452,7 +449,12 @@ impl World {
     }
 
     fn fire_eclipse_beam(&mut self, caster: Entity, level: usize, center: Vec2, step_seq: u8) {
-        let beam_lvl = usize::from(self.carried_level(caster, AbilityId::LUCENT_BEAM).max(1) - 1);
+        // Eclipse calls down Lucent Beams: with none learned they take nothing off whom they hit
+        // (Dota 7.42a, build 7029). A drafted Eclipse, which may come without it, has rank 1's.
+        let beam_level = match self.carried_level(caster, AbilityId::LUCENT_BEAM) {
+            0 if !self.drafted_kits.enabled => None,
+            learned => Some(usize::from(learned.max(1) - 1)),
+        };
         let radius = self.lv_int(caster, &LUNA_ECLIPSE_V.radius, level);
         let max_hits = self.lv_int(caster, &LUNA_ECLIPSE_V.hit_count, level).max(1) as u32;
         let Some(query) =
@@ -500,7 +502,9 @@ impl World {
                 until: 1,
             });
         }
-        self.strike_lucent_beam(caster, AbilityId::ECLIPSE, victim, beam_lvl, false);
+        if let Some(beam_level) = beam_level {
+            self.strike_lucent_beam(caster, AbilityId::ECLIPSE, victim, beam_level, false);
+        }
     }
 
     /// Per-tick pass for Luna: Lunar Blessing aura, active Lunar Orbit revolving glaives,
