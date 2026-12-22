@@ -70,6 +70,13 @@ class RustRules(unittest.TestCase):
         )
         self.assertEqual(rules(found), ["bounded-wait"])
 
+    def test_an_allocator_counts_for_the_thread_that_is_measured_alone(self):
+        allocator = "unsafe impl GlobalAlloc for Counting { unsafe fn alloc(&self, layout: Layout) -> *mut u8 { %s; unsafe { System.alloc(layout) } } }"
+        for count in ("self.allocs.fetch_add(1, Ordering::Relaxed)", "PEAK\n.fetch_max(live, Ordering::SeqCst)", "LIVE.store(live, Ordering::SeqCst)"):
+            self.assertEqual([(found.symbol, found.rule) for found in rust(allocator % count)], [("alloc", "shared-count")], count)
+        self.assertEqual(rust(allocator % "ALLOCATIONS.set(ALLOCATIONS.get() + 1)"), [])
+        self.assertEqual(rust("fn t() { SERVED.fetch_add(1, Ordering::Relaxed); }"), [], "other counts are of what the test started")
+
     def test_time_is_neither_read_nor_compared(self):
         body = "fn t() { let began = Instant::now(); work(); assert!(began.elapsed() < LIMIT); }"
         self.assertEqual(rules(rust(body)), ["clock-read", "elapsed"])

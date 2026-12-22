@@ -5,7 +5,7 @@
 //! `Prepared::{check, check_unit, check_vector_unit}`.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::cell::Cell;
 
 use dotaoss_core::admission::{
     Facts, PendingOrder, PendingOrders, TargetQuery, Verdict, admit, prepare,
@@ -20,10 +20,13 @@ use dotaoss_proto::{
     Target, Team, Tick, TickMode, Ticks, UnitKind, UnitView, Vec2, WorldView,
 };
 
-struct CountingAlloc;
+thread_local! {
+    /// How often this thread has allocated. The threads of the
+    /// test harness allocate, too, whenever they get to run.
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
 
-static TRACKING: AtomicBool = AtomicBool::new(false);
-static ALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);
+struct CountingAlloc;
 
 #[global_allocator]
 static ALLOC: CountingAlloc = CountingAlloc;
@@ -31,9 +34,7 @@ static ALLOC: CountingAlloc = CountingAlloc;
 #[allow(unsafe_code)]
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if TRACKING.load(Ordering::Relaxed) {
-            ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-        }
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         // SAFETY: delegates directly to the system allocator.
         unsafe { System.alloc(layout) }
     }
@@ -44,9 +45,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if TRACKING.load(Ordering::Relaxed) {
-            ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-        }
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         // SAFETY: delegates directly to the system allocator.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
@@ -348,8 +347,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
     ));
     pending.push(PendingOrder::seat(2, dotaoss_proto::SeatOrder::Glyph));
 
-    ALLOC_COUNT.store(0, Ordering::SeqCst);
-    TRACKING.store(true, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
 
     let facts = Facts::new(&view, &view.players[0], map, rules, Catalogue::FULL, false)
         .with_neutral_items(true)
@@ -480,8 +478,7 @@ fn admission_performs_zero_heap_allocations_across_orders_and_prepared_queries()
         }
     }
 
-    TRACKING.store(false, Ordering::SeqCst);
-    let allocs = ALLOC_COUNT.load(Ordering::SeqCst);
+    let allocs = ALLOCATIONS.get();
 
     assert!(legal_count > 0);
     assert_eq!(scan_verdict, Verdict::Legal);

@@ -2,41 +2,40 @@
 //! spawning, marching, fighting, ranged projectiles launching/hitting, gold/XP, deaths)
 //! with retained-`Arc` double-buffered side projections.
 //!
-//! Keeps strictly ONE `#[test]` in this integration binary because `#[global_allocator]`
-//! counts process-wide allocations.
-//!
 //! Non-projectile ticks allocate zero times (pinned in `steady_state_alloc.rs`). Active
 //! combat still performs bounded `Box<EntityId>` allocations inside `EventKind::ProjectileLaunched`
 //! (deferred to the wire/event layout cleanup); this test pins a tight upper bound so regressions
 //! in active laning cannot slip through unnoticed.
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, Pick, RulePreset, SlotId, Team, TickMode};
 use dotaoss_world::chat::SeatChat;
 use dotaoss_world::{DraftSetup, Match, MatchSecrets, MatchSetup, Side, SideRecord};
 
-struct CountingAlloc {
-    allocs: AtomicUsize,
+thread_local! {
+    /// How often this thread has allocated. The threads of the
+    /// test harness allocate, too, whenever they get to run.
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
-#[global_allocator]
-static ALLOC: CountingAlloc = CountingAlloc {
-    allocs: AtomicUsize::new(0),
-};
+struct CountingAlloc;
 
-// SAFETY: delegates directly to `System` and only increments an atomic counter.
+#[global_allocator]
+static ALLOC: CountingAlloc = CountingAlloc;
+
+// SAFETY: delegates directly to `System` and only increments a counter of the thread.
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        self.allocs.fetch_add(1, Ordering::Relaxed);
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        self.allocs.fetch_add(1, Ordering::Relaxed);
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         unsafe { System.alloc_zeroed(layout) }
     }
 
@@ -45,7 +44,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        self.allocs.fetch_add(1, Ordering::Relaxed);
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }
@@ -118,7 +117,7 @@ fn post_horn_laning_window_stays_within_alloc_budget() {
     // (~2-6 allocs/tick across 3 lanes of ranged creeps + towers).
     const MAX_ALLOCS_PER_WINDOW: usize = 2_400;
 
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     let mut total_projectiles = 0usize;
     let mut total_deaths = 0usize;
     let mut ptr_swaps = 0usize;
@@ -142,7 +141,7 @@ fn post_horn_laning_window_stays_within_alloc_budget() {
             }
         }
     }
-    let allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    let allocs = ALLOCATIONS.get();
 
     assert!(
         total_projectiles > 0,

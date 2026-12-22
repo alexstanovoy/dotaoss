@@ -2,8 +2,7 @@
 //! makes a reader allocate little more than the frame itself.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 use dotaoss_proto::{
     ClientMsg, CodecError, EventKind, FrameReader, FullRecord, Kit, MAX_DECODED_BYTES,
@@ -11,56 +10,52 @@ use dotaoss_proto::{
     encode_frame_to_vec,
 };
 
-/// The bytes live now and the most that were live at once since the last reset.
-struct Counting {
-    live: AtomicUsize,
-    peak: AtomicUsize,
+thread_local! {
+    /// The bytes this thread has allocated less those it has freed, and the
+    /// most that was since the last reset. The threads of the test harness and
+    /// the other tests allocate, too, whenever they get to run.
+    static LIVE: Cell<isize> = const { Cell::new(0) };
+    static PEAK: Cell<isize> = const { Cell::new(0) };
 }
 
+struct Counting;
+
 #[global_allocator]
-static COUNTING: Counting = Counting {
-    live: AtomicUsize::new(0),
-    peak: AtomicUsize::new(0),
-};
+static COUNTING: Counting = Counting;
+
+fn count(change: isize) {
+    LIVE.set(LIVE.get() + change);
+    PEAK.set(PEAK.get().max(LIVE.get()));
+}
 
 // SAFETY: forwards every call to the system allocator and only counts the sizes.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let live = self.live.fetch_add(layout.size(), Ordering::SeqCst) + layout.size();
-        self.peak.fetch_max(live, Ordering::SeqCst);
+        count(layout.size().cast_signed());
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        self.live.fetch_sub(layout.size(), Ordering::SeqCst);
+        count(-layout.size().cast_signed());
         unsafe { System.dealloc(ptr, layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if new_size >= layout.size() {
-            let live = self
-                .live
-                .fetch_add(new_size - layout.size(), Ordering::SeqCst)
-                + (new_size - layout.size());
-            self.peak.fetch_max(live, Ordering::SeqCst);
-        } else {
-            self.live
-                .fetch_sub(layout.size() - new_size, Ordering::SeqCst);
-        }
+        count(new_size.cast_signed() - layout.size().cast_signed());
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }
 
-/// The allocator is the process's, so the tests that read it take turns.
-static TURN: Mutex<()> = Mutex::new(());
-
 /// What `read` allocated at its peak beyond what was live when it began.
 fn peak_of<T>(read: impl FnOnce() -> T) -> (T, usize) {
-    let before = COUNTING.live.load(Ordering::SeqCst);
-    COUNTING.peak.store(before, Ordering::SeqCst);
+    let before = LIVE.get();
+    PEAK.set(before);
     let out = read();
-    let peak = COUNTING.peak.load(Ordering::SeqCst);
-    (out, peak.saturating_sub(before))
+    let peak = PEAK.get() - before;
+    (
+        out,
+        usize::try_from(peak).expect("the peak starts at what is live"),
+    )
 }
 
 fn varint(mut n: usize) -> Vec<u8> {
@@ -104,7 +99,6 @@ fn shop_entry_of_empty_recipes(claimed: usize) -> Vec<u8> {
 
 #[test]
 fn a_frame_of_the_largest_size_allocates_little_more_than_itself_whatever_it_claims() {
-    let _turn = TURN.lock().unwrap();
     let hostile: [(&str, Vec<u8>); 2] = [
         ("items", kit_of_empty_slots(MAX_PAYLOAD_LEN - 14)),
         ("recipes", shop_entry_of_empty_recipes(MAX_PAYLOAD_LEN - 8)),
@@ -126,7 +120,6 @@ fn a_frame_of_the_largest_size_allocates_little_more_than_itself_whatever_it_cla
 /// The largest legal event collection, with the unchanged decoded-memory ceiling.
 #[test]
 fn the_most_events_a_frame_holds_are_read_within_the_decoded_bound() {
-    let _turn = TURN.lock().unwrap();
     let event = EventKind::TreeGrew { at: Vec2::ZERO };
     let events = vec![event.clone(); dotaoss_proto::MAX_EVENTS_PER_BATCH];
     let payload = postcard::to_allocvec(&ServerMsg::Spectate(Box::new(FullRecord {
@@ -218,7 +211,6 @@ fn a_frame_has_one_encoding_so_bytes_after_the_message_are_refused() {
 #[test]
 fn a_full_frame_of_death_awards_fits_the_same_decoded_memory_budget() {
     use dotaoss_proto::{EntityId, GoldAward, GoldAwardKind, MAX_DEATH_GOLD_AWARDS, SlotId, Team};
-    let _turn = TURN.lock().unwrap();
     let award = GoldAward {
         recipient: SlotId::of::<0>(),
         team: Team::Radiant,

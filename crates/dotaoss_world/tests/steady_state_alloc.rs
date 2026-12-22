@@ -5,13 +5,10 @@
 //! Holding the previous tick's `Arc<SideRecord>` across `step()` + `project_side()` forces
 //! `Arc::strong_count > 1` so `project_side()` exercises the real `spare_sides` double-buffer
 //! swap path instead of returning early via `Arc::ptr_eq`.
-//!
-//! Keeps strictly ONE `#[test]` in this integration binary because `#[global_allocator]`
-//! counts process-wide allocations.
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{
@@ -24,24 +21,26 @@ use dotaoss_world::{
     MatchSecrets, MatchSetup, Phase, Sandbox, Side, SideRecord,
 };
 
-struct CountingAlloc {
-    allocs: AtomicUsize,
+thread_local! {
+    /// How often this thread has allocated. The threads of the
+    /// test harness allocate, too, whenever they get to run.
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
-#[global_allocator]
-static ALLOC: CountingAlloc = CountingAlloc {
-    allocs: AtomicUsize::new(0),
-};
+struct CountingAlloc;
 
-// SAFETY: delegates directly to `System` and only increments an atomic counter.
+#[global_allocator]
+static ALLOC: CountingAlloc = CountingAlloc;
+
+// SAFETY: delegates directly to `System` and only increments a counter of the thread.
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        self.allocs.fetch_add(1, Ordering::Relaxed);
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        self.allocs.fetch_add(1, Ordering::Relaxed);
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         unsafe { System.alloc_zeroed(layout) }
     }
 
@@ -50,7 +49,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        self.allocs.fetch_add(1, Ordering::Relaxed);
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }
@@ -139,7 +138,7 @@ fn steady_state_step_allocates_nothing() {
 
     // Measure 300 steady-state 5v5 ticks holding the previous tick's Arc<SideRecord> across
     // step() + project_side() so every tick performs a real spare double-buffer swap.
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     let mut seen_units = 0usize;
     let mut ptr_swaps = 0usize;
     for _ in 0..300 {
@@ -166,7 +165,7 @@ fn steady_state_step_allocates_nothing() {
             }
         }
     }
-    let allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    let allocs = ALLOCATIONS.get();
 
     assert!(seen_units > 0, "sanity check: projections produced units");
     assert_eq!(
@@ -182,11 +181,11 @@ fn steady_state_step_allocates_nothing() {
     game.debug_pause(SlotId::of::<0>()).expect("debug pause");
     assert!(matches!(game.phase(), Phase::Paused { .. }));
     let _ = game.step();
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     for _ in 0..60 {
         let _ = game.step();
     }
-    let paused_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    let paused_allocs = ALLOCATIONS.get();
     assert_eq!(
         paused_allocs, 0,
         "60 steady-state Paused host ticks performed {paused_allocs} heap allocations"
@@ -223,11 +222,11 @@ fn steady_state_step_allocates_nothing() {
     )
     .expect("ap match");
     let _ = ap_match.step();
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     for _ in 0..60 {
         let _ = ap_match.step();
     }
-    let ap_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    let ap_allocs = ALLOCATIONS.get();
     assert_eq!(
         ap_allocs, 0,
         "60 steady-state All Pick draft host ticks performed {ap_allocs} heap allocations"
@@ -265,11 +264,11 @@ fn steady_state_step_allocates_nothing() {
     }
     assert!(matches!(ap_match.phase(), Phase::Strategy { .. }));
     let _ = ap_match.step();
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     for _ in 0..60 {
         let _ = ap_match.step();
     }
-    let strat_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    let strat_allocs = ALLOCATIONS.get();
     assert_eq!(
         strat_allocs, 0,
         "60 steady-state Strategy host ticks performed {strat_allocs} heap allocations"
@@ -282,11 +281,11 @@ fn steady_state_step_allocates_nothing() {
     )
     .expect("cm match");
     let _ = cm_match.step();
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     for _ in 0..60 {
         let _ = cm_match.step();
     }
-    let cm_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    let cm_allocs = ALLOCATIONS.get();
     assert_eq!(
         cm_allocs, 0,
         "60 steady-state Captains Mode draft host ticks performed {cm_allocs} heap allocations"
@@ -299,11 +298,11 @@ fn steady_state_step_allocates_nothing() {
     )
     .expect("ad match");
     let _ = ad_match.step();
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     for _ in 0..60 {
         let _ = ad_match.step();
     }
-    let ad_allocs = ALLOC.allocs.load(Ordering::SeqCst);
+    let ad_allocs = ALLOCATIONS.get();
     assert_eq!(
         ad_allocs, 0,
         "60 steady-state Ability Draft host ticks performed {ad_allocs} heap allocations"
@@ -418,11 +417,11 @@ fn steady_state_step_allocates_nothing() {
 
     let mut combat_held: [Option<Arc<SideRecord>>; 2] = [None, None];
     let step_and_project = |m: &mut Match, held: &mut [Option<Arc<SideRecord>>; 2]| {
-        let a0 = ALLOC.allocs.load(Ordering::SeqCst);
+        let a0 = ALLOCATIONS.get();
         let _ = m.step();
-        let a1 = ALLOC.allocs.load(Ordering::SeqCst);
+        let a1 = ALLOCATIONS.get();
         let rec = m.record();
-        let a2 = ALLOC.allocs.load(Ordering::SeqCst);
+        let a2 = ALLOCATIONS.get();
         let illusions = rec
             .view
             .units
@@ -442,7 +441,7 @@ fn steady_state_step_allocates_nothing() {
         }
         let projectiles = rec.view.projectiles.len();
         let mut swaps = 0usize;
-        let a3 = ALLOC.allocs.load(Ordering::SeqCst);
+        let a3 = ALLOCATIONS.get();
         for side in Side::ALL {
             let (side_rec, _, _) = m.project_side(side, true);
             let next = Arc::clone(side_rec);
@@ -453,7 +452,7 @@ fn steady_state_step_allocates_nothing() {
                 m.recycle_side(prev);
             }
         }
-        let a4 = ALLOC.allocs.load(Ordering::SeqCst);
+        let a4 = ALLOCATIONS.get();
         (
             illusions,
             casts,
@@ -542,7 +541,7 @@ fn steady_state_step_allocates_nothing() {
     const MAX_COMBAT_STEP_ALLOCS: usize = 4_000;
     const MAX_COMBAT_REC_ALLOCS: usize = 300;
     const MAX_COMBAT_SIDE_ALLOCS: usize = 5_000;
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     let mut max_illusions = 0usize;
     let mut total_casts = 0usize;
     let mut total_crits = 0usize;

@@ -2,8 +2,8 @@
 //! across the full shop catalogue with zero heap allocations.
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dotaoss_client::shop::{Buyer, PurchaseAvailability, held_items, missing_for, primary_of};
 use dotaoss_client::{
@@ -17,19 +17,21 @@ use dotaoss_proto::{
     Vec2, WorldView,
 };
 
-struct CountingAlloc {
-    allocs: AtomicUsize,
+thread_local! {
+    /// How often this thread has allocated. The threads of the
+    /// test harness allocate, too, whenever they get to run.
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
-#[global_allocator]
-static ALLOC: CountingAlloc = CountingAlloc {
-    allocs: AtomicUsize::new(0),
-};
+struct CountingAlloc;
 
-// SAFETY: delegates directly to `System` and only increments an atomic counter.
+#[global_allocator]
+static ALLOC: CountingAlloc = CountingAlloc;
+
+// SAFETY: delegates directly to `System` and only increments a counter of the thread.
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        self.allocs.fetch_add(1, Ordering::Relaxed);
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         unsafe { System.alloc(layout) }
     }
 
@@ -38,7 +40,7 @@ unsafe impl GlobalAlloc for CountingAlloc {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        self.allocs.fetch_add(1, Ordering::Relaxed);
+        ALLOCATIONS.set(ALLOCATIONS.get() + 1);
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }
@@ -428,7 +430,7 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
     );
 
     // Measure Buyer::of + full catalog quote pass with ZERO heap allocations.
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     let buyer = Buyer::of(&session).expect("buyer for seated session");
     let mut quoted_count = 0usize;
     let mut first_mismatch: Option<(ItemId, PurchaseAvailability, PurchaseAvailability)> = None;
@@ -461,7 +463,7 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
     let tp = buyer.quote(ItemId::TOWN_PORTAL_SCROLL);
     let shard = buyer.quote(SHARD_ITEM);
     let blink = buyer.quote(ItemId::BLINK_DAGGER);
-    let allocs_current = ALLOC.allocs.load(Ordering::SeqCst);
+    let allocs_current = ALLOCATIONS.get();
 
     assert_eq!(
         allocs_current, 0,
@@ -504,7 +506,7 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
     );
     let expected_dire = reference_catalog(&spectator_view, SlotId::of::<1>(), &paid_statics);
 
-    ALLOC.allocs.store(0, Ordering::SeqCst);
+    ALLOCATIONS.set(0);
     let earlier_buyer = Buyer::for_view(
         session.previous().expect("earlier view"),
         SlotId::of::<0>(),
@@ -535,7 +537,7 @@ fn buyer_quote_matches_availability_with_zero_allocs() {
     let dire_ward_stock = dire_buyer
         .quote(ItemId::OBSERVER_WARD)
         .and_then(|q| q.stock);
-    let allocs_for_view = ALLOC.allocs.load(Ordering::SeqCst);
+    let allocs_for_view = ALLOCATIONS.get();
 
     assert_eq!(
         allocs_for_view, 0,

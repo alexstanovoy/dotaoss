@@ -16,6 +16,8 @@ Python test code is `test_*.py`. The rules:
   elapsed         `.elapsed()` compared with something
   live-deadlines  `AdmissionDeadlines::start()`: the runtime of a server whose deadlines run
   short-window    a server's idle, lobby or empty-match window of under a minute on a clock that runs
+  shared-count    a `GlobalAlloc` that counts in an atomic: the threads of the test harness allocate whenever the machine
+                  lets them, so the count belongs in a `thread_local`
   short-timeout   a Python `timeout=` between 0 and 600 seconds: what it bounds may be a compiler on a busy machine
 
 A test that must break a rule is listed in `wall_clock_escapes.json` with the reason its result holds on any machine. The
@@ -47,7 +49,7 @@ ATTRIBUTE = re.compile(r"(?:\s*#\[(?:[^\[\]]|\[[^\]]*\])*\])*\s*")
 ITEM = re.compile(r"(?:pub|fn|mod|impl|struct|enum|union|trait|use|const|static|type|unsafe|async|extern|macro_rules)\b")
 MARKS = re.compile(r"[;{(\[)}\]]")
 MARKS_OF_A_PART = re.compile(r"[;,{(\[)}\]]")
-TIMING = re.compile(r"sleep|timeout|interval|Instant|SystemTime|elapsed|AdmissionDeadlines|empty_after|start_after|hello_deadline")
+TIMING = re.compile(r"sleep|timeout|interval|Instant|SystemTime|elapsed|AdmissionDeadlines|empty_after|start_after|hello_deadline|GlobalAlloc")
 FUNCTION = re.compile(r"\bfn\s+(?P<name>\w+)")
 GUARD_CALL = re.compile(r"(?:\w+::)*hang_guard\(\)")
 CONSTANT = re.compile(r"\bconst\s+(?P<name>\w+)\s*:\s*(?:\w+::)*Duration\s*=\s*(?P<value>[^;]+);")
@@ -59,6 +61,8 @@ BOUNDED_WAITS = {
     "recv_timeout", "wait_timeout", "wait_timeout_while", "wait_timeout_ms", "park_timeout", "connect_timeout",
     "set_read_timeout", "set_write_timeout",
 }
+ALLOCATOR = re.compile(r"\bimpl\s+(?:\w+::)*GlobalAlloc\s+for\b")
+ATOMIC_CHANGE = re.compile(r"\.\s*(?P<name>fetch_\w+|store|swap|compare_exchange\w*)\s*\(")
 TOKIO_TIMERS = {"timeout", "timeout_at", "interval", "interval_at"}
 WINDOW = re.compile(
     r"\b(?P<name>idle_timeout|empty_after|start_after|hello_deadline)\s*[:=]\s*(?:Some\s*\(\s*)?"
@@ -207,6 +211,7 @@ class RustTests:
             for start, end in source.spans:
                 found.update(self.calls(path, source, start, end))
                 found.update(self.windows(source, start, end))
+                found.update(self.allocators(source, start, end))
         return sorted(found)
 
     def windows(self, source: RustSource, start: int, end: int):
@@ -216,6 +221,11 @@ class RustTests:
             seconds = int(window["count"].replace("_", "")) * UNIT_SECONDS[window["unit"]]
             if 0 < seconds < SHORTEST_GUARD_SECONDS:
                 yield self.finding(source, window.start(), "short-window")
+
+    def allocators(self, source: RustSource, start: int, end: int):
+        for allocator in ALLOCATOR.finditer(source.code, start, end):
+            for change in ATOMIC_CHANGE.finditer(source.code, allocator.end(), body_end(source.code, allocator.end())):
+                yield self.finding(source, change.start("name"), "shared-count")
 
     def calls(self, path: Path, source: RustSource, start: int, end: int):
         for call in CALL.finditer(source.code, start, end):
