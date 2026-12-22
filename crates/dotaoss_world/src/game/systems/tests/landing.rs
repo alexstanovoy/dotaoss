@@ -357,7 +357,6 @@ fn stone_gaze_retribution_and_counter_helix_act_before_a_shield() {
     }
 }
 
-/// The shield pays for the whole blow, not for what the block would have left of it.
 #[test]
 fn a_shield_absorbs_before_flesh_heaps_block() {
     let mut f = duel(HeroId::LINA);
@@ -381,31 +380,53 @@ fn a_safety_bubble_absorbs_before_what_its_bearer_takes_off_a_blow() {
     assert_eq!(blow.health_lost, Fixed::from_int(175));
 }
 
+struct IllusionShares {
+    dealt_bp: i32,
+    taken_bp: i32,
+}
+
+/// An illusion of the hero, or of the foe.
+fn illusion_of(f: &mut HeroTestFixture, shares: IllusionShares, of_hero: bool) -> Entity {
+    let of = if of_hero { f.hero } else { f.foe };
+    let illusion = f
+        .world
+        .spawn_illusion(IllusionSpec {
+            owner: of,
+            template_unit: of,
+            pos: f.mid + Vec2::from_ints(0, 200),
+            facing: Angle::default(),
+            dealt_bp: shares.dealt_bp,
+            taken_bp: shares.taken_bp,
+            item_potency: ItemPotency::ILLUSION,
+            inflictor: None,
+            lifetime: IllusionLifetime::OnIllusion(300),
+            bounty_override: None,
+            copy_hp_mana: true,
+        })
+        .expect("an illusion");
+    f.world.settle();
+    illusion
+}
+
+/// An illusion of the foe under a Safety Bubble, that takes `taken_bp` of each blow.
+fn bubbled_illusion(f: &mut HeroTestFixture, taken_bp: i32) -> Entity {
+    wear(&mut f.world, f.foe, SAFETY_BUBBLE);
+    let shares = IllusionShares {
+        dealt_bp: 3_300,
+        taken_bp,
+    };
+    let illusion = illusion_of(f, shares, false);
+    toughen(&mut f.world, illusion);
+    illusion
+}
+
 /// An illusion takes three times the blow, and its bubble absorbs of that.
 #[test]
 fn an_illusions_bubble_absorbs_what_the_illusion_would_take() {
     // Pure damage, what the illusion loses with its bubble whole, and with it spent.
     for (amount, first, second) in [(60, 55, 180), (100, 175, 300), (300, 775, 900)] {
         let mut f = duel(HeroId::LINA);
-        wear(&mut f.world, f.foe, SAFETY_BUBBLE);
-        let illusion = f
-            .world
-            .spawn_illusion(IllusionSpec {
-                owner: f.foe,
-                template_unit: f.foe,
-                pos: f.mid + Vec2::from_ints(0, 200),
-                facing: Angle::default(),
-                dealt_bp: 3_300,
-                taken_bp: 30_000,
-                item_potency: ItemPotency::ILLUSION,
-                inflictor: None,
-                lifetime: IllusionLifetime::OnIllusion(300),
-                bounty_override: None,
-                copy_hp_mana: true,
-            })
-            .expect("an illusion of the foe");
-        f.world.settle();
-        toughen(&mut f.world, illusion);
+        let illusion = bubbled_illusion(&mut f, 30_000);
         for taken in [first, second] {
             let blow = land(
                 &mut f.world,
@@ -413,6 +434,32 @@ fn an_illusions_bubble_absorbs_what_the_illusion_would_take() {
             );
             assert_eq!(blow.amount, taken, "{amount} pure");
         }
+    }
+}
+
+#[test]
+fn an_illusions_bubble_tells_what_it_absorbed_to_the_point() {
+    let ignores = DamageFlags::IGNORE_INCOMING_AMP;
+    // What the illusion takes of a blow, the blow, its flags, what the bubble's 125 absorb and
+    // what is lost.
+    for (taken_bp, amount, flags, absorbed, lost) in [
+        (30_000, 60, DamageFlags::NONE, 125, (55, 1)),
+        (30_000, 10, DamageFlags::NONE, 30, (0, 1)),
+        (35_000, 61, DamageFlags::NONE, 125, (177, 2)),
+        (30_000, 60, ignores, 60, (0, 1)),
+        (30_000, 200, ignores, 125, (75, 1)),
+    ] {
+        let mut f = duel(HeroId::LINA);
+        let illusion = bubbled_illusion(&mut f, taken_bp);
+        let blow = spell(f.hero, illusion, amount, DamageKind::Pure).with_flags(flags);
+        let landed = land(&mut f.world, blow);
+        let what = format!("{amount} at {taken_bp} with {flags:?}");
+        assert_eq!(landed.barrier_absorbed, Damage::whole(absorbed), "{what}");
+        assert_eq!(
+            landed.health_lost,
+            Fixed::from_ratio(lost.0, lost.1),
+            "{what}"
+        );
     }
 }
 

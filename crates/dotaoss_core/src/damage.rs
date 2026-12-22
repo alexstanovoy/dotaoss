@@ -120,7 +120,7 @@ pub const fn magic_resist_bp(shown: Fixed) -> i32 {
 pub fn mitigate(amount: i32, kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> i32 {
     let defender = Defender::new(armor, magic_resist_bp);
     let magnitude = Packet::new(Damage::whole(amount.saturating_abs()), kind)
-        .mitigate(defender, &Effects::new(), |damage| damage)
+        .mitigate(defender, &Effects::new(), Soaked::nothing_of)
         .mitigated
         .floor();
     if amount < 0 { -magnitude } else { magnitude }
@@ -342,6 +342,25 @@ pub struct Packet {
     pub kind: DamageKind,
 }
 
+/// What the target's barriers make of the damage that meets them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Soaked {
+    /// What they took.
+    pub absorbed: Damage,
+    /// What they hand on to the stages after them.
+    pub left: Damage,
+}
+
+impl Soaked {
+    /// Damage no barrier meets.
+    pub const fn nothing_of(damage: Damage) -> Self {
+        Self {
+            absorbed: Damage::ZERO,
+            left: damage,
+        }
+    }
+}
+
 /// What became of a blow, up to the redirections.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
@@ -379,23 +398,22 @@ impl Packet {
     }
 
     /// Settles the blow's stages up to the redirections, each effect at its own stage.
-    /// `past_barriers` spends the target's barriers on the damage that meets them, and gives what
-    /// they left.
+    /// `meet_barriers` spends the target's barriers on the damage that meets them.
     #[must_use]
     pub fn mitigate(
         self,
         defender: Defender,
         effects: &Effects,
-        past_barriers: impl FnOnce(Damage) -> Damage,
+        meet_barriers: impl FnOnce(Damage) -> Soaked,
     ) -> Outcome {
         let settle = |damage, at| self.settle(at, damage, defender, effects);
         let attempted = settle(self.amount, Stage::Amplify);
         let resisted = settle(settle(attempted, Stage::FlatBlockPre), Stage::Resist);
-        let left = past_barriers(resisted).min(resisted);
+        let Soaked { absorbed, left } = meet_barriers(resisted);
         Outcome {
             attempted,
             resisted,
-            absorbed: resisted.subtract(left),
+            absorbed,
             mitigated: settle(settle(left, Stage::IncomingPct), Stage::FlatBlockPost),
         }
     }
@@ -563,11 +581,21 @@ mod tests {
         effects.push(Stage::IncomingPct, Step::percent(50));
         effects.push(Stage::FlatBlockPre, Step::Block(Damage::whole(120)));
         effects.push(Stage::Amplify, Step::percent(200));
-        let outcome = magical(200).mitigate(defender, &effects, |damage| damage);
+        let outcome = magical(200).mitigate(defender, &effects, Soaked::nothing_of);
         assert_eq!(outcome.attempted, Damage::whole(400));
         // (400 - 120) × (1 - 0.3065) = 194.18, then halved.
         assert_eq!(outcome.resisted.floor(), 194);
         assert_eq!(outcome.mitigated.floor(), 97);
+    }
+
+    fn barrier_of(capacity: i32) -> impl FnOnce(Damage) -> Soaked {
+        move |damage| {
+            let absorbed = damage.min(Damage::whole(capacity));
+            Soaked {
+                absorbed,
+                left: damage.subtract(absorbed),
+            }
+        }
     }
 
     #[test]
@@ -575,9 +603,7 @@ mod tests {
         let mut effects = Effects::new();
         effects.push(Stage::IncomingPct, Step::percent(20));
         effects.push(Stage::FlatBlockPost, Step::Block(Damage::whole(26)));
-        let outcome = magical(1000).mitigate(Defender::BARE, &effects, |damage| {
-            damage.subtract(Damage::whole(210))
-        });
+        let outcome = magical(1000).mitigate(Defender::BARE, &effects, barrier_of(210));
         assert_eq!(outcome.resisted, Damage::whole(1000));
         assert_eq!(outcome.absorbed, Damage::whole(210));
         // (1000 - 210) × 0.2 = 158, then 26 blocked.
@@ -588,9 +614,8 @@ mod tests {
     fn a_percentage_at_the_resistance_stage_raises_what_the_barriers_meet() {
         let mut effects = Effects::new();
         effects.push(Stage::Resist, Step::percent(150));
-        let outcome = magical(400).mitigate(Defender::new(Fixed::ZERO, 5000), &effects, |damage| {
-            damage.subtract(Damage::whole(210))
-        });
+        let defender = Defender::new(Fixed::ZERO, 5000);
+        let outcome = magical(400).mitigate(defender, &effects, barrier_of(210));
         assert_eq!(outcome.resisted, Damage::whole(300));
         assert_eq!(outcome.mitigated, Damage::whole(90));
     }

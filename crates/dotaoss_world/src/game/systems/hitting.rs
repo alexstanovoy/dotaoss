@@ -4,8 +4,8 @@ use std::ops::ControlFlow;
 
 use dotaoss_core::{
     AmpRule, BarrierKind, Damage, DamageFlags, Defender, Effects, INTERCEPTORS, Interceptor,
-    ItemDef, ItemPotency, ModifierKind, Odds, Outcome, Packet, Stage, Step, bite, bite_share,
-    cooldown_after, item_def, kind_def, rules,
+    ItemDef, ItemPotency, ModifierKind, Odds, Outcome, Packet, Soaked, Stage, Step, bite,
+    bite_share, cooldown_after, item_def, kind_def, rules,
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2};
 
@@ -826,7 +826,7 @@ impl HitCx<'_> {
             magic_resist_bp: stat.magic_resist_bp,
         };
         let due = Packet::new(cost, blow.kind)
-            .mitigate(defender, &Effects::new(), |damage| damage)
+            .mitigate(defender, &Effects::new(), Soaked::nothing_of)
             .mitigated;
         // Dota 7.42a (build 7029): the Pendulum delays its share of every cost, a removal of health
         // too: Soul Ring's 170 takes 119 at once.
@@ -3096,15 +3096,9 @@ struct Bubble<'a> {
 }
 
 impl Bubble<'_> {
-    /// What it leaves of the damage. An illusion's bubble absorbs what the illusion takes, its
-    /// `taken_bp` already in: the settled blow takes that multiple after the barriers, so what is
-    /// left comes back without it (Dota 7.42a, build 7029: of 60 pure an illusion that takes three
-    /// times as much loses 3 × 60 - 125 = 55).
-    fn absorb(self, target: Entity, damage: Damage, taken_bp: i32) -> Damage {
-        let taken = damage.basis_points(taken_bp);
-        let left =
-            World::soak_safety_bubble(self.pools, self.def, self.potency, target, taken, self.tick);
-        damage.remaining_share(left, taken)
+    /// What it leaves of the damage.
+    fn absorb(self, target: Entity, taken: Damage) -> Damage {
+        World::soak_safety_bubble(self.pools, self.def, self.potency, target, taken, self.tick)
     }
 }
 
@@ -3329,21 +3323,35 @@ fn damage_taken(
             },
         );
     }
-    if !blow.flags().contains(DamageFlags::IGNORE_INCOMING_AMP) {
-        effects.push(Stage::IncomingPct, Step::basis_points(stat.damage_taken_bp));
+    let past_barriers = defense.skip_barriers
+        || blow
+            .flags()
+            .intersects(DamageFlags::HPLOSS.union(DamageFlags::IGNORES_BARRIERS));
+    let bubble = defense.bubble.filter(|_| !past_barriers);
+    let ignores_incoming = blow.flags().contains(DamageFlags::IGNORE_INCOMING_AMP);
+    // The multiple of a blow an illusion takes, which its `damage_taken_bp` has in it.
+    let illusion_bp = defense
+        .illusion_taken_bp
+        .filter(|&bp| bp > 0 && !ignores_incoming)
+        .unwrap_or(rules::NOMINAL_BP);
+    if !ignores_incoming {
+        // Its bubble absorbs of the blow so multiplied, and what that leaves is so already.
+        let applied_bp = bubble.as_ref().map_or(rules::NOMINAL_BP, |_| illusion_bp);
+        effects.push(
+            Stage::IncomingPct,
+            Step::Scale {
+                numerator: stat.damage_taken_bp.into(),
+                denominator: applied_bp.into(),
+            },
+        );
     }
     let meat_shield = meat_shield_block(modifiers.get(blow.target));
     if meat_shield > Damage::ZERO {
         effects.push(Stage::FlatBlockPost, Step::Block(meat_shield));
     }
-    let illusion_bp = defense
-        .illusion_taken_bp
-        .filter(|&bp| bp > 0)
-        .unwrap_or(rules::NOMINAL_BP);
-    let past_barriers = |damage| {
-        let passes = DamageFlags::HPLOSS.union(DamageFlags::IGNORES_BARRIERS);
-        if defense.skip_barriers || blow.flags().intersects(passes) {
-            return damage;
+    let meet_barriers = |damage: Damage| {
+        if past_barriers {
+            return Soaked::nothing_of(damage);
         }
         let left = absorb_barriers(
             modifiers,
@@ -3353,11 +3361,20 @@ fn damage_taken(
             bex_howling_masses,
             triggers,
         );
-        defense
-            .bubble
-            .map_or(left, |bubble| bubble.absorb(blow.target, left, illusion_bp))
+        let absorbed = damage.subtract(left);
+        let Some(bubble) = bubble else {
+            return Soaked { absorbed, left };
+        };
+        // An illusion's bubble absorbs what the illusion takes (Dota 7.42a, build 7029: of 60 pure
+        // one that takes three times as much loses 3 × 60 - 125 = 55).
+        let due = left.basis_points(illusion_bp);
+        let left = bubble.absorb(blow.target, due);
+        Soaked {
+            absorbed: absorbed.saturating_add(due.subtract(left)),
+            left,
+        }
     };
-    let outcome = packet.mitigate(defender, &effects, past_barriers);
+    let outcome = packet.mitigate(defender, &effects, meet_barriers);
     let non_illusion = outcome
         .mitigated
         .ratio(i64::from(rules::NOMINAL_BP), i64::from(illusion_bp));
