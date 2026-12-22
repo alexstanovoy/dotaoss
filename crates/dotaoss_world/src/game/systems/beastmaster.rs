@@ -64,7 +64,6 @@ pub struct WildAxeFlight {
     pub damage: i32,
     pub amp_tenths: i16,
     pub debuff_ticks: u32,
-    pub amp_bp: i32,
     pub hit: Vec<Entity>,
 }
 
@@ -203,7 +202,6 @@ impl World {
         let half_ticks = (min_ticks
             + ((max_ticks - min_ticks) * dist.clamp(0, max_range) as u32) / max_range as u32)
             .clamp(4, u32::from(u16::MAX / 2)) as u16;
-        let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         for side in [-1i8, 1i8] {
             self.beastmaster.axes.push(WildAxeFlight {
@@ -220,7 +218,6 @@ impl World {
                 damage,
                 amp_tenths,
                 debuff_ticks,
-                amp_bp,
                 hit: Vec::new(),
             });
         }
@@ -389,7 +386,6 @@ impl World {
         };
         let stun_ticks = self.lv_ticks(caster, &BEASTMASTER_PRIMAL_ROAR_V.duration, level);
         let damage = self.lv_int(caster, &BEASTMASTER_PRIMAL_ROAR_V.damage, level);
-        let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         // Primary target: BKB-piercing stun and Magical damage.
         self.apply_ability_stat_mod(
@@ -399,28 +395,21 @@ impl World {
             AbilityId::PRIMAL_ROAR,
             Some(stun_ticks),
         );
-        let primary_hit = Hit::spell(
+        let primary_hit = Hit::spell_damage(
             Some(caster),
             Some(Inflictor::Ability(AbilityId::PRIMAL_ROAR)),
             uc.target,
             damage,
             DamageKind::Magical,
-            amp_bp,
         );
         self.hits.push_back(primary_hit);
 
-        self.primal_roar_push_secondaries(caster, level, uc, amp_bp);
+        self.primal_roar_push_secondaries(caster, level, uc);
         self.primal_roar_haste_allies(caster, level);
         true
     }
 
-    fn primal_roar_push_secondaries(
-        &mut self,
-        caster: Entity,
-        level: usize,
-        cast: UnitCast,
-        amp: i32,
-    ) {
+    fn primal_roar_push_secondaries(&mut self, caster: Entity, level: usize, cast: UnitCast) {
         let data = &BEASTMASTER_PRIMAL_ROAR_V;
         let damage = self.lv_int(caster, &data.side_damage, level);
         let radius = self.lv_int(caster, &data.damage_radius, level);
@@ -443,7 +432,6 @@ impl World {
                 enemy,
                 damage,
                 DamageKind::Magical,
-                amp,
             );
             self.apply_ability_stat_mod(
                 enemy,
@@ -786,13 +774,12 @@ impl World {
             }
             axe.hit.push(enemy);
             self.hits.push_back(
-                Hit::spell(
+                Hit::spell_damage(
                     Some(axe.owner),
                     Some(Inflictor::Ability(AbilityId::WILD_AXES)),
                     enemy,
                     axe.damage,
                     DamageKind::Magical,
-                    axe.amp_bp,
                 )
                 .with_effect(HitEffect::WildAxes {
                     amp: axe.amp_tenths,
@@ -1002,14 +989,12 @@ impl World {
         let data = &BEASTMASTER_SUMMON_RAPTOR_V;
         let damage = self.lv_int(raptor.owner, &data.dive_damage, level);
         let root = self.lv_ticks(raptor.owner, &data.dive_root_duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(raptor.owner), DamageKind::Magical);
         self.push_spell_hit(
             Some(raptor.entity),
             AbilityId::SUMMON_RAPTOR,
             victim,
             damage,
             DamageKind::Magical,
-            amp,
         );
         self.apply_ability_stat_mod(
             victim,
@@ -1056,7 +1041,6 @@ impl World {
             &BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_slam_duration,
             0,
         );
-        let amp = self.outgoing_spell_amp_bp(Some(hide.entity), DamageKind::Magical);
         let mut hit_hero = false;
         for enemy in
             self.enemy_area_targets(hide.entity, pos, crate::game::Radius::aoe(radius), true)
@@ -1068,7 +1052,6 @@ impl World {
                 enemy,
                 175,
                 DamageKind::Magical,
-                amp,
             );
             self.apply_ability_stat_mod(
                 enemy,

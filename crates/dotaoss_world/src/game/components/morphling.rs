@@ -83,19 +83,36 @@ pub struct MorphedChargeHistory {
     pub charges: crate::game::RememberedCharges,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+/// What a cast is a copy of, bound into everything it leaves: the blows it deals at once, the
+/// missile it throws, the burn it lays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[specimen(low = Primary, high = Echo)]
 pub enum CastOrigin {
+    #[default]
     #[state_hash(tag = 0)]
     Primary,
+    /// Morphling's Scepter repeats a copied spell at a share of its strength.
     #[state_hash(tag = 1)]
     Echo { potency_pct: u8 },
+    /// Soulbind repeats a spell on the bound partner, its damage raised by Grimstroke's talent.
+    #[state_hash(tag = 2)]
+    Soulbound { bonus_pct: u8 },
 }
 
 impl CastOrigin {
     pub fn scale(self, value: i64) -> i64 {
         match self {
-            Self::Primary => value,
+            Self::Primary | Self::Soulbound { .. } => value,
             Self::Echo { potency_pct } => value * i64::from(potency_pct) / 100,
+        }
+    }
+
+    /// What it makes of its caster's spell amplification, in basis points.
+    pub fn amplification(self, bp: i32) -> i32 {
+        match self {
+            Self::Primary => bp,
+            Self::Echo { .. } => self.scale(i64::from(bp)) as i32,
+            Self::Soulbound { bonus_pct } => bp.saturating_add(i32::from(bonus_pct) * 100),
         }
     }
 }

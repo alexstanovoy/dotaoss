@@ -178,11 +178,9 @@ impl World {
             self.reserve_tracking_slot(proj.payload.inflictor(), cap);
         }
         let missile = self.spawn_placed(from, facing_towards(from, proj.last_pos), side);
-        if let Inflictor::Ability(ability) = proj.payload.inflictor() {
-            let origin = self.cast_origin_for(Some(proj.owner), Some(ability));
-            if origin != crate::game::CastOrigin::Primary {
-                self.tracking_cast_origin.insert(missile, (ability, origin));
-            }
+        let origin = self.running_cast_origin(Some(proj.owner));
+        if origin != crate::game::CastOrigin::Primary {
+            self.tracking_cast_origin.insert(missile, origin);
         }
         if matches!(
             proj.payload,
@@ -481,17 +479,16 @@ impl World {
     }
 
     fn resolve_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
-        if let Some((ability, origin)) = self.tracking_cast_origin.get(missile).copied() {
-            self.with_cast_origin(proj.owner, ability, origin, |world| {
-                world.land_as_carried_cast(missile, |world| {
-                    world.dispatch_tracking_impact(missile, proj);
-                });
-            });
-        } else {
-            self.land_as_carried_cast(missile, |world| {
+        let origin = self
+            .tracking_cast_origin
+            .get(missile)
+            .copied()
+            .unwrap_or_default();
+        self.within_cast_of(proj.owner, proj.payload.inflictor(), origin, |world| {
+            world.land_as_carried_cast(missile, |world| {
                 world.dispatch_tracking_impact(missile, proj);
             });
-        }
+        });
     }
 
     fn dispatch_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
@@ -535,13 +532,8 @@ impl World {
                 ..
             } => self.strongman_tonic_lands(proj, buff, modifier_ticks, source_team),
             TrackingPayload::SpellHit { .. } => self.spell_hit_impact(missile, proj),
-            TrackingPayload::Cookie {
-                level,
-                team,
-                amp,
-                shard,
-            } => {
-                self.land_cookie_projectile(missile, proj, usize::from(level), team, (amp, shard));
+            TrackingPayload::Cookie { level, team, shard } => {
+                self.land_cookie_projectile(missile, proj, usize::from(level), team, shard);
             }
             TrackingPayload::Shuriken(flight) => self.land_shuriken(missile, proj, flight),
             TrackingPayload::Point { spell, .. } => {
@@ -556,16 +548,12 @@ impl World {
                     side,
                 );
                 match spell {
-                    PointSpell::Flamebreak {
-                        level,
-                        damage_amp_bp,
-                    } => {
+                    PointSpell::Flamebreak { level } => {
                         self.explode_flamebreak(
                             proj.owner,
                             side,
                             proj.last_pos,
                             usize::from(level),
-                            damage_amp_bp,
                         );
                     }
                     PointSpell::Silence { radius, duration } => {
@@ -625,7 +613,6 @@ impl World {
         let from = self.pos(caster).unwrap_or(Vec2::ZERO);
         let last_pos = self.pos(target).unwrap_or(from);
         let source_team = self.team.get(caster).copied().unwrap_or(Team::Neutral);
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), damage_kind);
         let reflected = self.item_wave_c.reflecting;
         self.spawn_tracking_projectile(
             from,
@@ -640,7 +627,6 @@ impl World {
                     ability,
                     damage,
                     damage_kind,
-                    damage_amp_bp,
                     stun_ticks,
                     modifier,
                     modifier_ticks,
@@ -680,17 +666,11 @@ impl World {
         let mut payload = proj.payload;
         match &mut payload {
             TrackingPayload::SpellHit {
-                damage_kind,
-                damage_amp_bp,
                 source_team,
                 reflected,
                 ..
-            } => {
-                *damage_amp_bp = self.outgoing_spell_amp_bp(Some(proj.target), *damage_kind);
-                *source_team = reflection.side;
-                *reflected = true;
             }
-            TrackingPayload::SplinterBlast {
+            | TrackingPayload::SplinterBlast {
                 source_team,
                 reflected,
                 ..
@@ -724,7 +704,6 @@ impl World {
             ability,
             damage,
             damage_kind,
-            damage_amp_bp,
             stun_ticks,
             modifier,
             modifier_ticks,
@@ -826,15 +805,13 @@ impl World {
                             ..super::strike::InstantAttackSpec::with_procs(proj.owner, victim)
                         });
                     } else if damage > 0 || damage_fraction != 0 {
-                        let mut hit = crate::game::Hit::spell(
+                        let mut hit = crate::game::Hit::spell_damage(
                             Some(proj.owner),
                             Some(with),
                             victim,
-                            damage,
+                            dotaoss_core::Damage::from_parts(damage, damage_fraction),
                             damage_kind,
-                            damage_amp_bp,
                         );
-                        hit.riders.damage_fraction = damage_fraction;
                         if pierces_bkb {
                             hit = hit.with_pierces_immunity(true);
                         }

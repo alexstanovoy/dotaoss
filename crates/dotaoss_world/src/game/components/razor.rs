@@ -21,7 +21,6 @@ pub struct PlasmaFieldRing {
     pub elapsed_ticks: u16,
     pub damage_scale_pct: u8,
     pub slow_ticks: u16,
-    pub damage_amp_bp: i32,
     pub hit_outward: Vec<Entity>,
     pub hit_inward: Vec<Entity>,
 }
@@ -36,7 +35,6 @@ pub struct DelayedPlasmaField {
     pub max_radius: i32,
     pub damage_scale_pct: u8,
     pub slow_ticks: u16,
-    pub damage_amp_bp: i32,
     pub wait_ticks: u16,
 }
 
@@ -79,7 +77,6 @@ impl DelayedPlasmaField {
         level: u8,
         max_radius: i32,
         slow_ticks: u32,
-        damage_amp_bp: i32,
     ) -> Self {
         Self {
             owner,
@@ -89,7 +86,6 @@ impl DelayedPlasmaField {
             max_radius,
             damage_scale_pct: 100,
             slow_ticks: slow_ticks.min(u32::from(u16::MAX)) as u16,
-            damage_amp_bp,
             wait_ticks: 0,
         }
     }
@@ -151,7 +147,6 @@ impl PlasmaFieldRing {
             elapsed_ticks: 0,
             damage_scale_pct: d.damage_scale_pct,
             slow_ticks: d.slow_ticks,
-            damage_amp_bp: d.damage_amp_bp,
             hit_outward: Vec::new(),
             hit_inward: Vec::new(),
         }

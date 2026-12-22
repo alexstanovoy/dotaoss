@@ -31,7 +31,6 @@ impl World {
         } else {
             point_along(from, pos, reach)
         };
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
         let with = Some(Inflictor::Ability(AbilityId::MEAT_HOOK));
         for &(kind, ticks) in dotaoss_core::ability_def(AbilityId::MEAT_HOOK)
             .into_iter()
@@ -51,7 +50,6 @@ impl World {
                 reach_left: reach,
                 radius: rules::units(rules::HOOK_RADIUS),
                 damage: self.talented(caster, rules::HOOK_DAMAGE_VALUE, level).int(),
-                damage_amp_bp,
                 mana: self.ability_mana_cost(caster, AbilityId::MEAT_HOOK, level as u8 + 1),
                 impact: None,
                 caught: None,
@@ -244,7 +242,6 @@ impl World {
             caught,
             damage,
             DamageKind::Pure,
-            hook.damage_amp_bp,
         );
     }
 

@@ -361,7 +361,6 @@ impl World {
                     unit,
                     dotaoss_core::Damage::whole(orb.damage).percent(orb.pulse_damage_pct),
                     DamageKind::Magical,
-                    orb.damage_amp_bp,
                 );
             }
             if wave.stop_on_first_hit {
@@ -429,19 +428,12 @@ impl World {
             }
         }
         match wave.payload {
-            WavePayload::EarthSpike {
-                damage,
-                damage_amp_bp,
-                stun_ticks,
-            } => {
-                self.apply_earth_spike_hit(unit, wave.owner, damage, damage_amp_bp, stun_ticks);
+            WavePayload::EarthSpike { damage, stun_ticks } => {
+                self.apply_earth_spike_hit(unit, wave.owner, damage, stun_ticks);
             }
             WavePayload::SonicWave { .. } => self.apply_sonic_wave_hit(unit, wave),
-            WavePayload::SluggerBody {
-                damage,
-                damage_amp_bp,
-            } => {
-                self.apply_slugger_body_hit(unit, wave.owner, damage, damage_amp_bp);
+            WavePayload::SluggerBody { damage } => {
+                self.apply_slugger_body_hit(unit, wave.owner, damage);
             }
             WavePayload::GushWave { .. } => self.apply_gush_wave_hit(unit, wave),
             WavePayload::Ravage { .. } => self.apply_ravage_hit(unit, wave),
@@ -454,7 +446,6 @@ impl World {
                     unit,
                     orb.damage,
                     DamageKind::Magical,
-                    orb.damage_amp_bp,
                 );
             }
             WavePayload::Travel(_) => {}
@@ -478,17 +469,22 @@ impl World {
         };
         let total_damage = spell.damage.saturating_add(bonus_damage);
         if total_damage > 0 {
-            let mut hit = Hit::spell(
+            let mut hit = Hit::spell_damage(
                 Some(wave.owner),
                 Some(Inflictor::Ability(spell.ability)),
                 unit,
                 total_damage,
                 spell.damage_kind,
-                spell.damage_amp_bp,
             )
             .with_pierces_immunity(wave.pierces_immunity);
-            if spell.ability == AbilityId::SHADOW_POISON {
-                hit = hit.with_flags(DamageFlags::HITS_DISRUPTED);
+            match spell.ability {
+                AbilityId::SHADOW_POISON => hit = hit.with_flags(DamageFlags::HITS_DISRUPTED),
+                // The arrows deal Drow Ranger's attack damage, at an attack's share.
+                AbilityId::MULTISHOT => {
+                    let share = self.outgoing_damage_amp_bp(Some(wave.owner), spell.damage_kind);
+                    hit = hit.at_share(share);
+                }
+                _ => {}
             }
             self.hits.push_back(hit);
         }

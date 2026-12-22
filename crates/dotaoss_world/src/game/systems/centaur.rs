@@ -30,14 +30,14 @@ impl crate::game::Retaliation {
     /// The blow Retaliate strikes back at `attacker` once its attack hit: reflected damage,
     /// through debuff immunity.
     pub(crate) fn blow(self, attacker: Entity) -> Hit {
-        let mut back = Hit::spell(
+        let mut back = Hit::spell_damage(
             Some(self.holder),
             Some(Inflictor::Ability(Ab::RETALIATE)),
             attacker,
             self.damage,
             Dk::Physical,
-            rules::NOMINAL_BP,
-        );
+        )
+        .unamplified();
         back.pierces_immunity = true;
         back.reflected = true;
         back
@@ -87,7 +87,6 @@ impl World {
         let stun_ticks = self
             .lv_ticks(caster, &HOOF_STOMP_V.stun_duration, level)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let mana_cost = self.ability_mana_cost(caster, Ab::HOOF_STOMP, (level + 1) as u8);
 
         self.apply_ability_stat_mod(
@@ -111,7 +110,6 @@ impl World {
             radius,
             damage,
             stun_ticks,
-            damage_amp_bp: amp,
             mana_cost,
         });
         true
@@ -161,17 +159,15 @@ impl World {
         let raw_dmg = base_dmg
             + ((i64::from(total_str.raw) * i64::from(str_pct)) / (100 * i64::from(Fixed::ONE.raw)))
                 as i32;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        self.hit_with_double_edge(caster, level, &victims, raw_dmg, amp);
+        self.hit_with_double_edge(caster, level, &victims, raw_dmg);
         // Non-lethal Magical self-damage (cannot kill Centaur).
-        let mut self_hit = Hit::spell(
+        let mut self_hit = Hit::spell_damage(
             Some(caster),
             Some(Inflictor::Ability(Ab::DOUBLE_EDGE)),
             caster,
             raw_dmg,
             Dk::Magical,
-            amp,
         );
         self_hit.spares = true;
         self.hits.push_back(self_hit);
@@ -239,21 +235,13 @@ impl World {
         level: usize,
         victims: &[Entity],
         raw_dmg: i32,
-        amp: i32,
     ) {
         let shard_slow = self.laid_stat(Ef::DOUBLE_EDGE_SLOW, caster, level).delta;
         let shard_slow_ticks =
             self.lv_ticks(caster, &DOUBLE_EDGE_V.shard_movement_slow_duration, level);
 
         for &enemy in victims {
-            self.push_spell_hit(
-                Some(caster),
-                Ab::DOUBLE_EDGE,
-                enemy,
-                raw_dmg,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), Ab::DOUBLE_EDGE, enemy, raw_dmg, Dk::Magical);
             if self.alive(enemy) {
                 // The Shard slows the enemy heroes struck, not every unit the damage reaches.
                 if shard_slow.move_speed_pct < 0 && shard_slow_ticks > 0 && self.is_hero(enemy) {
@@ -427,7 +415,6 @@ impl World {
         let slow_ticks = self
             .lv_ticks(caster, &STAMPEDE_V.slow_duration, level)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.apply_stampede_movement(caster, side, duration, self_only);
         if self.centaur.stampedes.len() >= MAX_STAMPEDES {
@@ -441,7 +428,6 @@ impl World {
             damage: dmg,
             slow_pct,
             slow_ticks,
-            damage_amp_bp: amp,
             self_only,
             trampled: Vec::new(),
         });
@@ -627,14 +613,7 @@ impl World {
             let victims =
                 self.enemy_area_targets(s.owner, pos, crate::game::Radius::aoe(s.radius), true);
             for enemy in victims {
-                self.push_spell_hit(
-                    Some(s.owner),
-                    Ab::HOOF_STOMP,
-                    enemy,
-                    s.damage,
-                    Dk::Magical,
-                    s.damage_amp_bp,
-                );
+                self.push_spell_hit(Some(s.owner), Ab::HOOF_STOMP, enemy, s.damage, Dk::Magical);
                 if self.alive(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
@@ -701,14 +680,7 @@ impl World {
                     continue;
                 }
                 st.trampled.push(enemy);
-                self.push_spell_hit(
-                    Some(st.owner),
-                    Ab::STAMPEDE,
-                    enemy,
-                    st.damage,
-                    Dk::Magical,
-                    st.damage_amp_bp,
-                );
+                self.push_spell_hit(Some(st.owner), Ab::STAMPEDE, enemy, st.damage, Dk::Magical);
                 if self.alive(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,

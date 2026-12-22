@@ -2,7 +2,7 @@
 //! Contributes zero bytes to `World`'s state hash when empty.
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Maximum concurrent pending Shard Purification recasts (bounded DoS cap).
 pub const MAX_PENDING_PURIFICATIONS: usize = 16;
@@ -15,7 +15,7 @@ pub struct PendingPurification {
     pub level: u8,
     pub heal: i32,
     pub radius: i32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
     pub fire_tick: u32,
 }
 

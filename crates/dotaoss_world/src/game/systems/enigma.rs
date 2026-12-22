@@ -46,7 +46,6 @@ pub struct BlackHoleChannel {
     pub next_dmg_in: u16,
     pub pulses: u16,
     pub dps: i32,
-    pub damage_amp_bp: i32,
     pub vision_radius: i32,
     pub scepter_pct_damage: i32,
     pub scepter_radius: i32,
@@ -97,13 +96,12 @@ impl World {
             // Midnight Pulse ticks every 0.5s (half of per-second base + current-HP% damage).
             let per_sec = i64::from(base_dps) + (i64::from(cur_hp) * hp_pct) / 100;
             let pulse_dmg = (per_sec / 2).max(1) as i32;
-            let hit = Hit::spell(
+            let hit = Hit::spell_damage(
                 Some(zone.owner),
                 Some(with),
                 unit,
                 pulse_dmg,
                 zone.damage_kind,
-                zone.damage_amp_bp,
             )
             .with_pierces_immunity(true);
             self.hits.push_back(hit);
@@ -136,7 +134,6 @@ impl World {
             since: self.tick,
             interval_ticks,
             damage: self.lv_int(caster, &data.damage, lvl),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             stun_ticks: self
                 .lv_ticks(caster, &data.stun_duration, lvl)
                 .clamp(1, u32::from(u16::MAX)) as u16,
@@ -153,7 +150,6 @@ impl World {
     pub(super) fn pulse_malefice(&mut self, caster: Entity, target: Entity, malefice: Mk) {
         let Mk::Malefice {
             damage,
-            damage_amp_bp: amp,
             stun_ticks,
             eidolon_spawns,
             ..
@@ -165,7 +161,7 @@ impl World {
             return;
         }
         if damage > 0 {
-            self.push_spell_hit(Some(caster), Ab::MALEFICE, target, damage, Dk::Magical, amp);
+            self.push_spell_hit(Some(caster), Ab::MALEFICE, target, damage, Dk::Magical);
         }
         // Build 6997: under debuff immunity the stun still lands with its
         // own timer and stays dormant; it takes hold if immunity ends first.
@@ -436,7 +432,6 @@ impl World {
         let tick_rate = self
             .lv_ticks(caster, &ENIGMA_MIDNIGHT_PULSE_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         // Destroy all trees in widened radius.
         let widened_r = self.widened_of(caster, radius).to_int();
@@ -446,7 +441,6 @@ impl World {
             interval_ticks: tick_rate,
             next_tick_in: tick_rate,
             damage: base_damage,
-            damage_amp_bp: amp,
             affect_enemies: true,
             pierces_bkb: true,
             modifier: None,
@@ -490,7 +484,6 @@ impl World {
         let scepter_drag = self
             .lv_int(caster, &ENIGMA_BLACK_HOLE_V.scepter_drag_speed, lvl)
             .max(0);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
         let widened_r = self.widened_of(caster, radius).to_int();
         self.fell_trees_along(center, center, widened_r, caster);
@@ -509,7 +502,6 @@ impl World {
             next_dmg_in: tick_interval,
             pulses: 0,
             dps,
-            damage_amp_bp: amp,
             vision_radius,
             scepter_pct_damage,
             scepter_radius,
@@ -639,13 +631,12 @@ impl World {
         let damage = per_pulse * pulse / denominator - per_pulse * (pulse - 1) / denominator;
         if damage > 0 {
             self.hits.push_back(
-                Hit::spell(
+                Hit::spell_damage(
                     Some(bh.caster),
                     Some(Inflictor::Ability(Ab::BLACK_HOLE)),
                     victim,
                     damage as i32,
                     Dk::Pure,
-                    bh.damage_amp_bp,
                 )
                 .with_pierces_immunity(true),
             );

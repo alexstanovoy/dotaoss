@@ -707,12 +707,12 @@ fn movers_pulse_once_per_contact_before_zones_and_timers_in_fifo_order() {
             .drain(..)
             .map(|hit| hit.amount)
             .collect::<Vec<_>>(),
-        [1, 2, 3, 4]
+        [1, 2, 3, 4].map(dotaoss_core::Damage::whole)
     );
     world.tick_owned_effects();
     assert!(world.hits.is_empty());
     world.tick_owned_effects();
-    assert_eq!(world.hits.pop_front().unwrap().amount, 2);
+    assert_eq!(world.hits.pop_front().unwrap().amount, 2.into());
     assert!(world.hits.is_empty());
     assert!(world.owned_effects.is_idle());
     assert_eq!(world.owned_zone_sights().count(), 0);

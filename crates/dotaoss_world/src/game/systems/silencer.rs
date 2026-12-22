@@ -107,7 +107,6 @@ impl World {
             level,
         );
         let dps = self.lv_int(caster, &SILENCER_CURSE_OF_THE_SILENT_V.damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         if app_dmg > 0 {
             self.push_spell_hit(
@@ -116,7 +115,6 @@ impl World {
                 enemy,
                 app_dmg,
                 DamageKind::Magical,
-                amp,
             );
         }
         self.apply_ability_stat_mod(
@@ -240,14 +238,12 @@ impl World {
                 .map_or(0, |s| s.attributes.intelligence.to_int());
             let bonus = caster_int * int_pct / 100;
             if bonus > 0 {
-                let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Magical);
                 self.push_spell_hit(
                     Some(by),
                     AbilityId::GLAIVES_OF_WISDOM,
                     on,
                     bonus,
                     DamageKind::Magical,
-                    amp,
                 );
             }
         }
@@ -450,7 +446,6 @@ impl World {
         let diff = (caster_int - target_int).max(0);
         let total_dmg = base_dmg.saturating_add(diff * int_mult_milli / 1000);
         let silence_ticks = self.lv_ticks(caster, &SILENCER_LAST_WORD_V.duration, idx);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.push_spell_hit(
             Some(caster),
@@ -458,7 +453,6 @@ impl World {
             target,
             total_dmg,
             DamageKind::Magical,
-            amp,
         );
         self.apply_ability_stat_mod(
             target,

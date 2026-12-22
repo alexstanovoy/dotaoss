@@ -24,7 +24,6 @@ pub struct HomingMissile {
     pub reflected: bool,
     pub damage: i32,
     pub stun_ticks: u16,
-    pub damage_amp_bp: i32,
     /// Remaining arming ticks before the missile begins flying (`75` = 2.5s).
     pub pre_flight_ticks: u16,
     /// Current flight speed in milli-units/s (starts at `500_000`, accelerates by `500`/tick).
@@ -50,7 +49,6 @@ impl HomingMissile {
         reflected: bool,
         damage: i32,
         stun_ticks: u16,
-        damage_amp_bp: i32,
         shard: bool,
         shard_radius: i32,
         since: u32,
@@ -64,7 +62,6 @@ impl HomingMissile {
             reflected,
             damage,
             stun_ticks,
-            damage_amp_bp,
             pre_flight_ticks: dotaoss_core::rules::HOMING_MISSILE_PRE_FLIGHT_TICKS,
             speed_milli: dotaoss_core::rules::HOMING_MISSILE_SPEED * 1000,
             shard,
@@ -83,7 +80,6 @@ pub struct CallDownStrike {
     pub pos: Vec2,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub wait_ticks: u16,
 }
 

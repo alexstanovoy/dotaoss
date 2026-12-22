@@ -91,7 +91,6 @@ pub struct BearFetch {
     pub tick_interval: u32,
     pub ticks_left: u8,
     pub damage_per_tick: i32,
-    pub damage_amp_bp: i32,
     pub drag_distance: i32,
     pub break_distance: i32,
     pub bear_prev: Vec2,

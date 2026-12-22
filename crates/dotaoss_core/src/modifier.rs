@@ -601,7 +601,6 @@ macro_rules! with_modifier_kinds {
             /// Lion's Earth Spike stun (`modifier_lion_impale`).
             EarthSpikeStun {
                 damage: i32,
-                damage_amp_bp: i32,
                 land_at: u32,
             },
             76 =>
@@ -619,7 +618,6 @@ macro_rules! with_modifier_kinds {
             /// Lion's Finger of Death 0.25s delay marker (`modifier_lion_finger_of_death`).
             FingerOfDeathDelay {
                 damage: i32,
-                damage_amp_bp: i32,
                 splash_radius: i32,
                 grace_ticks: u32,
             },
@@ -637,7 +635,6 @@ macro_rules! with_modifier_kinds {
                 interval_ticks: u16,
                 since: u32,
                 scepter_scream: bool,
-                damage_amp_bp: i32,
             },
             85 =>
             /// Queen of Pain's Sonic Wave Pure damage over time.
@@ -647,7 +644,6 @@ macro_rules! with_modifier_kinds {
                 total_beats: u16,
                 beats_done: u16,
                 since: u32,
-                damage_amp_bp: i32,
             },
             86 =>
             /// Queen of Pain's Sonic Wave forced knockback.
@@ -669,7 +665,6 @@ macro_rules! with_modifier_kinds {
                 tick_damage: i32,
                 slow_pct: u8,
                 since: u32,
-                damage_amp_bp: i32,
                 facing_away: bool,
                 stacks_independently: bool,
             },
@@ -712,7 +707,6 @@ macro_rules! with_modifier_kinds {
                 bursts_done: u8,
                 total_bursts: u8,
                 since: u32,
-                damage_amp_bp: i32,
                 spread_pct: u8,
                 spread_radius: u16,
             },
@@ -774,7 +768,6 @@ macro_rules! with_modifier_kinds {
                 total_dot: i32,
                 ticks_total: u16,
                 ticks_done: u16,
-                damage_amp_bp: i32,
             },
             111 =>
             /// Hurricane Pike unlimited attack range + attack speed vs `target` (`modifier_item_hurricane_pike_range`).
@@ -789,7 +782,6 @@ macro_rules! with_modifier_kinds {
                 effect: EffectId,
                 drop_damage: i32,
                 movable_speed: i32,
-                damage_amp_bp: i32,
             },
             115 =>
             /// Reusable item invisibility with fade delay, speed, backstab, Break, and magic barrier.
@@ -847,7 +839,6 @@ macro_rules! with_modifier_kinds {
                 restoration_cut_pct: u8,
                 true_sight_and_vision: bool,
                 since: u32,
-                damage_amp_bp: i32,
             },
             123 =>
             /// Holy Locket active incoming Health Restoration amplification buff.
@@ -863,7 +854,6 @@ macro_rules! with_modifier_kinds {
                 total_ticks: u16,
                 dps: i32,
                 since: u32,
-                damage_amp_bp: i32,
             },
             125 =>
             /// Consecrated Wraps all-damage barrier granted on taking enemy/Roshan damage.
@@ -891,7 +881,6 @@ macro_rules! with_modifier_kinds {
                 slow_pct: u8,
                 building_pct: u8,
                 since: u32,
-                damage_amp_bp: i32,
             },
             131 =>
             /// Mjollnir Static Charge ally buff (`modifier_item_mjollnir_static`).
@@ -909,7 +898,6 @@ macro_rules! with_modifier_kinds {
                 dps: i32,
                 slow_pct: u8,
                 since: u32,
-                damage_amp_bp: i32,
             },
             134 =>
             /// Earthshaker's Enchant Totem attack buff: `+damage_pct` base attack damage,
@@ -939,7 +927,6 @@ macro_rules! with_modifier_kinds {
             ReapersScythe {
                 level: u8,
                 damage_per_hp_milli: u16,
-                damage_amp_bp: i32,
             },
             138 =>
             /// Necrophos's Sadist kill-triggered independent-duration regen stack.
@@ -957,7 +944,6 @@ macro_rules! with_modifier_kinds {
             /// Tidehunter's Ravage stun with tentacle air-time delayed Magical damage.
             RavageStun {
                 damage: i32,
-                damage_amp_bp: i32,
                 land_at: u32,
             },
             142 =>
@@ -977,7 +963,6 @@ macro_rules! with_modifier_kinds {
                 armor_shred: u8,
                 building_dmg_pct: u8,
                 since: u32,
-                damage_amp_bp: i32,
             },
             144 =>
             /// Viper's Nethertoxin pool debuff (ramping Magical DoT and attack speed slow).
@@ -987,7 +972,6 @@ macro_rules! with_modifier_kinds {
                 attack_slow: u8,
                 elapsed_ticks: u16,
                 beat_ticks: u8,
-                damage_amp_bp: i32,
             },
             145 =>
             /// Viper's Corrosive Skin retaliation debuff (1.0s Magical DoT and attack speed slow).
@@ -995,7 +979,6 @@ macro_rules! with_modifier_kinds {
                 dps: i32,
                 attack_slow: i16,
                 since: u32,
-                damage_amp_bp: i32,
             },
             146 =>
             /// Viper's Viper Strike ultimate (1.0s Magical DoT, decaying MS/AS slow, and Break).
@@ -1004,7 +987,6 @@ macro_rules! with_modifier_kinds {
                 move_slow_pct: u8,
                 attack_slow: u16,
                 since: u32,
-                damage_amp_bp: i32,
             },
             149 =>
             /// Death Prophet's Spirit Siphon drain link on an enemy (`modifier_death_prophet_spirit_siphon_slow`).
@@ -1039,7 +1021,6 @@ macro_rules! with_modifier_kinds {
                 pulse_damage: u16,
                 self_damage: u16,
                 radius: u16,
-                damage_amp_bp: i32,
             },
             156 =>
             /// Slark's Pounce forward leap toward `(target_x, target_y)`.
@@ -1071,7 +1052,6 @@ macro_rules! with_modifier_kinds {
                 level: u8,
                 since: u32,
                 damage: i32,
-                damage_amp_bp: i32,
             },
             162 =>
             /// Gyrocopter's Flak Cannon split-attack charges (`modifier_gyrocopter_flak_cannon`).
@@ -1097,7 +1077,6 @@ macro_rules! with_modifier_kinds {
                 tick_damage: i32,
                 beats_done: u8,
                 since: u32,
-                damage_amp_bp: i32,
             },
             167 =>
             /// Crystal Maiden's active Freezing Field (`modifier_crystal_maiden_freezing_field`).
@@ -1107,7 +1086,6 @@ macro_rules! with_modifier_kinds {
                 explosions_done: u8,
                 scepter: bool,
                 damage: i32,
-                damage_amp_bp: i32,
             },
             168 =>
             /// Crystal Maiden's Crystal Clone frozen statue (`modifier_crystal_maiden_crystal_clone_statue`).
@@ -1124,7 +1102,6 @@ macro_rules! with_modifier_kinds {
             AstralStepMark {
                 slow_pct: i16,
                 damage: i32,
-                damage_amp_bp: i32,
             },
             256 =>
             /// Declarative stat and control modifier parameterized by [`EffectId`],
@@ -1241,7 +1218,6 @@ macro_rules! with_modifier_kinds {
                 stun_ticks: u16,
                 leashed: bool,
                 since: u32,
-                damage_amp_bp: i32,
             },
             267 =>
             /// Ancient Apparition's Ice Blast Frostbitten debuff (`modifier_ice_blast`): pierces
@@ -1251,7 +1227,6 @@ macro_rules! with_modifier_kinds {
                 dps: u16,
                 kill_pct: u8,
                 since: u32,
-                damage_amp_bp: i32,
             },
             268 =>
             /// Disruptor's Thunder Strike debuff (`modifier_disruptor_thunder_strike`): periodically
@@ -1266,7 +1241,6 @@ macro_rules! with_modifier_kinds {
                 radius: u16,
                 slow_pct: u8,
                 slow_ticks: u16,
-                damage_amp_bp: i32,
             },
             271 => PackHunterMark { owner: dotaoss_proto::EntityId, side: dotaoss_proto::Team },
             272 =>
@@ -1280,7 +1254,6 @@ macro_rules! with_modifier_kinds {
                 since: u32,
                 interval_ticks: u16,
                 damage: i32,
-                damage_amp_bp: i32,
                 stun_ticks: u16,
                 eidolon_spawns: u8,
             },

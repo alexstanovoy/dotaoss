@@ -19,7 +19,6 @@ fn spawn_test_bolt(
         ability,
         damage: 100,
         damage_kind: dotaoss_proto::DamageKind::Magical,
-        damage_amp_bp: dotaoss_core::rules::NOMINAL_BP,
         stun_ticks: 0,
         modifier: None,
         modifier_ticks: 0,

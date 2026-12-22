@@ -60,7 +60,6 @@ pub struct SpiderlingPayload {
     pub level: u8,
     damage: i32,
     reflected: bool,
-    amp: i32,
     count: u8,
     summon_ticks: u32,
     health_bonus: i32,
@@ -287,7 +286,6 @@ impl World {
             level: level.min(2) as u8,
             damage: self.lv_int(caster, &data.damage, level),
             reflected: self.item_wave_c.reflecting,
-            amp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             count: self.lv_int(caster, &data.count, level).clamp(1, 8) as u8,
             summon_ticks: self.lv_ticks(caster, &data.spiderling_duration, level),
             health_bonus: self.lv_int(caster, &data.hp_bonus, level),
@@ -353,13 +351,12 @@ impl World {
             AbilityId::SPAWN_SPIDERLINGS,
             Some(payload.slow_ticks),
         );
-        let mut hit = Hit::spell(
+        let mut hit = Hit::spell_damage(
             Some(owner),
             Some(Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS)),
             victim,
             payload.damage,
             DamageKind::Magical,
-            payload.amp,
         );
         hit.reflected = payload.reflected;
         self.hits.push_back(hit);

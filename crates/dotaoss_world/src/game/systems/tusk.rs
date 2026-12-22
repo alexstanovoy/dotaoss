@@ -71,7 +71,6 @@ impl World {
             .laid_stat(Ef::TUSK_ICE_SHARDS_SLOW, caster, level)
             .delta
             .move_speed_pct;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.tusk.ice_shards.len() >= MAX_ICE_SHARDS {
             self.tusk.ice_shards.remove(0);
@@ -85,7 +84,6 @@ impl World {
             speed_per_tick: per_tick(rules::units(speed)),
             width,
             damage,
-            damage_amp_bp: amp,
             wall_duration,
             shard_count,
             shard_distance,
@@ -126,7 +124,6 @@ impl World {
         let radius = self.lv_int(caster, &SNOWBALL_V.snowball_radius, level);
         let grow_rate = self.lv_int(caster, &SNOWBALL_V.snowball_grow_rate, level);
         let grab_radius = self.lv_int(caster, &SNOWBALL_V.snowball_grab_radius, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.handoff_forced_motion_to_owner(caster);
         self.apply_snowball_hide(caster, caster, u32::from(windup) + u32::from(roll_dur) + 5);
@@ -143,6 +140,7 @@ impl World {
             let evicted = self.tusk.snowballs.remove(0);
             self.release_snowball(&evicted);
         }
+        let origin = self.running_cast_origin(Some(caster));
         self.tusk.snowballs.push(SnowballFlight {
             owner: caster,
             team: uc.side,
@@ -156,7 +154,7 @@ impl World {
             speed_bonus,
             base_damage,
             damage_bonus,
-            damage_amp_bp: amp,
+            origin,
             base_stun_ticks,
             stun_bonus_ticks,
             radius,
@@ -314,10 +312,9 @@ impl World {
         let damage = self.lv_int(caster, &WALRUS_KICK_V.damage, 0);
         let air_ticks = self.lv_ticks(caster, &WALRUS_KICK_V.air_time, 0).max(1);
         let push_len = self.lv_int(caster, &WALRUS_KICK_V.push_length, 0);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let inflictor = Inflictor::Ability(Ab::WALRUS_KICK);
-        let hit = Hit::spell(Some(caster), Some(inflictor), on, damage, Dk::Magical, amp)
+        let hit = Hit::spell_damage(Some(caster), Some(inflictor), on, damage, Dk::Magical)
             .with_pierces_immunity(true);
         self.hits.push_back(hit);
 
@@ -354,7 +351,7 @@ impl World {
             level: 0,
             kind: Dk::Magical,
             stun: 0,
-            damage_amp_bp: amp,
+            origin: self.running_cast_origin(Some(caster)),
             leap: None,
             area_radius: self.lv_aoe(caster, &WALRUS_KICK_V.search_radius, 0),
         };
@@ -532,16 +529,7 @@ impl World {
             return;
         };
         if aura.bonus_damage > 0 {
-            let amp = self.outgoing_damage_amp_bp(Some(by), Dk::Physical);
-            let mut hit = Hit::spell(
-                Some(by),
-                Some(Inflictor::Ability(Ab::TAG_TEAM)),
-                on,
-                aura.bonus_damage,
-                Dk::Physical,
-                amp,
-            );
-            hit.spell = false;
+            let hit = self.attack_bonus(by, Ab::TAG_TEAM, on, aura.bonus_damage, Dk::Physical);
             self.hits.push_back(hit);
         }
         if !self.is_spell_blocked(on, false) {
@@ -601,7 +589,6 @@ impl World {
                         other,
                         sh.damage,
                         Dk::Magical,
-                        sh.damage_amp_bp,
                     );
                 }
             }
@@ -663,7 +650,6 @@ impl World {
             self.spawn_ground_zone(GroundZone {
                 interval_ticks: interval,
                 damage: pulse_dmg,
-                damage_amp_bp: sh.damage_amp_bp,
                 affect_enemies: true,
                 modifier: slow_mod,
                 modifier_ticks: u32::from(interval) + 2,
@@ -783,14 +769,14 @@ impl World {
                     self.on_unit_spell_impact(ball.owner, other, Ab::SNOWBALL, ball.reflected);
                     // Resolve the impact hit before Echo Shell's reflected Snowball turns
                     // `other` invulnerable inside their own Snowball (Dota 7.42a build 6997).
-                    let hit = Hit::spell(
+                    let hit = Hit::spell_damage(
                         Some(ball.owner),
                         Some(Inflictor::Ability(Ab::SNOWBALL)),
                         other,
                         dmg,
                         Dk::Magical,
-                        ball.damage_amp_bp,
-                    );
+                    )
+                    .with_origin(ball.origin);
                     self.resolve_single_hit_now(hit);
                     if self.alive(other) && !self.is_spell_blocked(other, false) {
                         self.apply_ability_stat_mod(
@@ -814,14 +800,7 @@ impl World {
                 }
                 continue;
             }
-            self.push_spell_hit(
-                Some(ball.owner),
-                Ab::SNOWBALL,
-                other,
-                dmg,
-                Dk::Magical,
-                ball.damage_amp_bp,
-            );
+            self.push_spell_hit(Some(ball.owner), Ab::SNOWBALL, other, dmg, Dk::Magical);
             if !self.is_spell_blocked(other, false) {
                 self.apply_ability_stat_mod(
                     other,

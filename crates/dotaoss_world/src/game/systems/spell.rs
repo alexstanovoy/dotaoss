@@ -260,7 +260,6 @@ impl World {
                 ability: cast.ability.id(),
                 level: cast.level,
                 reflected: self.item_wave_c.reflecting,
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(cast.caster), DamageKind::Magical),
             },
         )
     }
@@ -270,7 +269,6 @@ impl World {
             ability,
             level,
             reflected,
-            damage_amp_bp,
         } = proj.payload
         else {
             return;
@@ -315,14 +313,7 @@ impl World {
                 } else {
                     other_damage
                 };
-                self.push_spell_hit(
-                    Some(proj.owner),
-                    ability,
-                    on,
-                    damage,
-                    DamageKind::Magical,
-                    damage_amp_bp,
-                );
+                self.push_spell_hit(Some(proj.owner), ability, on, damage, DamageKind::Magical);
                 (
                     if root {
                         ModifierKind::Rooted

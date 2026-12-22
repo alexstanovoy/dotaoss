@@ -8,7 +8,8 @@ use dotaoss_core::heroes::chen::data::{
 };
 use dotaoss_core::heroes::chen::stats::ZealotForm;
 use dotaoss_core::{
-    GoldRange, Laying, ModFlags, ModifierKind, StatDelta, UnitDef, clamp_to_map, rules, ticks_of_ms,
+    Damage, GoldRange, Laying, ModFlags, ModifierKind, StatDelta, UnitDef, clamp_to_map, rules,
+    ticks_of_ms,
 };
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
@@ -784,15 +785,14 @@ impl World {
         let speed = self.lv_int(caster, &CHEN_MARTYRDOM_V.speed, level).max(1);
         let raw = Fixed::from_int(base_value) + cur_hp.scale_pct(pct);
         let is_ally = self.team.get(cast.target) == Some(&cast.side);
-        let amp_bp = if is_ally {
-            0
-        } else {
-            self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical)
-        };
         let amount = if is_ally {
             raw.scale_pct(heal_factor)
         } else {
-            raw
+            // The Zealot dies of this cast, so what its spell amplification makes of the damage is
+            // settled before the missile leaves.
+            Damage::fixed(raw)
+                .basis_points(self.spell_amp_bp_now(caster, DamageKind::Magical))
+                .health()
         };
         let attribution = self.main_hero_of(caster).unwrap_or(caster);
         let reflected = self.item_wave_c.reflecting;
@@ -810,7 +810,6 @@ impl World {
                         ability: AbilityId::MARTYRDOM,
                         damage: amount.to_int(),
                         damage_kind: DamageKind::Magical,
-                        damage_amp_bp: amp_bp,
                         stun_ticks: 0,
                         modifier: None,
                         modifier_ticks: 0,
@@ -847,7 +846,6 @@ impl World {
         let TrackingPayload::SpellHit {
             damage,
             damage_kind,
-            damage_amp_bp,
             source_team,
             ..
         } = proj.payload
@@ -875,16 +873,16 @@ impl World {
             self.heal_from_ability(proj.owner, on, AbilityId::MARTYRDOM, heal);
             return;
         }
-        let mut hit = crate::game::Hit::spell(
+        let hit = crate::game::Hit::spell_damage(
             Some(proj.owner),
             Some(Inflictor::Ability(AbilityId::MARTYRDOM)),
             on,
-            damage,
+            Damage::from_parts(damage, frac),
             damage_kind,
-            damage_amp_bp,
         )
-        .with_pierces_immunity(true);
-        hit.riders.damage_fraction = frac;
+        .with_pierces_immunity(true)
+        // Chen is credited with it, yet it was the Zealot's to amplify, see `cast_martyrdom`.
+        .unamplified();
         self.hits.push_back(hit);
     }
 

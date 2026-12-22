@@ -5,7 +5,7 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, T
 
 use crate::engine::Entity;
 use crate::game::{
-    Landed, Modifier, ModifierAllegiance, RemovalReason, World, checked_item_modifier,
+    CastOrigin, Landed, Modifier, ModifierAllegiance, RemovalReason, World, checked_item_modifier,
     cooldown_after, disabled_in,
 };
 
@@ -156,6 +156,8 @@ impl World {
             }
         }
         for held in &mut removed {
+            let origin = self.modifiers.extra(held).origin;
+            let queued = self.hits.len();
             if live_removal {
                 self.on_spirit_modifier_removed(unit, held, reason);
             }
@@ -163,6 +165,7 @@ impl World {
             if live_removal {
                 self.finish_hero_modifier(unit, held, reason);
             }
+            self.bind_origin(queued, held.source, origin);
             self.modifiers.release(held);
         }
         removed.clear();
@@ -310,7 +313,6 @@ impl World {
             ModifierKind::Cyclone {
                 drop_damage,
                 movable_speed,
-                damage_amp_bp,
                 ..
             } => {
                 if movable_speed > 0 {
@@ -323,22 +325,15 @@ impl World {
                     self.ensure_stats(unit);
                     match (removed.inflictor, removed.source) {
                         (Some(Inflictor::Item(item)), Some(caster)) => {
-                            self.push_item_magic_hit(
-                                caster,
-                                item,
-                                unit,
-                                drop_damage,
-                                damage_amp_bp,
-                            );
+                            self.push_item_magic_hit(caster, item, unit, drop_damage);
                         }
                         (Some(Inflictor::Ability(_)), _) => {
-                            self.hits.push_back(crate::game::Hit::spell(
+                            self.hits.push_back(crate::game::Hit::spell_damage(
                                 removed.source,
                                 removed.inflictor,
                                 unit,
                                 drop_damage,
                                 DamageKind::Magical,
-                                damage_amp_bp,
                             ))
                         }
                         _ => {}
@@ -358,13 +353,10 @@ impl World {
             {
                 self.emit_scepter_shadow_strike_scream(caster, unit);
             }
-            ModifierKind::EarthSpikeStun {
-                damage,
-                damage_amp_bp,
-                ..
-            } if reason == RemovalReason::Dispelled
-                && damage > 0
-                && !self.is_spell_blocked(unit, false) =>
+            ModifierKind::EarthSpikeStun { damage, .. }
+                if reason == RemovalReason::Dispelled
+                    && damage > 0
+                    && !self.is_spell_blocked(unit, false) =>
             {
                 self.push_spell_hit(
                     removed.source,
@@ -372,16 +364,12 @@ impl World {
                     unit,
                     damage,
                     DamageKind::Magical,
-                    damage_amp_bp,
                 );
             }
-            ModifierKind::RavageStun {
-                damage,
-                damage_amp_bp,
-                ..
-            } if reason == RemovalReason::Dispelled
-                && damage > 0
-                && !self.is_spell_blocked(unit, false) =>
+            ModifierKind::RavageStun { damage, .. }
+                if reason == RemovalReason::Dispelled
+                    && damage > 0
+                    && !self.is_spell_blocked(unit, false) =>
             {
                 self.push_spell_hit(
                     removed.source,
@@ -389,7 +377,6 @@ impl World {
                     unit,
                     damage,
                     DamageKind::Magical,
-                    damage_amp_bp,
                 );
             }
             ModifierKind::Periodic {
@@ -513,7 +500,6 @@ impl World {
             tick_damage,
             interval_ticks,
             since,
-            damage_amp_bp,
             ..
         } = modifier.kind
         else {
@@ -528,20 +514,13 @@ impl World {
                 entity,
                 tick_damage,
                 DamageKind::Magical,
-                damage_amp_bp,
                 false,
             );
         }
     }
 
     fn tick_bloodslinger_debuff(&mut self, entity: Entity, modifier: Modifier) {
-        let ModifierKind::BloodslingerDebuff {
-            dps,
-            since,
-            damage_amp_bp,
-            ..
-        } = modifier.kind
-        else {
+        let ModifierKind::BloodslingerDebuff { dps, since, .. } = modifier.kind else {
             return;
         };
         let since_then = self.tick.saturating_sub(since);
@@ -552,7 +531,6 @@ impl World {
                 entity,
                 dps,
                 DamageKind::Magical,
-                damage_amp_bp,
                 false,
             );
         }
@@ -585,7 +563,6 @@ impl World {
             dps,
             current_hp_pct,
             since,
-            damage_amp_bp,
             ..
         } = modifier.kind
         else {
@@ -614,7 +591,6 @@ impl World {
                             entity,
                             total,
                             DamageKind::Magical,
-                            damage_amp_bp,
                         )
                         .with_flags(
                             dotaoss_core::DamageFlags::HPLOSS
@@ -622,12 +598,11 @@ impl World {
                         ),
                     );
                 } else {
-                    self.push_damage_with_amp(
+                    self.push_damage(
                         modifier.source,
                         entity,
                         total,
                         DamageKind::Magical,
-                        damage_amp_bp,
                         modifier.inflictor,
                     );
                 }
@@ -790,14 +765,12 @@ impl World {
                 && !self.is_spell_blocked(entity, pierces)
                 && (lethal || self.above_last_point(entity))
             {
-                let amp_bp = self.outgoing_spell_amp_bp(modifier.source, kind);
                 let mut hit = crate::game::Hit::spell_damage(
                     modifier.source,
                     inflictor,
                     entity,
                     damage,
                     kind,
-                    amp_bp,
                 );
                 hit.spares = !lethal;
                 if pierces {
@@ -1189,6 +1162,7 @@ impl World {
     /// been resolved, and credits effective harmful participation.
     fn store_modifier(&mut self, on: Entity, mut input: crate::game::ModifierWithExtra) {
         let modifier = input.modifier;
+        input.extra.origin = self.running_cast_origin(modifier.source);
         if let Some(steal) =
             checked_item_modifier(modifier.kind).and_then(|template| template.movement_steal)
         {
@@ -1427,15 +1401,32 @@ impl World {
         target: Entity,
         amount: i32,
         kind: DamageKind,
-        damage_amp_bp: i32,
     ) {
-        self.push_hit_with_amp(
+        self.push_hit(
             source,
             target,
             amount,
             kind,
-            damage_amp_bp,
             Some(Inflictor::Ability(ability)),
+        );
+    }
+
+    /// [`World::push_spell_hit`] for a spell that lands after its cast, of what `origin` the cast
+    /// was.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn push_late_spell_hit(
+        &mut self,
+        origin: CastOrigin,
+        source: Option<Entity>,
+        ability: AbilityId,
+        target: Entity,
+        amount: impl Into<Damage>,
+        kind: DamageKind,
+    ) {
+        let inflictor = Some(Inflictor::Ability(ability));
+        self.hits.push_back(
+            crate::game::Hit::spell_damage(source, inflictor, target, amount, kind)
+                .with_origin(origin),
         );
     }
 
@@ -1447,14 +1438,12 @@ impl World {
         target: Entity,
         amount: Damage,
         kind: DamageKind,
-        amp: i32,
     ) {
-        self.push_damage_with_amp(
+        self.push_damage(
             source,
             target,
             amount,
             kind,
-            amp,
             Some(Inflictor::Ability(ability)),
         );
     }
@@ -1467,17 +1456,15 @@ impl World {
         target: Entity,
         amount: i32,
         kind: DamageKind,
-        damage_amp_bp: i32,
     ) {
         if amount <= 0 {
             return;
         }
-        self.push_hit_with_amp(
+        self.push_hit(
             Some(source),
             target,
             amount,
             kind,
-            damage_amp_bp,
             Some(Inflictor::Item(item)),
         );
     }
@@ -1492,13 +1479,12 @@ impl World {
         target: Entity,
         amount: i32,
         kind: DamageKind,
-        damage_amp_bp: i32,
         pierces_immunity: bool,
     ) {
         if amount <= 0 || self.is_spell_blocked(target, pierces_immunity) {
             return;
         }
-        let hit = crate::game::Hit::spell(source, inflictor, target, amount, kind, damage_amp_bp);
+        let hit = crate::game::Hit::spell_damage(source, inflictor, target, amount, kind);
         self.hits.push_back(if pierces_immunity {
             hit.with_pierces_immunity(true)
         } else {
@@ -1515,16 +1501,14 @@ impl World {
         target: Entity,
         amount: i32,
         kind: DamageKind,
-        damage_amp_bp: i32,
     ) {
         self.hits.push_back(
-            crate::game::Hit::spell(
+            crate::game::Hit::spell_damage(
                 source,
                 Some(Inflictor::Ability(ability)),
                 target,
                 amount,
                 kind,
-                damage_amp_bp,
             )
             .with_pierces_immunity(true),
         );
@@ -1611,14 +1595,14 @@ impl World {
             .health
             .get(illusion)
             .map_or(10_000, |h| h.hp.to_int().max(1).saturating_add(1000));
-        let hit = crate::game::Hit::spell(
+        let hit = crate::game::Hit::spell_damage(
             Some(caster),
             Some(inflictor),
             illusion,
             amt,
             DamageKind::Pure,
-            rules::NOMINAL_BP,
-        );
+        )
+        .unamplified();
         self.hits.push_back(hit.with_removal(true));
         true
     }
@@ -1808,14 +1792,12 @@ impl World {
                 .percent(template.damage_burn_end_pct)
                 .health();
             if burst > Fixed::ZERO {
-                let amp_bp = self.outgoing_spell_amp_bp(modifier.source, DamageKind::Magical);
-                self.hits.push_back(crate::game::Hit::spell_fixed(
+                self.hits.push_back(crate::game::Hit::spell_damage(
                     modifier.source,
                     Some(Inflictor::Item(item)),
                     entity,
                     burst,
                     DamageKind::Magical,
-                    amp_bp,
                 ));
             }
         }
@@ -1869,6 +1851,8 @@ impl World {
                     .map(|modifier| (*modifier, self.modifiers.cached_radius(modifier))),
             );
             for (modifier, radius) in held.drain(..) {
+                let origin = self.modifiers.extra(&modifier).origin;
+                let queued = self.hits.len();
                 match modifier.kind {
                     ModifierKind::ItemBuff { .. } => {
                         self.tick_item_interval(entity, modifier, radius)
@@ -1887,35 +1871,20 @@ impl World {
                     ModifierKind::StarforgeFrostfireBurn { .. } => {
                         self.tick_starforge_frostfire_burn(entity, modifier)
                     }
-                    ModifierKind::EarthSpikeStun {
-                        damage,
-                        damage_amp_bp,
-                        land_at,
-                    } if damage > 0 && (self.tick >= land_at || modifier.ticks_left == Some(1)) => {
-                        self.land_earth_spike_damage(
-                            entity,
-                            modifier.source,
-                            damage,
-                            damage_amp_bp,
-                            land_at,
-                        );
+                    ModifierKind::EarthSpikeStun { damage, land_at }
+                        if damage > 0
+                            && (self.tick >= land_at || modifier.ticks_left == Some(1)) =>
+                    {
+                        self.land_earth_spike_damage(entity, modifier.source, damage, land_at);
                     }
-                    ModifierKind::RavageStun {
-                        damage,
-                        damage_amp_bp,
-                        land_at,
-                    } if damage > 0 && (self.tick >= land_at || modifier.ticks_left == Some(1)) => {
-                        self.land_ravage_damage(
-                            entity,
-                            modifier.source,
-                            damage,
-                            damage_amp_bp,
-                            land_at,
-                        );
+                    ModifierKind::RavageStun { damage, land_at }
+                        if damage > 0
+                            && (self.tick >= land_at || modifier.ticks_left == Some(1)) =>
+                    {
+                        self.land_ravage_damage(entity, modifier.source, damage, land_at);
                     }
                     ModifierKind::FingerOfDeathDelay {
                         damage,
-                        damage_amp_bp,
                         splash_radius,
                         grace_ticks,
                     } if modifier.ticks_left == Some(1) => {
@@ -1923,7 +1892,6 @@ impl World {
                             entity,
                             modifier.source,
                             damage,
-                            damage_amp_bp,
                             splash_radius,
                             grace_ticks,
                         );
@@ -1932,10 +1900,7 @@ impl World {
                         self.tick_shadow_strike(entity, modifier);
                     }
                     ModifierKind::BattleHunger {
-                        tick_damage,
-                        since,
-                        damage_amp_bp,
-                        ..
+                        tick_damage, since, ..
                     } => {
                         let elapsed = self.tick.saturating_sub(since);
                         if elapsed > 0
@@ -1949,7 +1914,6 @@ impl World {
                                 entity,
                                 tick_damage,
                                 DamageKind::Pure,
-                                damage_amp_bp,
                             );
                         }
                     }
@@ -1972,13 +1936,8 @@ impl World {
                     ModifierKind::Maledict { .. } => {
                         self.tick_maledict(entity, modifier);
                     }
-                    ModifierKind::RocketBarrage {
-                        since,
-                        damage,
-                        damage_amp_bp,
-                        ..
-                    } => {
-                        self.tick_rocket_barrage(entity, since, damage, damage_amp_bp);
+                    ModifierKind::RocketBarrage { since, damage, .. } => {
+                        self.tick_rocket_barrage(entity, since, damage);
                     }
                     ModifierKind::Taunted { .. } => {
                         let valid = modifier.source.is_some_and(|taunter| {
@@ -1999,7 +1958,6 @@ impl World {
                         total_beats,
                         beats_done,
                         since,
-                        damage_amp_bp,
                     } => {
                         let elapsed = self.tick.saturating_sub(since);
                         let rate = u32::from(tick_rate_ticks.max(1));
@@ -2025,12 +1983,7 @@ impl World {
                                     u32::from(beat),
                                     u32::from(total_beats),
                                 );
-                                self.push_sonic_wave_tick(
-                                    modifier.source,
-                                    entity,
-                                    dmg,
-                                    damage_amp_bp,
-                                );
+                                self.push_sonic_wave_tick(modifier.source, entity, dmg);
                                 beat += 1;
                             }
                             if let Some(on_it) = self.modifiers.get_mut(entity) {
@@ -2246,6 +2199,7 @@ impl World {
                     }
                     _ => {}
                 }
+                self.bind_origin(queued, modifier.source, origin);
             }
         }
         assert!(held.is_empty());

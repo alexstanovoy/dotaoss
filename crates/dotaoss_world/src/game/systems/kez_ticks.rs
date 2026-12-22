@@ -461,14 +461,9 @@ impl World {
             return;
         }
         let inflictor = Some(dotaoss_proto::Inflictor::Ability(Ab::SHODO_SAI));
-        let mut hit = crate::game::Hit::spell_fixed(
-            Some(kez),
-            inflictor,
-            target,
-            extra,
-            DamageKind::Pure,
-            dotaoss_core::rules::NOMINAL_BP,
-        );
+        let mut hit =
+            crate::game::Hit::spell_damage(Some(kez), inflictor, target, extra, DamageKind::Pure)
+                .unamplified();
         hit.spell = false;
         self.hits.push_back(hit);
     }

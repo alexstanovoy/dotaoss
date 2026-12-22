@@ -199,7 +199,7 @@ impl World {
             level: level as u8,
             kind: Dk::Magical,
             stun: 0,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(source), Dk::Magical),
+            origin: self.running_cast_origin(Some(source)),
             leap: None,
             area_radius: 0,
         });
@@ -445,7 +445,6 @@ impl World {
         let dmg = self.lv_int(marci, &d.pulse_damage, lvl);
         let debuff_dur = self.lv_ticks(marci, &d.pulse_debuff_duration, lvl);
         let silence_dur = self.lv_ticks(marci, &d.pulse_silence_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(marci), Dk::Magical);
         let slow_mod = Mk::stat_mod(
             Ef::MARCI_UNLEASH_PULSE_DEBUFF,
             self.laid_stat(Ef::MARCI_UNLEASH_PULSE_DEBUFF, marci, lvl)
@@ -466,7 +465,7 @@ impl World {
             if let Some(sil) = silence_mod {
                 self.apply_ability_mod(v, sil, Some(marci), Ab::MARCI_UNLEASH, Some(silence_dur));
             }
-            self.push_spell_hit(Some(marci), Ab::MARCI_UNLEASH, v, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(marci), Ab::MARCI_UNLEASH, v, dmg, Dk::Magical);
             self.ensure_stats(v);
         }
     }
@@ -551,13 +550,13 @@ impl World {
         }
         for target in targets {
             self.apply_ability_mod(target, effect, Some(push.source), ability, Some(duration));
-            self.push_spell_hit(
+            self.push_late_spell_hit(
+                data.origin,
                 Some(push.source),
                 ability,
                 target,
                 damage,
                 Dk::Magical,
-                data.damage_amp_bp,
             );
             self.ensure_stats(target);
         }

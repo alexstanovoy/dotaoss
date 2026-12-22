@@ -8,9 +8,9 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, CooldownAdjust, DiabolicEdict, Dispel, DispelPower, LightningStormChain, MAX_EDICTS,
-    MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, Pierce, PulseNovaState, Purpose, RemovalReason,
-    SplitEarthPulse, World, level_of,
+    AreaQuery, CastOrigin, CooldownAdjust, DiabolicEdict, Dispel, DispelPower, LightningStormChain,
+    MAX_EDICTS, MAX_LIGHTNING_CHAINS, MAX_PULSE_NOVAS, Pierce, PulseNovaState, Purpose,
+    RemovalReason, SplitEarthPulse, World, level_of,
 };
 use dotaoss_core::heroes::leshrac::data::{
     LESHRAC_DIABOLIC_EDICT_V as DIABOLIC_EDICT_V,
@@ -50,7 +50,6 @@ impl World {
             .clamp(0, 8) as u8;
         let repeat_delay = self.lv_ticks(caster, &SPLIT_EARTH_V.shard_secondary_delay, level);
         let radius_increase = self.lv_int(caster, &SPLIT_EARTH_V.shard_radius_increase, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.register_owned_record(SplitEarthPulse {
             owner: caster,
@@ -58,7 +57,6 @@ impl World {
             center: to,
             radius,
             damage,
-            damage_amp_bp: amp,
             stun_ticks,
             delay_left: delay,
             repeats_left: repeats,
@@ -89,7 +87,6 @@ impl World {
         let targets = self
             .lv_int(caster, &DIABOLIC_EDICT_V.targets, level)
             .clamp(1, 8) as u8;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
         self.apply_ability_mod(
             caster,
@@ -108,7 +105,6 @@ impl World {
             last_pos: pos,
             radius,
             damage,
-            damage_amp_bp: amp,
             targets,
             num_explosions,
             total_ticks,
@@ -142,11 +138,11 @@ impl World {
             .delta
             .move_speed_pct;
         let slow_ticks = self.lv_ticks(caster, &LIGHTNING_STORM_V.slow_duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.leshrac.chains.len() >= MAX_LIGHTNING_CHAINS {
             self.leshrac.chains.remove(0);
         }
+        let origin = self.running_cast_origin(Some(caster));
         self.leshrac.chains.push(LightningStormChain {
             owner: caster,
             team: uc.side,
@@ -157,7 +153,7 @@ impl World {
             jump_delay: jump_delay.0,
             wait: 0,
             damage,
-            damage_amp_bp: amp,
+            origin,
             slow_pct,
             slow_ticks,
         });
@@ -166,20 +162,20 @@ impl World {
 
     fn strike_lightning_storm_unit(
         &mut self,
+        origin: CastOrigin,
         caster: Entity,
         victim: Entity,
         damage: i32,
-        damage_amp_bp: i32,
         slow_pct: i16,
         slow_ticks: u32,
     ) {
-        self.push_spell_hit(
+        self.push_late_spell_hit(
+            origin,
             Some(caster),
             Ab::LIGHTNING_STORM,
             victim,
             damage,
             Dk::Magical,
-            damage_amp_bp,
         );
         // Dota 7.42: non-piercing slow attaches dormantly through BKB (only spell-immune couriers
         // are excluded) so any remaining duration activates if BKB expires early.
@@ -303,16 +299,8 @@ impl World {
         };
         let radius = self.lv_int(caster, &PULSE_NOVA_V.radius, level);
         let damage = self.lv_int(caster, &PULSE_NOVA_V.damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for victim in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
-            self.push_spell_hit(
-                Some(caster),
-                Ab::PULSE_NOVA,
-                victim,
-                damage,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), Ab::PULSE_NOVA, victim, damage, Dk::Magical);
         }
     }
 
@@ -343,13 +331,11 @@ impl World {
             pulse.center,
             pulse.radius,
             pulse.damage,
-            pulse.damage_amp_bp,
             pulse.stun_ticks,
         );
         if pulse.repeats_left > 0 && pulse.repeat_delay > 0 {
             self.spawn_ground_zone(crate::game::GroundZone {
                 damage: pulse.damage,
-                damage_amp_bp: pulse.damage_amp_bp,
                 modifier_ticks: pulse.stun_ticks,
                 fells_trees: true,
                 ..crate::game::GroundZone::new(
@@ -379,19 +365,11 @@ impl World {
         center: Vec2,
         radius: i32,
         damage: i32,
-        amp: i32,
         stun_ticks: u32,
     ) {
         for victim in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
         {
-            self.push_spell_hit(
-                Some(owner),
-                Ab::SPLIT_EARTH,
-                victim,
-                damage,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(owner), Ab::SPLIT_EARTH, victim, damage, Dk::Magical);
             // The stun attaches dormantly through Avatar.
             if self.alive(victim) && !self.is_spell_blocked(victim, false) {
                 self.apply_ability_mod(
@@ -450,13 +428,12 @@ impl World {
                 for _ in 0..count {
                     let pick = self.rng.global(Purpose::Accuracy).below(pool.len() as u32) as usize;
                     let victim = pool.swap_remove(pick);
-                    let mut hit = crate::game::Hit::spell(
+                    let mut hit = crate::game::Hit::spell_damage(
                         Some(edict.owner),
                         Some(dotaoss_proto::Inflictor::Ability(Ab::DIABOLIC_EDICT)),
                         victim,
                         edict.damage,
                         Dk::Pure,
-                        edict.damage_amp_bp,
                     );
                     hit = hit.with_pierces_immunity(true);
                     self.hits.push_back(hit);
@@ -510,10 +487,10 @@ impl World {
             };
             chain.at = self.pos(victim).unwrap_or(chain.at);
             self.strike_lightning_storm_unit(
+                chain.origin,
                 chain.owner,
                 victim,
                 chain.damage,
-                chain.damage_amp_bp,
                 chain.slow_pct,
                 chain.slow_ticks,
             );
@@ -656,9 +633,13 @@ impl World {
                             .clamp(0, 100) as i16;
                         let slow_ticks =
                             self.lv_ticks(nova.owner, &LIGHTNING_STORM_V.slow_duration, ls_lvl);
-                        let amp = self.outgoing_spell_amp_bp(Some(nova.owner), Dk::Magical);
                         self.strike_lightning_storm_unit(
-                            nova.owner, victim, dmg, amp, slow_pct, slow_ticks,
+                            CastOrigin::Primary,
+                            nova.owner,
+                            victim,
+                            dmg,
+                            slow_pct,
+                            slow_ticks,
                         );
                     }
                 }

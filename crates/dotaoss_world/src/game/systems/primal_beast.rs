@@ -108,7 +108,6 @@ impl World {
         let stun_ticks = self
             .lv_ticks(caster, &ONSLAUGHT_V.stun_duration, level)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
         self.begin_onslaught_windup(caster, max_windup);
         self.primal_beast.onslaughts.push(OnslaughtState {
@@ -126,7 +125,6 @@ impl World {
             knockback_dist: kb_dist,
             knockback_ticks: kb_ticks,
             damage,
-            damage_amp_bp: amp,
             stun_ticks,
             hit: Vec::new(),
         });
@@ -365,7 +363,6 @@ impl World {
             let break_ticks = self
                 .lv_ticks(caster, &UPROAR_V.projectile_break_duration, level)
                 .max(1);
-            let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
             if self.primal_beast.uproar_waves.len() >= MAX_UPROAR_WAVES {
                 self.primal_beast.uproar_waves.remove(0);
@@ -382,7 +379,6 @@ impl World {
                 width,
                 speed,
                 damage,
-                damage_amp_bp: amp,
                 break_ticks,
             });
         }
@@ -516,7 +512,6 @@ impl World {
         let bounce_ticks = self
             .lv_ticks(caster, &ROCK_THROW_V.bounce_travel_time, 0)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
         if self.primal_beast.rocks.len() >= MAX_ROCK_THROWS {
             self.primal_beast.rocks.remove(0);
@@ -529,7 +524,6 @@ impl World {
             ticks_left: travel_ticks,
             radius,
             damage,
-            damage_amp_bp: amp,
             stun_ticks,
             is_primary: true,
             fragment_dist: frag_dist,
@@ -687,12 +681,11 @@ impl World {
         let bonus_per = self.lv_int(caster, &PULVERIZE_V.bonus_damage_per_hit, level);
         let dmg = base_dmg + i32::from(slam_count) * bonus_per;
         let ministun = self.lv_ticks(caster, &PULVERIZE_V.ministun, level).max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let enemies =
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
-            self.push_spell_hit(Some(caster), Ab::PULVERIZE, enemy, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(caster), Ab::PULVERIZE, enemy, dmg, Dk::Magical);
             if enemy != victim && self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
@@ -811,14 +804,7 @@ impl World {
             o.hit.push(unit);
             let enemy = self.team.get(unit) != Some(&o.team);
             if enemy {
-                self.push_spell_hit(
-                    Some(o.caster),
-                    Ab::ONSLAUGHT,
-                    unit,
-                    o.damage,
-                    Dk::Physical,
-                    o.damage_amp_bp,
-                );
+                self.push_spell_hit(Some(o.caster), Ab::ONSLAUGHT, unit, o.damage, Dk::Physical);
             }
             if !self.alive(unit) {
                 continue;
@@ -892,10 +878,9 @@ impl World {
         let atk_pct = self.lv_int(caster, &TRAMPLE_V.attack_damage, level);
         let total_atk = self.stats.get(caster).map_or(0, |s| s.damage.max(0));
         let dmg = base_dmg + (total_atk * atk_pct) / 100;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let enemies = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
-            self.push_spell_hit(Some(caster), Ab::TRAMPLE, enemy, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(caster), Ab::TRAMPLE, enemy, dmg, Dk::Magical);
         }
     }
 
@@ -930,7 +915,7 @@ impl World {
                     for i in 0..count {
                         let brads = ((i as u32 * 65_536) / (count.max(1) as u32)) as u16;
                         let dir = point_ahead(Vec2::ZERO, Angle { brads }, Fixed::ONE);
-                        let mut spell = WaveSpell::magical(Ab::UPROAR, w.damage, w.damage_amp_bp);
+                        let mut spell = WaveSpell::magical(Ab::UPROAR, w.damage);
                         spell.modifier = Some((break_mod, w.break_ticks));
                         let first_dist = if can_split {
                             split_dist
@@ -1008,14 +993,7 @@ impl World {
                 if self.is_non_illusion_hero(enemy) {
                     hero_hits = hero_hits.saturating_add(1);
                 }
-                self.push_spell_hit(
-                    Some(r.owner),
-                    Ab::ROCK_THROW,
-                    enemy,
-                    r.damage,
-                    Dk::Physical,
-                    r.damage_amp_bp,
-                );
+                self.push_spell_hit(Some(r.owner), Ab::ROCK_THROW, enemy, r.damage, Dk::Physical);
                 if self.alive(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
@@ -1045,7 +1023,6 @@ impl World {
                         ticks_left: r.bounce_ticks,
                         radius: r.fragment_radius,
                         damage: r.damage,
-                        damage_amp_bp: r.damage_amp_bp,
                         stun_ticks: r.stun_ticks,
                         is_primary: false,
                         fragment_dist: 0,

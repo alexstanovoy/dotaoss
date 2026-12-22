@@ -42,6 +42,7 @@ pub struct ActiveSandStorm {
     pub center: Vec2,
     pub radius: i32,
     pub dps: i32,
+    /// Its caster's amplification at the cast, which every beat keeps.
     pub damage_amp_bp: i32,
     pub tick_rate: u16,
     pub next_beat_in: u16,
@@ -62,7 +63,6 @@ pub struct ActiveEpicenter {
     pub total_ticks: u32,
     pub elapsed_ticks: u32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub base_radius: i32,
     pub radius_inc: i32,
     pub slow_ms: i16,
@@ -152,7 +152,6 @@ impl World {
         let stun_ticks = self.lv_ticks(caster, &data.burrow_duration, idx).max(1);
         let air_ticks = self.lv_ticks(caster, &data.burrow_anim_time, idx);
         let damage = self.lv_int(caster, &data.ability_damage, idx);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let widened_w = self.widened_of(caster, width);
 
         let victims = self.area_targets_along(
@@ -172,13 +171,12 @@ impl World {
             let impact = OwnedEffect::Lifetime(OwnedLifetime {
                 entity,
                 fires_at: self.tick.saturating_add(air_ticks),
-                on_fire: Some(Hit::spell(
+                on_fire: Some(Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(ab)),
                     e,
                     damage,
                     DamageKind::Magical,
-                    amp,
                 )),
             });
             let team = self.team.get(e).copied().unwrap_or(Team::Neutral);
@@ -267,7 +265,7 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
         let debuff = self.laid_stat(EffectId::SAND_STORM_SLOW, caster, idx).delta;
         let (slow_pct, blind_pct) = (-debuff.move_speed_pct, -debuff.evasion_pct);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let damage_amp_bp = self.spell_amp_bp_now(caster, DamageKind::Magical);
 
         self.disjoint(caster);
         self.end_sand_storm(caster);
@@ -281,7 +279,7 @@ impl World {
             center,
             radius,
             dps,
-            damage_amp_bp: amp,
+            damage_amp_bp,
             tick_rate,
             next_beat_in: tick_rate,
             remaining_ticks: duration,
@@ -480,17 +478,15 @@ impl World {
         if dmg <= 0 {
             return;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let enemies = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
         for e in enemies {
             if e != fallen {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::CAUSTIC_FINALE)),
                     e,
                     dmg,
                     DamageKind::Magical,
-                    amp,
                 ));
             }
         }
@@ -519,7 +515,6 @@ impl World {
         let (slow_ms, slow_as) = (slow.move_speed_pct, slow.attack_speed);
         let slow_ticks = self.lv_ticks(caster, &data.linger_duration, idx).max(1);
         let total_ticks = self.lv_ticks(caster, &data.ability_duration, idx).max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         if self.sand_king.epicenters.len() >= MAX_EPICENTERS {
             self.sand_king.epicenters.remove(0);
@@ -533,7 +528,6 @@ impl World {
             total_ticks,
             elapsed_ticks: 0,
             damage,
-            damage_amp_bp: amp,
             base_radius,
             radius_inc,
             slow_ms,
@@ -557,7 +551,6 @@ impl World {
         center: Vec2,
         radius: i32,
         damage: i32,
-        amp_bp: i32,
         slow_ms: i16,
         slow_as: i16,
         slow_ticks: u32,
@@ -567,13 +560,12 @@ impl World {
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
         for e in enemies {
             if damage > 0 {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::EPICENTER)),
                     e,
                     damage,
                     DamageKind::Magical,
-                    amp_bp,
                 ));
             }
             self.apply_ability_stat_mod(
@@ -651,14 +643,16 @@ impl World {
         );
         for e in enemies {
             if beat_dmg > 0 {
-                self.hits.push_back(Hit::spell(
-                    Some(st.owner),
-                    Some(Inflictor::Ability(AbilityId::SAND_STORM)),
-                    e,
-                    beat_dmg,
-                    DamageKind::Magical,
-                    st.damage_amp_bp,
-                ));
+                self.hits.push_back(
+                    Hit::spell_damage(
+                        Some(st.owner),
+                        Some(Inflictor::Ability(AbilityId::SAND_STORM)),
+                        e,
+                        beat_dmg,
+                        DamageKind::Magical,
+                    )
+                    .with_cast_amp(st.damage_amp_bp),
+                );
             }
             if st.slow_pct > 0 || st.blind_pct > 0 {
                 self.apply_ability_stat_mod(
@@ -702,7 +696,6 @@ impl World {
                         pos,
                         rad,
                         ep.damage,
-                        ep.damage_amp_bp,
                         ep.slow_ms,
                         ep.slow_as,
                         ep.slow_ticks,
@@ -771,8 +764,7 @@ impl World {
                 let slow = self.laid_stat(EffectId::EPICENTER_SLOW, owner, idx).delta;
                 let (slow_ms, slow_as) = (slow.move_speed_pct, slow.attack_speed);
                 let slow_ticks = self.lv_ticks(owner, &data.linger_duration, idx).max(1);
-                let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
-                self.emit_epicenter_pulse(owner, pos, rad, dmg, amp, slow_ms, slow_as, slow_ticks);
+                self.emit_epicenter_pulse(owner, pos, rad, dmg, slow_ms, slow_as, slow_ticks);
             }
         }
     }

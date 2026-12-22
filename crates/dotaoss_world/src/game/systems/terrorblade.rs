@@ -38,7 +38,6 @@ pub(crate) struct TerrorWaveRing {
     pub max_radius: i32,
     pub speed: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub fear_ticks: u32,
     pub hit: Vec<Entity>,
 }
@@ -507,7 +506,6 @@ impl World {
             max_radius: self.lv_int(caster, &d.scepter_radius, 0),
             speed: self.lv_int(caster, &d.scepter_speed, 0).max(1),
             damage: self.lv_int(caster, &d.damage, 0),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             fear_ticks: self.lv_ticks(caster, &d.fear_duration, 0),
             hit: Vec::new(),
         };
@@ -722,7 +720,7 @@ impl World {
             return false;
         }
         self.terrorblade.terror_waves[idx].elapsed_ticks += 1;
-        let (owner, team, center, elapsed, max_r, speed, dmg, amp, fear_ticks) = {
+        let (owner, team, center, elapsed, max_r, speed, dmg, fear_ticks) = {
             let w = &self.terrorblade.terror_waves[idx];
             (
                 w.owner,
@@ -732,7 +730,6 @@ impl World {
                 w.max_radius,
                 w.speed,
                 w.damage,
-                w.damage_amp_bp,
                 w.fear_ticks,
             )
         };
@@ -757,21 +754,14 @@ impl World {
         victims.sort_unstable();
         for victim in victims {
             self.terrorblade.terror_waves[idx].hit.push(victim);
-            self.terror_wave_hit(owner, victim, dmg, amp, fear_ticks);
+            self.terror_wave_hit(owner, victim, dmg, fear_ticks);
         }
         cur_r >= widened_max
     }
 
-    fn terror_wave_hit(&mut self, owner: Entity, victim: Entity, damage: i32, amp: i32, fear: u32) {
+    fn terror_wave_hit(&mut self, owner: Entity, victim: Entity, damage: i32, fear: u32) {
         if damage > 0 {
-            self.push_spell_hit(
-                Some(owner),
-                Ab::TERROR_WAVE,
-                victim,
-                damage,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(owner), Ab::TERROR_WAVE, victim, damage, Dk::Magical);
         }
         if fear == 0 || self.kind.get(victim) != Some(&UnitKind::Hero) {
             return;

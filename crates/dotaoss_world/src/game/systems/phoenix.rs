@@ -776,17 +776,14 @@ impl World {
         ability: Ab,
         target: Entity,
         amount: Fixed,
-        amp: i32,
     ) {
-        let hit = crate::game::Hit::spell(
+        let hit = crate::game::Hit::spell_damage(
             Some(caster),
             Some(dotaoss_proto::Inflictor::Ability(ability)),
             target,
-            amount.raw,
+            amount,
             Dk::Magical,
-            amp,
-        )
-        .with_effect(crate::game::HitEffect::FractionalDamage);
+        );
         self.hits.push_back(hit);
     }
 
@@ -801,7 +798,6 @@ impl World {
         let radius = self.lv_int(caster, &data.radius, 0);
         let percent = self.lv(caster, &data.damage_pct, 0).0;
         let damage = scale_hp(missing, percent, interval, r::TICKS_PER_SECOND);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for victim in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             let debuff = Mk::state(Ef::DYING_LIGHT_DEBUFF, ModFlags::NONE);
             self.apply_ability_mod(
@@ -812,7 +808,7 @@ impl World {
                 Some(interval + 1),
             );
             if damage > Fixed::ZERO {
-                self.push_fractional_spell_hit(caster, Ab::DYING_LIGHT, victim, damage, amp);
+                self.push_fractional_spell_hit(caster, Ab::DYING_LIGHT, victim, damage);
             }
         }
     }
@@ -1061,14 +1057,13 @@ impl World {
             self.lv_int(ray.caster, &PHOENIX_SUN_RAY_V.radius, ray.lvl),
         );
         let end = point_ahead(origin, ray.facing, Fixed::from_int(beam_len));
-        let amp = self.outgoing_spell_amp_bp(Some(ray.caster), Dk::Magical);
         for (target, ally, max_hp) in self.collect_sun_ray_targets(ray.caster, origin, end, radius)
         {
             let amount = self.sun_ray_dose(ray, ally, max_hp, interval);
             if ally {
                 self.heal_from_ability(ray.caster, target, Ab::SUN_RAY, amount);
             } else if amount > Fixed::ZERO {
-                self.push_fractional_spell_hit(ray.caster, Ab::SUN_RAY, target, amount, amp);
+                self.push_fractional_spell_hit(ray.caster, Ab::SUN_RAY, target, amount);
             }
         }
     }
@@ -1167,7 +1162,6 @@ impl World {
         let radius = self.lv_int(nova.caster, &d.aura_radius, nova.lvl);
         let dps = self.lv_int(nova.caster, &d.damage_per_sec, nova.lvl);
         let beat_dmg = (dps * i32::from(tick_iv)) / (r::TICKS_PER_SECOND as i32);
-        let amp = self.outgoing_spell_amp_bp(Some(nova.caster), Dk::Magical);
         let enemies = self.enemy_area_targets(
             nova.caster,
             nova.pos,
@@ -1178,14 +1172,7 @@ impl World {
             let debuff = Mk::state(Ef::PHOENIX_SUN_DEBUFF, ModFlags::NONE);
             self.apply_ability_mod(v, debuff, Some(nova.caster), Ab::SUPERNOVA, Some(15));
             if beat_dmg > 0 {
-                self.push_spell_hit(
-                    Some(nova.caster),
-                    Ab::SUPERNOVA,
-                    v,
-                    beat_dmg,
-                    Dk::Magical,
-                    amp,
-                );
+                self.push_spell_hit(Some(nova.caster), Ab::SUPERNOVA, v, beat_dmg, Dk::Magical);
             }
         }
     }

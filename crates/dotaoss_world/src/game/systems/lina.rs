@@ -41,13 +41,12 @@ impl World {
             self.widened_units_of(caster, start_r),
             self.widened_units_of(caster, end_r),
         );
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.spawn_spell_wave(
             caster,
             (from, to, team),
             (distance, speed),
             radii,
-            WaveSpell::magical(AbilityId::DRAGON_SLAVE, damage, amp),
+            WaveSpell::magical(AbilityId::DRAGON_SLAVE, damage),
             true,
         );
         true
@@ -84,7 +83,6 @@ impl World {
             &LIGHT_STRIKE_ARRAY_V.light_strike_array_damage,
             level,
         );
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         if self.lina.pending_lsa.len() >= MAX_PENDING_LSA {
             self.lina.pending_lsa.remove(0);
         }
@@ -96,7 +94,6 @@ impl World {
             radius,
             damage,
             stun_ticks,
-            damage_amp_bp: amp,
             fire_tick: self.tick.saturating_add(delay),
         });
         true
@@ -143,7 +140,6 @@ impl World {
         let delay = self
             .lv_ticks(caster, &LAGUNA_BLADE_V.damage_delay, level)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.apply_ability_mod(
             on,
             ModifierKind::state(EffectId::LINA_LAGUNA_BLADE, ModFlags::NONE),
@@ -154,12 +150,13 @@ impl World {
         if self.lina.pending_laguna.len() >= MAX_PENDING_LAGUNA {
             self.lina.pending_laguna.remove(0);
         }
+        let origin = self.running_cast_origin(Some(caster));
         self.lina.pending_laguna.push(PendingLaguna {
             caster,
             target: on,
             level: level as u8,
             damage,
-            damage_amp_bp: amp,
+            origin,
             fire_tick: self.tick.saturating_add(delay),
         });
         let sc_dur = self.lv_ticks(caster, &LAGUNA_BLADE_V.supercharge_duration, level);
@@ -293,13 +290,12 @@ impl World {
                     true,
                 );
                 for enemy in enemies {
-                    self.hits.push_back(Hit::spell(
+                    self.hits.push_back(Hit::spell_damage(
                         Some(entry.caster),
                         Some(Inflictor::Ability(AbilityId::LIGHT_STRIKE_ARRAY)),
                         enemy,
                         entry.damage,
                         DamageKind::Magical,
-                        entry.damage_amp_bp,
                     ));
                     if entry.stun_ticks > 0 {
                         self.apply_ability_stat_mod(
@@ -334,14 +330,14 @@ impl World {
                         .get(entry.target)
                         .is_some_and(|s| s.out_of_world || s.invulnerable)
                 {
-                    self.hits.push_back(Hit::spell(
+                    self.push_late_spell_hit(
+                        entry.origin,
                         Some(entry.caster),
-                        Some(Inflictor::Ability(AbilityId::LAGUNA_BLADE)),
+                        AbilityId::LAGUNA_BLADE,
                         entry.target,
                         entry.damage,
                         DamageKind::Magical,
-                        entry.damage_amp_bp,
-                    ));
+                    );
                 }
             }
             self.lina.pending_laguna = kept;

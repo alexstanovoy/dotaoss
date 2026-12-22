@@ -47,14 +47,12 @@ pub(crate) fn reset_scepter_basic_cooldowns(book: &mut crate::game::AbilityBook,
 impl World {
     fn apply_void_to(&mut self, caster: Entity, victim: Entity, level: usize, night: bool) {
         let dmg = self.lv_int(caster, &NIGHT_STALKER_VOID_V.damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.push_spell_hit(
             Some(caster),
             AbilityId::VOID,
             victim,
             dmg,
             DamageKind::Magical,
-            amp,
         );
 
         let duration = if night {
@@ -288,7 +286,6 @@ impl World {
             let dps = self.lv_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR_V.dps, lvl);
             let beat_dmg = dotaoss_core::Damage::whole(dps)
                 .ratio(i64::from(tick_rate), i64::from(rules::TICKS_PER_SECOND));
-            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
             for enemy in
                 self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true)
             {
@@ -298,7 +295,6 @@ impl World {
                     enemy,
                     beat_dmg,
                     DamageKind::Magical,
-                    amp,
                 );
             }
         }

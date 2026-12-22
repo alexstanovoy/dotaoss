@@ -106,22 +106,16 @@ impl World {
                 Some(chain.inflictor),
                 crate::game::Category::Plain,
             );
-        } else if let Some(amp_bp) = chain.damage_amp_bp {
-            self.push_hit_with_amp(
-                Some(chain.source),
-                next,
-                chain.damage,
-                chain.damage_kind,
-                amp_bp,
-                Some(chain.inflictor),
-            );
         } else {
-            self.push_hit(
-                Some(chain.source),
-                next,
-                chain.damage,
-                chain.damage_kind,
-                Some(chain.inflictor),
+            self.hits.push_back(
+                crate::game::Hit::spell_damage(
+                    Some(chain.source),
+                    Some(chain.inflictor),
+                    next,
+                    chain.damage,
+                    chain.damage_kind,
+                )
+                .with_origin(chain.origin),
             );
         }
         chain.struck.push(next);
@@ -147,7 +141,6 @@ impl World {
         radius: i32,
         delay_ticks: u32,
         life: crate::game::ChainLife,
-        damage_amp_bp: Option<i32>,
     ) -> bool {
         let Some(side) = self.team.get(source).copied() else {
             return false;
@@ -159,24 +152,13 @@ impl World {
             return false;
         };
         let inflictor = dotaoss_proto::Inflictor::Ability(ability);
-        if let Some(amp_bp) = damage_amp_bp {
-            self.push_hit_with_amp(
-                Some(source),
-                initial_target,
-                damage,
-                damage_kind,
-                amp_bp,
-                Some(inflictor),
-            );
-        } else {
-            self.push_hit(
-                Some(source),
-                initial_target,
-                damage,
-                damage_kind,
-                Some(inflictor),
-            );
-        }
+        self.push_hit(
+            Some(source),
+            initial_target,
+            damage,
+            damage_kind,
+            Some(inflictor),
+        );
         if max_leaps > 0 {
             let delay = delay_ticks.max(1);
             let marker = self.spawn_placed(at, dotaoss_proto::Angle::default(), side);
@@ -196,7 +178,7 @@ impl World {
                     wait: delay,
                     life,
                     damage_kind,
-                    damage_amp_bp,
+                    origin: self.running_cast_origin(Some(source)),
                 },
             );
         }

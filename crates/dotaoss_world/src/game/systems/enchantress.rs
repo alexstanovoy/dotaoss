@@ -230,8 +230,7 @@ impl World {
             dmg = dmg.saturating_mul(mult);
         }
         if dmg > 0 {
-            let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Pure);
-            self.push_spell_hit(Some(by), Ab::IMPETUS, on, dmg, Dk::Pure, amp);
+            self.push_spell_hit(Some(by), Ab::IMPETUS, on, dmg, Dk::Pure);
         }
     }
 

@@ -14,7 +14,7 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    CookieHop, CooldownAdjust, GobbleBelly, GroundZone, HitEffect, LilShredderState,
+    CastOrigin, CookieHop, CooldownAdjust, GobbleBelly, GroundZone, HitEffect, LilShredderState,
     MAX_COOKIE_HOPS, MAX_GOBBLES, MAX_KISSES_CHANNELS, MAX_MAGMA_GLOBS, MAX_SHREDDERS, MagmaGlob,
     MortimerChannel, RemovalReason, World,
 };
@@ -187,7 +187,6 @@ impl World {
         let pb_range = rules::units(self.lv_int(caster, &SCATTERBLAST_V.point_blank_range, level));
         let pb_dmg_pct = self.lv_int(caster, &SCATTERBLAST_V.point_blank_dmg_bonus_pct, level);
         let talent_kb_ticks = self.lv_ticks(caster, &SCATTERBLAST_V.knockback_duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for v in victims {
             let point_blank = self.pos(v).is_some_and(|p| p.within(from, pb_range));
             let dmg = if point_blank {
@@ -196,7 +195,7 @@ impl World {
                 base_dmg
             };
             let dmg = dmg + self.boomstick_bonus_damage(caster, v, dmg);
-            self.push_spell_hit(Some(caster), Ab::SCATTERBLAST, v, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(caster), Ab::SCATTERBLAST, v, dmg, Dk::Magical);
 
             if self.alive(v) && !self.is_debuff_immune(v) {
                 self.slow_with_scatterblast(caster, v, level, point_blank);
@@ -271,10 +270,9 @@ impl World {
         if self.team.get(jumper) != Some(&uc.side) {
             return false;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let shard = self.has_shard(caster);
         if jumper == caster {
-            self.start_cookie_hop(caster, jumper, (uc.side, uc.to), level, (amp, shard), false);
+            self.start_cookie_hop(caster, jumper, (uc.side, uc.to), level, shard, false);
         } else {
             let speed = self.lv_int(caster, &FIRESNAP_COOKIE_V.projectile_speed, level);
             self.spawn_tracking_projectile(
@@ -289,7 +287,6 @@ impl World {
                     payload: crate::game::TrackingPayload::Cookie {
                         level: level as u8,
                         team: uc.side,
-                        amp,
                         shard,
                     },
                 },
@@ -304,7 +301,7 @@ impl World {
         projectile: crate::game::TrackingProjectile,
         level: usize,
         team: Team,
-        payload: (i32, bool),
+        shard: bool,
     ) {
         let jumper = projectile.target;
         if !self.alive(jumper)
@@ -325,7 +322,7 @@ impl World {
             jumper,
             (team, projectile.last_pos),
             level,
-            payload,
+            shard,
             true,
         );
     }
@@ -336,7 +333,7 @@ impl World {
         jumper: Entity,
         (team, at): (Team, Vec2),
         level: usize,
-        (amp, shard): (i32, bool),
+        shard: bool,
         advance_now: bool,
     ) {
         self.heal_with_cookie(caster, jumper, level);
@@ -380,8 +377,8 @@ impl World {
             elapsed_ticks: 0,
             impact_radius,
             impact_damage,
-            damage_amp_bp: amp,
             stun_ticks,
+            origin: self.running_cast_origin(Some(caster)),
             shard_glob: shard,
         };
         if !advance_now || self.advance_cookie_hop(&mut hop) {
@@ -676,7 +673,6 @@ impl World {
         });
 
         let travel_ticks = self.magma_travel_ticks(caster, &SPIT_CREEP_TRAVEL, 0, from, to);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let glob = MagmaGlob {
             ticks_left: travel_ticks,
             impact_radius: self.lv_int(caster, &SPIT_CREEP_V.impact_radius, 0),
@@ -692,7 +688,7 @@ impl World {
             move_slow_pct: self.magma_burn_slow(caster, 0, MagmaBurnForm::Spit),
             passenger: Some(belly.passenger),
             from_spit: true,
-            ..self.magma_glob(caster, (side, to), self.kisses_rank(caster), amp, 100)
+            ..self.magma_glob(caster, (side, to), self.kisses_rank(caster), 100)
         };
         self.push_magma_glob(glob);
         true
@@ -738,7 +734,6 @@ impl World {
             .lv_int(caster, &MORTIMER_KISSES_V.projectile_count, level)
             .clamp(1, 32) as u8;
         let interval = (dur_ticks / u32::from(count)).clamp(1, u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.show_mortimer_channel(caster, dur_ticks);
 
@@ -752,7 +747,6 @@ impl World {
             next_glob_in: interval,
             min_range: min_r,
             max_range: max_r,
-            damage_amp_bp: amp,
         };
         // Fire the first glob immediately at channel start.
         self.launch_mortimer_glob(&chan);
@@ -843,13 +837,7 @@ impl World {
         );
         let glob = MagmaGlob {
             ticks_left: travel_ticks,
-            ..self.magma_glob(
-                chan.caster,
-                (chan.team, chan.target_pos),
-                level,
-                chan.damage_amp_bp,
-                100,
-            )
+            ..self.magma_glob(chan.caster, (chan.team, chan.target_pos), level, 100)
         };
         self.push_magma_glob(glob);
     }
@@ -872,7 +860,6 @@ impl World {
         owner: Entity,
         (team, target_pos): (Team, Vec2),
         level: usize,
-        damage_amp_bp: i32,
         multiplier_pct: i32,
     ) -> MagmaGlob {
         let data = &MORTIMER_KISSES_V;
@@ -880,11 +867,11 @@ impl World {
             owner,
             team,
             target_pos,
-            damage_amp_bp,
             ticks_left: 1,
             impact_radius: self.lv_int(owner, &data.impact_radius, level),
             impact_damage: self.lv_int(owner, &data.damage_per_impact, level) * multiplier_pct
                 / 100,
+            origin: CastOrigin::Primary,
             stun_ticks: 0,
             burn_dps: self.magma_burn_dps(owner, level, multiplier_pct),
             burn_interval: self.lv_ticks(owner, &data.burn_interval, level).max(1) as u16,
@@ -1030,13 +1017,13 @@ impl World {
             for v in victims {
                 let impact_dmg = hop.impact_damage
                     + self.boomstick_bonus_damage(hop.caster, v, hop.impact_damage);
-                self.push_spell_hit(
+                self.push_late_spell_hit(
+                    hop.origin,
                     Some(hop.caster),
                     Ab::FIRESNAP_COOKIE,
                     v,
                     impact_dmg,
                     Dk::Magical,
-                    hop.damage_amp_bp,
                 );
                 if self.alive(v) {
                     self.apply_ability_stat_mod(
@@ -1064,13 +1051,15 @@ impl World {
                 0,
             )
             .clamp(0, 200);
-        let glob = self.magma_glob(
-            hop.caster,
-            (hop.team, land_pos),
-            self.kisses_rank(hop.caster),
-            hop.damage_amp_bp,
-            mult_pct,
-        );
+        let glob = MagmaGlob {
+            origin: hop.origin,
+            ..self.magma_glob(
+                hop.caster,
+                (hop.team, land_pos),
+                self.kisses_rank(hop.caster),
+                mult_pct,
+            )
+        };
         self.push_magma_glob(glob);
     }
 
@@ -1171,14 +1160,7 @@ impl World {
             if g.impact_damage > 0 {
                 let impact_dmg =
                     g.impact_damage + self.boomstick_bonus_damage(g.owner, v, g.impact_damage);
-                self.push_spell_hit(
-                    Some(g.owner),
-                    ability,
-                    v,
-                    impact_dmg,
-                    Dk::Magical,
-                    g.damage_amp_bp,
-                );
+                self.push_spell_hit(Some(g.owner), ability, v, impact_dmg, Dk::Magical);
             }
             if g.stun_ticks > 0 && self.alive(v) {
                 self.apply_ability_stat_mod(
@@ -1207,7 +1189,6 @@ impl World {
                 .delay(g.burn_interval)
                 .saturating_add(1),
             damage: pulse_dmg,
-            damage_amp_bp: g.damage_amp_bp,
             affect_enemies: true,
             modifier: Some(burn_slow),
             modifier_ticks: g.burn_linger_ticks,

@@ -435,9 +435,9 @@ impl World {
         self.spawn_timed_summon(c, ab, def, spot, dur.max(1), None, cap)
     }
 
-    fn magic_hit(&mut self, c: Entity, ab: Ab, v: Entity, dmg: i32, amp: i32) {
+    fn magic_hit(&mut self, c: Entity, ab: Ab, v: Entity, dmg: i32) {
         if dmg > 0 {
-            self.push_spell_hit(Some(c), ab, v, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(c), ab, v, dmg, Dk::Magical);
         }
     }
 
@@ -692,7 +692,6 @@ impl World {
         let per = self.lv_int(c, &HORRORS.horrors_per_hero, lvl).max(1);
         let over = self.lv_int(c, &HORRORS.horror_overshoot_range, lvl);
         let life = self.lv_ticks(c, &HORRORS.horror_lifetime, lvl).max(1) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
         let dir = if to == from {
             Angle::default()
         } else {
@@ -700,7 +699,7 @@ impl World {
         };
 
         for v in self.enemies_in(side, to, r, true) {
-            self.magic_hit(c, Ab::BEX_COSMIC_HORRORS, v, dmg, amp);
+            self.magic_hit(c, Ab::BEX_COSMIC_HORRORS, v, dmg);
             self.apply_bex_madness(c, v, mad * 1000, false);
             self.put_resisted(
                 v,
@@ -1239,13 +1238,11 @@ impl World {
         push.kind = PushKind::Displace;
         self.start_forced_motion(v, push);
         if !self.is_debuff_immune(v) {
-            let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
             self.magic_hit(
                 c,
                 Ab::BEX_ENGORGE,
                 v,
                 self.lv_int(c, &ENGORGE.engorge_damage, lvl),
-                amp,
             );
             self.apply_bex_madness(
                 c,
@@ -1355,7 +1352,6 @@ impl World {
         );
         let slow_base = self.lv_ticks(owner, &TENDRIL.slow_duration, 0).max(1);
         let slow_delta = self.laid_stat(Ef::BEX_TENDRIL_SLOW, owner, 0).delta;
-        let amp = self.outgoing_spell_amp_bp(Some(owner), Dk::Magical);
 
         let dir = self.aim_dir(tendril, origin, aim);
         if let Some(t) = self.transform.get_mut(tendril) {
@@ -1375,7 +1371,7 @@ impl World {
             })
             .collect();
         for v in victims {
-            self.magic_hit(owner, Ab::BEX_TENDRIL, v, dmg, amp);
+            self.magic_hit(owner, Ab::BEX_TENDRIL, v, dmg);
             self.apply_bex_madness(owner, v, mad * 1000, false);
             self.put_resisted(
                 v,
@@ -1545,20 +1541,19 @@ impl World {
         if phys > 0 {
             self.hits.push_back(Hit {
                 spell: false,
-                ..Hit::spell(
+                ..Hit::spell_damage(
                     Some(c),
                     Some(Inflictor::Ability(Ab::BEX_MADNESS)),
                     target,
                     phys,
                     Dk::Physical,
-                    rules::NOMINAL_BP,
                 )
+                .unamplified()
             });
         }
         let magic = self.lv_int(c, &MADNESS.bonus_magic_damage, 0);
         if magic > 0 {
-            let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
-            self.magic_hit(c, Ab::BEX_MADNESS, target, magic, amp);
+            self.magic_hit(c, Ab::BEX_MADNESS, target, magic);
         }
         if target != v && !self.foes(v, target) {
             self.apply_bex_madness(
@@ -1769,10 +1764,9 @@ impl World {
             / (1000 * i64::from(count))) as i32;
         let mad = (i64::from(self.lv_int(g.caster, &GRASP.madness_per_second, g.lvl)) * dur_ms
             / i64::from(count)) as i32;
-        let amp = self.outgoing_spell_amp_bp(Some(g.caster), Dk::Magical);
         for &v in &g.victims {
             if self.alive(v) {
-                self.magic_hit(g.caster, Ab::BEX_ELDRITCH_GRASP, v, dmg, amp);
+                self.magic_hit(g.caster, Ab::BEX_ELDRITCH_GRASP, v, dmg);
                 self.apply_bex_madness(g.caster, v, mad, false);
             }
         }
@@ -1855,13 +1849,11 @@ impl World {
         if !arrived {
             return;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(p.caster), Dk::Magical);
         self.magic_hit(
             p.caster,
             Ab::BEX_ELDRITCH_GRASP,
             p.victim,
             self.lv_int(p.caster, &GRASP.pull_damage, p.lvl),
-            amp,
         );
         self.apply_bex_madness(
             p.caster,
@@ -1973,9 +1965,8 @@ impl World {
             let _thick = self.lv_int(c, &SHRIEK.radial_blast_wave_thickness, l);
             let radius = self.widened_of(c, self.lv_int(c, &SHRIEK.radial_blast_radius, l));
             let damage = base * (100 - pen) / 100;
-            let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
             for v in self.enemies_in(side, origin, radius, false) {
-                self.magic_hit(c, Ab::BEX_SHRIEK, v, damage, amp);
+                self.magic_hit(c, Ab::BEX_SHRIEK, v, damage);
                 self.apply_bex_madness(c, v, madness_milli, false);
             }
             return;
@@ -2023,7 +2014,6 @@ impl World {
                 ));
                 self.add_death_vision(side, tip, w.vision, w.vision, 2);
             }
-            let amp = self.outgoing_spell_amp_bp(Some(w.caster), Dk::Magical);
             let hits: Vec<Entity> = self
                 .entities
                 .iter()
@@ -2037,7 +2027,7 @@ impl World {
                 if w.hit.len() < MAX_WAVE_HITS {
                     w.hit.push(v);
                 }
-                self.magic_hit(w.caster, Ab::BEX_SHRIEK, v, w.damage, amp);
+                self.magic_hit(w.caster, Ab::BEX_SHRIEK, v, w.damage);
                 self.apply_bex_madness(w.caster, v, w.madness_milli, false);
             }
             if w.dist_traveled < w.max_dist {
@@ -2240,9 +2230,8 @@ impl World {
             / 1000) as i32;
         let mad =
             (i64::from(self.lv_int(c, &MASS.madness_per_second, l)) * i64::from(rate_ms)) as i32;
-        let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
         for v in self.enemies_in(side, pos, radius, false) {
-            self.magic_hit(c, Ab::BEX_HOWLING_MASS, v, dmg, amp);
+            self.magic_hit(c, Ab::BEX_HOWLING_MASS, v, dmg);
             self.apply_bex_madness(c, v, mad, false);
         }
     }

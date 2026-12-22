@@ -113,7 +113,6 @@ pub struct WarpFlare {
     range: i32,
     level: u8,
     damage: i32,
-    amp: i32,
     duration: u32,
     reflected: bool,
 }
@@ -219,9 +218,8 @@ impl World {
         let dmg = self.lv_int(caster, &TINKER_LASER_V.laser_damage, level);
         let blind_ticks = self.lv_ticks(caster, &TINKER_LASER_V.duration, level);
         let blind = self.laid_stat(Ef::TINKER_LASER_BLIND, caster, level).delta;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
-        self.apply_laser_hit(caster, uc.target, dmg, blind, blind_ticks, amp);
+        self.apply_laser_hit(caster, uc.target, dmg, blind, blind_ticks);
         self.apply_shrink_ray(caster, uc.target, level);
 
         let aoe = self.lv_int(caster, &TINKER_LASER_V.radius_explosion, level);
@@ -231,7 +229,7 @@ impl World {
             for enemy in self.enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(aoe), true)
             {
                 if enemy != uc.target {
-                    self.apply_laser_hit(caster, enemy, splash_dmg, blind, blind_ticks, amp);
+                    self.apply_laser_hit(caster, enemy, splash_dmg, blind, blind_ticks);
                 }
             }
         }
@@ -245,9 +243,8 @@ impl World {
         hit_dmg: i32,
         blind: StatDelta,
         blind_ticks: u32,
-        amp: i32,
     ) {
-        self.push_spell_hit(Some(caster), Ab::LASER, victim, hit_dmg, Dk::Pure, amp);
+        self.push_spell_hit(Some(caster), Ab::LASER, victim, hit_dmg, Dk::Pure);
         self.apply_ability_stat_mod(
             victim,
             Mk::stat_mod(Ef::TINKER_LASER_BLIND, blind, ModFlags::NONE),
@@ -393,7 +390,6 @@ impl World {
             range: self.reach_of(caster, range),
             level: level as u8,
             damage: self.lv_int(caster, &TINKER_WARP_GRENADE_V.damage, level),
-            amp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             duration: self.lv_ticks(caster, &TINKER_WARP_GRENADE_V.debuff_duration, level),
             reflected: self.item_wave_c.reflecting,
         };
@@ -448,7 +444,6 @@ impl World {
             target,
             warp.damage,
             Dk::Magical,
-            warp.amp,
         );
         if !self.blocks_instant_effect(target, false)
             && !self.is_spell_blocked(target, false)
@@ -904,7 +899,6 @@ impl World {
         if !touches {
             return b.dist_left > Fixed::ZERO;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(b.owner), Dk::Magical);
         for enemy in self.enemy_area_targets(b.owner, b.pos, Radius::fixed(b.splash_r), true) {
             self.push_spell_hit(
                 Some(b.owner),
@@ -912,7 +906,6 @@ impl World {
                 enemy,
                 b.damage,
                 Dk::Magical,
-                amp,
             );
         }
         false
@@ -983,17 +976,9 @@ impl World {
             &TINKER_DEPLOY_TURRETS_V.drop_knockback_duration_tinker,
             lvl,
         );
-        let amp = self.outgoing_spell_amp_bp(Some(d.owner), Dk::Magical);
 
         for enemy in self.enemy_area_targets(d.owner, d.pos, crate::game::Radius::aoe(aoe), true) {
-            self.push_spell_hit(
-                Some(d.owner),
-                Ab::DEPLOY_TURRETS,
-                enemy,
-                dmg,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(d.owner), Ab::DEPLOY_TURRETS, enemy, dmg, Dk::Magical);
             if !self.blocks_instant_effect(enemy, false) {
                 self.knockback_from_turret_drop(d, enemy, kb_enemy, foe_duration);
             }
@@ -1200,14 +1185,12 @@ impl World {
             self.pos(e).map_or(i64::MAX, |p| p.distance_squared(m.pos))
         });
         if let Some(primary) = hit {
-            let amp = self.outgoing_spell_amp_bp(Some(m.owner), Dk::Magical);
             self.push_spell_hit(
                 Some(m.owner),
                 Ab::DEPLOY_TURRETS,
                 primary,
                 m.damage,
                 Dk::Magical,
-                amp,
             );
             let splash_dmg = m.damage * m.splash_pct / 100;
             if splash_dmg > 0 {
@@ -1225,7 +1208,6 @@ impl World {
                             enemy,
                             splash_dmg,
                             Dk::Magical,
-                            amp,
                         );
                     }
                 }

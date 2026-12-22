@@ -42,7 +42,6 @@ pub struct DeadShotRicochet {
     pub start_radius: i32,
     pub end_radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub fear_ticks: u32,
     pub pierces_heroes: bool,
     pub hit: Vec<Entity>,
@@ -66,7 +65,6 @@ pub struct CallingZone {
     pub hit_radius: i32,
     pub num_revenants: u8,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub slow_pct: i16,
     pub silence_ticks: u32,
     pub remaining_ticks: u32,
@@ -191,9 +189,8 @@ impl World {
             let tree_pos = self.trees.spot(tree)?;
             let adjust = self.consume_ability_charge(caster, Ab::DEAD_SHOT)?;
             let damage = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.damage, lvl);
-            let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
             self.fell_tree(tree, caster);
-            self.spawn_dead_shot_ricochet(caster, side, caster, from, tree_pos, lvl, damage, amp);
+            self.spawn_dead_shot_ricochet(caster, side, caster, from, tree_pos, lvl, damage);
             return Some(adjust);
         }
         let cast = self.validate_unit_cast(caster, Ab::DEAD_SHOT, target, Some(range), false)?;
@@ -281,7 +278,6 @@ impl World {
         let (lvl, direction) = self.take_dead_shot_aim(missile, proj.owner);
         let crate::game::TrackingPayload::SpellHit {
             damage,
-            damage_amp_bp,
             modifier,
             modifier_ticks,
             source_team,
@@ -297,7 +293,6 @@ impl World {
                 proj.target,
                 damage,
                 Dk::Magical,
-                damage_amp_bp,
             );
             if let Some(mod_kind) = modifier
                 && modifier_ticks > 0
@@ -323,7 +318,6 @@ impl World {
             proj.last_pos,
             lvl,
             damage,
-            damage_amp_bp,
         );
     }
 
@@ -337,7 +331,6 @@ impl World {
         impact_pos: Vec2,
         lvl: usize,
         damage: i32,
-        damage_amp_bp: i32,
     ) {
         let fallback = self
             .transform
@@ -377,7 +370,6 @@ impl World {
             start_radius: start_r,
             end_radius: end_r,
             damage,
-            damage_amp_bp,
             fear_ticks,
             pierces_heroes: pierces,
             hit: Vec::new(),
@@ -403,7 +395,6 @@ impl World {
             .delta
             .move_speed_pct;
         let silence_ticks = self.lv_ticks(caster, &MUERTA_THE_CALLING_V.silence_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         // Convert rad/s (milli-rad/s from Dec) to milli-brads/tick:
         // 1 rad = 65536 / (2 * pi) ~= 10430 brads; per tick (/30) -> * 10430 / 30 ~= 348.
         let rad_milli_to_milli_brads_per_tick = |milli_rad_per_sec: i32| -> i32 {
@@ -427,7 +418,6 @@ impl World {
             hit_radius,
             num_revenants: num_rev,
             damage,
-            damage_amp_bp: amp,
             slow_pct,
             silence_ticks,
             remaining_ticks: duration.max(1),
@@ -590,7 +580,6 @@ impl World {
     pub(crate) fn spectral_slug_impact(&mut self, proj: TrackingProjectile) {
         let crate::game::TrackingPayload::SpellHit {
             damage,
-            damage_amp_bp,
             modifier,
             modifier_ticks,
             source_team,
@@ -608,7 +597,6 @@ impl World {
             proj.target,
             damage,
             Dk::Magical,
-            damage_amp_bp,
         );
         if let Some(mod_kind) = modifier
             && modifier_ticks > 0
@@ -945,14 +933,7 @@ impl World {
                 continue;
             }
             r.hit.push(other);
-            self.push_spell_hit(
-                Some(r.owner),
-                Ab::DEAD_SHOT,
-                other,
-                r.damage,
-                Dk::Magical,
-                r.damage_amp_bp,
-            );
+            self.push_spell_hit(Some(r.owner), Ab::DEAD_SHOT, other, r.damage, Dk::Magical);
             let is_hero = self.kind.get(other) == Some(&UnitKind::Hero);
             if is_hero {
                 if r.fear_ticks > 0 {
@@ -1087,14 +1068,7 @@ impl World {
                     ticks: REVENANT_HIT_COOLDOWN_TICKS,
                 });
             }
-            self.push_spell_hit(
-                Some(z.owner),
-                Ab::THE_CALLING,
-                enemy,
-                z.damage,
-                Dk::Magical,
-                z.damage_amp_bp,
-            );
+            self.push_spell_hit(Some(z.owner), Ab::THE_CALLING, enemy, z.damage, Dk::Magical);
             if z.silence_ticks > 0 {
                 self.apply_ability_stat_mod(
                     enemy,

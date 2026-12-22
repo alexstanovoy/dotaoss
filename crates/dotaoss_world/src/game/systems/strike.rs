@@ -722,19 +722,18 @@ impl World {
         &mut self,
         attacker: Entity,
         on: Entity,
-        stats: &Stats,
+        _: &Stats,
         (damage, class_pct): (i32, i32),
         boost: &Boost,
         shadow_realm: Option<(i32, i32)>,
     ) -> Riders {
         let mut riders = Riders::NONE;
-        riders.shadow_realm = shadow_realm;
+        riders.shadow_realm = shadow_realm.map(|(damage, _)| damage);
         if let Some((pct, item)) = boost.phantom {
             riders.add(Rider {
                 inflictor: Inflictor::Item(item),
                 kind: RiderKind::Magic {
                     damage: damage * pct / 100 * class_pct / 100,
-                    amp_bp: stats.attack_rider_amp_bp(DamageKind::Magical),
                 },
             });
         }
@@ -744,7 +743,7 @@ impl World {
                 kind: RiderKind::Chain,
             });
         }
-        self.phase_shift_attack_rider(attacker, on, stats, &mut riders);
+        self.phase_shift_attack_rider(attacker, on, &mut riders);
         riders
     }
 
@@ -2181,11 +2180,10 @@ impl World {
         category: crate::game::Category,
     ) {
         let kind = DamageKind::Physical;
-        let amp = self.outgoing_damage_amp_bp(source, kind);
+        let share_bp = self.outgoing_damage_amp_bp(source, kind);
         self.hits.push_back(Hit {
-            spell: false,
             category,
-            ..Hit::spell_fixed(source, inflictor, target, amount, kind, amp)
+            ..Hit::attack_bonus(source, inflictor, target, amount, kind, share_bp)
         });
     }
 
@@ -2321,10 +2319,10 @@ impl World {
             let pct = blow.dealt_damage.percent(carried.attack_return_pct);
             let amount = dotaoss_core::Damage::whole(flat).saturating_add(pct);
             if amount > dotaoss_core::Damage::ZERO {
-                self.hits.push_back(Hit::reflected_fixed(
+                self.hits.push_back(Hit::reflection(
                     Some(victim),
                     attacker,
-                    amount.health(),
+                    amount,
                     blow.kind,
                     Some(Inflictor::Item(item)),
                 ));
@@ -2386,8 +2384,8 @@ impl World {
             if return_pct <= 0 {
                 continue;
             }
-            let amount = blow.raw_amount.percent(return_pct).health();
-            if amount == Fixed::ZERO {
+            let amount = blow.raw_amount.percent(return_pct);
+            if amount == dotaoss_core::Damage::ZERO {
                 continue;
             }
             let inflictor = self.modifiers.get(victim).and_then(|on_it| {
@@ -2402,7 +2400,7 @@ impl World {
                     _ => None,
                 })
             });
-            self.hits.push_back(Hit::reflected_fixed(
+            self.hits.push_back(Hit::reflection(
                 Some(victim),
                 attacker,
                 amount,
@@ -2623,14 +2621,7 @@ impl World {
         if bonus > Fixed::ZERO {
             self.hits.push_back(Hit {
                 spell: false,
-                ..Hit::spell_fixed(
-                    Some(by),
-                    None,
-                    on,
-                    bonus,
-                    DamageKind::Physical,
-                    rules::NOMINAL_BP,
-                )
+                ..Hit::spell_damage(Some(by), None, on, bonus, DamageKind::Physical).unamplified()
             });
         }
     }

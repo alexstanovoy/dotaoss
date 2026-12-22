@@ -43,7 +43,6 @@ impl World {
             );
             reached.retain(|unit| !wave.hit.contains(unit));
             reached.truncate(MAX_WAVEFORM_HITS.saturating_sub(wave.hit.len()));
-            let amp = self.outgoing_spell_amp_bp(Some(wave.owner), DamageKind::Magical);
             for &victim in reached.iter() {
                 wave.hit.push(victim);
                 if wave.attacks {
@@ -59,7 +58,6 @@ impl World {
                     victim,
                     wave.damage,
                     DamageKind::Magical,
-                    amp,
                 );
             }
             if arrived {

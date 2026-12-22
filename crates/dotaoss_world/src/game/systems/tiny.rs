@@ -173,7 +173,6 @@ impl World {
                 idx += 1;
                 continue;
             }
-            let amp = self.outgoing_spell_amp_bp(Some(wave.caster), Dk::Magical);
             let stun_mod = Mk::state(Ef::TINY_AVALANCHE_STUN, ModFlags::NONE);
             for enemy in self.enemy_area_targets(
                 wave.caster,
@@ -181,13 +180,12 @@ impl World {
                 crate::game::Radius::aoe(wave.radius),
                 true,
             ) {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(wave.caster),
                     Some(Inflictor::Ability(Ab::TINY_AVALANCHE)),
                     enemy,
                     wave.wave_damage,
                     Dk::Magical,
-                    amp,
                 ));
                 if !self.is_spell_blocked(enemy, false) {
                     self.put_modifier_allegiant(
@@ -418,7 +416,6 @@ impl World {
         } else {
             base_dmg
         };
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let slow_ticks = self.lv_ticks(caster, &TINY_GROW_V.land_debuff_duration, 0);
         let slow_mod = Mk::stat_mod(
             Ef::TINY_GROW_LAND_SLOW,
@@ -430,13 +427,12 @@ impl World {
             self.enemy_area_targets(caster, landing, crate::game::Radius::aoe(radius), true)
         {
             let enemy_dmg = if enemy == grabbed { base_dmg } else { land_dmg };
-            self.hits.push_back(Hit::spell(
+            self.hits.push_back(Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),
                 enemy,
                 enemy_dmg,
                 Dk::Magical,
-                amp,
             ));
             if slow_ticks > 0 {
                 self.apply_ability_mod(
@@ -448,17 +444,10 @@ impl World {
                 );
             }
         }
-        self.toss_damage_buildings(caster, landing, radius, land_dmg, amp);
+        self.toss_damage_buildings(caster, landing, radius, land_dmg);
     }
 
-    fn toss_damage_buildings(
-        &mut self,
-        caster: Entity,
-        landing: Vec2,
-        radius: i32,
-        dmg: i32,
-        amp: i32,
-    ) {
+    fn toss_damage_buildings(&mut self, caster: Entity, landing: Vec2, radius: i32, dmg: i32) {
         // 33% Magical damage to enemy buildings in radius.
         if let Some(side) = self.team.get(caster).copied() {
             let reach = self.widened_of(caster, radius);
@@ -478,13 +467,12 @@ impl World {
                 })
                 .collect();
             for bldg in buildings {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(Ab::TINY_TOSS)),
                     bldg,
                     bldg_dmg,
                     Dk::Magical,
-                    amp,
                 ));
             }
         }
@@ -776,14 +764,10 @@ impl World {
                     ..InstantAttackSpec::with_procs(proj.caster, enemy)
                 });
             } else {
-                self.hits.push_back(Hit::spell(
-                    Some(proj.caster),
-                    inflictor,
-                    enemy,
-                    total_dmg,
-                    Dk::Physical,
-                    rules::NOMINAL_BP,
-                ));
+                self.hits.push_back(
+                    Hit::spell_damage(Some(proj.caster), inflictor, enemy, total_dmg, Dk::Physical)
+                        .unamplified(),
+                );
             }
             if proj.apply_shard_slow && slow_ticks > 0 {
                 self.apply_ability_mod(
@@ -821,14 +805,16 @@ impl World {
             let bldg_pct = self.lv_int(attacker, &TINY_TREE_GRAB_V.bonus_damage_buildings, idx);
             let bonus_dmg = dealt.percent(bldg_pct).health();
             if bonus_dmg > Fixed::ZERO {
-                self.hits.push_back(Hit::spell_fixed(
-                    Some(attacker),
-                    Some(Inflictor::Ability(Ab::TINY_TREE_GRAB)),
-                    victim,
-                    bonus_dmg,
-                    Dk::Physical,
-                    rules::NOMINAL_BP,
-                ));
+                self.hits.push_back(
+                    Hit::spell_damage(
+                        Some(attacker),
+                        Some(Inflictor::Ability(Ab::TINY_TREE_GRAB)),
+                        victim,
+                        bonus_dmg,
+                        Dk::Physical,
+                    )
+                    .unamplified(),
+                );
             }
         } else if let (Some(from), Some(vpos)) = (self.pos(attacker), self.pos(victim)) {
             // Directional cleave/splash behind victim.
@@ -855,14 +841,16 @@ impl World {
                     if other == victim {
                         continue;
                     }
-                    self.hits.push_back(Hit::spell_fixed(
-                        Some(attacker),
-                        Some(Inflictor::Ability(Ab::TINY_TREE_GRAB)),
-                        other,
-                        splash_dmg,
-                        Dk::Physical,
-                        rules::NOMINAL_BP,
-                    ));
+                    self.hits.push_back(
+                        Hit::spell_damage(
+                            Some(attacker),
+                            Some(Inflictor::Ability(Ab::TINY_TREE_GRAB)),
+                            other,
+                            splash_dmg,
+                            Dk::Physical,
+                        )
+                        .unamplified(),
+                    );
                 }
             }
         }

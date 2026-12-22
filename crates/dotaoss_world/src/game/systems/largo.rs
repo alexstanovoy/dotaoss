@@ -390,15 +390,13 @@ impl World {
         }
         if !is_ally {
             let dmg = self.lv_int(caster, &LARGO_CATCHY_LICK_V.damage, level);
-            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
             self.hits.push_back(
-                crate::game::Hit::spell(
+                crate::game::Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::CATCHY_LICK)),
                     on,
                     dmg,
                     DamageKind::Magical,
-                    amp,
                 )
                 .with_effect(crate::game::HitEffect::CatchyLick { rank: level as u8 }),
             );
@@ -563,7 +561,6 @@ impl World {
         let stun_ticks = self
             .lv_ticks(zone.caster, &LARGO_FROGSTOMP_V.stun_duration, lvl)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(zone.caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(
             zone.caster,
             zone.center,
@@ -576,7 +573,6 @@ impl World {
                 enemy,
                 dmg,
                 DamageKind::Magical,
-                amp,
             );
             self.apply_ability_stat_mod(
                 enemy,
@@ -951,7 +947,6 @@ impl World {
         if damage <= 0 {
             return;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             self.push_spell_hit(
                 Some(caster),
@@ -959,7 +954,6 @@ impl World {
                 enemy,
                 damage,
                 DamageKind::Magical,
-                amp,
             );
         }
     }
@@ -1041,14 +1035,12 @@ impl World {
         let bonus_pct = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.magic_damage_bonus, level);
         let extra = dealt.percent(bonus_pct).health();
         if extra > Fixed::ZERO {
-            let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Magical);
-            self.hits.push_back(crate::game::Hit::spell_fixed(
+            self.hits.push_back(crate::game::Hit::spell_damage(
                 Some(by),
                 Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)),
                 on,
                 extra,
                 DamageKind::Magical,
-                amp,
             ));
         }
     }

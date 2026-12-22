@@ -40,7 +40,6 @@ pub struct PendingMeteor {
     pub caster: Entity,
     pub team: Team,
     pub land_tick: u32,
-    pub damage_amp_bp: i32,
     pub payload: MeteorPayload,
 }
 

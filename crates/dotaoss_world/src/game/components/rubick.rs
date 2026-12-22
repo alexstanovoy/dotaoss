@@ -5,7 +5,7 @@
 use dotaoss_proto::{AbilityId, Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Lifted units at once across a match.
 pub const MAX_TELEKINESIS_LIFTS: usize = 16;
@@ -38,7 +38,7 @@ pub struct TelekinesisLift {
     pub radius: i32,
     pub stun_ticks: u32,
     pub landing_damage: i32,
-    pub damage_amp_bp: i32,
+    pub cast_origin: CastOrigin,
     /// An ally or the caster thrown with Aghanim's Shard: held, not stunned.
     pub friendly: bool,
 }
@@ -56,9 +56,9 @@ pub struct FadeBoltChain {
     pub damage: i32,
     pub jump_cut_pct: i32,
     pub radius: i32,
-    pub damage_amp_bp: i32,
     pub reduction_pct: i16,
     pub debuff_ticks: u32,
+    pub cast_origin: CastOrigin,
 }
 
 /// A stolen spell's essence flying from its donor back to the thief.

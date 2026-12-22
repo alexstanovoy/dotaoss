@@ -20,8 +20,8 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use super::modifiers::ApplyCtx;
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
-    AbilityModifier, Dispel, DispelPower, Entity, Landed, RemovalReason, UnitCast, UnitOrder,
-    World, wire_id,
+    AbilityModifier, CastOrigin, Dispel, DispelPower, Entity, Landed, RemovalReason, UnitCast,
+    UnitOrder, World, wire_id,
 };
 use dotaoss_core::heroes::grimstroke::data::{
     GRIMSTROKE_DARK_ARTISTRY_V, GRIMSTROKE_DARK_PORTRAIT_V, GRIMSTROKE_INK_CREATURE_V,
@@ -52,7 +52,6 @@ pub struct StrokeWave {
     pub bonus_creep: i32,
     pub slow_pct: i32,
     pub slow_ticks: u32,
-    pub damage_amp_bp: i32,
     pub heroes_hit: u16,
     pub creeps_hit: u16,
     pub hit: Vec<Entity>,
@@ -68,7 +67,7 @@ pub struct EmbracePhantom {
     pub phase: PhantomPhase,
     pub ticks_left: u32,
     pub next_tick_in: u16,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
@@ -100,7 +99,7 @@ pub struct InkSwellState {
     pub remaining_ticks: u32,
     pub next_tick_in: u16,
     pub charge_ticks: u32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
 }
 
 /// Active Soulbind tether linking two enemy heroes.
@@ -129,10 +128,9 @@ pub struct GrimstrokeState {
     pub swells: Vec<InkSwellState>,
     pub soulbinds: Vec<SoulbindPair>,
     pub portraits: Vec<DarkPortraitRecord>,
-    /// Transient anti-recursion guard during Soulbind single-target spell duplication.
-    pub duplicating_soulbind: bool,
-    /// Transient bonus spell amp (bp) from L15R Soulbind talent during duplicated cast.
-    pub soulbind_bonus_amp_bp: i32,
+    /// Whose spell is being repeated on the bound partner, and the percent the L15R talent adds
+    /// to its damage. Held only while the copy is cast or lands, and no copy is copied again.
+    pub soulbound_copy: Option<(Entity, u8)>,
     pub reflected_dark_portrait: bool,
 }
 
@@ -144,8 +142,7 @@ impl GrimstrokeState {
             swells,
             soulbinds,
             portraits,
-            duplicating_soulbind,
-            soulbind_bonus_amp_bp,
+            soulbound_copy,
             reflected_dark_portrait,
         } = self;
         strokes.is_empty()
@@ -153,19 +150,24 @@ impl GrimstrokeState {
             && swells.is_empty()
             && soulbinds.is_empty()
             && portraits.is_empty()
-            && !*duplicating_soulbind
-            && *soulbind_bonus_amp_bp == 0
+            && soulbound_copy.is_none()
             && !*reflected_dark_portrait
+    }
+
+    /// What the copy being cast binds into what `source` leaves.
+    pub fn soulbound_origin(&self, source: Option<Entity>) -> CastOrigin {
+        self.soulbound_copy
+            .filter(|&(caster, _)| source == Some(caster))
+            .map_or(CastOrigin::Primary, |(_, bonus_pct)| {
+                CastOrigin::Soulbound { bonus_pct }
+            })
     }
 }
 
 impl StateHash for GrimstrokeState {
     fn state_hash(&self, fnv: &mut Fnv) {
-        assert!(
-            !self.duplicating_soulbind
-                && self.soulbind_bonus_amp_bp == 0
-                && !self.reflected_dark_portrait
-        );
+        assert!(self.soulbound_copy.is_none());
+        assert!(!self.reflected_dark_portrait);
         if self.strokes.is_empty()
             && self.phantoms.is_empty()
             && self.swells.is_empty()
@@ -258,7 +260,6 @@ impl World {
             bonus_creep,
             slow_pct,
             slow_ticks,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(grim), Dk::Magical),
             heroes_hit: 0,
             creeps_hit: 0,
             hit: Vec::new(),
@@ -322,7 +323,7 @@ impl World {
             Some(pips),
             MAX_PHANTOMS_PER_OWNER,
         );
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(grim), Dk::Magical);
+        let origin = self.running_cast_origin(Some(grim));
         self.grimstroke.phantoms.push(EmbracePhantom {
             owner: grim,
             phantom,
@@ -331,7 +332,7 @@ impl World {
             phase: PhantomPhase::Outbound,
             ticks_left: latch_ticks,
             next_tick_in: interval,
-            damage_amp_bp,
+            origin,
         });
         true
     }
@@ -370,7 +371,7 @@ impl World {
                 held.kind.effect_id() == Ef::INK_SWELL_BUFF
             });
         }
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(grim), Dk::Magical);
+        let origin = self.running_cast_origin(Some(grim));
         self.grimstroke.swells.push(InkSwellState {
             caster: grim,
             target: uc.target,
@@ -378,7 +379,7 @@ impl World {
             remaining_ticks: dur,
             next_tick_in: tick_rate,
             charge_ticks: 0,
-            damage_amp_bp,
+            origin,
         });
         true
     }
@@ -595,13 +596,13 @@ impl World {
 
     pub(super) fn unrestricted_cast_target(&self) -> bool {
         self.item_wave_c.reflecting
-            || self.grimstroke.duplicating_soulbind
+            || self.grimstroke.soulbound_copy.is_some()
             || self.planar_item_redirect
             || self.cast_origin.is_some()
     }
 
-    fn soulbind_copy_target(&self, caster: Entity, target: Target) -> Option<(Target, i32)> {
-        if self.grimstroke.duplicating_soulbind {
+    fn soulbind_copy_target(&self, caster: Entity, target: Target) -> Option<(Target, u8)> {
+        if self.grimstroke.soulbound_copy.is_some() {
             return None;
         }
         let Target::Unit(wire) = target else {
@@ -626,7 +627,10 @@ impl World {
                     .stats
                     .get(partner)
                     .is_some_and(|stats| !stats.invulnerable))
-            .then(|| (Target::Unit(wire_id(partner)), pair.bonus_reflect_pct * 100))
+            .then(|| {
+                let bonus_pct = pair.bonus_reflect_pct.clamp(0, i32::from(u8::MAX)) as u8;
+                (Target::Unit(wire_id(partner)), bonus_pct)
+            })
         })
     }
 
@@ -663,14 +667,48 @@ impl World {
         target: Target,
         cast: impl FnOnce(&mut Self, Target),
     ) {
-        let Some((partner, amp)) = self.soulbind_copy_target(caster, target) else {
+        let Some((partner, bonus_pct)) = self.soulbind_copy_target(caster, target) else {
             return;
         };
-        self.grimstroke.duplicating_soulbind = true;
-        self.grimstroke.soulbind_bonus_amp_bp = amp;
-        cast(self, partner);
-        self.grimstroke.soulbind_bonus_amp_bp = 0;
-        self.grimstroke.duplicating_soulbind = false;
+        self.within_soulbound_copy(caster, bonus_pct, |world| cast(world, partner));
+    }
+
+    /// Runs `run` as the copy of `caster`'s spell on a bound partner.
+    fn within_soulbound_copy(
+        &mut self,
+        caster: Entity,
+        bonus_pct: u8,
+        run: impl FnOnce(&mut Self),
+    ) {
+        let queued = self.hits.len();
+        let around = self.grimstroke.soulbound_copy.replace((caster, bonus_pct));
+        run(self);
+        self.bind_cast_into_hits(queued);
+        self.grimstroke.soulbound_copy = around;
+    }
+
+    /// Runs the landing of what `caster` threw as part of a cast of `origin`, so that the blows
+    /// and effects it leaves are bound as those of the cast itself.
+    pub(super) fn within_cast_of(
+        &mut self,
+        caster: Entity,
+        inflictor: Inflictor,
+        origin: CastOrigin,
+        run: impl FnOnce(&mut Self),
+    ) {
+        match (origin, inflictor) {
+            (CastOrigin::Soulbound { bonus_pct }, _) => {
+                self.within_soulbound_copy(caster, bonus_pct, run);
+            }
+            (CastOrigin::Echo { .. }, Inflictor::Ability(ability)) => {
+                self.with_cast_origin(caster, ability, origin, |world| {
+                    let queued = world.hits.len();
+                    run(world);
+                    world.bind_cast_into_hits(queued);
+                });
+            }
+            _ => run(self),
+        }
     }
 
     fn remove_phantom_debuff(&mut self, target: Entity, owner: Entity) {
@@ -760,7 +798,6 @@ impl World {
             victim,
             damage,
             Dk::Magical,
-            wave.damage_amp_bp,
         );
         self.ensure_stats(victim);
     }
@@ -788,13 +825,13 @@ impl World {
 
     fn phantom_damage(&mut self, ph: EmbracePhantom, damage: i32) {
         if damage > 0 {
-            self.push_spell_hit(
+            self.push_late_spell_hit(
+                ph.origin,
                 Some(ph.owner),
                 Ab::PHANTOMS_EMBRACE,
                 ph.target,
                 damage,
                 Dk::Magical,
-                ph.damage_amp_bp,
             );
         }
     }
@@ -915,14 +952,14 @@ impl World {
         } else {
             heal * self.lv_talented(sw.caster, &d.shard_creep_penalty, lvl).0 / 10
         };
-        let mut hit = crate::game::Hit::spell(
+        let mut hit = crate::game::Hit::spell_damage(
             Some(sw.caster),
             Some(Inflictor::Ability(Ab::INK_SWELL)),
             victim,
             damage * (100 + bonus) / 100,
             Dk::Magical,
-            sw.damage_amp_bp,
-        );
+        )
+        .with_origin(sw.origin);
         if heal_bp > 0 {
             hit.effect = crate::game::HitEffect::InkSwellHeal {
                 ally: sw.target,
@@ -1204,7 +1241,6 @@ impl crate::engine::Specimen for GrimstrokeState {
                 bonus_creep: 40,
                 slow_pct: 80,
                 slow_ticks: 52,
-                damage_amp_bp: 12500,
                 heroes_hit: 1,
                 creeps_hit: 1,
                 hit: vec![target],
@@ -1217,7 +1253,7 @@ impl crate::engine::Specimen for GrimstrokeState {
                 phase: PhantomPhase::Returning { refresh: true },
                 ticks_left: 5,
                 next_tick_in: 1,
-                damage_amp_bp: 12500,
+                origin: CastOrigin::Soulbound { bonus_pct: 25 },
             }],
             swells: vec![InkSwellState {
                 caster,
@@ -1226,7 +1262,7 @@ impl crate::engine::Specimen for GrimstrokeState {
                 remaining_ticks: 25,
                 next_tick_in: 4,
                 charge_ticks: 24,
-                damage_amp_bp: 10000,
+                origin: CastOrigin::Primary,
             }],
             soulbinds: vec![SoulbindPair {
                 caster,
@@ -1240,8 +1276,7 @@ impl crate::engine::Specimen for GrimstrokeState {
                 owner: caster,
                 illusion: target,
             }],
-            duplicating_soulbind: false,
-            soulbind_bonus_amp_bp: 0,
+            soulbound_copy: None,
             reflected_dark_portrait: false,
         }
     }

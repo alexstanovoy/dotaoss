@@ -479,7 +479,6 @@ impl World {
             .laid_stat(EffectId::WISP_SPIRITS_SLOW, caster, level_idx)
             .delta;
         let slow_dur = self.lv_ticks(caster, &data.scepter_slow_duration, level_idx);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for enemy in self.wisp_enemies_near(
             caster,
             pos,
@@ -493,7 +492,6 @@ impl World {
                 enemy,
                 hero_dmg,
                 DamageKind::Magical,
-                amp,
             );
             if slow.move_speed_pct < 0
                 && slow_dur > 0
@@ -786,7 +784,6 @@ impl World {
         } else {
             0
         };
-        let amp = self.outgoing_spell_amp_bp(Some(link.caster), DamageKind::Magical);
         for enemy in enemies {
             let hull = i64::from(self.hull.get(enemy).map_or(24, |h| h.bound.to_int()).max(1));
             if !self
@@ -804,7 +801,6 @@ impl World {
                     enemy,
                     beat,
                     DamageKind::Magical,
-                    amp,
                 );
             }
         }
@@ -985,7 +981,6 @@ impl World {
     ) {
         let radius = self.lv_int(caster, &WISP_SPIRITS_V.hit_radius, level);
         let damage = self.lv_int(caster, &WISP_SPIRITS_V.creep_damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         particle
             .creep_touches
             .retain(|touch| touch.ready_at > self.tick);
@@ -1015,7 +1010,6 @@ impl World {
                 enemy,
                 damage,
                 DamageKind::Magical,
-                amp,
             );
         }
     }

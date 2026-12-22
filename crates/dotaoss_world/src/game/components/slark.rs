@@ -99,11 +99,11 @@ impl SlarkState {
         }
     }
 
-    /// Advances any active Dark Pact modifier on `target`, returning `(enemy_dmg, self_dmg, radius, amp_bp)` when a pulse fires.
+    /// Advances any active Dark Pact modifier on `target`, returning `(enemy_dmg, self_dmg, radius)` when a pulse fires.
     pub fn step_dark_pact(
         modifiers: &mut crate::game::ModifierTable,
         target: Entity,
-    ) -> Option<(u16, u16, u16, i32)> {
+    ) -> Option<(u16, u16, u16)> {
         let on_it = modifiers.get_mut(target)?;
         let (mut fire, mut remove) = (None, false);
         for held in on_it.iter_mut() {
@@ -114,7 +114,6 @@ impl SlarkState {
                 pulse_damage,
                 self_damage,
                 radius,
-                damage_amp_bp,
             } = &mut held.kind
             else {
                 continue;
@@ -126,7 +125,7 @@ impl SlarkState {
                 if *next_pulse > 0 {
                     *next_pulse -= 1;
                 } else if *pulses_left > 0 {
-                    fire = Some((*pulse_damage, *self_damage, *radius, *damage_amp_bp));
+                    fire = Some((*pulse_damage, *self_damage, *radius));
                     *pulses_left -= 1;
                     remove = *pulses_left == 0;
                     *next_pulse =
@@ -247,11 +246,7 @@ impl SlarkState {
     }
 
     /// Builds a `DarkPact` modifier from resolved total damage, radius, and spell amp.
-    pub fn dark_pact_mod(
-        total: i32,
-        radius: u16,
-        damage_amp_bp: i32,
-    ) -> dotaoss_core::ModifierKind {
+    pub fn dark_pact_mod(total: i32, radius: u16) -> dotaoss_core::ModifierKind {
         let (pulse_damage, self_damage) = dotaoss_core::dark_pact_pulse_damage(total);
         dotaoss_core::ModifierKind::DarkPact {
             delay_left: dotaoss_core::rules::DARK_PACT_DELAY_TICKS,
@@ -260,7 +255,6 @@ impl SlarkState {
             pulse_damage,
             self_damage,
             radius,
-            damage_amp_bp,
         }
     }
 

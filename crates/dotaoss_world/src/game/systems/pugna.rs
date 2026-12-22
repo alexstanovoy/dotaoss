@@ -9,7 +9,7 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CooldownAdjust, Entity, Event, Hit, Landed, RemovalReason, World};
+use crate::game::{CastOrigin, CooldownAdjust, Entity, Event, Hit, Landed, RemovalReason, World};
 use dotaoss_core::heroes::pugna::data::{
     PUGNA_DECREPIFY_V, PUGNA_LIFE_DRAIN_V, PUGNA_NETHER_BLAST_V, PUGNA_NETHER_WARD_V,
     PUGNA_OBLIVION_SAVANT_V,
@@ -29,7 +29,6 @@ pub struct NetherBlastPending {
     pub radius: i32,
     pub damage: i32,
     pub structure_pct: i32,
-    pub damage_amp_bp: i32,
     pub ticks_left: u16,
 }
 
@@ -43,7 +42,6 @@ pub struct NetherWardEntry {
     pub radius: i32,
     pub base_damage: i32,
     pub mana_mult_milli: i32,
-    pub damage_amp_bp: i32,
 }
 
 /// An active Life Drain link, including an independent Lotus reflection.
@@ -59,7 +57,7 @@ pub struct LifeDrainLink {
     pub dps: i32,
     pub tick_interval: u16,
     pub next_tick_in: u16,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
 }
 
 /// A recent cast waiting out the Scepter recast buffer.
@@ -230,7 +228,6 @@ impl World {
         let delay = self
             .lv_ticks(caster, &PUGNA_NETHER_BLAST_V.delay, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         if self.pugna.blasts.len() >= MAX_NETHER_BLASTS {
             self.pugna.blasts.remove(0);
@@ -242,7 +239,6 @@ impl World {
             radius,
             damage,
             structure_pct,
-            damage_amp_bp: amp,
             ticks_left: delay,
         });
         true
@@ -264,7 +260,6 @@ impl World {
                 target,
                 blast.damage,
                 DamageKind::Magical,
-                blast.damage_amp_bp,
             );
         }
         // Also damage enemy structures within widened radius at `structure_damage_mod`%.
@@ -297,7 +292,6 @@ impl World {
                     s,
                     struct_dmg,
                     DamageKind::Magical,
-                    blast.damage_amp_bp,
                 );
             }
         }
@@ -346,7 +340,6 @@ impl World {
         else {
             return false;
         };
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let ward = self.spawn_nether_ward(caster, spot, idx);
         self.prune_nether_wards();
         let entry = NetherWardEntry {
@@ -357,7 +350,6 @@ impl World {
             radius: self.lv_int(caster, &PUGNA_NETHER_WARD_V.radius, idx),
             base_damage: self.lv_int(caster, &PUGNA_NETHER_WARD_V.base_damage, idx),
             mana_mult_milli: self.lv(caster, &PUGNA_NETHER_WARD_V.mana_multiplier, idx).0,
-            damage_amp_bp: amp,
         };
         self.pugna.wards.push(entry);
         true
@@ -450,13 +442,12 @@ impl World {
             let total = w.base_damage.saturating_add(mana_dmg);
             if total > 0 {
                 // Magical damage hits BKB'd enemies (mitigated by MR).
-                let hit = Hit::spell(
+                let hit = Hit::spell_damage(
                     Some(w.owner),
                     Some(Inflictor::Ability(AbilityId::NETHER_WARD)),
                     caster,
                     total,
                     DamageKind::Magical,
-                    w.damage_amp_bp,
                 );
                 self.resolve_single_hit_now(hit);
             }
@@ -499,7 +490,6 @@ impl World {
         );
         let buffer = self.lv_int(caster, &PUGNA_LIFE_DRAIN_V.drain_buffer, idx);
         let break_distance = cast_range.saturating_add(buffer);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.start_life_drain_link(
             LifeDrainLink {
@@ -513,7 +503,7 @@ impl World {
                 dps,
                 tick_interval: interval,
                 next_tick_in: interval,
-                damage_amp_bp: amp,
+                origin: self.running_cast_origin(Some(caster)),
             },
             duration,
         );
@@ -600,13 +590,13 @@ impl World {
                     self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true)
                 {
                     if self.is_hero(enemy) {
-                        self.push_spell_hit(
+                        self.push_late_spell_hit(
+                            link.origin,
                             Some(caster),
                             AbilityId::LIFE_DRAIN,
                             enemy,
                             refracted,
                             DamageKind::Magical,
-                            link.damage_amp_bp,
                         );
                     }
                 }
@@ -614,13 +604,13 @@ impl World {
         } else if link.ally {
             return self.transfer_life_drain(caster, target, amount);
         } else {
-            self.push_spell_hit(
+            self.push_late_spell_hit(
+                link.origin,
                 Some(caster),
                 AbilityId::LIFE_DRAIN,
                 target,
                 amount,
                 DamageKind::Magical,
-                link.damage_amp_bp,
             );
         }
         true
@@ -653,14 +643,16 @@ impl World {
         if transferred > Fixed::ZERO {
             // Damage uses whole points, including for transfers of fractional pools.
             let cost = (transferred.raw as u32).div_ceil(Fixed::ONE.raw as u32) as i32;
-            self.push_sparing_hit(Hit::spell(
-                Some(caster),
-                Some(Inflictor::Ability(AbilityId::LIFE_DRAIN)),
-                caster,
-                cost,
-                DamageKind::Magical,
-                rules::NOMINAL_BP,
-            ));
+            self.push_sparing_hit(
+                Hit::spell_damage(
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::LIFE_DRAIN)),
+                    caster,
+                    cost,
+                    DamageKind::Magical,
+                )
+                .unamplified(),
+            );
         }
         true
     }

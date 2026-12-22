@@ -65,7 +65,6 @@ impl World {
         let base_dmg = self.lv_int(u, &d.decay_damage, lvl);
         let creep_mult = self.lv_int(u, &d.creep_damage_multiplier, lvl).max(1);
         let dur = self.lv_ticks(u, &d.decay_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Magical);
         let enemies = self.enemy_area_targets(u, to, crate::game::Radius::aoe(radius), true);
         let steal = self.laid_stat(Ef::DECAY_DEBUFF, u, lvl).delta;
         let mut victims: u16 = 0;
@@ -93,7 +92,7 @@ impl World {
             } else {
                 base_dmg * creep_mult
             };
-            self.push_spell_hit(Some(u), Ab::DECAY, v, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(u), Ab::DECAY, v, dmg, Dk::Magical);
         }
         true
     }
@@ -185,8 +184,7 @@ impl World {
                 }
             }
         } else if total > 0 {
-            let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Magical);
-            self.push_spell_hit(Some(u), Ab::SOUL_RIP, uc.target, total, Dk::Magical, amp);
+            self.push_spell_hit(Some(u), Ab::SOUL_RIP, uc.target, total, Dk::Magical);
         }
         true
     }

@@ -39,7 +39,6 @@ pub enum TrackingPayload {
         damage: i32,
         stun_ticks: u32,
         aoe: i32,
-        damage_amp_bp: i32,
         scepter: bool,
         carrying_sven: bool,
         level: u8,
@@ -52,7 +51,6 @@ pub enum TrackingPayload {
         slow_pct: u8,
         duration_ticks: u32,
         interval_ticks: u16,
-        damage_amp_bp: i32,
         primary: bool,
         scepter_scream: bool,
         source_team: Team,
@@ -60,11 +58,7 @@ pub enum TrackingPayload {
         reflected: bool,
     },
     #[state_hash(tag = 2)]
-    ScreamBolt {
-        damage: i32,
-        damage_amp_bp: i32,
-        reflect_to_self: bool,
-    },
+    ScreamBolt { damage: i32, reflect_to_self: bool },
     #[state_hash(tag = 3)]
     ParalyzingCask {
         bounces_left: u8,
@@ -74,14 +68,13 @@ pub enum TrackingPayload {
         stun_ticks: u16,
         bounce_range: i32,
         bounce_delay_ticks: u8,
-        damage_amp_bp: i32,
         source_team: Team,
         primary: bool,
         level: u8,
         reflected: bool,
     },
     #[state_hash(tag = 4)]
-    MaledictSpread { damage: i32, damage_amp_bp: i32 },
+    MaledictSpread { damage: i32 },
     #[state_hash(tag = 5)]
     DeathWardShot {
         damage: i32,
@@ -98,21 +91,14 @@ pub enum TrackingPayload {
         reflected: bool,
     },
     #[state_hash(tag = 7)]
-    EchoSlam { damage: i32, damage_amp_bp: i32 },
+    EchoSlam { damage: i32 },
     #[state_hash(tag = 8)]
-    DeathPulse {
-        damage: i32,
-        heal: i32,
-        damage_amp_bp: i32,
-        ally: bool,
-    },
+    DeathPulse { damage: i32, heal: i32, ally: bool },
     #[state_hash(tag = 10)]
     Assassinate {
         bonus_damage: i32,
         attack_damage: i32,
         stun_ticks: u32,
-        damage_amp_bp: i32,
-        physical_amp_bp: i32,
         source_team: Team,
     },
     #[state_hash(tag = 11)]
@@ -120,7 +106,6 @@ pub enum TrackingPayload {
         damage: i32,
         radius: i32,
         kb_dist: i32,
-        damage_amp_bp: i32,
         source_team: Team,
     },
     #[state_hash(tag = 12)]
@@ -133,15 +118,10 @@ pub enum TrackingPayload {
         move_slow_pct: u8,
         attack_slow: u16,
         duration_ticks: u32,
-        damage_amp_bp: i32,
         source_team: Team,
     },
     #[state_hash(tag = 15)]
-    RocketBarrage {
-        damage: i32,
-        damage_amp_bp: i32,
-        shard_missile: bool,
-    },
+    RocketBarrage { damage: i32, shard_missile: bool },
     #[state_hash(tag = 0x6a)]
     SplinterBlast {
         level: u8,
@@ -160,7 +140,6 @@ pub enum TrackingPayload {
         ability: dotaoss_proto::AbilityId,
         damage: i32,
         damage_kind: dotaoss_proto::DamageKind,
-        damage_amp_bp: i32,
         stun_ticks: u16,
         modifier: Option<dotaoss_core::DeltaModifier>,
         modifier_ticks: u32,
@@ -177,19 +156,13 @@ pub enum TrackingPayload {
         ability: dotaoss_proto::AbilityId,
         level: u8,
         reflected: bool,
-        damage_amp_bp: i32,
     },
     #[state_hash(tag = 28)]
     GrapplingClaw { level: u8, reflected: bool },
     #[state_hash(tag = 29)]
     Point { spell: PointSpell, launched_at: u32 },
     #[state_hash(tag = 30)]
-    Cookie {
-        level: u8,
-        team: Team,
-        amp: i32,
-        shard: bool,
-    },
+    Cookie { level: u8, team: Team, shard: bool },
     #[state_hash(tag = 31)]
     Shuriken(crate::game::ShurikenFlight),
 }
@@ -198,7 +171,7 @@ pub enum TrackingPayload {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub enum PointSpell {
     #[state_hash(tag = 0)]
-    Flamebreak { level: u8, damage_amp_bp: i32 },
+    Flamebreak { level: u8 },
     #[state_hash(tag = 1)]
     Silence { radius: i32, duration: u32 },
 }
@@ -304,7 +277,6 @@ impl TrackingPayload {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FortunesEndImpact {
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub root_ticks: u32,
     pub radius: i32,
     pub purge_constantly: bool,

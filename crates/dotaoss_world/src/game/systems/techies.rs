@@ -326,15 +326,7 @@ impl World {
 
     fn retaliate_with_tazer(&mut self, attacker: Entity, caster: Entity, level: usize) {
         let dmg = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        self.push_spell_hit(
-            Some(caster),
-            Ab::REACTIVE_TAZER,
-            attacker,
-            dmg,
-            Dk::Magical,
-            amp,
-        );
+        self.push_spell_hit(Some(caster), Ab::REACTIVE_TAZER, attacker, dmg, Dk::Magical);
 
         let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
         self.apply_ability_mod(
@@ -357,16 +349,8 @@ impl World {
         let radius = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.explosion_radius, level);
         let dmg = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.damage, level);
         let disarm_ticks = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.disarm_duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for enemy in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
-            self.push_spell_hit(
-                Some(caster),
-                Ab::REACTIVE_TAZER,
-                enemy,
-                dmg,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), Ab::REACTIVE_TAZER, enemy, dmg, Dk::Magical);
             self.apply_ability_stat_mod(
                 enemy,
                 Mk::state(Ef::REACTIVE_TAZER_DISARMED, ModFlags::DISARMED),
@@ -653,7 +637,6 @@ impl World {
             &TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.radius,
             0,
         );
-        let amp = self.outgoing_spell_amp_bp(Some(barrel.owner), Dk::Magical);
         for enemy in self.enemy_area_targets(
             barrel.owner,
             barrel.pos,
@@ -666,7 +649,6 @@ impl World {
                 enemy,
                 dmg,
                 Dk::Magical,
-                amp,
             );
         }
     }
@@ -837,10 +819,9 @@ impl World {
         let do_stun = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.stun_on_explosion, lvl) > 0;
         let stun_ticks =
             self.lv_ticks(b.owner, &TECHIES_STICKY_BOMB_V.explosion_stun_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(b.owner), Dk::Magical);
         for enemy in self.enemy_area_targets(b.owner, b.pos, crate::game::Radius::aoe(exp_r), true)
         {
-            self.push_spell_hit(Some(b.owner), Ab::STICKY_BOMB, enemy, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(b.owner), Ab::STICKY_BOMB, enemy, dmg, Dk::Magical);
             self.apply_ability_mod(
                 enemy,
                 Mk::stat_mod(Ef::STICKY_BOMB_SLOW_SECONDARY, sec_slow, ModFlags::NONE),
@@ -914,14 +895,13 @@ impl World {
         );
         let dmg = self.lv_int(l.caster, &TECHIES_SUICIDE_V.damage, lvl);
         let stun_ticks = self.lv_ticks(l.caster, &TECHIES_SUICIDE_V.stun_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(l.caster), Dk::Magical);
         for enemy in self.enemy_area_targets(
             l.caster,
             landed,
             crate::game::Radius::aoe(self.lv_int(l.caster, &TECHIES_SUICIDE_V.radius, lvl)),
             true,
         ) {
-            self.push_spell_hit(Some(l.caster), Ab::BLAST_OFF, enemy, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(l.caster), Ab::BLAST_OFF, enemy, dmg, Dk::Magical);
             self.apply_ability_stat_mod(
                 enemy,
                 Mk::Stunned,
@@ -1023,7 +1003,6 @@ impl World {
         let outer_pct = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.outer_damage, lvl);
         let burn = self.laid_stat(Ef::PROXIMITY_MINE_BURN, m.owner, lvl).delta;
         let burn_dur = self.lv_ticks(m.owner, &TECHIES_LAND_MINES_V.burn_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(m.owner), Dk::Magical);
 
         for enemy in enemies {
             let dist_units = self.pos(enemy).map_or(0, |p| {
@@ -1036,7 +1015,7 @@ impl World {
                 100 - (100 - outer_pct) * (dist_units - min_dist).clamp(0, span) / span
             };
             let dmg = base_dmg * pct / 100;
-            self.hit_with_proximity_mine(m.owner, enemy, dmg, bldg_pct, burn, burn_dur, amp);
+            self.hit_with_proximity_mine(m.owner, enemy, dmg, bldg_pct, burn, burn_dur);
         }
         self.despawn(m.unit);
     }
@@ -1050,29 +1029,21 @@ impl World {
         building_pct: i32,
         burn: StatDelta,
         burn_duration: u32,
-        amp: i32,
     ) {
         if self.structure(enemy) {
-            let mut hit = Hit::spell(
+            let mut hit = Hit::spell_damage(
                 Some(owner),
                 Some(Inflictor::Ability(Ab::PROXIMITY_MINES)),
                 enemy,
                 damage * building_pct / 100,
                 Dk::Magical,
-                rules::NOMINAL_BP,
-            );
+            )
+            .unamplified();
             hit.pierces_immunity = true;
             self.hits.push_back(hit);
             return;
         }
-        self.push_spell_hit(
-            Some(owner),
-            Ab::PROXIMITY_MINES,
-            enemy,
-            damage,
-            Dk::Magical,
-            amp,
-        );
+        self.push_spell_hit(Some(owner), Ab::PROXIMITY_MINES, enemy, damage, Dk::Magical);
         self.apply_ability_stat_mod(
             enemy,
             Mk::stat_mod(Ef::PROXIMITY_MINE_BURN, burn, ModFlags::NONE),
@@ -1150,7 +1121,6 @@ impl World {
             .lv_int(s.owner, &TECHIES_MINEFIELD_SIGN_V.scepter_move_amt, 0)
             .max(1);
         let move_dmg = self.lv_int(s.owner, &TECHIES_MINEFIELD_SIGN_V.scepter_move_damage, 0);
-        let amp = self.outgoing_spell_amp_bp(Some(s.owner), Dk::Magical);
         let mut inside =
             self.enemy_area_targets(s.owner, s.pos, crate::game::Radius::aoe(aura_r), true);
         inside.retain(|&e| self.kind.get(e) == Some(&UnitKind::Hero));
@@ -1173,7 +1143,6 @@ impl World {
                         hero,
                         move_dmg,
                         Dk::Magical,
-                        amp,
                     );
                 }
             } else {

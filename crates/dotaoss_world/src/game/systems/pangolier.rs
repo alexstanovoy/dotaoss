@@ -392,14 +392,13 @@ impl World {
         let base_shield = self.lv_int(u, &d.base_shield, hop.lvl);
         let hero_shield = self.lv_int(u, &d.hero_shield, hop.lvl);
         let dur = self.lv_ticks(u, &d.duration, hop.lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Physical);
         let enemies = self.enemy_area_targets(u, landing, crate::game::Radius::aoe(radius), true);
         let mut hero_hits = 0i32;
         for v in enemies {
             if self.is_non_illusion_hero(v) {
                 hero_hits += 1;
             }
-            self.push_spell_hit(Some(u), Ab::SHIELD_CRASH, v, dmg, Dk::Physical, amp);
+            self.push_spell_hit(Some(u), Ab::SHIELD_CRASH, v, dmg, Dk::Physical);
         }
         let total_barrier = base_shield + if hero_hits > 0 { hero_shield } else { 0 };
         if total_barrier > 0 {
@@ -925,7 +924,6 @@ impl World {
         };
         let stun_ticks = self.lv_ticks(caster, values.stun_duration, stun_level);
         let damage = self.roll_collision_damage(caster, roll_level, ability == Ab::GYROSHELL);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
         for victim in self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true) {
             let still_stunned = self.modifiers.get(victim).is_some_and(|modifiers| {
                 modifiers.active().any(|held| {
@@ -936,7 +934,7 @@ impl World {
                 continue;
             }
             if damage > 0 {
-                self.push_spell_hit(Some(caster), ability, victim, damage, Dk::Physical, amp);
+                self.push_spell_hit(Some(caster), ability, victim, damage, Dk::Physical);
             }
             let stun = Mk::Marker {
                 effect: Ef::GYROSHELL_STUNNED,

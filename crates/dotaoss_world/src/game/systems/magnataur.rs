@@ -39,7 +39,6 @@ pub struct Shockwave {
     pub speed_per_tick: Fixed,
     pub width: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub slow_pct: i16,
     pub slow_ticks: u32,
     pub pull_distance: i32,
@@ -75,7 +74,6 @@ pub struct Skewer {
     pub tree_radius: i32,
     pub base_damage: i32,
     pub damage_distance_pct: i32,
-    pub damage_amp_bp: i32,
     pub slow_pct: i16,
     pub slow_ticks: u32,
     pub tree_hit_damage: i32,
@@ -185,7 +183,6 @@ impl World {
             .first()
             .copied()
             .unwrap_or(1200);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.magnataur.waves.len() >= MAX_SHOCKWAVES {
             self.magnataur.waves.remove(0);
@@ -200,7 +197,6 @@ impl World {
             speed_per_tick: per_tick(rules::units(speed)),
             width,
             damage,
-            damage_amp_bp: amp,
             slow_pct,
             slow_ticks,
             pull_distance,
@@ -386,7 +382,6 @@ impl World {
             terrain_cd_ticks: self
                 .lv_ticks(caster, &data.terrain_hit_cooldown, level)
                 .min(u32::from(u16::MAX)) as u16,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             terrain_cd_left: 0,
             last_tier: self.ground.tier(from),
             passengers: Vec::new(),
@@ -437,7 +432,6 @@ impl World {
             brads: t.facing.brads.wrapping_add(32768),
         };
         let landing = dotaoss_core::clamp_to_map(point_ahead(t.pos, behind, dest_offset));
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         // Include debuff-immune enemies for the damage-only hit.
         for target in self.enemy_area_targets(caster, origin, Radius::aoe(radius), true) {
@@ -462,22 +456,20 @@ impl World {
                         elapsed: 0,
                     },
                     damage,
-                    damage_amp_bp,
                 );
             }
         }
         true
     }
 
-    fn launch_horn_toss(&mut self, toss: HornToss, damage: i32, damage_amp_bp: i32) {
+    fn launch_horn_toss(&mut self, toss: HornToss, damage: i32) {
         let victim = toss.target;
         // Dota 7.42a build 6997: Horn Toss deals its magical damage on cast, before the target lands.
-        self.push_hit_with_amp(
+        self.push_hit(
             Some(toss.owner),
             victim,
             damage,
             Dk::Magical,
-            damage_amp_bp,
             Some(Inflictor::Ability(Ab::HORN_TOSS)),
         );
         if self.blocks_instant_effect(victim, false) || self.forced_move_immune(victim) {
@@ -515,7 +507,6 @@ impl World {
             .lv_ticks(caster, &data.hero_stun_duration, level)
             .max(1);
         let stat_dur = self.lv_ticks(caster, &data.stat_buff_duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let pull_spot = dotaoss_core::clamp_to_map(point_ahead(
             t.pos,
             t.facing,
@@ -528,12 +519,11 @@ impl World {
                 heroes_hit = heroes_hit.saturating_add(1);
             }
             self.pull_and_stun_with_reverse_polarity(caster, victim, pull_spot, stun_ticks);
-            self.push_hit_with_amp(
+            self.push_hit(
                 Some(caster),
                 victim,
                 damage,
                 Dk::Magical,
-                amp,
                 Some(Inflictor::Ability(Ab::REVERSE_POLARITY)),
             );
         }
@@ -664,12 +654,11 @@ impl World {
     }
 
     fn hit_with_shockwave(&mut self, wave: &Shockwave, victim: Entity) {
-        self.push_hit_with_amp(
+        self.push_hit(
             Some(wave.owner),
             victim,
             wave.damage,
             Dk::Magical,
-            wave.damage_amp_bp,
             Some(Inflictor::Ability(Ab::SHOCKWAVE)),
         );
         if !self.alive(victim) || self.blocks_instant_effect(victim, false) {
@@ -881,12 +870,11 @@ impl World {
             return;
         };
         for passenger in &skewer.passengers {
-            self.push_hit_with_amp(
+            self.push_hit(
                 Some(skewer.owner),
                 passenger.unit,
                 bonus,
                 Dk::Magical,
-                skewer.damage_amp_bp,
                 Some(Inflictor::Ability(Ab::SKEWER)),
             );
         }
@@ -920,12 +908,11 @@ impl World {
                     / 100)
                     .clamp(0, i64::from(i32::MAX)) as i32;
                 let total_dmg = sk.base_damage.saturating_add(dist_bonus);
-                self.push_hit_with_amp(
+                self.push_hit(
                     Some(sk.owner),
                     p.unit,
                     total_dmg,
                     Dk::Magical,
-                    sk.damage_amp_bp,
                     Some(Inflictor::Ability(Ab::SKEWER)),
                 );
                 self.apply_ability_mod(

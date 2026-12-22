@@ -31,26 +31,17 @@ impl World {
         self.talented(c, v, i)
     }
 
-    fn hit(&mut self, src: (Entity, A), to: Entity, dmg: i32, kind: D, amp: i32) {
-        self.push_spell_hit(Some(src.0), src.1, to, dmg, kind, amp);
+    fn hit(&mut self, src: (Entity, A), to: Entity, dmg: i32, kind: D) {
+        self.push_spell_hit(Some(src.0), src.1, to, dmg, kind);
     }
 
-    fn hit_attack(&mut self, src: (Entity, A), to: Entity, dmg: i32, amp: i32) {
-        let base = Hit::spell(
-            Some(src.0),
-            Some(Inflictor::Ability(src.1)),
-            to,
-            dmg,
-            D::Physical,
-            amp,
-        );
+    fn hit_attack(&mut self, src: (Entity, A), to: Entity, dmg: i32) {
         self.hits.push_back(Hit {
             attack: true,
-            spell: false,
             pierces: true,
             category: crate::game::Category::DamageBonus,
             striker: Some(Striker::of(UnitKind::Hero, true)),
-            ..base
+            ..self.attack_bonus(src.0, src.1, to, dmg, D::Physical)
         });
     }
 
@@ -119,7 +110,6 @@ impl World {
             ),
             self.tv(c, r::SHRAPNEL_DAMAGE_VALUE, lvl).0 / 1000,
             (-dotaoss_core::ability_rank_value(&r::SHRAPNEL_SLOW_PCT, lvl)).max(0),
-            self.outgoing_spell_amp_bp(Some(c), D::Magical),
             at,
             r::SHRAPNEL_DURATION_TICKS,
         );
@@ -166,8 +156,7 @@ impl World {
         }
         let i = usize::from(lvl - 1);
         let dmg = self.tv(atk, r::HEADSHOT_DAMAGE_VALUE, i).trunc();
-        let amp = self.outgoing_damage_amp_bp(Some(atk), D::Physical);
-        self.hit_attack((atk, A::HEADSHOT), def, dmg, amp);
+        self.hit_attack((atk, A::HEADSHOT), def, dmg);
         let s = -r::HEADSHOT_SLOW_PCT;
         self.put_sb(
             def,
@@ -231,7 +220,6 @@ impl World {
                 damage: r::CONCUSSIVE_GRENADE_DAMAGE,
                 radius: self.widened_units_of(c, r::CONCUSSIVE_GRENADE_RADIUS),
                 kb_dist: self.widened_units_of(c, r::CONCUSSIVE_GRENADE_KNOCKBACK_DISTANCE),
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), D::Magical),
                 source_team: side,
             },
         };
@@ -244,7 +232,6 @@ impl World {
             damage,
             radius,
             kb_dist,
-            damage_amp_bp: amp,
             source_team,
         } = p.payload
         else {
@@ -266,7 +253,7 @@ impl World {
             r::units(radius),
             Pierce::NoBkb,
         )) {
-            self.hit(src, v, damage, D::Magical, amp);
+            self.hit(src, v, damage, D::Magical);
             self.put_sb(v, src, E::CONCUSSIVE_GRENADE_SLOW, &slow, dur);
             self.apply_ability_mod(v, disarm, Some(src.0), src.1, dur);
             self.sniper_kb(src, v, at, kb_dist, true);
@@ -386,8 +373,6 @@ impl World {
                 bonus_damage: self.tv(c, r::ASSASSINATE_DAMAGE_VALUE, i).int(),
                 attack_damage,
                 stun_ticks,
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), D::Magical),
-                physical_amp_bp: self.outgoing_damage_amp_bp(Some(c), D::Physical),
                 source_team: side,
             },
         };
@@ -400,8 +385,6 @@ impl World {
             bonus_damage,
             attack_damage,
             stun_ticks,
-            damage_amp_bp,
-            physical_amp_bp: _,
             source_team,
         } = p.payload
         else {
@@ -419,7 +402,7 @@ impl World {
         if attack_damage > 0 {
             self.assassinate_attack(o, t, attack_damage);
         }
-        self.hit(src, t, bonus_damage, D::Magical, damage_amp_bp);
+        self.hit(src, t, bonus_damage, D::Magical);
         let stun = MK::Control {
             control: Control::Stun,
             effect: E::STUNNED,
@@ -521,7 +504,7 @@ impl World {
                     .sniper
                     .claim_shrapnel_hit(victim, now, r::TICKS_PER_SECOND)
             {
-                self.hit(src, victim, zone.dps, D::Magical, zone.damage_amp_bp);
+                self.hit(src, victim, zone.dps, D::Magical);
             }
         }
         true

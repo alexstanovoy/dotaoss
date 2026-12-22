@@ -132,7 +132,6 @@ impl World {
             .trunc();
         let slow_pct =
             dotaoss_core::ability_rank_value(&rules::BATTLE_HUNGER_SLOW_PCT, level) as u8;
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
         let facing_away = self.is_facing_away(victim, caster);
         let stacks_independently = self.has_shard(caster);
         self.apply_ability_stat_mod(
@@ -141,7 +140,6 @@ impl World {
                 tick_damage: dps / 2,
                 slow_pct,
                 since: self.tick,
-                damage_amp_bp,
                 facing_away,
                 stacks_independently,
             },
@@ -313,18 +311,16 @@ impl World {
         let damage = self
             .talented(axe, rules::COUNTER_HELIX_DAMAGE_VALUE, idx)
             .trunc();
-        let amp = self.outgoing_spell_amp_bp(Some(axe), DamageKind::Pure);
         for enemy in
             self.enemy_area_targets(axe, at, Radius::aoe(rules::COUNTER_HELIX_RADIUS), true)
         {
             self.hits.push_back(
-                crate::game::Hit::spell(
+                crate::game::Hit::spell_damage(
                     Some(axe),
                     Some(Inflictor::Ability(AbilityId::COUNTER_HELIX)),
                     enemy,
                     damage,
                     DamageKind::Pure,
-                    amp,
                 )
                 .with_pierces_immunity(true)
                 .with_flags(dotaoss_core::DamageFlags::REFLECTION),
@@ -383,14 +379,12 @@ impl World {
             .int();
         let hp = self.health.get(on).map_or(Fixed::ZERO, |h| h.hp);
         if hp > Fixed::from_int(threshold) || self.kind.get(on) == Some(&UnitKind::Tormentor) {
-            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
             self.push_piercing_spell_hit(
                 Some(caster),
                 AbilityId::CULLING_BLADE,
                 on,
                 threshold,
                 DamageKind::Pure,
-                amp,
             );
             return Some(CooldownAdjust::None);
         }

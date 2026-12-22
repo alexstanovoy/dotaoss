@@ -105,7 +105,6 @@ impl World {
         };
         let radius = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.radius, level);
         let damage = self.lv_int(caster, &BREWMASTER_STORM_DISPEL_MAGIC_V.damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let reach = self.widened_of(caster, radius);
         let mut enemies =
             self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), false);
@@ -145,14 +144,7 @@ impl World {
                     || self.timed_summons.0.iter().any(|s| s.entity == enemy))
             {
                 let ability = AbilityId::DISPEL_MAGIC;
-                self.push_spell_hit(
-                    Some(caster),
-                    ability,
-                    enemy,
-                    damage,
-                    DamageKind::Magical,
-                    amp,
-                );
+                self.push_spell_hit(Some(caster), ability, enemy, damage, DamageKind::Magical);
             }
             self.ensure_stats(enemy);
         }
@@ -204,7 +196,6 @@ impl World {
             effect: EffectId::STORM_CYCLONE,
             drop_damage: self.lv_int(caster, &BREWMASTER_STORM_CYCLONE_V.landing_damage, level),
             movable_speed: 0,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
         };
         let inflictor = Some(Inflictor::Ability(AbilityId::STORM_CYCLONE));
         self.cancel_action(cast.target);
@@ -289,7 +280,7 @@ impl World {
                 level: level as u8 + 1,
                 kind: DamageKind::Magical,
                 stun: 0,
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
+                origin: self.running_cast_origin(Some(caster)),
                 leap: None,
                 area_radius: 0,
             });
@@ -345,19 +336,11 @@ impl World {
                 &BREWMASTER_FIRE_PERMANENT_IMMOLATION_V.damage,
                 level,
             );
-            let amp = self.outgoing_spell_amp_bp(Some(burner), DamageKind::Magical);
             let victims =
                 self.enemy_area_targets(burner, from, crate::game::Radius::aoe(radius), false);
             for &victim in victims.iter() {
                 let ability = AbilityId::PERMANENT_IMMOLATION;
-                self.push_spell_hit(
-                    Some(burner),
-                    ability,
-                    victim,
-                    damage,
-                    DamageKind::Magical,
-                    amp,
-                );
+                self.push_spell_hit(Some(burner), ability, victim, damage, DamageKind::Magical);
             }
         }
     }

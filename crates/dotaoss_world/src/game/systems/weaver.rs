@@ -587,7 +587,6 @@ impl World {
                 host,
                 beetle.damage,
                 Dk::Physical,
-                self.outgoing_spell_amp_bp(Some(beetle.caster), Dk::Physical),
             );
             self.add_modifier_stacks(
                 host,
@@ -710,7 +709,6 @@ impl World {
         let radius = self.lv_int(cast.caster, &data.radius, idx);
         let damage = self.lv_int(cast.caster, &data.damage, idx);
         let mark = self.lv_ticks(cast.caster, &data.geminate_attack_mark_duration, idx);
-        let amp = self.outgoing_spell_amp_bp(Some(cast.caster), Dk::Magical);
         for enemy in
             self.enemy_area_targets(cast.caster, at, crate::game::Radius::aoe(radius), true)
         {
@@ -721,14 +719,7 @@ impl World {
                 continue;
             }
             cast.hit.push(enemy);
-            self.push_spell_hit(
-                Some(cast.caster),
-                Ab::SHUKUCHI,
-                enemy,
-                damage,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(cast.caster), Ab::SHUKUCHI, enemy, damage, Dk::Magical);
             if mark > 0 {
                 self.apply_ability_mod(
                     enemy,

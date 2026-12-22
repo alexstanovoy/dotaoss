@@ -69,7 +69,6 @@ pub struct IceBlastTracer {
     pub impact_dmg: i32,
     pub shard_stun_ticks: u32,
     pub sight_radius: i32,
-    pub damage_amp_bp: i32,
 }
 
 /// Released Ice Blast hail projectile flying from launch origin to the tracer's release position.
@@ -88,7 +87,6 @@ pub struct IceBlastHail {
     pub impact_dmg: i32,
     pub shard_stun_ticks: u32,
     pub sight_radius: i32,
-    pub damage_amp_bp: i32,
     pub path_hit: Vec<Entity>,
 }
 
@@ -106,7 +104,6 @@ pub struct IceVortexZone {
     pub dps: i32,
     pub remaining_ticks: u32,
     pub next_dmg_in: u16,
-    pub damage_amp_bp: i32,
 }
 
 /// Match-scoped Ancient Apparition runtime state; emits zero bytes to `StateHash` when empty.
@@ -172,14 +169,14 @@ pub(super) fn ice_blast_shatter(
         return None;
     }
     Some(
-        Hit::spell(
+        Hit::spell_damage(
             credit.or(held.source),
             Some(Inflictor::Ability(Ab::ICE_BLAST)),
             target,
             hp.to_int() + 1,
             Dk::Pure,
-            rules::NOMINAL_BP,
         )
+        .unamplified()
         .with_removal(true)
         .with_pierces_immunity(true),
     )
@@ -240,7 +237,6 @@ impl World {
             )
             .max(1)
             + COLD_FEET_OUTLASTS_DURATION_TICKS;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let victims = if aoe > 0 {
             self.enemy_area_targets(caster, to, crate::game::Radius::aoe(aoe), true)
@@ -264,7 +260,6 @@ impl World {
                         stun_ticks,
                         leashed,
                         since: self.tick,
-                        damage_amp_bp: amp,
                     },
                     Some(caster),
                     Some(Inflictor::Ability(Ab::COLD_FEET)),
@@ -276,13 +271,12 @@ impl World {
                 }),
             );
             if dps > 0 && self.has_cold_feet(victim) {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(Ab::COLD_FEET)),
                     victim,
                     cold_feet_beat_damage(dps, 0),
                     Dk::Magical,
-                    amp,
                 ));
             }
         }
@@ -320,7 +314,6 @@ impl World {
                 lvl,
             )
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.register_owned_record(IceVortexZone {
             owner: caster,
@@ -334,7 +327,6 @@ impl World {
             dps,
             remaining_ticks: duration,
             next_dmg_in: ICE_VORTEX_TICK_INTERVAL,
-            damage_amp_bp: amp,
         });
         true
     }
@@ -432,9 +424,8 @@ impl World {
         }
         let lvl = usize::from(level);
         let dmg = self.lv_int(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.damage, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
         if dmg > 0 {
-            self.push_spell_hit(Some(by), Ab::CHILLING_TOUCH, on, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(by), Ab::CHILLING_TOUCH, on, dmg, Dk::Magical);
         }
         if self.alive(on) {
             let slow_ticks = self
@@ -482,7 +473,6 @@ impl World {
             impact_dmg: number(&blast.ability_damage),
             shard_stun_ticks: self.ice_blast_shard_stun(caster, lvl),
             sight_radius: number(&blast.target_sight_radius),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         };
         let tracers = &mut self.ancient_apparition.tracers;
         tracers.retain(|t| t.owner != caster);
@@ -553,7 +543,6 @@ impl World {
             impact_dmg: tracer.impact_dmg,
             shard_stun_ticks: tracer.shard_stun_ticks,
             sight_radius: tracer.sight_radius,
-            damage_amp_bp: tracer.damage_amp_bp,
             path_hit: Vec::new(),
         });
     }
@@ -662,7 +651,6 @@ impl World {
                 dps: hail.dps,
                 kill_pct,
                 since: self.tick,
-                damage_amp_bp: hail.damage_amp_bp,
             },
             Some(hail.owner),
             Ab::ICE_BLAST,
@@ -685,13 +673,12 @@ impl World {
             self.apply_ice_blast_debuff(hail, victim);
             if hail.impact_dmg > 0 {
                 self.hits.push_back(
-                    Hit::spell(
+                    Hit::spell_damage(
                         Some(hail.owner),
                         Some(Inflictor::Ability(Ab::ICE_BLAST)),
                         victim,
                         hail.impact_dmg,
                         Dk::Magical,
-                        hail.damage_amp_bp,
                     )
                     .with_pierces_immunity(true),
                 );
@@ -746,7 +733,6 @@ impl World {
                     victim,
                     pulse_dmg,
                     Dk::Magical,
-                    vz.damage_amp_bp,
                 );
             }
             self.apply_ice_vortex_debuff(victim, vz);
@@ -821,7 +807,6 @@ impl World {
                 dps,
                 stun_ticks,
                 since,
-                damage_amp_bp,
                 ..
             } => {
                 let origin = match self.modifiers.runtime(held) {
@@ -839,14 +824,16 @@ impl World {
                     && !freezes
                     && let Some(beat) = cold_feet_beat_at(elapsed)
                 {
-                    ticks.dot_hits.push(Hit::spell(
-                        held.source,
-                        Some(Inflictor::Ability(Ab::COLD_FEET)),
-                        target,
-                        cold_feet_beat_damage(dps, beat),
-                        Dk::Magical,
-                        damage_amp_bp,
-                    ));
+                    ticks.dot_hits.push(
+                        Hit::spell_damage(
+                            held.source,
+                            Some(Inflictor::Ability(Ab::COLD_FEET)),
+                            target,
+                            cold_feet_beat_damage(dps, beat),
+                            Dk::Magical,
+                        )
+                        .with_origin(self.modifiers.extra(held).origin),
+                    );
                 }
                 if freezes {
                     ticks
@@ -854,12 +841,7 @@ impl World {
                         .push((target, held.source, u32::from(stun_ticks)));
                 }
             }
-            Mk::IceBlast {
-                dps,
-                since,
-                damage_amp_bp,
-                ..
-            } => {
+            Mk::IceBlast { dps, since, .. } => {
                 if !self.ice_blast_shatter_spared(target)
                     && let Some((pool, stat)) = self.health.get(target).zip(self.stats.get(target))
                     && let Some(shatter) = ice_blast_shatter(
@@ -876,13 +858,12 @@ impl World {
                 }
                 let elapsed = self.tick.saturating_sub(since);
                 if elapsed > 0 && elapsed.is_multiple_of(ICE_BLAST_DOT_INTERVAL) && dps > 0 {
-                    let hit = Hit::spell(
+                    let hit = Hit::spell_damage(
                         held.source,
                         Some(Inflictor::Ability(Ab::ICE_BLAST)),
                         target,
                         i32::from(dps),
                         Dk::Magical,
-                        damage_amp_bp,
                     );
                     ticks.dot_hits.push(hit.with_pierces_immunity(true));
                 }

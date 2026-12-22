@@ -56,7 +56,6 @@ pub struct OnslaughtState {
     pub knockback_dist: i32,
     pub knockback_ticks: u32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub hit: Vec<Entity>,
 }
@@ -85,7 +84,6 @@ pub struct UproarScepterWave {
     pub width: i32,
     pub speed: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub break_ticks: u32,
 }
 
@@ -99,7 +97,6 @@ pub struct RockThrowFlight {
     pub ticks_left: u16,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub is_primary: bool,
     pub fragment_dist: i32,

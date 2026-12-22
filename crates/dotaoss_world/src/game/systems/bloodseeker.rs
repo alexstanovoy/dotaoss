@@ -53,7 +53,6 @@ impl World {
         let damage = self.lv_int(caster, &BLOOD_RITE_V.damage, lvl);
         let silence_ticks = self.lv_ticks(caster, &BLOOD_RITE_V.silence_duration, lvl);
         let delay_ticks = self.lv_ticks(caster, &BLOOD_RITE_V.delay, lvl).max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
         let vision_radius = self.widened_of(caster, radius).to_int();
         self.add_fow_viewer(side, to, vision_radius, delay_ticks + 1);
@@ -64,7 +63,6 @@ impl World {
             radius,
             damage,
             silence_ticks,
-            damage_amp_bp: amp,
             remaining_ticks: delay_ticks,
         });
         true
@@ -96,18 +94,16 @@ impl World {
             .lv_int(caster, &RUPTURE_V.movement_damage_pct, lvl)
             .clamp(0, i32::from(u16::MAX)) as u16;
         let hp_pct = self.lv_int(caster, &RUPTURE_V.hp_pct, lvl).max(0);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
         let cur_hp = self.health.get(on).map_or(0, |h| h.hp.to_int().max(0));
         let init_dmg = (i64::from(cur_hp) * i64::from(hp_pct) / 100) as i32;
         if init_dmg > 0 {
-            let hit = Hit::spell(
+            let hit = Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::RUPTURE)),
                 on,
                 init_dmg,
                 Dk::Pure,
-                amp,
             )
             .with_pierces_immunity(true);
             self.hits.push_back(hit);
@@ -121,12 +117,13 @@ impl World {
             if self.bloodseeker.ruptures.len() >= MAX_RUPTURES {
                 self.bloodseeker.ruptures.remove(0);
             }
+            let origin = self.running_cast_origin(Some(caster));
             self.bloodseeker.ruptures.push(RuptureTrack {
                 caster,
                 target: on,
                 last_pos: pos,
                 move_dmg_pct,
-                damage_amp_bp: amp,
+                origin,
                 accum_milli: 0,
                 beat_in: RUPTURE_BEAT_TICKS,
             });
@@ -157,16 +154,7 @@ impl World {
         if dmg <= 0 {
             return;
         }
-        let amp = self.outgoing_damage_amp_bp(Some(by), Dk::Pure);
-        let mut hit = Hit::spell(
-            Some(by),
-            Some(Inflictor::Ability(Ab::BLOODRAGE)),
-            on,
-            dmg,
-            Dk::Pure,
-            amp,
-        );
-        hit.spell = false;
+        let hit = self.attack_bonus(by, Ab::BLOODRAGE, on, dmg, Dk::Pure);
         self.hits.push_back(hit);
     }
 
@@ -338,7 +326,6 @@ impl World {
                     enemy,
                     rite.damage,
                     Dk::Pure,
-                    rite.damage_amp_bp,
                 );
             }
             if rite.silence_ticks > 0 && self.alive(enemy) {
@@ -384,14 +371,14 @@ impl World {
                 if tr.accum_milli >= 1000 {
                     let dmg = tr.accum_milli / 1000;
                     tr.accum_milli %= 1000;
-                    let hit = Hit::spell(
+                    let hit = Hit::spell_damage(
                         Some(tr.caster),
                         Some(Inflictor::Ability(Ab::RUPTURE)),
                         tr.target,
                         dmg,
                         Dk::Pure,
-                        tr.damage_amp_bp,
                     )
+                    .with_origin(tr.origin)
                     .with_pierces_immunity(true);
                     self.hits.push_back(hit);
                 }

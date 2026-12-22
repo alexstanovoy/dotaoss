@@ -484,7 +484,6 @@ pub(super) fn hash_cold_feet(
     stun_ticks: u16,
     leashed: bool,
     since: u32,
-    damage_amp_bp: i32,
     fnv: &mut Fnv,
 ) {
     fnv.u8(0);
@@ -498,7 +497,6 @@ pub(super) fn hash_cold_feet(
     stun_ticks.state_hash(fnv);
     leashed.state_hash(fnv);
     since.state_hash(fnv);
-    damage_amp_bp.state_hash(fnv);
 }
 
 macro_rules! impl_modifier_state_hash {
@@ -572,7 +570,6 @@ macro_rules! impl_modifier_state_hash {
                         stun_ticks,
                         leashed,
                         since,
-                        damage_amp_bp,
                     } => {
                         hash_cold_feet(
                             dotaoss_proto::Vec2::ZERO,
@@ -582,7 +579,6 @@ macro_rules! impl_modifier_state_hash {
                             stun_ticks,
                             leashed,
                             since,
-                            damage_amp_bp,
                             fnv,
                         );
                         return;
@@ -614,7 +610,6 @@ macro_rules! impl_modifier_state_hash {
                         bursts_done,
                         total_bursts,
                         since,
-                        damage_amp_bp,
                         spread_pct,
                         spread_radius,
                     } => {
@@ -625,7 +620,6 @@ macro_rules! impl_modifier_state_hash {
                         bursts_done.state_hash(fnv);
                         total_bursts.state_hash(fnv);
                         since.state_hash(fnv);
-                        damage_amp_bp.state_hash(fnv);
                         spread_pct.state_hash(fnv);
                         i32::from(spread_radius).state_hash(fnv);
                         return;
@@ -909,7 +903,6 @@ mod modifier_hash_layout_tests {
         60u16.state_hash(&mut expected);
         true.state_hash(&mut expected);
         7u32.state_hash(&mut expected);
-        1500i32.state_hash(&mut expected);
         let cold_feet = ModifierKind::ColdFeet {
             break_dist: 740,
             dps: 50,
@@ -917,7 +910,6 @@ mod modifier_hash_layout_tests {
             stun_ticks: 60,
             leashed: true,
             since: 7,
-            damage_amp_bp: 1500,
         };
         assert_eq!(hash_value(&cold_feet), expected.done());
     }

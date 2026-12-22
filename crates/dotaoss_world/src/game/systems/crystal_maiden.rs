@@ -55,25 +55,17 @@ impl World {
         self.apply_ability_mod(on, kind, Some(cm), ab, Some(dur));
     }
 
-    fn blast(
-        &mut self,
-        cm: Entity,
-        at: Vec2,
-        rad: Fixed,
-        ab: Ab,
-        dmg: i32,
-        amp: i32,
-    ) -> AreaTargets {
+    fn blast(&mut self, cm: Entity, at: Vec2, rad: Fixed, ab: Ab, dmg: i32) -> AreaTargets {
         let Some(side) = self.team.get(cm).copied() else {
             return self.area_scratch.take();
         };
         let enemies = self.area_targets(AreaQuery::enemies(side, at, rad, Pierce::NoBkb));
         for &v in &enemies {
-            self.push_spell_hit(Some(cm), ab, v, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(cm), ab, v, dmg, Dk::Magical);
         }
         for e in self.positioned_within(at, rad) {
             if self.is_own_clone(cm, e) {
-                self.push_spell_hit(Some(cm), ab, e, dmg, Dk::Magical, amp);
+                self.push_spell_hit(Some(cm), ab, e, dmg, Dk::Magical);
             }
         }
         enemies
@@ -90,7 +82,6 @@ impl World {
         }
         let ru = self.widened_units_of(cm, r::CRYSTAL_NOVA_RADIUS);
         let dmg = self.talented(cm, r::CRYSTAL_NOVA_DAMAGE_VALUE, lvl).trunc();
-        let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
         let ms = dotaoss_core::ability_rank_value(&r::CRYSTAL_NOVA_MOVE_SLOW_PCT, lvl);
         let atk = dotaoss_core::ability_rank_value(&r::CRYSTAL_NOVA_ATTACK_SLOW, lvl);
         let debuff = cm_stat_buff(
@@ -98,7 +89,7 @@ impl World {
             &[(Stat::MovePct, ms), (Stat::AttackSpeed, atk)],
             false,
         );
-        for v in self.blast(cm, at, r::units(ru), Ab::CRYSTAL_NOVA, dmg, amp) {
+        for v in self.blast(cm, at, r::units(ru), Ab::CRYSTAL_NOVA, dmg) {
             self.put_cm(
                 v,
                 debuff,
@@ -142,14 +133,7 @@ impl World {
             .ticks();
         let creep = self.kind.get(on).is_some_and(|&k| kind_def(k).creep) && !self.is_ancient(on);
         let td = dotaoss_core::frostbite_tick_damage(creep);
-        let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
-        self.put_cm(
-            on,
-            frostbite_mod(td, self.tick, amp),
-            cm,
-            Ab::FROSTBITE,
-            dur,
-        );
+        self.put_cm(on, frostbite_mod(td, self.tick), cm, Ab::FROSTBITE, dur);
     }
 
     /// Ticks Frostbite every `0.25s` (`elapsed * 4 / 30`, alternating `8`/`7` ticks at 30 Hz).
@@ -158,7 +142,6 @@ impl World {
             tick_damage: td,
             beats_done: done,
             since,
-            damage_amp_bp: amp,
         } = m.kind
         else {
             return;
@@ -170,7 +153,7 @@ impl World {
         }
         let dmg = td.saturating_mul(i32::from(due - done));
         if !self.is_spell_blocked(on, false) && dmg > 0 {
-            self.push_spell_hit(m.source, Ab::FROSTBITE, on, dmg, Dk::Magical, amp);
+            self.push_spell_hit(m.source, Ab::FROSTBITE, on, dmg, Dk::Magical);
         }
         if let Some(mods) = self.modifiers.get_mut(on)
             && let Some(h) = mods
@@ -225,9 +208,8 @@ impl World {
         }
         let lvl = self.learned_rank(cm, Ab::FREEZING_FIELD)?.min(2);
         let dmg = self.talented(cm, r::FREEZING_FIELD_DAMAGE_VALUE, lvl).int();
-        let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
         let scepter = self.has_scepter(cm);
-        let kind = freezing_field_mod(lvl as u8, self.tick, scepter, dmg, amp);
+        let kind = freezing_field_mod(lvl as u8, self.tick, scepter, dmg);
         self.crystal_maiden
             .freezing_field_dwell
             .retain(|d| d.caster != cm);
@@ -287,7 +269,6 @@ impl World {
             explosions_done: mut done,
             scepter,
             damage: dmg,
-            damage_amp_bp: amp,
         } = m.kind
         else {
             return;
@@ -329,7 +310,7 @@ impl World {
             let brads = (u16::from(done % 4) * 16_384).wrapping_add(off);
             let dist = min_d + choice.below(span) as i32;
             let spot = point_ahead(at, Angle { brads }, r::units(dist));
-            self.blast(cm, spot, exp_r, Ab::FREEZING_FIELD, dmg, amp);
+            self.blast(cm, spot, exp_r, Ab::FREEZING_FIELD, dmg);
             done += 1;
         }
         if let Some(mods) = self.modifiers.get_mut(cm)

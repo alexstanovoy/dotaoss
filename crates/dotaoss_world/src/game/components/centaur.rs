@@ -25,7 +25,6 @@ pub struct HoofStompWindup {
     pub radius: i32,
     pub damage: i32,
     pub stun_ticks: u32,
-    pub damage_amp_bp: i32,
     pub mana_cost: i32,
 }
 
@@ -39,7 +38,6 @@ pub struct StampedeActive {
     pub damage: i32,
     pub slow_pct: i16,
     pub slow_ticks: u32,
-    pub damage_amp_bp: i32,
     pub self_only: bool,
     pub trampled: Vec<Entity>,
 }

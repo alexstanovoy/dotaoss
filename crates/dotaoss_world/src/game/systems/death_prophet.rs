@@ -49,12 +49,11 @@ impl World {
             (0, 0)
         };
         let dmg = self.dp_int(c, r::CRYPT_SWARM_DAMAGE_VALUE, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
         let radii = (
             self.widened_units_of(c, r::CRYPT_SWARM_START_RADIUS),
             self.widened_units_of(c, r::CRYPT_SWARM_END_RADIUS),
         );
-        let wave = crypt_swarm_wave(c, from, (dx, dy), radii, dmg, amp, sp, st);
+        let wave = crypt_swarm_wave(c, from, (dx, dy), radii, dmg, sp, st);
         self.spawn_ground_wave(facing, side, wave);
         Some(cd)
     }
@@ -63,7 +62,6 @@ impl World {
     pub(crate) fn apply_crypt_swarm_hit(&mut self, v: Entity, wave: &GroundWave) {
         let WavePayload::CryptSwarm {
             damage,
-            damage_amp_bp,
             slow_pct,
             slow_ticks,
         } = wave.payload
@@ -71,7 +69,7 @@ impl World {
             return;
         };
         let (o, ab) = (wave.owner, Ab::CRYPT_SWARM);
-        self.push_spell_hit(Some(o), ab, v, damage, Dk::Magical, damage_amp_bp);
+        self.push_spell_hit(Some(o), ab, v, damage, Dk::Magical);
         if slow_pct > 0 && slow_ticks > 0 {
             let buff = Buff::flat(&[(Stat::MovePct, -i32::from(slow_pct))]);
             let k = crate::game::StatBuff {
@@ -293,12 +291,11 @@ impl World {
                 })
             {
                 let max_hp = self.stats.get(v).map_or(Fixed::ZERO, |s| s.max_hp);
-                let amp = self.outgoing_spell_amp_bp(Some(c), Dk::Magical);
                 let damage = Damage::whole(lk.dps)
                     .saturating_add(Damage::fixed(max_hp).percent(i32::from(lk.max_hp_pct)))
                     .ratio(1, i64::from(r::SPIRIT_SIPHON_BEATS_PER_SECOND));
                 for _ in 0..beats {
-                    self.push_spell_damage(Some(c), Ab::SPIRIT_SIPHON, v, damage, Dk::Magical, amp);
+                    self.push_spell_damage(Some(c), Ab::SPIRIT_SIPHON, v, damage, Dk::Magical);
                     self.heal_dp_flat(c, damage.health());
                 }
             }
@@ -412,7 +409,7 @@ impl World {
                     }
                     if dmg > 0 {
                         let inf = Some(Inflictor::Ability(sp.ability()));
-                        let hit = Hit::spell(Some(own), inf, t, dmg, Dk::Physical, r::NOMINAL_BP);
+                        let hit = Hit::spell_damage(Some(own), inf, t, dmg, Dk::Physical);
                         self.hits.push_back(hit);
                     }
                 }

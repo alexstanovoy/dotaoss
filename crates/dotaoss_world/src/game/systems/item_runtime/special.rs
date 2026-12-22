@@ -595,12 +595,10 @@ impl World {
         let land_ticks = item_def(chan.item)
             .map_or(15, |d| d.value_ticks("land_time"))
             .max(1);
-        let damage_amp_bp = self.item_magic_amp(user);
         self.register_owned_record(PendingMeteor {
             caster: user,
             team,
             land_tick: self.tick + land_ticks,
-            damage_amp_bp,
             payload: MeteorPayload::Item {
                 item: chan.item,
                 at: chan.at,
@@ -638,7 +636,6 @@ impl World {
                         target,
                         damage,
                         DamageKind::Magical,
-                        meteor.damage_amp_bp,
                     );
                 }
                 return;
@@ -675,12 +672,11 @@ impl World {
                 };
                 (impact.saturating_add(pct_damage), slow, 100)
             };
-            self.push_damage_with_amp(
+            self.push_damage(
                 Some(meteor.caster),
                 on,
                 damage,
                 DamageKind::Magical,
-                meteor.damage_amp_bp,
                 Some(Inflictor::Item(item)),
             );
             if !building {
@@ -691,7 +687,6 @@ impl World {
                 slow_pct,
                 building_pct: burn_pct,
                 since: self.tick,
-                damage_amp_bp: meteor.damage_amp_bp,
             };
             self.put_item_modifier(meteor.caster, item, on, burn, burn_ticks + 1);
         }
@@ -702,7 +697,6 @@ impl World {
             dps,
             building_pct,
             since,
-            damage_amp_bp,
             ..
         } = modifier.kind
         else {
@@ -721,12 +715,11 @@ impl World {
                 Some(Inflictor::Item(id)) => id,
                 _ => ItemId::METEOR_HAMMER,
             };
-            self.push_damage_with_amp(
+            self.push_damage(
                 modifier.source,
                 entity,
                 dmg,
                 DamageKind::Magical,
-                damage_amp_bp,
                 Some(Inflictor::Item(item)),
             );
         }
@@ -960,12 +953,10 @@ impl World {
         let dur = def.value_ticks("passive_debuff_duration").max(1);
         let slow = def.value_int("slow_pct").clamp(0, 100) as u8;
         let dps = def.value_int("burn_per_second");
-        let amp = self.item_magic_amp(source);
         let kind = ModifierKind::StarforgeFrostfireBurn {
             dps,
             slow_pct: slow,
             since: self.tick,
-            damage_amp_bp: amp,
         };
         self.put_item_modifier(source, ItemId::STARFORGE, victim, kind, dur + 1);
         self.tell_item_proc(ItemId::STARFORGE, source, Some(victim));
@@ -973,13 +964,7 @@ impl World {
 
     /// Periodic 1.0s burn tick for Starforge passive Frostfire Burn.
     pub(crate) fn tick_starforge_frostfire_burn(&mut self, entity: Entity, modifier: Modifier) {
-        let ModifierKind::StarforgeFrostfireBurn {
-            dps,
-            since,
-            damage_amp_bp,
-            ..
-        } = modifier.kind
-        else {
+        let ModifierKind::StarforgeFrostfireBurn { dps, since, .. } = modifier.kind else {
             return;
         };
         let since_then = self.tick.saturating_sub(since);
@@ -989,12 +974,11 @@ impl World {
         if !self.alive(entity) || dps <= 0 {
             return;
         }
-        self.push_hit_with_amp(
+        self.push_hit(
             modifier.source,
             entity,
             dps,
             DamageKind::Magical,
-            damage_amp_bp,
             Some(Inflictor::Item(ItemId::STARFORGE)),
         );
     }
@@ -1038,12 +1022,11 @@ impl World {
             })
             .flatten()
             .unwrap_or(holder);
-        let amp = self.item_magic_amp(caster);
         if !enemies.is_empty() {
             self.tell_item_proc(ItemId::MJOLLNIR, holder, Some(attacker));
         }
         for target in enemies.into_iter().take(max_strikes) {
-            self.push_item_magic_hit(caster, ItemId::MJOLLNIR, target, damage, amp);
+            self.push_item_magic_hit(caster, ItemId::MJOLLNIR, target, damage);
         }
     }
 }

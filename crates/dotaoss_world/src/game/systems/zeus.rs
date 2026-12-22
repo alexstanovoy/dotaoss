@@ -36,14 +36,12 @@ impl World {
         let cur_hp = self.health.get(target).map_or(0, |h| h.hp.to_int().max(0));
         let dmg = (i64::from(cur_hp) * i64::from(pct_milli) / 100_000) as i32;
         if dmg > 0 {
-            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::STATIC_FIELD,
                 target,
                 dmg,
                 DamageKind::Magical,
-                amp,
             );
         }
     }
@@ -58,7 +56,6 @@ impl World {
         delay_ticks: u32,
     ) {
         self.apply_static_field(caster, first);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.spawn_chain_cast(
             caster,
             AbilityId::ARC_LIGHTNING,
@@ -70,7 +67,6 @@ impl World {
             radius,
             delay_ticks.max(1),
             ChainLife::Outlives,
-            Some(amp),
         );
     }
 
@@ -109,7 +105,6 @@ impl World {
         if leaps == 0 {
             return;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let marker = self.spawn_placed(at, dotaoss_proto::Angle::default(), side);
         let reach = self.widened_of(caster, rad);
         self.chain.insert(
@@ -127,7 +122,7 @@ impl World {
                 wait: delay,
                 life: ChainLife::Outlives,
                 damage_kind: DamageKind::Magical,
-                damage_amp_bp: Some(amp),
+                origin: self.running_cast_origin(Some(caster)),
             },
         );
     }
@@ -172,7 +167,6 @@ impl World {
         };
         let dmg = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.damage, lvl);
         let stun = self.lv_ticks(caster, &ZUUS_LIGHTNING_BOLT_V.ministun_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for v in victims {
             if self.alive(v) && !self.is_spell_blocked(v, false) {
                 self.apply_static_field(caster, v);
@@ -182,7 +176,6 @@ impl World {
                     v,
                     dmg,
                     DamageKind::Magical,
-                    amp,
                 );
                 self.apply_ability_mod(
                     v,
@@ -289,7 +282,6 @@ impl World {
         let range = self.lv_int(caster, &jump.range, lvl);
         let max_targets = self.lv_int(caster, &jump.targets, lvl).max(1) as usize;
         let dmg = self.lv_int(caster, &jump.damage, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let slow_dur = self.lv_ticks(caster, &jump.duration, lvl);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::ZEUS_STATIC_FIELD_SLOW,
@@ -312,7 +304,6 @@ impl World {
                 v,
                 dmg,
                 DamageKind::Magical,
-                amp,
             );
             self.apply_ability_mod(
                 v,
@@ -482,7 +473,6 @@ impl World {
         let dmg = self.lv_int(caster, &ZUUS_THUNDERGODS_WRATH_V.damage, lvl);
         let sight_rad = self.lv_aoe(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_radius_day, lvl);
         let sight_dur = self.lv_ticks(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let query = AreaQuery::enemies(side, Vec2::ZERO, Fixed::MAX, Pierce::NoBkb)
             .of_kinds(UnitTargets::HERO)
             .including_invulnerable();
@@ -513,7 +503,6 @@ impl World {
                     v,
                     dmg,
                     DamageKind::Magical,
-                    amp,
                 );
             }
         }

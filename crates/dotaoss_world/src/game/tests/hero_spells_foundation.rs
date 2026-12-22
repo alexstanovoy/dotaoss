@@ -761,7 +761,7 @@ fn ground_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
     let spell = WaveSpell {
         damage_kind: DamageKind::Pure,
         modifier: Some((debuff, 60)),
-        ..WaveSpell::magical(AbilityId::CRYPT_SWARM, 120, rules::NOMINAL_BP)
+        ..WaveSpell::magical(AbilityId::CRYPT_SWARM, 120)
     };
     f.world.spawn_ground_wave(
         Angle::default(),
@@ -829,11 +829,7 @@ fn assert_ground_wave_cap_and_reset(f: &mut HeroTestFixture) {
                     start_radius: 100,
                     end_radius: 100,
                 },
-                WavePayload::Spell(WaveSpell::magical(
-                    AbilityId::CRYPT_SWARM,
-                    50,
-                    rules::NOMINAL_BP,
-                )),
+                WavePayload::Spell(WaveSpell::magical(AbilityId::CRYPT_SWARM, 50)),
             ),
         );
     }
@@ -862,7 +858,7 @@ fn spawn_chain_cast_bounce_ordering_damage_decay_and_source_death_lifecycle() {
     let c2 = spawn_creep(&mut f.world, Team::Dire, f.mid + Vec2::from_ints(500, 0));
     f.world.refresh_stats();
 
-    // 1. Verify default Chain StateHash matches legacy encoding (no extension tag when Magical + None).
+    // 1. Verify default Chain StateHash matches legacy encoding (no extension tag when Magical and Primary).
     let default_chain = Chain {
         source: f.hero,
         inflictor: Inflictor::Ability(AbilityId::PLASMA_FIELD),
@@ -876,7 +872,7 @@ fn spawn_chain_cast_bounce_ordering_damage_decay_and_source_death_lifecycle() {
         wait: 6,
         life: ChainLife::Outlives,
         damage_kind: DamageKind::Magical,
-        damage_amp_bp: None,
+        origin: crate::game::CastOrigin::Primary,
     };
     let mut fnv_default = Fnv::new();
     default_chain.state_hash(&mut fnv_default);
@@ -913,7 +909,6 @@ fn spawn_chain_cast_bounce_ordering_damage_decay_and_source_death_lifecycle() {
         300,
         4,
         ChainLife::Outlives,
-        Some(rules::NOMINAL_BP),
     ));
     f.step(1);
     assert_eq!(f.hp(f.foe).to_int(), foe_hp0.to_int() - 100);
@@ -938,7 +933,6 @@ fn spawn_chain_cast_bounce_ordering_damage_decay_and_source_death_lifecycle() {
         300,
         6,
         ChainLife::EndsWithSource,
-        Some(rules::NOMINAL_BP),
     ));
     f.world.kill_by_hp_removal(f.foe, f.hero);
     f.step(8);
@@ -963,7 +957,6 @@ fn spawn_chain_cast_bounce_ordering_damage_decay_and_source_death_lifecycle() {
         300,
         6,
         ChainLife::Outlives,
-        Some(rules::NOMINAL_BP),
     ));
     f.world.kill_by_hp_removal(f.foe, f.hero);
     f.step(8);

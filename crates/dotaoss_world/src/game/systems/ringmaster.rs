@@ -331,7 +331,6 @@ impl World {
         let fear_max =
             self.lv_ticks(caster, &RINGMASTER_TAME_THE_BEASTS_V.fear_duration_max, lvl) as i64;
         let fear_ticks = ((fear_min + (fear_max - fear_min) * ratio / 1000).max(1)) as u32;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for enemy in
             self.enemy_area_targets(caster, ch.center, crate::game::Radius::aoe(radius), true)
         {
@@ -341,7 +340,6 @@ impl World {
                 enemy,
                 damage,
                 DamageKind::Magical,
-                amp,
             );
             self.apply_ability_stat_mod(
                 enemy,
@@ -445,7 +443,6 @@ impl World {
         let lvl = usize::from(bx.level);
         let exp_radius = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.explosion_radius, lvl);
         let exp_dmg = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.explosion_damage, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(bx.caster), DamageKind::Magical);
         for enemy in
             self.enemy_area_targets(bx.caster, pos, crate::game::Radius::aoe(exp_radius), true)
         {
@@ -455,7 +452,6 @@ impl World {
                 enemy,
                 exp_dmg,
                 DamageKind::Magical,
-                amp,
             );
         }
         let count = self.lv_int(bx.caster, &RINGMASTER_THE_BOX_V.launch_daggers_count, lvl);
@@ -524,14 +520,12 @@ impl World {
 
     fn apply_impalement_hit(&mut self, caster: Entity, victim: Entity, level: usize) {
         let impact = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.damage_impact, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.push_spell_hit(
             Some(caster),
             AbilityId::IMPALEMENT_ARTS,
             victim,
             impact,
             DamageKind::Magical,
-            amp,
         );
         let slow_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.slow_duration, level);
         self.apply_ability_mod(
@@ -688,14 +682,14 @@ impl World {
             let amount = i64::from(max_hp) * i64::from(pct) * i64::from(interval)
                 / (100 * i64::from(rules::TICKS_PER_SECOND));
             self.hits.push_back(
-                crate::game::Hit::spell(
+                crate::game::Hit::spell_damage(
                     Some(zone.caster),
                     Some(Inflictor::Ability(AbilityId::SPOTLIGHT)),
                     unit,
                     amount as i32,
                     DamageKind::Pure,
-                    rules::NOMINAL_BP,
                 )
+                .unamplified()
                 .with_removal(true)
                 .with_pierces_immunity(true),
             );
@@ -775,7 +769,6 @@ impl World {
     fn explode_wheel(&mut self, wheel: &WheelBeacon) {
         let lvl = usize::from(wheel.level);
         let dmg = self.lv_int(wheel.caster, &RINGMASTER_WHEEL_V.explosion_damage, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(wheel.caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(
             wheel.caster,
             wheel.pos,
@@ -788,7 +781,6 @@ impl World {
                 enemy,
                 dmg,
                 DamageKind::Magical,
-                amp,
             );
         }
         self.end_wheel(wheel);
@@ -1637,7 +1629,6 @@ impl World {
         aura_slow: StatDelta,
         beat_dmg: i32,
     ) {
-        let amp = self.outgoing_spell_amp_bp(Some(w.caster), DamageKind::Magical);
         if w.aura_targets.contains(&enemy) && !self.blocks_instant_effect(enemy, false) {
             self.put_modifier(
                 enemy,
@@ -1661,7 +1652,6 @@ impl World {
                 enemy,
                 beat_dmg,
                 DamageKind::Magical,
-                amp,
             );
         }
     }

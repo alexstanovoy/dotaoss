@@ -12,7 +12,7 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Entity, Specimen, StateHash, Table};
-use crate::game::{AbilityBook, Hit, Landed, Modifiers, UnitOrder, World};
+use crate::game::{AbilityBook, CastOrigin, Hit, Landed, Modifiers, UnitOrder, World};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use dotaoss_core::heroes::spectre::data::{
@@ -39,13 +39,13 @@ pub(crate) struct SpectralDaggerFlight {
     pub dest: Vec2,
     pub speed_per_tick: Fixed,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub dagger_radius: i32,
     pub path_radius: i32,
     pub path_duration: u32,
     pub vision_radius: i32,
     pub hero_path_duration: u32,
     pub bonus_ms_pct: i16,
+    pub origin: CastOrigin,
     pub hit: Vec<Entity>,
 }
 
@@ -268,7 +268,6 @@ impl World {
             dest,
             speed_per_tick: Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32),
             damage: self.lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.damage, lvl),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             dagger_radius: self.lv_int(caster, &SPECTRE_SPECTRAL_DAGGER_V.dagger_radius, lvl),
             path_radius,
             path_duration,
@@ -277,6 +276,7 @@ impl World {
                 .lv_ticks(caster, &SPECTRE_SPECTRAL_DAGGER_V.hero_path_duration, lvl)
                 .max(1),
             bonus_ms_pct,
+            origin: self.running_cast_origin(Some(caster)),
             hit: Vec::new(),
         };
         self.push_spectral_path_node(flight.node(from));
@@ -723,13 +723,13 @@ impl World {
             if d.target_unit == Some(enemy) && self.try_spell_block(enemy, d.team) {
                 continue;
             }
-            self.push_spell_hit(
+            self.push_late_spell_hit(
+                d.origin,
                 Some(d.caster),
                 Ab::SPECTRAL_DAGGER,
                 enemy,
                 d.damage,
                 Dk::Magical,
-                d.damage_amp_bp,
             );
             if self.is_hero(enemy) {
                 self.apply_ability_mod(
@@ -982,14 +982,14 @@ impl World {
                 )
             };
             if amount > dotaoss_core::Damage::ZERO {
-                let mut hit = Hit::spell_fixed(
+                let mut hit = Hit::spell_damage(
                     Some(victim),
                     Some(Inflictor::Ability(Ab::DISPERSION)),
                     enemy,
                     amount.health(),
                     blow.kind,
-                    rules::NOMINAL_BP,
-                );
+                )
+                .unamplified();
                 hit.spell = false;
                 hit.reflected = true;
                 hit.pierces_immunity = true;
@@ -1111,14 +1111,14 @@ pub(super) fn desolate_hit(
         })
         .0
         / 1000;
-    let mut hit = Hit::spell(
+    let mut hit = Hit::spell_damage(
         Some(attacker),
         Some(Inflictor::Ability(Ab::DESOLATE)),
         blow.target,
         damage,
         Dk::Pure,
-        rules::NOMINAL_BP,
-    );
+    )
+    .unamplified();
     hit.spell = false;
     hit.pierces_immunity = true;
     Some(hit)

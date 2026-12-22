@@ -98,7 +98,6 @@ fn bkb_magical_passthrough_and_60pct_mr_never_double_applied() {
         victim,
         1000,
         DamageKind::Magical,
-        rules::NOMINAL_BP,
     );
     let hit = world.step();
     assert_eq!(
@@ -154,7 +153,6 @@ fn bkb_piercing_pure_spells_land_and_non_piercing_pure_spells_are_blocked() {
         victim,
         200,
         DamageKind::Pure,
-        rules::NOMINAL_BP,
     );
     let blocked = world.step();
     assert_eq!(
@@ -169,14 +167,7 @@ fn bkb_piercing_pure_spells_land_and_non_piercing_pure_spells_are_blocked() {
         AbilityId::COUNTER_HELIX,
         AbilityId::CULLING_BLADE,
     ] {
-        world.push_piercing_spell_hit(
-            Some(axe),
-            ability,
-            victim,
-            100,
-            DamageKind::Pure,
-            rules::NOMINAL_BP,
-        );
+        world.push_piercing_spell_hit(Some(axe), ability, victim, 100, DamageKind::Pure);
         let landed = world.step();
         assert_eq!(
             blows_on(&landed, victim),
@@ -688,7 +679,6 @@ fn dormant_bkb_debuffs_do_not_emit_wire_status_flags() {
                 interval_ticks: 90,
                 slow_pct: 20,
                 since: world.tick,
-                damage_amp_bp: rules::NOMINAL_BP,
                 scepter_scream: false,
             },
             Some(foe),
@@ -881,7 +871,6 @@ fn dormant_shadow_strike_under_bkb_does_not_allow_deny_or_qop_as_bonus() {
                 interval_ticks: 90,
                 slow_pct: 20,
                 since: world.tick,
-                damage_amp_bp: rules::NOMINAL_BP,
                 scepter_scream: false,
             },
             Some(qop),

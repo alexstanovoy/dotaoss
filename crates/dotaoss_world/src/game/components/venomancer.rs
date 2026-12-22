@@ -35,7 +35,6 @@ pub struct VenomousGaleWave {
     pub slow_pct: i16,
     pub duration: u32,
     pub create_wards: u8,
-    pub damage_amp_bp: i32,
     pub hit: Vec<Entity>,
 }
 
@@ -48,7 +47,6 @@ pub struct PlagueSpread {
     pub radius: i32,
     pub spreads_left: u8,
     pub impact_damage: i32,
-    pub damage_amp_bp: i32,
     pub dot: dotaoss_core::DeltaModifier,
     pub infected: Vec<Entity>,
 }

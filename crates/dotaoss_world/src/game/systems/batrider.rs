@@ -20,7 +20,7 @@ use dotaoss_proto::{
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
-use crate::game::{AreaQuery, HitEffect, Landed, Pierce, RemovalReason, World};
+use crate::game::{AreaQuery, CastOrigin, HitEffect, Landed, Pierce, RemovalReason, World};
 
 const MAX_FIREFLY_CASTS: usize = 512;
 /// Dota's Firefly burns for the first time the third tick after it is cast, a whole beat before
@@ -41,7 +41,6 @@ pub struct FireflyTrail {
     pub interval: u32,
     pub started: u32,
     pub duration: u32,
-    pub amp_bp: i32,
     pub drawing: bool,
 }
 
@@ -59,7 +58,7 @@ pub struct FlamingLasso {
     pub tick_interval: u16,
     pub next_tick_in: u16,
     pub remaining_ticks: u32,
-    pub amp_bp: i32,
+    pub origin: CastOrigin,
 }
 
 /// Match-scoped runtime state for Batrider's abilities; emits zero bytes to `StateHash` when empty.
@@ -228,16 +227,12 @@ impl World {
         let speed = self
             .lv_int(caster, &BATRIDER_FLAMEBREAK_V.speed, lvl)
             .max(1);
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         self.spawn_point_tracking(
             caster,
             side,
             (from, to),
             speed,
-            crate::game::PointSpell::Flamebreak {
-                level: lvl as u8,
-                damage_amp_bp,
-            },
+            crate::game::PointSpell::Flamebreak { level: lvl as u8 },
         );
         true
     }
@@ -279,14 +274,7 @@ impl World {
         self.start_forced_motion(victim, push);
     }
 
-    pub(super) fn explode_flamebreak(
-        &mut self,
-        caster: Entity,
-        side: Team,
-        at: Vec2,
-        lvl: usize,
-        damage_amp_bp: i32,
-    ) {
+    pub(super) fn explode_flamebreak(&mut self, caster: Entity, side: Team, at: Vec2, lvl: usize) {
         let d = &BATRIDER_FLAMEBREAK_V;
         let radius = self.lv_int(caster, &d.explosion_radius, lvl);
         let dmg_impact = self.lv_int(caster, &d.damage_impact, lvl);
@@ -303,14 +291,7 @@ impl World {
             Pierce::Bkb,
         )) {
             if dmg_impact > 0 {
-                self.push_spell_hit(
-                    Some(caster),
-                    Ab::FLAMEBREAK,
-                    v,
-                    dmg_impact,
-                    Dk::Magical,
-                    damage_amp_bp,
-                );
+                self.push_spell_hit(Some(caster), Ab::FLAMEBREAK, v, dmg_impact, Dk::Magical);
             }
             if burn_dur > 0 && (dps > 0 || slow.move_speed_pct < 0) {
                 let burn = Mk::periodic(
@@ -357,7 +338,6 @@ impl World {
             interval,
             started: self.tick,
             duration,
-            amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             drawing: true,
         };
         for other in &mut self.batrider.firefly_trails {
@@ -412,7 +392,7 @@ impl World {
         if !self.batrider_can_lasso(uc.target) || self.is_out_of_world(caster) {
             return false;
         }
-        if !self.grimstroke.duplicating_soulbind || self.item_wave_c.reflecting {
+        if self.grimstroke.soulbound_copy.is_none() || self.item_wave_c.reflecting {
             self.end_lassos_where(|lasso| lasso.caster == caster);
         } else if self.lasso_already_holds(caster, uc.target) {
             return true;
@@ -465,7 +445,7 @@ impl World {
             tick_interval: interval as u16,
             next_tick_in: 0,
             remaining_ticks: duration,
-            amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
+            origin: self.running_cast_origin(Some(caster)),
         };
         self.pulse_lasso(&mut lasso);
         self.batrider.lassos.push(lasso);
@@ -633,8 +613,7 @@ impl World {
                 _ => self.sticky_napalm_bonus(by, on),
             };
             if bonus > 0 {
-                let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
-                self.push_spell_hit(Some(by), Ab::STICKY_NAPALM, on, bonus, Dk::Magical, amp);
+                self.push_spell_hit(Some(by), Ab::STICKY_NAPALM, on, bonus, Dk::Magical);
             }
         }
     }
@@ -706,7 +685,6 @@ impl World {
                 victim,
                 trail.damage,
                 Dk::Magical,
-                trail.amp_bp,
             );
         }
     }
@@ -784,13 +762,13 @@ impl World {
         lasso.pulses_left -= 1;
         lasso.next_tick_in = lasso.tick_interval;
         for victim in [Some(lasso.primary), lasso.secondary].into_iter().flatten() {
-            self.push_spell_hit(
+            self.push_late_spell_hit(
+                lasso.origin,
                 Some(lasso.caster),
                 Ab::FLAMING_LASSO,
                 victim,
                 damage,
                 Dk::Magical,
-                lasso.amp_bp,
             );
         }
     }

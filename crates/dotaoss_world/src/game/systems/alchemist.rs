@@ -26,7 +26,6 @@ pub struct AcidSprayPulse {
     pub center: Vec2,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub armor_reduction: i16,
     pub interval_ticks: u16,
     pub next_tick_in: u16,
@@ -92,7 +91,6 @@ impl World {
         let tick_rate = self
             .lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
         self.spawn_ground_zone(GroundZone {
             interval_ticks: tick_rate,
             pierces_bkb: true,
@@ -107,7 +105,6 @@ impl World {
                 center: to,
                 radius,
                 damage,
-                damage_amp_bp: amp,
                 armor_reduction: -armor_cut / 10,
                 interval_ticks: tick_rate,
                 next_tick_in: 1,
@@ -303,7 +300,6 @@ impl World {
                     enemy,
                     spray.damage,
                     Dk::Physical,
-                    spray.damage_amp_bp,
                 );
             }
             self.apply_ability_stat_mod(
@@ -333,7 +329,6 @@ impl World {
         let lvl = usize::from(brew.level);
         let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
         let radius = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.radius, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
         let (corrosion, corrosion_ticks) = self.concoction_corrosion(caster, brew);
         // The explosion can damage its thrower and leave a dormant stun.
         if !self.is_spell_blocked(caster, false) {
@@ -343,7 +338,6 @@ impl World {
                 caster,
                 damage,
                 Dk::Physical,
-                amp,
             );
             if stun_ticks > 0 {
                 self.apply_ability_mod(
@@ -367,7 +361,6 @@ impl World {
                 enemy,
                 damage,
                 Dk::Physical,
-                amp,
             );
             if stun_ticks > 0 {
                 self.apply_ability_stat_mod(

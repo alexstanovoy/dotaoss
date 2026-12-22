@@ -1253,7 +1253,6 @@ impl World {
                     tick_interval: 0,
                     ticks_left: 0,
                     damage_per_tick: 0,
-                    damage_amp_bp: 0,
                     drag_distance,
                     break_distance,
                     bear_prev: bear_pos,
@@ -1299,11 +1298,10 @@ impl World {
         let tick_interval = self
             .lv_ticks(bear, &LONE_DRUID_SPIRIT_BEAR_FETCH_V.tick_rate, level)
             .max(1);
-        let (ticks_left, damage_per_tick, damage_amp_bp, next_damage_at) = if is_enemy {
+        let (ticks_left, damage_per_tick, next_damage_at) = if is_enemy {
             let total_damage = self.lv_int(bear, &LONE_DRUID_SPIRIT_BEAR_FETCH_V.damage, level);
             let total_ticks = (duration / tick_interval).max(1);
             let per_tick = total_damage / total_ticks as i32;
-            let amp_bp = self.outgoing_spell_amp_bp(Some(bear), DamageKind::Magical);
             // Dota 7.42a deals the first tick immediately on cast landing (5 ticks: 0, 0.5, 1, 1.5, 2s).
             self.push_spell_hit(
                 Some(bear),
@@ -1311,16 +1309,14 @@ impl World {
                 cast.target,
                 per_tick,
                 DamageKind::Magical,
-                amp_bp,
             );
             (
                 u8::try_from(total_ticks.saturating_sub(1)).unwrap_or(0),
                 per_tick,
-                amp_bp,
                 self.tick.saturating_add(tick_interval),
             )
         } else {
-            (0, 0, 0, u32::MAX)
+            (0, 0, u32::MAX)
         };
         if self.lone_druid.fetches.len() < MAX_BEAR_SLOTS {
             self.lone_druid.fetches.push(BearFetch {
@@ -1334,7 +1330,6 @@ impl World {
                 tick_interval,
                 ticks_left,
                 damage_per_tick,
-                damage_amp_bp,
                 drag_distance,
                 break_distance,
                 bear_prev: bear_pos,
@@ -1510,7 +1505,6 @@ impl World {
                     fetch.target,
                     fetch.damage_per_tick,
                     DamageKind::Magical,
-                    fetch.damage_amp_bp,
                 );
                 let slot = &mut self.lone_druid.fetches[index];
                 slot.ticks_left -= 1;

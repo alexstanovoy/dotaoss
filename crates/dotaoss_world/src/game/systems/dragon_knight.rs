@@ -52,11 +52,7 @@ impl World {
             self.laid_stat(Ef::BREATHE_FIRE_REDUCTION, dk, lvl).delta,
             ModFlags::NONE,
         );
-        let mut spell = WaveSpell::magical(
-            Ab::BREATHE_FIRE,
-            dmg,
-            self.outgoing_spell_amp_bp(Some(dk), Dk::Magical),
-        );
+        let mut spell = WaveSpell::magical(Ab::BREATHE_FIRE, dmg);
         spell.modifier = Some((debuff, dur));
         self.spawn_spell_wave(
             dk,
@@ -110,7 +106,6 @@ impl World {
         ) {
             return true;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(dk), Dk::Magical);
         let mut targets = if aoe > 0 {
             self.enemy_area_targets(dk, uc.to, crate::game::Radius::aoe(aoe), true)
         } else {
@@ -122,7 +117,7 @@ impl World {
         }
         for v in targets {
             self.apply_ability_mod(v, Mk::Stunned, Some(dk), Ab::DRAGON_TAIL, Some(stun));
-            self.push_spell_hit(Some(dk), Ab::DRAGON_TAIL, v, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(dk), Ab::DRAGON_TAIL, v, dmg, Dk::Magical);
             self.ensure_stats(v);
         }
         true
@@ -161,7 +156,6 @@ impl World {
         );
         self.spawn_ground_zone(GroundZone {
             interval_ticks: interval as u16,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(dk), Dk::Magical),
             affect_enemies: true,
             pierces_bkb: true,
             modifier: Some(burn),
@@ -214,16 +208,8 @@ impl World {
         } else {
             0
         };
-        let wyrm_amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
         if wyrm_dmg > 0 && self.alive(on) {
-            self.push_spell_hit(
-                Some(by),
-                Ab::WYRMS_WRATH,
-                on,
-                wyrm_dmg,
-                Dk::Magical,
-                wyrm_amp,
-            );
+            self.push_spell_hit(Some(by), Ab::WYRMS_WRATH, on, wyrm_dmg, Dk::Magical);
         }
 
         if !self.has_elder_dragon_form(by) || is_ward_or_courier {

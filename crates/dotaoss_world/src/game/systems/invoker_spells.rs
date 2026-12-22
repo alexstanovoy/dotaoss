@@ -65,7 +65,6 @@ impl World {
             stun,
         );
         self.ensure_stats(snap.target);
-        let amp = self.outgoing_spell_amp_bp(Some(snap.owner), DamageKind::Magical);
         let (owner, target) = (Some(snap.owner), snap.target);
         self.push_spell_hit(
             owner,
@@ -73,7 +72,6 @@ impl World {
             target,
             snap.damage,
             DamageKind::Magical,
-            amp,
         );
     }
 

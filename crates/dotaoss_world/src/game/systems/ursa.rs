@@ -61,20 +61,12 @@ impl World {
         let damage = self.lv_int(caster, &URSA_EARTHSHOCK_V.ability_damage, lvl);
         let slow_ticks = self.lv_ticks(caster, &URSA_EARTHSHOCK_V.ability_duration, lvl);
         let shard_swipes = self.lv_int(caster, &URSA_EARTHSHOCK_V.fury_swipe_stacks_on_hit, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let slow = self.laid_stat(Ef::EARTHSHOCK_SLOW, caster, lvl);
         let slow_mod = Mk::stat_mod(Ef::EARTHSHOCK_SLOW, slow.delta, ModFlags::NONE);
         let has_swipes = self.carried_level(caster, Ab::FURY_SWIPES) > 0;
         for enemy in self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
         {
-            self.push_spell_hit(
-                Some(caster),
-                Ab::EARTHSHOCK,
-                enemy,
-                damage,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), Ab::EARTHSHOCK, enemy, damage, Dk::Magical);
             if slow_ticks > 0 {
                 self.apply_ability_stat_mod(
                     enemy,

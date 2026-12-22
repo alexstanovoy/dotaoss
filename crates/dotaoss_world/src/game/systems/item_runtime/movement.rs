@@ -100,21 +100,19 @@ impl World {
             .map_or(0, |s| s.attributes.strength.to_int().max(0));
         let instant = damage_base + str_val * pct_instant / 100;
         let total_dot = str_val * pct_dot / 100;
-        let amp_bp = self.item_magic_amp(user);
         let reach = self.widened_of(user, radius);
         let foes = self.foes_within(user, at, reach);
         for foe in foes {
             if self.is_spell_blocked(foe, false) {
                 continue;
             }
-            self.push_item_magic_hit(user, item, foe, instant, amp_bp);
+            self.push_item_magic_hit(user, item, foe, instant);
             let kind = ModifierKind::OverwhelmingBlink {
                 move_slow,
                 attack_slow,
                 total_dot,
                 ticks_total: ticks as u16,
                 ticks_done: 0,
-                damage_amp_bp: amp_bp,
             };
             self.put_item_modifier(user, item, foe, kind, ticks);
             self.ensure_stats(foe);
@@ -557,7 +555,6 @@ impl World {
                 effect,
                 drop_damage: if enemy { drop_damage } else { 0 },
                 movable_speed: if on == user { movable_speed } else { 0 },
-                damage_amp_bp: self.item_magic_amp(user),
             },
             ticks,
         );

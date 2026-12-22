@@ -164,14 +164,12 @@ impl World {
             let beat = i64::from(burn.beat_ticks);
             let upto = |beats: u16| per_second * i64::from(beats) * beat / 30;
             let amount = (upto(burn.beats) - upto(burn.beats - 1)) as i32;
-            let amp = self.outgoing_spell_amp_bp(Some(burn.caster), DamageKind::Magical);
-            self.hits.push_back(Hit::spell(
+            self.hits.push_back(Hit::spell_damage(
                 Some(burn.caster),
                 Some(Inflictor::Ability(AbilityId::FLUX)),
                 burn.target,
                 amount,
                 DamageKind::Magical,
-                amp,
             ));
         }
         if keep_modifier && alone != burn.alone {
@@ -510,7 +508,6 @@ impl World {
             },
             ModFlags::NONE,
         );
-        let amp = self.outgoing_spell_amp_bp(Some(wraith.owner), DamageKind::Magical);
         let last_pos = self.pos(victim).unwrap_or(wraith.center);
         self.spawn_tracking_projectile(
             wraith.center,
@@ -526,7 +523,6 @@ impl World {
                     ability: AbilityId::SPARK_WRAITH,
                     damage: wraith.damage,
                     damage_kind: DamageKind::Magical,
-                    damage_amp_bp: amp,
                     stun_ticks: 0,
                     modifier: Some(slow),
                     modifier_ticks: wraith.slow_ticks,
@@ -962,7 +958,6 @@ fn wraith_vision_zone(wraith: &SparkWraith, vision: i32, lifetime: u32) -> Groun
         // A zone that never pulses: it exists to give its side sight of the wraith.
         interval_ticks: u16::MAX,
         next_tick_in: u16::MAX,
-        damage_amp_bp: 0,
         vision_radius: vision,
         ..GroundZone::new(
             wraith.owner,

@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Bounded cap on concurrent Firesnap Cookie hops.
 pub const MAX_COOKIE_HOPS: usize = 16;
@@ -34,8 +34,8 @@ pub struct CookieHop {
     pub elapsed_ticks: u16,
     pub impact_radius: i32,
     pub impact_damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
+    pub origin: CastOrigin,
     pub shard_glob: bool,
 }
 
@@ -68,7 +68,7 @@ pub struct MagmaGlob {
     pub ticks_left: u16,
     pub impact_radius: i32,
     pub impact_damage: i32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
     pub stun_ticks: u32,
     pub burn_dps: i32,
     pub burn_interval: u16,
@@ -91,7 +91,6 @@ pub struct MortimerChannel {
     pub next_glob_in: u16,
     pub min_range: Fixed,
     pub max_range: Fixed,
-    pub damage_amp_bp: i32,
 }
 
 /// Match-scoped Snapfire runtime state. Emits zero bytes to `StateHash` when empty.

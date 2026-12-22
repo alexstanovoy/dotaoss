@@ -4,6 +4,7 @@ pub use crate::engine::TeardownReason;
 use crate::engine::{SparseTable, Specimen, StateHash, Table};
 use std::collections::VecDeque;
 
+use dotaoss_core::{AmpRule, Damage, rules};
 use dotaoss_proto::{CreepTier, Fixed, HeroId, Inflictor, SlotId, Team, UnitKind, Vec2};
 
 use crate::engine::DeathAttribution;
@@ -690,7 +691,7 @@ world_tables! {
         /// The fractional payload of a homing spell with precise damage.
         pub(crate) tracking_damage_fraction: u16 = new, SparseTable<u16>;
         /// Echo origin for effects that resolve when a tracking missile lands.
-        pub(crate) tracking_cast_origin: (dotaoss_proto::AbilityId, crate::game::CastOrigin) = new, SparseTable<(dotaoss_proto::AbilityId, crate::game::CastOrigin)>;
+        pub(crate) tracking_cast_origin: crate::game::CastOrigin = new, SparseTable<crate::game::CastOrigin>;
         /// Units shared with every demo player, without a player seat.
         pub demo_shared: bool = stat_tracked;
         /// Hero Demo towers hidden by the panel.
@@ -964,22 +965,30 @@ impl World {
         &mut self,
         source: Option<Entity>,
         target: Entity,
-        amount: i32,
+        amount: impl Into<Damage>,
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
-        self.push_hit_with_effect(
-            source,
-            target,
-            amount,
-            kind,
-            crate::game::HitEffect::None,
-            inflictor,
-        );
+        self.hits
+            .push_back(Hit::spell_damage(source, inflictor, target, amount, kind));
     }
 
-    /// Combined per-inflictor spell amplification bonus (Doom Devour Shard + Rubick L25 stolen
-    /// spell amp).
+    /// As [`World::push_hit`], leaving out a blow that deals nothing.
+    pub(crate) fn push_damage(
+        &mut self,
+        source: Option<Entity>,
+        target: Entity,
+        amount: Damage,
+        kind: dotaoss_proto::DamageKind,
+        inflictor: Option<Inflictor>,
+    ) {
+        if amount > Damage::ZERO {
+            self.push_hit(source, target, amount, kind, inflictor);
+        }
+    }
+
+    /// What `inflictor` itself adds to the amplification of the spells it deals, in basis points:
+    /// Doom's Devour Shard and Rubick's stolen spells.
     pub(crate) fn inflictor_spell_amp_bp(
         &self,
         source: Option<Entity>,
@@ -993,48 +1002,6 @@ impl World {
             .saturating_add(stolen)
     }
 
-    /// Leaves a blow carrying amplification captured by an in-flight source.
-    pub(crate) fn push_hit_with_amp(
-        &mut self,
-        source: Option<Entity>,
-        target: Entity,
-        amount: i32,
-        kind: dotaoss_proto::DamageKind,
-        damage_amp_bp: i32,
-        inflictor: Option<Inflictor>,
-    ) {
-        self.hits.push_back(Hit::spell(
-            source,
-            inflictor,
-            target,
-            amount,
-            kind,
-            damage_amp_bp.saturating_add(self.inflictor_spell_amp_bp(source, inflictor)),
-        ));
-    }
-
-    /// Queues spell damage including its fractional part.
-    pub(crate) fn push_damage_with_amp(
-        &mut self,
-        source: Option<Entity>,
-        target: Entity,
-        amount: dotaoss_core::Damage,
-        kind: dotaoss_proto::DamageKind,
-        damage_amp_bp: i32,
-        inflictor: Option<Inflictor>,
-    ) {
-        if amount > dotaoss_core::Damage::ZERO {
-            self.hits.push_back(Hit::spell_damage(
-                source,
-                inflictor,
-                target,
-                amount,
-                kind,
-                damage_amp_bp.saturating_add(self.inflictor_spell_amp_bp(source, inflictor)),
-            ));
-        }
-    }
-
     /// Queues a non-lethal ability health cost on `caster` that ignores incoming damage
     /// amplification (`S10-24` shared hook).
     #[allow(dead_code)]
@@ -1045,16 +1012,10 @@ impl World {
         amount: i32,
         kind: dotaoss_proto::DamageKind,
     ) {
-        let mut hit = Hit::spell(
-            Some(caster),
-            inflictor,
-            caster,
-            amount,
-            kind,
-            dotaoss_core::rules::NOMINAL_BP,
-        )
-        .with_removal(true)
-        .with_ignore_incoming_amp();
+        let mut hit = Hit::spell_damage(Some(caster), inflictor, caster, amount, kind)
+            .with_removal(true)
+            .with_ignore_incoming_amp()
+            .unamplified();
         hit.spell = false;
         hit.spares = true;
         self.hits.push_back(hit);
@@ -1072,7 +1033,8 @@ impl World {
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
-        self.queue_reflected_hit(source, target, amount, kind, inflictor, false);
+        self.hits
+            .push_back(Hit::reflection(source, target, amount, kind, inflictor));
     }
 
     /// Non-lethal reflection, used by Queen of Pain's Scream of Pain self-reflection.
@@ -1084,30 +1046,7 @@ impl World {
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
     ) {
-        self.queue_reflected_hit(source, target, amount, kind, inflictor, true);
-    }
-
-    fn queue_reflected_hit(
-        &mut self,
-        source: Option<Entity>,
-        target: Entity,
-        amount: i32,
-        kind: dotaoss_proto::DamageKind,
-        inflictor: Option<Inflictor>,
-        spares: bool,
-    ) {
-        let mut hit = Hit::spell(
-            source,
-            inflictor,
-            target,
-            amount,
-            kind,
-            dotaoss_core::rules::NOMINAL_BP,
-        )
-        .with_reactive();
-        hit.spell = false;
-        hit.spares = spares;
-        self.hits.push_back(hit);
+        self.push_sparing_hit(Hit::reflection(source, target, amount, kind, inflictor));
     }
 
     /// Lays on the queue a blow of `kind` that never takes the last point
@@ -1123,20 +1062,16 @@ impl World {
         inflictor: Option<Inflictor>,
         removes: bool,
     ) {
+        let mut hit = Hit::spell_damage(source, inflictor, target, amount, kind);
         // Spell amplification leaves HP Removal alone (Liquipedia, *Damage Manipulation*: it
         // "does not amplify damage flagged as HP removal").
-        let damage_amp_bp = if removes {
-            self.outgoing_damage_amp_bp(source, kind)
-        } else {
-            self.outgoing_spell_amp_bp(source, kind)
-        };
-        self.push_sparing_hit(
-            Hit::spell(source, inflictor, target, amount, kind, damage_amp_bp)
-                .with_removal(removes),
-        );
+        if removes {
+            hit.amp = AmpRule::Attack(self.outgoing_damage_amp_bp(source, kind));
+        }
+        self.push_sparing_hit(hit.with_removal(removes));
     }
 
-    /// Queues non-lethal damage with its outgoing amplification already set.
+    /// Queues non-lethal damage.
     pub(crate) fn push_sparing_hit(&mut self, mut hit: Hit) {
         hit.spares = true;
         self.hits.push_back(hit);
@@ -1147,17 +1082,31 @@ impl World {
         &mut self,
         source: Option<Entity>,
         target: Entity,
-        amount: i32,
+        amount: impl Into<Damage>,
         inflictor: Option<Inflictor>,
         category: crate::game::Category,
     ) {
         let kind = dotaoss_proto::DamageKind::Physical;
-        let damage_amp_bp = self.outgoing_damage_amp_bp(source, kind);
+        let share_bp = self.outgoing_damage_amp_bp(source, kind);
         self.hits.push_back(Hit {
-            spell: false,
             category,
-            ..Hit::spell(source, inflictor, target, amount, kind, damage_amp_bp)
+            ..Hit::attack_bonus(source, inflictor, target, amount, kind, share_bp)
         });
+    }
+
+    /// What an ability of `by` adds to the attack that landed on `on`, at the share the attack
+    /// itself was dealt at: no spell's.
+    pub(crate) fn attack_bonus(
+        &self,
+        by: Entity,
+        ability: dotaoss_proto::AbilityId,
+        on: Entity,
+        amount: impl Into<Damage>,
+        kind: dotaoss_proto::DamageKind,
+    ) -> Hit {
+        let share_bp = self.outgoing_damage_amp_bp(Some(by), kind);
+        let inflictor = Some(Inflictor::Ability(ability));
+        Hit::attack_bonus(Some(by), inflictor, on, amount, kind, share_bp)
     }
 
     /// Lays a blow on the queue with an effect on top of its damage, which
@@ -1171,11 +1120,8 @@ impl World {
         effect: crate::game::HitEffect,
         inflictor: Option<Inflictor>,
     ) {
-        let damage_amp_bp = self
-            .outgoing_spell_amp_bp(source, kind)
-            .saturating_add(self.inflictor_spell_amp_bp(source, inflictor));
         self.hits.push_back(
-            Hit::spell(source, inflictor, target, amount, kind, damage_amp_bp).with_effect(effect),
+            Hit::spell_damage(source, inflictor, target, amount, kind).with_effect(effect),
         );
     }
 
@@ -3630,7 +3576,7 @@ impl World {
         {
             self.amplify_silenced_damage();
         }
-        self.amplify_partisans_brand();
+        self.gather_spell_amp_bonuses();
     }
 
     /// Lands what the wave's blows set off at once (a shield's burst once a blow breaks it, a
@@ -3711,26 +3657,22 @@ impl World {
         // and take reduced damage from silenced attackers.
         for i in 0..self.hits.len() {
             let hit = self.hits[i];
-            if hit.removal || hit.amount <= 0 {
+            let Some(src) = hit.source.filter(|_| !hit.removal) else {
+                continue;
+            };
+            if !self.foes(src, hit.target) {
                 continue;
             }
-            let mut amt = hit.amount;
-            if let Some(src) = hit.source {
-                let amp_bp = self.brain_drain_damage_bp(src);
-                if amp_bp > 0 && self.foes(src, hit.target) && self.silenced(hit.target) {
-                    amt = (i64::from(amt) * i64::from(dotaoss_core::rules::NOMINAL_BP + amp_bp)
-                        / i64::from(dotaoss_core::rules::NOMINAL_BP))
-                    .clamp(0, i64::from(i32::MAX)) as i32;
-                }
-                let red_bp = self.brain_drain_damage_bp(hit.target);
-                if red_bp > 0 && self.foes(src, hit.target) && self.silenced(src) {
-                    amt = (i64::from(amt)
-                        * i64::from((dotaoss_core::rules::NOMINAL_BP - red_bp).max(0))
-                        / i64::from(dotaoss_core::rules::NOMINAL_BP))
-                    .clamp(0, i64::from(i32::MAX)) as i32;
-                }
+            let mut amount = hit.amount;
+            let raised_bp = self.brain_drain_damage_bp(src);
+            if raised_bp > 0 && self.silenced(hit.target) {
+                amount = amount.basis_points(rules::NOMINAL_BP + raised_bp);
             }
-            self.hits[i].amount = amt;
+            let cut_bp = self.brain_drain_damage_bp(hit.target);
+            if cut_bp > 0 && self.silenced(src) {
+                amount = amount.basis_points(rules::NOMINAL_BP - cut_bp);
+            }
+            self.hits[i].amount = amount;
         }
     }
 }

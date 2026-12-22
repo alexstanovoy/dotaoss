@@ -25,7 +25,6 @@ impl World {
             .talented(caster, r::DEATH_PULSE_HEAL_VALUE, level)
             .trunc();
         let reach = self.widened_of(caster, r::DEATH_PULSE_RADIUS);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.heal_from_ability(caster, caster, Ab::DEATH_PULSE, Fixed::from_int(heal));
 
         let enemies =
@@ -43,7 +42,6 @@ impl World {
             let payload = Tp::DeathPulse {
                 damage: if ally { 0 } else { dmg },
                 heal: if ally { heal } else { 0 },
-                damage_amp_bp: if ally { r::NOMINAL_BP } else { amp },
                 ally,
             };
             let proj = Proj {
@@ -60,13 +58,7 @@ impl World {
     }
 
     pub(crate) fn death_pulse_impact(&mut self, missile: Entity, proj: Proj) {
-        let Tp::DeathPulse {
-            damage,
-            heal,
-            damage_amp_bp: amp,
-            ally,
-        } = proj.payload
-        else {
+        let Tp::DeathPulse { damage, heal, ally } = proj.payload else {
             return;
         };
         let (ab, t) = (Ab::DEATH_PULSE, proj.target);
@@ -83,7 +75,7 @@ impl World {
         if ally {
             self.heal_from_ability(proj.owner, t, ab, Fixed::from_int(heal));
         } else if !self.is_spell_blocked(t, false) && damage > 0 {
-            self.push_spell_hit(Some(proj.owner), ab, t, damage, DamageKind::Magical, amp);
+            self.push_spell_hit(Some(proj.owner), ab, t, damage, DamageKind::Magical);
         }
     }
 
@@ -120,14 +112,12 @@ impl World {
         let per_hp = self
             .talented(caster, r::REAPERS_SCYTHE_DAMAGE_PER_HP_VALUE, level)
             .0;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         if !self.blocks_instant_effect(on, false) {
             self.cancel_action(on);
         }
         let kind = Mk::ReapersScythe {
             level: level as u8,
             damage_per_hp_milli: per_hp.clamp(0, i32::from(u16::MAX)) as u16,
-            damage_amp_bp: amp,
         };
         self.apply_ability_mod(
             on,
@@ -142,7 +132,6 @@ impl World {
     pub(crate) fn tick_reapers_scythe(&mut self, entity: Entity, m: Modifier) {
         let Mk::ReapersScythe {
             damage_per_hp_milli: per_hp,
-            damage_amp_bp: amp,
             ..
         } = m.kind
         else {
@@ -164,7 +153,6 @@ impl World {
                 entity,
                 dmg,
                 DamageKind::Magical,
-                amp,
             );
         }
     }
@@ -397,14 +385,8 @@ impl World {
         let dmg = dotaoss_core::heartstopper_tick_damage(max_hp, decay, bonus);
         if dmg > 0 {
             let inf = Some(Inflictor::Ability(Ab::HEARTSTOPPER_AURA));
-            let hit = Hit::spell(
-                m.source,
-                inf,
-                entity,
-                dmg,
-                DamageKind::Magical,
-                r::NOMINAL_BP,
-            );
+            let hit =
+                Hit::spell_damage(m.source, inf, entity, dmg, DamageKind::Magical).unamplified();
             self.hits
                 .push_back(hit.with_removal(true).with_pierces_immunity(true));
         }

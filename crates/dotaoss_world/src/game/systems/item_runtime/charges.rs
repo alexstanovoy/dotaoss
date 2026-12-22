@@ -24,7 +24,6 @@ pub struct GroundDistiller {
     pub damage_per_second: i32,
     pub duration_ticks: u32,
     pub damage_effect: EffectId,
-    pub damage_amp_bp: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
@@ -54,7 +53,6 @@ impl StateHash for GroundDistiller {
         self.damage_per_second.state_hash(fnv);
         self.duration_ticks.state_hash(fnv);
         self.damage_effect.0.state_hash(fnv);
-        self.damage_amp_bp.state_hash(fnv);
     }
 }
 
@@ -81,7 +79,6 @@ impl World {
                 if !from.within(aim, rules::units(reach)) {
                     return false;
                 }
-                let amp_bp = self.item_magic_amp(user);
                 push_bounded(
                     &mut self.item_wave_d.ground_distillers,
                     MAX_GROUND_DISTILLERS,
@@ -98,7 +95,6 @@ impl World {
                         damage_per_second: spec.damage_per_second,
                         duration_ticks: spec.duration_ticks,
                         damage_effect: spec.damage_effect,
-                        damage_amp_bp: amp_bp,
                     },
                 );
                 true
@@ -130,7 +126,6 @@ impl World {
                 restoration_cut_pct: spec.restoration_cut_pct,
                 true_sight_and_vision: spec.true_sight_and_vision,
                 since: self.tick,
-                damage_amp_bp: self.item_magic_amp(user),
             }
         } else {
             ModifierKind::SoulHeal {
@@ -352,7 +347,6 @@ impl World {
                         restoration_cut_pct: 0,
                         true_sight_and_vision: true,
                         since: world.tick,
-                        damage_amp_bp: bottle.damage_amp_bp,
                     };
                     world.put_item_modifier(
                         bottle.owner,

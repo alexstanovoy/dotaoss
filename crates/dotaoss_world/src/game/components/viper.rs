@@ -26,7 +26,6 @@ pub struct NethertoxinPool {
     pub min_dps: i32,
     pub max_dps: i32,
     pub attack_slow: u8,
-    pub damage_amp_bp: i32,
 }
 
 /// An in-flight Nethertoxin projectile travelling to `pool.pos`.
@@ -95,7 +94,6 @@ impl NethertoxinPool {
             attack_slow: self.attack_slow,
             elapsed_ticks,
             beat_ticks,
-            damage_amp_bp: self.damage_amp_bp,
         };
         (kind, dmg)
     }
@@ -144,11 +142,11 @@ impl ViperState {
         }
     }
 
-    /// Extracts `(ability, since, damage, amp_bp, pierces_immunity)` for Viper's 1.0s DoTs.
+    /// Extracts `(ability, since, damage, pierces_immunity)` for Viper's 1.0s DoTs.
     pub fn dot_beat(
         kind: dotaoss_core::ModifierKind,
         is_building: bool,
-    ) -> Option<(dotaoss_proto::AbilityId, u32, i32, i32, bool)> {
+    ) -> Option<(dotaoss_proto::AbilityId, u32, i32, bool)> {
         use dotaoss_core::ModifierKind as Mk;
         use dotaoss_proto::AbilityId;
         match kind {
@@ -157,33 +155,18 @@ impl ViperState {
                 dps_milli,
                 building_dmg_pct,
                 since,
-                damage_amp_bp,
                 ..
             } => {
                 let mut d = (i64::from(dps_milli) * i64::from(stacks) / 1000) as i32;
                 if is_building {
                     d = d * i32::from(building_dmg_pct) / 100;
                 }
-                Some((
-                    AbilityId::POISON_ATTACK,
-                    since,
-                    d,
-                    damage_amp_bp,
-                    is_building,
-                ))
+                Some((AbilityId::POISON_ATTACK, since, d, is_building))
             }
-            Mk::CorrosiveSkinSlow {
-                dps,
-                since,
-                damage_amp_bp,
-                ..
-            } => Some((AbilityId::CORROSIVE_SKIN, since, dps, damage_amp_bp, false)),
-            Mk::ViperStrike {
-                dps,
-                since,
-                damage_amp_bp,
-                ..
-            } => Some((AbilityId::VIPER_STRIKE, since, dps, damage_amp_bp, true)),
+            Mk::CorrosiveSkinSlow { dps, since, .. } => {
+                Some((AbilityId::CORROSIVE_SKIN, since, dps, false))
+            }
+            Mk::ViperStrike { dps, since, .. } => Some((AbilityId::VIPER_STRIKE, since, dps, true)),
             _ => None,
         }
     }

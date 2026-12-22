@@ -708,7 +708,6 @@ impl World {
         let slow_ticks = self
             .lv_ticks(caster, &data.impact_slow_duration, idx)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         for enemy in victims {
             if dmg > 0 {
@@ -718,7 +717,6 @@ impl World {
                     enemy,
                     dmg,
                     DamageKind::Magical,
-                    amp,
                 );
             }
             if slow.move_speed_pct < 0 {

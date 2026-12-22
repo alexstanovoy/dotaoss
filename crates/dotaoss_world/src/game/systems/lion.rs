@@ -73,7 +73,6 @@ impl World {
             shape,
             WavePayload::EarthSpike {
                 damage: dotaoss_core::ability_rank_value(&rules::EARTH_SPIKE_DAMAGE, level),
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
                 stun_ticks: dotaoss_core::ability_rank_value(&rules::EARTH_SPIKE_STUN_TICKS, level),
             },
         );
@@ -87,15 +86,10 @@ impl World {
         victim: Entity,
         owner: Entity,
         damage: i32,
-        damage_amp_bp: i32,
         stun_ticks: u32,
     ) {
         let land_at = self.tick.saturating_add(rules::EARTH_SPIKE_AIR_TIME_TICKS);
-        let kind = ModifierKind::EarthSpikeStun {
-            damage,
-            damage_amp_bp,
-            land_at,
-        };
+        let kind = ModifierKind::EarthSpikeStun { damage, land_at };
         self.apply_ability_mod(
             victim,
             kind,
@@ -111,7 +105,6 @@ impl World {
         victim: Entity,
         source: Option<Entity>,
         damage: i32,
-        damage_amp_bp: i32,
         land_at: u32,
     ) {
         if let Some(on_it) = self.modifiers.get_mut(victim) {
@@ -131,14 +124,7 @@ impl World {
         }
         if !self.is_spell_blocked(victim, false) {
             let ab = AbilityId::EARTH_SPIKE;
-            self.push_spell_hit(
-                source,
-                ab,
-                victim,
-                damage,
-                DamageKind::Magical,
-                damage_amp_bp,
-            );
+            self.push_spell_hit(source, ab, victim, damage, DamageKind::Magical);
         }
     }
 
@@ -520,7 +506,6 @@ impl World {
         );
         let delay = ModifierKind::FingerOfDeathDelay {
             damage,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             splash_radius: t_val(rules::FINGER_SPLASH_RADIUS_VALUE).int(),
             grace_ticks: rules::FINGER_GRACE_TICKS,
         };
@@ -535,7 +520,6 @@ impl World {
         primary: Entity,
         source: Option<Entity>,
         damage: i32,
-        damage_amp_bp: i32,
         splash_radius: i32,
         grace_ticks: u32,
     ) {
@@ -571,14 +555,7 @@ impl World {
             {
                 self.apply_finger_grace(src, victim, grace_ticks);
             }
-            self.push_spell_hit(
-                source,
-                ab,
-                victim,
-                damage,
-                DamageKind::Magical,
-                damage_amp_bp,
-            );
+            self.push_spell_hit(source, ab, victim, damage, DamageKind::Magical);
         }
     }
 

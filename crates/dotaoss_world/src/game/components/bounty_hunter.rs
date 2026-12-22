@@ -25,7 +25,6 @@ pub struct ShurikenFlight {
     pub slow_ticks: u32,
     pub bounce_aoe: i32,
     pub scepter_jinada: bool,
-    pub damage_amp_bp: i32,
     pub blockable: bool,
     pub reflected: bool,
     pub bounces_left: u8,

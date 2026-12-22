@@ -28,7 +28,6 @@ pub struct StaticRemnant {
     pub trigger_radius: i32,
     pub damage_radius: i32,
     pub damage: i32,
-    pub amp_bp: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -170,7 +169,6 @@ impl World {
             .max(1)
             .min(u32::from(u16::MAX)) as u16;
         let damage = self.lv_int(caster, &data.static_remnant_damage, idx);
-        let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         // Enforce bounded per-owner cap by evicting the oldest remnant.
         let owned = self
@@ -203,7 +201,6 @@ impl World {
             trigger_radius,
             damage_radius,
             damage,
-            amp_bp,
         });
     }
 
@@ -224,7 +221,6 @@ impl World {
                 enemy,
                 r.damage,
                 DamageKind::Magical,
-                r.amp_bp,
             );
         }
     }
@@ -410,14 +406,16 @@ impl World {
             let bounce_phys = dealt.percent(bounce_pct).health();
             for (_, secondary) in candidates.into_iter().take(bounces as usize) {
                 if bounce_phys > Fixed::ZERO {
-                    self.hits.push_back(crate::game::Hit::spell_fixed(
-                        Some(attacker),
-                        Some(dotaoss_proto::Inflictor::Ability(AbilityId::OVERLOAD)),
-                        secondary,
-                        bounce_phys,
-                        DamageKind::Physical,
-                        rules::NOMINAL_BP,
-                    ));
+                    self.hits.push_back(
+                        crate::game::Hit::spell_damage(
+                            Some(attacker),
+                            Some(dotaoss_proto::Inflictor::Ability(AbilityId::OVERLOAD)),
+                            secondary,
+                            bounce_phys,
+                            DamageKind::Physical,
+                        )
+                        .unamplified(),
+                    );
                 }
                 if let Some(sec_pos) = self.pos(secondary) {
                     self.trigger_overload_splash(attacker, owner, sec_pos, lvl);
@@ -468,7 +466,6 @@ impl World {
         let dmg = self.lv_int(owner, &data.overload_damage, lvl);
         let slow = self.laid_stat(EffectId::OVERLOAD_DEBUFF, owner, lvl).delta;
         let slow_dur = self.lv_ticks(owner, &data.ability_duration, lvl).max(1);
-        let amp_bp = self.outgoing_spell_amp_bp(Some(attacker), DamageKind::Magical);
 
         let enemies =
             self.enemy_area_targets(attacker, center, crate::game::Radius::aoe(aoe), true);
@@ -482,7 +479,6 @@ impl World {
                 enemy,
                 dmg,
                 DamageKind::Magical,
-                amp_bp,
             );
             if self.kind.get(enemy) != Some(&UnitKind::Courier) {
                 let slow_kind =
@@ -888,7 +884,6 @@ impl World {
         // Damage newly contacted enemies once per zip, scaled by total distance travelled.
         let dmg = (i64::from(zip.damage_per_100) * i64::from(zip.distance_traveled) / 100) as i32;
         if dmg > 0 {
-            let amp_bp = self.outgoing_spell_amp_bp(Some(zip.caster), DamageKind::Magical);
             let enemies =
                 self.enemy_area_targets(zip.caster, next, crate::game::Radius::aoe(zip.aoe), true);
             for enemy in enemies {
@@ -905,7 +900,6 @@ impl World {
                     enemy,
                     dmg,
                     DamageKind::Magical,
-                    amp_bp,
                 );
             }
         }

@@ -8,7 +8,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor};
 
-use crate::game::{Fear, Hit, HitEffect, RequiemLine, RequiemPhase, World};
+use crate::game::{Fear, Hit, HitEffect, Laid, RequiemLine, RequiemPhase, World};
 
 use crate::engine::Entity;
 
@@ -67,11 +67,6 @@ impl World {
             .collect();
         let which = SHADOW_FIEND_RAZES[reach];
         let amount = raze_damage(level, self.souls_of(caster));
-        let damage_amp_bp = self
-            .outgoing_spell_amp_bp(Some(caster), DamageKind::Magical)
-            .saturating_add(
-                self.inflictor_spell_amp_bp(Some(caster), Some(Inflictor::Ability(which))),
-            );
         let stack_damage =
             raze_stack_damage(level, self.has_talent(caster, Talent::RazeStackDamage));
         let shard = self.has_shard(caster);
@@ -83,13 +78,12 @@ impl World {
                 heroes_hit = heroes_hit.saturating_add(1);
             }
             self.hits.push_back(
-                Hit::spell(
+                Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(which)),
                     mark,
                     amount,
                     DamageKind::Magical,
-                    damage_amp_bp,
                 )
                 .with_effect(HitEffect::Shadowraze {
                     stack_damage,
@@ -125,23 +119,25 @@ impl World {
             return;
         };
         let amount = stats.damage + self.roll_damage(stats.damage_spread, stats.roll_count);
-        let mut hit = Hit::spell(
+        let mut laid = Laid::NONE;
+        let (amount, effect) = self.class_attack_damage(
+            mark,
+            amount,
+            self.class_pct_of(caster, mark),
+            HitEffect::None,
+            &mut laid,
+        );
+        let mut hit = Hit::spell_damage(
             Some(caster),
             Some(Inflictor::Ability(raze)),
             mark,
             amount,
             DamageKind::Physical,
-            rules::NOMINAL_BP,
-        );
+        )
+        .with_effect(effect);
         hit.spell = false;
-        (hit.amount, hit.effect) = self.class_attack_damage(
-            mark,
-            amount,
-            self.class_pct_of(caster, mark),
-            HitEffect::None,
-            &mut hit.laid,
-        );
-        self.hits.push_back(hit);
+        hit.laid = laid;
+        self.hits.push_back(hit.unamplified());
     }
 
     /// Lets the gathered souls go as lines flying out of the caster, one to
@@ -189,12 +185,6 @@ impl World {
         ) else {
             return false;
         };
-        let damage_amp_bp = self
-            .outgoing_spell_amp_bp(Some(caster), DamageKind::Magical)
-            .saturating_add(self.inflictor_spell_amp_bp(
-                Some(caster),
-                Some(Inflictor::Ability(AbilityId::REQUIEM)),
-            ));
         let hold = requiem_fear_ticks(level, self.has_talent(caster, Talent::RequiemFear));
         let fear = Fear {
             first: hold.first,
@@ -236,7 +226,6 @@ impl World {
                     distance,
                     aoe_bonus,
                     damage: requiem_line_damage(level),
-                    damage_amp_bp,
                     level: level as u8,
                     frightens,
                     fear,
@@ -406,13 +395,12 @@ impl World {
             HitEffect::None
         };
         self.hits.push_back(
-            Hit::spell(
+            Hit::spell_damage(
                 Some(line.owner),
                 Some(Inflictor::Ability(AbilityId::REQUIEM)),
                 other,
                 line.damage,
                 DamageKind::Magical,
-                line.damage_amp_bp,
             )
             .with_effect(effect),
         );

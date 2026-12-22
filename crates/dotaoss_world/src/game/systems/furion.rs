@@ -52,7 +52,6 @@ pub struct WrathOfNatureChain {
     pub max_targets: u8,
     pub jump_delay: u16,
     pub next_bounce_tick: u32,
-    pub amp_bp: i32,
     pub scepter_min_ticks: u32,
     pub scepter_max_ticks: u32,
     pub hit: Vec<Entity>,
@@ -134,11 +133,10 @@ impl World {
 
         self.plant_sprout_ring(np, side, center, dur, vision_r);
         if dmg > 0 && dmg_radius > 0 {
-            let amp = self.outgoing_spell_amp_bp(Some(np), Dk::Magical);
             for v in self.enemy_area_targets(np, center, crate::game::Radius::aoe(dmg_radius), true)
             {
                 if !self.is_spell_blocked(v, false) {
-                    self.push_spell_hit(Some(np), Ab::SPROUT, v, dmg, Dk::Magical, amp);
+                    self.push_spell_hit(Some(np), Ab::SPROUT, v, dmg, Dk::Magical);
                 }
             }
         }
@@ -162,7 +160,6 @@ impl World {
         self.spawn_ground_zone(GroundZone {
             interval_ticks: dur.max(1) as u16,
             next_tick_in: dur.max(1) as u16,
-            damage_amp_bp: 0,
             pierces_bkb: true,
             vision_radius: vision_r,
             ..GroundZone::new(np, side, Ab::SPROUT, center, 0, dur)
@@ -389,7 +386,6 @@ impl World {
             max_targets: self.lv_int(np, &d.max_targets, lvl).clamp(1, 32) as u8,
             jump_delay: self.lv_ticks(np, &d.jump_delay, lvl).max(1) as u16,
             next_bounce_tick: self.tick,
-            amp_bp: self.outgoing_spell_amp_bp(Some(np), Dk::Magical),
             scepter_min_ticks: self.lv_ticks(np, &d.scepter_min_entangle_duration, lvl),
             scepter_max_ticks: self.lv_ticks(np, &d.scepter_max_entangle_duration, lvl),
             hit: Vec::new(),
@@ -445,7 +441,6 @@ impl World {
                 target,
                 chain.current_damage,
                 Dk::Magical,
-                chain.amp_bp,
             );
         }
         if chain.scepter_max_ticks > 0 {

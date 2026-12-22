@@ -463,7 +463,6 @@ impl World {
         } else {
             carrier
         };
-        let amp = self.outgoing_spell_amp_bp(Some(credit), DamageKind::Magical);
         let debuff = ModifierKind::stat_mod(
             EffectId::RIP_TIDE,
             self.laid_stat(EffectId::RIP_TIDE, carrier, idx).delta,
@@ -476,7 +475,6 @@ impl World {
                 enemy,
                 dmg,
                 DamageKind::Magical,
-                amp,
             );
             self.apply_ability_stat_mod(
                 enemy,

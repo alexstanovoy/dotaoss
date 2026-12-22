@@ -34,30 +34,22 @@ pub fn glacial_guard_barrier(left: i32) -> ModifierKind {
 }
 
 /// Constructs a Frostbite modifier kind.
-pub fn frostbite_mod(tick_damage: i32, since: u32, damage_amp_bp: i32) -> ModifierKind {
+pub fn frostbite_mod(tick_damage: i32, since: u32) -> ModifierKind {
     ModifierKind::Frostbite {
         tick_damage,
         beats_done: 0,
         since,
-        damage_amp_bp,
     }
 }
 
 /// Constructs an active Freezing Field modifier kind.
-pub fn freezing_field_mod(
-    level: u8,
-    since: u32,
-    scepter: bool,
-    damage: i32,
-    damage_amp_bp: i32,
-) -> ModifierKind {
+pub fn freezing_field_mod(level: u8, since: u32, scepter: bool, damage: i32) -> ModifierKind {
     ModifierKind::FreezingField {
         level,
         since,
         explosions_done: 0,
         scepter,
         damage,
-        damage_amp_bp,
     }
 }
 

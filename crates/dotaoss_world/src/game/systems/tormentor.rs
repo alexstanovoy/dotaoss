@@ -18,8 +18,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Entity, Fnv, StateHash};
 use crate::game::{
-    AbilityBook, AbilityState, Event, EventVisibility, GoldPool, Hit, HitEffect, ItemStack, Landed,
-    Modifier, RemovalReason, TeardownReason, World,
+    AbilityBook, AbilityState, Event, EventVisibility, GoldPool, Hit, ItemStack, Landed, Modifier,
+    RemovalReason, TeardownReason, World,
 };
 
 const TORMENTOR_SHINING_PULSE_TICKS: u8 = TORMENTOR_SHINING_INTERVAL_TICKS as u8;
@@ -384,15 +384,14 @@ impl World {
         let inf = Some(Inflictor::Ability(AbilityId::MINIBOSS_RADIANCE));
         for target in targets {
             self.hits.push_back(
-                Hit::spell(
+                Hit::spell_damage(
                     Some(unit),
                     inf,
                     target,
-                    share_raw,
+                    Fixed { raw: share_raw },
                     DamageKind::Magical,
-                    rules::NOMINAL_BP,
                 )
-                .with_effect(HitEffect::FractionalDamage),
+                .unamplified(),
             );
         }
     }
@@ -476,14 +475,14 @@ impl World {
                     .map(|pool| pool.hp)
                     .filter(|&hp| hp > Fixed::ZERO)
             {
-                let mut kill = Hit::spell_fixed(
+                let mut kill = Hit::spell_damage(
                     Some(tormentor),
                     inflictor,
                     attacker,
                     hp,
                     dotaoss_proto::DamageKind::Pure,
-                    rules::NOMINAL_BP,
                 )
+                .unamplified()
                 .with_removal(true)
                 .with_reactive();
                 kill.spell = false;
@@ -501,26 +500,24 @@ impl World {
                 if !self.is_debuff_immune(hero)
                     && !self.stats.get(hero).is_some_and(|s| s.spell_immune)
                 {
-                    self.hits.push_back(Hit::reflected_fixed(
+                    self.hits.push_back(Hit::reflection(
                         Some(tormentor),
                         hero,
-                        share.health(),
+                        share,
                         blow.kind,
                         inflictor,
                     ));
                 }
             }
-            let ill_dmg = share
-                .ratio(i64::from(TORMENTOR_REFLECT_ILLUSION_MULT), 1)
-                .health();
+            let illusion_share = share.ratio(i64::from(TORMENTOR_REFLECT_ILLUSION_MULT), 1);
             for ill in illusions {
                 if !self.is_debuff_immune(ill)
                     && !self.stats.get(ill).is_some_and(|s| s.spell_immune)
                 {
-                    self.hits.push_back(Hit::reflected_fixed(
+                    self.hits.push_back(Hit::reflection(
                         Some(tormentor),
                         ill,
-                        ill_dmg,
+                        illusion_share,
                         blow.kind,
                         inflictor,
                     ));

@@ -1,7 +1,7 @@
 //! How a blow turns into health lost: the outgoing amplification, armor and
 //! magic resistance, and how much a pool can give.
 
-use dotaoss_proto::{DamageKind, Fixed};
+use dotaoss_proto::{AbilityId, DamageKind, Fixed};
 
 use crate::rules;
 
@@ -48,7 +48,28 @@ impl DamageFlags {
     }
 }
 
-/// Damage after the outgoing amplification captured when the blow was made.
+/// Which of its dealer's amplifications a blow takes. Percentages are in basis points, where
+/// 10_000 is nominal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AmpRule {
+    /// The spell amplification its dealer has as the blow lands: Dota 7.42a (build 7029) reads it
+    /// for each blow, a missile's at its impact and a burn's at every beat. A dead hero still
+    /// amplifies; a dealer gone from the world does not.
+    #[default]
+    Live,
+    /// The outgoing share of an attack, which its swing carries, and what rides or splashes off
+    /// it with it: an illusion's missile lands at the illusion's share after the illusion is gone.
+    Attack(i32),
+    /// The amplification its dealer had when the spell was cast: for the spells of
+    /// [`SNAPSHOT_AMP`] alone.
+    Fixed(i32),
+}
+
+/// The spells whose blows keep the amplification their caster had at the cast. Dota 7.42a (build
+/// 7029): a Kaya dropped inside a Sand Storm leaves the storm's damage as it was.
+pub const SNAPSHOT_AMP: &[AbilityId] = &[AbilityId::SAND_STORM];
+
+/// Damage after an outgoing amplification.
 #[inline]
 pub fn amplify(amount: i32, bp: i32) -> i32 {
     if bp == rules::NOMINAL_BP {
@@ -345,6 +366,20 @@ impl Packet {
 /// Nonnegative Q32.16 damage. Its whole part spans the range of a positive hit packet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Damage(i64);
+
+/// Whole points; below zero is none.
+impl From<i32> for Damage {
+    fn from(amount: i32) -> Self {
+        Self::whole(amount)
+    }
+}
+
+/// Points and their fraction; below zero is none.
+impl From<Fixed> for Damage {
+    fn from(amount: Fixed) -> Self {
+        Self::fixed(amount)
+    }
+}
 
 impl Damage {
     pub const ZERO: Self = Self(0);

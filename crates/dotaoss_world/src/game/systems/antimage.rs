@@ -148,13 +148,6 @@ impl World {
         let dmg = missing * self.lv_fixed(caster, &MV_V.mana_void_damage_per_mana, lvl);
         let source = Some(caster);
         let inflictor = Some(Inflictor::Ability(Ab::MANA_VOID));
-        let amp = if dmg > Fixed::ZERO {
-            (self.outgoing_spell_amp_bp(source, DamageKind::Magical)
-                + self.stolen_spell_amp_bp(source, Ab::MANA_VOID))
-            .saturating_add(self.devour_spell_amp_bp(source, inflictor))
-        } else {
-            0
-        };
         let enemies =
             self.enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
@@ -172,13 +165,12 @@ impl World {
                 );
             }
             if dmg > Fixed::ZERO {
-                self.hits.push_back(Hit::spell_fixed(
+                self.hits.push_back(Hit::spell_damage(
                     source,
                     inflictor,
                     enemy,
                     dmg,
                     DamageKind::Magical,
-                    amp,
                 ));
             }
         }
@@ -243,10 +235,7 @@ impl World {
                 let dmg_pct = self.lv_int(src, &MB_V.percent_damage_per_burn, idx);
                 let dmg = actual.scale_pct(dmg_pct).to_int();
                 if dmg > 0 && self.alive(on) {
-                    let amp = self.outgoing_damage_amp_bp(Some(by), DamageKind::Physical);
-                    let inf = Some(Inflictor::Ability(Ab::MANA_BREAK));
-                    let mut hit = Hit::spell(Some(by), inf, on, dmg, DamageKind::Physical, amp);
-                    hit.spell = false;
+                    let hit = self.attack_bonus(by, Ab::MANA_BREAK, on, dmg, DamageKind::Physical);
                     self.hits.push_back(hit);
                 }
             }

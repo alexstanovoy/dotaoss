@@ -18,8 +18,7 @@ impl World {
         }
         let total = self.tal_i32(c, rules::DARK_PACT_TOTAL_DAMAGE_VALUE, lvl);
         let rad = self.widened_of(c, rules::DARK_PACT_RADIUS).to_int().max(0) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(c), DamageKind::Magical);
-        let kind = SlarkState::dark_pact_mod(total, rad, amp);
+        let kind = SlarkState::dark_pact_mod(total, rad);
         self.put_mod(c, kind, c, AbilityId::DARK_PACT, None);
         true
     }
@@ -365,8 +364,7 @@ impl World {
                 self.clear_mod(c, |k| matches!(k, ModifierKind::DarkPact { .. }));
                 continue;
             }
-            let Some((edmg, sdmg, rad, amp)) = SlarkState::step_dark_pact(&mut self.modifiers, c)
-            else {
+            let Some((edmg, sdmg, rad)) = SlarkState::step_dark_pact(&mut self.modifiers, c) else {
                 continue;
             };
             self.dispel(c, Dispel::Debuffs, DispelPower::Strong);
@@ -379,14 +377,7 @@ impl World {
                     Pierce::NoBkb,
                 )) {
                     if self.spell_can_hit(ab, v) {
-                        self.push_spell_hit(
-                            Some(c),
-                            ab,
-                            v,
-                            i32::from(edmg),
-                            DamageKind::Magical,
-                            amp,
-                        );
+                        self.push_spell_hit(Some(c), ab, v, i32::from(edmg), DamageKind::Magical);
                     }
                 }
             }

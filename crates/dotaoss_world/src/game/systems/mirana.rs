@@ -46,7 +46,6 @@ pub struct SacredArrow {
     pub max_stun_ticks: u16,
     pub base_damage: i32,
     pub bonus_damage: i32,
-    pub damage_amp_bp: i32,
     pub vision_radius: i32,
     pub impact_vision_ticks: u32,
     pub scepter_radius: i32,
@@ -148,7 +147,6 @@ impl World {
             &MIRANA_STARFALL_V.secondary_starfall_damage_percent,
             lvl,
         );
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let Some(&team) = self.team.get(caster) else {
             return false;
@@ -160,7 +158,6 @@ impl World {
             if self.can_see_of(caster, target) {
                 self.spawn_ground_zone(crate::game::GroundZone {
                     damage,
-                    damage_amp_bp: amp,
                     ..crate::game::GroundZone::new(
                         caster,
                         team,
@@ -183,7 +180,6 @@ impl World {
         self.spawn_ground_zone(crate::game::GroundZone {
             damage,
             damage_fraction,
-            damage_amp_bp: amp,
             ..crate::game::GroundZone::new(caster, team, Ab::STARFALL, origin, secondary_r, 40)
                 .with_impact(
                     self.tick,
@@ -213,7 +209,6 @@ impl World {
                 target,
                 dotaoss_core::Damage::from_parts(zone.damage, zone.damage_fraction),
                 Dk::Magical,
-                zone.damage_amp_bp,
             );
         }
     }
@@ -329,7 +324,6 @@ impl World {
                 as u16,
             base_damage: value(&arrow.ability_damage),
             bonus_damage: value(&arrow.arrow_bonus_damage),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             vision_radius: self.widened_of(caster, value(&arrow.arrow_vision)).to_int(),
             impact_vision_ticks: ticks(&arrow.ability_duration),
             scepter_radius,
@@ -501,7 +495,6 @@ impl World {
 
         Some(HitEffect::CelestialQuiver {
             damage: self.lv_int(attacker, &MIRANA_CELESTIAL_QUIVER_V.bonus_damage, 0),
-            amp_bp: self.outgoing_spell_amp_bp(Some(attacker), Dk::Magical),
         })
     }
 
@@ -520,14 +513,13 @@ impl World {
     }
 
     pub(crate) fn on_quiver_landed(&mut self, attacker: Entity, target: Entity, effect: HitEffect) {
-        if let HitEffect::CelestialQuiver { damage, amp_bp } = effect {
+        if let HitEffect::CelestialQuiver { damage } = effect {
             self.push_spell_hit(
                 Some(attacker),
                 Ab::CELESTIAL_QUIVER,
                 target,
                 damage,
                 Dk::Magical,
-                amp_bp,
             );
         }
     }
@@ -741,7 +733,6 @@ impl World {
                     enemy,
                     arrow.starstorm_dmg,
                     Dk::Magical,
-                    arrow.damage_amp_bp,
                 );
             }
         }
@@ -791,7 +782,6 @@ impl World {
                 victim,
                 total_dmg,
                 Dk::Magical,
-                arrow.damage_amp_bp,
             );
             self.apply_ability_stat_mod(
                 victim,
@@ -818,7 +808,6 @@ impl World {
                 victim,
                 damage,
                 Dk::Magical,
-                arrow.damage_amp_bp,
             );
         }
     }

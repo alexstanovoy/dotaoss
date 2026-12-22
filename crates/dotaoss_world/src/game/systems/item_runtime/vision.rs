@@ -254,8 +254,7 @@ impl World {
             && !stats.true_sight_immune
             && !self.has_effect(foe, EffectId::DUST_OF_APPEARANCE)
         {
-            let amp = self.item_magic_amp(zone.source);
-            self.push_item_magic_hit(zone.source, zone.item, foe, zone.damage, amp);
+            self.push_item_magic_hit(zone.source, zone.item, foe, zone.damage);
         }
         self.put_item_modifier(
             zone.source,

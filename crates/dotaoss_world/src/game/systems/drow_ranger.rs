@@ -14,7 +14,7 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    CooldownAdjust, DrowGlacier, GroundWave, GustImpact, Hit, HitEffect, MAX_DROW_GLACIERS,
+    CooldownAdjust, DrowGlacier, GroundWave, GustImpact, HitEffect, MAX_DROW_GLACIERS,
     MAX_DROW_GLACIERS_PER_OWNER, MAX_MULTISHOT_CHANNELS, MultishotChannel, PseudoRandom, Purpose,
     RemovalReason, WavePayload, WaveShape, WaveSpell, World, wire_id,
 };
@@ -102,16 +102,7 @@ impl World {
         };
         let total_bonus = base_bonus.saturating_add(hypo_stacks.saturating_mul(hypo_bonus_per));
         if total_bonus > 0 && self.alive(on) {
-            let amp = self.outgoing_damage_amp_bp(Some(by), Dk::Physical);
-            let mut hit = Hit::spell(
-                Some(by),
-                Some(Inflictor::Ability(Ab::FROST_ARROWS)),
-                on,
-                total_bonus,
-                Dk::Physical,
-                amp,
-            );
-            hit.spell = false;
+            let hit = self.attack_bonus(by, Ab::FROST_ARROWS, on, total_bonus, Dk::Physical);
             self.hits.push_back(hit);
         }
         self.apply_frost_arrows_debuffs(by, on, lvl, scepter);
@@ -198,7 +189,6 @@ impl World {
             .laid_stat(Ef::FROST_ARROWS_HYPOTHERMIA_SLOW, caster, lvl)
             .delta;
         let slow_dur = self.lv_ticks(caster, &FROST_ARROWS_V.shard_burst_slow_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
         {
@@ -209,7 +199,6 @@ impl World {
                     enemy,
                     burst_dmg,
                     Dk::Magical,
-                    amp,
                 );
             }
             if slow.move_speed_pct < 0 && slow_dur > 0 && self.alive(enemy) {
@@ -446,7 +435,6 @@ impl World {
             .get(ch.caster)
             .map_or(0, |s| s.base_attack_damage);
         let dmg = (i64::from(atk_dmg) * i64::from(ch.arrow_damage_pct) / 100).max(1) as i32;
-        let amp = self.outgoing_damage_amp_bp(Some(ch.caster), Dk::Physical);
         let count = i32::from(ch.arrows_per_wave).max(1);
         let total_brads = i32::from(ch.arrow_angle_deg) * 65_536 / 360;
         let step_brads = if count > 1 {
@@ -470,7 +458,6 @@ impl World {
                 ability: Ab::MULTISHOT,
                 damage: dmg,
                 damage_kind: Dk::Physical,
-                damage_amp_bp: amp,
                 modifier: None,
                 level: ch.frost_level,
                 scepter: ch.scepter,

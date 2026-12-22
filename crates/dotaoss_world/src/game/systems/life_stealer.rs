@@ -619,7 +619,6 @@ impl World {
     ) {
         let radius = self.lv_int(caster, &LIFE_STEALER_INFEST_V.radius, level);
         let damage = self.lv_int(caster, &LIFE_STEALER_INFEST_V.damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let dot_pct = self.lv_int(
             caster,
             &LIFE_STEALER_INFEST_V.dot_damage_as_pct_of_damage_dealt,
@@ -645,7 +644,7 @@ impl World {
         );
 
         for enemy in self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true) {
-            self.push_spell_hit(Some(caster), Ab::INFEST, enemy, damage, Dk::Magical, amp);
+            self.push_spell_hit(Some(caster), Ab::INFEST, enemy, damage, Dk::Magical);
             if dot_duration > 0 {
                 self.apply_open_wounds(caster, enemy, dot_duration);
             }
@@ -863,14 +862,7 @@ impl World {
             && let Some(stats) = self.stats.get(link.host)
         {
             let drain = Damage::fixed(stats.max_hp).ratio(i64::from(drain_milli), 100_000);
-            self.push_spell_damage(
-                Some(link.caster),
-                Ab::INFEST,
-                link.host,
-                drain,
-                Dk::Pure,
-                rules::NOMINAL_BP,
-            );
+            self.push_spell_damage(Some(link.caster), Ab::INFEST, link.host, drain, Dk::Pure);
         }
     }
 

@@ -665,7 +665,6 @@ impl World {
             let data = &EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V;
             let radius = self.lv_int(caster, &data.radius, lvl);
             let dmg = self.lv_int(caster, &data.damage, lvl);
-            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
             // Dota 7.20+: Activate Fire Remnant deals damage along the dash path at half radius
             // (225 base) and at full radius (450 base) upon reaching each remnant, once per leg.
             let path_reach = self.widened_of(caster, radius / 2);
@@ -680,7 +679,6 @@ impl World {
                         victim,
                         dmg,
                         DamageKind::Magical,
-                        amp,
                     );
                 }
             }
@@ -700,7 +698,6 @@ impl World {
                             victim,
                             dmg,
                             DamageKind::Magical,
-                            amp,
                         );
                     }
                 }
@@ -876,12 +873,11 @@ impl World {
     ) {
         let damage = dotaoss_core::Damage::whole(dps)
             .ratio(i64::from(interval), i64::from(rules::TICKS_PER_SECOND));
-        self.push_damage_with_amp(
+        self.push_damage(
             Some(caster),
             victim,
             damage,
             DamageKind::Magical,
-            self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             Some(Inflictor::Ability(ability)),
         );
     }

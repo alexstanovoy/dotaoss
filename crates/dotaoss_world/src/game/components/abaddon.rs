@@ -20,7 +20,6 @@ pub struct AphoticShieldTrack {
     pub radius: i32,
     pub absorb_to_damage_pct: u16,
     pub absorb_damage_aoe: i32,
-    pub damage_amp_bp: i32,
 }
 
 /// World-level Abaddon runtime state. Hashes zero bytes when empty.

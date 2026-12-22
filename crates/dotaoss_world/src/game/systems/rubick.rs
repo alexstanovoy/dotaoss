@@ -4,7 +4,9 @@
 
 use dotaoss_core::heroes::rubick::data::{RUBICK_FADE_BOLT_V, RUBICK_TELEKINESIS_V};
 use dotaoss_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, move_towards, rules};
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, RelocationCause, Target};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind, EffectId as Ef, Inflictor, RelocationCause, Target,
+};
 
 use crate::engine::Entity;
 use crate::game::area::{AreaQuery, Pierce, Prefer};
@@ -71,7 +73,7 @@ impl World {
             radius: self.lv_aoe(caster, &data.radius, level),
             stun_ticks: self.lv_ticks(caster, &data.stun_duration, level),
             landing_damage: self.lv_int(caster, &data.landing_damage, level),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
+            cast_origin: self.running_cast_origin(Some(caster)),
             friendly,
         };
         self.rubick.lifts.push(lift);
@@ -182,15 +184,15 @@ impl World {
             return;
         }
         if lift.landing_damage > 0 {
-            let amp = lift.damage_amp_bp;
-            let damage = lift.landing_damage;
-            self.push_spell_hit(
-                Some(lift.caster),
-                Ab::TELEKINESIS,
-                unit,
-                damage,
-                DamageKind::Magical,
-                amp,
+            self.hits.push_back(
+                crate::game::Hit::spell_damage(
+                    Some(lift.caster),
+                    Some(Inflictor::Ability(Ab::TELEKINESIS)),
+                    unit,
+                    lift.landing_damage,
+                    DamageKind::Magical,
+                )
+                .with_origin(lift.cast_origin),
             );
         }
         let stun = telekinesis_stun(Ef::TELEKINESIS_STUN);
@@ -221,12 +223,12 @@ impl World {
             damage: self.lv_int(caster, &data.damage, level),
             jump_cut_pct: self.lv_int(caster, &data.jump_damage_reduction_pct, level),
             radius: self.lv_aoe(caster, &data.radius, level),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             reduction_pct: -self
                 .laid_stat(Ef::FADE_BOLT_DEBUFF, caster, level)
                 .delta
                 .outgoing_damage_pct,
             debuff_ticks: self.lv_ticks(caster, &data.duration, level),
+            cast_origin: self.running_cast_origin(Some(caster)),
         };
         self.strike_fade_bolt(&mut chain, uc.target);
         if self.rubick.fade_bolts.len() >= MAX_FADE_BOLTS {
@@ -240,14 +242,16 @@ impl World {
         chain.hit.push(victim);
         chain.last = victim;
         chain.at = self.pos(victim).unwrap_or(chain.at);
-        let (caster, amp) = (chain.caster, chain.damage_amp_bp);
-        self.push_spell_hit(
-            Some(caster),
-            Ab::FADE_BOLT,
-            victim,
-            chain.damage,
-            DamageKind::Magical,
-            amp,
+        let caster = chain.caster;
+        self.hits.push_back(
+            crate::game::Hit::spell_damage(
+                Some(caster),
+                Some(Inflictor::Ability(Ab::FADE_BOLT)),
+                victim,
+                chain.damage,
+                DamageKind::Magical,
+            )
+            .with_origin(chain.cast_origin),
         );
         let weakened = ModifierKind::stat_mod(
             Ef::FADE_BOLT_DEBUFF,

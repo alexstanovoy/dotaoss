@@ -61,7 +61,6 @@ struct KickParams {
     speed: i32,
     rock_dist: i32,
     unit_dist: i32,
-    amp: i32,
 }
 
 impl World {
@@ -358,6 +357,7 @@ impl World {
             let evicted = self.earth_spirit.kicks.remove(0);
             self.land_earth_spirit_unit(evicted.unit);
         }
+        let origin = self.running_cast_origin(Some(owner));
         self.earth_spirit.kicks.push(KickedStone {
             owner,
             stone_id,
@@ -369,9 +369,9 @@ impl World {
             speed_per_tick: per_tick(rules::units(p.speed)),
             radius: p.radius,
             damage: p.damage,
-            damage_amp_bp: p.amp,
             slow_pct: p.slow_pct,
             slow_ticks: p.slow_ticks,
+            origin,
             remnant,
             hit,
         });
@@ -398,7 +398,6 @@ impl World {
             speed: self.lv_int(caster, &data.speed, level).max(1),
             rock_dist: self.lv_int(caster, &data.rock_distance, level),
             unit_dist: self.lv_int(caster, &data.unit_distance, level),
-            amp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
         };
         match target {
             Target::Pos(aim) => self.kick_at_point(caster, from, clamp_to_map(aim), level, &params),
@@ -518,7 +517,6 @@ impl World {
                 unit.entity,
                 p.damage,
                 DamageKind::Magical,
-                p.amp,
             );
             hit.push(unit.entity);
             if self.blocks_instant_effect(unit.entity, false) {
@@ -673,7 +671,6 @@ impl World {
                 .max(1),
             radius: self.lv_int(caster, &d.radius, level),
             damage,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             stun_ticks: self.lv_ticks(caster, &d.stun_duration, level),
             rock_bonus_stun_ticks: self.lv_ticks(caster, &d.rock_bonus_duration, level),
             boosted: false,
@@ -723,7 +720,6 @@ impl World {
             } else {
                 0
             },
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
             silence_ticks: self.lv_ticks(owner, &EARTH_SPIRIT_GEOMAGNETIC_GRIP_V.duration, level),
             hit: Vec::new(),
         };
@@ -838,7 +834,6 @@ impl World {
             target,
             engaged: self.earth_spirit_petrified(target),
             damage: self.lv_int(caster, &EARTH_SPIRIT_PETRIFY_V.damage, 0),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             aoe: self.lv_int(caster, &EARTH_SPIRIT_PETRIFY_V.aoe, 0),
         }
     }
@@ -908,7 +903,6 @@ impl World {
                 enemy,
                 petrify.damage,
                 DamageKind::Magical,
-                petrify.damage_amp_bp,
             );
         }
     }
@@ -1142,13 +1136,13 @@ impl World {
                 continue;
             }
             kick.hit.push(enemy);
-            self.push_spell_hit(
+            self.push_late_spell_hit(
+                kick.origin,
                 Some(kick.owner),
                 AbilityId::BOULDER_SMASH,
                 enemy,
                 kick.damage,
                 DamageKind::Magical,
-                kick.damage_amp_bp,
             );
             if kick.remnant {
                 self.apply_boulder_smash_slow(kick.owner, enemy, kick.slow_pct, kick.slow_ticks);
@@ -1245,7 +1239,6 @@ impl World {
                 enemy,
                 roll.damage,
                 DamageKind::Magical,
-                roll.damage_amp_bp,
             );
             self.apply_ability_stat_mod(
                 enemy,
@@ -1301,7 +1294,6 @@ impl World {
                     enemy,
                     pull.damage,
                     DamageKind::Magical,
-                    pull.damage_amp_bp,
                 );
             }
             self.apply_geomagnetic_silence(pull.owner, enemy, pull.silence_ticks);
@@ -1381,15 +1373,13 @@ impl World {
     }
 
     fn hit_magnetize(&mut self, clock: MagnetizeClock) {
-        let amp = self.outgoing_spell_amp_bp(Some(clock.source), DamageKind::Magical);
         self.hits.push_back(
-            Hit::spell(
+            Hit::spell_damage(
                 Some(clock.source),
                 Some(Inflictor::Ability(AbilityId::MAGNETIZE)),
                 clock.unit,
                 clock.dps,
                 DamageKind::Magical,
-                amp,
             )
             .with_pierces_immunity(true),
         );

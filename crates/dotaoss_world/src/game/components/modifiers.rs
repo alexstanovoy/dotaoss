@@ -462,6 +462,8 @@ pub(crate) struct ModifierExtra {
     pub barrier_maximum: i32,
     pub echo_stomp_sleep: Option<EchoStompSleep>,
     pub runtime: Option<ModifierRuntime>,
+    /// What the copied cast that laid it bound into the damage it deals.
+    pub origin: crate::game::CastOrigin,
     pub(crate) buff: Option<NonZeroU32>,
     pub(crate) delta: Option<NonZeroU32>,
 }
@@ -480,6 +482,7 @@ impl ModifierExtra {
         barrier_maximum: 0,
         echo_stomp_sleep: None,
         runtime: None,
+        origin: crate::game::CastOrigin::Primary,
         buff: None,
         delta: None,
     };
@@ -3089,22 +3092,13 @@ impl Modifier {
                 stun_ticks,
                 leashed,
                 since,
-                damage_amp_bp,
             } => {
                 let origin = match extra.runtime {
                     Some(ModifierRuntime::ColdFeetOrigin(pos)) => pos,
                     _ => dotaoss_proto::Vec2::ZERO,
                 };
                 crate::game::hash::hash_cold_feet(
-                    origin,
-                    break_dist,
-                    dps,
-                    slow_pct,
-                    stun_ticks,
-                    leashed,
-                    since,
-                    damage_amp_bp,
-                    fnv,
+                    origin, break_dist, dps, slow_pct, stun_ticks, leashed, since, fnv,
                 );
             }
             _ => {
@@ -3166,6 +3160,10 @@ impl Modifier {
         {
             fnv.u8(0x5E);
             extra.runtime.state_hash(fnv);
+        }
+        if extra.origin != crate::game::CastOrigin::Primary {
+            fnv.u8(0xD9);
+            extra.origin.state_hash(fnv);
         }
     }
 }

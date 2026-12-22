@@ -73,7 +73,6 @@ impl World {
         let TrackingPayload::SpellHit {
             damage,
             damage_kind,
-            damage_amp_bp,
             stun_ticks,
             ref mut blockable,
             reflected,
@@ -94,13 +93,12 @@ impl World {
         }
         if self.team.get(target).is_some_and(|&t| t != source_team) {
             if damage > 0 {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(proj.owner),
                     Some(Inflictor::Ability(Ab::MAGIC_MISSILE)),
                     target,
                     damage,
                     damage_kind,
-                    damage_amp_bp,
                 ));
             }
             if stun_ticks > 0 {
@@ -168,14 +166,13 @@ impl World {
             .copied()
             .unwrap_or(1400);
         let range = self.reach_of(caster, base_range);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let debuff = Mk::stat_mod(
             Ef::WAVE_OF_TERROR,
             self.laid_stat(Ef::WAVE_OF_TERROR, caster, level).delta,
             ModFlags::NONE,
         );
-        let mut spell = WaveSpell::magical(Ab::WAVE_OF_TERROR, damage, amp);
+        let mut spell = WaveSpell::magical(Ab::WAVE_OF_TERROR, damage);
         spell.modifier = Some((debuff, dur_ticks));
         let radius = self.widened_units_of(caster, width);
         self.spawn_spell_wave(
@@ -268,15 +265,13 @@ impl World {
         if is_enemy {
             self.cancel_action(uc.target);
             if amount > 0 {
-                let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
                 self.hits.push_back(
-                    Hit::spell(
+                    Hit::spell_damage(
                         Some(caster),
                         Some(Inflictor::Ability(Ab::NETHER_SWAP)),
                         uc.target,
                         amount,
                         Dk::Magical,
-                        amp,
                     )
                     .with_pierces_immunity(true),
                 );

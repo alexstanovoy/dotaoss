@@ -134,7 +134,6 @@ neutral_row! {
         pub team: Team,
         pub at: Vec2,
         pub land_tick: u32,
-        pub amp_bp: i32,
     }
 }
 
@@ -1107,7 +1106,6 @@ impl World {
         let duration = def.value_ticks("debuff_duration").max(1);
         let interval = def.value_ticks("damage_interval").max(1);
         let hp_pct = self.neutral_value(user, def, "hp_damage");
-        let amp_bp = self.item_magic_amp(user);
         let enemies = self.enemy_area_targets(user, at, radius, false);
         let pulses = (duration / interval).max(1);
         let cut_bp = def.value_int("health_regen_loss") * 100;
@@ -1118,7 +1116,7 @@ impl World {
                 .map_or(Fixed::ZERO, |stats| stats.max_hp);
             let damage = dotaoss_core::Damage::fixed(max_hp)
                 .ratio(i64::from(hp_pct), 100 * i64::from(pulses));
-            self.put_neutral_dot(user, enemy, def, damage, cut_bp, amp_bp);
+            self.put_neutral_dot(user, enemy, def, damage, cut_bp);
         }
         Some(())
     }
@@ -1130,7 +1128,6 @@ impl World {
         def: &ItemDef,
         damage: dotaoss_core::Damage,
         cut_bp: i32,
-        amp_bp: i32,
     ) {
         let template = def.modifiers[0];
         let (dps, damage_fraction) = Modifier::split_damage_amount(damage);
@@ -1141,7 +1138,6 @@ impl World {
             restoration_cut_pct: 0,
             true_sight_and_vision: false,
             since: self.tick,
-            damage_amp_bp: amp_bp,
         };
         let mut modifier = Modifier::new(
             dot,
@@ -1193,8 +1189,7 @@ impl World {
         let barrier_dmg = self.neutral_value(user, def, "barrier_damage").max(0);
         self.drain_barriers(on, dotaoss_core::Damage::whole(barrier_dmg));
         let dmg = self.neutral_value(user, def, "damage").max(0);
-        let amp_bp = self.outgoing_spell_amp_bp(Some(user), DamageKind::Physical);
-        self.push_item_spell_hit(user, def.id, on, dmg, DamageKind::Physical, amp_bp);
+        self.push_item_spell_hit(user, def.id, on, dmg, DamageKind::Physical);
     }
 
     /// Puts `user` down on the open ground nearest `aim` back towards `from` through the
@@ -1268,7 +1263,6 @@ impl World {
         // Both effects use the published hidden phase id. Only Fallen Sky's descent is ethereal.
         let descent = ModifierKind::state(EffectId::MANTA_PHASE, dotaoss_core::ModFlags::ETHEREAL);
         let land_ticks = def.value_ticks("land_time").max(1);
-        let amp_bp = self.item_magic_amp(user);
         self.disjoint(user);
         self.put_item_modifier(user, def.id, user, descent, land_ticks);
         let entry = FallenSkyDrop {
@@ -1276,7 +1270,6 @@ impl World {
             team,
             at: aim,
             land_tick: self.tick + land_ticks,
-            amp_bp,
         };
         push_owned(
             &mut self.neutral_items_rt.fallen_skies,
@@ -1544,14 +1537,14 @@ impl World {
                     && let Some(dmg) = p.clock.take_due(world.tick, p.per_pulse, &mut p.remaining)
                     && dmg > 0
                 {
-                    let mut hit = Hit::spell(
+                    let mut hit = Hit::spell_damage(
                         p.source,
                         Some(Inflictor::Item(PROPHETS_PENDULUM)),
                         p.entity,
-                        dmg,
+                        Fixed { raw: dmg },
                         DamageKind::Pure,
-                        rules::NOMINAL_BP,
                     )
+                    .unamplified()
                     .with_removal(true)
                     .with_spares(p.spares)
                     .with_effect(crate::game::HitEffect::PendulumRepayment);
@@ -1594,12 +1587,11 @@ impl World {
         let duration = def.value_ticks("slow_duration").max(1);
         let foes =
             self.area_targets(AreaQuery::enemies(side, at, reach, Pierce::NoBkb).seen_by(side));
-        let amp_bp = self.item_magic_amp(source);
         if !foes.is_empty() {
             self.tell_item_proc(def.id, source, None);
         }
         for &foe in foes.iter().take(count) {
-            self.push_item_magic_hit(source, def.id, foe, damage, amp_bp);
+            self.push_item_magic_hit(source, def.id, foe, damage);
             self.put_item_modifier(source, def.id, foe, slow, duration);
         }
         !foes.is_empty()
@@ -1685,9 +1677,8 @@ impl World {
             if dmg <= 0 {
                 continue;
             }
-            let amp_bp = self.item_magic_amp(carrier);
             for foe in self.enemy_area_targets(carrier, at, Radius::aoe(radius), false) {
-                self.push_item_magic_hit(carrier, GIANTS_RING, foe, dmg, amp_bp);
+                self.push_item_magic_hit(carrier, GIANTS_RING, foe, dmg);
             }
         }
         self.neutral_items_rt
@@ -1715,11 +1706,7 @@ impl World {
 
     fn land_fallen_sky(&mut self, drop: FallenSkyDrop, def: &ItemDef) {
         let FallenSkyDrop {
-            caster,
-            team,
-            at,
-            amp_bp,
-            ..
+            caster, team, at, ..
         } = drop;
         // The impact centers where the meteor came down.
         let at = self
@@ -1757,7 +1744,7 @@ impl World {
                 continue;
             }
             let index = usize::from(structure);
-            self.push_item_magic_hit(caster, FALLEN_SKY, unit, impact[index], amp_bp);
+            self.push_item_magic_hit(caster, FALLEN_SKY, unit, impact[index]);
             if !structure {
                 self.put_item_modifier(caster, FALLEN_SKY, unit, ModifierKind::Stunned, stun_ticks);
             }
@@ -1766,7 +1753,6 @@ impl World {
                 slow_pct: 0,
                 building_pct: 100,
                 since: self.tick,
-                damage_amp_bp: amp_bp,
             };
             self.put_item_modifier(caster, FALLEN_SKY, unit, kind, burn_ticks + 1);
         }
@@ -1828,8 +1814,13 @@ impl World {
         let splash_radius = def.value_int("splash_radius");
         let splash_pct = i64::from(def.value_int("splash_pct").max(0));
         self.spend_neutral_cooldown(attacker, GUNPOWDER_GAUNTLETS);
-        let amp_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
-        self.push_item_magic_hit(attacker, GUNPOWDER_GAUNTLETS, victim, bonus, amp_bp);
+        let share_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
+        let with = Some(Inflictor::Item(GUNPOWDER_GAUNTLETS));
+        let burst = |foe, amount| {
+            Hit::spell_damage(Some(attacker), with, foe, amount, DamageKind::Magical)
+                .at_share(share_bp)
+        };
+        self.hits.push_back(burst(victim, bonus));
         let share = |amount: i32| (i64::from(amount.max(0)) * splash_pct / 100) as i32;
         let attack_splash = dealt.ratio(splash_pct, 100).health();
         let magic_splash = share(bonus);
@@ -1846,11 +1837,11 @@ impl World {
                         Some(attacker),
                         foe,
                         attack_splash,
-                        Some(Inflictor::Item(GUNPOWDER_GAUNTLETS)),
+                        with,
                         crate::game::Category::Plain,
                     );
                 }
-                self.push_item_magic_hit(attacker, GUNPOWDER_GAUNTLETS, foe, magic_splash, amp_bp);
+                self.hits.push_back(burst(foe, magic_splash));
             }
         }
     }
@@ -1867,14 +1858,19 @@ impl World {
             .map_or(Fixed::ZERO, |s| s.max_mana.max(Fixed::ZERO));
         let rider = dotaoss_core::Damage::fixed(max_mana)
             .ratio(i64::from(bp), i64::from(rules::NOMINAL_BP));
-        let amp_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
-        self.push_damage_with_amp(
-            Some(attacker),
-            victim,
-            rider,
-            DamageKind::Magical,
-            amp_bp,
-            Some(Inflictor::Item(HEAVY_BLADE)),
+        if rider == dotaoss_core::Damage::ZERO {
+            return;
+        }
+        let share_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
+        self.hits.push_back(
+            Hit::spell_damage(
+                Some(attacker),
+                Some(Inflictor::Item(HEAVY_BLADE)),
+                victim,
+                rider,
+                DamageKind::Magical,
+            )
+            .at_share(share_bp),
         );
     }
 
@@ -1950,7 +1946,6 @@ impl World {
                 def,
                 dotaoss_core::Damage::whole(dps),
                 cut_bp,
-                self.item_magic_amp(attacker),
             );
         } else {
             self.put_modifier(
@@ -2151,7 +2146,6 @@ impl World {
         if damage <= 0 {
             return;
         }
-        let amp_bp = self.item_magic_amp(caster);
         let foes =
             self.enemy_area_targets(caster, at, Radius::aoe(def.value_int("damage_aoe")), false);
         if foes.iter().any(|&foe| foe != target) {
@@ -2163,13 +2157,12 @@ impl World {
                     continue;
                 }
                 self.hits.push_back(
-                    Hit::spell(
+                    Hit::spell_damage(
                         Some(caster),
                         Some(Inflictor::Item(CONJURERS_CATALYST)),
                         foe,
                         damage,
                         DamageKind::Magical,
-                        amp_bp,
                     )
                     .with_reactive()
                     .with_pierces_immunity(true),

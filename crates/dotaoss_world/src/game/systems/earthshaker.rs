@@ -10,8 +10,8 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, Fissure, Landing, Leaping, MAX_ACTIVE_FISSURES, Pierce, Radius, TrackingPayload,
-    TrackingProjectile, World,
+    AreaQuery, CastOrigin, Fissure, Landing, Leaping, MAX_ACTIVE_FISSURES, Pierce, Radius,
+    TrackingPayload, TrackingProjectile, World,
 };
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
@@ -26,8 +26,8 @@ impl World {
             .flatten()
     }
 
-    fn es_hit(&mut self, by: Entity, id: AbilityId, on: Entity, dmg: i32, amp: i32) {
-        self.push_spell_hit(Some(by), id, on, dmg, DamageKind::Magical, amp);
+    fn es_hit(&mut self, by: Entity, id: AbilityId, on: Entity, dmg: i32) {
+        self.push_spell_hit(Some(by), id, on, dmg, DamageKind::Magical);
     }
 
     fn es_stun(&mut self, by: Entity, id: AbilityId, effect: EffectId, on: Entity, ticks: u32) {
@@ -78,7 +78,6 @@ impl World {
             .talented(caster, rules::FISSURE_DAMAGE_VALUE, level)
             .trunc();
         let stun = dotaoss_core::ability_rank_value(&rules::FISSURE_STUN_TICKS, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let hit_r = rules::units(rules::FISSURE_RADIUS);
 
         let query = AreaQuery::both(side, start, hit_r, Pierce::NoBkb);
@@ -102,7 +101,7 @@ impl World {
                 }
             }
             if self.foes(caster, unit) {
-                self.es_hit(caster, AbilityId::FISSURE, unit, dmg, amp);
+                self.es_hit(caster, AbilityId::FISSURE, unit, dmg);
                 self.es_stun(
                     caster,
                     AbilityId::FISSURE,
@@ -175,7 +174,7 @@ impl World {
                         level,
                         kind: DamageKind::Magical,
                         stun: 0,
-                        damage_amp_bp: rules::NOMINAL_BP,
+                        origin: CastOrigin::Primary,
                         leap: Some(Leaping {
                             ability,
                             level,
@@ -215,7 +214,6 @@ impl World {
             .talented(caster, rules::AFTERSHOCK_DAMAGE_VALUE, idx)
             .trunc();
         let stun = dotaoss_core::ability_rank_value(&rules::AFTERSHOCK_STUN_TICKS, idx);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         let mut targets = self.area_targets(AreaQuery::enemies(side, at, radius, Pierce::NoBkb));
         let direct = targets.len();
@@ -231,7 +229,7 @@ impl World {
         }
         let shard_stun = (stun * rules::FISSURE_SHARD_AFTERSHOCK_STUN_PCT as u32 / 100).max(1);
         for (index, unit) in targets.into_iter().enumerate() {
-            self.es_hit(caster, AbilityId::AFTERSHOCK, unit, dmg, amp);
+            self.es_hit(caster, AbilityId::AFTERSHOCK, unit, dmg);
             self.es_stun(
                 caster,
                 AbilityId::AFTERSHOCK,
@@ -255,7 +253,6 @@ impl World {
         let echo_dmg = self
             .talented(caster, rules::ECHO_SLAM_ECHO_DAMAGE_VALUE, level)
             .int();
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         for victim in self.enemy_area_targets(
             caster,
@@ -263,7 +260,7 @@ impl World {
             Radius::aoe(rules::ECHO_SLAM_DAMAGE_RANGE),
             false,
         ) {
-            self.es_hit(caster, AbilityId::ECHO_SLAM, victim, initial, amp);
+            self.es_hit(caster, AbilityId::ECHO_SLAM, victim, initial);
         }
 
         let mut spawned = 0usize;
@@ -293,7 +290,7 @@ impl World {
                     if spawned >= MAX_ECHO_PROJECTILES {
                         return true;
                     }
-                    let proj = Fissure::echo_projectile(caster, target, tpos, echo_dmg, amp);
+                    let proj = Fissure::echo_projectile(caster, target, tpos, echo_dmg);
                     self.spawn_tracking_projectile(epos, side, proj);
                     spawned += 1;
                 }
@@ -304,11 +301,7 @@ impl World {
 
     /// Resolves an Echo Slam tracking projectile impact on its target.
     pub(crate) fn echo_slam_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
-        let TrackingPayload::EchoSlam {
-            damage,
-            damage_amp_bp,
-        } = proj.payload
-        else {
+        let TrackingPayload::EchoSlam { damage } = proj.payload else {
             return;
         };
         if !self.alive(proj.target) || self.is_spell_blocked(proj.target, false) {
@@ -321,13 +314,7 @@ impl World {
             proj.target,
             proj.last_pos,
         );
-        self.es_hit(
-            proj.owner,
-            AbilityId::ECHO_SLAM,
-            proj.target,
-            damage,
-            damage_amp_bp,
-        );
+        self.es_hit(proj.owner, AbilityId::ECHO_SLAM, proj.target, damage);
     }
 
     /// Innate Slugger: launches slain enemy unit's body away from Earthshaker as a linear
@@ -357,7 +344,6 @@ impl World {
         let lvl = self.level.get(killer).map_or(1, |l| l.0);
         let max_hp = self.stats.get(victim).map_or(0, |s| s.max_hp.to_int());
         let damage = slugger_body_damage(lvl, vkind == UnitKind::Hero, max_hp);
-        let amp = self.outgoing_spell_amp_bp(Some(killer), DamageKind::Magical);
         let (dx, dy, facing) = unit_dir_milli(kpos, vpos, self.facing_of(killer));
         let geom = (
             self.widened_units_of(killer, rules::SLUGGER_WIDTH),
@@ -373,15 +359,15 @@ impl World {
         )) {
             if other != victim {
                 struck.push(other);
-                self.es_hit(killer, AbilityId::SLUGGER, other, damage, amp);
+                self.es_hit(killer, AbilityId::SLUGGER, other, damage);
             }
         }
-        let wave = Fissure::slugger_wave(killer, vpos, (dx, dy), damage, amp, geom, struck);
+        let wave = Fissure::slugger_wave(killer, vpos, (dx, dy), damage, geom, struck);
         self.spawn_ground_wave(facing, kside, wave);
     }
 
-    pub(crate) fn apply_slugger_body_hit(&mut self, on: Entity, by: Entity, dmg: i32, amp: i32) {
-        self.es_hit(by, AbilityId::SLUGGER, on, dmg, amp);
+    pub(crate) fn apply_slugger_body_hit(&mut self, on: Entity, by: Entity, dmg: i32) {
+        self.es_hit(by, AbilityId::SLUGGER, on, dmg);
     }
 
     /// Expires finished Fissures.

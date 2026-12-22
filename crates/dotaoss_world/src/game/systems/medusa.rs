@@ -212,11 +212,11 @@ impl World {
             0
         };
         let stone_inc_ticks = 0;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.medusa.snakes.len() >= MAX_MYSTIC_SNAKES {
             self.medusa.snakes.remove(0);
         }
+        let origin = self.running_cast_origin(Some(caster));
         self.medusa.snakes.push(MysticSnakeFlight {
             owner: caster,
             team: side,
@@ -235,7 +235,7 @@ impl World {
             scale_pct,
             mana_steal_pct,
             mana_stored: 0,
-            damage_amp_bp: amp,
+            origin,
             stone_base_ticks,
             stone_inc_ticks,
             hit: Vec::new(),
@@ -321,7 +321,6 @@ impl World {
         let damage_interval = self
             .lv_ticks(caster, &GORGON_GRASP_V.damage_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let forward = if from == to {
             let facing = self
@@ -355,7 +354,6 @@ impl World {
                 tick_damage: dps,
                 damage_interval,
                 root_ticks,
-                damage_amp_bp: amp,
                 struck: Default::default(),
             });
             offset += base_radius + i32::from(index) * radius_grow;
@@ -510,13 +508,13 @@ impl World {
         snake.hit.push(target);
         let dmg_mult = 100 + i32::from(snake.bounces_done) * snake.scale_pct;
         let dmg = (i64::from(snake.base_damage) * i64::from(dmg_mult) / 100) as i32;
-        self.push_spell_hit(
+        self.push_late_spell_hit(
+            snake.origin,
             Some(snake.owner),
             Ab::MYSTIC_SNAKE,
             target,
             dmg,
             Dk::Magical,
-            snake.damage_amp_bp,
         );
 
         if self.alive(target) && !self.blocks_instant_effect(target, false) {
@@ -628,7 +626,6 @@ impl World {
                     enemy,
                     g.burst_damage,
                     Dk::Magical,
-                    g.damage_amp_bp,
                 );
                 if self.alive(enemy) {
                     self.apply_ability_mod(

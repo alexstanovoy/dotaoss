@@ -147,14 +147,14 @@ impl World {
                         })
                     });
                     if linked {
-                        let mut hit = Hit::spell_fixed(
+                        let mut hit = Hit::spell_damage(
                             Some(caster),
                             Some(Inflictor::Ability(AbilityId::FATAL_BONDS)),
                             other,
                             shared,
                             blow.kind,
-                            rules::NOMINAL_BP,
                         )
+                        .unamplified()
                         .with_flags(bond_flags);
                         hit.spell = false;
                         hit.pierces_immunity = false;
@@ -251,7 +251,6 @@ impl World {
         let allies = self.allies_in_radius(caster, center, radius, true);
         let enemies =
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for (target, ally) in allies
             .into_iter()
             .map(|ally| (ally, true))
@@ -284,7 +283,6 @@ impl World {
                     target,
                     damage,
                     DamageKind::Magical,
-                    amp,
                 );
             }
         }
@@ -514,15 +512,13 @@ impl World {
         };
         let dmg = WARLOCK_GOLEM_FLAMING_FISTS_V.damage.at(lvl.min(2)).int();
         let radius = WARLOCK_GOLEM_FLAMING_FISTS_V.radius.at(lvl.min(2)).int();
-        let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Pure);
         for enemy in self.enemy_area_targets(by, at, crate::game::Radius::aoe(radius), true) {
-            let mut hit = Hit::spell(
+            let mut hit = Hit::spell_damage(
                 Some(by),
                 Some(Inflictor::Ability(AbilityId::CHAOTIC_OFFERING)),
                 enemy,
                 dmg,
                 DamageKind::Pure,
-                amp,
             );
             hit.pierces_immunity = true;
             self.hits.push_back(hit);
@@ -536,7 +532,6 @@ impl World {
             return;
         }
         let nonhero_reduce = WARLOCK_IMP_EXPLODE_V.explosion_nonhero_reduce.first().int();
-        let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
         for enemy in self.enemy_area_targets(owner, pos, crate::game::Radius::aoe(rad), true) {
             let dealt = if self.is_hero(enemy) {
                 dmg
@@ -550,7 +545,6 @@ impl World {
                     enemy,
                     dealt,
                     DamageKind::Magical,
-                    amp,
                 );
             }
         }
@@ -732,7 +726,6 @@ impl World {
             let max_dmg = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.max_damage, lvl);
             let dmg = (base_dmg + elapsed_secs * dps).min(max_dmg);
             if dmg > 0 {
-                let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
                 for enemy in
                     self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
                 {
@@ -742,7 +735,6 @@ impl World {
                         enemy,
                         dmg,
                         DamageKind::Magical,
-                        amp,
                     );
                 }
             }
@@ -794,7 +786,6 @@ impl World {
                     i64::from(interval_ticks),
                     i64::from(rules::TICKS_PER_SECOND),
                 );
-                let amp = self.outgoing_spell_amp_bp(Some(golem), DamageKind::Magical);
                 for enemy in
                     self.enemy_area_targets(golem, pos, crate::game::Radius::aoe(radius), true)
                 {
@@ -804,7 +795,6 @@ impl World {
                         enemy,
                         beat_dmg,
                         DamageKind::Magical,
-                        amp,
                     );
                 }
             }

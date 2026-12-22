@@ -64,7 +64,7 @@ impl World {
     fn launch_dual_breath_ice(&mut self, fire: &PendingDualBreathFire, level: usize) {
         let caster = fire.owner;
         let speed = self.lv_int(caster, &DUAL_BREATH_V.speed, level).max(1);
-        let mut spell = WaveSpell::magical(Ab::DUAL_BREATH, 0, rules::NOMINAL_BP);
+        let mut spell = WaveSpell::magical(Ab::DUAL_BREATH, 0);
         spell.modifier = Some((
             Mk::stat_mod(
                 Ef::DUAL_BREATH_SLOW,
@@ -107,7 +107,6 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
         let stun_ticks = self.lv_ticks(caster, &ICE_PATH_V.stun_duration, level);
         let damage = self.lv_int(caster, &ICE_PATH_V.damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.jakiro.ice_paths.len() >= MAX_ICE_PATHS {
             self.jakiro.ice_paths.remove(0);
@@ -121,7 +120,6 @@ impl World {
             delay_ticks,
             remaining_ticks: path_ticks,
             damage,
-            damage_amp_bp: amp,
             stun_ticks,
             hit: Vec::new(),
         });
@@ -554,15 +552,7 @@ impl World {
                 usize::from(lvl - 1),
             );
             if bonus > 0 {
-                let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
-                self.push_spell_hit(
-                    Some(src),
-                    Ab::LIQUID_ICE,
-                    blow.target,
-                    bonus,
-                    Dk::Magical,
-                    amp,
-                );
+                self.push_spell_hit(Some(src), Ab::LIQUID_ICE, blow.target, bonus, Dk::Magical);
             }
         }
     }
@@ -677,8 +667,7 @@ impl World {
             return true;
         }
         let tick_dmg = (f.burn_dps / 2).max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(f.owner), Dk::Magical);
-        let mut spell = WaveSpell::magical(Ab::DUAL_BREATH, 0, amp);
+        let mut spell = WaveSpell::magical(Ab::DUAL_BREATH, 0);
         spell.modifier = Some((
             Mk::periodic(
                 Ef::DUAL_BREATH_BURN,
@@ -792,7 +781,6 @@ impl World {
                             enemy,
                             path.damage,
                             Dk::Magical,
-                            path.damage_amp_bp,
                         );
                     }
                     if path.stun_ticks > 0 {

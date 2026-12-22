@@ -28,7 +28,6 @@ impl World {
             at,
             elapsed: 0,
             max_radius: self.widened_of(owner, spec.radius),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
             struck: Default::default(),
         };
         self.strike_wave(&mut wave, spec, Fixed::ZERO);
@@ -143,12 +142,11 @@ impl World {
                 target,
                 Modifier::new(kind, Some(wave.owner), Some(with), Some(template.ticks)),
             );
-            self.push_hit_with_amp(
+            self.push_hit(
                 Some(wave.owner),
                 target,
                 spec.damage,
                 DamageKind::Magical,
-                wave.damage_amp_bp,
                 Some(with),
             );
         }

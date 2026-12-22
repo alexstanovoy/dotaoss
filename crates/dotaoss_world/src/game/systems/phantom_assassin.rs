@@ -35,7 +35,6 @@ pub struct FanOfKnivesRing {
     pub pct_health_damage: i32,
     pub max_damage: i32,
     pub duration: u32,
-    pub damage_amp_bp: i32,
     pub hit: Vec<Entity>,
 }
 
@@ -236,7 +235,6 @@ impl World {
         let pct_health_damage = self.lv_int(c, &FAN_V.pct_health_damage_initial, 0);
         let max_damage = self.lv_int(c, &FAN_V.max_damage_initial, 0);
         let duration = self.lv_ticks(c, &FAN_V.duration, 0);
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(c), DamageKind::Physical);
         if self.phantom_assassin.rings.len() >= MAX_FAN_OF_KNIVES_RINGS {
             self.phantom_assassin.rings.remove(0);
         }
@@ -250,7 +248,6 @@ impl World {
             pct_health_damage,
             max_damage,
             duration,
-            damage_amp_bp,
             hit: Vec::new(),
         });
         true
@@ -285,14 +282,8 @@ impl World {
                 }
                 if dmg > 0 {
                     let inf = Some(Inflictor::Ability(Ab::FAN_OF_KNIVES));
-                    let mut hit = Hit::spell(
-                        Some(ring.owner),
-                        inf,
-                        enemy,
-                        dmg,
-                        DamageKind::Physical,
-                        ring.damage_amp_bp,
-                    );
+                    let mut hit =
+                        Hit::spell_damage(Some(ring.owner), inf, enemy, dmg, DamageKind::Physical);
                     hit.pierces_immunity = true;
                     self.hits.push_back(hit);
                 }

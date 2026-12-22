@@ -27,8 +27,8 @@ fn dist_sq(a: Vec2, b: Vec2) -> i64 {
 }
 
 impl World {
-    fn ghit(&mut self, src: Entity, ab: Ab, on: Entity, dmg: i32, amp: i32) {
-        self.push_spell_hit(Some(src), ab, on, dmg, Dk::Magical, amp);
+    fn ghit(&mut self, src: Entity, ab: Ab, on: Entity, dmg: i32) {
+        self.push_spell_hit(Some(src), ab, on, dmg, Dk::Magical);
     }
 
     fn gmod(
@@ -50,12 +50,10 @@ impl World {
         let damage = self
             .talented(src, r::ROCKET_BARRAGE_DAMAGE_VALUE, lvl)
             .trunc();
-        let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
         let mk = Mk::RocketBarrage {
             level: lvl as u8,
             since: self.tick,
             damage,
-            damage_amp_bp: amp,
         };
         // +1 tick so the final 30th rocket fires at exact dt = 90 before expiry in tick_gear.
         let dur = Some(r::ROCKET_BARRAGE_DURATION_TICKS + 1);
@@ -64,7 +62,7 @@ impl World {
     }
 
     /// Ticks an active Rocket Barrage modifier every `0.1s` (`3` ticks) on `dt = 3, 6, ..., 90`.
-    pub(crate) fn tick_rocket_barrage(&mut self, src: Entity, since: u32, dmg: i32, amp: i32) {
+    pub(crate) fn tick_rocket_barrage(&mut self, src: Entity, since: u32, dmg: i32) {
         let dt = self.tick.saturating_sub(since);
         if dt > 0
             && dt <= r::ROCKET_BARRAGE_DURATION_TICKS
@@ -73,20 +71,12 @@ impl World {
             && let Some(pos) = self.pos(src)
         {
             let rad = self.widened_units_of(src, r::ROCKET_BARRAGE_RADIUS);
-            self.fire_rocket(src, pos, rad, dmg, amp, None);
+            self.fire_rocket(src, pos, rad, dmg, None);
         }
     }
 
     /// Fires one Rocket Barrage missile; `pref` is `Some(target)` for Aghanim's Shard missile.
-    fn fire_rocket(
-        &mut self,
-        src: Entity,
-        at: Vec2,
-        rad: i32,
-        dmg: i32,
-        amp: i32,
-        pref: Option<Entity>,
-    ) {
+    fn fire_rocket(&mut self, src: Entity, at: Vec2, rad: i32, dmg: i32, pref: Option<Entity>) {
         let Some(side) = (dmg > 0).then(|| self.team.get(src).copied()).flatten() else {
             return;
         };
@@ -110,7 +100,6 @@ impl World {
             disjointable: true,
             payload: TrackingPayload::RocketBarrage {
                 damage: dmg,
-                damage_amp_bp: amp,
                 shard_missile: pref.is_some(),
             },
         };
@@ -121,7 +110,6 @@ impl World {
     pub(crate) fn rocket_barrage_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         let TrackingPayload::RocketBarrage {
             damage,
-            damage_amp_bp,
             shard_missile,
         } = proj.payload
         else {
@@ -143,7 +131,7 @@ impl World {
                 .shard_rocket_skips
                 .push((proj.owner, proj.target));
         }
-        self.ghit(proj.owner, ab, proj.target, damage, damage_amp_bp);
+        self.ghit(proj.owner, ab, proj.target, damage);
     }
 
     /// Casts Homing Missile: spawns a destroyable tracking missile unit (`3` hero hits).
@@ -181,7 +169,6 @@ impl World {
             undispellable: true,
         };
         self.gmod(on, mark, src, ab, None);
-        let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
         let stun_ticks = stun.min(u32::from(u16::MAX)) as u16;
         if self.gyrocopter.missiles.len() >= crate::game::MAX_HOMING_MISSILES {
             let evicted = self.gyrocopter.missiles.remove(0);
@@ -193,8 +180,7 @@ impl World {
         let reflected = self.running_reflected_cast();
         let cast_level = (lvl + 1) as u8;
         self.gyrocopter.missiles.push(HomingMissile::new(
-            entity, src, side, on, cast_level, reflected, dmg, stun_ticks, amp, shard, srad,
-            self.tick,
+            entity, src, side, on, cast_level, reflected, dmg, stun_ticks, shard, srad, self.tick,
         ));
         self.tell_unit_spawned(entity, Some(src), Some(Inflictor::Ability(ab)));
         true
@@ -275,7 +261,6 @@ impl World {
         };
         let radius = self.widened_units_of(src, r::CALL_DOWN_RADIUS);
         let damage = r::CALL_DOWN_DAMAGE[lvl.min(r::CALL_DOWN_DAMAGE.len() - 1)];
-        let amp = self.outgoing_spell_amp_bp(Some(src), Dk::Magical);
         for index in 0..r::CALL_DOWN_TOTAL_STRIKES {
             self.register_owned_record(CallDownStrike {
                 owner: src,
@@ -288,7 +273,6 @@ impl World {
                 ),
                 radius,
                 damage,
-                damage_amp_bp: amp,
                 wait_ticks: r::CALL_DOWN_FIRST_DELAY_TICKS
                     + u16::from(index) * r::CALL_DOWN_STRIKE_DELAY_TICKS,
             });
@@ -336,14 +320,7 @@ impl World {
                             usize::from(lvl - 1),
                         )
                         .int();
-                    self.fire_rocket(
-                        m.owner,
-                        pos,
-                        m.shard_radius,
-                        dmg,
-                        m.damage_amp_bp,
-                        Some(m.target),
-                    );
+                    self.fire_rocket(m.owner, pos, m.shard_radius, dmg, Some(m.target));
                 }
             }
             if m.pre_flight_ticks > 0 {
@@ -386,7 +363,7 @@ impl World {
                 );
             if !blocked && !self.is_spell_blocked(m.target, false) {
                 self.on_unit_spell_impact(m.owner, m.target, ab, m.reflected);
-                self.ghit(m.owner, ab, m.target, m.damage, m.damage_amp_bp);
+                self.ghit(m.owner, ab, m.target, m.damage);
                 self.gmod(
                     m.target,
                     Mk::Stunned,
@@ -425,7 +402,7 @@ impl World {
                 r::units(s.radius),
                 Pierce::NoBkb,
             )) {
-                world.ghit(s.owner, Ab::CALL_DOWN, v, s.damage, s.damage_amp_bp);
+                world.ghit(s.owner, Ab::CALL_DOWN, v, s.damage);
                 world.gmod(v, slow, s.owner, Ab::CALL_DOWN, dur);
             }
             false

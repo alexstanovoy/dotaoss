@@ -36,9 +36,9 @@ pub struct Chain {
     /// Damage kind dealt by each leap (defaults to `DamageKind::Magical`).
     #[state_hash(ext = 0xC8, default = DamageKind::Magical)]
     pub damage_kind: DamageKind,
-    /// Optional pre-captured spell amplification in basis points.
+    /// What the copied cast that let it loose bound into every leap.
     #[state_hash(ext = 0xC8)]
-    pub damage_amp_bp: Option<i32>,
+    pub origin: crate::game::CastOrigin,
 }
 
 /// How long a chain leaps with regard to its source.

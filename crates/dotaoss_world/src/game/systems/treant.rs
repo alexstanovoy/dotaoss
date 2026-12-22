@@ -66,7 +66,6 @@ pub struct VineCast {
     creation: u32,
     latch: u32,
     duration: u32,
-    amp_bp: i32,
 }
 
 impl VineCast {
@@ -271,7 +270,6 @@ impl World {
             creation: self.lv_ticks(caster, &data.creation_interval, lvl),
             latch: self.lv_ticks(caster, &data.initial_latch_delay, lvl),
             duration: self.lv_ticks(caster, &data.vines_duration, lvl),
-            amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         };
         self.treant.vine_casts.push(cast);
         true
@@ -348,15 +346,7 @@ impl World {
         let data = &TREANT_LEECH_SEED_V;
         let duration = self.lv_ticks(caster, &data.duration, lvl).max(1);
         let damage = self.lv_int(caster, &data.leech_damage, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        self.push_spell_hit(
-            Some(caster),
-            Ab::LEECH_SEED,
-            victim,
-            damage,
-            Dk::Magical,
-            amp,
-        );
+        self.push_spell_hit(Some(caster), Ab::LEECH_SEED, victim, damage, Dk::Magical);
         let control = Mk::Marker {
             effect: Ef::LEECH_SEED,
         };
@@ -910,7 +900,6 @@ impl World {
                 victim,
                 cast.damage,
                 Dk::Magical,
-                cast.amp_bp,
             );
             self.ensure_stats(victim);
         }

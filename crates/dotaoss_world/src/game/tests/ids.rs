@@ -24,7 +24,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             since: 1,
             interval_ticks: 60,
             damage: 50,
-            damage_amp_bp: 10_000,
             stun_ticks: 15,
             eidolon_spawns: 1,
         },
@@ -187,7 +186,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::EarthSpikeStun {
             damage: 80,
-            damage_amp_bp: 10_000,
             land_at: 15,
         },
         ModifierKind::ManaDrain {
@@ -199,7 +197,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::FingerOfDeathDelay {
             damage: 570,
-            damage_amp_bp: 10_000,
             splash_radius: 0,
             grace_ticks: 90,
         },
@@ -214,7 +211,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             interval_ticks: 90,
             since: 1,
             scepter_scream: false,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::SonicWaveDamage {
             total_damage: 325,
@@ -222,7 +218,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             total_beats: 13,
             beats_done: 0,
             since: 1,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::SonicWaveKnockback {
             dir_x_milli: 1000,
@@ -239,7 +234,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             tick_damage: 6,
             slow_pct: 16,
             since: 1,
-            damage_amp_bp: 10_000,
             facing_away: false,
             stacks_independently: false,
         },
@@ -263,7 +257,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             bursts_done: 0,
             total_bursts: 3,
             since: 1,
-            damage_amp_bp: 10_000,
             spread_pct: 0,
             spread_radius: 0,
         },
@@ -288,7 +281,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             total_dot: 100,
             ticks_total: 180,
             ticks_done: 0,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::Track {
             damage_amp_pct: 10,
@@ -325,7 +317,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             total_ticks: 150,
             dps: 15,
             since: 1,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::ConsecratedBarrier {
             left: 120,
@@ -345,13 +336,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             slow_pct: 20,
             building_pct: 25,
             since: 1,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::StarforgeFrostfireBurn {
             dps: 60,
             slow_pct: 15,
             since: 1,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::StaticCharge { next_proc_tick: 0 },
         ModifierKind::EnchantTotem {
@@ -373,7 +362,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::ReapersScythe {
             level: 0,
             damage_per_hp_milli: 700,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::SadistStack {
             regen_milli: 3500,
@@ -386,7 +374,6 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::RavageStun {
             damage: 275,
-            damage_amp_bp: 10_000,
             land_at: 12,
         },
         ModifierKind::DeadInTheWater {
@@ -403,7 +390,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             armor_shred: 0,
             building_dmg_pct: 0,
             since: 1,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::ViperNethertoxin {
             min_dps: 15,
@@ -411,20 +397,17 @@ fn every_modifier() -> Vec<ModifierKind> {
             attack_slow: 30,
             elapsed_ticks: 15,
             beat_ticks: 0,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::CorrosiveSkinSlow {
             dps: 10,
             attack_slow: 9,
             since: 1,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::ViperStrike {
             dps: 70,
             move_slow_pct: 60,
             attack_slow: 100,
             since: 1,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::ViperNoseDive,
         ModifierKind::SpiritSiphon { attack_slow: 0 },
@@ -449,7 +432,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             pulse_damage: 30,
             self_damage: 9,
             radius: 325,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::Pounce {
             target_x: 0,
@@ -468,13 +450,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             level: 0,
             since: 1,
             damage: 8,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::FlakCannon { attacks_left: 4 },
         ModifierKind::AstralStepMark {
             slow_pct: 40,
             damage: 130,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::Afterburner { half_ms: 2 },
         ModifierKind::EyeOfTheStorm {
@@ -488,7 +468,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             tick_damage: 25,
             beats_done: 0,
             since: 1,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::FreezingField {
             level: 0,
@@ -496,7 +475,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             explosions_done: 0,
             scepter: false,
             damage: 130,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::CrystalCloneStatue {
             radius: 425,
@@ -570,13 +548,11 @@ fn every_modifier() -> Vec<ModifierKind> {
             stun_ticks: 54,
             leashed: false,
             since: 0,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::IceBlast {
             dps: 12,
             kill_pct: 12,
             since: 0,
-            damage_amp_bp: 10_000,
         },
         ModifierKind::ThunderStrike {
             strikes_left: 3,
@@ -588,7 +564,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             radius: 260,
             slow_pct: 100,
             slow_ticks: 9,
-            damage_amp_bp: 10_000,
         },
     ];
     every.extend(
@@ -1239,7 +1214,6 @@ fn every_modifier() -> Vec<ModifierKind> {
                 effect,
                 drop_damage: 50,
                 movable_speed: 0,
-                damage_amp_bp: 10_000,
             }),
     );
     every.extend(
@@ -1294,7 +1268,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             restoration_cut_pct: 0,
             true_sight_and_vision: false,
             since: 1,
-            damage_amp_bp: 10_000,
         }),
     );
     // What every item that lays something lays.
@@ -1713,7 +1686,6 @@ fn invoker_modifiers() -> [ModifierKind; 3] {
         effect: EffectId::INVOKER_TORNADO,
         drop_damage: 50,
         movable_speed: 0,
-        damage_amp_bp: 10_000,
     };
     let stacks = ModifierKind::stacks_mod(
         EffectId::MELTING_STRIKE,

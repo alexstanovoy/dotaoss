@@ -33,7 +33,6 @@ impl World {
                     unit,
                     each,
                     zone.damage_kind,
-                    zone.damage_amp_bp,
                 ));
             }
         }
@@ -410,13 +409,11 @@ impl World {
         let (damage, damage_fraction) = Damage::whole(total_damage)
             .ratio(1, i64::from(beats))
             .parts();
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let make_zone = |center: Vec2| GroundZone {
             interval_ticks: interval,
             next_tick_in: interval,
             damage,
             damage_fraction,
-            damage_amp_bp: amp,
             affect_enemies: true,
             heroes_only: true,
             ..GroundZone::new(

@@ -556,7 +556,6 @@ impl World {
         let base_dur = stun_override
             .unwrap_or_else(|| self.lv_ticks(caster, &HOODWINK_BUSHWHACK_V.debuff_duration, lvl));
         let interval = 9u16; // 0.3s beats
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let trap_mod = Mk::periodic(
             Ef::HOODWINK_BUSHWHACK_TRAP,
             interval,
@@ -587,13 +586,12 @@ impl World {
             } else if stun_override.is_none() {
                 // 7.42 BKB rule: Magical damage still hits BKB'd enemies (mitigated by +60% MR),
                 // without stun or pull.
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(Ab::HOODWINK_BUSHWHACK)),
                     enemy,
                     total_dmg,
                     Dk::Magical,
-                    amp,
                 ));
             }
         }
@@ -952,7 +950,6 @@ impl World {
             b.spell_amp,
             b.mark_ticks,
         );
-        let spell_amp_bp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let mark_mod = crate::game::StatBuff {
             effect: Ef::HOODWINK_BOOMERANG_MARK,
             buff: Buff::flat(&[
@@ -966,13 +963,12 @@ impl World {
                 continue;
             }
             self.hoodwink.boomerangs[idx].hit.push(enemy);
-            self.hits.push_back(Hit::spell(
+            self.hits.push_back(Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::HOODWINK_HUNTERS_BOOMERANG)),
                 enemy,
                 damage,
                 Dk::Magical,
-                spell_amp_bp,
             ));
             self.apply_ability_mod(
                 enemy,
@@ -1288,14 +1284,12 @@ impl World {
         } else {
             owner
         };
-        let amp = self.outgoing_spell_amp_bp(Some(owner), Dk::Magical);
-        self.hits.push_back(Hit::spell(
+        self.hits.push_back(Hit::spell_damage(
             Some(credit),
             Some(Inflictor::Ability(Ab::HOODWINK_SHARPSHOOTER)),
             victim,
             damage,
             Dk::Magical,
-            amp,
         ));
         let debuff = Mk::stat_mod(
             Ef::HOODWINK_SHARPSHOOTER_DEBUFF,

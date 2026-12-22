@@ -35,33 +35,23 @@ pub enum WaveShape {
 #[specimen(low = EarthSpike, high = SonicWave)]
 pub enum WavePayload {
     #[state_hash(tag = 0)]
-    EarthSpike {
-        damage: i32,
-        damage_amp_bp: i32,
-        stun_ticks: u32,
-    },
+    EarthSpike { damage: i32, stun_ticks: u32 },
     #[state_hash(tag = 1)]
     SonicWave {
         total_damage: i32,
-        damage_amp_bp: i32,
         knockback_distance: i32,
         knockback_ticks: u16,
         tick_rate_ticks: u16,
     },
     #[state_hash(tag = 2)]
-    SluggerBody { damage: i32, damage_amp_bp: i32 },
+    SluggerBody { damage: i32 },
     #[state_hash(tag = 4)]
     GushWave { gush: crate::game::GushPayload },
     #[state_hash(tag = 3)]
-    Ravage {
-        damage: i32,
-        damage_amp_bp: i32,
-        stun_ticks: u32,
-    },
+    Ravage { damage: i32, stun_ticks: u32 },
     #[state_hash(tag = 5)]
     CryptSwarm {
         damage: i32,
-        damage_amp_bp: i32,
         slow_pct: u8,
         slow_ticks: u16,
     },
@@ -78,7 +68,6 @@ pub enum WavePayload {
         stun_radius: i32,
         stun_ticks: u32,
         damage: i32,
-        damage_amp_bp: i32,
     },
 }
 
@@ -105,19 +94,17 @@ pub struct WaveSpell {
     pub ability: AbilityId,
     pub damage: i32,
     pub damage_kind: DamageKind,
-    pub damage_amp_bp: i32,
     pub modifier: Option<(dotaoss_core::DeltaModifier, u32)>,
     pub level: u8,
     pub scepter: bool,
 }
 
 impl WaveSpell {
-    pub(crate) fn magical(ability: AbilityId, damage: i32, damage_amp_bp: i32) -> Self {
+    pub(crate) fn magical(ability: AbilityId, damage: i32) -> Self {
         Self {
             ability,
             damage,
             damage_kind: DamageKind::Magical,
-            damage_amp_bp,
             modifier: None,
             level: 0,
             scepter: false,
@@ -130,7 +117,6 @@ pub struct OrbFlight {
     pub end_heading: Angle,
     pub turn_rate: u16,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub vision_ticks: u32,
     pub pulse_damage_pct: i32,
     pub pulse_interval: u32,

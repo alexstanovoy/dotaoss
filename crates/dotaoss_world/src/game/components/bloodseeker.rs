@@ -5,7 +5,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Maximum concurrent pending Blood Rite circles across a match (bounded DoS cap).
 pub const MAX_BLOOD_RITES: usize = 16;
@@ -25,7 +25,6 @@ pub struct BloodRite {
     pub radius: i32,
     pub damage: i32,
     pub silence_ticks: u32,
-    pub damage_amp_bp: i32,
     pub remaining_ticks: u32,
 }
 
@@ -36,7 +35,7 @@ pub struct RuptureTrack {
     pub target: Entity,
     pub last_pos: Vec2,
     pub move_dmg_pct: u16,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
     pub accum_milli: i32,
     pub beat_in: u8,
 }

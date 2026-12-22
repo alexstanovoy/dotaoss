@@ -199,7 +199,6 @@ impl World {
         let stack_ticks = self
             .lv_ticks(caster, &QUILL_SPRAY_V.quill_stack_duration, level)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
         let mut victims =
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
@@ -221,13 +220,12 @@ impl World {
             let dmg = base_dmg
                 .saturating_add(existing_stacks.saturating_mul(stack_dmg))
                 .min(max_dmg);
-            let mut hit = crate::game::Hit::spell(
+            let mut hit = crate::game::Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::QUILL_SPRAY)),
                 victim,
                 dmg,
                 Dk::Physical,
-                amp,
             )
             .with_pierces_immunity(true);
             if reflected {

@@ -54,7 +54,6 @@ pub struct IlluminateWave {
     pub radius: i32,
     pub damage: i32,
     pub heal: i32,
-    pub amp_bp: i32,
     pub vision_radius: i32,
     pub vision_ticks: u32,
     pub struck: Vec<Entity>,
@@ -368,7 +367,6 @@ impl World {
         let max_distance = self.lv_int(charge.caster, &data.range, idx).max(1);
         let speed = self.lv_int(charge.caster, &data.speed, idx).max(1);
         let radius = self.lv_aoe(charge.caster, &data.radius, idx).max(1);
-        let amp_bp = self.outgoing_spell_amp_bp(Some(charge.caster), DamageKind::Magical);
         if self.kotl.waves.len() >= MAX_KOTL_RECORDS {
             self.kotl.waves.remove(0);
         }
@@ -386,7 +384,6 @@ impl World {
             radius,
             damage,
             heal,
-            amp_bp,
             vision_radius,
             vision_ticks,
             struck: Vec::new(),
@@ -414,7 +411,6 @@ impl World {
         let kb_ticks = self
             .lv_ticks(caster, &data.knockback_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         let blind_mod = ModifierKind::stat_mod(
             EffectId::BLINDING_LIGHT,
@@ -428,7 +424,6 @@ impl World {
                 enemy,
                 damage,
                 DamageKind::Magical,
-                amp,
             );
             self.apply_ability_mod(
                 enemy,
@@ -876,7 +871,6 @@ impl World {
                 other,
                 wave.damage,
                 DamageKind::Magical,
-                wave.amp_bp,
             );
         }
     }
@@ -1037,14 +1031,12 @@ impl World {
     }
 
     fn hit_wisp_target(&mut self, wisp: &WillOWispBeacon, enemy: Entity) {
-        let amp = self.outgoing_spell_amp_bp(Some(wisp.caster), DamageKind::Magical);
         self.push_spell_hit(
             Some(wisp.caster),
             AbilityId::WILL_O_WISP,
             enemy,
             wisp.damage,
             DamageKind::Magical,
-            amp,
         );
         self.apply_ability_stat_mod(
             enemy,

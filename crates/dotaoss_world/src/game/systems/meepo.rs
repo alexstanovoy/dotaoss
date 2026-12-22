@@ -204,18 +204,10 @@ impl World {
     fn poof_burst(&mut self, caster: Entity, at: Vec2, level: usize) {
         let radius = self.lv_int(caster, &MEEPO_POOF_V.radius, level);
         let damage = self.lv_int(caster, &MEEPO_POOF_V.poof_damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let victims = self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), false);
         for &victim in victims.iter() {
             let ability = AbilityId::POOF;
-            self.push_spell_hit(
-                Some(caster),
-                ability,
-                victim,
-                damage,
-                DamageKind::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), ability, victim, damage, DamageKind::Magical);
         }
     }
 
@@ -535,18 +527,10 @@ impl World {
             ModFlags::NONE,
         );
         let duration = self.lv_ticks(caster, &MEEPO_FLING_RELEASE_V.fling_slow_duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let victims = self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), false);
         for &victim in victims.iter() {
             let ability = AbilityId::FLING_RELEASE;
-            self.push_spell_hit(
-                Some(caster),
-                ability,
-                victim,
-                damage,
-                DamageKind::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), ability, victim, damage, DamageKind::Magical);
             self.apply_ability_mod(victim, slow, Some(caster), ability, Some(duration));
             self.ensure_stats(victim);
         }

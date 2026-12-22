@@ -12,7 +12,6 @@ pub struct GushPayload {
     pub slow_pct: i32,
     pub armor_reduction: i32,
     pub duration_ticks: u32,
-    pub damage_amp_bp: i32,
 }
 
 /// An active Dead in the Water leash linking a victim hero to its destructible anchor unit.

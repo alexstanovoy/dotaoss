@@ -27,7 +27,6 @@ fn ancient_apparition_frostbite_damages_and_shatters_after_hail_detonates() {
                 dps: 40,
                 kill_pct: 10,
                 since: 0,
-                damage_amp_bp: rules::NOMINAL_BP,
             },
             Some(f.hero),
             None,

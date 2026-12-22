@@ -1,8 +1,8 @@
 //! Grips and airborne movement share the ordinary push owner and the normal damage queue.
 use super::spell::Cast;
 use crate::game::{
-    ActionState, AreaQuery, Entity, FollowControl, Hit, HitEffect, Landing, Leaping, Obstacles,
-    Pierce, Push, PushKind, PushPhase, RelocateOutcome, RelocateSpec, World, wire_id,
+    ActionState, AreaQuery, CastOrigin, Entity, FollowControl, Hit, HitEffect, Landing, Leaping,
+    Obstacles, Pierce, Push, PushKind, PushPhase, RelocateOutcome, RelocateSpec, World, wire_id,
 };
 use dotaoss_core::{Act, Grab, NeutralAbility, Spell, State, point_ahead, rules, ticks_of_ms};
 use dotaoss_proto::{DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
@@ -933,7 +933,7 @@ impl World {
             level,
             kind: DamageKind::Pure,
             stun: spec.stun,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(push.source), DamageKind::Pure),
+            origin: self.running_cast_origin(Some(push.source)),
             leap: None,
             area_radius: 0,
         };
@@ -1223,7 +1223,7 @@ impl World {
             level,
             kind: DamageKind::Magical,
             stun: 0,
-            damage_amp_bp: rules::NOMINAL_BP,
+            origin: CastOrigin::Primary,
             leap: Some(Leaping {
                 ability: ability.id(),
                 level,
@@ -1326,14 +1326,14 @@ impl World {
             effect: HitEffect::Stun {
                 ticks: landing.stun,
             },
-            ..Hit::spell(
+            ..Hit::spell_damage(
                 Some(push.source),
                 Some(push.inflictor),
                 on,
                 damage,
                 landing.kind,
-                landing.damage_amp_bp,
             )
+            .with_origin(landing.origin)
             .with_pierces_immunity(landing.kind == DamageKind::Pure || landing.area_radius > 0)
         };
         if landing.area_radius == 0 {

@@ -483,7 +483,6 @@ impl World {
         let damage_radius = self.lv_int(caster, &data.damage_radius, level);
         let max_other_targets = self.lv_int(caster, &data.max_targets, level).max(1) as usize;
         let amount = self.lv_int(caster, &data.damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
         let chain = self.shadow_wave_chain(
             caster,
             cast.target,
@@ -491,7 +490,7 @@ impl World {
             bounce_radius,
             max_other_targets,
         );
-        self.apply_shadow_wave(caster, &chain, damage_radius, amount, amp);
+        self.apply_shadow_wave(caster, &chain, damage_radius, amount);
         if self.is_in_nothl_projection(caster) {
             let np_lvl = self
                 .carried_level(caster, AbilityId::NOTHL_PROJECTION)
@@ -572,7 +571,6 @@ impl World {
         chain: &[Entity],
         damage_radius: i32,
         amount: i32,
-        amp: i32,
     ) {
         let mut healed_allies: Vec<Entity> = Vec::new();
         for &unit in chain {
@@ -595,13 +593,12 @@ impl World {
                 );
                 for enemy in enemies {
                     self.hits.push_back(
-                        Hit::spell(
+                        Hit::spell_damage(
                             Some(caster),
                             Some(Inflictor::Ability(AbilityId::SHADOW_WAVE)),
                             enemy,
                             amount,
                             DamageKind::Physical,
-                            amp,
                         )
                         .with_pierces_immunity(true),
                     );
@@ -610,13 +607,12 @@ impl World {
             } else {
                 // Scepter enemy bounce: damages the enemy, heals nearby allies not already healed by the chain, and performs an instant attack.
                 self.hits.push_back(
-                    Hit::spell(
+                    Hit::spell_damage(
                         Some(caster),
                         Some(Inflictor::Ability(AbilityId::SHADOW_WAVE)),
                         unit,
                         amount,
                         DamageKind::Physical,
-                        amp,
                     )
                     .with_pierces_immunity(true),
                 );

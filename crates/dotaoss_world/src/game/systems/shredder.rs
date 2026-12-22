@@ -31,7 +31,6 @@ pub struct TimberChainFlight {
     pub chain_radius: i32,
     pub damage_radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     /// `0` = extending, `1` = latched to rooted tree, `2` = latched to planted tree.
     pub latched_kind: u8,
     pub latched_idx: u32,
@@ -50,7 +49,6 @@ pub struct ReactiveArmorBomb {
     pub radius: i32,
     pub explosion_radius: i32,
     pub base_explosion: i32,
-    pub damage_amp_bp: i32,
 }
 
 /// Active Flamethrower directional cone following the caster's facing.
@@ -66,7 +64,6 @@ pub struct FlamethrowerCone {
     pub building_dmg_pct: i32,
     pub building_damage_remainders: Vec<(Entity, i32)>,
     pub linger_ticks: u32,
-    pub damage_amp_bp: i32,
 }
 
 /// Active Chakram saw blade (outbound, spinning in place, or returning).
@@ -88,7 +85,6 @@ pub struct ChakramSaw {
     pub break_distance: i32,
     pub mana_per_sec: i32,
     pub pass_slow_ticks: u32,
-    pub damage_amp_bp: i32,
     pub hit: Vec<Entity>,
 }
 
@@ -194,7 +190,6 @@ impl World {
         let per_tree = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.tree_damage_scale, level);
         let total_dmg = base_dmg.saturating_add(per_tree.saturating_mul(trees_felled as i32));
         let dur_ticks = self.lv_ticks(caster, &SHREDDER_WHIRLING_DEATH_V.duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
 
         let enemies =
             self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true);
@@ -219,7 +214,6 @@ impl World {
                 enemy,
                 total_dmg,
                 DamageKind::Pure,
-                amp,
             );
         }
         true
@@ -275,7 +269,6 @@ impl World {
         let chain_radius = self.lv_int(caster, &SHREDDER_TIMBER_CHAIN_V.chain_radius, level);
         let damage_radius = self.lv_int(caster, &SHREDDER_TIMBER_CHAIN_V.radius, level);
         let damage = self.lv_int(caster, &SHREDDER_TIMBER_CHAIN_V.damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
         let end = clamp_to_map(point_along(origin, aim, rules::units(max_range)));
         if let Some(t) = self.transform.get_mut(caster) {
             t.facing = facing_towards(origin, end);
@@ -292,7 +285,6 @@ impl World {
             chain_radius,
             damage_radius,
             damage,
-            damage_amp_bp: amp,
             latched_kind: 0,
             latched_idx: 0,
             latched_at: Vec2::ZERO,
@@ -375,7 +367,6 @@ impl World {
             self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.explosion_radius, level);
         let base_explosion = self.lv_int(caster, &SHREDDER_REACTIVE_ARMOR_V.base_explosion, level);
         let dur_ticks = self.lv_ticks(caster, &SHREDDER_REACTIVE_ARMOR_V.duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.apply_ability_mod(
             caster,
@@ -399,7 +390,6 @@ impl World {
             radius,
             explosion_radius,
             base_explosion,
-            damage_amp_bp: amp,
         });
         true
     }
@@ -422,7 +412,6 @@ impl World {
         let building_dmg_pct = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.building_dmg_pct, 0);
         let linger_ticks =
             self.lv_ticks(caster, &SHREDDER_FLAMETHROWER_V.debuff_linger_duration, 0);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.apply_ability_mod(
             caster,
@@ -443,7 +432,6 @@ impl World {
             building_dmg_pct,
             building_damage_remainders: Vec::new(),
             linger_ticks,
-            damage_amp_bp: amp,
         });
         true
     }
@@ -473,7 +461,6 @@ impl World {
         let break_distance = self.lv_int(caster, &SHREDDER_CHAKRAM_V.break_distance, level);
         let mana_per_sec = self.lv_int(caster, &SHREDDER_CHAKRAM_V.mana_per_second, level);
         let pass_slow_ticks = self.lv_ticks(caster, &SHREDDER_CHAKRAM_V.pass_slow_duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
 
         self.apply_ability_mod(
             caster,
@@ -498,7 +485,6 @@ impl World {
             break_distance,
             mana_per_sec,
             pass_slow_ticks,
-            damage_amp_bp: amp,
             hit: Vec::new(),
         });
         true
@@ -647,7 +633,6 @@ impl World {
                 enemy,
                 chain.damage,
                 DamageKind::Pure,
-                chain.damage_amp_bp,
             );
         }
     }
@@ -770,13 +755,12 @@ impl World {
         );
         for enemy in enemies {
             if self.is_hero(enemy) {
-                self.hits.push_back(crate::game::Hit::spell_fixed(
+                self.hits.push_back(crate::game::Hit::spell_damage(
                     Some(bomb.caster),
                     Some(Inflictor::Ability(AbilityId::REACTIVE_ARMOR)),
                     enemy,
                     damage,
                     DamageKind::Magical,
-                    bomb.damage_amp_bp,
                 ));
             }
         }
@@ -927,7 +911,6 @@ impl World {
                 building,
                 damage / 200,
                 DamageKind::Magical,
-                cone.damage_amp_bp,
             );
         }
     }
@@ -1031,7 +1014,6 @@ impl World {
                 enemy,
                 damage,
                 DamageKind::Pure,
-                saw.damage_amp_bp,
             );
         }
     }
@@ -1084,7 +1066,6 @@ impl World {
                 enemy,
                 saw.pass_damage,
                 DamageKind::Pure,
-                saw.damage_amp_bp,
             );
         }
     }

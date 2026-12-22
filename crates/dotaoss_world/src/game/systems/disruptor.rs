@@ -10,7 +10,9 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Landed, Modifier, World, segment_segment_distance_squared};
+use crate::game::{
+    CastOrigin, CooldownAdjust, Landed, Modifier, World, segment_segment_distance_squared,
+};
 
 use dotaoss_core::heroes::disruptor::data::{
     DISRUPTOR_ELECTROMAGNETIC_REPULSION_V, DISRUPTOR_GLIMPSE_V, DISRUPTOR_KINETIC_FENCE_V,
@@ -85,7 +87,7 @@ pub struct GlimpseTravel {
     pub min_damage: i32,
     pub max_damage: i32,
     pub dmg_pct: i32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
 }
 
 /// Active Kinetic Field circular energy barrier.
@@ -129,7 +131,6 @@ pub struct StaticStormZone {
     pub damage_max: i32,
     pub remaining_ticks: u32,
     pub scepter: bool,
-    pub damage_amp_bp: i32,
 }
 
 /// Damage accumulator for Disruptor's Electromagnetic Repulsion innate.
@@ -178,7 +179,6 @@ struct ThunderStrikePulse {
     damage: i32,
     slow_pct: u8,
     slow_ticks: u16,
-    damage_amp_bp: i32,
 }
 
 impl World {
@@ -223,7 +223,6 @@ impl World {
                     radius: pulse.radius,
                     slow_pct: pulse.slow_pct,
                     slow_ticks: pulse.slow_ticks,
-                    damage_amp_bp: pulse.damage_amp_bp,
                 },
                 Some(caster),
                 Ab::THUNDER_STRIKE,
@@ -253,7 +252,6 @@ impl World {
             slow_ticks: self
                 .lv_ticks(caster, &strike.slow_duration, level)
                 .clamp(1, u32::from(u16::MAX)) as u16,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         }
     }
 
@@ -265,7 +263,6 @@ impl World {
             damage,
             slow_pct,
             slow_ticks,
-            damage_amp_bp,
         } = pulse;
         let radius = i32::from(radius);
         if let Some(side) = self.team.get(caster).copied() {
@@ -284,7 +281,6 @@ impl World {
                     victim,
                     damage,
                     Dk::Magical,
-                    damage_amp_bp,
                 );
             }
             if self.alive(victim) && slow_pct > 0 {
@@ -333,11 +329,11 @@ impl World {
         let min_damage = self.lv_int(caster, &DISRUPTOR_GLIMPSE_V.min_damage, lvl);
         let max_damage = self.lv_int(caster, &DISRUPTOR_GLIMPSE_V.max_damage, lvl);
         let dmg_pct = self.lv_int(caster, &DISRUPTOR_GLIMPSE_V.damage_to_distance_pct, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.disruptor.glimpses.len() >= MAX_GLIMPSES {
             self.disruptor.glimpses.remove(0);
         }
+        let origin = self.running_cast_origin(Some(caster));
         self.disruptor.glimpses.push(GlimpseTravel {
             caster,
             target: on,
@@ -346,7 +342,7 @@ impl World {
             min_damage,
             max_damage,
             dmg_pct,
-            damage_amp_bp: amp,
+            origin,
         });
         Some(adjust)
     }
@@ -463,7 +459,6 @@ impl World {
             .max(1);
         let interval = (duration / u32::from(pulses)).max(1) as u16;
         let scepter = self.has_scepter(caster);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.disruptor.storms.len() >= MAX_STATIC_STORMS {
             self.disruptor.storms.remove(0);
@@ -480,7 +475,6 @@ impl World {
             damage_max,
             remaining_ticks: duration,
             scepter,
-            damage_amp_bp: amp,
         });
         true
     }
@@ -569,13 +563,13 @@ impl World {
             let dist = (isqrt64(cur_pos.distance_squared(landing)) >> Fixed::FRAC_BITS) as i32;
             let dmg = (dist * g.dmg_pct / 100).clamp(g.min_damage, g.max_damage);
             if dmg > 0 {
-                self.push_spell_hit(
+                self.push_late_spell_hit(
+                    g.origin,
                     Some(g.caster),
                     Ab::GLIMPSE,
                     g.target,
                     dmg,
                     Dk::Magical,
-                    g.damage_amp_bp,
                 );
             }
         }
@@ -853,7 +847,6 @@ impl World {
                         victim,
                         pulse_dmg,
                         Dk::Magical,
-                        storm.damage_amp_bp,
                     );
                 }
                 self.apply_ability_mod(
@@ -873,7 +866,7 @@ impl World {
     }
 
     fn tick_thunder_strikes(&mut self) {
-        let mut pulses = Vec::new();
+        let mut due = Vec::new();
         for u in self.entities.iter() {
             if !self.alive(u) {
                 continue;
@@ -889,6 +882,7 @@ impl World {
                 if h.ticks_left == Some(0) {
                     continue;
                 }
+                let held = *h;
                 if let Mk::ThunderStrike {
                     strikes_left,
                     strike_idx,
@@ -899,7 +893,6 @@ impl World {
                     radius,
                     slow_pct,
                     slow_ticks,
-                    damage_amp_bp,
                 } = &mut h.kind
                 {
                     if *strikes_left == 0 {
@@ -907,7 +900,7 @@ impl World {
                     }
                     if *next_strike_in <= 1 {
                         if let Some(caster) = h.source {
-                            pulses.push(ThunderStrikePulse {
+                            let strike = ThunderStrikePulse {
                                 caster,
                                 center: pos,
                                 radius: *radius,
@@ -915,8 +908,8 @@ impl World {
                                     + i32::from(*strike_idx) * i32::from(*bonus_per_strike),
                                 slow_pct: *slow_pct,
                                 slow_ticks: *slow_ticks,
-                                damage_amp_bp: *damage_amp_bp,
-                            });
+                            };
+                            due.push((held, strike));
                         }
                         *strikes_left -= 1;
                         *strike_idx = strike_idx.saturating_add(1);
@@ -927,8 +920,15 @@ impl World {
                 }
             }
         }
-        for pulse in pulses {
-            self.fire_thunder_strike_pulse(pulse);
+        // Each origin before any strike: a strike may take the modifiers of a later one's bearer.
+        let origins: Vec<_> = due
+            .iter()
+            .map(|(held, _)| self.modifiers.extra(held).origin)
+            .collect();
+        for ((_, strike), origin) in due.into_iter().zip(origins) {
+            let queued = self.hits.len();
+            self.fire_thunder_strike_pulse(strike);
+            self.bind_origin(queued, Some(strike.caster), origin);
         }
     }
 
@@ -951,7 +951,6 @@ impl World {
             )
             .0;
         let dmg = (i64::from(int_val) * i64::from(dmg_per_int_milli) / 1000).max(0) as i32;
-        let amp = self.outgoing_spell_amp_bp(Some(owner), Dk::Magical);
         if dmg > 0 {
             self.push_spell_hit(
                 Some(owner),
@@ -959,7 +958,6 @@ impl World {
                 victim,
                 dmg,
                 Dk::Magical,
-                amp,
             );
         }
         self.knock_back_from_repulsion(owner, victim, origin, shard_touch);

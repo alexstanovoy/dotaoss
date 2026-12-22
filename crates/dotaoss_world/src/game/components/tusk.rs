@@ -4,7 +4,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Bounded cap on concurrent Ice Shards projectiles in flight.
 pub const MAX_ICE_SHARDS: usize = 16;
@@ -29,7 +29,6 @@ pub struct IceShardsFlight {
     pub speed_per_tick: Fixed,
     pub width: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub wall_duration: u32,
     pub shard_count: u8,
     pub shard_distance: i32,
@@ -54,7 +53,7 @@ pub struct SnowballFlight {
     pub speed_bonus: i32,
     pub base_damage: i32,
     pub damage_bonus: i32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
     pub base_stun_ticks: u32,
     pub stun_bonus_ticks: u32,
     pub radius: i32,

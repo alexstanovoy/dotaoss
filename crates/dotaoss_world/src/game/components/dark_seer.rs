@@ -39,7 +39,6 @@ pub struct VacuumPull {
     pub center: Vec2,
     pub remaining_ticks: u16,
     pub damage: i32,
-    pub damage_amp_bp: i32,
 }
 
 /// Active Aghanim's Shard Surge trail emitter following `unit`.
@@ -55,7 +54,6 @@ pub struct SurgeTrail {
     pub trail_slow_pct: i16,
     pub trail_pulse_dmg: i32,
     pub trail_interval: u16,
-    pub damage_amp_bp: i32,
     pub remaining_ticks: u16,
 }
 
@@ -99,7 +97,6 @@ pub struct ReplicaWall {
     pub slow_pct: i16,
     pub slow_ticks: u32,
     pub wall_damage: i32,
-    pub damage_amp_bp: i32,
     pub replicas: Vec<(Entity, Entity)>,
 }
 

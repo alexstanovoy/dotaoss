@@ -393,14 +393,12 @@ impl World {
         }
 
         if dmg > 0 {
-            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-            let hit = Hit::spell(
+            let hit = Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
                 target,
                 dmg,
                 DamageKind::Magical,
-                amp,
             )
             .with_pierces_immunity(true);
             self.hits.push_back(hit);
@@ -701,14 +699,12 @@ impl World {
 
         let bonus_dmg = self.lv_int(caster, &SPIRIT_BREAKER_NETHER_STRIKE_V.damage, idx);
         if bonus_dmg > 0 {
-            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-            let hit = Hit::spell(
+            let hit = Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(ab)),
                 on,
                 bonus_dmg,
                 DamageKind::Magical,
-                amp,
             );
             self.hits.push_back(hit);
         }
@@ -1070,18 +1066,16 @@ impl World {
         let base_dmg = (ms * dmg_pct.0 / 100_000).max(0);
         let self_mult = self.lv_int(caster, &data.cascading_bashes_damage_multiplier, idx);
         let creep_pen = self.lv_int(caster, &data.cascading_bashes_creep_penalty, idx);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         let repeat_dmg = base_dmg * self_mult / 100;
         if repeat_dmg > 0 {
             self.hits.push_back(
-                Hit::spell(
+                Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
                     victim,
                     repeat_dmg,
                     DamageKind::Magical,
-                    amp,
                 )
                 .with_pierces_immunity(true),
             );
@@ -1095,13 +1089,12 @@ impl World {
         };
         if other_dmg > 0 {
             self.hits.push_back(
-                Hit::spell(
+                Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
                     other,
                     other_dmg,
                     DamageKind::Magical,
-                    amp,
                 )
                 .with_pierces_immunity(true),
             );

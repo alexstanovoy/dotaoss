@@ -158,7 +158,6 @@ impl World {
             victim,
             lethal_dmg,
             DamageKind::Pure,
-            rules::NOMINAL_BP,
         );
 
         self.schedule_devour_payout(caster, idx);
@@ -312,7 +311,6 @@ impl World {
         let data = &DOOM_BRINGER_SCORCHED_EARTH_V;
         let radius = self.lv_int(caster, &data.radius, lvl);
         let dps = self.lv_int(caster, &data.damage_per_second, lvl);
-        let amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let enemies = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
             if self.structure(enemy) || self.kind.get(enemy) == Some(&UnitKind::Ward) {
@@ -324,7 +322,6 @@ impl World {
                 enemy,
                 dps,
                 DamageKind::Magical,
-                amp_bp,
             );
         }
     }
@@ -547,16 +544,14 @@ impl World {
             return;
         }
         let radius = (self.lv_int(caster, &data.spread_radius, 0) * scale + 50) / 100;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
         {
-            self.hits.push_back(crate::game::Hit::spell_fixed(
+            self.hits.push_back(crate::game::Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::LVL_PAIN)),
                 enemy,
                 damage,
                 DamageKind::Magical,
-                amp,
             ));
         }
     }

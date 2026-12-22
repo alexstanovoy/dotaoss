@@ -75,7 +75,6 @@ impl World {
         if tree_r > 0 {
             self.fell_trees_along(to, to, tree_r, caster);
         }
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for victim in self.enemy_area_targets(caster, to, crate::game::Radius::aoe(radius), true) {
             let immune = self.is_debuff_immune(victim)
                 || self.stats.get(victim).is_some_and(|s| s.spell_immune);
@@ -97,13 +96,12 @@ impl World {
                     center: to,
                     remaining_ticks: duration as u16,
                     damage,
-                    damage_amp_bp: amp,
                 });
                 self.forget_walk(victim);
                 self.ensure_stats(victim);
             } else {
                 // Debuff-immune enemies are not pulled, but still take mitigated Magical damage.
-                self.push_spell_hit(Some(caster), Ab::VACUUM, victim, damage, Dk::Magical, amp);
+                self.push_spell_hit(Some(caster), Ab::VACUUM, victim, damage, Dk::Magical);
             }
         }
         true
@@ -162,21 +160,13 @@ impl World {
         }
         let lvl = usize::from(self.carried_level(caster, Ab::ION_SHELL).max(1) - 1);
         let radius = self.lv_int(caster, &ION_SHELL_V.radius, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for victim in
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
         {
             if victim == bearer {
                 continue;
             }
-            self.push_spell_hit(
-                Some(caster),
-                Ab::ION_SHELL,
-                victim,
-                pulse_dmg,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), Ab::ION_SHELL, victim, pulse_dmg, Dk::Magical);
         }
     }
 
@@ -226,7 +216,6 @@ impl World {
         let trail_pulse_dmg = (i64::from(trail_dps) * i64::from(trail_interval)
             / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         for ally in allies {
             self.apply_surge_haste(caster, ally, dur);
@@ -250,7 +239,6 @@ impl World {
                     trail_slow_pct: trail_slow,
                     trail_pulse_dmg,
                     trail_interval,
-                    damage_amp_bp: amp,
                     remaining_ticks: dur.min(u32::from(u16::MAX)) as u16,
                 });
             }
@@ -338,7 +326,6 @@ impl World {
         let eff_pct = self
             .lv_int(by, &NORMAL_PUNCH_V.replica_effectiveness, 0)
             .clamp(1, 200);
-        let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
         self.push_spell_damage(
             Some(by),
@@ -346,7 +333,6 @@ impl World {
             on,
             dotaoss_core::Damage::fixed(damage),
             Dk::Magical,
-            amp,
         );
         self.knock_back_with_normal_punch(by, on, stun_ticks, knockback);
         if let Some(vpos) = self.pos(on) {
@@ -440,7 +426,6 @@ impl World {
             .lv_ticks(caster, &WALL_OF_REPLICA_V.slow_duration, level)
             .max(1);
         let wall_damage = self.lv_int(caster, &WALL_OF_REPLICA_V.wall_damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let owned = self
             .dark_seer
@@ -467,7 +452,6 @@ impl World {
             slow_pct,
             slow_ticks,
             wall_damage,
-            damage_amp_bp: amp,
             replicas: Vec::new(),
         });
         true
@@ -505,7 +489,6 @@ impl World {
                         pull.victim,
                         pull.damage,
                         Dk::Magical,
-                        pull.damage_amp_bp,
                     );
                 }
                 continue;
@@ -539,7 +522,6 @@ impl World {
                         pull.victim,
                         pull.damage,
                         Dk::Magical,
-                        pull.damage_amp_bp,
                     );
                 }
             }
@@ -590,7 +572,6 @@ impl World {
                     self.spawn_ground_zone(GroundZone {
                         interval_ticks: 3,
                         damage: 0,
-                        damage_amp_bp: tr.damage_amp_bp,
                         affect_enemies: true,
                         modifier: Some(trail_debuff),
                         modifier_ticks: 5,
@@ -748,7 +729,6 @@ impl World {
                         e,
                         wall.wall_damage,
                         Dk::Magical,
-                        wall.damage_amp_bp,
                     );
                 }
                 if let Some(ill) = self.spawn_dark_seer_replica(

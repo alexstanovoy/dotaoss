@@ -60,7 +60,6 @@ pub struct ShrapnelZone {
     pub radius: i32,
     pub dps: i32,
     pub slow_pct: i32,
-    pub damage_amp_bp: i32,
     pub active_at: u32,
     pub expires_at: u32,
     pub next_tick_at: u32,
@@ -75,7 +74,6 @@ impl ShrapnelZone {
         radius: i32,
         dps: i32,
         slow_pct: i32,
-        damage_amp_bp: i32,
         active_at: u32,
         duration: u32,
     ) -> Self {
@@ -86,7 +84,6 @@ impl ShrapnelZone {
             radius,
             dps,
             slow_pct,
-            damage_amp_bp,
             active_at,
             expires_at: active_at.saturating_add(duration),
             next_tick_at: active_at,

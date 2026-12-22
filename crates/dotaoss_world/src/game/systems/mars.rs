@@ -101,7 +101,6 @@ impl World {
         let shard_interval = self
             .lv_ticks(caster, &MARS_SPEAR_V.shard_interval, level)
             .max(1) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.mars.spears.len() >= MAX_MARS_SPEARS {
             let evicted = self.mars.spears.remove(0);
@@ -130,7 +129,6 @@ impl World {
             width,
             vision_radius,
             damage,
-            damage_amp_bp: amp,
             stun_ticks,
             knockback_dist,
             knockback_ticks,
@@ -408,7 +406,6 @@ impl World {
         let kill_buff_heal_pct = self
             .lv_int(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_heal_pct, level)
             .clamp(0, 500) as i16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let owner_count = self
             .mars
@@ -432,7 +429,6 @@ impl World {
             formation_left: formation,
             remaining_ticks: duration,
             spear_damage,
-            spear_amp_bp: amp,
             spear_wall_dist: wall_dist,
             spear_interval,
             health_regen_tenths,
@@ -514,7 +510,6 @@ impl World {
                     self.spawn_ground_zone(GroundZone {
                         interval_ticks: 1,
                         damage: 0,
-                        damage_amp_bp: sp.damage_amp_bp,
                         affect_enemies: true,
                         modifier: Some(burn),
                         modifier_ticks: sp.shard_linger_ticks,
@@ -552,7 +547,6 @@ impl World {
                     other,
                     sp.damage,
                     Dk::Magical,
-                    sp.damage_amp_bp,
                 );
                 if self.blocks_instant_effect(other, false) || !self.alive(other) {
                     continue;
@@ -771,7 +765,7 @@ impl World {
             return;
         }
         let mut arenas = std::mem::take(&mut self.mars.arenas);
-        let mut spear_hits: Vec<(Entity, Entity, i32, i32, Vec2)> = Vec::new();
+        let mut spear_hits: Vec<(Entity, Entity, i32, Vec2)> = Vec::new();
         let candidates = self.take_entity_snapshot();
         for arena in &mut arenas {
             if arena.formation_left > 0 {
@@ -830,13 +824,7 @@ impl World {
                                 });
                             }
                             let pushed = move_towards(cur, arena.center, rules::units(100));
-                            spear_hits.push((
-                                arena.owner,
-                                e,
-                                arena.spear_damage,
-                                arena.spear_amp_bp,
-                                pushed,
-                            ));
+                            spear_hits.push((arena.owner, e, arena.spear_damage, pushed));
                         }
                     }
                 } else if cur.within(arena.center, outer_limit) {
@@ -857,7 +845,7 @@ impl World {
         }
         self.recycle_entity_snapshot(candidates);
         self.mars.arenas = arenas;
-        for (owner, victim, dmg, amp, pushed) in spear_hits {
+        for (owner, victim, dmg, pushed) in spear_hits {
             self.start_linear_push_to(
                 owner,
                 victim,
@@ -866,14 +854,7 @@ impl World {
                 5,
                 None,
             );
-            self.push_spell_hit(
-                Some(owner),
-                Ab::ARENA_OF_BLOOD,
-                victim,
-                dmg,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(owner), Ab::ARENA_OF_BLOOD, victim, dmg, Dk::Magical);
         }
     }
 

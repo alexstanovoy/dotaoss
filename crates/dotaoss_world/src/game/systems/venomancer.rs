@@ -70,7 +70,6 @@ impl World {
         } else {
             0
         };
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         if self.venomancer.gales.len() >= MAX_VENOMOUS_GALES {
             self.venomancer.gales.remove(0);
         }
@@ -89,7 +88,6 @@ impl World {
             slow_pct,
             duration,
             create_wards,
-            damage_amp_bp: amp,
             hit: Vec::new(),
         });
         true
@@ -107,9 +105,8 @@ impl World {
             return true;
         }
         let base_dmg = self.lv_int(caster, &SNAKEBITE_V.base_damage, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         if base_dmg > 0 {
-            self.push_spell_hit(Some(caster), Ab::SNAKEBITE, on, base_dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(caster), Ab::SNAKEBITE, on, base_dmg, Dk::Magical);
         }
         let dur = self.lv_ticks(caster, &SNAKEBITE_V.duration, level).max(1);
         let interval = self
@@ -244,15 +241,7 @@ impl World {
                     usize::from(self.carried_level(caster, Ab::SNAKEBITE).saturating_sub(1)).min(3);
                 let base_dmg = self.lv_int(caster, &SNAKEBITE_V.base_damage, level);
                 if base_dmg > 0 {
-                    let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-                    self.push_spell_hit(
-                        Some(caster),
-                        Ab::SNAKEBITE,
-                        by,
-                        base_dmg,
-                        Dk::Magical,
-                        amp,
-                    );
+                    self.push_spell_hit(Some(caster), Ab::SNAKEBITE, by, base_dmg, Dk::Magical);
                 }
             }
         }
@@ -366,15 +355,13 @@ impl World {
             _ => usize::from(self.carried_level(caster, Ab::NOXIOUS_PLAGUE).max(1) - 1),
         };
         let impact_dmg = self.lv_int(caster, &NOXIOUS_PLAGUE_V.impact_damage, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         if impact_dmg > 0 {
-            let mut hit = crate::game::Hit::spell(
+            let mut hit = crate::game::Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE)),
                 victim,
                 impact_dmg,
                 Dk::Magical,
-                amp,
             );
             hit.spares = true;
             self.hits.push_back(hit);
@@ -394,7 +381,6 @@ impl World {
             radius: self.lv_aoe(caster, &data.debuff_radius, lvl),
             spreads_left: self.lv_int(caster, &data.spread_count, lvl).clamp(0, 8) as u8,
             impact_damage: (i64::from(impact_dmg) * i64::from(100 - reduce_pct) / 100) as i32,
-            damage_amp_bp: amp,
             dot: Mk::periodic(
                 Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY,
                 interval_ticks,
@@ -508,7 +494,6 @@ impl World {
                         other,
                         wave.strike_damage,
                         Dk::Magical,
-                        wave.damage_amp_bp,
                     );
                 }
                 if self.alive(other) {
@@ -616,13 +601,12 @@ impl World {
         let deals_impact = self.is_hero(host) && spread.impact_damage > 0;
         for enemy in targets {
             if deals_impact {
-                let mut hit = crate::game::Hit::spell(
+                let mut hit = crate::game::Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE)),
                     enemy,
                     spread.impact_damage,
                     Dk::Magical,
-                    spread.damage_amp_bp,
                 );
                 hit.spares = true;
                 self.hits.push_back(hit);

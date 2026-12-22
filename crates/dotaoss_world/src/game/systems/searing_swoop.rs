@@ -9,12 +9,14 @@
 //! `burn_interval` from the cast: an enemy standing in any of its lit fires then takes `damage` a
 //! second for that interval, magical, once however many fires it stands in.
 
-use dotaoss_core::{Act, NeutralAbility, Spell, at_level, facing_towards, isqrt64, point_ahead};
+use dotaoss_core::{
+    Act, Damage, NeutralAbility, Spell, at_level, facing_towards, isqrt64, point_ahead,
+};
 use dotaoss_core::{clamp_to_map, ticks_of_ms};
 use dotaoss_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor, Target, Vec2};
 
 use super::spell::Cast;
-use crate::game::{Entity, HitEffect, MAX_SWOOP_FIRES, SearingSwoop, SwoopFire, World};
+use crate::game::{Entity, MAX_SWOOP_FIRES, SearingSwoop, SwoopFire, World};
 
 /// A quarter turn, in brads: the loop's width lies across its aim.
 const QUARTER_TURN: u16 = 16_384;
@@ -203,11 +205,7 @@ impl World {
                         })
                 })
                 .collect();
-        let amount = i64::from(at_level(&dps, swoop.level))
-            * i64::from(Fixed::ONE.raw)
-            * i64::from(interval_ms)
-            / 1000;
-        let amount = amount.clamp(0, i64::from(i32::MAX)) as i32;
+        let amount = Damage::whole(at_level(&dps, swoop.level)).ratio(i64::from(interval_ms), 1000);
         for foe in burnt {
             self.put_modifier(
                 foe,
@@ -220,12 +218,11 @@ impl World {
                     Some(ticks_of_ms(interval_ms).max(1) + 1),
                 ),
             );
-            self.push_hit_with_effect(
+            self.push_hit(
                 Some(swoop.caster),
                 foe,
                 amount,
                 DamageKind::Magical,
-                HitEffect::FractionalDamage,
                 Some(Inflictor::Ability(swoop.ability)),
             );
         }

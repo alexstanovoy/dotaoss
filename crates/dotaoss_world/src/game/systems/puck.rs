@@ -36,7 +36,6 @@ pub struct DreamCoilTether {
     pub break_radius: i32,
     pub break_damage: i32,
     pub break_stun_ticks: u16,
-    pub damage_amp_bp: i32,
     pub snapped: bool,
     pub attack_rate_pct: u32,
     pub attack_progress: u64,
@@ -143,7 +142,6 @@ impl World {
                 end_heading,
                 turn_rate,
                 damage,
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
                 vision_ticks,
                 pulse_damage_pct: self.lv_int(caster, &data.damage_over_time_pct, lvl),
                 pulse_interval: interval,
@@ -245,7 +243,6 @@ impl World {
             resolved
         };
 
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         for v in self.enemy_area_targets(caster, landing, crate::game::Radius::aoe(radius), true) {
             self.apply_ability_mod(
                 v,
@@ -257,7 +254,7 @@ impl World {
                 Ab::WANING_RIFT,
                 Some(silence_ticks),
             );
-            self.push_spell_hit(Some(caster), Ab::WANING_RIFT, v, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(caster), Ab::WANING_RIFT, v, dmg, Dk::Magical);
             self.ensure_stats(v);
         }
         true
@@ -294,7 +291,6 @@ impl World {
         &self,
         caster: Entity,
         target: Entity,
-        stats: &crate::game::Stats,
         riders: &mut crate::game::Riders,
     ) {
         let level = self.carried_level(caster, Ab::PHASE_SHIFT);
@@ -316,10 +312,7 @@ impl World {
         );
         riders.add(crate::game::Rider {
             inflictor: Inflictor::Ability(Ab::PHASE_SHIFT),
-            kind: crate::game::RiderKind::Magic {
-                damage,
-                amp_bp: stats.attack_rider_amp_bp(Dk::Magical),
-            },
+            kind: crate::game::RiderKind::Magic { damage },
         });
     }
 
@@ -384,7 +377,6 @@ impl World {
             break_radius: self.lv_int(caster, &data.coil_break_radius, lvl),
             break_damage: self.lv_int(caster, &data.coil_break_damage, lvl),
             break_stun_ticks: self.lv_ticks(caster, &data.coil_stun_duration, lvl) as u16,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             snapped: false,
             attack_rate_pct: self.lv_int(caster, &data.attack_rate_pct, lvl).max(0) as u32,
             attack_progress: 0,
@@ -404,14 +396,7 @@ impl World {
                 },
                 duration,
             );
-            self.push_spell_hit(
-                Some(caster),
-                Ab::DREAM_COIL,
-                victim,
-                damage,
-                Dk::Magical,
-                tether.damage_amp_bp,
-            );
+            self.push_spell_hit(Some(caster), Ab::DREAM_COIL, victim, damage, Dk::Magical);
             self.ensure_stats(victim);
         }
         true
@@ -513,7 +498,6 @@ impl World {
             coil.target,
             coil.break_damage,
             Dk::Magical,
-            coil.damage_amp_bp,
         );
         self.ensure_stats(coil.target);
     }

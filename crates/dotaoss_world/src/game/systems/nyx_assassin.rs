@@ -28,7 +28,6 @@ pub struct NyxImpale {
     pub speed_per_tick: Fixed,
     pub width: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub hit: Vec<Entity>,
 }
@@ -136,7 +135,6 @@ impl World {
         let stun_ticks = self
             .lv_ticks(caster, &NYX_ASSASSIN_IMPALE_V.duration, level)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.nyx.impales.len() >= MAX_NYX_IMPALES {
             self.nyx.impales.remove(0);
@@ -150,7 +148,6 @@ impl World {
             speed_per_tick: per_tick(rules::units(speed)),
             width,
             damage,
-            damage_amp_bp: amp,
             stun_ticks,
             hit: Vec::new(),
         });
@@ -179,13 +176,11 @@ impl World {
         if burn_mana > 0 && !self.blocks_instant_effect(on, false) {
             self.drain_mana(on, Fixed::from_int(burn_mana));
         }
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        self.push_hit_with_amp(
+        self.push_hit(
             Some(caster),
             on,
             damage,
             Dk::Magical,
-            amp,
             Some(Inflictor::Ability(Ab::MIND_FLARE)),
         );
         true
@@ -256,14 +251,14 @@ impl World {
             .max(1);
         let reflected_amount = trig.amount.scale_pct(reflect_pct);
         if reflected_amount > Fixed::ZERO {
-            let mut hit = Hit::spell_fixed(
+            let mut hit = Hit::spell_damage(
                 Some(trig.wearer),
                 Some(Inflictor::Ability(Ab::SPIKED_CARAPACE)),
                 trig.attacker,
                 reflected_amount,
                 trig.kind,
-                rules::NOMINAL_BP,
-            );
+            )
+            .unamplified();
             hit.reflected = true;
             hit.no_lifesteal = true;
             self.hits.push_back(hit);
@@ -427,7 +422,6 @@ impl World {
                 target,
                 bonus_damage,
                 Dk::Pure,
-                self.outgoing_spell_amp_bp(Some(attacker), Dk::Pure),
             );
         }
         if break_ticks > 0 {
@@ -600,12 +594,11 @@ impl World {
                 .collect();
             for victim in victims {
                 imp.hit.push(victim);
-                self.push_hit_with_amp(
+                self.push_hit(
                     Some(imp.owner),
                     victim,
                     imp.damage,
                     Dk::Magical,
-                    imp.damage_amp_bp,
                     Some(Inflictor::Ability(Ab::NYX_IMPALE)),
                 );
                 self.apply_ability_stat_mod(

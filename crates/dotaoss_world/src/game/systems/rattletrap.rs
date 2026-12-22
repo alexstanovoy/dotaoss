@@ -49,7 +49,6 @@ pub struct CogRing {
     pub mana_burn_dmg_pct: i32,
     pub push_len: i32,
     pub push_ticks: u32,
-    pub damage_amp_bp: i32,
     pub cogs: Vec<Cog>,
     pub level: u8,
 }
@@ -71,7 +70,6 @@ pub struct RocketImpact {
     pub flight_vision_interval: u32,
     pub true_sight: bool,
     pub vision_at: u32,
-    pub damage_amp_bp: i32,
 }
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct HookshotState {
@@ -81,7 +79,6 @@ pub struct HookshotState {
     pub stun_radius: i32,
     pub stun_ticks: u32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub latched: Entity,
     pub hit: Vec<Entity>,
     pub pull_until: u32,
@@ -223,7 +220,6 @@ impl World {
             ),
             push_len: self.lv_int(caster, &RATTLETRAP_POWER_COGS_V.push_length, level),
             push_ticks: self.lv_ticks(caster, push_value, level),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             cogs,
             level: level as u8,
         };
@@ -302,7 +298,6 @@ impl World {
             flight_vision_interval: self.lv_ticks(caster, &d.projectile_vision_tick_rate, level),
             true_sight: self.lv_int(caster, &d.true_sight, level) > 0,
             vision_at: self.tick,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         };
         let extra = &RATTLETRAP_OVERCLOCKING_V;
         if overclocked {
@@ -511,7 +506,6 @@ impl World {
                 stun_radius,
                 stun_ticks,
                 damage,
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), Dk::Magical),
             },
         );
         wave.destination = Some(dotaoss_core::clamp_to_map(point_along(
@@ -686,14 +680,12 @@ impl World {
             self.lv_int(caster, &data.creep_damage_multiplier, level)
                 .max(1)
         };
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         self.push_spell_hit(
             Some(caster),
             Ab::BATTERY_ASSAULT,
             target,
             base * multiplier,
             Dk::Magical,
-            amp,
         );
         self.apply_ability_mod(
             target,
@@ -807,14 +799,7 @@ impl World {
             .drain_mana(enemy, Fixed::from_int(ring.mana_burn))
             .to_int();
         let damage = ring.damage + drained * ring.mana_burn_dmg_pct / 100;
-        self.push_piercing_spell_hit(
-            Some(ring.owner),
-            Ab::POWER_COGS,
-            enemy,
-            damage,
-            Dk::Magical,
-            ring.damage_amp_bp,
-        );
+        self.push_piercing_spell_hit(Some(ring.owner), Ab::POWER_COGS, enemy, damage, Dk::Magical);
         if self
             .stats
             .get(enemy)
@@ -911,7 +896,6 @@ impl World {
                 enemy,
                 rocket.damage,
                 Dk::Magical,
-                rocket.damage_amp_bp,
             );
             self.apply_ability_stat_mod(
                 enemy,
@@ -940,7 +924,6 @@ impl World {
             stun_radius,
             stun_ticks,
             damage,
-            damage_amp_bp,
         } = wave.payload
         else {
             return;
@@ -956,7 +939,6 @@ impl World {
             stun_radius,
             stun_ticks,
             damage,
-            damage_amp_bp,
             latched: target,
             hit: Vec::new(),
             pull_until: self.tick + 2 * r::TICKS_PER_SECOND,
@@ -1029,7 +1011,6 @@ impl World {
             enemy,
             hook.damage,
             Dk::Magical,
-            hook.damage_amp_bp,
         );
         self.apply_ability_mod(
             enemy,

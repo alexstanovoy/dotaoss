@@ -25,7 +25,6 @@ impl Fissure {
         target: Entity,
         last_pos: Vec2,
         damage: i32,
-        damage_amp_bp: i32,
     ) -> crate::game::TrackingProjectile {
         crate::game::TrackingProjectile {
             owner,
@@ -33,10 +32,7 @@ impl Fissure {
             last_pos,
             speed: dotaoss_core::rules::ECHO_SLAM_PROJECTILE_SPEED,
             disjointable: false,
-            payload: crate::game::TrackingPayload::EchoSlam {
-                damage,
-                damage_amp_bp,
-            },
+            payload: crate::game::TrackingPayload::EchoSlam { damage },
         }
     }
 
@@ -47,7 +43,6 @@ impl Fissure {
         origin: Vec2,
         (dx, dy): (i32, i32),
         damage: i32,
-        damage_amp_bp: i32,
         (half_width, vision): (i32, i32),
         struck: Vec<Entity>,
     ) -> crate::game::GroundWave {
@@ -58,10 +53,7 @@ impl Fissure {
             dotaoss_core::rules::SLUGGER_DISTANCE,
             dotaoss_core::rules::SLUGGER_SPEED,
             crate::game::WaveShape::Line { half_width },
-            crate::game::WavePayload::SluggerBody {
-                damage,
-                damage_amp_bp,
-            },
+            crate::game::WavePayload::SluggerBody { damage },
         );
         wave.struck = struck;
         wave.vision_radius = vision;

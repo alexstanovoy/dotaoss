@@ -24,7 +24,6 @@ pub struct BurningSpearStack {
     pub tick_damage: i32,
     pub remaining_ticks: u16,
     pub next_tick_in: u16,
-    pub damage_amp_bp: i32,
 }
 
 /// Pending Aghanim's Shard Berserker's Blood delayed heal on `unit` (Cauterize).

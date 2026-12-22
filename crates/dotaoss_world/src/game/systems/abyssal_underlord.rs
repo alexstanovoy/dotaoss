@@ -216,19 +216,11 @@ impl World {
         let burn_interval =
             dotaoss_core::ticks_of_ms(burn_interval_ms * (100 - red_pct) / 100).max(1) as u16;
         let burn_dur = dotaoss_core::ticks_of_ms(burn_dur_ms * (100 - red_pct) / 100);
-        let amp = self.outgoing_spell_amp_bp(Some(owner), Dk::Magical);
 
         for enemy in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
         {
             if wave_dmg > 0 {
-                self.push_spell_hit(
-                    Some(owner),
-                    Ab::FIRESTORM,
-                    enemy,
-                    wave_dmg,
-                    Dk::Magical,
-                    amp,
-                );
+                self.push_spell_hit(Some(owner), Ab::FIRESTORM, enemy, wave_dmg, Dk::Magical);
             }
             if burn_milli > 0 && burn_dur > 0 && self.kind.get(enemy) != Some(&UnitKind::Roshan) {
                 let max_hp = self.stats.get(enemy).map_or(0, |s| s.max_hp.to_int());
@@ -322,7 +314,6 @@ impl World {
         let dmg = self.lv_int(pit.owner, &d.pit_damage, idx);
         let root_dur = self.lv_ticks(pit.owner, &d.ensnare_duration, idx);
         let slow = self.laid_stat(Ef::PIT_OF_MALICE_SLOW, pit.owner, idx);
-        let amp = self.outgoing_spell_amp_bp(Some(pit.owner), Dk::Magical);
 
         pit.root_ready
             .retain(|&(e, until)| self.alive(e) && until > self.tick);
@@ -359,14 +350,7 @@ impl World {
                 Some(root_dur),
             );
             if dmg > 0 {
-                self.push_spell_hit(
-                    Some(pit.owner),
-                    Ab::PIT_OF_MALICE,
-                    enemy,
-                    dmg,
-                    Dk::Magical,
-                    amp,
-                );
+                self.push_spell_hit(Some(pit.owner), Ab::PIT_OF_MALICE, enemy, dmg, Dk::Magical);
             }
             self.ensure_stats(enemy);
         }
@@ -818,7 +802,6 @@ impl World {
             portal.dps_tick -= 1;
             return;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(portal.owner), Dk::Magical);
         let mut hit_units = Vec::new();
         for spot in [portal.entry, portal.exit] {
             for enemy in self.enemy_area_targets(
@@ -835,7 +818,6 @@ impl World {
                         enemy,
                         dps,
                         Dk::Magical,
-                        amp,
                     );
                 }
             }

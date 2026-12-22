@@ -4,7 +4,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Maximum concurrent pending Light Strike Array strikes (bounded DoS cap).
 pub const MAX_PENDING_LSA: usize = 16;
@@ -22,7 +22,6 @@ pub struct PendingLsa {
     pub radius: i32,
     pub damage: i32,
     pub stun_ticks: u32,
-    pub damage_amp_bp: i32,
     pub fire_tick: u32,
 }
 
@@ -33,7 +32,7 @@ pub struct PendingLaguna {
     pub target: Entity,
     pub level: u8,
     pub damage: i32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
     pub fire_tick: u32,
 }
 

@@ -328,14 +328,14 @@ impl World {
                 true,
             ) {
                 self.hits.push_back(
-                    Hit::spell_fixed(
+                    Hit::spell_damage(
                         Some(link.caster),
                         Some(Inflictor::Ability(Ab::DISSEMINATE)),
                         enemy,
                         amount,
                         blow.kind,
-                        rules::NOMINAL_BP,
                     )
+                    .unamplified()
                     .with_reactive()
                     .with_flags(DamageFlags::HPLOSS.union(DamageFlags::NO_SPELL_AMPLIFICATION)),
                 );
@@ -371,7 +371,6 @@ impl World {
         let mut spell = WaveSpell::magical(
             Ab::SHADOW_POISON,
             self.lv_int(caster, &data.hit_damage, idx),
-            self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
         );
         spell.level = idx as u8;
         let wave = self.spawn_spell_wave(
@@ -479,16 +478,13 @@ impl World {
             .saturating_mul(1 << capped.saturating_sub(1))
             .saturating_add(track.bonus_stack_damage.saturating_mul(i32::from(excess)));
         let source = Some(track.caster);
-        let amp = self.outgoing_spell_amp_bp(source, Dk::Magical)
-            + self.stolen_spell_amp_bp(source, Ab::SHADOW_POISON);
         self.hits.push_back(
-            Hit::spell(
+            Hit::spell_damage(
                 source,
                 Some(Inflictor::Ability(Ab::SHADOW_POISON)),
                 track.victim,
                 burst,
                 Dk::Magical,
-                amp,
             )
             .with_flags(DamageFlags::HITS_DISRUPTED),
         );
@@ -754,13 +750,12 @@ impl World {
             );
         } else {
             self.hits.push_back(
-                Hit::spell(
+                Hit::spell_damage(
                     Some(entry.caster),
                     Some(Inflictor::Ability(Ab::DEMONIC_PURGE)),
                     entry.target,
                     entry.end_amount,
                     Dk::Magical,
-                    self.outgoing_spell_amp_bp(Some(entry.caster), Dk::Magical),
                 )
                 .with_flags(DamageFlags::HITS_DISRUPTED)
                 .with_pierces_immunity(true),

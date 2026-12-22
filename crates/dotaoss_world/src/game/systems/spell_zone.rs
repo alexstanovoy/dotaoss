@@ -68,7 +68,6 @@ impl World {
                     zone.center,
                     zone.radius,
                     zone.damage,
-                    zone.damage_amp_bp,
                     zone.modifier_ticks,
                 );
                 if repeats_left > 0 {
@@ -194,13 +193,12 @@ impl World {
                     self.tell_healed((zone.owner, with), unit, healed.to_int(), 0);
                 }
             } else {
-                let mut hit = Hit::spell(
+                let mut hit = Hit::spell_damage(
                     Some(zone.owner),
                     Some(with),
                     unit,
                     zone.damage,
                     zone.damage_kind,
-                    zone.damage_amp_bp,
                 );
                 if zone.pierces_bkb {
                     hit = hit.with_pierces_immunity(true);

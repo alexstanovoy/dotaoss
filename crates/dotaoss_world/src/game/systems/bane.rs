@@ -10,7 +10,9 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Hit, Landed, Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{
+    CastOrigin, CooldownAdjust, Hit, Landed, Modifier, RemovalReason, UnitOrder, World,
+};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use dotaoss_core::heroes::bane::data::{
@@ -31,7 +33,7 @@ pub(crate) struct FiendsGripEntry {
     pub next_tick_at: u32,
     pub tick_damage: i32,
     pub mana_drain_milli_per_tick: i32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
     pub caster_channeling: bool,
     pub illusions: Vec<Entity>,
 }
@@ -192,16 +194,14 @@ impl World {
         };
         let primary = uc.target;
         let dmg = self.lv_int(caster, &BANE_BRAIN_SAP_V.brain_sap_damage, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
         self.bane.brain_sap_primaries.push((caster, primary));
-        let mut hit = Hit::spell(
+        let mut hit = Hit::spell_damage(
             Some(caster),
             Some(Inflictor::Ability(Ab::BRAIN_SAP)),
             primary,
             dmg,
             Dk::Pure,
-            amp,
         );
         hit.pierces_immunity = true;
         self.hits.push_back(hit);
@@ -217,13 +217,12 @@ impl World {
                     continue;
                 }
 
-                let mut sec = Hit::spell(
+                let mut sec = Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(Ab::BRAIN_SAP)),
                     enemy,
                     dmg,
                     Dk::Pure,
-                    amp,
                 );
                 sec.pierces_immunity = true;
                 self.hits.push_back(sec);
@@ -473,7 +472,7 @@ impl World {
             next_tick_at: self.tick + u32::from(dotaoss_core::TickPhase::Immediate.delay(interval)),
             tick_damage: (damage * beats / ticks_per_sec) as i32,
             mana_drain_milli_per_tick: (mana * 1000 * beats / ticks_per_sec) as i32,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Pure),
+            origin: self.running_cast_origin(Some(caster)),
             caster_channeling: true,
             illusions,
         };
@@ -643,14 +642,22 @@ impl World {
     }
 
     fn apply_fiends_grip_beat(&mut self, g: &FiendsGripEntry) {
-        let mut hit = Hit::spell(
-            Some(g.caster),
+        // Once Bane lets go, the Scepter's illusions grip on: theirs is the damage, amplified by
+        // the items they were made with.
+        let gripper = g
+            .illusions
+            .first()
+            .copied()
+            .filter(|_| !g.caster_channeling)
+            .unwrap_or(g.caster);
+        let mut hit = Hit::spell_damage(
+            Some(gripper),
             Some(Inflictor::Ability(Ab::FIENDS_GRIP)),
             g.victim,
             g.tick_damage,
             Dk::Pure,
-            g.damage_amp_bp,
-        );
+        )
+        .with_origin(g.origin);
         hit.pierces_immunity = true;
         self.hits.push_back(hit);
         if g.mana_drain_milli_per_tick > 0

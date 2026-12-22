@@ -188,14 +188,12 @@ impl World {
         if dmg <= 0 {
             return;
         }
-        let amp = self.outgoing_spell_amp_bp(caster, DamageKind::Magical);
-        let mut hit = crate::game::Hit::spell(
+        let mut hit = crate::game::Hit::spell_damage(
             caster,
             Some(Inflictor::Ability(AbilityId::ARCTIC_BURN)),
             victim,
             dmg,
             DamageKind::Magical,
-            amp,
         );
         hit.spares = true;
         self.hits.push_back(hit);
@@ -343,7 +341,6 @@ impl World {
         let sec_speed = self
             .lv_int(caster, &data.secondary_projectile_speed, idx)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let slow_mod = Some(ModifierKind::stat_mod(
             EffectId::SPLINTER_BLAST_SLOW,
             self.laid_stat(EffectId::SPLINTER_BLAST_SLOW, caster, idx)
@@ -375,7 +372,6 @@ impl World {
                         ability: AbilityId::SPLINTER_BLAST,
                         damage,
                         damage_kind: DamageKind::Magical,
-                        damage_amp_bp: amp,
                         stun_ticks,
                         modifier: slow_mod,
                         modifier_ticks: slow_dur,

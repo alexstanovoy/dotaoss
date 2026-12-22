@@ -80,19 +80,11 @@ impl World {
         let knockback_ticks = |value: &Lv| self.lv_ticks(caster, value, level).max(1);
         let max_kb_ticks = knockback_ticks(&INNER_FIRE_V.knockback_duration);
         let min_kb_ticks = knockback_ticks(&INNER_FIRE_V.min_knockback_duration);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         for victim in
             self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
         {
-            self.push_spell_hit(
-                Some(caster),
-                Ab::INNER_FIRE,
-                victim,
-                damage,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), Ab::INNER_FIRE, victim, damage, Dk::Magical);
             if self.alive(victim) {
                 self.silence_with_inner_fire(caster, victim, disarm_ticks);
                 if !self.blocks_instant_effect(victim, false)
@@ -228,7 +220,6 @@ impl World {
         let dur = self
             .lv_ticks(by, &BURNING_SPEAR_V.duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
         if self.huskar.burning_spears.len() >= MAX_BURNING_SPEARS {
             self.huskar.burning_spears.remove(0);
@@ -239,7 +230,6 @@ impl World {
             tick_damage,
             remaining_ticks: dur,
             next_tick_in: rules::TICKS_PER_SECOND as u16,
-            damage_amp_bp: amp,
         });
         self.sync_burning_spear_indicator(on, Some(by));
     }
@@ -425,13 +415,12 @@ impl World {
             }
             if st.next_tick_in <= 1 {
                 if !self.is_spell_blocked(st.target, false) {
-                    self.hits.push_back(Hit::spell(
+                    self.hits.push_back(Hit::spell_damage(
                         Some(st.source),
                         Some(Inflictor::Ability(Ab::BURNING_SPEAR)),
                         st.target,
                         st.tick_damage,
                         Dk::Magical,
-                        st.damage_amp_bp,
                     ));
                 }
                 st.next_tick_in = rules::TICKS_PER_SECOND as u16;
@@ -646,14 +635,12 @@ impl World {
             let target_dmg =
                 (i64::from(target_hp) * i64::from(leap.dmg_milli) / 1000).max(0) as i32;
             if target_dmg > 0 {
-                let amp = self.outgoing_spell_amp_bp(Some(leap.caster), Dk::Magical);
-                let mut hit = Hit::spell(
+                let mut hit = Hit::spell_damage(
                     Some(leap.caster),
                     Some(Inflictor::Ability(Ab::LIFE_BREAK)),
                     leap.target,
                     target_dmg,
                     Dk::Magical,
-                    amp,
                 );
                 hit = hit.with_pierces_immunity(true);
                 self.hits.push_back(hit);

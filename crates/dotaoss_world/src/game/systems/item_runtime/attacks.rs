@@ -124,14 +124,12 @@ impl World {
         if kills_illusions && self.destroy_illusion_on_spell(user, on, inflictor) {
             return true;
         }
-        let amp_bp = self.outgoing_spell_amp_bp(Some(user), kind);
-        self.hits.push_back(Hit::spell(
+        self.hits.push_back(Hit::spell_damage(
             Some(user),
             Some(inflictor),
             on,
             damage,
             kind,
-            amp_bp,
         ));
         true
     }
@@ -350,16 +348,16 @@ impl World {
             // Dota 7.42a (build 6997): Orb of Venom Poison Attack is lethal HP Removal —
             // it does not cancel Healing Salve, grant spell lifesteal, or take spell amplification,
             // and kills a hero at 1 HP with killer attribution.
-            let damage_amp_bp = self.outgoing_damage_amp_bp(modifier.source, DamageKind::Magical);
+            let share_bp = self.outgoing_damage_amp_bp(modifier.source, DamageKind::Magical);
             self.hits.push_back(
-                crate::game::Hit::spell(
+                crate::game::Hit::spell_damage(
                     modifier.source,
                     modifier.inflictor,
                     on,
                     amount,
                     DamageKind::Magical,
-                    damage_amp_bp,
                 )
+                .at_share(share_bp)
                 .with_removal(true),
             );
         }
@@ -621,7 +619,7 @@ impl World {
     ) {
         self.tell_item_proc(item, user, Some(on));
         let (kind, ticks) = if enemy {
-            self.push_item_magic_hit(user, item, on, spec.enemy_damage, self.item_magic_amp(user));
+            self.push_item_magic_hit(user, item, on, spec.enemy_damage);
             if spec.enemy_slow_pct <= 0 {
                 return;
             }
@@ -736,7 +734,7 @@ impl World {
             };
             let mut stats_changed = false;
             for m in mods.iter_mut() {
-                let hit = |dmg, amp| (m.source, m.inflictor, entity, dmg, amp);
+                let hit = |damage| (m.source, m.inflictor, entity, damage);
                 match &mut m.kind {
                     ModifierKind::ItemInvis { fade_left, .. } if *fade_left > 0 => {
                         *fade_left = fade_left.saturating_sub(1);
@@ -746,13 +744,12 @@ impl World {
                         total_dot,
                         ticks_total,
                         ticks_done,
-                        damage_amp_bp,
                         ..
                     } => {
                         *ticks_done = ticks_done.saturating_add(1);
                         let damage = overwhelming_blink_beat(*total_dot, *ticks_total, *ticks_done);
                         if damage > 0 {
-                            dot_hits.push(hit(damage, *damage_amp_bp));
+                            dot_hits.push(hit(damage));
                         }
                     }
                     _ => {}
@@ -764,9 +761,9 @@ impl World {
         }
         self.recycle_entity_snapshot(entities);
 
-        for (source, inflictor, target, dmg, amp_bp) in dot_hits {
+        for (source, inflictor, target, damage) in dot_hits {
             if let (Some(Inflictor::Item(item)), Some(caster)) = (inflictor, source) {
-                self.push_item_magic_hit(caster, item, target, dmg, amp_bp);
+                self.push_item_magic_hit(caster, item, target, damage);
             }
         }
     }

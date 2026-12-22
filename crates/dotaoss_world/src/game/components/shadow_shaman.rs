@@ -4,7 +4,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Maximum concurrent Shackles channels across a match (bounded DoS cap).
 pub const MAX_SHACKLES: usize = 16;
@@ -31,7 +31,7 @@ pub struct ShacklesLink {
     pub next_shock_in: u16,
     pub scepter_shock_radius: i32,
     pub scepter_shock_pct: u16,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
 }
 
 /// In-flight Aghanim's Shard Urnaconda projectile travelling toward `target_pos`.
@@ -45,7 +45,6 @@ pub struct UrnacondaFlight {
     pub impact_radius: i32,
     pub impact_damage: i32,
     pub ward_duration: u32,
-    pub damage_amp_bp: i32,
     pub ward_level: u8,
 }
 

@@ -559,12 +559,11 @@ impl World {
         let stun_ticks = self.lv_ticks(by, &d.duration, idx);
         let bonus_dmg = self.lv_int(by, &d.bonus_damage, idx);
         let delay_ticks = self.lv_ticks(by, &d.delay, idx).max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
         let stun = Mk::state(Ef::TIME_LOCK_FREEZE, ModFlags::NONE);
         self.apply_ability_mod(on, stun, Some(by), Ab::TIME_LOCK, Some(stun_ticks));
         if bonus_dmg > 0 {
-            self.push_piercing_spell_hit(Some(by), Ab::TIME_LOCK, on, bonus_dmg, Dk::Magical, amp);
+            self.push_piercing_spell_hit(Some(by), Ab::TIME_LOCK, on, bonus_dmg, Dk::Magical);
         }
         self.ensure_stats(on);
 

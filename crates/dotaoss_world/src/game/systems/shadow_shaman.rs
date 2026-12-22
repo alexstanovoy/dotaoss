@@ -85,16 +85,8 @@ impl World {
             self.lv_int(caster, &ETHER_SHOCK_V.end_radius, level),
         );
         let end_dist = rules::units(self.lv_int(caster, &ETHER_SHOCK_V.end_distance, level));
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        self.push_spell_hit(
-            Some(caster),
-            Ab::ETHER_SHOCK,
-            primary,
-            dmg,
-            Dk::Magical,
-            amp,
-        );
+        self.push_spell_hit(Some(caster), Ab::ETHER_SHOCK, primary, dmg, Dk::Magical);
 
         if max_targets <= 1 || end_dist <= Fixed::ZERO {
             return;
@@ -142,7 +134,7 @@ impl World {
             .collect();
         extras.sort_by_key(|&(d2, idx, _)| (d2, idx));
         for (_, _, e) in extras.into_iter().take(max_targets - 1) {
-            self.push_spell_hit(Some(caster), Ab::ETHER_SHOCK, e, dmg, Dk::Magical, amp);
+            self.push_spell_hit(Some(caster), Ab::ETHER_SHOCK, e, dmg, Dk::Magical);
         }
     }
 
@@ -215,7 +207,6 @@ impl World {
         let scepter_shock_interval = self
             .lv_ticks(caster, &SHACKLES_V.scepter_shock_interval, level)
             .min(u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let hostile = self.foes(caster, uc.target);
         let flags = if hostile {
@@ -236,6 +227,7 @@ impl World {
         if self.shadow_shaman.shackles.len() >= MAX_SHACKLES {
             self.shadow_shaman.shackles.remove(0);
         }
+        let origin = self.running_cast_origin(Some(caster));
         self.shadow_shaman.shackles.push(ShacklesLink {
             caster,
             instance,
@@ -250,7 +242,7 @@ impl World {
             next_shock_in: scepter_shock_interval,
             scepter_shock_radius,
             scepter_shock_pct,
-            damage_amp_bp: amp,
+            origin,
         });
         Some(crate::game::CooldownAdjust::None)
     }
@@ -280,13 +272,13 @@ impl World {
             link.beats_dealt = link.beats_dealt.saturating_add(1);
             if self.foes(caster, link.victim) {
                 let damage = self.shackles_beat_damage(caster, &link);
-                self.push_spell_damage(
+                self.push_late_spell_hit(
+                    link.origin,
                     Some(caster),
                     Ab::SHACKLES,
                     link.victim,
                     damage,
                     Dk::Magical,
-                    link.damage_amp_bp,
                 );
             }
             link.next_tick_in = link.tick_interval;
@@ -306,7 +298,6 @@ impl World {
                         es_lvl,
                     ))
                     .percent(i32::from(link.scepter_shock_pct));
-                    let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
                     for enemy in self.enemy_area_targets(
                         caster,
                         vpos,
@@ -322,7 +313,6 @@ impl World {
                             enemy,
                             damage,
                             Dk::Magical,
-                            amp,
                         );
                     }
                 }
@@ -501,7 +491,6 @@ impl World {
         let impact_radius = self.lv_int(caster, &URNACONDA_V.impact_radius, 0);
         let impact_damage = self.lv_int(caster, &URNACONDA_V.impact_damage, 0);
         let ward_duration = self.lv_ticks(caster, &URNACONDA_V.ward_duration, 0).max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let ward_level = self.carried_level(caster, Ab::MASS_SERPENT_WARD).max(1) - 1;
         if self.shadow_shaman.urnacondas.len() >= MAX_URNACONDAS {
             self.shadow_shaman.urnacondas.remove(0);
@@ -515,7 +504,6 @@ impl World {
             impact_radius,
             impact_damage,
             ward_duration,
-            damage_amp_bp: amp,
             ward_level,
         });
         true
@@ -709,7 +697,6 @@ impl World {
                             enemy,
                             f.impact_damage,
                             Dk::Magical,
-                            f.damage_amp_bp,
                         );
                     }
                     if self.entities.contains(f.owner) {

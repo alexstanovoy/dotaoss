@@ -9,7 +9,7 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    GoldPool, Hit, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_WIND_WALKS, RemovalReason, ShurikenFlight,
+    GoldPool, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_WIND_WALKS, RemovalReason, ShurikenFlight,
     TrackingPayload, TrackingProjectile, WindWalkState, World,
 };
 use dotaoss_core::heroes::bounty_hunter::data::{
@@ -41,7 +41,6 @@ impl World {
         let slow_ticks = self.lv_ticks(caster, &SHURIKEN_TOSS_V.slow_duration, level);
         let bounce_aoe = self.lv_int(caster, &SHURIKEN_TOSS_V.bounce_aoe, level);
         let scepter_jinada = self.has_scepter(caster) && self.carried_level(caster, Ab::JINADA) > 0;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let reflected = self.item_wave_c.reflecting;
 
         self.spawn_tracking_projectile(
@@ -61,7 +60,6 @@ impl World {
                     slow_ticks,
                     bounce_aoe,
                     scepter_jinada,
-                    damage_amp_bp: amp,
                     blockable: true,
                     reflected,
                     bounces_left: MAX_SHURIKEN_BOUNCES,
@@ -170,16 +168,7 @@ impl World {
         }
         let bonus_dmg = self.lv_int(by, &JINADA_V.bonus_damage, level);
         if bonus_dmg > 0 {
-            let amp = self.outgoing_damage_amp_bp(Some(by), Dk::Physical);
-            let mut hit = Hit::spell(
-                Some(by),
-                Some(Inflictor::Ability(Ab::JINADA)),
-                on,
-                bonus_dmg,
-                Dk::Physical,
-                amp,
-            );
-            hit.spell = false;
+            let mut hit = self.attack_bonus(by, Ab::JINADA, on, bonus_dmg, Dk::Physical);
             hit.pierces_immunity = true;
             self.hits.push_back(hit);
         }
@@ -589,7 +578,6 @@ impl World {
                     target,
                     f.damage,
                     Dk::Magical,
-                    f.damage_amp_bp,
                 );
             }
             if f.slow_ticks > 0 && f.slow_pct > 0 && self.alive(target) {

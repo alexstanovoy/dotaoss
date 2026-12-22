@@ -186,7 +186,6 @@ impl World {
                 disjointable: false,
                 payload: TrackingPayload::FortunesEnd(FortunesEndImpact {
                     damage: dmg,
-                    damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
                     root_ticks,
                     radius,
                     purge_constantly,
@@ -232,13 +231,12 @@ impl World {
                 self.apply_fortunes_end_enemy(
                     Hit {
                         reflected: impact.reflected,
-                        ..Hit::spell(
+                        ..Hit::spell_damage(
                             Some(proj.owner),
                             Some(Inflictor::Ability(ability)),
                             target,
                             impact.damage,
                             DamageKind::Magical,
-                            impact.damage_amp_bp,
                         )
                     },
                     impact.root_ticks,
@@ -355,17 +353,15 @@ impl World {
         };
         let heal_per_sec = self.lv_int(caster, &data.heal_per_second, idx);
         let dur = self.lv_ticks(caster, &data.duration, idx);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.hits.push_back(Hit {
             spares: ally,
             reflected: self.running_reflected_cast(),
-            ..Hit::spell(
+            ..Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::PURIFYING_FLAMES)),
                 on,
                 dmg,
                 DamageKind::Magical,
-                amp,
             )
         });
         let interval = self.lv_ticks(caster, &data.tick_rate, idx).max(1);
@@ -581,16 +577,18 @@ impl World {
                 spell: false,
                 removal: true,
                 spares: !has_lethal_damage,
-                ..Hit::spell(
+                ..Hit::spell_damage(
                     ledger.attacker.or(caster),
                     ledger
                         .inflictor
                         .or(Some(Inflictor::Ability(AbilityId::FALSE_PROMISE))),
                     target,
-                    net.saturating_neg().min(i64::from(i32::MAX)) as i32,
+                    Fixed {
+                        raw: net.saturating_neg().min(i64::from(i32::MAX)) as i32,
+                    },
                     DamageKind::Pure,
-                    rules::NOMINAL_BP,
                 )
+                .unamplified()
                 .with_effect(crate::game::HitEffect::PromiseSettlement)
             });
         }
@@ -756,7 +754,6 @@ impl World {
         for (z, do_dmg) in pulses {
             self.pulse_rain_of_destiny_auras(z.caster, z.center, z.radius, z.heal_amp);
             if do_dmg && z.dmg_per_sec > 0 {
-                let amp = self.outgoing_spell_amp_bp(Some(z.caster), DamageKind::Magical);
                 for enemy in self.enemy_area_targets(
                     z.caster,
                     z.center,
@@ -769,7 +766,6 @@ impl World {
                         enemy,
                         z.dmg_per_sec,
                         DamageKind::Magical,
-                        amp,
                     );
                 }
                 for ally in self.allies_in_radius(z.caster, z.center, z.radius, true) {

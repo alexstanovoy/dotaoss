@@ -135,7 +135,6 @@ impl World {
             .talented(caster, rules::STORM_BOLT_STUN_VALUE, level)
             .secs()
             .ticks();
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.spawn_tracking_projectile(
             from,
@@ -150,7 +149,6 @@ impl World {
                     damage,
                     stun_ticks,
                     aoe: dotaoss_core::ability_rank_value(&rules::STORM_BOLT_AOE, level),
-                    damage_amp_bp,
                     scepter,
                     carrying_sven,
                     level: (level + 1) as u8,
@@ -230,7 +228,6 @@ impl World {
             damage,
             stun_ticks,
             aoe,
-            damage_amp_bp,
             scepter,
             carrying_sven,
             level,
@@ -302,13 +299,12 @@ impl World {
                 continue;
             }
             self.hits.push_back(
-                Hit::spell(
+                Hit::spell_damage(
                     Some(proj.owner),
                     Some(with),
                     other,
                     damage,
                     DamageKind::Magical,
-                    damage_amp_bp,
                 )
                 .with_effect(HitEffect::Stun { ticks: stun_ticks }),
             );

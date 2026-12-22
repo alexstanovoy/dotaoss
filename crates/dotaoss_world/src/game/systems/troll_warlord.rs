@@ -47,7 +47,6 @@ pub struct WhirlingAxes {
     width: i32,
     speed: Fixed,
     damage: i32,
-    damage_amp_bp: i32,
     debuff: Modifier,
     debuff_delta: StatDelta,
     dispel_enemy: bool,
@@ -69,7 +68,6 @@ impl crate::engine::StateHash for WhirlingAxes {
             width,
             speed,
             damage,
-            damage_amp_bp,
             debuff,
             debuff_delta,
             dispel_enemy,
@@ -87,7 +85,6 @@ impl crate::engine::StateHash for WhirlingAxes {
         width.state_hash(fnv);
         speed.state_hash(fnv);
         damage.state_hash(fnv);
-        damage_amp_bp.state_hash(fnv);
         debuff.hash_with_delta(debuff_delta, fnv);
         dispel_enemy.state_hash(fnv);
         hit.state_hash(fnv);
@@ -259,7 +256,6 @@ impl World {
             spread: self.lv_int(caster, &data.axe_spread, index),
             width: self.lv_aoe(caster, &data.axe_width, index),
             damage: self.lv_int(caster, &data.axe_damage, index),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             debuff: debuff.modifier,
             debuff_delta: debuff.delta.unwrap_or(StatDelta::ZERO),
             dispel_enemy: self.has_scepter(caster),
@@ -309,7 +305,6 @@ impl World {
                 index,
             ))),
             damage: self.lv_int(caster, &data.damage, index),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
             debuff: debuff.modifier,
             debuff_delta: debuff.delta.unwrap_or(StatDelta::ZERO),
             dispel_enemy: false,
@@ -396,13 +391,12 @@ impl World {
         if cast.dispel_enemy && !self.blocks_instant_effect(enemy, cast.debuff.pierces_immunity()) {
             self.dispel_enemy(enemy);
         }
-        let hit = Hit::spell(
+        let hit = Hit::spell_damage(
             Some(cast.owner),
             Some(Inflictor::Ability(cast.ability)),
             enemy,
             cast.damage,
             DamageKind::Magical,
-            cast.damage_amp_bp,
         )
         .with_pierces_immunity(cast.debuff.pierces_immunity());
         self.hits.push_back(hit);
@@ -439,15 +433,16 @@ impl World {
         let dur = self.lv_ticks(by, &data.maim_duration, idx).max(1);
         let dmg = self.lv_int(by, &data.maim_damage, idx);
         if dmg > 0 {
-            let amp = self.outgoing_damage_amp_bp(Some(by), DamageKind::Physical);
-            self.push_spell_hit(
-                Some(by),
-                AbilityId::BERSERKERS_RAGE,
-                on,
-                dmg,
-                DamageKind::Physical,
-                amp,
-            );
+            self.hits.push_back(Hit {
+                spell: true,
+                ..self.attack_bonus(
+                    by,
+                    AbilityId::BERSERKERS_RAGE,
+                    on,
+                    dmg,
+                    DamageKind::Physical,
+                )
+            });
         }
         self.apply_ability_stat_mod(
             on,
@@ -835,7 +830,6 @@ mod tests {
             width: 100,
             speed: Fixed::from_int(1500),
             damage: 90,
-            damage_amp_bp: 10_000,
             debuff: debuff.modifier,
             debuff_delta: debuff.delta.unwrap_or(StatDelta::ZERO),
             dispel_enemy: false,
@@ -860,7 +854,6 @@ mod tests {
         axes.width.state_hash(&mut expected);
         axes.speed.state_hash(&mut expected);
         axes.damage.state_hash(&mut expected);
-        axes.damage_amp_bp.state_hash(&mut expected);
         axes.debuff
             .hash_with_delta(&axes.debuff_delta, &mut expected);
         axes.dispel_enemy.state_hash(&mut expected);

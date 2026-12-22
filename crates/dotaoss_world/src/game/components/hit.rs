@@ -1,10 +1,10 @@
 //! A blow on its way to being felt.
 
-use dotaoss_core::{DamageFlags, ItemPotency, rules};
+use dotaoss_core::{AmpRule, Damage, DamageFlags, ItemPotency, SNAPSHOT_AMP, rules};
 use dotaoss_proto::{DamageKind, Inflictor, ItemId};
 
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Damage that has been dealt and not yet taken off anybody, queued on
 /// [`World::hits`](crate::game::World::hits) and felt within the tick.
@@ -16,12 +16,19 @@ pub struct Hit {
     /// effect leaves. Absent for an attack's own blow.
     pub inflictor: Option<Inflictor>,
     pub target: Entity,
-    /// Before armor and resistance.
-    pub amount: i32,
+    /// Before amplification, armor and resistance.
+    pub amount: Damage,
     pub kind: DamageKind,
-    /// Outgoing amplification captured when the blow was made, in basis
-    /// points where 10_000 is nominal.
-    pub damage_amp_bp: i32,
+    /// Which of its dealer's amplifications it takes. One that no amplification touches says so
+    /// with [`DamageFlags::NO_SPELL_AMPLIFICATION`], see [`Hit::unamplified`].
+    pub amp: AmpRule,
+    /// What raises it besides its dealer's stats, in basis points: gathered just before it is
+    /// felt, see `World::gather_spell_amp_bonuses`.
+    #[state_hash(ext = 0xBF)]
+    pub(crate) amp_bonus_bp: i32,
+    /// What a copied cast bound into it: an echo's potency, a soulbound copy's bonus.
+    #[state_hash(ext = 0xBE)]
+    pub origin: CastOrigin,
     /// Whether it is a swing of the attacker's weapon. Only such a blow can
     /// be evaded.
     pub attack: bool,
@@ -79,22 +86,23 @@ pub struct Hit {
 }
 
 impl Hit {
-    /// Constructs a plain spell hit with standard defaults.
-    pub const fn spell(
+    /// A spell's blow with standard defaults, amplified by what its dealer has when it lands.
+    pub fn spell_damage(
         source: Option<Entity>,
         inflictor: Option<Inflictor>,
         target: Entity,
-        amount: i32,
+        amount: impl Into<Damage>,
         kind: DamageKind,
-        damage_amp_bp: i32,
     ) -> Self {
         Self {
             source,
             inflictor,
             target,
-            amount,
+            amount: amount.into(),
             kind,
-            damage_amp_bp,
+            amp: AmpRule::Live,
+            amp_bonus_bp: 0,
+            origin: CastOrigin::Primary,
             attack: false,
             spell: true,
             striker: None,
@@ -118,6 +126,72 @@ impl Hit {
         }
     }
 
+    /// What a swing's own blow is built on: `share_bp` is the outgoing share the swing was rolled
+    /// with, which an illusion's missile keeps after the illusion is gone.
+    pub fn spell(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        amount: i32,
+        kind: DamageKind,
+        share_bp: i32,
+    ) -> Self {
+        Self {
+            amp: AmpRule::Attack(share_bp),
+            ..Self::spell_damage(source, inflictor, target, amount, kind)
+        }
+    }
+
+    /// Damage that rides or splashes off an attack: no spell's, dealt at the attacker's outgoing
+    /// share as the attack itself is.
+    pub(crate) fn attack_bonus(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        amount: impl Into<Damage>,
+        kind: DamageKind,
+        share_bp: i32,
+    ) -> Self {
+        Self {
+            spell: false,
+            ..Self::spell_damage(source, inflictor, target, amount, kind).at_share(share_bp)
+        }
+    }
+
+    /// Deals this blow at an attack's outgoing share, leaving its dealer's spell amplification out.
+    pub(crate) const fn at_share(mut self, share_bp: i32) -> Self {
+        self.amp = AmpRule::Attack(share_bp);
+        self
+    }
+
+    /// Keeps the amplification its caster had at the cast, for a spell of [`SNAPSHOT_AMP`].
+    pub(crate) fn with_cast_amp(mut self, bp: i32) -> Self {
+        assert!(
+            matches!(self.inflictor, Some(Inflictor::Ability(id)) if SNAPSHOT_AMP.contains(&id)),
+            "{:?} reads its amplification as it lands",
+            self.inflictor
+        );
+        self.amp = AmpRule::Fixed(bp);
+        self
+    }
+
+    /// Marks this blow so no amplification of its dealer's raises it.
+    pub const fn unamplified(self) -> Self {
+        self.with_flags(DamageFlags::NO_SPELL_AMPLIFICATION)
+    }
+
+    /// Whether spell amplification leaves this blow alone. Dota 7.42a (build 7029): no other flag
+    /// stops it, neither reflection's nor health removal's.
+    pub const fn is_unamplified(&self) -> bool {
+        self.laid.damage_flags & DamageFlags::NO_SPELL_AMPLIFICATION.bits() != 0
+    }
+
+    /// Binds what a copied cast makes of this blow.
+    pub(crate) const fn with_origin(mut self, origin: CastOrigin) -> Self {
+        self.origin = origin;
+        self
+    }
+
     /// Marks this blow so it does not break Blink Dagger or breakable consumables.
     #[allow(dead_code)]
     pub const fn with_no_cancel(self) -> Self {
@@ -130,43 +204,18 @@ impl Hit {
         self.with_flags(DamageFlags::IGNORE_INCOMING_AMP)
     }
 
-    /// Constructs a packet whose damage already includes a fraction of a point.
-    pub(crate) const fn spell_fixed(
-        source: Option<Entity>,
-        inflictor: Option<Inflictor>,
-        target: Entity,
-        amount: dotaoss_proto::Fixed,
-        kind: DamageKind,
-        damage_amp_bp: i32,
-    ) -> Self {
-        Self::spell(source, inflictor, target, amount.raw, kind, damage_amp_bp)
-            .with_effect(HitEffect::FractionalDamage)
-    }
-
-    pub(crate) fn reflected_fixed(
+    /// Damage sent back at whoever dealt it: neither an attack's nor a spell's, and unamplified.
+    pub(crate) fn reflection(
         source: Option<Entity>,
         target: Entity,
-        amount: dotaoss_proto::Fixed,
+        amount: impl Into<Damage>,
         kind: DamageKind,
         inflictor: Option<Inflictor>,
     ) -> Self {
-        let mut hit = Self::spell_fixed(source, inflictor, target, amount, kind, rules::NOMINAL_BP)
-            .with_reactive();
+        let mut hit = Self::spell_damage(source, inflictor, target, amount, kind)
+            .with_reactive()
+            .unamplified();
         hit.spell = false;
-        hit
-    }
-
-    pub(crate) fn spell_damage(
-        source: Option<Entity>,
-        inflictor: Option<Inflictor>,
-        target: Entity,
-        damage: dotaoss_core::Damage,
-        kind: DamageKind,
-        damage_amp_bp: i32,
-    ) -> Self {
-        let (amount, fraction) = damage.parts();
-        let mut hit = Self::spell(source, inflictor, target, amount, kind, damage_amp_bp);
-        hit.riders.damage_fraction = fraction;
         hit
     }
 
@@ -175,21 +224,26 @@ impl Hit {
         target: Entity,
         amount: i32,
         item: ItemId,
-        damage_amp_bp: i32,
+        share_bp: i32,
     ) -> Self {
         Self {
-            spell: false,
             proc_item: Some(item),
-            ..Self::spell(
+            ..Self::attack_bonus(
                 source,
                 Some(Inflictor::Item(item)),
                 target,
                 amount,
                 DamageKind::Magical,
-                damage_amp_bp,
+                share_bp,
             )
         }
-        .with_flags(DamageFlags::NO_SPELL_AMPLIFICATION)
+        .unamplified()
+    }
+
+    /// Makes a scaled swing's fraction part of the amount.
+    pub(crate) fn fold_swing_fraction(&mut self) {
+        let fraction = std::mem::take(&mut self.riders.damage_fraction);
+        self.amount = self.amount.saturating_add(Damage::from_parts(0, fraction));
     }
 
     pub const fn structure_class_pct(self) -> Option<i32> {
@@ -209,21 +263,20 @@ impl Hit {
 
     /// Canonical non-lethal health cost (`HEALTH_COST | NON_LETHAL | NO_SPELL_AMPLIFICATION |
     /// NO_SPELL_LIFESTEAL | IGNORES_BARRIERS`), mitigated by `kind` (e.g. MR for Magical).
-    pub const fn health_cost(
+    pub fn health_cost(
         source: Option<Entity>,
         inflictor: Option<Inflictor>,
         target: Entity,
-        amount: i32,
+        amount: impl Into<Damage>,
         kind: DamageKind,
     ) -> Self {
-        let mut hit = Self::spell(source, inflictor, target, amount, kind, rules::NOMINAL_BP)
-            .with_flags(
-                DamageFlags::HEALTH_COST
-                    .union(DamageFlags::NON_LETHAL)
-                    .union(DamageFlags::NO_SPELL_AMPLIFICATION)
-                    .union(DamageFlags::NO_SPELL_LIFESTEAL)
-                    .union(DamageFlags::IGNORES_BARRIERS),
-            );
+        let mut hit = Self::spell_damage(source, inflictor, target, amount, kind).with_flags(
+            DamageFlags::HEALTH_COST
+                .union(DamageFlags::NON_LETHAL)
+                .union(DamageFlags::NO_SPELL_AMPLIFICATION)
+                .union(DamageFlags::NO_SPELL_LIFESTEAL)
+                .union(DamageFlags::IGNORES_BARRIERS),
+        );
         hit.spell = false;
         hit
     }
@@ -300,6 +353,56 @@ impl Hit {
     pub const fn with_pierces_immunity(mut self, pierces_immunity: bool) -> Self {
         self.pierces_immunity = pierces_immunity;
         self
+    }
+}
+
+/// Whole damage hashes as the whole points it is.
+impl StateHash for Damage {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        let (whole, fraction) = self.parts();
+        whole.state_hash(fnv);
+        if fraction != 0 {
+            fnv.u8(0xC1);
+            fraction.state_hash(fnv);
+        }
+    }
+}
+
+#[cfg(test)]
+impl Specimen for Damage {
+    fn low() -> Self {
+        Self::ZERO
+    }
+
+    fn high() -> Self {
+        Self::fixed(dotaoss_proto::Fixed::from_ratio(3, 2))
+    }
+}
+
+impl StateHash for AmpRule {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match self {
+            Self::Live => fnv.u8(0),
+            Self::Attack(bp) => {
+                fnv.u8(1);
+                bp.state_hash(fnv);
+            }
+            Self::Fixed(bp) => {
+                fnv.u8(2);
+                bp.state_hash(fnv);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl Specimen for AmpRule {
+    fn low() -> Self {
+        Self::Live
+    }
+
+    fn high() -> Self {
+        Self::Fixed(1)
     }
 }
 
@@ -420,13 +523,15 @@ pub const MAX_RIDERS: usize = 3;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
 pub struct Riders {
     items: [Option<Rider>; MAX_RIDERS],
-    pub shadow_realm: Option<(i32, i32)>,
+    /// Shadow Realm's magical damage, let loose where the attack lands.
+    pub shadow_realm: Option<i32>,
     pub no_cleave: bool,
     pub serrated_shiv: bool,
     pub echo_slow_item: Option<ItemId>,
     /// Retaliate's answer, struck back at the attacker only if the attack hits.
     pub retaliation: Option<Retaliation>,
-    /// The Q16.16 fraction of a scaled attack, separate from its hit effect.
+    /// The Q16.16 fraction of a scaled swing, whose own damage is in whole points: part of the
+    /// blow's amount from the moment it settles.
     pub damage_fraction: u16,
     /// Whether the attacker qualified to Petrify when this attack began.
     pub petrify_at_windup: Option<bool>,
@@ -452,9 +557,9 @@ pub struct Rider {
 /// What a proc lets loose where its attack lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub enum RiderKind {
-    /// `damage` magical damage on the struck, amplified by `amp_bp` as captured at the swing: a
-    /// critical strike landed as magic (Revenant's Brooch's Phantom Critical).
-    Magic { damage: i32, amp_bp: i32 },
+    /// `damage` magical damage on the struck, amplified as a spell of the attacker's: a critical
+    /// strike landed as magic (Revenant's Brooch's Phantom Critical).
+    Magic { damage: i32 },
     /// A bolt of lightning that strikes the struck and leaps on (Maelstrom's Chain Lightning).
     Chain,
 }
@@ -478,13 +583,6 @@ impl Riders {
         self.items.iter().flatten().copied()
     }
 
-    /// Whether a blow it lets loose is amplified.
-    pub fn amplified(&self) -> bool {
-        self.iter().any(|rider| {
-            matches!(rider.kind, RiderKind::Magic { amp_bp, .. } if amp_bp != rules::NOMINAL_BP)
-        })
-    }
-
     /// Adds a proc; an attack holds at most one of each kind, so there is always room.
     pub fn add(&mut self, rider: Rider) {
         let free = self.items.iter_mut().find(|slot| slot.is_none());
@@ -495,10 +593,9 @@ impl Riders {
 /// Only the procs carried: an attack that carries none hashes as one before the field was.
 impl StateHash for Riders {
     fn state_hash(&self, fnv: &mut Fnv) {
-        if let Some((damage, amp_bp)) = self.shadow_realm {
+        if let Some(damage) = self.shadow_realm {
             fnv.u8(0xBC);
             damage.state_hash(fnv);
-            amp_bp.state_hash(fnv);
         }
         if let Some(Retaliation { holder, damage }) = self.retaliation {
             fnv.u8(0xBD);
@@ -540,10 +637,9 @@ impl StateHash for Riders {
                 }
             }
             match rider.kind {
-                RiderKind::Magic { damage, amp_bp } => {
+                RiderKind::Magic { damage } => {
                     fnv.u8(0);
                     damage.state_hash(fnv);
-                    amp_bp.state_hash(fnv);
                 }
                 RiderKind::Chain => fnv.u8(1),
             }
@@ -557,8 +653,6 @@ impl StateHash for Riders {
 pub enum HitEffect {
     /// Nothing.
     None,
-    /// The hit amount is expressed in raw fixed-point health.
-    FractionalDamage,
     /// A previously mitigated False Promise ledger payout.
     PromiseSettlement,
     /// A previously mitigated Prophet's Pendulum delayed debt pulse.
@@ -677,7 +771,6 @@ pub enum HitEffect {
     /// The magical bonus carried by an empowered Celestial Quiver attack.
     CelestialQuiver {
         damage: i32,
-        amp_bp: i32,
     },
     /// Silencer's Glaives of Wisdom orb riding on an attack projectile.
     GlaivesOfWisdom {
@@ -786,7 +879,6 @@ impl StateHash for HitEffect {
     fn state_hash(&self, fnv: &mut Fnv) {
         match self {
             HitEffect::None => fnv.u8(0),
-            HitEffect::FractionalDamage => fnv.u8(0x34),
             HitEffect::PromiseSettlement => fnv.u8(0xB2),
             HitEffect::FlingShare => fnv.u8(0xB3),
             HitEffect::PendulumRepayment => fnv.u8(0xB4),
@@ -898,10 +990,9 @@ impl StateHash for HitEffect {
                 fnv.u8(20);
                 level.state_hash(fnv);
             }
-            HitEffect::CelestialQuiver { damage, amp_bp } => {
+            HitEffect::CelestialQuiver { damage } => {
                 fnv.u8(0x62);
                 damage.state_hash(fnv);
-                amp_bp.state_hash(fnv);
             }
             HitEffect::GlaivesOfWisdom { level, bounce_left } => {
                 fnv.u8(0x65);

@@ -49,7 +49,6 @@ pub struct IcePathZone {
     pub delay_ticks: u16,
     pub remaining_ticks: u16,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub hit: Vec<Entity>,
 }

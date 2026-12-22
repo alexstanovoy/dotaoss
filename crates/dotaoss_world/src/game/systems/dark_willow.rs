@@ -44,7 +44,6 @@ pub struct ShadowRealmState {
     pub fade_left: u16,
     pub max_damage: i32,
     pub max_damage_ticks: u16,
-    pub damage_amp_bp: i32,
 }
 
 /// Active Cursed Crown countdown on a target unit.
@@ -72,7 +71,6 @@ pub struct BedlamActive {
     pub interval: u16,
     pub next_attack_in: u16,
     pub ticks_left: u16,
-    pub damage_amp_bp: i32,
 }
 
 /// Active Terrorize wisp flight (outbound to destination, then returning to caster).
@@ -88,7 +86,6 @@ pub struct TerrorizeFlight {
     pub out_speed: i32,
     pub return_speed: i32,
     pub returning: bool,
-    pub damage_amp_bp: i32,
 }
 
 /// Match-scoped Dark Willow runtime state. Emits zero bytes to `StateHash` when empty.
@@ -293,7 +290,6 @@ impl World {
         let max_dmg_ticks = self
             .lv_ticks(caster, &DARK_WILLOW_SHADOW_REALM_V.max_damage_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.disjoint(caster);
         self.apply_ability_stat_mod(
@@ -322,7 +318,6 @@ impl World {
             fade_left,
             max_damage,
             max_damage_ticks: max_dmg_ticks,
-            damage_amp_bp: amp,
         });
         true
     }
@@ -350,7 +345,9 @@ impl World {
                 h.kind.effect_id() == EffectId::SHADOW_REALM_BUFF
             });
         }
-        (bonus > 0).then_some((bonus, state.damage_amp_bp))
+        // The swing's pair keeps a place for an amplification nothing reads: the bonus takes its
+        // dealer's as the attack lands.
+        (bonus > 0).then_some((bonus, 0))
     }
 
     /// E — Cursed Crown (`dark_willow_cursed_crown`): places a delayed debuff that stuns the
@@ -515,7 +512,6 @@ impl World {
         let target_count = self
             .lv_int(caster, &DARK_WILLOW_BEDLAM_V.target_count, idx)
             .clamp(1, 16) as u8;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.apply_ability_mod(
             caster,
@@ -542,7 +538,6 @@ impl World {
             interval,
             next_attack_in: interval,
             ticks_left: duration,
-            damage_amp_bp: amp,
         });
         true
     }
@@ -579,7 +574,6 @@ impl World {
         let return_speed = self
             .lv_int(caster, &DARK_WILLOW_TERRORIZE_V.return_travel_speed, idx)
             .max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.owned_effects
             .records
@@ -596,7 +590,6 @@ impl World {
             out_speed,
             return_speed,
             returning: false,
-            damage_amp_bp: amp,
         });
         true
     }
@@ -719,7 +712,7 @@ impl World {
     }
 
     fn tick_bedlams(&mut self) {
-        let mut bedlam_zaps: Vec<(Entity, Entity, i32, i32)> = Vec::new();
+        let mut bedlam_zaps: Vec<(Entity, Entity, i32)> = Vec::new();
         let mut bi = 0;
         while bi < self.dark_willow.bedlams.len() {
             let mut b = self.dark_willow.bedlams[bi];
@@ -752,7 +745,7 @@ impl World {
                         (!self.is_hero(e), d2, e.index().0)
                     });
                     for target in enemies.into_iter().take(usize::from(b.target_count)) {
-                        bedlam_zaps.push((b.caster, target, b.damage, b.damage_amp_bp));
+                        bedlam_zaps.push((b.caster, target, b.damage));
                     }
                 }
             } else {
@@ -761,14 +754,13 @@ impl World {
             self.dark_willow.bedlams[bi] = b;
             bi += 1;
         }
-        for (caster, target, damage, amp) in bedlam_zaps {
+        for (caster, target, damage) in bedlam_zaps {
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::BEDLAM,
                 target,
                 damage,
                 DamageKind::Magical,
-                amp,
             );
         }
     }
@@ -811,7 +803,6 @@ impl World {
                     e,
                     imp.impact_damage,
                     DamageKind::Magical,
-                    imp.damage_amp_bp,
                 );
             }
             self.apply_ability_stat_mod(

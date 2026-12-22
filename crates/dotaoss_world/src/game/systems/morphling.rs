@@ -434,8 +434,9 @@ impl World {
                     .iter()
                     .any(|form| form.owner == echo.caster && form.worn)
             {
-                self.with_cast_origin(echo.caster, echo.ability, echo.origin, |world| {
-                    world.cast_morph_echo(echo, level)
+                let cause = dotaoss_proto::Inflictor::Ability(echo.ability);
+                self.within_cast_of(echo.caster, cause, echo.origin, |world| {
+                    world.cast_morph_echo(echo, level);
                 });
             }
             false

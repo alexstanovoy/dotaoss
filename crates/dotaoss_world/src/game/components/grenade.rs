@@ -19,8 +19,6 @@ pub struct Grenade {
     pub item: ItemId,
     /// Where it lands.
     pub aim: Vec2,
-    /// Outgoing magical amplification captured when it was thrown.
-    pub damage_amp_bp: i32,
 }
 
 /// What one side's shop has left of one item sold from a limited stock.

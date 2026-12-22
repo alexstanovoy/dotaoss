@@ -454,7 +454,6 @@ pub fn crypt_swarm_wave(
     dir: (i32, i32),
     (start_radius, end_radius): (i32, i32),
     damage: i32,
-    damage_amp_bp: i32,
     slow_pct: u8,
     slow_ticks: u16,
 ) -> crate::game::GroundWave {
@@ -470,7 +469,6 @@ pub fn crypt_swarm_wave(
         },
         crate::game::WavePayload::CryptSwarm {
             damage,
-            damage_amp_bp,
             slow_pct,
             slow_ticks,
         },

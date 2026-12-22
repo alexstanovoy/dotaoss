@@ -168,9 +168,8 @@ impl World {
             let stun = self.lv_ticks(caster, &FIREBLAST_V.stun_duration, lvl);
             (dmg, stun)
         };
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         if dmg > 0 {
-            self.push_spell_hit(Some(caster), ability, on, dmg, DamageKind::Magical, amp);
+            self.push_spell_hit(Some(caster), ability, on, dmg, DamageKind::Magical);
         }
         if stun_ticks > 0 {
             let stun = Mk::Control {
@@ -503,7 +502,6 @@ impl World {
         let from = self.pos(target).unwrap_or(Vec2::ZERO);
         let to = self.pos(attacker).unwrap_or(from);
         let side = self.team.get(target).copied().unwrap_or(Team::Neutral);
-        let amp = self.outgoing_spell_amp_bp(Some(shield_caster), DamageKind::Magical);
         self.spawn_tracking_projectile(
             from,
             side,
@@ -518,7 +516,6 @@ impl World {
                     ability: Ab::FIRE_SHIELD,
                     damage: dmg,
                     damage_kind: DamageKind::Magical,
-                    damage_amp_bp: amp,
                     stun_ticks: 0,
                     modifier: None,
                     modifier_ticks: 0,

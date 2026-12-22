@@ -72,8 +72,7 @@ impl World {
         ];
         let k = sb(Eff::TIDEHUNTER_GUSH, &st, false);
         self.tide_mod(v, k, caster, Ab::GUSH, Some(g.duration_ticks));
-        let (dmg, amp) = (g.damage, g.damage_amp_bp);
-        self.push_spell_hit(Some(caster), Ab::GUSH, v, dmg, Dmg::Magical, amp);
+        self.push_spell_hit(Some(caster), Ab::GUSH, v, g.damage, Dmg::Magical);
     }
 
     /// Casts Gush: unit-target projectile without Scepter, or ground-targeted line wave with Scepter.
@@ -84,7 +83,6 @@ impl World {
             slow_pct: self.talented(c, r::GUSH_SLOW_VALUE, lvl).trunc(),
             armor_reduction: self.talented(c, r::GUSH_ARMOR_VALUE, lvl).trunc(),
             duration_ticks: r::GUSH_DURATION_TICKS,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), Dmg::Magical),
         };
         if self.has_scepter(c) {
             let spot = match target {
@@ -201,9 +199,10 @@ impl World {
         self.execute_anchor_smash(c, lvl, 100, false)
     }
 
-    fn push_anchor_hit(&mut self, c: Entity, t: Entity, dmg: i32, amp: i32, reactive: bool) {
+    fn push_anchor_hit(&mut self, c: Entity, t: Entity, dmg: i32, reactive: bool) {
         let inf = Some(Inflictor::Ability(Ab::ANCHOR_SMASH));
-        let base = Hit::spell(Some(c), inf, t, dmg.max(0), Dmg::Physical, amp);
+        let share_bp = self.outgoing_damage_amp_bp(Some(c), Dmg::Physical);
+        let base = Hit::attack_bonus(Some(c), inf, t, dmg, Dmg::Physical, share_bp);
         let base = if reactive {
             base.with_reactive().with_pierces_immunity(true)
         } else {
@@ -211,7 +210,6 @@ impl World {
         };
         self.hits.push_back(Hit {
             attack: true,
-            spell: false,
             striker: Some(dotaoss_core::Striker::MeleeHero),
             pierces: true,
             ..base
@@ -247,7 +245,6 @@ impl World {
         let red = self
             .talented(c, r::ANCHOR_SMASH_REDUCTION_VALUE, lvl)
             .trunc();
-        let amp = self.outgoing_damage_amp_bp(Some(c), Dmg::Physical);
         let dur = Some(r::ANCHOR_SMASH_DURATION_TICKS);
         for v in self.area_targets(AreaQuery::enemies(side, at, rad, Pierce::Bkb)) {
             if self.kind.get(v) == Some(&UnitKind::Roshan) {
@@ -263,7 +260,7 @@ impl World {
             }
             if reactive {
                 let roll = st.damage + self.roll_damage(st.damage_spread, st.roll_count) + bonus;
-                self.push_anchor_hit(c, v, roll * pct / 100, amp, reactive);
+                self.push_anchor_hit(c, v, roll * pct / 100, reactive);
             } else {
                 self.anchor_smash_attack(c, v, bonus);
             }
@@ -289,7 +286,7 @@ impl World {
                 .collect();
             for b in blds {
                 let roll = st.damage + self.roll_damage(st.damage_spread, st.roll_count) + bonus;
-                self.push_anchor_hit(c, b, roll * bp / 100 * pct / 100, amp, reactive);
+                self.push_anchor_hit(c, b, roll * bp / 100 * pct / 100, reactive);
             }
         }
         true
@@ -303,7 +300,6 @@ impl World {
         };
         let pay = WavePayload::Ravage {
             damage: r::RAVAGE_DAMAGE[lvl],
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), Dmg::Magical),
             stun_ticks: self
                 .talented(c, r::RAVAGE_DURATION_VALUE, lvl)
                 .secs()
@@ -317,20 +313,11 @@ impl World {
     }
 
     pub(crate) fn apply_ravage_hit(&mut self, v: Entity, w: &GroundWave) {
-        let WavePayload::Ravage {
-            damage,
-            damage_amp_bp,
-            stun_ticks,
-        } = w.payload
-        else {
+        let WavePayload::Ravage { damage, stun_ticks } = w.payload else {
             return;
         };
         let land_at = self.tick.saturating_add(r::RAVAGE_AIR_TIME_TICKS);
-        let lift = Mk::RavageStun {
-            damage,
-            damage_amp_bp,
-            land_at,
-        };
+        let lift = Mk::RavageStun { damage, land_at };
         // Lift (`modifier_tidehunter_ravage`) lasts the fixed air time and phases while airborne;
         // the full status-resistance-scaled stun sits on `modifier_stunned` (Dota 7.42a build 6997).
         self.tide_mod(
@@ -352,14 +339,7 @@ impl World {
         self.ensure_stats(v);
     }
 
-    pub(crate) fn land_ravage_damage(
-        &mut self,
-        v: Entity,
-        src: Option<Entity>,
-        dmg: i32,
-        amp: i32,
-        at: u32,
-    ) {
+    pub(crate) fn land_ravage_damage(&mut self, v: Entity, src: Option<Entity>, dmg: i32, at: u32) {
         if let Some(mods) = self.modifiers.get_mut(v) {
             for h in mods.iter_mut() {
                 if let Mk::RavageStun {
@@ -376,7 +356,7 @@ impl World {
             }
         }
         if !self.is_spell_blocked(v, false) {
-            self.push_spell_hit(src, Ab::RAVAGE, v, dmg, Dmg::Magical, amp);
+            self.push_spell_hit(src, Ab::RAVAGE, v, dmg, Dmg::Magical);
         }
     }
 

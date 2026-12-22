@@ -179,14 +179,14 @@ fn land(shot: &Projectile, uphill: bool, side: Option<Team>, hits: &mut VecDeque
         vendetta: shot.vendetta,
         tidebringer: shot.tidebringer,
         proc_item: shot.crit_item,
-        ..Hit::spell(
+        ..Hit::spell_damage(
             shot.source,
             shot.inflictor,
             shot.target,
             shot.damage,
             shot.kind,
-            shot.damage_amp_bp,
         )
+        .at_share(shot.damage_amp_bp)
     });
     hits.extend(shot.pierced.iter().map(|&(damage, item)| {
         Hit::pierce(shot.source, shot.target, damage, item, shot.pierce_amp_bp)

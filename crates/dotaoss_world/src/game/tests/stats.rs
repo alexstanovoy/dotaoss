@@ -613,7 +613,6 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
                 interval_ticks: 30,
                 since: 0,
                 scepter_scream: false,
-                damage_amp_bp: 0,
             }
             .into(),
             90,
@@ -626,7 +625,6 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
                 total_ticks: 6,
                 dps: 0,
                 since: 0,
-                damage_amp_bp: 0,
             }
             .into(),
             6,
@@ -638,7 +636,6 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
                 move_slow_pct: 60,
                 attack_slow: 60,
                 since: 0,
-                damage_amp_bp: 0,
             }
             .into(),
             6,

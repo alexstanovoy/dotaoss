@@ -63,7 +63,7 @@ fn amplified_requiem(ticks: u32) -> (World, Entity, Entity) {
         .iter()
         .find_map(|entity| world.requiem_line.get(entity))
         .expect("the line is in flight");
-    assert_eq!(line.damage_amp_bp, 20_000);
+    assert_eq!(line.owner, caster);
     (world, caster, target)
 }
 
@@ -92,7 +92,17 @@ fn a_unit_refuses_one_applied_entry_past_its_bound() {
 }
 
 #[test]
-fn a_requiem_line_keeps_its_launch_amplification_when_the_source_slot_is_reused() {
+fn a_requiem_line_takes_the_amplification_its_source_has_as_it_lands() {
+    let (mut world, caster, target) = amplified_requiem(100);
+    apply(&mut world, caster, spec(|s| s.magic_damage = 15_000), 100);
+    assert_eq!(
+        land_requiem(&mut world, target),
+        120, // nevermore_requiem rank 1: 80 magical, half again
+    );
+}
+
+#[test]
+fn a_requiem_line_is_not_amplified_once_its_source_is_removed_and_the_slot_reused() {
     let (mut world, caster, target) = amplified_requiem(100);
     world.push_hit(None, caster, 1_000_000, DamageKind::Pure, None);
     world.step();
@@ -105,10 +115,15 @@ fn a_requiem_line_keeps_its_launch_amplification_when_the_source_slot_is_reused(
         "the free slot is reused"
     );
     assert_ne!(replacement.generation(), caster.generation());
-    world.settle();
+    apply(
+        &mut world,
+        replacement,
+        spec(|s| s.magic_damage = 20_000),
+        100,
+    );
     assert_eq!(
         land_requiem(&mut world, target),
-        160, // nevermore_requiem rank 1: 80 magical, doubled
+        80, // nevermore_requiem rank 1: neither body's amplification reaches it
     );
 }
 

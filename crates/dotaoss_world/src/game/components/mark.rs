@@ -32,6 +32,5 @@ pub struct Shockwave {
     pub start_radius: Fixed,
     pub end_radius: Fixed,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub struck: Vec<Entity>,
 }

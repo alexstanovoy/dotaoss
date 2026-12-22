@@ -119,7 +119,6 @@ impl World {
         total_dmg: i32,
         enemies: &[Entity],
     ) -> i64 {
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let slow_ticks = self.lv_ticks(
             caster,
             &LEGION_COMMANDER_OVERWHELMING_ODDS_V.slow_duration,
@@ -131,7 +130,9 @@ impl World {
             &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_counts_non_hero_damage,
             lvl,
         ) > 0;
-        let amp_dmg = (i64::from(total_dmg) * i64::from(amp) / i64::from(rules::NOMINAL_BP)) as i32;
+        let amp_bp = self.spell_amp_bp_now(caster, Dk::Magical);
+        let amp_dmg =
+            (i64::from(total_dmg) * i64::from(amp_bp) / i64::from(rules::NOMINAL_BP)) as i32;
         let mut eligible_post_mr: i64 = 0;
         let slow_mod = Mk::stat_mod(Ef::OVERWHELMING_ODDS_SLOW, slow.delta, ModFlags::NONE);
         for &victim in enemies {
@@ -151,7 +152,6 @@ impl World {
                 victim,
                 total_dmg,
                 Dk::Magical,
-                amp,
             );
             if slow_ticks > 0 && slow.delta.move_speed_pct < 0 {
                 self.apply_ability_stat_mod(

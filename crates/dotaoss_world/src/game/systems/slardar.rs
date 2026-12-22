@@ -10,7 +10,7 @@ use super::modifiers::ApplyCtx;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    GroundWater, GroundZone, HazeTrail, Hit, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, Modifier,
+    GroundWater, GroundZone, HazeTrail, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, Modifier,
     ModifierExtra, RemovalReason, World,
 };
 use dotaoss_core::heroes::slardar::data::{
@@ -86,7 +86,6 @@ impl World {
             self.lv_int(caster, &SLITHEREEN_CRUSH_V.puddle_radius, lvl),
         );
         let shard_amp_ticks = self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.shard_amp_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Physical);
 
         self.spawn_water_puddle(
             caster,
@@ -105,7 +104,6 @@ impl World {
                     enemy,
                     damage,
                     Dk::Physical,
-                    amp,
                 );
             }
             if !self.alive(enemy) {
@@ -304,16 +302,7 @@ impl World {
     fn hit_with_bash(&mut self, by: Entity, on: Entity, idx: usize) {
         let bonus_dmg = self.lv_int(by, &BASH_OF_THE_DEEP_V.bonus_damage, idx);
         if bonus_dmg > 0 {
-            let amp = self.outgoing_damage_amp_bp(Some(by), Dk::Physical);
-            let mut hit = Hit::spell(
-                Some(by),
-                Some(Inflictor::Ability(Ab::BASH_OF_THE_DEEP)),
-                on,
-                bonus_dmg,
-                Dk::Physical,
-                amp,
-            );
-            hit.spell = false;
+            let hit = self.attack_bonus(by, Ab::BASH_OF_THE_DEEP, on, bonus_dmg, Dk::Physical);
             self.hits.push_back(hit);
         }
         let stun_ticks = self.lv_ticks(by, &BASH_OF_THE_DEEP_V.duration, idx);

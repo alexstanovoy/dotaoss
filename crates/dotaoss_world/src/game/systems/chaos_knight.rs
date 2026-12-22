@@ -156,7 +156,6 @@ impl World {
         let TrackingPayload::SpellHit {
             damage,
             damage_kind,
-            damage_amp_bp,
             stun_ticks,
             ..
         } = proj.payload
@@ -173,13 +172,12 @@ impl World {
             return;
         }
         if damage > 0 {
-            self.hits.push_back(Hit::spell(
+            self.hits.push_back(Hit::spell_damage(
                 Some(owner),
                 Some(Inflictor::Ability(Ab::CHAOS_BOLT)),
                 target,
                 damage,
                 damage_kind,
-                damage_amp_bp,
             ));
         }
         if stun_ticks > 0 {

@@ -163,20 +163,18 @@ impl World {
             .get(caster)
             .map_or(0, |s| s.damage + s.damage_spread / 2);
         let damage = (atk_dmg * dmg_pct / 100).max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
         for victim in self.enemy_area_targets(
             caster,
             at,
             crate::game::Radius::fixed(orbit_r + hit_r),
             true,
         ) {
-            let mut hit = Hit::spell(
+            let mut hit = Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::LUNAR_ORBIT)),
                 victim,
                 damage,
                 DamageKind::Physical,
-                amp,
             );
             hit.pierces_immunity = true;
             self.hits.push_back(hit);

@@ -9,7 +9,8 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Hit, HitEffect, Landed, MAX_PENDING_PURIFICATIONS, Modifier, PendingPurification, World,
+    CastOrigin, Hit, HitEffect, Landed, MAX_PENDING_PURIFICATIONS, Modifier, PendingPurification,
+    World,
 };
 use dotaoss_core::heroes::omniknight::data::{
     OMNIKNIGHT_DEGEN_AURA_V as DEGEN_AURA_V, OMNIKNIGHT_GUARDIAN_ANGEL_V as GUARDIAN_ANGEL_V,
@@ -37,8 +38,8 @@ impl World {
         }
         let heal = self.lv_int(caster, &PURIFICATION_V.heal, level);
         let radius = self.lv_int(caster, &PURIFICATION_V.radius, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
-        self.execute_purification(caster, uc.target, heal, radius, amp);
+        let origin = self.running_cast_origin(Some(caster));
+        self.execute_purification(origin, caster, uc.target, heal, radius);
 
         let recast_delay = self.lv_ticks(caster, &PURIFICATION_V.recast_delay, level);
         let recast_pct = self.lv_int(caster, &PURIFICATION_V.recast_effectiveness_pct, level);
@@ -55,7 +56,7 @@ impl World {
                     level: level as u8,
                     heal: recast_heal,
                     radius,
-                    damage_amp_bp: amp,
+                    origin,
                     fire_tick: self.tick.saturating_add(recast_delay),
                 });
             self.apply_ability_mod(
@@ -71,11 +72,11 @@ impl World {
 
     fn execute_purification(
         &mut self,
+        origin: CastOrigin,
         caster: Entity,
         target: Entity,
         amount: i32,
         radius: i32,
-        damage_amp_bp: i32,
     ) {
         if !self.alive(target) || amount <= 0 {
             return;
@@ -93,14 +94,14 @@ impl World {
         for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
         {
             self.hits.push_back(
-                Hit::spell(
+                Hit::spell_damage(
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::PURIFICATION)),
                     enemy,
                     amount,
                     DamageKind::Pure,
-                    damage_amp_bp,
                 )
+                .with_origin(origin)
                 .with_pierces_immunity(true),
             );
         }
@@ -259,15 +260,13 @@ impl World {
         let flat_bonus = self.lv_int(caster, &HAMMER_OF_PURITY_V.bonus_damage, level);
         let white_dmg = self.white_base_damage(caster);
         let pure_dmg = flat_bonus + (white_dmg * base_pct) / 100;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
         self.hits.push_back(
-            Hit::spell(
+            Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::HAMMER_OF_PURITY)),
                 target,
                 pure_dmg,
                 DamageKind::Pure,
-                amp,
             )
             .with_pierces_immunity(true),
         );
@@ -296,10 +295,11 @@ impl World {
         let total_ticks = self
             .lv_int(caster, &HAMMER_OF_PURITY_V.total_ticks, level)
             .max(1);
+        let amp_bp = self.spell_amp_bp_now(caster, DamageKind::Pure);
         // Both portions count before the target's armor or barriers, and the
         // creep factor applies only once, before dividing into healing pulses.
         let pulse = physical
-            .saturating_add(Damage::whole(pure_dmg).basis_points(amp))
+            .saturating_add(Damage::whole(pure_dmg).basis_points(amp_bp))
             .ratio(
                 i64::from(heal_pct) * i64::from(heal_factor),
                 10_000 * i64::from(total_ticks),
@@ -474,11 +474,11 @@ impl World {
                 }
                 if self.alive(entry.target) {
                     self.execute_purification(
+                        entry.origin,
                         entry.caster,
                         entry.target,
                         entry.heal,
                         entry.radius,
-                        entry.damage_amp_bp,
                     );
                 }
             }

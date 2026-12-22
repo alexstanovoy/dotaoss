@@ -44,14 +44,14 @@ impl World {
             // Shield and other barriers before health (Note1), ignores outgoing spell amp and
             // spell lifesteal, pierces Debuff Immunity, and is amplified by incoming damage
             // amplification (e.g. Flesh Golem +30%: 128 -> 167).
-            let mut self_hit = Hit::spell(
+            let mut self_hit = Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::MIST_COIL)),
                 caster,
                 self_damage,
                 Dk::Pure,
-                rules::NOMINAL_BP,
             )
+            .unamplified()
             .with_flags(
                 dotaoss_core::DamageFlags::NON_LETHAL
                     .union(dotaoss_core::DamageFlags::NO_SPELL_AMPLIFICATION)
@@ -104,7 +104,6 @@ impl World {
                 level,
             )
             .max(0);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let ally = self.team.get(caster) == self.team.get(primary);
         let item_potency_pct = if potency > 0 { potency } else { 100 };
@@ -113,7 +112,6 @@ impl World {
             primary,
             ally,
             base_val,
-            amp,
             effect_dur,
             level,
             perform_attack,
@@ -140,7 +138,6 @@ impl World {
                     unit,
                     is_ally,
                     base_val,
-                    amp,
                     effect_dur,
                     level,
                     perform_attack,
@@ -158,7 +155,6 @@ impl World {
         target: Entity,
         ally: bool,
         amount: i32,
-        amp: i32,
         effect_dur: u32,
         level: usize,
         perform_attack: bool,
@@ -185,14 +181,7 @@ impl World {
             return;
         }
         if amount > 0 {
-            self.push_spell_hit(
-                Some(caster),
-                Ab::MIST_COIL,
-                target,
-                amount,
-                Dk::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), Ab::MIST_COIL, target, amount, Dk::Magical);
         }
         let slow = self.laid_stat(Ef::MIST_COIL_EFFECT, caster, level);
         if effect_dur > 0 && slow != EffectStat::ZERO {
@@ -276,7 +265,6 @@ impl World {
             .lv_int(caster, &APHOTIC_SHIELD_V.absorb_to_damage, level)
             .clamp(0, 500) as u16;
         let absorb_aoe = self.lv_int(caster, &APHOTIC_SHIELD_V.absorb_damage_aoe, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.apply_ability_stat_mod(
             on,
@@ -302,7 +290,6 @@ impl World {
             radius,
             absorb_to_damage_pct: absorb_to_dmg,
             absorb_damage_aoe: absorb_aoe,
-            damage_amp_bp: amp,
         });
         Some(adjust)
     }
@@ -327,7 +314,6 @@ impl World {
                 enemy,
                 total_dmg,
                 Dk::Magical,
-                track.damage_amp_bp,
             );
         }
     }
@@ -399,13 +385,12 @@ impl World {
         };
         let radius = track.absorb_damage_aoe.max(track.radius);
         for enemy in self.enemy_area_targets_for_team(track.caster, track.team, center, radius) {
-            let mut hit = Hit::spell_fixed(
+            let mut hit = Hit::spell_damage(
                 Some(track.caster),
                 Some(Inflictor::Ability(Ab::APHOTIC_SHIELD)),
                 enemy,
                 dmg,
                 Dk::Magical,
-                track.damage_amp_bp,
             );
             hit.reflected = true;
             self.hits.push_back(hit);

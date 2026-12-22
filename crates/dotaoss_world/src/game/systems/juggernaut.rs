@@ -441,7 +441,6 @@ impl World {
         let Some(at) = self.pos(unit) else {
             return;
         };
-        let amp = self.outgoing_spell_amp_bp(Some(unit), Dk::Magical);
         for enemy in
             self.enemy_area_targets(unit, at, crate::game::Radius::aoe(i32::from(radius)), false)
         {
@@ -451,7 +450,6 @@ impl World {
                 enemy,
                 i32::from(tick_damage),
                 Dk::Magical,
-                amp,
             );
         }
     }

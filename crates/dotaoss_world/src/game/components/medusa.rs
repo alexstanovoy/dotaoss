@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Maximum concurrent Mystic Snake projectiles in flight (bounded DoS cap).
 pub const MAX_MYSTIC_SNAKES: usize = 16;
@@ -36,7 +36,7 @@ pub struct MysticSnakeFlight {
     pub scale_pct: i32,
     pub mana_steal_pct: i32,
     pub mana_stored: i32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
     pub stone_base_ticks: u32,
     pub stone_inc_ticks: u32,
     pub hit: Vec<Entity>,
@@ -60,7 +60,6 @@ pub struct GorgonGraspVolley {
     pub tick_damage: i32,
     pub damage_interval: u16,
     pub root_ticks: u32,
-    pub damage_amp_bp: i32,
     pub struck: crate::game::CastHitSet,
 }
 

@@ -106,7 +106,7 @@ impl World {
                     wait: delay,
                     life: bolt.life,
                     damage_kind: DamageKind::Magical,
-                    damage_amp_bp: None,
+                    origin: self.running_cast_origin(Some(source)),
                 },
             );
         }
@@ -331,11 +331,7 @@ impl World {
             length
         };
         let group = (lines > 1).then(|| self.new_wave_hit_set());
-        let mut spell = WaveSpell::magical(
-            cast.ability.id(),
-            at_level(&damage, cast.level),
-            self.outgoing_spell_amp_bp(Some(cast.caster), DamageKind::Magical),
-        );
+        let mut spell = WaveSpell::magical(cast.ability.id(), at_level(&damage, cast.level));
         spell.modifier = Some((
             match afflicts {
                 Afflicts::Stun => ModifierKind::Stunned.into(),
@@ -526,7 +522,6 @@ impl World {
                     self.devour_ability_radius(cast.caster, cast.inflictor(), end_radius),
                 ),
                 damage: at_level(&damage, cast.level),
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(cast.caster), DamageKind::Magical),
                 struck: Vec::new(),
             },
         );
@@ -588,12 +583,11 @@ impl World {
                 if self.pos(target).is_some_and(|pos| {
                     segment_distance_squared(pos, at, next) <= (width + hull).squared_raw()
                 }) {
-                    self.push_hit_with_amp(
+                    self.push_hit(
                         Some(mark.owner),
                         target,
                         wave.damage,
                         DamageKind::Magical,
-                        wave.damage_amp_bp,
                         Some(Inflictor::Ability(mark.ability)),
                     );
                     wave.struck.push(target);

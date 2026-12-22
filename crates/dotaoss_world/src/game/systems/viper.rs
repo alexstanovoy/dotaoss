@@ -9,7 +9,7 @@ use dotaoss_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Team, Vec2}
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot, NoseDiveFlight,
+    AreaQuery, Hit, HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot, NoseDiveFlight,
     Pierce, TrackingPayload, TrackingProjectile, ViperState, World,
 };
 
@@ -126,15 +126,10 @@ impl World {
             max_hp,
         );
         if dmg > 0 {
-            let amp = self.outgoing_damage_amp_bp(Some(by), DamageKind::Physical);
-            self.push_spell_hit(
-                Some(by),
-                AbilityId::PREDATOR,
-                on,
-                dmg,
-                DamageKind::Physical,
-                amp,
-            );
+            self.hits.push_back(Hit {
+                spell: true,
+                ..self.attack_bonus(by, AbilityId::PREDATOR, on, dmg, DamageKind::Physical)
+            });
         }
     }
 
@@ -156,7 +151,6 @@ impl World {
             armor_shred: t(r::POISON_ATTACK_SHARD_ARMOR_VALUE).trunc() as u8,
             building_dmg_pct: t(r::POISON_ATTACK_SHARD_BUILDING_PCT_VALUE).trunc() as u8,
             since,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), DamageKind::Magical),
         };
         let dur = Some(r::POISON_ATTACK_DURATION_TICKS);
         self.put_viper_mod(on, kind, c, AbilityId::POISON_ATTACK, dur);
@@ -229,7 +223,6 @@ impl World {
             min_dps: t(r::NETHERTOXIN_MIN_DAMAGE_VALUE).trunc(),
             max_dps: t(r::NETHERTOXIN_MAX_DAMAGE_VALUE).trunc(),
             attack_slow: dotaoss_core::ability_rank_value(&r::NETHERTOXIN_ATTACK_SLOW, lvl) as u8,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), DamageKind::Magical),
         }
     }
 
@@ -250,7 +243,6 @@ impl World {
             move_slow_pct: r::VIPER_STRIKE_MOVE_SLOW_PCT[idx] as u8,
             attack_slow: r::VIPER_STRIKE_ATTACK_SLOW[idx] as u16,
             duration_ticks: t(r::VIPER_STRIKE_DURATION_VALUE).secs().ticks(),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(c), DamageKind::Magical),
             source_team: side,
         };
         let proj = TrackingProjectile {
@@ -272,7 +264,6 @@ impl World {
             move_slow_pct,
             attack_slow,
             duration_ticks,
-            damage_amp_bp,
             source_team,
         } = p.payload
         else {
@@ -304,19 +295,11 @@ impl World {
             move_slow_pct,
             attack_slow,
             since: self.tick,
-            damage_amp_bp,
         };
         self.put_viper_mod(p.target, kind, p.owner, ab, Some(duration_ticks));
         // TickSchedule::ImmediateNoFinal: immediate beat at t=0, followed by beats at 1..N-1s.
         if dps > 0 {
-            self.push_spell_hit(
-                Some(p.owner),
-                ab,
-                p.target,
-                dps,
-                DamageKind::Magical,
-                damage_amp_bp,
-            );
+            self.push_spell_hit(Some(p.owner), ab, p.target, dps, DamageKind::Magical);
         }
     }
 
@@ -399,7 +382,6 @@ impl World {
             dps,
             attack_slow: slow.min(i32::from(i16::MAX)) as i16,
             since,
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(viper), DamageKind::Magical),
         };
         self.put_viper_mod(on, kind, viper, AbilityId::CORROSIVE_SKIN, Some(dur));
     }
@@ -409,8 +391,7 @@ impl World {
         if !self.alive(entity) {
             return;
         }
-        let Some((ab, since, dmg, amp, pierces)) =
-            ViperState::dot_beat(m.kind, self.structure(entity))
+        let Some((ab, since, dmg, pierces)) = ViperState::dot_beat(m.kind, self.structure(entity))
         else {
             return;
         };
@@ -419,18 +400,17 @@ impl World {
         if due && !self.is_spell_blocked(entity, pierces) {
             if ab == AbilityId::CORROSIVE_SKIN {
                 self.hits.push_back(
-                    crate::game::Hit::spell(
+                    crate::game::Hit::spell_damage(
                         m.source,
                         Some(Inflictor::Ability(ab)),
                         entity,
                         dmg,
                         DamageKind::Magical,
-                        amp,
                     )
                     .with_flags(dotaoss_core::DamageFlags::REFLECTION),
                 );
             } else {
-                self.push_spell_hit(m.source, ab, entity, dmg, DamageKind::Magical, amp);
+                self.push_spell_hit(m.source, ab, entity, dmg, DamageKind::Magical);
             }
         }
     }
@@ -482,8 +462,7 @@ impl World {
                 let (kind, dmg) = pool.step_victim(prev);
                 let ab = AbilityId::NETHERTOXIN;
                 if dmg > 0 {
-                    let amp = pool.damage_amp_bp;
-                    world.push_spell_hit(Some(pool.owner), ab, on, dmg, DamageKind::Magical, amp);
+                    world.push_spell_hit(Some(pool.owner), ab, on, dmg, DamageKind::Magical);
                 }
                 world.apply_ability_mod(on, kind, Some(pool.owner), ab, Some(2));
             }

@@ -35,7 +35,6 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
         let scepter_scream = t_val(rules::SHADOW_STRIKE_GENERATE_SCREAM_VALUE).trunc() > 0;
         let base_aoe = t_val(rules::SHADOW_STRIKE_AOE_VALUE).trunc();
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         let (primary_unit, from, target_pos, side) = if base_aoe > 0
             && matches!(target, Target::Pos(_))
@@ -77,7 +76,6 @@ impl World {
                 slow_pct,
                 duration_ticks: rules::SHADOW_STRIKE_DURATION_TICKS,
                 interval_ticks,
-                damage_amp_bp,
                 primary,
                 scepter_scream,
                 source_team: side,
@@ -113,7 +111,6 @@ impl World {
             slow_pct,
             duration_ticks,
             interval_ticks,
-            damage_amp_bp,
             primary,
             scepter_scream,
             source_team,
@@ -170,7 +167,6 @@ impl World {
             proj.target,
             initial_damage,
             DamageKind::Magical,
-            damage_amp_bp,
         );
         let kind = ModifierKind::ShadowStrike {
             slow_pct,
@@ -178,7 +174,6 @@ impl World {
             interval_ticks,
             since: self.tick,
             scepter_scream,
-            damage_amp_bp,
         };
         self.apply_ability_stat_mod(
             proj.target,
@@ -293,14 +288,13 @@ impl World {
             return;
         };
         let radius = self.widened_of(caster, base_aoe);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let ab = AbilityId::QOP_BLINK;
         let sil = ModifierKind::Control {
             control: Control::Silence,
             effect: EffectId::SILENCED,
         };
         for victim in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::NoBkb)) {
-            self.push_spell_hit(Some(caster), ab, victim, damage, DamageKind::Magical, amp);
+            self.push_spell_hit(Some(caster), ab, victim, damage, DamageKind::Magical);
             if silence_ticks > 0 {
                 self.apply_ability_mod(victim, sil, Some(caster), ab, Some(silence_ticks));
             }
@@ -333,7 +327,6 @@ impl World {
         let damage = self
             .talented(caster, rules::SCREAM_OF_PAIN_DAMAGE_VALUE, level)
             .int();
-        let damage_amp_bp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for target in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::Bkb)) {
             if let Some(last_pos) = self.pos(target) {
                 let proj = TrackingProjectile {
@@ -344,7 +337,6 @@ impl World {
                     disjointable: false,
                     payload: TrackingPayload::ScreamBolt {
                         damage,
-                        damage_amp_bp,
                         reflect_to_self,
                     },
                 };
@@ -357,7 +349,6 @@ impl World {
     pub(crate) fn scream_bolt_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         let TrackingPayload::ScreamBolt {
             damage,
-            damage_amp_bp,
             reflect_to_self,
         } = proj.payload
         else {
@@ -375,7 +366,6 @@ impl World {
             proj.target,
             damage,
             DamageKind::Magical,
-            damage_amp_bp,
         );
 
         // 7.42 Self-Reflect: 25% of pre-reduction damage dealt to real enemy heroes is reflected
@@ -429,7 +419,6 @@ impl World {
                 total_damage: self
                     .talented(caster, rules::SONIC_WAVE_DAMAGE_VALUE, level)
                     .int(),
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure),
                 knockback_distance: self
                     .widened_units_of(caster, rules::SONIC_WAVE_KNOCKBACK_DISTANCE),
                 knockback_ticks: kb_ticks,
@@ -445,7 +434,6 @@ impl World {
     pub(crate) fn apply_sonic_wave_hit(&mut self, victim: Entity, wave: &GroundWave) {
         let WavePayload::SonicWave {
             total_damage,
-            damage_amp_bp,
             knockback_distance,
             knockback_ticks,
             tick_rate_ticks,
@@ -461,7 +449,6 @@ impl World {
             total_beats,
             beats_done: 0,
             since: self.tick,
-            damage_amp_bp,
         };
         let effective_distance =
             self.scale_knockback_distance(wave.owner, victim, knockback_distance);
@@ -483,20 +470,12 @@ impl World {
         source: Option<Entity>,
         target: Entity,
         amount: dotaoss_core::Damage,
-        damage_amp_bp: i32,
     ) {
         if amount == dotaoss_core::Damage::ZERO || self.is_spell_blocked(target, true) {
             return;
         }
         let with = Some(Inflictor::Ability(AbilityId::SONIC_WAVE));
-        let hit = Hit::spell_damage(
-            source,
-            with,
-            target,
-            amount,
-            DamageKind::Pure,
-            damage_amp_bp,
-        );
+        let hit = Hit::spell_damage(source, with, target, amount, DamageKind::Pure);
         self.hits
             .push_back(hit.with_pierces(true).with_pierces_immunity(true));
     }

@@ -48,8 +48,6 @@ pub struct RequiemLine {
     pub distance: Fixed,
     /// Damage it lands on each it crosses.
     pub damage: i32,
-    /// Outgoing magical amplification captured when the line was let go.
-    pub damage_amp_bp: i32,
     /// Which level of the requiem let it go, counted from zero.
     pub level: u8,
     /// Whether it frightens, slows and tears the magic resistance of each it

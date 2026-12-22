@@ -233,18 +233,13 @@ impl World {
         true
     }
 
-    pub(super) fn item_magic_amp(&self, source: Entity) -> i32 {
-        self.outgoing_spell_amp_bp(Some(source), DamageKind::Magical)
-    }
-
     pub(super) fn push_item_magic_hit(
         &mut self,
         source: Entity,
         item: ItemId,
         on: Entity,
         damage: i32,
-        amp: i32,
     ) {
-        self.push_item_spell_hit(source, item, on, damage, DamageKind::Magical, amp);
+        self.push_item_spell_hit(source, item, on, damage, DamageKind::Magical);
     }
 }

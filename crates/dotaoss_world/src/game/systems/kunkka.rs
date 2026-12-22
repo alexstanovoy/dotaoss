@@ -33,7 +33,6 @@ pub struct PendingTorrent {
     pub radius: i32,
     pub delay_left: u32,
     pub total_damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub slow_ticks: u32,
     pub slow_pct: i16,
@@ -64,7 +63,6 @@ pub struct ActiveTidalWave {
     pub speed_per_tick: Fixed,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub knockback_dist: i32,
     pub knockback_ticks: u32,
     pub hit: Vec<Entity>,
@@ -82,7 +80,6 @@ pub struct ActiveGhostship {
     pub speed_per_tick: Fixed,
     pub width: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub rum_duration: u32,
     pub rum_absorb_pct: i16,
@@ -114,7 +111,6 @@ pub struct GhostshipCannonball {
     pub speed_per_tick: Fixed,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub hit: Vec<Entity>,
 }
 
@@ -219,7 +215,6 @@ impl World {
             .lv_ticks(caster, &data.damage_tick_interval, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let total_beats = (stun_ticks / u32::from(tick_interval)).max(1) as u16;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.add_fow_viewer(
             side,
@@ -237,7 +232,6 @@ impl World {
             radius,
             delay_left: delay,
             total_damage,
-            damage_amp_bp: amp,
             stun_ticks,
             slow_ticks,
             slow_pct,
@@ -496,7 +490,6 @@ impl World {
             .lv_int(caster, &KUNKKA_TIDAL_WAVE_V.wave_distance_tooltip, 0)
             .max(1);
         let kb_dist = self.lv_int(caster, &KUNKKA_TIDAL_WAVE_V.knockback_distance, 0);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         if self.kunkka.tidal_waves.len() >= MAX_TIDAL_WAVES {
             self.kunkka.tidal_waves.remove(0);
@@ -510,7 +503,6 @@ impl World {
             speed_per_tick: per_tick(rules::units(speed)),
             radius,
             damage,
-            damage_amp_bp: amp,
             knockback_dist: kb_dist,
             knockback_ticks: duration,
             hit: Vec::new(),
@@ -561,7 +553,6 @@ impl World {
         let stun_ticks = ticks(&ship.stun_duration).max(1);
         let damage = int(&ship.ability_damage);
         let rum_factor = int(&ship.rum_factor).max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let (rum_duration, rum_absorb_pct, rum_ms_bp) =
             self.admirals_rum_values(caster, rum_factor);
         let fire_cannons = int(&ship.fire_cannons) > 0;
@@ -592,7 +583,6 @@ impl World {
             speed_per_tick: per_tick(rules::units(ship_speed)),
             width,
             damage,
-            damage_amp_bp: amp,
             stun_ticks,
             rum_duration,
             rum_absorb_pct,
@@ -886,7 +876,6 @@ impl World {
                                 v,
                                 beat_dmg,
                                 DamageKind::Magical,
-                                tor.damage_amp_bp,
                             ));
                         }
                     }
@@ -990,13 +979,12 @@ impl World {
 
     fn hit_tidal_wave_target(&mut self, w: &ActiveTidalWave, e: Entity) {
         if w.damage > 0 {
-            self.hits.push_back(Hit::spell(
+            self.hits.push_back(Hit::spell_damage(
                 Some(w.owner),
                 Some(Inflictor::Ability(AbilityId::TIDAL_WAVE)),
                 e,
                 w.damage,
                 DamageKind::Magical,
-                w.damage_amp_bp,
             ));
         }
         if !self.blocks_instant_effect(e, false)
@@ -1055,7 +1043,6 @@ impl World {
                     speed_per_tick: ship.cannon_speed_per_tick,
                     radius: ship.cannon_radius,
                     damage: ship.cannon_damage,
-                    damage_amp_bp: ship.damage_amp_bp,
                     hit: Vec::new(),
                 });
             }
@@ -1102,7 +1089,6 @@ impl World {
                     speed_per_tick: ship.cannon_speed_per_tick,
                     radius: ship.cannon_radius,
                     damage: ship.cannon_damage,
-                    damage_amp_bp: ship.damage_amp_bp,
                     hit: Vec::new(),
                 });
             }
@@ -1180,13 +1166,12 @@ impl World {
         );
         for e in enemies {
             if ship.damage > 0 {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(ship.owner),
                     Some(Inflictor::Ability(AbilityId::GHOSTSHIP)),
                     e,
                     ship.damage,
                     DamageKind::Magical,
-                    ship.damage_amp_bp,
                 ));
             }
             self.apply_ability_stat_mod(
@@ -1234,13 +1219,12 @@ impl World {
                 {
                     b.hit.push(e);
                     if b.damage > 0 {
-                        self.hits.push_back(Hit::spell(
+                        self.hits.push_back(Hit::spell_damage(
                             Some(b.owner),
                             Some(Inflictor::Ability(AbilityId::GHOSTSHIP)),
                             e,
                             b.damage,
                             DamageKind::Magical,
-                            b.damage_amp_bp,
                         ));
                     }
                 }
@@ -1275,14 +1259,14 @@ impl World {
                 pool.beats_done += 1;
                 pool.next_beat_in = rules::TICKS_PER_SECOND as u16;
                 if dmg > Fixed::ZERO {
-                    let mut hit = Hit::spell_fixed(
+                    let mut hit = Hit::spell_damage(
                         Some(pool.source),
                         Some(Inflictor::Ability(AbilityId::ADMIRALS_RUM)),
                         pool.target,
                         dmg,
                         DamageKind::Pure,
-                        rules::NOMINAL_BP,
                     )
+                    .unamplified()
                     .with_removal(true);
                     hit.spares = true;
                     self.hits.push_back(hit);

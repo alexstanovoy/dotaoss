@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 /// Hard per-owner cap on active Stone Remnants.
 pub const MAX_STONE_REMNANTS_PER_OWNER: usize = 10;
@@ -48,9 +48,9 @@ pub struct KickedStone {
     pub speed_per_tick: Fixed,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub slow_pct: i16,
     pub slow_ticks: u32,
+    pub origin: CastOrigin,
     pub remnant: bool,
     pub hit: Vec<Entity>,
 }
@@ -68,7 +68,6 @@ pub struct RollingBoulderState {
     pub rock_dist_mult: i32,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub rock_bonus_stun_ticks: u32,
     pub boosted: bool,
@@ -87,7 +86,6 @@ pub struct GeomagneticPull {
     pub speed_per_tick: Fixed,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub silence_ticks: u32,
     pub remnant: bool,
     pub hit: Vec<Entity>,
@@ -100,7 +98,6 @@ pub struct PetrifyState {
     pub target: Entity,
     pub engaged: bool,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub aoe: i32,
 }
 

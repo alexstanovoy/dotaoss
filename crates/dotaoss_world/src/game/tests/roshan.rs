@@ -448,7 +448,7 @@ fn migration_simultaneous_landings_keep_every_victim_still_in_both_tick_orders()
                             level: 1,
                             kind: DamageKind::Pure,
                             stun: 30,
-                            damage_amp_bp: 10000,
+                            origin: crate::game::CastOrigin::Primary,
                             leap: None,
                             area_radius: 0,
                         }),

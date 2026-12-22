@@ -275,7 +275,6 @@ impl World {
             level,
         );
         let wake_damage = self.lv_int(caster, numbers.wake_damage_limit, level).max(1);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), damage_kind);
         let kind = ModifierKind::Marker {
             effect: EffectId::ECHO_STOMP_SLEEP,
         };
@@ -287,7 +286,6 @@ impl World {
                 enemy,
                 damage,
                 damage_kind,
-                amp,
             );
             self.put_stat_modifier(
                 enemy,
@@ -501,7 +499,6 @@ impl World {
     }
 
     fn scan_astral_spirit_touches(&mut self, spirit: &mut AstralSpirit, at: Vec2) {
-        let amp = self.outgoing_spell_amp_bp(Some(spirit.caster), DamageKind::Magical);
         for enemy in self.nearby_spirit_enemies(spirit.caster, at, spirit.radius, true) {
             if spirit.touched.len() >= MAX_SPIRIT_TOUCHED {
                 break;
@@ -521,7 +518,6 @@ impl World {
                 enemy,
                 spirit.pass_damage,
                 DamageKind::Magical,
-                amp,
             );
         }
     }
@@ -793,8 +789,6 @@ impl World {
 
     fn detonate_earth_splitter(&mut self, crack: EarthSplitterCrack) {
         let enemies = self.enemies_in_line(crack.caster, crack.start, crack.end, crack.width, true);
-        let phys_amp = self.outgoing_spell_amp_bp(Some(crack.caster), DamageKind::Physical);
-        let mag_amp = self.outgoing_spell_amp_bp(Some(crack.caster), DamageKind::Magical);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::EARTH_SPLITTER,
             StatDelta {
@@ -832,7 +826,6 @@ impl World {
                     enemy,
                     half_phys,
                     DamageKind::Physical,
-                    phys_amp,
                 );
             }
             if half_mag > 0 {
@@ -842,7 +835,6 @@ impl World {
                     enemy,
                     half_mag,
                     DamageKind::Magical,
-                    mag_amp,
                 );
             }
         }

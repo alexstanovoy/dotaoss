@@ -354,7 +354,6 @@ impl World {
                 stun_ticks: self.cask_stun_ticks(on),
                 bounce_range,
                 bounce_delay_ticks: rules::PARALYZING_CASK_BOUNCE_DELAY_TICKS,
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
                 source_team: side,
                 primary: true,
                 level: (level + 1) as u8,
@@ -375,7 +374,6 @@ impl World {
             stun_ticks,
             bounce_range,
             bounce_delay_ticks,
-            damage_amp_bp,
             source_team,
             primary,
             level,
@@ -410,14 +408,7 @@ impl World {
                 bounce_bonus_damage,
                 bounce_index,
             );
-            self.push_spell_hit(
-                Some(proj.owner),
-                ab,
-                proj.target,
-                dmg,
-                DamageKind::Magical,
-                damage_amp_bp,
-            );
+            self.push_spell_hit(Some(proj.owner), ab, proj.target, dmg, DamageKind::Magical);
             self.apply_ability_mod(
                 proj.target,
                 ModifierKind::Stunned,
@@ -435,7 +426,6 @@ impl World {
                 stun_ticks,
                 bounce_range,
                 bounce_delay_ticks,
-                damage_amp_bp,
                 source_team,
                 primary: false,
                 level,
@@ -627,7 +617,6 @@ impl World {
         let spread_radius = self
             .talented(caster, rules::MALEDICT_SPREAD_RADIUS_VALUE, level)
             .trunc();
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let dps = dotaoss_core::ability_rank_value(&rules::MALEDICT_DPS, level);
         for victim in self.area_targets(AreaQuery::enemies(side, center, radius, Pierce::NoBkb)) {
             if (self.is_hero_or_creep_hero(victim) || self.is_player_owned_unit(victim))
@@ -642,7 +631,6 @@ impl World {
                     bursts_done: 0,
                     total_bursts: bursts,
                     since: self.tick,
-                    damage_amp_bp: amp,
                     spread_pct,
                     spread_radius: spread_radius as u16,
                 };
@@ -660,7 +648,6 @@ impl World {
                         victim,
                         dps / 2,
                         DamageKind::Magical,
-                        amp,
                     );
                 }
             }
@@ -678,7 +665,6 @@ impl World {
             bursts_done,
             total_bursts,
             since,
-            damage_amp_bp,
             spread_pct,
             spread_radius,
         } = modifier.kind
@@ -700,7 +686,6 @@ impl World {
                 entity,
                 i32::from(dps) / 2,
                 DamageKind::Magical,
-                damage_amp_bp,
             );
         }
         let due = if modifier.ticks_left == Some(1) {
@@ -713,14 +698,7 @@ impl World {
                 let cur_hp = self.health.get(entity).map_or(0, |h| h.hp.to_int());
                 let dmg = dotaoss_core::maledict_burst_damage(start_hp, cur_hp, burst_pct);
                 if dmg > 0 {
-                    self.push_spell_hit(
-                        modifier.source,
-                        ab,
-                        entity,
-                        dmg,
-                        DamageKind::Magical,
-                        damage_amp_bp,
-                    );
+                    self.push_spell_hit(modifier.source, ab, entity, dmg, DamageKind::Magical);
                     if let Some(caster) = modifier.source
                         && let Some(from) = self.pos(entity)
                         && let Some(side) = self.team.get(caster).copied()
@@ -747,10 +725,7 @@ impl World {
                                         last_pos,
                                         speed: rules::MALEDICT_SPREAD_SPEED,
                                         disjointable: true,
-                                        payload: TrackingPayload::MaledictSpread {
-                                            damage,
-                                            damage_amp_bp,
-                                        },
+                                        payload: TrackingPayload::MaledictSpread { damage },
                                     },
                                 );
                             }
@@ -773,11 +748,7 @@ impl World {
     }
 
     pub(crate) fn maledict_spread_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
-        let TrackingPayload::MaledictSpread {
-            damage,
-            damage_amp_bp,
-        } = proj.payload
-        else {
+        let TrackingPayload::MaledictSpread { damage } = proj.payload else {
             return;
         };
         let ab = AbilityId::MALEDICT;
@@ -795,7 +766,6 @@ impl World {
                 proj.target,
                 damage,
                 DamageKind::Magical,
-                damage_amp_bp,
             );
         }
     }
@@ -976,14 +946,14 @@ impl World {
             reflected: true,
             pierces: true,
             no_lifesteal: true,
-            ..Hit::spell(
+            ..Hit::spell_damage(
                 Some(proj.owner),
                 Some(Inflictor::Ability(ab)),
                 proj.target,
                 damage,
                 DamageKind::Pure,
-                rules::NOMINAL_BP,
             )
+            .unamplified()
             .with_pierces_immunity(true)
         };
         self.hits.push_back(blow);

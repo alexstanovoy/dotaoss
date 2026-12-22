@@ -579,14 +579,14 @@ impl World {
         if damage > Fixed::ZERO {
             self.hits.push_back(Hit {
                 spell: false,
-                ..Hit::spell_fixed(
+                ..Hit::spell_damage(
                     Some(by),
                     Some(Inflictor::Ability(AbilityId::PACK_HUNTER)),
                     on,
                     damage,
                     DamageKind::Physical,
-                    rules::NOMINAL_BP,
                 )
+                .unamplified()
             });
         }
         let heal_pct = self.lv_int(owner, &data.lifesteal, 0);

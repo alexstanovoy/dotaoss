@@ -6,13 +6,11 @@ use dotaoss_core::{
     point_ahead,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Inflictor, Target, Team, UnitKind,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Target, Team, UnitKind,
 };
 
 use crate::engine::Entity;
-use crate::game::{
-    AreaQuery, CooldownAdjust, Event, GroundZone, Hit, Pierce, TricksChannel, World,
-};
+use crate::game::{AreaQuery, CooldownAdjust, Event, GroundZone, Pierce, TricksChannel, World};
 
 impl World {
     pub(in crate::game) fn cloak_fade(level: u8) -> u16 {
@@ -356,10 +354,7 @@ impl World {
         if dmg <= 0 {
             return;
         }
-        let amp = self.outgoing_damage_amp_bp(Some(a), Dk::Physical);
-        let inf = Some(Inflictor::Ability(Ab::RIKI_INNATE_BACKSTAB));
-        let mut hit = Hit::spell(Some(a), inf, d, dmg, Dk::Physical, amp);
-        hit.spell = false;
+        let hit = self.attack_bonus(a, Ab::RIKI_INNATE_BACKSTAB, d, dmg, Dk::Physical);
         self.hits.push_back(hit);
     }
 

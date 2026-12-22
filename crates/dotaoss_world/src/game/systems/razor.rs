@@ -50,8 +50,7 @@ impl World {
         };
         let slow_dt = self.rz_ticks(caster, r::PLASMA_FIELD_SLOW_DURATION_VALUE, lvl);
         let rad = self.widened_units_of(caster, r::PLASMA_FIELD_RADIUS);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let base = DelayedPlasmaField::primary(caster, side, at, lvl as u8, rad, slow_dt, amp);
+        let base = DelayedPlasmaField::primary(caster, side, at, lvl as u8, rad, slow_dt);
         self.register_owned_record(PlasmaFieldRing::from_delayed(base));
         let delay = self.rz_ticks(caster, r::PLASMA_FIELD_SECOND_RING_DELAY_VALUE, lvl);
         if delay > 0 {
@@ -203,16 +202,14 @@ impl World {
         }
         let dmg = self.rz_int(rz, r::STORM_SURGE_DAMAGE_VALUE, idx);
         let pct = self.rz_int(rz, r::STORM_SURGE_SLOW_PCT_VALUE, idx);
-        let amp = self.outgoing_spell_amp_bp(Some(rz), DamageKind::Magical);
         let ab = AbilityId::STORM_SURGE;
         for v in foes {
-            let mut hit = Hit::spell(
+            let mut hit = Hit::spell_damage(
                 Some(rz),
                 Some(Inflictor::Ability(ab)),
                 v,
                 dmg,
                 DamageKind::Magical,
-                amp,
             )
             .with_flags(dotaoss_core::DamageFlags::REFLECTION);
             hit.spell = false; // Reflected damage: no spell lifesteal, cannot be reflected.
@@ -278,14 +275,7 @@ impl World {
                 );
                 let pct = dotaoss_core::plasma_field_slow_pct(lvl, dist, ring.max_radius);
                 let ab = AbilityId::PLASMA_FIELD;
-                world.push_spell_hit(
-                    Some(ring.owner),
-                    ab,
-                    foe,
-                    dmg,
-                    DamageKind::Magical,
-                    ring.damage_amp_bp,
-                );
+                world.push_spell_hit(Some(ring.owner), ab, foe, dmg, DamageKind::Magical);
                 world.slow(
                     foe,
                     ring.owner,
@@ -501,7 +491,6 @@ impl World {
         });
         foes.truncate(if scepter { 2 } else { 1 });
         let dmg = r::EYE_OF_THE_STORM_DAMAGE[lvl.min(2)];
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Physical);
         let ab = AbilityId::EYE_OF_THE_STORM;
         let ef = EffectId::EYE_OF_THE_STORM_ARMOR;
         let inf = Some(Inflictor::Ability(ab));
@@ -520,7 +509,7 @@ impl World {
                 target,
                 Modifier::new(kind, Some(caster), inf, Some(dt.max(1))).with_pierces_immunity(true),
             );
-            let blow = Hit::spell(Some(caster), inf, target, dmg, DamageKind::Physical, amp);
+            let blow = Hit::spell_damage(Some(caster), inf, target, dmg, DamageKind::Physical);
             self.hits.push_back(blow.with_pierces(true));
         }
     }

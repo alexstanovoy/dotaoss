@@ -65,7 +65,6 @@ pub struct PowershotArrow {
     pub slow_pct: i32,
     pub slow_ticks: u32,
     pub execute_pct: i32,
-    pub amp_bp: i32,
     pub hits: u16,
     pub struck: Vec<Entity>,
 }
@@ -441,7 +440,6 @@ impl World {
                 / 100) as i32,
             slow_ticks: scale(i64::from(ticks(&shot.slow_duration))) as u32,
             execute_pct,
-            amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
             hits: 0,
             struck: Vec::new(),
         })
@@ -812,16 +810,15 @@ impl World {
             && !self.blocks_instant_effect(target, false)
         {
             let inflictor = Some(Inflictor::Ability(ability));
-            let amp = (arrow.amp_bp + self.stolen_spell_amp_bp(source, ability))
-                .saturating_add(self.devour_spell_amp_bp(source, inflictor));
             let effect = HitEffect::ExecuteBelowHealth {
                 percent: execute_pct,
             };
             self.hits.push_back(
-                Hit::spell(source, inflictor, target, damage, Dk::Magical, amp).with_effect(effect),
+                Hit::spell_damage(source, inflictor, target, damage, Dk::Magical)
+                    .with_effect(effect),
             );
         } else {
-            self.push_spell_hit(source, ability, target, damage, Dk::Magical, arrow.amp_bp);
+            self.push_spell_hit(source, ability, target, damage, Dk::Magical);
         }
     }
 

@@ -60,16 +60,14 @@ impl World {
         let spirits = self.invoked_int(blast.owner, &data.create_forged_spirit_on_hero_damage) > 0;
         if caught > 0 {
             let share = blast.amount / caught;
-            let amp = self.outgoing_spell_amp_bp(Some(blast.owner), DamageKind::Pure);
             let mut spawned_spirit = false;
             for &victim in victims.iter() {
-                let hit = crate::game::Hit::spell(
+                let hit = crate::game::Hit::spell_damage(
                     Some(blast.owner),
                     Some(dotaoss_proto::Inflictor::Ability(Ab::SUN_STRIKE)),
                     victim,
                     share,
                     DamageKind::Pure,
-                    amp,
                 )
                 .with_pierces_immunity(true);
                 self.hits.push_back(hit);
@@ -91,7 +89,6 @@ impl World {
     fn land_emp(&mut self, blast: &DelayedBlast) {
         let victims =
             self.enemy_area_targets(blast.owner, blast.at, Radius::Widened(blast.radius), false);
-        let amp = self.outgoing_spell_amp_bp(Some(blast.owner), DamageKind::Magical);
         let mut burned_total = Fixed::ZERO;
         for &victim in victims.iter() {
             if self.blocks_instant_effect(victim, false) {
@@ -117,7 +114,6 @@ impl World {
                 victim,
                 damage,
                 DamageKind::Magical,
-                amp,
             );
         }
         let pct = self.invoked_int(blast.owner, &d::INVOKER_EMP_V.self_mana_restore_pct);
@@ -140,7 +136,6 @@ impl World {
         self.spawn_ground_zone(GroundZone {
             interval_ticks: u16::try_from(ticks).unwrap_or(u16::MAX).max(1),
             next_tick_in: u16::MAX,
-            damage_amp_bp: 0,
             heroes_only: true,
             vision_radius: radius,
             ..GroundZone::new(owner, team, ability, at, 0, ticks)
@@ -155,7 +150,6 @@ impl World {
                 return true;
             }
             if self.alive(landing.target) {
-                let amp = self.outgoing_spell_amp_bp(Some(landing.owner), DamageKind::Magical);
                 let (owner, target) = (Some(landing.owner), landing.target);
                 self.push_spell_hit(
                     owner,
@@ -163,7 +157,6 @@ impl World {
                     target,
                     landing.damage,
                     DamageKind::Magical,
-                    amp,
                 );
             }
             false
@@ -348,7 +341,6 @@ impl World {
 
     fn lift_in_tornado(&mut self, front: &mut Front) {
         let reached = self.newly_reached(front, false);
-        let amp = self.outgoing_spell_amp_bp(Some(front.owner), DamageKind::Magical);
         for &victim in reached.iter() {
             if self.blocks_instant_effect(victim, false) {
                 continue;
@@ -363,7 +355,6 @@ impl World {
                 effect: Ef::INVOKER_TORNADO,
                 drop_damage: front.damage,
                 movable_speed: 0,
-                damage_amp_bp: amp,
             };
             self.apply_ability_mod(
                 victim,
@@ -412,7 +403,6 @@ impl World {
                         victim,
                         damage,
                         zone.damage_kind,
-                        zone.damage_amp_bp,
                     );
                 }
             }
@@ -441,7 +431,6 @@ impl World {
             interval_ticks: u16::try_from(pulse).unwrap_or(u16::MAX),
             damage: per_second * i32::try_from(pulse).unwrap_or(1)
                 / i32::try_from(rules::TICKS_PER_SECOND).unwrap_or(30),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
             // Pulsed by `tick_invoker_twisters` so creeps take 50% damage.
             affect_enemies: false,
             // The zone widens its radius itself.
@@ -458,7 +447,6 @@ impl World {
 
     fn strike_with_blast(&mut self, front: &mut Front) {
         let reached = self.newly_reached(front, false);
-        let amp = self.outgoing_spell_amp_bp(Some(front.owner), DamageKind::Magical);
         let origin = self.pos(front.owner).unwrap_or(front.pos);
         let ticks = front.effect_ticks.max(1);
         let distance = DEAFENING_PUSH_PER_SECOND_SCALE * i32::try_from(ticks).unwrap_or(0)
@@ -471,7 +459,6 @@ impl World {
                 victim,
                 damage,
                 DamageKind::Magical,
-                amp,
             );
             if !self.blocks_instant_effect(victim, false) {
                 self.push_unit_away(
@@ -514,7 +501,6 @@ impl World {
             Radius::Widened(front.start_radius),
             false,
         );
-        let amp = self.outgoing_spell_amp_bp(Some(front.owner), DamageKind::Magical);
         let burn = ModifierKind::periodic(
             Ef::CHAOS_METEOR_BURN,
             u16::try_from(rules::TICKS_PER_SECOND).unwrap_or(30),
@@ -528,14 +514,7 @@ impl World {
         );
         for &victim in victims.iter() {
             let (owner, damage) = (Some(front.owner), front.damage);
-            self.push_spell_hit(
-                owner,
-                Ab::CHAOS_METEOR,
-                victim,
-                damage,
-                DamageKind::Magical,
-                amp,
-            );
+            self.push_spell_hit(owner, Ab::CHAOS_METEOR, victim, damage, DamageKind::Magical);
             self.put_independent_modifier(
                 victim,
                 Modifier::from_delta(
@@ -595,7 +574,6 @@ impl World {
             })
         });
         wall.inside.retain(|(unit, _)| victims.contains(unit));
-        let amp = self.outgoing_spell_amp_bp(Some(wall.owner), DamageKind::Magical);
         let slow = ModifierKind::stat_mod(
             Ef::ICE_WALL_SLOW,
             Self::effect_stat(
@@ -619,17 +597,16 @@ impl World {
                 victim,
                 wall.damage,
                 DamageKind::Magical,
-                amp,
             );
             self.ensure_stats(victim);
             if wall.root_delay > 0 {
-                self.root_in_ice_wall(wall, victim, interval, amp);
+                self.root_in_ice_wall(wall, victim, interval);
             }
         }
     }
 
     /// Aghanim's Scepter: a unit that stays in the wall long enough is rooted and hurt once.
-    fn root_in_ice_wall(&mut self, wall: &mut IceWall, victim: Entity, interval: u32, amp: i32) {
+    fn root_in_ice_wall(&mut self, wall: &mut IceWall, victim: Entity, interval: u32) {
         let stayed = match wall.inside.iter_mut().find(|(unit, _)| *unit == victim) {
             Some((_, stayed)) if *stayed == u32::MAX => return,
             Some((_, stayed)) => {
@@ -663,7 +640,6 @@ impl World {
             victim,
             wall.root_damage,
             DamageKind::Magical,
-            amp,
         );
     }
 
@@ -724,14 +700,12 @@ impl World {
         let per_second = self.invoked_int(walker, &wall.damage_per_second);
         let damage = per_second * factor.0 / 1000 * i32::try_from(interval).unwrap_or(1)
             / i32::try_from(rules::TICKS_PER_SECOND).unwrap_or(30);
-        let amp = self.outgoing_spell_amp_bp(Some(walker), DamageKind::Magical);
         self.push_spell_hit(
             Some(walker),
             Ab::GHOST_WALK,
             victim,
             damage,
             DamageKind::Magical,
-            amp,
         );
     }
 }

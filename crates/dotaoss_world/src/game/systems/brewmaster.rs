@@ -45,19 +45,11 @@ impl World {
             ModFlags::NONE,
         );
         let duration = self.lv_ticks(caster, &BREWMASTER_THUNDER_CLAP_V.duration, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let victims =
             self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), false);
         for &victim in victims.iter() {
             let ability = AbilityId::THUNDER_CLAP;
-            self.push_spell_hit(
-                Some(caster),
-                ability,
-                victim,
-                damage,
-                DamageKind::Magical,
-                amp,
-            );
+            self.push_spell_hit(Some(caster), ability, victim, damage, DamageKind::Magical);
             self.apply_ability_mod(victim, slow, Some(caster), ability, Some(duration));
             self.ensure_stats(victim);
         }
@@ -135,15 +127,7 @@ impl World {
                 barrel.struck.push(victim);
                 let damage = self.lv_int(caster, &data.barrel_impact_damage, level);
                 let kind = DamageKind::Physical;
-                let amp = self.outgoing_spell_amp_bp(Some(caster), kind);
-                self.push_spell_hit(
-                    Some(caster),
-                    AbilityId::CINDER_BREW,
-                    victim,
-                    damage,
-                    kind,
-                    amp,
-                );
+                self.push_spell_hit(Some(caster), AbilityId::CINDER_BREW, victim, damage, kind);
             }
         }
         barrel.position = next;

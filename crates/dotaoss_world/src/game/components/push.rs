@@ -1,6 +1,6 @@
 //! Forced movement owned by the victim, including a channel's grip and an independent flight.
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, ForcedPhase, ForcedView, Inflictor, Team, Vec2,
 };
@@ -137,7 +137,7 @@ pub struct Landing {
     pub level: u8,
     pub kind: DamageKind,
     pub stun: u32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
     /// Set when the one that lands is the caster of a leaping spell: it lands on the foes round
     /// it, not on itself.
     #[state_hash(ext = 1)]

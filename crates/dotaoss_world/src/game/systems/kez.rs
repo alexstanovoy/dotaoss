@@ -889,14 +889,12 @@ impl World {
         if damage <= Fixed::ZERO || !self.alive(target) {
             return;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Physical);
-        self.hits.push_back(crate::game::Hit::spell_fixed(
+        self.hits.push_back(crate::game::Hit::spell_damage(
             Some(owner),
             Some(dotaoss_proto::Inflictor::Ability(Ab::KAZURAI_KATANA)),
             target,
             damage,
             DamageKind::Physical,
-            amp,
         ));
     }
 

@@ -64,8 +64,7 @@ impl World {
 
     /// A source's outgoing damage amplification for a kind of damage, in
     /// basis points; nominal for no source, one gone from the world or one
-    /// with no stats. A missile or a requiem line keeps the value it was
-    /// launched with.
+    /// with no stats. An attack is dealt at this share, whatever it rides on.
     pub fn outgoing_damage_amp_bp(&self, source: Option<Entity>, kind: DamageKind) -> i32 {
         source
             .filter(|source| self.entities.contains(*source))
@@ -73,22 +72,13 @@ impl World {
             .map_or(rules::NOMINAL_BP, |stats| stats.damage_amp_bp(kind))
     }
 
-    /// As [`World::outgoing_damage_amp_bp`], for damage a spell of the source deals: its spell
-    /// amplification on top.
-    pub fn outgoing_spell_amp_bp(&self, source: Option<Entity>, kind: DamageKind) -> i32 {
-        let base = source
-            .filter(|source| self.entities.contains(*source))
-            .and_then(|source| self.stats.get(source))
-            .map_or(rules::NOMINAL_BP, |stats| stats.spell_damage_amp_bp(kind));
-        let origin = self.cast_origin_for(source, None);
-        if origin != crate::game::CastOrigin::Primary {
-            return origin.scale(i64::from(base)) as i32;
-        }
-        if self.grimstroke.duplicating_soulbind && !self.item_wave_c.reflecting {
-            base.saturating_add(self.grimstroke.soulbind_bonus_amp_bp)
-        } else {
-            base
-        }
+    /// What `caster`'s spells are amplified by now, in basis points: for a heal made of a spell's
+    /// damage, and for a spell of [`SNAPSHOT_AMP`](dotaoss_core::SNAPSHOT_AMP) to keep. A blow
+    /// needs none of it: it reads its dealer's as it lands.
+    pub fn spell_amp_bp_now(&self, caster: Entity, kind: DamageKind) -> i32 {
+        self.stats
+            .get(caster)
+            .map_or(rules::NOMINAL_BP, |stats| stats.spell_damage_amp_bp(kind))
     }
 
     /// Mana one cast of an ability costs an entity, after its mana cost rate.

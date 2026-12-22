@@ -472,14 +472,12 @@ impl World {
                 (i64::from(caster_attributes) * i64::from(dmg.caster_attributes_pct) / 100) as i32;
             let total = dmg.base.saturating_add(stat_bonus).max(0);
             if total > 0 {
-                let amp_bp = self.outgoing_spell_amp_bp(Some(user), dmg.kind);
-                self.hits.push_back(crate::game::Hit::spell(
+                self.hits.push_back(crate::game::Hit::spell_damage(
                     Some(user),
                     Some(Inflictor::Item(item)),
                     target,
                     total,
                     dmg.kind,
-                    amp_bp,
                 ));
             }
         }

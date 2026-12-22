@@ -5,7 +5,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{CastOrigin, Entity};
 
 pub const MAX_SPLIT_EARTHS: usize = 32;
 pub const MAX_EDICTS: usize = 16;
@@ -20,7 +20,6 @@ pub struct SplitEarthPulse {
     pub center: Vec2,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub delay_left: u32,
     pub repeats_left: u8,
@@ -36,7 +35,6 @@ pub struct DiabolicEdict {
     pub last_pos: Vec2,
     pub radius: i32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
     pub targets: u8,
     pub num_explosions: u16,
     pub total_ticks: u32,
@@ -56,7 +54,7 @@ pub struct LightningStormChain {
     pub jump_delay: u32,
     pub wait: u32,
     pub damage: i32,
-    pub damage_amp_bp: i32,
+    pub origin: CastOrigin,
     pub slow_pct: i16,
     pub slow_ticks: u32,
 }

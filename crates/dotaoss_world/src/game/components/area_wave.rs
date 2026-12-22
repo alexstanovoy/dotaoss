@@ -13,6 +13,5 @@ pub struct AreaWave {
     pub at: Vec2,
     pub elapsed: u32,
     pub max_radius: Fixed,
-    pub damage_amp_bp: i32,
     pub struck: BTreeSet<Entity>,
 }

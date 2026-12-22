@@ -353,7 +353,7 @@ impl World {
         self.resolve_landing_for(caster, dest).at
     }
 
-    fn apply_astral_step_hit(&mut self, caster: Entity, victim: Entity, idx: usize, amp: i32) {
+    fn apply_astral_step_hit(&mut self, caster: Entity, victim: Entity, idx: usize) {
         let data = &VOID_SPIRIT_ASTRAL_STEP_V;
         let pop_delay = self
             .lv_ticks(caster, &data.pop_damage_delay, idx)
@@ -381,7 +381,6 @@ impl World {
                 ModifierKind::AstralStepMark {
                     slow_pct,
                     damage: pop_dmg,
-                    damage_amp_bp: amp,
                 },
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ASTRAL_STEP)),
@@ -422,10 +421,9 @@ impl World {
         self.place_unit(caster, land, RelocationCause::Blink);
 
         let radius = self.lv_int(caster, &VOID_SPIRIT_ASTRAL_STEP_V.radius, idx);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let victims = self.enemies_in_line(caster, start, land, radius, true);
         for victim in victims {
-            self.apply_astral_step_hit(caster, victim, idx, amp);
+            self.apply_astral_step_hit(caster, victim, idx);
         }
         Some(adjust)
     }
@@ -445,11 +443,7 @@ impl World {
             }
         }
         if matches!(reason, RemovalReason::Expired | RemovalReason::Dispelled)
-            && let ModifierKind::AstralStepMark {
-                damage,
-                damage_amp_bp,
-                ..
-            } = removed.kind
+            && let ModifierKind::AstralStepMark { damage, .. } = removed.kind
             && self.alive(unit)
         {
             self.push_spell_hit(
@@ -458,7 +452,6 @@ impl World {
                 unit,
                 damage,
                 DamageKind::Magical,
-                damage_amp_bp,
             );
         }
     }
@@ -627,16 +620,14 @@ impl World {
         victim: Entity,
         lvl: usize,
         impact_dmg: i32,
-        amp: i32,
     ) {
         let data = &VOID_SPIRIT_AETHER_REMNANT_V;
-        self.hits.push_back(Hit::spell(
+        self.hits.push_back(Hit::spell_damage(
             Some(r.owner),
             Some(Inflictor::Ability(AbilityId::AETHER_REMNANT)),
             victim,
             impact_dmg,
             DamageKind::Magical,
-            amp,
         ));
         let Some(start) = self
             .pos(victim)
@@ -710,13 +701,7 @@ impl World {
         }
     }
 
-    fn aether_remnant_burn_creeps(
-        &mut self,
-        idx: usize,
-        in_gaze: &[Entity],
-        impact_dmg: i32,
-        amp: i32,
-    ) {
+    fn aether_remnant_burn_creeps(&mut self, idx: usize, in_gaze: &[Entity], impact_dmg: i32) {
         let r = self.void_spirit.remnants[idx];
         let lvl = usize::from(r.level).min(3);
         let data = &VOID_SPIRIT_AETHER_REMNANT_V;
@@ -731,13 +716,12 @@ impl World {
         .max(1) as i32;
         for &e in in_gaze {
             if self.kind.get(e) != Some(&UnitKind::Hero) {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(r.owner),
                     Some(Inflictor::Ability(AbilityId::AETHER_REMNANT)),
                     e,
                     creep_dmg,
                     DamageKind::Magical,
-                    amp,
                 ));
             }
         }
@@ -781,16 +765,15 @@ impl World {
             let lvl = usize::from(r.level).min(3);
             let in_gaze = self.aether_remnant_in_gaze(r, lvl);
             let impact_dmg = self.lv_int(r.owner, &data.impact_damage, lvl);
-            let amp = self.outgoing_spell_amp_bp(Some(r.owner), DamageKind::Magical);
 
             if r.shard {
-                self.aether_remnant_burn_creeps(idx, &in_gaze, impact_dmg, amp);
+                self.aether_remnant_burn_creeps(idx, &in_gaze, impact_dmg);
             }
             let trigger_target = in_gaze
                 .into_iter()
                 .find(|&e| !r.shard || self.kind.get(e) == Some(&UnitKind::Hero));
             if let Some(victim) = trigger_target {
-                self.trigger_aether_remnant(r, victim, lvl, impact_dmg, amp);
+                self.trigger_aether_remnant(r, victim, lvl, impact_dmg);
                 self.void_spirit.remnants.remove(idx);
                 continue;
             }
@@ -864,17 +847,15 @@ impl World {
             let dmg_radius = self.lv_int(d.caster, &data.damage_radius, lvl);
             let dmg = self.lv_int(d.caster, &data.ability_damage, lvl);
             let root_ticks = self.lv_ticks(d.caster, &data.root_duration, lvl);
-            let amp = self.outgoing_spell_amp_bp(Some(d.caster), DamageKind::Magical);
             let enemies =
                 self.enemy_area_targets(d.caster, land, crate::game::Radius::aoe(dmg_radius), true);
             for victim in enemies {
-                self.hits.push_back(Hit::spell(
+                self.hits.push_back(Hit::spell_damage(
                     Some(d.caster),
                     Some(Inflictor::Ability(AbilityId::DISSIMILATE)),
                     victim,
                     dmg,
                     DamageKind::Magical,
-                    amp,
                 ));
                 if root_ticks > 0 {
                     self.put_stat_modifier(
@@ -898,16 +879,14 @@ impl World {
         caster: Entity,
         victim: Entity,
         dmg: i32,
-        amp: i32,
         silence_ticks: u32,
     ) {
-        self.hits.push_back(Hit::spell(
+        self.hits.push_back(Hit::spell_damage(
             Some(caster),
             Some(Inflictor::Ability(AbilityId::RESONANT_PULSE)),
             victim,
             dmg,
             DamageKind::Magical,
-            amp,
         ));
         if silence_ticks > 0 {
             self.put_stat_modifier(
@@ -996,7 +975,6 @@ impl World {
         wave.cur_radius = (previous + wave.speed_per_tick).min(wave.max_radius);
         let dmg = self.lv_int(caster, &data.damage, lvl);
         let silence = self.lv_ticks(caster, &data.silence_duration_scepter, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for victim in self.enemy_area_targets(
             caster,
             wave.origin,
@@ -1007,7 +985,7 @@ impl World {
                 continue;
             }
             wave.hit.push(victim);
-            self.apply_resonant_pulse_hit(caster, victim, dmg, amp, silence);
+            self.apply_resonant_pulse_hit(caster, victim, dmg, silence);
             if wave.barrier_open
                 && self.is_non_illusion_hero(victim)
                 && let Some(pos) = self.pos(victim)

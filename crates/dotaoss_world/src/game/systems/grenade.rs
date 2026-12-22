@@ -160,7 +160,6 @@ impl World {
         {
             self.discard(entity);
         }
-        let damage_amp_bp = self.item_magic_amp(user);
         let grenade = self.spawn_placed(from, facing_towards(from, aim), side);
         self.grenade.insert(
             grenade,
@@ -168,7 +167,6 @@ impl World {
                 owner: user,
                 item,
                 aim,
-                damage_amp_bp,
             },
         );
         true
@@ -267,18 +265,16 @@ impl World {
                     total_ticks: ticks.min(u32::from(u16::MAX)) as u16,
                     dps: spec.damage_per_second,
                     since,
-                    damage_amp_bp: shot.damage_amp_bp,
                 }
             } else {
                 ModifierKind::BloodGrenade { since }
             };
             self.put_item_modifier(shot.owner, shot.item, victim, modifier, ticks);
-            self.push_hit_with_amp(
+            self.push_hit(
                 Some(shot.owner),
                 victim,
                 damage,
                 DamageKind::Magical,
-                shot.damage_amp_bp,
                 Some(with),
             );
         }

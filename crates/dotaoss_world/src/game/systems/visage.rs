@@ -279,7 +279,6 @@ impl World {
             delay_left: self.lv_ticks(owner, delay, level).max(1) as u16,
             stun_radius: self.lv_int(owner, radius, level),
             stun_damage: self.lv_int(owner, damage, level),
-            damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
             stun_ticks: self.lv_ticks(owner, stun, level),
             stone_ticks: self.lv_ticks(owner, stone, level),
             hp_regen_tenths: self
@@ -1006,7 +1005,6 @@ impl World {
                         enemy,
                         p.stun_damage,
                         DamageKind::Magical,
-                        p.damage_amp_bp,
                     );
                 }
                 self.apply_ability_stat_mod(

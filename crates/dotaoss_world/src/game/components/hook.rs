@@ -23,8 +23,6 @@ pub struct Hook {
     pub radius: Fixed,
     /// Damage it deals to an enemy it catches.
     pub damage: i32,
-    /// Outgoing pure-damage amplification captured when it was thrown.
-    pub damage_amp_bp: i32,
     /// The mana it cost, given back when it latches onto a rune.
     pub mana: i32,
     /// What the hook struck, even if the impact left nothing to drag.

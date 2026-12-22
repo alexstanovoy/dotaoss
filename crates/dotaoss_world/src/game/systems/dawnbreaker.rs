@@ -225,7 +225,6 @@ impl World {
             .delta
             .move_speed_pct;
         let targets_allies = self.lv_int(caster, &CELESTIAL_HAMMER_V.targets_allies, level) > 0;
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.dawnbreaker.hammers.retain(|h| h.owner != caster);
         if self.dawnbreaker.hammers.len() >= MAX_CELESTIAL_HAMMERS {
@@ -242,7 +241,6 @@ impl World {
             speed_per_tick: per_tick(rules::units(speed)),
             radius,
             damage,
-            damage_amp_bp: amp,
             pause_left,
             burn_dps,
             burn_interval,
@@ -506,7 +504,6 @@ impl World {
             0
         };
         self.extend_solar_day(caster, level);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         self.dawnbreaker.guardians.retain(|g| g.owner != caster);
         if self.dawnbreaker.guardians.len() >= MAX_SOLAR_GUARDIANS {
@@ -522,7 +519,6 @@ impl World {
             pulse_heal,
             land_damage,
             land_stun_ticks,
-            damage_amp_bp: amp,
             pulse_interval,
             next_pulse_in: 1,
             airborne: false,
@@ -677,7 +673,6 @@ impl World {
                 enemy,
                 g.pulse_damage,
                 Dk::Magical,
-                g.damage_amp_bp,
             );
         }
         let allies = self.allies_in_radius(g.owner, g.center, g.radius, true);
@@ -713,7 +708,6 @@ impl World {
                 enemy,
                 g.land_damage,
                 Dk::Magical,
-                g.damage_amp_bp,
             );
             if self.alive(enemy) {
                 self.apply_ability_stat_mod(
@@ -1003,7 +997,6 @@ impl World {
                     other,
                     h.damage,
                     Dk::Magical,
-                    h.damage_amp_bp,
                 );
             }
         }
@@ -1041,7 +1034,6 @@ impl World {
         self.spawn_ground_zone(GroundZone {
             interval_ticks: 3,
             damage: 0,
-            damage_amp_bp: h.damage_amp_bp,
             affect_enemies: true,
             pierces_bkb: true,
             modifier: Some(burn_debuff),
@@ -1067,7 +1059,6 @@ impl World {
             self.spawn_ground_zone(GroundZone {
                 interval_ticks: 3,
                 damage: 0,
-                damage_amp_bp: 0,
                 is_heal: false,
                 affect_allies: true,
                 pierces_bkb: true,

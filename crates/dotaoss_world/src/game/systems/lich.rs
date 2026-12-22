@@ -119,7 +119,6 @@ impl World {
         let aoe_dmg = self.lv_int(caster, &LICH_FROST_NOVA_V.aoe_damage, lvl);
         let rad = self.lv_int(caster, &LICH_FROST_NOVA_V.radius, lvl);
         let dur = self.lv_ticks(caster, &LICH_FROST_NOVA_V.ability_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::LICH_FROSTNOVA_SLOW,
             self.laid_stat(EffectId::LICH_FROSTNOVA_SLOW, caster, lvl)
@@ -135,7 +134,6 @@ impl World {
                 primary,
                 dmg,
                 DamageKind::Magical,
-                amp,
             );
             if !victims.contains(&primary)
                 && self.alive(primary)
@@ -151,7 +149,6 @@ impl World {
                 v,
                 aoe_dmg,
                 DamageKind::Magical,
-                amp,
             );
             self.apply_ability_stat_mod(
                 v,
@@ -229,7 +226,6 @@ impl World {
         let lvl = usize::from(self.carried_level(lich, AbilityId::FROST_SHIELD).max(1) - 1);
         let rad = self.lv_int(lich, &LICH_FROST_SHIELD_V.radius, lvl);
         let slow_dur = self.lv_ticks(lich, &LICH_FROST_SHIELD_V.slow_duration, lvl);
-        let amp = self.outgoing_spell_amp_bp(Some(lich), DamageKind::Magical);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::LICH_FROST_SHIELD_SLOW,
             self.laid_stat(EffectId::LICH_FROST_SHIELD_SLOW, lich, lvl)
@@ -243,7 +239,6 @@ impl World {
                 v,
                 pulse_dmg,
                 DamageKind::Magical,
-                amp,
             );
             self.apply_ability_mod(
                 v,
@@ -544,7 +539,6 @@ impl World {
                 ability: AbilityId::CHAIN_FROST,
                 damage: dmg,
                 damage_kind: DamageKind::Magical,
-                damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
                 stun_ticks: bounces_left,
                 modifier: Some(slow_mod),
                 modifier_ticks: slow_dur,
@@ -564,7 +558,6 @@ impl World {
         let TrackingPayload::SpellHit {
             damage,
             damage_kind,
-            damage_amp_bp,
             stun_ticks: bounces_left,
             modifier,
             modifier_ticks,
@@ -607,14 +600,7 @@ impl World {
             );
         } else if self.alive(proj.target) && !self.is_spell_blocked(proj.target, false) {
             if damage > 0 {
-                self.push_spell_hit(
-                    Some(proj.owner),
-                    ab,
-                    proj.target,
-                    damage,
-                    damage_kind,
-                    damage_amp_bp,
-                );
+                self.push_spell_hit(Some(proj.owner), ab, proj.target, damage, damage_kind);
             }
             if let Some(kind) = modifier
                 && modifier_ticks > 0

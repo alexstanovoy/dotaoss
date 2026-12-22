@@ -172,14 +172,12 @@ impl World {
         if bonus_damage <= 0 || !self.alive(on) || !self.foes(by, on) {
             return;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(by), DamageKind::Pure);
-        self.hits.push_back(Hit::spell(
+        self.hits.push_back(Hit::spell_damage(
             Some(by),
             Some(Inflictor::Ability(AbilityId::ARCANE_ORB)),
             on,
             bonus_damage,
             DamageKind::Pure,
-            amp,
         ));
     }
 
@@ -324,7 +322,6 @@ impl World {
         if prison.damage <= 0 || !self.entities.contains(prison.caster) {
             return;
         }
-        let amp = self.outgoing_spell_amp_bp(Some(prison.caster), DamageKind::Magical);
         if prison.damage_radius > 0 {
             let Some(center) = self.pos(unit) else {
                 return;
@@ -345,7 +342,6 @@ impl World {
                     enemy,
                     prison.damage,
                     DamageKind::Magical,
-                    amp,
                 );
             }
         } else if prison.is_enemy && self.alive(unit) {
@@ -355,7 +351,6 @@ impl World {
                 unit,
                 prison.damage,
                 DamageKind::Magical,
-                amp,
             );
         }
     }
@@ -463,7 +458,6 @@ impl World {
         let base_damage = self.lv_int(caster, &data.base_damage, idx);
         let mult_milli = self.lv(caster, &data.damage_multiplier, idx).0;
         let caster_max_mp = self.stats.get(caster).map_or(0, |s| s.max_mana.to_int());
-        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         let mut victims =
             self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true);
@@ -499,13 +493,12 @@ impl World {
             if dmg <= 0 {
                 continue;
             }
-            self.hits.push_back(Hit::spell(
+            self.hits.push_back(Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SANITY_ECLIPSE)),
                 enemy,
                 dmg,
                 DamageKind::Magical,
-                amp,
             ));
         }
         true

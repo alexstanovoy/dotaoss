@@ -43,7 +43,6 @@ pub struct PendingStoneForm {
     pub delay_left: u16,
     pub stun_radius: i32,
     pub stun_damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub stone_ticks: u32,
     pub hp_regen_tenths: i16,
