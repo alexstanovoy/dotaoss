@@ -682,7 +682,7 @@ pub enum HitEffect {
     /// a target that takes damage and survives: `fear.first` ticks for the requiem's first
     /// line, `fear.line` more for each further one, up to `fear.most`. `level` is the
     /// requiem's, from zero. Returning Scepter lines also heal their caster by `heal_pct`%
-    /// of actual damage dealt.
+    /// of the damage they are dealt with.
     Requiem {
         level: u8,
         fear: Fear,

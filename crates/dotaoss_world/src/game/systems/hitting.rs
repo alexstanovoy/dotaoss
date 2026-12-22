@@ -1,8 +1,11 @@
 //! Taking blows off the health they landed on.
 
+use std::ops::ControlFlow;
+
 use dotaoss_core::{
-    AmpRule, BarrierKind, Damage, DamageFlags, Defender, Effects, ItemPotency, ModifierKind, Odds,
-    Outcome, Packet, Stage, Step, bite, bite_share, cooldown_after, item_def, kind_def, rules,
+    AmpRule, BarrierKind, Damage, DamageFlags, Defender, Effects, INTERCEPTORS, Interceptor,
+    ItemDef, ItemPotency, ModifierKind, Odds, Outcome, Packet, Stage, Step, bite, bite_share,
+    cooldown_after, item_def, kind_def, rules,
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2};
 
@@ -43,6 +46,19 @@ pub struct Missed {
     /// Who swung. The handle may outlive the body.
     pub source: Option<Entity>,
     pub target: Entity,
+}
+
+/// Which of a blow's amounts a reader takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DamageBasis {
+    /// As it was dealt, before amplification, armor and resistance.
+    Raw,
+    /// With its dealer's amplification.
+    AfterAmp,
+    /// After all the target takes off it, barriers among it: what was left for the health.
+    AfterMitigation,
+    /// The health it took.
+    HealthLost,
 }
 
 /// One blow once it has been felt.
@@ -97,6 +113,8 @@ pub struct Landed {
     pub(crate) dealt_damage: Damage,
     /// Amplified outgoing packet sampled by damage return.
     pub raw_amount: Damage,
+    /// What the target's defenses left for the health.
+    pub(crate) mitigated: Damage,
     pub dispersed: Damage,
     /// Attack-carried hit effect (e.g. Poison Attack orb).
     pub effect: HitEffect,
@@ -142,6 +160,17 @@ impl DamageSourceClass {
 }
 
 impl Landed {
+    /// One of the blow's amounts.
+    #[must_use]
+    pub fn amount(&self, basis: DamageBasis) -> Damage {
+        match basis {
+            DamageBasis::Raw => self.dealt_damage,
+            DamageBasis::AfterAmp => self.raw_amount,
+            DamageBasis::AfterMitigation => self.mitigated,
+            DamageBasis::HealthLost => Damage::fixed(self.health_lost),
+        }
+    }
+
     /// The report, suitable for damage-presence checks.
     #[must_use]
     pub const fn reported_damage(&self) -> i32 {
@@ -438,6 +467,27 @@ struct HealthLoss {
     raw: Damage,
 }
 
+/// A settled blow on its way to the health, as its interceptors find it.
+struct Due<'a> {
+    blow: Hit,
+    stat: &'a Stats,
+    /// The target's health before it.
+    hp: Fixed,
+    loss: &'a HealthLoss,
+    spared: bool,
+    enemy_player: bool,
+    passives_broken: bool,
+}
+
+/// What a blow takes off the health, as each interceptor leaves it.
+struct Payment {
+    lost: Fixed,
+    /// What lifesteal takes its share of.
+    stolen: Damage,
+    /// Whether the blow may still finish off a target it leaves below a threshold.
+    executes: bool,
+}
+
 struct HitReductions {
     bulwark: u8,
     retribution: i32,
@@ -457,7 +507,7 @@ impl Landed {
         hp: Fixed,
         at: Vec2,
         side: Team,
-        (dealt, raw_amount): (Damage, Damage),
+        (dealt, raw_amount, mitigated): (Damage, Damage, Damage),
         dispersed: Damage,
         tidebringer: bool,
     ) -> Self {
@@ -489,6 +539,7 @@ impl Landed {
             dealt: dealt.floor(),
             dealt_damage: dealt,
             raw_amount,
+            mitigated,
             dispersed,
             effect: blow.effect,
             vendetta: blow.vendetta,
@@ -768,13 +819,16 @@ impl HitCx<'_> {
             armor_subunits: Stats::ARMOR_SUBUNITS,
             magic_resist_bp: stat.magic_resist_bp,
         };
-        let taken = Packet::new(cost, blow.kind)
-            .mitigate(defender, &Effects::new())
+        let due = Packet::new(cost, blow.kind)
+            .mitigate(defender, &Effects::new(), |damage| damage)
             .mitigated;
+        // Dota 7.42a (build 7029): the Pendulum delays its share of every cost, a removal of health
+        // too: Soul Ring's 170 takes 119 at once.
+        let taken = self.delay_with_pendulum(blow, due, true);
         let loss = landed_health_loss(blow, hp, (cost, taken), Damage::ZERO, true);
         if loss.lost > Fixed::ZERO {
-            let mut landed =
-                Landed::from_hit(blow, hp, at, side, (cost, cost), Damage::ZERO, false);
+            let amounts = (cost, cost, taken);
+            let mut landed = Landed::from_hit(blow, hp, at, side, amounts, Damage::ZERO, false);
             self.pay_health(&mut landed, loss.lost, Damage::ZERO);
             self.queue_ice_blast_shatter(landed, stat);
             self.landed.push_back(landed);
@@ -808,11 +862,8 @@ impl HitCx<'_> {
             self.enemy_source(source, blow.target, side) && self.owner.contains(source)
         });
         let (loss, dispersed, barrier_absorbed) = if let Some(count) = stat.hit_count {
-            (
-                self.hit_count_loss(blow, count, stat.max_hp, hp, spared),
-                Damage::ZERO,
-                Damage::ZERO,
-            )
+            let loss = self.hit_count_loss(blow, count, stat.max_hp, hp, spared);
+            (loss, Damage::ZERO, Damage::ZERO)
         } else {
             let dealer = Dealer { amp_bp, ink_cut };
             let result = self.health_damage(
@@ -824,16 +875,14 @@ impl HitCx<'_> {
                 blocked_off,
             )?;
             let outcome = result.outcome;
-            let unabsorbed = outcome.mitigated.subtract(outcome.absorbed);
-            let (taken, bubble) =
-                self.soak_special_defenses(blow, unabsorbed, borrowed_pre, spared);
+            let taken = self.soak_special_defenses(blow, outcome.mitigated, borrowed_pre, spared);
             let stolen = result
                 .non_illusion
                 .remaining_share(taken, outcome.mitigated);
             (
                 landed_health_loss(blow, hp, (outcome.attempted, taken), stolen, spared),
                 result.dispersed,
-                outcome.absorbed.saturating_add(bubble),
+                outcome.absorbed,
             )
         };
         let mut landed = Landed::from_hit(
@@ -841,7 +890,7 @@ impl HitCx<'_> {
             hp,
             at,
             side,
-            (stacked, outgoing),
+            (stacked, outgoing, loss.raw),
             dispersed,
             tidebringer,
         );
@@ -1906,6 +1955,18 @@ impl HitCx<'_> {
         let shred_source = self.shred_source(blow.source);
         let wild_axes = super::beastmaster::wild_axes_amp(*blow, self.owner, self.modifiers);
         let artifact_potency = self.artifact_potency(blow.target);
+        let hostile = blow
+            .source
+            .is_none_or(|source| self.team.get(source) != Some(&side));
+        let bubble = self
+            .worn_artifact(blow.target, super::item_runtime::neutral::SAFETY_BUBBLE)
+            .filter(|_| hostile)
+            .map(|def| Bubble {
+                pools: self.neutral_items_rt,
+                def,
+                potency: artifact_potency,
+                tick: self.tick,
+            });
         let holder = self.owner.get(blow.target).copied();
         let guard = MagicGuard {
             artifact_potency,
@@ -1969,6 +2030,7 @@ impl HitCx<'_> {
                 source_is_illusion,
                 target_is_structure,
                 skip_barriers: borrowed || carapace.is_some(),
+                bubble,
                 frost_shields,
                 frost_shield_count,
             },
@@ -2040,74 +2102,72 @@ impl HitCx<'_> {
         dealt(blow, amp_bp, self.modifiers.get(blow.target)).percent(percent.into())
     }
 
+    /// The neutral artifact its bearer carries, where it is this one.
+    fn worn_artifact(
+        &self,
+        bearer: Entity,
+        artifact: dotaoss_proto::ItemId,
+    ) -> Option<&'static ItemDef> {
+        self.inventory
+            .get(bearer)
+            .and_then(|bag| bag.neutral)
+            .filter(|slot| slot.artifact.id == artifact)
+            .and_then(|_| item_def(artifact))
+    }
+
+    /// What of the damage a blow's target is due comes off it now: Prophet's Pendulum delays a
+    /// share.
+    fn delay_with_pendulum(&mut self, blow: Hit, due: Damage, spared: bool) -> Damage {
+        let pendulum = super::item_runtime::neutral::PROPHETS_PENDULUM;
+        let Some(def) = self
+            .worn_artifact(blow.target, pendulum)
+            .filter(|_| !self.illusion.contains(blow.target))
+        else {
+            return due;
+        };
+        let potency = self.artifact_potency(blow.target);
+        World::delay_with_pendulum(
+            self.neutral_items_rt,
+            def,
+            potency,
+            &blow,
+            due,
+            spared,
+            self.tick,
+        )
+    }
+
+    /// What Prophet's Pendulum and Living Armor leave of the damage the health is due.
     fn soak_special_defenses(
         &mut self,
         blow: Hit,
-        taken: Damage,
-        borrowed_pre: bool,
+        due: Damage,
+        borrowed: bool,
         spared: bool,
-    ) -> (Damage, Damage) {
-        let enemy = blow
+    ) -> Damage {
+        if blow.removal {
+            return due;
+        }
+        let due = if borrowed {
+            due
+        } else {
+            self.delay_with_pendulum(blow, due, spared)
+        };
+        if blow
             .source
-            .is_none_or(|source| self.team.get(source) != self.team.get(blow.target));
-        let defense = (!borrowed_pre && taken > Damage::ZERO && !blow.removal)
-            .then(|| self.inventory.get(blow.target).and_then(|bag| bag.neutral))
-            .flatten()
-            .and_then(|slot| item_def(slot.artifact.id))
-            .filter(|def| {
-                matches!(
-                    def.id,
-                    super::item_runtime::neutral::SAFETY_BUBBLE
-                        | super::item_runtime::neutral::PROPHETS_PENDULUM
-                )
-            })
-            .map(|def| (def, self.artifact_potency(blow.target)));
-        let Self {
-            neutral_items_rt,
-            illusion,
-            owner,
-            living_armor_blocks,
-            modifiers,
-            ..
-        } = self;
-        let tick = self.tick;
-        let after_neutral = if let Some((def, potency)) = defense {
-            crate::game::World::soak_neutral_defenses(
-                neutral_items_rt,
-                def,
-                potency,
-                illusion.contains(blow.target),
-                blow.target,
-                blow.source,
-                taken,
-                blow.removal,
-                spared,
-                enemy,
-                tick,
-            )
-        } else {
-            taken
-        };
-        let bubble = if defense
-            .is_some_and(|(def, _)| def.id == super::item_runtime::neutral::SAFETY_BUBBLE)
+            .is_none_or(|source| !self.owner.contains(source))
         {
-            taken.subtract(after_neutral)
-        } else {
-            Damage::ZERO
-        };
-        let taken = if !blow.removal && blow.source.is_some_and(|source| owner.contains(source)) {
-            crate::game::World::soak_living_armor(
-                living_armor_blocks,
-                modifiers.get_mut(blow.target),
-                blow.target,
-                after_neutral,
-            )
-        } else {
-            after_neutral
-        };
-        (taken, bubble)
+            return due;
+        }
+        World::soak_living_armor(
+            self.living_armor_blocks,
+            self.modifiers.get_mut(blow.target),
+            blow.target,
+            due,
+        )
     }
 
+    /// Pays what a blow is due out of the health, each of [`INTERCEPTORS`] asked in turn.
     fn apply_health_loss(
         &mut self,
         blow: Hit,
@@ -2121,71 +2181,106 @@ impl HitCx<'_> {
             .kind
             .get(blow.target)
             .map_or(0, |kind| kind_def(*kind).minimum_health_bp);
-        let mut lost = loss.lost.min(
-            (landed.target_hp_before - stat.max_hp.mul_ratio(minimum, rules::NOMINAL_BP))
-                .max(Fixed::ZERO),
-        );
-        let mut negated = false;
-        let mut aeon_clamped = false;
-        let hp = landed.target_hp_before;
-        let passives_broken = self
-            .modifiers
-            .get(landed.target)
-            .is_some_and(crate::game::has_break);
-        if self.redirect_health_loss(blow, landed, &loss) {
-            self.pay_health(landed, Fixed::ZERO, Damage::ZERO);
-            return;
-        }
-        if !landed.removal
-            && lost > Fixed::ZERO
-            && enemy_player
-            && let Some(clamped) = self.aeon_clamp(landed.target, stat.max_hp, hp, lost)
-        {
-            lost = clamped;
-            negated = true;
-            aeon_clamped = true;
-        }
-        if !landed.removal
-            && !spared
-            && hp - lost <= Fixed::ZERO
-            && super::shadow_shaman::fowl_play_can_save(landed.inflictor)
-            && !passives_broken
-            && self.trigger_fowl_play(landed.target, stat.cooldown_rate_bp)
-        {
-            lost = (hp - Fixed::ONE).max(Fixed::ZERO);
-        }
-        if !landed.removal
-            && lost > Fixed::ZERO
-            && !passives_broken
-            && self.trigger_objurgation(landed.target, stat, hp - lost)
-        {
-            lost = Fixed::ZERO;
-            negated = true;
-            aeon_clamped = false;
-        }
-        let stolen = if !blow.no_lifesteal && !landed.reflected && stat.hit_count.is_none() {
-            if !negated {
-                loss.stolen
-            } else if aeon_clamped && lost > Fixed::ZERO {
-                loss.stolen.min(Damage::fixed(lost))
-            } else {
-                Damage::ZERO
-            }
-        } else {
-            Damage::ZERO
+        let floor = stat.max_hp.mul_ratio(minimum, rules::NOMINAL_BP);
+        let steals = !blow.no_lifesteal && !blow.reflected && stat.hit_count.is_none();
+        let due = Due {
+            blow,
+            stat,
+            hp: landed.target_hp_before,
+            loss: &loss,
+            spared,
+            enemy_player,
+            passives_broken: self
+                .modifiers
+                .get(blow.target)
+                .is_some_and(crate::game::has_break),
         };
-        if !blow.removal
-            && !blow.reflected
-            && lost > Fixed::ZERO
-            && (enemy_player
-                || blow
-                    .source
-                    .is_some_and(|source| self.kind.get(source) == Some(&UnitKind::Roshan)))
-        {
-            lost -= self.share_fling_damage(blow, lost);
+        let mut payment = Payment {
+            lost: loss.lost.min((due.hp - floor).max(Fixed::ZERO)),
+            stolen: if steals { loss.stolen } else { Damage::ZERO },
+            executes: !spared,
+        };
+        // Nothing steps in for health that is removed rather than damaged.
+        if !blow.removal {
+            for (_, interceptor) in INTERCEPTORS {
+                if self.intercept(interceptor, &due, &mut payment).is_break() {
+                    self.pay_health(landed, Fixed::ZERO, Damage::ZERO);
+                    return;
+                }
+            }
         }
-        self.pay_health(landed, lost, stolen);
-        self.answer_payment(blow, landed, stat, !spared && !negated, passives_broken);
+        self.pay_health(landed, payment.lost, payment.stolen);
+        self.answer_payment(blow, landed, stat, payment.executes, due.passives_broken);
+    }
+
+    /// Lets one interceptor act on the payment a blow is due. It breaks off where the blow goes
+    /// elsewhere and nothing is paid.
+    fn intercept(
+        &mut self,
+        interceptor: Interceptor,
+        due: &Due<'_>,
+        payment: &mut Payment,
+    ) -> ControlFlow<()> {
+        let (blow, stat, target) = (due.blow, due.stat, due.blow.target);
+        let hurts = payment.lost > Fixed::ZERO;
+        match interceptor {
+            Interceptor::AeonDisk => {
+                if hurts
+                    && due.enemy_player
+                    && let Some(clamped) =
+                        self.aeon_clamp(target, stat.max_hp, due.hp, payment.lost)
+                {
+                    payment.lost = clamped;
+                    payment.stolen = payment.stolen.min(Damage::fixed(clamped));
+                    payment.executes = false;
+                }
+            }
+            // Dota 7.42a, build 6997: 300 physical Slithereen Crush heals 300 through 27 armor.
+            Interceptor::BorrowedTime => {
+                let attempted = due.loss.attempted;
+                if attempted > Damage::ZERO && self.borrowed_time_active(target) {
+                    self.triggers
+                        .push(HitTrigger::BorrowedTimeHeal(target, attempted.health()));
+                    return ControlFlow::Break(());
+                }
+            }
+            Interceptor::FalsePromise => {
+                if delay_promise_damage(self.modifiers, blow, due.loss.raw) {
+                    return ControlFlow::Break(());
+                }
+            }
+            Interceptor::FowlPlay => {
+                if !due.spared
+                    && due.hp <= payment.lost
+                    && super::shadow_shaman::fowl_play_can_save(blow.inflictor)
+                    && !due.passives_broken
+                    && self.trigger_fowl_play(target, stat.cooldown_rate_bp)
+                {
+                    payment.lost = (due.hp - Fixed::ONE).max(Fixed::ZERO);
+                }
+            }
+            Interceptor::Objurgation => {
+                if hurts
+                    && !due.passives_broken
+                    && self.trigger_objurgation(target, stat, due.hp - payment.lost)
+                {
+                    *payment = Payment {
+                        lost: Fixed::ZERO,
+                        stolen: Damage::ZERO,
+                        executes: false,
+                    };
+                }
+            }
+            Interceptor::FlingShare => {
+                let from_roshan = blow
+                    .source
+                    .is_some_and(|source| self.kind.get(source) == Some(&UnitKind::Roshan));
+                if hurts && !blow.reflected && (due.enemy_player || from_roshan) {
+                    payment.lost -= self.share_fling_damage(blow, payment.lost);
+                }
+            }
+        }
+        ControlFlow::Continue(())
     }
 
     /// What answers the health a blow took once it is paid: an execution below its threshold,
@@ -2215,23 +2310,6 @@ impl HitCx<'_> {
         {
             self.trigger_borrowed_time(landed.target, stat, after);
         }
-    }
-
-    /// Whether the blow goes elsewhere instead of the health: Borrowed Time turns what it
-    /// attempted into healing (Dota 7.42a, build 6997: 300 physical Slithereen Crush heals 300
-    /// through 27 armor), and False Promise holds what it takes until the promise settles.
-    fn redirect_health_loss(&mut self, blow: Hit, landed: &Landed, loss: &HealthLoss) -> bool {
-        if !landed.removal
-            && loss.attempted > Damage::ZERO
-            && self.borrowed_time_active(landed.target)
-        {
-            self.triggers.push(HitTrigger::BorrowedTimeHeal(
-                landed.target,
-                loss.attempted.health(),
-            ));
-            return true;
-        }
-        delay_promise_damage(self.modifiers, blow, loss.raw)
     }
 
     fn share_fling_damage(&mut self, blow: Hit, lost: Fixed) -> Fixed {
@@ -2483,7 +2561,7 @@ impl HitCx<'_> {
 
     fn finish_hit(&mut self, blow: Hit, stat: &Stats, attacker_amp: i32, landed: Landed) {
         self.record_paid_damage(blow, landed.side, landed.health_lost);
-        self.heal_on_hit(blow, landed.health_lost);
+        self.heal_on_hit(blow, &landed);
         if !landed.fatal && !landed.reflected {
             stack_wild_axes(blow, stat, attacker_amp, self.modifiers);
             if landed.health_lost > Fixed::ZERO || blow.effect.holds() {
@@ -2622,7 +2700,7 @@ impl HitCx<'_> {
         }
     }
 
-    fn heal_on_hit(&mut self, blow: Hit, applied: Fixed) {
+    fn heal_on_hit(&mut self, blow: Hit, landed: &Landed) {
         if blow.reflected {
             return;
         }
@@ -2640,11 +2718,12 @@ impl HitCx<'_> {
             heal_source(blow.source, blow.amount.health(), health, stats, modifiers);
         } else if let HitEffect::Requiem { heal_pct, line, .. } = blow.effect
             && heal_pct > 0
-            && applied > Fixed::ZERO
             && illusion.get(blow.target).is_none()
         {
-            // Scepter returning Requiem lines accumulate heal for arrival, or heal immediately if arriving this tick.
-            let healed = applied.scale_pct(heal_pct);
+            // A returning line heals its caster by the damage it was dealt with, once it is home
+            // (Dota 7.42a, build 7029: 80 for rank 1's 80, with a Kaya and through a shield that
+            // took all of it).
+            let healed = landed.amount(DamageBasis::Raw).percent(heal_pct).health();
             match line {
                 Some(line_entity) => {
                     if let Some(l) = requiem_line.get_mut(line_entity) {
@@ -2995,8 +3074,30 @@ struct Defense<'a> {
     target_is_structure: bool,
     /// Whether the blow goes elsewhere before any barrier meets it (Borrowed Time, Spiked Carapace).
     skip_barriers: bool,
+    bubble: Option<Bubble<'a>>,
     frost_shields: [i32; 5],
     frost_shield_count: usize,
+}
+
+/// The Safety Bubble a blow's target carries.
+struct Bubble<'a> {
+    pools: &'a mut super::item_runtime::neutral::NeutralItemsState,
+    def: &'static ItemDef,
+    potency: i32,
+    tick: u32,
+}
+
+impl Bubble<'_> {
+    /// What it leaves of the damage. An illusion's bubble absorbs what the illusion takes, its
+    /// `taken_bp` already in: the settled blow takes that multiple after the barriers, so what is
+    /// left comes back without it (Dota 7.42a, build 7029: of 60 pure an illusion that takes three
+    /// times as much loses 3 × 60 - 125 = 55).
+    fn absorb(self, target: Entity, damage: Damage, taken_bp: i32) -> Damage {
+        let taken = damage.basis_points(taken_bp);
+        let left =
+            World::soak_safety_bubble(self.pools, self.def, self.potency, target, taken, self.tick);
+        damage.remaining_share(left, taken)
+    }
 }
 
 /// A blow settled up to the health.
@@ -3061,7 +3162,8 @@ fn defender_of(
     }
 }
 
-/// The target's incoming percentages, in the order they act.
+/// What the target takes off or adds to the blow by a percentage. Dota 7.42a (build 7029) puts
+/// three of them before the barriers: Retribution, Stone Gaze, and the weakness Counter Helix lays.
 fn push_incoming(
     effects: &mut Effects,
     blow: Hit,
@@ -3114,14 +3216,11 @@ fn push_incoming(
         }
     }
     if reductions.retribution > 0 && !blow.removal {
-        effects.push(
-            Stage::IncomingPct,
-            Step::percent(100 + reductions.retribution),
-        );
+        effects.push(Stage::Resist, Step::percent(100 + reductions.retribution));
     }
     if reductions.physical_taken_pct != 0 {
         effects.push(
-            Stage::IncomingPct,
+            Stage::Resist,
             Step::percent(100 + reductions.physical_taken_pct),
         );
     }
@@ -3171,8 +3270,7 @@ fn push_attack_shields(
 }
 
 /// What a blow takes of a target's health before the special defenses, each effect at its
-/// stage ([`Packet::mitigate`]): the dealer's amplification, the flat blocks and armor or
-/// resistance, the incoming percentages and the flat blocks after them, then the barriers.
+/// stage ([`Packet::mitigate`]).
 #[allow(clippy::too_many_arguments)]
 fn damage_taken(
     blow: Hit,
@@ -3223,7 +3321,6 @@ fn damage_taken(
             },
         );
     }
-    // Dota 7.33+: incoming damage manipulation applies BEFORE barrier absorption.
     if !blow.flags().contains(DamageFlags::IGNORE_INCOMING_AMP) {
         effects.push(Stage::IncomingPct, Step::basis_points(stat.damage_taken_bp));
     }
@@ -3231,28 +3328,31 @@ fn damage_taken(
     if meat_shield > Damage::ZERO {
         effects.push(Stage::FlatBlockPost, Step::Block(meat_shield));
     }
-    let mut outcome = packet.mitigate(defender, &effects);
     let illusion_bp = defense
         .illusion_taken_bp
         .filter(|&bp| bp > 0)
         .unwrap_or(rules::NOMINAL_BP);
-    let non_illusion = outcome
-        .mitigated
-        .ratio(i64::from(rules::NOMINAL_BP), i64::from(illusion_bp));
-    let ignore_barriers = blow
-        .flags()
-        .intersects(DamageFlags::HPLOSS.union(DamageFlags::IGNORES_BARRIERS));
-    if !ignore_barriers && !defense.skip_barriers && modifiers.get(blow.target).is_some() {
+    let past_barriers = |damage| {
+        let passes = DamageFlags::HPLOSS.union(DamageFlags::IGNORES_BARRIERS);
+        if defense.skip_barriers || blow.flags().intersects(passes) {
+            return damage;
+        }
         let left = absorb_barriers(
             modifiers,
-            outcome.mitigated,
+            damage,
             blow,
             bodyguard_barriers,
             bex_howling_masses,
             triggers,
         );
-        outcome.absorbed = outcome.mitigated.subtract(left);
-    }
+        defense
+            .bubble
+            .map_or(left, |bubble| bubble.absorb(blow.target, left, illusion_bp))
+    };
+    let outcome = packet.mitigate(defender, &effects, past_barriers);
+    let non_illusion = outcome
+        .mitigated
+        .ratio(i64::from(rules::NOMINAL_BP), i64::from(illusion_bp));
     Defended {
         outcome,
         non_illusion,

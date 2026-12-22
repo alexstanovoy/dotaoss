@@ -2377,73 +2377,68 @@ impl World {
     /// Whether damage from `source` on `target` is an enemy's: Safety Bubble lets the wearer's
     /// own and its allies' damage through (build 6997: the wearer's Death Coil and Rot cost
     /// health and leave the whole barrier). Damage of no source counts as an enemy's; the
-    /// hit pipeline (`HitCx::soak_special_defenses`) asks the same.
+    /// hit pipeline (`HitCx::health_damage`) asks the same.
     fn enemy_damage(&self, source: Option<Entity>, target: Entity) -> bool {
         source.is_none_or(|source| self.team.get(source) != self.team.get(target))
     }
 
-    /// Soak damage through Safety Bubble (`enemy` damage only) and delay 30% via Prophet's
-    /// Pendulum. Called inline from `hitting.rs` via `HitCx`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn soak_neutral_defenses(
+    /// What an enemy's blow is left with past the target's Safety Bubble, the last of its barriers.
+    pub(crate) fn soak_safety_bubble(
         rt: &mut NeutralItemsState,
         def: &ItemDef,
         potency: i32,
-        illusion: bool,
         target: Entity,
-        source: Option<Entity>,
-        mut taken: dotaoss_core::Damage,
-        removal: bool,
-        spared: bool,
-        enemy: bool,
+        damage: dotaoss_core::Damage,
         tick: u32,
     ) -> dotaoss_core::Damage {
-        if taken == dotaoss_core::Damage::ZERO || removal {
-            return taken;
+        if damage == dotaoss_core::Damage::ZERO {
+            return damage;
         }
-        match def.id {
-            SAFETY_BUBBLE if enemy => {
-                let unarmed = Fixed::from_ratio(
-                    def.curio_value(
-                        "shield",
-                        def.value_int("shield").max(0) * BUBBLE_SCALE,
-                        potency,
-                    ),
-                    BUBBLE_SCALE,
-                );
-                let entry = rt.ensure_safety_bubble(target, unarmed, tick);
-                let soak = taken.min(dotaoss_core::Damage::fixed(entry.left));
-                entry.left -= soak.health();
-                entry.restore_at = tick + def.value_ticks("restore_time").max(1);
-                taken = taken.subtract(soak);
-            }
-            PROPHETS_PENDULUM if !illusion => {
-                let delay_pct = def
-                    .curio_value("delay_pct", def.value_int("delay_pct"), potency)
-                    .clamp(0, 99);
-                let delayed = taken.percent(delay_pct).health();
-                if delayed > Fixed::ZERO {
-                    let clock = PulseClock::new(
-                        tick,
-                        def.value_ticks("delay_time").max(1),
-                        def.value_ticks("damage_interval").max(1),
-                    );
-                    let entry = PendulumPool {
-                        entity: target,
-                        source,
-                        remaining: delayed.raw,
-                        per_pulse: (delayed.raw / i32::from(clock.pulses_left)).max(1),
-                        spares: spared,
-                        clock,
-                    };
-                    // A carrier at its cap takes the whole hit now: no debt is ever dropped.
-                    if rt.book_pendulum(entry) {
-                        taken = taken.subtract(dotaoss_core::Damage::fixed(delayed));
-                    }
-                }
-            }
-            _ => {}
+        let shield = def.value_int("shield").max(0) * BUBBLE_SCALE;
+        let unarmed = Fixed::from_ratio(def.curio_value("shield", shield, potency), BUBBLE_SCALE);
+        let entry = rt.ensure_safety_bubble(target, unarmed, tick);
+        let soak = damage.min(dotaoss_core::Damage::fixed(entry.left));
+        entry.left -= soak.health();
+        entry.restore_at = tick + def.value_ticks("restore_time").max(1);
+        damage.subtract(soak)
+    }
+
+    /// What a carrier of Prophet's Pendulum takes now of the damage it is due: the rest comes off
+    /// it over the seconds after.
+    pub(crate) fn delay_with_pendulum(
+        rt: &mut NeutralItemsState,
+        def: &ItemDef,
+        potency: i32,
+        blow: &Hit,
+        due: dotaoss_core::Damage,
+        spared: bool,
+        tick: u32,
+    ) -> dotaoss_core::Damage {
+        let delay_pct = def
+            .curio_value("delay_pct", def.value_int("delay_pct"), potency)
+            .clamp(0, 99);
+        let delayed = due.percent(delay_pct).health();
+        if delayed <= Fixed::ZERO {
+            return due;
         }
-        taken
+        let clock = PulseClock::new(
+            tick,
+            def.value_ticks("delay_time").max(1),
+            def.value_ticks("damage_interval").max(1),
+        );
+        // A carrier at its cap takes the whole hit now: no debt is ever dropped.
+        let booked = rt.book_pendulum(PendulumPool {
+            entity: blow.target,
+            source: blow.source,
+            remaining: delayed.raw,
+            per_pulse: (delayed.raw / i32::from(clock.pulses_left)).max(1),
+            spares: spared,
+            clock,
+        });
+        if booked {
+            due.subtract(dotaoss_core::Damage::fixed(delayed))
+        } else {
+            due
+        }
     }
 }

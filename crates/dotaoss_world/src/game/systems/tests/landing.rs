@@ -2,17 +2,25 @@
 //! before the health. The expected numbers are Dota 7.42a's (build 7029).
 
 use dotaoss_core::{
-    Damage, DamageFlags, ModFlags, ModifierKind, NeutralKind, PeriodicStats, StatDelta,
-    item_by_key, rules,
+    BarrierKind, Damage, DamageFlags, Dispel, ItemPotency, ModFlags, ModifierKind, NeutralKind,
+    PeriodicStats, StatDelta, item_by_key, rules,
 };
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, SlotId, Target,
-    Vec2,
+    AbilityId, Angle, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, SlotId,
+    Target, Team, Vec2,
 };
 
-use crate::game::systems::hitting::PARTISANS_BRAND;
+use crate::game::systems::hitting::{DamageBasis, PARTISANS_BRAND};
+use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
+use crate::game::systems::item_runtime::neutral::SAFETY_BUBBLE;
 use crate::game::tests::support::{HeroTestFixture, give_item, push_attack_hit};
-use crate::game::{CastOrigin, Entity, Event, Hit, ItemStack, Landed, NeutralSlot, World, wire_id};
+use crate::game::{
+    CastOrigin, Entity, Event, Fear, Hit, HitEffect, ItemStack, Landed, Modifier, NeutralSlot,
+    World, wire_id,
+};
+
+/// What an Aphotic Shield of rank 4 takes.
+const SHIELD: i32 = 210;
 
 /// `hero`, and a foe three hundred units off that no blow here brings down.
 fn duel(hero: HeroId) -> HeroTestFixture {
@@ -37,6 +45,29 @@ fn wear(world: &mut World, hero: Entity, artifact: ItemId) {
         enchantment: ItemStack::granted(enchantment, owner, 0, 1),
         tier: 2,
     });
+}
+
+fn shield(world: &mut World, on: Entity, capacity: i32) {
+    let barrier = ModifierKind::Barrier {
+        effect: EffectId(1),
+        kind: BarrierKind::All,
+        remaining: capacity,
+        dispel: Dispel::No,
+    };
+    world
+        .modifiers
+        .put_raw(on, Modifier::new(barrier, None, None, Some(300)));
+}
+
+fn shield_left(world: &World, on: Entity) -> Option<i32> {
+    world
+        .modifiers
+        .get(on)?
+        .active()
+        .find_map(|held| match held.kind {
+            ModifierKind::Barrier { remaining, .. } => Some(remaining),
+            _ => None,
+        })
 }
 
 fn spell(source: Entity, target: Entity, amount: i32, kind: DamageKind) -> Hit {
@@ -67,6 +98,37 @@ fn told(events: &[Event], unit: Entity, ability: AbilityId) -> Vec<i32> {
             _ => None,
         })
         .collect()
+}
+
+/// What 1000 takes off the foe plainly, through what `lay` puts on the fighters, through a shield,
+/// and through both.
+fn four_ways(hero: HeroId, kind: DamageKind, lay: impl Fn(&mut HeroTestFixture)) -> [Fixed; 4] {
+    [(false, false), (true, false), (false, true), (true, true)].map(|(laid, shielded)| {
+        let mut f = duel(hero);
+        if laid {
+            lay(&mut f);
+        }
+        if shielded {
+            shield(&mut f.world, f.foe, SHIELD);
+        }
+        land(&mut f.world, spell(f.hero, f.foe, 1_000, kind)).health_lost
+    })
+}
+
+#[test]
+fn a_blow_tells_each_basis_of_its_damage() {
+    let mut f = duel(HeroId::LINA);
+    wear(&mut f.world, f.hero, PARTISANS_BRAND);
+    shield(&mut f.world, f.foe, SHIELD);
+    f.world.health.get_mut(f.foe).expect("health").hp = Fixed::from_int(100);
+    let blow = land(&mut f.world, spell(f.hero, f.foe, 1_000, DamageKind::Pure));
+    assert_eq!(blow.amount(DamageBasis::Raw), Damage::whole(1_000));
+    assert_eq!(blow.amount(DamageBasis::AfterAmp), Damage::whole(1_070));
+    assert_eq!(
+        blow.amount(DamageBasis::AfterMitigation),
+        Damage::whole(860)
+    );
+    assert_eq!(blow.amount(DamageBasis::HealthLost), Damage::whole(100));
 }
 
 #[test]
@@ -230,4 +292,170 @@ fn witchcrafts_spirits_take_their_mistress_amplification() {
     let (plain, raised) = (taken(false), taken(true));
     assert!(plain > 0);
     assert_eq!(raised, Damage::whole(plain).basis_points(10_700).ceil());
+}
+
+#[test]
+fn a_shield_absorbs_before_what_its_bearer_takes_off_a_blow() {
+    let enrage = |f: &mut HeroTestFixture| {
+        f.world.stats.get_mut(f.foe).expect("stats").damage_taken_bp = 2_000;
+    };
+    let veil = |f: &mut HeroTestFixture| {
+        f.world
+            .stats
+            .get_mut(f.foe)
+            .expect("stats")
+            .spell_amp_taken_pct = 18;
+    };
+    // (1000 - 210) × 0.2, and × 1.18.
+    let [plain, cut, shielded, both] = four_ways(HeroId::LINA, DamageKind::Pure, enrage);
+    assert_eq!(
+        [plain, cut, shielded, both].map(Fixed::to_int),
+        [1_000, 200, 790, 158]
+    );
+    let [_, raised, _, both] = four_ways(HeroId::LINA, DamageKind::Pure, veil);
+    assert_eq!([raised, both].map(Fixed::to_int), [1_180, 932]);
+}
+
+#[test]
+fn stone_gaze_retribution_and_counter_helix_act_before_a_shield() {
+    let state = |effect| ModifierKind::state(effect, ModFlags::NONE);
+    let stone = |f: &mut HeroTestFixture| {
+        let held =
+            Modifier::from_delta(state(EffectId::STONE_GAZE_STONE), Some(f.hero), None, None);
+        f.world.modifiers.put_raw(f.foe, held);
+    };
+    let retribution = |f: &mut HeroTestFixture| {
+        let tracked = state(EffectId::RETRIBUTION_TRACKER);
+        let held = Modifier::from_delta(tracked, Some(f.hero), None, None);
+        f.world.modifiers.put_raw(f.foe, held);
+    };
+    let helix = |f: &mut HeroTestFixture| {
+        let weakness = ModifierKind::CounterHelixDamageReduction { stacks: 5 };
+        let held = Modifier::new(weakness, Some(f.foe), None, Some(300));
+        f.world.modifiers.put_raw(f.hero, held);
+    };
+    let ways = [
+        (
+            "Stone Gaze",
+            four_ways(HeroId::MEDUSA, DamageKind::Physical, stone),
+        ),
+        (
+            "Retribution",
+            four_ways(HeroId::VENGEFUL_SPIRIT, DamageKind::Pure, retribution),
+        ),
+        (
+            "Counter Helix",
+            four_ways(HeroId::SLARDAR, DamageKind::Physical, helix),
+        ),
+    ];
+    for (name, [plain, changed, shielded, both]) in ways {
+        assert_eq!(plain, Fixed::from_int(1_000), "{name}");
+        assert_eq!(shielded, Fixed::from_int(790), "{name}");
+        assert_ne!(changed, plain, "{name}");
+        assert_eq!(both, changed - Fixed::from_int(SHIELD), "{name}");
+    }
+}
+
+/// The shield pays for the whole blow, not for what the block would have left of it.
+#[test]
+fn a_shield_absorbs_before_flesh_heaps_block() {
+    let mut f = duel(HeroId::LINA);
+    shield(&mut f.world, f.foe, SHIELD);
+    let block = ModifierKind::MeatShield { amount: 26 };
+    f.world
+        .modifiers
+        .put_raw(f.foe, Modifier::new(block, None, None, Some(300)));
+    let blow = land(&mut f.world, spell(f.hero, f.foe, 100, DamageKind::Pure));
+    assert_eq!(blow.health_lost, Fixed::ZERO);
+    assert_eq!(shield_left(&f.world, f.foe), Some(110));
+}
+
+#[test]
+fn a_safety_bubble_absorbs_before_what_its_bearer_takes_off_a_blow() {
+    let mut f = duel(HeroId::LINA);
+    wear(&mut f.world, f.foe, SAFETY_BUBBLE);
+    f.world.stats.get_mut(f.foe).expect("stats").damage_taken_bp = 2_000;
+    let blow = land(&mut f.world, spell(f.hero, f.foe, 1_000, DamageKind::Pure));
+    // (1000 - 125) × 0.2, as Ursa takes under Enrage.
+    assert_eq!(blow.health_lost, Fixed::from_int(175));
+}
+
+/// An illusion takes three times the blow, and its bubble absorbs of that.
+#[test]
+fn an_illusions_bubble_absorbs_what_the_illusion_would_take() {
+    // Pure damage, what the illusion loses with its bubble whole, and with it spent.
+    for (amount, first, second) in [(60, 55, 180), (100, 175, 300), (300, 775, 900)] {
+        let mut f = duel(HeroId::LINA);
+        wear(&mut f.world, f.foe, SAFETY_BUBBLE);
+        let illusion = f
+            .world
+            .spawn_illusion(IllusionSpec {
+                owner: f.foe,
+                template_unit: f.foe,
+                pos: f.mid + Vec2::from_ints(0, 200),
+                facing: Angle::default(),
+                dealt_bp: 3_300,
+                taken_bp: 30_000,
+                item_potency: ItemPotency::ILLUSION,
+                inflictor: None,
+                lifetime: IllusionLifetime::OnIllusion(300),
+                bounty_override: None,
+                copy_hp_mana: true,
+            })
+            .expect("an illusion of the foe");
+        f.world.settle();
+        toughen(&mut f.world, illusion);
+        for taken in [first, second] {
+            let blow = land(
+                &mut f.world,
+                spell(f.hero, illusion, amount, DamageKind::Pure),
+            );
+            assert_eq!(blow.amount, taken, "{amount} pure");
+        }
+    }
+}
+
+#[test]
+fn aeon_disk_goes_off_on_a_blow_false_promise_defers_whole() {
+    let mut f = duel(HeroId::ORACLE);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::AXE, (100, 0));
+    give_item(&mut f.world, ally, SlotId::of::<2>(), ItemId::AEON_DISK);
+    assert!(
+        f.world
+            .cast_false_promise(f.hero, 0, Target::Unit(wire_id(ally)))
+    );
+    toughen(&mut f.world, ally);
+    f.world.health.get_mut(ally).expect("health").hp = Fixed::from_int(1_200);
+    let blow = land(&mut f.world, spell(f.foe, ally, 600, DamageKind::Pure));
+    assert_eq!(blow.health_lost, Fixed::ZERO);
+    assert!(f.has_modifier(ally, |held| held.kind == ModifierKind::ComboBreaker));
+    let ledger = f
+        .world
+        .modifiers
+        .promise_ledger(ally)
+        .expect("the promise holds");
+    assert_eq!(ledger.lethal_damage, i64::from(Fixed::from_int(600).raw));
+}
+
+#[test]
+fn a_returning_requiem_line_heals_by_its_raw_damage_through_a_shield() {
+    let mut f = duel(HeroId::SHADOW_FIEND);
+    give_item(&mut f.world, f.hero, SlotId::of::<0>(), ItemId::KAYA);
+    toughen(&mut f.world, f.foe);
+    shield(&mut f.world, f.foe, SHIELD);
+    f.world.health.get_mut(f.hero).expect("health").hp = Fixed::from_int(100);
+    let fear = Fear {
+        first: 0,
+        line: 0,
+        most: 0,
+        tear_pct: 0,
+    };
+    let line = spell(f.hero, f.foe, 80, DamageKind::Magical).with_effect(HitEffect::Requiem {
+        level: 0,
+        fear,
+        heal_pct: 100,
+        line: None,
+    });
+    assert_eq!(land(&mut f.world, line).health_lost, Fixed::ZERO);
+    assert_eq!(f.hp(f.hero), Fixed::from_int(180));
 }

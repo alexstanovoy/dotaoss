@@ -8,7 +8,8 @@ use crate::game::Fear;
 pub enum RequiemPhase {
     /// Flying outward from its caster; turns back at max distance when `returns` is true.
     Outward { returns: bool },
-    /// Returning back toward its caster (Aghanim's Scepter), healing for `heal_pct`% of damage dealt.
+    /// Returning back toward its caster (Aghanim's Scepter), healing for `heal_pct`% of the damage
+    /// it is dealt with.
     Returning { heal_pct: i32 },
 }
 

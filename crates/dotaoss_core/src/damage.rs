@@ -120,30 +120,80 @@ pub const fn magic_resist_bp(shown: Fixed) -> i32 {
 pub fn mitigate(amount: i32, kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> i32 {
     let defender = Defender::new(armor, magic_resist_bp);
     let magnitude = Packet::new(Damage::whole(amount.saturating_abs()), kind)
-        .mitigate(defender, &Effects::new())
+        .mitigate(defender, &Effects::new(), |damage| damage)
         .mitigated
         .floor();
     if amount < 0 { -magnitude } else { magnitude }
 }
 
-/// Where an effect acts on a blow, in Dota's order: what the dealer adds, the flat blocks before
-/// armor or magic resistance, armor or resistance, the target's incoming percentages, the flat
-/// blocks after them, the barriers, what takes the blow elsewhere instead of the health, and the
-/// health that pays what is left.
+/// Where an effect acts on a blow, in Dota's order.
 ///
-/// [`Packet::mitigate`] settles the stages up to [`Stage::FlatBlockPost`]; barriers, redirection
-/// and payment change pools, so the world commits them and records them in the [`Outcome`].
+/// Dota 7.42a (build 7029) spends the barriers before what the target takes off a blow: of 1000
+/// pure damage an Aphotic Shield absorbs 210, and Enrage lets a fifth of the other 790 through.
+///
+/// [`Packet::mitigate`] settles the stages up to [`Stage::FlatBlockPost`]. Barriers, redirection
+/// and payment change pools, so the world commits them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Stage {
+    /// What the dealer adds to any blow of its.
     Amplify,
+    /// The flat blocks before armor or magic resistance.
     FlatBlockPre,
+    /// Armor or magic resistance, then what changes the blow before a barrier meets it: Stone
+    /// Gaze, Retribution and the weakness Counter Helix lays on Axe's attacker.
     Resist,
-    IncomingPct,
-    FlatBlockPost,
+    /// The barriers.
     Barrier,
+    /// The target's incoming percentages.
+    IncomingPct,
+    /// The flat blocks after them.
+    FlatBlockPost,
+    /// What takes the blow elsewhere instead of the health.
     Redirect,
+    /// The health that pays what is left.
     Pay,
 }
+
+/// What steps in between a settled blow and the health it would take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interceptor {
+    /// Aeon Disk stops an enemy player's blow at the health it goes off at.
+    AeonDisk,
+    /// Borrowed Time turns what the blow attempted into healing.
+    BorrowedTime,
+    /// False Promise keeps what the blow takes until the promise settles.
+    FalsePromise,
+    /// Fowl Play leaves its bearer a point instead of a death.
+    FowlPlay,
+    /// The barrier Objurgation raises on its own takes the whole blow.
+    Objurgation,
+    /// Fling Me carries a share over to the partner.
+    FlingShare,
+}
+
+/// Every interceptor at the stage it acts in, in the order Dota asks them.
+///
+/// Aeon Disk is the first: Dota 7.42a (build 7029) puts it on its cooldown even where Borrowed
+/// Time heals the blow that set it off, or False Promise defers it.
+pub const INTERCEPTORS: [(Stage, Interceptor); 6] = [
+    (Stage::Redirect, Interceptor::AeonDisk),
+    (Stage::Redirect, Interceptor::BorrowedTime),
+    (Stage::Redirect, Interceptor::FalsePromise),
+    (Stage::Pay, Interceptor::FowlPlay),
+    (Stage::Pay, Interceptor::Objurgation),
+    (Stage::Pay, Interceptor::FlingShare),
+];
+
+const _: () = {
+    let mut at = 1;
+    while at < INTERCEPTORS.len() {
+        assert!(
+            INTERCEPTORS[at - 1].0 as u8 <= INTERCEPTORS[at].0 as u8,
+            "an interceptor stands after a later stage"
+        );
+        at += 1;
+    }
+};
 
 /// What one effect does to the damage that reaches its stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,7 +277,7 @@ impl Effects {
     /// When the stage is one the world commits, or past the capacity: both are programming errors.
     pub fn push(&mut self, stage: Stage, step: Step) {
         assert!(
-            stage < Stage::Barrier,
+            !matches!(stage, Stage::Barrier | Stage::Redirect | Stage::Pay),
             "{stage:?} is committed by the world"
         );
         assert!(
@@ -292,21 +342,17 @@ pub struct Packet {
     pub kind: DamageKind,
 }
 
-/// What became of a blow, stage by stage.
+/// What became of a blow, up to the redirections.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Outcome {
     /// After the dealer's amplification: what the blow attempts, and what a redirection takes.
     pub attempted: Damage,
-    /// After the flat blocks before resistance and armor or resistance.
+    /// After the flat blocks before resistance and armor or resistance: what the barriers meet.
     pub resisted: Damage,
-    /// After the incoming percentages and flat blocks: what the barriers meet.
-    pub mitigated: Damage,
     /// What the barriers absorbed.
     pub absorbed: Damage,
-    /// What went elsewhere instead of the health (a conversion into healing, a reflection).
-    pub redirected: Damage,
-    /// The health the target paid.
-    pub settled: Fixed,
+    /// What the barriers left, after the incoming percentages and the flat blocks after them.
+    pub mitigated: Damage,
 }
 
 impl Packet {
@@ -315,9 +361,16 @@ impl Packet {
     }
 
     /// The damage that reaches `stage`, before that stage acts.
+    ///
+    /// # Panics
+    /// Past the barriers: what reaches those stages depends on what the barriers absorb.
     #[must_use]
     pub fn before(self, stage: Stage, defender: Defender, effects: &Effects) -> Damage {
-        Self::SETTLED
+        assert!(
+            stage <= Stage::Barrier,
+            "{stage:?} comes after the barriers"
+        );
+        Self::RESISTED
             .into_iter()
             .take_while(|&at| at < stage)
             .fold(self.amount, |damage, at| {
@@ -325,31 +378,30 @@ impl Packet {
             })
     }
 
-    /// Settles the blow's stages up to the barriers, each effect at its own stage.
+    /// Settles the blow's stages up to the redirections, each effect at its own stage.
+    /// `past_barriers` spends the target's barriers on the damage that meets them, and gives what
+    /// they left.
     #[must_use]
-    pub fn mitigate(self, defender: Defender, effects: &Effects) -> Outcome {
-        let mut outcome = Outcome::default();
-        let mut damage = self.amount;
-        for stage in Self::SETTLED {
-            match stage {
-                Stage::FlatBlockPre => outcome.attempted = damage,
-                Stage::IncomingPct => outcome.resisted = damage,
-                _ => {}
-            }
-            damage = self.settle(stage, damage, defender, effects);
+    pub fn mitigate(
+        self,
+        defender: Defender,
+        effects: &Effects,
+        past_barriers: impl FnOnce(Damage) -> Damage,
+    ) -> Outcome {
+        let settle = |damage, at| self.settle(at, damage, defender, effects);
+        let attempted = settle(self.amount, Stage::Amplify);
+        let resisted = settle(settle(attempted, Stage::FlatBlockPre), Stage::Resist);
+        let left = past_barriers(resisted).min(resisted);
+        Outcome {
+            attempted,
+            resisted,
+            absorbed: resisted.subtract(left),
+            mitigated: settle(settle(left, Stage::IncomingPct), Stage::FlatBlockPost),
         }
-        outcome.mitigated = damage;
-        outcome
     }
 
-    /// The stages [`Self::mitigate`] settles, in order.
-    const SETTLED: [Stage; 5] = [
-        Stage::Amplify,
-        Stage::FlatBlockPre,
-        Stage::Resist,
-        Stage::IncomingPct,
-        Stage::FlatBlockPost,
-    ];
+    /// The stages before the barriers, in order.
+    const RESISTED: [Stage; 3] = [Stage::Amplify, Stage::FlatBlockPre, Stage::Resist];
 
     fn settle(self, stage: Stage, damage: Damage, defender: Defender, effects: &Effects) -> Damage {
         let damage = if stage == Stage::Resist {
@@ -511,11 +563,36 @@ mod tests {
         effects.push(Stage::IncomingPct, Step::percent(50));
         effects.push(Stage::FlatBlockPre, Step::Block(Damage::whole(120)));
         effects.push(Stage::Amplify, Step::percent(200));
-        let outcome = magical(200).mitigate(defender, &effects);
+        let outcome = magical(200).mitigate(defender, &effects, |damage| damage);
         assert_eq!(outcome.attempted, Damage::whole(400));
         // (400 - 120) × (1 - 0.3065) = 194.18, then halved.
         assert_eq!(outcome.resisted.floor(), 194);
         assert_eq!(outcome.mitigated.floor(), 97);
+    }
+
+    #[test]
+    fn barriers_absorb_before_the_percentages_and_the_flat_block_after_them() {
+        let mut effects = Effects::new();
+        effects.push(Stage::IncomingPct, Step::percent(20));
+        effects.push(Stage::FlatBlockPost, Step::Block(Damage::whole(26)));
+        let outcome = magical(1000).mitigate(Defender::BARE, &effects, |damage| {
+            damage.subtract(Damage::whole(210))
+        });
+        assert_eq!(outcome.resisted, Damage::whole(1000));
+        assert_eq!(outcome.absorbed, Damage::whole(210));
+        // (1000 - 210) × 0.2 = 158, then 26 blocked.
+        assert_eq!(outcome.mitigated, Damage::whole(132));
+    }
+
+    #[test]
+    fn a_percentage_at_the_resistance_stage_raises_what_the_barriers_meet() {
+        let mut effects = Effects::new();
+        effects.push(Stage::Resist, Step::percent(150));
+        let outcome = magical(400).mitigate(Defender::new(Fixed::ZERO, 5000), &effects, |damage| {
+            damage.subtract(Damage::whole(210))
+        });
+        assert_eq!(outcome.resisted, Damage::whole(300));
+        assert_eq!(outcome.mitigated, Damage::whole(90));
     }
 
     #[test]

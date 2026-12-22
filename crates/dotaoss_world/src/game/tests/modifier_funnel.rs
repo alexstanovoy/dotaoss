@@ -42,6 +42,7 @@ fn sample_landed(
         dealt_damage: dotaoss_core::Damage::whole(40),
         stolen_damage: dotaoss_core::Damage::whole(40),
         raw_amount: dotaoss_core::Damage::whole(40),
+        mitigated: dotaoss_core::Damage::whole(40),
         dispersed: dotaoss_core::Damage::ZERO,
         effect: HitEffect::None,
         vendetta: None,
