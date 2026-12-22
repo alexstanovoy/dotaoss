@@ -11,6 +11,7 @@ mod test_support;
 
 mod api;
 mod catalogue_keys;
+mod cell_sight;
 mod defaults;
 mod handles;
 mod math;

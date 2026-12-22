@@ -55,8 +55,9 @@ pub(crate) struct State {
     pub snapshot: Option<Snapshot>,
     pub sight: Option<dotaoss_client::SightGround>,
     pub sight_prepared: bool,
-    pub sight_lit: std::cell::RefCell<Option<Vec<u64>>>,
-    pub sight_lit_ready: std::cell::Cell<bool>,
+    pub sight_cells: std::cell::RefCell<crate::cell_sight::CellSight>,
+    /// Whether the answers in `sight_cells` are the current snapshot's.
+    pub sight_cells_ready: std::cell::Cell<bool>,
     pub orders: Vec<IssuedOrder>,
     pub actions: Vec<dotaoss_proto::MatchAction>,
     pub chat: Vec<dotaoss_proto::Line>,
@@ -116,8 +117,8 @@ impl State {
             snapshot: None,
             sight: None,
             sight_prepared: false,
-            sight_lit: std::cell::RefCell::new(None),
-            sight_lit_ready: std::cell::Cell::new(false),
+            sight_cells: std::cell::RefCell::default(),
+            sight_cells_ready: std::cell::Cell::new(false),
             orders: Vec::with_capacity(MAX_ORDERS),
             actions: Vec::new(),
             chat: Vec::new(),
@@ -162,41 +163,23 @@ impl State {
             &snapshot.planted_trees,
         );
         self.sight_prepared = self.sight.is_some();
-        self.sight_lit_ready.set(false);
-        if self.sight.is_none() {
-            *self.sight_lit.borrow_mut() = None;
-        }
+        self.sight_cells_ready.set(false);
     }
 
-    /// Lazily populates the 288x288 team sight bitgrid at most once per tick on the first
-    /// visibility query, avoiding per-tick full-map raycasts when no script queries visibility.
-    pub(crate) fn sight_bit_at(
-        &self,
-        snapshot: &Snapshot,
-        at: dotaoss_proto::Vec2,
-    ) -> Option<bool> {
+    /// Whether the team sees the cell that holds this point. A tick without questions pays nothing.
+    pub(crate) fn sees_cell(&self, snapshot: &Snapshot, at: dotaoss_proto::Vec2) -> Option<bool> {
         if !self.sight_prepared {
             return None;
         }
-        let sight = self.sight.as_ref()?;
-        let mut guard = self.sight_lit.borrow_mut();
-        if !self.sight_lit_ready.get() {
-            let lit =
-                guard.get_or_insert_with(|| vec![0u64; dotaoss_client::SightGround::LIT_WORDS]);
-            sight.lit_units(
-                snapshot
-                    .units
-                    .iter()
-                    .filter(|known| known.visible)
-                    .map(|known| &known.unit),
-                self.team,
-                lit,
-            );
-            self.sight_lit_ready.set(true);
+        let ground = self.sight.as_ref()?;
+        let mut cells = self.sight_cells.borrow_mut();
+        if !self.sight_cells_ready.replace(true) {
+            cells.forget();
         }
-        guard
-            .as_deref()
-            .map(|lit| dotaoss_client::SightGround::bit_at(lit, at))
+        Some(cells.answer(at, |middle| {
+            let visible = snapshot.units.iter().filter(|known| known.visible);
+            ground.sees_units(visible.map(|known| &known.unit), self.team, middle)
+        }))
     }
 
     pub fn snapshot(&self, vm: &mut Vm) -> Result<&Snapshot, LuaError> {

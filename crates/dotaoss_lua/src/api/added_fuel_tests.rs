@@ -584,8 +584,8 @@ mod pins {
             rig.state.borrow_mut().orders.clear();
         }
 
-        // The received visibility bitgrid is prepared outside script execution, as in LuaTeam.
-        // Every visibility query then performs an O(1) cell lookup in that bitgrid.
+        // The sight ground is prepared outside script execution, as in LuaTeam. A visibility query then
+        // costs a script the same whether its cell was asked about before or not.
         {
             let mut state = rig.state.borrow_mut();
             let snapshot = state.snapshot.take().unwrap();

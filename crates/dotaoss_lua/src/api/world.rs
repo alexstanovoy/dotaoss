@@ -401,7 +401,7 @@ pub(super) fn location_visible(
 ) -> Result<bool, LuaError> {
     if state.sight_prepared && state.sight.is_some() {
         vm.charge_fuel(16)?;
-        if let Some(seen) = state.sight_bit_at(snapshot, at) {
+        if let Some(seen) = state.sees_cell(snapshot, at) {
             return Ok(seen);
         }
     }

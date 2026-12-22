@@ -37,12 +37,8 @@ pub(crate) fn observe(state: &mut State, snapshot: &Snapshot) {
         if snapshot.runes.iter().any(|rune| rune.pos == spot.at) {
             state.rune_seen[index] = Some(snapshot.tick);
         }
-        state.rune_visible[index] = if state.sight_lit_ready.get() {
-            state
-                .sight_lit
-                .borrow()
-                .as_deref()
-                .map(|lit| dotaoss_client::SightGround::bit_at(lit, spot.at))
+        state.rune_visible[index] = if state.sight_cells_ready.get() {
+            state.sees_cell(snapshot, spot.at)
         } else {
             state.sight.as_ref().map(|sight| {
                 sight.sees_units(

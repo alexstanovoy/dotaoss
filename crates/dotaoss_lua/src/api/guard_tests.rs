@@ -443,6 +443,34 @@ fn location_visibility_counts_the_vision_of_bodies_in_view_only() {
     );
 }
 
+/// A script's questions about single points answer what the grid of the whole map says of their cells.
+#[test]
+fn every_cell_asked_about_alone_agrees_with_the_grid_of_the_whole_map() {
+    let mut rig = Rig::new(|snapshot, own| {
+        add_body(snapshot, own, 70_001, LANE, Team::Radiant, 3000);
+        add_body(snapshot, own, 70_002, UnitKind::Hero, Team::Dire, 900);
+    });
+    for _ in 0..2 {
+        {
+            let state = rig.state.borrow();
+            let snapshot = state.snapshot.as_ref().expect("snapshot");
+            let ground = state.sight.as_ref().expect("sight ground");
+            let mut grid = vec![0; dotaoss_client::SightGround::LIT_WORDS];
+            let visible = snapshot.units.iter().filter(|known| known.visible);
+            ground.lit_units(visible.map(|known| &known.unit), state.team, &mut grid);
+            assert!(grid.iter().any(|&word| word != 0));
+            for y in 0..dotaoss_core::rules::GRID_CELLS {
+                for x in 0..dotaoss_core::rules::GRID_CELLS {
+                    let at = dotaoss_core::CellGrid::cell_center((x, y));
+                    let lit = dotaoss_client::SightGround::bit_at(&grid, at);
+                    assert_eq!(state.sees_cell(snapshot, at), Some(lit), "cell {x}, {y}");
+                }
+            }
+        }
+        rig.hide(70_001);
+    }
+}
+
 #[test]
 fn power_treads_of_an_unseen_foreign_unit_are_minus_one_and_counted() {
     let mut rig = Rig::new(|snapshot, own| {
