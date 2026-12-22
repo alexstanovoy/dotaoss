@@ -3552,7 +3552,10 @@ impl World {
     fn feel_hits_into(&mut self, felt: &mut Vec<Landed>) {
         self.prepare_hits();
         self.shuffle_hits();
-        let (orphans, triggers) = self.settle_hit_queue(None);
+        let mut hits = std::mem::take(&mut self.hits);
+        let (orphans, triggers) = self.settle_hit_queue(&mut hits);
+        debug_assert!(self.hits.is_empty(), "a settling blow queues beside it");
+        self.hits = hits;
         felt.clear();
         felt.extend(self.landed.drain(..));
         for blow in felt.iter().filter(|blow| blow.amount > 0) {
@@ -3566,8 +3569,8 @@ impl World {
         }
     }
 
-    /// What changes the waiting blows before they are felt: Mistwoods Wayfarer's filter and the
-    /// outgoing amplifications decided by the dealer's state.
+    /// What changes the waiting blows before they are felt: Mistwoods Wayfarer's filter and Brain
+    /// Drain.
     fn prepare_hits(&mut self) {
         self.filter_mistwoods_wayfarer_hits();
         if self
@@ -3576,7 +3579,6 @@ impl World {
         {
             self.amplify_silenced_damage();
         }
-        self.gather_spell_amp_bonuses();
     }
 
     /// Lands what the wave's blows set off at once (a shield's burst once a blow breaks it, a
@@ -3591,8 +3593,7 @@ impl World {
             }
             self.prepare_hits();
             let mut secondary = std::mem::take(&mut self.hits);
-            let (orphans, triggers) = self.settle_hit_queue(Some(&mut secondary));
-            debug_assert!(secondary.is_empty(), "the hitting system drains its queue");
+            let (orphans, triggers) = self.settle_hit_queue(&mut secondary);
             let start = felt.len();
             felt.extend(self.landed.drain(..));
             for landed in &felt[start..] {

@@ -60,16 +60,14 @@ impl World {
         })
     }
 
-    /// Returns Bristleback's Prickly innate amplification in milli-percent (e.g. `5500` = `5.5%`)
-    /// if `attacker` has `AbilityId::PRICKLY`, is not broken/illusion, and `victim` is an enemy
-    /// located within the `110°` rear/side half-angle behind `attacker`.
+    /// What Prickly adds to what `attacker` does to a `victim` at its sides or behind it, in
+    /// thousandths of a percent: 5500 is 5.5 %. A creep is one too (Dota 7.42a, build 7029: at
+    /// level 25 a Quill Spray takes 90 off a melee creep behind him, and 76 off one in front).
+    /// Whether they are enemies is the caller's to say.
     pub(crate) fn prickly_amp_milli(&self, attacker: Entity, victim: Entity) -> i32 {
-        if attacker == victim
-            || !self.alive(attacker)
+        if !self.has_ability_or_innate(attacker, Ab::PRICKLY)
             || self.broken(attacker)
             || self.wears_illusion(attacker)
-            || !self.foes(attacker, victim)
-            || !self.has_ability_or_innate(attacker, Ab::PRICKLY)
         {
             return 0;
         }

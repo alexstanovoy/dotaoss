@@ -21,7 +21,6 @@ use super::modifiers::resisted_with_amp;
 pub(crate) const PARTISANS_BRAND: dotaoss_proto::ItemId = dotaoss_proto::ItemId(191);
 
 use dotaoss_core::heroes::abaddon::data::ABADDON_BORROWED_TIME_V as BORROWED_TIME_V;
-use dotaoss_core::heroes::bristleback::data::BRISTLEBACK_PRICKLY_V as PRICKLY_V;
 use dotaoss_core::heroes::ember_spirit::data::EMBER_SPIRIT_FLAME_GUARD_V;
 use dotaoss_core::heroes::medusa::data::{
     MEDUSA_MANA_SHIELD_V as MANA_SHIELD_V, MEDUSA_STONE_GAZE_V as STONE_GAZE_V,
@@ -248,7 +247,6 @@ pub struct HitCx<'a> {
     /// What is on each entity, read and added to by successful blows.
     pub modifiers: &'a mut crate::game::ModifierTable,
     pub kind: &'a Table<UnitKind>,
-    pub(crate) rabblerousers: &'a [super::enchantress::RabbleRouser],
     /// Whether a blow never takes a structure below 1 hp.
     pub immortal_structures: bool,
     /// Whether a blow never takes a hero below 1 hp.
@@ -450,20 +448,6 @@ fn curse_caster(modifiers: &crate::game::ModifierTable, primary: Entity) -> Opti
     })
 }
 
-/// Takes every waiting blow off the health it landed on.
-///
-/// A blow at something already down, or at something damage passes by, is
-/// given up unfelt. Every blow leaves the queue either way: none survives the
-/// tick that resolves it.
-///
-/// Each blow takes the amplification its dealer has as it is felt, see [`AmpRule`].
-pub fn hitting_system(mut cx: HitCx<'_>) {
-    let mut confirmed_attack = false;
-    while let Some(blow) = cx.hits.pop_front() {
-        cx.settle_hit(blow, &mut confirmed_attack);
-    }
-}
-
 struct HealthLoss {
     lost: Fixed,
     stolen: Damage,
@@ -499,6 +483,8 @@ struct HitReductions {
     retribution: i32,
     physical_taken_pct: i32,
     bristleback: u8,
+    /// In thousandths.
+    ink_trail: i32,
 }
 
 struct MitigatedHit {
@@ -603,16 +589,12 @@ impl World {
     /// Leaves the resulting `Landed` entry in `self.landed` so the tick's `step_damage` phase
     /// still emits `EventKind::Damaged`, runs death/burial, and settles reactions cleanly.
     pub(crate) fn resolve_single_hit_now(&mut self, mut hit: Hit) {
-        hit.amp_bonus_bp = self.spell_amp_bonus_bp(&hit);
         if hit.origin == CastOrigin::Primary {
             hit.origin = self.running_cast_origin(hit.source);
         }
         let landed_before = self.landed.len();
         let mut one = VecDeque::from([hit]);
-        let (orphans, triggers) = self.settle_hit_queue(Some(&mut one));
-        if !one.is_empty() {
-            self.hits.extend(one);
-        }
+        let (orphans, triggers) = self.settle_hit_queue(&mut one);
         let grave_targets: Vec<Entity> = self
             .landed
             .iter()
@@ -627,26 +609,47 @@ impl World {
         self.let_loose_orphans(orphans);
     }
 
+    /// Takes every blow of `hits` off the health it lands on, and those they lay behind them.
+    ///
+    /// A blow at something already down, or at something damage passes by, is given up unfelt.
+    /// Every blow leaves the queue either way: none survives the tick that resolves it.
+    ///
+    /// Each blow takes the amplification its dealer has as it is felt (see [`AmpRule`]), one that
+    /// another blow of the queue has laid too.
     pub(in crate::game) fn settle_hit_queue(
         &mut self,
-        immediate: Option<&mut VecDeque<Hit>>,
+        hits: &mut VecDeque<Hit>,
     ) -> (Vec<Orphan>, Vec<HitTrigger>) {
-        let rabblerousers = if immediate
-            .as_ref()
-            .map_or_else(|| self.hits.is_empty(), |hits| hits.is_empty())
-        {
-            Vec::new()
-        } else {
-            self.rabblerousers()
-        };
-        let hits = immediate.unwrap_or(&mut self.hits);
         let mut orphans = Vec::new();
         let mut triggers = Vec::new();
-        let cx = HitCx {
+        if hits.is_empty() {
+            return (orphans, triggers);
+        }
+        let rabblerousers = self.rabblerousers();
+        let mut confirmed_attack = false;
+        while let Some(blow) = hits.pop_front() {
+            let dealer = self.dealer_of(&blow, &rabblerousers);
+            self.hit_cx(hits, &mut orphans, &mut triggers).settle_hit(
+                blow,
+                dealer,
+                &mut confirmed_attack,
+            );
+        }
+        (orphans, triggers)
+    }
+
+    /// What one blow reads and writes.
+    fn hit_cx<'a>(
+        &'a mut self,
+        hits: &'a mut VecDeque<Hit>,
+        orphans: &'a mut Vec<Orphan>,
+        triggers: &'a mut Vec<HitTrigger>,
+    ) -> HitCx<'a> {
+        HitCx {
             timed_summons: &self.timed_summons,
             broodmother: &self.broodmother,
             abilities: &mut self.abilities,
-            triggers: &mut triggers,
+            triggers,
             fling_holds: &self.meepo.holds,
             nyx: &mut self.nyx,
             od_scepter_cds: &mut self.obsidian_destroyer.scepter_cd,
@@ -665,12 +668,11 @@ impl World {
             modifiers: &mut self.modifiers,
             kind: &self.kind,
             bodies: &self.bodies,
-            rabblerousers: &rabblerousers,
             immortal_structures: self.immortal_structures,
             immortal_heroes: self.immortal_heroes,
             rng: &self.rng,
             prd: &mut self.prd,
-            orphans: &mut orphans,
+            orphans,
             missed: &mut self.missed,
             tick: self.tick,
             inventory: &mut self.inventory,
@@ -681,18 +683,62 @@ impl World {
             bodyguard_barriers: &mut self.marci.barriers,
             bex_howling_masses: &mut self.bex.howling_masses,
             wtf: self.wtf,
-        };
-        hitting_system(cx);
-        (orphans, triggers)
+        }
     }
 
-    /// Notes on every waiting blow what raises it besides its dealer's stats.
-    pub(crate) fn gather_spell_amp_bonuses(&mut self) {
-        let mut hits = std::mem::take(&mut self.hits);
-        for blow in &mut hits {
-            blow.amp_bonus_bp = self.spell_amp_bonus_bp(blow);
+    /// What the dealer's own state makes of a blow as it is felt.
+    fn dealer_of(&self, blow: &Hit, rabblerousers: &[super::enchantress::RabbleRouser]) -> Dealer {
+        Dealer {
+            prickly_milli: self.prickly_on(blow),
+            amp_bp: self.amplification(blow, rabblerousers),
         }
-        self.hits = hits;
+    }
+
+    /// What Prickly adds to a blow of Bristleback's at an enemy, whatever it is but a removal of
+    /// health.
+    fn prickly_on(&self, blow: &Hit) -> i32 {
+        let hostile = |source: Entity| {
+            source != blow.target
+                && self
+                    .team
+                    .get(source)
+                    .is_some_and(|side| self.team.get(blow.target) != Some(side))
+        };
+        blow.source
+            .filter(|&source| !blow.removal && hostile(source))
+            .map_or(0, |source| self.prickly_amp_milli(source, blow.target))
+    }
+
+    /// The amplification a blow lands with, in basis points: what its dealer has now, unless the
+    /// blow carries its own (see [`AmpRule`]), and what raises it besides.
+    fn amplification(&self, blow: &Hit, rabblerousers: &[super::enchantress::RabbleRouser]) -> i32 {
+        let bp = match blow.amp {
+            AmpRule::Attack(bp) | AmpRule::Fixed(bp) => bp,
+            AmpRule::Live if blow.is_unamplified() => rules::NOMINAL_BP,
+            AmpRule::Live => {
+                let dealer = blow.source.and_then(|source| self.stats.get(source));
+                blow.origin
+                    .amplification(dealer.map_or(rules::NOMINAL_BP, |stats| {
+                        if blow.spell {
+                            stats.spell_damage_amp_bp(blow.kind)
+                        } else {
+                            stats.attack_rider_amp_bp(blow.kind)
+                        }
+                    }))
+            }
+        };
+        let Some(source) = blow.source else {
+            return bp;
+        };
+        bp.saturating_add(self.spell_amp_bonus_bp(blow))
+            .saturating_add(super::enchantress::rabblerouser_damage_amp(
+                rabblerousers,
+                source,
+                blow.target,
+                &self.kind,
+                &self.team,
+                &self.owner,
+            ))
     }
 
     /// What raises a spell's blow besides the stats of its dealer, in basis points: Partisan's
@@ -762,7 +808,7 @@ impl World {
 }
 
 impl HitCx<'_> {
-    fn settle_hit(&mut self, mut blow: Hit, confirmed_attack: &mut bool) {
+    fn settle_hit(&mut self, mut blow: Hit, dealer: Dealer, confirmed_attack: &mut bool) {
         blow.fold_swing_fraction();
         let confirmed = blow.attack && std::mem::take(confirmed_attack);
         let Some(stat) = self.stats.get(blow.target).copied() else {
@@ -785,7 +831,7 @@ impl HitCx<'_> {
                 && stat.damage_return_pct > 0
                 && self.can_hit_inner(blow, &stat, true)
             {
-                self.reflect_ethereal_physical(blow, self.amplification(&blow), &stat);
+                self.reflect_ethereal_physical(blow, dealer, &stat);
             }
             return;
         }
@@ -795,7 +841,6 @@ impl HitCx<'_> {
         if stat.hit_count.is_some() && blow.striker.is_none() {
             return;
         }
-        let amp_bp = self.amplification(&blow);
         if self.attack_misses(blow, &stat, confirmed) {
             return;
         }
@@ -806,10 +851,16 @@ impl HitCx<'_> {
         let (mut stat, attacker_amp, tidebringer) = self.prepare_strike(&mut blow, stat, side);
         let foe = blow.source.and_then(|by| self.team.get(by)) != Some(&side);
         let target_kind = self.kind.get(blow.target).copied();
-        self.apply_meld(blow, amp_bp, &mut stat, foe, target_kind, attacker_amp);
+        self.apply_meld(
+            blow,
+            dealer.amp_bp,
+            &mut stat,
+            foe,
+            target_kind,
+            attacker_amp,
+        );
         self.queue_attack_riders(blow, &stat, foe, target_kind);
-        let Some((landed, blow)) = self.damage_health(blow, amp_bp, &stat, at, side, tidebringer)
-        else {
+        let Some(landed) = self.damage_health(blow, dealer, &stat, at, side, tidebringer) else {
             return;
         };
         self.finish_hit(blow, &stat, landed);
@@ -843,19 +894,17 @@ impl HitCx<'_> {
 
     fn damage_health(
         &mut self,
-        mut blow: Hit,
-        amp_bp: i32,
+        blow: Hit,
+        dealer: Dealer,
         stat: &Stats,
         at: Vec2,
         side: Team,
         tidebringer: bool,
-    ) -> Option<(Landed, Hit)> {
+    ) -> Option<Landed> {
         let blocked_off = self.attack_block(blow, stat);
-        let ink_cut = ink_trail_damage_cut(blow, self.modifiers, self.level, self.illusion);
         let on_it = self.modifiers.get(blow.target);
-        let outgoing = dealt(blow, amp_bp, on_it);
-        let stacked = cut_ink_trail(stacked_damage(blow, on_it), ink_cut);
-        if !blow.removal && damage_immune(self.modifiers.get(blow.target)) {
+        let stacked = stacked_damage(blow, on_it);
+        if !blow.removal && damage_immune(on_it) {
             if blow.effect.holds() {
                 apply_hit_effect(blow, self.stats, self.modifiers);
             }
@@ -867,19 +916,13 @@ impl HitCx<'_> {
         let enemy_player = blow.source.filter(|&source| {
             self.enemy_source(source, blow.target, side) && self.owner.contains(source)
         });
-        let (loss, dispersed, barrier_absorbed) = if let Some(count) = stat.hit_count {
+        let (loss, attempted, dispersed, barrier_absorbed) = if let Some(count) = stat.hit_count {
+            let attempted = dealer.attempt(blow, self.modifiers.get(blow.target));
             let loss = self.hit_count_loss(blow, count, stat.max_hp, hp, spared);
-            (loss, Damage::ZERO, Damage::ZERO)
+            (loss, attempted, Damage::ZERO, Damage::ZERO)
         } else {
-            let dealer = Dealer { amp_bp, ink_cut };
-            let result = self.health_damage(
-                &mut blow,
-                dealer,
-                stat,
-                enemy_player,
-                borrowed_pre,
-                blocked_off,
-            )?;
+            let result =
+                self.health_damage(blow, dealer, stat, enemy_player, borrowed_pre, blocked_off)?;
             let outcome = result.outcome;
             let taken = self.soak_special_defenses(blow, outcome.mitigated, borrowed_pre, spared);
             let stolen = result
@@ -887,6 +930,7 @@ impl HitCx<'_> {
                 .remaining_share(taken, outcome.mitigated);
             (
                 landed_health_loss(blow, hp, (outcome.attempted, taken), stolen, spared),
+                outcome.attempted,
                 result.dispersed,
                 outcome.absorbed,
             )
@@ -896,7 +940,7 @@ impl HitCx<'_> {
             hp,
             at,
             side,
-            (stacked, outgoing, loss.raw),
+            (stacked, attempted, loss.raw),
             dispersed,
             tidebringer,
         );
@@ -920,7 +964,7 @@ impl HitCx<'_> {
             spared,
             enemy_player.is_some(),
         );
-        Some((landed, blow))
+        Some(landed)
     }
 
     fn can_hit(&mut self, blow: Hit, stat: &Stats) -> bool {
@@ -997,7 +1041,7 @@ impl HitCx<'_> {
             && !self.damage_passes_by(blow, stat, ignore_ethereal)
     }
 
-    fn reflect_ethereal_physical(&mut self, blow: Hit, amp_bp: i32, stat: &Stats) {
+    fn reflect_ethereal_physical(&mut self, blow: Hit, dealer: Dealer, stat: &Stats) {
         let victim = blow.target;
         let Some(attacker) = blow.source else {
             return;
@@ -1017,7 +1061,7 @@ impl HitCx<'_> {
         {
             return;
         }
-        let outgoing = dealt(blow, amp_bp, self.modifiers.get(victim));
+        let outgoing = dealer.attempt(blow, self.modifiers.get(victim));
         if outgoing == Damage::ZERO {
             return;
         }
@@ -1209,39 +1253,6 @@ impl HitCx<'_> {
             }
         }
         false
-    }
-
-    /// The amplification a blow lands with, in basis points: what its dealer has now, unless the
-    /// blow carries its own (see [`AmpRule`]), and what raises it besides.
-    fn amplification(&self, blow: &Hit) -> i32 {
-        let bp = match blow.amp {
-            AmpRule::Attack(bp) | AmpRule::Fixed(bp) => bp,
-            AmpRule::Live if blow.is_unamplified() => rules::NOMINAL_BP,
-            AmpRule::Live => {
-                let dealer = blow.source.and_then(|source| self.stats.get(source));
-                blow.origin
-                    .amplification(dealer.map_or(rules::NOMINAL_BP, |stats| {
-                        if blow.spell {
-                            stats.spell_damage_amp_bp(blow.kind)
-                        } else {
-                            stats.attack_rider_amp_bp(blow.kind)
-                        }
-                    }))
-            }
-        };
-        let Some(source) = blow.source else {
-            return bp;
-        };
-        bp.saturating_add(blow.amp_bonus_bp).saturating_add(
-            super::enchantress::rabblerouser_damage_amp(
-                self.rabblerousers,
-                source,
-                blow.target,
-                self.kind,
-                self.team,
-                self.owner,
-            ),
-        )
     }
 
     /// A unit's Artifact Potency in percent, as `World::neutral_potency_mult` has it: nominal
@@ -1879,18 +1890,17 @@ impl HitCx<'_> {
         }
     }
 
-    fn hit_reductions(&mut self, blow: &mut Hit, enemy: bool) -> HitReductions {
+    fn hit_reductions(&self, blow: Hit, enemy: bool) -> HitReductions {
         let target_broken = self
             .modifiers
             .get(blow.target)
             .is_some_and(crate::game::has_break);
-        let bulwark = self.bulwark_reduction(*blow, target_broken);
+        let bulwark = self.bulwark_reduction(blow, target_broken);
         let Self {
             modifiers,
             illusion,
             abilities,
             transform,
-            level,
             stats,
             ..
         } = self;
@@ -1899,39 +1909,25 @@ impl HitCx<'_> {
             modifiers.get(blow.target),
             illusion,
         );
-        let physical_taken_pct =
-            stone_gaze_damage_amp(*blow, modifiers.get(blow.target), abilities)
-                - counter_helix_damage_reduction(*blow, modifiers, stats);
-        let mut bristleback_red_pct = 0;
-        if enemy && !blow.removal {
-            if !target_broken {
-                bristleback_red_pct = bristleback_reduction(*blow, abilities, transform);
-            }
-            amplify_prickly(
-                blow,
-                abilities,
-                transform,
-                illusion,
-                modifiers,
-                level,
-                |source| {
-                    source
-                        .and_then(|by| stats.get(by))
-                        .is_some_and(|s| s.spell_immune)
-                },
-            );
-        }
+        let physical_taken_pct = stone_gaze_damage_amp(blow, modifiers.get(blow.target), abilities)
+            - counter_helix_damage_reduction(blow, modifiers, stats);
+        let bristleback = if enemy && !blow.removal && !target_broken {
+            bristleback_reduction(blow, abilities, transform)
+        } else {
+            0
+        };
         HitReductions {
             bulwark,
             retribution: retribution_pct,
             physical_taken_pct,
-            bristleback: bristleback_red_pct,
+            bristleback,
+            ink_trail: ink_trail_reduction(blow, modifiers, self.level, illusion),
         }
     }
 
     fn health_damage(
         &mut self,
-        blow: &mut Hit,
+        blow: Hit,
         dealer: Dealer,
         stat: &Stats,
         enemy_player: Option<Entity>,
@@ -1942,13 +1938,13 @@ impl HitCx<'_> {
         let enemy = blow
             .source
             .is_some_and(|source| self.enemy_source(source, blow.target, side));
-        let carapace = self.carapace_source(*blow, enemy_player);
+        let carapace = self.carapace_source(blow, enemy_player);
         let reductions = self.hit_reductions(blow, enemy);
-        let dispersed = self.dispersed_damage(*blow, dealer.amp_bp, stat.spell_immune);
+        let dispersed = self.dispersed_damage(blow, dealer, stat.spell_immune);
         let blocked_off = Damage::whole(blocked_off).saturating_add(dispersed);
         let mana_shield = soak_mana_shield(
-            *blow,
-            dealer.amp_bp,
+            blow,
+            dealer,
             self.modifiers.get(blow.target),
             self.abilities,
             self.mana,
@@ -1957,7 +1953,7 @@ impl HitCx<'_> {
             blocked_off,
         );
         let shred_source = self.shred_source(blow.source);
-        let wild_axes = super::beastmaster::wild_axes_amp(*blow, self.owner, self.modifiers);
+        let wild_axes = super::beastmaster::wild_axes_amp(blow, self.owner, self.modifiers);
         let artifact_potency = self.artifact_potency(blow.target);
         let hostile = blow
             .source
@@ -2019,7 +2015,7 @@ impl HitCx<'_> {
             }
         }
         let defended = damage_taken(
-            *blow,
+            blow,
             dealer,
             stat,
             self.modifiers,
@@ -2042,7 +2038,7 @@ impl HitCx<'_> {
             self.bex_howling_masses,
             self.triggers,
         );
-        if self.emit_damage_triggers(*blow, defended.fire_shield, carapace, defended.outcome) {
+        if self.emit_damage_triggers(blow, defended.fire_shield, carapace, defended.outcome) {
             return None;
         }
         Some(MitigatedHit {
@@ -2093,7 +2089,7 @@ impl HitCx<'_> {
         })
     }
 
-    fn dispersed_damage(&self, blow: Hit, amp_bp: i32, spell_immune: bool) -> Damage {
+    fn dispersed_damage(&self, blow: Hit, dealer: Dealer, spell_immune: bool) -> Damage {
         if blow.removal || blow.reflected {
             return Damage::ZERO;
         }
@@ -2103,7 +2099,9 @@ impl HitCx<'_> {
             self.illusion.contains(blow.target),
             spell_immune,
         );
-        dealt(blow, amp_bp, self.modifiers.get(blow.target)).percent(percent.into())
+        dealer
+            .attempt(blow, self.modifiers.get(blow.target))
+            .percent(percent.into())
     }
 
     /// The neutral artifact its bearer carries, where it is this one.
@@ -2786,58 +2784,6 @@ fn bristleback_reduction(
     }
 }
 
-/// Prickly amplifies damage dealt to enemies at the sides or rear, creeps too (Dota 7.42a, build
-/// 7029: at level 25 a Quill Spray takes 90 off a melee creep behind him, and 76 off one in front).
-fn amplify_prickly(
-    blow: &mut Hit,
-    abilities: &Table<crate::game::AbilityBook>,
-    transform: &Table<Transform>,
-    illusion: &Table<Illusion>,
-    modifiers: &crate::game::ModifierTable,
-    level: &Table<crate::game::Level>,
-    is_spell_immune: impl FnOnce(Option<Entity>) -> bool,
-) {
-    if let Some(src) = blow.source
-        && illusion.get(src).is_none()
-        && let Some(src_t) = transform.get(src)
-        && let Some(tgt_pos) = transform.get(blow.target).map(|t| t.pos)
-        && src_t.pos != tgt_pos
-        && let Some(src_book) = abilities.get(src)
-        && src_book
-            .slots
-            .iter()
-            .any(|s| s.id == dotaoss_proto::AbilityId::PRICKLY && s.level > 0)
-    {
-        let src_spell_immune = is_spell_immune(blow.source);
-        let src_broken = modifiers
-            .get(src)
-            .is_some_and(|row| crate::game::break_with_immunity(row, src_spell_immune));
-        if !src_broken {
-            let gap_from_rear = dotaoss_core::facing_gap(
-                super::bristleback::opposite_facing(src_t.facing),
-                dotaoss_core::facing_towards(src_t.pos, tgt_pos),
-            );
-            if gap_from_rear <= super::bristleback::prickly_half_brads() {
-                let val = PRICKLY_V.amp_pct.value;
-                let mut amp_milli = val.at(0).0;
-                let hero_lvl = level.get(src).map_or(1, |l| l.0);
-                for &(_, bonus) in val.bonuses {
-                    if let dotaoss_core::Bonus::HeroLevels { add, every } = bonus
-                        && hero_lvl > 0
-                        && every > 0
-                    {
-                        amp_milli = amp_milli
-                            .saturating_add(add.0.saturating_mul(i32::from(hero_lvl / every)));
-                    }
-                }
-                if amp_milli > 0 {
-                    blow.amount = blow.amount.ratio(i64::from(100_000 + amp_milli), 100_000);
-                }
-            }
-        }
-    }
-}
-
 fn stone_gaze_damage_amp(
     blow: Hit,
     on_it: Option<&Modifiers>,
@@ -2907,7 +2853,7 @@ fn counter_helix_damage_reduction(
 #[allow(clippy::too_many_arguments)]
 fn soak_mana_shield(
     blow: Hit,
-    amp_bp: i32,
+    dealer: Dealer,
     on_it: Option<&Modifiers>,
     abilities: &Table<crate::game::AbilityBook>,
     mana: &mut Table<crate::game::Mana>,
@@ -2924,7 +2870,7 @@ fn soak_mana_shield(
         && let Some(mp) = mana.get_mut(blow.target)
         && mp.mana > Fixed::ZERO
     {
-        let pre_shield = dealt(blow, amp_bp, on_it).subtract(blocked_off);
+        let pre_shield = dealer.attempt(blow, on_it).subtract(blocked_off);
         let abs_pct = MANA_SHIELD_V.absorption_pct.at(0).int().clamp(0, 100);
         let base_dpm_milli = MANA_SHIELD_V.damage_per_mana.at(0).0;
         let hero_lvl = i32::from(level.get(blow.target).map_or(1, |l| l.0.max(1)));
@@ -2946,7 +2892,10 @@ fn soak_mana_shield(
     }
 }
 
-fn ink_trail_damage_cut(
+/// What Grimstroke takes less of whoever carries his Ink Trail, in thousandths. It is one of his
+/// incoming percentages (Dota 7.42a, build 7029): of 1000 pure at 15 % his Aphotic Shield absorbs
+/// its 210 first and he loses 672, and his Blade Mail returns the same with a trail as without.
+fn ink_trail_reduction(
     blow: Hit,
     modifiers: &crate::game::ModifierTable,
     level: &Table<crate::game::Level>,
@@ -2973,17 +2922,6 @@ fn ink_trail_damage_cut(
     }
     let level = i32::from(level.get(blow.target).map_or(1, |level| level.0.max(1)));
     50 + 5 * level
-}
-
-fn ink_trail_step(cut: i32) -> Step {
-    Step::Scale {
-        numerator: i64::from(1000 - cut),
-        denominator: 1000,
-    }
-}
-
-fn cut_ink_trail(damage: Damage, cut: i32) -> Damage {
-    damage.ratio(i64::from(1000 - cut), 1000)
 }
 
 fn damage_immune(modifiers: Option<&crate::game::Modifiers>) -> bool {
@@ -3062,10 +3000,35 @@ fn converged_armor(
 /// What the dealer's own state makes of a blow before it meets the target.
 #[derive(Clone, Copy)]
 struct Dealer {
+    /// What Prickly adds, in thousandths of a percent.
+    prickly_milli: i32,
     /// Its amplification, in basis points.
     amp_bp: i32,
-    /// What Ink Trail takes off, in thousandths.
-    ink_cut: i32,
+}
+
+impl Dealer {
+    /// What it does to a blow, in the order it acts.
+    fn steps(self) -> impl Iterator<Item = Step> {
+        let prickly = (self.prickly_milli != 0).then(|| Step::Scale {
+            numerator: 100_000 + i64::from(self.prickly_milli),
+            denominator: 100_000,
+        });
+        let amplification =
+            (self.amp_bp != rules::NOMINAL_BP).then(|| Step::basis_points(self.amp_bp));
+        [prickly, amplification].into_iter().flatten()
+    }
+
+    fn amplify(self, damage: Damage) -> Damage {
+        self.steps().fold(damage, |damage, step| step.apply(damage))
+    }
+
+    /// What it attempts with a blow, before the target takes anything off it: the
+    /// [`Outcome::attempted`] the blow settles with.
+    fn attempt(self, blow: Hit, on_it: Option<&Modifiers>) -> Damage {
+        let proc = Damage::whole(blow.proc.map_or(0, |proc| proc.bonus_damage))
+            .percent(blow.structure_class_pct().unwrap_or(100));
+        self.amplify(stacked_damage(blow, on_it).saturating_add(proc))
+    }
 }
 
 /// What the target defends a blow with, gathered before the blow settles.
@@ -3115,32 +3078,28 @@ struct Defended {
 /// the attack's class against the structure, and Tidebringer's bonus after it.
 fn packet_of(
     blow: Hit,
-    Dealer { amp_bp, ink_cut }: Dealer,
+    dealer: Dealer,
     on_it: Option<&Modifiers>,
     defense: &Defense<'_>,
     effects: &mut Effects,
 ) -> Packet {
+    let proc = Damage::whole(blow.proc.map_or(0, |proc| proc.bonus_damage));
     let Some(class_pct) = blow.structure_class_pct() else {
-        if amp_bp != rules::NOMINAL_BP {
-            effects.push(Stage::Amplify, Step::basis_points(amp_bp));
-        }
-        if ink_cut != 0 {
-            effects.push(Stage::Amplify, ink_trail_step(ink_cut));
+        for step in dealer.steps() {
+            effects.push(Stage::Amplify, step);
         }
         if defense.blocked_off > Damage::ZERO {
             effects.push(Stage::FlatBlockPre, Step::Block(defense.blocked_off));
         }
-        let proc = Damage::whole(blow.proc.map_or(0, |proc| proc.bonus_damage));
         return Packet::new(stacked_damage(blow, on_it).saturating_add(proc), blow.kind);
     };
-    let proc = Damage::whole(blow.proc.map_or(0, |proc| proc.bonus_damage));
     let pre_class = raw_stacked_damage(blow, on_it).saturating_add(proc);
     let tide = Damage::whole(blow.tidebringer.map_or(0, |tide| tide.bonus_damage));
-    let after_block =
-        cut_ink_trail(pre_class.basis_points(amp_bp), ink_cut).subtract(defense.blocked_off);
-    let amount = after_block
+    let amount = dealer
+        .amplify(pre_class)
+        .subtract(defense.blocked_off)
         .percent(class_pct)
-        .saturating_add(cut_ink_trail(tide.basis_points(amp_bp), ink_cut));
+        .saturating_add(dealer.amplify(tide));
     Packet::new(amount, blow.kind)
 }
 
@@ -3216,6 +3175,15 @@ fn push_incoming(
         if red_pct != 0 {
             effects.push(Stage::IncomingPct, Step::percent(100 - i32::from(red_pct)));
         }
+    }
+    if reductions.ink_trail != 0 {
+        effects.push(
+            Stage::IncomingPct,
+            Step::Scale {
+                numerator: i64::from(1000 - reductions.ink_trail),
+                denominator: 1000,
+            },
+        );
     }
     if reductions.retribution > 0 && !blow.removal {
         effects.push(Stage::Resist, Step::percent(100 + reductions.retribution));
@@ -4250,15 +4218,6 @@ fn stacked_damage(blow: Hit, on_it: Option<&Modifiers>) -> Damage {
     } else {
         damage
     }
-}
-
-/// Pre-mitigation damage at its dealer's amplification.
-fn dealt(blow: Hit, amp_bp: i32, on_it: Option<&Modifiers>) -> Damage {
-    let proc = Damage::whole(blow.proc.map_or(0, |proc| proc.bonus_damage))
-        .percent(blow.structure_class_pct().unwrap_or(100));
-    stacked_damage(blow, on_it)
-        .saturating_add(proc)
-        .basis_points(amp_bp)
 }
 
 fn stack_wild_axes(

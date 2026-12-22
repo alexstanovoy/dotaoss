@@ -21,7 +21,6 @@ fn swing_laying(by: Entity, on: Entity, item: ItemId) -> Hit {
         amount: 100.into(),
         kind: DamageKind::Physical,
         amp: dotaoss_core::AmpRule::Attack(rules::NOMINAL_BP),
-        amp_bonus_bp: 0,
         origin: crate::game::CastOrigin::Primary,
         attack: true,
         spell: false,

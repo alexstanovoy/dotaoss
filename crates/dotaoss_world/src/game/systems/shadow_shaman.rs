@@ -405,7 +405,7 @@ impl World {
         }
     }
 
-    /// Innate — Fowl Play: called immediately after `hitting_system` prevented lethal damage on
+    /// Innate — Fowl Play: called once the blows have settled, one of which it kept from killing
     /// `hero` (already at 1 HP, on 120s cooldown, and 0.1s invulnerable). Applies a Strong
     /// Dispel, 1.0s 100% damage reduction, and a 3.0s chicken hex with bonus movement speed, and
     /// raises chicken images beside it to make up `total_chickens`.

@@ -107,7 +107,7 @@ impl World {
             .map_or(0, |source| self.terror_resistance_bp(on, source));
         let adjusted = resisted_with_terror(policy, self.stats.get(on), ticks, amp, terror);
         match source
-            .filter(|&source| source != on)
+            .filter(|&source| source != on && self.alive(source) && self.foes(source, on))
             .map(|source| self.prickly_amp_milli(source, on))
         {
             Some(prickly_milli) if prickly_milli > 0 => {

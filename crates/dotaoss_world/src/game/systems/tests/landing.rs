@@ -7,14 +7,14 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{
     AbilityId, Angle, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, SlotId,
-    Target, Team, Vec2,
+    TalentSlot, Target, Team, Vec2,
 };
 
 use crate::game::systems::hitting::{DamageBasis, PARTISANS_BRAND};
 use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
 use crate::game::systems::item_runtime::neutral::SAFETY_BUBBLE;
 use crate::game::systems::modifiers::ApplyCtx;
-use crate::game::tests::support::{HeroTestFixture, give_item, push_attack_hit};
+use crate::game::tests::support::{HeroTestFixture, face_toward, give_item, push_attack_hit};
 use crate::game::{
     CastOrigin, Entity, Event, Fear, Hit, HitEffect, ItemStack, Landed, Modifier, NeutralSlot,
     World, wire_id,
@@ -156,6 +156,67 @@ fn only_its_own_flag_keeps_spell_amplification_off_a_blow() {
             );
         }
     }
+}
+
+/// Shadow Realm's damage is queued only as the attack that carries it lands.
+#[test]
+fn shadow_realms_bonus_takes_partisans_brand_and_what_a_thief_adds() {
+    let bonus = |f: &mut HeroTestFixture| {
+        let mut swing = spell(f.hero, f.foe, 50, DamageKind::Physical).at_share(rules::NOMINAL_BP);
+        swing.inflictor = None;
+        swing.spell = false;
+        swing.attack = true;
+        swing.pierces = true;
+        swing.riders.shadow_realm = Some(200);
+        f.world.landed.clear();
+        f.world.resolve_single_hit_now(swing);
+        let realm = Some(Inflictor::Ability(AbilityId::SHADOW_REALM));
+        let mut landed = f.world.landed.drain(..);
+        let bonus = landed.find(|blow| blow.inflictor == realm);
+        bonus.expect("it landed").amount(DamageBasis::AfterAmp)
+    };
+    let mut willow = duel(HeroId::DARK_WILLOW);
+    assert_eq!(bonus(&mut willow), Damage::whole(200));
+    wear(&mut willow.world, willow.hero, PARTISANS_BRAND);
+    assert_eq!(bonus(&mut willow), Damage::whole(214));
+
+    let mut rubick = duel(HeroId::RUBICK);
+    let thief = rubick.hero;
+    rubick.set_level_and_skills(thief, 25, [4, 4, 4, 3, 1, 1, 1]);
+    // His talent has stolen spells deal 30 % more.
+    assert!(rubick.world.learn_talent(thief, TalentSlot::of::<6>()));
+    rubick.step(1);
+    let own = bonus(&mut rubick);
+    let realm = AbilityId::SHADOW_REALM;
+    assert!(rubick.world.grant_stolen_spell(thief, realm, 1, [0; 3]));
+    let stolen = bonus(&mut rubick);
+    assert_eq!(stolen, own.saturating_add(Damage::whole(60)));
+}
+
+/// Dota 7.42a (build 7029): a blow of 644 that Prickly made of 560 comes back as 779, one of 560
+/// as 678.
+#[test]
+fn prickly_counts_in_what_a_blow_attempts_and_in_what_blade_mail_returns() {
+    let mut f = duel(HeroId::BRISTLEBACK);
+    f.set_level_and_skills(f.hero, 20, []);
+    toughen(&mut f.world, f.foe);
+    let foe = f.world.stats.get_mut(f.foe).expect("stats");
+    foe.damage_return_pct = 50;
+    let blow = spell(f.hero, f.foe, 1_000, DamageKind::Pure);
+    let front = land(&mut f.world, blow);
+    assert_eq!(front.amount(DamageBasis::AfterAmp), Damage::whole(1_000));
+    let ahead = f.mid - Vec2::from_ints(500, 0);
+    face_toward(&mut f.world, f.hero, ahead);
+    let prickly = f.world.prickly_amp_milli(f.hero, f.foe);
+    assert!(prickly > 0);
+    let behind = land(&mut f.world, blow);
+    let attempted = Damage::whole(1_000).ratio(i64::from(100_000 + prickly), 100_000);
+    assert_eq!(behind.amount(DamageBasis::Raw), Damage::whole(1_000));
+    assert_eq!(behind.amount(DamageBasis::AfterAmp), attempted);
+    assert_eq!(behind.health_lost, attempted.health());
+    f.world.return_active_damage(&[behind]);
+    let returned = f.world.hits.pop_back().expect("Blade Mail strikes back");
+    assert_eq!(returned.amount, attempted.percent(50));
 }
 
 #[test]
@@ -355,6 +416,28 @@ fn stone_gaze_retribution_and_counter_helix_act_before_a_shield() {
         assert_ne!(changed, plain, "{name}");
         assert_eq!(both, changed - Fixed::from_int(SHIELD), "{name}");
     }
+}
+
+/// The shield pays for the whole blow, not for what the block would have left of it.
+/// Dota 7.42a (build 7029): of 1000 pure at 15 % an Aphotic Shield's bearer loses 672, and Blade
+/// Mail returns the same with an Ink Trail as without.
+#[test]
+fn ink_trail_cuts_what_a_shield_leaves_and_nothing_of_what_the_blow_attempts() {
+    let trail = |f: &mut HeroTestFixture| {
+        let ink = ModifierKind::state(EffectId::INK_TRAIL_DEBUFF, ModFlags::NONE);
+        let held = Modifier::from_delta(ink, Some(f.foe), None, Some(300));
+        f.world.modifiers.put_raw(f.hero, held);
+    };
+    // 5.5 % at level 1.
+    let [plain, cut, shielded, both] = four_ways(HeroId::LINA, DamageKind::Pure, trail);
+    assert_eq!(
+        [plain, cut, shielded, both].map(Fixed::to_int),
+        [1_000, 945, 790, 746]
+    );
+    let mut f = duel(HeroId::LINA);
+    trail(&mut f);
+    let blow = land(&mut f.world, spell(f.hero, f.foe, 1_000, DamageKind::Pure));
+    assert_eq!(blow.amount(DamageBasis::AfterAmp), Damage::whole(1_000));
 }
 
 #[test]

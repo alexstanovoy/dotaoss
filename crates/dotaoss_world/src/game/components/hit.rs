@@ -22,10 +22,6 @@ pub struct Hit {
     /// Which of its dealer's amplifications it takes. One that no amplification touches says so
     /// with [`DamageFlags::NO_SPELL_AMPLIFICATION`], see [`Hit::unamplified`].
     pub amp: AmpRule,
-    /// What raises it besides its dealer's stats, in basis points: gathered just before it is
-    /// felt, see `World::gather_spell_amp_bonuses`.
-    #[state_hash(ext = 0xBF)]
-    pub(crate) amp_bonus_bp: i32,
     /// What a copied cast bound into it: an echo's potency, a soulbound copy's bonus.
     #[state_hash(ext = 0xBE)]
     pub origin: CastOrigin,
@@ -101,7 +97,6 @@ impl Hit {
             amount: amount.into(),
             kind,
             amp: AmpRule::Live,
-            amp_bonus_bp: 0,
             origin: CastOrigin::Primary,
             attack: false,
             spell: true,

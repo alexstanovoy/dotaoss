@@ -224,7 +224,7 @@ impl Step {
         }
     }
 
-    fn apply(self, damage: Damage) -> Damage {
+    pub fn apply(self, damage: Damage) -> Damage {
         match self {
             Self::Scale {
                 numerator,

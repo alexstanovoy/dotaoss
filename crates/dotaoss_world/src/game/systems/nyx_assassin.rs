@@ -44,7 +44,7 @@ pub struct ScarabHurt {
     pub last_tick: u32,
 }
 
-/// Deferred Spiked Carapace reflection emitted by `hitting_system` and resolved in `World`.
+/// A Spiked Carapace reflection, thrown back once the blows of the wave have settled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CarapaceTrigger {
     pub wearer: Entity,
@@ -231,7 +231,7 @@ impl World {
         true
     }
 
-    /// Resolves a Spiked Carapace reflection triggered in `hitting_system`.
+    /// Resolves a Spiked Carapace reflection.
     pub(crate) fn trigger_spiked_carapace(&mut self, trig: CarapaceTrigger) {
         if !self.alive(trig.attacker) {
             return;

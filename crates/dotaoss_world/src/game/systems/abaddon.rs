@@ -570,9 +570,8 @@ impl World {
         );
     }
 
-    /// Post-hit callback when Borrowed Time passively auto-triggers inside `hitting_system`:
-    /// applies the Strong Dispel (the undispellable Borrowed Time buff & cooldown were already
-    /// placed atomically inside `hitting_system`).
+    /// Post-hit callback when Borrowed Time goes off by itself as a blow settles: applies the
+    /// Strong Dispel (the undispellable buff and the cooldown are on since then).
     pub(crate) fn trigger_borrowed_time_dispel(&mut self, hero: Entity) {
         if self.alive(hero) {
             self.dispel(hero, Dispel::Debuffs, DispelPower::Strong);
