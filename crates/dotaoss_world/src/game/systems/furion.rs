@@ -348,7 +348,7 @@ impl World {
         if !self.alive(np) {
             return false;
         }
-        let (start_pos, first_unit) = match target {
+        let (start_pos, first_unit, blocked) = match target {
             Target::Unit(wid) => {
                 let Some(ent) = self.of_wire(wid) else {
                     return false;
@@ -361,17 +361,15 @@ impl World {
                 let Some(pos) = self.pos(ent) else {
                     return false;
                 };
-                if !self.resolve_unit_spell_target(
+                let lands = self.resolve_unit_spell_target(
                     np,
                     ent,
                     Ab::WRATH_OF_NATURE,
                     self.item_wave_c.reflecting,
-                ) {
-                    return true;
-                }
-                (pos, Some(ent))
+                );
+                (pos, Some(ent), !lands)
             }
-            Target::Pos(p) => (dotaoss_core::clamp_to_map(p), None),
+            Target::Pos(p) => (dotaoss_core::clamp_to_map(p), None, false),
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
 
@@ -393,7 +391,10 @@ impl World {
 
         let initial = first_unit.or_else(|| self.next_wrath_target(&chain));
         if let Some(first) = initial {
-            self.strike_wrath_target(&mut chain, first);
+            if !blocked {
+                self.strike_wrath_target(&chain, first);
+            }
+            self.pass_wrath_target(&mut chain, first);
         }
         if chain.bounces_done > 0 {
             if self.furion.wrath_chains.len() >= MAX_WRATH_CHAINS {
@@ -429,11 +430,7 @@ impl World {
         )
     }
 
-    fn strike_wrath_target(&mut self, chain: &mut WrathOfNatureChain, target: Entity) {
-        if let Some(pos) = self.pos(target) {
-            chain.pos = pos;
-        }
-        chain.hit.push(target);
+    fn strike_wrath_target(&mut self, chain: &WrathOfNatureChain, target: Entity) {
         if chain.current_damage > 0 {
             self.push_spell_hit(
                 Some(chain.caster),
@@ -461,6 +458,15 @@ impl World {
                 );
             }
         }
+    }
+
+    /// Dota 7.42a: a unit whose spell block stopped the wrath counts as one it struck, and the
+    /// wrath goes on from there.
+    fn pass_wrath_target(&self, chain: &mut WrathOfNatureChain, target: Entity) {
+        if let Some(pos) = self.pos(target) {
+            chain.pos = pos;
+        }
+        chain.hit.push(target);
         chain.bounces_done = chain.bounces_done.saturating_add(1);
         if chain.bounces_done < chain.max_targets {
             chain.current_damage = (chain.current_damage * (100 + chain.pct_add)) / 100;
@@ -576,6 +582,7 @@ impl World {
                 return false;
             };
             self.strike_wrath_target(chain, next);
+            self.pass_wrath_target(chain, next);
             true
         });
         self.furion.wrath_chains = chains;

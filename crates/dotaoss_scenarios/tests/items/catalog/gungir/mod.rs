@@ -268,6 +268,42 @@ fn gungir_projectile_is_reflected_by_lotus_orb() {
     s.observe(lion).rooted.assert_true();
 }
 
+/// Live Dota 7029: a Lotus Orb answers the projectile with a whole Gleipnir around the hero who
+/// used the first, and his own Linken's Sphere covers him alone.
+#[test]
+fn gungir_sent_back_by_a_lotus_orb_goes_off_around_its_user_and_his_linkens_covers_him_alone() {
+    let (mut s, [lion, ally, lotus_foe]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .items(["item_gungir", "item_sphere"]),
+        Seat::rad(HeroId::LION).level(1).offset(0, 200),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(500)
+            .item("item_lotus_orb"),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lotus_foe)
+        .use_item_on("item_lotus_orb", lotus_foe)
+        .until_cast();
+    s.hero(lion)
+        .use_item_on("item_gungir", arena_east(400))
+        .until_cast();
+    s.advance(900.ms());
+    s.observe(ally).rooted.assert_true();
+    s.observe(lion).rooted.assert_false();
+    s.observe(lion)
+        .item("item_sphere")
+        .cooldown
+        .assert_in(Interval::data(
+            "Linken's Sphere 14s cooldown, popped by the copy",
+            13.0.s()..=14.0.s(),
+        ));
+}
+
 #[test]
 fn gungir_silence_mute_illusion_and_recipe_non_activatable() {
     let (mut s, [lion, foe]) = TestServer::arena([

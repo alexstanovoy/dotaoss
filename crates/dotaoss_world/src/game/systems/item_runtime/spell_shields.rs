@@ -314,29 +314,28 @@ impl World {
         let block_on_cast = ability_def(ability_id).is_some_and(|def| {
             dotaoss_core::ShieldPolicy::of(def).block == dotaoss_core::BlockTiming::Cast
         });
-        if !(block_on_cast && self.try_spell_block(caster, reflection.side)) {
-            let back = self.reflected_target(caster, on, ability_id, target);
-            let debuff_amp_pct = self.reflected_debuff_amp_of(on);
-            let id = self.open_reflected_cast(caster, on, ability_id, level, debuff_amp_pct);
-            let queued = self.hits.len();
-            self.run_cast_instance(id, CastMoment::Cast, |world| {
+        // The copy meets the spell block of the caster it answers, as the original meets its
+        // target's: a chain jumps on past him to his allies.
+        let blocked = block_on_cast && self.try_spell_block(caster, reflection.side);
+        let back = self.reflected_target(caster, on, ability_id, target);
+        let debuff_amp_pct = self.reflected_debuff_amp_of(on);
+        let id = self.open_reflected_cast(caster, on, ability_id, level, debuff_amp_pct);
+        let queued = self.hits.len();
+        self.run_cast_instance(id, CastMoment::Cast, |world| {
+            if !blocked {
                 world.apply_reflected_ability(id, caster, on, ability_id, level, back);
-            });
-            // The copy lands whole before the original does: its blows are felt now, as Dota
-            // deals them inside the copy's cast (a reflected Nether Swap hurts its caster before
-            // her own swap shields her).
-            let copy_hits: Vec<_> = self.hits.drain(queued..).collect();
-            for hit in copy_hits {
-                self.resolve_single_hit_now(hit);
+            } else if let Some(hooks) = crate::game::ability_hooks(ability_id) {
+                (hooks.on_blocked)(world, on, back);
             }
-            self.prune_cast_instances();
-        } else if ability_id == dotaoss_proto::AbilityId::ARC_LIGHTNING {
-            self.bounce_blocked_arc_lightning(
-                on,
-                usize::from(level.saturating_sub(1)),
-                Target::Unit(wire_id(caster)),
-            );
+        });
+        // The copy lands whole before the original does: its blows are felt now, as Dota
+        // deals them inside the copy's cast (a reflected Nether Swap hurts its caster before
+        // her own swap shields her).
+        let copy_hits: Vec<_> = self.hits.drain(queued..).collect();
+        for hit in copy_hits {
+            self.resolve_single_hit_now(hit);
         }
+        self.prune_cast_instances();
         self.finish_spell_reflection(caster, reflection);
     }
 

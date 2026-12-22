@@ -578,7 +578,8 @@ impl World {
         if vis_rad > 0 {
             self.add_fow_viewer(source_team, at, vis_rad, rules::TICKS_PER_SECOND);
         }
-        if blockable
+        // Dota 7.42a: a spell block keeps the orb off its wearer alone, and it jumps on from there.
+        let blocked = blockable
             && self.alive(proj.target)
             && self.check_ability_spell_shield(
                 proj.owner,
@@ -587,10 +588,7 @@ impl World {
                 lvl_u8,
                 source_team,
                 reflected,
-            )
-        {
-            return;
-        }
+            );
         if self.is_own_ice_spire(proj.owner, proj.target) {
             self.change_pips(
                 proj.target,
@@ -598,7 +596,8 @@ impl World {
                 proj.owner,
                 Inflictor::Ability(ab),
             );
-        } else if self.alive(proj.target) && !self.is_spell_blocked(proj.target, false) {
+        } else if !blocked && self.alive(proj.target) && !self.is_spell_blocked(proj.target, false)
+        {
             if damage > 0 {
                 self.push_spell_hit(Some(proj.owner), ab, proj.target, damage, damage_kind);
             }

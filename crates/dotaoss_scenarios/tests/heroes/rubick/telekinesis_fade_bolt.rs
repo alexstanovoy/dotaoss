@@ -399,6 +399,76 @@ fn fade_bolt_blocked_by_linkens_still_bounces_to_secondary_enemies() {
     ));
 }
 
+/// Live Dota 7029: the bolt a Lotus Orb sends back meets its caster's own Linken's Sphere, and
+/// jumps on past him to his ally.
+#[test]
+fn fade_bolt_sent_back_by_a_lotus_orb_jumps_past_its_casters_linkens_to_an_ally() {
+    let (mut s, [r, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK)
+            .level(10)
+            .learn(Ab::FADE_BOLT, 1)
+            .item("item_sphere"),
+        Seat::rad(HeroId::LINA)
+            .level(1)
+            .offset(0, 200)
+            .item("item_vitality_booster"),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(350)
+            .items(["item_lotus_orb", "item_vitality_booster"]),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.advance(100.ms());
+
+    let mark = s.checkpoint();
+    s.hero(r).cast_on(Ab::FADE_BOLT, foe).until_cast();
+    s.advance(0.45.s());
+
+    s.observe_damage_since(mark, r).assert_eq(0);
+    // The original has weakened the wearer by 6% by the time his copy jumps, which live counts.
+    s.observe_damage_since(mark, ally).assert_in(Interval::data(
+        "Rank 1 Fade Bolt past a blocked copy: 85 * 0.94 * 0.715 = 57, or 54 from a weakened caster",
+        54..=57,
+    ));
+}
+
+/// Live Dota 7029: a bolt that Planar Pocket draws off an ally onto a Linken's Sphere jumps on
+/// from there, though Spirit Breaker stands 1200 from its caster, out of its reach of 800.
+#[test]
+fn fade_bolt_a_planar_pocket_draws_onto_a_linkens_jumps_on_out_of_its_casters_reach() {
+    let (mut s, [r, ally, sb, beside]) = TestServer::arena([
+        Seat::rad(HeroId::RUBICK).level(10).learn(Ab::FADE_BOLT, 1),
+        Seat::dire(HeroId::CRYSTAL_MAIDEN).level(1).east(500),
+        Seat::dire(HeroId::SPIRIT_BREAKER)
+            .level(12)
+            .east(1200)
+            .shard()
+            .item("item_sphere"),
+        Seat::dire(HeroId::LINA)
+            .level(1)
+            .east(1400)
+            .item("item_vitality_booster"),
+    ])
+    .passive()
+    .build();
+    s.hero(sb).cast_on(Ab::PLANAR_POCKET, ally).until_cast();
+    s.advance(100.ms());
+
+    let mark = s.checkpoint();
+    s.hero(r).cast_on(Ab::FADE_BOLT, ally).until_cast();
+    s.advance(0.45.s());
+
+    s.observe_damage_since(mark, ally).assert_eq(0);
+    s.observe_damage_since(mark, sb).assert_eq(0);
+    s.observe_damage_since(mark, beside)
+        .assert_in(Interval::data(
+            "Rank 1 Fade Bolt past a pocketed block: 85 * 0.94 * 0.715 = 57",
+            57..=57,
+        ));
+}
+
 #[test]
 fn fade_bolt_debuff_attack_and_spell_damage_reduction_with_l20r() {
     // Fade Bolt debuff reduces BOTH attack damage and spell damage by 24% at R4 (+12% L20R -> 36%).

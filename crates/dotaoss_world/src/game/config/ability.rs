@@ -1827,7 +1827,11 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         no_level: AbilityId::TELEKINESIS_LAND_SELF,
         cast_telekinesis_land_self
     ),
-    cast_targeted!(AbilityId::FADE_BOLT, cast_fade_bolt),
+    cast_targeted!(
+        AbilityId::FADE_BOLT,
+        cast_fade_bolt,
+        blocked: bounce_blocked_fade_bolt
+    ),
     cast_targeted!(AbilityId::SPELL_STEAL, cast_spell_steal),
     cast_targeted!(AbilityId::FLUX, cast_flux),
     cast_adjust!(AbilityId::MAGNETIC_FIELD, cast_magnetic_field),

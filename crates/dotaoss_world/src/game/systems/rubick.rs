@@ -13,7 +13,7 @@ use crate::game::area::{AreaQuery, Pierce, Prefer};
 use crate::game::carriers::Carrier;
 use crate::game::{
     FadeBoltChain, MAX_FADE_BOLT_HITS, MAX_FADE_BOLTS, MAX_TELEKINESIS_LIFTS, RemovalReason,
-    TelekinesisLift, World,
+    TelekinesisLift, UnitCast, World,
 };
 
 const fn telekinesis_stun(effect: Ef) -> dotaoss_core::DeltaModifier {
@@ -210,6 +210,23 @@ impl World {
         {
             return true;
         }
+        self.throw_fade_bolt(caster, level, uc, true);
+        true
+    }
+
+    /// Dota 7.42a: a spell block keeps the bolt off its wearer alone, and it jumps on from there.
+    pub(crate) fn bounce_blocked_fade_bolt(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) {
+        if let Some(uc) = self.validate_unit_cast(caster, Ab::FADE_BOLT, target, None, false) {
+            self.throw_fade_bolt(caster, level, uc, false);
+        }
+    }
+
+    fn throw_fade_bolt(&mut self, caster: Entity, level: usize, uc: UnitCast, lands: bool) {
         let data = &RUBICK_FADE_BOLT_V;
         let jump_ticks = self.lv_ticks(caster, &data.jump_delay, level).max(1);
         let mut chain = FadeBoltChain {
@@ -230,12 +247,16 @@ impl World {
             debuff_ticks: self.lv_ticks(caster, &data.duration, level),
             cast_origin: self.running_cast_origin(Some(caster)),
         };
-        self.strike_fade_bolt(&mut chain, uc.target);
+        if lands {
+            self.strike_fade_bolt(&mut chain, uc.target);
+        } else {
+            chain.hit.push(uc.target);
+            chain.damage = chain.damage * (100 - chain.jump_cut_pct) / 100;
+        }
         if self.rubick.fade_bolts.len() >= MAX_FADE_BOLTS {
             self.rubick.fade_bolts.remove(0);
         }
         self.rubick.fade_bolts.push(chain);
-        true
     }
 
     fn strike_fade_bolt(&mut self, chain: &mut FadeBoltChain, victim: Entity) {

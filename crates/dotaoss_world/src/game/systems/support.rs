@@ -313,6 +313,7 @@ impl World {
     }
 
     /// Reusable area-of-effect item active (`UseSpec::AreaEffect`): self-centered or point-targeted.
+    /// The copy a Lotus Orb sends back goes off around the hero it answers, wherever he stands.
     pub(crate) fn use_area_effect(
         &mut self,
         user: Entity,
@@ -331,6 +332,10 @@ impl World {
                     return false;
                 }
                 at
+            }
+            dotaoss_proto::Target::Unit(id) => {
+                let answered = self.of_wire(id).and_then(|unit| self.pos(unit));
+                answered.unwrap_or(user_pos)
             }
             _ => user_pos,
         };
@@ -353,8 +358,8 @@ impl World {
                     ItemProjectile {
                         speed,
                         disjointable: spec.disjointable,
-                        blockable: false,
-                        reflected: false,
+                        blockable: true,
+                        reflected: self.item_wave_c.reflecting,
                     },
                 );
             } else {
