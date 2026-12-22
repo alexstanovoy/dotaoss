@@ -1029,9 +1029,9 @@ fn wire_tcp_server_seeds() {
 }
 
 fn wire_ws_server_seeds() {
-    // Header: [rate_raw, idle_secs]; ops: op % 10.
+    // Header: [rate_raw, idle_secs]; ops: the low seven bits % 10, the top bit a flag.
     // 0: Connect(slot, ip), 1: ValidUpgrade(slot, split), 2: Raw(slot, u16 len, bytes),
-    // 3: WsFrame(slot, hdr, kind, u16 extra_len, extra), 4: ControlFlood(slot, count),
+    // 3: WsFrame(slot, hdr, kind, u16 extra_len, extra), 4: ControlFlood(slot, count; flagged Ping),
     // 5: Credit(slot, u16), 6: Advance(u16 ms), 7: ServerStep(auto_mode), 8: ServerAct, 9: Close/Drop.
     let happy = vec![
         64, 3, // header
@@ -1052,16 +1052,17 @@ fn wire_ws_server_seeds() {
     ];
     write_seed("wire_ws_server", "seed-ws-happy-upgrade-hello", &happy);
 
-    let control_flood = vec![
+    let mut control_flood = vec![
         64, 0, // header
         0, 0, 1, // Connect slot 0
         1, 0, 255, // Complete HTTP upgrade
         5, 0, 0, 4, // Drain HTTP 101
         7, 0, // Adopt
         3, 0, 0x82, 0, 0, 0, // Valid preamble
-        4, 0, 180, // 180 masked WS Ping control frames (> 128/s limit)
-        7, 0, // Observe Breach::Flood
     ];
+    // Masked WS Ping control frames: more than two seconds' worth at 128 each.
+    control_flood.extend_from_slice(&[0x80 | 4, 0, 200, 0x80 | 4, 0, 200]);
+    control_flood.extend_from_slice(&[7, 0]); // Observe Breach::Flood
     write_seed("wire_ws_server", "seed-ws-control-flood", &control_flood);
 
     let oversized = vec![

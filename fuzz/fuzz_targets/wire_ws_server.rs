@@ -370,7 +370,7 @@ fuzz_target!(|data: &[u8]| {
             let Some(op) = cursor.u8() else {
                 break;
             };
-            match op % 10 {
+            match (op & 0x7F) % 10 {
                 0 => {
                     // Connect duplex peer
                     let slot = usize::from(cursor.u8().unwrap_or(0)) % MAX_PEERS;
