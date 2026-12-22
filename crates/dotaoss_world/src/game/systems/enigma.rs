@@ -5,7 +5,8 @@ use dotaoss_core::heroes::enigma::{
     DEMONIC_CONVERSION_HEALTH_COST, EIDOLON_UNITS, EVENT_HORIZON_VISION_CONE,
 };
 use dotaoss_core::{
-    Lv, ModFlags, ModifierKind as Mk, heading_of, move_towards, per_tick, point_ahead, rules,
+    Damage, Lv, ModFlags, ModifierKind as Mk, heading_of, move_towards, per_tick, point_ahead,
+    rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -92,10 +93,11 @@ impl World {
             {
                 continue;
             }
-            let cur_hp = self.health.get(unit).map_or(0, |h| h.hp.to_int().max(0));
-            // Midnight Pulse ticks every 0.5s (half of per-second base + current-HP% damage).
-            let per_sec = i64::from(base_dps) + (i64::from(cur_hp) * hp_pct) / 100;
-            let pulse_dmg = (per_sec / 2).max(1) as i32;
+            // Half of what a second takes: the base damage and the share of the current health.
+            let share = self.health.get(unit).map_or(Damage::ZERO, |pool| {
+                Damage::fixed(pool.hp).ratio(hp_pct, 100)
+            });
+            let pulse_dmg = Damage::whole(base_dps).saturating_add(share).ratio(1, 2);
             let hit = Hit::spell_damage(
                 Some(zone.owner),
                 Some(with),

@@ -1,7 +1,8 @@
 //! Item debuffs, attack passives, and cooldowns shared across item families.
 
 use dotaoss_core::{
-    ItemDef, ModFlags, ModifierKind, OnAttack, PurgeSpec, SpellCastProc, UseSpec, item_def, rules,
+    Damage, ItemDef, ModFlags, ModifierKind, OnAttack, PurgeSpec, SpellCastProc, UseSpec, item_def,
+    rules,
 };
 use dotaoss_proto::{DamageKind, EffectId, Fixed, Inflictor, ItemId, Target, UnitKind};
 
@@ -311,28 +312,33 @@ impl World {
         if since_then == 0 || !since_then.is_multiple_of(laid.beat_ticks) {
             return;
         }
-        let tps = i64::from(rules::TICKS_PER_SECOND);
+        let second = i64::from(rules::TICKS_PER_SECOND);
         let beat = i64::from(laid.beat_ticks);
+        let whole = |per_second: i64, scale: i64| {
+            Damage::whole((per_second * beat / (scale * second)) as i32)
+        };
         let amount = if laid.int_dps_milli > 0 {
-            let intel = modifier
+            let intelligence = modifier
                 .source
                 .and_then(|src| self.stats.get(src))
                 .map_or(0, |st| st.attributes.intelligence.to_int().max(0));
-            (i64::from(intel) * i64::from(laid.int_dps_milli) * beat / (1000 * tps)) as i32
+            whole(
+                i64::from(intelligence) * i64::from(laid.int_dps_milli),
+                1_000,
+            )
         } else if laid.max_hp_dps_milli > 0 {
-            let max_hp = self.stats.get(on).map_or(0, |st| st.max_hp.to_int().max(0));
-            (i64::from(max_hp) * i64::from(laid.max_hp_dps_milli) * beat / (100_000 * tps)) as i32
+            let max_hp = self.stats.get(on).map_or(Fixed::ZERO, |st| st.max_hp);
+            Damage::fixed(max_hp).ratio(i64::from(laid.max_hp_dps_milli) * beat, 100_000 * second)
         } else if laid.physical_dps {
-            // Mage Slayer's 35 a second at half-second beats lands 18 a beat at 0 armor in
-            // build 6997: the half point rounds up rather than off.
-            ((2 * i64::from(laid.dps) * beat + tps) / (2 * tps)) as i32
+            // Mage Slayer's 17.5 a beat meets armor as it is: 14 through 4.7 of it (Dota 7.42a,
+            // build 7029).
+            Damage::whole(laid.dps).ratio(beat, second)
         } else {
-            (i64::from(laid.dps) * beat / tps) as i32
+            whole(i64::from(laid.dps), 1)
         };
-        let amount = laid
-            .building_effectiveness(self.structure(on))
-            .scale(amount);
-        if amount <= 0 {
+        let effectiveness = laid.building_effectiveness(self.structure(on));
+        let amount = amount.basis_points(effectiveness.basis_points().into());
+        if amount == Damage::ZERO {
             return;
         }
         if laid.lethal_dps {
@@ -342,7 +348,7 @@ impl World {
                 DamageKind::Magical
             };
             if self.alive(on) {
-                self.push_hit(modifier.source, on, amount, kind, modifier.inflictor);
+                self.push_damage(modifier.source, on, amount, kind, modifier.inflictor);
             }
         } else if self.alive(on) {
             // Dota 7.42a (build 6997): Orb of Venom Poison Attack is lethal HP Removal —
