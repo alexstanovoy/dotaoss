@@ -1904,7 +1904,7 @@ impl World {
             return;
         }
         let mut held = 0;
-        for place in 1..=going_off {
+        for _ in 0..going_off {
             let Some(next) = self
                 .waiting
                 .get(entity)
@@ -1922,9 +1922,9 @@ impl World {
             let Some(next) = self.take_waiting(entity, held) else {
                 return;
             };
-            // The mark on the last is taken off by itself once its slot holds another ability. A
-            // cast that goes off before one of the others may have moved the abilities.
-            let known = place == going_off
+            // The mark on a cast given alone is taken off by itself once its slot holds another
+            // ability. Of several, one that goes off before another may have moved the abilities.
+            let known = going_off == 1
                 || self
                     .check_ability_epoch(entity, &next.order, next.layout_epoch)
                     .is_ok();

@@ -18,8 +18,8 @@
 
 use dotaoss_core::facing_towards;
 use dotaoss_proto::{
-    AbilityId, Angle, AttackTarget, HeroId, ItemId, ItemSlot, NavTarget, Order, QueueMode, SlotId,
-    TalentSlot, Target, Team, Vec2,
+    AbilityId, Angle, AttackTarget, EffectId, HeroId, ItemId, ItemSlot, NavTarget, Order,
+    QueueMode, RejectReason, SlotId, TalentSlot, Target, Team, Vec2,
 };
 
 use super::support::*;
@@ -461,6 +461,69 @@ fn casts_given_in_one_tick_all_go_off_whatever_is_ordered_after_them() {
             last == Some(blink_to(300, 0))
         );
     }
+}
+
+/// Switch Discipline trades what stands on Kez's bar. Falcon Rush given behind it in the same tick
+/// has left the bar when its turn comes and is refused, as one taken up from the queue is.
+#[test]
+fn a_cast_is_refused_once_one_given_before_it_in_the_tick_took_its_ability_off_the_bar() {
+    let switch = |f: &HeroTestFixture| Order::Cast {
+        slot: f.projected_slot(AbilityId::SWITCH_DISCIPLINE),
+        target: Target::None,
+    };
+    let rush = |f: &HeroTestFixture| Order::Cast {
+        slot: f.projected_slot(AbilityId::FALCON_RUSH),
+        target: Target::None,
+    };
+    // Kez with the Sais in hand is given two orders in one tick. Which were refused, by their
+    // place, and whether Falcon Rush and the Black King Bar went off.
+    let given = |orders: fn(Order, Order) -> [Order; 2]| {
+        let mut f = HeroTestFixture::new(HeroId::KEZ, 900);
+        // Falcon Rush has the rank of the skill it trades places with.
+        f.set_level_and_skills(f.hero, 12, [1]);
+        give_item_key(
+            &mut f.world,
+            f.hero,
+            usize::from(KING_BAR),
+            "item_black_king_bar",
+        );
+        f.cast_hero_projected(AbilityId::SWITCH_DISCIPLINE, Target::None);
+        let book = f.world.abilities.get_mut(f.hero).expect("a book");
+        for held in &mut book.slots {
+            held.cooldown = 0;
+        }
+        let commands: Vec<Command> = orders(switch(&f), rush(&f))
+            .into_iter()
+            .zip(0..)
+            .map(|(order, seq)| Command::unit(SlotId::of::<0>(), None, order, QueueMode::Now, seq))
+            .collect();
+        f.world.advance_trusted(&commands);
+        let refused: Vec<_> = f
+            .world
+            .refused
+            .iter()
+            .map(|no| (no.seq, no.reason))
+            .collect();
+        let rushed = f.world.has_effect(f.hero, EffectId::FALCON_RUSH);
+        let bag = f.world.inventory.get(f.hero).expect("a bag");
+        let barred = bag.slots[usize::from(KING_BAR)].is_some_and(|held| held.cooldown > 0);
+        (refused, rushed, barred)
+    };
+    assert_eq!(
+        given(|switch, rush| [switch, rush]),
+        (vec![(1, RejectReason::EmptySlot)], false, false),
+        "Falcon Rush behind the switch"
+    );
+    assert_eq!(
+        given(|switch, rush| [rush, switch]),
+        (Vec::new(), true, false),
+        "Falcon Rush ahead of the switch"
+    );
+    assert_eq!(
+        given(|switch, _| [switch, use_slot(KING_BAR)]),
+        (Vec::new(), false, true),
+        "an item behind the switch"
+    );
 }
 
 #[test]
