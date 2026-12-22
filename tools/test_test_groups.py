@@ -700,6 +700,29 @@ class Running(unittest.TestCase):
                 sys.stdout = stdout
         self.assertEqual((pool.failure, self.recorded()), ("first", "core\n"))
 
+    def test_each_binary_takes_the_threads_that_heavy_grants_when_it_starts(self):
+        home = self.scratch / "heavy"
+        home.mkdir()
+        granted = home / "granted"
+        (home / "heavy.py").write_text(f"import sys\nassert sys.argv[1:] == ['threads']\nprint(open({str(granted)!r}).read())\n")
+        shown = self.scratch / "shown"
+        for told, threads in (("3", "3"), ("20", "9"), ("0", "7"), ("the governor is away", "7")):
+            with self.subTest(granted=told), patch.dict(os.environ, {"HEAVY_HOME": str(home), "HEAVY_ACTIVE": "1"}):
+                granted.write_text(told)
+                run = self.python("binary", f"import os; open({str(shown)!r}, 'w').write(os.environ['RUST_TEST_THREADS'])")
+                run.env = {"RUST_TEST_THREADS": "7"}
+                run.most_threads = 9
+                passed, out = self.run_pool(run)
+                self.assertTrue(passed, out)
+                self.assertEqual(shown.read_text(), threads)
+
+    def test_without_heavy_the_planned_threads_stand(self):
+        for environment in ({"HEAVY_ACTIVE": "1", "HEAVY_HOME": str(self.scratch)}, {"HEAVY_ACTIVE": "0"}, {}):
+            with self.subTest(environment=environment), patch.dict(os.environ, environment):
+                for name in {"HEAVY_ACTIVE", "HEAVY_HOME"} - environment.keys():
+                    os.environ.pop(name, None)
+                self.assertIsNone(test_groups.heavy_share())
+
     def test_a_run_that_would_start_after_a_failure_does_not_start(self):
         started = self.scratch / "started"
         pool = self.pool()

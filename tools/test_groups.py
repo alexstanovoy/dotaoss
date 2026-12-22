@@ -1895,6 +1895,19 @@ def cpu_share() -> int:
     return share
 
 
+def heavy_share() -> int | None:
+    """The threads heavy.py lets the job around this run use now, which change as other jobs come and go. None when no such
+    job is around it, or its governor does not answer: then the share the run began with stands."""
+    home = os.environ.get("HEAVY_HOME", "")
+    if os.environ.get("HEAVY_ACTIVE") != "1" or not (Path(home) / "heavy.py").is_file():
+        return None
+    try:
+        told = subprocess.run([sys.executable, "-B", str(Path(home) / "heavy.py"), "threads"], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return int(told) if told.isdigit() and int(told) > 0 else None
+
+
 @dataclass
 class Invocation:
     """One process of a run: a prebuilt test binary with its filters, or a cargo or unittest command."""
@@ -1906,6 +1919,7 @@ class Invocation:
     expected: int | None  # the tests it must run (None: a command that runs no libtest tests)
     groups: set[str]
     cost: int = 1  # the CPUs of the share it holds while it runs
+    most_threads: int | None = None  # the test threads it can use (None: it is no test binary, and takes what it is given)
     target: str = ""  # the crate and test target of a test binary, for what is told about it
     pending: tuple[str, ...] = ()  # the pending parity contracts among its selected tests, which it must not execute
     ignored: int = 0  # the tests libtest must report ignored: the pending ones, unless the run takes ignored tests along
@@ -2232,6 +2246,7 @@ def run_batch(crates: dict[str, Crate], chosen: list[Group], record: Path | None
         is_unittest = each.key.startswith(f"{UNITTEST} ")
         threads = 1 if is_unittest else max(1, min(cap, each.expected or 1))
         each.env["RUST_TEST_THREADS"] = str(threads)
+        each.most_threads = None if is_unittest else max(1, each.expected or 1)
         entry = history.get(each.key)
         if is_unittest:
             parts = each.key.split()
@@ -2425,6 +2440,8 @@ class Pool:
         began = time.monotonic()
         passed = False
         try:
+            if each.most_threads is not None and (granted := heavy_share()) is not None:
+                each.env["RUST_TEST_THREADS"] = str(min(each.most_threads, granted))
             shown = " ".join(f"{k}={v}" for k, v in each.env.items() if not k.startswith("CARGO_")) + " " + " ".join(each.command)
             print(f"test-groups: [{' '.join(sorted(each.groups))}] {shown.strip()}", flush=True)
             status, cpu_seconds = self.spawn(each, log)
