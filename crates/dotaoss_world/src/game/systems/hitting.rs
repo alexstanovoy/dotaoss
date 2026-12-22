@@ -218,6 +218,12 @@ pub(crate) enum HitTrigger {
         carrier: Entity,
         target: Option<Entity>,
     },
+    /// A carried magic block has spent itself on a blow.
+    MagicBlock {
+        item: dotaoss_proto::ItemId,
+        carrier: Entity,
+        attacker: Option<Entity>,
+    },
 }
 
 /// What resolving blows reads and writes.
@@ -3305,10 +3311,10 @@ fn damage_taken(
         let dealt = packet.before(Stage::Resist, defender, &effects);
         if let Some((item, block)) = defense.guard.block(dealt, stat.cooldown_rate_bp) {
             effects.push(Stage::FlatBlockPre, Step::Block(block));
-            triggers.push(HitTrigger::ItemProc {
+            triggers.push(HitTrigger::MagicBlock {
                 item,
                 carrier: blow.target,
-                target: blow.source,
+                attacker: blow.source,
             });
         }
     }
@@ -4051,12 +4057,11 @@ struct MagicGuard<'a> {
 impl MagicGuard<'_> {
     /// The magic block of the first carried block that answers to a magical blow that brings
     /// `dealt` to the target's resistance: in the inventory proper, off cooldown and not muted,
-    /// whose least damage the blow reaches, which spends a charge and goes on its cooldown; any
-    /// other carried keeps its own (Dota 7.41e: "Multiple instances of Infused Raindrops no longer
-    /// lose Magical Damage Block charges simultaneously"; Liquipedia: "Neither consumes charges nor
-    /// blocks any damage while on cooldown"). One whose last charge is spent is gone. The block
-    /// comes off before magic resistance (Dota 7.42a, build 6997: 400 magical against Infused
-    /// Raindrops and 30.65 % resistance takes (400 - 120) × 0.6935 = 194.18).
+    /// whose least damage the blow reaches, which spends a charge and goes on its cooldown
+    /// ([`HitTrigger::MagicBlock`] has the other copies wait with it). One whose last charge is
+    /// spent is gone. The block comes off before magic resistance (Dota 7.42a, build 6997: 400
+    /// magical against Infused Raindrops and 30.65 % resistance takes (400 - 120) × 0.6935 =
+    /// 194.18).
     fn block(
         &mut self,
         dealt: Damage,
