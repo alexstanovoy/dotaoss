@@ -1021,11 +1021,11 @@ fn wire_tcp_server_seeds() {
 
     let mut burst = vec![16, 2];
     for slot in 0..8u8 {
-        burst.extend_from_slice(&[0x80, slot, slot]); // Connect with fail_opts=true
+        burst.extend_from_slice(&[0, slot, slot]); // Connect
         burst.extend_from_slice(&[2, slot, 40]); // Split preamble at byte 20
     }
     burst.extend_from_slice(&[6, 0, 7, 0, 4, 7, 1, 5, 5, 0xE8, 0x03, 6, 0]);
-    write_seed("wire_tcp_server", "seed-source-burst-options-fail", &burst);
+    write_seed("wire_tcp_server", "seed-source-burst", &burst);
 }
 
 fn wire_ws_server_seeds() {

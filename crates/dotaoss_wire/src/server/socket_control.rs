@@ -1,16 +1,14 @@
-//! Transport socket-control seam and generic acceptor traits.
+//! What the server does to a socket besides moving bytes, and where its connections come from.
 //!
-//! Confines `socket2` / OS socket options (`TCP_NODELAY`, `SO_SNDBUF`, `SO_LINGER = 0`) and
-//! listener acceptance behind traits so both TCP and WebSocket server tasks run identically over
-//! real `tokio::net::TcpStream` sockets and deterministic `tokio::io::duplex` streams in tests
-//! and fuzzers.
+//! Both listeners run the same over TCP sockets and, in tests and fuzz targets, over
+//! `tokio::io::duplex` streams.
 
 use std::future::Future;
 use std::io;
-use std::net::{IpAddr, TcpStream as StdTcpStream};
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -18,102 +16,88 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 
-/// Everything the server transport does to a socket other than moving bytes.
-pub trait SocketControl: Send + Sync + 'static {
-    /// Remote peer IP address, used for per-source admission bounds.
-    fn peer(&self) -> Option<IpAddr>;
-    /// Disables Nagle's algorithm (`TCP_NODELAY`) for low-latency frame delivery.
-    fn set_nodelay(&self) -> io::Result<()>;
-    /// Caps the kernel send buffer size (`SO_SNDBUF`) so slow peers trip backpressure early.
-    fn set_send_buffer(&self, bytes: usize) -> io::Result<()>;
-    /// Marks the socket to abort with `RST` (`SO_LINGER = 0`, skipping graceful `FIN`) on drop.
-    fn reset_on_close(&self) -> io::Result<()>;
-}
+use super::SEND_BUFFER_BYTES;
 
-/// Real OS TCP socket controller confining all `socket2` option calls for TCP and WebSocket tasks.
-pub struct TcpSocketControl {
-    socket: StdTcpStream,
+/// Where a connection comes from, and whether it ends in order or with a reset.
+///
+/// It holds no descriptor: the write half that shares the flag carries the reset out.
+#[derive(Clone, Debug)]
+pub struct SocketControl {
     peer: Option<IpAddr>,
-    reset: Arc<AtomicBool>,
+    resets: Arc<AtomicBool>,
 }
 
-impl TcpSocketControl {
-    /// Captures a duplicated `std::net::TcpStream` handle for socket control alongside `tcp`.
-    pub fn from_tcp(tcp: &TcpStream) -> io::Result<Self> {
-        let peer = tcp.peer_addr().ok().map(|addr| addr.ip());
-        let socket = StdTcpStream::from(socket2::SockRef::from(tcp).try_clone()?);
-        Ok(Self {
-            socket,
-            peer,
-            reset: Arc::new(AtomicBool::new(false)),
-        })
-    }
-
-    /// Wraps an already-owned `std::net::TcpStream` handle (used when splitting or upgrading).
-    pub fn from_std(socket: StdTcpStream) -> Self {
-        let peer = socket.peer_addr().ok().map(|addr| addr.ip());
+impl SocketControl {
+    #[must_use]
+    pub fn new(peer: Option<IpAddr>) -> Self {
         Self {
-            socket,
             peer,
-            reset: Arc::new(AtomicBool::new(false)),
+            resets: Arc::default(),
         }
     }
 
-    /// Splits a `tokio::net::TcpStream` into `(read_half, write_half, control)` where
-    /// `control.reset_on_close()` coordinates with [`TcpWriteHalf`] to skip `shutdown(Write)` and
-    /// emit a clean `RST` without a preceding `FIN`.
-    pub fn split_tcp(tcp: TcpStream) -> io::Result<(OwnedReadHalf, TcpWriteHalf, Self)> {
-        let control = Self::from_tcp(&tcp)?;
-        let reset = Arc::clone(&control.reset);
-        let (read_half, write_half) = tcp.into_split();
-        Ok((read_half, TcpWriteHalf::new(write_half, reset), control))
-    }
-}
-
-impl SocketControl for TcpSocketControl {
-    fn peer(&self) -> Option<IpAddr> {
+    /// Remote peer IP address, used for per-source admission bounds.
+    #[must_use]
+    pub fn peer(&self) -> Option<IpAddr> {
         self.peer
     }
 
-    fn set_nodelay(&self) -> io::Result<()> {
-        self.socket.set_nodelay(true)
+    /// Has the connection end with an `RST`, and no `FIN` before it, once its halves are dropped.
+    pub fn reset_on_close(&self) {
+        self.resets.store(true, Ordering::Release);
     }
 
-    fn set_send_buffer(&self, bytes: usize) -> io::Result<()> {
-        socket2::SockRef::from(&self.socket).set_send_buffer_size(bytes)
-    }
-
-    fn reset_on_close(&self) -> io::Result<()> {
-        self.reset.store(true, Ordering::Release);
-        socket2::SockRef::from(&self.socket).set_linger(Some(Duration::ZERO))
+    /// Whether [`Self::reset_on_close`] was called.
+    #[must_use]
+    pub fn resets(&self) -> bool {
+        self.resets.load(Ordering::Acquire)
     }
 }
 
-/// Wrapper around `tokio::net::tcp::OwnedWriteHalf` that skips `shutdown(Write)` on drop when
-/// [`TcpSocketControl::reset_on_close`] was invoked, ensuring a clean `RST` without a prior `FIN`.
+/// Sets the options of a connection and splits it. Its halves share the only descriptor there is.
+pub(crate) fn split_tcp(tcp: TcpStream) -> (OwnedReadHalf, TcpWriteHalf, SocketControl) {
+    // Either failure only costs latency: Nagle's delay, or the kernel's default buffer, with
+    // which the peer lags longer before it is skipped ahead.
+    if let Err(err) = tcp.set_nodelay(true) {
+        tracing::warn!(error = %err, "set_nodelay(true) failed");
+    }
+    if let Err(err) = socket2::SockRef::from(&tcp).set_send_buffer_size(SEND_BUFFER_BYTES) {
+        tracing::warn!(error = %err, bytes = SEND_BUFFER_BYTES, "set_send_buffer_size failed");
+    }
+    let control = SocketControl::new(tcp.peer_addr().ok().map(|addr| addr.ip()));
+    let (read, write) = tcp.into_split();
+    let write = TcpWriteHalf {
+        inner: Some(write),
+        control: control.clone(),
+    };
+    (read, write, control)
+}
+
+/// The half of a TCP connection that is written to, and ends it the way its [`SocketControl`]
+/// says.
 pub struct TcpWriteHalf {
     inner: Option<OwnedWriteHalf>,
-    reset: Arc<AtomicBool>,
-}
-
-impl TcpWriteHalf {
-    pub(crate) fn new(inner: OwnedWriteHalf, reset: Arc<AtomicBool>) -> Self {
-        Self {
-            inner: Some(inner),
-            reset,
-        }
-    }
+    control: SocketControl,
 }
 
 impl Drop for TcpWriteHalf {
     fn drop(&mut self) {
-        if let Some(half) = self.inner.take()
-            && self.reset.load(Ordering::Acquire)
-        {
-            // Dropping `OwnedWriteHalf` calls `shutdown(Write)`, emitting a FIN ahead of the RST.
-            // Forgetting it skips `shutdown(Write)` so closing the final half emits a clean RST.
-            half.forget();
+        let Some(half) = self.inner.take() else {
+            return;
+        };
+        if !self.control.resets() {
+            return;
         }
+        if let Err(err) = socket2::SockRef::from(half.as_ref()).set_linger(Some(Duration::ZERO))
+            && !matches!(
+                err.kind(),
+                io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
+            )
+        {
+            tracing::warn!(error = %err, "set_linger(0) failed during abort");
+        }
+        // Dropped otherwise, the half would send a FIN ahead of the reset.
+        half.forget();
     }
 }
 
@@ -158,88 +142,6 @@ impl AsyncWrite for TcpWriteHalf {
         self.inner
             .as_ref()
             .is_some_and(AsyncWrite::is_write_vectored)
-    }
-}
-
-/// Lock-free mock [`SocketControl`] for deterministic duplex tests and fuzz targets.
-#[derive(Clone, Debug)]
-pub struct MockSocketControl {
-    peer: Option<IpAddr>,
-    state: Arc<MockSocketState>,
-}
-
-#[derive(Debug, Default)]
-struct MockSocketState {
-    nodelay_called: AtomicBool,
-    send_buffer_bytes: AtomicUsize,
-    reset_called: AtomicBool,
-    fail_options: AtomicBool,
-}
-
-impl MockSocketControl {
-    /// Creates a mock controller advertising `peer`.
-    #[must_use]
-    pub fn new(peer: Option<IpAddr>) -> Self {
-        Self {
-            peer,
-            state: Arc::new(MockSocketState::default()),
-        }
-    }
-
-    /// Configures option calls (`set_nodelay`, `set_send_buffer`, `reset_on_close`) to return
-    /// an I/O error so error-tolerant fallback paths can be exercised deterministically.
-    #[must_use]
-    pub fn with_failing_options(self) -> Self {
-        self.state.fail_options.store(true, Ordering::Release);
-        self
-    }
-
-    /// Whether [`SocketControl::set_nodelay`] was called.
-    #[must_use]
-    pub fn nodelay_called(&self) -> bool {
-        self.state.nodelay_called.load(Ordering::Acquire)
-    }
-
-    /// Last byte count passed to [`SocketControl::set_send_buffer`], or `0` if never called.
-    #[must_use]
-    pub fn send_buffer_bytes(&self) -> usize {
-        self.state.send_buffer_bytes.load(Ordering::Acquire)
-    }
-
-    /// Whether [`SocketControl::reset_on_close`] was called.
-    #[must_use]
-    pub fn reset_called(&self) -> bool {
-        self.state.reset_called.load(Ordering::Acquire)
-    }
-}
-
-impl SocketControl for MockSocketControl {
-    fn peer(&self) -> Option<IpAddr> {
-        self.peer
-    }
-
-    fn set_nodelay(&self) -> io::Result<()> {
-        self.state.nodelay_called.store(true, Ordering::Release);
-        if self.state.fail_options.load(Ordering::Acquire) {
-            return Err(io::Error::other("injected set_nodelay failure"));
-        }
-        Ok(())
-    }
-
-    fn set_send_buffer(&self, bytes: usize) -> io::Result<()> {
-        self.state.send_buffer_bytes.store(bytes, Ordering::Release);
-        if self.state.fail_options.load(Ordering::Acquire) {
-            return Err(io::Error::other("injected set_send_buffer failure"));
-        }
-        Ok(())
-    }
-
-    fn reset_on_close(&self) -> io::Result<()> {
-        self.state.reset_called.store(true, Ordering::Release);
-        if self.state.fail_options.load(Ordering::Acquire) {
-            return Err(io::Error::other("injected reset_on_close failure"));
-        }
-        Ok(())
     }
 }
 
@@ -346,9 +248,9 @@ pub(crate) async fn read_first_byte<R: AsyncRead + Unpin>(
 }
 
 /// Outcome of one [`Acceptor::accept`] step.
-pub enum Accepted<R, W, C> {
+pub enum Accepted<R, W> {
     /// A newly accepted peer connection ready for pre-admission checks.
-    Stream(R, W, C, IpAddr),
+    Stream(R, W, SocketControl, IpAddr),
     /// Clean end of stream (used by finite deterministic test/fuzz acceptors).
     Closed,
 }
@@ -360,22 +262,134 @@ pub enum Accepted<R, W, C> {
 pub trait Acceptor: Send + 'static {
     type Read: AsyncRead + Unpin + Send + 'static;
     type Write: AsyncWrite + Unpin + Send + 'static;
-    type Control: SocketControl;
 
     /// Accepts the next incoming stream, or returns `Ok(Accepted::Closed)` when exhausted.
     fn accept(
         &mut self,
-    ) -> impl Future<Output = io::Result<Accepted<Self::Read, Self::Write, Self::Control>>> + Send;
+    ) -> impl Future<Output = io::Result<Accepted<Self::Read, Self::Write>>> + Send;
 }
 
 impl Acceptor for TcpListener {
     type Read = OwnedReadHalf;
     type Write = TcpWriteHalf;
-    type Control = TcpSocketControl;
 
-    async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write, Self::Control>> {
+    async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write>> {
         let (tcp, peer) = TcpListener::accept(self).await?;
-        let (read, write, control) = TcpSocketControl::split_tcp(tcp)?;
+        let (read, write, control) = split_tcp(tcp);
         Ok(Accepted::Stream(read, write, control, peer.ip()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use std::net::TcpStream as StdTcpStream;
+
+    /// Runs a test over real sockets.
+    fn run(test: impl Future<Output = ()>) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .expect("runtime");
+        runtime.block_on(test);
+    }
+
+    /// A connection through the real acceptor, and its other end.
+    async fn accepted() -> (OwnedReadHalf, TcpWriteHalf, SocketControl, StdTcpStream) {
+        let mut listener = TcpListener::bind("127.0.0.1:0").await.expect("listener");
+        let address = listener.local_addr().expect("address");
+        let peer = StdTcpStream::connect(address).expect("connect");
+        match Acceptor::accept(&mut listener).await.expect("accept") {
+            Accepted::Stream(read, write, control, _) => (read, write, control, peer),
+            Accepted::Closed => panic!("a listener never closes"),
+        }
+    }
+
+    fn socket(write: &TcpWriteHalf) -> &TcpStream {
+        write.inner.as_ref().expect("the half is there").as_ref()
+    }
+
+    /// A socket of this process, whichever descriptors it has. Other tests open and close theirs
+    /// meanwhile, so it is told by its inode.
+    #[cfg(target_os = "linux")]
+    struct Inode(u64);
+
+    #[cfg(target_os = "linux")]
+    impl Inode {
+        fn of(socket: &TcpStream) -> Self {
+            use std::os::{fd::AsRawFd, unix::fs::MetadataExt};
+            let descriptor = format!("/proc/self/fd/{}", socket.as_raw_fd());
+            Self(std::fs::metadata(descriptor).expect("socket").ino())
+        }
+
+        fn descriptors(&self) -> usize {
+            let socket = format!("socket:[{}]", self.0);
+            std::fs::read_dir("/proc/self/fd")
+                .expect("descriptors")
+                .filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())
+                .filter(|target| target.as_os_str() == socket.as_str())
+                .count()
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_tcp_connection_takes_one_descriptor_from_its_accept_to_its_end() {
+        run(async {
+            let (read, write, control, _peer) = accepted().await;
+            let inode = Inode::of(socket(&write));
+            assert_eq!(inode.descriptors(), 1);
+            let stream = crate::server::GenericTcpStream::new(read, write, control);
+            assert_eq!(inode.descriptors(), 1);
+            drop(stream);
+            assert_eq!(inode.descriptors(), 0);
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_websocket_connection_takes_one_descriptor_from_its_accept_to_its_end() {
+        run(async {
+            let (read, write, control, peer) = accepted().await;
+            let inode = Inode::of(socket(&write));
+            let peer = std::thread::spawn(|| {
+                tokio_tungstenite::tungstenite::client("ws://localhost", peer).expect("upgraded")
+            });
+            let stream = crate::server::ws::upgrade(JoinedStream::new(read, write), control);
+            let stream = stream.await.expect("upgraded");
+            assert_eq!(inode.descriptors(), 1);
+            drop(stream);
+            assert_eq!(inode.descriptors(), 0);
+            drop(peer.join().expect("peer"));
+        });
+    }
+
+    #[test]
+    fn an_accepted_connection_sends_at_once_and_from_a_small_buffer() {
+        run(async {
+            let (_read, write, control, _peer) = accepted().await;
+            let socket = socket(&write);
+            assert!(socket.nodelay().expect("nodelay"));
+            // Linux doubles what it is asked for, for its own bookkeeping.
+            let buffer = socket2::SockRef::from(socket).send_buffer_size();
+            let buffer = buffer.expect("send buffer");
+            assert!((SEND_BUFFER_BYTES..=2 * SEND_BUFFER_BYTES).contains(&buffer));
+            assert_eq!(control.peer(), Some(IpAddr::from([127, 0, 0, 1])));
+        });
+    }
+
+    #[test]
+    fn a_connection_told_to_reset_does_so_once_its_halves_are_dropped() {
+        run(async {
+            let (read, write, control, mut peer) = accepted().await;
+            control.reset_on_close();
+            drop((read, write));
+            peer.set_read_timeout(Some(Duration::from_secs(2)))
+                .expect("timeout");
+            let end = peer.read(&mut [0; 1]).map_err(|err| err.kind());
+            assert_eq!(end, Err(io::ErrorKind::ConnectionReset));
+            drop(control);
+        });
     }
 }

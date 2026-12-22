@@ -274,7 +274,7 @@ pub fn spawn_ws_acceptor<A: Acceptor>(
 #[cfg(test)]
 mod supervisor_tests {
     use super::*;
-    use crate::server::{Accepted, MockSocketControl};
+    use crate::server::{Accepted, SocketControl};
     use std::net::IpAddr;
     use std::sync::mpsc as std_mpsc;
     use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
@@ -284,9 +284,8 @@ mod supervisor_tests {
     impl Acceptor for PanickingAcceptor {
         type Read = ReadHalf<DuplexStream>;
         type Write = WriteHalf<DuplexStream>;
-        type Control = MockSocketControl;
 
-        async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write, Self::Control>> {
+        async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write>> {
             panic!("simulated accept loop panic");
         }
     }
@@ -313,9 +312,8 @@ mod supervisor_tests {
     impl Acceptor for FailingAcceptor {
         type Read = ReadHalf<DuplexStream>;
         type Write = WriteHalf<DuplexStream>;
-        type Control = MockSocketControl;
 
-        async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write, Self::Control>> {
+        async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write>> {
             if let Some(error) = self.errors.next() {
                 return Err(error);
             }
@@ -327,7 +325,7 @@ mod supervisor_tests {
             Ok(Accepted::Stream(
                 read,
                 write,
-                MockSocketControl::new(Some(ip)),
+                SocketControl::new(Some(ip)),
                 ip,
             ))
         }
@@ -486,9 +484,8 @@ Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSoc
     impl Acceptor for CleanShutdownAcceptor {
         type Read = ReadHalf<DuplexStream>;
         type Write = WriteHalf<DuplexStream>;
-        type Control = MockSocketControl;
 
-        async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write, Self::Control>> {
+        async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write>> {
             let _: IpAddr = "127.0.0.1".parse().expect("ip");
             Ok(Accepted::Closed)
         }

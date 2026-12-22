@@ -23,8 +23,8 @@ use dotaoss_proto::{
 };
 use dotaoss_wire::server::{
     Accepted, Acceptor, AdmissionDeadlines, Breach, Connection, HELLO_DEADLINE, InboundBudget,
-    Linger, LiveConnections, MAX_PENDING_CONNECTIONS, MockSocketControl, NetEvent,
-    PendingAdmissions, TCP_FIRST_BYTE_DEADLINE, Terms, spawn_tcp_acceptor,
+    Linger, LiveConnections, MAX_PENDING_CONNECTIONS, NetEvent, PendingAdmissions, SocketControl,
+    TCP_FIRST_BYTE_DEADLINE, Terms, spawn_tcp_acceptor,
 };
 use libfuzzer_sys::fuzz_target;
 use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf, ReadHalf, WriteHalf};
@@ -71,7 +71,7 @@ struct DuplexAcceptor {
     rx: mpsc::UnboundedReceiver<(
         ReadHalf<DuplexStream>,
         WriteHalf<DuplexStream>,
-        MockSocketControl,
+        SocketControl,
         IpAddr,
     )>,
 }
@@ -79,9 +79,8 @@ struct DuplexAcceptor {
 impl Acceptor for DuplexAcceptor {
     type Read = ReadHalf<DuplexStream>;
     type Write = WriteHalf<DuplexStream>;
-    type Control = MockSocketControl;
 
-    async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write, Self::Control>> {
+    async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write>> {
         match self.rx.recv().await {
             Some((r, w, c, ip)) => Ok(Accepted::Stream(r, w, c, ip)),
             None => Ok(Accepted::Closed),
@@ -358,15 +357,11 @@ fuzz_target!(|data: &[u8]| {
                     // Connect duplex peer
                     let slot = usize::from(cursor.u8().unwrap_or(0)) % MAX_PEERS;
                     let ip_idx = cursor.u8().unwrap_or(0);
-                    let fail_opts = (op & 0x80) != 0;
                     let (client_end, server_end) = tokio::io::duplex(DUPLEX_CAPACITY);
                     let (cr, cw) = tokio::io::split(client_end);
                     let (sr, sw) = tokio::io::split(server_end);
                     let ip = peer_ip(ip_idx);
-                    let mut ctrl = MockSocketControl::new(Some(ip));
-                    if fail_opts {
-                        ctrl = ctrl.with_failing_options();
-                    }
+                    let ctrl = SocketControl::new(Some(ip));
                     peers[slot] = Some(PeerHalf {
                         read: cr,
                         write: Some(cw),

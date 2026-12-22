@@ -23,13 +23,13 @@ use super::admission_deadlines::{DriverRuntime, TaskClock, TaskObserver, spawn_t
 use super::inbound::{PeerBudget, Refused, Standing};
 use super::listeners::{AcceptErrors, AcceptExit, ListenerFailure};
 use super::outbox::{SentSignal, Write, Writer};
-use super::socket_control::{Accepted, Acceptor, SocketControl, TcpSocketControl, read_first_byte};
+use super::socket_control::{Accepted, Acceptor, SocketControl, read_first_byte, split_tcp};
 use super::ws::{HandshakeRelease, HandshakeTable};
 use crate::MonoTime;
 use crate::frame::FrameError;
 use crate::server::{
     AdmissionDeadline, AdmissionDeadlines, Allowance, Breach, FrameStream, Linger, Outbox,
-    OutboxReader, Parting, ReadEnd, SEND_BUFFER_BYTES, SpawnContext, groups,
+    OutboxReader, Parting, ReadEnd, SpawnContext, groups,
 };
 
 /// How long a newly accepted TCP peer has to send its first byte before its pre-admission slot
@@ -1325,18 +1325,17 @@ fn is_benign_shutdown(err: &io::Error) -> bool {
     )
 }
 
-/// Generic TCP/duplex stream spawner parameterized over async read/write halves and
-/// [`SocketControl`]. Used by both live TCP sockets and deterministic `tokio::io::duplex` streams.
-pub(crate) fn spawn_stream<R, W, C>(
+/// Generic TCP/duplex stream spawner parameterized over async read/write halves. Used by both
+/// live TCP sockets and deterministic `tokio::io::duplex` streams.
+pub(crate) fn spawn_stream<R, W>(
     read: R,
     write: W,
-    control: C,
+    control: SocketControl,
     ctx: SpawnContext,
 ) -> io::Result<()>
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
-    C: SocketControl,
 {
     spawn_stream_inner(
         read,
@@ -1356,25 +1355,16 @@ struct TcpTaskParams {
     clock: TaskClock,
 }
 
-fn spawn_stream_inner<R, W, C>(
+fn spawn_stream_inner<R, W>(
     read: R,
     write: W,
-    control: C,
+    control: SocketControl,
     ctx: SpawnContext,
     #[cfg(test)] on_read_exit: Option<Sender<()>>,
 ) where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
-    C: SocketControl,
 {
-    // Either failure only costs latency: Nagle's delay, or the kernel's default buffer, with
-    // which the peer lags longer before it is skipped ahead.
-    if let Err(err) = control.set_nodelay() {
-        tracing::warn!(error = %err, "TCP set_nodelay(true) failed");
-    }
-    if let Err(err) = control.set_send_buffer(SEND_BUFFER_BYTES) {
-        tracing::warn!(error = %err, bytes = SEND_BUFFER_BYTES, "TCP set_send_buffer_size failed");
-    }
     let (shut_read_tx, shut_read_rx) = watch::channel(false);
 
     let writer_hello = Arc::clone(&ctx.hello);
@@ -1414,26 +1404,19 @@ pub(crate) fn spawn_tcp_stream(
     ctx: SpawnContext,
     on_read_exit: Option<Sender<()>>,
 ) {
-    match TcpSocketControl::split_tcp(tcp) {
-        Ok((read_half, write_half, control)) => {
-            spawn_stream_inner(read_half, write_half, control, ctx, on_read_exit);
-        }
-        Err(err) => {
-            tracing::warn!(error = %err, "TCP split_tcp failed");
-            drop(ctx.events.send(ctx.receiver.end(ReadEnd::Gone)));
-        }
-    }
+    let (read_half, write_half, control) = split_tcp(tcp);
+    spawn_stream_inner(read_half, write_half, control, ctx, on_read_exit);
 }
 
-/// Generic framed TCP stream over arbitrary async halves and [`SocketControl`].
-pub struct GenericTcpStream<R, W, C> {
+/// Generic framed TCP stream over arbitrary async halves and their [`SocketControl`].
+pub struct GenericTcpStream<R, W> {
     read: R,
     write: W,
-    control: C,
+    control: SocketControl,
 }
 
-impl<R, W, C> GenericTcpStream<R, W, C> {
-    pub fn new(read: R, write: W, control: C) -> Self {
+impl<R, W> GenericTcpStream<R, W> {
+    pub fn new(read: R, write: W, control: SocketControl) -> Self {
         Self {
             read,
             write,
@@ -1442,11 +1425,10 @@ impl<R, W, C> GenericTcpStream<R, W, C> {
     }
 }
 
-impl<R, W, C> FrameStream for GenericTcpStream<R, W, C>
+impl<R, W> FrameStream for GenericTcpStream<R, W>
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
-    C: SocketControl,
 {
     fn peer(&self) -> Option<IpAddr> {
         self.control.peer()
@@ -1482,7 +1464,7 @@ impl FrameStream for TcpStream {
     }
 
     fn spawn_tasks(self: Box<Self>, ctx: SpawnContext) -> io::Result<()> {
-        let (read_half, write_half, control) = TcpSocketControl::split_tcp(*self)?;
+        let (read_half, write_half, control) = split_tcp(*self);
         spawn_stream(read_half, write_half, control, ctx)
     }
 }
@@ -1499,7 +1481,7 @@ impl FrameStream for StdTcpStream {
             let _entered = ctx.runtime.enter();
             TcpStream::from_std(stream)?
         };
-        let (read_half, write_half, control) = TcpSocketControl::split_tcp(tcp)?;
+        let (read_half, write_half, control) = split_tcp(tcp);
         spawn_stream(read_half, write_half, control, ctx)
     }
 }
@@ -1689,9 +1671,9 @@ async fn write_bytes_tcp<W: AsyncWrite + Unpin>(
     true
 }
 
-async fn tcp_write_task<W: AsyncWrite + Unpin, C: SocketControl>(
+async fn tcp_write_task<W: AsyncWrite + Unpin>(
     mut write_half: W,
-    control: C,
+    control: SocketControl,
     mut outbox: OutboxReader,
     params: TcpTaskParams,
     mut abort_rx: watch::Receiver<bool>,
@@ -1767,21 +1749,15 @@ async fn tcp_write_task<W: AsyncWrite + Unpin, C: SocketControl>(
     finish_tcp_write_abort(write_half, &control, &outbox, &abort_rx, &shut_read_tx);
 }
 
-fn finish_tcp_write_abort<W, C: SocketControl>(
+fn finish_tcp_write_abort<W>(
     write_half: W,
-    control: &C,
+    control: &SocketControl,
     outbox: &OutboxReader,
     abort_rx: &watch::Receiver<bool>,
     shut_read_tx: &watch::Sender<bool>,
 ) {
-    if (outbox.is_aborted() || *abort_rx.borrow())
-        && let Err(err) = control.reset_on_close()
-        && !matches!(
-            err.kind(),
-            io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
-        )
-    {
-        tracing::warn!(error = %err, "TCP reset_on_close failed during abort");
+    if outbox.is_aborted() || *abort_rx.borrow() {
+        control.reset_on_close();
     }
     drop(write_half);
     #[expect(
@@ -2364,7 +2340,7 @@ mod tests {
         rx: tokio::sync::mpsc::UnboundedReceiver<(
             tokio::io::ReadHalf<tokio::io::DuplexStream>,
             tokio::io::WriteHalf<tokio::io::DuplexStream>,
-            crate::server::MockSocketControl,
+            SocketControl,
             IpAddr,
         )>,
     }
@@ -2372,9 +2348,8 @@ mod tests {
     impl Acceptor for DuplexAcceptor {
         type Read = tokio::io::ReadHalf<tokio::io::DuplexStream>;
         type Write = tokio::io::WriteHalf<tokio::io::DuplexStream>;
-        type Control = crate::server::MockSocketControl;
 
-        async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write, Self::Control>> {
+        async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write>> {
             match self.rx.recv().await {
                 Some((r, w, c, ip)) => Ok(Accepted::Stream(r, w, c, ip)),
                 None => Ok(Accepted::Closed),
@@ -2384,7 +2359,7 @@ mod tests {
 
     #[test]
     fn tcp_first_byte_deadline_closes_silent_peers_promptly_without_pending_slot() {
-        use crate::server::{MockSocketControl, PendingAdmissions, spawn_tcp_acceptor};
+        use crate::server::{PendingAdmissions, SEND_BUFFER_BYTES, spawn_tcp_acceptor};
         use dotaoss_proto::Role;
 
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -2411,7 +2386,7 @@ mod tests {
             let (sr, sw) = tokio::io::split(silent_server);
             let silent_ip: IpAddr = "198.51.100.10".parse().expect("ip");
             accept_tx
-                .send((sr, sw, MockSocketControl::new(Some(silent_ip)), silent_ip))
+                .send((sr, sw, SocketControl::new(Some(silent_ip)), silent_ip))
                 .expect("send silent");
             for _ in 0..8 {
                 tokio::task::yield_now().await;
@@ -2450,7 +2425,7 @@ mod tests {
             let (mut honest_client, honest_server) = tokio::io::duplex(SEND_BUFFER_BYTES);
             let (hr, hw) = tokio::io::split(honest_server);
             let honest_ip: IpAddr = "198.51.100.11".parse().expect("ip");
-            let honest_ctl = MockSocketControl::new(Some(honest_ip));
+            let honest_ctl = SocketControl::new(Some(honest_ip));
             accept_tx
                 .send((hr, hw, honest_ctl.clone(), honest_ip))
                 .expect("send honest");
@@ -2497,20 +2472,18 @@ mod tests {
                 tokio::task::yield_now().await;
             }
             assert!(got_hello, "byte 0 must be preserved across PrefixedRead");
-            assert!(honest_ctl.nodelay_called());
-            assert_eq!(honest_ctl.send_buffer_bytes(), SEND_BUFFER_BYTES);
             conn.abort();
             for _ in 0..16 {
                 tokio::task::yield_now().await;
             }
-            assert!(honest_ctl.reset_called());
+            assert!(honest_ctl.resets());
             drop(conn);
         });
     }
 
     #[test]
     fn silent_tcp_slowloris_flood_cannot_block_honest_peer_or_pending_pool() {
-        use crate::server::{MockSocketControl, PendingAdmissions, spawn_tcp_acceptor};
+        use crate::server::{PendingAdmissions, spawn_tcp_acceptor};
 
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -2538,7 +2511,7 @@ mod tests {
                     let (client, server) = tokio::io::duplex(256);
                     let (r, w) = tokio::io::split(server);
                     accept_tx
-                        .send((r, w, MockSocketControl::new(Some(ip)), ip))
+                        .send((r, w, SocketControl::new(Some(ip)), ip))
                         .expect("send attacker");
                     attackers.push(client);
                 }
@@ -2557,7 +2530,7 @@ mod tests {
             let (mut honest_client, honest_server) = tokio::io::duplex(256);
             let (hr, hw) = tokio::io::split(honest_server);
             accept_tx
-                .send((hr, hw, MockSocketControl::new(Some(honest_ip)), honest_ip))
+                .send((hr, hw, SocketControl::new(Some(honest_ip)), honest_ip))
                 .expect("send honest");
             honest_client.write_all(b"D").await.unwrap();
             for _ in 0..16 {

@@ -49,7 +49,7 @@ use super::outbox::{Write, Writer};
 use super::socket_control::{Accepted, Acceptor, JoinedStream, SocketControl, read_first_byte};
 use crate::server::{
     Allowance, Breach, FrameStream, Group, Groups, NetEvent, Outbox, OutboxReader, Parting,
-    ReadEnd, ReservedGroups, SEND_BUFFER_BYTES, SpawnContext,
+    ReadEnd, ReservedGroups, SpawnContext,
 };
 
 /// How long a peer has to send its first byte (TLS ClientHello or HTTP upgrade request).
@@ -546,17 +546,16 @@ pub(super) async fn accept_all<A: Acceptor>(
     Ok(AcceptExit::Shutdown)
 }
 
-async fn open_timed<R, W, C>(
+async fn open_timed<R, W>(
     read: R,
     write: W,
-    control: C,
+    control: SocketControl,
     tls: Option<TlsAcceptor>,
     #[cfg(test)] held: Option<std_mpsc::Sender<()>>,
 ) -> io::Result<Box<dyn FrameStream>>
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
-    C: SocketControl,
 {
     tokio::time::timeout(HANDSHAKE_DEADLINE, async {
         #[cfg(test)]
@@ -582,37 +581,27 @@ where
     .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "WebSocket handshake deadline"))?
 }
 
-/// Configures socket options via [`SocketControl`], runs TLS when enabled, then upgrades to WS.
-async fn open_joined<S, C>(
+/// Runs TLS when enabled, then upgrades to WS.
+async fn open_joined<S>(
     stream: S,
-    control: C,
+    control: SocketControl,
     tls: Option<TlsAcceptor>,
 ) -> io::Result<Box<dyn FrameStream>>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    C: SocketControl,
 {
-    // Either failure only costs latency, as on the TCP port.
-    if let Err(err) = control.set_nodelay() {
-        tracing::warn!(error = %err, "WebSocket set_nodelay(true) failed");
-    }
-    if let Err(err) = control.set_send_buffer(SEND_BUFFER_BYTES) {
-        tracing::warn!(
-            error = %err,
-            bytes = SEND_BUFFER_BYTES,
-            "WebSocket set_send_buffer_size failed"
-        );
-    }
     match tls {
         None => upgrade(stream, control).await,
         Some(tls) => upgrade(tls.accept(stream).await?, control).await,
     }
 }
 
-async fn upgrade<S, C>(stream: S, control: C) -> io::Result<Box<dyn FrameStream>>
+pub(super) async fn upgrade<S>(
+    stream: S,
+    control: SocketControl,
+) -> io::Result<Box<dyn FrameStream>>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    C: SocketControl,
 {
     let config = WebSocketConfig::default()
         .read_buffer_size(READ_BUFFER)
@@ -627,16 +616,14 @@ where
 }
 
 /// An upgraded connection, not yet read from.
-struct WsStream<S, C> {
+struct WsStream<S> {
     ws: WebSocketStream<S>,
-    /// Socket controller for peer identity and `SO_LINGER = 0` on hard abort.
-    control: C,
+    control: SocketControl,
 }
 
-impl<S, C> FrameStream for WsStream<S, C>
+impl<S> FrameStream for WsStream<S>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    C: SocketControl,
 {
     fn peer(&self) -> Option<IpAddr> {
         self.control.peer()
@@ -941,19 +928,18 @@ fn classify_ws_message(
     clippy::too_many_arguments,
     reason = "async task owns all per-connection halves directly without a wrapper mutex"
 )]
-async fn ws_write_task<S, C>(
+async fn ws_write_task<S>(
     mut sink: SplitSink<WebSocketStream<S>, Message>,
     mut outbox: OutboxReader,
     build_id: [u8; 32],
     idle_timeout: Option<Duration>,
-    control: C,
+    control: SocketControl,
     clock: TaskClock,
     mut abort_rx: watch::Receiver<bool>,
     shut_read_tx: watch::Sender<bool>,
     log: Arc<SocketLog>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
-    C: SocketControl,
 {
     let mut rx_open = true;
     let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
@@ -1080,20 +1066,14 @@ async fn ws_write_task<S, C>(
     finish_ws_write_abort(&control, &outbox, &abort_rx, &shut_read_tx);
 }
 
-fn finish_ws_write_abort<C: SocketControl>(
-    control: &C,
+fn finish_ws_write_abort(
+    control: &SocketControl,
     outbox: &OutboxReader,
     abort_rx: &watch::Receiver<bool>,
     shut_read_tx: &watch::Sender<bool>,
 ) {
-    if (outbox.is_aborted() || *abort_rx.borrow())
-        && let Err(err) = control.reset_on_close()
-        && !matches!(
-            err.kind(),
-            io::ErrorKind::NotConnected | io::ErrorKind::InvalidInput
-        )
-    {
-        tracing::warn!(error = %err, "WebSocket reset_on_close failed during abort");
+    if outbox.is_aborted() || *abort_rx.borrow() {
+        control.reset_on_close();
     }
     #[expect(
         clippy::let_underscore_must_use,
@@ -1189,10 +1169,23 @@ mod tests {
     use super::*;
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, TcpSocketControl, Terms,
+        Linger, LiveConnections, Terms,
     };
     use std::net::TcpStream as StdTcpStream;
-    use tokio::net::TcpStream;
+
+    /// The server's end of a WebSocket connection, split and upgraded as an accepted one is.
+    pub(super) fn upgraded(runtime: &Handle, socket: std::net::TcpStream) -> Box<dyn FrameStream> {
+        socket.set_nonblocking(true).expect("asynchronous socket");
+        let (upgraded, stream) = std_mpsc::channel();
+        runtime.spawn(async move {
+            let tcp = tokio::net::TcpStream::from_std(socket).expect("asynchronous socket");
+            let (read, write, control) = crate::server::socket_control::split_tcp(tcp);
+            let stream = upgrade(JoinedStream::new(read, write), control).await;
+            upgraded.send(stream).expect("the test waits");
+        });
+        let stream = stream.recv_timeout(Duration::from_secs(5));
+        stream.expect("upgraded in time").expect("upgraded")
+    }
 
     #[test]
     fn a_websocket_writer_ends_after_the_socket_is_aborted_without_an_idle_timer() {
@@ -1207,24 +1200,9 @@ mod tests {
                 .0
         });
         let (socket, _) = listener.accept().expect("connected");
-        socket.set_nonblocking(true).expect("asynchronous socket");
         let deadlines = AdmissionDeadlines::start().expect("runtime");
         let (handle, _) = deadlines.runtime_handle().expect("handle");
-        let (stream_tx, stream_rx) = std_mpsc::channel();
-        handle.spawn(async move {
-            let tcp =
-                TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
-            let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
-            stream_tx
-                .send(Box::new(WsStream {
-                    ws,
-                    control: TcpSocketControl::from_std(socket),
-                }) as Box<dyn FrameStream>)
-                .expect("send ws stream");
-        });
-        let ws_stream = stream_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("upgraded ws stream");
+        let ws_stream = upgraded(&handle, socket);
         let peer = peer.join().expect("upgraded peer");
         let (tx, rx) = std_mpsc::channel();
         let live = LiveConnections::default();
@@ -1274,24 +1252,9 @@ mod tests {
             drop(ws);
         });
         let (socket, _) = listener.accept().expect("connected");
-        socket.set_nonblocking(true).expect("asynchronous socket");
         let deadlines = AdmissionDeadlines::start().expect("runtime");
         let (handle, _) = deadlines.runtime_handle().expect("handle");
-        let (stream_tx, stream_rx) = std_mpsc::channel();
-        handle.spawn(async move {
-            let tcp =
-                TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
-            let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
-            stream_tx
-                .send(Box::new(WsStream {
-                    ws,
-                    control: TcpSocketControl::from_std(socket),
-                }) as Box<dyn FrameStream>)
-                .expect("send ws stream");
-        });
-        let ws_stream = stream_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("upgraded ws stream");
+        let ws_stream = upgraded(&handle, socket);
         let (tx, rx) = std_mpsc::channel();
         let live = LiveConnections::default();
         let inbound = InboundBudget::default();
@@ -1328,11 +1291,10 @@ mod tests {
 fn ws_hang_up_flushes_match_over_before_returning() {
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, TcpSocketControl, Terms,
+        Linger, LiveConnections, Terms,
     };
     use dotaoss_proto::{MatchStats, ServerMsg, Team, decode_payload};
     use std::net::TcpStream as StdTcpStream;
-    use tokio::net::TcpStream;
     use tokio_tungstenite::tungstenite::client;
 
     let build_id = [0x42u8; 32];
@@ -1361,23 +1323,9 @@ fn ws_hang_up_flushes_match_over_before_returning() {
     });
 
     let (socket, _) = listener.accept().expect("connected");
-    socket.set_nonblocking(true).expect("asynchronous socket");
     let deadlines = AdmissionDeadlines::start().expect("runtime");
     let (handle, _) = deadlines.runtime_handle().expect("handle");
-    let (stream_tx, stream_rx) = std_mpsc::channel();
-    handle.spawn(async move {
-        let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
-        let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
-        stream_tx
-            .send(Box::new(WsStream {
-                ws,
-                control: TcpSocketControl::from_std(socket),
-            }) as Box<dyn FrameStream>)
-            .expect("send ws stream");
-    });
-    let ws_stream = stream_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("upgraded ws stream");
+    let ws_stream = tests::upgraded(&handle, socket);
 
     let (tx, _rx) = std_mpsc::channel();
     let live = LiveConnections::default();
@@ -1430,11 +1378,10 @@ fn ws_hang_up_flushes_match_over_before_returning() {
 fn permanently_backlogged_ws_peer_still_receives_control_pings() {
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, TcpSocketControl, Terms,
+        Linger, LiveConnections, Terms,
     };
     use dotaoss_proto::ServerMsg;
     use std::net::TcpStream as StdTcpStream;
-    use tokio::net::TcpStream;
     use tokio_tungstenite::tungstenite::client;
 
     let build_id = [0x43u8; 32];
@@ -1482,24 +1429,9 @@ fn permanently_backlogged_ws_peer_still_receives_control_pings() {
     });
 
     let (socket, _) = listener.accept().expect("connected");
-    drop(socket2::SockRef::from(&socket).set_send_buffer_size(SEND_BUFFER_BYTES));
-    socket.set_nonblocking(true).expect("nonblocking");
     let deadlines = AdmissionDeadlines::start().expect("runtime");
     let (handle, _) = deadlines.runtime_handle().expect("handle");
-    let (stream_tx, stream_rx) = std_mpsc::channel();
-    handle.spawn(async move {
-        let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
-        let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
-        stream_tx
-            .send(Box::new(WsStream {
-                ws,
-                control: TcpSocketControl::from_std(socket),
-            }) as Box<dyn FrameStream>)
-            .expect("send ws stream");
-    });
-    let ws_stream = stream_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("ws stream");
+    let ws_stream = tests::upgraded(&handle, socket);
 
     let (tx, _rx) = std_mpsc::channel();
     let live = LiveConnections::default();
@@ -1544,11 +1476,10 @@ fn permanently_backlogged_ws_peer_still_receives_control_pings() {
 fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LingerSwitch, LiveConnections, TcpSocketControl, Terms,
+        Linger, LingerSwitch, LiveConnections, Terms,
     };
     use dotaoss_proto::{ClientMsg, Role, ServerMsg, encode_frame_to_vec};
     use std::net::TcpStream as StdTcpStream;
-    use tokio::net::TcpStream;
     use tokio_tungstenite::tungstenite::client;
 
     let build_id = [0x44u8; 32];
@@ -1585,24 +1516,9 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
     });
 
     let (socket, _) = listener.accept().expect("connected");
-    drop(socket2::SockRef::from(&socket).set_send_buffer_size(SEND_BUFFER_BYTES));
-    socket.set_nonblocking(true).expect("nonblocking");
     let deadlines = AdmissionDeadlines::start().expect("runtime");
     let (handle, _) = deadlines.runtime_handle().expect("handle");
-    let (stream_tx, stream_rx) = std_mpsc::channel();
-    handle.spawn(async move {
-        let tcp = TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
-        let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
-        stream_tx
-            .send(Box::new(WsStream {
-                ws,
-                control: TcpSocketControl::from_std(socket),
-            }) as Box<dyn FrameStream>)
-            .expect("send ws stream");
-    });
-    let ws_stream = stream_rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("ws stream");
+    let ws_stream = tests::upgraded(&handle, socket);
 
     let (tx, rx) = std_mpsc::channel();
     let live = LiveConnections::default();
@@ -1650,10 +1566,9 @@ fn let_go_ws_peer_flooding_empty_frames_is_cut_off_after_drain_cap() {
 fn first_ws_binary_message_pins_oversized_unframed_and_exact_build_mismatch() {
     use crate::server::{
         AdmissionDeadlines, Connection, DEFAULT_MESSAGES_PER_SEC, HELLO_DEADLINE, InboundBudget,
-        Linger, LiveConnections, TcpSocketControl, Terms,
+        Linger, LiveConnections, Terms,
     };
     use std::net::TcpStream as StdTcpStream;
-    use tokio::net::TcpStream;
     use tokio_tungstenite::tungstenite::client;
 
     let ours = [0x11u8; 32];
@@ -1677,24 +1592,9 @@ fn first_ws_binary_message_pins_oversized_unframed_and_exact_build_mismatch() {
         });
 
         let (socket, _) = listener.accept().expect("connected");
-        socket.set_nonblocking(true).expect("nonblocking");
         let deadlines = AdmissionDeadlines::start().expect("runtime");
         let (handle, _) = deadlines.runtime_handle().expect("handle");
-        let (stream_tx, stream_rx) = std_mpsc::channel();
-        handle.spawn(async move {
-            let tcp =
-                TcpStream::from_std(socket.try_clone().expect("socket")).expect("async socket");
-            let ws = tokio_tungstenite::accept_async(tcp).await.expect("upgrade");
-            stream_tx
-                .send(Box::new(WsStream {
-                    ws,
-                    control: TcpSocketControl::from_std(socket),
-                }) as Box<dyn FrameStream>)
-                .expect("send ws stream");
-        });
-        let ws_stream = stream_rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("ws stream");
+        let ws_stream = tests::upgraded(&handle, socket);
 
         let (tx, rx) = std_mpsc::channel();
         let live = LiveConnections::default();
