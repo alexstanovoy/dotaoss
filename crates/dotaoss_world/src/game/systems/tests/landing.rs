@@ -13,6 +13,7 @@ use dotaoss_proto::{
 use crate::game::systems::hitting::{DamageBasis, PARTISANS_BRAND};
 use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
 use crate::game::systems::item_runtime::neutral::SAFETY_BUBBLE;
+use crate::game::systems::modifiers::ApplyCtx;
 use crate::game::tests::support::{HeroTestFixture, give_item, push_attack_hit};
 use crate::game::{
     CastOrigin, Entity, Event, Fear, Hit, HitEffect, ItemStack, Landed, Modifier, NeutralSlot,
@@ -458,6 +459,114 @@ fn a_returning_requiem_line_heals_by_its_raw_damage_through_a_shield() {
     });
     assert_eq!(land(&mut f.world, line).health_lost, Fixed::ZERO);
     assert_eq!(f.hp(f.hero), Fixed::from_int(180));
+}
+
+#[test]
+fn noxious_plague_beats_every_quarter_of_a_second_for_its_exact_share() {
+    let mut f = HeroTestFixture::new(HeroId::VENOMANCER, 200);
+    f.set_level_and_skills(f.hero, 18, [0, 0, 0, 3]);
+    let missile = f
+        .world
+        .cast_noxious_plague(f.hero, 2, Target::Unit(wire_id(f.foe)));
+    assert!(missile);
+    let plague = EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY;
+    let mut landed = None;
+    let mut beats = Vec::new();
+    for tick in 0..120 {
+        let events = f.world.step();
+        if landed.is_none() && f.has_effect(f.foe, plague) {
+            landed = Some(tick);
+        }
+        let told = told(&events, f.foe, AbilityId::NOXIOUS_PLAGUE);
+        beats.extend(
+            told.into_iter()
+                .map(|taken| (tick - landed.expect("landed"), taken)),
+        );
+    }
+    let ticks: Vec<i32> = beats.iter().map(|&(tick, _)| tick).collect();
+    // The impact and the first beat land together, then eight ticks and seven by turns.
+    assert_eq!(ticks[..8], [0, 0, 8, 15, 23, 30, 38, 45]);
+    let share = f
+        .world
+        .stats
+        .get(f.foe)
+        .expect("stats")
+        .max_hp
+        .mul_ratio(1, 100);
+    let resisted = Damage::fixed(share)
+        .basis_points(rules::NOMINAL_BP - f.world.stats.get(f.foe).expect("stats").magic_resist_bp);
+    assert!(
+        beats[1..]
+            .iter()
+            .all(|&(_, taken)| taken == resisted.ceil())
+    );
+}
+
+/// The Plague a Soulbind copies spreads as the copy it is: Grimstroke's talent raises all of it.
+#[test]
+fn a_copied_noxious_plague_spreads_at_the_strength_of_its_copy() {
+    let spread = |origin| {
+        let mut f = HeroTestFixture::new(HeroId::VENOMANCER, 200);
+        f.set_level_and_skills(f.hero, 18, [0, 0, 0, 3]);
+        let next = f.spawn_seated(3, Team::Dire, HeroId::PUDGE, (200, 260));
+        let (hero, ability) = (f.hero, AbilityId::NOXIOUS_PLAGUE);
+        let aim = Target::Unit(wire_id(f.foe));
+        f.world
+            .within_cast_of(hero, Inflictor::Ability(ability), origin, |world| {
+                assert!(world.cast_noxious_plague(hero, 2, aim));
+            });
+        for _ in 0..200 {
+            let events = f.world.step();
+            if let Some(&beat) = told(&events, next, ability).last() {
+                return beat;
+            }
+        }
+        panic!("it never spread");
+    };
+    let plain = spread(CastOrigin::Primary);
+    let bound = spread(CastOrigin::Soulbound { bonus_pct: 50 });
+    let raised = plain * 3 / 2;
+    assert!(
+        (raised - 1..=raised + 1).contains(&bound),
+        "{plain} became {bound}"
+    );
+}
+
+/// Its `projectile_speed` of 1200 takes it over 40 units a tick.
+#[test]
+fn a_dispelled_noxious_plague_flies_to_its_next_victim() {
+    for (distance, flight) in [(260, 7), (450, 12), (700, 18)] {
+        let mut f = HeroTestFixture::new(HeroId::VENOMANCER, 200);
+        f.set_level_and_skills(f.hero, 18, [0, 0, 0, 3]);
+        let next = f.spawn_seated(3, Team::Dire, HeroId::PUDGE, (200, distance));
+        let foe_at = f.pos(f.foe);
+        f.world.transform.get_mut(next).expect("stands").pos =
+            foe_at + Vec2::from_ints(0, distance);
+        for unit in [f.foe, next] {
+            let still = Modifier::new(ModifierKind::Stunned, None, None, Some(300));
+            f.world.apply_modifier(ApplyCtx::fixed(unit), still);
+        }
+        assert!(
+            f.world
+                .cast_noxious_plague(f.hero, 2, Target::Unit(wire_id(f.foe)))
+        );
+        let plague = EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY;
+        while !f.has_effect(f.foe, plague) {
+            f.step(1);
+        }
+        f.world.dispel(
+            f.foe,
+            crate::game::Dispel::Debuffs,
+            crate::game::DispelPower::Basic,
+        );
+        let mut flown = 0;
+        while !f.has_effect(next, plague) {
+            f.step(1);
+            flown += 1;
+            assert!(flown < 30, "it never came over {distance} units");
+        }
+        assert_eq!(flown, flight, "{distance} units");
+    }
 }
 
 #[test]

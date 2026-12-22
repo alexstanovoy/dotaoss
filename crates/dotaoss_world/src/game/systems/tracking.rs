@@ -725,6 +725,9 @@ impl World {
             self.shackleshot_impact(missile, proj);
             return;
         }
+        if self.land_spread_plague(missile, proj) {
+            return;
+        }
         let with = Inflictor::Ability(ability);
         let damage_fraction = self
             .tracking_damage_fraction

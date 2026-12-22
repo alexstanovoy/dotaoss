@@ -732,10 +732,8 @@ impl World {
                 .stats
                 .get(entity)
                 .map_or(Fixed::ZERO, |stats| stats.max_hp);
-            Damage::fixed(max_hp).ratio(
-                i64::from(amount) * i64::from(interval),
-                100 * i64::from(rules::TICKS_PER_SECOND),
-            )
+            let interval_ms = self.modifiers.extra(modifier).periodic_interval_ms;
+            Damage::fixed(max_hp).ratio(i64::from(amount) * i64::from(interval_ms), 100 * 1_000)
         } else if modifier.effect_id() == EffectId::GORGON_GRASP_ROOT {
             // This modifier carries a rate per second.
             damage.ratio(i64::from(interval), i64::from(rules::TICKS_PER_SECOND))

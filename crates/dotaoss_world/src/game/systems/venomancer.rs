@@ -13,8 +13,9 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Bounty, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES, MAX_PLAGUE_WARDS_PER_OWNER, MAX_VENOMOUS_GALES,
-    PlagueSpread, RemovalReason, StatBonus, TrackingProjectile, VenomousGaleWave, World,
+    Bounty, Hit, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES, MAX_PLAGUE_WARDS_PER_OWNER,
+    MAX_VENOMOUS_GALES, Modifier, ModifierExtra, PlagueFlight, PlagueSpread, RemovalReason,
+    StatBonus, TrackingPayload, TrackingProjectile, VenomousGaleWave, World,
 };
 use dotaoss_core::heroes::venomancer::data::{
     VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE_V, VENOMANCER_PLAGUE_WARD_V as PLAGUE_WARD_V,
@@ -349,23 +350,11 @@ impl World {
             return;
         }
         let lvl = match proj.payload {
-            crate::game::TrackingPayload::SpellHit { modifier_ticks, .. } => {
-                (modifier_ticks as usize).min(2)
-            }
+            TrackingPayload::SpellHit { modifier_ticks, .. } => (modifier_ticks as usize).min(2),
             _ => usize::from(self.carried_level(caster, Ab::NOXIOUS_PLAGUE).max(1) - 1),
         };
         let impact_dmg = self.lv_int(caster, &NOXIOUS_PLAGUE_V.impact_damage, lvl);
-        if impact_dmg > 0 {
-            let mut hit = crate::game::Hit::spell_damage(
-                Some(caster),
-                Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE)),
-                victim,
-                impact_dmg,
-                Dk::Magical,
-            );
-            hit.spares = true;
-            self.hits.push_back(hit);
-        }
+        self.strike_with_plague(caster, victim, impact_dmg);
         let data = &NOXIOUS_PLAGUE_V;
         let duration = self.lv_ticks(caster, &data.debuff_duration, lvl).max(1);
         let interval_ticks = self
@@ -395,8 +384,23 @@ impl World {
                 ),
                 ModFlags::UNDISPELLABLE,
             ),
+            origin: self.running_cast_origin(Some(caster)),
             infected: vec![victim],
         });
+    }
+
+    /// The Plague's impact, felt before the Plague lies on its victim: the resistance its Scepter
+    /// cuts is still whole (Dota 7.42a, build 7029: rank 3 takes 203 off a level 1 Axe with its
+    /// first beat, 182 of them the impact's 250 at his own resistance).
+    fn strike_with_plague(&mut self, caster: Entity, victim: Entity, damage: i32) {
+        if damage <= 0 {
+            return;
+        }
+        let inflictor = Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE));
+        self.resolve_single_hit_now(
+            Hit::spell_damage(Some(caster), inflictor, victim, damage, Dk::Magical)
+                .with_spares(true),
+        );
     }
 
     fn infect_noxious_plague(&mut self, mut spread: PlagueSpread) {
@@ -429,9 +433,13 @@ impl World {
         }
         let ctx = super::modifiers::ApplyCtx::fixed(victim);
         let inflictor = Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE));
-        let dot =
-            crate::game::Modifier::from_delta(spread.dot, Some(owner), inflictor, Some(duration));
-        let dot_mod = dot.modifier;
+        // A quarter of a second is no whole number of ticks.
+        let beat = self.lv(owner, &NOXIOUS_PLAGUE_V.damage_tick_rate, 0).secs();
+        let dot = Modifier::from_delta(spread.dot, Some(owner), inflictor, Some(duration))
+            .with_extra(ModifierExtra {
+                periodic_interval_ms: beat.0,
+                ..ModifierExtra::default()
+            });
         self.apply_modifier(ctx, dot);
         self.apply_modifier(
             ctx,
@@ -443,7 +451,15 @@ impl World {
             ),
         );
         self.ensure_stats(victim);
-        self.fire_periodic_beat(victim, &dot_mod);
+        let dot = self.modifiers.get(victim).and_then(|on_it| {
+            on_it
+                .active()
+                .find(|held| held.effect_id() == Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
+                .copied()
+        });
+        if let Some(dot) = dot {
+            self.fire_periodic_beat(victim, &dot);
+        }
         self.venomancer.plagues.push(spread);
     }
 
@@ -547,6 +563,8 @@ impl World {
         self.venomancer.gales = kept;
     }
 
+    /// Lets the Plague out of a host that has lost its marker: it flies to every enemy around him
+    /// (Dota 7.42a, build 7029: 260 units off it lands 6 ticks later, and 700 off 17).
     pub(super) fn on_noxious_plague_removed(
         &mut self,
         host: Entity,
@@ -598,19 +616,8 @@ impl World {
         targets.retain(|enemy| !spread.infected.contains(enemy));
         spread.infected.extend(targets.iter().copied());
         spread.spreads_left -= 1;
-        let deals_impact = self.is_hero(host) && spread.impact_damage > 0;
-        for enemy in targets {
-            if deals_impact {
-                let mut hit = crate::game::Hit::spell_damage(
-                    Some(caster),
-                    Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE)),
-                    enemy,
-                    spread.impact_damage,
-                    Dk::Magical,
-                );
-                hit.spares = true;
-                self.hits.push_back(hit);
-            }
+        let strikes = self.is_hero(host) && spread.impact_damage > 0;
+        for victim in targets {
             for held in carried.iter().copied() {
                 let mut debuff = self.modifiers.input_from(held);
                 if let Mk::Periodic { ref mut since, .. } = debuff.modifier.kind {
@@ -619,13 +626,90 @@ impl World {
                 if let Some(full) = debuff.modifier.ticks_total.get() {
                     debuff.modifier.ticks_left = crate::game::OptTicks::some(full);
                 }
-                self.apply_modifier(super::modifiers::ApplyCtx::fixed(enemy), debuff);
+                self.apply_modifier(super::modifiers::ApplyCtx::fixed(victim), debuff);
             }
-            self.infect_noxious_plague(PlagueSpread {
-                victim: enemy,
+            let plague = PlagueSpread {
+                victim,
                 ..spread.clone()
-            });
+            };
+            self.launch_plague(center, plague, strikes);
         }
+    }
+
+    fn launch_plague(&mut self, from: Vec2, plague: PlagueSpread, strikes: bool) {
+        let PlagueSpread { owner, victim, .. } = plague;
+        let (Some(last_pos), Some(&source_team)) = (self.pos(victim), self.team.get(owner)) else {
+            return;
+        };
+        let Self {
+            venomancer,
+            tracking,
+            ..
+        } = self;
+        venomancer
+            .flights
+            .retain(|flight| tracking.contains(flight.missile));
+        if venomancer.flights.len() >= MAX_NOXIOUS_PLAGUES {
+            return;
+        }
+        let speed = self.lv_int(owner, &NOXIOUS_PLAGUE_V.projectile_speed, 0);
+        let flying = TrackingProjectile {
+            owner,
+            target: victim,
+            last_pos,
+            speed: speed.max(1),
+            disjointable: false,
+            payload: TrackingPayload::SpellHit {
+                ability: Ab::NOXIOUS_PLAGUE,
+                damage: 0,
+                damage_kind: Dk::Magical,
+                stun_ticks: 0,
+                modifier: None,
+                modifier_ticks: 0,
+                aoe_radius: 0,
+                pierces_bkb: true,
+                blockable: false,
+                reflected: false,
+                source_team,
+                lance_summon: None,
+            },
+        };
+        let with = Inflictor::Ability(Ab::NOXIOUS_PLAGUE);
+        self.within_cast_of(owner, with, plague.origin, |world| {
+            let missile = world.spawn_tracking_projectile(from, source_team, flying);
+            world.venomancer.flights.push(PlagueFlight {
+                missile,
+                strikes,
+                plague,
+            });
+        });
+    }
+
+    /// Lands a missile that carries a Plague from one host to the next, and answers whether it did:
+    /// it is no cast on the victim, so nothing that answers to one takes notice of it.
+    pub(super) fn land_spread_plague(&mut self, missile: Entity, proj: TrackingProjectile) -> bool {
+        let flights = &mut self.venomancer.flights;
+        let Some(at) = flights.iter().position(|flight| flight.missile == missile) else {
+            return false;
+        };
+        let PlagueFlight {
+            strikes, plague, ..
+        } = flights.remove(at);
+        let victim = proj.target;
+        let with = Inflictor::Ability(Ab::NOXIOUS_PLAGUE);
+        self.emit_projectile_landed(missile, with, proj.owner, victim, proj.last_pos);
+        let gone = |stats: &crate::game::Stats| stats.invulnerable || stats.out_of_world;
+        if !self.alive(victim) || self.stats.get(victim).is_some_and(gone) {
+            return true;
+        }
+        if strikes {
+            self.strike_with_plague(proj.owner, victim, plague.impact_damage);
+        }
+        // Whoever has a Plague already keeps it as it was, and takes the impact alone.
+        if !self.wears_effect(victim, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY) {
+            self.infect_noxious_plague(plague);
+        }
+        true
     }
 }
 
