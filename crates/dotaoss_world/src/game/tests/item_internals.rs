@@ -288,13 +288,14 @@ mod slot_charges {
 mod spell_shields {
     use dotaoss_core::ModifierKind;
     use dotaoss_proto::{
-        AbilityId, EffectId, EventKind, HeroId, Inflictor, ItemId, SlotId, Target, Team,
+        AbilityId, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Order, SlotId, Target,
+        Team,
     };
 
     use crate::game::{Entity, UnitOrder, wire_id};
 
     use super::super::support::{
-        HeroTestFixture, give_item, grant_shard, put_on, set_level_and_skills,
+        HeroTestFixture, give_item, grant_shard, projected_slot, put_on, set_level_and_skills,
     };
 
     /// A spell that takes its caster to the target, and what it deals its damage with.
@@ -493,5 +494,68 @@ mod spell_shields {
                 }
             }
         }
+    }
+
+    /// A hero out of reach of a Spirit Breaker with a Linken's Sphere, who draws spells off an
+    /// ally of his before it; another enemy stands by him.
+    fn pocketed(caster: HeroId) -> (HeroTestFixture, [Entity; 3]) {
+        let mut f = HeroTestFixture::new(caster, 500);
+        let ally = f.foe;
+        let breaker = f.spawn_seated(2, Team::Dire, HeroId::SPIRIT_BREAKER, (1300, 0));
+        let beside = f.spawn_seated(3, Team::Dire, HeroId::AXE, (1500, 0));
+        for unit in [f.hero, breaker] {
+            set_level_and_skills(&mut f.world, unit, 25, [4, 4, 4, 3]);
+            grant_shard(&mut f.world, unit);
+            f.world.fill_pools(unit);
+        }
+        for unit in [f.hero, ally, breaker, beside] {
+            f.world.set_order(unit, UnitOrder::Stand);
+        }
+        give_item(
+            &mut f.world,
+            breaker,
+            SlotId::of::<2>(),
+            ItemId::LINKENS_SPHERE,
+        );
+        f.world.settle();
+        let slot = projected_slot(&f.world, breaker, AbilityId::PLANAR_POCKET);
+        f.order(
+            2,
+            Order::Cast {
+                slot,
+                target: Target::Unit(wire_id(ally)),
+            },
+        );
+        f.step(20);
+        assert!(
+            f.has_effect(breaker, EffectId::PLANAR_POCKET),
+            "the pocket is open"
+        );
+        assert!(
+            f.pos(f.hero).x + Fixed::from_int(1200) < f.pos(breaker).x,
+            "he stands past the spell's reach"
+        );
+        (f, [ally, breaker, beside])
+    }
+
+    #[test]
+    fn what_a_pocket_draws_onto_a_block_goes_on_from_there_past_its_casters_reach() {
+        let (mut f, [ally, breaker, beside]) = pocketed(HeroId::ZEUS);
+        f.cast_hero_projected(AbilityId::ARC_LIGHTNING, Target::Unit(wire_id(ally)));
+        let hurt = taken(&mut f, beside, AbilityId::ARC_LIGHTNING, 60);
+        assert!(linkens_left(&f, breaker) > 0, "the block is spent");
+        assert!(hurt > 0, "the lightning jumps on past him");
+    }
+
+    #[test]
+    fn a_finger_of_death_a_pocket_draws_onto_a_block_still_grants_its_punch() {
+        let (mut f, [ally, breaker, _]) = pocketed(HeroId::LION);
+        f.cast_hero_projected(AbilityId::FINGER_OF_DEATH, Target::Unit(wire_id(ally)));
+        f.step(20);
+        assert!(linkens_left(&f, breaker) > 0, "the block is spent");
+        assert!(f.has_modifier(f.hero, |held| matches!(
+            held.kind,
+            ModifierKind::FingerPunch { .. }
+        )));
     }
 }

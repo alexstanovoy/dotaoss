@@ -65,7 +65,8 @@ pub(crate) fn level_of(world: &World, caster: Entity, id: AbilityId) -> usize {
 }
 
 /// Registers a unit- or point-targeted active ability hook (`fn(&mut World, Entity, usize, Target) -> bool`,
-/// or `no_level:` for `fn(&mut World, Entity, Target) -> bool`).
+/// or `no_level:` for `fn(&mut World, Entity, Target) -> bool`). `blocked:` names what is left of the
+/// cast when the target's spell block stops it (`fn(&mut World, Entity, usize, Target)`).
 macro_rules! cast_targeted {
     ($id:expr, $method:ident) => {
         (
@@ -77,6 +78,25 @@ macro_rules! cast_targeted {
                         $crate::game::level_of(world, caster, $id),
                         target,
                     ))
+                },
+                ..$crate::game::INERT
+            },
+        )
+    };
+    ($id:expr, $method:ident, blocked: $past_block:ident) => {
+        (
+            $id,
+            $crate::game::AbilityHooks {
+                on_cast: |world, caster, target| {
+                    $crate::game::plain(world.$method(
+                        caster,
+                        $crate::game::level_of(world, caster, $id),
+                        target,
+                    ))
+                },
+                on_blocked: |world, caster, target| {
+                    let level = $crate::game::level_of(world, caster, $id);
+                    world.$past_block(caster, level, target);
                 },
                 ..$crate::game::INERT
             },
@@ -993,7 +1013,11 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
-    cast_targeted!(AbilityId::ARC_LIGHTNING, cast_arc_lightning),
+    cast_targeted!(
+        AbilityId::ARC_LIGHTNING,
+        cast_arc_lightning,
+        blocked: bounce_blocked_arc_lightning
+    ),
     cast_targeted!(AbilityId::LIGHTNING_BOLT, cast_lightning_bolt),
     cast_adjust!(self: AbilityId::HEAVENLY_JUMP, cast_heavenly_jump),
     cast_targeted!(AbilityId::NIMBUS, cast_nimbus),

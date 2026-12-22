@@ -109,16 +109,7 @@ impl World {
             self.reflect_ability(entity, ability.id, ability.level, target, reflection);
         }
         let adjust = if blocked {
-            if ability.id == AbilityId::ARC_LIGHTNING {
-                self.bounce_blocked_arc_lightning(
-                    entity,
-                    usize::from(ability.level.saturating_sub(1)),
-                    target,
-                );
-            }
-            if let Some(hooks) = crate::game::ability_hooks(ability.id) {
-                (hooks.on_blocked)(self, entity, target);
-            }
+            self.go_on_past_block(entity, ability.id, target, redirected);
             self.spend_blocked_cast(entity, ability)
         } else {
             self.apply_redirectable_cast(entity, ability, target, redirected)
@@ -244,6 +235,28 @@ impl World {
         self.item_wave_c.reflecting = false;
         self.planar_redirect = None;
         result
+    }
+
+    /// Runs what is left of a cast that a spell block stopped. From a target its caster never
+    /// chose it goes on out of the caster's sight and reach, as the cast would have landed there;
+    /// it stays the caster's own, which a copy sent back is not.
+    fn go_on_past_block(
+        &mut self,
+        caster: Entity,
+        ability: AbilityId,
+        target: Target,
+        redirected: bool,
+    ) {
+        let Some(hooks) = crate::game::ability_hooks(ability) else {
+            return;
+        };
+        let outer = (self.planar_redirect, self.planar_item_redirect);
+        if redirected {
+            self.planar_redirect = Some((caster, ability));
+            self.planar_item_redirect = true;
+        }
+        (hooks.on_blocked)(self, caster, target);
+        (self.planar_redirect, self.planar_item_redirect) = outer;
     }
 
     fn spend_blocked_cast(
