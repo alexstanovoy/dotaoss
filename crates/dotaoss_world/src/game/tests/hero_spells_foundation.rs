@@ -1038,14 +1038,9 @@ fn spawn_timed_summon_owner_cap_fifo_eviction_hit_count_health_timed_life_and_re
 
     // Deliver 3 hero attack hits (using Striker::MeleeHero).
     for remaining_hits in [2, 1, 0] {
-        let mut hit = crate::game::Hit::spell(
-            Some(f.foe),
-            None,
-            s2,
-            50,
-            DamageKind::Physical,
-            rules::NOMINAL_BP,
-        );
+        let mut hit =
+            crate::game::Hit::spell_damage(Some(f.foe), None, s2, 50, DamageKind::Physical)
+                .at_share(rules::NOMINAL_BP);
         hit.attack = true;
         hit.spell = false;
         hit.striker = Some(dotaoss_core::Striker::MeleeHero);

@@ -324,7 +324,7 @@ impl World {
 
     /// Called when `attacker` launches an attack: snapshots Shadow Realm bonus Magical damage
     /// and ends Shadow Realm unless `attacker` owns Aghanim's Scepter.
-    pub(super) fn take_shadow_realm_damage(&mut self, attacker: Entity) -> Option<(i32, i32)> {
+    pub(super) fn take_shadow_realm_damage(&mut self, attacker: Entity) -> Option<i32> {
         let pos = self
             .dark_willow
             .shadow_realms
@@ -345,9 +345,7 @@ impl World {
                 h.kind.effect_id() == EffectId::SHADOW_REALM_BUFF
             });
         }
-        // The swing's pair keeps a place for an amplification nothing reads: the bonus takes its
-        // dealer's as the attack lands.
-        (bonus > 0).then_some((bonus, 0))
+        (bonus > 0).then_some(bonus)
     }
 
     /// E — Cursed Crown (`dark_willow_cursed_crown`): places a delayed debuff that stuns the

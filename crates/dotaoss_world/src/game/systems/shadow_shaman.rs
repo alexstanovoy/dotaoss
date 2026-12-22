@@ -663,7 +663,7 @@ impl World {
             let redirected = self.try_bulwark_redirect(ward, target);
             let mut split_swing = swing.clone();
             let class_pct = self.class_pct_of(ward, redirected);
-            split_swing.damage = stats.damage * class_pct / 100;
+            split_swing.damage = (stats.damage * class_pct / 100).into();
             self.throw_raw_projectile(ward, redirected, split_swing, speed);
         }
     }

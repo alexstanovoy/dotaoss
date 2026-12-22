@@ -881,14 +881,10 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
         );
     }
     fx.step(2);
-    fx.world.hits.push_back(crate::game::Hit::spell(
-        Some(fx.foe),
-        None,
-        fx.hero,
-        1000,
-        DamageKind::Pure,
-        rules::NOMINAL_BP,
-    ));
+    fx.world.hits.push_back(
+        crate::game::Hit::spell_damage(Some(fx.foe), None, fx.hero, 1000, DamageKind::Pure)
+            .at_share(rules::NOMINAL_BP),
+    );
     let events = fx.world.step();
     let amounts: Vec<i32> = events
         .iter()

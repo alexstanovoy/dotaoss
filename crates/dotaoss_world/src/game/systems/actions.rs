@@ -9,8 +9,9 @@
 
 use dotaoss_core::cast_plan::HullRule;
 use dotaoss_core::{
-    BEATS_PER_TICK, Behavior, ItemPotency, ModifierKind, Striker, Talent, ability_def, attack_gain,
-    beats, carried_pierces, cross, facing_gap, facing_towards, item_def, kind_def, rules,
+    BEATS_PER_TICK, Behavior, Damage, ItemPotency, ModifierKind, Striker, Talent, ability_def,
+    attack_gain, beats, carried_pierces, cross, facing_gap, facing_towards, item_def, kind_def,
+    rules,
 };
 use dotaoss_proto::UnitKind;
 use dotaoss_proto::{
@@ -50,7 +51,7 @@ pub(super) struct Swing {
     /// The item or ability credited on secondary attack damage (e.g. Specialist's Array Splitshot).
     pub(super) inflictor: Option<Inflictor>,
     /// Its physical damage.
-    pub(super) damage: i32,
+    pub(super) damage: Damage,
     /// [`Category::Critical`] where it strikes critically, else [`Category::Plain`].
     pub(super) category: Category,
     /// Item that won a physical critical strike roll on this swing, if any.
@@ -88,7 +89,7 @@ struct SwingSetup {
     forced_tidebringer: Option<crate::game::TidebringerStrike>,
     wind_walk_stun_ticks: u16,
     vendetta: Option<VendettaStrike>,
-    shadow_realm: Option<(i32, i32)>,
+    shadow_realm: Option<i32>,
     potency: ItemPotency,
     backstab_bonus: i32,
     backstab_true_strike: bool,
@@ -2561,7 +2562,7 @@ impl World {
                 let swing = Swing {
                     striker,
                     inflictor: None,
-                    damage: 1,
+                    damage: Damage::whole(1),
                     category: Category::Plain,
                     crit_item: None,
                     accurate: true,
@@ -2686,7 +2687,6 @@ impl World {
         let riders = self.attack_riders(
             attacker,
             on,
-            stats,
             (damage, class_pct),
             &boost,
             setup.shadow_realm,
@@ -2764,7 +2764,7 @@ impl World {
             }),
             striker,
             inflictor: None,
-            damage: classed_damage,
+            damage: classed_damage.into(),
             category: if boost.critical {
                 Category::Critical
             } else {
@@ -2902,11 +2902,11 @@ impl World {
             let shot = Swing {
                 laid,
                 proc: None,
-                damage: if laid.structure_class_pct.is_some() {
+                damage: Damage::whole(if laid.structure_class_pct.is_some() {
                     damage
                 } else {
                     damage * share / 100
-                },
+                }),
                 category: Category::Plain,
                 crit_item: None,
                 riders: Riders::NONE,
@@ -2954,11 +2954,11 @@ impl World {
                 let shot = Swing {
                     striker: swing.striker,
                     inflictor: Some(split.inflictor),
-                    damage: if laid.structure_class_pct.is_some() {
+                    damage: Damage::whole(if laid.structure_class_pct.is_some() {
                         raw
                     } else {
                         raw * share / 100
-                    },
+                    }),
                     category: Category::Plain,
                     crit_item: None,
                     accurate: *accurate,
@@ -3176,7 +3176,6 @@ impl World {
         self.hits.push_back(Hit {
             proc: swing.proc,
             attack: true,
-            spell: false,
             striker: Some(swing.striker),
             pierces: !swing.pierced.is_empty() || swing.accurate,
             effect: swing.effect,
@@ -3188,7 +3187,7 @@ impl World {
             vendetta: swing.vendetta,
             tidebringer: swing.tidebringer,
             proc_item: swing.crit_item,
-            ..Hit::spell(
+            ..Hit::attack_bonus(
                 Some(attacker),
                 swing.inflictor,
                 on,

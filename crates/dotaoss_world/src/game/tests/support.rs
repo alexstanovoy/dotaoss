@@ -983,14 +983,8 @@ pub(crate) fn spawn_creep(world: &mut World, team: Team, pos: Vec2) -> Entity {
 }
 
 pub(crate) fn push_attack_hit(world: &mut World, attacker: Entity, target: Entity, amount: i32) {
-    let mut hit = Hit::spell(
-        Some(attacker),
-        None,
-        target,
-        amount,
-        DamageKind::Physical,
-        rules::NOMINAL_BP,
-    );
+    let mut hit = Hit::spell_damage(Some(attacker), None, target, amount, DamageKind::Physical)
+        .at_share(rules::NOMINAL_BP);
     hit.attack = true;
     hit.spell = false;
     world.hits.push_back(hit);

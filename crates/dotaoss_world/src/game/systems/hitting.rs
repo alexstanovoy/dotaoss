@@ -851,7 +851,6 @@ impl World {
 
 impl HitCx<'_> {
     fn settle_hit(&mut self, mut blow: Hit, dealer: Dealer, confirmed_attack: &mut bool) {
-        blow.fold_swing_fraction();
         let confirmed = blow.attack && std::mem::take(confirmed_attack);
         let Some(stat) = self.stats.get(blow.target).copied() else {
             return;

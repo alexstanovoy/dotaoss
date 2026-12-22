@@ -1013,7 +1013,7 @@ fn missile_give_up_clears_every_world_table() {
             inflictor: None,
             model: None,
             target: dead_target,
-            damage: 50,
+            damage: dotaoss_core::Damage::whole(50),
             kind: dotaoss_proto::DamageKind::Physical,
             damage_amp_bp: 10_000,
             launch_tier: 0,

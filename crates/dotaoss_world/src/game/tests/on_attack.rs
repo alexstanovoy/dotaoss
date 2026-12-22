@@ -152,14 +152,8 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
     world.settle();
     world.prd.remove(axe);
     for _ in 0..5 {
-        let mut hit = Hit::spell(
-            Some(sniper),
-            None,
-            axe,
-            50,
-            DamageKind::Physical,
-            rules::NOMINAL_BP,
-        );
+        let mut hit = Hit::spell_damage(Some(sniper), None, axe, 50, DamageKind::Physical)
+            .at_share(rules::NOMINAL_BP);
         hit.attack = true;
         hit.spell = false;
         hit.uphill = true;
@@ -201,14 +195,8 @@ fn prd_invariants_for_uphill_evasion_multiple_damage_blocks_and_crit_slot_swap()
                 super::support::give_item(&mut w, a, SlotId::of::<0>(), ItemId::VANGUARD);
             }
             super::support::run(&mut w, 2);
-            let mut hit = Hit::spell(
-                Some(s),
-                None,
-                a,
-                100,
-                DamageKind::Physical,
-                rules::NOMINAL_BP,
-            );
+            let mut hit = Hit::spell_damage(Some(s), None, a, 100, DamageKind::Physical)
+                .at_share(rules::NOMINAL_BP);
             hit.attack = true;
             hit.spell = false;
             hit.striker = Some(dotaoss_core::Striker::of(UnitKind::Hero, false));

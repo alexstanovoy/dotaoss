@@ -596,14 +596,8 @@ impl World {
                 potency,
                 (!spec.no_crit).then_some(i32::from(spec.min_crit_pct)),
             );
-            let mut riders = self.attack_riders(
-                attacker,
-                target,
-                stats,
-                (base_damage, class_pct),
-                &boost,
-                None,
-            );
+            let mut riders =
+                self.attack_riders(attacker, target, (base_damage, class_pct), &boost, None);
             riders.serrated_shiv = self.roll_serrated_shiv(attacker, target, potency);
             (
                 boost,
@@ -626,7 +620,7 @@ impl World {
         } else {
             0
         };
-        let (mut damage, effect) = self.class_attack_damage(
+        let (damage, effect) = self.class_attack_damage(
             spec.target,
             dotaoss_core::amplify(base_damage, boost.crit_pct.saturating_mul(100))
                 + boost.marksmanship_bonus
@@ -635,22 +629,18 @@ impl World {
             effect,
             &mut laid,
         );
+        let mut damage = dotaoss_core::Damage::whole(damage);
         if let Some(base) = exact_base {
             let exact = base
                 .percent(boost.crit_pct)
                 .saturating_add(dotaoss_core::Damage::whole(
                     boost.marksmanship_bonus + bonus,
                 ));
-            let exact = if self.structure(target) {
+            damage = if self.structure(target) {
                 exact
             } else {
                 exact.percent(class_pct)
             };
-            damage = exact.floor();
-            riders.damage_fraction = exact
-                .subtract(dotaoss_core::Damage::whole(damage))
-                .health()
-                .raw as u16;
         }
         let proc_pct = if self.structure(spec.target) {
             100
@@ -722,13 +712,12 @@ impl World {
         &mut self,
         attacker: Entity,
         on: Entity,
-        _: &Stats,
         (damage, class_pct): (i32, i32),
         boost: &Boost,
-        shadow_realm: Option<(i32, i32)>,
+        shadow_realm: Option<i32>,
     ) -> Riders {
         let mut riders = Riders::NONE;
-        riders.shadow_realm = shadow_realm.map(|(damage, _)| damage);
+        riders.shadow_realm = shadow_realm;
         if let Some((pct, item)) = boost.phantom {
             riders.add(Rider {
                 inflictor: Inflictor::Item(item),

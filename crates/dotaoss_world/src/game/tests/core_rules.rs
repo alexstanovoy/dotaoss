@@ -362,14 +362,9 @@ fn backdoor_protection_reduces_non_attack_illusion_damage_and_ignores_hp_removal
     );
 
     // 1. HP Removal damage must not add to backdoor owed healing.
-    let mut removal_hit = crate::game::Hit::spell(
-        Some(axe),
-        None,
-        t2,
-        200,
-        DamageKind::Pure,
-        rules::NOMINAL_BP,
-    );
+    let mut removal_hit =
+        crate::game::Hit::spell_damage(Some(axe), None, t2, 200, DamageKind::Pure)
+            .at_share(rules::NOMINAL_BP);
     removal_hit.removal = true;
     world.hits.push_back(removal_hit);
     world.step();
@@ -381,14 +376,10 @@ fn backdoor_protection_reduces_non_attack_illusion_damage_and_ignores_hp_removal
 
     // 2. Non-attack illusion Pure damage is reduced by 75% (25% dealt: ~50 from 200).
     let hp_before = world.health.get(t2).unwrap().hp.to_int();
-    world.hits.push_back(crate::game::Hit::spell(
-        Some(illu),
-        None,
-        t2,
-        200,
-        DamageKind::Pure,
-        rules::NOMINAL_BP,
-    ));
+    world.hits.push_back(
+        crate::game::Hit::spell_damage(Some(illu), None, t2, 200, DamageKind::Pure)
+            .at_share(rules::NOMINAL_BP),
+    );
     world.step();
     let dealt = hp_before - world.health.get(t2).unwrap().hp.to_int();
     assert!(

@@ -154,7 +154,7 @@ fn an_illusion_arrow_keeps_its_attack_classification_after_the_illusion_is_gone(
             assert_eq!(shot.striker, Some(Striker::Illusion));
             let stats = world.stats.get(boss).expect("boss");
             damage = Some(
-                dotaoss_core::Damage::whole(shot.damage)
+                shot.damage
                     .basis_points(shot.damage_amp_bp)
                     .mitigate(shot.kind, stats.armor, stats.magic_resist_bp)
                     .percent(20)

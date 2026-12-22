@@ -121,22 +121,6 @@ impl Hit {
         }
     }
 
-    /// What a swing's own blow is built on: `share_bp` is the outgoing share the swing was rolled
-    /// with, which an illusion's missile keeps after the illusion is gone.
-    pub fn spell(
-        source: Option<Entity>,
-        inflictor: Option<Inflictor>,
-        target: Entity,
-        amount: i32,
-        kind: DamageKind,
-        share_bp: i32,
-    ) -> Self {
-        Self {
-            amp: AmpRule::Attack(share_bp),
-            ..Self::spell_damage(source, inflictor, target, amount, kind)
-        }
-    }
-
     /// Damage that rides or splashes off an attack: no spell's, dealt at the attacker's outgoing
     /// share as the attack itself is.
     pub(crate) fn attack_bonus(
@@ -239,12 +223,6 @@ impl Hit {
             )
         }
         .unamplified()
-    }
-
-    /// Makes a scaled swing's fraction part of the amount.
-    pub(crate) fn fold_swing_fraction(&mut self) {
-        let fraction = std::mem::take(&mut self.riders.damage_fraction);
-        self.amount = self.amount.saturating_add(Damage::from_parts(0, fraction));
     }
 
     pub const fn structure_class_pct(self) -> Option<i32> {
@@ -531,9 +509,6 @@ pub struct Riders {
     pub echo_slow_item: Option<ItemId>,
     /// Retaliate's answer, struck back at the attacker only if the attack hits.
     pub retaliation: Option<Retaliation>,
-    /// The Q16.16 fraction of a scaled swing, whose own damage is in whole points: part of the
-    /// blow's amount from the moment it settles.
-    pub damage_fraction: u16,
     /// Whether the attacker qualified to Petrify when this attack began.
     pub petrify_at_windup: Option<bool>,
     /// Damage flag bits forwarded onto [`Landed`](crate::game::Landed) for post-hit consumers.
@@ -574,7 +549,6 @@ impl Riders {
         serrated_shiv: false,
         echo_slow_item: None,
         retaliation: None,
-        damage_fraction: 0,
         petrify_at_windup: None,
         landed_flags: 0,
     };
@@ -612,10 +586,6 @@ impl StateHash for Riders {
         if let Some(item) = self.echo_slow_item {
             fnv.u8(0xC0);
             item.state_hash(fnv);
-        }
-        if self.damage_fraction != 0 {
-            fnv.u8(0xC1);
-            self.damage_fraction.state_hash(fnv);
         }
         if let Some(eligible) = self.petrify_at_windup {
             fnv.u8(0xC2);

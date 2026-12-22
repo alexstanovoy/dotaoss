@@ -21,7 +21,7 @@ pub struct Projectile {
     /// told with the missile, whoever sees the thrower. Absent for a spell's.
     pub model: Option<ProjectileModel>,
     pub target: Entity,
-    pub damage: i32,
+    pub damage: dotaoss_core::Damage,
     pub kind: DamageKind,
     /// Outgoing amplification of `damage`, captured when it was thrown.
     pub damage_amp_bp: i32,

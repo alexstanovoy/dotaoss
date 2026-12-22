@@ -658,7 +658,9 @@ fn movers_pulse_once_per_contact_before_zones_and_timers_in_fifo_order() {
     let owner = fixture.hero;
     let foe = fixture.foe;
     let center = fixture.mid;
-    let hit = |amount| Hit::spell(Some(owner), None, foe, amount, DamageKind::Pure, 10_000);
+    let hit = |amount| {
+        Hit::spell_damage(Some(owner), None, foe, amount, DamageKind::Pure).at_share(10_000)
+    };
     let entity = world.spawn();
     let mut traveling = mover(entity, center, OwnedMoverKind::Linear);
     traveling.on_hit = Some(hit(1));
@@ -726,14 +728,10 @@ fn mover_stops_recording_contacts_at_the_cap() {
     let entity = world.spawn();
     let mut traveling = mover(entity, fixture.mid, OwnedMoverKind::Linear);
     traveling.hit = (1..MAX_CONTACTS).map(|_| world.spawn()).collect();
-    traveling.on_hit = Some(Hit::spell(
-        Some(fixture.hero),
-        None,
-        fixture.foe,
-        1,
-        DamageKind::Pure,
-        10_000,
-    ));
+    traveling.on_hit = Some(
+        Hit::spell_damage(Some(fixture.hero), None, fixture.foe, 1, DamageKind::Pure)
+            .at_share(10_000),
+    );
     let mut control = world.clone();
     let mut without_prior_contacts = traveling.clone();
     without_prior_contacts.hit.clear();
