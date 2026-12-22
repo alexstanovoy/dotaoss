@@ -1,15 +1,17 @@
 """How tools/gate runs its steps (tools/gate_steps.py): once for each content of the tree, side by side, stopping at the
 first failure.
 
-What passed is remembered for each step and each content of the tree, in the repository's common git directory. So a run
-after a failure goes on where it stopped, `extended` runs only what `standard` did not, and `full` what neither did. Only one
-gate runs in a worktree at a time.
+What passed is remembered for each step and each content of the tree and of the repositories beside it that it builds on, in
+the repository's common git directory. So a run after a failure goes on where it stopped, `extended` runs only what `standard`
+did not, and `full` what neither did. Only one gate runs in a worktree at a time.
 """
 
 import argparse
 import contextlib
 from dataclasses import dataclass, field
 import fcntl
+import functools
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -22,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 
 import gate_steps
 from gate_steps import LANES, STATIC, Plan, Step
@@ -33,6 +36,8 @@ LANES_AT_ONCE = 4
 SHOWN_LINES = 40
 STOP_SECONDS = 10
 STEP_SECONDS = 3 * 3600  # a hang guard
+# By which a git hook tells the git commands in it where their repository is.
+GIT_PLACES = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX"}
 # What a caller's environment may carry over from recording or tracing a pin, or from an older gate: none of it reaches a step.
 SCRUBBED = re.compile(r"DOTAOSS_(?:COVERAGE|WORKSHOP)_(?!CACHE_DIR$|GIT_CACHE$)|GATE_")
 
@@ -45,30 +50,109 @@ class Refusal(Exception):
         self.status = status
 
 
-def git(*arguments: str, environment: dict[str, str] | None = None) -> str:
-    done = subprocess.run(["git", *arguments], cwd=ROOT, env=environment, capture_output=True, text=True)
+def git(*arguments: str, cwd: Path = ROOT, environment: dict[str, str] | None = None) -> str:
+    """What git says about the repository `cwd` is in, whichever one a hook that runs the gate names."""
+    around = {name: value for name, value in os.environ.items() if name not in GIT_PLACES}
+    done = subprocess.run(["git", *arguments], cwd=cwd, env=around | (environment or {}), capture_output=True, text=True)
     if done.returncode != 0:
         raise Refusal(2, f"GATE-FAIL git {' '.join(arguments[:2])}: {done.stderr.strip()}")
     return done.stdout.strip()
 
 
-def git_path(name: str) -> Path:
-    return (ROOT / git("rev-parse", "--git-path", name)).resolve()
+def git_path(name: str, cwd: Path = ROOT) -> Path:
+    return (cwd / git("rev-parse", "--git-path", name, cwd=cwd)).resolve()
 
 
 # --- what is checked ---------------------------------------------------------------------------------------------------------
 
 
+def repository_of(directory: Path) -> Path | None:
+    """The top of the repository that has the files of `directory`: none if it is in no repository, or in one that ignores it."""
+    try:
+        top = Path(git("rev-parse", "--show-toplevel", cwd=directory)).resolve()
+    except Refusal:
+        return None
+    with contextlib.suppress(Refusal):
+        git("check-ignore", "-q", ".", cwd=directory)
+        return None
+    return top
+
+
+class Source:
+    """A directory whose files decide what the steps find: this repository, or one beside it that a manifest names by its
+    path. What is read of it changes no file there."""
+
+    def __init__(self, directory: Path):
+        top = repository_of(directory) if directory.is_dir() else None
+        self.root = top or directory
+        self.name = "." if self.root == ROOT else self.root.name
+        self.index = top and git_path("index", top)
+        self.objects = top and git_path("objects", top)
+
+    @contextlib.contextmanager
+    def scratch_index(self):
+        """The environment of a git that keeps its index and new objects to itself."""
+        with tempfile.TemporaryDirectory() as scratch:
+            index, objects = Path(scratch) / "index", Path(scratch) / "objects"
+            objects.mkdir()
+            own = {"GIT_INDEX_FILE": str(index), "GIT_OBJECT_DIRECTORY": str(objects)}
+            if self.index is None:  # in no repository: git lists it as a worktree of this one
+                yield own | {"GIT_DIR": git("rev-parse", "--absolute-git-dir"), "GIT_WORK_TREE": str(self.root)}
+                return
+            with contextlib.suppress(FileNotFoundError):
+                shutil.copy2(self.index, index)  # with its date: git reads a file again that is not older than the index
+            yield own | {"GIT_ALTERNATE_OBJECT_DIRECTORIES": str(self.objects)}
+
+    def tree(self) -> str:
+        """git's own hash of the tracked and the not ignored new files. A file kept different from the commit on purpose
+        (skip-worktree) counts as the commit has it."""
+        if not self.root.is_dir():
+            return "absent"
+        with self.scratch_index() as environment:
+            git("add", "--all", "--", ".", cwd=self.root, environment=environment)
+            return git("write-tree", cwd=self.root, environment=environment)
+
+    def named_outside(self) -> set[Path]:
+        """The directories outside this one that its manifests name by their paths."""
+        if not self.root.is_dir():
+            return set()
+        with self.scratch_index() as environment:
+            listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "Cargo.toml", "*/Cargo.toml", cwd=self.root, environment=environment)
+        found = set()
+        for manifest in (self.root / name for name in listed.split("\0") if name and (self.root / name).is_file()):
+            try:
+                named = [(manifest.parent / path).resolve() for path in paths_in(tomllib.loads(manifest.read_text()))]
+            except (OSError, ValueError) as error:
+                raise Refusal(2, f"GATE-FAIL {os.path.relpath(manifest, ROOT)}: {error}") from None
+            found |= {path.parent if path.is_file() else path for path in named if not path.is_relative_to(self.root)}
+        return found
+
+
+def paths_in(table: object) -> list[str]:
+    """Every `path` in a manifest: of a dependency of any kind, of a patch, of a target's source."""
+    if isinstance(table, dict):
+        return [path for key, value in table.items() for path in ([value] if key == "path" and isinstance(value, str) else paths_in(value))]
+    return [path for each in table for path in paths_in(each)] if isinstance(table, list) else []
+
+
+@functools.cache
+def sources() -> tuple[Source, ...]:
+    """This repository, then by name every one that it builds on by path, or that those build on. A gate asks once: for
+    another answer a manifest in one of them has to change, and that is a change of what is checked."""
+    own = Source(ROOT)
+    found, pending = {own.root: own}, [own]
+    while pending:
+        for directory in pending.pop().named_outside():
+            source = Source(directory)
+            if source.root not in found:
+                found[source.root] = source
+                pending.append(source)
+    return own, *sorted((source for source in found.values() if source is not own), key=lambda source: (source.name, source.root))
+
+
 def tree_key() -> str:
-    """The name of what is in the worktree: git's own hash of the tracked and the not ignored new files. A file kept
-    different from the commit on purpose (skip-worktree) counts as the commit has it."""
-    with tempfile.TemporaryDirectory() as scratch:
-        index = Path(scratch) / "index"
-        with contextlib.suppress(FileNotFoundError):
-            shutil.copyfile(git_path("index"), index)
-        environment = os.environ | {"GIT_INDEX_FILE": str(index)}
-        git("add", "--all", "--", ".", environment=environment)
-        return git("write-tree", environment=environment)
+    """The name of all that is checked: of the content of this repository and of those that it builds on by path."""
+    return hashlib.sha256("".join(f"{source.name}\t{source.tree()}\n" for source in sources()).encode()).hexdigest()
 
 
 def default_base() -> str:
@@ -223,8 +307,10 @@ class Runner:
             return "stopped" if self.failure is not None else f"no end after {STEP_SECONDS} s"
         if status != 0 and not (status == 2 and self.was_idle(step)):
             return f"exit status {status}"
-        now = tree_key()
-        return None if now == self.tree else "the tree changed while it ran, so what it checked is not known (git status --short)"
+        if tree_key() == self.tree:
+            return None
+        others = ", ".join(source.name for source in sources()[1:])
+        return f"the tree changed while it ran, so what it checked is not known (git status --short{f', here and in {others}' if others else ''})"
 
     def wait(self, process: subprocess.Popen) -> int | None:
         """The exit status of a step, or none when it was stopped: by a failure elsewhere or after STEP_SECONDS. Nothing of

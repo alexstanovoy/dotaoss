@@ -48,7 +48,7 @@ if os.environ.get("FLOW_WAITS") and os.environ["FLOW_WAITS"] in called:
     Path(os.environ["FLOW_TELL"]).write_text(str(os.getpid()))
     signal.pause()
 if os.environ.get("FLOW_CHANGES") and os.environ["FLOW_CHANGES"] in called:
-    Path("written-meanwhile.txt").write_text("by a step or by hand")
+    Path(os.environ.get("FLOW_CHANGED", "written-meanwhile.txt")).write_text("by a step or by hand")
 if os.environ.get("FLOW_NESTS") and os.environ["FLOW_NESTS"] in called:
     sys.exit(subprocess.run([sys.executable, "tools/gate", "extended"]).returncode)
 if any(part in called for part in os.environ.get("FLOW_FAILS", "").split(";") if part):
@@ -120,6 +120,16 @@ class GateFlow(unittest.TestCase):
     def git(self, *arguments):
         return subprocess.check_output(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *arguments], cwd=self.repo,
                                        env=self.environment, text=True)
+
+    def neighbour(self, name="neighbour", repository=True):
+        """A crate beside the repository, in a repository of its own or in none."""
+        directory = self.root / name
+        self.write(f"../{name}/Cargo.toml", f'[package]\nname = "{name}"\n')
+        self.write(f"../{name}/src/lib.rs", "fn near() {}\n")
+        if repository:
+            for command in (["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base"]):
+                subprocess.run(["git", *command], cwd=directory, env=self.environment, check=True)
+        return directory
 
     def commit(self, *arguments):
         self.git("add", ".")
@@ -310,6 +320,65 @@ class GateFlow(unittest.TestCase):
         self.assertEqual(self.passes(), [])
         self.commit()
         self.assertEqual(self.passes(), [], "a commit changes no content")
+
+    def test_a_change_in_a_repository_the_crates_build_on_checks_everything_anew(self):
+        near = self.neighbour()
+        self.write("Cargo.toml", '[workspace.dependencies]\nneighbour = { path = "../neighbour", default-features = false }\n')
+        self.passes("--all")
+        kept = {path: path.read_bytes() for path in (near / ".git").rglob("*") if path.is_file()}
+        self.assertEqual(self.passes("--all"), [])
+        (near / "src/lib.rs").write_text("fn near() { changed() }\n")
+        self.assertEqual(len(self.passes("--all")), 21)
+        (near / "src/more.rs").write_text("fn more() {}\n")
+        self.assertEqual(len(self.passes("--all")), 21, "a file it does not track yet counts, too")
+        (near / "src/more.rs").unlink()
+        (near / "src/lib.rs").write_text("fn near() {}\n")
+        self.assertEqual(self.passes("--all"), [])
+        self.assertEqual(kept, {path: path.read_bytes() for path in (near / ".git").rglob("*") if path.is_file()}, "the gate wrote into it")
+
+    def test_a_crate_that_another_repository_builds_on_counts_with_or_without_a_repository_of_its_own(self):
+        self.neighbour("far", repository=False)
+        near = self.neighbour()
+        with open(near / "Cargo.toml", "a") as manifest:
+            manifest.write('[target."cfg(unix)".dev-dependencies]\nfar = { path = "../far" }\nabsent = { path = "../absent", optional = true }\n')
+        self.write("tools/import_items/Cargo.toml", '[dependencies]\nneighbour = { path = "../../../neighbour" }\n')
+        self.passes()
+        self.assertEqual(self.passes(), [])
+        self.write("../far/src/lib.rs", "fn far() {}\n")
+        self.assertEqual(len(self.passes()), 21)
+        self.neighbour("absent")
+        self.assertEqual(len(self.passes()), 21, "a crate that was not there is there now")
+
+    def test_a_source_file_that_a_target_takes_from_outside_counts(self):
+        self.neighbour("shared", repository=False)
+        self.write("crates/sample/Cargo.toml", '[[bin]]\nname = "sample"\npath = "../../../shared/src/lib.rs"\n')
+        self.passes()
+        self.write("../shared/src/lib.rs", "fn shared() {}\n")
+        self.assertEqual(len(self.passes()), 21)
+
+    def test_a_neighbour_that_changes_while_it_is_built_on_does_not_pass(self):
+        self.neighbour()
+        self.write("Cargo.toml", '[workspace.dependencies]\nneighbour = { path = "../neighbour" }\n')
+        self.refused(1, "the tree changed while it ran, so what it checked is not known (git status --short, here and in neighbour)",
+                     FLOW_CHANGES="test_groups.py run", FLOW_CHANGED="../neighbour/src/lib.rs")
+
+    def test_a_manifest_that_cannot_be_read_is_refused(self):
+        self.write("crates/sample/Cargo.toml", "[package\n")
+        self.refused(2, "GATE-FAIL crates/sample/Cargo.toml: ")
+
+    def test_an_edit_in_the_second_in_which_the_index_was_written_is_seen(self):
+        """Such an edit of the same length changes no date and no size that the index holds: git reads the file again because
+        it is as new as the index."""
+        self.git("config", "core.trustctime", "false")
+        edited = self.repo / "crates/sample/src/extra.rs"
+        edited.write_text("fn extra() { 1 }\n")
+        os.utime(edited, (10**9, 10**9))
+        self.git("add", ".")
+        os.utime(self.repo / ".git/index", (10**9, 10**9))
+        self.passes()
+        edited.write_text("fn extra() { 2 }\n")
+        os.utime(edited, (10**9, 10**9))
+        self.assertEqual(len(self.passes()), 21)
 
     def test_a_tree_that_changes_while_it_is_checked_does_not_pass(self):
         self.refused(1, "the tree changed while it ran", FLOW_CHANGES="test_groups.py run")
