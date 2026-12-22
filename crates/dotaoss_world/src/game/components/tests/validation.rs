@@ -1,6 +1,7 @@
 use dotaoss_core::{ModifierKind, rules};
 use dotaoss_proto::{
-    EntityId, Fixed, HeroId, ItemId, ItemSlot, Order, RejectReason, SlotId, Target, Team,
+    ControlKind, EntityId, Fixed, HeroId, ItemId, ItemSlot, Order, RejectReason, SlotId, Target,
+    Team,
 };
 
 use crate::game::{BAG_SLOTS, Entity, Modifier, Modifiers, World, wire_id};
@@ -360,15 +361,15 @@ fn use_order_keeps_cooldown_and_disabled_errors_before_mana_readiness() {
         Err(RejectReason::OnCooldown)
     );
     world.tick_gear();
-    world.modifiers.insert(
-        hero,
-        Modifiers::from_vec(vec![Modifier::new(
-            ModifierKind::Stunned,
-            None,
-            None,
-            Some(1),
-        )]),
-    );
+    let held_by = |control| {
+        let effect = dotaoss_core::control_effect(control);
+        let kind = ModifierKind::Control { control, effect };
+        Modifiers::from_vec(vec![Modifier::new(kind, None, None, Some(1))])
+    };
+    // A stunned hero takes the order and carries it out when the stun ends; a muted one is refused.
+    world.modifiers.insert(hero, held_by(ControlKind::Stun));
+    assert_eq!(world.validate_order(OWNER, None, &USE_MANGO), Ok(()));
+    world.modifiers.insert(hero, held_by(ControlKind::Mute));
     assert_eq!(
         world.validate_order(OWNER, None, &USE_MANGO),
         Err(RejectReason::Disabled)
