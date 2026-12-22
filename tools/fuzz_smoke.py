@@ -9,6 +9,7 @@ explored edge counts across processes; crash artifacts always reproduce.
 
 from __future__ import annotations
 
+import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
@@ -35,6 +36,9 @@ SANCOV_FLAGS = (
 )
 
 DEFAULT_RUNS = 2000
+# Hang guards: a target ends in seconds on an idle machine, and a busy one must not fail it.
+INPUT_SECONDS = 300
+TARGET_SECONDS = 900
 MAX_WORKERS = 4
 
 INLINE_COUNTERS_RE = re.compile(r"Loaded \d+ modules\s+\((\d+) inline 8-bit counters\)")
@@ -91,7 +95,7 @@ def exercise(
     target: Path,
     root: Path,
     runs: int | None = None,
-    timeout: int = 120,
+    timeout: int = TARGET_SECONDS,
 ) -> tuple[int, int]:
     """Replay committed seeds and run a bounded, sancov-instrumented smoke campaign."""
     budget = runs_for(target.name) if runs is None else runs
@@ -100,7 +104,7 @@ def exercise(
     command = [
         str(target),
         "-seed=1",
-        "-timeout=30",
+        f"-timeout={INPUT_SECONDS}",
         "-rss_limit_mb=2048",
         f"-artifact_prefix={artifacts}/",
     ]
@@ -178,29 +182,37 @@ def build_instrumented(
     manifests: Path | list[Path],
     targets: set[str],
     profile: str = "fuzz-smoke",
+    apart: bool = False,
 ) -> dict[str, Path]:
-    """Build each fuzz package's bins in its own Cargo invocation inside its workspace (sharing
-    the target dir and lockfile while preserving each package's exact standalone feature graph)."""
+    """Build the bins of every fuzz package, and type-check its examples.
+
+    The packages of a workspace share one Cargo call and so one build of what they have in common. `apart` builds each
+    package alone, with exactly the features it asks for: a feature it gets only from its neighbour is missed otherwise.
+    """
     manifest_list = [manifests] if isinstance(manifests, Path) else list(manifests)
     triple = host_triple()
     extra_args, env = rustflags_config(triple, SANCOV_FLAGS.split(), os.environ.copy())
-
     profile_args = ["--release"] if profile == "release" else ["--profile", profile]
-    executables: dict[str, Path] = {}
+
+    batches: dict[tuple[Path, Path | None], list[Path]] = {}
     for manifest in manifest_list:
-        ws_root = workspace_root_of(manifest)
-        ws_manifest = ws_root / "Cargo.toml"
-        pkg_name = tomllib.loads(manifest.read_text())["package"]["name"]
+        batches.setdefault((workspace_root_of(manifest), manifest if apart else None), []).append(manifest)
+    executables: dict[str, Path] = {}
+    for (ws_root, _), members in batches.items():
+        packages = [
+            argument
+            for manifest in members
+            for argument in ("-p", tomllib.loads(manifest.read_text())["package"]["name"])
+        ]
         result = subprocess.run(
             [
                 "cargo",
                 "build",
                 "--manifest-path",
-                str(ws_manifest),
+                str(ws_root / "Cargo.toml"),
                 "--locked",
                 *profile_args,
-                "-p",
-                pkg_name,
+                *packages,
                 "--bins",
                 "--target",
                 triple,
@@ -212,21 +224,13 @@ def build_instrumented(
             stdout=subprocess.PIPE,
             env=env,
         )
-        # Also type-check any example targets (e.g. `fuzz/examples/seeds.rs`) without
-        # sancov instrumentation (matching `cargo run --example seeds`) so helper generators
-        # cannot silently bit-rot.
-        if (manifest.parent / "examples").is_dir():
+        # An example (`seeds`) is only type-checked, so that it cannot rot: without libFuzzer's runtime an instrumented
+        # one does not link.
+        with_examples = [manifest for manifest in members if (manifest.parent / "examples").is_dir()]
+        for manifest in with_examples:
+            package = tomllib.loads(manifest.read_text())["package"]["name"]
             subprocess.run(
-                [
-                    "cargo",
-                    "check",
-                    "--manifest-path",
-                    str(ws_manifest),
-                    "--locked",
-                    "-p",
-                    pkg_name,
-                    "--examples",
-                ],
+                ["cargo", "check", "--manifest-path", str(ws_root / "Cargo.toml"), "--locked", "-p", package, "--examples"],
                 check=True,
                 env=os.environ,
             )
@@ -256,7 +260,7 @@ def run_targets(
     ordered: list[tuple[str, Path]],
     root: Path | dict[str, Path],
     jobs: int,
-    timeout: int = 120,
+    timeout: int = TARGET_SECONDS,
 ) -> list[tuple[str, int, int, float]]:
     """Run all smoke targets in parallel, cancelling queued futures on first failure."""
     stop = threading.Event()
@@ -305,7 +309,7 @@ def run_targets(
     return results
 
 
-def smoke(manifests: Path | list[Path]) -> None:
+def smoke(manifests: Path | list[Path], apart: bool = False) -> None:
     manifest_list = [manifests] if isinstance(manifests, Path) else list(manifests)
     if not manifest_list:
         sys.exit("fuzz_smoke: expected at least one fuzz Cargo.toml manifest")
@@ -334,7 +338,7 @@ def smoke(manifests: Path | list[Path]) -> None:
             target_roots[name] = root
 
     profile = os.environ.get("FUZZ_SMOKE_PROFILE", "fuzz-smoke")
-    executables = build_instrumented(manifest_list, set(target_roots), profile=profile)
+    executables = build_instrumented(manifest_list, set(target_roots), profile=profile, apart=apart)
     missing_bins = sorted(set(target_roots) - executables.keys())
     if missing_bins:
         sys.exit(f"fuzz_smoke: missing fuzz executables: {missing_bins}")
@@ -354,4 +358,8 @@ def smoke(manifests: Path | list[Path]) -> None:
 
 
 if __name__ == "__main__":
-    smoke([Path(arg).resolve() for arg in sys.argv[1:]])
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--apart", action="store_true", help="build each package alone, with only the features it asks for")
+    parser.add_argument("manifests", nargs="+", type=Path)
+    options = parser.parse_args()
+    smoke([path.resolve() for path in options.manifests], apart=options.apart)

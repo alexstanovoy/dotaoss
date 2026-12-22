@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stdout
+import io
+import json
 import os
 from pathlib import Path
 import re
@@ -9,7 +12,9 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 
+import fuzz_asan
 import fuzz_smoke
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -23,40 +28,6 @@ def parse_fuzz_sh_sancov_flags(script_path: Path) -> list[str]:
         raise AssertionError(f"could not locate sancov_flags assignment in {script_path}")
     joined = match.group(1).replace("\\\n", " ")
     return joined.split()
-
-
-def resolve_asan_nightly_toolchain() -> str | None:
-    """Resolve an installed nightly toolchain for `fuzz/fuzz.sh asan` testing."""
-    explicit = os.environ.get("NIGHTLY_TOOLCHAIN")
-    candidates: list[str] = []
-    if explicit:
-        candidates.append(explicit)
-    else:
-        candidates.append("nightly")
-        rustup = subprocess.run(
-            ["rustup", "toolchain", "list"],
-            capture_output=True,
-            text=True,
-        )
-        if rustup.returncode == 0:
-            nightlies = sorted(
-                (
-                    line.split()[0]
-                    for line in rustup.stdout.splitlines()
-                    if line.startswith("nightly-")
-                ),
-                reverse=True,
-            )
-            candidates.extend(nightlies)
-    for toolchain in candidates:
-        probe = subprocess.run(
-            ["rustc", f"+{toolchain}", "-vV"],
-            capture_output=True,
-            text=True,
-        )
-        if probe.returncode == 0:
-            return toolchain
-    return None
 
 
 class FuzzSmoke(unittest.TestCase):
@@ -124,7 +95,7 @@ class FuzzSmoke(unittest.TestCase):
             slow = root / "a_slow"
             queued = root / "b_queued"
             marker = root / "b_ran"
-            slow.write_text("#!/bin/sh\nsleep 5\n")
+            slow.write_text("#!/bin/sh\nexec sleep 600\n")
             slow.chmod(0o755)
             queued.write_text(f'#!/bin/sh\ntouch "{marker}"\n')
             queued.chmod(0o755)
@@ -133,9 +104,9 @@ class FuzzSmoke(unittest.TestCase):
                     [("a_slow", slow), ("b_queued", queued)],
                     root,
                     jobs=1,
-                    timeout=1,
+                    timeout=0,
                 )
-            self.assertIn("a_slow timed out after 1s", str(raised.exception))
+            self.assertIn("a_slow timed out after 0s", str(raised.exception))
             self.assertFalse(marker.exists(), "queued target should be cancelled after timeout")
 
     def test_rustflags_config_preserves_host_config_when_env_unset_and_appends_when_set(self):
@@ -227,24 +198,19 @@ class FuzzSmoke(unittest.TestCase):
             self.assertEqual(got_enc["CARGO_ENCODED_RUSTFLAGS"], "-C\x1ftarget-cpu=native\x1f--cfg\x1ffuzzing")
             self.assertNotIn("--config", got_enc["argv"])
 
-    def test_build_instrumented_builds_each_fuzz_package_in_its_own_cargo_invocation(self):
-        from unittest.mock import patch
-
+    def fuzz_builds(self, **options):
+        """The packages of each `cargo build` of both fuzz crates, and the executables found."""
         calls: list[list[str]] = []
 
-        def fake_run(cmd, **kwargs):
-            calls.append(list(cmd))
-            if cmd[:2] == ["cargo", "build"]:
-                pkg = cmd[cmd.index("-p") + 1]
-                bin_name = "proto_decode" if pkg == "dotaoss_fuzz" else "lua_binding"
-                import json
-                stdout = json.dumps({
-                    "reason": "compiler-artifact",
-                    "executable": f"/fake/{bin_name}",
-                    "target": {"kind": ["bin"], "name": bin_name},
-                }) + "\n"
-                return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
-            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        def fake_run(command, **_):
+            calls.append(list(command))
+            built = {"dotaoss_fuzz": "proto_decode", "dotaoss_lua_fuzz": "lua_binding"}
+            rows = [
+                json.dumps({"reason": "compiler-artifact", "executable": f"/fake/{name}", "target": {"kind": ["bin"], "name": name}})
+                for package, name in built.items()
+                if command[1] == "build" and package in command
+            ]
+            return subprocess.CompletedProcess(command, 0, stdout="\n".join(rows), stderr="")
 
         manifests = [REPO_ROOT / "fuzz/Cargo.toml", REPO_ROOT / "crates/dotaoss_lua/fuzz/Cargo.toml"]
         with (
@@ -252,13 +218,40 @@ class FuzzSmoke(unittest.TestCase):
             patch.object(fuzz_smoke, "workspace_root_of", return_value=REPO_ROOT / "fuzz"),
             patch.object(fuzz_smoke.subprocess, "run", side_effect=fake_run),
         ):
-            exes = fuzz_smoke.build_instrumented(manifests, {"proto_decode", "lua_binding"})
+            executables = fuzz_smoke.build_instrumented(manifests, {"proto_decode", "lua_binding"}, **options)
+        self.assertEqual(set(executables), {"proto_decode", "lua_binding"})
+        self.assertEqual([call[1:2] + call[-1:] for call in calls if call[1] == "check"], [["check", "--examples"]])
+        return [[call[at + 1] for at, word in enumerate(call) if word == "-p"] for call in calls if call[1] == "build"]
 
-        build_cmds = [c for c in calls if c[:2] == ["cargo", "build"]]
-        self.assertEqual(len(build_cmds), 2, build_cmds)
-        pkgs = [[c[i + 1] for i in range(len(c) - 1) if c[i] == "-p"] for c in build_cmds]
-        self.assertEqual(pkgs, [["dotaoss_fuzz"], ["dotaoss_lua_fuzz"]])
-        self.assertEqual(set(exes), {"proto_decode", "lua_binding"})
+    def test_the_sanitizer_runs_cover_both_profiles_and_refuse_a_build_without_instrumentation(self):
+        printed = "INFO: Loaded 1 modules   (128 inline 8-bit counters): 128 [0x1, 0x2),\n#1\tDONE   cov: 12 ft: 20 corp: 1/4b\n"
+        calls: list[tuple[str, list[str]]] = []
+
+        def fake_run(command, env, **_):
+            calls.append((env["FUZZ_ASAN_PROFILE"], command[command.index(str(REPO_ROOT / "fuzz/fuzz.sh")) + 1:]))
+            self.assertEqual(env["NIGHTLY_TOOLCHAIN"], "nightly-fake")
+            return subprocess.CompletedProcess(command, 0, stdout=printed, stderr="")
+
+        with patch.object(fuzz_asan, "nightly_toolchain", return_value="nightly-fake"), patch.object(fuzz_asan.subprocess, "run", side_effect=fake_run):
+            with redirect_stdout(io.StringIO()):
+                fuzz_asan.main()
+            self.assertEqual(calls, [
+                ("dev", ["asan-build", "preamble_decode", "server_session"]), ("dev", ["asan", "preamble_decode", "-runs=1"]),
+                ("dev", ["asan", "server_session", "-runs=1"]), ("release", ["asan-build", "preamble_decode"]),
+                ("release", ["asan", "preamble_decode", "-runs=1"]),
+            ])
+            printed = printed.replace("128 inline", "0 inline")
+            with self.assertRaises(SystemExit) as refused:
+                fuzz_asan.main()
+            self.assertIn("preamble_decode", str(refused.exception))
+        with patch.object(fuzz_asan, "nightly_toolchain", return_value=None), self.assertRaisesRegex(SystemExit, "no nightly toolchain is installed"):
+            fuzz_asan.main()
+
+    def test_the_fuzz_packages_share_one_instrumented_build(self):
+        self.assertEqual(self.fuzz_builds(), [["dotaoss_fuzz", "dotaoss_lua_fuzz"]])
+
+    def test_each_fuzz_package_can_be_built_with_its_own_features_alone(self):
+        self.assertEqual(self.fuzz_builds(apart=True), [["dotaoss_fuzz"], ["dotaoss_lua_fuzz"]])
 
     def test_sancov_flags_match_fuzz_sh_and_committed_seeds_cover_every_fuzz_target(self):
         sh_flags = parse_fuzz_sh_sancov_flags(REPO_ROOT / "fuzz/fuzz.sh")
@@ -301,69 +294,6 @@ class FuzzSmoke(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("not installed", result.stderr)
         self.assertIn("NIGHTLY_TOOLCHAIN", result.stderr)
-
-    def test_fuzz_sh_asan_runs_preamble_decode_and_server_session_when_nightly_resolves(self):
-        toolchain = resolve_asan_nightly_toolchain()
-        if toolchain is None:
-            requested = os.environ.get("NIGHTLY_TOOLCHAIN", "nightly")
-            self.skipTest(
-                f"nightly toolchain {requested!r} is not installed (set NIGHTLY_TOOLCHAIN)"
-            )
-        targets = ("preamble_decode", "server_session")
-        with tempfile.TemporaryDirectory(prefix="asan-smoke-") as tmp:
-            tmp_dir = Path(tmp)
-            env = os.environ.copy()
-            env["NIGHTLY_TOOLCHAIN"] = toolchain
-            env.setdefault("FUZZ_ASAN_PROFILE", "dev")
-            # Build both targets first under a generous compile timeout (guards both pure-Rust
-            # and C-linking `zstd-sys`/`ring` sanitizer linking), then exercise each under a
-            # tight runtime timeout.
-            build = subprocess.run(
-                [
-                    "bash",
-                    str(REPO_ROOT / "fuzz/fuzz.sh"),
-                    "asan-build",
-                    *targets,
-                ],
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=600,
-            )
-            self.assertEqual(
-                build.returncode,
-                0,
-                f"fuzz.sh asan-build failed (toolchain={toolchain}):\n"
-                f"{(build.stdout + build.stderr)[-4000:]}",
-            )
-            for target in targets:
-                with self.subTest(target=target):
-                    run_env = env.copy()
-                    run_env["FUZZ_CORPUS_DIR"] = str(tmp_dir / f"corpus-{target}")
-                    run_env["FUZZ_ARTIFACTS_DIR"] = str(tmp_dir / f"artifacts-{target}")
-                    result = subprocess.run(
-                        [
-                            "bash",
-                            str(REPO_ROOT / "fuzz/fuzz.sh"),
-                            "asan",
-                            target,
-                            "-runs=1",
-                        ],
-                        env=run_env,
-                        capture_output=True,
-                        text=True,
-                        timeout=60,
-                    )
-                    combined = f"{result.stdout}\n{result.stderr}"
-                    self.assertEqual(
-                        result.returncode,
-                        0,
-                        f"fuzz.sh asan {target} failed (toolchain={toolchain}):\n"
-                        f"{combined[-4000:]}",
-                    )
-                    counters, cov = fuzz_smoke.parse_coverage(combined, target)
-                    self.assertGreater(counters, 0)
-                    self.assertGreater(cov, 0)
 
 
 if __name__ == "__main__":

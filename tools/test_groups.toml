@@ -198,6 +198,7 @@ paths = [
     "tools/no_wall_clock_tests.py",
     "tools/wall_clock_escapes.json",
     "tools/stress_tests.py",
+    "tools/fuzz_asan.py",
 ]
 also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_wire/src/unpack.rs", "crates/dotaoss_wire/src/unpack/inflate.rs", "crates/dotaoss_wire/src/frame.rs", "crates/dotaoss_wire/src/server/deflate.rs", "crates/dotaoss_wire/src/server/deflate/pack.rs", "crates/dotaoss_proto/registry/wire.txt", "crates/dotaoss_proto/src/proofs.rs", "crates/dotaoss_wire/src/proofs.rs", "crates/dotaoss_wire/src/server/transport_proofs.rs", "crates/dotaoss_core/src/proofs.rs", "crates/dotaoss_proto/clippy.toml", "crates/dotaoss_wire/clippy.toml", "crates/dotaoss_core/clippy.toml"]
 tests = [{ unittest = "tools" }]
