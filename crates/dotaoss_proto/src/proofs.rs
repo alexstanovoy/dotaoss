@@ -503,12 +503,17 @@ macro_rules! decode_tags {
 fn check_unknown_tags_refused<T: de::DeserializeOwned>(first_unknown: u8) {
     let mut bytes: [u8; 4] = kani::any();
     let refused = match kani::any::<u8>() % 3 {
-        0 => decode_payload::<T>(&[]),
+        0 => {
+            kani::cover!(true, "an empty payload");
+            decode_payload::<T>(&[])
+        }
         1 => {
+            kani::cover!(true, "the first unknown tag");
             bytes[0] = first_unknown;
             decode_payload::<T>(&bytes)
         }
         _ => {
+            kani::cover!(true, "a two-byte tag");
             bytes[0] = 0x80;
             bytes[1] = 0x01;
             decode_payload::<T>(&bytes)
@@ -722,20 +727,28 @@ fn seat_order_decode_no_panic() {
 }
 
 // CBMC expands every move of a Cheat over all its variants, so even a decode without fields costs
-// it about a gigabyte. The tags are split so that each harness stays well under the memory cap.
+// it about a gigabyte. A harness takes few tags, so that it stays well under the memory cap and the
+// harnesses fill the CPUs side by side. One of its tags has fields to be malformed in.
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_0_to_6_decode_no_panic() {
-    let mut bytes: [u8; 6] = kani::any();
+fn cheat_0_1_decode_no_panic() {
+    let mut bytes: [u8; 4] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         0 Gold[4],
         1 Levels[2],
+    );
+    kani::cover!(!accepted, "malformed Cheat (0, 1) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_2_3_decode_no_panic() {
+    let mut bytes: [u8; 3] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         2 Refresh[1],
         3 Item[3],
-        5 ClearModifiers[6],
-        6 LevelBots[2],
     );
-    kani::cover!(!accepted, "malformed Cheat (0..=6) rejected");
+    kani::cover!(!accepted, "malformed Cheat (2, 3) rejected");
 }
 
 #[kani::proof]
@@ -825,146 +838,293 @@ fn cheat_apply_modifier_decode_no_panic() {
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_7_to_12_decode_no_panic() {
+fn cheat_5_6_decode_no_panic() {
     let mut bytes: [u8; 6] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
+        5 ClearModifiers[6],
+        6 LevelBots[2],
+    );
+    kani::cover!(!accepted, "malformed Cheat (5, 6) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_7_8_decode_no_panic() {
+    let mut bytes: [u8; 2] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         7 Wtf[2],
         8 Respawn[1],
+    );
+    kani::cover!(!accepted, "malformed Cheat (7, 8) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_9_10_decode_no_panic() {
+    let mut bytes: [u8; 6] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         9 CreateHero[6],
         10 SpawnCreeps[1],
+    );
+    kani::cover!(!accepted, "malformed Cheat (9, 10) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_11_12_decode_no_panic() {
+    let mut bytes: [u8; 2] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         11 CreepSpawning[2],
         12 SpawnNeutrals[1],
     );
-    kani::cover!(!accepted, "malformed Cheat (7..=12) rejected");
+    kani::cover!(!accepted, "malformed Cheat (11, 12) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_13_to_18_decode_no_panic() {
-    let mut bytes: [u8; 6] = kani::any();
+fn cheat_13_14_decode_no_panic() {
+    let mut bytes: [u8; 2] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         13 KillCreeps[2],
         14 StartGame[1],
-        15 AllVision[2],
-        16 Invulnerable[2],
-        17 Teleport[6],
-        18 ResetHero[1],
     );
-    kani::cover!(!accepted, "malformed Cheat (13..=18) rejected");
+    kani::cover!(!accepted, "malformed Cheat (13, 14) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_19_to_24_decode_no_panic() {
+fn cheat_15_16_decode_no_panic() {
+    let mut bytes: [u8; 2] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
+        15 AllVision[2],
+        16 Invulnerable[2],
+    );
+    kani::cover!(!accepted, "malformed Cheat (15, 16) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_17_18_decode_no_panic() {
+    let mut bytes: [u8; 6] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
+        17 Teleport[6],
+        18 ResetHero[1],
+    );
+    kani::cover!(!accepted, "malformed Cheat (17, 18) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_19_20_decode_no_panic() {
     let mut bytes: [u8; 6] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         19 TimeOfDay[2],
         20 CreateCreeps[6],
+    );
+    kani::cover!(!accepted, "malformed Cheat (19, 20) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_21_22_decode_no_panic() {
+    let mut bytes: [u8; 6] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         21 SpawnRune[6],
         22 Suicide[1],
+    );
+    kani::cover!(!accepted, "malformed Cheat (21, 22) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_23_24_decode_no_panic() {
+    let mut bytes: [u8; 3] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         23 ResetBuyback[1],
         24 SetPools[3],
     );
-    kani::cover!(!accepted, "malformed Cheat (19..=24) rejected");
+    kani::cover!(!accepted, "malformed Cheat (23, 24) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_25_to_28_decode_no_panic() {
+fn cheat_25_27_decode_no_panic() {
     let mut bytes: [u8; 5] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         25 Damage[5],
-        26 SpellImmunity[5],
         27 RemoveHero[1],
-        28 MaxAbilities[1],
     );
-    kani::cover!(!accepted, "malformed Cheat (25..=28) rejected");
+    kani::cover!(!accepted, "malformed Cheat (25, 27) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_29_to_32_decode_no_panic() {
+fn cheat_26_28_decode_no_panic() {
+    let mut bytes: [u8; 5] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
+        26 SpellImmunity[5],
+        28 MaxAbilities[1],
+    );
+    kani::cover!(!accepted, "malformed Cheat (26, 28) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_29_30_decode_no_panic() {
     let mut bytes: [u8; 5] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         29 UnlearnAbilities[1],
         30 Stun[5],
-        31 Control[5],
-        32 Experience[4],
     );
-    kani::cover!(!accepted, "malformed Cheat (29..=32) rejected");
+    kani::cover!(!accepted, "malformed Cheat (29, 30) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_33_to_37_decode_no_panic() {
+fn cheat_31_32_decode_no_panic() {
+    let mut bytes: [u8; 5] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
+        31 Control[5],
+        32 Experience[4],
+    );
+    kani::cover!(!accepted, "malformed Cheat (31, 32) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_33_34_decode_no_panic() {
     let mut bytes: [u8; 6] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         33 Restore[6],
         34 Destroy[4],
-        35 LearnAbility[2],
-        36 Madstone[3],
-        37 SetGameTime[3],
     );
-    kani::cover!(!accepted, "malformed Cheat (33..=37) rejected");
+    kani::cover!(!accepted, "malformed Cheat (33, 34) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_38_to_43_decode_no_panic() {
+fn cheat_35_36_decode_no_panic() {
     let mut bytes: [u8; 3] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
+        35 LearnAbility[2],
+        36 Madstone[3],
+    );
+    kani::cover!(!accepted, "malformed Cheat (35, 36) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_37_38_decode_no_panic() {
+    let mut bytes: [u8; 3] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
+        37 SetGameTime[3],
         38 ToggleUpgrade[2],
+    );
+    kani::cover!(!accepted, "malformed Cheat (37, 38) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_39_40_decode_no_panic() {
+    let mut bytes: [u8; 3] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         39 RefreshHero[3],
         40 DemoTowers[2],
+    );
+    kani::cover!(!accepted, "malformed Cheat (39, 40) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_41_42_43_decode_no_panic() {
+    let mut bytes: [u8; 3] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         41 DemoSwapTeam[1],
         42 DemoDummy[1],
         43 DemoChangeHero[3],
     );
-    kani::cover!(!accepted, "malformed Cheat (38..=43) rejected");
+    kani::cover!(!accepted, "malformed Cheat (41, 42, 43) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_44_to_47_decode_no_panic() {
-    let mut bytes: [u8; 5] = kani::any();
+fn cheat_44_45_decode_no_panic() {
+    let mut bytes: [u8; 2] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         44 DemoCreeps[2],
         45 DemoRune[2],
+    );
+    kani::cover!(!accepted, "malformed Cheat (44, 45) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_46_47_decode_no_panic() {
+    let mut bytes: [u8; 5] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         46 DemoSpawnUnit[4],
         47 SetVitals[5],
     );
-    kani::cover!(!accepted, "malformed Cheat (44..=47) rejected");
+    kani::cover!(!accepted, "malformed Cheat (46, 47) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_48_to_50_decode_no_panic() {
-    let mut bytes: [u8; 6] = kani::any();
+fn cheat_48_49_decode_no_panic() {
+    let mut bytes: [u8; 5] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         48 SetFacing[5],
         49 Dispel[4],
-        50 EquipNeutral[6],
     );
-    kani::cover!(!accepted, "malformed Cheat (48..=50) rejected");
+    kani::cover!(!accepted, "malformed Cheat (48, 49) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
-fn cheat_51_to_54_decode_no_panic() {
-    let mut bytes: [u8; 7] = kani::any();
+fn cheat_50_decode_no_panic() {
+    let mut bytes: [u8; 6] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
+        50 EquipNeutral[6],
+    );
+    kani::cover!(!accepted, "malformed Cheat (50) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_51_decode_no_panic() {
+    let mut bytes: [u8; 6] = kani::any();
     let accepted = decode_tags!(Cheat, bytes:
         51 Hit[6],
+    );
+    kani::cover!(!accepted, "malformed Cheat (51) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_52_decode_no_panic() {
+    let mut bytes: [u8; 7] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         52 SpawnUnit[7],
+    );
+    kani::cover!(!accepted, "malformed Cheat (52) rejected");
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn cheat_53_54_decode_no_panic() {
+    let mut bytes: [u8; 5] = kani::any();
+    let accepted = decode_tags!(Cheat, bytes:
         53 PlantTree[5],
         54 ReliableGold[4],
     );
-    kani::cover!(!accepted, "malformed Cheat (51..=54) rejected");
+    kani::cover!(!accepted, "malformed Cheat (53, 54) rejected");
 }
 
 #[kani::proof]
 #[kani::unwind(10)]
 fn cheat_unknown_tags_refused() {
     check_unknown_tags_refused::<Cheat>(55);
+    kani::cover!(true, "every unknown Cheat tag was refused");
 }
 
 #[kani::proof]
@@ -2155,6 +2315,16 @@ fn slot_domains() {
             assert!(map_num > 1);
         }
     }
+    kani::cover!(SlotId::new(i).is_some(), "a seat's slot");
+    kani::cover!(SlotId::new(i).is_none(), "past the last seat");
+    kani::cover!(AbilitySlot::new(i).is_some(), "an ability's slot");
+    kani::cover!(AbilitySlot::new(i).is_none(), "past the last ability");
+    kani::cover!(ItemSlot::new(i).is_some(), "an item's slot");
+    kani::cover!(ItemSlot::new(i).is_none(), "past the last item");
+    kani::cover!(TalentSlot::new(i).is_some(), "a talent's slot");
+    kani::cover!(TalentSlot::new(i).is_none(), "past the last talent");
+    kani::cover!(MapId::from_number(map_num).is_some(), "a map");
+    kani::cover!(MapId::from_number(map_num).is_none(), "no map");
 }
 
 // ---------------------------------------------------------------------------
@@ -2205,6 +2375,8 @@ fn seat_key_eq() {
     assert_eq!(ka == kb, a == b);
     assert_eq!(ka == ka, true);
     assert_eq!(ka == kb, kb == ka);
+    kani::cover!(ka == kb, "equal keys");
+    kani::cover!(ka != kb, "different keys");
 }
 
 const SIXTY_SIX_ZEROS: &str = "000000000000000000000000000000000000000000000000000000000000000000";
@@ -2302,6 +2474,13 @@ fn seat_key_from_hex_radix_lemma() {
             decode_radix16_pair(b0, b1).ok()
         );
     }
+    kani::cover!(decode_radix16_pair(b0, b1).is_ok(), "a pair of hex digits");
+    kani::cover!(
+        valid_ascii && decode_radix16_pair(b0, b1).is_err(),
+        "ASCII that is not hex"
+    );
+    kani::cover!(valid_utf8_2, "one two-byte character");
+    kani::cover!(std_utf8.is_err(), "not UTF-8");
 }
 
 // ---------------------------------------------------------------------------

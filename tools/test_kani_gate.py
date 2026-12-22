@@ -1,13 +1,20 @@
-"""Unit tests for tools/kani.sh and its gate/extended_gate integration."""
+"""Unit tests for the Kani runner (tools/kani.sh, tools/kani.py) and for what the proofs must hold."""
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
 import re
+import select
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+import kani
+import kani_cbmc
 
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parent
@@ -120,6 +127,30 @@ def list_kani(*args: str) -> list[tuple[str, str, str, str, str]]:
 
 
 class KaniManifestTest(unittest.TestCase):
+    def test_every_harness_has_a_cover_of_its_own(self) -> None:
+        # Assertions behind an assumption that nothing meets all hold. A cover shows that something was proved.
+        bare = [
+            f"{crate} {module}::{re.search(r'fn (\w+)', body)[1]}"
+            for crate, module, source in proof_modules()
+            for body in re.findall(r"^#\[kani::proof\]\n.*?^}$", source, flags=re.MULTILINE | re.DOTALL)
+            if "kani::cover!(" not in re.sub(r"//.*", "", body)
+        ]
+        self.assertEqual(bare, [])
+        whole = sum(len(re.findall(r"^#\[kani::proof\]$", source, flags=re.MULTILINE)) for _, _, source in proof_modules())
+        self.assertEqual(whole, len(list_kani("--list")), "every proof stands at the margin, where this test reads it")
+
+    def test_no_proof_reads_the_build_identity(self) -> None:
+        # dotaoss_core's build script hashes the simulation into BUILD_ID, which no stamp of a proof covers.
+        for crate, module, source in proof_modules():
+            with self.subTest(crate=crate, module=module):
+                self.assertEqual(re.findall(r"(?<!_)\bBUILD_ID\b", re.sub(r"//.*", "", source)), [])
+
+    def test_budgets_are_counted_for_every_harness(self) -> None:
+        for each in kani.load_harnesses():
+            with self.subTest(harness=each.path):
+                for budget in (each.steps, each.checks, each.conditions, each.memory_mb):
+                    self.assertGreater(budget, 1, "record it with tools/kani.sh --record-budgets")
+
     def test_manifest_is_bijection_with_proof_sources(self) -> None:
         source_harnesses = parse_proof_sources()
         listed = list_kani("--list")
@@ -303,256 +334,410 @@ fn not_a_proof() {
                 self.assertEqual(drawn, {variant for _, variant in wire_variants(self.layout, enum)})
 
 
-class KaniRunnerBehaviorTest(unittest.TestCase):
+FAKE_CARGO = r"""#!/usr/bin/env python3
+import os, pathlib, signal, subprocess, sys
+arguments = sys.argv[1:]
+if arguments[0] == "metadata":
+    os.environ["PATH"] = os.environ["FAKE_OUTER_PATH"]
+    os.execv(os.environ["FAKE_REAL_CARGO"], ["cargo", *arguments])
+if arguments == ["kani", "--version"]:
+    print(f"Kani Rust Verifier {os.environ.get('FAKE_VERSION', '0.68.0')} (cargo plugin)")
+    sys.exit(0)
+capped = subprocess.run(["bash", "-c", "ulimit -v"], capture_output=True, text=True).stdout.strip()
+with open(os.environ["FAKE_TRACE"], "a") as trace:
+    trace.write(capped + "\t" + " ".join(arguments) + "\n")
+mode = os.environ.get("FAKE_MODE", "ok")
+if mode == "waits":
+    pathlib.Path(os.environ["FAKE_TELL"]).write_text(str(os.getpid()))
+    signal.pause()
+if os.environ.get("FAKE_CHANGES") and arguments[arguments.index("-p") + 1] in os.environ["FAKE_CHANGES"]:
+    with open(os.environ["FAKE_CHANGES"], "a") as source:
+        source.write("// by hand, meanwhile\n")
+steps = int(os.environ.get("FAKE_STEPS", "100"))
+results = pathlib.Path(arguments[arguments.index("--target-dir") + 1]) / "result_output_dir"
+results.mkdir(parents=True, exist_ok=True)
+passed = " ** 0 of 12 failed\n ** 3 of 3 cover properties satisfied\n\nVERIFICATION:- SUCCESSFUL\nVerification Time: 0.42s\n"
+output = {
+    "no-sentinel": "nothing verified\n",
+    "cover-fail": passed.replace("3 of 3", "1 of 3"),
+    "cover-missing": passed.replace(" ** 3 of 3 cover properties satisfied\n", ""),
+    "timeout": "VERIFICATION:- FAILED\nCBMC timed out. You may want to rerun your proof with a larger timeout\n",
+    "spins": "VERIFICATION:- FAILED\nCBMC failed\n",
+    "fail": " ** 1 of 12 failed\n\nVERIFICATION:- FAILED\n",
+}.get(mode, passed)
+for number, harness in enumerate(arguments[at + 1] for at, each in enumerate(arguments) if each == "--harness"):
+    build = number if mode == "compiles-twice" else 0
+    program = "".join(f"{len(part)}{part}" for part in harness.split("::"))
+    if mode != "no-statistics":
+        cbmc = pathlib.Path(os.environ["KANI_HOME"]) / "kani-0.68.0/bin/cbmc"
+        subprocess.run([str(cbmc), "--flag", f"/scratch/lib-{build}_RNvNtCs1_5crate{program}.out"], check=mode != "spins", stdout=subprocess.DEVNULL, env=os.environ | {"FAKE_STEPS": str(steps)})
+    if mode != "no-output":
+        (results / harness).write_text(output)
+sys.exit(1 if mode in ("fail", "timeout", "rc", "spins") else 0)
+"""
+FAKE_CBMC = """#!/bin/sh
+echo "CBMC version 6.11.0"
+echo "size of program expression: ${FAKE_STEPS:-100} steps"
+echo "Generated 40 VCC(s), 9 remaining after simplification"
+while [ "${FAKE_MODE:-}" = spins ] && [ "$1" != --version ]; do :; done
+"""
+CRATES = {
+    "dotaoss_dev_features": [],
+    "dotaoss_proto": [],
+    "dotaoss_wire": ["dotaoss_proto"],
+    "dotaoss_core": ["dotaoss_proto"],
+    "dotaoss_world": ["dotaoss_core", "dotaoss_wire"],
+}
+FIXTURE_HARNESSES = (
+    ("P1", "gate", "dotaoss_proto", "proofs::one"),
+    ("P2", "ext", "dotaoss_proto", "proofs::two"),
+    ("P3", "night", "dotaoss_proto", "proofs::three"),
+    ("W1", "gate", "dotaoss_wire", "server::proofs::one"),
+    ("W2", "ext", "dotaoss_wire", "proofs::two"),
+    ("C1", "gate", "dotaoss_core", "proofs::one"),
+    ("C2", "gate", "dotaoss_core", "proofs::two"),
+)
+
+
+class RunnerFixture(unittest.TestCase):
+    """The runner in a small repository with crates that build on each other as the real ones do, and a Kani that proves
+    nothing but writes what the real one writes."""
+
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        self.bin_dir = self.root / "bin"
-        self.bin_dir.mkdir()
-        self.trace = self.root / "trace.log"
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.repo = self.root / "repo"
+        self.stamps = self.root / "stamps"
+        self.trace = self.root / "trace"
         self.trace.touch()
-
-        # Fake `cargo` + `cargo-kani` for hermetic runner testing.
-        fake_cargo = self.bin_dir / "cargo"
-        fake_cargo.write_text(
-            """#!/usr/bin/env bash
-set -euo pipefail
-if [ "$*" = "kani --version" ]; then
-  echo "Kani Rust Verifier ${FAKE_VERSION-0.68.0} (cargo plugin)"
-  exit 0
-fi
-ulim=$(ulimit -v)
-printf '%s\t%s\n' "$ulim" "$*" >> "$FAKE_TRACE"
-case "${FAKE_MODE:-ok}" in
-  ok)
-    echo " ** 0 of 12 failed"
-    echo " ** 3 of 3 cover properties satisfied"
-    echo "VERIFICATION:- SUCCESSFUL"
-    echo "Verification Time: 0.42s"
-    exit 0
-    ;;
-  no-sentinel)
-    echo "nothing verified"
-    exit 0
-    ;;
-  cover-fail)
-    echo " ** 0 of 12 failed"
-    echo " ** 1 of 3 cover properties satisfied"
-    echo "VERIFICATION:- SUCCESSFUL"
-    exit 0
-    ;;
-  cover-missing)
-    echo " ** 0 of 12 failed"
-    echo "VERIFICATION:- SUCCESSFUL"
-    exit 0
-    ;;
-  timeout)
-    sleep 5
-    exit 0
-    ;;
-  fail)
-    echo "VERIFICATION:- FAILED"
-    exit 1
-    ;;
-esac
-""",
-            encoding="utf-8",
-        )
-        fake_cargo.chmod(0o755)
-        fake_kani = self.bin_dir / "cargo-kani"
-        fake_kani.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        fake_kani.chmod(0o755)
-
-        self.env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith(("KANI_", "FAKE_"))
-        } | {
-            "PATH": f"{self.bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+        for name, text in {
+            "Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n',
+            "Cargo.lock": "version = 4\n",
+            "tools/kani_budgets.tsv": "\t".join(kani.BUDGET_COLUMNS) + "\n"
+            + "".join("\t".join((*each, "100", "12", "40", "500")) + "\n" for each in FIXTURE_HARNESSES),
+        }.items():
+            self.write(name, text)
+        for tool in ("kani.sh", "kani.py", "kani_cbmc.py", "test_groups.py"):
+            shutil.copy(TOOLS / tool, self.repo / "tools" / tool)
+        for crate, builds_on in CRATES.items():
+            needs = "".join(f'{name} = {{ path = "../{name}" }}\n' for name in builds_on)
+            tests_need = '' if crate == "dotaoss_dev_features" else '[dev-dependencies]\ndotaoss_dev_features = { path = "../dotaoss_dev_features" }\n'
+            self.write(f"crates/{crate}/Cargo.toml", f'[package]\nname = "{crate}"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\n{needs}{tests_need}')
+            self.write(f"crates/{crate}/src/lib.rs", f"// {crate}\n")
+        self.git("init", "-q", "-b", "main")
+        self.commit()
+        binaries = self.root / "bin"
+        for name, text in {"bin/cargo": FAKE_CARGO, "bin/cargo-kani": "#!/bin/sh\n", "kani/kani-0.68.0/bin/cbmc": FAKE_CBMC}.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text)
+            (self.root / name).chmod(0o755)
+        (self.root / "runtime").mkdir()
+        self.env = {name: value for name, value in os.environ.items() if not name.startswith(("KANI_", "FAKE_", "DOTAOSS_", "HEAVY_"))} | {
+            "PATH": f"{binaries}{os.pathsep}/usr/bin{os.pathsep}/bin",
+            "FAKE_OUTER_PATH": os.environ["PATH"],
+            "FAKE_REAL_CARGO": shutil.which("cargo") or "",
             "FAKE_TRACE": str(self.trace),
+            "KANI_HOME": str(self.root / "kani"),
+            "CARGO_TARGET_DIR": str(self.root / "target"),
+            "DOTAOSS_KANI_STAMP_DIR": str(self.stamps),
+            "XDG_RUNTIME_DIR": str(self.root / "runtime"),
         }
 
-    def run_kani(self, *args: str, **extra_env: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["bash", str(TOOLS / "kani.sh"), *args],
-            cwd=REPO,
-            env=self.env | extra_env,
-            capture_output=True,
-            text=True,
-        )
+    def write(self, name: str, text: str) -> None:
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def git(self, *arguments: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *arguments], cwd=self.repo, check=True, capture_output=True)
+
+    def commit(self) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "fixture")
+
+    def command(self, *arguments: str) -> list[str]:
+        return ["bash", str(self.repo / "tools/kani.sh"), *arguments]
+
+    def run_kani(self, *arguments: str, **environment: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(self.command(*arguments), cwd=self.repo, env=self.env | environment, capture_output=True, text=True)
+
+    def proved(self) -> list[tuple[str, list[str]]]:
+        """The crate and harnesses of every `cargo kani` so far, forgotten once told."""
+        calls = []
+        for line in self.trace.read_text().splitlines():
+            words = line.split("\t", 1)[1].split()
+            calls.append((words[words.index("-p") + 1], [words[at + 1] for at, word in enumerate(words) if word == "--harness"]))
+        self.trace.write_text("")
+        return calls
+
+
+class KaniRunnerBehaviorTest(RunnerFixture):
+    def test_a_crate_is_compiled_once_with_all_its_harnesses_under_the_memory_cap(self) -> None:
+        proc = self.run_kani("--lane", "ext", KANI_MEM_LIMIT_KB="4194304", KANI_JOBS="2", KANI_HARNESS_TIMEOUT="77")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("KANI-OK lane=ext passed=6 stamped=0 total=6", proc.stdout)
+        lines = self.trace.read_text().splitlines()
+        self.assertEqual({line.split("\t")[0] for line in lines}, {"4194304"})
+        for line in lines:
+            for wanted in ("--exact", "-j 2", "--output-format terse", "--output-into-files", "--no-assertion-reach-checks",
+                           "-Z unstable-options", "-Z stubbing", "--harness-timeout 154s"):
+                self.assertIn(wanted, line)
+        self.assertEqual([line.split("\t")[1].count("--features server") for line in lines], [0, 1, 0])
+        self.assertEqual(self.proved(), [
+            ("dotaoss_proto", ["proofs::one", "proofs::two"]),
+            ("dotaoss_wire", ["server::proofs::one", "proofs::two"]),
+            ("dotaoss_core", ["proofs::one", "proofs::two"]),
+        ])
+
+    def test_a_crate_that_is_compiled_twice_fails(self) -> None:
+        proc = self.run_kani("--crate", "dotaoss_core", FAKE_MODE="compiles-twice")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("status=COMPILED-TWICE", proc.stderr)
+
+    def test_the_memory_cap_is_ten_gibibytes_unless_told_otherwise(self) -> None:
+        self.assertEqual(self.run_kani("--crate", "dotaoss_core").returncode, 0)
+        self.assertTrue(self.trace.read_text().startswith("10485760\t"))
 
     def test_missing_cargo_kani_fails_closed(self) -> None:
-        (self.bin_dir / "cargo-kani").unlink()
-        proc = self.run_kani("--lane", "gate", "--harness", "P11")
+        (self.root / "bin/cargo-kani").unlink()
+        proc = self.run_kani("--lane", "gate")
         self.assertEqual(proc.returncode, 1)
         self.assertIn("reason=cargo-kani-missing", proc.stderr)
 
     def test_any_version_but_the_pinned_one_fails_closed_before_a_harness_runs(self) -> None:
         for version, installed in (("0.67.0", "0.67.0"), ("0.68.0-dev", "0.68.0-dev"), ("0.68.01", "0.68.01"), ("", "unknown")):
             with self.subTest(version=version):
-                proc = self.run_kani("--lane", "gate", "--harness", "P11", FAKE_VERSION=version)
+                proc = self.run_kani("--lane", "gate", FAKE_VERSION=version)
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
                 self.assertIn(f"reason=kani-version-mismatch installed={installed} pinned=0.68.0", proc.stderr)
                 self.assertNotIn("KANI-OK", proc.stdout)
-        self.assertEqual(self.trace.read_text(encoding="utf-8"), "")
+        self.assertEqual(self.proved(), [])
 
     def test_zero_matched_harnesses_fails_closed(self) -> None:
         proc = self.run_kani("--lane", "gate", "--harness", "does_not_exist")
         self.assertEqual(proc.returncode, 1)
         self.assertIn("reason=no-harnesses-matched", proc.stderr)
 
-    def test_passes_with_ulimit_and_prints_summary(self) -> None:
-        proc = self.run_kani(
-            "--lane",
-            "gate",
-            "--crate",
-            "dotaoss_wire",
-            KANI_MEM_LIMIT_KB="4194304",
-            KANI_HARNESS_TIMEOUT="30",
-        )
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("KANI-OK lane=gate passed=5 total=5", proc.stdout)
-        lines = self.trace.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(lines), 5)
-        for line in lines:
-            ulim, argv = line.split("\t", 1)
-            self.assertEqual(ulim, "4194304")
-            self.assertIn("--features server", argv)
+    def test_a_crate_without_proofs_is_refused(self) -> None:
+        proc = self.run_kani("--crate", "dotaoss_world")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("no proofs in dotaoss_world", proc.stderr)
 
-    def test_fails_closed_on_missing_sentinel_cover_fail_rc_and_timeout(self) -> None:
-        for mode, harness, expected_status in (
-            ("no-sentinel", "P11", "status=NO-SENTINEL"),
-            ("cover-fail", "P11", "status=COVER-FAIL"),
-            ("cover-missing", "P1", "status=COVER-MISSING"),
-            ("fail", "P11", "status=RC"),
-            ("timeout", "P11", "status=TIMEOUT"),
+    def test_whatever_falls_short_of_a_proof_fails_and_leaves_no_stamp(self) -> None:
+        for mode, status in (
+            ("no-output", "NO-SENTINEL"), ("no-sentinel", "NO-SENTINEL"), ("cover-fail", "COVER-FAIL"), ("cover-missing", "COVER-MISSING"),
+            ("fail", "FAILED"), ("timeout", "TIMEOUT"), ("rc", "RC"), ("no-statistics", "NO-STATISTICS"),
         ):
             with self.subTest(mode=mode):
-                extra = {"FAKE_MODE": mode}
-                if mode == "timeout":
-                    extra["KANI_HARNESS_TIMEOUT"] = "1"
-                proc = self.run_kani("--lane", "gate", "--harness", harness, **extra)
+                proc = self.run_kani("--crate", "dotaoss_core", FAKE_MODE=mode)
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-                self.assertIn(expected_status, proc.stderr)
+                self.assertIn(f"id=C1 harness=proofs::one status={status}", proc.stderr)
+                self.assertNotIn("KANI-OK", proc.stdout)
+                self.assertFalse(self.stamps.exists())
 
-    def test_night_lane_uses_extended_default_timeout(self) -> None:
-        proc = self.run_kani("--lane", "night", "--harness", "P2a1")
+    def test_a_proof_may_grow_by_a_fifth_and_no_more(self) -> None:
+        proc = self.run_kani("--crate", "dotaoss_core", FAKE_STEPS="120")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("timeout_s=1800", proc.stdout)
+        proc = self.run_kani("--crate", "dotaoss_core", "--again", FAKE_STEPS="121")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("status=OVER-BUDGET (steps 121 of 100;", proc.stderr)
+
+    def test_recorded_budgets_are_what_was_counted_and_leave_no_stamp(self) -> None:
+        proc = self.run_kani("--crate", "dotaoss_core", "--record-budgets", FAKE_STEPS="900")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        rows = (self.repo / "tools/kani_budgets.tsv").read_text().splitlines()
+        self.assertIn("C1\tgate\tdotaoss_core\tproofs::one\t900\t12\t40\t", "\n".join(rows))
+        self.assertIn("P1\tgate\tdotaoss_proto\tproofs::one\t100\t12\t40\t500", rows)
+        self.assertFalse(self.stamps.exists())
+
+    def test_the_night_lane_has_a_longer_hang_guard(self) -> None:
+        self.assertIn("timeout_s=1800", self.run_kani("--lane", "night").stdout)
+
+    def test_a_run_waits_for_the_one_that_holds_the_machine_and_uses_what_it_proved(self) -> None:
+        lock = self.root / "runtime/dotaoss-kani.lock"
+        with open(lock, "w+") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            held.write("PID 77 in elsewhere\n")
+            held.flush()
+            waiting = subprocess.Popen(self.command("--crate", "dotaoss_core"), cwd=self.repo, env=self.env, stdout=subprocess.PIPE, text=True)
+            self.addCleanup(waiting.stdout.close)
+            self.assertIn("waiting for the Kani run of this machine to end (PID 77 in elsewhere", waiting.stdout.readline())
+            self.assertEqual(self.proved(), [])
+            other = self.run_kani("--crate", "dotaoss_core", XDG_RUNTIME_DIR=str(self.root))
+            self.assertEqual(other.returncode, 0, other.stdout + other.stderr)
+            self.assertEqual(len(self.proved()), 1)
+        out, _ = waiting.communicate(timeout=600)
+        self.assertEqual(waiting.returncode, 0, out)
+        self.assertIn("dotaoss_core (gate) unchanged", out)
+        self.assertEqual(self.proved(), [])
+
+    def test_a_runner_that_is_killed_takes_kani_with_it_and_only_then_frees_the_machine(self) -> None:
+        told = self.root / "told"
+        os.mkfifo(told)
+        running = subprocess.Popen(self.command("--crate", "dotaoss_core"), cwd=self.repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   env=self.env | {"FAKE_MODE": "waits", "FAKE_TELL": str(told)})
+        kani_process = os.pidfd_open(int(told.read_text()))
+        self.addCleanup(os.close, kani_process)
+        with open(self.root / "runtime/dotaoss-kani.lock") as lock:
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            running.kill()
+            running.wait()
+            self.assertEqual(select.select([kani_process], [], [], 600)[0], [kani_process], "Kani outlived its runner")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+
+    def test_a_proof_starts_when_its_memory_fits_and_the_largest_first(self) -> None:
+        def each(pid: int, memory_mb: int, running: bool = False, taken_mb: int = 0) -> dict:
+            return {"pid": pid, "memory_mb": memory_mb, "running": running, "taken_mb": taken_mb}
+
+        may_start = kani_cbmc.may_start
+        self.assertTrue(may_start(each(1, 9000), [], 100), "one always runs, under its cap")
+        self.assertTrue(may_start(each(1, 300), [each(2, 600, running=True)], 1000))
+        self.assertFalse(may_start(each(1, 301), [each(2, 600, running=True)], 1000), "a tenth stays free")
+        self.assertTrue(may_start(each(1, 900), [each(2, 600, running=True, taken_mb=600)], 1000), "what runs holds its memory already")
+        self.assertFalse(may_start(each(1, 100), [each(2, 300)], 1000), "a larger one that fits goes first")
+        self.assertTrue(may_start(each(1, 100), [each(2, 600, running=True), each(3, 500)], 1000), "one that does not fit is passed")
+        self.assertNotEqual(may_start(each(1, 100), [each(2, 100)], 1000), may_start(each(2, 100), [each(1, 100)], 1000))
+        self.assertGreater(kani_cbmc.available_memory_mb(), 0)
+
+    def test_a_proof_that_takes_too_much_cpu_time_is_a_timeout(self) -> None:
+        proc = self.run_kani("--crate", "dotaoss_core", FAKE_MODE="spins", KANI_HARNESS_TIMEOUT="1")
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("id=C1 harness=proofs::one status=TIMEOUT", proc.stderr)
 
 
-class ExtendedGateKaniWiringTest(unittest.TestCase):
+class KaniStampTest(RunnerFixture):
+    def test_a_proof_that_passed_with_the_same_content_is_neither_compiled_nor_run_again(self) -> None:
+        self.assertEqual(self.run_kani("--lane", "ext").returncode, 0)
+        self.assertEqual(len(self.proved()), 3)
+        proc = self.run_kani("--lane", "ext")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.proved(), [])
+        self.assertRegex(proc.stdout, r"kani: dotaoss_proto \(gate\) unchanged — stamp [0-9a-f]{12}\n")
+        self.assertIn("KANI-OK lane=ext passed=0 stamped=6 total=6", proc.stdout)
+
+    def test_the_extended_lane_proves_only_what_the_gate_lane_did_not(self) -> None:
+        self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
+        self.proved()
+        self.assertEqual(self.run_kani("--lane", "ext").returncode, 0)
+        self.assertEqual(self.proved(), [("dotaoss_proto", ["proofs::two"]), ("dotaoss_wire", ["proofs::two"])])
+
+    def test_again_proves_everything_anew(self) -> None:
+        self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
+        self.proved()
+        for bypass in ("--again", "--no-cache"):
+            with self.subTest(bypass=bypass):
+                self.assertEqual(self.run_kani("--lane", "gate", bypass).returncode, 0)
+                self.assertEqual([crate for crate, _ in self.proved()], ["dotaoss_proto", "dotaoss_wire", "dotaoss_core"])
+
+    def test_a_named_harness_neither_trusts_a_stamp_nor_leaves_one(self) -> None:
+        self.assertEqual(self.run_kani("--harness", "C1").returncode, 0)
+        self.assertFalse(self.stamps.exists())
+        self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
+        self.proved()
+        self.assertEqual(self.run_kani("--harness", "C1").returncode, 0)
+        self.assertEqual(self.proved(), [("dotaoss_core", ["proofs::one"])])
+
+    def test_a_stamp_that_is_damaged_or_names_other_harnesses_is_none(self) -> None:
+        self.assertEqual(self.run_kani("--crate", "dotaoss_core").returncode, 0)
+        self.proved()
+        stamp, = self.stamps.iterdir()
+        whole = json.loads(stamp.read_text())
+        for damaged in ("{", "[]", json.dumps(whole | {"passed": ["proofs::one"]}), json.dumps(whole | {"content": "0"})):
+            with self.subTest(damaged=damaged[:40]):
+                stamp.write_text(damaged)
+                self.assertEqual(self.run_kani("--crate", "dotaoss_core").returncode, 0)
+                self.assertEqual(len(self.proved()), 1)
+
+    def test_what_changes_while_it_is_proved_leaves_no_stamp(self) -> None:
+        proc = self.run_kani("--lane", "gate", FAKE_CHANGES="crates/dotaoss_wire/src/lib.rs")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("dotaoss_wire (gate) changed while it was proved: no stamp", proc.stdout)
+        self.proved()
+        self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
+        self.assertEqual([crate for crate, _ in self.proved()], ["dotaoss_wire"])
+
+    def test_only_the_crates_a_change_reaches_are_proved_again(self) -> None:
+        self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
+        self.proved()
+        for changed, again in (
+            ("crates/dotaoss_core/src/lib.rs", ["dotaoss_core"]),
+            ("crates/dotaoss_wire/src/new.rs", ["dotaoss_wire"]),
+            ("crates/dotaoss_proto/src/lib.rs", ["dotaoss_proto", "dotaoss_wire", "dotaoss_core"]),
+            ("crates/dotaoss_world/src/lib.rs", []),
+            ("crates/dotaoss_core/README.md", []),
+            ("Cargo.toml", ["dotaoss_proto", "dotaoss_wire", "dotaoss_core"]),
+        ):
+            with self.subTest(changed=changed):
+                before = (self.repo / changed).read_text() if (self.repo / changed).exists() else ""
+                self.write(changed, before + "# changed\n" if changed == "Cargo.toml" else before + "// changed\n")
+                affected = self.run_kani("--lane", "gate", "--affected", "--base", "main")
+                self.assertEqual(affected.returncode, 0, affected.stdout + affected.stderr)
+                self.assertEqual([crate for crate, _ in self.proved()], again)
+                self.assertEqual(self.run_kani("--lane", "gate").returncode, 0)
+                self.assertEqual(self.proved(), [], "what is not affected still has its stamp")
+                self.commit()
+
+    def test_a_change_to_the_simulation_proves_nothing_even_without_a_stamp(self) -> None:
+        self.write("crates/dotaoss_world/src/lib.rs", "// changed\n")
+        for lane in ("gate", "ext"):
+            proc = self.run_kani("--lane", lane, "--affected", "--base", "main")
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("no proved crate affected", proc.stdout)
+        self.assertEqual(self.proved(), [])
+
+
+class ProofInputsTest(unittest.TestCase):
+    """What the stamps of the real crates cover, by the real dependency graph."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.directories = kani.crate_directories(REPO)
+
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        self.repo = self.root / "repo"
-        (self.repo / "tools").mkdir(parents=True)
-        (self.repo / "tools/extended_gate.sh").write_text(
-            (TOOLS / "extended_gate.sh").read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
-        (self.repo / "tools/extended_gate.sh").chmod(0o755)
-        (self.repo / "tools/workshop_determinism_pin.json").write_text("{}", encoding="utf-8")
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        sources = [f"{path.parent.relative_to(REPO).as_posix()}/src/lib.rs" for path in sorted((REPO / "crates").glob("*/Cargo.toml"))]
+        self.files = sorted([*sources, *kani.SHARED_INPUTS])
+        for name in self.files:
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(name)
 
-        self.trace = self.root / "trace.log"
-        self.trace.touch()
-        kani_stub = self.repo / "tools/kani.sh"
-        kani_stub.write_text(
-            """#!/bin/sh
-echo "kani.sh $*" >> "$EXT_TRACE"
-[ -z "${EXT_KANI_FAILS:-}" ]
-""",
-            encoding="utf-8",
-        )
-        kani_stub.chmod(0o755)
-
-        bin_dir = self.root / "bin"
-        bin_dir.mkdir()
-        cargo_stub = bin_dir / "cargo"
-        cargo_stub.write_text('#!/bin/sh\necho "cargo $*" >> "$EXT_TRACE"\nexit 0\n', encoding="utf-8")
-        cargo_stub.chmod(0o755)
-
-        self.env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith(("EXTENDED_", "SKIP_", "RECORD", "DOTAOSS_WORKSHOP_", "DOTAOSS_TEST_DEM_", "EXT_"))
-        } | {
-            "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
-            "EXT_TRACE": str(self.trace),
-            # The steps whose tools this fixture does not stub.
-            "SKIP_FUZZ_ASAN": "1",
-            "SKIP_COVERAGE": "1",
+    def hashes(self, version: str = "0.68.0") -> dict[tuple[str, str], str]:
+        return {
+            (crate, lane): kani.content_hash(self.root, crate, lane, self.directories[crate], self.files, version)
+            for crate in kani.CRATE_FLAGS for lane in ("gate", "ext", "night")
         }
 
-    def run_ext(self, **extra: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["bash", "tools/extended_gate.sh"],
-            cwd=self.repo,
-            env=self.env | extra,
-            capture_output=True,
-            text=True,
-        )
+    def changed_by(self, name: str) -> set[str]:
+        before = self.hashes()
+        (self.root / name).write_text("changed")
+        after = self.hashes()
+        moved = {crate for crate, lane in before if before[crate, lane] != after[crate, lane]}
+        self.assertEqual(sum(before[key] != after[key] for key in before), 3 * len(moved), "every lane of a crate or none")
+        return moved
 
-    def test_extended_gate_runs_kani_ext_and_qualifies_skips(self) -> None:
-        proc = self.run_ext(EXTENDED_ONLY="1", SKIP_WORKSHOP="1")
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("kani.sh --lane ext", self.trace.read_text(encoding="utf-8").splitlines())
-        self.assertIn("EXTENDED-GATE-OK (skipped: fuzz-asan, coverage, workshop)", proc.stdout)
+    def test_a_change_reaches_the_crate_and_what_builds_on_it(self) -> None:
+        self.assertEqual(self.changed_by("crates/dotaoss_core/src/lib.rs"), {"dotaoss_core"})
+        self.assertEqual(self.changed_by("crates/dotaoss_wire/src/lib.rs"), {"dotaoss_wire"})
+        self.assertEqual(self.changed_by("crates/dotaoss_proto/src/lib.rs"), {"dotaoss_proto", "dotaoss_wire", "dotaoss_core"})
 
-        self.trace.write_text("", encoding="utf-8")
-        proc_skip = self.run_ext(EXTENDED_ONLY="1", SKIP_KANI="1", SKIP_WORKSHOP="1")
-        self.assertEqual(proc_skip.returncode, 0, proc_skip.stdout + proc_skip.stderr)
-        self.assertNotIn("kani.sh --lane ext", self.trace.read_text(encoding="utf-8"))
-        self.assertIn("EXTENDED-GATE-OK (skipped: fuzz-asan, kani, coverage, workshop)", proc_skip.stdout)
-        self.assertNotIn("\nEXTENDED-GATE-OK\n", proc_skip.stdout)
+    def test_no_change_to_a_crate_above_the_proofs_reaches_them(self) -> None:
+        for crate in ("dotaoss_world", "dotaoss_server", "dotaoss_scenarios", "dotaoss_bot", "dotaoss_client", "dotaoss_lua"):
+            with self.subTest(crate=crate):
+                self.assertEqual(self.changed_by(f"crates/{crate}/src/lib.rs"), set())
 
-        proc_fail = self.run_ext(EXTENDED_ONLY="1", SKIP_WORKSHOP="1", EXT_KANI_FAILS="1")
-        self.assertEqual(proc_fail.returncode, 1)
-        self.assertIn("EXTENDED-GATE-FAIL kani-ext", proc_fail.stderr)
+    def test_what_every_proof_shares_reaches_all_of_them(self) -> None:
+        for name in kani.SHARED_INPUTS:
+            with self.subTest(name=name):
+                self.assertEqual(self.changed_by(name), set(kani.CRATE_FLAGS))
 
-    def test_extended_gate_preserves_custom_pin_qualifier_with_skip_kani(self) -> None:
-        custom_pin = self.root / "custom_pin.json"
-        custom_pin.write_text("{}", encoding="utf-8")
-        (self.repo / "tools/bisect_workshop_determinism.py").write_text(
-            "import sys\nprint('/tmp/rad')\nprint('/tmp/dire')\n",
-            encoding="utf-8",
-        )
-        bin_dir = self.root / "bin_ws"
-        bin_dir.mkdir()
-        cargo_ws = bin_dir / "cargo"
-        cargo_ws.write_text(
-            '#!/bin/sh\necho "WORKSHOP-PIN-VERIFIED 0x0123456789abcdef"\nexit 0\n',
-            encoding="utf-8",
-        )
-        cargo_ws.chmod(0o755)
-
-        # The Workshop step ran against the custom pin: the skip is listed beside it, not instead.
-        proc = self.run_ext(
-            EXTENDED_ONLY="1",
-            SKIP_KANI="1",
-            DOTAOSS_WORKSHOP_PIN_FILE=str(custom_pin),
-            PATH=f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
-        )
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertEqual(
-            proc.stdout.strip().splitlines()[-1],
-            "EXTENDED-GATE-OK (skipped: fuzz-asan, kani, coverage; custom pin)",
-        )
-
-        # The pinned step itself is skipped: the custom pin took no part, and the skip qualifies.
-        proc_skip = self.run_ext(
-            EXTENDED_ONLY="1",
-            SKIP_KANI="1",
-            SKIP_WORKSHOP="1",
-            DOTAOSS_WORKSHOP_PIN_FILE=str(custom_pin),
-        )
-        self.assertEqual(proc_skip.returncode, 0, proc_skip.stdout + proc_skip.stderr)
-        self.assertEqual(
-            proc_skip.stdout.strip().splitlines()[-1],
-            "EXTENDED-GATE-OK (skipped: fuzz-asan, kani, coverage, workshop)",
-        )
+    def test_the_hash_tells_versions_lanes_and_crates_apart_and_repeats_itself(self) -> None:
+        self.assertEqual(self.hashes(), self.hashes())
+        self.assertEqual(len(set(self.hashes().values())), 9)
+        self.assertFalse(set(self.hashes().values()) & set(self.hashes("0.69.0").values()))
 
 
 if __name__ == "__main__":
