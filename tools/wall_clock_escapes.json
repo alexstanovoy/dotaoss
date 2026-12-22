@@ -1,0 +1,65 @@
+{
+  "cap": 10,
+  "escapes": [
+    {
+      "file": "crates/dotaoss_gym/src/game.rs",
+      "symbol": "step_cost_of_a_five_on_five",
+      "rule": "clock-read",
+      "reason": "An ignored measurement that prints what a tick costs; it asserts nothing about time."
+    },
+    {
+      "file": "crates/dotaoss_server/src/game_loop.rs",
+      "symbol": "a_5v5_publication_timing_probe",
+      "rule": "clock-read",
+      "reason": "An ignored probe that prints what publishing a tick costs; it asserts nothing about time."
+    },
+    {
+      "file": "crates/dotaoss_server/tests/match_lifecycle/team_leave.rs",
+      "symbol": "a_match_everyone_dropped_ends_once_it_was_empty_long_enough",
+      "rule": "short-window",
+      "reason": "Every player is gone for good before the window opens and nobody returns, so a stall only ends the match later; transport_tests.rs checks the window itself in virtual time."
+    },
+    {
+      "file": "crates/dotaoss_wire/src/server/admission_deadlines.rs",
+      "symbol": "from_handle",
+      "rule": "clock-read",
+      "reason": "It reads the clock of the runtime it is given, which its callers pause."
+    },
+    {
+      "file": "crates/dotaoss_wire/src/server/conn.rs",
+      "symbol": "spawn_tasks",
+      "rule": "sleep",
+      "reason": "The simulated connection keeps the heartbeat of a real one; a late or an extra heartbeat changes no result."
+    },
+    {
+      "file": "crates/dotaoss_wire/src/server/listeners.rs",
+      "symbol": "a_listener_that_keeps_failing_says_so_once_an_interval_with_the_count",
+      "rule": "clock-read",
+      "reason": "The one reading is an origin: every later instant is computed from it, and nothing reads the clock again."
+    },
+    {
+      "file": "crates/dotaoss_wire/src/server/outbox.rs",
+      "symbol": "run_test_writer",
+      "rule": "sleep",
+      "reason": "The simulated writer keeps the heartbeat of a real one; a late or an extra heartbeat changes no result."
+    },
+    {
+      "file": "crates/dotaoss_wire/src/socket/tests.rs",
+      "symbol": "a_full_threaded_inbox_keeps_its_connection_past_the_idle_bound",
+      "rule": "clock-read",
+      "reason": "The one reading is an origin: the simulated line's own time is added to it, and nothing reads the clock again."
+    },
+    {
+      "file": "crates/dotaoss_wire/src/socket/tests.rs",
+      "symbol": "net_read_on_handles_redial_off_break_finished_eof_and_broken_keep_alive",
+      "rule": "clock-read",
+      "reason": "The one reading is an origin: the time the test counts is added to it, and nothing reads the clock again."
+    },
+    {
+      "file": "crates/dotaoss_world/src/game/tests/client.rs",
+      "symbol": "cost",
+      "rule": "clock-read",
+      "reason": "A ratio, not a time: the cheapest of fifteen folds against the cheapest of fifteen of its yardstick, timed in turns on one thread, with room for five times where the quadratic fold it guards against takes over ten."
+    }
+  ]
+}
