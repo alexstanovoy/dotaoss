@@ -2865,13 +2865,15 @@ fn stone_gaze_damage_amp(
     }
 }
 
-/// Axe's Scepter and Stone Gaze share the incoming physical multiplier in build 6997.
+/// What Counter Helix's Scepter takes off the physical damage its victim deals Axe, its spells'
+/// too (Dota 7.42a, build 7029: five stacks take Slithereen Crush from 205 to 82). It shares one
+/// multiplier with Stone Gaze (build 6997).
 fn counter_helix_damage_reduction(
     blow: Hit,
     modifiers: &crate::game::ModifierTable,
     stats: &Table<Stats>,
 ) -> i32 {
-    if blow.kind != DamageKind::Physical || blow.removal || !blow.attack {
+    if blow.kind != DamageKind::Physical || blow.removal {
         return 0;
     }
     let Some(attacker) = blow.source else {
