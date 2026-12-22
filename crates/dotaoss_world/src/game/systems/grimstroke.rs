@@ -688,7 +688,7 @@ impl World {
     }
 
     /// Runs the landing of what `caster` threw as part of a cast of `origin`, so that the blows
-    /// and effects it leaves are bound as those of the cast itself.
+    /// and effects it leaves are bound as those of the cast itself, and of no other that is running.
     pub(super) fn within_cast_of(
         &mut self,
         caster: Entity,
@@ -696,6 +696,8 @@ impl World {
         origin: CastOrigin,
         run: impl FnOnce(&mut Self),
     ) {
+        let echo = self.cast_origin.take();
+        let copy = self.grimstroke.soulbound_copy.take();
         match (origin, inflictor) {
             (CastOrigin::Soulbound { bonus_pct }, _) => {
                 self.within_soulbound_copy(caster, bonus_pct, run);
@@ -709,6 +711,8 @@ impl World {
             }
             _ => run(self),
         }
+        self.cast_origin = echo;
+        self.grimstroke.soulbound_copy = copy;
     }
 
     fn remove_phantom_debuff(&mut self, target: Entity, owner: Entity) {

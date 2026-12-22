@@ -2064,10 +2064,7 @@ impl World {
     #[inline(never)]
     fn teardown_lingering_modifiers(&mut self, entity: Entity, reset: bool) {
         if !self.venomancer.is_idle() {
-            self.venomancer.gales.retain(|wave| wave.owner != entity);
-            self.venomancer
-                .plagues
-                .retain(|spread| spread.victim != entity);
+            self.venomancer.forget(entity);
         }
         if reset || self.kind.get(entity) == Some(&UnitKind::Hero) {
             let live: Vec<Entity> = self.entities.iter().collect();

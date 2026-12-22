@@ -13,9 +13,10 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    Bounty, Hit, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES, MAX_PLAGUE_WARDS_PER_OWNER,
-    MAX_VENOMOUS_GALES, Modifier, ModifierExtra, PlagueFlight, PlagueSpread, RemovalReason,
-    StatBonus, TrackingPayload, TrackingProjectile, VenomousGaleWave, World,
+    Bounty, CarriedDebuff, CastOrigin, Hit, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES,
+    MAX_PLAGUE_WARDS_PER_OWNER, MAX_VENOMOUS_GALES, Modifier, ModifierExtra, PlagueFlight,
+    PlagueSpread, RemovalReason, StatBonus, TrackingPayload, TrackingProjectile, VenomousGaleWave,
+    World,
 };
 use dotaoss_core::heroes::venomancer::data::{
     VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE_V, VENOMANCER_PLAGUE_WARD_V as PLAGUE_WARD_V,
@@ -590,23 +591,7 @@ impl World {
         let Some(center) = self.pos(host) else {
             return;
         };
-        let carried: Vec<_> = self
-            .modifiers
-            .get(host)
-            .into_iter()
-            .flat_map(|mods| mods.active())
-            .filter(|held| {
-                held.source == Some(caster)
-                    && matches!(
-                        held.kind.effect_id(),
-                        Ef::VENOMANCER_SNAKEBITE
-                            | Ef::VENOMANCER_VENOMOUS_GALE
-                            | Ef::VENOMANCER_POISON_STING
-                            | Ef::VENOMANCER_POISON_STING_WARD
-                    )
-            })
-            .copied()
-            .collect();
+        let carried = self.debuffs_to_carry(host, caster);
         let mut targets = self.enemy_area_targets(
             caster,
             center,
@@ -618,38 +603,57 @@ impl World {
         spread.spreads_left -= 1;
         let strikes = self.is_hero(host) && spread.impact_damage > 0;
         for victim in targets {
-            for held in carried.iter().copied() {
-                let mut debuff = self.modifiers.input_from(held);
-                if let Mk::Periodic { ref mut since, .. } = debuff.modifier.kind {
-                    *since = self.tick;
-                }
-                if let Some(full) = debuff.modifier.ticks_total.get() {
-                    debuff.modifier.ticks_left = crate::game::OptTicks::some(full);
-                }
-                self.apply_modifier(super::modifiers::ApplyCtx::fixed(victim), debuff);
-            }
             let plague = PlagueSpread {
                 victim,
                 ..spread.clone()
             };
-            self.launch_plague(center, plague, strikes);
+            self.launch_plague(center, plague, strikes, carried.clone());
         }
     }
 
-    fn launch_plague(&mut self, from: Vec2, plague: PlagueSpread, strikes: bool) {
+    /// The other debuffs `caster` has on `host`, which his Plague takes along.
+    fn debuffs_to_carry(&self, host: Entity, caster: Entity) -> Vec<CarriedDebuff> {
+        let worn = self.modifiers.get(host);
+        worn.into_iter()
+            .flat_map(|mods| mods.active())
+            .filter_map(|held| {
+                let carried = held.source == Some(caster)
+                    && matches!(
+                        held.kind.effect_id(),
+                        Ef::VENOMANCER_SNAKEBITE
+                            | Ef::VENOMANCER_VENOMOUS_GALE
+                            | Ef::VENOMANCER_POISON_STING
+                            | Ef::VENOMANCER_POISON_STING_WARD
+                    );
+                let Some(Inflictor::Ability(ability)) = held.inflictor.filter(|_| carried) else {
+                    return None;
+                };
+                Some(CarriedDebuff {
+                    ability,
+                    debuff: dotaoss_core::DeltaModifier {
+                        kind: held.kind,
+                        delta: self.modifiers.delta(held),
+                    },
+                    ticks_left: held.ticks_left.get()?,
+                    ticks_total: held.ticks_total.get()?,
+                    origin: self.modifiers.extra(held).origin,
+                })
+            })
+            .collect()
+    }
+
+    fn launch_plague(
+        &mut self,
+        from: Vec2,
+        plague: PlagueSpread,
+        strikes: bool,
+        carried: Vec<CarriedDebuff>,
+    ) {
         let PlagueSpread { owner, victim, .. } = plague;
-        let (Some(last_pos), Some(&source_team)) = (self.pos(victim), self.team.get(owner)) else {
+        let (Some(last_pos), Some(&side)) = (self.pos(victim), self.team.get(owner)) else {
             return;
         };
-        let Self {
-            venomancer,
-            tracking,
-            ..
-        } = self;
-        venomancer
-            .flights
-            .retain(|flight| tracking.contains(flight.missile));
-        if venomancer.flights.len() >= MAX_NOXIOUS_PLAGUES {
+        if self.venomancer.flights.len() >= MAX_NOXIOUS_PLAGUES {
             return;
         }
         let speed = self.lv_int(owner, &NOXIOUS_PLAGUE_V.projectile_speed, 0);
@@ -659,57 +663,79 @@ impl World {
             last_pos,
             speed: speed.max(1),
             disjointable: false,
-            payload: TrackingPayload::SpellHit {
-                ability: Ab::NOXIOUS_PLAGUE,
-                damage: 0,
-                damage_kind: Dk::Magical,
-                stun_ticks: 0,
-                modifier: None,
-                modifier_ticks: 0,
-                aoe_radius: 0,
-                pierces_bkb: true,
-                blockable: false,
-                reflected: false,
-                source_team,
-                lance_summon: None,
-            },
+            payload: TrackingPayload::PlagueSpread,
         };
-        let with = Inflictor::Ability(Ab::NOXIOUS_PLAGUE);
-        self.within_cast_of(owner, with, plague.origin, |world| {
-            let missile = world.spawn_tracking_projectile(from, source_team, flying);
+        self.within_cast_of(owner, flying.payload.inflictor(), plague.origin, |world| {
+            let missile = world.spawn_tracking_projectile(from, side, flying);
             world.venomancer.flights.push(PlagueFlight {
                 missile,
                 strikes,
                 plague,
+                carried,
             });
         });
     }
 
-    /// Lands a missile that carries a Plague from one host to the next, and answers whether it did:
-    /// it is no cast on the victim, so nothing that answers to one takes notice of it.
-    pub(super) fn land_spread_plague(&mut self, missile: Entity, proj: TrackingProjectile) -> bool {
+    /// Lands a Plague that has flown from one host to the next.
+    pub(super) fn land_spread_plague(&mut self, missile: Entity, proj: TrackingProjectile) {
         let flights = &mut self.venomancer.flights;
         let Some(at) = flights.iter().position(|flight| flight.missile == missile) else {
-            return false;
+            return;
         };
         let PlagueFlight {
-            strikes, plague, ..
+            strikes,
+            plague,
+            carried,
+            ..
         } = flights.remove(at);
         let victim = proj.target;
-        let with = Inflictor::Ability(Ab::NOXIOUS_PLAGUE);
+        let with = proj.payload.inflictor();
         self.emit_projectile_landed(missile, with, proj.owner, victim, proj.last_pos);
         let gone = |stats: &crate::game::Stats| stats.invulnerable || stats.out_of_world;
         if !self.alive(victim) || self.stats.get(victim).is_some_and(gone) {
-            return true;
+            return;
         }
         if strikes {
             self.strike_with_plague(proj.owner, victim, plague.impact_damage);
         }
-        // Whoever has a Plague already keeps it as it was, and takes the impact alone.
+        // Whoever has a Plague already keeps it as it was.
         if !self.wears_effect(victim, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY) {
             self.infect_noxious_plague(plague);
         }
-        true
+        for debuff in carried {
+            self.lay_carried_debuff(proj.owner, victim, debuff);
+        }
+    }
+
+    /// Lays a debuff the Plague has brought, with the time it had left on the host it comes from:
+    /// a Venomous Gale 3.87 s old when the Plague leaves lands with 11.13 of its 15 s, and slows by
+    /// what is left of them (Dota 7.42a, build 7029).
+    fn lay_carried_debuff(&mut self, owner: Entity, victim: Entity, carried: CarriedDebuff) {
+        let CarriedDebuff {
+            ability,
+            mut debuff,
+            ticks_left,
+            ticks_total,
+            origin,
+        } = carried;
+        if let Mk::Periodic { ref mut since, .. } = debuff.kind {
+            *since = self.tick;
+        }
+        let with = Inflictor::Ability(ability);
+        let worn = Modifier::from_delta(debuff, Some(owner), Some(with), Some(ticks_left));
+        // Its own cast has shaped it already, and the Plague's has no part in it.
+        self.within_cast_of(owner, with, CastOrigin::Primary, |world| {
+            world.apply_modifier(super::modifiers::ApplyCtx::fixed(victim), worn);
+        });
+        let effect = debuff.kind.effect_id();
+        self.modifiers.edit_matching(
+            victim,
+            |held| held.effect_id() == effect && held.source == Some(owner),
+            |held, extra| {
+                held.ticks_total = crate::game::OptTicks::some(ticks_total);
+                extra.origin = origin;
+            },
+        );
     }
 }
 

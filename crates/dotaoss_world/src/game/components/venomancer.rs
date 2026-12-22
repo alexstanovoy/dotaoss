@@ -1,7 +1,7 @@
 //! World-level deterministic state for Venomancer's Gale waves and contagious Plague markers.
 //! Contributes zero bytes to `World`'s state hash when empty.
 
-use dotaoss_proto::{Fixed, Team, Vec2};
+use dotaoss_proto::{AbilityId, Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
@@ -53,6 +53,18 @@ pub struct PlagueSpread {
     pub infected: Vec<Entity>,
 }
 
+/// One of Venomancer's other debuffs, as the host wore it when the Plague left him.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct CarriedDebuff {
+    pub ability: AbilityId,
+    pub debuff: dotaoss_core::DeltaModifier,
+    pub ticks_left: u32,
+    /// What it lasts in all: a slow that fades goes on fading.
+    pub ticks_total: u32,
+    /// What its own cast was a copy of, if of any.
+    pub origin: crate::game::CastOrigin,
+}
+
 /// A Plague on its way from the host it has left to its next victim.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct PlagueFlight {
@@ -60,6 +72,7 @@ pub struct PlagueFlight {
     /// Whether it strikes as it lands, as one out of a hero does.
     pub strikes: bool,
     pub plague: PlagueSpread,
+    pub carried: Vec<CarriedDebuff>,
 }
 
 /// Match-scoped Venomancer runtime state. Emits zero bytes to `StateHash` when empty.
@@ -74,5 +87,15 @@ pub struct VenomancerState {
 impl VenomancerState {
     pub fn is_idle(&self) -> bool {
         self.gales.is_empty() && self.plagues.is_empty() && self.flights.is_empty()
+    }
+
+    /// Drops what goes with a body that leaves the map: the waves and the Plagues it has in
+    /// flight, the one it hosts or awaits, and the one it is the missile of.
+    pub fn forget(&mut self, gone: Entity) {
+        self.gales.retain(|wave| wave.owner != gone);
+        self.plagues.retain(|spread| spread.victim != gone);
+        self.flights.retain(|flight| {
+            ![flight.missile, flight.plague.owner, flight.plague.victim].contains(&gone)
+        });
     }
 }

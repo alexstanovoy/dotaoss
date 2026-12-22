@@ -536,6 +536,7 @@ impl World {
                 self.land_cookie_projectile(missile, proj, usize::from(level), team, shard);
             }
             TrackingPayload::Shuriken(flight) => self.land_shuriken(missile, proj, flight),
+            TrackingPayload::PlagueSpread => self.land_spread_plague(missile, proj),
             TrackingPayload::Point { spell, .. } => {
                 let Some(side) = self.team.get(missile).copied() else {
                     return;
@@ -723,9 +724,6 @@ impl World {
         }
         if ability == dotaoss_proto::AbilityId::SHACKLESHOT {
             self.shackleshot_impact(missile, proj);
-            return;
-        }
-        if self.land_spread_plague(missile, proj) {
             return;
         }
         let with = Inflictor::Ability(ability);

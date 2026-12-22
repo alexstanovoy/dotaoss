@@ -165,6 +165,10 @@ pub enum TrackingPayload {
     Cookie { level: u8, team: Team, shard: bool },
     #[state_hash(tag = 31)]
     Shuriken(crate::game::ShurikenFlight),
+    /// A Noxious Plague between two hosts: no cast on whoever it comes to. What it brings is in
+    /// [`VenomancerState::flights`](crate::game::VenomancerState::flights).
+    #[state_hash(tag = 32)]
+    PlagueSpread,
 }
 
 /// Impact data for a projectile whose destination is a point.
@@ -232,6 +236,7 @@ impl TrackingPayload {
                 | Self::ConcussiveGrenade { .. }
                 | Self::Cookie { .. }
                 | Self::Shuriken(_)
+                | Self::PlagueSpread
         )
     }
 
@@ -266,6 +271,7 @@ impl TrackingPayload {
             Self::SpellHit { ability, .. } => Inflictor::Ability(ability),
             Self::Cookie { .. } => Inflictor::Ability(AbilityId::FIRESNAP_COOKIE),
             Self::Shuriken(_) => Inflictor::Ability(AbilityId::SHURIKEN_TOSS),
+            Self::PlagueSpread => Inflictor::Ability(AbilityId::NOXIOUS_PLAGUE),
             Self::Point { spell, .. } => Inflictor::Ability(match spell {
                 PointSpell::Flamebreak { .. } => AbilityId::FLAMEBREAK,
                 PointSpell::Silence { .. } => AbilityId::SILENCE,
