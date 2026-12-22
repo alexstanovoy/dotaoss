@@ -44,7 +44,7 @@ def invocations() -> tuple[dict[tuple[str, ...], str], dict[str, set[str]]]:
 def features_for(label: str, arguments: tuple[str, ...]) -> dict[str, set[frozenset[str]]]:
     command = ["cargo", "tree", "-q", "--locked", "--offline", "--color", "never", "--prefix", "none", "--format", "{p}\t{f}", *arguments]
     try:
-        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=300)
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:
         raise ValueError(f"{label}: cargo tree took longer than 300 s") from None
     if result.returncode:
@@ -69,10 +69,10 @@ def describe(feature_sets: frozenset[frozenset[str]]) -> str:
 def forwarding_features(tree: Path):
     """Find one-to-one feature forwards on ordinary, unconditional Cargo edges."""
     host = next(row.removeprefix("host: ") for row in subprocess.check_output(
-        ["rustc", "-vV"], text=True, timeout=30).splitlines() if row.startswith("host: "))
+        ["rustc", "-vV"], text=True, timeout=600).splitlines() if row.startswith("host: "))
     meta = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--offline", "--format-version", "1", "--filter-platform", host],
-        cwd=tree, text=True, timeout=60))
+        cwd=tree, text=True, timeout=600))
     packages = {p["id"]: p for p in meta["packages"]}
     for node in meta["resolve"]["nodes"]:
         parent = packages[node["id"]]
@@ -191,7 +191,7 @@ def unifier_manifest() -> str:
         def run_tree(args: tuple[str, ...]) -> str:
             return subprocess.check_output(
                 ["cargo", "tree", "-q", "--offline", "--charset", "ascii", "--no-dedupe", "--format", "{p}|{f}", *args],
-                cwd=tree, text=True, timeout=60,
+                cwd=tree, text=True, timeout=600,
             )
 
         with ThreadPoolExecutor(max_workers=workers) as pool:

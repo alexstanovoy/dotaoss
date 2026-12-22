@@ -227,7 +227,7 @@ def configurations(package: dict, target: str | None):
 
 
 def cargo(*args: str) -> str:
-    return subprocess.check_output(["cargo", *args, "--locked", "--offline"], cwd=ROOT, text=True, timeout=60)
+    return subprocess.check_output(["cargo", *args, "--locked", "--offline"], cwd=ROOT, text=True, timeout=600)
 
 
 def fuzz_unstable_violations(label: str, manifest: dict) -> list[str]:

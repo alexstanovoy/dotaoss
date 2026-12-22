@@ -206,7 +206,7 @@ def cargo_features(name: str, manifest: str | None, requested: tuple[str, ...]) 
         command += ["--manifest-path", manifest]
     if requested:
         command += ["--features", ",".join(requested)]
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=600)
     if result.returncode:
         raise Failure(f"cannot resolve features of {name}: {result.stderr.strip()}")
     return tuple(sorted(set(result.stdout.strip().split(",")) - {"default", ""}))
@@ -569,7 +569,7 @@ def batch_feature_conflicts(crates: dict[str, Crate], batch: list[Build]) -> set
             features.append(f"{build.crate}/{feature}")
     if features:
         command += ["--features", ",".join(features)]
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=600)
     if result.returncode != 0:
         return {b.crate for b in batch[1:]}
     resolved: dict[str, tuple[str, ...]] = {}
@@ -603,7 +603,7 @@ def _cargo_tree_graph(
             features.append(f"{crate_name}/{feature}" if multi else feature)
     if features:
         command += ["--features", ",".join(features)]
-    result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=60)
+    result = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=600)
     if result.returncode != 0:
         raise Failure(f"cannot resolve dependency graph for {pkg_features}: {result.stderr.strip()}")
     graph: dict[str, set[tuple[str, ...]]] = {}
