@@ -189,8 +189,8 @@ impl World {
             .map_or(ability.cooldown, |wait| wait.min(ability.cooldown))
     }
 
-    /// Gives every visible enemy cast's nearby real heroes one charge on their
-    /// highest-priority active stick/wand in main inventory.
+    /// Gives every visible enemy cast's nearby real heroes one charge on the first active
+    /// stick or wand of their inventory that has room for it.
     fn charge_nearby_items(&mut self, caster: Entity) {
         if self.kind.get(caster).copied() != Some(UnitKind::Hero) {
             return;
@@ -215,33 +215,23 @@ impl World {
             let Some(bag) = self.inventory.get(other) else {
                 continue;
             };
-            let mut best: Option<(usize, u8)> = None;
-            for (slot, stack) in bag
+            let charged = bag
                 .slots
                 .iter()
                 .take(rules::INVENTORY_SLOTS)
                 .enumerate()
-                .filter_map(|(idx, held)| held.as_ref().map(|s| (idx, s)))
-            {
-                if stack.mute > 0 || super::gear::item_muted_for_foreign_owner(holder, stack) {
-                    continue;
-                }
-                let Some(def) = item_def(stack.id) else {
-                    continue;
-                };
-                if def.cast_charges == 0 || stack.charges >= def.cast_charges {
-                    continue;
-                }
-                // The stick's radius is its carrier's, widened by the carrier's AoE bonus.
-                let reach = self.widened_of(other, def.charge_radius().unwrap_or(0));
-                if !from.within(at, reach) {
-                    continue;
-                }
-                if best.is_none_or(|(_, cap)| def.cast_charges > cap) {
-                    best = Some((slot, def.cast_charges));
-                }
-            }
-            if let Some((slot, cap)) = best
+                .find_map(|(slot, held)| {
+                    let stack = held.as_ref()?;
+                    let def = item_def(stack.id)?;
+                    // The stick's radius is its carrier's, widened by the carrier's AoE bonus.
+                    let gains = stack.mute == 0
+                        && stack.charges < def.cast_charges
+                        && !super::gear::item_muted_for_foreign_owner(holder, stack)
+                        && from
+                            .within(at, self.widened_of(other, def.charge_radius().unwrap_or(0)));
+                    gains.then_some((slot, def.cast_charges))
+                });
+            if let Some((slot, cap)) = charged
                 && let Some(stack) = self
                     .inventory
                     .get_mut(other)
