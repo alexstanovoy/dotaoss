@@ -424,7 +424,7 @@ fn infused_raindrops_stock_opens_at_three_minutes() {
 }
 
 #[test]
-fn infused_raindrops_threshold_sequential_block_physical_and_illusion() {
+fn infused_raindrops_threshold_shared_cooldown_physical_and_illusion() {
     let (mut s, [hero, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).level(15),
         Seat::dire(HeroId::LINA)
@@ -452,7 +452,8 @@ fn infused_raindrops_threshold_sequential_block_physical_and_illusion() {
         Some(6)
     );
 
-    // Dragon Slave procs slot 0 only (slot 1 untouched), next blow procs slot 1, third is unblocked.
+    // Dragon Slave procs slot 0 only, and slot 1 waits out the cooldown with it: the next blow is
+    // unblocked, and slot 0 procs again after that (live 7029: 202 of 400, 289, 289, then 202).
     let dmg_blocked = s
         .measure(hero, |s| {
             s.hero(foe)
@@ -478,14 +479,6 @@ fn infused_raindrops_threshold_sequential_block_physical_and_illusion() {
         Some(6)
     );
 
-    s.hero(foe)
-        .refresh_hero(true, true)
-        .cast_on(AbilityId::DRAGON_SLAVE, hero)
-        .until_cast();
-    s.wait_until(2.s(), "second Raindrops procs", |srv| {
-        srv.view(hero).item_in(ItemSlot::of::<1>()).unwrap().charges == Some(5)
-    });
-
     s.hero(foe).refresh_hero(true, true);
     let dmg_unblocked = s
         .hero(foe)
@@ -495,6 +488,18 @@ fn infused_raindrops_threshold_sequential_block_physical_and_illusion() {
         .by_ability(AbilityId::DRAGON_SLAVE)
         .total();
     assert!(dmg_unblocked > dmg_blocked + 40);
+    let charges = |s: &TestServer| {
+        [ItemSlot::of::<0>(), ItemSlot::of::<1>()]
+            .map(|slot| s.view(hero).item_in(slot).unwrap().charges)
+    };
+    assert_eq!(charges(&s), [Some(5), Some(6)]);
+
+    s.advance(7.s());
+    s.hero(foe)
+        .refresh_hero(true, true)
+        .cast_on(AbilityId::DRAGON_SLAVE, hero)
+        .until_hit_on(hero);
+    assert_eq!(charges(&s), [Some(4), Some(6)]);
 
     // Physical attack does not consume Raindrops; illusion takes unblocked magic damage.
     s.hero(hero).refresh().item(ItemId::MANTA);

@@ -381,7 +381,8 @@ fn dota_bug_venomancer_noxious_plague_initial_non_lethal() {
 #[test]
 fn venomancer_noxious_plague_first_health_tick_lands_at_impact() {
     // Promoted from legacy (event-log timestamps). KV: impact 250 (R3), DoT 4% max-HP/s every 0.25s.
-    // Mid-beat +0.1s after the debuff appears holds the impact AND the t=0 max-HP tick (= 187 on L18 Axe);
+    // Mid-beat +0.1s after the debuff appears holds the impact AND the t=0 max-HP tick (174 + 12 = 186 on
+    // L18 Axe, live 7029);
     // +0.1s later (still before the 0.25s tick) the total is unchanged.
     let (mut s, [veno, axe]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER)
@@ -398,11 +399,11 @@ fn venomancer_noxious_plague_first_health_tick_lands_at_impact() {
     s.advance(100.ms());
     s.observe_damage_since(m, axe)
         .by_ability(Ab::NOXIOUS_PLAGUE)
-        .assert_eq(187);
+        .assert_eq(186);
     s.advance(100.ms());
     s.observe_damage_since(m, axe)
         .by_ability(Ab::NOXIOUS_PLAGUE)
-        .assert_eq(187);
+        .assert_eq(186);
 }
 
 #[test]

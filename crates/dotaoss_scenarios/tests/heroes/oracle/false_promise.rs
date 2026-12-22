@@ -332,7 +332,7 @@ fn false_promise_ice_blast_blocks_banked_healing() {
 }
 
 #[test]
-fn false_promise_borrowed_time_reapers_scythe_banks_heal_and_keeps_aeon_ready() {
+fn false_promise_borrowed_time_reapers_scythe_banks_heal_and_sets_aeon_off() {
     let (mut s, [oracle, abaddon, necro]) = TestServer::arena([
         oracle_base(8).learn(Ab::FALSE_PROMISE, 1),
         Seat::rad(HeroId::ABADDON)
@@ -350,6 +350,8 @@ fn false_promise_borrowed_time_reapers_scythe_banks_heal_and_keeps_aeon_ready() 
     .passive()
     .build();
 
+    // Dota puts a new Aeon Disk on a 6s cooldown.
+    s.hero(abaddon).refresh_hero(true, true);
     s.hero(abaddon).set_vitals(Some(500), None);
     s.hero(oracle)
         .cast_on(Ab::FALSE_PROMISE, abaddon)
@@ -359,11 +361,14 @@ fn false_promise_borrowed_time_reapers_scythe_banks_heal_and_keeps_aeon_ready() 
         .cast_on(Ab::REAPERS_SCYTHE, abaddon)
         .until_cast();
     s.advance(2500.ms());
-    // Aeon Disk did not proc (105s CD when procced; allow <10s for initial equip CD) and HP stayed frozen.
+    // Aeon Disk goes off all the same (live 7029: 104.7s of its 105s left), and HP stays frozen.
     s.observe(abaddon)
         .item(ItemId::AEON_DISK)
         .cooldown
-        .assert_lt(10.s());
+        .assert_in(Interval::data(
+            "Aeon Disk goes off under Borrowed Time and False Promise",
+            100.s()..=105.s(),
+        ));
     s.observe(abaddon)
         .hp
         .assert_in(Interval::data("frozen at ~500", 495..=508));

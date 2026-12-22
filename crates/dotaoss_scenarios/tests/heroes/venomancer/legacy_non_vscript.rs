@@ -137,7 +137,9 @@ fn spread_noxious_plague_has_fixed_duration_through_status_resistance() {
     );
     assert!(s.view(sk).status_resist > s.view(pudge).status_resist);
     s.hero(veno).cast_on(Ab::NOXIOUS_PLAGUE, axe);
+    // It flies to each of them, and reaches Sand King, twice as far off, later.
     s.wait_for_effect(pudge, Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, 6.s());
+    s.wait_for_effect(sk, Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, 1.s());
     let dur = |seat: SeatHandle| {
         s.view(seat)
             .effect_duration(Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS)
