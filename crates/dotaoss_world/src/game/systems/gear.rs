@@ -576,6 +576,18 @@ pub(crate) fn item_muted_for_foreign_owner(holder: Option<SlotId>, stack: &ItemS
     stack_muted_for(holder, None, &[], stack)
 }
 
+/// The waits `entity` owes on kinds of items, as [`World::item_clocks_of`] has them.
+pub(super) fn item_clocks<'a>(
+    seats: &'a [crate::game::Seat],
+    bodies: &'a crate::engine::SparseTable<crate::game::ItemClocks>,
+    entity: Entity,
+) -> &'a [(ItemId, u32)] {
+    match seats.iter().find(|seat| seat.unit == Some(entity)) {
+        Some(seat) => &seat.item_clocks,
+        None => bodies.get(entity).map_or(&[], |clocks| &clocks.0),
+    }
+}
+
 fn curio_carried(def: &ItemDef, mut carried: Carried, potency: i32) -> Carried {
     let scale = |key, value| def.curio_value(key, value, potency);
     carried.outgoing_damage_pct = scale("outgoing_damage", carried.outgoing_damage_pct);
@@ -1695,13 +1707,7 @@ impl World {
     /// The waits `entity` owes on kinds of items: its seat's for a seat's hero, its own for a
     /// specialist body without a seat, none for anything else.
     pub(crate) fn item_clocks_of(&self, entity: Entity) -> &[(ItemId, u32)] {
-        match self.seat_of(entity) {
-            Some(seat) => &self.seats[seat].item_clocks,
-            None => self
-                .body_item_clocks
-                .get(entity)
-                .map_or(&[], |clocks| &clocks.0),
-        }
+        item_clocks(&self.seats, &self.body_item_clocks, entity)
     }
 
     /// Starts the wait a kind of item owes its user.

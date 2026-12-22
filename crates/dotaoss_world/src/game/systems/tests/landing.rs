@@ -25,6 +25,8 @@ use crate::game::{
 /// What an Aphotic Shield of rank 4 takes.
 const SHIELD: i32 = 210;
 
+const RAINDROPS: ItemId = ItemId::INFUSED_RAINDROP;
+
 /// `hero`, and a foe three hundred units off that no blow here brings down.
 fn duel(hero: HeroId) -> HeroTestFixture {
     let mut fixture = HeroTestFixture::new(hero, 300);
@@ -827,6 +829,104 @@ fn aeon_disk_goes_off_on_a_blow_false_promise_defers_whole() {
         .promise_ledger(ally)
         .expect("the promise holds");
     assert_eq!(ledger.lethal_damage, i64::from(Fixed::from_int(600).raw));
+}
+
+/// Gives `unit` fresh Infused Raindrops, past the cooldown a new one comes with.
+fn give_raindrops(world: &mut World, unit: Entity) {
+    let owner = *world.owner.get(unit).expect("owned");
+    give_item(world, unit, owner, RAINDROPS);
+    let bag = world.inventory.get_mut(unit).expect("bag");
+    let fresh = bag.slots.iter_mut().flatten().last().expect("the drops");
+    fresh.cooldown = 0;
+}
+
+/// A foe with so many Infused Raindrops.
+fn under_raindrops(copies: usize) -> HeroTestFixture {
+    let mut f = duel(HeroId::LINA);
+    for _ in 0..copies {
+        give_raindrops(&mut f.world, f.foe);
+    }
+    f
+}
+
+fn raindrops(f: &HeroTestFixture) -> Vec<(u8, u32)> {
+    let bag = f.world.inventory.get(f.foe).expect("bag");
+    let held = bag.slots.iter().flatten();
+    held.map(|stack| (stack.charges, stack.cooldown)).collect()
+}
+
+/// Which of so many magical blows of one tick lose 120 to a block.
+fn blocked_of(f: &mut HeroTestFixture, blows: usize) -> Vec<bool> {
+    toughen(&mut f.world, f.foe);
+    let resist_bp = f.world.stats.get(f.foe).expect("stats").magic_resist_bp;
+    let resisted =
+        |amount| Damage::whole(amount).mitigate(DamageKind::Magical, Fixed::ZERO, resist_bp);
+    let blow = spell(f.hero, f.foe, 400, DamageKind::Magical);
+    let mut hits = std::iter::repeat_n(blow, blows).collect();
+    f.world.landed.clear();
+    f.world.settle_hit_queue(&mut hits);
+    let landed = f.world.landed.drain(..);
+    landed
+        .map(|blow| {
+            let taken = blow.amount(DamageBasis::AfterMitigation);
+            assert!(
+                taken == resisted(400) || taken == resisted(280),
+                "{taken:?}"
+            );
+            taken == resisted(280)
+        })
+        .collect()
+}
+
+/// Dota 7.42a (build 7029): of three blows of a tick the first takes 202, the others 289 each.
+#[test]
+fn two_infused_raindrops_block_one_blow_of_a_tick() {
+    let mut f = under_raindrops(2);
+    assert_eq!(blocked_of(&mut f, 3), [true, false, false]);
+    let wait = 7 * rules::TICKS_PER_SECOND;
+    assert_eq!(raindrops(&f), [(5, wait), (6, wait)]);
+    f.step(wait);
+    assert_eq!(blocked_of(&mut f, 3), [true, false, false]);
+}
+
+/// Dota 7.42a (build 7029): one bought during the wait blocks nothing until it is over.
+#[test]
+fn infused_raindrops_picked_up_while_others_wait_block_nothing() {
+    let mut f = under_raindrops(1);
+    assert_eq!(blocked_of(&mut f, 1), [true]);
+    // The one that blocked is dropped, and a fresh one comes in its place.
+    f.world.inventory.get_mut(f.foe).expect("bag").slots[0] = None;
+    give_raindrops(&mut f.world, f.foe);
+    assert_eq!(blocked_of(&mut f, 1), [false]);
+    assert_eq!(raindrops(&f), [(6, 0)]);
+    f.step(7 * rules::TICKS_PER_SECOND);
+    assert_eq!(blocked_of(&mut f, 1), [true]);
+}
+
+/// Dota 7.42a (build 7029): it leaves, and the other waits all the same.
+#[test]
+fn infused_raindrops_spent_on_their_last_charge_leave_the_others_waiting() {
+    let mut f = under_raindrops(2);
+    let bag = f.world.inventory.get_mut(f.foe).expect("bag");
+    bag.slots[0].as_mut().expect("the first").charges = 1;
+    assert_eq!(blocked_of(&mut f, 3), [true, false, false]);
+    assert_eq!(raindrops(&f), [(6, 7 * rules::TICKS_PER_SECOND)]);
+}
+
+/// Dota 7.42a (build 7029): 3.5 s instead of 7 with 150 intelligence.
+#[test]
+fn eureka_shortens_the_wait_of_infused_raindrops() {
+    let mut f = HeroTestFixture::new(HeroId::TINKER, 300);
+    f.set_level_and_skills(f.hero, 20, [4, 4, 4, 3]);
+    give_raindrops(&mut f.world, f.hero);
+    let cut = f.world.eureka_item_cdr_pct(f.hero);
+    assert!(cut > 0);
+    land(&mut f.world, spell(f.foe, f.hero, 400, DamageKind::Magical));
+    let bag = f.world.inventory.get(f.hero).expect("bag");
+    let wait = bag.slots[0].as_ref().expect("the drops").cooldown;
+    let whole = 7 * rules::TICKS_PER_SECOND;
+    assert_eq!(wait, whole * (100 - cut as u32) / 100);
+    assert_eq!(wait, f.world.item_cooldown(f.hero, RAINDROPS));
 }
 
 #[test]

@@ -3643,10 +3643,6 @@ impl World {
                     attacker,
                 } => {
                     self.tell_item_proc(item, carrier, attacker);
-                    // Its other copies wait with it from here on (Dota 7.42a, build 7029: a second
-                    // Infused Raindrops is ready right after the blow, and a second later is not).
-                    let cooldown = self.item_cooldown(carrier, item);
-                    self.start_item_cooldown(carrier, item, cooldown);
                 }
             }
         }

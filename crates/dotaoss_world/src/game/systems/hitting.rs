@@ -217,7 +217,8 @@ pub(crate) enum HitTrigger {
         carrier: Entity,
         target: Option<Entity>,
     },
-    /// A carried magic block has spent itself on a blow.
+    /// A carried magic block has spent itself on a blow, and waits with its other copies
+    /// (`World::wait_for_magic_blocks`).
     MagicBlock {
         item: dotaoss_proto::ItemId,
         carrier: Entity,
@@ -268,6 +269,8 @@ pub struct HitCx<'a> {
     pub nyx: &'a mut crate::game::NyxAssassinState,
     pub od_scepter_cds: &'a mut Vec<(Entity, u32)>,
     pub seats: &'a [crate::game::Seat],
+    /// The waits a body without a seat owes on kinds of items.
+    pub body_item_clocks: &'a crate::engine::SparseTable<crate::game::ItemClocks>,
     /// Which bodies are a seat's second heroes, for the consumed upgrades they carry.
     pub hero_body_role: &'a crate::engine::SparseTable<crate::game::HeroBodyRole>,
     pub free_spells: bool,
@@ -631,13 +634,27 @@ impl World {
         let mut confirmed_attack = false;
         while let Some(blow) = hits.pop_front() {
             let dealer = self.dealer_of(&blow, &rabblerousers);
+            let answered = triggers.len();
             self.hit_cx(hits, &mut orphans, &mut triggers).settle_hit(
                 blow,
                 dealer,
                 &mut confirmed_attack,
             );
+            self.wait_for_magic_blocks(&triggers[answered..]);
         }
         (orphans, triggers)
+    }
+
+    /// Has every copy of a magic block that answered a blow wait its cooldown before the next blow
+    /// meets one. Dota 7.42a (build 7029): of two Infused Raindrops one blocks one blow of a tick,
+    /// and for 7 s neither the other nor one bought meanwhile blocks any.
+    fn wait_for_magic_blocks(&mut self, answers: &[HitTrigger]) {
+        for answer in answers {
+            if let HitTrigger::MagicBlock { item, carrier, .. } = *answer {
+                let cooldown = self.item_cooldown(carrier, item);
+                self.start_item_cooldown(carrier, item, cooldown);
+            }
+        }
     }
 
     /// What one blow reads and writes.
@@ -656,6 +673,7 @@ impl World {
             nyx: &mut self.nyx,
             od_scepter_cds: &mut self.obsidian_destroyer.scepter_cd,
             seats: &self.seats,
+            body_item_clocks: &self.body_item_clocks,
             hero_body_role: &self.hero_body_role,
             free_spells: self.wtf,
             hits,
@@ -1977,7 +1995,7 @@ impl HitCx<'_> {
                 .get_mut(blow.target)
                 .filter(|_| enemy && carapace.is_none() && !self.illusion.contains(blow.target)),
             holder,
-            wtf: self.wtf,
+            waits: super::gear::item_clocks(self.seats, self.body_item_clocks, blow.target),
         };
         let hero_attacker = enemy
             && blow
@@ -3270,7 +3288,7 @@ fn damage_taken(
     let defender = defender_of(blow, stat, defense.shred_source, on_it);
     if blow.kind == DamageKind::Magical && !blow.removal {
         let dealt = packet.before(Stage::Resist, defender, &effects);
-        if let Some((item, block)) = defense.guard.block(dealt, stat.cooldown_rate_bp) {
+        if let Some((item, block)) = defense.guard.block(dealt) {
             effects.push(Stage::FlatBlockPre, Step::Block(block));
             triggers.push(HitTrigger::MagicBlock {
                 item,
@@ -4035,36 +4053,27 @@ struct MagicGuard<'a> {
     /// The target's inventory; absent where no block answers to the blow.
     bag: Option<&'a mut Inventory>,
     holder: Option<dotaoss_proto::SlotId>,
-    wtf: bool,
+    /// The waits the target owes on kinds of items, those of copies it no longer carries too.
+    waits: &'a [(dotaoss_proto::ItemId, u32)],
 }
 
 impl MagicGuard<'_> {
     /// The magic block of the first carried block that answers to a magical blow that brings
-    /// `dealt` to the target's resistance: in the inventory proper, off cooldown and not muted,
-    /// whose least damage the blow reaches, which spends a charge and goes on its cooldown
-    /// ([`HitTrigger::MagicBlock`] has the other copies wait with it). One whose last charge is
-    /// spent is gone. The block comes off before magic resistance (Dota 7.42a, build 6997: 400
-    /// magical against Infused Raindrops and 30.65 % resistance takes (400 - 120) × 0.6935 =
-    /// 194.18).
-    fn block(
-        &mut self,
-        dealt: Damage,
-        cooldown_rate_bp: i32,
-    ) -> Option<(dotaoss_proto::ItemId, Damage)> {
-        let (wtf, holder, potency) = (self.wtf, self.holder, self.artifact_potency);
+    /// `dealt` to the target's resistance: in the inventory proper, not muted, with no wait of its
+    /// own or its kind left, whose least damage the blow reaches. It spends a charge, and is gone
+    /// with its last; [`World::wait_for_magic_blocks`] starts the wait. The block comes off before
+    /// magic resistance (Dota 7.42a, build 6997: 400 magical against Infused Raindrops and 30.65 %
+    /// resistance takes (400 - 120) × 0.6935 = 194.18).
+    fn block(&mut self, dealt: Damage) -> Option<(dotaoss_proto::ItemId, Damage)> {
+        let (holder, potency, waits) = (self.holder, self.artifact_potency, self.waits);
         let bag = self.bag.as_deref_mut()?;
-        let trigger = |stack: &mut crate::game::ItemStack| {
+        let ready = |stack: &crate::game::ItemStack| {
             let def = item_def(stack.id)?;
             let guard = def.magic_block?;
-            if stack.mute != 0 || stack.cooldown != 0 || dealt.floor() < guard.min_damage {
-                return None;
-            }
-            stack.cooldown = if wtf {
-                0
-            } else {
-                cooldown_after(def.cooldown, cooldown_rate_bp.max(1))
-            };
-            Some((def, guard.amount))
+            let waits_as = def.wait_key.unwrap_or(def.id);
+            let waits = stack.cooldown != 0 || waits.iter().any(|&(kind, _)| kind == waits_as);
+            (stack.mute == 0 && !waits && dealt.floor() >= guard.min_damage)
+                .then_some((def, guard.amount))
         };
         for held in bag.slots.iter_mut().take(rules::INVENTORY_SLOTS) {
             let Some(stack) = held
@@ -4073,7 +4082,7 @@ impl MagicGuard<'_> {
             else {
                 continue;
             };
-            if let Some((def, amount)) = trigger(stack) {
+            if let Some((def, amount)) = ready(stack) {
                 stack.touched = true;
                 stack.disassemble_until = 0;
                 stack.spend_one();
@@ -4083,10 +4092,7 @@ impl MagicGuard<'_> {
                 return Some((def.id, Damage::whole(amount)));
             }
         }
-        let (def, amount) = bag
-            .neutral
-            .as_mut()
-            .and_then(|slot| trigger(&mut slot.artifact))?;
+        let (def, amount) = ready(&bag.neutral.as_ref()?.artifact)?;
         let blocked = def.curio_value("magic_block", amount, potency);
         Some((def.id, Damage::whole(blocked)))
     }
