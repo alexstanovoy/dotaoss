@@ -71,7 +71,7 @@ fn server_options(reserved: Vec<ReservedSeat>) -> ServerOpts {
         heroes: None,
         abandon_unjoined: false,
         empty_after: Some(Duration::ZERO),
-        pick_time: Duration::from_secs(30),
+        pick_time: dotaoss_dev_features::hang_guard(),
         pick_penalty_time: Duration::from_secs(5),
         tactical_time: Duration::ZERO,
         same_heroes: false,

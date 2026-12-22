@@ -15,7 +15,8 @@ Python test code is `test_*.py`. The rules:
   clock-read      `Instant::now()`, but for a deadline of one hang guard, and Python's clocks alike
   elapsed         `.elapsed()` compared with something
   live-deadlines  `AdmissionDeadlines::start()`: the runtime of a server whose deadlines run
-  short-window    a server's idle, lobby or empty-match window of under a minute on a clock that runs
+  live-deadline   a short real deadline for a Lua worker that counts from before its request was sent
+  short-window    a server's idle, lobby, pick or empty-match window of under a minute on a clock that runs
   shared-count    a `GlobalAlloc` that counts in an atomic: the threads of the test harness allocate whenever the machine
                   lets them, so the count belongs in a `thread_local`
   short-timeout   a Python `timeout=` between 0 and 600 seconds: what it bounds may be a compiler on a busy machine
@@ -49,7 +50,8 @@ ATTRIBUTE = re.compile(r"(?:\s*#\[(?:[^\[\]]|\[[^\]]*\])*\])*\s*")
 ITEM = re.compile(r"(?:pub|fn|mod|impl|struct|enum|union|trait|use|const|static|type|unsafe|async|extern|macro_rules)\b")
 MARKS = re.compile(r"[;{(\[)}\]]")
 MARKS_OF_A_PART = re.compile(r"[;,{(\[)}\]]")
-TIMING = re.compile(r"sleep|timeout|interval|Instant|SystemTime|elapsed|AdmissionDeadlines|empty_after|start_after|hello_deadline|GlobalAlloc")
+TIMING = re.compile(r"sleep|timeout|interval|Instant|SystemTime|elapsed|AdmissionDeadlines|empty_after|start_after|hello_deadline|GlobalAlloc"
+                    r"|pick_time|native_team|with_live_deadline")
 FUNCTION = re.compile(r"\bfn\s+(?P<name>\w+)")
 GUARD_CALL = re.compile(r"(?:\w+::)*hang_guard\(\)")
 CONSTANT = re.compile(r"\bconst\s+(?P<name>\w+)\s*:\s*(?:\w+::)*Duration\s*=\s*(?P<value>[^;]+);")
@@ -63,9 +65,10 @@ BOUNDED_WAITS = {
 }
 ALLOCATOR = re.compile(r"\bimpl\s+(?:\w+::)*GlobalAlloc\s+for\b")
 ATOMIC_CHANGE = re.compile(r"\.\s*(?P<name>fetch_\w+|store|swap|compare_exchange\w*)\s*\(")
+WORKER_DEADLINES = {"native_team", "with_live_deadline"}
 TOKIO_TIMERS = {"timeout", "timeout_at", "interval", "interval_at"}
 WINDOW = re.compile(
-    r"\b(?P<name>idle_timeout|empty_after|start_after|hello_deadline)\s*[:=]\s*(?:Some\s*\(\s*)?"
+    r"\b(?P<name>idle_timeout|empty_after|start_after|hello_deadline|pick_time)\s*[:=]\s*(?:Some\s*\(\s*)?"
     r"(?:\w+::)*Duration::from_(?P<unit>nanos|micros|millis|secs)\s*\(\s*(?P<count>[\d_]+)"
 )
 UNIT_SECONDS = {"nanos": 1e-9, "micros": 1e-6, "millis": 1e-3, "secs": 1.0}
@@ -259,6 +262,8 @@ class RustTests:
             compared = re.match(r"\s*(?:[<>]=?|\.(?:cmp|partial_cmp|lt|le|gt|ge)\b)", source.code[after:after + 40])
             reads_clock = re.search(r"\b(?:Instant|SystemTime)\b", source.code)
             return "elapsed" if compared and reads_clock and not source.paused(at) else None
+        if name in WORKER_DEADLINES:
+            return "live-deadline" if limits and re.match(r"(?:\w+::)*Duration::from_\w+\s*\(", limits[-1]) else None
         if name == "start" and qualifier.endswith("AdmissionDeadlines::"):
             return "live-deadlines"
         return None

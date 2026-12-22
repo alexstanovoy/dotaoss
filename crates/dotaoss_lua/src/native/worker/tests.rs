@@ -19,6 +19,19 @@ fn native_team(
     )
 }
 
+/// A team whose first request gets the wall time of a live tick from when it is
+/// sent. A test thread that stalled before that would miss the tick without
+/// ever asking the worker.
+fn native_team_late_once_asked(
+    requests: SyncSender<Request>,
+    replies: Receiver<Reply>,
+    worker: JoinHandle<()>,
+) -> NativeTeam {
+    let mut native = native_team(requests, replies, worker, HANG_GUARD);
+    native.after_send = Some(Box::new(|timeout| *timeout = Duration::from_millis(33)));
+    native
+}
+
 #[test]
 fn a_discarded_courier_turn_retries_its_unpublished_request() {
     use dotaoss_proto::{HeroId, Order, SlotId};
@@ -63,7 +76,7 @@ fn a_discarded_courier_turn_retries_its_unpublished_request() {
         })
         .expect("worker");
     startup.recv_timeout(HANG_GUARD).expect("startup");
-    let mut native = native_team(requests, replies, worker, Duration::from_millis(33));
+    let mut native = native_team_late_once_asked(requests, replies, worker);
     assert!(matches!(
         native.think(&sessions[0]),
         Err(NativeError::Deadline)
@@ -203,7 +216,7 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
             let _ = output.send(Ok(marker_turn(fresh.snapshot.tick)));
         }
     });
-    let mut native = native_team(requests, replies, worker, Duration::from_millis(33));
+    let mut native = native_team_late_once_asked(requests, replies, worker);
     let first = native.think(&sessions[0]);
     let active = !native.retired();
     release.send(()).expect("release");
@@ -278,7 +291,7 @@ fn consecutive_late_ticks_retire_a_still_busy_worker_without_queueing_more_work(
             "only one request may be in flight"
         );
     });
-    let mut native = native_team(requests, replies, worker, Duration::from_millis(33));
+    let mut native = native_team_late_once_asked(requests, replies, worker);
     let mut retired = Vec::new();
     for _ in 0..3 {
         assert!(matches!(

@@ -77,6 +77,19 @@ class RustRules(unittest.TestCase):
         self.assertEqual(rust(allocator % "ALLOCATIONS.set(ALLOCATIONS.get() + 1)"), [])
         self.assertEqual(rust("fn t() { SERVED.fetch_add(1, Ordering::Relaxed); }"), [], "other counts are of what the test started")
 
+    def test_a_lua_worker_gets_no_short_deadline_before_it_was_asked(self):
+        for body in (
+            "fn t() { let native = native_team(requests, replies, worker, Duration::from_millis(33)); }",
+            "fn t() { let config = config().with_live_deadline(std::time::Duration::from_millis(33)); }",
+        ):
+            self.assertEqual(rules(rust(body)), ["live-deadline"], body)
+        for body in (
+            "fn t() { let native = native_team(requests, replies, worker, HANG_GUARD); }",
+            "fn t() { let config = config().with_live_deadline(Duration::ZERO); }",
+            "fn t() { native.after_send = Some(Box::new(|timeout| *timeout = Duration::from_millis(33))); }",
+        ):
+            self.assertEqual(rust(body), [], body)
+
     def test_time_is_neither_read_nor_compared(self):
         body = "fn t() { let began = Instant::now(); work(); assert!(began.elapsed() < LIMIT); }"
         self.assertEqual(rules(rust(body)), ["clock-read", "elapsed"])
@@ -97,6 +110,7 @@ class RustRules(unittest.TestCase):
         window = "fn opts() -> Opts { Opts { empty_after: Some(Duration::from_millis(50)) } }"
         self.assertEqual(rules(rust(window)), ["short-window"])
         self.assertEqual(rules(rust("fn t() { opts.idle_timeout = Some(Duration::from_secs(5)); }")), ["short-window"])
+        self.assertEqual(rules(rust("fn t() { ServerOpts { pick_time: Duration::from_secs(30) } }")), ["short-window"])
         self.assertEqual(rust(window + "\nfn t() { HeldTime::start(); }"), [])
         self.assertEqual(rust(window.replace("from_millis(50)", "from_secs(60)")), [])
         self.assertEqual(rust(window.replace("Duration::from_millis(50)", "Duration::ZERO")), [])
