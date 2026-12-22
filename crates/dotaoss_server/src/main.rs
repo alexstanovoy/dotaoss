@@ -25,6 +25,8 @@ use dotaoss_server::outside::{
 };
 use dotaoss_server::spectators::Spectators;
 
+/// The exit code of a server that failed for whatever has no code of its own.
+const EXIT_FAILURE: u8 = 1;
 /// The exit code of a match nobody played: no result, nothing to rate.
 const EXIT_ABANDONED: u8 = 3;
 /// The exit code of a match the service ended before it was played out, to a launcher that cannot
@@ -34,8 +36,9 @@ const EXIT_ABORTED: u8 = 4;
 /// The exit code of a match ended by an internal simulation panic: never reported as abandoned
 /// (`EXIT_ABANDONED`) and never emitted as a `RESULT` line so the launcher records it as a crash.
 const EXIT_INTERNAL: u8 = 5;
-/// The exit code of a server whose supervised accept loop panicked or exited fatally: never
-/// emitted as a `RESULT` line so the launcher restarts the server instead of leaving it deaf.
+/// The exit code of a server whose supervised accept loop panicked or exited fatally before its
+/// match was decided: there is no `RESULT` line, and the launcher restarts the server instead of
+/// leaving it deaf.
 const EXIT_LISTENER: u8 = 6;
 
 /// Connections held at once unless the command line says otherwise.
@@ -376,16 +379,25 @@ fn main() -> ExitCode {
         Ok(end) => ExitCode::from(departure(&end, result_version).1),
         Err(error) => {
             eprintln!("dotaoss_server: {error}");
-            if error
-                .get_ref()
-                .and_then(|inner| inner.downcast_ref::<dotaoss_server::net::ListenerFailure>())
-                .is_some()
-            {
-                return ExitCode::from(EXIT_LISTENER);
-            }
-            ExitCode::FAILURE
+            ExitCode::from(failed(&error))
         }
     }
+}
+
+/// The exit code of a server that ended with `error`, whatever wraps the cause it has.
+fn failed(error: &std::io::Error) -> u8 {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(error) = cause {
+        if error.is::<dotaoss_server::net::ListenerFailure>() {
+            return EXIT_LISTENER;
+        }
+        // An `io::Error` passes over the error it holds, and gives that one's source as its own.
+        cause = match error.downcast_ref().and_then(std::io::Error::get_ref) {
+            Some(held) => Some(held),
+            None => error.source(),
+        };
+    }
+    EXIT_FAILURE
 }
 
 /// The lines a match's end leaves on stdout, and its exit code.
@@ -1048,6 +1060,45 @@ mod aborted_tests {
             departure(&end, 3),
             (vec!["ABANDONED leaves=0@0 absent=1".to_owned()], 3)
         );
+    }
+
+    #[test]
+    fn a_dead_listener_exits_with_code_6_however_deep_its_error_is_wrapped() {
+        use dotaoss_server::net::ListenerFailure;
+        use std::io::{Error, ErrorKind};
+
+        #[derive(Debug)]
+        struct Context(Error);
+        impl std::fmt::Display for Context {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "serving the match: {}", self.0)
+            }
+        }
+        impl std::error::Error for Context {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+
+        let failure = || {
+            Error::other(ListenerFailure {
+                listener: "ws",
+                detail: "its socket is gone".to_owned(),
+            })
+        };
+        assert_eq!(failed(&failure()), EXIT_LISTENER);
+        assert_eq!(
+            failed(&Error::new(ErrorKind::ConnectionAborted, failure())),
+            EXIT_LISTENER
+        );
+        assert_eq!(failed(&Error::other(Context(failure()))), EXIT_LISTENER);
+        let nested = Error::other(Context(Error::other(Context(failure()))));
+        assert_eq!(failed(&nested), EXIT_LISTENER);
+        assert_eq!(EXIT_LISTENER, 6);
+
+        assert_eq!(failed(&Error::from(ErrorKind::AddrInUse)), EXIT_FAILURE);
+        let other = Error::other(Context(Error::other("its socket is gone")));
+        assert_eq!(failed(&other), EXIT_FAILURE);
     }
 
     #[test]

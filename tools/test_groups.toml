@@ -1114,7 +1114,10 @@ paths = [
 ]
 tests = [
     { crate = "dotaoss_server", target = "bin:dotaoss_server" },
-    { crate = "dotaoss_server", target = "lib", filters = ["game_loop::transport_tests::launcher::"] },
+    { crate = "dotaoss_server", target = "lib", filters = [
+        "game_loop::transport_tests::launcher::",
+        "game_loop::transport_tests::dead_listener::",
+    ] },
     { crate = "dotaoss_server", target = "test:network_transport", filters = ["startup::", "launcher::", "replay_cap::"] },
 ]
 

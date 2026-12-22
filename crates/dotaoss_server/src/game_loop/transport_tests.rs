@@ -752,6 +752,128 @@ mod launcher {
     }
 }
 
+/// The server is no use to a player who has yet to join, or to come back, once it hears no one:
+/// it ends, for the launcher to start another. A match that is decided is none of that.
+mod dead_listener {
+    use super::*;
+
+    fn failure() -> ListenerFailure {
+        ListenerFailure {
+            listener: "tcp",
+            detail: "its socket is gone".to_owned(),
+        }
+    }
+
+    /// Two players who are ready, what each is sent, and the ends the service is told.
+    struct Table {
+        server: Server,
+        sent: [Receiver<Vec<u8>>; 2],
+        ends: Receiver<MatchEnd>,
+    }
+
+    fn table(mode: TickMode) -> Table {
+        let mut server = server(mode, 30, None);
+        let (told, ends) = channel();
+        server.outside = Outside::default().telling(told);
+        let sent = KEYS.map(|key| {
+            let (input, sent, stream) = ControlledStream::pair();
+            server.adopt(stream);
+            let id = server.conns.last().expect("adopted").id;
+            let joined = deliver(&server, &input, hello("player", key));
+            server.hear_in_lobby(joined);
+            ready(&mut server, id);
+            // The other end stays open for as long as the test.
+            std::mem::forget(input);
+            sent
+        });
+        Table { server, sent, ends }
+    }
+
+    impl Table {
+        /// The server ended for its listener, and everybody but the service was told why.
+        fn assert_ended_by_the_listener(self, end: std::io::Result<MatchEnd>) {
+            let error = end.map(|_| ()).expect_err("the server failed");
+            let cause = error.get_ref().and_then(|cause| cause.downcast_ref());
+            assert_eq!(cause, Some(&failure()));
+            for sent in &self.sent {
+                until(sent, |msg| {
+                    matches!(
+                        msg,
+                        ServerMsg::MatchAborted {
+                            reason: AbortReason::Internal,
+                            ..
+                        }
+                    )
+                    .then_some(())
+                });
+            }
+            assert!(self.ends.try_recv().is_err(), "the service was told an end");
+        }
+    }
+
+    #[test]
+    fn it_ends_a_lobby() {
+        let mut table = table(TickMode::Realtime);
+        let lobby = table
+            .server
+            .drain_lobby_batch(NetEvent::ListenerFailed(failure()))
+            .expect("the lobby ended");
+        let end = table.server.after_lobby(lobby);
+        table.assert_ended_by_the_listener(end);
+    }
+
+    #[test]
+    fn it_ends_a_lobby_that_is_about_to_close_before_the_match_begins() {
+        let mut table = table(TickMode::Realtime);
+        let now = table.server.clock.now();
+        assert!(table.server.run_draft_clock(now));
+        table
+            .server
+            .tx
+            .send(NetEvent::ListenerFailed(failure()))
+            .expect("queued");
+        let lobby = table.server.close_lobby();
+        assert!(matches!(&lobby, Lobby::ListenerFailed(cause) if *cause == failure()));
+        let end = table.server.after_lobby(lobby);
+        table.assert_ended_by_the_listener(end);
+    }
+
+    #[test]
+    fn it_ends_a_match_under_way() {
+        // Nobody acknowledges a tick, so that the first turn waits and hears of the failure.
+        let mut table = table(TickMode::Lockstep);
+        let now = table.server.clock.now();
+        assert!(table.server.run_draft_clock(now));
+        let Lobby::Match(game) = table.server.close_lobby() else {
+            panic!("both seats are ready");
+        };
+        table
+            .server
+            .tx
+            .send(NetEvent::ListenerFailed(failure()))
+            .expect("queued");
+        let end = table.server.match_phase(*game);
+        table.assert_ended_by_the_listener(end);
+    }
+
+    #[test]
+    fn it_changes_nothing_once_the_match_is_decided() {
+        let (mut game, [first, second]) = Match::two_seats(TickMode::Realtime, 30);
+        let server = &mut game.server;
+        server.outside = Outside::default().lingering(HANG_GUARD);
+        for event in [
+            NetEvent::Disconnected(first),
+            NetEvent::ListenerFailed(failure()),
+            NetEvent::Disconnected(second),
+        ] {
+            server.tx.send(event).expect("queued");
+        }
+        server.linger(server.outside.elapsed());
+        assert!(server.conns.is_empty(), "a player was not waited for");
+        assert!(server.listener_failed.is_none());
+    }
+}
+
 mod matches {
     use super::*;
 

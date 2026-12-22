@@ -117,6 +117,9 @@ For a service that starts one server per match:
   did not come; the line `ABANDONED absent=SLOT[,SLOT]...` before the exit names those seats (and `leaves=SLOT@TICK` the
   seats that left during the picks), so that the service can send the players who did come back to its queue. Any
   other exit is a failure; a refused command line exits before `READY`.
+- Exit code 6 is the failure of a listener whose socket broke for good, in the lobby or during the match: nobody could
+  join or come back any more, so the server ends for another to take its place. One that breaks after `RESULT` changes
+  nothing.
 - Neither stdout nor stderr ever carries a key.
 
 ## The client & bot libraries

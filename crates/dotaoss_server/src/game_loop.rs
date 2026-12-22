@@ -2313,12 +2313,8 @@ impl Server {
     }
 
     fn drain_lobby_batch(&mut self, first: NetEvent) -> Option<Lobby> {
-        self.hear_in_lobby(first);
-        if let Some(failure) = self.listener_failed.take() {
-            return Some(Lobby::ListenerFailed(failure));
-        }
-        if self.left_during_picks() {
-            return Some(Lobby::Abandoned { absent: Vec::new() });
+        if let Some(ended) = self.lobby_ends_on(first) {
+            return Some(ended);
         }
         for _ in 0..MAX_LOBBY_DRAIN {
             if self.run_draft_clock(self.clock.now()) {
@@ -2327,16 +2323,22 @@ impl Server {
             let Ok(next) = self.rx.try_recv() else {
                 break;
             };
-            self.hear_in_lobby(next);
-            if let Some(failure) = self.listener_failed.take() {
-                return Some(Lobby::ListenerFailed(failure));
-            }
-            if self.left_during_picks() {
-                return Some(Lobby::Abandoned { absent: Vec::new() });
+            if let Some(ended) = self.lobby_ends_on(next) {
+                return Some(ended);
             }
         }
         self.flush_lobby();
         None
+    }
+
+    /// Hears one event of the lobby. The answer is how the lobby ends, when the event ends it.
+    fn lobby_ends_on(&mut self, event: NetEvent) -> Option<Lobby> {
+        self.hear_in_lobby(event);
+        if let Some(failure) = self.listener_failed.take() {
+            return Some(Lobby::ListenerFailed(failure));
+        }
+        self.left_during_picks()
+            .then(|| Lobby::Abandoned { absent: Vec::new() })
     }
 
     /// One event of the lobby, heard and recorded.
@@ -2363,17 +2365,16 @@ impl Server {
 
     /// The lobby closes: what was already said in it is heard in it first, so a
     /// [`MatchAction::Leave`] queued behind the last readiness cancels the match instead of
-    /// forfeiting one that never began. Then hands off the delegated [`WorldMatch`], or abandons
-    /// when a seat left.
+    /// forfeiting one that never began, and a listener that failed meanwhile ends the server
+    /// before the match begins. Then hands off the delegated [`WorldMatch`].
     fn close_lobby(&mut self) -> Lobby {
         let phase_before = self.draft_pick_phase();
         for _ in 0..MAX_LOBBY_DRAIN {
             let Ok(event) = self.rx.try_recv() else {
                 break;
             };
-            self.hear_in_lobby(event);
-            if self.left_during_picks() {
-                return Lobby::Abandoned { absent: Vec::new() };
+            if let Some(ended) = self.lobby_ends_on(event) {
+                return ended;
             }
         }
         self.flush_lobby_before_close(&phase_before);
@@ -2670,9 +2671,6 @@ impl Server {
             self.linger(decided_at);
         }
         self.close_all();
-        if let Some(failure) = self.listener_failed.take() {
-            return Err(std::io::Error::other(failure));
-        }
         Ok(end)
     }
 
@@ -2910,13 +2908,12 @@ impl Server {
                 }
                 Ok(NetEvent::Breached(id, _)) => self.drop_conn(id),
                 Ok(NetEvent::ListenerFailed(failure)) => {
-                    tracing::error!(
+                    // The service has the result already, which a failure now would void.
+                    tracing::warn!(
                         listener = failure.listener,
                         detail = %failure.detail,
-                        "listener supervisor reported fatal failure during match-end linger"
+                        "a listener failed after the end of the match, when newcomers are turned away anyway"
                     );
-                    self.listener_failed = Some(failure);
-                    break;
                 }
                 Ok(NetEvent::Msg(..))
                 | Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
