@@ -472,6 +472,10 @@ pub(super) fn ability_blocked_and_mana(
     ) && has_effect(unit, EffectId::DUEL);
     let disable_exempt = enrage_while_disabled || casts_while_disabled(unit, ability, owner);
     let control = observed_control(unit);
+    // A fear silences as well, which what casts through a fear does not heed: whether a silence
+    // of its own holds beside the fear the view does not say.
+    let silence_hidden =
+        control.silenced && control.feared && (disable_exempt || def.cast_while_stunned);
     if let Some(reason) = cast_refusal(
         &effective,
         CastConditions {
@@ -482,6 +486,7 @@ pub(super) fn ability_blocked_and_mana(
             hexed: control.hexed,
             rooted: control.rooted || control.leashed,
             muted: control.muted,
+            silenced: control.silenced && !silence_hidden && !oo_in_duel,
         },
     ) {
         return (Verdict::Illegal(reason), Verdict::Legal);
@@ -497,6 +502,7 @@ pub(super) fn ability_blocked_and_mana(
     }
     if (!def.cast_while_stunned && !disable_exempt && possible_control(unit, ModFlags::FEARED))
         || possible_control(unit, ModFlags::TAUNTED)
+        || (silence_hidden && !def.cast_while_silenced())
     {
         blocked = blocked.and(Verdict::Unknown(UnknownReason::HiddenState));
     }

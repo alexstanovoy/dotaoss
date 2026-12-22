@@ -253,6 +253,7 @@ impl World {
                 hexed: self.hexed(entity),
                 rooted: self.rooted(entity) || self.leashed(entity),
                 muted: self.muted(entity),
+                silenced: !oo_in_duel && self.cast_silence_blocks(entity, ability.id),
             },
         )
     }

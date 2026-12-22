@@ -1906,6 +1906,22 @@ fn neither_silence_nor_a_stun_bars_an_interaction() {
     }
 }
 
+/// The readiness of a hero's learned ability under the given statuses and effects.
+fn readiness_under(id: AbilityId, bits: u32, effects: &[EffectId]) -> Verdict {
+    let mut unit = dummy_body(500, false);
+    unit.statuses.bits = bits;
+    unit.effects = effects.iter().map(|&id| effect(id)).collect();
+    let def = crate::ability_def(id).expect("a live ability");
+    unit.abilities.push(sample_ability_slot(
+        id,
+        1,
+        def.max_level,
+        false,
+        Some(false),
+    ));
+    ability_readiness(&unit, &unit.abilities[0])
+}
+
 /// Earth Spirit smashes himself out of his own Petrify, and out of no other stun.
 #[test]
 fn boulder_smash_is_ready_while_its_caster_petrifies_himself() {
@@ -1926,6 +1942,46 @@ fn boulder_smash_is_ready_while_its_caster_petrifies_himself() {
         ..effect(EffectId::EARTH_SPIRIT_PETRIFIED)
     });
     assert_eq!(readiness(&unit), Verdict::Legal);
+}
+
+#[test]
+fn silence_refuses_a_cast_by_name_unless_the_ability_ignores_it() {
+    const SILENCED: Verdict = Verdict::Illegal(RejectReason::Silenced);
+    assert_eq!(
+        readiness_under(AbilityId::STORM_BOLT, StatusFlags::SILENCED, &[]),
+        SILENCED
+    );
+    assert_eq!(
+        readiness_under(
+            AbilityId::STORM_BOLT,
+            StatusFlags::SILENCED | StatusFlags::STUNNED,
+            &[]
+        ),
+        SILENCED,
+        "a stun holds only what would be cast once it is over"
+    );
+    let ignores = crate::ability_def(AbilityId::SPLIT_SHOT).expect("Split Shot");
+    assert!(ignores.cast_while_silenced());
+    assert_eq!(
+        readiness_under(ignores.id, StatusFlags::SILENCED, &[]),
+        Verdict::Legal
+    );
+}
+
+/// A fear silences too: whether another silence bars what is cast through a fear is hidden.
+#[test]
+fn a_fear_leaves_what_is_cast_through_it_undecided() {
+    let feared = StatusFlags::FEARED | StatusFlags::SILENCED;
+    let through = crate::ability_def(AbilityId::BORROWED_TIME).expect("Borrowed Time");
+    assert!(through.cast_while_stunned && !through.cast_while_silenced());
+    assert_eq!(
+        readiness_under(through.id, feared, &[]),
+        Verdict::Unknown(UnknownReason::HiddenState)
+    );
+    assert_eq!(
+        readiness_under(AbilityId::STORM_BOLT, feared, &[]),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
 }
 
 #[test]

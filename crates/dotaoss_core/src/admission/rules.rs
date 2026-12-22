@@ -140,6 +140,8 @@ pub struct CastConditions {
     pub hexed: bool,
     pub rooted: bool,
     pub muted: bool,
+    /// Silenced as far as this ability is concerned.
+    pub silenced: bool,
 }
 
 /// The control stage: the first refusal of an ability, independent of its target and mana.
@@ -166,6 +168,9 @@ pub fn cast_refusal(def: &AbilityDef, facts: CastConditions) -> Option<RejectRea
         || (facts.muted && def.behavior.has(Behavior::AFFECTED_BY_MUTE))
     {
         return Some(RejectReason::Disabled);
+    }
+    if facts.silenced && !def.cast_while_silenced() {
+        return Some(RejectReason::Silenced);
     }
     None
 }
