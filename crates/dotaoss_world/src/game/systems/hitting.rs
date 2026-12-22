@@ -3775,7 +3775,7 @@ fn absorb_capacity_barrier(
     ticks_left: &mut crate::game::OptTicks,
 ) -> Damage {
     let absorbed = soak_capacity(remaining, fraction, taken);
-    if *remaining == 0 {
+    if *remaining == 0 && !crate::game::barrier_refills(effect) {
         *ticks_left = crate::game::OptTicks::some(0);
     }
     if effect == EffectId::REFRACTION_ABSORB {
