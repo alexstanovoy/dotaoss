@@ -2163,6 +2163,63 @@ impl World {
         })
     }
 
+    /// The item an entity is using, in its cast point, its channel or its backswing, and the slot
+    /// it uses it from.
+    pub(crate) fn item_in_use(
+        &self,
+        entity: Entity,
+    ) -> Option<(usize, &'static dotaoss_core::ItemDef)> {
+        let ActionState::UseItem { slot, .. } = self.action.get(entity)?.state else {
+            return None;
+        };
+        let at = usize::from(slot.index());
+        Some((at, self.active_item_def(entity, at)?))
+    }
+
+    /// Keeps the use of `used` from slot `at` on that item after what `from` and `to` hold changed
+    /// places, or `from` alone changed when they are the same: a use is of the item, not of the
+    /// slot it was begun from, and a Meteor Hammer put in the backpack still brings its meteor
+    /// down. A use whose item has left the bag breaks off.
+    pub(crate) fn follow_used_item(
+        &mut self,
+        entity: Entity,
+        (at, used): (usize, &'static dotaoss_core::ItemDef),
+        from: usize,
+        to: usize,
+    ) {
+        let moved_to = match at {
+            _ if at == from => to,
+            _ if at == to => from,
+            _ => return,
+        };
+        let holds = |slot| {
+            self.active_item_def(entity, slot)
+                .is_some_and(|def| def.id == used.id)
+        };
+        // Of two stacks of one item the use stays with the one in its slot: they may have merged.
+        if used.stack_limit > 0 && holds(at) {
+            return;
+        }
+        let now_in = holds(moved_to)
+            .then(|| ItemSlot::new(u8::try_from(moved_to).ok()?))
+            .flatten();
+        let Some(action) = self.action.get_mut(entity) else {
+            return;
+        };
+        let ActionState::UseItem { slot, phase, .. } = &mut action.state else {
+            return;
+        };
+        if let Some(now_in) = now_in {
+            *slot = now_in;
+            return;
+        }
+        let channelled = matches!(phase, ActionPhase::During { .. });
+        action.state = ActionState::Ready;
+        if channelled {
+            self.use_breaks_off(entity, at, used);
+        }
+    }
+
     /// How long a cast holds the body. Absent when the slot holds nothing.
     fn timing_of(&self, entity: Entity, what: PendingCast) -> Option<Timing> {
         if self.is_tidebringer_cast(entity, what) {
@@ -2391,11 +2448,11 @@ impl World {
             }
             PendingCast::Item { slot, .. } => {
                 let at = usize::from(slot.index());
-                if let Some(def) = self.active_item_def(entity, at) {
-                    match end {
-                        ChannelEnd::Interrupted => self.use_breaks_off(entity, at, def),
-                        ChannelEnd::Completed => self.use_completes(entity, at, def),
-                    }
+                match (self.active_item_def(entity, at), end) {
+                    (Some(def), ChannelEnd::Interrupted) => self.use_breaks_off(entity, at, def),
+                    (Some(def), ChannelEnd::Completed) => self.use_completes(entity, at, def),
+                    // The item is gone from the bag, and its meteor with it.
+                    (None, _) => self.break_meteor(entity),
                 }
             }
         }

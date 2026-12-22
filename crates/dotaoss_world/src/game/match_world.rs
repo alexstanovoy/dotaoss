@@ -496,15 +496,22 @@ impl World {
                 let _ = self.choose_upgrade(unit, upgrade, option);
             }
             ResolvedOrder::Swap { from, to } => {
-                self.move_item(
-                    seat,
-                    unit,
-                    usize::from(from.index()),
-                    usize::from(to.index()),
-                );
+                let used = self.item_in_use(unit);
+                let (from, to) = (usize::from(from.index()), usize::from(to.index()));
+                if self.move_item(seat, unit, from, to)
+                    && let Some(used) = used
+                {
+                    self.follow_used_item(unit, used, from, to);
+                }
             }
             ResolvedOrder::Sell { slot: at } => {
-                self.sell_item(seat, unit, usize::from(at.index()));
+                let used = self.item_in_use(unit);
+                let at = usize::from(at.index());
+                if self.sell_item(seat, unit, at)
+                    && let Some(used) = used
+                {
+                    self.follow_used_item(unit, used, at, at);
+                }
             }
             ResolvedOrder::Buy { item } => {
                 if item == dotaoss_core::SHARD_ITEM && self.bear_druid(unit).is_some() {

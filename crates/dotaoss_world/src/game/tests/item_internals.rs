@@ -559,3 +559,134 @@ mod spell_shields {
         )));
     }
 }
+
+/// A Meteor Hammer that leaves its slot in the middle of its own channel: the channel is of the
+/// item, not of the slot it was begun from.
+mod channelled_items {
+    use dotaoss_proto::{ItemSlot, Order, Target, Vec2};
+
+    use crate::game::{Entity, World};
+
+    use super::super::support::{give_item_key, match_hero, seat_order};
+
+    /// A hero in its own fountain in the middle of its Meteor Hammer's channel, begun from its
+    /// first slot. The second slot holds `second`.
+    fn channelling(second: Option<&str>) -> (World, Entity) {
+        let (mut world, hero) = match_hero();
+        world.step();
+        let at = world.pos(hero).expect("stands");
+        give_item_key(&mut world, hero, 0, "item_meteor_hammer");
+        if let Some(key) = second {
+            give_item_key(&mut world, hero, 1, key);
+        }
+        world.fill_pools(hero);
+        world.settle();
+        seat_order(
+            &mut world,
+            Order::Use {
+                slot: ItemSlot::of::<0>(),
+                target: Target::Pos(at + Vec2::from_ints(400, 0)),
+            },
+        );
+        for _ in 0..30 {
+            world.step();
+        }
+        assert!(world.is_channelling(hero), "the hammer channels");
+        (world, hero)
+    }
+
+    /// Whether a meteor of the hero's hammer is on its way down within the next five seconds.
+    fn meteor_falls(world: &mut World) -> bool {
+        (0..150).any(|_| {
+            world.step();
+            world
+                .owned_effects
+                .records
+                .pending_meteors
+                .iter()
+                .next()
+                .is_some()
+        })
+    }
+
+    fn swap<const FROM: u8, const TO: u8>() -> Order {
+        Order::Swap {
+            from: ItemSlot::of::<FROM>(),
+            to: ItemSlot::of::<TO>(),
+        }
+    }
+
+    fn sell<const AT: u8>() -> Order {
+        Order::Sell {
+            slot: ItemSlot::of::<AT>(),
+        }
+    }
+
+    fn assert_goes_on(label: &str, second: Option<&str>, orders: &[Order]) {
+        let (mut world, hero) = channelling(second);
+        for &order in orders {
+            seat_order(&mut world, order);
+            assert!(world.is_channelling(hero), "{label}: {order:?}");
+        }
+        assert!(meteor_falls(&mut world), "{label}");
+        assert!(world.item_wave_e.channeling_meteors.is_empty(), "{label}");
+    }
+
+    fn assert_ends(label: &str, second: Option<&str>, orders: &[Order]) {
+        let (mut world, hero) = channelling(second);
+        for &order in orders {
+            seat_order(&mut world, order);
+        }
+        assert!(!world.is_channelling(hero), "{label}");
+        assert!(world.item_wave_e.channeling_meteors.is_empty(), "{label}");
+        assert!(!meteor_falls(&mut world), "{label}");
+    }
+
+    #[test]
+    fn a_channel_goes_on_with_its_item_wherever_the_bag_holds_it() {
+        let twin = Some("item_meteor_hammer");
+        assert_goes_on("left alone", None, &[]);
+        assert_goes_on("moved to a free slot", None, &[swap::<0, 3>()]);
+        assert_goes_on("put in the backpack", None, &[swap::<0, 6>()]);
+        assert_goes_on(
+            "swapped with a sword",
+            Some("item_broadsword"),
+            &[swap::<1, 0>()],
+        );
+        assert_goes_on("its twin sold", twin, &[sell::<1>()]);
+        assert_goes_on(
+            "swapped with its twin, the twin sold",
+            twin,
+            &[swap::<0, 1>(), sell::<0>()],
+        );
+        assert_goes_on(
+            "swapped with its twin, the twin stashed",
+            twin,
+            &[swap::<1, 0>(), swap::<0, 9>()],
+        );
+    }
+
+    #[test]
+    fn a_channel_ends_with_its_item_out_of_the_bag() {
+        let twin = Some("item_meteor_hammer");
+        let sword = Some("item_broadsword");
+        assert_ends("sold", None, &[sell::<0>()]);
+        assert_ends("stashed", None, &[swap::<0, 9>()]);
+        assert_ends(
+            "stashed for what the stash held",
+            sword,
+            &[swap::<1, 14>(), swap::<0, 14>()],
+        );
+        assert_ends("sold beside its twin", twin, &[sell::<0>()]);
+        assert_ends(
+            "swapped with its twin and sold",
+            twin,
+            &[swap::<0, 1>(), sell::<1>()],
+        );
+        assert_ends(
+            "swapped with its twin and stashed",
+            twin,
+            &[swap::<0, 1>(), swap::<1, 9>()],
+        );
+    }
+}
