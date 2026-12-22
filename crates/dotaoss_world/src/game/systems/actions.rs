@@ -528,8 +528,19 @@ impl World {
         (level > 0).then(|| usize::from(level - 1))
     }
 
-    /// How far a pending cast reaches, including range bonuses. Zero for casts that never walk.
+    /// How far a pending cast reaches: its range and, at a unit, the hulls it is measured past
+    /// ([`World::cast_hulls`]), so that what is in reach is cast at from where the caster stands.
+    /// Zero for casts that never walk.
     pub fn cast_reach(&self, entity: Entity, pending: PendingCast) -> i32 {
+        let range = self.pending_cast_range(entity, pending);
+        match self.unit_aimed_at(pending.target()) {
+            Some(on) if range > 0 => range + self.cast_hulls(entity, pending, on).to_int(),
+            _ => range,
+        }
+    }
+
+    /// The range of a pending cast, bonuses included. Zero for casts that never walk.
+    fn pending_cast_range(&self, entity: Entity, pending: PendingCast) -> i32 {
         if let PendingCast::Ability { slot, target } = pending
             && let Some(on) = self.unit_aimed_at(target)
         {
@@ -597,7 +608,12 @@ impl World {
                     .and_then(|def| dotaoss_core::ability_data(def.key))
                     .is_some_and(|data| data.behavior.has(Behavior::ATTACK))
                 {
-                    range
+                    // An attack modifier rides a swing, and reaches wherever the swing does.
+                    range.max(
+                        self.stats
+                            .get(entity)
+                            .map_or(0, |stats| stats.attack_range.to_int()),
+                    )
                 } else {
                     self.reach_of(entity, range)
                 }
@@ -668,10 +684,7 @@ impl World {
             let (Some(spot), Some(at)) = (spot, self.pos(entity)) else {
                 return true;
             };
-            return !at.within(
-                spot,
-                rules::units(reach) + self.cast_hulls(entity, pending, on),
-            );
+            return !at.within(spot, rules::units(reach));
         }
         let (Some(spot), Some(at)) = (self.cast_spot(entity, pending), self.pos(entity)) else {
             return false;
@@ -680,14 +693,15 @@ impl World {
     }
 
     /// What a cast's reach adds to its range to reach `on`: the target's hull, or both hulls for
-    /// an item use and an attack modifier, which reach as an attack does.
+    /// an attack modifier, which reaches as an attack does.
     fn cast_hulls(&self, entity: Entity, pending: PendingCast, on: Entity) -> Fixed {
         let rule = match pending {
             PendingCast::Ability { slot, .. } => ability_def(self.ability_in(entity, slot))
                 .map_or(HullRule::BothHulls, |def| {
                     dotaoss_core::cast_plan::cast_plan(def).reach
                 }),
-            PendingCast::Item { .. } => HullRule::BothHulls,
+            // Dota 7.42a: Dagon 5 (820) goes off in place at 844 from a hero of hull 24.
+            PendingCast::Item { .. } => HullRule::TargetHull,
         };
         match rule {
             HullRule::TargetHull => self.hull.get(on).map_or(Fixed::ZERO, |hull| hull.bound),
@@ -3348,7 +3362,7 @@ impl World {
     ) -> Fixed {
         let reach = self.swing_range(attacker, target, stats);
         orb.map_or(reach, |slot| {
-            reach.max(rules::units(self.cast_reach(
+            reach.max(rules::units(self.pending_cast_range(
                 attacker,
                 PendingCast::Ability {
                     slot,
