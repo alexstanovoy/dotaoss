@@ -1829,7 +1829,8 @@ def unused_filters(group: Group, selector: Selector, hits: list[tuple[str, str]]
 # has one). So the one large binary (dotaoss_server's unit tests) takes most of the share, and the many small ones that
 # mostly wait on sockets and clocks run beside it. The share is what the run may use, not what the machine has free: other
 # jobs beside it are not counted (under heavy.py without HEAVY_CPUS there is no quota), and a binary may use more than it
-# used last time, up to its threads, until the next run's history says so.
+# used last time, up to its threads, until the next run's history says so. Under heavy.py a binary takes the threads that the job
+# may use when it starts, more or fewer than planned, unless the caller asked for a share or for test threads.
 # A hang guard: a test binary or command still running after this long is stopped and fails its groups.
 TIMEOUT_SECONDS = 1800
 
@@ -1863,6 +1864,14 @@ def heavy_share() -> int | None:
     return int(told) if told.isdigit() and int(told) > 0 else None
 
 
+def callers_threads() -> int | None:
+    """The test threads a caller allows a binary: an inherited RUST_TEST_THREADS, but for the one that heavy.py handed out when
+    its job began. HEAVY_THREADS names that one, and what the job may use has changed since."""
+    told = os.environ.get("RUST_TEST_THREADS", "")
+    handed_out = os.environ.get("HEAVY_ACTIVE") == "1" and told == os.environ.get("HEAVY_THREADS")
+    return int(told) if told.isdigit() and int(told) > 0 and not handed_out else None
+
+
 @dataclass
 class Invocation:
     """One process of a run: a prebuilt test binary with its filters, or a cargo or unittest command."""
@@ -1874,7 +1883,7 @@ class Invocation:
     expected: int | None  # the tests it must run (None: a command that runs no libtest tests)
     groups: set[str]
     cost: int = 1  # the CPUs of the share it holds while it runs
-    most_threads: int | None = None  # the test threads it can use (None: it is no test binary, and takes what it is given)
+    most_threads: int | None = None  # the test threads that heavy_share() may give it (None: it keeps to those planned)
     target: str = ""  # the crate and test target of a test binary, for what is told about it
     pending: tuple[str, ...] = ()  # the pending parity contracts among its selected tests, which it must not execute
     ignored: int = 0  # the tests libtest must report ignored: the pending ones, unless the run takes ignored tests along
@@ -2155,7 +2164,9 @@ CARGO_UNITTEST_MODULES = frozenset({"test_rules_identity", "test_fuzz_smoke", "t
 
 def run_batch(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int, cap: int,
               places: dict[str, str], logs: Path, history_file: Path, history: dict[str, dict[str, float]],
-              still_red: bool = False, build_scope: list[Group] | None = None) -> tuple[bool, dict[str, dict[str, float]]]:
+              still_red: bool = False, build_scope: list[Group] | None = None, most: int | None = None) -> tuple[bool, dict[str, dict[str, float]]]:
+    """`cap` is what a binary is planned with, and `most` what it may get when heavy.py grants more or less by the time it
+    starts; without `most` it keeps to the plan."""
     if still_red:  # only the groups that hold pending contracts need their `before` commands
         runs = [still_red_run(each) for each in invocations(crates, chosen, places, only_pending=True, build_scope=build_scope) if each.pending]
         owners = {name for each in runs for name in each.groups}
@@ -2191,7 +2202,7 @@ def run_batch(crates: dict[str, Crate], chosen: list[Group], record: Path | None
         is_unittest = each.key.startswith(f"{UNITTEST} ")
         threads = 1 if is_unittest else max(1, min(cap, each.expected or 1))
         each.env["RUST_TEST_THREADS"] = str(threads)
-        each.most_threads = None if is_unittest else max(1, each.expected or 1)
+        each.most_threads = None if is_unittest or most is None else max(1, min(most, each.expected or 1))
         entry = history.get(each.key)
         if is_unittest:
             parts = each.key.split()
@@ -2236,6 +2247,7 @@ def report_pending(runs: list[Invocation], still_red: bool) -> None:
 def run_logged(crates: dict[str, Crate], chosen: list[Group], record: Path | None, share: int | None,
                places: dict[str, str], logs: Path, still_red: bool = False) -> bool:
     began = time.monotonic()
+    most = None if share else callers_threads() or sys.maxsize  # a share that was asked for is not heavy.py's to change
     share = share or cpu_share()
     inherited = os.environ.get("RUST_TEST_THREADS", "")
     cap = min(share, int(inherited)) if inherited.isdigit() and int(inherited) > 0 else share
@@ -2250,7 +2262,7 @@ def run_logged(crates: dict[str, Crate], chosen: list[Group], record: Path | Non
     for batch in batches:
         passed, history = run_batch(
             crates, batch, record, share, cap, places, logs, history_file, history, still_red,
-            build_scope=chosen if len(batches) > 1 else None,
+            build_scope=chosen if len(batches) > 1 else None, most=most,
         )
         if not passed:
             return False

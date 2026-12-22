@@ -715,6 +715,31 @@ class Running(unittest.TestCase):
                 self.assertTrue(passed, out)
                 self.assertEqual(shown.read_text(), threads)
 
+    def test_what_a_caller_asks_for_stands_above_the_threads_that_heavy_grants(self):
+        """`heavy.py` hands out RUST_TEST_THREADS itself when a job begins and says so in HEAVY_THREADS: only another value is
+        the caller's."""
+        home = self.scratch / "heavy"
+        home.mkdir()
+        (home / "heavy.py").write_text("print(20)\n")
+        shown = self.scratch / "shown"
+        code = (f"import os; open({str(shown)!r}, 'w').write(os.environ['RUST_TEST_THREADS'])\n"
+                "print('test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out')")
+        chosen = [next(group for group in GROUPS if group.name == "core")]
+        governed = {"HEAVY_HOME": str(home), "HEAVY_ACTIVE": "1", "HEAVY_THREADS": "4", "RUST_TEST_THREADS": "4"}
+        for share, environment, threads in (
+            (None, governed, "9"), (None, governed | {"RUST_TEST_THREADS": "3"}, "3"), (None, governed | {"RUST_TEST_THREADS": "12"}, "9"),
+            (2, governed, "2"), (1, governed | {"RUST_TEST_THREADS": "3"}, "1"), (None, {"RUST_TEST_THREADS": "1"}, "1"),
+        ):
+            with (
+                self.subTest(share=share, environment=environment), patch.dict(os.environ, environment),
+                patch.object(test_groups, "invocations", return_value=[self.python("core", code, expected=9)]), redirect_stdout(io.StringIO()) as out,
+            ):
+                for name in governed.keys() - environment.keys():
+                    os.environ.pop(name, None)
+                passed = test_groups.run_logged(CRATES, chosen, None, share, {"target_dir": str(self.scratch)}, self.scratch / "logs")
+                self.assertTrue(passed, out.getvalue())
+                self.assertEqual(shown.read_text(), threads)
+
     def test_without_heavy_the_planned_threads_stand(self):
         for environment in ({"HEAVY_ACTIVE": "1", "HEAVY_HOME": str(self.scratch)}, {"HEAVY_ACTIVE": "0"}, {}):
             with self.subTest(environment=environment), patch.dict(os.environ, environment):
