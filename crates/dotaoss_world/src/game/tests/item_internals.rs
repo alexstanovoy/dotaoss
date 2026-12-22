@@ -282,3 +282,216 @@ mod slot_charges {
         );
     }
 }
+
+/// Spell shields that come between a spell and the unit it was cast at, wherever the spell is on
+/// its way (Dota 7.42a build 7029, headless server).
+mod spell_shields {
+    use dotaoss_core::ModifierKind;
+    use dotaoss_proto::{
+        AbilityId, EffectId, EventKind, HeroId, Inflictor, ItemId, SlotId, Target, Team,
+    };
+
+    use crate::game::{Entity, UnitOrder, wire_id};
+
+    use super::super::support::{
+        HeroTestFixture, give_item, grant_shard, put_on, set_level_and_skills,
+    };
+
+    /// A spell that takes its caster to the target, and what it deals its damage with.
+    #[derive(Clone, Copy, Debug)]
+    struct Leap {
+        hero: HeroId,
+        spell: AbilityId,
+        deals: AbilityId,
+    }
+
+    const LIFE_BREAK: Leap = Leap {
+        hero: HeroId::HUSKAR,
+        spell: AbilityId::LIFE_BREAK,
+        deals: AbilityId::LIFE_BREAK,
+    };
+    const SNOWBALL: Leap = Leap {
+        hero: HeroId::TUSK,
+        spell: AbilityId::SNOWBALL,
+        deals: AbilityId::SNOWBALL,
+    };
+    const DEATH_SEEKER: Leap = Leap {
+        hero: HeroId::NECROPHOS,
+        spell: AbilityId::DEATH_SEEKER,
+        deals: AbilityId::DEATH_PULSE,
+    };
+
+    /// A caster of `leap` with every spell learned, 450 from an Anti-Mage with his.
+    fn leaper(leap: Leap) -> (HeroTestFixture, Entity) {
+        let mut f = HeroTestFixture::new(leap.hero, 2000);
+        let target = f.spawn_seated(2, Team::Dire, HeroId::ANTIMAGE, (450, 0));
+        for unit in [f.hero, target] {
+            set_level_and_skills(&mut f.world, unit, 25, [4, 4, 4, 3]);
+            grant_shard(&mut f.world, unit);
+            f.world.fill_pools(unit);
+            f.world.set_order(unit, UnitOrder::Stand);
+        }
+        (f, target)
+    }
+
+    fn flies(f: &HeroTestFixture, unit: Entity) -> bool {
+        f.world.huskar.leaps.iter().any(|leap| leap.caster == unit)
+            || f.world.tusk.snowballs.iter().any(|ball| ball.owner == unit)
+            || f.has_modifier(unit, |held| held.kind == ModifierKind::DeathSeekerHide)
+    }
+
+    /// Runs until the caster is on its way, or fails.
+    fn set_off(f: &mut HeroTestFixture, leap: Leap, target: Entity) {
+        f.cast_hero_projected(leap.spell, Target::Unit(wire_id(target)));
+        for _ in 0..30 {
+            if flies(f, f.hero) {
+                return;
+            }
+            f.step(1);
+        }
+        panic!("{leap:?} never set off");
+    }
+
+    /// Damage the fixture's hero deals `victim` with `with` over `ticks`.
+    fn taken(f: &mut HeroTestFixture, victim: Entity, with: AbilityId, ticks: u32) -> i32 {
+        let dealer = wire_id(f.hero);
+        let mut taken = 0;
+        for _ in 0..ticks {
+            for event in f.world.advance_trusted(&[]) {
+                if let EventKind::Damaged {
+                    source: Some(source),
+                    target,
+                    amount,
+                    inflictor: Some(Inflictor::Ability(ability)),
+                    ..
+                } = event.kind()
+                    && source == dealer
+                    && target == wire_id(victim)
+                    && ability == with
+                {
+                    taken += amount;
+                }
+            }
+        }
+        taken
+    }
+
+    fn linkens_left(f: &HeroTestFixture, unit: Entity) -> u32 {
+        let bag = f.world.inventory.get(unit).expect("a bag");
+        bag.slots
+            .iter()
+            .flatten()
+            .find(|held| held.id == ItemId::LINKENS_SPHERE)
+            .expect("a Linken's Sphere")
+            .cooldown
+    }
+
+    #[test]
+    fn a_block_gained_in_flight_stops_no_spell_that_takes_its_caster_to_the_target() {
+        for leap in [LIFE_BREAK, SNOWBALL, DEATH_SEEKER] {
+            let (mut f, target) = leaper(leap);
+            set_off(&mut f, leap, target);
+            give_item(
+                &mut f.world,
+                target,
+                SlotId::of::<2>(),
+                ItemId::LINKENS_SPHERE,
+            );
+            let hurt = taken(&mut f, target, leap.deals, 150);
+            assert!(hurt > 0, "{leap:?} lands past a carried Linken's Sphere");
+            assert_eq!(linkens_left(&f, target), 0, "{leap:?} leaves it unspent");
+
+            let (mut f, target) = leaper(leap);
+            set_off(&mut f, leap, target);
+            put_on(&mut f.world, target, ModifierKind::SpellBlock, 300);
+            let hurt = taken(&mut f, target, leap.deals, 150);
+            assert!(hurt > 0, "{leap:?} lands past a transferred one");
+            assert!(
+                f.has_modifier(target, |held| held.kind == ModifierKind::SpellBlock),
+                "{leap:?} leaves it unspent"
+            );
+        }
+    }
+
+    #[test]
+    fn a_block_worn_as_a_spell_is_cast_keeps_its_caster_from_setting_off() {
+        for leap in [LIFE_BREAK, SNOWBALL, DEATH_SEEKER] {
+            let (mut f, target) = leaper(leap);
+            give_item(
+                &mut f.world,
+                target,
+                SlotId::of::<2>(),
+                ItemId::LINKENS_SPHERE,
+            );
+            f.cast_hero_projected(leap.spell, Target::Unit(wire_id(target)));
+            for _ in 0..40 {
+                assert!(!flies(&f, f.hero), "{leap:?} sets off past a block");
+                f.step(1);
+            }
+            assert!(linkens_left(&f, target) > 0, "{leap:?} spends it");
+        }
+    }
+
+    #[test]
+    fn a_counterspell_raised_in_flight_lets_a_leap_land_and_answers_it() {
+        for (leap, answers) in [(LIFE_BREAK, true), (SNOWBALL, true), (DEATH_SEEKER, false)] {
+            let (mut f, target) = leaper(leap);
+            set_off(&mut f, leap, target);
+            put_on(
+                &mut f.world,
+                target,
+                ModifierKind::Marker {
+                    effect: EffectId::COUNTERSPELL,
+                },
+                300,
+            );
+            let mut hurt = 0;
+            let mut answered = false;
+            for _ in 0..150 {
+                hurt += taken(&mut f, target, leap.deals, 1);
+                answered |= flies(&f, target);
+            }
+            assert!(hurt > 0, "{leap:?} lands");
+            assert_eq!(answered, answers, "{leap:?} is sent back");
+        }
+    }
+
+    #[test]
+    fn a_leap_sent_back_spends_its_first_casters_linkens_before_the_wearer_sets_off() {
+        for leap in [LIFE_BREAK, SNOWBALL] {
+            for own_block in [false, true] {
+                let (mut f, target) = leaper(leap);
+                let caster = f.hero;
+                if own_block {
+                    give_item(
+                        &mut f.world,
+                        caster,
+                        SlotId::of::<0>(),
+                        ItemId::LINKENS_SPHERE,
+                    );
+                }
+                put_on(&mut f.world, target, ModifierKind::EchoShell, 300);
+                set_off(&mut f, leap, target);
+                let stood_at = f.pos(target);
+                let mut came_back = false;
+                let mut spent_on = None;
+                let mut landed_on = None;
+                for tick in 0..150 {
+                    f.step(1);
+                    came_back |= flies(&f, target);
+                    if landed_on.is_none() && !flies(&f, caster) {
+                        landed_on = Some(tick);
+                    }
+                    if own_block && spent_on.is_none() && linkens_left(&f, caster) > 0 {
+                        spent_on = Some(tick);
+                    }
+                }
+                assert_eq!(came_back, !own_block, "{leap:?}, own block: {own_block}");
+                if own_block {
+                    assert_eq!(spent_on, landed_on, "{leap:?} meets it as it is sent back");
+                    assert_eq!(f.pos(target), stood_at, "{leap:?} leaves its wearer be");
+                }
+            }
+        }
+    }
+}

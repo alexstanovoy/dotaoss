@@ -137,6 +137,9 @@ pub enum BarRule {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReflectPolicy {
     Reflect,
+    /// As [`Self::Reflect`], once the spell lands: a spell block met it as it was cast
+    /// ([`ShieldPolicy`](crate::ShieldPolicy)) and stops nothing there.
+    ReflectLanded,
     /// Echo Shell absorbs the cast without producing a return cast.
     BlockOnly,
     /// Skip reflection. Ordinary spell block still applies.
@@ -858,6 +861,15 @@ impl AbilityDef {
             .and(Behavior::HIDDEN.when(self.hidden));
         if !self.passive {
             self.behavior = self.behavior.and(Behavior::from_aim(self.aim));
+        }
+        // Any spell block met this one before its caster set off for the target: where it lands
+        // only an Echo Shell is left to answer it.
+        if matches!(
+            (self.reflect, self.block),
+            (ReflectPolicy::Reflect, BlockTiming::Impact)
+        ) && crate::shield::takes_its_caster_to_the_target(self.id)
+        {
+            self.reflect = ReflectPolicy::ReflectLanded;
         }
         self.with_behavior_flags(Behavior::NONE)
     }

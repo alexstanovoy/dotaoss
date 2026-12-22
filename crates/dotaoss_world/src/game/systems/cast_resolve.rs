@@ -20,12 +20,28 @@ impl World {
         }
         let def = self.targeting(caster, def, false);
         let policy = dotaoss_core::ShieldPolicy::of(&def);
-        if policy.timing != dotaoss_core::BlockTiming::Cast {
+        if policy.block != dotaoss_core::BlockTiming::Cast {
             return Some(SpellShield::default());
         }
-        if !redirected {
-            return self.block_cast_target(caster, &def, target);
+        let reflect = policy.reflect_on_cast();
+        let mut shield = if redirected {
+            self.block_redirected_target(caster, target, reflect)?
+        } else {
+            self.block_cast_target(caster, &def, target, reflect)?
+        };
+        if policy.echo_needs_arrival && shield.blocked {
+            shield.reflection = None;
         }
+        Some(shield)
+    }
+
+    /// The shields of the unit a cast was redirected to, which its caster never chose.
+    fn block_redirected_target(
+        &mut self,
+        caster: Entity,
+        target: Target,
+        reflect: dotaoss_core::ReflectPolicy,
+    ) -> Option<SpellShield> {
         let Target::Unit(id) = target else {
             return None;
         };
@@ -37,7 +53,7 @@ impl World {
             .get(caster)
             .copied()
             .unwrap_or(dotaoss_proto::Team::Neutral);
-        Some(self.resolve_spell_shield(caster, on, side, policy.reflect, true))
+        Some(self.resolve_spell_shield(caster, on, side, reflect, true))
     }
 
     pub(super) fn finish_ability_cast(

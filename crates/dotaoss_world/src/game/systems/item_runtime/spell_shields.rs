@@ -161,7 +161,8 @@ impl World {
     }
 
     /// Resolves one hostile spell against the target's shields. The caller sends any copy back
-    /// at its own cast or impact moment, before the original lands.
+    /// at its own cast or impact moment, before the original lands. A spell block is not spent
+    /// on a spell it met as it was cast ([`ReflectPolicy::ReflectLanded`]).
     pub(crate) fn resolve_spell_shield(
         &mut self,
         caster: Entity,
@@ -172,7 +173,9 @@ impl World {
     ) -> SpellShield {
         let verdict = self.shield_verdict(caster, target, source_team, policy, reflected);
         let reflection = self.spell_reflection(caster, target, source_team, policy, reflected);
-        let blocked = verdict.absorbs || self.try_spell_block(target, source_team);
+        let blocked = verdict.absorbs
+            || (policy != ReflectPolicy::ReflectLanded
+                && self.try_spell_block(target, source_team));
         SpellShield {
             blocked,
             reflection,
@@ -242,6 +245,7 @@ impl World {
     /// Checks Lotus Orb reflection and Linken's Sphere / Spell Block for a `BlockTiming::Impact`
     /// hostile unit-targeted ability projectile. Reflects back at `caster` on impact unless
     /// already `reflected`; returns `true` only if Spell Block / Linken's absorbed the impact.
+    /// One that met the block as it was cast ([`dotaoss_core::ShieldPolicy`]) lands past it.
     pub(crate) fn check_ability_spell_shield(
         &mut self,
         caster: Entity,
@@ -251,8 +255,15 @@ impl World {
         source_team: Team,
         reflected: bool,
     ) -> bool {
-        let policy = ability_def(ability_id).map_or(ReflectPolicy::Ignore, |def| def.reflect);
-        let shield = self.resolve_spell_shield(caster, target, source_team, policy, reflected);
+        let policy = ability_def(ability_id).map(dotaoss_core::ShieldPolicy::of);
+        // Where no Echo Shell answers it either, nothing is left to meet it (Death Seeker).
+        if policy.is_some_and(|policy| {
+            policy.reflect == ReflectPolicy::Ignore && !policy.blocked_on_landing()
+        }) {
+            return false;
+        }
+        let reflect = policy.map_or(ReflectPolicy::Ignore, |policy| policy.reflect);
+        let shield = self.resolve_spell_shield(caster, target, source_team, reflect, reflected);
         if let Some(reflection) = shield.reflection {
             self.reflect_ability(
                 caster,
@@ -300,8 +311,9 @@ impl World {
         } else {
             level
         };
-        let block_on_cast = dotaoss_core::ability_def(ability_id)
-            .is_some_and(|def| def.block == dotaoss_core::BlockTiming::Cast);
+        let block_on_cast = ability_def(ability_id).is_some_and(|def| {
+            dotaoss_core::ShieldPolicy::of(def).block == dotaoss_core::BlockTiming::Cast
+        });
         if !(block_on_cast && self.try_spell_block(caster, reflection.side)) {
             let back = self.reflected_target(caster, on, ability_id, target);
             let debuff_amp_pct = self.reflected_debuff_amp_of(on);

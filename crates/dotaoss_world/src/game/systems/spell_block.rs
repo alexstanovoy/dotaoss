@@ -1,7 +1,7 @@
 //! One absorption path for cast-time and projectile-impact spell blocks.
 use super::applied::cooldown_after;
 use crate::game::{AbilityBook, Entity, Modifiers, Stats, Table, World};
-use dotaoss_core::{NeutralAbility, Spell, ability_cooldown, rules};
+use dotaoss_core::{NeutralAbility, ReflectPolicy, Spell, ability_cooldown, rules};
 use dotaoss_proto::{AbilityId, Target, Team};
 
 #[derive(Clone, Copy, Debug)]
@@ -75,6 +75,7 @@ impl World {
         caster: Entity,
         def: &dotaoss_core::AbilityDef,
         target: Target,
+        reflect: ReflectPolicy,
     ) -> Option<SpellShield> {
         let ability = def.id;
         if !self.alive(caster) {
@@ -85,7 +86,7 @@ impl World {
             return Some(
                 self.earth_spirit_spell_block(caster, ability, target)?
                     .map_or_else(SpellShield::default, |on| {
-                        self.resolve_spell_shield(caster, on, side, def.reflect, false)
+                        self.resolve_spell_shield(caster, on, side, reflect, false)
                     }),
             );
         }
@@ -145,7 +146,7 @@ impl World {
             return Some(SpellShield::default());
         }
         let cast = self.validate_unit_cast(caster, ability, target, None, false)?;
-        Some(self.resolve_spell_shield(caster, cast.target, side, def.reflect, false))
+        Some(self.resolve_spell_shield(caster, cast.target, side, reflect, false))
     }
 
     pub(crate) fn tell_ability_triggered(&mut self, caster: Entity, ability: AbilityId) {
