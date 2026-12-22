@@ -114,8 +114,7 @@ fn a_crowd_appearing_between_tracked_units_folds_in_linear_time() {
     fold_view(&mut session, first).expect("a crowd folds");
     let between = crowded(later(&base, 2), (0..2 * crowd).map(|n| 10_000 + n));
     let behind = crowded(later(&base, 2), (0..2 * crowd).map(|n| 100_000 + n));
-    let (between_cost, behind_cost) = costs(&session, between.clone(), behind);
-    assert_linear(between_cost, behind_cost);
+    assert_linear((&session, &between), (&session, &behind));
     fold_view(&mut session, between).expect("a crowd folds");
     assert_eq!(
         session.entities().len(),
@@ -142,55 +141,47 @@ fn a_crowd_evicting_thousands_of_cohorts_folds_in_time_linear_in_them() {
     let room = (MAX_TRACKED_ENTITIES - base.units.len()) as u32;
     let crowd = crowded(later(&base, 1 + SEEN_ONCE), 20_000..20_000 + room);
     // The same crowd, folded where the tracks have the room already.
-    let (evicting_cost, roomy_cost) = {
-        let (mut evicting, mut roomy_cost) = (Duration::MAX, Duration::MAX);
-        for _ in 0..FOLD_REPEATS {
-            evicting = evicting.min(cost(&session, crowd.clone()));
-            roomy_cost = roomy_cost.min(cost(&roomy, crowd.clone()));
-        }
-        (evicting, roomy_cost)
-    };
-    assert_linear(evicting_cost, roomy_cost);
+    assert_linear((&session, &crowd), (&roomy, &crowd));
     fold_view(&mut session, crowd).expect("a crowd folds");
     assert_eq!(session.entities().len(), MAX_TRACKED_ENTITIES);
 }
 
-/// How often a fold is timed: the dearest runs are a preempted thread's, so
-/// the cheapest stands for what the fold costs.
-const FOLD_REPEATS: usize = 15;
+/// How often a fold is timed, at least and at most. Load only ever adds to a
+/// time, so the cheapest run stands for what the fold costs, and a busy machine
+/// takes more runs until one is left alone: it delays the verdict and does not
+/// turn it.
+const LEAST_FOLDS: usize = 15;
+const MOST_FOLDS: usize = 1_000;
 
 /// How many times a fold may cost what its linear yardstick does. The
 /// quadratic folds this guards against cost over ten times as much (shifting
 /// the tracks behind each new one, rescanning them for each cohort), a linear one
-/// about as much. Both sides of a ratio are timed in turns on the same thread,
-/// so the machine's load is on both.
+/// about as much.
 const LINEAR_RATIO: u32 = 5;
 
 /// What folding `view` into a copy of `session` costs.
 #[allow(clippy::disallowed_types)]
-fn cost(session: &BotSession, view: WorldView) -> Duration {
-    let mut copy = session.clone();
+fn cost((session, view): (&BotSession, &WorldView)) -> Duration {
+    let (mut copy, view) = (session.clone(), view.clone());
     let started = Instant::now();
     fold_view(&mut copy, view).expect("a crowd folds");
     started.elapsed()
 }
 
-/// The cheapest of several folds of each of two views into copies of `session`,
-/// taken in turns.
-fn costs(session: &BotSession, one: WorldView, other: WorldView) -> (Duration, Duration) {
-    let (mut one_cost, mut other_cost) = (Duration::MAX, Duration::MAX);
-    for _ in 0..FOLD_REPEATS {
-        one_cost = one_cost.min(cost(session, one.clone()));
-        other_cost = other_cost.min(cost(session, other.clone()));
-    }
-    (one_cost, other_cost)
-}
-
+/// Folds each view into copies of its session, in turns, until the first shows
+/// that it costs about what its yardstick does.
 #[track_caller]
-fn assert_linear(fold: Duration, yardstick: Duration) {
-    assert!(
-        fold < yardstick * LINEAR_RATIO,
-        "a fold of {fold:?} against {yardstick:?} for the same crowd with no shifting or forgetting"
+fn assert_linear(fold: (&BotSession, &WorldView), yardstick: (&BotSession, &WorldView)) {
+    let (mut fold_cost, mut yardstick_cost) = (Duration::MAX, Duration::MAX);
+    for folds in 1..=MOST_FOLDS {
+        fold_cost = fold_cost.min(cost(fold));
+        yardstick_cost = yardstick_cost.min(cost(yardstick));
+        if folds >= LEAST_FOLDS && fold_cost < yardstick_cost * LINEAR_RATIO {
+            return;
+        }
+    }
+    panic!(
+        "a fold of {fold_cost:?} against {yardstick_cost:?} for the same crowd with no shifting or forgetting"
     );
 }
 

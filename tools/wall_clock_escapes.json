@@ -59,7 +59,7 @@
       "file": "crates/dotaoss_world/src/game/tests/client.rs",
       "symbol": "cost",
       "rule": "clock-read",
-      "reason": "A ratio, not a time: the cheapest of fifteen folds against the cheapest of fifteen of its yardstick, timed in turns on one thread, with room for five times where the quadratic fold it guards against takes over ten."
+      "reason": "The cheapest fold against the cheapest of its yardstick, repeated in turns until one of them ran undisturbed, a thousand times at most. Load only adds time: it delays the verdict and does not turn it."
     }
   ]
 }
