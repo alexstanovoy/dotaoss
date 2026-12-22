@@ -3322,6 +3322,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     from(&ITEM_RECIPE_SPIRIT_VESSEL),
     ItemDef {
         cast_charges: byte(&ITEM_HOLY_LOCKET, "max_charges"),
+        // It regains charges by its own rule below, in a living hero's hands, and not as Hand of
+        // Midas does.
+        max_charges: 0,
+        charge_restore_ticks: 0,
         cooldown: ticks(&ITEM_HOLY_LOCKET, "use_cooldown"),
         carried: Carried {
             attributes: Attributes::all(int(&ITEM_HOLY_LOCKET, "bonus_all_stats")),
