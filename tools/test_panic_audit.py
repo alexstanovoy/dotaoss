@@ -12,6 +12,7 @@ import tomllib
 import unittest
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import panic_audit
 
 ROOT = Path(__file__).resolve().parents[1]
