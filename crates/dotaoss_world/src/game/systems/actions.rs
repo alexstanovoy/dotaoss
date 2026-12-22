@@ -17,6 +17,7 @@ use dotaoss_proto::{
     AbilityId, Aim, DamageKind, Fixed, Inflictor, ItemId, ItemSlot, ProjectileModel, Team, Vec2,
 };
 
+use crate::game::match_world::cast_of;
 use crate::game::specialist::AttackPrd;
 use crate::game::{
     Action, ActionPhase, ActionState, Category, Entity, Event, Hit, HitEffect, Laid, PendingCast,
@@ -957,30 +958,17 @@ impl World {
             // swinging and using items; those he carries do nothing.
             if self.tusk.snowballs.iter().any(|s| s.owner == entity) {
                 self.run_ordinary_action(entity);
+            } else {
+                self.hold_immediate_casts(entity);
             }
             return;
         }
-        if self.is_infesting(entity) {
-            if matches!(
-                self.orders.get(entity).and_then(|orders| orders.immediate),
-                Some(PendingCast::Ability { slot, .. })
-                    if self.ability_in(entity, slot) == dotaoss_proto::AbilityId::CONSUME
-            ) {
-                self.try_immediate(entity);
-            }
-            return;
-        }
-        if self.has_effect(entity, dotaoss_proto::EffectId::SOLAR_GUARDIAN_AIR) {
-            if matches!(
-                self.orders.get(entity).and_then(|orders| orders.immediate),
-                Some(PendingCast::Ability { slot, .. })
-                    if self.ability_in(entity, slot) == dotaoss_proto::AbilityId::DAWNBREAKER_LAND
-            ) {
-                self.try_immediate(entity);
-            }
+        if self.only_cast_left(entity).is_some() {
+            self.set_off_immediate_casts(entity);
             return;
         }
         if self.holds_reflected_channel(entity) {
+            self.hold_immediate_casts(entity);
             return;
         }
         if self.is_supernova_passenger(entity) && !self.is_cycloned(entity) {
@@ -988,6 +976,7 @@ impl World {
             return;
         }
         if self.is_searing_swooping(entity) {
+            self.hold_immediate_casts(entity);
             self.cancel_action(entity);
             return;
         }
@@ -1000,6 +989,7 @@ impl World {
             || self.is_cycloned(entity)
             || self.is_skewering(entity)
         {
+            self.hold_immediate_casts(entity);
             if self
                 .warp
                 .get(entity)
@@ -1030,7 +1020,7 @@ impl World {
         if self.pending_cast(entity).is_some() && self.supernova_pending_cast(entity).is_none() {
             self.order_cast_off(entity);
         }
-        self.try_immediate(entity);
+        self.set_off_immediate_casts(entity);
         let took = self.try_pending(entity);
         let Some(mut action) = self.action.get(entity).copied() else {
             return;
@@ -1057,7 +1047,7 @@ impl World {
     }
 
     fn run_ordinary_action(&mut self, entity: Entity) {
-        self.try_immediate(entity);
+        self.set_off_immediate_casts(entity);
         let took = self.try_pending(entity);
         let Some(mut action) = self.action.get(entity).copied() else {
             return;
@@ -1179,17 +1169,21 @@ impl World {
         })
     }
 
-    /// Carries out the next order a cast point made an entity wait for, once
+    /// Carries out the next order a cast point or a stun made an entity wait for, once
     /// the cast has gone off and nothing holds the body: not another cast in
     /// its point or running on, none walking into range, not stunned, feared
     /// or taunted. A stun that broke the cast off lets the orders run when it
-    /// ends. The orders behind it keep waiting.
+    /// ends. The orders behind it keep waiting; one that needs no body has its turn in
+    /// [`World::set_off_immediate_casts`].
     fn release_waiting(&mut self, entity: Entity) {
-        if self
+        let Some(next) = self
             .waiting
             .get(entity)
-            .is_none_or(|waiting| waiting.is_empty())
-        {
+            .and_then(|waiting| waiting.iter().next())
+        else {
+            return;
+        };
+        if self.immediate_cast(entity, &next.order).is_some() {
             return;
         }
         if matches!(
@@ -1876,52 +1870,153 @@ impl World {
             || facing_gap(at.facing, facing_towards(at.pos, spot)) <= rules::ATTACK_ANGLE_BRADS
     }
 
-    /// Sets off the immediate cast an entity was ordered to make this tick,
-    /// beside whatever it is doing. One whose caster is held or feared is
-    /// dropped.
-    fn try_immediate(&mut self, entity: Entity) {
-        let Some(immediate) = self
-            .orders
-            .get_mut(entity)
-            .and_then(|orders| orders.immediate.take())
-        else {
+    /// Sets off the immediate casts an entity was ordered to make this tick, in the order given
+    /// and beside whatever it is doing, and then the first of those a stun held: they go off one
+    /// a tick, from the tick it ends on (Dota 7.42a). What the entity cannot cast now waits for
+    /// when it can.
+    fn set_off_immediate_casts(&mut self, entity: Entity) {
+        self.set_off_casts_given_now(entity);
+        if self.take_up_held_cast(entity) {
+            self.set_off_casts_given_now(entity);
+        }
+    }
+
+    /// Leaves the immediate casts an entity was ordered to make this tick to wait, as those given
+    /// to a stunned one do.
+    fn hold_immediate_casts(&mut self, entity: Entity) {
+        if let Some(orders) = self.orders.get_mut(entity) {
+            orders.immediate = None;
+        }
+    }
+
+    fn set_off_casts_given_now(&mut self, entity: Entity) {
+        let Some(last) = self.orders.get(entity).and_then(|orders| orders.immediate) else {
             return;
         };
+        let going_off = self.going_off(entity);
+        self.hold_immediate_casts(entity);
+        if going_off == 0 {
+            // A neutral's own cast, which it chooses again when it could not make it.
+            if self.casts_now(entity, last) {
+                self.set_off(entity, last);
+            }
+            return;
+        }
+        let mut held = 0;
+        for place in 1..=going_off {
+            let Some(next) = self
+                .waiting
+                .get(entity)
+                .and_then(|waiting| waiting.iter().nth(held))
+            else {
+                return;
+            };
+            let Some(cast) = cast_of(&next.order) else {
+                return;
+            };
+            if !self.casts_now(entity, cast) {
+                held += 1;
+                continue;
+            }
+            let Some(next) = self.take_waiting(entity, held) else {
+                return;
+            };
+            // The mark on the last is taken off by itself once its slot holds another ability. A
+            // cast that goes off before one of the others may have moved the abilities.
+            let known = place == going_off
+                || self
+                    .check_ability_epoch(entity, &next.order, next.layout_epoch)
+                    .is_ok();
+            if known {
+                self.set_off(entity, cast);
+            } else if let Some(slot) = next.giver.or_else(|| self.owner.get(entity).copied()) {
+                self.refused.push(crate::game::RefusedOrder {
+                    slot,
+                    seq: next.seq,
+                    reason: dotaoss_proto::RejectReason::EmptySlot,
+                });
+            }
+        }
+    }
+
+    /// Takes up the first order that waits when it is an immediate cast nothing holds any
+    /// longer: no stun, fear or taunt, and no channel it would end.
+    fn take_up_held_cast(&mut self, entity: Entity) -> bool {
+        let Some(next) = self
+            .waiting
+            .get(entity)
+            .and_then(|waiting| waiting.iter().next())
+        else {
+            return false;
+        };
+        let order = next.order;
+        let ready = self
+            .immediate_cast(entity, &order)
+            .is_some_and(|cast| self.casts_now(entity, cast))
+            && (!self.is_channelling(entity) || self.order_class(entity, &order).keeps_channel());
+        if !ready {
+            return false;
+        }
+        let Some(&slot) = self.owner.get(entity) else {
+            self.waiting.remove(entity);
+            return false;
+        };
+        let Some(next) = self.take_waiting(entity, 0) else {
+            return false;
+        };
+        self.take_up(entity, slot, next, &mut Vec::new());
+        true
+    }
+
+    /// Whether an entity can make an immediate cast now: no stun, fear or taunt that the cast
+    /// heeds holds it, and no state that leaves it another cast alone.
+    fn casts_now(&self, entity: Entity, cast: PendingCast) -> bool {
+        let ability = match cast {
+            PendingCast::Ability { slot, .. } => Some(self.ability_in(entity, slot)),
+            PendingCast::Item { .. } => None,
+        };
+        if self
+            .only_cast_left(entity)
+            .is_some_and(|only| ability != Some(only))
+        {
+            return false;
+        }
+        if self.is_supernova_passenger(entity)
+            && !ability.is_some_and(|ability| self.supernova_allows_cast(entity, ability))
+        {
+            return false;
+        }
+        if ability.is_some_and(|ability| self.cast_ignores_disable(entity, ability)) {
+            return true;
+        }
+        let in_duel =
+            ability.is_some_and(|ability| self.can_cast_overwhelming_odds_in_duel(entity, ability));
+        !self.held(entity) && !self.feared(entity) && (in_duel || !self.command_locked(entity))
+    }
+
+    /// The one ability an entity away from the field can cast there: Consume inside a host, the
+    /// landing in the air.
+    fn only_cast_left(&self, entity: Entity) -> Option<AbilityId> {
+        if self.is_infesting(entity) {
+            Some(AbilityId::CONSUME)
+        } else if self.has_effect(entity, dotaoss_proto::EffectId::SOLAR_GUARDIAN_AIR) {
+            Some(AbilityId::DAWNBREAKER_LAND)
+        } else {
+            None
+        }
+    }
+
+    fn set_off(&mut self, entity: Entity, cast: PendingCast) {
         // An immediate item aimed at another unit out of its reach (a Bottle at a distant ally)
         // walks in like any other use, and goes off once it reaches.
-        if let PendingCast::Item { target, .. } = immediate
+        if let PendingCast::Item { target, .. } = cast
             && self.unit_aimed_at(target).is_some_and(|on| on != entity)
-            && self.out_of_reach_for(entity, immediate)
+            && self.out_of_reach_for(entity, cast)
         {
             self.cancel_action(entity);
-            self.order_cast(entity, immediate);
-            return;
-        }
-        let ignores_disable = match immediate {
-            PendingCast::Ability { slot, .. } => self
-                .abilities
-                .get(entity)
-                .and_then(|b| b.slots.get(usize::from(slot.0)))
-                .is_some_and(|s| self.cast_ignores_disable(entity, s.id)),
-            PendingCast::Item { .. } => false,
-        };
-        if self.is_supernova_passenger(entity)
-            && !matches!(immediate, PendingCast::Ability { slot, .. }
-                if self.supernova_allows_cast(entity, self.ability_in(entity, slot)))
-        {
-            return;
-        }
-        let oo_in_duel = matches!(
-            immediate,
-            PendingCast::Ability { slot, .. }
-                if self.can_cast_overwhelming_odds_in_duel(entity, self.ability_in(entity, slot))
-        );
-        if ignores_disable
-            || ((!self.command_locked(entity) || oo_in_duel)
-                && !self.held(entity)
-                && !self.feared(entity))
-        {
-            self.begin(entity, immediate);
+            self.order_cast(entity, cast);
+        } else {
+            self.begin(entity, cast);
         }
     }
 

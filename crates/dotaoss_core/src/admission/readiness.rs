@@ -6,7 +6,7 @@ use dotaoss_proto::{
     UnitKind, UnitView, WorldView,
 };
 
-use crate::control::{Act, observed_control};
+use crate::control::{Act, ActionControl, observed_control};
 use crate::{
     AbilityDef, AbilityValue, Bonus, CastConditions, Dec, ItemDef, ModFlags, TalentTree,
     cast_refusal, item_def, projected_order_controls,
@@ -388,20 +388,34 @@ pub fn mana_for_costs(unit: &UnitView) -> i32 {
     }
 }
 
-/// Admission readiness of an ability, before checking a target. Use the caster's live
+/// Whether an ability could go off now, before checking a target. Use the caster's live
 /// seat snapshot, which includes admission evidence for the caster's side.
-/// A visible root or leash can refuse a root-sensitive cast. Effects that may apply
-/// control under conditions the view does not expose can leave readiness unknown.
-/// Channeling and silence do not bar admission. This does not promise an effect will occur.
+/// A visible silence bars it, and a visible root or leash a root-sensitive cast. Effects that
+/// may apply control under conditions the view does not expose can leave readiness unknown.
+/// Channeling does not bar it. A stun does, though an order to cast it is taken and waits
+/// ([`dispose`](crate::dispose)). This does not promise an effect will occur.
 pub fn ability_readiness(unit: &UnitView, ability: &AbilityView) -> Verdict {
     let (blocked, mana) = ability_blocked_and_mana(unit, ability, false, OwnerUpgrades::default());
-    blocked.and(mana)
+    let held = if casts_through_stun(unit, ability) {
+        Verdict::Legal
+    } else {
+        stun_verdict(unit)
+    };
+    blocked.and(held).and(mana)
 }
 
-/// Whether what the owner is known to hold lets `ability` start while its caster is held:
+/// Whether what the unit does now goes off now, as far as a stun is concerned.
+fn stun_verdict(unit: &UnitView) -> Verdict {
+    if observed_control(unit).held {
+        return Verdict::Illegal(RejectReason::Disabled);
+    }
+    possible_control_verdict(unit, ModFlags::STUNNED)
+}
+
+/// Whether what the owner is known to hold lets `ability` start while its caster is disabled:
 /// Refraction with Aghanim's Shard (`cast_while_disabled`), and Battle Trance with its
 /// strong-dispel talent (`strong_dispel`), as the world's control rules grant them.
-fn casts_while_held(unit: &UnitView, ability: &AbilityView, owner: OwnerUpgrades) -> bool {
+fn casts_while_disabled(unit: &UnitView, ability: &AbilityView, owner: OwnerUpgrades) -> bool {
     let key = match ability.id {
         AbilityId::REFRACTION => "cast_while_disabled",
         AbilityId::BATTLE_TRANCE => "strong_dispel",
@@ -416,6 +430,14 @@ fn casts_while_held(unit: &UnitView, ability: &AbilityView, owner: OwnerUpgrades
     let context = TargetingContext::from_unit(unit).with_owner(owner);
     let rank = usize::from(ability.level.unwrap_or(0).max(1) - 1);
     context.eval_value(value, rank).0 > 0
+}
+
+/// Whether `ability` is cast through a stun, by its script or by what its owner is seen to hold.
+pub(crate) fn casts_through_stun(unit: &UnitView, ability: &AbilityView) -> bool {
+    crate::ability_def(ability.id).is_some_and(|def| def.cast_while_stunned)
+        || (ability.id == AbilityId::URSA_ENRAGE && carries_scepter(unit))
+        || casts_while_disabled(unit, ability, OwnerUpgrades::default())
+        || self_petrified_smash(unit, ability)
 }
 
 /// Splits ability readiness into `(pre_target_blocked, post_target_mana)` matching the server's
@@ -442,14 +464,13 @@ pub(super) fn ability_blocked_and_mana(
         passive: ability.passive,
         ..*def
     };
-    let enrage_while_held =
+    let enrage_while_disabled =
         ability.id == AbilityId::URSA_ENRAGE && (has_blessing || carries_scepter(unit));
     let oo_in_duel = matches!(
         ability.id,
         AbilityId::OVERWHELMING_ODDS | AbilityId::PRESS_THE_ATTACK
     ) && has_effect(unit, EffectId::DUEL);
-    let disable_exempt = enrage_while_held || casts_while_held(unit, ability, owner);
-    let held_exempt = disable_exempt || self_petrified_smash(unit, ability);
+    let disable_exempt = enrage_while_disabled || casts_while_disabled(unit, ability, owner);
     let control = observed_control(unit);
     if let Some(reason) = cast_refusal(
         &effective,
@@ -457,8 +478,8 @@ pub(super) fn ability_blocked_and_mana(
             illusion: illusion(unit) && !has_effect(unit, EffectId::VENGEANCE_HYBRID),
             level: ability.level.unwrap_or(0),
             cooldown: ability.cooldown_left.count(),
-            held: control.held && !held_exempt,
             feared: (control.feared && !disable_exempt) || (control.taunted && !oo_in_duel),
+            hexed: control.hexed,
             rooted: control.rooted || control.leashed,
             muted: control.muted,
         },
@@ -474,9 +495,7 @@ pub(super) fn ability_blocked_and_mana(
     if def.root_disables() && possible_control(unit, ModFlags::LEASHED) {
         blocked = blocked.and(Verdict::Unknown(UnknownReason::RootState));
     }
-    if (!def.cast_while_stunned
-        && !held_exempt
-        && possible_control(unit, ModFlags::STUNNED.and(ModFlags::FEARED)))
+    if (!def.cast_while_stunned && !disable_exempt && possible_control(unit, ModFlags::FEARED))
         || possible_control(unit, ModFlags::TAUNTED)
     {
         blocked = blocked.and(Verdict::Unknown(UnknownReason::HiddenState));
@@ -489,12 +508,12 @@ pub(super) fn ability_blocked_and_mana(
     (blocked, mana)
 }
 
-/// Item readiness for its ordinary use, before choosing a target. As with
+/// Whether an item's ordinary use could go off now, before choosing a target. As with
 /// [`ability_readiness`], the view must be from its own side. Giving an item to an ally
 /// may bypass cooldown and mana and is handled by the complete order check instead.
 pub fn item_readiness(unit: &UnitView, slot: ItemSlot, item: &ItemView) -> Verdict {
     let (pre, mana, ctrl) = item_stages(unit, slot, item, false);
-    let ready = pre.and(mana).and(ctrl);
+    let ready = pre.and(mana).and(ctrl).and(stun_verdict(unit));
     if item_def(item.id).is_some_and(|def| def.mana_deficit) {
         ready.and(mana_deficit(unit))
     } else {
@@ -549,7 +568,7 @@ pub(super) fn item_stages(
     } else {
         mana_affordability(mana_for_costs(unit), item.mana_cost)
     };
-    let control = observed_control(unit);
+    let control = refusing_control(unit);
     let ctrl = if !control.allows(Act::Item)
         || (def.behavior.has(crate::Behavior::ROOT_DISABLES) && !control.allows_teleport())
     {
@@ -559,9 +578,21 @@ pub(super) fn item_stages(
     {
         Verdict::Unknown(UnknownReason::RootState)
     } else {
-        possible_item_control(unit)
+        possible_control_verdict(unit, ITEM_CONTROLS)
     };
     (pre, mana, ctrl)
+}
+
+/// What bars the use of an item, but for a stun.
+const ITEM_CONTROLS: ModFlags = ModFlags::MUTED.and(ModFlags::FEARED).and(ModFlags::TAUNTED);
+
+/// The observed controls that refuse an order the moment it is given. A stun is none of them: it
+/// holds the order until it ends ([`dispose`](crate::dispose)).
+pub(super) fn refusing_control(unit: &UnitView) -> ActionControl {
+    ActionControl {
+        held: false,
+        ..observed_control(unit)
+    }
 }
 
 pub(super) fn possible_control(unit: &UnitView, flags: ModFlags) -> bool {
@@ -571,18 +602,23 @@ pub(super) fn possible_control(unit: &UnitView, flags: ModFlags) -> bool {
         .any(|effect| (projected_order_controls(effect.id).0 & flags.0) != 0)
 }
 
-pub(super) fn item_control(unit: &UnitView) -> Verdict {
+/// Whether the unit's controls let it use an item, now or once a stun is over.
+pub(super) fn item_use_control(unit: &UnitView) -> Verdict {
+    if !refusing_control(unit).allows(Act::Item) {
+        return Verdict::Illegal(RejectReason::Disabled);
+    }
+    possible_control_verdict(unit, ITEM_CONTROLS)
+}
+
+/// As [`item_use_control`], for what is done to an item at once and no stun can hold back.
+pub(super) fn item_handling_control(unit: &UnitView) -> Verdict {
     if !observed_control(unit).allows(Act::Item) {
         return Verdict::Illegal(RejectReason::Disabled);
     }
-    possible_item_control(unit)
+    possible_control_verdict(unit, ITEM_CONTROLS.and(ModFlags::STUNNED))
 }
 
-fn possible_item_control(unit: &UnitView) -> Verdict {
-    let flags = ModFlags::MUTED
-        .and(ModFlags::STUNNED)
-        .and(ModFlags::FEARED)
-        .and(ModFlags::TAUNTED);
+fn possible_control_verdict(unit: &UnitView, flags: ModFlags) -> Verdict {
     if possible_control(unit, flags) {
         Verdict::Unknown(UnknownReason::HiddenState)
     } else {

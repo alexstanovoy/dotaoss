@@ -597,7 +597,6 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         },
         spends: Spends::One,
         mana_deficit: true,
-        ignores_channel: true,
         // "Hold Control to use on a nearby allied hero", within the script's 400.
         ally: Some(AllyUse::Effect { percent: 100 }),
         effect: UseSpec::Replenish {

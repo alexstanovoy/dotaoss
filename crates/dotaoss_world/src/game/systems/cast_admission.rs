@@ -204,6 +204,25 @@ impl World {
         ability: crate::game::AbilityState,
         def: &dotaoss_core::AbilityDef,
     ) -> Option<RejectReason> {
+        self.cast_order_refusal(entity, ability, def).or_else(|| {
+            (self.held(entity) && !self.casts_through_stun(entity, ability.id))
+                .then_some(RejectReason::Disabled)
+        })
+    }
+
+    /// Whether `entity` casts `id` though it is stunned.
+    pub(crate) fn casts_through_stun(&self, entity: Entity, id: AbilityId) -> bool {
+        self.cast_ignores_disable(entity, id) || self.can_smash_while_petrified(entity, id)
+    }
+
+    /// What refuses an order to cast an ability, whatever it is aimed at and before its mana is
+    /// asked. A stun does not: the order waits for it to end.
+    pub(crate) fn cast_order_refusal(
+        &self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+        def: &dotaoss_core::AbilityDef,
+    ) -> Option<RejectReason> {
         if !self.ability_upgrade_satisfied(entity, ability.id) {
             return Some(RejectReason::NotCastable);
         }
@@ -229,11 +248,9 @@ impl World {
                 } else {
                     self.cast_wait(entity, ability, def)
                 },
-                held: self.held(entity)
-                    && !ignores_disable
-                    && !self.can_smash_while_petrified(entity, ability.id),
                 feared: (self.feared(entity) && !ignores_disable)
                     || (self.command_locked(entity) && !oo_in_duel && !ignores_disable),
+                hexed: self.hexed(entity),
                 rooted: self.rooted(entity) || self.leashed(entity),
                 muted: self.muted(entity),
             },

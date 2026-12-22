@@ -45,6 +45,16 @@ impl World {
         }
     }
 
+    /// The controls that refuse `unit` an order the moment it is given. A stun is none of them:
+    /// it holds the order until it ends.
+    #[must_use]
+    pub(crate) fn order_control(&self, unit: Entity) -> ActionControl {
+        ActionControl {
+            held: false,
+            ..self.action_control(unit)
+        }
+    }
+
     /// Whether `unit`'s resolved control state permits `act`.
     #[must_use]
     pub fn can_act(&self, unit: Entity, act: dotaoss_core::control::Act) -> bool {

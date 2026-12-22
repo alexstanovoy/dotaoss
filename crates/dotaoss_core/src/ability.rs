@@ -862,6 +862,8 @@ impl AbilityDef {
         if !self.passive {
             self.behavior = self.behavior.and(Behavior::from_aim(self.aim));
         }
+        // Dota's code classes Keen Conveyance as a teleport; its script does not say so.
+        self.teleport = self.teleport || matches!(self.id, AbilityId::KEEN_TELEPORT);
         // Any spell block met this one before its caster set off for the target: where it lands
         // only an Echo Shell is left to answer it.
         if matches!(

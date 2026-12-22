@@ -2,7 +2,8 @@
 
 use dotaoss_core::control::{Act, ActionControl};
 use dotaoss_core::{
-    AllyUse, ItemDef, ItemTarget, clamp_to_map, hero_start_for_slot, item_def, map_of, rules,
+    AllyUse, BodyState, CastFlags, Disposition, ItemDef, ItemTarget, OrderClass, clamp_to_map,
+    dispose, hero_start_for_slot, item_def, map_of, rules,
 };
 use dotaoss_proto::{
     Aim, AttackTarget, Cheat, Fixed, MatchStats, NavTarget, Order, PutTarget, QueueMode,
@@ -10,8 +11,8 @@ use dotaoss_proto::{
 };
 
 use crate::game::{
-    ActionPhase, ActionState, BookSlot, Command, Entity, Event, MatchConfig, MatchRng, PendingCast,
-    ResolvedOrder, Seat, UnitOrder, World, WorldOrder, in_stash, wire_id,
+    ActionPhase, ActionState, BookSlot, Command, Entity, Event, MatchConfig, MatchRng, OrderQueue,
+    PendingCast, Queued, ResolvedOrder, Seat, UnitOrder, World, WorldOrder, in_stash, wire_id,
 };
 use dotaoss_core::heroes::skywrath_mage::data::SKYWRATH_MAGE_ARCANE_BOLT_V;
 
@@ -342,34 +343,69 @@ impl World {
                 Some(unit),
             );
         }
-        match cmd.queue {
-            QueueMode::Now => {
+        let class = self.order_class(unit, &unit_order);
+        match dispose(class, self.body_state(unit, class), cmd.queue) {
+            Disposition::Enqueue => {
+                self.enqueue(unit, giver, cmd.slot, cmd.seq, &unit_order);
+            }
+            Disposition::ReplaceQueue => {
+                self.take_place_in_queue(unit, giver, cmd.slot, cmd.seq, &unit_order);
+            }
+            Disposition::RunNow { .. } | Disposition::Wait => {
                 // An order to the body given unqueued replaces the queue; what goes
                 // off beside the body, and what needs no body, leaves it be.
-                if unit_order.queues() && self.immediate_cast(unit, &unit_order).is_none() {
+                if cmd.queue != QueueMode::Append
+                    && unit_order.queues()
+                    && self.immediate_cast(unit, &unit_order).is_none()
+                {
                     self.queue.remove(unit);
                 }
                 self.carry_out(cmd.slot, giver, unit, unit_order, cmd.seq, events);
             }
-            QueueMode::Append => {
-                if unit_order.queues() && !self.free_to_take_up(unit) {
-                    self.enqueue(unit, giver, cmd.slot, cmd.seq, &unit_order);
-                    return;
+        }
+    }
+
+    /// What an order asks of the unit it is given to.
+    pub(super) fn order_class(&self, unit: Entity, order: &ResolvedOrder) -> OrderClass {
+        match *order {
+            _ if order.halts() => OrderClass::Halt,
+            ResolvedOrder::Cast { slot, .. } => {
+                let id = self.ability_in(unit, slot);
+                // Smoke Screen is thrown from inside Tricks of the Trade.
+                if id == dotaoss_proto::AbilityId::SMOKE_SCREEN
+                    && self.wears(unit, dotaoss_core::ModifierKind::TricksOfTheTradePhase)
+                {
+                    return OrderClass::Cast(CastFlags {
+                        immediate: true,
+                        ignores_channel: true,
+                        ..CastFlags::default()
+                    });
                 }
-                self.carry_out(cmd.slot, giver, unit, unit_order, cmd.seq, events);
+                dotaoss_core::ability_def(id).map_or(OrderClass::Body, |def| {
+                    OrderClass::of_ability(def, self.casts_through_stun(unit, id))
+                })
             }
-            QueueMode::ReplaceQueued => {
-                if unit_order.queues() {
-                    if self.order_done(unit) {
-                        self.queue.remove(unit);
-                        self.carry_out(cmd.slot, giver, unit, unit_order, cmd.seq, events);
-                    } else {
-                        self.replace_queue(unit, giver, cmd.slot, cmd.seq, &unit_order);
-                    }
-                    return;
-                }
-                self.carry_out(cmd.slot, giver, unit, unit_order, cmd.seq, events);
-            }
+            ResolvedOrder::Use { slot, .. } => self
+                .item_def_in(unit, usize::from(slot.index()))
+                .map_or(OrderClass::Body, OrderClass::of_item),
+            _ if order.queues() => OrderClass::Body,
+            _ => OrderClass::Bodiless,
+        }
+    }
+
+    /// What a unit is in the middle of as an order of `class` comes.
+    fn body_state(&self, unit: Entity, class: OrderClass) -> BodyState {
+        BodyState {
+            // The user of a Wind Waker walks inside its cyclone, and can do nothing else there.
+            stunned: if class == OrderClass::Body {
+                self.held_cannot_walk(unit)
+            } else {
+                self.held(unit)
+            },
+            casting: self.is_casting(unit),
+            channelling: self.is_channelling(unit),
+            busy: !self.order_done(unit),
+            queued: self.has_queued(unit),
         }
     }
 
@@ -413,23 +449,29 @@ impl World {
             }
             self.eject_swallowed(unit);
         }
+        let class = self.order_class(unit, &order);
+        let disposition = dispose(class, self.body_state(unit, class), QueueMode::Now);
+        if disposition == Disposition::Wait {
+            self.wait_in_turn(seat, giver, unit, order, seq);
+            return;
+        }
         // Learning, talents, the bag, the shop, and immediate casts interrupt
         // nothing the body is doing.
         if let Some(cast) = self.immediate_cast(unit, &order) {
-            // It goes off beside a swing or a cast point, but a channel it
-            // does not ignore it breaks, as Dota's immediate casts do.
-            if self.is_channelling(unit)
-                && !self.ignores_channel(unit, &order)
-                && !(matches!(order, ResolvedOrder::Use { .. })
+            // It goes off beside a swing or a cast point, but ends a channel it
+            // does not leave be, unless the channel lets its caster use items.
+            let runs_on = disposition == Disposition::RunNow { keep_channel: true }
+                || (matches!(order, ResolvedOrder::Use { .. })
                     && self
                         .channel_policy(unit)
-                        .is_some_and(|policy| policy.allows_items))
-            {
+                        .is_some_and(|policy| policy.allows_items));
+            if self.is_channelling(unit) && !runs_on {
+                // What waited for the channel goes with it (Dota 7.42a).
+                self.queue.remove(unit);
+                self.forget_waiting(unit);
                 self.cancel_action(unit);
             }
-            if let Some(orders) = self.orders.get_mut(unit) {
-                orders.immediate = Some(cast);
-            }
+            self.set_off_this_tick(seat, giver, unit, order, seq, cast);
             return;
         }
         match order {
@@ -521,16 +563,10 @@ impl World {
             {
                 self.take_body_order(unit, order);
             }
-            order if self.is_channelling(unit) && self.ignores_channel(unit, &order) => {
-                self.take_body_order(unit, order);
-            }
             // An order to cast what Dota marks DONT_CANCEL_CHANNEL leaves the
             // channel running and asks nothing more: the warp's gate clicked
             // again while the warp runs.
             order if self.is_channelling(unit) && self.keeps_channel(unit, &order) => {}
-            order if order.queues() && !order.halts() && self.is_casting(unit) => {
-                self.wait_for_cast(seat, giver, unit, order, seq);
-            }
             order => {
                 self.interrupt(unit, &order);
                 self.take_body_order(unit, order);
@@ -539,23 +575,18 @@ impl World {
     }
 
     /// The cast an order makes when what it casts or uses goes off beside
-    /// whatever the body is doing: Dota's `DOTA_ABILITY_BEHAVIOR_IMMEDIATE`.
-    fn immediate_cast(&self, unit: Entity, order: &ResolvedOrder) -> Option<PendingCast> {
-        match *order {
-            ResolvedOrder::Cast { slot, target } => {
-                let id = self.ability_in(unit, slot);
-                let during_tricks = id == dotaoss_proto::AbilityId::SMOKE_SCREEN
-                    && self.wears(unit, dotaoss_core::ModifierKind::TricksOfTheTradePhase);
-                dotaoss_core::ability_def(id)
-                    .filter(|def| def.immediate() || during_tricks)
-                    .map(|_| PendingCast::Ability { slot, target })
-            }
-            ResolvedOrder::Use { slot, target } => self
-                .item_def_in(unit, usize::from(slot.index()))
-                .filter(|def| def.immediate)
-                .map(|_| PendingCast::Item { slot, target }),
-            _ => None,
-        }
+    /// whatever the body is doing: Dota's `DOTA_ABILITY_BEHAVIOR_IMMEDIATE`,
+    /// and any toggle switched in the middle of a channel.
+    pub(super) fn immediate_cast(
+        &self,
+        unit: Entity,
+        order: &ResolvedOrder,
+    ) -> Option<PendingCast> {
+        let beside = match self.order_class(unit, order) {
+            OrderClass::Cast(cast) => cast.immediate || (cast.toggle && self.is_channelling(unit)),
+            OrderClass::Halt | OrderClass::Bodiless | OrderClass::Body => false,
+        };
+        beside.then(|| cast_of(order)).flatten()
     }
 
     /// Whether an order casts an ability Dota marks
@@ -576,32 +607,113 @@ impl World {
             .is_some_and(|def| def.dont_cancel_channel())
     }
 
-    /// Whether an order is a cast or a use of something that leaves a
-    /// channel be: Dota's `DOTA_ABILITY_BEHAVIOR_IGNORE_CHANNEL`.
-    fn ignores_channel(&self, unit: Entity, order: &ResolvedOrder) -> bool {
-        match *order {
-            ResolvedOrder::Cast { slot, .. } => {
-                let id = self.ability_in(unit, slot);
-                dotaoss_core::ability_def(id).is_some_and(|def| def.ignores_channel())
-                    || (id == dotaoss_proto::AbilityId::SMOKE_SCREEN
-                        && self.wears(unit, dotaoss_core::ModifierKind::TricksOfTheTradePhase))
+    /// Has an immediate cast go off in this tick's action step, whatever is ordered after it, as
+    /// Dota sets it off the moment it is ordered: behind those given before it this tick, and
+    /// ahead of those a stun held, which go off one a tick. The same cast given again stands in
+    /// the place of the one that waits.
+    fn set_off_this_tick(
+        &mut self,
+        seat: SlotId,
+        giver: SlotId,
+        unit: Entity,
+        order: ResolvedOrder,
+        seq: u32,
+        cast: PendingCast,
+    ) {
+        let queued = self.queued(seat, giver, unit, order, seq);
+        let going_off = self.going_off(unit);
+        let mut before_it = 0;
+        let mut waiting = self.waiting.remove(unit).unwrap_or_default();
+        waiting.keep(|at, earlier| {
+            let stays = !casts_the_same(&order, &earlier.order);
+            before_it += usize::from(stays && at < going_off);
+            stays
+        });
+        if waiting.insert(before_it, queued) {
+            if let Some(orders) = self.orders.get_mut(unit) {
+                orders.immediate = Some(cast);
             }
-            ResolvedOrder::Use { slot, .. } => self
-                .item_def_in(unit, usize::from(slot.index()))
-                .is_some_and(|def| def.ignores_channel),
-            _ => false,
+        } else {
+            self.refuse_for_a_full_queue(giver, seq);
+        }
+        self.waiting.insert(unit, waiting);
+    }
+
+    /// How many of the orders waiting are casts this tick's action step sets off: the first
+    /// ones, up to the last given, which [`Orders::immediate`](crate::game::Orders::immediate)
+    /// names until then. None when it names a cast nobody ordered (a neutral's own).
+    pub(super) fn going_off(&self, unit: Entity) -> usize {
+        let Some(last) = self.orders.get(unit).and_then(|orders| orders.immediate) else {
+            return 0;
+        };
+        self.waiting
+            .get(unit)
+            .and_then(|waiting| {
+                waiting
+                    .iter()
+                    .position(|queued| cast_of(&queued.order) == Some(last))
+            })
+            .map_or(0, |at| at + 1)
+    }
+
+    /// Does away with the orders waiting, but for the casts going off this tick.
+    fn forget_waiting(&mut self, unit: Entity) {
+        let going_off = self.going_off(unit);
+        let Some(mut waiting) = self.waiting.remove(unit) else {
+            return;
+        };
+        waiting.keep(|at, _| at < going_off);
+        if !waiting.is_empty() {
+            self.waiting.insert(unit, waiting);
         }
     }
 
-    /// Holds an order given in a cast point until the cast has gone off, as
-    /// Dota's pseudo-queue does (Liquipedia, *Turn Rate*: a command given then
-    /// "gets queued up and executed once the spell is cast"; the 2017-05-31
-    /// update lets casts given then go off in turn). Only a stop or a hold
-    /// breaks the cast off. A cast given then waits behind the casts already
+    /// Takes the order at place `at` out of those waiting.
+    pub(super) fn take_waiting(&mut self, unit: Entity, at: usize) -> Option<Queued> {
+        let waiting = self.waiting.get_mut(unit)?;
+        let taken = waiting.remove(at);
+        if waiting.is_empty() {
+            self.waiting.remove(unit);
+        }
+        taken
+    }
+
+    /// An order as it waits, to be checked again and answered for once it is taken up.
+    fn queued(
+        &self,
+        seat: SlotId,
+        giver: SlotId,
+        unit: Entity,
+        order: ResolvedOrder,
+        seq: u32,
+    ) -> Queued {
+        Queued {
+            order,
+            seq,
+            giver: (giver != seat).then_some(giver),
+            layout_epoch: self.ability_order_epoch(unit, &order),
+        }
+    }
+
+    fn refuse_for_a_full_queue(&mut self, giver: SlotId, seq: u32) {
+        self.refused.push(crate::game::RefusedOrder {
+            slot: giver,
+            seq,
+            reason: RejectReason::QueueFull,
+        });
+    }
+
+    /// Holds an order given in a cast point until the cast has gone off, or to a stunned unit
+    /// until the stun ends, as Dota's pseudo-queue does (Liquipedia, *Turn Rate*: a command given
+    /// then "gets queued up and executed once the spell is cast"; the 2017-05-31
+    /// update lets casts given then go off in turn). Only a stop or a hold goes through at once,
+    /// and does away with what waits. A cast given then waits behind the casts already
     /// waiting, or replaces the one move, attack or the like waiting; any
-    /// other order replaces whatever waits. Refused when the casts waiting
+    /// other order replaces whatever waits. A stun holds the immediate casts given in it and one
+    /// order that takes the body, the latest ([`World::displaces_held_cast`]), and the order the
+    /// unit had before it stands meanwhile. Refused when the casts waiting
     /// fill [`MAX_QUEUED_ORDERS`](dotaoss_core::rules::MAX_QUEUED_ORDERS).
-    fn wait_for_cast(
+    fn wait_in_turn(
         &mut self,
         seat: SlotId,
         giver: SlotId,
@@ -609,27 +721,70 @@ impl World {
         order: ResolvedOrder,
         seq: u32,
     ) {
+        let going_off = self.going_off(unit);
+        let stunned = self.held(unit);
         let mut waiting = self.waiting.remove(unit).unwrap_or_default();
-        if !order.is_cast() || !waiting.iter().all(|queued| queued.order.is_cast()) {
-            waiting = crate::game::OrderQueue::default();
-        }
-        let layout_epoch = self.ability_order_epoch(unit, &order);
-        if !waiting.push(crate::game::Queued {
-            order,
-            seq,
-            giver: (giver != seat).then_some(giver),
-            layout_epoch,
-        }) {
-            self.refused.push(crate::game::RefusedOrder {
-                slot: giver,
-                seq,
-                reason: RejectReason::QueueFull,
-            });
+        waiting.keep(|at, earlier| {
+            at < going_off
+                || (order.is_cast()
+                    && earlier.order.is_cast()
+                    && !(stunned && self.displaces_held_cast(unit, &order, &earlier.order)))
+        });
+        if !waiting.push(self.queued(seat, giver, unit, order, seq)) {
+            self.refuse_for_a_full_queue(giver, seq);
         }
         self.waiting.insert(unit, waiting);
     }
 
+    /// Puts an order in the place of what a unit has queued behind the action in hand. A cast
+    /// leaves the casts it would leave in a stun ([`World::displaces_held_cast`]): of a Black
+    /// King Bar and a Blink Dagger given in a teleport both go off on landing, however often the
+    /// blink is aimed again (Dota 7.42a).
+    fn take_place_in_queue(
+        &mut self,
+        unit: Entity,
+        giver: SlotId,
+        seat: SlotId,
+        seq: u32,
+        order: &ResolvedOrder,
+    ) {
+        let left = order.is_cast().then(|| self.queue.remove(unit)).flatten();
+        let Some(mut left) = left else {
+            self.replace_queue(unit, giver, seat, seq, order);
+            return;
+        };
+        left.keep(|_, earlier| {
+            earlier.order.is_cast() && !self.displaces_held_cast(unit, order, &earlier.order)
+        });
+        let queued = self.queued(seat, giver, unit, *order, seq);
+        if left.is_full() {
+            left.replace_with(queued);
+        } else {
+            let kept = left.push(queued);
+            debug_assert!(kept, "the queue has room");
+        }
+        self.queue.insert(unit, left);
+    }
+
+    /// Whether a cast given to a stunned unit stands in the place of one it was given before: of
+    /// the same ability or item given again the later goes off, and so does the later of two
+    /// casts that take the body.
+    fn displaces_held_cast(
+        &self,
+        unit: Entity,
+        later: &ResolvedOrder,
+        earlier: &ResolvedOrder,
+    ) -> bool {
+        casts_the_same(later, earlier)
+            || (self.immediate_cast(unit, later).is_none()
+                && self.immediate_cast(unit, earlier).is_none())
+    }
+
     pub(crate) fn clear_displaced_orders(&mut self, unit: Entity) {
+        if let Some(orders) = self.orders.get_mut(unit) {
+            orders.demoted = None;
+            orders.immediate = None;
+        }
         self.interrupt(
             unit,
             &ResolvedOrder::Move {
@@ -638,10 +793,6 @@ impl World {
         );
         self.target.remove(unit);
         self.queue.remove(unit);
-        if let Some(orders) = self.orders.get_mut(unit) {
-            orders.demoted = None;
-            orders.immediate = None;
-        }
         self.set_order(unit, UnitOrder::Stand);
         self.forget_walk(unit);
     }
@@ -649,7 +800,7 @@ impl World {
     /// What an order to the body breaks off: the action under way, as an
     /// animation cancel, a held cast, and an errand.
     fn interrupt(&mut self, unit: Entity, order: &ResolvedOrder) {
-        self.waiting.remove(unit);
+        self.forget_waiting(unit);
         self.cancel_action(unit);
         self.break_swing_off(unit, order);
         self.handling.remove(unit);
@@ -1485,7 +1636,7 @@ impl World {
         def: &dotaoss_core::AbilityDef,
         target: Target,
     ) -> Result<(), RejectReason> {
-        if let Some(reason) = self.cast_blocked(unit, ability, def) {
+        if let Some(reason) = self.cast_order_refusal(unit, ability, def) {
             return Err(reason);
         }
         if let Target::Unit(id) = target {
@@ -1516,7 +1667,7 @@ impl World {
     ) -> Result<(), RejectReason> {
         let ability = self.slot_ability(unit, slot)?;
         let def = dotaoss_core::ability_def(ability.id).ok_or(RejectReason::EmptySlot)?;
-        let control = self.action_control(unit);
+        let control = self.order_control(unit);
         if !control.allows(Act::Interact)
             || ((ability.id == dotaoss_proto::AbilityId::TWIN_GATE_WARP
                 || slot == crate::game::FIENDS_GATE_SLOT)
@@ -1525,7 +1676,9 @@ impl World {
             return Err(RejectReason::Disabled);
         }
         if slot == crate::game::FIENDS_GATE_SLOT {
-            return self.cast_blocked(unit, ability, def).map_or(Ok(()), Err);
+            return self
+                .cast_order_refusal(unit, ability, def)
+                .map_or(Ok(()), Err);
         }
         self.cast_refusal(unit, seat, ability, def, target)
     }
@@ -1561,9 +1714,8 @@ impl World {
     }
 
     /// What a cast of a held ability at a target is refused for right now:
-    /// what keeps it from going off at all ([`World::cast_blocked`], the
-    /// rule the cast itself goes by), a disabled caster, a target it may not
-    /// be aimed at, and too little mana.
+    /// what bars it whatever it is aimed at ([`World::cast_order_refusal`]), a
+    /// target it may not be aimed at, and too little mana.
     fn cast_refusal(
         &self,
         unit: Entity,
@@ -1572,7 +1724,7 @@ impl World {
         def: &dotaoss_core::AbilityDef,
         target: &Target,
     ) -> Result<(), RejectReason> {
-        if let Some(reason) = self.cast_blocked(unit, ability, def) {
+        if let Some(reason) = self.cast_order_refusal(unit, ability, def) {
             return Err(reason);
         }
         if let Some(res) = self.check_cast_shortcuts(unit, seat, ability, target) {
@@ -1661,11 +1813,16 @@ impl World {
         let scepter = self.has_scepter(unit);
         let id = ability.id;
         let scepter_totem = id == Ab::ENCHANT_TOTEM && scepter;
-        if scepter_totem
-            && !matches!(target, Target::Pos(_))
-            && *target != Target::Unit(wire_id(unit))
-        {
-            return Err(RejectReason::WrongTargetKind);
+        if scepter_totem {
+            match target {
+                // The leap is what a root bars; the totem in place goes off under one.
+                Target::Pos(_) if !self.order_control(unit).allows_teleport() => {
+                    return Err(RejectReason::Disabled);
+                }
+                Target::Pos(_) => {}
+                _ if *target == Target::Unit(wire_id(unit)) => {}
+                _ => return Err(RejectReason::WrongTargetKind),
+            }
         }
         let tricks_ally_cast =
             id == Ab::TRICKS_OF_THE_TRADE && scepter && matches!(target, Target::Unit(_));
@@ -2082,7 +2239,7 @@ impl World {
         {
             let mark = self.seen_by(seat, *id)?;
             if self.can_gift_scepter(unit, mark) {
-                if !self.action_control(unit).allows(Act::Item) {
+                if !self.order_control(unit).allows(Act::Item) {
                     return Err(RejectReason::Disabled);
                 }
                 return Ok(());
@@ -2108,8 +2265,8 @@ impl World {
         if !gives && self.short_of_mana_for(unit, stack.id) {
             return Err(RejectReason::NotEnoughMana);
         }
-        // A channel is no bar: the order breaks it off, as in Dota.
-        let control = self.action_control(unit);
+        // A channel is no bar: the order breaks it off or waits for it, as in Dota.
+        let control = self.order_control(unit);
         if !control.allows(Act::Item)
             || (def.behavior.has(dotaoss_core::Behavior::ROOT_DISABLES)
                 && !control.allows_teleport())
@@ -2378,4 +2535,76 @@ pub(crate) fn inventory_dependent(order: &WorldOrder) -> bool {
                         | ResolvedOrder::Cast { .. }
                 ) | WorldOrder::Seat(SeatOrder::Buyback)
             ))
+}
+
+/// The cast an order asks for, whatever it is.
+pub(super) const fn cast_of(order: &ResolvedOrder) -> Option<PendingCast> {
+    match *order {
+        ResolvedOrder::Cast { slot, target } => Some(PendingCast::Ability { slot, target }),
+        ResolvedOrder::Use { slot, target } => Some(PendingCast::Item { slot, target }),
+        _ => None,
+    }
+}
+
+/// Whether two orders cast or use what is in the same slot, wherever they aim it.
+fn casts_the_same(one: &ResolvedOrder, other: &ResolvedOrder) -> bool {
+    match (cast_of(one), cast_of(other)) {
+        (
+            Some(PendingCast::Ability { slot, .. }),
+            Some(PendingCast::Ability { slot: other, .. }),
+        ) => slot == other,
+        (Some(PendingCast::Item { slot, .. }), Some(PendingCast::Item { slot: other, .. })) => {
+            slot == other
+        }
+        _ => false,
+    }
+}
+
+impl OrderQueue {
+    /// Keeps the orders `keep` says, each given with its place in line, in their order.
+    fn keep(&mut self, mut keep: impl FnMut(usize, &Queued) -> bool) {
+        for at in 0..self.iter().count() {
+            let Some(queued) = self.pop() else {
+                return;
+            };
+            if keep(at, &queued) {
+                let kept = self.push(queued);
+                debug_assert!(kept, "a queue takes back what it held");
+            }
+        }
+    }
+
+    /// Takes the order at place `at` out of the line.
+    fn remove(&mut self, at: usize) -> Option<Queued> {
+        let mut taken = None;
+        for place in 0..self.iter().count() {
+            let next = self.pop()?;
+            if place == at {
+                taken = Some(next);
+            } else {
+                self.push(next);
+            }
+        }
+        taken
+    }
+
+    /// Puts an order at place `at` in line, or answers `false` when the queue is full.
+    fn insert(&mut self, at: usize, queued: Queued) -> bool {
+        if self.is_full() {
+            return false;
+        }
+        let mut newcomer = Some(queued);
+        // One full turn of the line leaves its order as it was.
+        for place in 0..=self.iter().count() {
+            if place == at
+                && let Some(queued) = newcomer.take()
+            {
+                self.push(queued);
+            } else if let Some(next) = self.pop() {
+                self.push(next);
+            }
+        }
+        debug_assert!(newcomer.is_none(), "place {at} is past the end of the line");
+        true
+    }
 }

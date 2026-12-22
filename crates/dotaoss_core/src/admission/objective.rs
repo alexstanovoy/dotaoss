@@ -13,11 +13,11 @@
 
 use dotaoss_proto::{AbilityId, EffectId, ItemView, RejectReason, Team, UnitKind, UnitView};
 
-use crate::control::{Act, observed_control};
+use crate::control::Act;
 use crate::{AbilityDef, ModFlags, ability_def, ability_target_kind, cost_after, kind_def};
 
 use super::readiness::{
-    has_effect, illusion, mana_affordability, mana_for_costs, possible_control,
+    has_effect, illusion, mana_affordability, mana_for_costs, possible_control, refusing_control,
 };
 use super::rules::{CastConditions, cast_refusal};
 use super::{Facts, UnknownReason, Verdict};
@@ -146,7 +146,7 @@ fn first_refusal(earlier: Verdict, later: impl FnOnce() -> Verdict) -> Verdict {
 /// warp's teleport), then what bars the cast at all ([`cast_refusal`]'s
 /// illusion; a cooldown or level never bars a hidden interaction).
 pub(super) fn cast_verdict(body: &UnitView, def: &AbilityDef) -> Verdict {
-    let control = observed_control(body);
+    let control = refusing_control(body);
     let warp = def.id == AbilityId::TWIN_GATE_WARP;
     if !control.allows(Act::Interact) || (warp && !control.allows_teleport()) {
         return Verdict::Illegal(RejectReason::Disabled);
@@ -165,8 +165,8 @@ pub(super) fn cast_verdict(body: &UnitView, def: &AbilityDef) -> Verdict {
 /// an effect that stuns, fears or leashes may not hold under debuff immunity. A Supernova
 /// passenger casts nothing but its own Sun Ray.
 fn hidden_control(body: &UnitView, def: &AbilityDef) -> Verdict {
-    let stunning = ModFlags::STUNNED.and(ModFlags::FEARED).and(ModFlags::HEXED);
-    if possible_control(body, stunning) || has_effect(body, EffectId::SUPERNOVA_HIDING) {
+    let disabling = ModFlags::FEARED.and(ModFlags::HEXED);
+    if possible_control(body, disabling) || has_effect(body, EffectId::SUPERNOVA_HIDING) {
         Verdict::Unknown(UnknownReason::HiddenState)
     } else if def.root_disables() && possible_control(body, ModFlags::LEASHED) {
         Verdict::Unknown(UnknownReason::RootState)

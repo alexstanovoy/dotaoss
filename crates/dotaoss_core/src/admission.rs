@@ -57,6 +57,7 @@ pub use batch::{Prepared, TargetQuery, prepare};
 pub use inventory::InventoryContext;
 pub use pending::{MAX_PENDING_ORDERS, PendingOrder, PendingOrders};
 pub use purchase::PreparedBuy;
+pub(crate) use readiness::casts_through_stun;
 pub use readiness::{
     CastDef, OwnerUpgrades, TargetingContext, ability_readiness, ability_resources,
     carries_scepter, carries_shard, cast_def, clone_body, item_in, item_in_with_neutral,
@@ -913,7 +914,7 @@ impl<'a> Facts<'a> {
             if neutral.cooldown_left > Ticks::ZERO {
                 return Verdict::Illegal(RejectReason::OnCooldown);
             }
-            return readiness::item_control(body);
+            return readiness::item_handling_control(body);
         }
         let edda = body
             .items
@@ -931,7 +932,7 @@ impl<'a> Facts<'a> {
         if edda.cooldown_left > Ticks::ZERO {
             return Verdict::Illegal(RejectReason::OnCooldown);
         }
-        readiness::item_control(body)
+        readiness::item_handling_control(body)
     }
 
     fn navigation(&self, body: &UnitView, target: Target, attack: bool) -> Verdict {
@@ -1414,7 +1415,7 @@ impl<'a> Facts<'a> {
             return Verdict::Illegal(RejectReason::NotCastable);
         }
         let ally_block = ally_block_verdict(body, ally);
-        let control = readiness::item_control(body);
+        let control = readiness::item_use_control(body);
         if !control.is_legal() {
             return control;
         }

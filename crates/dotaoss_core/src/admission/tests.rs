@@ -160,6 +160,113 @@ fn ready_item(id: ItemId) -> ItemView {
     }
 }
 
+/// A hero in the channel of the Town Portal Scroll it carries, with a Black King Bar, a
+/// Shiva's Guard and a Blink Dagger in its bag.
+fn reading_a_scroll() -> UnitView {
+    let item = |key| crate::item_by_key(key).expect("a known item");
+    let mut unit = dummy_body(500, false);
+    unit.town_portal = Some(ready_item(ItemId::TOWN_PORTAL_SCROLL));
+    unit.items[0] = Some(ready_item(item("item_black_king_bar")));
+    unit.items[1] = Some(ready_item(item("item_shivas_guard")));
+    unit.items[2] = Some(ready_item(ItemId::BLINK_DAGGER));
+    unit.active_item = Some(ItemSlot::TOWN_PORTAL);
+    unit.action_phase = Some(dotaoss_proto::ActionPhaseView {
+        phase: dotaoss_proto::UnitActionPhase::Channel,
+        elapsed: Ticks::new(10),
+    });
+    unit
+}
+
+#[test]
+fn only_a_teleport_channel_makes_orders_wait_for_it() {
+    let reading = reading_a_scroll();
+    assert!(crate::channels_teleport(&reading));
+    assert_eq!(
+        crate::teleport_halt_mode(&reading),
+        QueueMode::ReplaceQueued
+    );
+
+    let mut last_scroll_sold = reading_a_scroll();
+    last_scroll_sold.town_portal = None;
+    assert!(crate::channels_teleport(&last_scroll_sold));
+
+    let mut hammer = reading_a_scroll();
+    hammer.items[3] = Some(ready_item(ItemId::METEOR_HAMMER));
+    hammer.active_item = Some(ItemSlot::of::<3>());
+    assert!(!crate::channels_teleport(&hammer));
+    assert_eq!(crate::teleport_halt_mode(&hammer), QueueMode::Now);
+
+    let mut standing = reading_a_scroll();
+    standing.action_phase = None;
+    standing.active_item = None;
+    assert!(!crate::channels_teleport(&standing));
+
+    for (ability, teleport) in [
+        (AbilityId::KEEN_TELEPORT, true),
+        (AbilityId::TWIN_GATE_WARP, true),
+        (AbilityId::FREEZING_FIELD, false),
+    ] {
+        let mut channelling = dummy_body(500, false);
+        channelling.channel = Some(dotaoss_proto::ChannelView {
+            ability,
+            elapsed: Ticks::new(10),
+        });
+        assert_eq!(
+            crate::channels_teleport(&channelling),
+            teleport,
+            "{ability:?}"
+        );
+    }
+}
+
+#[test]
+fn what_goes_off_beside_a_teleport_or_ends_it_does_not_wait_for_it() {
+    let use_slot = |slot| Order::Use {
+        slot,
+        target: Target::None,
+    };
+    let cast_slot = |slot| Order::Cast {
+        slot,
+        target: Target::None,
+    };
+    let mut reading = reading_a_scroll();
+    reading.abilities = [
+        AbilityId::ROT,
+        AbilityId::BLADE_FURY,
+        AbilityId::BORROWED_TIME,
+        AbilityId::HOOF_STOMP,
+    ]
+    .map(|ability| sample_ability_slot(ability, 1, 4, false, None))
+    .to_vec();
+    for (order, waits) in [
+        (use_slot(ItemSlot::of::<0>()), true),
+        (use_slot(ItemSlot::of::<1>()), false),
+        (use_slot(ItemSlot::of::<2>()), true),
+        (cast_slot(AbilitySlot::of::<0>()), false),
+        (cast_slot(AbilitySlot::of::<1>()), false),
+        (cast_slot(AbilitySlot::of::<2>()), false),
+        (cast_slot(AbilitySlot::of::<3>()), true),
+        (
+            Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(Vec2::ZERO),
+            },
+            true,
+        ),
+        (
+            Order::Move {
+                target: dotaoss_proto::NavTarget::None,
+            },
+            false,
+        ),
+    ] {
+        assert_eq!(
+            crate::waits_for_teleport(&reading, &order),
+            waits,
+            "{order:?}"
+        );
+    }
+}
+
 fn shop_view(map: &MapDef) -> WorldView {
     let mut hero = dummy_body(300, true);
     hero.pos = map.fountains[0];
@@ -1561,15 +1668,7 @@ fn slot_hints_require_proven_resources_and_accept_a_stored_rune() {
 
 #[test]
 fn learned_meat_hook_only_blocks_readiness_during_the_hold() {
-    let mut unit = dummy_body(500, false);
-    unit.hero = Some(HeroId::PUDGE);
-    let hook = crate::ability_def(AbilityId::MEAT_HOOK).expect("Meat Hook");
-    unit.abilities.push(AbilityView {
-        mana_cost: Some(crate::ability_mana_cost(hook.id, 1)),
-        range: Some(hook.range),
-        aim: hook.aim,
-        ..sample_ability_slot(hook.id, 1, hook.max_level, false, Some(false))
-    });
+    let unit = pudge_with_hook();
     let bkb = crate::item_by_key("item_black_king_bar").expect("Black King Bar");
     for (bits, expected) in [
         (0, Verdict::Legal),
@@ -1577,9 +1676,16 @@ fn learned_meat_hook_only_blocks_readiness_during_the_hold() {
             StatusFlags::STUNNED,
             Verdict::Illegal(RejectReason::Disabled),
         ),
+        (
+            StatusFlags::HEXED | StatusFlags::SILENCED | StatusFlags::MUTED,
+            Verdict::Illegal(RejectReason::Disabled),
+        ),
         (StatusFlags::CHANNELLING, Verdict::Legal),
     ] {
-        unit.statuses.bits = bits;
+        let unit = UnitView {
+            statuses: StatusFlags { bits },
+            ..unit.clone()
+        };
         assert_eq!(ability_readiness(&unit, &unit.abilities[0]), expected);
         for (slot, id) in [
             (ItemSlot::TOWN_PORTAL, ItemId::TOWN_PORTAL_SCROLL),
@@ -1593,6 +1699,63 @@ fn learned_meat_hook_only_blocks_readiness_during_the_hold() {
             );
         }
     }
+}
+
+/// Dota 7.42a: a stunned hero is given orders as any other, and carries them out when the stun
+/// ends; a hexed one is refused them.
+#[test]
+fn a_stun_takes_the_orders_a_hex_refuses() {
+    let hook = Order::Cast {
+        slot: AbilitySlot::of::<0>(),
+        target: Target::Pos(Vec2::from_ints(500, 0)),
+    };
+    let blink = Order::Use {
+        slot: ItemSlot::of::<0>(),
+        target: Target::Pos(Vec2::from_ints(500, 0)),
+    };
+    for (bits, expected) in [
+        (0, Verdict::Legal),
+        (StatusFlags::STUNNED, Verdict::Legal),
+        (
+            StatusFlags::HEXED | StatusFlags::SILENCED | StatusFlags::MUTED,
+            Verdict::Illegal(RejectReason::Disabled),
+        ),
+    ] {
+        let mut unit = pudge_with_hook();
+        unit.statuses.bits = bits;
+        unit.items[0] = Some(ready_item(ItemId::BLINK_DAGGER));
+        let player = sample_learn_player(unit.id);
+        let view = WorldView {
+            tick: Tick::new(1),
+            viewer: Some(player.team),
+            units: vec![unit],
+            players: vec![player.clone()],
+            ..WorldView::default()
+        };
+        let map = crate::map_of(crate::DOTA_ID);
+        let rules = crate::solo_mid_rules(map);
+        let facts = Facts::new(&view, &player, map, rules, Catalogue::FULL, false);
+        for order in [hook, blink] {
+            assert_eq!(
+                admit(&facts, None, order, QueueMode::Now),
+                expected,
+                "{order:?} {bits:#x}"
+            );
+        }
+    }
+}
+
+fn pudge_with_hook() -> UnitView {
+    let mut unit = dummy_body(500, false);
+    unit.hero = Some(HeroId::PUDGE);
+    let hook = crate::ability_def(AbilityId::MEAT_HOOK).expect("Meat Hook");
+    unit.abilities.push(AbilityView {
+        mana_cost: Some(crate::ability_mana_cost(hook.id, 1)),
+        range: Some(hook.range),
+        aim: hook.aim,
+        ..sample_ability_slot(hook.id, 1, hook.max_level, false, Some(false))
+    });
+    unit
 }
 
 #[test]
@@ -1704,19 +1867,17 @@ fn a_poolless_body_cannot_prove_a_free_warp() {
 }
 
 #[test]
-fn stun_fear_disables_every_interaction_and_root_only_the_warp() {
-    for bits in [StatusFlags::STUNNED, StatusFlags::FEARED] {
-        let mut unit = body_with_mana(100);
-        unit.statuses.bits = bits;
-        assert_eq!(
-            interaction_verdict(&unit, lamp(), false, true),
-            Verdict::Illegal(RejectReason::Disabled)
-        );
-        assert_eq!(
-            interaction_verdict(&unit, warp(), false, true),
-            Verdict::Illegal(RejectReason::Disabled)
-        );
-    }
+fn fear_disables_every_interaction_and_root_only_the_warp() {
+    let mut feared = body_with_mana(100);
+    feared.statuses.bits = StatusFlags::FEARED;
+    assert_eq!(
+        interaction_verdict(&feared, lamp(), false, true),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
+    assert_eq!(
+        interaction_verdict(&feared, warp(), false, true),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
     let mut rooted = body_with_mana(100);
     rooted.statuses.bits = StatusFlags::ROOTED;
     assert_eq!(
@@ -1730,17 +1891,41 @@ fn stun_fear_disables_every_interaction_and_root_only_the_warp() {
 }
 
 #[test]
-fn silence_bars_no_interaction() {
-    let mut unit = body_with_mana(100);
-    unit.statuses.bits = StatusFlags::SILENCED;
-    assert_eq!(
-        interaction_verdict(&unit, lamp(), false, true),
-        Verdict::Legal
-    );
-    assert_eq!(
-        interaction_verdict(&unit, warp(), false, true),
-        Verdict::Legal
-    );
+fn neither_silence_nor_a_stun_bars_an_interaction() {
+    for bits in [StatusFlags::SILENCED, StatusFlags::STUNNED] {
+        let mut unit = body_with_mana(100);
+        unit.statuses.bits = bits;
+        assert_eq!(
+            interaction_verdict(&unit, lamp(), false, true),
+            Verdict::Legal
+        );
+        assert_eq!(
+            interaction_verdict(&unit, warp(), false, true),
+            Verdict::Legal
+        );
+    }
+}
+
+/// Earth Spirit smashes himself out of his own Petrify, and out of no other stun.
+#[test]
+fn boulder_smash_is_ready_while_its_caster_petrifies_himself() {
+    let smash = crate::ability_def(AbilityId::BOULDER_SMASH).expect("Boulder Smash");
+    let mut unit = dummy_body(500, false);
+    unit.statuses.bits = StatusFlags::STUNNED;
+    unit.abilities.push(sample_ability_slot(
+        smash.id,
+        1,
+        smash.max_level,
+        false,
+        Some(false),
+    ));
+    let readiness = |unit: &UnitView| ability_readiness(unit, &unit.abilities[0]);
+    assert_eq!(readiness(&unit), Verdict::Illegal(RejectReason::Disabled));
+    unit.effects.push(EffectView {
+        caster: Some(unit.id),
+        ..effect(EffectId::EARTH_SPIRIT_PETRIFIED)
+    });
+    assert_eq!(readiness(&unit), Verdict::Legal);
 }
 
 #[test]

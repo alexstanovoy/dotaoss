@@ -1,10 +1,257 @@
 //! Order checks on exact facts, shared by world validation and view readers.
 
-use crate::{AbilityDef, Behavior, TargetTeam};
+use crate::{AbilityDef, Behavior, ItemDef, TargetTeam};
 use dotaoss_proto::{
-    AbilityId, ActivityFlags, ActivityView, Aim, AlternateAction, EffectId, EntityId, Fixed,
-    HeroUpgrades, ItemId, RejectReason, SlotId, StatusFlags, Target, Team, UnitActionPhase, Vec2,
+    AbilityId, ActivityFlags, ActivityView, Aim, AlternateAction, AttackTarget, EffectId, EntityId,
+    Fixed, HeroUpgrades, ItemId, ItemSlot, NavTarget, Order, QueueMode, RejectReason, SlotId,
+    StatusFlags, Target, Team, UnitActionPhase, UnitView, Vec2,
 };
+
+/// What an order asks of the body it is given to, by the behaviour flags of what it casts or uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderClass {
+    /// Stop or Hold Position.
+    Halt,
+    /// Nothing: a skill point, the shop, the bag.
+    Bodiless,
+    /// A cast of an ability or a use of an item.
+    Cast(CastFlags),
+    /// A walk, an attack, an errand.
+    Body,
+}
+
+/// How a cast or a use goes off beside what its unit is doing: Dota's behaviour flags.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CastFlags {
+    /// `DOTA_ABILITY_BEHAVIOR_TOGGLE`: it switches something on or off.
+    pub toggle: bool,
+    /// `DOTA_ABILITY_BEHAVIOR_IMMEDIATE`: it needs neither the body nor a cast point.
+    pub immediate: bool,
+    /// `DOTA_ABILITY_BEHAVIOR_IGNORE_CHANNEL`
+    pub ignores_channel: bool,
+    /// `DOTA_ABILITY_BEHAVIOR_IGNORE_PSEUDO_QUEUE`: it is cast through a stun, and waits for
+    /// nothing at all.
+    pub never_waits: bool,
+}
+
+impl OrderClass {
+    /// A cast of `def`, which `through_stun` says a stun does not stop: an upgrade may lend an
+    /// ability that.
+    #[must_use]
+    pub const fn of_ability(def: &AbilityDef, through_stun: bool) -> Self {
+        Self::Cast(CastFlags {
+            // Bulwark is raised and lowered like a toggle, but Dota's script makes it a cast.
+            toggle: def.toggle() && !matches!(def.id, AbilityId::BULWARK),
+            immediate: def.immediate(),
+            ignores_channel: def.ignores_channel(),
+            never_waits: through_stun,
+        })
+    }
+
+    #[must_use]
+    pub const fn of_item(def: &ItemDef) -> Self {
+        Self::Cast(CastFlags {
+            toggle: def.behavior.has(Behavior::TOGGLE),
+            immediate: def.immediate,
+            ignores_channel: def.ignores_channel,
+            never_waits: false,
+        })
+    }
+
+    /// What an order asks of `unit`, as its own side sees it. An empty slot asks for a cast.
+    #[must_use]
+    pub fn observed(unit: &UnitView, order: &Order) -> Self {
+        let unknown = Self::Cast(CastFlags::default());
+        match *order {
+            Order::Move {
+                target: NavTarget::None,
+            }
+            | Order::Attack {
+                target: AttackTarget::None,
+            } => Self::Halt,
+            Order::Move { .. }
+            | Order::MoveDirection { .. }
+            | Order::Patrol { .. }
+            | Order::Attack { .. }
+            | Order::Put { .. }
+            | Order::Take { .. } => Self::Body,
+            Order::Cast { slot, .. } => unit
+                .abilities
+                .get(usize::from(slot.index()))
+                .and_then(|ability| Some((ability, crate::ability_def(ability.id)?)))
+                .map_or(unknown, |(ability, def)| {
+                    Self::of_ability(def, crate::admission::casts_through_stun(unit, ability))
+                }),
+            Order::Use { slot, .. } => held_item(unit, slot)
+                .and_then(crate::item_def)
+                .map_or(unknown, Self::of_item),
+            _ => Self::Bodiless,
+        }
+    }
+
+    /// Whether it leaves a channel under way be: a toggle, and an immediate cast that ignores
+    /// channels.
+    #[must_use]
+    pub const fn keeps_channel(self) -> bool {
+        match self {
+            Self::Bodiless => true,
+            Self::Cast(cast) => cast.toggle || (cast.immediate && cast.ignores_channel),
+            Self::Halt | Self::Body => false,
+        }
+    }
+
+    /// Whether it goes off in spite of a channel under way and ends it, rather than wait for it:
+    /// what ignores channels without being immediate (Refresher Orb), and what waits for nothing
+    /// (Borrowed Time).
+    const fn overrides_channel(self) -> bool {
+        match self {
+            Self::Cast(cast) => !self.keeps_channel() && (cast.ignores_channel || cast.never_waits),
+            Self::Halt | Self::Bodiless | Self::Body => false,
+        }
+    }
+
+    const fn immediate(self) -> bool {
+        matches!(
+            self,
+            Self::Cast(CastFlags {
+                immediate: true,
+                ..
+            })
+        )
+    }
+
+    const fn never_waits(self) -> bool {
+        matches!(
+            self,
+            Self::Cast(CastFlags {
+                never_waits: true,
+                ..
+            })
+        )
+    }
+}
+
+/// What a unit is in the middle of when an order comes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BodyState {
+    /// Stunned, or held as a stun holds.
+    pub stunned: bool,
+    /// In the cast point of a cast.
+    pub casting: bool,
+    pub channelling: bool,
+    /// Not done with the order in hand, whatever it is.
+    pub busy: bool,
+    /// With orders queued behind the one in hand.
+    pub queued: bool,
+}
+
+/// What becomes of an accepted order when it is given. None is ever dropped: it is carried out,
+/// or it waits and is carried out, or refused with a reason, once what it waits for is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disposition {
+    /// It is carried out at once. A channel under way runs on beside it when `keep_channel`, and
+    /// ends otherwise.
+    RunNow { keep_channel: bool },
+    /// It waits for the stun or the cast point: a cast behind casts already waiting, any other
+    /// order in place of whatever waits.
+    Wait,
+    /// It waits for the order or the channel in hand in place of what is queued, of which a cast
+    /// leaves the other immediate casts.
+    ReplaceQueue,
+    /// It waits behind everything queued.
+    Enqueue,
+}
+
+/// The precedence of orders over what a unit is doing, read off Dota 7.42a: a stop always goes
+/// through, and so does what is cast through a stun; a stun holds everything else; toggles and
+/// what is immediate and ignores channels never wait for one and never end one; what only ignores
+/// channels ends the channel it does not wait for; the rest interrupts, or waits when
+/// [`QueueMode::ReplaceQueued`] asks it to.
+#[must_use]
+pub const fn dispose(order: OrderClass, body: BodyState, queue: QueueMode) -> Disposition {
+    let keep_channel = order.keeps_channel();
+    if matches!(order, OrderClass::Bodiless) {
+        return Disposition::RunNow { keep_channel };
+    }
+    if matches!(queue, QueueMode::Append) && (body.busy || body.queued) {
+        return Disposition::Enqueue;
+    }
+    if matches!(order, OrderClass::Halt) {
+        return Disposition::RunNow { keep_channel };
+    }
+    if matches!(queue, QueueMode::ReplaceQueued)
+        && body.busy
+        && !keep_channel
+        && !(body.channelling && order.overrides_channel())
+    {
+        return Disposition::ReplaceQueue;
+    }
+    if !order.never_waits() && (body.stunned || (body.casting && !order.immediate())) {
+        return Disposition::Wait;
+    }
+    Disposition::RunNow { keep_channel }
+}
+
+fn held_item(unit: &UnitView, slot: ItemSlot) -> Option<ItemId> {
+    if slot == ItemSlot::NEUTRAL {
+        return unit.neutral.map(|equipped| equipped.artifact);
+    }
+    crate::admission::item_in(unit, slot).map(|item| item.id)
+}
+
+/// Whether a unit channels a teleport, as its own side sees it: a scroll or its boots, or an
+/// ability of Dota's Teleport Classification ([`AbilityDef::teleport`]).
+#[must_use]
+pub fn channels_teleport(unit: &UnitView) -> bool {
+    if let Some(channel) = unit.channel {
+        return crate::ability_def(channel.ability).is_some_and(|def| def.teleport);
+    }
+    unit.action_phase
+        .is_some_and(|action| action.phase == UnitActionPhase::Channel)
+        && unit.active_item.is_some_and(|slot| {
+            // The scroll's own slot is empty once the last scroll is sold while it is read.
+            slot == ItemSlot::TOWN_PORTAL
+                || held_item(unit, slot)
+                    .and_then(crate::item_def)
+                    .is_some_and(|def| def.scroll().is_some())
+        })
+}
+
+/// How a client whose player has "Teleports Require Hold/Stop to Cancel" on, as Dota has by
+/// default, sends an order the player did not queue: while the unit channels a teleport the
+/// order asks to wait for it. What goes off beside the channel or in spite of it, and a stop,
+/// the server lets through all the same ([`dispose`]). With the setting off every such order is
+/// sent [`QueueMode::Now`]. The setting is the client's alone: the server holds nobody to it.
+#[must_use]
+pub fn teleport_halt_mode(unit: &UnitView) -> QueueMode {
+    if channels_teleport(unit) {
+        QueueMode::ReplaceQueued
+    } else {
+        QueueMode::Now
+    }
+}
+
+/// Whether an order sent as [`teleport_halt_mode`] says waits for the teleport `unit` channels,
+/// as its own side sees it.
+#[must_use]
+pub fn waits_for_teleport(unit: &UnitView, order: &Order) -> bool {
+    const CHANNELLING: BodyState = BodyState {
+        stunned: false,
+        casting: false,
+        channelling: true,
+        busy: true,
+        queued: false,
+    };
+    channels_teleport(unit)
+        && matches!(
+            dispose(
+                OrderClass::observed(unit, order),
+                CHANNELLING,
+                QueueMode::ReplaceQueued
+            ),
+            Disposition::ReplaceQueue
+        )
+}
 
 /// Whether an order has the target shape its definition takes. Trees are positions;
 /// building uses additionally resolve a destination in the world.
@@ -1057,7 +1304,222 @@ pub fn derive_activity(facts: ActivityFacts) -> ActivityView {
 mod tests {
     use super::*;
     use crate::effective_targeting;
-    use dotaoss_proto::{AbilityId, EntityId, ItemId, Vec2};
+
+    const CHANNELLING: BodyState = BodyState {
+        stunned: false,
+        casting: false,
+        channelling: true,
+        busy: true,
+        queued: false,
+    };
+
+    fn every_class() -> Vec<OrderClass> {
+        let casts = (0..16u8).map(|bits| {
+            let has = |bit: u8| bits & (1 << bit) != 0;
+            OrderClass::Cast(CastFlags {
+                toggle: has(0),
+                immediate: has(1),
+                ignores_channel: has(2),
+                never_waits: has(3),
+            })
+        });
+        [OrderClass::Halt, OrderClass::Bodiless, OrderClass::Body]
+            .into_iter()
+            .chain(casts)
+            .collect()
+    }
+
+    fn every_body() -> impl Iterator<Item = BodyState> {
+        (0..32u8).map(|bits| {
+            let has = |bit: u8| bits & (1 << bit) != 0;
+            BodyState {
+                stunned: has(0),
+                casting: has(1),
+                channelling: has(2),
+                // A cast or a channel is itself the order in hand.
+                busy: has(3) || has(1) || has(2),
+                queued: has(4),
+            }
+        })
+    }
+
+    #[test]
+    fn a_stop_goes_through_whatever_the_unit_is_doing() {
+        for body in every_body() {
+            for queue in [QueueMode::Now, QueueMode::ReplaceQueued] {
+                assert_eq!(
+                    dispose(OrderClass::Halt, body, queue),
+                    Disposition::RunNow {
+                        keep_channel: false
+                    },
+                    "{body:?} {queue:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_order_that_needs_no_body_never_waits_nor_ends_a_channel() {
+        for body in every_body() {
+            for queue in [QueueMode::Now, QueueMode::Append, QueueMode::ReplaceQueued] {
+                assert_eq!(
+                    dispose(OrderClass::Bodiless, body, queue),
+                    Disposition::RunNow { keep_channel: true },
+                    "{body:?} {queue:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_stunned_unit_carries_nothing_out_but_a_stop_and_what_waits_for_nothing() {
+        for class in every_class() {
+            if matches!(class, OrderClass::Halt | OrderClass::Bodiless) || class.never_waits() {
+                continue;
+            }
+            for body in every_body().filter(|body| body.stunned) {
+                for queue in [QueueMode::Now, QueueMode::Append, QueueMode::ReplaceQueued] {
+                    assert!(
+                        !matches!(dispose(class, body, queue), Disposition::RunNow { .. }),
+                        "{class:?} {body:?} {queue:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn what_waits_for_nothing_goes_off_in_a_stun_a_cast_point_and_a_channel() {
+        for class in every_class()
+            .into_iter()
+            .filter(|class| class.never_waits())
+        {
+            for body in every_body() {
+                assert!(
+                    matches!(
+                        dispose(class, body, QueueMode::Now),
+                        Disposition::RunNow { .. }
+                    ),
+                    "{class:?} {body:?}"
+                );
+            }
+            assert!(
+                matches!(
+                    dispose(class, CHANNELLING, QueueMode::ReplaceQueued),
+                    Disposition::RunNow { .. }
+                ),
+                "{class:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unqueued_order_never_enters_the_queue() {
+        for class in every_class() {
+            for body in every_body() {
+                assert!(
+                    matches!(
+                        dispose(class, body, QueueMode::Now),
+                        Disposition::RunNow { .. } | Disposition::Wait
+                    ),
+                    "{class:?} {body:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_cast_point_holds_all_but_immediate_casts() {
+        let casting = BodyState {
+            casting: true,
+            busy: true,
+            ..BodyState::default()
+        };
+        for class in every_class() {
+            let beside = match class {
+                OrderClass::Halt | OrderClass::Bodiless => true,
+                OrderClass::Cast(cast) => cast.immediate || cast.never_waits,
+                OrderClass::Body => false,
+            };
+            assert_eq!(
+                matches!(
+                    dispose(class, casting, QueueMode::Now),
+                    Disposition::RunNow { .. }
+                ),
+                beside,
+                "{class:?}"
+            );
+        }
+    }
+
+    /// Read off Dota 7.42a: what becomes of each order in the middle of a teleport of a hero whose
+    /// player has "Teleports Require Hold/Stop to Cancel" on ([`QueueMode::ReplaceQueued`]), and off
+    /// or in any other channel ([`QueueMode::Now`]).
+    #[test]
+    fn channels_answer_orders_as_dota_does() {
+        const KEEPS: Disposition = Disposition::RunNow { keep_channel: true };
+        const ENDS: Disposition = Disposition::RunNow {
+            keep_channel: false,
+        };
+        const HELD: Disposition = Disposition::ReplaceQueue;
+        let item = |key| {
+            let id = crate::item_by_key(key).expect("a known item");
+            OrderClass::of_item(crate::item_def(id).expect("a live item"))
+        };
+        let ability = |id| {
+            let def = crate::ability_def(id).expect("a live ability");
+            OrderClass::of_ability(def, def.cast_while_stunned)
+        };
+        let enrage = crate::ability_def(AbilityId::URSA_ENRAGE).expect("a live ability");
+        for (name, class, waiting, now) in [
+            ("a walk", OrderClass::Body, HELD, ENDS),
+            ("a stop", OrderClass::Halt, ENDS, ENDS),
+            ("Black King Bar", item("item_black_king_bar"), HELD, ENDS),
+            ("Manta Style", item("item_manta"), HELD, ENDS),
+            ("Dagon", item("item_dagon"), HELD, ENDS),
+            ("Blink Dagger", item("item_blink"), HELD, ENDS),
+            ("Power Treads", item("item_power_treads"), HELD, ENDS),
+            ("Mango", item("item_enchanted_mango"), HELD, ENDS),
+            ("Shiva's Guard", item("item_shivas_guard"), KEEPS, KEEPS),
+            ("Phase Boots", item("item_phase_boots"), KEEPS, KEEPS),
+            ("Blade Mail", item("item_blade_mail"), KEEPS, KEEPS),
+            ("Divine Rapier", item("item_rapier"), KEEPS, KEEPS),
+            ("Armlet", item("item_armlet"), KEEPS, KEEPS),
+            ("Radiance", item("item_radiance"), KEEPS, KEEPS),
+            ("Refresher Orb", item("item_refresher"), ENDS, ENDS),
+            ("Windrun", ability(AbilityId::WINDRUN), HELD, ENDS),
+            ("Hoof Stomp", ability(AbilityId::HOOF_STOMP), HELD, ENDS),
+            ("Hex", ability(AbilityId::HEX), HELD, ENDS),
+            ("Blade Fury", ability(AbilityId::BLADE_FURY), KEEPS, KEEPS),
+            ("Rot", ability(AbilityId::ROT), KEEPS, KEEPS),
+            ("Split Shot", ability(AbilityId::SPLIT_SHOT), KEEPS, KEEPS),
+            ("Bulwark", ability(AbilityId::BULWARK), HELD, ENDS),
+            (
+                "Borrowed Time",
+                ability(AbilityId::BORROWED_TIME),
+                ENDS,
+                ENDS,
+            ),
+            ("Enrage", OrderClass::of_ability(enrage, false), HELD, ENDS),
+            (
+                "Enrage with a Scepter",
+                OrderClass::of_ability(enrage, true),
+                ENDS,
+                ENDS,
+            ),
+        ] {
+            assert_eq!(
+                dispose(class, CHANNELLING, QueueMode::ReplaceQueued),
+                waiting,
+                "{name}, waiting for the channel"
+            );
+            assert_eq!(
+                dispose(class, CHANNELLING, QueueMode::Now),
+                now,
+                "{name}, at once"
+            );
+        }
+    }
 
     #[test]
     fn harpoon_allows_tree_position_and_unit_targets() {

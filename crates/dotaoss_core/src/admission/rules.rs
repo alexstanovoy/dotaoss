@@ -136,14 +136,15 @@ pub struct CastConditions {
     pub illusion: bool,
     pub level: u8,
     pub cooldown: u32,
-    pub held: bool,
     pub feared: bool,
+    pub hexed: bool,
     pub rooted: bool,
     pub muted: bool,
 }
 
 /// The control stage: the first refusal of an ability, independent of its target and mana.
-/// Silence affects execution, rather than admission, and is deliberately not an input.
+/// A stun is deliberately not an input: it refuses no order, and holds it until it ends
+/// ([`dispose`](crate::dispose)).
 pub fn cast_refusal(def: &AbilityDef, facts: CastConditions) -> Option<RejectReason> {
     if facts.illusion {
         return Some(RejectReason::NotCastable);
@@ -155,12 +156,12 @@ pub fn cast_refusal(def: &AbilityDef, facts: CastConditions) -> Option<RejectRea
     // A channel is no bar to admission: a new order can interrupt it.
     // Roshan's roar can be cast while stunned or feared; its data carries that exception.
     let control = ActionControl {
-        held: facts.held,
-        feared: facts.feared,
+        feared: facts.feared && !def.cast_while_stunned,
+        hexed: facts.hexed,
         rooted: facts.rooted,
         ..ActionControl::default()
     };
-    if (!def.cast_while_stunned && !control.allows(Act::Cast))
+    if !control.allows(Act::Cast)
         || (def.root_disables() && !control.allows_teleport())
         || (facts.muted && def.behavior.has(Behavior::AFFECTED_BY_MUTE))
     {
