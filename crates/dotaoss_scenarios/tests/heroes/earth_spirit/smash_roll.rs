@@ -149,8 +149,8 @@ fn boulder_smash_rank_sweep_talents_gleipnir_creep_and_basic_dispel() {
 #[test]
 fn boulder_smash_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Control: keeping Kaya (+8%) equipped deals ~314 dmg (400*1.08*0.727) on Axe at 1100u in both engines.
-    // Bug: moving Kaya to backpack mid-flight (at +0.2s of ~1.13s flight) drops damage to unamped ~291
-    // in live Dota 7029, whereas dotaoss (`earth_spirit.rs:416`) snapshots Kaya on cast (~309..314).
+    // Moving Kaya to backpack mid-flight (at +0.2s of ~1.13s flight) drops damage to unamped ~291
+    // in live Dota 7029.
     let (mut s, [es, far_foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)
             .level(18)
@@ -179,7 +179,7 @@ fn boulder_smash_kaya_spell_amp_is_dynamic_not_snapshotted() {
             306..=318,
         ));
 
-    // Move Kaya to backpack mid-flight -> dynamic unamped 291 live vs 309 snapshotted in dotaoss!
+    // Move Kaya to backpack mid-flight -> dynamic unamped 291.
     s.hero(es).refresh_hero(true, true);
     s.hero(far_foe).refresh_hero(true, true);
     s.advance(100.ms());

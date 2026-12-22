@@ -338,9 +338,8 @@ fn berserkers_call_during_tp_scroll_completes_tp_and_defers_call() {
         .assert_eq(Duration::ZERO);
 
     // Start channeling TP Scroll to Radiant fountain, then order Berserker's Call at t=0.5s.
-    // Live Dota 7029 keeps channeling TP to completion (3.0s) and defers Call until arrival
-    // (pos > 1000u away from ARENA_WEST, Call CD ~11.8s at t=3.7s); dotaoss cancels TP at t=0.5s
-    // (pos stays at ARENA_WEST, Call CD ~9.1s).
+    // Live Dota 7029 keeps channeling TP to completion (3.0s) and defers Call until arrival (pos >
+    // 1000u away from ARENA_WEST, Call CD ~11.8s at t=3.7s).
     s.hero(axe).use_item_on(
         "item_tpscroll",
         dotaoss_scenarios::helpers::fountain(Team::Radiant),

@@ -364,7 +364,7 @@ fn disruptor_glimpse_kaya_drop_mid_travel_is_dynamic() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::GLIMPSE)
         .assert_in(Interval::data(
-            "Glimpse after dropping Kaya mid-travel (live 204 vs dotaoss 216)",
+            "Glimpse after dropping Kaya mid-travel (live 204)",
             202..=208,
         ));
 }

@@ -203,9 +203,7 @@ fn bloodstone_aura_radius_aoe_increase_veil_non_stacking_and_mute() {
 /// Ordered mid-TP Scroll, live DEFERS it: the channel keeps running (Bloodstone CD still `0` 100 ms
 /// after the order), the hero lands beside the fountain at `(1952, 2336)` (`pos_dist = 8.944u` from
 /// `(1960, 2332)`) and Bloodpact goes off as the channel ends (CD `29.4s` 3.8 s after the TP began,
-/// Bloodpact active). `dotaoss` (`match_world.rs` immediate-cast path) breaks the channel and casts
-/// at once (CD `29.9s` mid-channel), stranding the hero at `ARENA_WEST` (`distance = 11599u` from
-/// `(1960, 2332)`).
+/// Bloodpact active).
 #[test]
 fn bloodstone_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [lina, _]) = TestServer::arena([
@@ -268,7 +266,7 @@ fn bloodstone_ordered_mid_tp_scroll_does_not_cancel_teleport() {
             Fixed::ZERO..=Fixed::from_int(10),
         ),
     );
-    // The order still went off in both engines: live at the end of the channel, dotaoss at once.
+    // The order still went off in both engines: live at the end of the channel.
     s.observe(lina)
         .has_effect(Ef::BLOODSTONE_ACTIVE)
         .assert_true();

@@ -182,10 +182,8 @@ fn stone_caller_used_buff_non_stacking_10s_expiry_and_break() {
 
 #[test]
 fn stone_caller_charges_do_not_instant_fill_on_level_up() {
-    // Control: at L1 both engines have 7 charges.
-    // Bug: leveling to L10 raises max charges to 9 without granting free current charges in live
-    // Dota 7029 (stays at 7 immediately, then recharges 1 to 8 after 18s), whereas dotaoss
-    // immediately jumps current charges to 9 (attack_damage 106 vs live 101).
+    // Control: 7 charges at L1. Leveling to L10 raises the maximum to 9 without granting free charges
+    // (live Dota 7029: stays at 7, then recharges 1 to 8 after 18s).
     let (mut s, [es, _]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT).level(1),
         Seat::dire(HeroId::SVEN).east(600),

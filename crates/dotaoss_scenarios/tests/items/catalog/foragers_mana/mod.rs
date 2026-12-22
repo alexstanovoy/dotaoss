@@ -119,9 +119,8 @@ fn foragers_mana_ally_target_backpack_and_controls() {
 
 /// Forager's Mana (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel: in live Dota
 /// 7.42a (`build 7029`), consumption is deferred during TP (`has_item == true` mid-TP) and TP
-/// completes to Radiant fountain, whereas `dotaoss` consumes it immediately (`has_item == false`)
-/// and cancels TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
-/// engines.
+/// completes to Radiant fountain. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the
+/// channel in both engines.
 #[test]
 fn foragers_mana_mid_tp_scroll_channel() {
     let (mut s, [pudge, _foe]) = duel(

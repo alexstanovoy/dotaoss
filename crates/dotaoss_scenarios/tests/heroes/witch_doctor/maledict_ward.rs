@@ -199,7 +199,7 @@ fn maledict_l20r_spread_burst_damage_matches_live_7029() {
 #[test]
 fn maledict_kaya_and_sange_backpack_mid_dot_spell_amp() {
     // R4 Maledict (30 DPS on 0.5s ticks + 40% burst at 4.0s) with Kaya & Sange (+10% spell amp):
-    // Carried control = 130 in both engines; backpacked right after cast = 112 on live Dota 7029 vs 130 in dotaoss!
+    // Carried control = 130 in both engines; backpacked right after cast = 112 on live Dota 7029.
     let (mut s, [wd, foe]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR)
             .level(15)
@@ -228,7 +228,7 @@ fn maledict_kaya_and_sange_backpack_mid_dot_spell_amp() {
         ));
     s.advance(8.5.s());
 
-    // Backpacked right after Maledict lands -> dynamic 112 on live Dota 7029 vs snapshotted 130 in dotaoss!
+    // Backpacked right after Maledict lands -> dynamic 112 on live Dota 7029.
     s.hero(wd).refresh();
     s.hero(foe).refresh();
     s.advance(100.ms());
@@ -241,7 +241,7 @@ fn maledict_kaya_and_sange_backpack_mid_dot_spell_amp() {
     s.observe_damage_since(m_bp, foe)
         .by_ability(Ab::MALEDICT)
         .assert_in(Interval::data(
-            "R4 Maledict first 4.5s with Kaya & Sange backpacked right after cast (live 112 vs dotaoss 130)",
+            "R4 Maledict first 4.5s with Kaya & Sange backpacked right after cast (live 112)",
             108..=118,
         ));
 }

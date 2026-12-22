@@ -180,7 +180,7 @@ fn lina_laguna_blade_linkens_block_with_shard_no_supercharged() {
 fn lina_laguna_blade_flame_cloak_cast_mid_delay_is_dynamic() {
     // Control: casting Laguna Blade R3 with Flame Cloak ALREADY active deals ~653 in both engines.
     // Test: casting Laguna Blade R3 bare then IMMEDIATELY casting IMMEDIATE Flame Cloak during 0.25s delay:
-    // live evaluates amp dynamically at impact (653), while dotaoss snapshots at cast (502)!
+    // live evaluates amp dynamically at impact (653).
     let (mut s, [lina, foe]) = lina_passive_vs_axe(18, &[(Ab::LAGUNA_BLADE, 3)], 450);
     s.hero(lina).item("item_ultimate_scepter");
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
@@ -221,7 +221,7 @@ fn lina_laguna_blade_flame_cloak_cast_mid_delay_is_dynamic() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::LAGUNA_BLADE)
         .assert_in(Interval::data(
-            "Laguna Blade + Flame Cloak cast mid-delay (live 653 vs dotaoss 502)",
+            "Laguna Blade + Flame Cloak cast mid-delay (live 653)",
             648..=658,
         ));
 }

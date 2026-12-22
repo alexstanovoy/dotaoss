@@ -263,7 +263,6 @@ fn crypt_swarm_reads_spell_amp_dynamically_at_impact_when_kaya_backpacked() {
     // Control: keeping Kaya carried yields 251 damage on L1 Axe (325 * 1.06 * 0.73 = 251).
     // Backpacking Kaya mid-flight (wave takes ~550ms to travel 600u):
     //   Live Dota 7029 reads spell amp dynamically at hit -> 237 (no Kaya amp).
-    //   dotaoss snapshots spell amp at cast -> 251.
     let (mut s, [d, foe]) = dp_passive_vs(HeroId::AXE, 600, 7, &[(Ab::CRYPT_SWARM, 4)]);
     s.hero(d).item(ItemId::KAYA);
     s.advance(100.ms());

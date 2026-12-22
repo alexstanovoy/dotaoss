@@ -204,7 +204,7 @@ fn bristleback_prickly_innate_level_scaling_and_break_on_hero() {
 #[test]
 fn bristleback_prickly_amp_is_not_truncated_before_armor() {
     // L25 Prickly = +17.5%: R4 Quill Spray 85 * 1.175 = 99.875 before armor. Live Dota 7029 keeps the
-    // fraction through armor (L1 Lion: 85; Lion at -9 armor with Kaya: 143); dotaoss drops it first (84, 142).
+    // fraction through armor (L1 Lion: 85; Lion at -9 armor with Kaya: 143), not 84 and 142.
     // Controls in both engines, where the fraction does not cross a whole point: front 73, L1 rear 76.
     let (mut s, [b, foe]) = TestServer::arena([
         Seat::rad(HeroId::BRISTLEBACK)
@@ -239,7 +239,7 @@ fn bristleback_prickly_amp_is_not_truncated_before_armor() {
         .by(Ab::QUILL_SPRAY)
         .assert_eq(76);
 
-    // L25 rear: exact, because the oracle's half-point slack would also accept dotaoss's 84.
+    // L25 rear: exact, because the oracle's half-point slack would also accept a truncated 84.
     s.advance(15.5.s());
     s.hero(b).level(25).refresh_hero(true, true);
     let mr25 = s.checkpoint();
@@ -273,8 +273,7 @@ fn bristleback_prickly_amp_is_not_truncated_before_armor() {
 fn bristleback_prickly_amplifies_creeps_too() {
     // In-test control passing in both engines: facing east (front), Dire melee creep (armor 2,
     // mult 0.8929) takes 76 from Quill Spray R4.
-    // Facing west (rear) at L25 (+17.5%): live Dota 7029 deals 90 (85 * 1.175 * 0.8929 = 89.2 -> 90);
-    // dotaoss restricts Prickly to UnitKind::Hero and deals unamped 76.
+    // Facing west (rear) at L25 (+17.5%): live Dota 7029 deals 90 (85 * 1.175 * 0.8929 = 89.2 -> 90).
     let (mut s, [b, _]) = TestServer::arena([
         Seat::rad(HeroId::BRISTLEBACK)
             .level(25)
@@ -297,7 +296,7 @@ fn bristleback_prickly_amplifies_creeps_too() {
         .by(Ab::QUILL_SPRAY)
         .assert_eq(76);
 
-    // Rear at L25: 90 in live Dota 7029 (dotaoss deals 76).
+    // Rear at L25: 90 in live Dota 7029.
     s.advance(14.5.s());
     face_permanently(&mut s, b, ARENA_WEST, arena_east(-250));
     s.hero(b).refresh_hero(true, true);

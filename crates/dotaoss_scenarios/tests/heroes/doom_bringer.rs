@@ -276,7 +276,7 @@ fn lvl_pain_debuff_is_undispellable() {
     s.hero(doom).hold();
     s.observe(foe).has_effect(Ef::LVL_PAIN_DEBUFF).assert_true();
 
-    // Live Dota 7029: Strong Dispel does NOT remove Lvl? Pain (`true`); dotaoss removes it (`false`)!
+    // Live Dota 7029: a Strong Dispel does NOT remove Lvl? Pain.
     s.hero(foe).dispel(true, false);
     s.advance(100.ms());
     s.observe(foe).has_effect(Ef::LVL_PAIN_DEBUFF).assert_true();

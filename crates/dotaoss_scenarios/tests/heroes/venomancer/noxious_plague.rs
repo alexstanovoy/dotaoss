@@ -292,7 +292,6 @@ fn venomancer_noxious_plague_scepter_dispel_spread_damage() {
 fn venomancer_noxious_plague_kaya_drop_before_scepter_spread_is_dynamic() {
     // Control: Scepter R3 Noxious Plague host Axe takes ~295..310 (impact + ticks); spread to Pudge over 1.05s:
     //   live Dota 7029: 282 (with Kaya held) -> 267 (after dropping Kaya before spread, dynamic -6%!)
-    //   dotaoss: 348 (with Kaya held, +66 over-damage) -> 343 (after dropping Kaya, snapshotted impact amp!)
     let (mut s, [v, axe, pudge]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER)
             .level(18)
@@ -313,7 +312,7 @@ fn venomancer_noxious_plague_kaya_drop_before_scepter_spread_is_dynamic() {
     .passive()
     .build();
 
-    // Scepter spread with Kaya held -> live 282 vs dotaoss 348!
+    // Scepter spread with Kaya held -> live 282.
     s.hero(v).cast_on(Ab::NOXIOUS_PLAGUE, axe).until_cast();
     s.wait_for_effect(axe, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, 1.5.s());
     let m_ctrl = s.checkpoint();
@@ -322,11 +321,11 @@ fn venomancer_noxious_plague_kaya_drop_before_scepter_spread_is_dynamic() {
     s.observe_damage_since(m_ctrl, pudge)
         .by_ability(Ab::NOXIOUS_PLAGUE)
         .assert_in(Interval::data(
-            "Control spans [live 282, dotaoss 348]: base spread gap pinned by RED venomancer_noxious_plague_scepter_dispel_spread_damage",
-            282..=348,
+            "Scepter spread with Kaya held (live act 282)",
+            280..=284,
         ));
 
-    // Wait 10s so all spreads expire cleanly, recast on Axe, drop Kaya BEFORE spread -> live 267 vs dotaoss 343!
+    // Wait 10s so all spreads expire cleanly, recast on Axe, drop Kaya BEFORE spread -> live 267.
     s.advance(10.0.s());
     s.hero(v).refresh_hero(true, true);
     s.hero(axe).set_pools(100, 100);
@@ -343,7 +342,7 @@ fn venomancer_noxious_plague_kaya_drop_before_scepter_spread_is_dynamic() {
     s.observe_damage_since(m_drop, pudge)
         .by_ability(Ab::NOXIOUS_PLAGUE)
         .assert_in(Interval::data(
-            "Scepter spread after dropping Kaya before spread (live act 267 in 2/2 runs vs dotaoss 343)",
+            "Scepter spread after dropping Kaya before spread (live act 267 in 2/2 runs)",
             265..=269,
         ));
 }

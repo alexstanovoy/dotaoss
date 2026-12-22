@@ -150,8 +150,7 @@ fn spectre_spectral_dagger_ranks_damage_cd_talents_haste_slow_bkb_linkens_lotus_
 fn spectre_spectral_dagger_haste_is_basic_dispellable_off_path() {
     // Live Dota 7029: Spectral Dagger's haste modifier (`modifier_spectre_spectral_dagger_in_path`)
     // is Basic-dispellable: stepping off the trail during its 4s persistence and Basic-dispelling
-    // immediately removes the +20% MS haste (354 -> 295 MS). DotaOSS (`definition.rs:33`) marks
-    // `SPECTRAL_DAGGER_HASTE` as undispellable `buff`, so MS stays at 354 after Basic dispel!
+    // immediately removes the +20% MS haste (354 -> 295 MS).
     let (mut s, [spec, foe]) = TestServer::arena([
         Seat::rad(HeroId::SPECTRE)
             .level(10)
@@ -176,7 +175,7 @@ fn spectre_spectral_dagger_haste_is_basic_dispellable_off_path() {
     // Positive control: haste is active off-path before dispel (295 * 1.20 = 354 MS).
     s.observe(spec).move_speed.assert_eq(fx(354));
 
-    // Basic dispel on Spectre removes haste immediately on live Dota 7029 (295 MS); DotaOSS stays 354!
+    // Basic dispel on Spectre removes haste immediately (295 MS on live Dota 7029).
     s.hero(spec).dispel(false, true);
     s.observe(spec).move_speed.assert_eq(fx(295));
 }

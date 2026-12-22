@@ -65,8 +65,8 @@ fn centaur_hoof_stomp_interrupts_enemy_tp_scroll_and_cdr_flat_plus_octarine() {
 #[test]
 fn centaur_tp_scroll_completes_when_stampede_ordered_mid_channel() {
     // Control: TP Scroll is started and enters cooldown cleanly.
-    // Ordering `centaur_stampede` (IMMEDIATE without IGNORE_CHANNEL) mid-TP Scroll channel:
-    // live Dota 7029 completes TP to Radiant fountain, whereas dotaoss cancels TP at ARENA_WEST!
+    // Ordering `centaur_stampede` (IMMEDIATE without IGNORE_CHANNEL) mid-TP Scroll channel: live
+    // Dota 7029 completes TP to Radiant fountain.
     let (mut s, [c, _axe]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)
             .level(18)
@@ -95,15 +95,15 @@ fn centaur_tp_scroll_completes_when_stampede_ordered_mid_channel() {
         .ability(Ab::STAMPEDE)
         .cooldown
         .assert_in(Interval::data(
-            "Stampede cast deferred until TP arrival: CD 89.5s at the read (dotaoss casts at the order: 86.8s)",
+            "Stampede cast deferred until TP arrival: CD 89.5s at the read",
             89.4.s()..=89.6.s(),
         ));
 }
 
 #[test]
 fn centaur_tp_scroll_completes_when_hoof_stomp_ordered_mid_channel() {
-    // Ordering `centaur_hoof_stomp` (IMMEDIATE without IGNORE_CHANNEL) mid-TP Scroll channel:
-    // live Dota 7029 completes TP to Radiant fountain, whereas dotaoss cancels TP at ARENA_WEST!
+    // Ordering `centaur_hoof_stomp` (IMMEDIATE without IGNORE_CHANNEL) mid-TP Scroll channel: live
+    // Dota 7029 completes TP to Radiant fountain.
     let (mut s, [c, _axe]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)
             .level(7)
@@ -132,7 +132,7 @@ fn centaur_tp_scroll_completes_when_hoof_stomp_ordered_mid_channel() {
         .ability(Ab::HOOF_STOMP)
         .cooldown
         .assert_in(Interval::data(
-            "Hoof Stomp cast deferred until TP arrival: CD 11.5s at the read (dotaoss casts at the order: 8.8s)",
+            "Hoof Stomp cast deferred until TP arrival: CD 11.5s at the read",
             11.4.s()..=11.6.s(),
         ));
 }

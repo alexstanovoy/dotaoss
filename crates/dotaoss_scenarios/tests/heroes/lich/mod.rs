@@ -1484,8 +1484,8 @@ fn lich_chain_frost_linkens_blocks_primary_but_still_bounces() {
         ));
 }
 
-/// Live Dota 7029 RED: Kaya & Sange backpacked mid-flight removes `+10%` spell amp on Chain Frost
-/// impact (`358` live vs `394` `dotaoss`, which snapshots `damage_amp_bp` at launch).
+/// Live Dota 7029: Kaya & Sange backpacked mid-flight removes `+10%` spell amp on Chain Frost
+/// impact (`358`).
 /// Control: Kaya equipped through impact deals `394` in both engines.
 #[test]
 fn lich_chain_frost_kaya_backpack_mid_flight() {
@@ -1583,12 +1583,10 @@ fn lich_chain_frost_bkb_mid_flight_and_bounce() {
     ));
 }
 
-/// Live Dota 7029 RED (`dota_all_vision 1` only): Chain Frost must NOT bounce onto a Shadow Blade
-/// invisible enemy: live hits Pudge once (`365`) and never Sven (`0`). `dotaoss`
-/// (`systems/visibility.rs` `target_visible_to_side`) treats an `all_vision` unit as visible when
-/// EITHER team sees it, so the invisible Sven (seen by its own team) is targetable and the orb
-/// bounces between them (Pudge `1637`, Sven `1227`). Normal vision is unaffected.
-/// Control: the first impact on Pudge (`365`) matches in both engines.
+/// Chain Frost must not bounce onto a Shadow Blade invisible enemy, with `all_vision` on either: it
+/// lifts the fog and reveals nothing invisible. Live Dota 7029 (`dota_all_vision 1`) hits Pudge once
+/// (`365`) and never Sven (`0`).
+/// Control: the first impact on Pudge (`365`).
 #[test]
 fn lich_chain_frost_linger_skips_invisible_enemy() {
     let (mut s, [lich, foe, hidden]) = TestServer::arena([
@@ -1615,7 +1613,7 @@ fn lich_chain_frost_linger_skips_invisible_enemy() {
     ));
     s.advance(2.5.s());
     s.observe_damage_since(m, foe).assert_in(Interval::data(
-        "No bounce partner: Pudge keeps the single 365 impact (dotaoss: 1637)",
+        "No bounce partner: Pudge keeps the single 365 impact",
         364..=366,
     ));
     s.observe_damage_since(m, hidden).assert_eq(0);

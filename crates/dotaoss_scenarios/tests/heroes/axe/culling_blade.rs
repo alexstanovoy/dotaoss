@@ -460,7 +460,7 @@ fn culling_blade_reaches_creep_at_187u_without_walking() {
     s.observe(axe).pos.assert_eq(ARENA_WEST);
 
     // Creep at 187u east (clear of c_close; inside 175 + 24 Axe hull + creep hull): live Dota 7029
-    // casts from ARENA_WEST without walking; dotaoss walks east to x=13269.0 first.
+    // casts from ARENA_WEST without walking.
     s.hero(axe).refresh_hero(true, true);
     let c_hull = s.spawn_demo_melee_creep(axe, Team::Dire, arena_east(187));
     s.advance(33.ms());

@@ -215,7 +215,7 @@ fn lina_scepter_flame_cloak_mr_spell_amp_no_fiery_soul_and_scepter_drop() {
 fn lina_scepter_flame_cloak_immediate_does_not_cancel_tp_scroll() {
     // Flame Cloak is IMMEDIATE | NO_TARGET WITHOUT IGNORE_CHANNEL!
     // Control: bare TP Scroll completes to fountain (outside ARENA_WEST by >800u).
-    // Test: ordering Flame Cloak mid-TP Scroll keeps TP channeling on live Dota 7029, while dotaoss cancels TP!
+    // Test: ordering Flame Cloak mid-TP Scroll keeps TP channeling on live Dota 7029.
     let (mut s, [lina, _foe]) = lina_passive_vs_axe(12, &[], 800);
     s.hero(lina)
         .item("item_ultimate_scepter")
@@ -244,8 +244,8 @@ fn lina_scepter_flame_cloak_immediate_does_not_cancel_tp_scroll() {
     s.hero(lina).try_cast(Ab::FLAME_CLOAK).allow_rejected();
     s.advance(3.6.s());
     s.observe(lina).pos.assert_outside(ARENA_WEST, fx(800));
-    // Live defers the order: the ability casts right after the 3.0s TP completes (25 - 1.1 = 23.9s left at +3.6s),
-    // whereas dotaoss casts it at the order and cancels the TP (21.4s left).
+    // Live defers the order: the ability casts right after the 3.0s TP completes (25 - 1.1 = 23.9s
+    // left at +3.6s).
     s.observe(lina)
         .ability(Ab::FLAME_CLOAK)
         .cooldown

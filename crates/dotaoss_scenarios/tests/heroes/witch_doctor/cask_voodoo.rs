@@ -186,7 +186,7 @@ fn paralyzing_cask_ranks_bounces_non_disjointable_l15r_l25r_linkens_lotus_and_fa
 #[test]
 fn paralyzing_cask_kaya_and_sange_backpack_mid_flight_spell_amp() {
     // R4 Paralyzing Cask (100 Magical) with Kaya & Sange (+10% spell amp):
-    // Carried control = 81 in both engines; backpacked mid-flight = 73 on live Dota 7029 vs 81 in dotaoss!
+    // Carried control = 81 in both engines; backpacked mid-flight = 73 on live Dota 7029.
     let (mut s, [wd, foe]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR)
             .level(15)
@@ -205,7 +205,7 @@ fn paralyzing_cask_kaya_and_sange_backpack_mid_flight_spell_amp() {
         .by_ability(Ab::PARALYZING_CASK)
         .assert_eq(81);
 
-    // Backpacked mid-flight (0.1s into 0.46s flight over 550u): unamped 73 on live Dota 7029 vs 81 in dotaoss!
+    // Backpacked mid-flight (0.1s into 0.46s flight over 550u): unamped 73 on live Dota 7029.
     s.hero(wd).refresh();
     s.hero(foe).refresh();
     s.advance(100.ms());

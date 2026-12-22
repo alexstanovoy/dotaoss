@@ -160,8 +160,7 @@ fn jidi_pollen_bag_radius_ignores_aoe_dot_timeline_non_lethal_blink_regen_loss_d
 /// Ordered mid-TP Scroll, live DEFERS it like every `IMMEDIATE` item without `IGNORE_CHANNEL`
 /// (Bloodstone, Solar Crest, Cheese, Refresher Shard, Black King Bar probed alike): the channel
 /// keeps running and the hero lands beside the fountain at `(1952, 2336)` (`pos_dist = 8.944u` from
-/// `(1960, 2332)`). `dotaoss` (`match_world.rs` immediate-cast path) breaks the channel and casts
-/// at once, stranding the hero at `ARENA_WEST` (`distance = 11599u` from `(1960, 2332)`).
+/// `(1960, 2332)`).
 #[test]
 fn jidi_pollen_bag_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [axe, _]) = TestServer::arena([

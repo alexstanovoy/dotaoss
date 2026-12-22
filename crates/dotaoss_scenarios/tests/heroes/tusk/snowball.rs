@@ -149,7 +149,6 @@ fn snowball_boards_ally_mid_roll_and_releases_on_impact() {
 
 /// Live Dota 7.42a (build 7029): Tusk CAN cast Tag Team (`tusk_tag_team`) while winding up inside
 /// Snowball (`cd ~15s`), and Ice Shards too (`snowball_allows_casting_ice_shards_while_inside`).
-/// `dotaoss` blocks every cast but Launch Snowball during `TUSK_SNOWBALL_MOVEMENT` (`cd == 0`).
 #[test]
 fn snowball_allows_casting_tag_team_while_inside() {
     let (mut s, [t, foe]) = duel(
@@ -169,8 +168,8 @@ fn snowball_allows_casting_tag_team_while_inside() {
 }
 
 /// Live Dota 7.42a (build 7029): Tusk can cast Ice Shards (point target, 0.1s cast point) from
-/// inside the Snowball during its windup (`cd > 13s` at R4 14s), so the in-Snowball cast allowance is
-/// not limited to the IMMEDIATE Tag Team. `dotaoss` blocks the cast (`cd == 0`).
+/// inside the Snowball during its windup (`cd > 13s` at R4 14s), so the in-Snowball cast allowance
+/// is not limited to the IMMEDIATE Tag Team.
 #[test]
 fn snowball_allows_casting_ice_shards_while_inside() {
     let (mut s, [t, foe]) = duel(
@@ -246,8 +245,6 @@ fn snowball_auto_launches_after_3s_windup_and_hits_secondary_enemies_along_path(
 
 /// Live Dota 7.42a (build 7029): Linken's Sphere blocks Snowball ON CAST (pops Linken's
 /// immediately, Tusk never enters `modifier_tusk_snowball_movement`, Snowball goes on CD, 0 dmg).
-/// `dotaoss` sets `BlockTiming::Impact` (`tusk/definition.rs:17`), letting Tusk enter Snowball
-/// and roll before popping Linken's on impact.
 #[test]
 fn snowball_linkens_blocks_on_cast() {
     let (mut s, [t, mid_foe, primary]) = arena_passive([

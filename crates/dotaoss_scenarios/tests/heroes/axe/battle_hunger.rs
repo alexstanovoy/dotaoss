@@ -184,7 +184,7 @@ fn battle_hunger_kaya_spell_amp_updates_dynamically_on_drop() {
     s.observe(axe).max_mana.assert_eq(555);
 
     let m2 = s.checkpoint();
-    s.advance(2.0.s()); // 4 ticks: live Dota 7029 updates dynamically to 64; dotaoss stays at snapshotted 68!
+    s.advance(2.0.s()); // 4 ticks: live Dota 7029 updates dynamically to 64.
     s.observe_damage_since(m2, sven)
         .by_ability(Ab::BATTLE_HUNGER)
         .assert_in(Interval::data(
@@ -385,8 +385,8 @@ fn battle_hunger_aether_lens_extends_range() {
 
 #[test]
 fn battle_hunger_duration_ignores_status_resistance() {
-    // SnY (16% status resistance): dotaoss shortens Battle Hunger from 12.0s to 10.08s;
-    // live Dota 7029 keeps Battle Hunger active past 10.4s and expires at 12.0s.
+    // SnY (16% status resistance) does not shorten Battle Hunger from 12.0s to 10.08s: live Dota
+    // 7029 keeps it active past 10.4s and expires it at 12.0s.
     let (mut s, [axe, sven]) = axe_passive_vs_sven(7, &[(Ab::BATTLE_HUNGER, 1)], 500);
     s.hero(sven)
         .item(ItemId::HEART)
@@ -398,7 +398,7 @@ fn battle_hunger_duration_ignores_status_resistance() {
     s.advance(9.6.s());
     s.observe(sven).has_effect(Ef::BATTLE_HUNGER).assert_true();
 
-    // At 10.4s (> 10.08s, < 12.0s): still active in live Dota 7029, gone in dotaoss!
+    // At 10.4s (> 10.08s, < 12.0s): still active.
     s.advance(0.8.s());
     s.observe(sven).has_effect(Ef::BATTLE_HUNGER).assert_true();
 

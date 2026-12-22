@@ -298,7 +298,6 @@ fn life_break_linkens_blocks_at_cast_start_without_leaping() {
     // Live Dota 7029: casting Life Break on a Linken's Sphere target consumes Linken's at cast start
     // without leaping at all (pos == ARENA_WEST, 0 damage, no slow); a second cast after Linken's is
     // popped DOES leap and apply Life Break slow (positive control).
-    // dotaoss: leaps Huskar > 300u across the arena before popping Linken's inside land_life_break.
     let (mut s, [h, foe]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)
             .level(18)

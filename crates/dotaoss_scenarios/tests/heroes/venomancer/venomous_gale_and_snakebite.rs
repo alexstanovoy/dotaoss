@@ -146,7 +146,7 @@ fn venomancer_venomous_gale_kaya_drop_mid_flight_is_dynamic() {
     s.observe_damage_since(m_drop, foe)
         .by_ability(Ab::VENOMOUS_GALE)
         .assert_in(Interval::data(
-            "R4 Venomous Gale strike after dropping Kaya mid-flight (live 73 vs dotaoss 78)",
+            "R4 Venomous Gale strike after dropping Kaya mid-flight (live 73)",
             71..=75,
         ));
 }

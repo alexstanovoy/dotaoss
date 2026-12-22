@@ -126,7 +126,7 @@ fn lunar_orbit_pipe_barrier_absorbs_before_damage_reduction() {
     s.wait_effect_end(luna, Ef::LUNAR_ORBIT);
 
     // Pipe barrier (425) trimmed by 400 Magical (MR 49.36% -> 202.56 absorbed, 222.44 left).
-    // 900 Magical (455.76 after MR): live (455.76 - 222.44)*0.80 = 187 vs dotaoss 455.76*0.80 - 222.44 = 143.
+    // 900 Magical (455.76 after MR): live (455.76 - 222.44)*0.80 = 187, not 455.76*0.80 - 222.44 = 143.
     s.hero(luna).refresh_hero(true, true);
     s.hero(luna).use_item("item_pipe").until_cast();
     s.hero(foe).damage_on(luna, 400, DamageKind::Magical);
@@ -138,7 +138,7 @@ fn lunar_orbit_pipe_barrier_absorbs_before_damage_reduction() {
     s.observe_damage_since(m_pipe, luna)
         .total()
         .assert_in(Interval::data(
-            "Pipe barrier absorbs before Lunar Orbit 20% DR -> 187 live vs 143 dotaoss",
+            "Pipe barrier absorbs before Lunar Orbit 20% DR -> 187",
             184..=190,
         ));
 }

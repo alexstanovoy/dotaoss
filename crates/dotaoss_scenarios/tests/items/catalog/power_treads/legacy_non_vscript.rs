@@ -111,9 +111,8 @@ fn power_treads_toggle_cycle_pool_percent_preservation_and_silence() {
 /// (`max_hp` stays `920` at `+0.1s`, Axe lands `200.6u` from the Radiant fountain, then the switch to
 /// INT runs: `720`). Live evidence comes from this test's export hand-patched to
 /// `DOTA_UNIT_ORDER_CAST_NO_TARGET` (the unpatched `CAST_TOGGLE` export is ignored by live Dota, so it
-/// passes vacuously; the same export's switch outside a channel moves `max_hp` `900 -> 700` live). In
-/// `dotaoss`, the order cancels the TP channel and switches to INT at once (`max_hp = 720`, Axe stays
-/// at `ARENA_WEST`, `distance = 11806`); oracle-replayable siblings with the same root cause:
+/// passes vacuously; the same export's switch outside a channel moves `max_hp` `900 -> 700` live).
+/// Oracle-replayable siblings:
 /// `mekansm_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands` et al.
 #[test]
 fn power_treads_toggle_during_tp_scroll_does_not_cancel_tp() {

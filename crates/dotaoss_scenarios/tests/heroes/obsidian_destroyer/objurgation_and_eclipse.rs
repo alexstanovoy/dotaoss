@@ -150,7 +150,7 @@ fn od_objurgation_scepter_auto_trigger_strong_dispel_and_death_refresh() {
 fn od_objurgation_immediate_does_not_cancel_tp_scroll() {
     // Objurgation is NO_TARGET | IMMEDIATE WITHOUT IGNORE_CHANNEL!
     // Control: bare TP Scroll completes (>800u from ARENA_WEST).
-    // Test: ordering Objurgation mid-TP Scroll keeps TP channeling on live vs cancels TP in dotaoss!
+    // Test: ordering Objurgation mid-TP Scroll keeps TP channeling on live.
     let (mut s, [od, _foe]) = od_passive_vs_axe(10, &[(Ab::OBJURGATION, 4)], 800);
     s.hero(od).item("item_tpscroll").refresh_hero(true, true);
     s.advance(100.ms());
@@ -176,8 +176,8 @@ fn od_objurgation_immediate_does_not_cancel_tp_scroll() {
     s.hero(od).try_cast(Ab::OBJURGATION).allow_rejected();
     s.advance(3.6.s());
     s.observe(od).pos.assert_outside(ARENA_WEST, fx(800));
-    // Live defers the order: the ability casts right after the 3.0s TP completes (27 - 1.1 = 25.9s left at +3.6s),
-    // whereas dotaoss casts it at the order and cancels the TP (23.4s left).
+    // Live defers the order: the ability casts right after the 3.0s TP completes (27 - 1.1 = 25.9s
+    // left at +3.6s).
     s.observe(od)
         .ability(Ab::OBJURGATION)
         .cooldown

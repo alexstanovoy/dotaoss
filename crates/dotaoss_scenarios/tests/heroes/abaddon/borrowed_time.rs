@@ -292,7 +292,7 @@ fn borrowed_time_enemy_hit_below_70pct_triggers_aeon_disk() {
         "300 initial + 300 Crush + ~0.6s regen",
         603..=608,
     ));
-    // Live Dota 7029 puts Aeon Disk on 105s CD (~104.7s remaining); DotaOSS skips Aeon Disk (0s).
+    // Live Dota 7029 puts Aeon Disk on 105s CD (~104.7s remaining).
     s.observe(a)
         .item(ItemId::AEON_DISK)
         .cooldown

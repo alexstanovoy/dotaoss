@@ -123,8 +123,6 @@ fn spectre_dispersion_reduction_aoe_falloff_shard_l25l_bkb_and_break() {
 #[test]
 fn spectre_dispersion_shard_boost_is_basic_dispellable() {
     // Live Dota 7029: Basic dispel removes `modifier_spectre_dispersion_boost` immediately.
-    // DotaOSS (`definition.rs:37`) declares `effect!(buff, DISPERSION_BOOST)` (undispellable),
-    // leaving `DISPERSION_BOOST` active after Basic dispel!
     let (mut s, [spec, _foe]) = TestServer::arena([
         Seat::rad(HeroId::SPECTRE)
             .level(15)
@@ -144,7 +142,7 @@ fn spectre_dispersion_shard_boost_is_basic_dispellable() {
         .has_effect(Ef::DISPERSION_BOOST)
         .assert_true();
 
-    // Basic dispel removes it on live Dota 7029 (`false`); DotaOSS keeps `true`!
+    // Basic dispel removes it (live Dota 7029).
     s.hero(spec).dispel(false, true);
     s.observe(spec)
         .has_effect(Ef::DISPERSION_BOOST)

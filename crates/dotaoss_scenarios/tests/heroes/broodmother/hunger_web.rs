@@ -283,7 +283,7 @@ fn broodmother_insatiable_hunger_persists_through_death() {
 
     // In-test control passing in both engines: BKB debuff immunity ends on death.
     s.observe(b).debuff_immune.assert_false();
-    // Live Dota 7029: Insatiable Hunger persists through death; DotaOSS removes it.
+    // Insatiable Hunger persists through death (live Dota 7029).
     s.observe(b).has_effect(Ef::INSATIABLE_HUNGER).assert_true();
 }
 

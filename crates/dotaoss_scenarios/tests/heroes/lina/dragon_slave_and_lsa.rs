@@ -141,7 +141,7 @@ fn lina_dragon_slave_kaya_drop_mid_flight_is_dynamic() {
             187..=192,
         ));
 
-    // Drop Kaya mid-flight -> live evaluates amp dynamically at impact (~178..179), dotaoss snapshots (~189)!
+    // Drop Kaya mid-flight -> live evaluates amp dynamically at impact (~178..179).
     s.hero(lina).refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.advance(100.ms());
@@ -157,7 +157,7 @@ fn lina_dragon_slave_kaya_drop_mid_flight_is_dynamic() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::DRAGON_SLAVE)
         .assert_in(Interval::data(
-            "Dragon Slave after dropping Kaya mid-flight (live ~179 vs dotaoss 189)",
+            "Dragon Slave after dropping Kaya mid-flight (live ~179)",
             176..=181,
         ));
 }
@@ -346,7 +346,7 @@ fn lina_light_strike_array_kaya_drop_mid_delay_is_dynamic() {
             163..=168,
         ));
 
-    // Wait stun out, refresh, drop Kaya mid-delay -> live ~157 dynamic, dotaoss 166 snapshotted!
+    // Wait stun out, refresh, drop Kaya mid-delay -> live ~157 dynamic.
     s.advance(2.4.s());
     s.hero(lina).refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
@@ -363,7 +363,7 @@ fn lina_light_strike_array_kaya_drop_mid_delay_is_dynamic() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::LIGHT_STRIKE_ARRAY)
         .assert_in(Interval::data(
-            "LSA after dropping Kaya mid-delay (live ~157 vs dotaoss 166)",
+            "LSA after dropping Kaya mid-delay (live ~157)",
             154..=159,
         ));
 }

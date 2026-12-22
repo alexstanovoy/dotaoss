@@ -111,8 +111,7 @@ fn royale_with_cheese_broken_barrier_recharges_after_five_second_idle() {
     s.advance(11.s());
 
     // Subject: break barrier completely (600 Pure -> 100 HP lost, 0/500 barrier left).
-    // Wait 11s (5s idle + 5s regen to 500): live Dota 7029 absorbs 500 Pure (0 HP lost);
-    // dotaoss deleted the Barrier modifier on break and takes 500 HP!
+    // Wait 11s (5s idle + 5s regen to 500): live Dota 7029 absorbs 500 Pure (0 HP lost).
     s.hero(lion).refresh_hero(false, true);
     let hp_brk = s.observe(lion).hp;
     s.hero(foe).hit(lion, 600, DamageKind::Pure);

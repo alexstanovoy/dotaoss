@@ -290,10 +290,9 @@ fn necrophos_shard_death_seeker_enemy_ally_root_linkens_lotus_and_corporeal_targ
 
 #[test]
 fn necrophos_death_seeker_blocked_by_linkens_on_cast_without_flying() {
-    // Confirmed pv3 RED against live Dota 7029 (6/6 PASS in /tmp/necro_v3_b1_report.json):
+    // Live Dota 7029:
     //   - Target property: WITH Linken's, live Dota 7029 pops Linken's ON CAST — Necro stays at
-    //     ARENA_WEST (never turns invulnerable or flies), whereas dotaoss (`BlockTiming::Impact`)
-    //     turns Necro invulnerable and flies 423u to foe before checking Linken's on impact!
+    //     ARENA_WEST (never turns invulnerable or flies).
     //   - Control: once Linken's is dropped, Death Seeker flies Necro to east(450) and deals 204 dmg.
     let (mut s, [necro, foe]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS)

@@ -280,7 +280,6 @@ fn switch_discipline_scepter_backpack_mid_window_and_l10r_probe() {
 #[test]
 fn switch_discipline_mid_tp_scroll_completes_teleport() {
     // Live Dota 7029: Switch Discipline (IMMEDIATE) cast mid-TP Scroll channel does NOT cancel TP!
-    // dotaoss: casting Switch Discipline mid-TP Scroll cancels the channel (Kez stays at ARENA_WEST)!
     let (mut s, [kez, _]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)
             .level(18)
@@ -299,7 +298,7 @@ fn switch_discipline_mid_tp_scroll_completes_teleport() {
     s.advance(3.5.s());
     s.observe(kez).pos.assert_outside(ARENA_WEST, fx(500));
 
-    // RED: Switch Discipline mid-TP Scroll channel still completes TP!
+    // Switch Discipline mid-TP Scroll channel still completes TP!
     s.hero(kez)
         .at(ARENA_WEST)
         .hold()

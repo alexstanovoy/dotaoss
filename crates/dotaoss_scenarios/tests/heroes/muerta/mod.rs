@@ -546,8 +546,8 @@ fn muerta_dead_shot_scepter_pierce_l25l_charges_bkb_dispel_linkens_and_lotus() {
     s.observe(pri).move_speed.assert_eq(fx(100));
 }
 
-/// Live Dota 7029 RED: Kaya & Sange backpacked mid-flight removes `+10%` spell amp on Dead Shot
-/// impact (`232` live vs `256` `dotaoss`, which snapshots `damage_amp_bp` at cast).
+/// Live Dota 7029: Kaya & Sange backpacked mid-flight removes `+10%` spell amp on Dead Shot
+/// impact (`232`).
 /// Control: Kaya equipped through impact deals `256` in both engines.
 #[test]
 fn muerta_dead_shot_kaya_backpack_mid_flight() {
@@ -653,8 +653,8 @@ fn muerta_the_calling_ranks_talents_dead_zone_and_dispel() {
     s.observe(center).move_speed.assert_eq(fx(174));
 }
 
-/// Live Dota 7029 RED: Kaya & Sange backpacked mid-Calling dynamically drops subsequent revenant
-/// hits (`129` live vs `142` `dotaoss`, which snapshots `damage_amp_bp` into `CallingZone`).
+/// Live Dota 7029: Kaya & Sange backpacked mid-Calling dynamically drops subsequent revenant
+/// hits (`129`).
 /// Control: first hit with Kaya equipped deals `142` in both engines.
 #[test]
 fn muerta_the_calling_kaya_backpack_mid_zone() {
@@ -1260,9 +1260,9 @@ fn muerta_passive_ethereal_attack_not_disabled_by_break() {
 /// multi-TP channel penalty (`1600u`) of a teleport aimed east.
 const FAR_TP: Vec2 = arena_offset(-6000, -4000);
 
-/// Live Dota 7029 RED: toggling the `IMMEDIATE` (no `IGNORE_CHANNEL`) Gunslinger while channeling a
+/// Live Dota 7029: toggling the `IMMEDIATE` (no `IGNORE_CHANNEL`) Gunslinger while channeling a
 /// TP Scroll toggles it OFF on live WITHOUT interrupting the channel: the teleport completes
-/// (`1741u`). `dotaoss` toggles it and cancels the TP (`0u`).
+/// (`1741u`).
 /// Controls: a bare TP Scroll to another destination completes, and the mid-TP toggle turns
 /// Gunslinger OFF, in both engines.
 #[test]

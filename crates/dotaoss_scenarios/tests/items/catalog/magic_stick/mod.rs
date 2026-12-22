@@ -288,7 +288,6 @@ fn magic_stick_charge_radius_ignores_aoe_increase() {
 /// Magic Stick (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel:
 /// in live Dota 7.42a (build 7029), Magic Stick is deferred during the TP channel (`charges == 5`
 /// mid-TP) and fires once TP completes (`charges == 0`, hero at Radiant fountain outside `1000u`).
-/// In `dotaoss`, ordering Magic Stick mid-TP immediately cancels the TP Scroll channel.
 /// Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
 fn magic_stick_usable_during_tp_scroll_without_cancelling_channel() {
@@ -331,9 +330,8 @@ fn magic_stick_usable_during_tp_scroll_without_cancelling_channel() {
         .assert_eq(0);
 }
 
-/// Carrying Magic Stick + Magic Wand (Stick acquired first): in live Dota 7.42a (build 7029),
-/// enemy spell casts charge the older Magic Stick (`stick 2 -> 3`, `wand 0`), whereas `dotaoss`
-/// charges the higher-capacity Magic Wand (`stick 2`, `wand 1`).
+/// Carrying Magic Stick + Magic Wand (Stick acquired first): in live Dota 7.42a (build 7029), enemy
+/// spell casts charge the older Magic Stick (`stick 2 -> 3`, `wand 0`).
 #[test]
 fn magic_stick_acquired_before_wand_gains_charge_first() {
     let (mut s, [holder, foe]) = arena_passive([

@@ -69,7 +69,7 @@ fn mirana_celestial_quiver_innate_level_is_1_at_spawn() {
 fn mirana_celestial_quiver_spawns_with_autocast_on_by_default() {
     // Positive control: manual cast of Celestial Quiver applies +20% Desolator (-7.2 armor -> -4.2) in both engines.
     // On live Dota 7029, Celestial Quiver spawns with autocast ON by default, so Mirana's first plain attack
-    // ALSO applies -7.2 Desolator armor (-4.2), whereas dotaoss spawns with autocast OFF (-3.0)!
+    // ALSO applies -7.2 Desolator armor (-4.2; it would be -3.0 with autocast OFF).
     let (mut s, [mirana, foe1, foe2]) = TestServer::arena([
         Seat::rad(HeroId::MIRANA).level(10).item(ItemId::DESOLATOR),
         Seat::dire(HeroId::AXE)
@@ -95,12 +95,12 @@ fn mirana_celestial_quiver_spawns_with_autocast_on_by_default() {
         Fixed { raw: exp_raw - 4 }..=Fixed { raw: exp_raw + 4 },
     ));
 
-    // Plain attack on foe1 without ever toggling autocast -> live autocasts Quiver (-4.2), dotaoss does not (-3.0)!
+    // Plain attack on foe1 without ever toggling autocast -> Quiver is autocast (-4.2).
     s.advance(1.5.s());
     s.hero(mirana).attack(foe1).until_hit_on(foe1);
     s.hero(mirana).stop();
     s.observe(foe1).armor.assert_in(Interval::data(
-        "Spawn-default autocast Celestial Quiver Desolator -7.2 armor (live -4.2 vs dotaoss -3.0)",
+        "Spawn-default autocast Celestial Quiver Desolator -7.2 armor (live -4.2)",
         Fixed { raw: exp_raw - 4 }..=Fixed { raw: exp_raw + 4 },
     ));
 }
@@ -276,7 +276,7 @@ fn mirana_celestial_quiver_kaya_drop_mid_flight_is_dynamic() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::CELESTIAL_QUIVER)
         .assert_in(Interval::data(
-            "Celestial Quiver after dropping Kaya mid-flight (live 84 vs dotaoss 89)",
+            "Celestial Quiver after dropping Kaya mid-flight (live 84)",
             82..=86,
         ));
 }

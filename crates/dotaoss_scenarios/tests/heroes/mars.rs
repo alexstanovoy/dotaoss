@@ -334,7 +334,6 @@ fn dotaoss_bug_spear_of_mars_phases_the_hero_it_carries() {
 fn spear_of_mars_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) while Spear is in flight
     // drops impact damage to unamped (R4 325*0.73 = 237..238).
-    // dotaoss (`systems/mars.rs:106`) snapshots outgoing_spell_amp_bp on cast -> deals 251!
     let (mut s, [mars, foe, ctrl_foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
             .level(18)
@@ -837,7 +836,6 @@ fn arena_of_blood_scepter_cd_kill_buff_for_mars_and_ally_refresher_and_death() {
 fn arena_of_blood_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) mid-Arena drops subsequent
     // R3 wall spear beats from 202 to unamped 190 (2 beats = 380).
-    // dotaoss (`systems/mars.rs:424`) snapshots outgoing_spell_amp_bp on cast -> deals 404!
     let (mut s, [mars, foe_c]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
             .level(20)
@@ -863,7 +861,7 @@ fn arena_of_blood_kaya_spell_amp_is_dynamic_not_snapshotted() {
             195..=208,
         ));
 
-    // Backpack Kaya mid-Arena -> next 2 wall spear beats deal unamped 2*190 = 380 (live) vs 404 (dotaoss)!
+    // Backpack Kaya mid-Arena -> next 2 wall spear beats deal unamped 2*190 = 380.
     s.hero(mars).backpack(ItemId::KAYA, 0);
     let mk = s.checkpoint();
     s.advance(2.1.s());

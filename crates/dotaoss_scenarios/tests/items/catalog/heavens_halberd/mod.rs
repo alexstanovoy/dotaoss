@@ -313,8 +313,7 @@ fn heavens_halberd_recipe_non_activatable() {
 fn heavens_halberd_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`UNIT_TARGET` (enemy)): the item stays unused mid-channel and the caster
-    // teleports, then the order runs. `dotaoss` (`match_world.rs` `interrupt`) uses the item at
-    // once and cancels the TP.
+    // teleports, then the order runs.
     // Control: the same order outside a channel uses the item at once in both engines.
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

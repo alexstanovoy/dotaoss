@@ -246,7 +246,7 @@ fn stroke_of_fate_l25_range_speed_talent_hits_1600u_target() {
 fn stroke_of_fate_kaya_backpack_mid_flight_spell_amp() {
     // Control: keeping Kaya carried (+6% spell amp) deals 201 on L1 Lion (vs 189 unamped).
     // Backpacking Kaya right after cast (projectile travels 1150u at 2000 u/s = 575ms):
-    // live Dota 7029 reads spell amp dynamically at impact (189), whereas dotaoss snapshots at cast (201).
+    // live Dota 7029 reads spell amp dynamically at impact (189).
     let (mut s, [grim, foe]) = grim_passive_vs(HeroId::LION, 1150, 7, &[(Ab::STROKE_OF_FATE, 4)]);
     s.hero(grim).item(ItemId::KAYA);
     s.advance(100.ms());
@@ -396,8 +396,7 @@ fn phantoms_embrace_ticks_on_latch_then_every_half_second() {
 #[test]
 fn phantoms_embrace_kaya_backpack_mid_latch_spell_amp() {
     // Control: Kaya kept carried throughout latch (438 in both engines).
-    // Backpacking Kaya right after latch: live Dota 7029 reads dynamically (412),
-    // whereas dotaoss snapshots at cast (438).
+    // Backpacking Kaya right after latch: live Dota 7029 reads dynamically (412).
     let (mut s, [grim, foe]) = grim_passive_vs(HeroId::LION, 350, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
     s.hero(grim).item(ItemId::KAYA);
     s.hero(foe).item(ItemId::HEART);

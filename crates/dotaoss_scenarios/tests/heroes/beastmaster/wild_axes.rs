@@ -71,7 +71,6 @@ fn wild_axes_applies_amp_stack_before_each_axe_deals_damage() {
     // R4 Wild Axes (165 raw, 7% amp/stack) on bare L1 Axe (27.25% MR -> keep 0.7275):
     //   Live Dota 7029: stack 1 applies before Axe 1 (165*1.07*0.7275 = 128.44),
     //                   stack 2 applies before Axe 2 (165*1.14*0.7275 = 136.84) -> total 265.
-    //   dotaoss: stack applies after hit (120.04 + 128.44 -> 121 + 129 = 250).
     // Control: subsequent BM Dagon 1 on the same 2-stack Axe deals 332 (400*1.14*0.7275) in both engines.
     let (mut s, [bm, axe]) = bm_passive_vs_axe(7, &[(Ab::WILD_AXES, 4)], 450);
     s.hero(bm).item(ItemId::DAGON);
@@ -457,10 +456,9 @@ fn wild_axes_completes_flight_after_caster_dies() {
 #[test]
 fn wild_axes_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_flight() {
     // L7 BM bare max_mana = 399; with Kaya (+16 INT = +192 mana, +6% spell amp) -> max_mana = 591.
-    // Control 1 (bare, no Kaya): live 266, dotaoss 250 -> with Kaya kept: +6% (+15..17 dmg) in both engines.
+    // Control 1 (bare, no Kaya): 266 -> with Kaya kept: +6% (+15..17 dmg).
     // Drop Kaya adjacent right after launch (max_mana drops 591 -> 399 before axes reach 1100u):
     //   Live Dota 7029 drops back to bare damage (266, NOT 283)!
-    //   dotaoss snapshots `amp_bp` at cast (`beastmaster.rs:180`), dealing 265 (same as Kaya-kept 265)!
     // Use Kaya & Sange (+10% spell amp) so the dynamic vs snapshotted drop is unambiguous (+26 dmg)!
     let (mut s, [bm, axe]) = bm_passive_vs_axe(7, &[(Ab::WILD_AXES, 4)], 1100);
     s.hero(bm).item("item_kaya_and_sange");
@@ -471,7 +469,7 @@ fn wild_axes_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_flight() {
     s.advance(100.ms());
     s.observe(bm).max_mana.assert_eq(591);
 
-    // Control: with Kaya & Sange kept (+10% spell amp): live = 292, dotaoss = 275.
+    // Control: with Kaya & Sange kept (+10% spell amp): live = 292.
     let m_kept = s.checkpoint();
     s.hero(bm)
         .cast_on(Ab::WILD_AXES, arena_east(1100))
@@ -480,8 +478,8 @@ fn wild_axes_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_flight() {
     s.observe_damage_since(m_kept, axe)
         .by_ability(Ab::WILD_AXES)
         .assert_in(Interval::data(
-            "control: R4 Wild Axes with Kaya & Sange kept (dotaoss 275, live 292)",
-            274..=294,
+            "control: R4 Wild Axes with Kaya & Sange kept (live 292)",
+            290..=294,
         ));
 
     // Drop Kaya & Sange right after launch: max_mana drops 591 -> 399 before impact.
@@ -495,11 +493,11 @@ fn wild_axes_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_flight() {
     s.advance(200.ms());
     s.observe(bm).max_mana.assert_eq(399);
     s.advance(2.0.s());
-    // Live Dota 7029 evaluates dynamically on hit -> bare 266; dotaoss keeps snapshotted 275!
+    // Live Dota 7029 evaluates dynamically on hit -> bare 266.
     s.observe_damage_since(m_drop, axe)
         .by_ability(Ab::WILD_AXES)
         .assert_in(Interval::data(
-            "R4 Wild Axes after Kaya & Sange dropped mid-flight: bare 266 (dotaoss snapshotted 275)",
+            "R4 Wild Axes after Kaya & Sange dropped mid-flight: bare 266",
             265..=267,
         ));
 }

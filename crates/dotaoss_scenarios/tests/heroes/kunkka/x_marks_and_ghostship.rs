@@ -369,8 +369,7 @@ fn ghostship_scepter_fleet_total_damage_on_crash_target() {
 #[test]
 fn ghostship_kaya_backpack_mid_flight_spell_amp() {
     // Control: Kaya carried through 3.1s flight (424 in both engines).
-    // Backpacking Kaya right after cast: live Dota 7029 reads dynamically (400),
-    // whereas dotaoss snapshots at cast (424).
+    // Backpacking Kaya right after cast: live Dota 7029 reads dynamically (400).
     let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 600, 18, &[(Ab::GHOSTSHIP, 3)]);
     s.hero(kunkka).item(ItemId::KAYA);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);

@@ -182,9 +182,7 @@ fn holy_locket_passive_and_active_heal_amp_expiry_and_rejections() {
 /// Ordering Holy Locket on self (`UNIT_TARGET | IMMEDIATE`, no `IGNORE_CHANNEL`) while channeling a
 /// Town Portal Scroll: live Dota 7029 keeps the TP channel and defers the order until the TP lands
 /// (Holy Locket keeps its charge at `+0.1s`, the hero lands beside the Radiant fountain, then Holy
-/// Locket spends the charge right after landing); `dotaoss` breaks the channel and casts at once
-/// (`match_world.rs` immediate-cast path calls `cancel_action` for every item without
-/// `IGNORE_CHANNEL`).
+/// Locket spends the charge right after landing).
 #[test]
 fn holy_locket_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [axe, lina, _foe]) = arena_passive([
@@ -257,8 +255,7 @@ fn holy_locket_cast_puts_magic_wand_on_shared_cooldown() {
 
 /// An enemy spell gives its charge to the FIRST charge-gaining item in inventory order on live
 /// Dota 7029: with Holy Locket in slot 0 the Locket gains it (`1 -> 2`, Wand stays `0`), with Magic
-/// Wand in slot 0 the Wand gains it (`0 -> 1`, Locket stays `1`). `dotaoss`
-/// (`cast_settle.rs`) always charges the item with the larger `cast_charges` cap (Holy Locket).
+/// Wand in slot 0 the Wand gains it (`0 -> 1`, Locket stays `1`).
 #[test]
 fn enemy_spell_charges_the_first_stick_item_in_inventory_order() {
     let (mut s, [locket_first, wand_first, foe]) = arena_passive([

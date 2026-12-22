@@ -378,7 +378,7 @@ fn quill_spray_autocast_and_silence_gating() {
 fn quill_spray_cast_during_tp_scroll_channel() {
     // In-test control passing in both engines: normal Quill Spray hits L1 Lion for 73 dmg.
     // During TP Scroll channel: live Dota 7029 completes TP (pos moves >500u from ARENA_WEST) and
-    // deals 0 Quill Spray damage; dotaoss cancels TP and fires Quill Spray (73+ dmg).
+    // deals 0 Quill Spray damage.
     let (mut s, [b, foe]) = TestServer::arena([
         Seat::rad(HeroId::BRISTLEBACK)
             .level(7)

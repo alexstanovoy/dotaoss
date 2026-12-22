@@ -296,8 +296,7 @@ fn mjollnir_manta_illusions_never_proc_chain_lightning() {
 #[test]
 fn mjollnir_manta_illusions_on_hold_beside_an_enemy_do_not_auto_attack() {
     // `.no_auto_attack()` lowers to `dota_player_units_auto_attack_mode 0` on live, which covers
-    // every unit the player controls; dotaoss applies the seat flag to the seat's hero only
-    // (`seat_auto_attack_disabled`), so its Manta illusions on Hold acquire an enemy in range.
+    // the hero's illusions too: on Hold beside an enemy they acquire nobody.
     let (mut s, [es, foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
             .item("item_mjollnir")

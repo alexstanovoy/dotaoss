@@ -108,8 +108,6 @@ fn refresher_auto_combine_stats_resets_abilities_and_charges_skips_items_and_ign
 /// Live Dota 7.42a (`7029`): Refresher Orb is `NO_TARGET | IGNORE_CHANNEL` (WITHOUT `IMMEDIATE`).
 /// Activating Refresher Orb mid-TP Scroll executes Refresher (180s CD) AND CANCELS TP Scroll
 /// (hero remains at `ARENA_WEST`, `pos_dist = 0`).
-/// `dotaoss` (`match_world.rs`) treats `IGNORE_CHANNEL` as never cancelling channels even without
-/// `IMMEDIATE`, keeping TP Scroll alive and teleporting Sniper to Radiant fountain `(1968, 2327)`.
 #[test]
 fn refresher_ordered_mid_tp_scroll_cancels_teleport() {
     let (mut s, [sniper, foe]) = TestServer::arena([

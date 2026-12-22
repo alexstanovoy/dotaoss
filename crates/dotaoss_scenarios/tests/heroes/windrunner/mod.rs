@@ -635,8 +635,7 @@ fn windrunner_powershot_ranks_partial_pierce_width_trees_talents_and_bkb() {
 }
 
 /// Backpacking Kaya & Sange (`+10%` spell amp) mid-flight of Powershot (`1500u` = `0.5s` flight):
-/// live Dota 7029 evaluates dynamically on impact (`378` -> `343`); `dotaoss`
-/// (`systems/windrunner.rs:400`) snapshots `amp_bp` at arrow release (`378` -> `378`).
+/// live Dota 7029 evaluates dynamically on impact (`378` -> `343`).
 /// Control: K&S-kept Powershot (`378`) passes in both engines.
 #[test]
 fn windrunner_powershot_kaya_backpack_mid_flight() {
@@ -658,7 +657,7 @@ fn windrunner_powershot_kaya_backpack_mid_flight() {
         ));
 
     // Fire full-channel Powershot, backpack K&S at +1.05s (mid-flight to east(1500)):
-    // dynamic = 470 * 0.73 = 343 vs dotaoss snapshot 378!
+    // dynamic = 470 * 0.73 = 343, where a snapshot would give 378.
     s.hero(wr).refresh_hero(true, true);
     let m_bp = s.checkpoint();
     s.hero(wr).cast_on(Ab::POWERSHOT, arena_east(1500));
@@ -1185,10 +1184,10 @@ fn windrunner_focusfire_l25l_triggers_on_aegis_death() {
 /// multi-TP channel penalty (`1600u`) of a teleport aimed east.
 const FAR_TP: Vec2 = arena_offset(-6000, -4000);
 
-/// Live Dota 7029 RED: casting the `IMMEDIATE` (no `IGNORE_CHANNEL`) Windrun while channeling a
-/// TP Scroll is dropped on live — Windrun stays ready (`0s` CD, no buff) and the teleport
-/// completes (`1741u` from `ARENA_WEST`); `dotaoss` casts Windrun (`10.7s` CD) and cancels the
-/// TP (`0u`). Control: a bare TP Scroll channel to another destination completes in both engines.
+/// Live Dota 7029: casting the `IMMEDIATE` (no `IGNORE_CHANNEL`) Windrun while channeling a TP
+/// Scroll is dropped on live — Windrun stays ready (`0s` CD, no buff) and the teleport completes
+/// (`1741u` from `ARENA_WEST`). Control: a bare TP Scroll channel to another destination completes
+/// in both engines.
 #[test]
 fn windrunner_windrun_mid_tp_scroll_is_dropped_and_tp_completes() {
     let (mut s, [wr, _foe]) = duel(

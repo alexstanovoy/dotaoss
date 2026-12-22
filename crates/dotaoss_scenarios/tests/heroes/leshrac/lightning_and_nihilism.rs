@@ -257,7 +257,7 @@ fn leshrac_lightning_storm_linkens_blocks_primary_but_bounces_continue() {
 fn leshrac_lightning_storm_kaya_drop_mid_chain_is_dynamic() {
     // L10 Leshrac max_mana = 711 (+192 Kaya = 903). Kaya = +6% spell amp.
     // Positive control: keeping Kaya through Jump 3 deals 186 in both engines.
-    // Dropping Kaya before Jump 3 (t=0.75s): live deals 176 vs dotaoss 186!
+    // Dropping Kaya before Jump 3 (t=0.75s): live deals 176.
     let (mut s, [lesh, foe1, _foe2, foe3]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC)
             .level(10)
@@ -304,7 +304,7 @@ fn leshrac_lightning_storm_kaya_drop_mid_chain_is_dynamic() {
     s.observe_damage_since(m, foe3)
         .by_ability(Ab::LIGHTNING_STORM)
         .assert_in(Interval::data(
-            "Jump 3 after dropping Kaya (live 176 vs dotaoss 186)",
+            "Jump 3 after dropping Kaya (live 176)",
             172..=178,
         ));
 }
@@ -413,7 +413,7 @@ fn leshrac_scepter_nihilism_disarm_has_zero_linger() {
 #[test]
 fn leshrac_scepter_greater_lightning_storm_immediate_does_not_cancel_tp_scroll() {
     // Positive control: bare TP Scroll completes (>800u from ARENA_WEST) in both engines.
-    // Ordering IMMEDIATE non-IGNORE_CHANNEL Scepter Greater Lightning Storm mid-TP Scroll keeps TP channeling on live vs cancels in dotaoss!
+    // Ordering IMMEDIATE non-IGNORE_CHANNEL Scepter Greater Lightning Storm mid-TP Scroll keeps TP channeling on live.
     let (mut s, [lesh, _foe]) = leshrac_passive_vs_axe(18, &[], 800);
     s.hero(lesh)
         .item("item_ultimate_scepter")
@@ -444,8 +444,8 @@ fn leshrac_scepter_greater_lightning_storm_immediate_does_not_cancel_tp_scroll()
         .allow_rejected();
     s.advance(3.2.s());
     s.observe(lesh).pos.assert_outside(ARENA_WEST, fx(800));
-    // Live defers the order: the ability casts right after the 3.0s TP completes (25 - 1.1 = 24.3s left at +3.6s),
-    // whereas dotaoss casts it at the order and cancels the TP (21.8s left).
+    // Live defers the order: the ability casts right after the 3.0s TP completes (25 - 1.1 = 24.3s
+    // left at +3.6s).
     s.observe(lesh)
         .ability(Ab::GREATER_LIGHTNING_STORM)
         .cooldown

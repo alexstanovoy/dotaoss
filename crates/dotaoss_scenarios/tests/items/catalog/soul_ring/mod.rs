@@ -260,9 +260,8 @@ fn soul_ring_overflow_temporarily_raises_max_mana() {
 
 /// Soul Ring (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel: in live Dota 7.42a
 /// (`build 7029`), Soul Ring is deferred during TP (`SOUL_RING_BUFF == false` mid-TP) and fires
-/// after TP completes to Radiant fountain, whereas `dotaoss` activates Soul Ring immediately and
-/// cancels TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
-/// engines.
+/// after TP completes to Radiant fountain. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP
+/// keep the channel in both engines.
 #[test]
 fn soul_ring_mid_tp_scroll_channel() {
     let (mut s, [pudge, _foe]) = duel(

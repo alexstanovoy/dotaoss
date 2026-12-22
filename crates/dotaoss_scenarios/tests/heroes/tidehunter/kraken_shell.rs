@@ -90,9 +90,9 @@ fn tidehunter_kraken_shell_block_active_undispellable_break_and_bkb_suppression(
 
 #[test]
 fn tidehunter_kraken_shell_active_does_not_cancel_tp_scroll() {
-    // Build 7029 Kraken Shell active is NO_TARGET | IMMEDIATE without IGNORE_CHANNEL. Live Dota runs
-    // IMMEDIATE casts beside the current channel, so the TP Scroll still lands at the fountain;
-    // dotaoss keeps a channel only for IGNORE_CHANNEL / DONT_CANCEL_CHANNEL casts.
+    // Build 7029 Kraken Shell active is NO_TARGET | IMMEDIATE without IGNORE_CHANNEL. Live Dota
+    // runs IMMEDIATE casts beside the current channel, so the TP Scroll still lands at the
+    // fountain.
     let (mut s, [tide, _]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)
             .level(10)
@@ -126,7 +126,7 @@ fn tidehunter_kraken_shell_active_does_not_cancel_tp_scroll() {
     s.observe(tide)
         .has_effect(Ef::TIDEHUNTER_KRAKEN_SHELL_BOOST)
         .assert_true();
-    // Live keeps channelling and teleports; dotaoss cancelled the TP and Tidehunter stays put.
+    // Live keeps channelling and teleports.
     s.advance(3.s());
     s.observe(tide).pos.assert_outside(start_pos, fx(2000));
 }

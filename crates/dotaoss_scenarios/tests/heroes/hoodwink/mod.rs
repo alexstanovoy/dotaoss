@@ -492,14 +492,10 @@ fn hoodwink_acorn_shot_point_alt_cast_bounces_slow_boundary_and_talents() {
         .assert_eq(0);
 }
 
-/// Live Dota 7029 RED (`dota_all_vision 1` only): Shadow Blade invisible enemies stay untargetable
-/// for Acorn Shot bounces and Bushwhack: live hits Pudge once (`240`) and never Lina (`0`, not
-/// stunned). `dotaoss` (`systems/visibility.rs` `target_visible_to_side`) treats an `all_vision`
-/// unit as visible when EITHER team sees it, so the invisible Lina (seen by its own team) is
-/// targetable: the Acorn bounces between them (Pudge `460`, Lina `673`) and Bushwhack stuns her.
-/// Normal vision is unaffected.
-/// Controls: the first Acorn impact on Pudge (`236..240`) and Bushwhack's stun on Pudge match in
-/// both engines.
+/// Acorn Shot bounces and Bushwhack must not take a Shadow Blade invisible enemy, with `all_vision`
+/// on either: it lifts the fog and reveals nothing invisible. Live Dota 7029 (`dota_all_vision 1`)
+/// hits Pudge once (`238..241`) and never Lina (`0`, not stunned).
+/// Controls: the first Acorn impact on Pudge and Bushwhack's stun on Pudge.
 #[test]
 fn hoodwink_invisibility_skips_acorn_and_bushwhack() {
     let (mut s, [hw, vis, inv]) = TestServer::arena([
@@ -530,7 +526,7 @@ fn hoodwink_invisibility_skips_acorn_and_bushwhack() {
     ));
     s.advance(1.2.s());
     s.observe_damage_since(m1, vis).assert_in(Interval::data(
-        "No visible bounce partner: Pudge keeps the single Acorn hit (dotaoss: 460)",
+        "No visible bounce partner: Pudge keeps the single Acorn hit",
         235..=241,
     ));
     s.observe_damage_since(m1, inv).assert_eq(0);
@@ -1081,8 +1077,8 @@ fn hoodwink_decoy_invis_ms_and_break_on_attack() {
     s.observe(hw).invisible.assert_false();
 }
 
-/// Live Dota 7029 RED: Decoy invisibility survives enemy Basic dispel (Scurry active buff serves
-/// as the positive control dispelled in both engines; `dotaoss` dispels Decoy invis).
+/// Live Dota 7029: Decoy invisibility survives enemy Basic dispel (Scurry active buff serves
+/// as the positive control, dispelled in both engines).
 #[test]
 fn hoodwink_decoy_invisibility_survives_basic_dispel() {
     let (mut s, [hw, _foe]) = duel(
@@ -1840,9 +1836,8 @@ fn hoodwink_cross_mechanics_kaya_backpack_refresher_tp_and_aegis() {
 /// multi-TP channel penalty (`1600u`) of a teleport aimed east.
 const FAR_TP: Vec2 = arena_offset(-6000, -4000);
 
-/// Live Dota 7029 RED: casting the `IMMEDIATE` (no `IGNORE_CHANNEL`) Scurry while channeling a TP
-/// Scroll is dropped on live (no Scurry buff) and the teleport completes (`1741u`); `dotaoss`
-/// casts Scurry (charge spent, so its cooldown still reads `0s`) and cancels the TP (`0u`).
+/// Live Dota 7029: casting the `IMMEDIATE` (no `IGNORE_CHANNEL`) Scurry while channeling a TP
+/// Scroll is dropped on live (no Scurry buff) and the teleport completes (`1741u`).
 /// Control: a bare TP Scroll to another destination completes in both engines.
 #[test]
 fn hoodwink_scurry_mid_tp_scroll_is_dropped_and_tp_completes() {

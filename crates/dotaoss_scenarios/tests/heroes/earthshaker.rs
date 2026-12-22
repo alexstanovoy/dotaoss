@@ -513,7 +513,6 @@ fn earthshaker_enchant_totem_scepter_self_cast_leap_and_cleave() {
 /// Live Dota 7029: Root (Rod of Atos) blocks point-target Scepter Enchant Totem leap (`pos` stays
 /// at `ARENA_WEST`, Enchant Totem is NOT cast), while self-cast (`cast_on(ENCHANT_TOTEM, es)`) still
 /// works in place while Rooted.
-/// `dotaoss` leaps Earthshaker 500u through Root on point-target Scepter Enchant Totem.
 #[test]
 fn earthshaker_scepter_enchant_totem_point_leap_blocked_by_root() {
     let (mut s, [es, foe]) = arena_passive([
@@ -542,7 +541,7 @@ fn earthshaker_scepter_enchant_totem_point_leap_blocked_by_root() {
     s.observe(es).rooted.assert_true();
 
     // Live Dota 7029: point-target leap is blocked while rooted (stays at ARENA_WEST, no buff).
-    // Wait 1.1s (> 0.5s cast point, well into leap) so dotaoss leaps away while still rooted.
+    // Wait 1.1s (> 0.5s cast point, well into leap) so that a leap would show, still rooted.
     s.hero(es)
         .try_cast_on(Ab::ENCHANT_TOTEM, arena_east(500))
         .allow_rejected();

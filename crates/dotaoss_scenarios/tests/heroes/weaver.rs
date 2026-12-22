@@ -899,7 +899,7 @@ fn weaver_shukuchi_shard_mark_triggers_on_natural_expiry() {
 // =============================================================================
 
 /// Live Dota 7029: `weaver_geminate_attack` starts with autocast ON when learned so a regular
-/// attack immediately procs Geminate Attack. `dotaoss` initializes autocast OFF.
+/// attack immediately procs Geminate Attack.
 #[test]
 fn weaver_geminate_attack_autocast_starts_enabled_on_learn() {
     let (mut s, [w, foe]) = arena_facing([
@@ -916,7 +916,7 @@ fn weaver_geminate_attack_autocast_starts_enabled_on_learn() {
         .cooldown
         .assert_eq(0.s());
 
-    // Live Dota 7029 has autocast ON by default (dotaoss has OFF).
+    // Autocast is ON by default (live Dota 7029).
     s.observe(w).ability(Ab::GEMINATE_ATTACK).on.assert_true();
     s.hero(w).attack(foe).until_hit_on(foe);
     s.hero(w).stop();

@@ -251,8 +251,7 @@ fn plasma_field_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_flight(
     // zero confound with mid-range distance scaling!):
     //   1. Control: keeping Kaya & Sange deals 297 (294..=300) in BOTH engines.
     //   2. Dropping Kaya & Sange right after cast (before ring reaches 890u):
-    //      live Dota 7029 evaluates spell amp dynamically -> bare 270, whereas dotaoss snapshots
-    //      `damage_amp_bp` at cast (`razor.rs:50`) -> 297!
+    //      live Dota 7029 evaluates spell amp dynamically -> bare 270.
     let (mut s, [r, far]) = rz_passive_vs_axe(7, &[(Ab::PLASMA_FIELD, 4)], 890);
     s.hero(r).item("item_kaya_and_sange");
     s.hero(far).item(ItemId::HEART).item(ItemId::HEART);
@@ -279,7 +278,7 @@ fn plasma_field_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_flight(
     s.observe_damage_since(m_drop, far)
         .by_ability(Ab::PLASMA_FIELD)
         .assert_in(Interval::data(
-            "R4 Plasma Field at 890u after Kaya dropped mid-flight: bare 270 (dotaoss 298)",
+            "R4 Plasma Field at 890u after Kaya dropped mid-flight: bare 270",
             267..=273,
         ));
 }

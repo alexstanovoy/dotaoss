@@ -117,7 +117,7 @@ fn corrosive_skin_passive_mr_retaliation_range_blade_mail_break_l10l_and_scepter
 #[test]
 fn corrosive_skin_kaya_and_sange_backpack_mid_dot_spell_amp() {
     // R4 Corrosive Skin (4 ticks * 25 DPS) with Kaya & Sange (+10% spell amp):
-    // Carried control = 80 in both engines; backpacked right after proc = 72 on live Dota 7029 vs 80 in dotaoss!
+    // Carried control = 80 in both engines; backpacked right after proc = 72 on live Dota 7029.
     let (mut s, [viper, foe]) = TestServer::arena([
         Seat::rad(HeroId::VIPER)
             .level(15)
@@ -143,7 +143,7 @@ fn corrosive_skin_kaya_and_sange_backpack_mid_dot_spell_amp() {
         .by_ability(Ab::CORROSIVE_SKIN)
         .assert_eq(80);
 
-    // Backpacked right after Corrosive Skin applies -> dynamic 72 on live Dota 7029 vs snapshotted 80 in dotaoss!
+    // Backpacked right after Corrosive Skin applies -> dynamic 72 on live Dota 7029.
     s.hero(viper).refresh();
     s.hero(foe).refresh();
     s.advance(100.ms());
@@ -396,7 +396,7 @@ fn viper_strike_ranks_ticks_decaying_slow_bkb_break_undispellable_talents_linken
 #[test]
 fn viper_strike_kaya_and_sange_backpack_mid_flight_spell_amp() {
     // R3 Viper Strike (150 DPS, 6 ticks) with Kaya & Sange (+10% spell amp):
-    // Carried control = 726 in both engines; backpacked mid-flight = 660 on live Dota 7029 vs 726 in dotaoss!
+    // Carried control = 726 in both engines; backpacked mid-flight = 660 on live Dota 7029.
     let (mut s, [viper, foe]) = TestServer::arena([
         Seat::rad(HeroId::VIPER)
             .level(18)
@@ -421,7 +421,7 @@ fn viper_strike_kaya_and_sange_backpack_mid_flight_spell_amp() {
         .by_ability(Ab::VIPER_STRIKE)
         .assert_eq(726);
 
-    // Backpacked mid-flight (0.1s into ~0.43s flight over 650u): dynamic 660 on live Dota 7029 vs 726 in dotaoss!
+    // Backpacked mid-flight (0.1s into ~0.43s flight over 650u): dynamic 660 on live Dota 7029.
     s.hero(viper).refresh();
     s.hero(foe).refresh();
     s.advance(100.ms());

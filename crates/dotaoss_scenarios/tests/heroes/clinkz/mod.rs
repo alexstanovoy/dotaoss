@@ -752,9 +752,8 @@ fn clinkz_searing_arrows_orb_walking_avoids_creep_aggro() {
     );
 }
 
-/// Live Dota 7029 extends manual Searing Arrows cast range with L15R (`+50`) + Dragon Lance (`+130`),
-/// firing at `720u` with `0u` movement, whereas `dotaoss` leaves manual Searing Arrows cast range
-/// capped at `600` (`+48` hulls) and forces Clinkz to walk `~76u` (`unwired.txt`: `ability_cast_range`).
+/// Live Dota 7029 extends manual Searing Arrows cast range with L15R (`+50`) + Dragon Lance
+/// (`+130`), firing at `720u` with `0u` movement.
 #[test]
 fn clinkz_searing_arrows_manual_cast_range_scales_with_dragon_lance() {
     let (mut s, [c, foe]) = duel(
@@ -769,7 +768,7 @@ fn clinkz_searing_arrows_manual_cast_range_scales_with_dragon_lance() {
     s.hero(c).stop().hold();
     s.observe(c).pos.assert_outside(ARENA_WEST, fx(30));
 
-    // Positive control + RED: learn L15R (+50) and equip Dragon Lance (+130), reset to ARENA_WEST.
+    // Positive control: learn L15R (+50) and equip Dragon Lance (+130), reset to ARENA_WEST.
     s.hero(c)
         .at(ARENA_WEST)
         .hold()
@@ -781,7 +780,7 @@ fn clinkz_searing_arrows_manual_cast_range_scales_with_dragon_lance() {
     land_one_attack(&mut s, c, foe);
     s.observe(c).pos.assert_eq(ARENA_WEST);
 
-    // Live Dota 7029 fires manual Searing Arrows at 720u without moving; dotaoss walks ~76u!
+    // Live Dota 7029 fires manual Searing Arrows at 720u without moving.
     s.hero(c)
         .cast_on(Ab::SEARING_ARROWS, foe)
         .until_damage_on(foe);
@@ -1525,9 +1524,8 @@ fn clinkz_cross_mechanics_refresher_backpack_and_aegis() {
 /// multi-TP channel penalty (`1600u`) of a teleport aimed east.
 const FAR_TP: Vec2 = arena_offset(-6000, -4000);
 
-/// Live Dota 7029 RED: casting the `IMMEDIATE` (no `IGNORE_CHANNEL`) Strafe while channeling a TP
-/// Scroll is dropped on live (`0s` CD, no buff) and the teleport completes (`1741u`); `dotaoss`
-/// casts Strafe (`14.7s` CD left) and cancels the TP (`0u`).
+/// Live Dota 7029: casting the `IMMEDIATE` (no `IGNORE_CHANNEL`) Strafe while channeling a TP
+/// Scroll is dropped on live (`0s` CD, no buff) and the teleport completes (`1741u`).
 /// Control: a bare TP Scroll to another destination completes in both engines.
 #[test]
 fn clinkz_strafe_mid_tp_scroll_is_dropped_and_tp_completes() {

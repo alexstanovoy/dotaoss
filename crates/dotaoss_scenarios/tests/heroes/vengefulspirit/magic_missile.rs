@@ -279,7 +279,7 @@ fn magic_missile_kaya_drop_mid_flight_uses_current_spell_amp() {
         ));
     s.dispel(foe, true, false);
 
-    // Drop Kaya mid-flight: max_mana drops 651 -> 459 BEFORE impact; live deals 238 vs dotaoss 252.
+    // Drop Kaya mid-flight: max_mana drops 651 -> 459 BEFORE impact; live deals 238.
     s.hero(vs).at(ARENA_WEST).hold().refresh_hero(true, true);
     let m_drop = s.checkpoint();
     s.hero(vs).cast_on(Ab::MAGIC_MISSILE, foe).until_cast();

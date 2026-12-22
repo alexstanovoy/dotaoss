@@ -99,7 +99,7 @@ fn rearm_rank_sweep_mana_cd_channel_cancel_l25l_and_refreshes_abilities_not_item
 #[test]
 fn keen_conveyance_ready_immediately_when_learning_rearm() {
     // Live Dota 7.42a build 7029: leveling Rearm syncs Keen Conveyance to level 1 (control passing in both engines)
-    // with 0s cooldown (immediately ready). dotaoss applies `additional_starting_cooldown` (20s) on learn.
+    // with 0s cooldown (immediately ready).
     let (mut s, [tinker, _sven]) = TestServer::arena([
         Seat::rad(HeroId::TINKER).level(6),
         Seat::dire(HeroId::SVEN).east(1000),

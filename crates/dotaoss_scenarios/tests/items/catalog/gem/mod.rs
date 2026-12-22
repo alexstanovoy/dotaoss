@@ -195,8 +195,8 @@ fn gem_active_scan_cooldown_octarine_controls_and_drops_on_death() {
 
 /// Gem of True Sight's active scan (`POINT | AOE`, not `IMMEDIATE`) ordered mid-TP Scroll channel:
 /// live Dota 7.42a (`build 7029`) drops the order (`item_cd == 0` mid-TP and after landing) and the
-/// TP lands, whereas `dotaoss` casts it and cancels the TP. Control: Phase Boots
-/// (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
+/// TP lands. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
+/// engines.
 #[test]
 fn gem_mid_tp_scroll_scan_order_is_dropped_and_tp_completes() {
     let (mut s, [pudge, _foe]) = duel(

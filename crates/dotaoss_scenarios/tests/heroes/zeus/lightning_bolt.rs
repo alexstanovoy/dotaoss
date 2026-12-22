@@ -207,8 +207,7 @@ fn lightning_bolt_l25_aoe_ground_cast_hits_and_stuns_all_and_scales_with_gleipni
 /// Live Dota 7.42a (build 7029): learning L25R (`special_bonus_unique_zeus_5`, `325 AoE Lightning
 /// Bolt`) by a real `TRAIN_ABILITY` order turns Lightning Bolt into a ground/AoE spell that refuses
 /// `DOTA_UNIT_ORDER_CAST_TARGET`; the same L25 Zeus casts it on the unit (`6s` CD) just before the
-/// talent, so neither level 25 nor the harness causes the refusal. `dotaoss` keeps accepting
-/// unit-target casts with L25R learned.
+/// talent, so neither level 25 nor the harness causes the refusal.
 #[test]
 fn lightning_bolt_l25_aoe_rejects_unit_target_cast() {
     let (mut s, [z, foe]) = duel(

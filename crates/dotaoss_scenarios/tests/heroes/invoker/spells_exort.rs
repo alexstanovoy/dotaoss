@@ -625,10 +625,8 @@ fn invoker_ice_wall_continues_damaging_during_two_second_linger_and_hits_bkb() {
 
 #[test]
 fn invoker_ice_wall_slow_is_basic_dispellable() {
-    // Live Dota 7029 PASS: Lotus Orb Basic dispel removes `modifier_invoker_ice_wall_slow_debuff`
+    // Live Dota 7029: Lotus Orb Basic dispel removes `modifier_invoker_ice_wall_slow_debuff`
     // immediately after leaving the wall, restoring MS from 227.5 to 325.0.
-    // dotaoss FAIL: `invoker/definition.rs:207` defines `ICE_WALL_SLOW` with `effect::debuff`
-    // (undispellable), so Lotus Orb leaves the slow on (227.5 MS).
     // In-test control (passes both): non-dispelled foe_ctrl leaving the wall retains the slow for 2s.
     let (mut s, [inv, foe_disp, foe_ctrl]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)

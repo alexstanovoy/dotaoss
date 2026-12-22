@@ -366,7 +366,7 @@ fn aphotic_shield_drop_kaya_before_break_uses_current_spell_amp() {
         .assert_in(Interval::data("290 * 1.06 Kaya = 307.4", 307..=308));
 
     // Cast with Kaya, drop Kaya before shield breaks: live Dota 7029 evaluates spell amp dynamically
-    // on explosion (290), while DotaOSS snapshots `damage_amp_bp` at cast time (308).
+    // on explosion (290).
     s.set_hp(creep, 550);
     s.hero(a)
         .refresh_hero(true, true)

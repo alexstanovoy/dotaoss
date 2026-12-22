@@ -134,7 +134,7 @@ fn static_remnant_kaya_drop_before_detonation_uses_current_spell_amp() {
         ));
 
     // Drop Kaya during 0.75s arming delay: max_mana drops 951 -> 759 BEFORE detonation,
-    // so live Dota uses current 0% spell amp (act=196), whereas dotaoss snapshots Kaya (208).
+    // so live Dota uses current 0% spell amp (act=196).
     s.hero(storm).refresh_hero(true, true);
     let m_drop = s.checkpoint();
     s.hero(storm)

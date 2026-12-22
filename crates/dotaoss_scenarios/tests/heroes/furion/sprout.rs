@@ -171,6 +171,6 @@ fn furion_sprout_during_tp_scroll_completes_tp_and_defers_cast() {
     s.observe_damage_since(m, pudge)
         .by_ability(Ab::SPROUT)
         .assert_eq(0);
-    s.advance(4.5.s()); // Ensure any cast Sprout ring expires cleanly in SOFT/dotaoss!
+    s.advance(4.5.s()); // Ensure any cast Sprout ring expires cleanly here.
     s.observe(np).alive.assert_true();
 }

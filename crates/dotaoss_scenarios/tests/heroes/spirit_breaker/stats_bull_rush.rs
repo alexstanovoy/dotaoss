@@ -196,7 +196,7 @@ fn empowering_haste_bull_rush_abyssal_stun_stack_duration_l20r_and_break() {
 #[test]
 fn empowering_haste_bull_rush_is_removed_by_basic_dispel() {
     // In Dota 7.42a build 7029, Oracle's Fortune's End (basic dispel) removes
-    // `modifier_spirit_breaker_bull_rush` immediately upon impact, whereas dotaoss keeps it.
+    // `modifier_spirit_breaker_bull_rush` immediately upon impact.
     let (mut s, [sb, foe, oracle]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER)
             .level(1)

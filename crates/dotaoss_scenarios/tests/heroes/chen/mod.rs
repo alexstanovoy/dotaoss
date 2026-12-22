@@ -1572,7 +1572,6 @@ fn chen_divine_favor_active_rank_sweep_armor_self_cast_creeps_and_undispellable(
 }
 
 /// Live Dota 7029: Divine Favor CAN be cast on a Debuff-Immune (BKB'd) ally (`armor 3.5 -> 23.5`).
-/// `dotaoss` refuses the cast due to `NOT_MAGIC_IMMUNE_ALLIES`, leaving armor at `3.5`.
 #[test]
 fn chen_divine_favor_targets_bkb_ally() {
     let (mut s, [c, ally, _foe]) = TestServer::arena([
@@ -1991,7 +1990,7 @@ fn chen_cross_mechanics_tp_channel_refresher_and_aegis() {
 }
 
 /// Live Dota 7029: moving Kaya to backpack mid-flight of Penitence removes its +6% spell amp
-/// on impact (`240` Pure dmg vs `254` when kept); `dotaoss` snapshots Kaya at cast (`255`).
+/// on impact (`240` Pure dmg vs `254` when kept).
 #[test]
 fn chen_penitence_kaya_backpack_swap_mid_flight() {
     let (mut s, [c, foe]) = duel(
@@ -2010,7 +2009,7 @@ fn chen_penitence_kaya_backpack_swap_mid_flight() {
             254..=255,
         ));
 
-    // Backpack-swap Kaya mid-flight of Penitence: live Dota 7029 deals 240 (dotaoss deals 255).
+    // Backpack-swap Kaya mid-flight of Penitence: live Dota 7029 deals 240.
     s.hero(c).refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     let m_pen = s.checkpoint();

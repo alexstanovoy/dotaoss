@@ -93,11 +93,11 @@ fn horn_of_battle_greater_fully_shareable_and_backpack_usable() {
 }
 
 /// Ordering Greater Horn of Battle (`NO_TARGET | IMMEDIATE`, no `IGNORE_CHANNEL`) while channeling a
-/// Town Portal Scroll: live Dota 7029 keeps the TP channel and defers the order until the TP lands (no
-/// team-wide cooldown at `+0.1s`, the hero lands beside its fountain, then the horn is used right after
-/// landing); `dotaoss` breaks the channel and uses the horn at once. Dire seats keep the deferred
-/// team-wide cooldown away from the Radiant cases above in batch runs; the case first waits out a Dire
-/// cooldown an earlier batch case may have left.
+/// Town Portal Scroll: live Dota 7029 keeps the TP channel and defers the order until the TP lands
+/// (no team-wide cooldown at `+0.1s`, the hero lands beside its fountain, then the horn is used
+/// right after landing). Dire seats keep the deferred team-wide cooldown away from the Radiant
+/// cases above in batch runs; the case first waits out a Dire cooldown an earlier batch case may
+/// have left.
 #[test]
 fn horn_of_battle_greater_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [_rad, axe, ally]) = arena_passive([

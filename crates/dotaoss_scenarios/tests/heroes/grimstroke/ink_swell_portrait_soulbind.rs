@@ -121,8 +121,7 @@ fn ink_swell_gleipnir_aoe_widening() {
 #[test]
 fn ink_swell_kaya_backpack_mid_buff_spell_amp() {
     // Control: Kaya carried throughout 3s Ink Swell (446 live / 458 dotaoss).
-    // Backpacking Kaya right after cast: live Dota 7029 drops to unamped (416),
-    // whereas dotaoss snapshots at cast (458).
+    // Backpacking Kaya right after cast: live Dota 7029 drops to unamped (416).
     let (mut s, [grim, foe]) = grim_passive_vs(HeroId::LION, 200, 10, &[(Ab::INK_SWELL, 4)]);
     s.hero(grim).item(ItemId::KAYA);
     s.hero(foe).item(ItemId::HEART);

@@ -265,7 +265,7 @@ fn disruptor_thunder_strike_dispel_linkens_lotus_and_bkb() {
 fn disruptor_thunder_strike_kaya_drop_mid_duration_is_dynamic() {
     // L10 Disruptor max_mana = 639 (+192 Kaya = 831). Kaya = +6% spell amp.
     // Positive control: Strike 1 with Kaya deals 93 in both engines.
-    // After dropping Kaya (max_mana -> 639), Strike 2 deals 88 on live vs 93 in dotaoss!
+    // After dropping Kaya (max_mana -> 639), Strike 2 deals 88.
     let (mut s, [disr, foe]) = disruptor_passive_vs_axe(10, &[(Ab::THUNDER_STRIKE, 4)], 350);
     s.hero(disr).item(ItemId::KAYA);
     s.hero(foe).item(ItemId::HEART);
@@ -295,7 +295,7 @@ fn disruptor_thunder_strike_kaya_drop_mid_duration_is_dynamic() {
     s.observe_damage_since(m2, foe)
         .by_ability(Ab::THUNDER_STRIKE)
         .assert_in(Interval::data(
-            "Strike 2 after dropping Kaya (live 88 vs dotaoss 93)",
+            "Strike 2 after dropping Kaya (live 88)",
             86..=90,
         ));
 }

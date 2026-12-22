@@ -88,9 +88,9 @@ pub struct Orders {
     /// Dagger takes its user across the map before it has finished turning to it (Dota's
     /// facing goes on at the turn rate). Any order puts it away.
     pub turning_to: Option<Angle>,
-    /// An immediate cast ordered this tick, to go off beside whatever the
-    /// body does. Nothing but its going off, or its caster being held or
-    /// feared then, takes it away.
+    /// The last of the immediate casts ordered this tick, which go off beside whatever the
+    /// entity is doing. They are the first of the orders in `World::waiting`; one that a stun
+    /// catches stays there. A neutral's own cast stands here alone.
     pub immediate: Option<PendingCast>,
 }
 

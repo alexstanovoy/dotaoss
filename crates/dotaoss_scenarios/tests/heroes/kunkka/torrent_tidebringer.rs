@@ -242,8 +242,7 @@ fn torrent_talents_l15_dmg_stun_l20_cd_l25_aoe_and_gleipnir() {
 #[test]
 fn torrent_kaya_backpack_during_delay_spell_amp() {
     // Control: Kaya kept carried throughout 1.6s delay + eruption (248 live / 252 dotaoss).
-    // Backpacking Kaya right after cast: live Dota 7029 reads dynamically (240 unamped),
-    // whereas dotaoss snapshots at cast (252).
+    // Backpacking Kaya right after cast: live Dota 7029 reads dynamically (240 unamped).
     let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 400, 7, &[(Ab::TORRENT, 4)]);
     s.hero(kunkka).item(ItemId::KAYA);
     s.hero(foe).item(ItemId::HEART);
@@ -280,8 +279,7 @@ fn torrent_kaya_backpack_during_delay_spell_amp() {
 fn tidebringer_starts_with_autocast_on_when_learned() {
     // Control: manual cast_on(TIDEBRINGER, lion) cleaves onto behind hero in both engines.
     // Default autocast state: immediately after learning Tidebringer (WITHOUT toggling autocast),
-    // plain attack(lion) triggers Tidebringer cleave & starts 4s CD on live Dota 7029, whereas
-    // dotaoss defaults autocast to OFF (cd=0s, cleave=0)!
+    // plain attack(lion) triggers Tidebringer cleave & starts 4s CD on live Dota 7029.
     let (mut s, [kunkka, lion, behind]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)
             .level(7)

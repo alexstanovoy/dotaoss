@@ -115,7 +115,7 @@ fn midnight_pulse_kaya_drop_updates_dynamically() {
         ));
 
     // Drop Kaya adjacent, wait 0.5s, measure 4 pulses over 2.0s:
-    // Live Dota 7029 updates dynamically (336); dotaoss snapshots Kaya (356).
+    // Live Dota 7029 updates dynamically (336).
     s.hero(enigma)
         .drop_item("item_kaya", offset(ARENA_WEST, 40, 0));
     s.advance(500.ms());

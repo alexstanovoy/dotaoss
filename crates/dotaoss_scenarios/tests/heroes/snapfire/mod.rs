@@ -753,10 +753,9 @@ fn snapfire_firesnap_cookie_shard_glob_has_lob_travel_time() {
     ));
 }
 
-/// Live Dota 7029 RED: Backpacking Kaya (`+6%` spell amp) mid-flight of Firesnap Cookie on an
+/// Live Dota 7029: Backpacking Kaya (`+6%` spell amp) mid-flight of Firesnap Cookie on an
 /// ally at `east(600)` (`0.5s` travel + `0.484s` hop): live Dota 7029 evaluates spell amp
-/// dynamically on landing (`209` with Kaya kept -> `197` with Kaya backpacked); `dotaoss`
-/// (`systems/snapfire.rs:282`) snapshots spell amp at cast time (`209` -> `209`).
+/// dynamically on landing (`209` with Kaya kept -> `197` with Kaya backpacked).
 #[test]
 fn snapfire_firesnap_cookie_kaya_backpack_mid_flight() {
     let (mut s, [snap, ally, foe]) = arena_passive([
@@ -1157,11 +1156,10 @@ fn snapfire_spit_creep_uses_mortimer_kisses_impact_damage_and_slow() {
     ));
 }
 
-/// Live Dota 7029 RED: Backpacking Kaya & Sange (`+10%` spell amp) mid-flight of Spit Creep
+/// Live Dota 7029: Backpacking Kaya & Sange (`+10%` spell amp) mid-flight of Spit Creep
 /// (`1400u` = `1.0s` flight): measuring the first 4 post-impact burn ticks (`2.15s` = `200` raw
 /// Magical), live Dota 7029 drops from `164` (K&S kept, `41` per tick) to `148` (K&S backpacked,
-/// `37` per tick); `dotaoss` (`systems/snapfire.rs:703`) snapshots `damage_amp_bp` into
-/// `MagmaGlob` (`164` -> `164`).
+/// `37` per tick).
 /// Control: K&S-kept 4-tick burn total (`164`) passes in both engines.
 #[test]
 fn snapfire_spit_creep_kaya_backpack_mid_flight() {
@@ -1444,10 +1442,9 @@ fn snapfire_mortimer_kisses_retarget_while_channeling() {
     ));
 }
 
-/// Live Dota 7029 RED: Backpacking Kaya (`+6%` spell amp) mid-flight of Mortimer Kisses glob #1
+/// Live Dota 7029: Backpacking Kaya (`+6%` spell amp) mid-flight of Mortimer Kisses glob #1
 /// (`1500u` = `1.15s` flight): live Dota 7029 evaluates spell amp dynamically on impact (`248`
-/// with Kaya kept -> `234` with Kaya backpacked); `dotaoss` (`systems/snapfire.rs:766`) snapshots
-/// `damage_amp_bp` at channel start (`248` -> `248`).
+/// with Kaya kept -> `234` with Kaya backpacked).
 #[test]
 fn snapfire_mortimer_kisses_kaya_backpack_mid_channel() {
     let (mut s, [snap, foe]) = duel(

@@ -274,7 +274,6 @@ fn counterspell_blocks_and_reflects_bkb_piercing_doom() {
 fn counterspell_blocks_phantom_strike_without_blinking_antimage() {
     // Live Dota 7029: when PA casts Phantom Strike on Counterspell-active Anti-Mage, PA is blocked
     // (stays at east(500)) AND Anti-Mage stays at ARENA_WEST (does NOT blink onto PA).
-    // dotaoss reflects Phantom Strike and blinks Anti-Mage adjacent to PA (~east(500)).
     let (mut s, [am, pa]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE)
             .level(10)
@@ -296,7 +295,7 @@ fn counterspell_blocks_phantom_strike_without_blinking_antimage() {
         arena_east(500),
         Interval::data("Counterspell blocks PA Phantom Strike", fx(0)..=fx(24)),
     );
-    // Live Dota 7029 leaves Anti-Mage at ARENA_WEST; dotaoss blinks AM to ~east(500).
+    // Live Dota 7029 leaves Anti-Mage at ARENA_WEST.
     s.observe(am).pos.assert_within(
         ARENA_WEST,
         Interval::data(
@@ -499,7 +498,6 @@ fn mana_void_lotus_reflect_counts_cast_mana_cost() {
     // Set AM mana to 300 and cast R3 Mana Void (200 mana cost) onto Lotus-active Sven:
     // - Live Dota 7029: AM spends 200 mana first (300 -> 100, missing 904), then Lotus reflects
     //   Mana Void onto AM -> 904 * 0.6968 = 630 damage!
-    // - dotaoss: Lotus reflects before deducting AM's 200 mana (missing 704) -> 704 * 0.6968 = 490!
     let (mut s, [am, target]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE)
             .level(18)
@@ -524,7 +522,7 @@ fn mana_void_lotus_reflect_counts_cast_mana_cost() {
     s.hero(am).cast_on(Ab::MANA_VOID, target).until_cast();
     // In-test control passing in both engines: Lotus reflects Mana Void (stuns AM) and primary hits
     // Sven. Missing mana depends on the frame regen lands in, so live Dota 7029 logged both 376 and
-    // 377 across runs (dotaoss 377); the reflected copy gets the same +-1.
+    // 377 across runs; the reflected copy gets the same +-1.
     s.observe(am).stunned.assert_true();
     s.observe_damage_since(m_lotus, target)
         .by_ability(Ab::MANA_VOID)
@@ -532,7 +530,7 @@ fn mana_void_lotus_reflect_counts_cast_mana_cost() {
             "Primary Mana Void hits Sven (517 * 0.73 = 377, +-1 regen frame)",
             376..=377,
         ));
-    // Live Dota 7029 deals 630 dmg (904 missing mana); dotaoss deals 490 dmg (704 missing mana).
+    // Live Dota 7029 deals 630 dmg (904 missing mana).
     s.observe_damage_since(m_lotus, am)
         .by_ability(Ab::MANA_VOID)
         .assert_in(Interval::data(

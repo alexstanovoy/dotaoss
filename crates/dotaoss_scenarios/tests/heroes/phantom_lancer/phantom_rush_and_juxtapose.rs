@@ -99,7 +99,7 @@ fn pl_phantom_rush_speed_phased_toggle_zero_cd_break_and_scepter_pass_through() 
 fn pl_phantom_rush_toggle_immediate_mid_tp_scroll() {
     // Phantom Rush is IMMEDIATE | NO_TARGET | TOGGLE | IGNORE_SILENCE WITHOUT IGNORE_CHANNEL!
     // Control: bare TP Scroll completes (>800u from ARENA_WEST).
-    // Test: ordering Phantom Rush toggle mid-TP Scroll probes whether live keeps TP channeling vs dotaoss!
+    // Test: ordering Phantom Rush toggle mid-TP Scroll keeps TP channeling on live.
     let (mut s, [pl, _axe]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_LANCER)
             .level(7)
@@ -134,7 +134,7 @@ fn pl_phantom_rush_toggle_immediate_mid_tp_scroll() {
     s.advance(3.6.s());
     s.observe(pl).pos.assert_outside(ARENA_WEST, fx(800));
     // The toggle never enters a cooldown in either engine (live act 0s / SOFT 0s) and has no oracle-observable
-    // toggle state, so this RED cannot prove the live order was accepted (classified weak in META-REVIEW.md).
+    // toggle state, so the replay cannot prove that live took the order.
     s.observe(pl)
         .ability(Ab::PHANTOM_RUSH)
         .cooldown

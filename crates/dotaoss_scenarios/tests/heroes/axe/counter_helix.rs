@@ -401,7 +401,7 @@ fn counter_helix_scepter_reduces_physical_spell_damage_to_axe() {
         .has_effect(Ef::COUNTER_HELIX_DAMAGE_REDUCTION)
         .assert_true();
 
-    // Slithereen Crush R4 on Axe is reduced by 60% in live Dota 7029 (205 * 0.40 = 82); dotaoss deals 205!
+    // Slithereen Crush R4 on Axe is reduced by 60% in live Dota 7029 (205 * 0.40 = 82).
     s.hero(slardar).refresh_hero(true, true);
     let m_c1 = s.checkpoint();
     s.hero(slardar).cast(Ab::SLITHEREEN_CRUSH).until_cast();

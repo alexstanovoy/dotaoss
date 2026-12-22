@@ -268,7 +268,7 @@ fn mirana_sacred_arrow_kaya_drop_mid_flight_is_dynamic() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::SACRED_ARROW)
         .assert_in(Interval::data(
-            "Sacred Arrow after dropping Kaya mid-flight (live 367 vs dotaoss 389)",
+            "Sacred Arrow after dropping Kaya mid-flight (live 367)",
             362..=373,
         ));
 }

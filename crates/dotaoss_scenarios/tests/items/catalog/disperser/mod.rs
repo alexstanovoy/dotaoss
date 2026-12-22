@@ -315,9 +315,8 @@ fn disperser_active_slows_without_rooting_enemy_lane_creep() {
 }
 
 /// Disperser (`UNIT_TARGET`, not `IMMEDIATE`) ordered on an enemy mid-TP Scroll channel: live Dota
-/// 7.42a (`build 7029`) drops the order (`item_cd == 0` mid-TP and after landing) and the TP lands,
-/// whereas `dotaoss` casts it and cancels the TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered
-/// mid-TP keep the channel in both engines.
+/// 7.42a (`build 7029`) drops the order (`item_cd == 0` mid-TP and after landing) and the TP lands.
+/// Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
 fn disperser_mid_tp_scroll_order_is_dropped_and_tp_completes() {
     let (mut s, [pudge, foe]) = duel(

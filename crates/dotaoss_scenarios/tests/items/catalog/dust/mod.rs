@@ -178,8 +178,7 @@ fn dust_silence_allows_mute_blocks_and_last_charge_consumes() {
 fn dust_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`IMMEDIATE | NO_TARGET` without `IGNORE_CHANNEL`): the item stays unused
-    // mid-channel and the caster teleports, then the order runs. `dotaoss` (`match_world.rs`
-    // immediate cast -> `cancel_action`) uses the item at once and cancels the TP.
+    // mid-channel and the caster teleports, then the order runs.
     // Control: the same order outside a channel uses the item at once in both engines.
     let (mut s, [lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

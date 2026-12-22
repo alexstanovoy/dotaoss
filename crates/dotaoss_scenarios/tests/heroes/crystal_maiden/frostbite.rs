@@ -160,7 +160,7 @@ fn frostbite_kaya_spell_amp_updates_dynamically_on_drop() {
 
     // Drop Kaya adjacent, wait 0.5s for drop (proving max_mana dropped 1455 -> 1263),
     // then measure the remaining 12 ticks (t=1.25..4.00):
-    // Live Dota 7029 updates dynamically -> 12 * 19 = 228; dotaoss snapshots Kaya -> 12 * 20 = 240!
+    // Live Dota 7029 updates dynamically -> 12 * 19 = 228.
     s.hero(cm).drop_item("item_kaya", offset(ARENA_WEST, 40, 0));
     s.advance(500.ms());
     s.observe(cm).max_mana.assert_eq(1263);

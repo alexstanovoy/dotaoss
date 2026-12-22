@@ -126,8 +126,7 @@ fn gorgon_grasp_kaya_backpack_during_delay_spell_amp() {
     // Gorgon's Grasp has a 0.8s delay before landing; spell amp is read dynamically on live Dota 7029:
     // R4: 240 burst + 48 DPS for 2.0s in 0.2s ticks (10 ticks of 9.6, rounded up per tick on live) on a 0% MR creep.
     // - Control: carrying Kaya & Sange (+10%) -> 264 + 10 * ceil(10.56) = 374 in both engines.
-    // - Backpacking Kaya & Sange immediately after cast (during 0.8s delay) -> unamped 240 + 10 * ceil(9.6) = 340 on live,
-    //   whereas dotaoss snapshots damage_amp_bp at cast and deals 364!
+    // - Backpacking Kaya & Sange immediately after cast (during 0.8s delay) -> unamped 240 + 10 * ceil(9.6) = 340.
     let (mut s, [medusa, _]) = TestServer::arena([
         Seat::rad(HeroId::MEDUSA)
             .level(10)
@@ -166,7 +165,7 @@ fn gorgon_grasp_kaya_backpack_during_delay_spell_amp() {
     s.observe_damage_since(m_bp, creep)
         .by_ability(Ab::GORGON_GRASP)
         .assert_in(Interval::data(
-            "R4 Gorgon's Grasp with Kaya & Sange backpacked during 0.8s delay (live 240 + 10 * 10 = 340 vs dotaoss 364)",
+            "R4 Gorgon's Grasp with Kaya & Sange backpacked during 0.8s delay (live 240 + 10 * 10 = 340)",
             336..=344,
         ));
 }

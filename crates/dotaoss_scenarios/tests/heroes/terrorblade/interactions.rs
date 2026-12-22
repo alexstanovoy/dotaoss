@@ -112,7 +112,7 @@ fn terrorblade_cdr_octarine_flat_talents_silence_root_and_aegis() {
 fn terrorblade_tp_scroll_completes_when_metamorphosis_ordered_mid_channel() {
     // `terrorblade_metamorphosis` is IMMEDIATE without IGNORE_CHANNEL:
     //   - Control: TP Scroll enters cooldown (~79.5s) as channeling starts in BOTH engines.
-    //   - Probe live Dota 7029 vs dotaoss: live completes TP to Radiant fountain!
+    //   - Live Dota 7029 completes TP to Radiant fountain!
     let (mut s, [tb, _axe]) = TestServer::arena([
         Seat::rad(HeroId::TERRORBLADE)
             .level(7)
@@ -148,7 +148,7 @@ fn terrorblade_tp_scroll_completes_when_metamorphosis_ordered_mid_channel() {
         .ability(Ab::METAMORPHOSIS)
         .cooldown
         .assert_in(Interval::data(
-            "Metamorphosis cast deferred until TP arrival: CD 129.4s at the read (dotaoss casts at the order: 126.8s)",
+            "Metamorphosis cast deferred until TP arrival: CD 129.4s at the read",
             129.3.s()..=129.5.s(),
         ));
 }
@@ -157,7 +157,7 @@ fn terrorblade_tp_scroll_completes_when_metamorphosis_ordered_mid_channel() {
 fn terrorblade_tp_scroll_completes_when_terror_wave_ordered_mid_channel() {
     // `terrorblade_terror_wave` is IMMEDIATE without IGNORE_CHANNEL:
     //   - Control: TP Scroll enters cooldown (~79.5s) as channeling starts in BOTH engines.
-    //   - Probe live Dota 7029 vs dotaoss: live completes TP to Radiant fountain!
+    //   - Live Dota 7029 completes TP to Radiant fountain!
     let (mut s, [tb, _axe]) = TestServer::arena([
         Seat::rad(HeroId::TERRORBLADE)
             .level(7)
@@ -195,7 +195,7 @@ fn terrorblade_tp_scroll_completes_when_terror_wave_ordered_mid_channel() {
         .ability(Ab::TERROR_WAVE)
         .cooldown
         .assert_in(Interval::data(
-            "Terror Wave cast deferred until TP arrival: CD 82.1s at the read (dotaoss casts at the order: 79.5s)",
+            "Terror Wave cast deferred until TP arrival: CD 82.1s at the read",
             82.0.s()..=82.2.s(),
         ));
 }

@@ -371,7 +371,7 @@ fn mage_slayer_dot_applies_armor_to_exact_17_5_beat_not_prerounded_18() {
     // - Control (0-armor Tiny L1, same DoT): 18 after 1 beat (+0.7s) and 90 at +3.3s in both engines,
     //   so the beat cadence and the half-up rounding of an unmitigated 17.5 agree.
     // - Subject (L7 Lion, 4.70 armor in both engines: phys mult = 1/1.282): live mitigates the exact
-    //   17.5 -> 13.65 -> 14 per beat (14/42/84); dotaoss mitigates a pre-rounded 18 -> 15 per beat.
+    //   17.5 -> 13.65 -> 14 per beat (14/42/84), where a pre-rounded 18 would give 15 per beat.
     let (mut s, [es, lion, tiny]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
             .level(1)

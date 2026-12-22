@@ -183,9 +183,7 @@ fn clarity_silence_allows_and_mute_blocks() {
 /// Ordering Clarity on self (`UNIT_TARGET | IMMEDIATE`, no `IGNORE_CHANNEL`) while channeling a
 /// Town Portal Scroll: live Dota 7029 keeps the TP channel and defers the order until the TP lands
 /// (Clarity keeps its charge at `+0.1s`, the hero lands beside the Radiant fountain, then Clarity
-/// consumes the charge right after landing); `dotaoss` breaks the channel and casts at once
-/// (`match_world.rs` immediate-cast path calls `cancel_action` for every item without
-/// `IGNORE_CHANNEL`).
+/// consumes the charge right after landing).
 #[test]
 fn clarity_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [axe, _foe]) = duel(

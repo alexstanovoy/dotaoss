@@ -433,8 +433,8 @@ fn shredder_timber_chain_landing_standoff_112u_before_tree() {
     );
 }
 
-/// Live Dota 7029 RED: Kaya & Sange backpacked mid-Timber Chain dynamically drops pull damage to
-/// `225` Pure; `dotaoss` snapshots `damage_amp_bp` at cast time in `TimberChainFlight` (`248`).
+/// Live Dota 7029: Kaya & Sange backpacked mid-Timber Chain dynamically drops pull damage to
+/// `225` Pure.
 /// Control: Kaya equipped throughout pull deals `248` Pure in both engines.
 #[test]
 fn shredder_timber_chain_kaya_backpack_mid_flight() {
@@ -709,8 +709,8 @@ fn shredder_reactive_armor_scepter_bomb_does_not_explode_early_on_barrier_break(
     s.observe_damage_since(m, foe).assert_eq(0);
 }
 
-/// Live Dota 7029 RED: Kaya & Sange backpacked mid-Scepter Bomb dynamically drops 8s explosion
-/// damage to `715` Magical; `dotaoss` snapshots `damage_amp_bp` at cast time (`787`).
+/// Live Dota 7029: Kaya & Sange backpacked mid-Scepter Bomb dynamically drops 8s explosion
+/// damage to `715` Magical.
 /// Control: Kaya equipped throughout 8s expiry deals `787` Magical in both engines.
 #[test]
 fn shredder_reactive_armor_scepter_bomb_kaya_backpack_mid_buff() {
@@ -1113,8 +1113,8 @@ fn shredder_bkb_dormant_whirling_death_and_chakram_debuffs() {
         ));
 }
 
-/// Live Dota 7029 RED: Kaya & Sange backpacked mid-Chakram dynamically drops return pass damage
-/// to `210` Pure; `dotaoss` snapshots `damage_amp_bp` at cast time in `ChakramSaw` (`231`).
+/// Live Dota 7029: Kaya & Sange backpacked mid-Chakram dynamically drops return pass damage
+/// to `210` Pure.
 /// Control: outbound pass with Kaya equipped deals `231` Pure in both engines.
 #[test]
 fn shredder_chakram_kaya_backpack_mid_spin() {
@@ -1181,8 +1181,8 @@ fn assert_immediate_order_dropped_mid_tp(timbersaw: Seat, ability: Ab) {
     s.observe(ts).pos.assert_outside(ARENA_WEST, fx(500));
 }
 
-/// Live Dota 7029 RED: Whirling Death ordered mid-TP Scroll is dropped (`0s` CD) and the TP lands
-/// `1741u` away; `dotaoss` casts it (`5.7s` CD left) and cancels the TP (`0u`).
+/// Live Dota 7029: Whirling Death ordered mid-TP Scroll is dropped (`0s` CD) and the TP lands
+/// `1741u` away.
 #[test]
 fn shredder_whirling_death_mid_tp_scroll_is_dropped_and_tp_completes() {
     assert_immediate_order_dropped_mid_tp(
@@ -1191,8 +1191,8 @@ fn shredder_whirling_death_mid_tp_scroll_is_dropped_and_tp_completes() {
     );
 }
 
-/// Live Dota 7029 RED: Flamethrower (Shard) ordered mid-TP Scroll is dropped (`0s` CD) and the TP
-/// lands `1741u` away; `dotaoss` casts it (`19.7s` CD left) and cancels the TP (`0u`).
+/// Live Dota 7029: Flamethrower (Shard) ordered mid-TP Scroll is dropped (`0s` CD) and the TP
+/// lands `1741u` away.
 #[test]
 fn shredder_flamethrower_mid_tp_scroll_is_dropped_and_tp_completes() {
     assert_immediate_order_dropped_mid_tp(me().level(15).shard(), Ab::FLAMETHROWER);

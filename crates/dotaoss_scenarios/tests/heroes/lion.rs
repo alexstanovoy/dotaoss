@@ -392,7 +392,6 @@ fn earth_spike_ranks_air_time_overlapping_dispel_bkb_linkens_talents_and_tp() {
 fn earth_spike_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) during Earth Spike's 0.5s
     // air time drops landing damage to unamped (R4 300*0.73 = 219).
-    // dotaoss (`systems/lion.rs:58`) snapshots outgoing_spell_amp_bp on cast -> deals 233!
     let (mut s, [lion, foe, ctrl_foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(18)
@@ -944,7 +943,6 @@ fn finger_punch_cleave_grace_stacks_and_l20r_spell_scaling() {
 fn finger_of_death_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) during Finger's 0.25s delay
     // drops settled damage to unamped (R3 800 * 0.73 = 584).
-    // dotaoss (`systems/lion.rs:521`) snapshots outgoing_spell_amp_bp on cast -> deals 620!
     let (mut s, [lion, foe, ctrl_foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(18)

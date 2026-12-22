@@ -362,7 +362,6 @@ fn scepter_empowered_mana_break_blocks_arcane_blink_and_does_not_consume_on_mana
 fn scepter_empowered_mana_break_buff_is_undispellable() {
     // Live Dota 7029: Blinking with Scepter grants `modifier_antimage_empowered_mana_break`, which
     // survives Basic Dispel (`s.dispel(am, false, true)` -> still `true`).
-    // dotaoss (`antimage/definition.rs:32`) defines it with `effect!(fleeting, ...)` -> removed (`false`).
     let (mut s, [am, _]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE)
             .level(10)
@@ -382,7 +381,7 @@ fn scepter_empowered_mana_break_buff_is_undispellable() {
         .has_effect(Ef::EMPOWERED_MANA_BREAK)
         .assert_true();
 
-    // Basic Dispel on AM: live Dota 7029 keeps Empowered Mana Break; dotaoss dispels it.
+    // Basic Dispel on AM: Empowered Mana Break stays (live Dota 7029).
     s.dispel(am, false, true);
     s.observe(am)
         .has_effect(Ef::EMPOWERED_MANA_BREAK)

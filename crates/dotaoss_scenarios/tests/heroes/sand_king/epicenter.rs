@@ -128,7 +128,7 @@ fn epicenter_kaya_drop_updates_dynamically() {
     // L18 SK base INT = 17 + 17*2 = 51 -> max_mana = 75 + 51*12 = 687 (with Kaya +16 INT = 879).
     // Drop Kaya at t=0.7s, verify max_mana drops to 687, then measure from t~1.05s (mid-way between
     // the 0.9s and 1.2s pulses) past expiry: 17 pulses (t=1.2..=6.0s) on L1 Pudge:
-    // unamped live = 17 * 59 = 1003 vs snapshotted dotaoss = 17 * 62 = 1054!
+    // unamped = 17 * 59 = 1003, where a snapshotted Kaya would give 17 * 62 = 1054.
     let (mut s, [sk, pudge]) = TestServer::arena([
         Seat::rad(HeroId::SAND_KING)
             .level(18)

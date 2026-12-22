@@ -126,7 +126,7 @@ fn undying_flesh_golem_all_ranks_str_pct_ms_plague_amp_dispel_decay_and_l25r() {
 fn undying_flesh_golem_immediate_does_not_cancel_tp_scroll() {
     // Flesh Golem is NO_TARGET | IMMEDIATE WITHOUT IGNORE_CHANNEL!
     // Control: bare TP Scroll completes (>800u from ARENA_WEST).
-    // Test: ordering Flesh Golem mid-TP Scroll keeps TP channeling on live vs cancels TP in dotaoss!
+    // Test: ordering Flesh Golem mid-TP Scroll keeps TP channeling on live.
     let (mut s, [u, _foe]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING)
             .level(6)
@@ -160,8 +160,8 @@ fn undying_flesh_golem_immediate_does_not_cancel_tp_scroll() {
     s.hero(u).try_cast(Ab::FLESH_GOLEM).allow_rejected();
     s.advance(3.6.s());
     s.observe(u).pos.assert_outside(ARENA_WEST, fx(800));
-    // Live defers the order: the ability casts right after the 3.0s TP completes (140 - 1.1 = 138.8s left at +3.6s),
-    // whereas dotaoss casts it at the order and cancels the TP (136.4s left).
+    // Live defers the order: the ability casts right after the 3.0s TP completes (140 - 1.1 =
+    // 138.8s left at +3.6s).
     s.observe(u)
         .ability(Ab::FLESH_GOLEM)
         .cooldown

@@ -210,10 +210,9 @@ fn solar_crest_shared_cd_backpack_mute_silence_and_enemy_refuse() {
 
 /// Live Dota 7.42a (`7029`): Solar Crest is `UNIT_TARGET | IMMEDIATE` (without `IGNORE_CHANNEL`).
 /// Ordered on self mid-TP Scroll, live DEFERS it: the channel keeps running (Solar Crest CD still
-/// `0` 100 ms after the order), the hero lands beside the fountain at `(1952, 2336)`
-/// (`pos_dist = 8.944u` from `(1960, 2332)`) and the self-buff goes off as the channel ends (CD
-/// `15.4s` 3.8 s after the TP began). `dotaoss` breaks the channel and casts at once (CD `15.9s`
-/// mid-channel), stranding the hero at `ARENA_WEST` (`distance = 11599u` from `(1960, 2332)`).
+/// `0` 100 ms after the order), the hero lands beside the fountain at `(1952, 2336)` (`pos_dist =
+/// 8.944u` from `(1960, 2332)`) and the self-buff goes off as the channel ends (CD `15.4s` 3.8 s
+/// after the TP began).
 #[test]
 fn solar_crest_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [lion, _]) = TestServer::arena([
@@ -276,7 +275,7 @@ fn solar_crest_ordered_mid_tp_scroll_does_not_cancel_teleport() {
             Fixed::ZERO..=Fixed::from_int(10),
         ),
     );
-    // The order still went off in both engines: live at the end of the channel, dotaoss at once.
+    // The order still went off in both engines: live at the end of the channel.
     s.observe(lion)
         .has_effect(Ef::SOLAR_CREST_ARMOR_ADDITION)
         .assert_true();

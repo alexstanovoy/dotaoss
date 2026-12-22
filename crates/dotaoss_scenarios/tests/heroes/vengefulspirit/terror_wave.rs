@@ -266,7 +266,7 @@ fn wave_of_terror_kaya_drop_mid_flight_uses_current_spell_amp() {
         ));
     s.dispel(foe, false, false);
 
-    // Drop Kaya mid-flight: max_mana drops 651 -> 459 BEFORE arrival; live deals 84 vs dotaoss 89.
+    // Drop Kaya mid-flight: max_mana drops 651 -> 459 BEFORE arrival; live deals 84.
     s.hero(vs).at(ARENA_WEST).hold().refresh_hero(true, true);
     let m_drop = s.checkpoint();
     s.hero(vs)

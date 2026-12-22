@@ -249,7 +249,7 @@ fn whirling_axes_ranged_kaya_spell_amp_is_dynamic_not_snapshotted() {
         .assert_eq(198);
 
     // Backpacking Kaya mid-flight (~0.57s flight to 850u, backpacked at +0.2s):
-    // live Dota 7029 evaluates spell amp dynamically on impact (187); dotaoss snapshots (198).
+    // live Dota 7029 evaluates spell amp dynamically on impact (187).
     s.hero(troll).refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     let m_dyn = s.checkpoint();
@@ -549,7 +549,7 @@ fn whirling_axes_melee_kaya_spell_amp_is_dynamic_not_snapshotted() {
     s.advance(1.6.s());
 
     // Backpacking Kaya mid-whirl before foe enters 400u:
-    // live Dota 7029 evaluates spell amp dynamically on impact (140); dotaoss snapshots (149).
+    // live Dota 7029 evaluates spell amp dynamically on impact (140).
     s.hero(troll).refresh_hero(true, true);
     s.hero(foe)
         .at(arena_east(800))

@@ -376,7 +376,7 @@ fn terror_wave_fears_enemy_creeps_in_addition_to_heroes() {
 fn terror_wave_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_delay() {
     // Control: keeping Kaya & Sange (+10%) deals 201 Magical damage on L1 Pudge in BOTH engines.
     // Dropping Kaya & Sange immediately after cast (during the 0.6s spawn delay, verified via max_mana):
-    // live Dota 7029 deals bare 183, whereas dotaoss (`terrorblade.rs:429`) snapshots amp -> 201!
+    // live Dota 7029 deals bare 183.
     let (mut s, [tb, pudge]) = TestServer::arena([
         Seat::rad(HeroId::TERRORBLADE)
             .level(10)
@@ -416,7 +416,7 @@ fn terror_wave_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_delay() 
     s.observe_damage_since(m_drop, pudge)
         .by_ability(Ab::TERROR_WAVE)
         .assert_in(Interval::data(
-            "Terror Wave after dropping Kaya mid-delay: bare 183 (vs dotaoss snapshotted 201)",
+            "Terror Wave after dropping Kaya mid-delay: bare 183",
             180..=186,
         ));
 }

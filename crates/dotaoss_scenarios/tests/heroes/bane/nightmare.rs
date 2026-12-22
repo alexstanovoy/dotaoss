@@ -285,7 +285,7 @@ fn nightmare_self_cast_under_bkb_applies_nightmare_and_starts_cd() {
     s.observe(bane).debuff_immune.assert_true();
 
     // Live Dota 7029 allows Bane to self-cast Nightmare under BKB (becomes invulnerable +
-    // Nightmared, CD starts at 16s); dotaoss rejects it (`false`, `cd == 0s`)!
+    // Nightmared, CD starts at 16s).
     s.hero(bane)
         .try_cast_on(Ab::NIGHTMARE, bane)
         .allow_rejected();

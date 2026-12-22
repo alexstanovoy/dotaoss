@@ -215,7 +215,7 @@ fn exorcism_amplified_by_kaya_and_sange_spell_amp() {
     // Assault Cuirass aura (-5 armor on L1 Axe -> -2 armor, phys mult 1.10714); live rounds each hit up.
     //   Control (unamped R3 Exorcism 68..=74): 75.3..=81.9 -> 75..=82 under either rounding.
     //   With Kaya & Sange (+10% spell amp in 7029 items.txt): 82.8..=90.1 -> 83..=91.
-    // Disjoint ranges prove live Dota 7029 amplifies Exorcism spirits with Spell Amp, while dotaoss passes NOMINAL_BP.
+    // Disjoint ranges prove live Dota 7029 amplifies Exorcism spirits with Spell Amp.
     let (mut s, [d, foe]) = dp_passive_vs(HeroId::AXE, 200, 18, &[(Ab::EXORCISM, 3)]);
     s.hero(d).item("item_assault");
     s.hero(foe).item(ItemId::HEART);
@@ -291,7 +291,6 @@ fn death_prophet_tp_scroll_completes_when_exorcism_ordered_mid_channel() {
     // Control: casting Exorcism while not channeling puts Exorcism on 145s CD.
     // Ordering Exorcism mid-TP Scroll channel:
     //   Live Dota 7029 finishes the 3.0s TP Scroll to Radiant fountain (deferring Exorcism until after TP);
-    //   dotaoss immediately interrupts TP Scroll at ARENA_WEST and casts Exorcism there!
     let (mut s, [d, _]) = dp_passive_vs(HeroId::AXE, 1500, 18, &[(Ab::EXORCISM, 1)]);
     s.hero(d)
         .item(ItemId::TOWN_PORTAL_SCROLL)

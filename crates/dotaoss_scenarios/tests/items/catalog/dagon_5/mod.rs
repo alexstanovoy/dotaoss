@@ -130,9 +130,6 @@ fn dagon_5_stats_nuke_range_aether_lens_non_stacking_duplicate_dagon_and_illusio
 /// (`24u`). Dagon 5 (`640 + 180 = 820u`) fires at a hero `838u` away without moving (live
 /// `pos_dist = 0`); live walks only past `820 + 24 = 844u` (`850u` -> one `9.67u` step, `856u` ->
 /// two, `866u` -> three; Force Staff's `850u` enemy range likewise walks from `880u`).
-/// `dotaoss` walks toward the bare `820u` range (`walk.rs`) but admits the cast at both hulls
-/// (`actions.rs::cast_hulls`, `820 + 2 x 24 = 868u`): it takes a spurious `9.67u` step at
-/// `824..=868u` and stops short beyond (`38.7u` walked at `900u` vs live `58u`).
 #[test]
 fn dagon_5_cast_range_reaches_hero_838u_away_without_walking() {
     let (mut s, [lion, foe]) = TestServer::arena([

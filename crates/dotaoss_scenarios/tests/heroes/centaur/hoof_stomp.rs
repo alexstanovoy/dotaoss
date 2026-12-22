@@ -341,7 +341,7 @@ fn hoof_stomp_kaya_spell_amp_is_evaluated_dynamically_on_landing() {
     // R4 Hoof Stomp on L1 Axe (72.75% keep):
     //   Control (Kaya & Sange kept, +10% spell amp): 225 in both engines.
     //   Drop Kaya & Sange during 0.5s windup (max_mana drops 555 -> 363 before impact):
-    //   live Dota 7029 deals bare 204, whereas dotaoss snapshots amp at windup and deals 225.
+    //   live Dota 7029 deals bare 204.
     let (mut s, [c, axe]) = cw_passive_vs_axe(7, &[(Ab::HOOF_STOMP, 4)], 200);
     s.hero(c).item("item_kaya_and_sange");
     s.hero(axe).item(ItemId::HEART).item(ItemId::HEART);

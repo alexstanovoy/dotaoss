@@ -147,8 +147,7 @@ fn dark_pact_talents_kaya_bkb_gleipnir_death_cancel_and_mid_delay_amp_probe() {
 #[test]
 fn dark_pact_mid_delay_kaya_spell_amp_is_dynamic() {
     // Live Dota 7.42a build 7029: Kaya picked up 0.3s into Dark Pact's 1.5s delay amplifies all
-    // 10 pulses exactly like Kaya held from the cast (240 on L1 Sven); dotaoss snapshots the cast-time
-    // amp and deals the unamplified 220.
+    // 10 pulses exactly like Kaya held from the cast (240 on L1 Sven, 220 without).
     let (mut s, [slark, sven]) = slark_passive_vs(7, &[(Ab::DARK_PACT, 4)], HeroId::SVEN, 200);
     // Control 1: R4 Dark Pact without Kaya: 10 pulses of 30 raw on L1 Sven = 220 in both engines.
     let m_ctrl = s.checkpoint();

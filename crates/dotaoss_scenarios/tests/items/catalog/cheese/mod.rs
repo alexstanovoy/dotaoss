@@ -105,8 +105,7 @@ fn cheese_restore_2500_hp_1500_mana_shareability_and_mute() {
 /// mid-TP Scroll, live DEFERS it: the channel keeps running (Cheese still held and HP `305` 100 ms
 /// after the order), the hero lands beside the fountain at `(1952, 2336)` (`pos_dist = 8.944u` from
 /// `(1960, 2332)`) and the Cheese is eaten as the channel ends (gone, HP full 3.8 s after the TP
-/// began). `dotaoss` breaks the channel and eats it at once (gone, HP `1000` mid-channel),
-/// stranding the hero at `ARENA_WEST` (`distance = 11599u` from `(1960, 2332)`).
+/// began).
 #[test]
 fn cheese_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [axe, _]) = TestServer::arena([

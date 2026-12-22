@@ -513,7 +513,7 @@ fn wraithfire_blast_kaya_spell_amp_is_dynamic_not_snapshotted() {
     s.dispel(foe, true, false);
 
     // Backpacking Kaya mid-flight (0.4s flight to 480u, backpacked at +150ms):
-    // live Dota 7029 evaluates spell amp dynamically on impact (94); dotaoss snapshots (99).
+    // live Dota 7029 evaluates spell amp dynamically on impact (94).
     s.hero(wk).refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     let m_dyn = s.checkpoint();

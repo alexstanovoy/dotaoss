@@ -110,7 +110,6 @@ fn spell_steal_ranks_cd_mana_stolen_cdr_bkb_linkens_lotus_scepter_two_slots_and_
 fn spell_steal_l25l_30pct_spell_amp_applies_to_stolen_dragon_slave() {
     // Live Dota 7029: learning L25L (`special_bonus_unique_rubick_5`, +30% stolen spell amp)
     // increases stolen R4 Dragon Slave damage on L6 Lina from 170 -> 220 (+30%).
-    // dotaoss does not apply `stolen_spell_amp_bp` to Dragon Slave -> stays 170!
     let (mut s, [r, lina]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)
             .level(25)
@@ -144,7 +143,7 @@ fn spell_steal_l25l_30pct_spell_amp_applies_to_stolen_dragon_slave() {
         170..=170,
     ));
 
-    // Learn L25L (+30% stolen spell amp): live Dota 7029 deals 220; dotaoss stays 170!
+    // Learn L25L (+30% stolen spell amp): live Dota 7029 deals 220.
     s.hero(r)
         .talent(TalentSlot::of::<0>())
         .talent(TalentSlot::of::<2>())
@@ -159,7 +158,7 @@ fn spell_steal_l25l_30pct_spell_amp_applies_to_stolen_dragon_slave() {
         .until_cast();
     s.advance(0.6.s());
     s.observe_damage_since(mk1, lina).assert_in(Interval::data(
-        "L25L (+30%) stolen R4 Dragon Slave deals 220 (vs dotaoss 170)",
+        "L25L (+30%) stolen R4 Dragon Slave deals 220",
         220..=220,
     ));
 }

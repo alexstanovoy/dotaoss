@@ -197,7 +197,7 @@ fn homing_missile_kaya_drop_mid_flight_uses_current_spell_amp() {
         ));
     s.advance(2.7.s());
 
-    // Dropping Kaya mid-flight drops impact damage to un-amped 252 on live 7029 vs dotaoss snapshotted 267.
+    // Dropping Kaya mid-flight drops impact damage to un-amped 252.
     s.hero(g).refresh_hero(true, true);
     let m_drop = s.checkpoint();
     s.hero(g).cast_on(Ab::HOMING_MISSILE, foe).until_cast();

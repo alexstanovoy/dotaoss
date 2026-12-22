@@ -57,8 +57,8 @@ fn beastmaster_primal_roar_primary_and_secondary_shove_interrupt_tp_scroll() {
 #[test]
 fn beastmaster_tp_scroll_completes_when_summon_razorback_ordered_mid_channel() {
     // Control: ordering Summon Razorback with no TP active casts immediately at ARENA_WEST (CD ~29.8s) in both engines.
-    // When ordered mid-TP Scroll channel, live Dota 7029 lets TP complete to Radiant fountain and casts
-    // Razorback upon arrival (CD 29.8s), whereas dotaoss immediately cancels TP at ARENA_WEST (CD 27.1s).
+    // When ordered mid-TP Scroll channel, live Dota 7029 lets TP complete to Radiant fountain and
+    // casts Razorback upon arrival (CD 29.8s).
     let (mut s, [bm, _axe]) = bm_passive_vs_axe(7, &[(Ab::SUMMON_RAZORBACK, 1)], 1200);
     let rad_f = s.fountain_pos(Team::Radiant);
     s.hero(bm)
@@ -90,7 +90,7 @@ fn beastmaster_tp_scroll_completes_when_summon_razorback_ordered_mid_channel() {
         .ability(Ab::SUMMON_RAZORBACK)
         .cooldown
         .assert_in(Interval::data(
-            "Razorback cast after TP arrival (CD ~29.8s in live, 27.1s in dotaoss)",
+            "Razorback cast after TP arrival (CD ~29.8s)",
             29.0.s()..=30.0.s(),
         ));
 }

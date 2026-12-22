@@ -112,7 +112,7 @@ fn sven_wrath_of_god_manta_illusion_excludes_wrath_damage() {
     ));
 
     // Manta melee illusion deals 33% of white damage ONLY (no Wrath of God green damage):
-    // L1 CM armor = 2.5 (0.87x) -> 156 * 0.33 * 0.87 = ~45 (live act=45 vs dotaoss 90!).
+    // L1 CM armor = 2.5 (0.87x) -> 156 * 0.33 * 0.87 = ~45. The second image must not strike on its own.
     s.hero(sven).use_item(ItemId::MANTA).until_cast();
     s.advance(200.ms());
     let illu0 = s.illusion(sven, 0);

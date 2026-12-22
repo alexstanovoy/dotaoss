@@ -277,9 +277,8 @@ fn bloodslinger_aoe_widening_linkens_lotus_dispel_and_controls() {
 }
 
 /// Bloodslinger (`POINT | AOE`, not `IMMEDIATE`) ordered mid-TP Scroll channel: live Dota 7.42a
-/// (`build 7029`) drops the order (`item_cd == 0` mid-TP and after landing, no HP spent) and the
-/// TP lands, whereas `dotaoss` throws it and cancels the TP. Control: Phase Boots
-/// (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
+/// (`build 7029`) drops the order (`item_cd == 0` mid-TP and after landing, no HP spent) and the TP
+/// lands. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
 fn bloodslinger_mid_tp_scroll_order_is_dropped_and_tp_completes() {
     let (mut s, [pudge, _foe]) = duel(

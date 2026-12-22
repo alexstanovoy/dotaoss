@@ -229,7 +229,7 @@ fn leshrac_split_earth_bkb_dispels_and_status_resist() {
 fn leshrac_split_earth_kaya_drop_mid_delay_is_dynamic() {
     // L10 Leshrac max_mana = 711 (+192 Kaya = 903). Kaya = +6% spell amp.
     // Positive control: keeping Kaya through detonation deals 216 in both engines.
-    // Dropping Kaya before Shard Pulse 2 (5.0s later): live deals 204 vs dotaoss 216!
+    // Dropping Kaya before Shard Pulse 2 (5.0s later): live deals 204.
     let (mut s, [lesh, foe]) = leshrac_vs_axe(10, &[(Ab::SPLIT_EARTH, 4)], 350);
     s.hero(lesh).item(ItemId::KAYA);
     s.hero(foe).item(ItemId::HEART);
@@ -268,7 +268,7 @@ fn leshrac_split_earth_kaya_drop_mid_delay_is_dynamic() {
     s.observe_damage_since(m2, foe)
         .by_ability(Ab::SPLIT_EARTH)
         .assert_in(Interval::data(
-            "Shard Pulse 2 after dropping Kaya (live 204 vs dotaoss 216)",
+            "Shard Pulse 2 after dropping Kaya (live 204)",
             201..=207,
         ));
 }

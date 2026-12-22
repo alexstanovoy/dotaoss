@@ -530,7 +530,6 @@ fn sticky_napalm_snapshots_rank_on_existing_stacks_when_leveled_up() {
 #[test]
 fn sticky_napalm_status_resistance_does_not_shorten_duration() {
     // Live Dota 7029: Sange & Yasha (16% SR) does NOT shorten Sticky Napalm's 7.0s duration (active at 6.3s, gone at 7.3s).
-    // dotaoss: shortens Sticky Napalm to 5.88s (already gone at 6.3s).
     let (mut s, [bat, axe]) = bat_passive_vs_axe(7, &[(Ab::STICKY_NAPALM, 4)], 250);
     s.hero(axe).item("item_sange_and_yasha");
     // Control: Napalm applied and active at 5.0s in both engines.

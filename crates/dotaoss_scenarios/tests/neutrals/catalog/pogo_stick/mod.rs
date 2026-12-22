@@ -202,10 +202,10 @@ fn pogo_stick_hero_damage_exposes_three_second_cooldown() {
         ));
 }
 
-/// Tumbler's Toy (`NO_TARGET | ROOT_DISABLES`, not `IMMEDIATE`) ordered mid-TP Scroll channel:
-/// live Dota 7.42a (`build 7029`) holds the order while the TP channels (`item_cd == 0` mid-TP)
-/// and the TP lands, whereas `dotaoss` hops at once and cancels the TP. Control: Phase Boots
-/// (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
+/// Tumbler's Toy (`NO_TARGET | ROOT_DISABLES`, not `IMMEDIATE`) ordered mid-TP Scroll channel: live
+/// Dota 7.42a (`build 7029`) holds the order while the TP channels (`item_cd == 0` mid-TP) and the
+/// TP lands. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
+/// engines.
 #[test]
 fn pogo_stick_mid_tp_scroll_order_is_held_and_tp_completes() {
     let (mut s, [pudge, _foe]) = arena_passive([

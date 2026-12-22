@@ -340,7 +340,6 @@ fn smoldering_resin_break_bkb_death_creep_and_napalm_trigger() {
 #[test]
 fn smoldering_resin_stacks_independently_across_multiple_attacks() {
     // Live Dota 7029: 2 hits stack Smoldering Resin independently -> 4 ticks (66).
-    // dotaoss: put_modifier overwrites the single modifier -> only 2 ticks (34).
     let (mut s, [bat, axe]) = bat_vs_axe(1, &[], 250);
     s.hero(bat).item("item_relic").item("item_moon_shard");
     s.hero(axe).item(ItemId::HEART);
@@ -368,7 +367,6 @@ fn smoldering_resin_stacks_independently_across_multiple_attacks() {
 #[test]
 fn smoldering_resin_is_undispellable_by_basic_dispel() {
     // Live Dota 7029: Smoldering Resin has no SpellDispellableType -> survives basic dispel (40..42 dmg).
-    // dotaoss: definition.rs registers it as dispellable_debuff -> removed by basic dispel (0 dmg).
     let (mut s, [bat, axe]) = bat_vs_axe(7, &[(Ab::STICKY_NAPALM, 4)], 250);
     s.hero(bat).item("item_relic");
     s.hero(axe).item(ItemId::HEART);

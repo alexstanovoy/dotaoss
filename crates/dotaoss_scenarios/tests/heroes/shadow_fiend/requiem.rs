@@ -172,7 +172,7 @@ fn requiem_kaya_drop_mid_flight_uses_current_spell_amp() {
             118..=125,
         ));
 
-    // Drop Kaya immediately after cast (before line hits 700u): live deals unamped ~111, dotaoss snapshots ~121!
+    // Drop Kaya immediately after cast (before line hits 700u): live deals unamped ~111.
     s.dispel(foe, false, false);
     s.hero(foe).at(arena_east(700)).hold();
     s.hero(sf).refresh_hero(true, true);

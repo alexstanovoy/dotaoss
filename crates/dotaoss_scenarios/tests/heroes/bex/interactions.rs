@@ -35,8 +35,8 @@ fn bex_tp_scroll_interrupted_by_cosmic_horrors_root() {
 #[test]
 fn bex_tp_scroll_not_cancelled_by_eldritch_grasp_order() {
     // Positive control: a bare TP Scroll completes (>800u from ARENA_WEST) in BOTH engines.
-    // Failing contract: Bex ordering `bex_eldritch_grasp` (lacks IGNORE_CHANNEL) mid-TP Scroll still
-    // completes TP on live Dota 7029, while dotaoss cancels TP (stays at ARENA_WEST)!
+    // Contract: Bex ordering `bex_eldritch_grasp` (lacks IGNORE_CHANNEL) mid-TP Scroll still
+    // completes TP on live Dota 7029.
     let (mut s, [bex, _axe]) = bex_passive_vs_axe(7, &[(Ab::BEX_ELDRITCH_GRASP, 4)], 800);
     s.hero(bex).item("item_tpscroll").refresh_hero(true, true);
     s.advance(100.ms());
@@ -64,8 +64,8 @@ fn bex_tp_scroll_not_cancelled_by_eldritch_grasp_order() {
         .allow_rejected();
     s.advance(3.6.s());
     s.observe(bex).pos.assert_outside(ARENA_WEST, fx(800));
-    // Live defers the order: the ability casts right after the 3.0s TP completes (14 - 1.1 = 12.9s left at +3.6s),
-    // whereas dotaoss casts it at the order and cancels the TP (10.4s left).
+    // Live defers the order: the ability casts right after the 3.0s TP completes (14 - 1.1 = 12.9s
+    // left at +3.6s).
     s.observe(bex)
         .ability(Ab::BEX_ELDRITCH_GRASP)
         .cooldown

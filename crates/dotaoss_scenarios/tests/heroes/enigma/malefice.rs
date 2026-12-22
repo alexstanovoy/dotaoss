@@ -178,7 +178,7 @@ fn malefice_kaya_drop_updates_dynamically() {
         ));
 
     // Drop Kaya adjacent, wait 0.5s, measure procs 2..4 (t=2,4,6s):
-    // Live Dota 7029 updates dynamically (3 * 73 = 219); dotaoss snapshots (3 * 78 = 234).
+    // Live Dota 7029 updates dynamically (3 * 73 = 219).
     s.hero(enigma)
         .drop_item("item_kaya", offset(ARENA_WEST, 40, 0));
     s.advance(500.ms());

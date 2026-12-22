@@ -152,8 +152,6 @@ fn psychic_headband_bypasses_linkens_allows_silence_and_does_not_cancel_tp() {
 fn psychic_headband_rejects_self_cast() {
     // Live Dota 7.42a (`7029`): Psychic Headband cannot target its own carrier (`order_rejected.item=true`).
     // Control: targeting an ally succeeds and pushes them 400u in both engines.
-    // `dotaoss` accepts `Order::Use { slot: NEUTRAL, target: self }` at order admission before
-    // `push_headband_target` silently drops `on == user`.
     let (mut s, [caster, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).level(1).at(ARENA_WEST).neutral(
             2,
@@ -209,8 +207,7 @@ fn psychic_headband_blocked_by_mute() {
 fn psychic_headband_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`UNIT_TARGET`): the item stays unused mid-channel and the caster teleports,
-    // then the order runs. `dotaoss` (`match_world.rs` `interrupt`) uses the item at once and
-    // cancels the TP.
+    // then the order runs.
     // Control: the same order outside a channel uses the item at once in both engines.
     let (mut s, [lion, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

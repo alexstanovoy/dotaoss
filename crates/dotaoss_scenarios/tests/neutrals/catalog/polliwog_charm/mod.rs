@@ -129,11 +129,10 @@ fn polliwog_charm_water_movespeed_in_slardar_puddle_silence_and_enemy_reject() {
 
 #[test]
 fn polliwog_charm_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
-    // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until
-    // the teleport lands (`IMMEDIATE | UNIT_TARGET` without `IGNORE_CHANNEL`): Polliwog Charm stays
-    // ready mid-channel, the caster teleports, and the charm goes off on landing (35s cooldown
-    // read 34.7s 0.3s after landing). `dotaoss` (`match_world.rs` immediate cast ->
-    // `cancel_action`) uses the charm at once and cancels the TP.
+    // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
+    // teleport lands (`IMMEDIATE | UNIT_TARGET` without `IGNORE_CHANNEL`): Polliwog Charm stays
+    // ready mid-channel, the caster teleports, and the charm goes off on landing (35s cooldown read
+    // 34.7s 0.3s after landing).
     // Control: the same self-cast outside a channel goes on its 35s cooldown at once in both
     // engines.
     let (mut s, [caster, _foe]) = TestServer::arena([

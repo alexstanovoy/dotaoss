@@ -247,7 +247,7 @@ fn blood_rite_mid_delay_bloodrage_spell_amp() {
         .assert_eq(329);
 
     // Wait for Bloodrage to expire, then cast Blood Rite FIRST and Bloodrage during the 2.6s delay.
-    // Live Dota 7029 evaluates Spell Amp at detonation -> 329; dotaoss snapshots at cast -> 265.
+    // Live Dota 7029 evaluates Spell Amp at detonation -> 329.
     s.wait_for_effect_end(bs, Ef::BLOODRAGE, 7.s());
     s.hero(bs).refresh_hero(true, true);
     s.hero(axe).set_pools(100, 100);

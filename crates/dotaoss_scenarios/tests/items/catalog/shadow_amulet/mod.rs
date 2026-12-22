@@ -173,7 +173,6 @@ fn shadow_amulet_targeting_and_silence_vs_mute() {
 fn shadow_amulet_rejects_enemy_target() {
     // Live Dota 7.42a (`7029`): Shadow Amulet (`DOTA_UNIT_TARGET_TEAM_FRIENDLY`) accepts casting
     // on an allied hero (control) and rejects targeting an enemy hero (`order_rejected=true`).
-    // `dotaoss` accepts the enemy-targeted `Order::Use` at admission.
     let (mut s, [lion, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(1)

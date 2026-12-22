@@ -143,8 +143,7 @@ fn enfeeble_deals_10_ticks_including_expiry_tick_and_dynamic_kaya() {
             92..=92,
         ));
 
-    // Drop Kaya adjacent: live Dota 7029 deals 8 remaining unamped ticks (t=2..9 -> 8 * 43 = 344);
-    // dotaoss omits the t=9 expiry tick and deals only 7 ticks (7 * 43 = 301)!
+    // Drop Kaya adjacent: 8 unamped ticks remain, the one at expiry included (t=2..9 -> 8 * 43 = 344).
     s.hero(bane)
         .drop_item("item_kaya", offset(ARENA_WEST, 40, 0));
     s.advance(0.5.s());

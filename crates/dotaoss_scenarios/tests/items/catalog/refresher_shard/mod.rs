@@ -139,9 +139,7 @@ fn refresher_shard_consumes_charge_resets_abilities_skips_items_shared_cd_sharea
 /// Live Dota 7.42a (`7029`): Refresher Shard is `IMMEDIATE | NO_TARGET` (without `IGNORE_CHANNEL`).
 /// Ordered mid-TP Scroll, live DEFERS it: the channel keeps running (the Shard is still held 100 ms
 /// after the order), the hero lands beside the fountain at `(1952, 2336)` (`pos_dist = 8.944u` from
-/// `(1960, 2332)`) and the Shard is consumed as the channel ends. `dotaoss` breaks the channel and
-/// consumes it at once, stranding the hero at `ARENA_WEST` (`distance = 11599u` from
-/// `(1960, 2332)`).
+/// `(1960, 2332)`) and the Shard is consumed as the channel ends.
 #[test]
 fn refresher_shard_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [lina, _]) = TestServer::arena([

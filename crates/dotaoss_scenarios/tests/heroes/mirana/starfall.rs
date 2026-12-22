@@ -207,7 +207,7 @@ fn mirana_starstorm_kaya_drop_mid_delay_is_dynamic() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::STARFALL)
         .assert_in(Interval::data(
-            "Starstorm after dropping Kaya mid-delay (live 394 vs dotaoss 418)",
+            "Starstorm after dropping Kaya mid-delay (live 394)",
             389..=398,
         ));
 }

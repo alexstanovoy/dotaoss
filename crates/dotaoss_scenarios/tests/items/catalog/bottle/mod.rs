@@ -172,9 +172,8 @@ fn bottle_ally_target_fountain_refill_and_controls() {
 }
 
 /// Bottle (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel: in live Dota 7.42a
-/// (`build 7029`), Bottle is deferred during TP (`charges == 3` mid-TP) and TP completes to
-/// Radiant fountain, whereas `dotaoss` consumes a Bottle charge immediately (`charges == 2`) and
-/// cancels TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
+/// (`build 7029`), Bottle is deferred during TP (`charges == 3` mid-TP) and TP completes to Radiant
+/// fountain. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
 /// engines.
 #[test]
 fn bottle_mid_tp_scroll_channel() {

@@ -134,7 +134,7 @@ fn poison_attack_ranks_manual_autocast_stacks_slow_mr_shred_shard_l15l_dispel_bk
 #[test]
 fn poison_attack_kaya_and_sange_backpack_mid_dot_spell_amp() {
     // R4 Poison Attack (16 DPS, 4 ticks) with Kaya & Sange (+10% spell amp):
-    // Carried control = 58 in both engines; backpacked right after hit = 52 on live Dota 7029 vs 58 in dotaoss!
+    // Carried control = 58 in both engines; backpacked right after hit = 52 on live Dota 7029.
     let (mut s, [viper, foe]) = TestServer::arena([
         Seat::rad(HeroId::VIPER)
             .level(15)
@@ -161,7 +161,7 @@ fn poison_attack_kaya_and_sange_backpack_mid_dot_spell_amp() {
             56..=60,
         ));
 
-    // Backpacked right after impact -> dynamic 52 on live Dota 7029 vs snapshotted 58 in dotaoss!
+    // Backpacked right after impact -> dynamic 52 on live Dota 7029.
     s.hero(viper).refresh();
     s.hero(foe).refresh();
     s.advance(100.ms());
@@ -174,7 +174,7 @@ fn poison_attack_kaya_and_sange_backpack_mid_dot_spell_amp() {
     s.observe_damage_since(m_bp, foe)
         .by_ability(Ab::POISON_ATTACK)
         .assert_in(Interval::data(
-            "R4 Poison Attack 1-stack with Kaya & Sange backpacked right after hit (live 52 vs dotaoss 58)",
+            "R4 Poison Attack 1-stack with Kaya & Sange backpacked right after hit (live 52)",
             49..=54,
         ));
 }
@@ -289,7 +289,6 @@ fn nethertoxin_ranks_ramp_timeline_gleipnir_bkb_l15r_and_l25r_expanding_radius()
 fn nethertoxin_first_tick_deals_min_dps() {
     // R4 Nethertoxin ramps 45 -> 125 DPS over max_duration 4s in 0.5s ticks; L1 Axe takes x0.735 Magical.
     // Live Dota 7029 starts at the minimum: 17, 21, 24, 28, 31, 35, 38, 43 (= 237) then 9 max ticks of 46 = 651.
-    // dotaoss starts one ramp step late: 20, 24, 27, 31, 35, 38, 42 (= 217) then the same 9 max ticks = 631.
     let (mut s, [viper, foe]) = TestServer::arena([
         Seat::rad(HeroId::VIPER).level(15).learn(Ab::NETHERTOXIN, 4),
         Seat::dire(HeroId::AXE)
@@ -334,8 +333,8 @@ fn nethertoxin_first_tick_deals_min_dps() {
 #[test]
 fn nethertoxin_kaya_and_sange_backpack_mid_pool_spell_amp() {
     // R4 Nethertoxin full 8s pool with Kaya & Sange (+10% spell amp):
-    // Carried: 723 on live Dota 7029 (688 in dotaoss);
-    // Backpacked right after landing: drops to 651 on live Dota 7029 vs staying snapshotted at 688 in dotaoss!
+    // Carried: 723 on live Dota 7029;
+    // Backpacked right after landing: drops to 651 on live Dota 7029.
     let (mut s, [viper, foe]) = TestServer::arena([
         Seat::rad(HeroId::VIPER)
             .level(15)
@@ -350,7 +349,7 @@ fn nethertoxin_kaya_and_sange_backpack_mid_pool_spell_amp() {
     .passive()
     .build();
 
-    // Control: Kaya & Sange carried for full 8s pool (723 live / 688 dotaoss).
+    // Control: Kaya & Sange carried for full 8s pool (live 723).
     let m_carried = s.checkpoint();
     s.hero(viper)
         .cast_on(Ab::NETHERTOXIN, arena_east(350))
@@ -359,11 +358,11 @@ fn nethertoxin_kaya_and_sange_backpack_mid_pool_spell_amp() {
     s.observe_damage_since(m_carried, foe)
         .by_ability(Ab::NETHERTOXIN)
         .assert_in(Interval::data(
-            "R4 Nethertoxin full 8s with Kaya & Sange carried (723 live / 688 dotaoss: RED nethertoxin_first_tick_deals_min_dps)",
-            688..=723,
+            "R4 Nethertoxin full 8s with Kaya & Sange carried (live 723)",
+            721..=725,
         ));
 
-    // Backpacked right after landing -> drops to 651 on live Dota 7029 vs snapshotted 688 in dotaoss!
+    // Backpacked right after landing -> drops to 651 on live Dota 7029.
     s.hero(viper).refresh();
     s.hero(foe).refresh();
     s.advance(100.ms());
@@ -376,7 +375,7 @@ fn nethertoxin_kaya_and_sange_backpack_mid_pool_spell_amp() {
     s.observe_damage_since(m_bp, foe)
         .by_ability(Ab::NETHERTOXIN)
         .assert_in(Interval::data(
-            "R4 Nethertoxin full 8s with Kaya & Sange backpacked right after landing (live 651 vs dotaoss 688)",
+            "R4 Nethertoxin full 8s with Kaya & Sange backpacked right after landing (live 651)",
             642..=662,
         ));
 }

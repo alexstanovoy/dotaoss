@@ -250,8 +250,8 @@ fn black_king_bar_controls_and_manta_illusion_stats() {
 
 /// Black King Bar (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel: in live Dota
 /// 7.42a (`build 7029`), BKB is deferred during TP (`debuff_immune == false` mid-TP) and fires
-/// after TP completes to Radiant fountain, whereas `dotaoss` activates BKB immediately and cancels
-/// TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
+/// after TP completes to Radiant fountain. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP
+/// keep the channel in both engines.
 #[test]
 fn black_king_bar_mid_tp_scroll_channel() {
     let (mut s, [pudge, _foe]) = duel(

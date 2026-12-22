@@ -100,7 +100,6 @@ fn razor_tp_scroll_completes_when_plasma_field_ordered_mid_channel() {
     // `razor_plasma_field` is IMMEDIATE without IGNORE_CHANNEL:
     //   - Control: TP Scroll enters cooldown (~79.5s) as channeling starts in BOTH engines.
     //   - Live Dota 7029 completes the TP to Radiant fountain (dist ~200u <= 600u), whereas
-    //     dotaoss cancels the TP channel at ARENA_WEST (dist 11806u)!
     let (mut s, [r, _axe]) = TestServer::arena([
         Seat::rad(HeroId::RAZOR)
             .level(7)
@@ -137,7 +136,7 @@ fn razor_tp_scroll_completes_when_plasma_field_ordered_mid_channel() {
         .ability(Ab::PLASMA_FIELD)
         .cooldown
         .assert_in(Interval::data(
-            "Plasma Field cast deferred until TP arrival: CD 9.5s at the read (dotaoss casts at the order: 6.8s)",
+            "Plasma Field cast deferred until TP arrival: CD 9.5s at the read",
             9.4.s()..=9.6.s(),
         ));
 }
@@ -147,7 +146,6 @@ fn razor_tp_scroll_completes_when_eye_of_the_storm_ordered_mid_channel() {
     // `razor_eye_of_the_storm` is IMMEDIATE without IGNORE_CHANNEL:
     //   - Control: TP Scroll enters cooldown (~79.5s) as channeling starts in BOTH engines.
     //   - Live Dota 7029 completes the TP to Radiant fountain (dist ~200u <= 600u), whereas
-    //     dotaoss cancels the TP channel at ARENA_WEST (dist 11806u)!
     let (mut s, [r, _axe]) = TestServer::arena([
         Seat::rad(HeroId::RAZOR)
             .level(18)
@@ -183,7 +181,7 @@ fn razor_tp_scroll_completes_when_eye_of_the_storm_ordered_mid_channel() {
         .ability(Ab::EYE_OF_THE_STORM)
         .cooldown
         .assert_in(Interval::data(
-            "Eye of the Storm cast deferred until TP arrival: CD 59.5s at the read (dotaoss casts at the order: 56.8s)",
+            "Eye of the Storm cast deferred until TP arrival: CD 59.5s at the read",
             59.4.s()..=59.6.s(),
         ));
 }

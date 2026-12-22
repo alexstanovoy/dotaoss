@@ -231,8 +231,8 @@ fn leshrac_diabolic_edict_first_explosion_at_cast() {
 fn leshrac_diabolic_edict_kaya_drop_mid_duration_is_dynamic() {
     // L10 Leshrac max_mana = 711 (+192 Kaya = 903). Kaya = +6% spell amp. R4 Edict = 40 explosions x 30 Pure over 8.0s.
     // Positive control: keeping Kaya, all 40 explosions deal 40 x round(31.8) = 1280 Pure (SOFT 1280, live act 1280).
-    // Failing contract: dropping Kaya right after the cast (before the first 0.2s explosion), the whole 8.5s window
-    // holds all 40 explosions, so live deals 40 x 30 = 1200 while dotaoss keeps the snapshotted amp.
+    // Dropping Kaya right after the cast (before the first 0.2s explosion), the whole 8.5s window
+    // holds all 40 explosions, so live deals 40 x 30 = 1200.
     let (mut s, [lesh, foe]) = leshrac_passive_vs_axe(10, &[(Ab::DIABOLIC_EDICT, 4)], 200);
     s.hero(lesh).item(ItemId::KAYA);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);

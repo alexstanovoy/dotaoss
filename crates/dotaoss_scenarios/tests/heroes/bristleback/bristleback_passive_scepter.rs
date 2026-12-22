@@ -316,7 +316,7 @@ fn bristleback_passive_illusions_inherit_rear_damage_reduction() {
     // Control passing in both engines: Manta melee illusion facing EAST (toward Lina) takes full
     // 300% Dragon Slave R4 (485 dmg).
     // Facing WEST (rear toward Lina): live Dota 7029 applies Bristleback's 40% rear reduction
-    // (485 * 0.60 = 291 dmg) without releasing Quills; dotaoss skips illusions and deals 485 dmg.
+    // (485 * 0.60 = 291 dmg) without releasing Quills.
     let (mut s, [b, lina]) = TestServer::arena([
         Seat::rad(HeroId::BRISTLEBACK)
             .level(18)

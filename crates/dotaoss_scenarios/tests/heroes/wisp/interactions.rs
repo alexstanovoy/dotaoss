@@ -106,7 +106,7 @@ fn wisp_cdr_octarine_flat_talent_silence_and_aegis() {
 #[test]
 fn wisp_tp_scroll_completes_when_spirits_ordered_mid_channel() {
     // `wisp_spirits` is IMMEDIATE without IGNORE_CHANNEL: live Dota 7029 keeps TP Scroll channeling
-    // to Radiant fountain (`dist ~201`), whereas dotaoss cancels TP (`dist = 11806`)!
+    // to Radiant fountain (`dist ~201`).
     let (mut s, [io, _axe]) = TestServer::arena([
         Seat::rad(HeroId::WISP)
             .level(7)
@@ -142,15 +142,15 @@ fn wisp_tp_scroll_completes_when_spirits_ordered_mid_channel() {
         .ability(Ab::WISP_SPIRITS)
         .cooldown
         .assert_in(Interval::data(
-            "Spirits cast deferred until TP arrival: CD 14.3s at the read (dotaoss casts at the order: 11.8s)",
+            "Spirits cast deferred until TP arrival: CD 14.3s at the read",
             14.2.s()..=14.4.s(),
         ));
 }
 
 #[test]
 fn wisp_tp_scroll_completes_when_overcharge_ordered_mid_channel() {
-    // `wisp_overcharge` is IMMEDIATE without IGNORE_CHANNEL: live Dota 7029 keeps TP Scroll channeling
-    // to Radiant fountain (`dist ~201`), whereas dotaoss cancels TP (`dist = 11806`)!
+    // `wisp_overcharge` is IMMEDIATE without IGNORE_CHANNEL: live Dota 7029 keeps TP Scroll
+    // channeling to Radiant fountain (`dist ~201`).
     let (mut s, [io, _axe]) = TestServer::arena([
         Seat::rad(HeroId::WISP)
             .level(7)
@@ -186,7 +186,7 @@ fn wisp_tp_scroll_completes_when_overcharge_ordered_mid_channel() {
         .ability(Ab::WISP_OVERCHARGE)
         .cooldown
         .assert_in(Interval::data(
-            "Overcharge cast deferred until TP arrival: CD 15.3s at the read (dotaoss casts at the order: 12.8s)",
+            "Overcharge cast deferred until TP arrival: CD 15.3s at the read",
             15.2.s()..=15.4.s(),
         ));
 }

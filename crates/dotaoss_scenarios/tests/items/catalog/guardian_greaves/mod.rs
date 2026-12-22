@@ -174,9 +174,7 @@ fn guardian_greaves_mek_lockout_self_dispel_only_mute_and_illusion() {
 /// Ordering Guardian Greaves (`IMMEDIATE | NO_TARGET`, no `IGNORE_CHANNEL`) while channeling a Town
 /// Portal Scroll: live Dota 7029 keeps the TP channel and defers the order until the TP lands
 /// (Guardian Greaves stays off cooldown at `+0.1s`, the hero lands beside the Radiant fountain,
-/// then Guardian Greaves casts Mend right after landing); `dotaoss` breaks the channel and casts at
-/// once (`match_world.rs` immediate-cast path calls `cancel_action` for every item without
-/// `IGNORE_CHANNEL`).
+/// then Guardian Greaves casts Mend right after landing).
 #[test]
 fn guardian_greaves_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [axe, _foe]) = duel(

@@ -265,7 +265,6 @@ fn cold_feet_lotus_dispel_sny_bkb_kaya_tp_interrupt_and_death_persist() {
 fn cold_feet_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7029: moving Kaya (+8% spell amp) to backpack after beat 0 immediately drops
     // remaining 7 beats of R4 Cold Feet back to unamped damage (`217` = 7 * 31).
-    // dotaoss (`ancient_apparition.rs:244`) snapshots `damage_amp_bp` on cast and deals ~`238`!
     let (mut s, [aa, sven]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)
             .level(15)
@@ -288,7 +287,7 @@ fn cold_feet_kaya_spell_amp_is_dynamic_not_snapshotted() {
             32..=36,
         ));
 
-    // Move Kaya to backpack (slot 6) after beat 0; live Dota 7029 deals 217 on beats 1..7, dotaoss deals ~238!
+    // Move Kaya to backpack (slot 6) after beat 0; live Dota 7029 deals 217 on beats 1..7.
     s.hero(aa).backpack(ItemId::KAYA, 0);
     let m_after_drop = s.checkpoint();
     s.advance(4.0.s());
@@ -473,7 +472,7 @@ fn cold_feet_beats_deal_half_second_share_without_whole_number_carry() {
             "R1 Cold Feet beat 0: 25 / 2 = 12.5 -> 12",
             12..=12,
         ));
-    // Beat 1: live another 12 (24), dotaoss the second's carry 13 (25).
+    // Beat 1: another 12 (24).
     s.advance(0.5.s());
     s.observe_damage_since(m, creep)
         .by_ability(Ab::COLD_FEET)

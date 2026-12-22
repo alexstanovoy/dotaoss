@@ -335,7 +335,7 @@ fn rupture_mid_debuff_bloodrage_spell_amp() {
         .assert_eq(137);
 
     // Wait for Bloodrage & Rupture to end, then cast Rupture FIRST and Bloodrage AFTER.
-    // Live Dota 7029 evaluates movement damage spell amp dynamically -> 137; dotaoss snapshots -> 110.
+    // Live Dota 7029 evaluates movement damage spell amp dynamically -> 137.
     s.wait_for_effect_end(axe, Ef::BLOODSEEKER_RUPTURE, 12.s());
     s.hero(bs).refresh_hero(true, true);
     s.hero(axe).at(arena_east(500)).set_pools(100, 100);

@@ -93,8 +93,8 @@ fn red_ledger_cooldown_octarine_no_magic_stick_and_controls() {
 }
 
 /// Red Ledger (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel: in live Dota 7.42a
-/// (`build 7029`), Red Ledger is deferred during TP (`CD == 0s` mid-TP) and TP completes to
-/// Radiant fountain, whereas `dotaoss` fires it immediately (`CD = 119.8s`) and cancels TP.
+/// (`build 7029`), Red Ledger is deferred during TP (`CD == 0s` mid-TP) and TP completes to Radiant
+/// fountain.
 /// Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
 fn red_ledger_mid_tp_scroll_channel() {

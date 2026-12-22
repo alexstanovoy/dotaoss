@@ -190,7 +190,6 @@ fn enrage_refresher_recast_stacks_duration_additively() {
 fn enrage_immediate_cast_mid_tp_scroll_channel_completes_tp() {
     // Live Dota 7029: bare TP Scroll (control) and TP Scroll with IMMEDIATE Enrage issued mid-channel
     // BOTH complete teleport to Radiant Fountain (outside 500u of ARENA_WEST).
-    // dotaoss: cancels TP Scroll when Enrage is cast mid-channel (stays at ARENA_WEST)!
     let (mut s, [ursa, _]) = TestServer::arena([
         Seat::rad(HeroId::URSA)
             .level(6)
@@ -235,7 +234,6 @@ fn enrage_immediate_cast_mid_tp_scroll_channel_completes_tp() {
 fn earthshock_immediate_cast_mid_tp_scroll_channel_completes_tp() {
     // Live Dota 7029: bare TP Scroll (control) and TP Scroll with IMMEDIATE Earthshock issued
     // mid-channel BOTH complete teleport to Radiant Fountain (outside 500u of ARENA_WEST).
-    // dotaoss: cancels TP Scroll and hops 250u west (stays within 300u of ARENA_WEST)!
     let (mut s, [ursa, _]) = TestServer::arena([
         Seat::rad(HeroId::URSA)
             .level(6)

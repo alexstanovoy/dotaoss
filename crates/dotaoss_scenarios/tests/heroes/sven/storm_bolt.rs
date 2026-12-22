@@ -239,7 +239,7 @@ fn storm_bolt_kaya_drop_mid_flight_uses_current_spell_amp() {
     s.dispel(foe, true, false);
 
     // Drop Kaya mid-flight (~0.58s flight): max_mana drops 615 -> 423 BEFORE impact.
-    // Live Dota deals 224 (current 0% amp), whereas dotaoss snapshots Kaya (237).
+    // Live Dota deals 224 (current 0% amp).
     s.hero(sven).refresh_hero(true, true);
     let m_drop = s.checkpoint();
     s.hero(sven).cast_on(Ab::STORM_BOLT, foe).until_cast();

@@ -212,7 +212,7 @@ fn call_down_kaya_drop_before_landing_uses_current_spell_amp() {
         ));
     s.advance(2.2.s());
 
-    // Drop Kaya before strike 1 lands: live 7029 deals un-amped 350 vs dotaoss snapshotted 371.
+    // Drop Kaya before strike 1 lands: live 7029 deals un-amped 350.
     s.hero(g).refresh_hero(true, true);
     let m_drop = s.checkpoint();
     s.hero(g)
