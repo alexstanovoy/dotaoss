@@ -2070,7 +2070,6 @@ impl World {
                                 amount,
                                 kind,
                                 modifier.inflictor,
-                                false,
                             );
                         }
                     }
@@ -2248,7 +2247,7 @@ impl World {
         };
         if (self.tick - since).is_multiple_of(rules::ROT_TICK_TICKS) && self.above_last_point(owner)
         {
-            self.push_sparing(None, owner, beat, DamageKind::Magical, with, false);
+            self.push_sparing(None, owner, beat, DamageKind::Magical, with);
         }
         let base_radius = rules::ROT_RADIUS
             + if scepter {

@@ -383,7 +383,7 @@ impl World {
             }
             if sdmg > 0 {
                 let inf = Some(Inflictor::Ability(AbilityId::DARK_PACT));
-                self.push_sparing(Some(c), c, i32::from(sdmg), DamageKind::Magical, inf, false);
+                self.push_sparing(Some(c), c, i32::from(sdmg), DamageKind::Magical, inf);
             }
         }
     }

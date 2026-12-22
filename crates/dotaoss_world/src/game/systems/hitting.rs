@@ -746,7 +746,7 @@ impl World {
     /// What raises a spell's blow besides the stats of its dealer, in basis points: Partisan's
     /// Brand against this target, and what adds to this one ability of the dealer's.
     fn spell_amp_bonus_bp(&self, blow: &Hit) -> i32 {
-        if !blow.spell || blow.is_unamplified() {
+        if !blow.takes_spell_amp() {
             return 0;
         }
         self.partisans_brand_amp_bp(blow.source, blow.target)
@@ -3159,10 +3159,7 @@ fn push_incoming(
         let pct = 100_i32.saturating_add(stat.magic_taken_pct);
         effects.push(Stage::IncomingPct, Step::percent(pct));
     }
-    if blow.spell
-        && !blow.flags().contains(DamageFlags::NO_SPELL_AMPLIFICATION)
-        && stat.spell_amp_taken_pct != 0
-    {
+    if blow.takes_spell_amp() && stat.spell_amp_taken_pct != 0 {
         let pct = 100_i32.saturating_add(stat.spell_amp_taken_pct);
         effects.push(Stage::IncomingPct, Step::percent(pct));
     }

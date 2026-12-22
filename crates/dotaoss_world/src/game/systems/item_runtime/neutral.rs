@@ -1814,13 +1814,13 @@ impl World {
         let splash_radius = def.value_int("splash_radius");
         let splash_pct = i64::from(def.value_int("splash_pct").max(0));
         self.spend_neutral_cooldown(attacker, GUNPOWDER_GAUNTLETS);
-        let share_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
-        let with = Some(Inflictor::Item(GUNPOWDER_GAUNTLETS));
-        let burst = |foe, amount| {
-            Hit::spell_damage(Some(attacker), with, foe, amount, DamageKind::Magical)
-                .at_share(share_bp)
-        };
-        self.hits.push_back(burst(victim, bonus));
+        let (by, with) = (Some(attacker), Some(Inflictor::Item(GUNPOWDER_GAUNTLETS)));
+        let kind = DamageKind::Magical;
+        // The struck takes the bonus as part of the attack, whatever the attacker's spell
+        // amplification; the splash is a spell's (Dota 7.42a, build 7029: at 31 % its 18 are 23).
+        let share_bp = self.outgoing_damage_amp_bp(by, kind);
+        self.hits
+            .push_back(Hit::attack_bonus(by, with, victim, bonus, kind, share_bp));
         let share = |amount: i32| (i64::from(amount.max(0)) * splash_pct / 100) as i32;
         let attack_splash = dealt.ratio(splash_pct, 100).health();
         let magic_splash = share(bonus);
@@ -1834,20 +1834,22 @@ impl World {
             {
                 if attack_splash > Fixed::ZERO {
                     self.push_splash_fixed(
-                        Some(attacker),
+                        by,
                         foe,
                         attack_splash,
                         with,
                         crate::game::Category::Plain,
                     );
                 }
-                self.hits.push_back(burst(foe, magic_splash));
+                self.hits
+                    .push_back(Hit::spell_damage(by, with, foe, magic_splash, kind));
             }
         }
     }
 
     /// Witchbane's Subjugate (build 6997): each attack deals `damage` percent of the target's
-    /// maximum mana as magic damage (Dormant Curio scales in basis points so 4% * 1.3 = 5.2%).
+    /// maximum mana as magic damage (Dormant Curio scales in basis points so 4% * 1.3 = 5.2%). It
+    /// is part of the attack, which spell amplification leaves alone (build 7029).
     fn proc_witchbane(&mut self, attacker: Entity, victim: Entity, def: &ItemDef) {
         let bp = def
             .curio_value_bp("damage", self.neutral_potency_mult(attacker))
@@ -1862,16 +1864,14 @@ impl World {
             return;
         }
         let share_bp = self.outgoing_damage_amp_bp(Some(attacker), DamageKind::Magical);
-        self.hits.push_back(
-            Hit::spell_damage(
-                Some(attacker),
-                Some(Inflictor::Item(HEAVY_BLADE)),
-                victim,
-                rider,
-                DamageKind::Magical,
-            )
-            .at_share(share_bp),
-        );
+        self.hits.push_back(Hit::attack_bonus(
+            Some(attacker),
+            Some(Inflictor::Item(HEAVY_BLADE)),
+            victim,
+            rider,
+            DamageKind::Magical,
+            share_bp,
+        ));
     }
 
     fn proc_defiant_shell(&mut self, defender: Entity, attacker: Entity, def: &ItemDef) {

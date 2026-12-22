@@ -9,7 +9,7 @@ use dotaoss_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Team, Vec2}
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, Hit, HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot, NoseDiveFlight,
+    AreaQuery, HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot, NoseDiveFlight,
     Pierce, TrackingPayload, TrackingProjectile, ViperState, World,
 };
 
@@ -131,12 +131,19 @@ impl World {
             target_hp_before,
             max_hp,
         );
-        if dmg > 0 {
-            self.hits.push_back(Hit {
-                spell: true,
-                ..self.attack_bonus(by, AbilityId::PREDATOR, on, dmg, DamageKind::Physical)
-            });
-        }
+        // An illusion's bites at the share of its attacks (Dota 7.42a, build 7029: 13 of 25 at
+        // half damage). Spell amplification raises either.
+        let share_bp = self
+            .illusion
+            .get(by)
+            .map_or(dotaoss_core::rules::NOMINAL_BP, |held| held.dealt_bp);
+        self.push_damage(
+            Some(by),
+            on,
+            dotaoss_core::Damage::whole(dmg).basis_points(share_bp),
+            DamageKind::Physical,
+            Some(Inflictor::Ability(AbilityId::PREDATOR)),
+        );
     }
 
     fn apply_poison_attack(&mut self, c: Entity, on: Entity, lvl: usize, shard: bool) {

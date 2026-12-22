@@ -181,6 +181,12 @@ impl Hit {
         self.laid.damage_flags & DamageFlags::NO_SPELL_AMPLIFICATION.bits() != 0
     }
 
+    /// Whether spell amplification raises this blow: its dealer's, and what its target takes more
+    /// of spells. One dealt at an attack's share takes neither, whatever it is besides.
+    pub const fn takes_spell_amp(&self) -> bool {
+        self.spell && !self.is_unamplified() && !matches!(self.amp, AmpRule::Attack(_))
+    }
+
     /// Binds what a copied cast makes of this blow.
     pub(crate) const fn with_origin(mut self, origin: CastOrigin) -> Self {
         self.origin = origin;

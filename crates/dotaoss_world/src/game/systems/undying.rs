@@ -17,7 +17,9 @@ use dotaoss_proto::{
 };
 
 use crate::engine::Entity;
-use crate::game::{AreaQuery, Def, InstantAttackSpec, Landed, Modifier, Pierce, StatBonus, World};
+use crate::game::{
+    AreaQuery, Def, Hit, InstantAttackSpec, Landed, Modifier, Pierce, StatBonus, World,
+};
 use dotaoss_core::heroes::undying::data::{
     UNDYING_BITE_V, UNDYING_CEASELESS_DIRGE_V, UNDYING_DECAY_V, UNDYING_FLESH_GOLEM_V,
     UNDYING_SOUL_RIP_V, UNDYING_TOMBSTONE_V,
@@ -215,7 +217,13 @@ impl World {
         });
         for e in sources.into_iter().take(max_units) {
             total += dmg_per_unit;
-            self.push_sparing(Some(u), e, dmg_per_unit, Dk::Magical, Some(inf), true);
+            // Dota 7.42a (build 7029): rank 4 takes 50 off each, through magic resistance, and no
+            // more with spell amplification or under a Veil of Discord.
+            self.push_sparing_hit(
+                Hit::spell_damage(Some(u), Some(inf), e, dmg_per_unit, Dk::Pure)
+                    .with_removal(true)
+                    .unamplified(),
+            );
         }
         total
     }

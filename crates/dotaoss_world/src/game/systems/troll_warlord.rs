@@ -433,16 +433,13 @@ impl World {
         let dur = self.lv_ticks(by, &data.maim_duration, idx).max(1);
         let dmg = self.lv_int(by, &data.maim_damage, idx);
         if dmg > 0 {
-            self.hits.push_back(Hit {
-                spell: true,
-                ..self.attack_bonus(
-                    by,
-                    AbilityId::BERSERKERS_RAGE,
-                    on,
-                    dmg,
-                    DamageKind::Physical,
-                )
-            });
+            self.push_spell_hit(
+                Some(by),
+                AbilityId::BERSERKERS_RAGE,
+                on,
+                dmg,
+                DamageKind::Physical,
+            );
         }
         self.apply_ability_stat_mod(
             on,

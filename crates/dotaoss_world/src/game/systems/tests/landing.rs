@@ -3,7 +3,7 @@
 
 use dotaoss_core::{
     BarrierKind, Damage, DamageFlags, Dispel, ItemPotency, ModFlags, ModifierKind, NeutralKind,
-    PeriodicStats, StatDelta, item_by_key, rules,
+    PeriodicStats, StatDelta, item_by_key, item_def, rules,
 };
 use dotaoss_proto::{
     AbilityId, Angle, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, SlotId,
@@ -12,7 +12,9 @@ use dotaoss_proto::{
 
 use crate::game::systems::hitting::{DamageBasis, PARTISANS_BRAND};
 use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
-use crate::game::systems::item_runtime::neutral::SAFETY_BUBBLE;
+use crate::game::systems::item_runtime::neutral::{
+    GUNPOWDER_GAUNTLETS, HEAVY_BLADE, SAFETY_BUBBLE,
+};
 use crate::game::systems::modifiers::ApplyCtx;
 use crate::game::tests::support::{HeroTestFixture, face_toward, give_item, push_attack_hit};
 use crate::game::{
@@ -81,6 +83,30 @@ fn land(world: &mut World, blow: Hit) -> Landed {
     world.landed.clear();
     world.resolve_single_hit_now(blow);
     world.landed.pop_front().expect("the blow landed")
+}
+
+/// Lands at once every blow left waiting.
+fn land_waiting(world: &mut World) -> Vec<Landed> {
+    let waiting = std::mem::take(&mut world.hits);
+    waiting.into_iter().map(|blow| land(world, blow)).collect()
+}
+
+/// Doubles the spell damage of `unit`, and nothing else it deals.
+fn double_spells(world: &mut World, unit: Entity) {
+    let doubled = StatDelta {
+        spell_amp_pct: 100,
+        ..StatDelta::ZERO
+    };
+    let kind = ModifierKind::stat_mod(EffectId(1), doubled, ModFlags::NONE);
+    let held = Modifier::from_delta(kind, Some(unit), None, None);
+    world.modifiers.put_raw(unit, held);
+    world.refresh_stats();
+}
+
+/// Has `unit` take half as much again of spells, as a Veil of Discord does in part.
+fn lay_veil(world: &mut World, unit: Entity) {
+    let stats = world.stats.get_mut(unit).expect("stats");
+    stats.spell_amp_taken_pct = 50;
 }
 
 /// What a tick told of each blow of `ability` at `unit`.
@@ -156,6 +182,222 @@ fn only_its_own_flag_keeps_spell_amplification_off_a_blow() {
             );
         }
     }
+}
+
+#[test]
+fn a_blow_at_an_attacks_share_takes_neither_partisans_brand_nor_a_veil() {
+    let mut f = duel(HeroId::LINA);
+    wear(&mut f.world, f.hero, PARTISANS_BRAND);
+    lay_veil(&mut f.world, f.foe);
+    let blow = spell(f.hero, f.foe, 1_000, DamageKind::Pure);
+    // 1000 × 1.07 × 1.5 where it is a spell's.
+    for (blow, taken) in [
+        (blow, 1_605),
+        (blow.at_share(8_000), 800),
+        (blow.unamplified(), 1_000),
+    ] {
+        let landed = land(&mut f.world, blow);
+        assert_eq!(landed.health_lost, Fixed::from_int(taken), "{:?}", blow.amp);
+    }
+}
+
+/// The blow of `with` at the unit `act` names: plainly, and with its dealer's spells doubled and
+/// that unit under a Veil.
+fn plainly_and_amplified(
+    hero: HeroId,
+    with: Inflictor,
+    act: impl Fn(&mut HeroTestFixture) -> Entity,
+) -> [Landed; 2] {
+    [false, true].map(|amplified| {
+        let mut f = duel(hero);
+        f.set_level_and_skills(f.hero, 20, [4, 4, 4, 3]);
+        if amplified {
+            double_spells(&mut f.world, f.hero);
+        }
+        toughen(&mut f.world, f.foe);
+        let struck = act(&mut f);
+        if amplified {
+            lay_veil(&mut f.world, struck);
+        }
+        land_waiting(&mut f.world)
+            .into_iter()
+            .find(|blow| blow.inflictor == Some(with) && blow.target == struck)
+            .unwrap_or_else(|| panic!("nothing of {with:?} landed"))
+    })
+}
+
+fn assert_both_raise_it([plain, amplified]: [Landed; 2]) {
+    let doubled = |basis| plain.amount(basis).percent(200);
+    assert!(plain.health_lost > Fixed::ZERO);
+    let dealt = DamageBasis::AfterAmp;
+    assert_eq!(amplified.amount(dealt), doubled(dealt));
+    let taken = DamageBasis::AfterMitigation;
+    assert!(amplified.amount(taken) > doubled(taken));
+}
+
+fn assert_neither_raises_it([plain, amplified]: [Landed; 2]) {
+    assert!(plain.health_lost > Fixed::ZERO);
+    assert_eq!(amplified.health_lost, plain.health_lost);
+}
+
+/// Which effects of an attack are a spell's own blow, as Dota 7.42a (build 7029) has them: with
+/// 31 % of spell amplification a beat of Orb of Venom goes from 8 to 10, Maim from 15 to 20 and
+/// Predator from 25 to 33.
+#[test]
+fn spell_amplification_raises_orb_of_venom_maim_and_predator() {
+    let orb = |f: &mut HeroTestFixture| {
+        let item = ItemId::ORB_OF_VENOM;
+        let laid = item_def(item)
+            .and_then(|def| def.on_attack)
+            .expect("it lays");
+        let kind = ModifierKind::Laid {
+            item,
+            since: 0,
+            potency: ItemPotency::FULL,
+        };
+        let with = Some(Inflictor::Item(item));
+        let poison = Modifier::new(kind, Some(f.hero), with, Some(laid.ticks));
+        f.world.tick = laid.beat_ticks;
+        f.world.tick_laid_wave_b(f.foe, poison, laid, 0);
+        f.foe
+    };
+    let maim = |f: &mut HeroTestFixture| {
+        f.set_level_and_skills(f.hero, 20, [4; 5]);
+        // One roll a tick.
+        for _ in 0..200 {
+            f.world.on_attack_landed_troll_warlord(f.hero, f.foe);
+            if !f.world.hits.is_empty() {
+                break;
+            }
+            f.step(1);
+        }
+        f.foe
+    };
+    let predator = |f: &mut HeroTestFixture| {
+        let before = Fixed::from_int(2_500);
+        f.world
+            .on_attack_landed_viper(f.hero, f.foe, HitEffect::None, before);
+        f.foe
+    };
+    let [venom, rage, bite] = [
+        Inflictor::Item(ItemId::ORB_OF_VENOM),
+        Inflictor::Ability(AbilityId::BERSERKERS_RAGE),
+        Inflictor::Ability(AbilityId::PREDATOR),
+    ];
+    assert_both_raise_it(plainly_and_amplified(HeroId::SVEN, venom, orb));
+    assert_both_raise_it(plainly_and_amplified(HeroId::TROLL_WARLORD, rage, maim));
+    assert_both_raise_it(plainly_and_amplified(HeroId::VIPER, bite, predator));
+}
+
+/// Dota 7.42a (build 7029): 31 % of spell amplification makes 397 of 304, a Partisan's Brand 325.
+#[test]
+fn spell_amplification_raises_multishot() {
+    let volley = |doubled: bool| {
+        let mut f = HeroTestFixture::new(HeroId::DROW_RANGER, 400);
+        f.set_level_and_skills(f.hero, 10, [4, 0, 4, 0]);
+        if doubled {
+            double_spells(&mut f.world, f.hero);
+        }
+        let aim = Target::Pos(f.pos(f.foe));
+        f.cast(0, 2, aim);
+        for _ in 0..60 {
+            let events = f.world.step();
+            if let Some(&arrow) = told(&events, f.foe, AbilityId::MULTISHOT).first() {
+                return arrow;
+            }
+        }
+        panic!("no arrow came to the foe");
+    };
+    let (plain, doubled) = (volley(false), volley(true));
+    // Told in whole points, each rounded up.
+    assert!(
+        (2 * plain - 2..=2 * plain).contains(&doubled),
+        "{plain} became {doubled}"
+    );
+}
+
+/// Dota 7.42a (build 7029): with 31 % of spell amplification the magic around the struck goes from
+/// 18 to 23, and what the struck loses to the attack and its bonus stays 89.
+#[test]
+fn gunpowder_gauntlets_burst_is_a_spells_and_their_bonus_on_the_struck_is_not() {
+    let with = Inflictor::Item(GUNPOWDER_GAUNTLETS);
+    let strike = |f: &mut HeroTestFixture| {
+        wear(&mut f.world, f.hero, GUNPOWDER_GAUNTLETS);
+        let bystander = f.spawn_seated(2, Team::Dire, HeroId::AXE, (300, 100));
+        // An attack with no damage of its own splashes the bonus alone.
+        f.world
+            .on_attack_landed_neutral(f.hero, f.foe, Damage::ZERO, ItemPotency::FULL);
+        bystander
+    };
+    assert_both_raise_it(plainly_and_amplified(HeroId::SVEN, with, strike));
+    assert_neither_raises_it(plainly_and_amplified(HeroId::SVEN, with, |f| {
+        strike(f);
+        f.foe
+    }));
+}
+
+/// Dota 7.42a (build 7029): 94 either way, inside the attack's own damage.
+#[test]
+fn witchbane_is_part_of_the_attack() {
+    let with = Inflictor::Item(HEAVY_BLADE);
+    assert_neither_raises_it(plainly_and_amplified(HeroId::SVEN, with, |f| {
+        wear(&mut f.world, f.hero, HEAVY_BLADE);
+        f.world
+            .on_attack_landed_neutral(f.hero, f.foe, Damage::ZERO, ItemPotency::FULL);
+        f.foe
+    }));
+}
+
+/// Dota 7.42a (build 7029): rank 4 takes 50 off each unit it draws on, whatever its magic
+/// resistance, Undying's spell amplification or a Veil of Discord.
+#[test]
+fn soul_rip_drains_the_same_through_amplification_and_resistance() {
+    for doubled in [false, true] {
+        let mut f = duel(HeroId::UNDYING);
+        f.set_level_and_skills(f.hero, 20, [4, 4, 4, 3]);
+        let drained = f.spawn_seated(2, Team::Dire, HeroId::AXE, (350, 0));
+        if doubled {
+            double_spells(&mut f.world, f.hero);
+        }
+        assert!(f.world.stats.get(drained).expect("stats").magic_resist_bp > 0);
+        lay_veil(&mut f.world, drained);
+        let aim = Target::Unit(wire_id(f.foe));
+        assert!(f.world.cast_soul_rip(f.hero, 3, aim));
+        let landed = land_waiting(&mut f.world);
+        let drain = landed
+            .iter()
+            .find(|blow| blow.target == drained)
+            .expect("it draws on the hero beside its target");
+        assert_eq!(drain.health_lost, Fixed::from_int(50));
+        assert!(drain.removal);
+    }
+}
+
+/// Dota 7.42a (build 7029): 13 of Viper's 25 by an illusion that deals half.
+#[test]
+fn an_illusions_predator_bites_at_the_share_of_its_attacks() {
+    let mut f = duel(HeroId::VIPER);
+    f.set_level_and_skills(f.hero, 20, []);
+    let illusion = illusion_of(
+        &mut f,
+        IllusionShares {
+            dealt_bp: 5_000,
+            taken_bp: 10_000,
+        },
+        true,
+    );
+    double_spells(&mut f.world, illusion);
+    toughen(&mut f.world, f.foe);
+    let mut bite = |by| {
+        let before = Fixed::from_int(2_500);
+        f.world
+            .on_attack_landed_viper(by, f.foe, HitEffect::None, before);
+        land_waiting(&mut f.world)[0].amount(DamageBasis::AfterAmp)
+    };
+    let (whole, half) = (bite(f.hero), bite(illusion));
+    assert!(whole > Damage::ZERO);
+    // Half of it, doubled by what spell amplification the illusion has.
+    assert_eq!(half, whole);
 }
 
 /// Shadow Realm's damage is queued only as the attack that carries it lands.

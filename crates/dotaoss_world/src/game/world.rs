@@ -4,7 +4,7 @@ pub use crate::engine::TeardownReason;
 use crate::engine::{SparseTable, Specimen, StateHash, Table};
 use std::collections::VecDeque;
 
-use dotaoss_core::{AmpRule, Damage, rules};
+use dotaoss_core::{Damage, rules};
 use dotaoss_proto::{CreepTier, Fixed, HeroId, Inflictor, SlotId, Team, UnitKind, Vec2};
 
 use crate::engine::DeathAttribution;
@@ -1049,10 +1049,8 @@ impl World {
         self.push_sparing_hit(Hit::reflection(source, target, amount, kind, inflictor));
     }
 
-    /// Lays on the queue a blow of `kind` that never takes the last point
-    /// (Dota's non-lethal damage), however it is amplified on the way. One
-    /// that `removes` health (Dota's HP Removal) is mitigated as damage of
-    /// its kind and sets off nothing that answers to damage.
+    /// Lays on the queue a spell's blow of `kind` that never takes the last point
+    /// (Dota's non-lethal damage), however it is amplified on the way.
     pub(crate) fn push_sparing(
         &mut self,
         source: Option<Entity>,
@@ -1060,15 +1058,8 @@ impl World {
         amount: i32,
         kind: dotaoss_proto::DamageKind,
         inflictor: Option<Inflictor>,
-        removes: bool,
     ) {
-        let mut hit = Hit::spell_damage(source, inflictor, target, amount, kind);
-        // Spell amplification leaves HP Removal alone (Liquipedia, *Damage Manipulation*: it
-        // "does not amplify damage flagged as HP removal").
-        if removes {
-            hit.amp = AmpRule::Attack(self.outgoing_damage_amp_bp(source, kind));
-        }
-        self.push_sparing_hit(hit.with_removal(removes));
+        self.push_sparing_hit(Hit::spell_damage(source, inflictor, target, amount, kind));
     }
 
     /// Queues non-lethal damage.

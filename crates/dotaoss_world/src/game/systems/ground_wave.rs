@@ -477,14 +477,8 @@ impl World {
                 spell.damage_kind,
             )
             .with_pierces_immunity(wave.pierces_immunity);
-            match spell.ability {
-                AbilityId::SHADOW_POISON => hit = hit.with_flags(DamageFlags::HITS_DISRUPTED),
-                // The arrows deal Drow Ranger's attack damage, at an attack's share.
-                AbilityId::MULTISHOT => {
-                    let share = self.outgoing_damage_amp_bp(Some(wave.owner), spell.damage_kind);
-                    hit = hit.at_share(share);
-                }
-                _ => {}
+            if spell.ability == AbilityId::SHADOW_POISON {
+                hit = hit.with_flags(DamageFlags::HITS_DISRUPTED);
             }
             self.hits.push_back(hit);
         }
