@@ -133,6 +133,34 @@ fn queued_attack_once_launches_one_attack_then_the_queued_move_reaches_its_targe
 }
 
 #[test]
+fn an_attack_the_host_did_not_send_is_given_again_once_forgotten() {
+    let (mut local, mut sessions) =
+        support::local_solo_mid_with_cheats(&[Team::Radiant, Team::Dire]);
+    let at = support::OPEN_MID;
+    step(
+        &mut local,
+        &mut sessions,
+        &[
+            IssuedOrder::cheat(Cheat::Teleport { at }),
+            IssuedOrder::cheat(Cheat::CreateCreeps {
+                enemy: true,
+                at: at + Vec2::from_ints(224, 0),
+            }),
+        ],
+    );
+    let mut lua = host(b"function Think() local b=GetBot();b:Action_AttackUnit(b:GetNearbyCreeps(800,true)[1],false) end");
+    let mut given = |lua: &mut LuaTeam| {
+        let turn = lua.think(&sessions[0]).unwrap();
+        support::assert_ran_clean(&turn);
+        step(&mut local, &mut sessions, &[]);
+        turn.bots[0].orders.len()
+    };
+    assert_eq!([given(&mut lua), given(&mut lua)], [1, 0]);
+    lua.forget_hero_actions();
+    assert_eq!(given(&mut lua), 1);
+}
+
+#[test]
 fn clearing_without_stop_keeps_the_unit_order_but_not_the_controller_queue() {
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua=host(br#"local frame=0 function Think() frame=frame+1;local b=GetBot();if frame==1 then assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_IDLE);b:Action_MoveDirectly(b:GetLocation()+Vector(256,0,0));assert(b:NumQueuedActions()==1);assert(b:GetQueuedActionType(0)==BOT_ACTION_TYPE_MOVE_TO_DIRECTLY) elseif frame==2 then assert(b:NumQueuedActions()==0);assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_MOVE_TO_DIRECTLY);b:Action_ClearActions(false);assert(b:GetCurrentActionType()==BOT_ACTION_TYPE_IDLE) elseif frame==3 then b:Action_ClearActions(true) end end"#);

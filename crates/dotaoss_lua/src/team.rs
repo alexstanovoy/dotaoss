@@ -427,6 +427,16 @@ impl LuaTeam {
         Ok(())
     }
 
+    /// Drops what the heroes are taken to be doing on this team's orders, for a host that did not send
+    /// those orders. The next turn then finds each hero as its unit is, not busy with an order it never
+    /// got. The courier and the other bodies keep their actions.
+    pub fn forget_hero_actions(&mut self) {
+        for bot in &mut self.state.borrow_mut().bots {
+            bot.actions[0].clear(false);
+            bot.reset_body_continuations(0, true);
+        }
+    }
+
     /// Lists the actual installed API in an isolated interpreter, without loading a pack.
     /// Each line is a tab-separated namespace and name; this is a presence inventory, not a signature check.
     pub fn api_catalogue() -> Result<String, BindingError> {
