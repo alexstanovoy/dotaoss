@@ -11,8 +11,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use dotaoss_proto::{
-    ClientMsg, PlayerId, Role, ServerMsg, SlotId, WIRE_PREAMBLE_MAGIC, encode_frame_to_vec,
-    encode_preamble,
+    ClientMsg, PlayerId, ServerMsg, WIRE_PREAMBLE_MAGIC, encode_frame_to_vec, encode_preamble,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -31,6 +30,7 @@ use crate::server::{
     AdmissionDeadline, AdmissionDeadlines, Allowance, Breach, FrameStream, Linger, Outbox,
     OutboxReader, Parting, ReadEnd, SpawnContext, groups,
 };
+use state::InboundPermit;
 
 /// How long a newly accepted TCP peer has to send its first byte before its pre-admission slot
 /// closes (matching WebSocket's [`super::HANDSHAKE_FIRST_BYTE`]).
@@ -44,23 +44,25 @@ pub(super) const MAX_LET_GO_DRAIN_BYTES: usize = 64 * 1024;
 /// Consuming per-state connection protocol machine shared by TCP, WebSocket, and in-memory
 /// drivers.
 ///
-/// Every pre-greeting state carries its deadline in the type itself, seated-only messages cannot
-/// be handled before `Hello`, and `receive` / `expire` are total.
+/// Until the host lets the peer in, the state itself carries the cutoff by which the connection
+/// ends, whatever the peer and the host do. Before its Hello nothing of the peer's gets through,
+/// and what it says between the Hello and the welcome is marked as early. `receive` and `expire`
+/// are total.
 pub mod state {
     use dotaoss_proto::{
         ClientMsg, MAX_CLIENT_PAYLOAD_LEN, PREAMBLE_LEN, PreambleAccumulator, PreambleError,
-        PreambleStep, Role, SlotId, WIRE_PREAMBLE_MAGIC, decode_payload,
+        PreambleStep, WIRE_PREAMBLE_MAGIC, decode_payload,
     };
 
     use super::MAX_LET_GO_DRAIN_BYTES;
     use crate::MonoTime;
     use crate::frame::{Decoder, payload};
-    use crate::server::{Allowance, Breach, ReadEnd, STRANGER_CLOSE_GRACE};
+    use crate::server::{Allowance, Breach, ReadEnd};
 
     /// Why a connection reached its terminal closed state.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum CloseReason {
-        /// Peer hung up, idle timeout elapsed, hello/drain deadline expired, or pre-Hello non-Hello.
+        /// Peer hung up, idle timeout elapsed, cutoff/drain deadline expired, or pre-Hello non-Hello.
         Gone,
         /// Peer violated framing, build preamble, rate limit, or inbound queue cap.
         Breach(Breach),
@@ -84,16 +86,44 @@ pub mod state {
         }
     }
 
-    /// Typed permit proving this connection holds a seated inbound lane.
+    /// Proof that the host gave the connection a seat. Only [`Seated`] has one to hand out, and
+    /// the receipt of an order takes it.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct InboundPermit {
-        pub slot: SlotId,
+    pub struct InboundPermit(());
+
+    /// Cuts the bytes of a peer with our build into frames, and holds it to its rate.
+    struct Frames {
+        decoder: Decoder<MAX_CLIENT_PAYLOAD_LEN>,
+        rate: Allowance,
+    }
+
+    impl Frames {
+        fn new(rate: Allowance) -> Self {
+            Self {
+                decoder: Decoder::default(),
+                rate,
+            }
+        }
+
+        /// The message in one complete length-prefixed frame.
+        fn message(
+            &mut self,
+            now: MonoTime,
+            frame: &[u8],
+            decode: impl FnOnce(&[u8]) -> Result<ClientMsg, ()>,
+        ) -> Result<ClientMsg, CloseReason> {
+            if !self.rate.take(now) {
+                return Err(CloseReason::Breach(Breach::Flood));
+            }
+            let body = payload::<MAX_CLIENT_PAYLOAD_LEN>(frame).map_err(ReadEnd::from)?;
+            decode(body).map_err(|()| CloseReason::Breach(Breach::Undecodable))
+        }
     }
 
     /// Phase 1: waiting for the 40-byte raw wire preamble before any frame is decoded.
     pub struct AwaitPreamble {
         acc: PreambleAccumulator,
-        deadline: MonoTime,
+        cutoff: MonoTime,
         rate: Allowance,
     }
 
@@ -104,20 +134,13 @@ pub mod state {
     }
 
     impl AwaitPreamble {
-        /// Creates an initial preamble-awaiting state bound to `deadline`.
         #[must_use]
-        pub fn new(build_id: [u8; 32], deadline: MonoTime, rate: Allowance) -> Self {
+        pub fn new(build_id: [u8; 32], cutoff: MonoTime, rate: Allowance) -> Self {
             Self {
                 acc: PreambleAccumulator::new(WIRE_PREAMBLE_MAGIC, build_id),
-                deadline,
+                cutoff,
                 rate,
             }
-        }
-
-        /// Absolute deadline by which preamble + Hello must finish.
-        #[must_use]
-        pub const fn deadline(&self) -> MonoTime {
-            self.deadline
         }
 
         /// Consumes bytes toward the 40-byte build preamble.
@@ -126,16 +149,15 @@ pub mod state {
             now: MonoTime,
             bytes: &mut &[u8],
         ) -> Result<PreambleTransition, CloseReason> {
-            if now >= self.deadline {
+            if now >= self.cutoff {
                 return Err(CloseReason::Gone);
             }
             match self.acc.feed(bytes) {
                 Ok(PreambleStep::NeedMore) => Ok(PreambleTransition::Pending(self)),
-                Ok(PreambleStep::Complete) => Ok(PreambleTransition::Ready(AwaitHello {
-                    deadline: self.deadline,
-                    decoder: Decoder::default(),
-                    rate: self.rate,
-                })),
+                Ok(PreambleStep::Complete) => Ok(PreambleTransition::Ready(AwaitHello::new(
+                    self.cutoff,
+                    self.rate,
+                ))),
                 Err(PreambleError::BuildMismatch { theirs, .. }) => {
                     Err(CloseReason::Breach(Breach::BuildMismatch { theirs }))
                 }
@@ -144,79 +166,45 @@ pub mod state {
         }
     }
 
-    /// Phase 2: preamble verified; waiting for `ClientMsg::Hello`.
-    ///
-    /// Carries its absolute deadline in the type itself; seated-only and post-Hello messages
-    /// cannot be handled in this state.
+    /// Phase 2: preamble verified; waiting for `ClientMsg::Hello`, and closed by anything else.
     pub struct AwaitHello {
-        deadline: MonoTime,
-        decoder: Decoder<MAX_CLIENT_PAYLOAD_LEN>,
-        rate: Allowance,
-    }
-
-    /// Result of admitting a peer out of [`AwaitHello::hello`].
-    pub enum Welcomed {
-        Greeted(Greeted),
-        Seated(Seated),
+        cutoff: MonoTime,
+        frames: Frames,
     }
 
     impl AwaitHello {
-        /// Absolute deadline by which `Hello` must complete.
-        #[must_use]
-        pub const fn deadline(&self) -> MonoTime {
-            self.deadline
+        pub(crate) fn new(cutoff: MonoTime, rate: Allowance) -> Self {
+            Self {
+                cutoff,
+                frames: Frames::new(rate),
+            }
         }
 
-        /// Consumes `AwaitHello` and promotes the connection to [`Greeted`] or [`Seated`].
-        pub fn hello(self, role: Role, seat: Option<SlotId>) -> Result<Welcomed, Breach> {
-            match seat {
-                Some(slot) => Ok(Welcomed::Seated(Seated {
-                    slot,
-                    rate: self.rate,
-                    inbound: InboundPermit { slot },
-                    decoder: self.decoder,
-                })),
-                None => Ok(Welcomed::Greeted(Greeted {
-                    role,
-                    rate: self.rate,
-                    decoder: self.decoder,
-                })),
+        /// The Hello has come, and the host is told.
+        #[must_use]
+        pub fn hello(self) -> AwaitWelcome {
+            AwaitWelcome {
+                cutoff: self.cutoff,
+                frames: self.frames,
             }
         }
     }
 
-    /// Phase 3a: greeted non-seat peer (spectator or referee).
+    /// Phase 3: the host has the peer's Hello and has not decided on it yet.
+    pub struct AwaitWelcome {
+        cutoff: MonoTime,
+        frames: Frames,
+    }
+
+    /// Phase 4a: let in without a seat, as a spectator or a referee.
     pub struct Greeted {
-        role: Role,
-        rate: Allowance,
-        decoder: Decoder<MAX_CLIENT_PAYLOAD_LEN>,
+        frames: Frames,
     }
 
-    impl Greeted {
-        #[must_use]
-        pub const fn role(&self) -> Role {
-            self.role
-        }
-    }
-
-    /// Phase 3b: greeted and seated player/bot holding a typed [`InboundPermit`].
+    /// Phase 4b: let in with a seat.
     pub struct Seated {
-        slot: SlotId,
-        rate: Allowance,
-        inbound: InboundPermit,
-        decoder: Decoder<MAX_CLIENT_PAYLOAD_LEN>,
-    }
-
-    impl Seated {
-        #[must_use]
-        pub const fn slot(&self) -> SlotId {
-            self.slot
-        }
-
-        #[must_use]
-        pub const fn inbound(&self) -> InboundPermit {
-            self.inbound
-        }
+        frames: Frames,
+        permit: InboundPermit,
     }
 
     /// The number the sender gave an order, of any kind, which its receipt repeats.
@@ -234,14 +222,13 @@ pub mod state {
     pub enum ConnEvent {
         /// Peer sent `ClientMsg::Probe { id }`; answer urgently with `ServerMsg::Echo { id }`.
         Echo { id: u32 },
-        /// Valid `ClientMsg::Hello` decoded while in `AwaitHello`.
+        /// The peer's Hello, for the host to decide on.
         Hello(ClientMsg),
-        /// Valid post-Hello message decoded while in `Greeted` or `Seated`.
-        Message {
-            msg: ClientMsg,
-            /// The order's number when `msg` is one ([`order_seq`]) and the peer is `Seated`.
-            seated_order_seq: Option<u32>,
-        },
+        /// Sent behind the Hello and ahead of the welcome: the host hears it once it has let the
+        /// peer in, and not before.
+        Early(ClientMsg),
+        /// From a peer the host has let in.
+        Message(ClientMsg),
         /// Connection transitioned to terminal `Closed(reason)`.
         Closed(CloseReason),
     }
@@ -251,39 +238,39 @@ pub mod state {
     pub enum Conn {
         AwaitPreamble(AwaitPreamble),
         AwaitHello(AwaitHello),
+        AwaitWelcome(AwaitWelcome),
         Greeted(Greeted),
         Seated(Seated),
         Draining { until: MonoTime, drained: usize },
         Closed(CloseReason),
     }
 
+    fn closed(reason: CloseReason) -> (Conn, Option<ConnEvent>) {
+        (Conn::Closed(reason), Some(ConnEvent::Closed(reason)))
+    }
+
     impl Conn {
-        /// Starts a connection in [`Self::AwaitPreamble`] with its mandatory `deadline`.
+        /// Starts a connection that is over by `cutoff` unless the host lets the peer in.
         #[must_use]
-        pub fn new(build_id: [u8; 32], deadline: MonoTime, rate: Allowance) -> Self {
-            Self::AwaitPreamble(AwaitPreamble::new(build_id, deadline, rate))
+        pub fn new(build_id: [u8; 32], cutoff: MonoTime, rate: Allowance) -> Self {
+            Self::AwaitPreamble(AwaitPreamble::new(build_id, cutoff, rate))
         }
 
-        /// Starts a pre-verified test transport directly in [`Self::AwaitHello`].
-        #[cfg(any(test, feature = "test-support"))]
-        #[must_use]
-        pub(crate) fn awaiting_hello(deadline: MonoTime, rate: Allowance) -> Self {
-            Self::AwaitHello(AwaitHello {
-                deadline,
-                decoder: Decoder::default(),
-                rate,
-            })
-        }
-
-        /// Absolute deadline carried by the current state, if pre-greeting or draining.
+        /// When the connection ends at the latest: at its cutoff until the peer is let in, and
+        /// where its draining ends once it is let go.
         #[must_use]
         pub const fn deadline(&self) -> Option<MonoTime> {
             match self {
-                Self::AwaitPreamble(s) => Some(s.deadline),
-                Self::AwaitHello(s) => Some(s.deadline),
+                Self::AwaitPreamble(AwaitPreamble { cutoff, .. })
+                | Self::AwaitHello(AwaitHello { cutoff, .. })
+                | Self::AwaitWelcome(AwaitWelcome { cutoff, .. }) => Some(*cutoff),
                 Self::Draining { until, .. } => Some(*until),
                 Self::Greeted(_) | Self::Seated(_) | Self::Closed(_) => None,
             }
+        }
+
+        fn is_overdue(&self, now: MonoTime) -> bool {
+            self.deadline().is_some_and(|deadline| now >= deadline)
         }
 
         #[must_use]
@@ -291,8 +278,9 @@ pub mod state {
             matches!(self, Self::Closed(_))
         }
 
+        /// Whether the host has let the peer in, and not let it go since.
         #[must_use]
-        pub const fn is_post_hello(&self) -> bool {
+        pub const fn is_welcomed(&self) -> bool {
             matches!(self, Self::Greeted(_) | Self::Seated(_))
         }
 
@@ -307,70 +295,72 @@ pub mod state {
         }
 
         #[must_use]
+        pub const fn is_awaiting_welcome(&self) -> bool {
+            matches!(self, Self::AwaitWelcome(_))
+        }
+
+        #[must_use]
         pub const fn is_draining(&self) -> bool {
             matches!(self, Self::Draining { .. })
         }
 
+        /// The proof of the peer's seat, if it has one.
         #[must_use]
-        pub const fn is_seated(&self) -> bool {
-            matches!(self, Self::Seated(_))
+        pub const fn permit(&self) -> Option<InboundPermit> {
+            match self {
+                Self::Seated(seated) => Some(seated.permit),
+                _ => None,
+            }
         }
 
-        /// Total consuming timer transition: closes any pre-Hello or draining state whose
-        /// deadline is at or before `now`.
+        /// Total consuming timer transition: closes any state whose deadline is at or before
+        /// `now`.
         #[must_use]
         pub fn expire(self, now: MonoTime) -> Self {
+            if self.is_overdue(now) {
+                Self::Closed(CloseReason::Gone)
+            } else {
+                self
+            }
+        }
+
+        /// The server lets the peer go, and reads on until `until` at most for it to hang up. A
+        /// deadline there was stays: being let go gives nobody more time.
+        #[must_use]
+        pub fn enter_draining(self, until: MonoTime) -> Self {
+            let drained = match self {
+                Self::Closed(_) => return self,
+                Self::Draining { drained, .. } => drained,
+                _ => 0,
+            };
+            let until = self
+                .deadline()
+                .map_or(until, |deadline| deadline.min(until));
+            Self::Draining { until, drained }
+        }
+
+        /// The host lets the peer in without a seat. It may do so unasked, ahead of the Hello.
+        #[must_use]
+        pub fn greet(self) -> Self {
             match self {
-                Self::AwaitPreamble(s) if now >= s.deadline => Self::Closed(CloseReason::Gone),
-                Self::AwaitHello(s) if now >= s.deadline => Self::Closed(CloseReason::Gone),
-                Self::Draining { until, .. } if now >= until => Self::Closed(CloseReason::Gone),
+                Self::AwaitHello(AwaitHello { frames, .. })
+                | Self::AwaitWelcome(AwaitWelcome { frames, .. }) => {
+                    Self::Greeted(Greeted { frames })
+                }
                 other => other,
             }
         }
 
-        /// Enters bounded post-close draining until `until` (clamped to `deadline + LINGER` when
-        /// transitioning out of a pre-Hello state so pre-Hello lifetimes remain strictly bounded).
+        /// The host gives the peer a seat, whether it had let it in before or not.
         #[must_use]
-        pub fn enter_draining(self, until: MonoTime) -> Self {
+        pub fn seat(self) -> Self {
             match self {
-                Self::Closed(reason) => Self::Closed(reason),
-                Self::AwaitPreamble(s) => Self::Draining {
-                    until: until.min(s.deadline.saturating_add(STRANGER_CLOSE_GRACE)),
-                    drained: 0,
-                },
-                Self::AwaitHello(s) => Self::Draining {
-                    until: until.min(s.deadline.saturating_add(STRANGER_CLOSE_GRACE)),
-                    drained: 0,
-                },
-                Self::Draining {
-                    until: prev,
-                    drained,
-                } => Self::Draining {
-                    until: prev.min(until),
-                    drained,
-                },
-                Self::Greeted(_) | Self::Seated(_) => Self::Draining { until, drained: 0 },
-            }
-        }
-
-        /// Promotes `AwaitHello` into `Greeted` or `Seated`, or `Greeted` into `Seated`.
-        #[must_use]
-        pub fn welcome(self, role: Role, seat: Option<SlotId>) -> Self {
-            match self {
-                Self::AwaitHello(s) => match s.hello(role, seat) {
-                    Ok(Welcomed::Greeted(greeted)) => Self::Greeted(greeted),
-                    Ok(Welcomed::Seated(seated)) => Self::Seated(seated),
-                    Err(breach) => Self::Closed(CloseReason::Breach(breach)),
-                },
-                Self::Greeted(g) => match seat {
-                    Some(slot) => Self::Seated(Seated {
-                        slot,
-                        rate: g.rate,
-                        inbound: InboundPermit { slot },
-                        decoder: g.decoder,
-                    }),
-                    None => Self::Greeted(g),
-                },
+                Self::AwaitHello(AwaitHello { frames, .. })
+                | Self::AwaitWelcome(AwaitWelcome { frames, .. })
+                | Self::Greeted(Greeted { frames }) => Self::Seated(Seated {
+                    frames,
+                    permit: InboundPermit(()),
+                }),
                 other => other,
             }
         }
@@ -387,157 +377,96 @@ pub mod state {
         /// Charges `count` bytes into `Draining` (for WebSocket non-binary control/text frames
         /// received after the server let the peer go).
         pub fn drain_bytes(self, now: MonoTime, count: usize) -> (Self, Option<ConnEvent>) {
-            let was_closed = self.is_closed();
-            let conn = self.expire(now);
-            if !was_closed && let Self::Closed(reason) = conn {
-                return (conn, Some(ConnEvent::Closed(reason)));
+            if self.is_overdue(now) {
+                return closed(CloseReason::Gone);
             }
-            match conn {
-                Self::Draining { until, drained } => {
-                    let next = drained.saturating_add(count);
-                    if next > MAX_LET_GO_DRAIN_BYTES {
-                        (
-                            Self::Closed(CloseReason::Gone),
-                            Some(ConnEvent::Closed(CloseReason::Gone)),
-                        )
-                    } else {
-                        (
-                            Self::Draining {
-                                until,
-                                drained: next,
-                            },
-                            None,
-                        )
-                    }
-                }
-                other => (other, None),
+            let Self::Draining { until, drained } = self else {
+                return (self, None);
+            };
+            let drained = drained.saturating_add(count);
+            if drained > MAX_LET_GO_DRAIN_BYTES {
+                return closed(CloseReason::Gone);
             }
+            (Self::Draining { until, drained }, None)
         }
 
         /// Total consuming TCP byte-stream step: verifies preamble and decodes at most one frame.
         pub fn receive(self, now: MonoTime, bytes: &mut &[u8]) -> (Self, Option<ConnEvent>) {
-            self.receive_with(now, bytes, |body| {
-                decode_payload::<ClientMsg>(body).map_err(|_| ())
-            })
-        }
-
-        /// Total consuming TCP byte-stream step parameterized over the payload decoder (used by
-        /// [`Self::receive`] with `postcard` and by Kani formal proofs with a universal symbolic
-        /// decoder over all `ClientMsg` variants and decode failures).
-        pub(crate) fn receive_with(
-            self,
-            now: MonoTime,
-            bytes: &mut &[u8],
-            decode: impl FnOnce(&[u8]) -> Result<ClientMsg, ()>,
-        ) -> (Self, Option<ConnEvent>) {
-            let was_closed = self.is_closed();
-            let conn = self.expire(now);
-            if !was_closed && let Self::Closed(reason) = conn {
-                return (conn, Some(ConnEvent::Closed(reason)));
+            if self.is_overdue(now) {
+                return closed(CloseReason::Gone);
             }
-            match conn {
-                Self::Closed(reason) => (Self::Closed(reason), None),
-                Self::Draining { until, drained } => {
-                    let n = bytes.len();
+            match self {
+                Self::Closed(_) => (self, None),
+                Self::Draining { .. } => {
+                    let count = bytes.len();
                     *bytes = &[];
-                    Self::Draining { until, drained }.drain_bytes(now, n)
+                    self.drain_bytes(now, count)
                 }
-                Self::AwaitPreamble(state) => {
-                    if bytes.is_empty() {
-                        return (Self::AwaitPreamble(state), None);
-                    }
-                    match state.feed(now, bytes) {
-                        Ok(PreambleTransition::Pending(next)) => (Self::AwaitPreamble(next), None),
-                        Ok(PreambleTransition::Ready(await_hello)) => {
-                            (Self::AwaitHello(await_hello), None)
-                        }
-                        Err(reason) => (Self::Closed(reason), Some(ConnEvent::Closed(reason))),
-                    }
-                }
-                other => other.receive_next_tcp_frame_with(now, bytes, decode),
+                _ if bytes.is_empty() => (self, None),
+                Self::AwaitPreamble(state) => match state.feed(now, bytes) {
+                    Ok(PreambleTransition::Pending(next)) => (Self::AwaitPreamble(next), None),
+                    Ok(PreambleTransition::Ready(next)) => (Self::AwaitHello(next), None),
+                    Err(reason) => closed(reason),
+                },
+                other => other.receive_next_tcp_frame(now, bytes),
             }
         }
 
-        /// Pulls at most one length-prefixed TCP frame from `bytes` without touching `AwaitPreamble`.
-        pub(crate) fn pull_tcp_frame(
-            &mut self,
-            bytes: &mut &[u8],
-        ) -> Result<Option<Vec<u8>>, CloseReason> {
-            let decoder = match self {
-                Self::AwaitHello(s) => &mut s.decoder,
-                Self::Greeted(s) => &mut s.decoder,
-                Self::Seated(s) => &mut s.decoder,
-                Self::AwaitPreamble(_) | Self::Draining { .. } | Self::Closed(_) => {
-                    return Ok(None);
-                }
-            };
-            decoder
-                .next(bytes)
-                .map_err(|err| CloseReason::from(ReadEnd::from(err)))
+        /// What cuts the peer's bytes into frames, once its build is known to be ours.
+        fn frames(&mut self) -> Option<&mut Frames> {
+            match self {
+                Self::AwaitHello(AwaitHello { frames, .. })
+                | Self::AwaitWelcome(AwaitWelcome { frames, .. })
+                | Self::Greeted(Greeted { frames })
+                | Self::Seated(Seated { frames, .. }) => Some(frames),
+                Self::AwaitPreamble(_) | Self::Draining { .. } | Self::Closed(_) => None,
+            }
         }
 
-        fn receive_next_tcp_frame_with(
+        fn receive_next_tcp_frame(
             mut self,
             now: MonoTime,
             bytes: &mut &[u8],
-            decode: impl FnOnce(&[u8]) -> Result<ClientMsg, ()>,
         ) -> (Self, Option<ConnEvent>) {
-            if bytes.is_empty() {
+            let Some(frames) = self.frames() else {
                 return (self, None);
-            }
-            match self.pull_tcp_frame(bytes) {
-                Ok(Some(frame)) => self.receive_frame_with(now, &frame, decode),
+            };
+            match frames.decoder.next(bytes) {
+                Ok(Some(frame)) => self.receive_frame(now, &frame),
                 Ok(None) => (self, None),
-                Err(reason) => (Self::Closed(reason), Some(ConnEvent::Closed(reason))),
+                Err(error) => closed(ReadEnd::from(error).into()),
             }
         }
 
         /// Total consuming WebSocket binary message step: enforces the exact 40-byte preamble
         /// message rule in `AwaitPreamble` and single-frame length-prefix matching thereafter.
         pub fn receive_ws_binary(self, now: MonoTime, bytes: &[u8]) -> (Self, Option<ConnEvent>) {
-            self.receive_ws_binary_with(now, bytes, |body| {
-                decode_payload::<ClientMsg>(body).map_err(|_| ())
-            })
-        }
-
-        /// Total consuming WebSocket binary message step parameterized over the payload decoder.
-        pub(crate) fn receive_ws_binary_with(
-            self,
-            now: MonoTime,
-            bytes: &[u8],
-            decode: impl FnOnce(&[u8]) -> Result<ClientMsg, ()>,
-        ) -> (Self, Option<ConnEvent>) {
-            let was_closed = self.is_closed();
-            let conn = self.expire(now);
-            if !was_closed && let Self::Closed(reason) = conn {
-                return (conn, Some(ConnEvent::Closed(reason)));
+            if self.is_overdue(now) {
+                return closed(CloseReason::Gone);
             }
-            match conn {
-                Self::Closed(reason) => (Self::Closed(reason), None),
-                Self::Draining { .. } => conn.drain_bytes(now, bytes.len().max(64)),
+            match self {
+                Self::Closed(_) => (self, None),
+                Self::Draining { .. } => self.drain_bytes(now, bytes.len().max(64)),
                 Self::AwaitPreamble(state) => {
                     if bytes.len() != PREAMBLE_LEN {
-                        let reason = CloseReason::Breach(Breach::Unframed);
-                        return (Self::Closed(reason), Some(ConnEvent::Closed(reason)));
+                        return closed(CloseReason::Breach(Breach::Unframed));
                     }
-                    let mut slice = bytes;
-                    match state.feed(now, &mut slice) {
-                        Ok(PreambleTransition::Ready(await_hello)) if slice.is_empty() => {
-                            (Self::AwaitHello(await_hello), None)
+                    let mut rest = bytes;
+                    match state.feed(now, &mut rest) {
+                        Ok(PreambleTransition::Ready(next)) if rest.is_empty() => {
+                            (Self::AwaitHello(next), None)
                         }
                         Ok(PreambleTransition::Ready(_) | PreambleTransition::Pending(_)) => {
-                            let reason = CloseReason::Breach(Breach::Unframed);
-                            (Self::Closed(reason), Some(ConnEvent::Closed(reason)))
+                            closed(CloseReason::Breach(Breach::Unframed))
                         }
-                        Err(reason) => (Self::Closed(reason), Some(ConnEvent::Closed(reason))),
+                        Err(reason) => closed(reason),
                     }
                 }
                 other => {
                     if payload::<MAX_CLIENT_PAYLOAD_LEN>(bytes).is_err() {
-                        let reason = CloseReason::Breach(Breach::Unframed);
-                        return (Self::Closed(reason), Some(ConnEvent::Closed(reason)));
+                        return closed(CloseReason::Breach(Breach::Unframed));
                     }
-                    other.receive_frame_with(now, bytes, decode)
+                    other.receive_frame(now, bytes)
                 }
             }
         }
@@ -550,111 +479,43 @@ pub mod state {
             })
         }
 
-        /// Decodes one complete length-prefixed frame with a caller-supplied payload decoder.
+        /// [`Self::receive_frame`] with a payload decoder of the caller's: the proofs decode to any
+        /// message, or to none.
         pub(crate) fn receive_frame_with(
-            self,
-            now: MonoTime,
-            frame: &[u8],
-            decode: impl FnOnce(&[u8]) -> Result<ClientMsg, ()>,
-        ) -> (Self, Option<ConnEvent>) {
-            let (conn, decoded) = self.decode_frame_with(now, frame, decode);
-            match decoded {
-                Ok(Some(msg)) => conn.step_decoded(msg),
-                Ok(None) => (conn, None),
-                Err(reason) => (Self::Closed(reason), Some(ConnEvent::Closed(reason))),
-            }
-        }
-
-        /// Rate-checks and decodes one complete frame without yet dispatching it through the
-        /// pre-Hello gate (used when awaiting host admission of an already-delivered `Hello`).
-        pub(super) fn decode_frame(
-            self,
-            now: MonoTime,
-            frame: &[u8],
-        ) -> (Self, Result<Option<ClientMsg>, CloseReason>) {
-            self.decode_frame_with(now, frame, |body| {
-                decode_payload::<ClientMsg>(body).map_err(|_| ())
-            })
-        }
-
-        fn decode_frame_with(
             mut self,
             now: MonoTime,
             frame: &[u8],
             decode: impl FnOnce(&[u8]) -> Result<ClientMsg, ()>,
-        ) -> (Self, Result<Option<ClientMsg>, CloseReason>) {
-            let was_closed = self.is_closed();
-            self = self.expire(now);
-            if !was_closed && let Self::Closed(reason) = self {
-                return (self, Err(reason));
+        ) -> (Self, Option<ConnEvent>) {
+            if self.is_overdue(now) {
+                return closed(CloseReason::Gone);
             }
-            let rate = match &mut self {
-                Self::AwaitHello(s) => &mut s.rate,
-                Self::Greeted(s) => &mut s.rate,
-                Self::Seated(s) => &mut s.rate,
-                Self::AwaitPreamble(_) | Self::Draining { .. } | Self::Closed(_) => {
-                    return (self, Ok(None));
-                }
+            let Some(frames) = self.frames() else {
+                return (self, None);
             };
-            if !rate.take(now) {
-                return (self, Err(CloseReason::Breach(Breach::Flood)));
+            match frames.message(now, frame, decode) {
+                Ok(msg) => self.step_decoded(msg),
+                Err(reason) => closed(reason),
             }
-            let body = match payload::<MAX_CLIENT_PAYLOAD_LEN>(frame) {
-                Ok(body) => body,
-                Err(err) => return (self, Err(CloseReason::from(ReadEnd::from(err)))),
-            };
-            let msg = match decode(body) {
-                Ok(msg) => msg,
-                Err(()) => return (self, Err(CloseReason::Breach(Breach::Undecodable))),
-            };
-            (self, Ok(Some(msg)))
         }
 
         /// Pure typestate dispatch for an already-decoded [`ClientMsg`].
-        ///
-        /// Seated-only and post-Hello messages are rejected in `AwaitHello` and can never produce
-        /// [`ConnEvent::Message`] before `Hello`.
         pub(crate) fn step_decoded(self, msg: ClientMsg) -> (Self, Option<ConnEvent>) {
-            match msg {
-                ClientMsg::Pong => (self, None),
-                ClientMsg::Probe { id } => match self {
-                    Self::AwaitHello(_) | Self::Greeted(_) | Self::Seated(_) => {
-                        (self, Some(ConnEvent::Echo { id }))
-                    }
-                    other => (other, None),
-                },
-                other => match self {
-                    Self::AwaitHello(state) => match other {
-                        hello @ ClientMsg::Hello { .. } => {
-                            (Self::AwaitHello(state), Some(ConnEvent::Hello(hello)))
-                        }
-                        _ => (
-                            Self::Closed(CloseReason::Gone),
-                            Some(ConnEvent::Closed(CloseReason::Gone)),
-                        ),
-                    },
-                    Self::Greeted(state) => (
-                        Self::Greeted(state),
-                        Some(ConnEvent::Message {
-                            msg: other,
-                            seated_order_seq: None,
-                        }),
-                    ),
-                    Self::Seated(state) => {
-                        let seated_order_seq = order_seq(&other);
-                        let _permit = state.inbound;
-                        (
-                            Self::Seated(state),
-                            Some(ConnEvent::Message {
-                                msg: other,
-                                seated_order_seq,
-                            }),
-                        )
-                    }
-                    Self::AwaitPreamble(_) | Self::Draining { .. } | Self::Closed(_) => {
-                        (self, None)
-                    }
-                },
+            match (self, msg) {
+                (conn @ (Self::AwaitPreamble(_) | Self::Draining { .. } | Self::Closed(_)), _) => {
+                    (conn, None)
+                }
+                (conn, ClientMsg::Pong) => (conn, None),
+                (conn, ClientMsg::Probe { id }) => (conn, Some(ConnEvent::Echo { id })),
+                (Self::AwaitHello(state), hello @ ClientMsg::Hello { .. }) => (
+                    Self::AwaitWelcome(state.hello()),
+                    Some(ConnEvent::Hello(hello)),
+                ),
+                (Self::AwaitHello(_), _) => closed(CloseReason::Gone),
+                (conn @ Self::AwaitWelcome(_), msg) => (conn, Some(ConnEvent::Early(msg))),
+                (conn @ (Self::Greeted(_) | Self::Seated(_)), msg) => {
+                    (conn, Some(ConnEvent::Message(msg)))
+                }
             }
         }
     }
@@ -813,7 +674,7 @@ impl Connection {
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "close deadline overflows")
             })?;
-        let hard_deadline = opened.checked_add(hard_after).ok_or_else(|| {
+        let cutoff = opened.checked_add(hard_after).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "close deadline overflows")
         })?;
         let (outbox, outbox_reader, sent) = Outbox::pair(terms.linger);
@@ -822,7 +683,9 @@ impl Connection {
         let abort_tx = Arc::new(abort_tx);
 
         // Normally the server sends a graceful close at the Hello deadline. A peer that will
-        // not read it, or a paused server, cannot extend the socket's lifetime indefinitely.
+        // not read it, or a paused server, cannot extend the socket's lifetime indefinitely: the
+        // reader stops at the cutoff by itself, and this ends whatever waits meanwhile, the writer
+        // for the peer or the reader for the host.
         let hard_abort = Arc::clone(&abort_tx);
         let blocked_writer = outbox.clone();
         let blocked_reader = Arc::clone(&budget);
@@ -844,7 +707,7 @@ impl Connection {
         let receiver = Receiver::new(
             id,
             terms,
-            (opened, hard_deadline),
+            (opened, cutoff),
             &ticks_sent,
             &budget,
             outbox.clone(),
@@ -1080,7 +943,8 @@ impl Drop for Connection {
 pub(crate) struct Receiver {
     pub(crate) id: PlayerId,
     opened: MonoTime,
-    hard_deadline: MonoTime,
+    /// When the connection ends at the latest, unless the host lets the peer in.
+    cutoff: MonoTime,
     initial_allowance: Option<Allowance>,
     pub(super) budget: Arc<PeerBudget>,
     pub(crate) outbox: Outbox,
@@ -1096,11 +960,11 @@ impl Receiver {
         budget: &Arc<PeerBudget>,
         outbox: Outbox,
     ) -> Self {
-        let (opened, hard_deadline) = window;
+        let (opened, cutoff) = window;
         Self {
             id,
             opened,
-            hard_deadline,
+            cutoff,
             initial_allowance: Some(Allowance::new(
                 terms.messages_per_sec,
                 Arc::clone(sent),
@@ -1125,43 +989,43 @@ impl Receiver {
     /// Builds the canonical [`state::Conn`] starting in `AwaitPreamble`.
     pub(crate) fn take_conn(&mut self, build_id: [u8; 32]) -> state::Conn {
         let rate = self.take_allowance();
-        state::Conn::new(build_id, self.hard_deadline, rate)
+        state::Conn::new(build_id, self.cutoff, rate)
     }
 
     /// Builds a [`state::Conn`] starting directly in `AwaitHello` (for test `ControlledStream`).
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn take_conn_awaiting_hello(&mut self) -> state::Conn {
         let rate = self.take_allowance();
-        state::Conn::awaiting_hello(self.hard_deadline, rate)
+        state::Conn::AwaitHello(state::AwaitHello::new(self.cutoff, rate))
     }
 
     /// Applies any host promotion (`greet`/`seat`) or server-side close to `conn`.
     pub(crate) fn sync_conn(&self, conn: state::Conn) -> state::Conn {
         if self.budget.is_closed() {
-            // Pre-Hello states clamp `until` inside `enter_draining` to `deadline + LINGER`;
-            // greeted/seated states rely on the writer's linger / `shut_read` and the 64 KiB cap.
+            // One never let in keeps its cutoff. How long any other is read on is for the writer
+            // to say, which hangs up and lingers: the end of the match has no bound at all.
             return conn.enter_draining(MonoTime(u64::MAX));
         }
         match self.budget.standing() {
             Standing::Handshake => conn,
-            Standing::Unseated => conn.welcome(Role::Spectator, None),
-            Standing::Seated => conn.welcome(Role::Player, Some(SlotId::of::<0>())),
+            Standing::Unseated => conn.greet(),
+            Standing::Seated => conn.seat(),
         }
     }
 
+    /// Hands the host a message that has its place in the queue, and answers the order of a seated
+    /// peer with its receipt. False once the host is gone.
     fn finish_delivery(
         &self,
         queued: super::QueuedClientMessage,
-        order: Option<u32>,
+        receipt: Option<(u32, InboundPermit)>,
         now: impl FnOnce() -> MonoTime,
         deliver: impl FnOnce(NetEvent) -> bool,
     ) -> bool {
         if !deliver(NetEvent::Msg(self.id, queued)) {
             return false;
         }
-        if let Some(seq) = order
-            && self.budget.is_seated()
-        {
+        if let Some((seq, _seated)) = receipt {
             self.urgent(ServerMsg::OrderReceived {
                 seq,
                 tick: dotaoss_proto::Tick::new(
@@ -1174,115 +1038,68 @@ impl Receiver {
         true
     }
 
-    /// Synchronous message delivery for in-memory [`Conn`].
+    /// Synchronous message delivery for in-memory [`Conn`], which waits for nothing: a message
+    /// ahead of the welcome, or past the room there is, ends the connection.
     fn deliver_sync(
         &self,
         msg: ClientMsg,
-        order: Option<u32>,
+        permit: Option<InboundPermit>,
         now: MonoTime,
-        deliver: impl FnOnce(NetEvent) -> bool,
-    ) -> Result<bool, ReadEnd> {
+    ) -> Result<Option<NetEvent>, ReadEnd> {
+        let order = state::order_seq(&msg);
         let queued = match self.budget.queue(msg) {
             Ok(queued) => queued,
             Err(Refused::PeerBacklog) => return Err(ReadEnd::Breach(Breach::InputBacklog)),
             Err(Refused::TimedOut) => return Err(ReadEnd::Gone),
-            Err(Refused::Closed) => return Ok(false),
+            Err(Refused::Closed) => return Ok(None),
         };
-        Ok(self.finish_delivery(queued, order, || now, deliver))
+        let mut delivered = None;
+        self.finish_delivery(
+            queued,
+            order.zip(permit),
+            || now,
+            |event| {
+                delivered = Some(event);
+                true
+            },
+        );
+        Ok(delivered)
     }
 
-    /// Asynchronous delivery of one [`state::ConnEvent`] for TCP and WebSocket reader tasks.
-    /// Returns `(next_conn, delivered_hello)`.
+    /// Asynchronous handling of one [`state::ConnEvent`] for TCP and WebSocket reader tasks. A
+    /// message waits here for its place in the queue, and one ahead of the welcome for the
+    /// welcome first. The wait ends when the connection does.
     pub(crate) async fn handle_event_async(
         &self,
         conn: state::Conn,
         event: state::ConnEvent,
         now: impl Fn() -> MonoTime,
         deliver: impl FnOnce(NetEvent) -> bool,
-    ) -> Result<(state::Conn, bool), ReadEnd> {
-        match event {
-            state::ConnEvent::Echo { id } => {
-                self.urgent(ServerMsg::Echo { id });
-                Ok((conn, false))
-            }
-            state::ConnEvent::Closed(reason) => Err(reason.into()),
-            state::ConnEvent::Hello(msg) => {
-                let queued = self.queue_async_checked(msg).await?;
-                let Some(queued) = queued else {
-                    return Ok((conn.enter_draining(MonoTime(u64::MAX)), true));
-                };
-                if !self.finish_delivery(queued, None, now, deliver) {
-                    return Ok((conn.enter_draining(MonoTime(u64::MAX)), true));
-                }
-                Ok((self.sync_conn(conn), true))
-            }
-            state::ConnEvent::Message {
-                msg,
-                seated_order_seq,
-            } => {
-                let queued = self.queue_async_checked(msg).await?;
-                let Some(queued) = queued else {
-                    return Ok((conn.enter_draining(MonoTime(u64::MAX)), false));
-                };
-                let conn = self.sync_conn(conn);
-                let order = if conn.is_seated() {
-                    seated_order_seq
-                } else {
-                    None
-                };
-                if !self.finish_delivery(queued, order, now, deliver) {
-                    return Ok((conn.enter_draining(MonoTime(u64::MAX)), false));
-                }
-                Ok((conn, false))
-            }
-        }
-    }
-
-    /// Queues a pipelined frame that arrived after `Hello` was already sent, waiting on
-    /// [`PeerBudget::queue_async`] until the host promotes (`Greeted`/`Seated`), closes, or times
-    /// out. Never delivers before the host has promoted the peer out of `AwaitHello`.
-    pub(crate) async fn handle_pipelined_after_hello(
-        &self,
-        conn: state::Conn,
-        frame: &[u8],
-        now: impl Fn() -> MonoTime,
-        deliver: impl FnOnce(NetEvent) -> bool,
     ) -> Result<state::Conn, ReadEnd> {
-        let (conn, decoded) = conn.decode_frame(now(), frame);
-        let msg = match decoded {
-            Ok(Some(msg)) => msg,
-            Ok(None) => return Ok(conn),
-            Err(reason) => return Err(reason.into()),
-        };
-        match msg {
-            ClientMsg::Pong => return Ok(conn),
-            ClientMsg::Probe { id } => {
+        let msg = match event {
+            state::ConnEvent::Echo { id } => {
                 self.urgent(ServerMsg::Echo { id });
                 return Ok(conn);
             }
-            _ => {}
-        }
-        let order_seq = state::order_seq(&msg);
-        let Some(queued) = self.queue_async_checked(msg).await? else {
-            return Ok(conn.enter_draining(MonoTime(u64::MAX)));
+            state::ConnEvent::Closed(reason) => return Err(reason.into()),
+            state::ConnEvent::Hello(msg)
+            | state::ConnEvent::Early(msg)
+            | state::ConnEvent::Message(msg) => msg,
         };
+        let order = state::order_seq(&msg);
+        let queued = match self.budget.queue_async(msg).await {
+            Ok(queued) => queued,
+            Err(Refused::PeerBacklog) => return Err(ReadEnd::Breach(Breach::InputBacklog)),
+            Err(Refused::TimedOut) => return Err(ReadEnd::Gone),
+            Err(Refused::Closed) => return Ok(conn.enter_draining(MonoTime(u64::MAX))),
+        };
+        // The host may have let the peer in meanwhile, or given it a seat.
         let conn = self.sync_conn(conn);
-        let order = if conn.is_seated() { order_seq } else { None };
-        if !self.finish_delivery(queued, order, now, deliver) {
-            return Ok(conn.enter_draining(MonoTime(u64::MAX)));
-        }
-        Ok(conn)
-    }
-
-    async fn queue_async_checked(
-        &self,
-        msg: ClientMsg,
-    ) -> Result<Option<super::QueuedClientMessage>, ReadEnd> {
-        match self.budget.queue_async(msg).await {
-            Ok(queued) => Ok(Some(queued)),
-            Err(Refused::PeerBacklog) => Err(ReadEnd::Breach(Breach::InputBacklog)),
-            Err(Refused::TimedOut) => Err(ReadEnd::Gone),
-            Err(Refused::Closed) => Ok(None),
+        let receipt = order.zip(conn.permit());
+        if self.finish_delivery(queued, receipt, now, deliver) {
+            Ok(conn)
+        } else {
+            Ok(conn.enter_draining(MonoTime(u64::MAX)))
         }
     }
 
@@ -1529,7 +1346,6 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
     let idle_timeout = params.idle_timeout;
     let clock = params.clock;
     let mut conn = receiver.take_conn(params.build_id);
-    let mut hello_delivered = false;
     let mut buf = [0u8; 4096];
 
     let end = 'outer: loop {
@@ -1562,29 +1378,6 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
             if let state::Conn::Closed(reason) = conn {
                 break 'outer reason.into();
             }
-            if conn.is_awaiting_hello() && hello_delivered {
-                match conn.pull_tcp_frame(&mut slice) {
-                    Ok(None) => break,
-                    Err(reason) => break 'outer reason.into(),
-                    Ok(Some(frame)) => {
-                        match receiver
-                            .handle_pipelined_after_hello(
-                                conn,
-                                &frame,
-                                || clock.now(),
-                                |event| events.send(event).is_ok(),
-                            )
-                            .await
-                        {
-                            Ok(next) => {
-                                conn = next;
-                                continue;
-                            }
-                            Err(end) => break 'outer end,
-                        }
-                    }
-                }
-            }
             let (next_conn, event) = conn.receive(step_now, &mut slice);
             conn = receiver.sync_conn(next_conn);
             if let Some(event) = event {
@@ -1592,16 +1385,9 @@ async fn tcp_read_task<R: AsyncRead + Unpin>(
                     .handle_event_async(conn, event, || clock.now(), |ev| events.send(ev).is_ok())
                     .await
                 {
-                    Ok((next, delivered_hello)) => {
-                        conn = next;
-                        if delivered_hello {
-                            hello_delivered = true;
-                        }
-                    }
+                    Ok(next) => conn = next,
                     Err(end) => break 'outer end,
                 }
-            } else if let state::Conn::Closed(reason) = conn {
-                break 'outer reason.into();
             } else if slice.len() == before {
                 break;
             }
@@ -1789,11 +1575,15 @@ impl Conn {
         self.receiver.id
     }
 
-    fn sync_state(&mut self) {
-        let current = std::mem::replace(
+    fn take_state(&mut self) -> state::Conn {
+        std::mem::replace(
             &mut self.state,
             state::Conn::Closed(state::CloseReason::Gone),
-        );
+        )
+    }
+
+    fn sync_state(&mut self) {
+        let current = self.take_state();
         self.state = self.receiver.sync_conn(current);
     }
 
@@ -1808,73 +1598,35 @@ impl Conn {
         }
         self.sync_state();
         self.last_read = now;
-        let current = std::mem::replace(
-            &mut self.state,
-            state::Conn::Closed(state::CloseReason::Gone),
-        );
-        // If host already greeted/seated before preamble finished, promote immediately after
-        // preamble completion so the following frame in the same slice runs in Greeted/Seated.
-        let (next, event) = match current {
-            state::Conn::AwaitPreamble(pre) => match pre.feed(now, bytes) {
-                Ok(state::PreambleTransition::Pending(p)) => (state::Conn::AwaitPreamble(p), None),
-                Ok(state::PreambleTransition::Ready(await_hello)) => {
-                    let promoted = self
-                        .receiver
-                        .sync_conn(state::Conn::AwaitHello(await_hello));
-                    if bytes.is_empty() {
-                        (promoted, None)
-                    } else {
-                        promoted.receive(now, bytes)
-                    }
-                }
-                Err(reason) => (
-                    state::Conn::Closed(reason),
-                    Some(state::ConnEvent::Closed(reason)),
-                ),
-            },
-            other => other.receive(now, bytes),
-        };
-        self.state = next;
-        match event? {
+        let mut event = None;
+        if self.state.is_awaiting_preamble() {
+            (self.state, event) = self.take_state().receive(now, bytes);
+            self.sync_state();
+        }
+        // The preamble is no frame: what is behind it is still to be read.
+        if event.is_none() && !bytes.is_empty() {
+            (self.state, event) = self.take_state().receive(now, bytes);
+        }
+        let delivered = match event? {
             state::ConnEvent::Echo { id } => {
                 self.receiver.urgent(ServerMsg::Echo { id });
-                None
+                return None;
             }
-            state::ConnEvent::Closed(reason) => self.end(reason.into()),
-            state::ConnEvent::Hello(msg) => {
-                let mut pending = None;
-                match self.receiver.deliver_sync(msg, None, now, |ev| {
-                    pending = Some(ev);
-                    true
-                }) {
-                    Ok(_) => pending,
-                    Err(end) => self.end(end),
-                }
+            state::ConnEvent::Closed(reason) => Err(reason.into()),
+            state::ConnEvent::Hello(msg)
+            | state::ConnEvent::Early(msg)
+            | state::ConnEvent::Message(msg) => {
+                self.receiver.deliver_sync(msg, self.state.permit(), now)
             }
-            state::ConnEvent::Message {
-                msg,
-                seated_order_seq,
-            } => {
-                let mut pending = None;
-                match self
-                    .receiver
-                    .deliver_sync(msg, seated_order_seq, now, |ev| {
-                        pending = Some(ev);
-                        true
-                    }) {
-                    Ok(_) => pending,
-                    Err(end) => self.end(end),
-                }
-            }
+        };
+        match delivered {
+            Ok(event) => event,
+            Err(end) => self.end(end),
         }
     }
 
     fn end(&mut self, end: ReadEnd) -> Option<NetEvent> {
-        let current = std::mem::replace(
-            &mut self.state,
-            state::Conn::Closed(state::CloseReason::from(end)),
-        );
-        self.state = current.close(state::CloseReason::from(end));
+        self.state = self.take_state().close(end.into());
         self.hello.take()?;
         Some(self.receiver.end(end))
     }
@@ -1915,12 +1667,7 @@ impl Conn {
         if now < self.now || self.expires().is_some_and(|deadline| now >= deadline) {
             return self.disconnect();
         }
-        let current = std::mem::replace(
-            &mut self.state,
-            state::Conn::Closed(state::CloseReason::Gone),
-        );
-        let expired = current.expire(now);
-        self.state = expired;
+        self.state = self.take_state().expire(now);
         if self.state.is_closed() {
             return self.disconnect();
         }
@@ -2160,7 +1907,6 @@ impl FrameStream for ControlledStream {
             let _held = hello;
             let mut silent_for = Duration::ZERO;
             let mut conn = receiver.take_conn_awaiting_hello();
-            let mut hello_delivered = false;
             let end = loop {
                 let next = tokio::select! {
                     biased;
@@ -2175,23 +1921,6 @@ impl FrameStream for ControlledStream {
                         if conn.is_draining() {
                             continue;
                         }
-                        if conn.is_awaiting_hello() && hello_delivered {
-                            match receiver
-                                .handle_pipelined_after_hello(
-                                    conn,
-                                    &frame,
-                                    || clock.now(),
-                                    |event| events.send(event).is_ok(),
-                                )
-                                .await
-                            {
-                                Ok(next) => {
-                                    conn = next;
-                                    continue;
-                                }
-                                Err(end) => break end,
-                            }
-                        }
                         let (next_conn, event) = conn.receive_frame(clock.now(), &frame);
                         conn = receiver.sync_conn(next_conn);
                         if let Some(event) = event {
@@ -2204,12 +1933,7 @@ impl FrameStream for ControlledStream {
                                 )
                                 .await
                             {
-                                Ok((next, delivered_hello)) => {
-                                    conn = next;
-                                    if delivered_hello {
-                                        hello_delivered = true;
-                                    }
-                                }
+                                Ok(next) => conn = next,
                                 Err(end) => break end,
                             }
                         }
@@ -2545,6 +2269,270 @@ mod tests {
         });
     }
 
+    /// Runs on one thread and a clock that only the test moves.
+    fn paused(test: impl Future<Output = ()>) {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .expect("paused runtime")
+            .block_on(test);
+    }
+
+    /// Lets every task that can go on do so.
+    async fn settle() {
+        for _ in 0..64 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    /// A served connection and what the host hears from it.
+    struct Served {
+        conn: Connection,
+        events: mpsc::Receiver<NetEvent>,
+        _deadlines: AdmissionDeadlines,
+    }
+
+    impl Served {
+        fn new(stream: Box<dyn FrameStream>) -> Self {
+            let deadlines = AdmissionDeadlines::from_handle(Handle::current());
+            let (events, heard) = mpsc::channel();
+            let terms = Terms {
+                events: &events,
+                inbound: &crate::server::InboundBudget::default(),
+                idle_timeout: None,
+                messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+                world_tick: &Arc::default(),
+                live: &LiveConnections::default(),
+                linger: &Linger::SERVED,
+                build_id: crate::test_config().build_id,
+            };
+            let conn = Connection::spawn(PlayerId(1), stream, &terms, &deadlines, HELLO_DEADLINE);
+            Self {
+                conn: conn.expect("spawned"),
+                events: heard,
+                _deadlines: deadlines,
+            }
+        }
+
+        async fn heard(&self) -> Vec<ClientMsg> {
+            settle().await;
+            self.events
+                .try_iter()
+                .map(|event| match event {
+                    NetEvent::Msg(_, queued) => queued.into_message(),
+                    _ => panic!("the connection ended"),
+                })
+                .collect()
+        }
+    }
+
+    fn preamble_hello_and_orders() -> [Vec<u8>; 4] {
+        use dotaoss_proto::{Role, SeatOrder};
+        let order = |seq| ClientMsg::SeatOrder {
+            seq,
+            order: SeatOrder::Glyph,
+            seen: None,
+        };
+        [
+            encode_preamble(WIRE_PREAMBLE_MAGIC, crate::test_config().build_id).to_vec(),
+            encode_frame_to_vec(&ClientMsg::hello(Role::Bot, "early", None)).expect("hello"),
+            encode_frame_to_vec(&order(7)).expect("order"),
+            encode_frame_to_vec(&order(8)).expect("order"),
+        ]
+    }
+
+    /// The host hears the Hello alone; once it gives the seat, both orders, each with a receipt.
+    async fn orders_wait_for_the_seat(served: &Served) {
+        assert!(matches!(
+            served.heard().await[..],
+            [ClientMsg::Hello { .. }]
+        ));
+        assert!(served.heard().await.is_empty());
+        served.conn.seat();
+        assert!(matches!(
+            served.heard().await[..],
+            [
+                ClientMsg::SeatOrder { seq: 7, .. },
+                ClientMsg::SeatOrder { seq: 8, .. }
+            ]
+        ));
+    }
+
+    fn receipts(sent: &[u8]) -> Vec<u32> {
+        let mut frames = dotaoss_proto::FrameReader::new();
+        frames.push(sent).expect("room");
+        std::iter::from_fn(|| frames.next_message().expect("a frame"))
+            .filter_map(|message| match message {
+                ServerMsg::OrderReceived { seq, .. } => Some(seq),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn orders_sent_right_behind_the_hello_wait_for_the_seat_over_tcp() {
+        paused(async {
+            let (mut client, server) = tokio::io::duplex(4096);
+            let (read, write) = tokio::io::split(server);
+            let control = SocketControl::new(None);
+            let served = Served::new(Box::new(GenericTcpStream::new(read, write, control)));
+            let sent = preamble_hello_and_orders().concat();
+            client.write_all(&sent).await.expect("sent");
+            orders_wait_for_the_seat(&served).await;
+            let mut answered = vec![0; 4096];
+            let count = client.read(&mut answered).await.expect("answered");
+            let frames = &answered[dotaoss_proto::PREAMBLE_LEN..count];
+            assert_eq!(receipts(frames), [7, 8]);
+        });
+    }
+
+    #[test]
+    fn orders_sent_right_behind_the_hello_wait_for_the_seat_over_websocket() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        paused(async {
+            let (client, server) = tokio::io::duplex(4096);
+            let (read, write) = tokio::io::split(server);
+            let stream = crate::server::socket_control::JoinedStream::new(read, write);
+            let (stream, client) = tokio::join!(
+                crate::server::ws::upgrade(stream, SocketControl::new(None)),
+                tokio_tungstenite::client_async("ws://localhost", client),
+            );
+            let served = Served::new(stream.expect("upgraded"));
+            let (mut client, _) = client.expect("upgraded");
+            for sent in preamble_hello_and_orders() {
+                client
+                    .send(Message::Binary(sent.into()))
+                    .await
+                    .expect("sent");
+            }
+            orders_wait_for_the_seat(&served).await;
+            let mut answered = Vec::new();
+            while receipts(&answered).len() < 2 {
+                let message = client.next().await.expect("open").expect("a message");
+                if message.len() != dotaoss_proto::PREAMBLE_LEN {
+                    answered.extend_from_slice(&message.into_data());
+                }
+            }
+            assert_eq!(receipts(&answered), [7, 8]);
+        });
+    }
+
+    const CUTOFF: MonoTime = MonoTime(20_000_000_000);
+
+    fn awaiting_preamble() -> state::Conn {
+        let rate = Allowance::new(DEFAULT_MESSAGES_PER_SEC, Arc::default(), MonoTime::ZERO);
+        state::Conn::new(crate::test_config().build_id, CUTOFF, rate)
+    }
+
+    fn awaiting_hello() -> state::Conn {
+        let [preamble, ..] = preamble_hello_and_orders();
+        let (conn, event) = awaiting_preamble().receive(MonoTime::ZERO, &mut &preamble[..]);
+        assert!(conn.is_awaiting_hello() && event.is_none());
+        conn
+    }
+
+    fn awaiting_welcome() -> state::Conn {
+        let [_, hello, ..] = preamble_hello_and_orders();
+        let (conn, event) = awaiting_hello().receive_frame(MonoTime::ZERO, &hello);
+        assert!(conn.is_awaiting_welcome());
+        assert!(matches!(
+            event,
+            Some(state::ConnEvent::Hello(ClientMsg::Hello { .. }))
+        ));
+        conn
+    }
+
+    #[test]
+    fn a_connection_never_welcomed_ends_by_its_cutoff_even_when_it_is_let_go() {
+        let before = CUTOFF - Duration::from_nanos(1);
+        for awaiting in [awaiting_preamble, awaiting_hello, awaiting_welcome] {
+            assert_eq!(awaiting().deadline(), Some(CUTOFF));
+            assert!(!awaiting().expire(before).is_closed());
+            assert!(awaiting().expire(CUTOFF).is_closed());
+            let draining = awaiting().enter_draining(MonoTime(u64::MAX));
+            assert_eq!(draining.deadline(), Some(CUTOFF));
+            let draining = draining.expire(before);
+            assert!(draining.is_draining());
+            assert!(draining.expire(CUTOFF).is_closed());
+        }
+    }
+
+    #[test]
+    fn what_follows_the_hello_is_early_until_the_welcome() {
+        let [_, hello, order, _] = preamble_hello_and_orders();
+        let probe = encode_frame_to_vec(&ClientMsg::Probe { id: 7 }).expect("probe");
+        let receive = |conn: state::Conn, frame: &[u8]| conn.receive_frame(MonoTime::ZERO, frame);
+
+        let (conn, event) = receive(awaiting_welcome(), &probe);
+        assert!(matches!(event, Some(state::ConnEvent::Echo { id: 7 })));
+        let (conn, event) = receive(conn, &hello);
+        assert!(matches!(
+            event,
+            Some(state::ConnEvent::Early(ClientMsg::Hello { .. }))
+        ));
+        let (conn, event) = receive(conn, &order);
+        assert!(matches!(
+            event,
+            Some(state::ConnEvent::Early(ClientMsg::SeatOrder { .. }))
+        ));
+        assert_eq!(
+            conn.deadline(),
+            Some(CUTOFF),
+            "more messages gave it more time"
+        );
+
+        let (conn, event) = receive(conn.greet(), &order);
+        assert!(matches!(
+            event,
+            Some(state::ConnEvent::Message(ClientMsg::SeatOrder { .. }))
+        ));
+        assert_eq!(conn.deadline(), None);
+    }
+
+    #[test]
+    fn only_a_seat_gives_the_permit_that_a_receipt_takes() {
+        for awaiting in [awaiting_hello, awaiting_welcome] {
+            assert!(awaiting().permit().is_none());
+            assert!(awaiting().greet().permit().is_none());
+            assert!(awaiting().seat().permit().is_some());
+            let seated = awaiting().greet().seat();
+            assert!(seated.permit().is_some());
+            assert!(
+                seated.greet().permit().is_some(),
+                "greeted again, it lost its seat"
+            );
+        }
+        let let_go = awaiting_welcome().seat().enter_draining(MonoTime(u64::MAX));
+        assert!(let_go.permit().is_none());
+        assert!(awaiting_preamble().seat().permit().is_none());
+    }
+
+    #[test]
+    fn an_in_memory_stranger_let_go_is_read_until_its_greeting_is_due() {
+        let (events, _heard) = mpsc::channel();
+        let terms = Terms {
+            events: &events,
+            inbound: &crate::server::InboundBudget::default(),
+            idle_timeout: None,
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &Arc::default(),
+            live: &LiveConnections::default(),
+            linger: &Linger::SERVED,
+            build_id: crate::test_config().build_id,
+        };
+        let (host, mut link) =
+            Connection::in_memory(PlayerId(1), &terms, MonoTime::ZERO).expect("link");
+        host.close();
+        let due = MonoTime::ZERO + HELLO_DEADLINE;
+        assert!(link.on_timeout(due - Duration::from_nanos(1)).is_none());
+        assert!(matches!(
+            link.on_timeout(due),
+            Some(NetEvent::Disconnected(_))
+        ));
+    }
+
     #[test]
     fn conn_typestate_rejects_all_seated_and_post_hello_messages_before_hello() {
         use dotaoss_proto::{
@@ -2616,98 +2604,5 @@ mod tests {
             );
             assert!(conn.is_closed());
         }
-    }
-
-    #[test]
-    fn conn_typestate_enforces_deadlines_drain_clamp_and_seated_permit() {
-        use dotaoss_proto::{NavTarget, Order, QueueMode, Tick};
-
-        let build_id = crate::test_config().build_id;
-        let opened = MonoTime::ZERO;
-        let deadline = opened + HELLO_DEADLINE;
-        let preamble = encode_preamble(WIRE_PREAMBLE_MAGIC, build_id);
-        let rate = Allowance::new(
-            DEFAULT_MESSAGES_PER_SEC,
-            Arc::new(AtomicU32::new(0)),
-            opened,
-        );
-
-        // 1. AwaitPreamble carries deadline in the type and closes on expiry.
-        let conn = state::Conn::new(build_id, deadline, rate);
-        assert_eq!(conn.deadline(), Some(deadline));
-        let conn = conn.expire(deadline - Duration::from_nanos(1));
-        assert!(conn.is_awaiting_preamble());
-        let closed = conn.expire(deadline);
-        assert!(closed.is_closed());
-
-        // 2. AwaitPreamble -> AwaitHello allows Pong/Probe without extending deadline,
-        //    and Draining clamps its lifetime to deadline + STRANGER_CLOSE_GRACE.
-        let rate = Allowance::new(
-            DEFAULT_MESSAGES_PER_SEC,
-            Arc::new(AtomicU32::new(0)),
-            opened,
-        );
-        let conn = state::Conn::new(build_id, deadline, rate);
-        let mut pre = preamble.as_slice();
-        let (conn, _) = conn.receive(opened, &mut pre);
-        assert!(conn.is_awaiting_hello());
-        assert_eq!(conn.deadline(), Some(deadline));
-
-        let probe_frame = encode_frame_to_vec(&ClientMsg::Probe { id: 7 }).expect("probe");
-        let (conn, ev) = conn.receive_frame(opened + Duration::from_secs(5), &probe_frame);
-        assert!(matches!(ev, Some(state::ConnEvent::Echo { id: 7 })));
-        assert_eq!(conn.deadline(), Some(deadline));
-
-        let draining = conn.enter_draining(MonoTime(u64::MAX));
-        assert_eq!(
-            draining.deadline(),
-            Some(deadline.saturating_add(STRANGER_CLOSE_GRACE))
-        );
-        let draining = draining.expire(deadline + STRANGER_CLOSE_GRACE - Duration::from_nanos(1));
-        assert!(draining.is_draining());
-        let done = draining.expire(deadline + STRANGER_CLOSE_GRACE);
-        assert!(done.is_closed());
-
-        // 3. Greeted emits seated_order_seq == None; Seated emits Some(seq) via InboundPermit.
-        let rate = Allowance::new(
-            DEFAULT_MESSAGES_PER_SEC,
-            Arc::new(AtomicU32::new(0)),
-            opened,
-        );
-        let conn = state::Conn::new(build_id, deadline, rate);
-        let mut pre = preamble.as_slice();
-        let (conn, _) = conn.receive(opened, &mut pre);
-        let order_frame = encode_frame_to_vec(&ClientMsg::Order {
-            seq: 99,
-            unit: None,
-            order: Order::Move {
-                target: NavTarget::None,
-            },
-            seen: Some(Tick::new(0)),
-            queue: QueueMode::Now,
-        })
-        .expect("order");
-
-        let greeted = conn.welcome(Role::Spectator, None);
-        assert!(greeted.deadline().is_none());
-        let (greeted, ev) = greeted.receive_frame(opened, &order_frame);
-        assert!(matches!(
-            ev,
-            Some(state::ConnEvent::Message {
-                seated_order_seq: None,
-                ..
-            })
-        ));
-
-        let seated = greeted.welcome(Role::Player, Some(SlotId::of::<2>()));
-        assert!(seated.is_seated());
-        let (_seated, ev) = seated.receive_frame(opened, &order_frame);
-        assert!(matches!(
-            ev,
-            Some(state::ConnEvent::Message {
-                seated_order_seq: Some(99),
-                ..
-            })
-        ));
     }
 }

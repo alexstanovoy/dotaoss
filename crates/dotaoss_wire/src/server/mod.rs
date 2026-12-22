@@ -22,8 +22,8 @@ pub use admission_deadlines::AdmissionDeadlines;
 pub use admission_deadlines::TaskObserver;
 pub use allowance::*;
 pub use conn::state::{
-    AwaitHello, AwaitPreamble, CloseReason, Conn as ConnState, ConnEvent, Greeted, InboundPermit,
-    PreambleTransition, Seated, Welcomed,
+    AwaitHello, AwaitPreamble, AwaitWelcome, CloseReason, Conn as ConnState, ConnEvent, Greeted,
+    InboundPermit, PreambleTransition, Seated,
 };
 pub use conn::*;
 pub use inbound::{

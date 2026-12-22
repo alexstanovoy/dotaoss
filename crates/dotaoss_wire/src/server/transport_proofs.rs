@@ -2,6 +2,20 @@
 //! and the connection's state machine (W11).
 //!
 //! `tools/kani.sh --lane all --harness W10a` runs one of them within its limits of memory and time.
+//!
+//! # When a connection ends
+//!
+//! 1. *The host never lets the peer in.* Every state ahead of the welcome carries one cutoff, the
+//!    deadline of the Hello plus the linger, and so does the draining entered from it. At the
+//!    cutoff each of them closes, whatever was sent. That much is proved here, of the machine.
+//!    That it is stepped by then is tested: a reader times its reads by `Conn::deadline`, and what
+//!    waits elsewhere, a reader for the host or a writer for its peer, is ended by the timer that
+//!    `Connection::spawn` arms for the same moment.
+//! 2. *The host let the peer in.* The machine then has no deadline, and its draining lasts for as
+//!    long as the driver says, which is without end. What ends it is the cap on the bytes drained,
+//!    proved here, and outside the machine the idle timeout and the writer, which hangs up, lingers
+//!    and then stops the reader. After the end of the match there is no linger: the peer is read
+//!    until it hangs up.
 
 #![cfg(kani)]
 
@@ -12,16 +26,19 @@ use std::sync::atomic::AtomicU32;
 
 use dotaoss_proto::{
     Audience, Body, CameraTarget, Cheat, ClientMsg, Codec, DraftAction, Fixed, Line, MatchAction,
-    NavTarget, Order, PREAMBLE_LEN, QueueMode, Role, SeatOrder, SlotId, Tick, Vec2,
-    WIRE_PREAMBLE_MAGIC, encode_preamble,
+    NavTarget, Order, PREAMBLE_LEN, QueueMode, Role, SeatOrder, Tick, Vec2, WIRE_PREAMBLE_MAGIC,
+    encode_preamble,
 };
 
-use super::conn::state::{AwaitPreamble, CloseReason, Conn, ConnEvent, PreambleTransition};
+use super::conn::MAX_LET_GO_DRAIN_BYTES;
+use super::conn::state::{
+    AwaitHello, AwaitPreamble, CloseReason, Conn, ConnEvent, PreambleTransition,
+};
 use super::outbox::{
     OutboxBox, OutboxCore, OutboxEvents, OutboxLimits, OutboxPayload, OutboxQueue, QueueFamily,
     QueuedEntry, QueuedTickEntry, Step,
 };
-use super::{Allowance, Breach, Parting, STRANGER_CLOSE_GRACE};
+use super::{Allowance, Breach, Parting};
 use crate::MonoTime;
 
 const TEST_BUILD_ID: [u8; 32] = [0x42u8; 32];
@@ -525,41 +542,58 @@ fn symbolic_decode(_body: &[u8]) -> Result<ClientMsg, ()> {
     }
 }
 
-fn check_deadline_invariant(conn: &Conn, hello_deadline: MonoTime, hard_cutoff: MonoTime) {
-    if conn.is_awaiting_preamble() || conn.is_awaiting_hello() {
-        assert_eq!(conn.deadline(), Some(hello_deadline));
-    } else if conn.is_draining() {
-        assert!(conn.deadline().is_some_and(|until| until <= hard_cutoff));
-    } else if conn.is_post_hello() || conn.is_closed() {
-        assert!(conn.deadline().is_none());
+/// When a connection opened, when it is over unless the peer is let in, and some moment since.
+struct Window {
+    opened: MonoTime,
+    cutoff: MonoTime,
+    now: MonoTime,
+}
+
+fn any_window() -> Window {
+    let opened_ms: u32 = kani::any();
+    let window_ms: u32 = kani::any();
+    let since_ms: u32 = kani::any();
+    kani::assume(opened_ms <= 1_000_000);
+    kani::assume(window_ms > 0 && window_ms <= 60_000);
+    kani::assume(since_ms <= window_ms + 20_000);
+    let at = |ms: u32| MonoTime(u64::from(ms) * 1_000_000);
+    Window {
+        opened: at(opened_ms),
+        cutoff: at(opened_ms + window_ms),
+        now: at(opened_ms + since_ms),
     }
 }
 
-/// Proves `AwaitPreamble::feed` is total across split, whole, build-mismatch, bad-magic, and
-/// deadline-expired preambles, and preserves the pre-Hello deadline bound.
-#[kani::proof]
-#[kani::unwind(34)]
-fn conn_preamble_total() {
-    let opened_ms: u32 = kani::any();
-    let window_ms: u32 = kani::any();
-    kani::assume(window_ms > 0 && window_ms <= 60_000);
-    kani::assume(opened_ms <= 1_000_000);
-    let opened = MonoTime(u64::from(opened_ms) * 1_000_000);
-    let hello_deadline = MonoTime(u64::from(opened_ms + window_ms) * 1_000_000);
-    let linger_ns = u64::try_from(STRANGER_CLOSE_GRACE.as_nanos()).unwrap_or(0);
-    let hard_cutoff = MonoTime(hello_deadline.0 + linger_ns);
-
-    let now_delta_ms: u32 = kani::any();
-    kani::assume(now_delta_ms <= window_ms + 20_000);
-    let now = MonoTime(u64::from(opened_ms + now_delta_ms) * 1_000_000);
-
-    let rate = Allowance::new(
+fn some_rate(opened: MonoTime) -> Allowance {
+    Allowance::new(
         NonZeroU32::new(60).unwrap_or(NonZeroU32::MIN),
         Arc::new(AtomicU32::new(0)),
         opened,
-    );
-    let pre_state = AwaitPreamble::new(TEST_BUILD_ID, hello_deadline, rate);
-    assert_eq!(pre_state.deadline(), hello_deadline);
+    )
+}
+
+/// The first layer: a peer the host never let in is over by the cutoff, whatever it went through.
+fn check_never_welcomed(conn: Conn, cutoff: MonoTime) {
+    if conn.is_draining() {
+        assert!(conn.deadline().is_some_and(|until| until <= cutoff));
+    } else if !conn.is_closed() {
+        assert!(!conn.is_welcomed());
+        assert!(conn.deadline() == Some(cutoff));
+    }
+    assert!(conn.expire(cutoff).is_closed());
+}
+
+/// Proves `AwaitPreamble::feed` is total across split, whole, build-mismatch, bad-magic, and
+/// overdue preambles, and that a verified peer keeps the cutoff it had.
+#[kani::proof]
+#[kani::unwind(34)]
+fn conn_preamble_total() {
+    let Window {
+        opened,
+        cutoff,
+        now,
+    } = any_window();
+    let pre_state = AwaitPreamble::new(TEST_BUILD_ID, cutoff, some_rate(opened));
 
     let mode: u8 = kani::any();
     let next = match mode % 4 {
@@ -569,7 +603,7 @@ fn conn_preamble_total() {
             let mut p1 = &VALID_PREAMBLE[..split];
             match pre_state.feed(now, &mut p1) {
                 Ok(PreambleTransition::Pending(still)) => {
-                    assert!(now < hello_deadline);
+                    assert!(now < cutoff);
                     let mut p2 = &VALID_PREAMBLE[split..];
                     match still.feed(now, &mut p2) {
                         Ok(PreambleTransition::Ready(h)) => {
@@ -585,7 +619,7 @@ fn conn_preamble_total() {
                 }
                 Ok(PreambleTransition::Ready(_)) => panic!("strict prefix cannot complete"),
                 Err(r) => {
-                    assert!(now >= hello_deadline);
+                    assert!(now >= cutoff);
                     assert_eq!(r, CloseReason::Gone);
                     kani::cover!(true, "expired preamble closes cleanly with Gone");
                     Conn::Closed(r)
@@ -596,13 +630,13 @@ fn conn_preamble_total() {
             let mut slice = VALID_PREAMBLE.as_slice();
             match pre_state.feed(now, &mut slice) {
                 Ok(PreambleTransition::Ready(h)) => {
-                    assert!(now < hello_deadline);
+                    assert!(now < cutoff);
                     assert!(slice.is_empty());
                     Conn::AwaitHello(h)
                 }
                 Ok(PreambleTransition::Pending(_)) => panic!("40 bytes must complete"),
                 Err(r) => {
-                    assert!(now >= hello_deadline);
+                    assert!(now >= cutoff);
                     Conn::Closed(r)
                 }
             }
@@ -611,7 +645,7 @@ fn conn_preamble_total() {
             let mut slice = WRONG_PREAMBLE.as_slice();
             match pre_state.feed(now, &mut slice) {
                 Err(r) => {
-                    if now < hello_deadline {
+                    if now < cutoff {
                         assert_eq!(
                             r,
                             CloseReason::Breach(Breach::BuildMismatch {
@@ -632,7 +666,7 @@ fn conn_preamble_total() {
             let mut slice = buf.as_slice();
             match pre_state.feed(now, &mut slice) {
                 Err(r) => {
-                    if now < hello_deadline {
+                    if now < cutoff {
                         assert_eq!(r, CloseReason::Breach(Breach::Unframed));
                         kani::cover!(true, "bad magic breaches Unframed");
                     }
@@ -642,166 +676,166 @@ fn conn_preamble_total() {
             }
         }
     };
-    check_deadline_invariant(&next, hello_deadline, hard_cutoff);
-    let done = next.expire(hard_cutoff);
-    assert!(done.is_closed() || done.is_post_hello());
+    check_never_welcomed(next, cutoff);
 }
 
-/// Inductive proof over all 6 states and all 13 `ClientMsg` variants of `state::Conn`:
-/// - `step_decoded`, `welcome`, `enter_draining`, `drain_bytes`, and `expire` never panic.
-/// - Seated-only and post-Hello messages can never produce `ConnEvent::Message` before `Hello`.
-/// - `seated_order_seq: Some(_)` is reachable only from `Seated`.
-/// - Every pre-Hello or draining state terminates in `Closed` by `hello_deadline + LINGER`.
+/// The states of `state::Conn` but the one ahead of the preamble, and whether the host never let
+/// the peer in.
+fn any_verified_conn(cutoff: MonoTime, rate: Allowance) -> (Conn, bool) {
+    let await_hello = AwaitHello::new(cutoff, rate);
+    let state: u8 = kani::any();
+    match state % 7 {
+        0 => (Conn::AwaitHello(await_hello), true),
+        1 => (Conn::AwaitWelcome(await_hello.hello()), true),
+        2 => (Conn::AwaitWelcome(await_hello.hello()).greet(), false),
+        3 => (Conn::AwaitWelcome(await_hello.hello()).seat(), false),
+        4 => {
+            let until = MonoTime(kani::any());
+            (
+                Conn::AwaitWelcome(await_hello.hello()).enter_draining(until),
+                true,
+            )
+        }
+        5 => {
+            let until = MonoTime(kani::any());
+            (
+                Conn::AwaitHello(await_hello).seat().enter_draining(until),
+                false,
+            )
+        }
+        _ => (Conn::Closed(CloseReason::Gone), true),
+    }
+}
+
+/// Which way the messages of a peer in this state may go.
+fn check_event(was: (bool, bool, bool), event: &Option<ConnEvent>) {
+    let (awaited_hello, awaited_welcome, welcomed) = was;
+    match event {
+        Some(ConnEvent::Hello(_)) => assert!(awaited_hello),
+        Some(ConnEvent::Early(_)) => assert!(awaited_welcome),
+        Some(ConnEvent::Message(_)) => assert!(welcomed),
+        Some(ConnEvent::Echo { .. }) => assert!(awaited_hello || awaited_welcome || welcomed),
+        Some(ConnEvent::Closed(_)) | None => {}
+    }
+}
+
+/// Inductive proof over all 7 states and all 13 `ClientMsg` variants of `state::Conn`:
+/// - `step_decoded`, `greet`, `seat`, `enter_draining`, `drain_bytes`, and `expire` never panic.
+/// - Only a peer that was let in has its messages delivered. What it says between its Hello and
+///   the welcome is marked as early, and anything but a Hello ahead of it closes the connection.
+/// - Only a seat gives the permit a receipt takes.
+/// - A peer never let in is over by its cutoff.
+/// - Draining ends once more than its cap was drained.
 #[kani::proof]
 #[kani::unwind(6)]
 fn conn_typestate_total() {
-    let opened_ms: u32 = kani::any();
-    let window_ms: u32 = kani::any();
-    kani::assume(window_ms > 0 && window_ms <= 60_000);
-    kani::assume(opened_ms <= 1_000_000);
-    let opened = MonoTime(u64::from(opened_ms) * 1_000_000);
-    let hello_deadline = MonoTime(u64::from(opened_ms + window_ms) * 1_000_000);
-    let linger_ns = u64::try_from(STRANGER_CLOSE_GRACE.as_nanos()).unwrap_or(0);
-    let hard_cutoff = MonoTime(hello_deadline.0 + linger_ns);
-
-    let now_delta_ms: u32 = kani::any();
-    kani::assume(now_delta_ms <= window_ms + 20_000);
-    let now = MonoTime(u64::from(opened_ms + now_delta_ms) * 1_000_000);
-
-    let rate = Allowance::new(
-        NonZeroU32::new(60).unwrap_or(NonZeroU32::MIN),
-        Arc::new(AtomicU32::new(0)),
+    let Window {
         opened,
-    );
-
-    let state_kind: u8 = kani::any();
-    let conn = match state_kind % 6 {
-        0 => Conn::new(TEST_BUILD_ID, hello_deadline, rate),
-        1 => Conn::awaiting_hello(hello_deadline, rate),
-        2 => Conn::awaiting_hello(hello_deadline, rate).welcome(Role::Spectator, None),
-        3 => Conn::awaiting_hello(hello_deadline, rate)
-            .welcome(Role::Player, Some(SlotId::of::<0>())),
-        4 => {
-            let until_ns: u64 = kani::any();
-            Conn::awaiting_hello(hello_deadline, rate).enter_draining(MonoTime(until_ns))
-        }
-        _ => Conn::Closed(CloseReason::Gone),
+        cutoff,
+        now,
+    } = any_window();
+    let rate = some_rate(opened);
+    let (conn, never_welcomed) = if kani::any() {
+        (Conn::new(TEST_BUILD_ID, cutoff, rate), true)
+    } else {
+        any_verified_conn(cutoff, rate)
     };
-    check_deadline_invariant(&conn, hello_deadline, hard_cutoff);
 
-    let was_pre_hello = conn.is_awaiting_preamble() || conn.is_awaiting_hello();
-    let was_seated = conn.is_seated();
+    let was = (
+        conn.is_awaiting_hello(),
+        conn.is_awaiting_welcome(),
+        conn.is_welcomed(),
+    );
+    let (awaited_hello, awaited_welcome, welcomed) = was;
+    let was_seated = conn.permit().is_some();
     let action: u8 = kani::any();
     let next = match action % 5 {
         0 => {
             let msg = any_client_msg();
             let is_hello = matches!(msg, ClientMsg::Hello { .. });
             let is_control = matches!(msg, ClientMsg::Pong | ClientMsg::Probe { .. });
-            let (next, ev) = conn.step_decoded(msg);
-            if was_pre_hello {
-                assert!(!matches!(ev, Some(ConnEvent::Message { .. })));
-                if !is_hello && !is_control && !next.is_awaiting_preamble() {
-                    assert!(next.is_closed());
-                    kani::cover!(true, "non-Hello message in AwaitHello closes cleanly");
-                }
-            }
-            if let Some(ConnEvent::Message {
-                seated_order_seq: Some(_),
-                ..
-            }) = ev
-            {
-                assert!(was_seated);
-                kani::cover!(true, "Seated emits seated_order_seq for Order");
+            let (next, event) = conn.step_decoded(msg);
+            check_event(was, &event);
+            if awaited_hello && is_hello {
+                assert!(next.is_awaiting_welcome());
+                assert!(matches!(event, Some(ConnEvent::Hello(_))));
+                kani::cover!(true, "a Hello has the peer await its welcome");
+            } else if awaited_hello && !is_control {
+                assert!(next.is_closed());
+                kani::cover!(
+                    true,
+                    "anything else ahead of the Hello closes the connection"
+                );
+            } else if awaited_welcome && !is_control {
+                assert!(next.is_awaiting_welcome());
+                assert!(matches!(event, Some(ConnEvent::Early(_))));
+                kani::cover!(true, "a message ahead of the welcome is marked as early");
             }
             next
         }
         1 => {
-            let seat = if kani::any() {
-                Some(SlotId::of::<0>())
-            } else {
-                None
-            };
-            let promoted = conn.welcome(Role::Player, seat);
+            let to_seat: bool = kani::any();
+            let next = if to_seat { conn.seat() } else { conn.greet() };
+            let can_be_let_in = awaited_hello || awaited_welcome || welcomed;
+            assert!(next.is_welcomed() == can_be_let_in);
+            assert!(next.permit().is_some() == (was_seated || to_seat && can_be_let_in));
             kani::cover!(
-                promoted.is_seated(),
-                "welcome promotes AwaitHello to Seated"
+                awaited_welcome && next.permit().is_some(),
+                "the welcome comes with a seat"
             );
-            promoted
+            next
         }
         2 => {
-            let drain_until: u64 = kani::any();
-            let next = conn.enter_draining(MonoTime(drain_until));
-            if was_pre_hello {
-                assert!(next.deadline().is_some_and(|d| d <= hard_cutoff));
-                kani::cover!(true, "pre-Hello enter_draining clamps to hard_cutoff");
+            let until = MonoTime(kani::any());
+            let before = conn.deadline();
+            let next = conn.enter_draining(until);
+            assert!(next.is_closed() || next.is_draining());
+            if let (Some(before), Some(after)) = (before, next.deadline()) {
+                assert!(after <= before);
+                kani::cover!(before < until, "being let go gives nobody more time");
             }
             next
         }
         3 => {
+            let was_draining = conn.is_draining();
             let count: usize = kani::any();
-            let (next, ev) = conn.drain_bytes(now, count);
-            assert!(!matches!(ev, Some(ConnEvent::Message { .. })));
+            let (next, event) = conn.drain_bytes(now, count);
+            assert!(matches!(event, None | Some(ConnEvent::Closed(_))));
+            if was_draining && count > MAX_LET_GO_DRAIN_BYTES {
+                assert!(next.is_closed());
+                kani::cover!(!never_welcomed, "a peer let go is cut off past the cap");
+            }
             next
         }
         _ => conn.expire(now),
     };
-    if was_pre_hello && !next.is_post_hello() {
-        check_deadline_invariant(&next, hello_deadline, hard_cutoff);
-        assert!(next.expire(hard_cutoff).is_closed());
+    if never_welcomed && !next.is_welcomed() {
+        check_never_welcomed(next, cutoff);
     }
 }
 
-/// Proves framing + rate-limit + symbolic decode totality (`receive_frame_with`) across
-/// `AwaitHello`, `Greeted`, `Seated`, `Draining`, and `Closed`.
+/// Proves framing + rate-limit + symbolic decode totality (`receive_frame_with`) across every
+/// state a frame can reach, and that it keeps to the cutoff and to who may be heard.
 #[kani::proof]
 #[kani::unwind(6)]
 fn conn_receive_frame_total() {
-    let opened_ms: u32 = kani::any();
-    let window_ms: u32 = kani::any();
-    kani::assume(window_ms > 0 && window_ms <= 60_000);
-    kani::assume(opened_ms <= 1_000_000);
-    let opened = MonoTime(u64::from(opened_ms) * 1_000_000);
-    let hello_deadline = MonoTime(u64::from(opened_ms + window_ms) * 1_000_000);
-    let linger_ns = u64::try_from(STRANGER_CLOSE_GRACE.as_nanos()).unwrap_or(0);
-    let hard_cutoff = MonoTime(hello_deadline.0 + linger_ns);
-
-    let now_delta_ms: u32 = kani::any();
-    kani::assume(now_delta_ms <= window_ms + 20_000);
-    let now = MonoTime(u64::from(opened_ms + now_delta_ms) * 1_000_000);
-
-    let rate = Allowance::new(
-        NonZeroU32::new(60).unwrap_or(NonZeroU32::MIN),
-        Arc::new(AtomicU32::new(0)),
+    let Window {
         opened,
+        cutoff,
+        now,
+    } = any_window();
+    let (conn, never_welcomed) = any_verified_conn(cutoff, some_rate(opened));
+    let was = (
+        conn.is_awaiting_hello(),
+        conn.is_awaiting_welcome(),
+        conn.is_welcomed(),
     );
-
-    let state_kind: u8 = kani::any();
-    let conn = match state_kind % 5 {
-        0 => Conn::awaiting_hello(hello_deadline, rate),
-        1 => Conn::awaiting_hello(hello_deadline, rate).welcome(Role::Spectator, None),
-        2 => Conn::awaiting_hello(hello_deadline, rate)
-            .welcome(Role::Player, Some(SlotId::of::<0>())),
-        3 => Conn::awaiting_hello(hello_deadline, rate).enter_draining(hard_cutoff),
-        _ => Conn::Closed(CloseReason::Gone),
-    };
-    let was_pre_hello = conn.is_awaiting_hello();
-    let was_seated = conn.is_seated();
     let frame: [u8; 6] = kani::any();
-    let (next, ev) = conn.receive_frame_with(now, &frame, symbolic_decode);
-    if was_pre_hello {
-        assert!(!matches!(ev, Some(ConnEvent::Message { .. })));
-        assert!(next.expire(hard_cutoff).is_closed());
-    }
-    if let Some(ConnEvent::Message {
-        seated_order_seq: Some(_),
-        ..
-    }) = ev
-    {
-        assert!(was_seated);
-    }
+    let (next, event) = conn.receive_frame_with(now, &frame, symbolic_decode);
+    check_event(was, &event);
     kani::cover!(
         matches!(
-            ev,
+            event,
             Some(ConnEvent::Closed(CloseReason::Breach(
                 Breach::Oversized { .. }
             )))
@@ -810,9 +844,16 @@ fn conn_receive_frame_total() {
     );
     kani::cover!(
         matches!(
-            ev,
+            event,
             Some(ConnEvent::Closed(CloseReason::Breach(Breach::Undecodable)))
         ),
         "receive_frame_with rejects undecodable frame payload"
     );
+    kani::cover!(
+        matches!(event, Some(ConnEvent::Early(_))),
+        "a frame ahead of the welcome is marked as early"
+    );
+    if never_welcomed {
+        check_never_welcomed(next, cutoff);
+    }
 }

@@ -757,7 +757,6 @@ async fn ws_read_task<S>(
         clock.now(),
     );
     let mut conn = receiver.take_conn(expected_build_id);
-    let mut hello_delivered = false;
 
     let end = loop {
         if *abort_rx.borrow() || *shut_read.borrow() {
@@ -829,26 +828,6 @@ async fn ws_read_task<S>(
             }
             Err(end) => break end,
         };
-        if conn.is_awaiting_hello() && hello_delivered {
-            if crate::frame::payload::<MAX_CLIENT_PAYLOAD_LEN>(&bytes).is_err() {
-                break ReadEnd::Breach(Breach::Unframed);
-            }
-            match receiver
-                .handle_pipelined_after_hello(
-                    conn,
-                    &bytes,
-                    || clock.now(),
-                    |event| events.send(event).is_ok(),
-                )
-                .await
-            {
-                Ok(next) => {
-                    conn = next;
-                    continue;
-                }
-                Err(end) => break end,
-            }
-        }
         let (next_conn, event) = conn.receive_ws_binary(step_now, &bytes);
         conn = receiver.sync_conn(next_conn);
         if let Some(event) = event {
@@ -856,12 +835,7 @@ async fn ws_read_task<S>(
                 .handle_event_async(conn, event, || clock.now(), |ev| events.send(ev).is_ok())
                 .await
             {
-                Ok((next, delivered_hello)) => {
-                    conn = next;
-                    if delivered_hello {
-                        hello_delivered = true;
-                    }
-                }
+                Ok(next) => conn = next,
                 Err(end) => break end,
             }
         }
