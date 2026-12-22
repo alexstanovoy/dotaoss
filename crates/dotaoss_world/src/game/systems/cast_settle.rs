@@ -31,6 +31,26 @@ impl World {
             && !self.ability_is_toggle(entity, id)
     }
 
+    /// Takes the mana a cast owes out of its caster's pool while the cast goes off, and answers
+    /// how much. Dota pays before a spell starts, so the copy a shield sends back and the spell
+    /// itself find their caster without it (Mana Void reads what its victim misses); yet a cast
+    /// that comes to nothing costs nothing, so only [`World::settle_cast`] spends it.
+    pub(super) fn set_cast_mana_aside(&mut self, entity: Entity, cost: i32) -> Fixed {
+        let Some(pool) = self.mana.get_mut(entity) else {
+            return Fixed::ZERO;
+        };
+        let aside = Fixed::from_int(cost).min(pool.mana).max(Fixed::ZERO);
+        pool.mana -= aside;
+        aside
+    }
+
+    /// Puts back what [`World::set_cast_mana_aside`] took, once the cast has gone off.
+    pub(super) fn return_cast_mana(&mut self, entity: Entity, aside: Fixed) {
+        if let Some(pool) = self.mana.get_mut(entity) {
+            pool.mana += aside;
+        }
+    }
+
     /// Settles a cast as it goes off, at its cast point or, for an attack modifier, at the release
     /// of the swing it rides: runs what a cast sets off, then pays the mana and starts the
     /// cooldown its plan puts at that edge. Answers the mana it actually paid.

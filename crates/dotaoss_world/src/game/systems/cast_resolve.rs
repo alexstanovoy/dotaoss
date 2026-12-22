@@ -78,12 +78,10 @@ impl World {
             }
             _ => dotaoss_core::cast_plan::At::CastPoint,
         };
+        let owes_mana = plan.pays == edge && cost > 0 && !self.has_blood_magic(entity);
         let mut pre_paid_mana = None;
-        if plan.pays == edge
-            && cost > 0
-            && !self.has_blood_magic(entity)
-            && self.has_enemy_nether_ward_in_range(entity)
-        {
+        let mut set_aside = Fixed::ZERO;
+        if owes_mana && self.has_enemy_nether_ward_in_range(entity) {
             pre_paid_mana = Some(self.spend_mana(entity, Fixed::from_int(cost)));
             self.on_ability_mana_spent_glacial_guard(entity, cost);
             self.on_mana_spent_nether_ward(entity, cost);
@@ -93,6 +91,8 @@ impl World {
                 self.tell_cast(committed, Some(ability.level));
                 return CastOutcome::Applied;
             }
+        } else if owes_mana {
+            set_aside = self.set_cast_mana_aside(entity, cost);
         }
         // Resolve an existing Last Word before reflection so a Last Word sent back
         // at Silencer waits for the next cast.
@@ -114,6 +114,7 @@ impl World {
         } else {
             self.apply_redirectable_cast(entity, ability, target, redirected)
         };
+        self.return_cast_mana(entity, set_aside);
         let Some(cooldown_adjust) = adjust else {
             return CastOutcome::Refused;
         };
