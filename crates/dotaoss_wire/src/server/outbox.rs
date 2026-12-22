@@ -14,7 +14,6 @@ use dotaoss_proto::{
     EventKind, LEN_PREFIX, MAX_SKIPPED_TICKS, ServerMsg, SkippedTick, Tick, decode_payload,
     encode_frame_to_vec,
 };
-use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::MonoTime;
@@ -191,52 +190,43 @@ pub(crate) struct SkippedEntry<S> {
     pub(crate) events: S,
 }
 
-/// RAII byte reservation held by each in-flight command inside the bounded sim-to-I/O channel.
+/// The bytes a frame takes up in the channel, given back when it is taken out.
 struct ChargedBytes {
     counter: Arc<AtomicUsize>,
     bytes: usize,
 }
 
-impl Drop for ChargedBytes {
-    fn drop(&mut self) {
-        if self.bytes > 0 {
-            let underflow = self
-                .counter
-                .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
-                    held.checked_sub(self.bytes)
-                })
-                .is_err();
-            debug_assert!(!underflow, "outbox channel byte reservation underflow");
-        }
-    }
-}
-
-fn reserve_channel_bytes(
-    counter: &Arc<AtomicUsize>,
-    bytes: usize,
-    limit: usize,
-) -> Option<ChargedBytes> {
-    if bytes == 0 {
-        return Some(ChargedBytes {
-            counter: Arc::clone(counter),
-            bytes: 0,
-        });
-    }
-    counter
-        .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
-            let next = held.checked_add(bytes)?;
-            (next <= limit).then_some(next)
-        })
-        .ok()
-        .map(|_| ChargedBytes {
+impl ChargedBytes {
+    /// `None` when `counter` would pass `limit`.
+    fn reserve(counter: &Arc<AtomicUsize>, bytes: usize, limit: usize) -> Option<Self> {
+        counter
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+                held.checked_add(bytes).filter(|&held| held <= limit)
+            })
+            .ok()?;
+        Some(Self {
             counter: Arc::clone(counter),
             bytes,
         })
+    }
+}
+
+impl Drop for ChargedBytes {
+    fn drop(&mut self) {
+        let underflow = self
+            .counter
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
+                held.checked_sub(self.bytes)
+            })
+            .is_err();
+        debug_assert!(!underflow, "outbox channel byte reservation underflow");
+    }
 }
 
 struct ChargedCmd {
     cmd: OutboxCmd,
-    _charged: ChargedBytes,
+    /// None for what is no frame.
+    _charged: Option<ChargedBytes>,
 }
 
 /// Producer handle for frames waiting to leave on one connection.
@@ -256,8 +246,8 @@ pub struct Outbox {
     tx: mpsc::Sender<ChargedCmd>,
     aborted: Arc<AtomicBool>,
     abort_signal: Arc<watch::Sender<bool>>,
-    /// How to part, when the channel had no room left to say so. Read without a lock, unlike the
-    /// signal beside it, which only wakes the writer.
+    /// How to part, once told to. Read without a lock, unlike the signal beside it, which only
+    /// wakes the writer.
     closing: Arc<OnceLock<Parting>>,
     close_signal: Arc<watch::Sender<bool>>,
     channel_bytes: Arc<AtomicUsize>,
@@ -302,19 +292,7 @@ enum LingerMode {
 pub(super) enum OutboxCmd {
     Entry(Queued),
     Urgent(Vec<u8>),
-    Close(Parting),
-    Abort,
     WsIdle(oneshot::Sender<()>),
-}
-
-impl OutboxCmd {
-    fn channel_bytes(&self) -> usize {
-        match self {
-            Self::Entry(entry) => entry.byte_len(),
-            Self::Urgent(bytes) => bytes.len(),
-            Self::Close(_) | Self::Abort | Self::WsIdle(_) => 0,
-        }
-    }
 }
 
 /// Queue container abstraction for [`OutboxCore`]. Production uses `VecDeque<T>`; Kani proofs
@@ -564,65 +542,32 @@ impl Outbox {
         (producer, reader, SentSignal(sent_rx))
     }
 
-    fn send_cmd(&self, cmd: OutboxCmd) {
-        if self.aborted.load(Ordering::Acquire) {
+    /// Whether the connection is over, or told to end: nothing more goes into its queue.
+    fn is_done(&self) -> bool {
+        self.is_aborted() || self.closing.get().is_some()
+    }
+
+    fn reserve(&self, bytes: usize) -> Option<ChargedBytes> {
+        ChargedBytes::reserve(&self.channel_bytes, bytes, MAX_OUTBOX_CHANNEL_BYTES)
+    }
+
+    /// False when the channel is full, or the writer has ended.
+    fn send(&self, cmd: OutboxCmd, charged: Option<ChargedBytes>) -> bool {
+        self.tx
+            .try_send(ChargedCmd {
+                cmd,
+                _charged: charged,
+            })
+            .is_ok()
+    }
+
+    fn enqueue(&self, entry: Queued) {
+        if self.is_done() {
             return;
         }
-        let size = cmd.channel_bytes();
-        match cmd {
-            OutboxCmd::Urgent(bytes) => {
-                let Some(charged) =
-                    reserve_channel_bytes(&self.channel_bytes, size, MAX_OUTBOX_CHANNEL_BYTES)
-                else {
-                    return;
-                };
-                drop(self.tx.try_send(ChargedCmd {
-                    cmd: OutboxCmd::Urgent(bytes),
-                    _charged: charged,
-                }));
-            }
-            OutboxCmd::Close(parting) => {
-                let charged = ChargedBytes {
-                    counter: Arc::clone(&self.channel_bytes),
-                    bytes: 0,
-                };
-                if let Err(TrySendError::Full(_)) = self.tx.try_send(ChargedCmd {
-                    cmd: OutboxCmd::Close(parting),
-                    _charged: charged,
-                }) {
-                    self.closing.get_or_init(|| parting);
-                    self.close_signal.send_replace(true);
-                }
-            }
-            OutboxCmd::Abort => self.abort(),
-            OutboxCmd::WsIdle(ack) => {
-                let charged = ChargedBytes {
-                    counter: Arc::clone(&self.channel_bytes),
-                    bytes: 0,
-                };
-                drop(self.tx.try_send(ChargedCmd {
-                    cmd: OutboxCmd::WsIdle(ack),
-                    _charged: charged,
-                }));
-            }
-            OutboxCmd::Entry(entry) => {
-                let Some(charged) =
-                    reserve_channel_bytes(&self.channel_bytes, size, MAX_OUTBOX_CHANNEL_BYTES)
-                else {
-                    self.abort();
-                    return;
-                };
-                match self.tx.try_send(ChargedCmd {
-                    cmd: OutboxCmd::Entry(entry),
-                    _charged: charged,
-                }) {
-                    Ok(()) => {}
-                    Err(TrySendError::Full(_)) => self.abort(),
-                    Err(TrySendError::Closed(_)) => {
-                        self.aborted.store(true, Ordering::Release);
-                    }
-                }
-            }
+        let charged = self.reserve(entry.byte_len());
+        if charged.is_none() || !self.send(OutboxCmd::Entry(entry), charged) {
+            self.abort();
         }
     }
 
@@ -641,29 +586,35 @@ impl Outbox {
 
     /// Queues a frame that must arrive.
     pub fn push(&self, bytes: Vec<u8>) {
-        self.send_cmd(OutboxCmd::Entry(Queued::Frame(bytes)));
+        self.enqueue(Queued::Frame(bytes));
     }
 
     /// Queues a lobby state frame, replacing any older lobby state still waiting in the queue.
     pub fn push_lobby(&self, bytes: Vec<u8>) {
-        self.send_cmd(OutboxCmd::Entry(Queued::Lobby(bytes)));
+        self.enqueue(Queued::Lobby(bytes));
     }
 
     /// Queues a frame to go out before everything queued, behind only the frame the writer is
     /// sending now, and wakes the writer: for what a peer times, which must not wait its turn.
     /// Dropped when the peer already lags that many.
     pub fn push_urgent(&self, bytes: Vec<u8>) {
-        self.send_cmd(OutboxCmd::Urgent(bytes));
+        if self.is_done() {
+            return;
+        }
+        let charged = self.reserve(bytes.len());
+        if charged.is_some() {
+            self.send(OutboxCmd::Urgent(bytes), charged);
+        }
     }
 
     /// Queues a chat frame, which never goes out compressed.
     pub fn push_chat(&self, bytes: Vec<u8>) {
-        self.send_cmd(OutboxCmd::Entry(Queued::Chat(bytes)));
+        self.enqueue(Queued::Chat(bytes));
     }
 
     /// Compresses everything queued after this (chat aside); once is enough.
     pub fn compress(&self) {
-        self.send_cmd(OutboxCmd::Entry(Queued::Compress));
+        self.enqueue(Queued::Compress);
     }
 
     /// Queues an atomic tick frame (`ServerMsg::Tick` or `ServerMsg::Spectate`), replacing any
@@ -676,32 +627,26 @@ impl Outbox {
         workshop: Option<Vec<u8>>,
         pause_update: bool,
     ) {
-        self.send_cmd(OutboxCmd::Entry(Queued::Tick(Box::new(QueuedTick::new(
+        self.enqueue(Queued::Tick(Box::new(QueuedTick::new(
             frame,
             tick,
             events,
             workshop,
             pause_update,
-        )))));
+        ))));
     }
 
-    /// Lets the writer drain what is queued, then hang up and part as `parting` says.
+    /// Lets the writer drain what is queued, then hang up and part as `parting` says. What is
+    /// pushed later never goes out, and a second close changes nothing.
     pub fn close(&self, parting: Parting) {
-        self.send_cmd(OutboxCmd::Close(parting));
+        self.closing.get_or_init(|| parting);
+        self.close_signal.send_replace(true);
     }
 
     /// Drops what is queued and stops the writer without a word to the peer.
     pub fn abort(&self) {
         self.aborted.store(true, Ordering::Release);
         self.abort_signal.send_replace(true);
-        let charged = ChargedBytes {
-            counter: Arc::clone(&self.channel_bytes),
-            bytes: 0,
-        };
-        drop(self.tx.try_send(ChargedCmd {
-            cmd: OutboxCmd::Abort,
-            _charged: charged,
-        }));
     }
 
     /// Tells a writer that reads on after its hang-up that the reader has ended.
@@ -712,53 +657,40 @@ impl Outbox {
     /// Signals a WebSocket writer that the reader hit its idle timeout and asks it to flush
     /// the WebSocket idle close frame (`4001`) before acknowledging on `ack`.
     pub(super) fn notify_ws_idle(&self, ack: oneshot::Sender<()>) -> bool {
-        if self.aborted.load(Ordering::Acquire) {
-            return false;
-        }
-        let charged = ChargedBytes {
-            counter: Arc::clone(&self.channel_bytes),
-            bytes: 0,
-        };
-        self.tx
-            .try_send(ChargedCmd {
-                cmd: OutboxCmd::WsIdle(ack),
-                _charged: charged,
-            })
-            .is_ok()
+        !self.is_aborted() && self.send(OutboxCmd::WsIdle(ack), None)
     }
 }
 
 impl OutboxReader {
-    /// Drains all immediately queued producer commands into local state.
+    /// Takes in everything the producers have said so far.
     pub(super) fn drain(&mut self) {
+        // Read first: everything pushed before the close is in the channel by then.
+        let closing = self.closing.get().copied();
         while let Ok(charged) = self.rx.try_recv() {
             self.apply(charged.cmd);
         }
-        if self.state.closed.is_none() {
-            self.state.closed = self.closing.get().copied();
+        if let Some(parting) = closing {
+            self.state.close(parting);
         }
         if self.is_aborted() {
             self.set_aborted();
         }
     }
 
-    /// Awaits the next command from producers (`None` when all [`Outbox`] handles dropped).
-    pub(super) async fn recv_cmd(&mut self) -> Option<OutboxCmd> {
-        if self.is_aborted() {
-            return Some(OutboxCmd::Abort);
-        }
+    /// Waits for the next word from the producers and takes it in. False once none of them is
+    /// left to say one.
+    pub(super) async fn take_in(&mut self) -> bool {
         let open = self.state.closed.is_none();
-        let next = tokio::select! {
+        tokio::select! {
             biased;
-            _ = super::conn::wait_true(&mut self.abort_signal) => return Some(OutboxCmd::Abort),
-            next = self.rx.recv() => next,
-            _ = super::conn::wait_true(&mut self.close_signal), if open => None,
-        };
-        match next {
-            Some(charged) => Some(charged.cmd),
-            None if open => self.closing.get().copied().map(OutboxCmd::Close),
-            None => None,
+            _ = super::conn::wait_true(&mut self.abort_signal) => self.set_aborted(),
+            next = self.rx.recv() => match next {
+                Some(charged) => self.apply(charged.cmd),
+                None => return false,
+            },
+            _ = super::conn::wait_true(&mut self.close_signal), if open => self.drain(),
         }
+        true
     }
 
     /// Applies one producer command to the local outbox state.
@@ -766,8 +698,6 @@ impl OutboxReader {
         match cmd {
             OutboxCmd::Entry(entry) => self.state.enqueue(entry),
             OutboxCmd::Urgent(bytes) => self.state.push_urgent(bytes),
-            OutboxCmd::Close(parting) => self.state.close(parting),
-            OutboxCmd::Abort => self.set_aborted(),
             OutboxCmd::WsIdle(ack) => {
                 if self.ws_idle.is_none() {
                     self.ws_idle = Some(ack);
@@ -922,10 +852,9 @@ impl OutboxReader {
                             .ping_due
                             .saturating_duration_since(crate::time::WallClock::now());
                         tokio::select! {
-                            cmd = self.recv_cmd() => {
-                                match cmd {
-                                    Some(cmd) => self.apply(cmd),
-                                    None => break,
+                            open = self.take_in() => {
+                                if !open && self.closing.get().is_none() {
+                                    break;
                                 }
                             }
                             _ = tokio::time::sleep(left) => {}
@@ -1499,25 +1428,41 @@ mod channel_bound_tests {
             (OUTBOX_CHANNEL_CAPACITY, Parting::MatchOver)
         );
 
-        // One that waits takes one command after another.
+        // One that waits takes one entry after another.
         let (_outbox, mut reader) = full();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .expect("runtime");
-        let mut entries = 0;
-        let parting = runtime.block_on(async {
-            loop {
-                match reader.recv_cmd().await {
-                    Some(OutboxCmd::Entry(_)) => entries += 1,
-                    Some(OutboxCmd::Close(parting)) => break parting,
-                    _ => panic!("the writer was told something else"),
-                }
+        runtime.block_on(async {
+            for entries in 1..=OUTBOX_CHANNEL_CAPACITY {
+                assert!(reader.take_in().await);
+                assert_eq!((reader.queue_len(), reader.state.closed), (entries, None));
             }
+            assert!(reader.take_in().await);
         });
-        assert_eq!(
-            (entries, parting),
-            (OUTBOX_CHANNEL_CAPACITY, Parting::MatchOver)
-        );
+        assert_eq!(reader.state.closed, Some(Parting::MatchOver));
+    }
+
+    #[test]
+    fn a_frame_pushed_after_the_close_changes_nothing_even_past_a_full_channel() {
+        let (outbox, mut reader, _sent) = Outbox::pair(&Linger::SERVED);
+        for _ in 0..OUTBOX_CHANNEL_CAPACITY {
+            outbox.push(vec![0xAA; 16]);
+        }
+        outbox.close(Parting::MatchOver);
+        outbox.push(vec![0xBB; 16]);
+        assert!(!outbox.is_aborted(), "the end of the match was dropped");
+        let mut writer = Writer::new(MonoTime::ZERO);
+        for _ in 0..OUTBOX_CHANNEL_CAPACITY {
+            assert!(matches!(
+                writer.poll(&mut reader, MonoTime::ZERO),
+                Write::Bytes(bytes) if bytes == [0xAA; 16]
+            ));
+        }
+        assert!(matches!(
+            writer.poll(&mut reader, MonoTime::ZERO),
+            Write::HangUp(Parting::MatchOver)
+        ));
     }
 
     #[test]

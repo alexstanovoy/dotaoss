@@ -26,7 +26,7 @@ calls = 4
 reason = """
 Taking a command while another is being sent parks the thread for a moment, with a waker tokio makes for that thread."""
 
-[audited."<tokio::sync::mpsc::bounded::Sender<dotaoss_wire::server::outbox::ChargedCmd>>::try_send"]
+[audited."<dotaoss_wire::server::conn::Receiver>::urgent"]
 calls = 1
 reason = """
 Sending the answer to a probe wakes the writer: tokio's waker of tokio's task."""

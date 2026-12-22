@@ -1658,15 +1658,10 @@ async fn write_bytes_tcp<W: AsyncWrite + Unpin>(
                 outbox.set_aborted();
                 return false;
             }
-            cmd = outbox.recv_cmd(), if *rx_open => {
-                match cmd {
-                    Some(cmd) => {
-                        outbox.apply(cmd);
-                        if outbox.is_aborted() {
-                            return false;
-                        }
-                    }
-                    None => *rx_open = false,
+            open = outbox.take_in(), if *rx_open => {
+                *rx_open = open;
+                if outbox.is_aborted() {
+                    return false;
                 }
             }
             res = write_half.write(remaining) => {
@@ -1749,12 +1744,7 @@ async fn tcp_write_task<W: AsyncWrite + Unpin, C: SocketControl>(
                         outbox.set_aborted();
                         break;
                     }
-                    cmd = outbox.recv_cmd(), if rx_open => {
-                        match cmd {
-                            Some(cmd) => outbox.apply(cmd),
-                            None => rx_open = false,
-                        }
-                    }
+                    open = outbox.take_in(), if rx_open => rx_open = open,
                     _ = tokio::time::sleep(left) => {}
                 }
             }
@@ -2174,12 +2164,7 @@ impl FrameStream for ControlledStream {
                                 outbox.set_aborted();
                                 break;
                             }
-                            cmd = outbox.recv_cmd(), if rx_open => {
-                                match cmd {
-                                    Some(cmd) => outbox.apply(cmd),
-                                    None => rx_open = false,
-                                }
-                            }
+                            open = outbox.take_in(), if rx_open => rx_open = open,
                             _ = tokio::time::sleep(left) => {}
                         }
                     }

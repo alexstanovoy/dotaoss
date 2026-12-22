@@ -1061,12 +1061,7 @@ async fn ws_write_task<S, C>(
                         outbox.set_aborted();
                         break;
                     }
-                    cmd = outbox.recv_cmd(), if rx_open => {
-                        match cmd {
-                            Some(cmd) => outbox.apply(cmd),
-                            None => rx_open = false,
-                        }
-                    }
+                    open = outbox.take_in(), if rx_open => rx_open = open,
                     _ = tokio::time::sleep(left) => {}
                 }
             }
@@ -1135,15 +1130,10 @@ where
                 outbox.set_aborted();
                 return false;
             }
-            cmd = outbox.recv_cmd(), if *rx_open => {
-                match cmd {
-                    Some(cmd) => {
-                        outbox.apply(cmd);
-                        if outbox.is_aborted() {
-                            return false;
-                        }
-                    }
-                    None => *rx_open = false,
+            open = outbox.take_in(), if *rx_open => {
+                *rx_open = open;
+                if outbox.is_aborted() {
+                    return false;
                 }
             }
             res = &mut send_fut => {
