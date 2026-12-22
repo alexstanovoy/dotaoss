@@ -313,8 +313,12 @@ impl World {
                     self.target.remove(entity);
                     continue;
                 }
-                // A seat with auto-attack suppressed stays quiet on Hold as well.
-                Some(UnitOrder::Hold) if self.seat_auto_attack_disabled(entity) => {
+                // A seat with auto-attack suppressed stays quiet on Hold as well, and so does any
+                // illusion: holding, it turns to nobody and strikes nobody, however near (Dota
+                // 7.42a, build 7029).
+                Some(UnitOrder::Hold)
+                    if self.illusion.contains(entity) || self.seat_auto_attack_disabled(entity) =>
+                {
                     self.target.remove(entity);
                     continue;
                 }
