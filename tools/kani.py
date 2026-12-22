@@ -51,6 +51,8 @@ SHARED_INPUTS = (
     "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml", "tools/kani.sh", "tools/kani.py",
     "tools/kani_cbmc.py", str(BUDGETS),
 )
+# By which a caller gives cargo compiler flags: a proof of what others compile is made without them.
+CALLERS_FLAGS = re.compile(r"(?:CARGO_(?:ENCODED|BUILD|TARGET_\w+)_|HEAVY_EXTRA_)?RUSTFLAGS")
 STAMPS_KEPT = 256
 COMPILE_SECONDS = 1800  # a hang guard for the compiler, beside the harnesses' own timeouts
 LOCK_SECONDS = 4 * 3600
@@ -144,10 +146,11 @@ def inputs_of(directories: set[str], files: list[str]) -> list[str]:
     )
 
 
-def content_hash(root: Path, crate: str, lane: str, directories: set[str], files: list[str], version: str) -> str:
-    """The hash of all that decides whether the harnesses of `crate` in `lane` pass."""
+def content_hash(root: Path, crate: str, lane: str, directories: set[str], files: list[str], prover: str) -> str:
+    """The hash of all that decides whether the harnesses of `crate` in `lane` pass; `prover` is which Kani and CBMC prove
+    them, and within which limits."""
     digest = hashlib.sha256()
-    for part in ("dotaoss-kani-1", crate, lane, version, *CRATE_FLAGS[crate]):
+    for part in ("dotaoss-kani-1", crate, lane, prover, *CRATE_FLAGS[crate]):
         digest.update(f"{len(part)}:{part}\n".encode())
     for name in inputs_of(directories, files):
         content = (root / name).read_bytes()
@@ -390,7 +393,8 @@ def prove(crate: str, harnesses: list[Harness], limits: Limits, logs: Path, targ
     shutil.rmtree(results, ignore_errors=True)
     log = logs / f"{crate}.log"
     with tempfile.TemporaryDirectory(prefix="dotaoss-kani-") as scratch:
-        environment = os.environ | watched_installation(Path(scratch), harnesses, limits)
+        environment = {name: value for name, value in os.environ.items() if not CALLERS_FLAGS.fullmatch(name)}
+        environment |= watched_installation(Path(scratch), harnesses, limits)
         with open(log, "wb") as out:
             status = subprocess.run(
                 [
@@ -467,19 +471,19 @@ def installed_version(lane: str) -> str:
     return told
 
 
-def contents(selected: list[Harness], version: str) -> dict[tuple[str, str], str]:
+def contents(selected: list[Harness], prover: str) -> dict[tuple[str, str], str]:
     """The content hash of every crate and lane among `selected`, as the files are now."""
     directories, files = crate_directories(ROOT), present_files(ROOT)
     return {
-        (crate, lane): content_hash(ROOT, crate, lane, directories[crate], files, version)
+        (crate, lane): content_hash(ROOT, crate, lane, directories[crate], files, prover)
         for crate, lane in sorted({(each.crate, each.lane) for each in selected})
     }
 
 
-def unproved(options: argparse.Namespace, selected: list[Harness], stamps: Stamps, version: str) -> dict[tuple[str, str], str]:
+def unproved(options: argparse.Namespace, selected: list[Harness], stamps: Stamps, prover: str) -> dict[tuple[str, str], str]:
     """The crates and lanes left to prove, each with its content hash; says which ones a stamp answers for."""
     left = {}
-    for (crate, lane), content in contents(selected, version).items():
+    for (crate, lane), content in contents(selected, prover).items():
         of_lane = [each for each in selected if (each.crate, each.lane) == (crate, lane)]
         if not options.again and not options.harness and stamps.holds(crate, lane, content, of_lane):
             print(f"kani: {crate} ({lane}) unchanged — stamp {content[:12]}", flush=True)
@@ -508,9 +512,9 @@ def told(verdict: Verdict) -> str:
             f"cpu={verdict.seconds}s rss={verdict.memory_mb}MB covers={verdict.covers} {counts}").rstrip()
 
 
-def stamp(stamps: Stamps, before: dict[str, str], verdicts: list[Verdict], version: str) -> None:
+def stamp(stamps: Stamps, before: dict[str, str], verdicts: list[Verdict], prover: str) -> None:
     """Remembers the lanes of one crate that passed whole. What was compiled is known only if nothing changed meanwhile."""
-    after = contents([each.harness for each in verdicts], version)
+    after = contents([each.harness for each in verdicts], prover)
     for lane, content in before.items():
         of_lane = [each for each in verdicts if each.harness.lane == lane]
         crate = of_lane[0].harness.crate
@@ -524,10 +528,10 @@ def run(options: argparse.Namespace, selected: list[Harness]) -> int:
     lane = options.lane
     memory_kb = positive("KANI_MEM_LIMIT_KB", 10485760, "KiB")
     harness_seconds = positive("KANI_HARNESS_TIMEOUT", 1800 if lane in ("night", "all") else 900, "seconds")
-    version = installed_version(lane)
+    prover = f"{installed_version(lane)} within {memory_kb} KiB and {harness_seconds} s"
     stamps = Stamps(Stamps.default_directory())
     began = time.monotonic()
-    if not unproved(options, selected, stamps, version):
+    if not unproved(options, selected, stamps, prover):
         print(f"KANI-OK lane={lane} passed=0 stamped={len(selected)} total={len(selected)} wall={time.monotonic() - began:.0f}s")
         return 0
     logs = Path(os.environ.get("KANI_LOGS") or tempfile.mkdtemp(prefix="dotaoss-kani-logs-"))
@@ -535,7 +539,7 @@ def run(options: argparse.Namespace, selected: list[Harness]) -> int:
     verdicts: list[Verdict] = []
     with only_run_on_this_machine(lock_path()) as lock:
         # The run waited for may have proved the same content.
-        left = unproved(options, selected, stamps, version)
+        left = unproved(options, selected, stamps, prover)
         for crate in [name for name in CRATE_FLAGS if any(owner == name for owner, _ in left)]:
             harnesses = [each for each in selected if (each.crate, each.lane) in left and each.crate == crate]
             cpus = positive("KANI_JOBS", test_groups.cpu_share(), "count")
@@ -548,7 +552,7 @@ def run(options: argparse.Namespace, selected: list[Harness]) -> int:
                 print(told(each), file=sys.stdout if each.status == "OK" else sys.stderr, flush=True)
             verdicts += of_crate
             if not options.harness and not options.record_budgets:
-                stamp(stamps, {lane: content for (owner, lane), content in left.items() if owner == crate}, of_crate, version)
+                stamp(stamps, {lane: content for (owner, lane), content in left.items() if owner == crate}, of_crate, prover)
     return conclude(options, selected, verdicts, logs, time.monotonic() - began)
 
 

@@ -47,6 +47,7 @@ if called.startswith("test_groups.py plan"):
 with open(os.environ["FLOW_TRACE"], "a") as trace:
     trace.write(called + "\n")
 leaked = sorted(key for key in os.environ if key.startswith(("DOTAOSS_COVERAGE_", "DOTAOSS_WORKSHOP_")) and not key.endswith("_CACHE_DIR"))
+leaked += sorted(key for key in os.environ if key.endswith(("RUSTFLAGS", "ENCODED_RUSTDOCFLAGS")) or key.startswith(("FUZZ_", "KANI_")))
 if leaked:
     sys.exit(f"leaked: {leaked}")
 if os.environ.get("FLOW_WAITS") and os.environ["FLOW_WAITS"] in called:
@@ -105,7 +106,7 @@ class GateFlow(unittest.TestCase):
         self.trace.touch()
         # Install discovery must use the fixture home even under a host's pinned install.
         clean = {name: value for name, value in os.environ.items()
-                 if not name.startswith(("DOTAOSS_", "GATE_", "FLOW_", "HEAVY_", "RECORD", "CARGO_TARGET_DIR"))}
+                 if not name.startswith(("DOTAOSS_", "GATE_", "FLOW_", "HEAVY_", "RECORD", "CARGO_TARGET_DIR", "FUZZ_", "KANI_")) and not name.endswith("FLAGS")}
         self.environment = clean | {
             "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.root / "home"),
             "FLOW_TRACE": str(self.trace), "GIT_CONFIG_GLOBAL": os.devnull,
@@ -250,6 +251,12 @@ class GateFlow(unittest.TestCase):
     def test_no_debug_or_record_override_reaches_a_step(self):
         self.passes("extended", DOTAOSS_COVERAGE_PIN="x", DOTAOSS_COVERAGE_RECORD_PIN="1", DOTAOSS_COVERAGE_PIN_FILE="/x", DOTAOSS_WORKSHOP_MAX_TICKS="9",
                     DOTAOSS_WORKSHOP_CACHE_DIR="/cache", **WHOLE)
+
+    def test_no_step_runs_with_the_limits_or_the_compiler_flags_of_the_caller(self):
+        for name in ("FUZZ_SMOKE_RUNS", "FUZZ_SMOKE_PROFILE", "KANI_MEM_LIMIT_KB", "KANI_HARNESS_TIMEOUT", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS",
+                     "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS", "HEAVY_EXTRA_RUSTFLAGS", "CARGO_ENCODED_RUSTDOCFLAGS"):
+            with self.subTest(name=name):
+                self.passes("extended", "--again", **WHOLE, **{name: "1"})
 
     def test_the_importers_need_an_install_when_they_run(self):
         shutil.rmtree(self.root / "home/.steam")

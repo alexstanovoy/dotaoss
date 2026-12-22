@@ -38,8 +38,13 @@ STOP_SECONDS = 10
 STEP_SECONDS = 3 * 3600  # a hang guard
 # By which a git hook tells the git commands in it where their repository is.
 GIT_PLACES = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX"}
-# What a caller's environment may carry over from recording or tracing a pin, or from an older gate: none of it reaches a step.
-SCRUBBED = re.compile(r"DOTAOSS_(?:COVERAGE|WORKSHOP)_(?!CACHE_DIR$|GIT_CACHE$)|GATE_")
+# What a caller's environment may carry over from recording or tracing a pin, from a shorter run of the fuzzers or proofs, or
+# from a build with other compiler flags: what passes with it does not pass for anybody else, so none of it reaches a step.
+SCRUBBED = re.compile(
+    r"DOTAOSS_(?:COVERAGE|WORKSHOP)_(?!CACHE_DIR$|GIT_CACHE$)|GATE_"
+    r"|(?:FUZZ_SMOKE_RUNS|FUZZ_SMOKE_PROFILE|KANI_MEM_LIMIT_KB|KANI_HARNESS_TIMEOUT)$"
+    r"|(?:CARGO_(?:ENCODED|BUILD|TARGET_\w+)_|HEAVY_EXTRA_)?RUST(?:DOC)?FLAGS$"
+)
 
 
 class Refusal(Exception):

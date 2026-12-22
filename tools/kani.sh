@@ -27,6 +27,7 @@
 #   Proofs that passed with the same content are not compiled or run again: the hash covers the sources of the crate and of
 #   the workspace crates it builds on, the workspace manifest and lock, this runner, the budgets and the versions of Kani and
 #   CBMC. --again (or --no-cache) proves them anew. A run with --harness neither trusts a stamp nor leaves one.
+#   A stamp counts within the memory and time limits it was made with alone, and RUSTFLAGS of the caller do not reach a proof.
 #
 # A proof fails without a satisfied kani::cover!, or when CBMC counts over 20 % more steps, checks or conditions than budgeted.
 #

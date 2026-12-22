@@ -347,6 +347,9 @@ if arguments == ["kani", "--version"]:
 capped = subprocess.run(["bash", "-c", "ulimit -v"], capture_output=True, text=True).stdout.strip()
 with open(os.environ["FAKE_TRACE"], "a") as trace:
     trace.write(capped + "\t" + " ".join(arguments) + "\n")
+flagged = sorted(name for name in os.environ if name.endswith("RUSTFLAGS"))
+if flagged:
+    sys.exit(f"compiled with the caller's {flagged}")
 mode = os.environ.get("FAKE_MODE", "ok")
 if mode == "waits":
     pathlib.Path(os.environ["FAKE_TELL"]).write_text(str(os.getpid()))
@@ -639,6 +642,25 @@ class KaniStampTest(RunnerFixture):
         self.proved()
         self.assertEqual(self.run_kani("--harness", "C1").returncode, 0)
         self.assertEqual(self.proved(), [("dotaoss_core", ["proofs::one"])])
+
+    def test_a_proof_within_other_limits_is_no_proof_within_the_usual_ones(self) -> None:
+        core = ["proofs::one", "proofs::two"]
+        for limit, value in (("KANI_MEM_LIMIT_KB", "33554432"), ("KANI_HARNESS_TIMEOUT", "7200")):
+            with self.subTest(limit=limit):
+                shutil.rmtree(self.stamps, ignore_errors=True)
+                self.assertEqual(self.run_kani("--crate", "dotaoss_core", **{limit: value}).returncode, 0)
+                self.assertEqual(self.proved(), [("dotaoss_core", core)])
+                self.assertIn("stamped=0", self.run_kani("--crate", "dotaoss_core").stdout)
+                self.assertEqual(self.proved(), [("dotaoss_core", core)])
+                self.run_kani("--crate", "dotaoss_core")
+                self.run_kani("--crate", "dotaoss_core", **{limit: value})
+                self.assertEqual(self.proved(), [], "each is remembered with its own limits")
+
+    def test_proofs_are_compiled_without_the_flags_of_the_caller(self) -> None:
+        for name in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS", "HEAVY_EXTRA_RUSTFLAGS"):
+            with self.subTest(name=name):
+                proc = self.run_kani("--crate", "dotaoss_core", "--again", **{name: "-Cdebug-assertions=off"})
+                self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_a_stamp_that_is_damaged_or_names_other_harnesses_is_none(self) -> None:
         self.assertEqual(self.run_kani("--crate", "dotaoss_core").returncode, 0)
