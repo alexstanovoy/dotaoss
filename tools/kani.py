@@ -415,8 +415,9 @@ def prove(crate: str, harnesses: list[Harness], limits: Limits, logs: Path, targ
     text = log.read_text(errors="replace")
     # Each program carries the name of the build it came from: one for a crate that was compiled once.
     builds = {each["build"] for each in counted.values()}
-    broken = "ULIMIT-FAIL" if status == 125 else "RC" if status else "COMPILED-TWICE" if len(builds) > 1 else None
-    if broken and all(each.status == "OK" for each in verdicts):
+    broken = "ULIMIT-FAIL" if status == 125 else "COMPILED-TWICE" if len(builds) > 1 else "RC" if status else None
+    # Kani fails for a harness that failed, too: only when none did is that a finding of its own.
+    if broken and (broken != "RC" or all(each.status == "OK" for each in verdicts)):
         verdicts = [replace(each, status=broken) for each in verdicts]
     if broken:
         print(text[-6000:], file=sys.stderr)

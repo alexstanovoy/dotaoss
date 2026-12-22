@@ -376,8 +376,8 @@ for number, harness in enumerate(arguments[at + 1] for at, each in enumerate(arg
         cbmc = pathlib.Path(os.environ["KANI_HOME"]) / "kani-0.68.0/bin/cbmc"
         subprocess.run([str(cbmc), "--flag", f"/scratch/lib-{build}_RNvNtCs1_5crate{program}.out"], check=mode != "spins", stdout=subprocess.DEVNULL, env=os.environ | {"FAKE_STEPS": str(steps)})
     if mode != "no-output":
-        (results / harness).write_text(output)
-sys.exit(1 if mode in ("fail", "timeout", "rc", "spins") else 0)
+        (results / harness).write_text(" ** 1 of 12 failed\n\nVERIFICATION:- FAILED\n" if harness == os.environ.get("FAKE_FAILS") else output)
+sys.exit(1 if os.environ.get("FAKE_FAILS") or mode in ("fail", "timeout", "rc", "spins") else 0)
 """
 FAKE_CBMC = """#!/bin/sh
 echo "CBMC version 6.11.0"
@@ -499,6 +499,26 @@ class KaniRunnerBehaviorTest(RunnerFixture):
         proc = self.run_kani("--crate", "dotaoss_core", FAKE_MODE="compiles-twice")
         self.assertEqual(proc.returncode, 1, proc.stdout)
         self.assertIn("status=COMPILED-TWICE", proc.stderr)
+
+    def test_a_crate_that_is_compiled_twice_leaves_no_stamp_for_any_lane_whatever_else_fails(self) -> None:
+        proc = self.run_kani("--lane", "ext", "--crate", "dotaoss_proto", FAKE_MODE="compiles-twice", FAKE_FAILS="proofs::two")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("id=P1 harness=proofs::one status=COMPILED-TWICE", proc.stderr)
+        self.assertIn("id=P2 harness=proofs::two status=COMPILED-TWICE", proc.stderr)
+        self.assertFalse(self.stamps.exists())
+
+    def test_a_memory_cap_that_cannot_be_set_is_told_as_such(self) -> None:
+        under_a_lower_one = ["bash", "-c", 'ulimit -v 8388608 && exec "$@"', "lower", *self.command("--crate", "dotaoss_core")]
+        proc = subprocess.run(under_a_lower_one, cwd=self.repo, env=self.env, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("id=C1 harness=proofs::one status=ULIMIT-FAIL", proc.stderr)
+        self.assertEqual(self.proved(), [])
+
+    def test_a_harness_that_failed_keeps_its_own_verdict_when_kani_fails_for_it(self) -> None:
+        proc = self.run_kani("--lane", "ext", "--crate", "dotaoss_proto", FAKE_FAILS="proofs::two")
+        self.assertEqual(proc.returncode, 1, proc.stdout)
+        self.assertIn("[OK] P1", proc.stdout)
+        self.assertIn("id=P2 harness=proofs::two status=FAILED", proc.stderr)
 
     def test_the_memory_cap_is_ten_gibibytes_unless_told_otherwise(self) -> None:
         self.assertEqual(self.run_kani("--crate", "dotaoss_core").returncode, 0)
