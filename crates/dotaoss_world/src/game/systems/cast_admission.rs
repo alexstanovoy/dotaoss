@@ -300,15 +300,6 @@ impl World {
         if ability == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !self.has_shard(entity) {
             return Some(RejectReason::NotCastable);
         }
-        // Dota 7.42a casts Eclipse without Lucent Beam (oracle-confirmed); the refusal stays
-        // while `cast_eclipse` (luna.rs) still vetoes the cast, so that nothing is admitted that
-        // its hook refuses.
-        if ability == AbilityId::ECLIPSE
-            && !self.drafted_kits.enabled
-            && self.carried_level(entity, AbilityId::LUCENT_BEAM) == 0
-        {
-            return Some(RejectReason::NotLearned);
-        }
         if ability == AbilityId::DEMON_ZEAL && self.demon_zeal_locked(entity) {
             return Some(RejectReason::Disabled);
         }
