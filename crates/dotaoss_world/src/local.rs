@@ -902,6 +902,24 @@ mod tests {
         }
     }
 
+    /// A view is told a hero of six abilities where it told one of five before: the list doubles.
+    #[test]
+    fn recycling_keeps_a_list_that_grew_within_its_limit_from_any_capacity() {
+        for limit in [2, dotaoss_proto::limits::MAX_ABILITY_SLOTS, 100] {
+            for start in 0..limit {
+                let mut list: Vec<u32> = Vec::with_capacity(start);
+                for grown in 1..=limit {
+                    list.push(0);
+                    assert!(
+                        crate::game::recyclable_buffer(&list, limit),
+                        "{grown} of {limit} from {start}: {}",
+                        list.capacity()
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn recycling_rejects_excess_capacity_and_neutral_views() {
         use dotaoss_proto::limits::{MAX_HIDDEN_ABILITIES, MAX_QUEUED_ORDERS, MAX_VIEW_UNITS};
@@ -916,13 +934,13 @@ mod tests {
             .expect("hero ability");
         let base_unit = full.units[0].clone();
         let mut queue_unit = base_unit.clone();
-        queue_unit.queue = Vec::with_capacity(MAX_QUEUED_ORDERS + 1);
+        queue_unit.queue = Vec::with_capacity(2 * MAX_QUEUED_ORDERS + 1);
         let mut hidden_cap_unit = base_unit.clone();
-        hidden_cap_unit.hidden_abilities = Vec::with_capacity(MAX_HIDDEN_ABILITIES + 1);
+        hidden_cap_unit.hidden_abilities = Vec::with_capacity(2 * MAX_HIDDEN_ABILITIES + 1);
         let mut hidden_len_unit = base_unit;
         hidden_len_unit.hidden_abilities = vec![sample_ability; MAX_HIDDEN_ABILITIES + 8];
         for (viewer, units) in [
-            (Team::Radiant, Vec::with_capacity(MAX_VIEW_UNITS + 1)),
+            (Team::Radiant, Vec::with_capacity(2 * MAX_VIEW_UNITS + 1)),
             (Team::Radiant, vec![queue_unit]),
             (Team::Radiant, vec![hidden_cap_unit]),
             (Team::Radiant, vec![hidden_len_unit]),

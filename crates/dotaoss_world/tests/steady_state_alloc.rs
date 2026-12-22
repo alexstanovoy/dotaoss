@@ -541,7 +541,7 @@ fn steady_state_step_allocates_nothing() {
     // - `side`: pre-existing enemy-illusion disguise sheet cloning + side event copies.
     const MAX_COMBAT_STEP_ALLOCS: usize = 4_000;
     const MAX_COMBAT_REC_ALLOCS: usize = 300;
-    const MAX_COMBAT_SIDE_ALLOCS: usize = 55_000;
+    const MAX_COMBAT_SIDE_ALLOCS: usize = 5_000;
     ALLOC.allocs.store(0, Ordering::SeqCst);
     let mut max_illusions = 0usize;
     let mut total_casts = 0usize;

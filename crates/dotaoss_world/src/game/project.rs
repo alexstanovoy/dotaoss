@@ -2148,10 +2148,11 @@ fn references_are_carried(view: &WorldView) -> bool {
         })
 }
 
-/// Only retain bounded allocations, with room for ordinary geometric Vec growth
-/// (including `alloc::raw_vec::MIN_NON_ZERO_CAP` = 4 for small limits like `scans`).
-fn recyclable_buffer<T>(buffer: &Vec<T>, limit: usize) -> bool {
-    buffer.len() <= limit && buffer.capacity() <= limit.max(4).next_power_of_two()
+/// Only retain bounded allocations, with room for ordinary geometric Vec growth: a list that fits
+/// the limit doubles to less than twice of it, from whatever capacity it began with
+/// (`alloc::raw_vec::MIN_NON_ZERO_CAP` = 4 for small limits like `scans`).
+pub(crate) fn recyclable_buffer<T>(buffer: &Vec<T>, limit: usize) -> bool {
+    buffer.len() <= limit && buffer.capacity() <= 2 * limit.max(2)
 }
 
 fn unit_buffers_fit(unit: &UnitView) -> bool {
