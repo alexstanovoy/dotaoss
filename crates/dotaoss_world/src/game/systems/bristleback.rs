@@ -6,7 +6,7 @@ use dotaoss_core::{
     facing_towards, move_towards, per_tick, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Inflictor, Target, Vec2,
 };
 
 use crate::engine::Entity;
@@ -62,14 +62,13 @@ impl World {
 
     /// Returns Bristleback's Prickly innate amplification in milli-percent (e.g. `5500` = `5.5%`)
     /// if `attacker` has `AbilityId::PRICKLY`, is not broken/illusion, and `victim` is an enemy
-    /// hero located within the `110°` rear/side half-angle behind `attacker`.
+    /// located within the `110°` rear/side half-angle behind `attacker`.
     pub(crate) fn prickly_amp_milli(&self, attacker: Entity, victim: Entity) -> i32 {
         if attacker == victim
             || !self.alive(attacker)
             || self.broken(attacker)
             || self.wears_illusion(attacker)
             || !self.foes(attacker, victim)
-            || self.kind.get(victim) != Some(&UnitKind::Hero)
             || !self.has_ability_or_innate(attacker, Ab::PRICKLY)
         {
             return 0;

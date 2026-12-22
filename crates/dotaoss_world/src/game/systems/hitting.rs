@@ -1881,7 +1881,6 @@ impl HitCx<'_> {
         let Self {
             modifiers,
             illusion,
-            kind,
             abilities,
             transform,
             level,
@@ -1898,24 +1897,22 @@ impl HitCx<'_> {
                 - counter_helix_damage_reduction(*blow, modifiers, stats);
         let mut bristleback_red_pct = 0;
         if enemy && !blow.removal {
-            if !target_broken && illusion.get(blow.target).is_none() {
+            if !target_broken {
                 bristleback_red_pct = bristleback_reduction(*blow, abilities, transform);
             }
-            if kind.get(blow.target) == Some(&UnitKind::Hero) {
-                amplify_prickly(
-                    blow,
-                    abilities,
-                    transform,
-                    illusion,
-                    modifiers,
-                    level,
-                    |source| {
-                        source
-                            .and_then(|by| stats.get(by))
-                            .is_some_and(|s| s.spell_immune)
-                    },
-                );
-            }
+            amplify_prickly(
+                blow,
+                abilities,
+                transform,
+                illusion,
+                modifiers,
+                level,
+                |source| {
+                    source
+                        .and_then(|by| stats.get(by))
+                        .is_some_and(|s| s.spell_immune)
+                },
+            );
         }
         HitReductions {
             bulwark,
@@ -2736,7 +2733,8 @@ impl HitCx<'_> {
     }
 }
 
-/// Bristleback reduces damage from enemies striking his sides or rear.
+/// Bristleback reduces damage from enemies striking his sides or rear, or those of his illusions
+/// (Dota 7.42a, build 7029: a Dragon Slave from behind takes 291 off one, and 485 from the front).
 fn bristleback_reduction(
     blow: Hit,
     abilities: &Table<crate::game::AbilityBook>,
@@ -2781,7 +2779,8 @@ fn bristleback_reduction(
     }
 }
 
-/// Prickly amplifies damage dealt to enemy heroes at the sides or rear.
+/// Prickly amplifies damage dealt to enemies at the sides or rear, creeps too (Dota 7.42a, build
+/// 7029: at level 25 a Quill Spray takes 90 off a melee creep behind him, and 76 off one in front).
 fn amplify_prickly(
     blow: &mut Hit,
     abilities: &Table<crate::game::AbilityBook>,
