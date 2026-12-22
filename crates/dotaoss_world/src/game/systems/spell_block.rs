@@ -100,10 +100,7 @@ impl World {
         if self.rune.contains(on) && def.behavior.has(dotaoss_core::Behavior::RUNE_TARGET) {
             return Some(SpellShield::default());
         }
-        if !self.alive(on)
-            || self.is_escape_boxed(on)
-            || (ability == AbilityId::SUNDER && self.sunder_target_immune(on))
-        {
+        if !self.alive(on) || self.is_escape_boxed(on) {
             return None;
         }
         let own = self.team.get(on) == Some(&side);

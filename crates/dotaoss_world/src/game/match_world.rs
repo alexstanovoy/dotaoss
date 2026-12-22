@@ -1752,9 +1752,8 @@ impl World {
         {
             return Err(RejectReason::WrongTargetKind);
         }
-        if (ability.id == dotaoss_proto::AbilityId::SUNDER && self.sunder_target_immune(mark))
-            || (ability.id == dotaoss_proto::AbilityId::SPROUT
-                && self.def.get(mark).is_some_and(|def| def.0.ancient))
+        if (ability.id == dotaoss_proto::AbilityId::SPROUT
+            && self.def.get(mark).is_some_and(|def| def.0.ancient))
             || (flags.tricks_ally_cast && mark == unit)
             || (mark != unit
                 && self.team.get(mark) == Some(&seat.team)

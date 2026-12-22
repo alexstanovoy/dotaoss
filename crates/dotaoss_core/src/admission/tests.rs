@@ -1,5 +1,6 @@
 use super::objective::{cast_verdict, interaction_verdict};
 use super::*;
+use crate::TargetFlags;
 use dotaoss_proto::{
     Angle, Attributes, CastView, DamageKind, EffectView, GameSpan, HeroId, MapId,
     NeutralEquipmentView, RadarView, RulePreset, RuneKind, ScanView, SeenBy, StockView, StoredRune,
@@ -245,35 +246,50 @@ fn an_invulnerable_ally_is_refused_unless_the_data_flags_it() {
 }
 
 #[test]
-fn a_debuff_immune_ally_is_refused_by_not_magic_immune_allies_but_aphotic_shield_takes_one() {
+fn not_magic_immune_allies_refuses_a_courier_and_never_an_ally_under_black_king_bar() {
     let bkb = TargetFacts {
         debuff_immune: Some(true),
         ..ALLY
     };
-    assert_eq!(
-        admit_target(spec(AbilityId::APHOTIC_SHIELD), bkb),
-        Verdict::Legal
-    );
-    assert_eq!(
-        admit_target(spec(AbilityId::PURIFYING_FLAMES), bkb),
-        Verdict::Legal
-    );
-    assert_eq!(
-        admit_target(spec(AbilityId::NIGHTMARE), bkb),
-        Verdict::Illegal(RejectReason::WrongTargetKind)
-    );
     let courier = TargetFacts {
         magic_immune: Some(true),
         ..ALLY
     };
-    assert_eq!(
-        admit_target(spec(AbilityId::APHOTIC_SHIELD), courier),
-        Verdict::Illegal(RejectReason::WrongTargetKind)
-    );
-    assert_eq!(
-        admit_target(spec(AbilityId::PURIFYING_FLAMES), courier),
-        Verdict::Illegal(RejectReason::WrongTargetKind)
-    );
+    for ability in [
+        AbilityId::APHOTIC_SHIELD,
+        AbilityId::PURIFYING_FLAMES,
+        AbilityId::NIGHTMARE,
+        AbilityId::FATES_EDICT,
+        AbilityId::PRESS_THE_ATTACK,
+    ] {
+        let spec = spec(ability);
+        assert!(spec.flags.has(TargetFlags::NOT_MAGIC_IMMUNE_ALLIES));
+        assert_eq!(admit_target(spec, bkb), Verdict::Legal, "{ability:?}");
+        assert_eq!(
+            admit_target(spec, courier),
+            Verdict::Illegal(RejectReason::WrongTargetKind),
+            "{ability:?}"
+        );
+    }
+}
+
+#[test]
+fn sunder_refuses_a_debuff_immune_unit_on_either_side() {
+    for allied in [true, false] {
+        let target = TargetFacts { allied, ..ALLY };
+        let immune = TargetFacts {
+            debuff_immune: Some(true),
+            ..target
+        };
+        assert_eq!(
+            admit_target(spec(AbilityId::SUNDER), target),
+            Verdict::Legal
+        );
+        assert_eq!(
+            admit_target(spec(AbilityId::SUNDER), immune),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+    }
 }
 
 #[test]

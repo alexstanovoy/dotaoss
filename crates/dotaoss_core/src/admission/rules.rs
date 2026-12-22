@@ -1,7 +1,7 @@
 //! Pure cast-admission rules shared between `dotaoss_world`, `dotaoss_core::admission`, and
 //! `dotaoss_lua`.
 
-use dotaoss_proto::{AbilityId, Aim, HeroUpgrades, RejectReason};
+use dotaoss_proto::{AbilityId, Aim, HeroUpgrades, ItemId, RejectReason};
 
 use crate::{
     AbilityDef, Behavior, TargetFlags, TargetTeam,
@@ -38,7 +38,8 @@ pub struct NativeFilter {
     pub self_target: Native,
     /// Whether an invulnerable unit may be named.
     pub invulnerable: Native,
-    /// Whether a debuff-immune unit on either team is refused (its effect would do nothing).
+    /// Whether a debuff-immune unit on either team is refused (its effect would do nothing). No
+    /// target flag asks about debuff immunity, so only a spell's own code refuses one.
     pub debuff_immune: Native,
     pub needs: Option<Need>,
 }
@@ -78,17 +79,11 @@ pub const fn native_filter(def: &AbilityDef) -> NativeFilter {
     NativeFilter {
         self_target,
         invulnerable,
-        debuff_immune: if def.refuses_debuff_immune {
+        // Dota 7.42a: Sunder swaps health with no debuff-immune unit, of either side.
+        debuff_immune: if def.refuses_debuff_immune || matches!(def.id, AbilityId::SUNDER) {
             Native::Refuse
-        } else if matches!(
-            def.id,
-            AbilityId::APHOTIC_SHIELD | AbilityId::PURIFYING_FLAMES
-        ) {
-            // Dota 7.42a build 6997 targets a debuff-immune ally even though the KV script
-            // carries NOT_MAGIC_IMMUNE_ALLIES: the ability's own cast filter allows it.
-            Native::Allow
         } else {
-            Native::Default
+            Native::Allow
         },
         needs,
     }
@@ -236,6 +231,10 @@ pub fn effective_targeting(
         Ab::VOID if upgrades.shard => def
             .with_behavior_flags(Behavior::AOE)
             .with_block(crate::BlockTiming::Never),
+        // Dota 7.42a: the area Lightning Bolt is cast on the ground and names no unit.
+        Ab::LIGHTNING_BOLT if has_talent("special_bonus_unique_zeus_5") => {
+            def.with_aim(Aim::Point).with_behavior_flags(Behavior::AOE)
+        }
         Ab::PSIONIC_TRAP_SPRING if alt_cast => def.with_aim(Aim::Point),
         Ab::OVERLOAD | Ab::GRAVEKEEPERS_CLOAK if upgrades.shard => def.with_aim(Aim::Own),
         Ab::LIQUID_COURAGE if upgrades.shard => def
@@ -269,9 +268,11 @@ pub struct TargetFacts {
     pub has_mana: Option<bool>,
 }
 
-/// What a unit-targeted use reads from its script: Dota's target flags.
+/// What a unit-targeted use reads from its script: whose units it takes and Dota's target flags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TargetSpec {
+    /// The side the script names. None: the caller's own filter has asked.
+    pub team: Option<TargetTeam>,
     pub flags: TargetFlags,
     pub native: NativeFilter,
 }
@@ -280,6 +281,7 @@ impl TargetSpec {
     #[must_use]
     pub const fn of_ability(def: &AbilityDef) -> TargetSpec {
         TargetSpec {
+            team: None,
             flags: def.target_flags,
             native: native_filter(def),
         }
@@ -288,22 +290,33 @@ impl TargetSpec {
     #[must_use]
     pub const fn of_item(def: &crate::ItemDef) -> TargetSpec {
         TargetSpec {
+            team: def.target_team,
             flags: def.target_flags,
             native: NativeFilter {
-                self_target: Native::Default,
+                // Dota 7.42a: a Psychic Headband pushes any unit but its own carrier.
+                self_target: match def.id {
+                    ItemId::PSYCHIC_HEADBAND => Native::Refuse,
+                    _ => Native::Default,
+                },
                 invulnerable: Native::Default,
-                debuff_immune: Native::Default,
+                debuff_immune: Native::Allow,
                 needs: None,
             },
         }
     }
 }
 
-/// The target stage: whether the unit an order names may be chosen, by Dota's target flags and
-/// the spell's native filter. Team and unit type are asked before, by the caller's filter.
+/// The target stage: whether the unit an order names may be chosen, by the side and the target
+/// flags its script names and by its own native filter. The unit's kind, and for an ability its
+/// side as well, are asked before, by the caller's filter.
 pub const fn admit_target(spec: TargetSpec, facts: TargetFacts) -> Verdict {
     const WRONG: RejectReason = RejectReason::WrongTargetKind;
-    if facts.self_target && matches!(spec.native.self_target, Native::Refuse) {
+    let wrong_side = match spec.team {
+        Some(TargetTeam::Friendly) => !facts.allied,
+        Some(TargetTeam::Enemy) => facts.allied,
+        Some(TargetTeam::Both | TargetTeam::Custom) | None => false,
+    };
+    if wrong_side || (facts.self_target && matches!(spec.native.self_target, Native::Refuse)) {
         return Verdict::Illegal(WRONG);
     }
     // Dota refuses an invulnerable unit unless the data flags the spell as reaching one; a
@@ -319,15 +332,10 @@ pub const fn admit_target(spec: TargetSpec, facts: TargetFacts) -> Verdict {
     if spec.flags.has(TargetFlags::NOT_ILLUSIONS) {
         verdict = verdict.and(Verdict::unless(facts.illusion, WRONG));
     }
-    // Since 7.33 `NOT_MAGIC_IMMUNE_ALLIES` reads debuff immunity (Black King Bar) as well as a
-    // kind's magic immunity (couriers), unless the spell's code takes such an ally.
+    // `NOT_MAGIC_IMMUNE_ALLIES` reads a kind's magic immunity (couriers) alone: Dota 7.42a casts
+    // Fate's Edict, Divine Favor and the rest on an ally under Black King Bar.
     if facts.allied && spec.flags.has(TargetFlags::NOT_MAGIC_IMMUNE_ALLIES) {
-        let immune = if matches!(spec.native.debuff_immune, Native::Allow) {
-            facts.magic_immune
-        } else {
-            any(facts.debuff_immune, facts.magic_immune)
-        };
-        verdict = verdict.and(Verdict::unless(immune, WRONG));
+        verdict = verdict.and(Verdict::unless(facts.magic_immune, WRONG));
     }
     if matches!(spec.native.debuff_immune, Native::Refuse) {
         verdict = verdict.and(Verdict::unless(
