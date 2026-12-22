@@ -202,6 +202,14 @@ def only_gate_of_this_worktree(tier: str):
 # --- what passed -------------------------------------------------------------------------------------------------------------
 
 
+def age_key(path: Path) -> int:
+    """When a file was last written: before any other, if a gate of another worktree has pruned it meanwhile."""
+    try:
+        return path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return 0
+
+
 class Passed:
     """The units that passed with one content of the tree. A file for each content, a line for each unit."""
 
@@ -216,13 +224,18 @@ class Passed:
         except FileNotFoundError:
             self.units = set()
 
+    def snapshot(self) -> frozenset[str]:
+        """The units that have passed by now: other threads go on adding to them."""
+        with self.lock:
+            return frozenset(self.units)
+
     def add(self, units: list[str]) -> None:
         with self.lock:
             self.directory.mkdir(parents=True, exist_ok=True)
             with open(self.path, "a") as file:  # one write of whole lines: another worktree may add to the same content
                 file.write("".join(f"{unit}\t{time.strftime('%FT%T')}\tok\n" for unit in units))
             self.units.update(units)
-            by_age = sorted(self.directory.iterdir(), key=lambda path: path.stat().st_mtime_ns, reverse=True)
+            by_age = sorted(self.directory.iterdir(), key=age_key, reverse=True)
             for old in by_age[TREES_KEPT:]:
                 old.unlink(missing_ok=True)
 
@@ -249,15 +262,38 @@ class Runner:
         self.tally = Tally()
         self.lock = threading.Lock()
         self.failure: str | None = None
-        self.stopped, self.stop = os.pipe()  # closing `stop` makes `stopped` readable for every step at once
+        self.signalled: int | None = None
+        self.stopped, self.stop = os.pipe()  # a byte that nobody takes out makes `stopped` readable for every step at once
+        os.set_blocking(self.stop, False)
+
+    def close(self) -> None:
+        os.close(self.stopped)
+        os.close(self.stop)
+
+    def stop_steps(self) -> None:
+        with contextlib.suppress(BlockingIOError):  # full: readable as well
+            os.write(self.stop, b"\0")
+
+    def interrupt(self, number: int, _frame: object = None) -> None:
+        """Handles a signal. It comes in the middle of whatever the main thread does, which may hold the lock or be printing,
+        so it takes no lock and prints nothing: `outcome` tells."""
+        self.signalled = self.signalled or number
+        self.stop_steps()
+
+    def outcome(self) -> str | None:
+        """What stopped the gate, if anything did."""
+        if self.signalled is not None:
+            self.fail(f"GATE-FAIL interrupted by {signal.Signals(self.signalled).name}")
+        return self.failure
 
     def left(self, step: Step) -> tuple[str, ...]:
         """The units of `step` that did not pass yet with this tree."""
         if self.again or not step.remembered:
             return tuple(step.parts())
-        if self.passed.units & set(step.also_checked_by):
+        passed = self.passed.snapshot()
+        if not passed.isdisjoint(step.also_checked_by):
             return ()
-        return tuple(unit for unit, name in step.parts().items() if name not in self.passed.units)
+        return tuple(unit for unit, name in step.parts().items() if name not in passed)
 
     def say(self, text: str) -> None:
         with self.lock:
@@ -265,7 +301,7 @@ class Runner:
                 print(text, flush=True)
 
     def take(self, step: Step) -> None:
-        if self.failure is not None:
+        if self.failure is not None or self.signalled is not None:
             return
         if not step.needed:
             self.tally.not_needed.append(step.name)
@@ -286,6 +322,8 @@ class Runner:
         seconds = time.monotonic() - began
         self.time_step(step, seconds, problem)
         if problem is not None:
+            if self.signalled is not None:
+                return  # that stopped it, and `outcome` tells
             self.fail(f"GATE-FAIL {step.name} after {seconds:.0f} s ({problem}; full output: {self.log(step)})", self.log(step))
             return
         self.tally.ran.append(step.name)
@@ -304,7 +342,7 @@ class Runner:
                 return str(error)
             status = self.wait(process)
         if status is None:
-            return "stopped" if self.failure is not None else f"no end after {STEP_SECONDS} s"
+            return "stopped" if self.failure is not None or self.signalled is not None else f"no end after {STEP_SECONDS} s"
         if status != 0 and not (status == 2 and self.was_idle(step)):
             return f"exit status {status}"
         if tree_key() == self.tree:
@@ -320,7 +358,8 @@ class Runner:
             ready, _, _ = select.select([ending, self.stopped], [], [], STEP_SECONDS)
             ended = ending in ready
             if not ended:
-                os.killpg(process.pid, signal.SIGTERM)
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGTERM)
                 select.select([ending], [], [], STOP_SECONDS)
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGKILL)
@@ -357,7 +396,7 @@ class Runner:
             if log is not None:
                 print("\n".join(log.read_text(errors="replace").splitlines()[-SHOWN_LINES:]))
             print(summary, flush=True)
-            os.close(self.stop)
+            self.stop_steps()
 
     def run(self, steps: list[Step]) -> bool:
         """Runs the static steps at once and the lanes side by side."""
@@ -373,7 +412,7 @@ class Runner:
             thread.start()
         for thread in threads:
             thread.join()
-        return self.failure is None
+        return self.outcome() is None
 
     def drain(self, queue, shared: threading.Lock) -> None:
         while True:
@@ -386,6 +425,16 @@ class Runner:
                     self.take(step)
                 except BaseException as error:  # the gate itself failed: never a pass
                     self.fail(f"GATE-FAIL {step.name} (the gate: {error!r})")
+
+
+@contextlib.contextmanager
+def stopped_by_signals(runner: Runner):
+    earlier = {number: signal.signal(number, runner.interrupt) for number in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for number, handler in earlier.items():
+            signal.signal(number, handler)
 
 
 # --- the audit of the builds -------------------------------------------------------------------------------------------------
@@ -481,17 +530,11 @@ def gate(options: argparse.Namespace) -> int:
     logs = ROOT / "temp/gate" / options.tier
     logs.mkdir(parents=True, exist_ok=True)
     common = (ROOT / git("rev-parse", "--git-common-dir")).resolve()
-    runner = Runner(Passed(common / "gate-passed", tree), tree, logs, options.again, options.dry_run)
-    steps = chosen_steps(options, plan)
-    needs_an_install(steps, runner)
-    print(f"gate: {options.tier} of tree {tree[:12]} ({' '.join(plan.selection)}): groups {' '.join(plan.groups) or 'none'}; crates {' '.join(plan.crates) or 'none'}", flush=True)
-
-    def interrupted(number, _frame):
-        runner.fail(f"GATE-FAIL interrupted by {signal.Signals(number).name}")
-
-    earlier = {number: signal.signal(number, interrupted) for number in (signal.SIGINT, signal.SIGTERM)}
-    try:
-        with tempfile.TemporaryDirectory(prefix="gate-") as scratch:
+    with contextlib.closing(Runner(Passed(common / "gate-passed", tree), tree, logs, options.again, options.dry_run)) as runner:
+        steps = chosen_steps(options, plan)
+        needs_an_install(steps, runner)
+        print(f"gate: {options.tier} of tree {tree[:12]} ({' '.join(plan.selection)}): groups {' '.join(plan.groups) or 'none'}; crates {' '.join(plan.crates) or 'none'}", flush=True)
+        with stopped_by_signals(runner), tempfile.TemporaryDirectory(prefix="gate-") as scratch:
             audit = BuildAudit(Path(scratch))
             missing = "a dry run builds nothing" if options.dry_run else audit.begin()
             passed = runner.run(steps)
@@ -499,17 +542,15 @@ def gate(options: argparse.Namespace) -> int:
                 runner.take(audit.step())
             elif passed:
                 print(f"  --      build-audit: skipped ({missing or 'nothing was built'})")
-    finally:
-        for number, handler in earlier.items():
-            signal.signal(number, handler)
-    return conclude(options, runner, time.monotonic() - began)
+        return conclude(options, runner, time.monotonic() - began)
 
 
 def conclude(options: argparse.Namespace, runner: Runner, seconds: float) -> int:
     tally = runner.tally
     told = f"{len(tally.ran)} steps ran, {len(tally.reused)} had passed, {len(tally.not_needed)} not affected; {seconds:.0f} s"
-    if runner.failure is not None:
-        print(f"{runner.failure.splitlines()[0]}\ngate: what passed is remembered: the next run goes on from here ({told})")
+    failure = runner.outcome()  # asked once no signal is left to its handler
+    if failure is not None:
+        print(f"{failure.splitlines()[0]}\ngate: what passed is remembered: the next run goes on from here ({told})")
         return 1
     if options.dry_run:
         print(f"gate: a dry run of {options.tier}: {len(tally.ran)} steps would run, {len(tally.reused)} had passed, {len(tally.not_needed)} not affected")

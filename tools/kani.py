@@ -180,6 +180,14 @@ def affected_crates(root: Path, base: str) -> set[str]:
 # --- stamps ------------------------------------------------------------------------------------------------------------------
 
 
+def age_key(path: Path) -> int:
+    """When a stamp was written: before any other, if a run of another worktree has pruned it meanwhile."""
+    try:
+        return path.stat().st_mtime_ns
+    except FileNotFoundError:
+        return 0
+
+
 class Stamps:
     """Proofs that passed, each a small file named by its crate, lane and content hash."""
 
@@ -214,7 +222,7 @@ class Stamps:
         with tempfile.NamedTemporaryFile("w", dir=self.directory, prefix=".new-", delete=False) as out:
             json.dump(stamp, out, indent=1, sort_keys=True)
         os.replace(out.name, self.path(crate, lane, content))
-        by_age = sorted(self.directory.glob("*.json"), key=lambda path: path.stat().st_mtime_ns, reverse=True)
+        by_age = sorted(self.directory.glob("*.json"), key=age_key, reverse=True)
         for old in by_age[STAMPS_KEPT:]:
             old.unlink(missing_ok=True)
 

@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import kani
 import kani_cbmc
@@ -649,6 +650,17 @@ class KaniStampTest(RunnerFixture):
                 stamp.write_text(damaged)
                 self.assertEqual(self.run_kani("--crate", "dotaoss_core").returncode, 0)
                 self.assertEqual(len(self.proved()), 1)
+
+    def test_a_stamp_that_another_run_pruned_first_is_no_failure(self) -> None:
+        self.stamps.mkdir()
+        for number in range(kani.STAMPS_KEPT + 2):
+            (self.stamps / f"{number}.json").touch()
+            os.utime(self.stamps / f"{number}.json", (number, number))
+        listed = Path.glob
+        with mock.patch.object(Path, "glob", lambda directory, pattern: iter([directory / "pruned-meanwhile.json", *listed(directory, pattern)])):
+            kani.Stamps(self.stamps).put("dotaoss_core", "gate", "content", [])
+        kept = {f"{number}.json" for number in range(3, kani.STAMPS_KEPT + 2)}
+        self.assertEqual({path.name for path in self.stamps.iterdir()}, kept | {"dotaoss_core-gate-content.json"})
 
     def test_what_changes_while_it_is_proved_leaves_no_stamp(self) -> None:
         proc = self.run_kani("--lane", "gate", FAKE_CHANGES="crates/dotaoss_wire/src/lib.rs")

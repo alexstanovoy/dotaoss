@@ -1,6 +1,7 @@
 """The flow of tools/gate (what runs, what is remembered, what is refused), on a scratch repository where every tool and
 cargo is a stand-in that writes down how it was called: no Rust is built."""
 
+import contextlib
 import fcntl
 import os
 from pathlib import Path
@@ -12,6 +13,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+
+import gate_flow
+from gate_steps import STATIC as STATIC_LANE, Step, fixed
 
 TOOLS = Path(__file__).resolve().parent
 INSTALL = ".steam/steam/steamapps/common/dota 2 beta/game/dota/pak01_dir.vpk"
@@ -438,6 +443,20 @@ class GateFlow(unittest.TestCase):
         self.assertEqual(select.select([step], [], [], 600)[0], [step], "the step outlived its gate")
         self.assertIn("test_groups.py run core", self.passes())
 
+    def test_a_signal_during_the_audit_of_the_builds_stops_the_gate(self):
+        home, told = self.root / "governor", self.root / "told"
+        home.mkdir()
+        (home / "build_audit.py").write_text(STAND_IN)
+        os.mkfifo(told)
+        waits = {"HEAVY_HOME": str(home), "FLOW_WAITS": "build_audit.py check", "FLOW_TELL": str(told)}
+        gate = subprocess.Popen([sys.executable, "tools/gate"], cwd=self.repo, env=self.environment | waits, stdout=subprocess.PIPE, text=True)
+        told.read_text()
+        gate.send_signal(signal.SIGINT)
+        out, _ = gate.communicate(timeout=600)
+        self.assertEqual(gate.returncode, 1, out)
+        self.assertIn("GATE-FAIL interrupted by SIGINT", out)
+        self.assertNotIn("GATE-OK", out)
+
     def test_the_old_scripts_name_the_command_that_replaced_them(self):
         for script, environment, command in (
             ("precheck.sh", {}, "tools/gate standard"), ("gate.sh", {}, "tools/gate standard"), ("gate.sh", {"GATE_FULL": "1"}, "tools/gate standard --all"),
@@ -488,6 +507,89 @@ class GateFlow(unittest.TestCase):
             with self.subTest(target=target):
                 calls = self.passes("--again", **WHOLE, **environment)
                 self.assertIn(f"cargo doc --no-deps --locked -p dotaoss_proto --target-dir {target}/docs", calls)
+
+
+class WatchedPassed(gate_flow.Passed):
+    """Refuses to tell what passed to a thread that does not hold the lock."""
+
+    @property
+    def units(self):
+        assert self.lock.locked(), "read while another thread may add to it"
+        return self.known
+
+    @units.setter
+    def units(self, units):
+        self.known = units
+
+
+class RunnerAlone(unittest.TestCase):
+    """The parts of the runner that several threads, several gates or a signal reach at once."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.directory = Path(directory.name)
+        self.enterContext(mock.patch.object(gate_flow, "tree_key", lambda: "tree"))
+        self.enterContext(contextlib.redirect_stdout(None))
+
+    def runner(self, passed=gate_flow.Passed):
+        return gate_flow.Runner(passed(self.directory / "passed", "tree"), "tree", self.directory, again=False)
+
+    def test_what_passed_is_read_only_under_its_lock(self):
+        with contextlib.closing(self.runner(WatchedPassed)) as runner:
+            step = Step("test", STATIC_LANE, fixed("true"), units=("core", "lua"), also_checked_by=("test:full",))
+            self.assertEqual(runner.left(step), ("core", "lua"))
+            runner.passed.add(["test:lua"])
+            self.assertEqual(runner.left(step), ("core",))
+            runner.passed.add(["test:full"])
+            self.assertEqual(runner.left(step), ())
+
+    def test_what_another_gate_pruned_first_is_no_failure(self):
+        passed = gate_flow.Passed(self.directory, "tree")
+        for number in range(gate_flow.TREES_KEPT + 3):
+            (self.directory / f"{number}").touch()
+            os.utime(self.directory / f"{number}", (number, number))
+        listed = Path.iterdir
+        with mock.patch.object(Path, "iterdir", lambda directory: iter([directory / "pruned meanwhile", *listed(directory)])):
+            passed.add(["fmt"])
+        self.assertEqual({path.name for path in self.directory.iterdir()}, {"tree", *map(str, range(4, gate_flow.TREES_KEPT + 3))})
+
+    def test_a_signal_does_not_wait_for_a_lock_that_its_own_thread_holds(self):
+        """In a process of its own, which a handler that waits would never leave."""
+        code = f"""if True:
+            import contextlib, signal
+            from pathlib import Path
+            import gate_flow
+            from gate_steps import STATIC, Step, fixed
+            directory = Path({str(self.directory)!r})
+            with contextlib.closing(gate_flow.Runner(gate_flow.Passed(directory, "tree"), "tree", directory, again=False)) as runner:
+                with gate_flow.stopped_by_signals(runner), runner.lock:
+                    signal.raise_signal(signal.SIGTERM)
+                    signal.raise_signal(signal.SIGINT)
+                print(runner.run([Step("fmt", STATIC, fixed("touch", "{self.directory}/ran"))]), runner.outcome())
+        """
+        done = subprocess.run([sys.executable, "-B", "-c", code], cwd=TOOLS, capture_output=True, text=True, timeout=600)
+        self.assertEqual(done.stdout.splitlines(), ["GATE-FAIL interrupted by SIGTERM", "False GATE-FAIL interrupted by SIGTERM"], done.stderr)
+        self.assertFalse((self.directory / "ran").exists())
+
+    def test_a_runner_leaves_no_descriptor_open_whether_it_passes_or_fails(self):
+        before = os.listdir("/proc/self/fd")
+        for command, passes in (("true", True), ("false", False)):
+            with self.subTest(command=command), contextlib.closing(self.runner()) as runner:
+                self.assertEqual(runner.run([Step(command, STATIC_LANE, fixed(command))]), passes)
+            self.assertEqual(os.listdir("/proc/self/fd"), before)
+
+    def test_a_step_that_is_gone_when_it_is_stopped_is_no_failure_of_the_gate(self):
+        with contextlib.closing(self.runner()) as runner:
+            step = subprocess.Popen(["cat"], stdin=subprocess.PIPE, start_new_session=True)
+
+            def gone(_group, _number):
+                step.stdin.close()
+                raise ProcessLookupError
+
+            runner.interrupt(signal.SIGTERM)
+            with mock.patch.object(os, "killpg", gone):
+                self.assertIsNone(runner.wait(step))
 
 
 if __name__ == "__main__":
