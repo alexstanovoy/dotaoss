@@ -259,7 +259,6 @@ fn crypt_swarm_cast_cancel_and_kaya_spell_amp_control() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Crypt Swarm snapshots Kaya spell amp at cast (dotaoss deals 251 after backpacking Kaya mid-flight), whereas live 7029 reads spell amp dynamically at impact (237)"]
 fn crypt_swarm_reads_spell_amp_dynamically_at_impact_when_kaya_backpacked() {
     // Control: keeping Kaya carried yields 251 damage on L1 Axe (325 * 1.06 * 0.73 = 251).
     // Backpacking Kaya mid-flight (wave takes ~550ms to travel 600u):

@@ -126,7 +126,6 @@ fn meepo_base_stats_universal_growth_geomancy_dirt_break_and_stat_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate Geomancy is level 1 in the sim, but the wire ability bar drops DOTA_ABILITY_BEHAVIOR_HIDDEN slots (project.rs slot_shown), so its level reads 0"]
 fn meepo_geomancy_innate_reports_level_1_at_spawn() {
     // Live Dota 7029 PASS: `meepo_geomancy` innate reports level 1 at L1 spawn.
     // dotaoss FAIL: reports `ability_level.meepo_geomancy == 0` at spawn (in-test control: max_hp == 660).

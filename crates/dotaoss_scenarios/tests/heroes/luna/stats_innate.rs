@@ -88,7 +88,6 @@ fn luna_agi_gain_attack_damage_l6_l11_l16() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate luna_lunar_blessing reports wire ability_level=0 in dotaoss vs live 7029 ability_level=1"]
 fn luna_lunar_blessing_innate_level_1_at_spawn() {
     let (s, [luna, _]) = TestServer::arena([
         Seat::rad(HeroId::LUNA).passive(),

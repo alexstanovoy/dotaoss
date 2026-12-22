@@ -96,7 +96,6 @@ fn pl_phantom_rush_speed_phased_toggle_zero_cd_break_and_scepter_pass_through() 
 }
 
 #[test]
-#[ignore = "pv3 RED: Ordering non-IGNORE_CHANNEL IMMEDIATE Phantom Rush (`phantom_lancer_phantom_edge`) mid-TP Scroll cancels TP in dotaoss (SOFT: stays at ARENA_WEST) while live Dota 7029 keeps TP channeling to completion (act: outside 800u of ARENA_WEST)"]
 fn pl_phantom_rush_toggle_immediate_mid_tp_scroll() {
     // Phantom Rush is IMMEDIATE | NO_TARGET | TOGGLE | IGNORE_SILENCE WITHOUT IGNORE_CHANNEL!
     // Control: bare TP Scroll completes (>800u from ARENA_WEST).

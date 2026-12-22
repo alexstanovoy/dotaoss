@@ -97,7 +97,6 @@ fn purification_rank_sweep_mana_cd_heal_pure_bkb_gleipnir_l20l_l25r_and_locket()
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Purification 3.0s recast updates Kaya spell amp dynamically on drop in live Dota 7029 (act=195 Pure), dotaoss snapshots Kaya at initial cast (got 207)"]
 fn purification_shard_recast_updates_kaya_dynamically() {
     // Shard: 3.0s delayed recast at 65% effectiveness (R4 300 -> 195 Pure; with Kaya +6% -> 318 / 206.7)!
     // Probe: drop Kaya after initial cast -> does the 3.0s Shard recast update dynamically (195) or snapshot (207)?
@@ -170,7 +169,6 @@ fn purification_shard_recast_ally_fires_after_omniknight_dies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering self-cast Purification mid-TP Scroll completes TP and defers cast at fountain in live Dota 7029 (outside=true, cd=11.6s), dotaoss cancels TP and casts immediately (pos=ARENA_WEST, cd=9.0s)"]
 fn omniknight_purification_during_tp_scroll_completes_tp_and_defers_cast() {
     let (mut s, [omni, _pudge]) = omni_passive_vs_pudge(7, &[(Ab::PURIFICATION, 4)], 450);
     s.hero(omni)

@@ -281,7 +281,6 @@ fn bloodslinger_aoe_widening_linkens_lotus_dispel_and_controls() {
 /// TP lands, whereas `dotaoss` throws it and cancels the TP. Control: Phase Boots
 /// (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
-#[ignore = "pv3 RED: ordering Bloodslinger mid-TP Scroll throws it and cancels the TP in dotaoss (mid-TP item_cd=30s, outside ARENA_WEST=false, post item_cd=26.8s) vs the order dropped while the TP channels in Dota 7029 (act item_cd=0, landed act=true, post-TP item_cd act=0); Phase Boots control keeps the TP in both"]
 fn bloodslinger_mid_tp_scroll_order_is_dropped_and_tp_completes() {
     let (mut s, [pudge, _foe]) = duel(
         Seat::rad(Hero::PUDGE).items(["item_bloodslinger", "item_tpscroll"]),

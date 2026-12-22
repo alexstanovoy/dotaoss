@@ -95,7 +95,6 @@ fn minotaur_horn_debuff_immunity_magic_resist_dispel_stun_block_and_mute() {
 /// the channel and casts at once (`match_world.rs` immediate-cast path calls `cancel_action` for
 /// every item without `IGNORE_CHANNEL`).
 #[test]
-#[ignore = "pv3 RED: Minotaur Horn ordered mid-TP Scroll breaks the TP in dotaoss and casts at once (SOFT item_cd=39.9s at +0.1s, dist=11806, item_cd=37.4s at +2.6s) while live 7029 keeps the TP and casts it only after the TP lands (act item_cd=0 at +0.1s, dist=200.57, item_cd=39.5-39.6s at +2.6s); match_world.rs immediate-cast path cancels channels for every non-IGNORE_CHANNEL item"]
 fn minotaur_horn_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [axe, _foe]) = duel(
         Seat::rad(Hero::AXE)

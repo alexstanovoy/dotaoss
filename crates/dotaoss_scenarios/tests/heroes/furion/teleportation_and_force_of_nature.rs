@@ -177,7 +177,6 @@ fn force_of_nature_rank_sweep_treant_stats_and_all_four_treant_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R1 Treant average attack_damage is 15 in live Dota 7029 (act=15), dotaoss adds +1 from damage_spread=3 (got 16)"]
 fn force_of_nature_treant_attack_damage_matches_live_dota() {
     let (mut s, [np, _pudge]) =
         furion_passive_vs_pudge(7, &[(Ab::SPROUT, 1), (Ab::FORCE_OF_NATURE, 1)], 1200);

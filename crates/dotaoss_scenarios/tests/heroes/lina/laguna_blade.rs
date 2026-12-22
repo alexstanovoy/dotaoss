@@ -177,7 +177,6 @@ fn lina_laguna_blade_linkens_block_with_shard_no_supercharged() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Laguna Blade snapshots spell amp at cast in dotaoss (SOFT 502 when Flame Cloak is cast during the 0.25s damage delay) while live Dota 7029 applies Flame Cloak's amp at impact (act 653 in 3/3 runs, = pre-cast Flame Cloak control 653)"]
 fn lina_laguna_blade_flame_cloak_cast_mid_delay_is_dynamic() {
     // Control: casting Laguna Blade R3 with Flame Cloak ALREADY active deals ~653 in both engines.
     // Test: casting Laguna Blade R3 bare then IMMEDIATELY casting IMMEDIATE Flame Cloak during 0.25s delay:

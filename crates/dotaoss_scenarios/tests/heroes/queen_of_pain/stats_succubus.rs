@@ -65,7 +65,6 @@ fn qop_base_stats_level_1_l2_l30_and_stat_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Succubus innate starts at ability level 0 instead of 1 at L1"]
 fn qop_succubus_innate_starts_at_level_1() {
     // Live Dota 7029: innate queenofpain_succubus starts at ability level 1 at L1 (control: base HP 600,
     // mana 375, attack_damage 54 match in both engines).

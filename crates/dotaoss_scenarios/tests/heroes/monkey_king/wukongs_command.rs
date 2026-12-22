@@ -139,7 +139,6 @@ fn monkey_king_wukongs_command_soldier_hit_cadence_matches_live() {
 }
 
 #[test]
-#[ignore = "pv3 RED: project.rs swaps WUKONGS_COMMAND->TRANSFIGURATION on wire, reporting 0ns CD while arena active"]
 fn monkey_king_wukongs_command_cooldown_observable_while_arena_active() {
     // Live Dota 7029: Wukong's Command cooldown (80s at R3) is immediately active and observable
     // while the arena is up (Transfiguration does not zero out R's cooldown).

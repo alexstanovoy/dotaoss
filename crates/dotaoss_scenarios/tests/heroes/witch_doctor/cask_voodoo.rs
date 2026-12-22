@@ -184,7 +184,6 @@ fn paralyzing_cask_ranks_bounces_non_disjointable_l15r_l25r_linkens_lotus_and_fa
 }
 
 #[test]
-#[ignore = "pv3 RED: Paralyzing Cask snapshots Kaya & Sange spell amp at cast in dotaoss (backpacked mid-flight deals 81) vs live Dota 7029 reading dynamically at impact (73; carried control=81 in both)"]
 fn paralyzing_cask_kaya_and_sange_backpack_mid_flight_spell_amp() {
     // R4 Paralyzing Cask (100 Magical) with Kaya & Sange (+10% spell amp):
     // Carried control = 81 in both engines; backpacked mid-flight = 73 on live Dota 7029 vs 81 in dotaoss!
@@ -395,7 +394,6 @@ fn voodoo_restoration_toggle_ignores_walk_and_tp_scroll_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Voodoo Restoration ability_on stays true for 0.5s after toggle-OFF in dotaoss (project.rs matches WD's own lingering VoodooRestorationHeal modifier) vs live Dota 7029 immediately reporting false while heal aura lingers"]
 fn voodoo_restoration_toggle_off_reports_off_immediately_during_linger() {
     // On live Dota 7029, toggling Voodoo Restoration OFF immediately flips `ability_on` to `false`
     // even while the 0.5s `modifier_voodoo_restoration_heal` aura lingers on WD and nearby allies.

@@ -120,7 +120,6 @@ fn techies_base_stats_every_level_1_to_30_talents_and_range() {
 /// level 1 at L1 on live Dota 7029; `dotaoss` omits `B::HIDDEN` innates (`0`).
 /// Control: unlearned active `techies_sticky_bomb` is level `0` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss reports ability_level.techies_mutually_assured_destruction == 0 at L1 (omits B::HIDDEN innate); live Dota 7029 reports 1"]
 fn techies_mad_innate_exposed_at_level_one() {
     let (s, [tech, _foe]) = duel(me(), lina_at(600));
     s.observe(tech).ability(Ab::STICKY_BOMB).level.assert_eq(0);
@@ -241,7 +240,6 @@ fn techies_shard_mad_barrel_fuse_detonate_and_damage() {
 /// innate has `B::HIDDEN`.
 /// Control: Shard M.A.D. barrel plants and detonates via Focused Detonate in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss reports ability_cd.techies_mutually_assured_destruction == 0ns after casting Shard M.A.D.; live Dota 7029 reports its 30s cooldown"]
 fn techies_shard_mad_barrel_cooldown_exposed_on_cast() {
     let (mut s, [tech, foe]) = duel(
         me().level(10).shard(),
@@ -562,7 +560,6 @@ fn techies_reactive_tazer_ranks_retaliation_dispel_detonate_and_allies() {
 /// hides `REACTIVE_TAZER` while swapped to `REACTIVE_TAZER_STOP` and reports `0ns`!
 /// Control: `modifier_techies_reactive_tazer` is active in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss hides REACTIVE_TAZER while REACTIVE_TAZER_STOP is active and reports ability_cd == 0ns; live Dota 7029 reports its active 26s cooldown immediately"]
 fn techies_reactive_tazer_cooldown_exposed_while_active() {
     let (mut s, [tech, _foe]) = duel(me().learn(Ab::REACTIVE_TAZER, 1), lina_at(700));
     s.hero(tech)

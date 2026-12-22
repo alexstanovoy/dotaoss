@@ -123,7 +123,6 @@ fn foragers_mana_ally_target_backpack_and_controls() {
 /// and cancels TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
 /// engines.
 #[test]
-#[ignore = "pv3 RED: ordering Forager's Mana mid-TP Scroll consumes it at once and cancels the TP in dotaoss (mid-TP has_item=false, outside ARENA_WEST=false) vs deferred while the TP channels in Dota 7029 (act has_item=true, landed act=true); Phase Boots control keeps the TP in both"]
 fn foragers_mana_mid_tp_scroll_channel() {
     let (mut s, [pudge, _foe]) = duel(
         Seat::rad(Hero::PUDGE).items(["item_foragers_mana", "item_tpscroll"]),

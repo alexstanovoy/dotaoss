@@ -33,7 +33,6 @@ fn bex_tp_scroll_interrupted_by_cosmic_horrors_root() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ordering non-IGNORE_CHANNEL `bex_eldritch_grasp` mid-TP Scroll cancels the TP and casts at once in dotaoss (SOFT: stays at ARENA_WEST, CD 10.4s left) while live Dota 7029 keeps channeling and casts it right after the TP completes (act: outside 800u, CD 12.9s left)"]
 fn bex_tp_scroll_not_cancelled_by_eldritch_grasp_order() {
     // Positive control: a bare TP Scroll completes (>800u from ARENA_WEST) in BOTH engines.
     // Failing contract: Bex ordering `bex_eldritch_grasp` (lacks IGNORE_CHANNEL) mid-TP Scroll still

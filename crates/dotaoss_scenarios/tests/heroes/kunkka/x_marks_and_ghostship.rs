@@ -189,7 +189,6 @@ fn tidal_wave_shard_pushes_600u_disarms_phases_allows_bkb_and_hits_bkb_without_p
 }
 
 #[test]
-#[ignore = "pv3 RED: Tidal Wave snapshots Kaya spell amp at cast (dotaoss=139, live 7029=131 dynamic; carried control=139)"]
 fn tidal_wave_kaya_backpack_mid_flight_spell_amp() {
     // Grant .shard() at Seat setup so Kaya occupies slot 0 cleanly in both engines!
     let (mut s, [kunkka, foe]) = TestServer::arena([
@@ -368,7 +367,6 @@ fn ghostship_scepter_fleet_total_damage_on_crash_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ghostship snapshots Kaya spell amp at cast (dotaoss=424, live 7029=400 dynamic; carried control=424)"]
 fn ghostship_kaya_backpack_mid_flight_spell_amp() {
     // Control: Kaya carried through 3.1s flight (424 in both engines).
     // Backpacking Kaya right after cast: live Dota 7029 reads dynamically (400),

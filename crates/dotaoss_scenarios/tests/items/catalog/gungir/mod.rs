@@ -199,7 +199,6 @@ fn gungir_invis_reveal_disjoint_tp_cancel_bkb_dispel_and_shared_cd() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Gleipnir root projectile is blocked by Linken's Sphere on live Dota 7.42a (linkens_foe rooted=false, item_cd.item_sphere=13.6s), while dotaoss AreaEffectSpec skips spell block (rooted=true, item_cd.item_sphere=0)"]
 fn gungir_projectile_is_blocked_by_linkens_sphere() {
     // Live Dota 7.42a (`7029`): Gleipnir (`item_gungir`) sends one tracking root projectile to
     // each enemy in its 400u AoE; Linken's Sphere blocks the one aimed at its carrier (no root)
@@ -236,7 +235,6 @@ fn gungir_projectile_is_blocked_by_linkens_sphere() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Gleipnir root projectile is reflected by an active Lotus Orb on live Dota 7.42a (caster lion rooted=true), while dotaoss AreaEffectSpec skips spell reflect (lion rooted=false)"]
 fn gungir_projectile_is_reflected_by_lotus_orb() {
     // Live Dota 7.42a (`7029`): the root projectile Gleipnir sends to an enemy under an active
     // Lotus Orb roots that enemy AND is reflected back, rooting the caster. `dotaoss`
@@ -359,7 +357,6 @@ fn gungir_recipe_non_activatable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gleipnir ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (item_cd.item_gungir 0 at +1s, then the TP lands >1000u away), while dotaoss uses it at once and cancels the TP (item_cd.item_gungir 16.2s at +1s, caster still at the start)"]
 fn gungir_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`POINT | AOE`): the item stays unused mid-channel and the caster teleports,

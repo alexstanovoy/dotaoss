@@ -132,7 +132,6 @@ fn poison_attack_ranks_manual_autocast_stacks_slow_mr_shred_shard_l15l_dispel_bk
 }
 
 #[test]
-#[ignore = "pv3 RED: Poison Attack snapshots Kaya & Sange spell amp at hit in dotaoss (backpacked deals 58) vs live Dota 7029 reading dynamically per tick (52; carried control=58 in both)"]
 fn poison_attack_kaya_and_sange_backpack_mid_dot_spell_amp() {
     // R4 Poison Attack (16 DPS, 4 ticks) with Kaya & Sange (+10% spell amp):
     // Carried control = 58 in both engines; backpacked right after hit = 52 on live Dota 7029 vs 58 in dotaoss!
@@ -287,7 +286,6 @@ fn nethertoxin_ranks_ramp_timeline_gleipnir_bkb_l15r_and_l25r_expanding_radius()
 }
 
 #[test]
-#[ignore = "pv3 RED: Nethertoxin skips its min-DPS first tick (components/viper.rs step_victim ramps from elapsed + 1): R4 on L1 Axe deals first tick 20 / full pool 631 in dotaoss vs 17 / 651 on live 7029 (b15 + b1 + probe; 3 max-DPS ticks control = 138 in both)"]
 fn nethertoxin_first_tick_deals_min_dps() {
     // R4 Nethertoxin ramps 45 -> 125 DPS over max_duration 4s in 0.5s ticks; L1 Axe takes x0.735 Magical.
     // Live Dota 7029 starts at the minimum: 17, 21, 24, 28, 31, 35, 38, 43 (= 237) then 9 max ticks of 46 = 651.
@@ -334,7 +332,6 @@ fn nethertoxin_first_tick_deals_min_dps() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nethertoxin snapshots Kaya & Sange spell amp at cast in dotaoss (backpacked deals 688) vs live Dota 7029 reading dynamically per tick (651; carried 723 live / 688 dotaoss)"]
 fn nethertoxin_kaya_and_sange_backpack_mid_pool_spell_amp() {
     // R4 Nethertoxin full 8s pool with Kaya & Sange (+10% spell amp):
     // Carried: 723 on live Dota 7029 (688 in dotaoss);

@@ -117,7 +117,6 @@ fn underlord_base_stats_and_growth_l1_to_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Invading Force innate (abyssal_underlord_raid_boss) reports level 0 in dotaoss vs 1 in live Dota 7029"]
 fn underlord_raid_boss_innate_level_is_1() {
     // Control: L1 Underlord has exact base HP 700 and MS 290 in both engines.
     // Live Dota 7029 reports innate `abyssal_underlord_raid_boss` level == 1; dotaoss reports 0.

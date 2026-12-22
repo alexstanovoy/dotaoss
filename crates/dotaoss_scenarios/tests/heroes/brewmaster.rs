@@ -926,7 +926,6 @@ fn brewmaster_split_earns_creep_xp_once_from_a_brewling_kill() {
 /// - `DotaOSS`: omits `stunned` and sets `invisible=true`.
 /// - Root cause: `crates/dotaoss_server/src/game/systems/brewmaster.rs` + `stats.rs:3653`.
 #[test]
-#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn dotaoss_bug_brewmaster_primal_split_sets_stunned_not_invisible() {
     use dotaoss_scenarios::helpers::ab_key as ab;
     use dotaoss_scenarios::helpers::hero_key as hero;

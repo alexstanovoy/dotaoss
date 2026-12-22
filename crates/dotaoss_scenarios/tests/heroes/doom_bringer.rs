@@ -108,7 +108,6 @@ fn doom_base_stats_growth_l10r_mr_and_l20l_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: doom_bringer_lvl_pain innate level is 0 in dotaoss vs 1 in live Dota 7029"]
 fn doom_lvl_pain_innate_level_is_1() {
     let (mut s, [doom, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER).level(1),
@@ -260,7 +259,6 @@ fn lvl_pain_l6_does_not_scale_spread_radius() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lvl? Pain debuff is undispellable in live Dota 7029 (dotaoss removes it on Strong Dispel)"]
 fn lvl_pain_debuff_is_undispellable() {
     let (mut s, [doom, foe]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER).level(12),

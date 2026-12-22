@@ -112,7 +112,6 @@ fn kotl_illuminate_rank_sweep_l10l_l25l_kaya_bkb_and_aoe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Illuminate reports 0s cooldown while channeling instead of 13s/11s"]
 fn kotl_illuminate_cooldown_visible_immediately_while_channeling() {
     // Live Dota 7029 PASS: immediately after starting Illuminate channel, `keeper_of_the_light_illuminate`
     // reports its active 13s cooldown (~12.9s), and remains on cooldown after early release (~11.5s).

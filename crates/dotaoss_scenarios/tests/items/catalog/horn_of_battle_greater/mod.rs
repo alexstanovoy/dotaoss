@@ -99,7 +99,6 @@ fn horn_of_battle_greater_fully_shareable_and_backpack_usable() {
 /// team-wide cooldown away from the Radiant cases above in batch runs; the case first waits out a Dire
 /// cooldown an earlier batch case may have left.
 #[test]
-#[ignore = "pv3 RED: Greater Horn ordered mid-TP Scroll breaks the TP in dotaoss and uses it at once (SOFT ally item_cd=29.9s at +0.1s, dist=11182 from the Dire fountain, ally item_cd=27.4s at +2.6s) while live 7029 keeps the TP and uses it only after the TP lands (act ally item_cd=0 at +0.1s, dist=531.4, ally item_cd=29.5s at +2.6s); match_world.rs immediate-cast path cancels channels for every non-IGNORE_CHANNEL item"]
 fn horn_of_battle_greater_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [_rad, axe, ally]) = arena_passive([
         Seat::rad(Hero::PUDGE).east(800),

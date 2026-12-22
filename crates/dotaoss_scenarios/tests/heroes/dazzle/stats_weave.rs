@@ -91,7 +91,6 @@ fn dazzle_universal_attack_damage_floors_attribute_sum_at_l4_l12_l20_l28() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dazzle innate `dazzle_innate_weave` reports ability_level 0 in dotaoss vs 1 on live Dota 7029"]
 fn dazzle_innate_weave_level_is_1_at_spawn() {
     // Positive controls (equal in both engines): L1 max_hp = 580, ungranted Shard `dazzle_through_the_realm` level = 0.
     // Failing contract: live Dota 7029 reports ability_level.dazzle_innate_weave == 1 vs 0 in dotaoss.

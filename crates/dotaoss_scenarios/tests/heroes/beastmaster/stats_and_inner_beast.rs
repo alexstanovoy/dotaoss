@@ -109,7 +109,6 @@ fn beastmaster_universal_attack_damage_matches_live_dota_per_level() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate Inner Beast reports ability level 0 in dotaoss (live Dota 7029: 1, dotaoss: 0)"]
 fn beastmaster_inner_beast_innate_reports_level_one_at_spawn() {
     // Control: unlearned Wild Axes reports level 0 in both engines, and Inner Beast effect is active.
     // Live Dota 7029 reports `beastmaster_inner_beast` level 1; dotaoss hides/reports 0.

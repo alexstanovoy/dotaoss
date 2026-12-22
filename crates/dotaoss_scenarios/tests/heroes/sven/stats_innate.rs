@@ -48,7 +48,6 @@ fn sven_base_stats_and_wrath_of_god_every_level_1_to_30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate sven_wrath_of_god wire ability_level=0 vs live 1"]
 fn sven_wrath_of_god_innate_level_1_at_spawn() {
     let (s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).level(1).passive(),
@@ -90,7 +89,6 @@ fn sven_wrath_of_god_not_breakable_by_silver_edge() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sven Manta illusion deals 100% unscaled Wrath of God damage in dotaoss (got 90 vs L1 CM) vs live 33% white only (act=45)"]
 fn sven_wrath_of_god_manta_illusion_excludes_wrath_damage() {
     let (mut s, [sven, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)

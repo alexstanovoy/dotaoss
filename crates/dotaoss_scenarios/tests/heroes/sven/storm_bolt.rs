@@ -209,7 +209,6 @@ fn storm_bolt_linkens_blocks_primary_and_bystander_aoe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Storm Hammer snapshots Kaya spell amp at cast (dotaoss 237 after drop) vs live dynamic amp at impact (act=224)"]
 fn storm_bolt_kaya_drop_mid_flight_uses_current_spell_amp() {
     let (mut s, [sven, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -424,7 +423,6 @@ fn storm_bolt_without_scepter_cannot_target_cyclone_invulnerable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: silenced Sven Storm Hammer cast accepted in dotaoss vs live order_rejected=true"]
 fn storm_bolt_silenced_cast_rejected() {
     let (mut s, [sven, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)

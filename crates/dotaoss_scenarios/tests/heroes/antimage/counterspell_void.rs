@@ -271,7 +271,6 @@ fn counterspell_blocks_and_reflects_bkb_piercing_doom() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Counterspell blocks Phantom Strike without blinking Anti-Mage onto PA in live Dota 7029 (staying at ARENA_WEST), whereas dotaoss blinks AM onto PA"]
 fn counterspell_blocks_phantom_strike_without_blinking_antimage() {
     // Live Dota 7029: when PA casts Phantom Strike on Counterspell-active Anti-Mage, PA is blocked
     // (stays at east(500)) AND Anti-Mage stays at ARENA_WEST (does NOT blink onto PA).
@@ -495,7 +494,6 @@ fn mana_void_linkens_secondary_bkb_full_mana_creep_and_tp_interrupt() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lotus-reflected Mana Void resolves after AM spends 200 cast mana in live Dota 7029 (630 dmg for 904 missing mana), whereas dotaoss reflects pre-spend (490 dmg for 704 missing mana)"]
 fn mana_void_lotus_reflect_counts_cast_mana_cost() {
     // L18 AM + Soul Booster + Heart: max_mana = 1004, MR = 30.32% (keep 0.6968).
     // Set AM mana to 300 and cast R3 Mana Void (200 mana cost) onto Lotus-active Sven:

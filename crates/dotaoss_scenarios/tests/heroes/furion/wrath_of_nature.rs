@@ -180,7 +180,6 @@ fn wrath_of_nature_linkens_blocks_primary_lotus_reflects_counterspell_and_bkb() 
 }
 
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere blocks primary Wrath of Nature target (0 dmg) while bounces still hit secondary enemy in live Dota 7029 (act=81), dotaoss aborts the bounce chain (got 0)"]
 fn wrath_of_nature_linkens_blocks_primary_but_still_bounces() {
     let (mut s, [np, pudge, sven]) = TestServer::arena([
         Seat::rad(HeroId::FURION)

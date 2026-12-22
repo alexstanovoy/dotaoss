@@ -41,7 +41,6 @@ fn skywrath_base_stats_level_1_l2_and_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: shield_of_the_scion innate starts at ability level 0 instead of 1 at L1"]
 fn skywrath_shield_of_the_scion_innate_starts_at_level_1() {
     let (s, [sky, _]) = TestServer::arena([
         Seat::rad(HeroId::SKYWRATH_MAGE)

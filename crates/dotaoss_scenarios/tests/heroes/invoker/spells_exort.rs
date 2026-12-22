@@ -624,7 +624,6 @@ fn invoker_ice_wall_continues_damaging_during_two_second_linger_and_hits_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Wall slow debuff is Basic-dispellable in Dota 7029 but undispellable in dotaoss"]
 fn invoker_ice_wall_slow_is_basic_dispellable() {
     // Live Dota 7029 PASS: Lotus Orb Basic dispel removes `modifier_invoker_ice_wall_slow_debuff`
     // immediately after leaving the wall, restoring MS from 227.5 to 325.0.

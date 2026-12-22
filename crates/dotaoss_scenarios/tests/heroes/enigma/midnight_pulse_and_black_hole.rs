@@ -95,7 +95,6 @@ fn midnight_pulse_rank_sweep_mana_cd_current_hp_dot_l20r_radius_gleipnir_and_bkb
 }
 
 #[test]
-#[ignore = "pv3 RED: Midnight Pulse updates Kaya spell amp dynamically on drop in live Dota 7029 (336 over 4 post-drop ticks), dotaoss snapshots Kaya at cast (353)"]
 fn midnight_pulse_kaya_drop_updates_dynamically() {
     let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(7, &[(Ab::MIDNIGHT_PULSE, 4)], 300);
     s.hero(enigma).item("item_kaya");

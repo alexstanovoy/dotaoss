@@ -226,7 +226,6 @@ fn leshrac_split_earth_bkb_dispels_and_status_resist() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Split Earth Shard repeat evaluates Kaya spell amp dynamically at detonation on live (204 after dropping Kaya) vs snapshotted at cast in dotaoss (216)"]
 fn leshrac_split_earth_kaya_drop_mid_delay_is_dynamic() {
     // L10 Leshrac max_mana = 711 (+192 Kaya = 903). Kaya = +6% spell amp.
     // Positive control: keeping Kaya through detonation deals 216 in both engines.

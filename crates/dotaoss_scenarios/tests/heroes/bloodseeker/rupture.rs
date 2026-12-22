@@ -321,7 +321,6 @@ fn rupture_bloodrage_spell_amp_and_lotus_scepter_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rupture snapshots Spell Amp at cast instead of per movement tick (live Dota 7029: 137, dotaoss: 110)"]
 fn rupture_mid_debuff_bloodrage_spell_amp() {
     // Control: casting Bloodrage BEFORE Rupture amplifies 200u movement Pure damage to 137 in both engines.
     let (mut s, [bs, axe]) = bs_passive_vs_axe(18, &[(Ab::BLOODRAGE, 4), (Ab::RUPTURE, 3)], 500);

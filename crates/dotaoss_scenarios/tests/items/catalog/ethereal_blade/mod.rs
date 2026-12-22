@@ -329,7 +329,6 @@ fn ethereal_blade_recipe_non_activatable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ethereal Blade ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (item_cd.item_ethereal_blade 0 at +1s, then the TP lands >1000u away), while dotaoss uses it at once and cancels the TP (item_cd.item_ethereal_blade 19.2s at +1s, caster still at the start)"]
 fn ethereal_blade_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`UNIT_TARGET`): the item stays unused mid-channel and the caster teleports,

@@ -291,7 +291,6 @@ fn magic_stick_charge_radius_ignores_aoe_increase() {
 /// In `dotaoss`, ordering Magic Stick mid-TP immediately cancels the TP Scroll channel.
 /// Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
-#[ignore = "pv3 RED: ordering Magic Stick mid-TP Scroll cancels the TP and spends the charges at once in dotaoss (mid-TP charges=0, outside ARENA_WEST=false) vs deferred while the TP channels in Dota 7029 (act charges=5, landed act=true, post-TP charges act=0); Phase Boots control keeps the TP in both"]
 fn magic_stick_usable_during_tp_scroll_without_cancelling_channel() {
     let (mut s, [holder, foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).item("item_magic_stick"),
@@ -336,7 +335,6 @@ fn magic_stick_usable_during_tp_scroll_without_cancelling_channel() {
 /// enemy spell casts charge the older Magic Stick (`stick 2 -> 3`, `wand 0`), whereas `dotaoss`
 /// charges the higher-capacity Magic Wand (`stick 2`, `wand 1`).
 #[test]
-#[ignore = "pv3 RED: carrying Magic Stick + Magic Wand charges Magic Wand instead of older Magic Stick in dotaoss (stick=2 wand=1 in dotaoss vs act stick=3 wand=0 in Dota 7029)"]
 fn magic_stick_acquired_before_wand_gains_charge_first() {
     let (mut s, [holder, foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).item("item_magic_stick"),

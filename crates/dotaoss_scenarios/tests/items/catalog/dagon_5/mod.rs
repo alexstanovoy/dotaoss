@@ -134,7 +134,6 @@ fn dagon_5_stats_nuke_range_aether_lens_non_stacking_duplicate_dagon_and_illusio
 /// (`actions.rs::cast_hulls`, `820 + 2 x 24 = 868u`): it takes a spurious `9.67u` step at
 /// `824..=868u` and stops short beyond (`38.7u` walked at `900u` vs live `58u`).
 #[test]
-#[ignore = "pv3 RED: Dagon 5 ordered on a hero 838u away walks first in dotaoss (live casts in place pos_dist=0; dotaoss pos=Vec2 { x: 13257.66665, y: 5000.00000 }, a 9.67u step)"]
 fn dagon_5_cast_range_reaches_hero_838u_away_without_walking() {
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

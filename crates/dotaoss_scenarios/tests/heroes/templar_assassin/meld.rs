@@ -184,7 +184,6 @@ fn meld_strike_misses_on_windrun_evasion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting Meld mid-TP Scroll completes TP and defers cast at fountain on live Dota 7029 (outside=true, cd=4.4s vs dotaoss pos=ARENA_WEST, cd=1.8s)"]
 fn templar_assassin_meld_during_tp_scroll_completes_tp_and_defers_cast() {
     let (mut s, [ta, _lion]) = ta_passive_vs_lion(7, &[(Ab::MELD, 4)], 800);
     s.hero(ta)

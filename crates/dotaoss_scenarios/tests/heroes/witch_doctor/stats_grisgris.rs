@@ -65,7 +65,6 @@ fn witch_doctor_base_stats_level_1_per_level_growth_l10l_hp_and_manta_illusion()
 }
 
 #[test]
-#[ignore = "pv3 RED: innate witch_doctor_gris_gris wire level is 0 in dotaoss vs 1 on live Dota 7029 (control witch_doctor_paralyzing_cask=0)"]
 fn witch_doctor_gris_gris_innate_reports_level_1_at_spawn() {
     let (s, [wd, _]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR),

@@ -174,7 +174,6 @@ fn shockwave_applies_dormant_slow_debuff_during_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shockwave snapshots Kaya spell amp at cast (backpacked mid-flight deals 233 in dotaoss vs 219 on live Dota 7029; carried control=233)"]
 fn shockwave_kaya_backpack_mid_flight_spell_amp() {
     // Shockwave spell amp is read dynamically at impact on live Dota 7029:
     // - Control: carrying Kaya (+6% in 7.42a) at impact -> 300 * 1.06 * 0.73 = 232.14 -> 233 dmg.

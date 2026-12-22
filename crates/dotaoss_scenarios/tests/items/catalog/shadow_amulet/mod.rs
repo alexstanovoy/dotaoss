@@ -170,7 +170,6 @@ fn shadow_amulet_targeting_and_silence_vs_mute() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shadow Amulet targeting an enemy hero is rejected on live Dota 7.42a (order_rejected=true), while dotaoss accepts the order"]
 fn shadow_amulet_rejects_enemy_target() {
     // Live Dota 7.42a (`7029`): Shadow Amulet (`DOTA_UNIT_TARGET_TEAM_FRIENDLY`) accepts casting
     // on an allied hero (control) and rejects targeting an enemy hero (`order_rejected=true`).

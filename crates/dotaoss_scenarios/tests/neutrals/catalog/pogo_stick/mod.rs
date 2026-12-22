@@ -207,7 +207,6 @@ fn pogo_stick_hero_damage_exposes_three_second_cooldown() {
 /// and the TP lands, whereas `dotaoss` hops at once and cancels the TP. Control: Phase Boots
 /// (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
-#[ignore = "pv3 RED: ordering Tumbler's Toy mid-TP Scroll hops at once and cancels the TP in dotaoss (mid-TP item_cd=14.7s, outside ARENA_WEST=false) vs held while the TP channels in Dota 7029 (act item_cd=0, landed act=true, hop fires after landing); Phase Boots control keeps the TP in both"]
 fn pogo_stick_mid_tp_scroll_order_is_held_and_tp_completes() {
     let (mut s, [pudge, _foe]) = arena_passive([
         Seat::rad(Hero::PUDGE)

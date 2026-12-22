@@ -83,7 +83,6 @@ fn abaddon_universal_attack_damage_floors_attribute_sum() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate abaddon_withering_mist is dropped on the wire ability bar (live 7029 level=1 vs dotaoss 0)"]
 fn abaddon_withering_mist_innate_level_1_at_spawn() {
     let (s, [a, _]) = abaddon_passive_vs(HeroId::AXE, 600, 1, &[]);
     // In-test controls passing in both engines.

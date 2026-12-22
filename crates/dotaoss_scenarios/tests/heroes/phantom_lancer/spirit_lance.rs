@@ -211,7 +211,6 @@ fn pl_spirit_lance_bkb_linkens_lotus_counterspell_and_disjoint() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spirit Lance snapshots Kaya spell amp at launch in dotaoss (216; live Dota 7029: 204 dynamic at impact after dropping Kaya mid-flight)"]
 fn pl_spirit_lance_kaya_drop_mid_flight_is_dynamic() {
     // Control: R4 Spirit Lance with Kaya (+6% amp -> 280 * 1.06 * 0.7275 = ~216) vs dropping Kaya mid-flight (~204)!
     let (mut s, [pl, foe]) = pl_passive_vs_axe(10, &[(Ab::SPIRIT_LANCE, 4)], 720);

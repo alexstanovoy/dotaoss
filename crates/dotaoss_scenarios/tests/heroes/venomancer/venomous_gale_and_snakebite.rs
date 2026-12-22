@@ -110,7 +110,6 @@ fn venomancer_venomous_gale_ranks_slow_decay_dot_cd_bkb_l10r_and_shard() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Venomous Gale snapshots Kaya spell amp at launch in dotaoss (78; live Dota 7029: 73 dynamic at impact after dropping Kaya mid-flight)"]
 fn venomancer_venomous_gale_kaya_drop_mid_flight_is_dynamic() {
     // Control: R4 Venomous Gale at 750u with Kaya (+6% amp -> 100 * 1.06 * 0.7275 = ~77).
     // Probe: dropping Kaya mid-flight (750u / 1200 = 0.625s flight): dynamic (~73) vs snapshotted (~77)!

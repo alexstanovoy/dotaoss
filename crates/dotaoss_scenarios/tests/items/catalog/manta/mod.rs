@@ -207,7 +207,6 @@ fn manta_split_invuln_dispel_disjoint_melee_ranged_ratios_duration_and_recast() 
 }
 
 #[test]
-#[ignore = "pv3 RED: an item_manta order mid-TP Scroll is held until the TP lands in live Dota 7029 (cd 0 at +0.2 s, lands 254 u from the fountain target, then fires: cd 33.3 at +3.5 s), whereas dotaoss casts it at once and cancels the TP (cd 33.8 at +0.2 s, stays at 13248,5000, cd 30.5 at +3.5 s)"]
 fn manta_ordered_mid_tp_scroll_does_not_cancel_tp() {
     let (mut s, [lion, _]) = TestServer::arena([
         Seat::rad(HeroId::LION).items(["item_manta", "item_tpscroll", "item_ancient_janggo"]),

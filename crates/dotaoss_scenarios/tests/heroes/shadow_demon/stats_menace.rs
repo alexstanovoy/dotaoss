@@ -52,7 +52,6 @@ fn shadow_demon_base_stats_l1_to_l30_l10l_str_and_l15r_ms() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shadow Demon Menace innate reports ability level 0 instead of 1 on wire"]
 fn shadow_demon_menace_innate_level_is_1_at_spawn() {
     // In-test controls passing in both engines; live Dota 7029 reports innate level 1 vs dotaoss 0.
     let (mut s, [sd, _]) = TestServer::arena([

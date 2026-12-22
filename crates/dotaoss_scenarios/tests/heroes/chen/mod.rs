@@ -1574,7 +1574,6 @@ fn chen_divine_favor_active_rank_sweep_armor_self_cast_creeps_and_undispellable(
 /// Live Dota 7029: Divine Favor CAN be cast on a Debuff-Immune (BKB'd) ally (`armor 3.5 -> 23.5`).
 /// `dotaoss` refuses the cast due to `NOT_MAGIC_IMMUNE_ALLIES`, leaving armor at `3.5`.
 #[test]
-#[ignore = "pv3 RED: Divine Favor refuses BKB-immune allies in dotaoss (armor 3.5); live Dota 7029 applies +20 armor (23.5)"]
 fn chen_divine_favor_targets_bkb_ally() {
     let (mut s, [c, ally, _foe]) = TestServer::arena([
         me().level(7).learn(Ab::DIVINE_FAVOR, 4).passive(),
@@ -1994,7 +1993,6 @@ fn chen_cross_mechanics_tp_channel_refresher_and_aegis() {
 /// Live Dota 7029: moving Kaya to backpack mid-flight of Penitence removes its +6% spell amp
 /// on impact (`240` Pure dmg vs `254` when kept); `dotaoss` snapshots Kaya at cast (`255`).
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya spell amp on Penitence cast (255); live Dota 7029 evaluates spell amp on impact (240)"]
 fn chen_penitence_kaya_backpack_swap_mid_flight() {
     let (mut s, [c, foe]) = duel(
         me().level(18).learn(Ab::PENITENCE, 4).item(Item::KAYA),

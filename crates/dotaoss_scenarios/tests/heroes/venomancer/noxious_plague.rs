@@ -289,7 +289,6 @@ fn venomancer_noxious_plague_scepter_dispel_spread_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dropping Kaya before a Scepter Noxious Plague dispel-spread restores the bare spread on live Dota 7029 (act 282 held -> 267 dropped = 267 never-Kaya, 2/2 runs) but not in dotaoss (SOFT 348 held -> 343 dropped vs 329 never-Kaya); the failing assertion also inherits the base spread gap pinned by venomancer_noxious_plague_scepter_dispel_spread_damage"]
 fn venomancer_noxious_plague_kaya_drop_before_scepter_spread_is_dynamic() {
     // Control: Scepter R3 Noxious Plague host Axe takes ~295..310 (impact + ticks); spread to Pudge over 1.05s:
     //   live Dota 7029: 282 (with Kaya held) -> 267 (after dropping Kaya before spread, dynamic -6%!)

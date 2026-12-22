@@ -89,7 +89,6 @@ fn legion_commander_exact_l20_and_l30_armor_q16_precision() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate legion_commander_outfight_them wire level is 0 in dotaoss vs 1 on live Dota 7029 (control overwhelming_odds=0)"]
 fn legion_commander_outfight_them_innate_reports_level_1_at_spawn() {
     let (mut s, [lc, _]) = lc_passive_vs(HeroId::LION, 600, 1, &[]);
     s.advance(100.ms());

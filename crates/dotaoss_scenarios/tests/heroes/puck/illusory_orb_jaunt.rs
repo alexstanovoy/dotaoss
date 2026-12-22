@@ -84,7 +84,6 @@ fn puck_illusory_orb_ranks_damage_mana_cd_l10r_kaya_and_gleipnir_aoe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Illusory Orb's spell amp at cast, so dropping Kaya while the orb flies still deals the amplified 223, while live Dota 7029 amplifies on impact (211)"]
 fn puck_illusory_orb_applies_spell_amp_on_impact() {
     // R4 Illusory Orb from L10 Puck vs L1 Lion 350u away: 211 bare, 211 * 1.06 = 223 with Kaya.
     // Dropping Kaya right after launch removes its amp before the orb lands on live Dota 7029.

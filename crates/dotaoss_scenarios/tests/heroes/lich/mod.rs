@@ -1439,7 +1439,6 @@ fn lich_chain_frost_solo_linkens_lotus_and_no_blink_disjoint() {
 /// (`0` dmg on both).
 /// Control: solo Linken's target takes `0` dmg in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss destroys Chain Frost projectile when Linken's blocks primary (0 dmg to adjacent b); live Dota 7029 blocks primary hit only and still bounces (b=1111, a=778)"]
 fn lich_chain_frost_linkens_blocks_primary_but_still_bounces() {
     let (mut s, [lich, a, b]) = TestServer::arena([
         me().level(18).learn(Ab::CHAIN_FROST, 3).passive(),
@@ -1489,7 +1488,6 @@ fn lich_chain_frost_linkens_blocks_primary_but_still_bounces() {
 /// impact (`358` live vs `394` `dotaoss`, which snapshots `damage_amp_bp` at launch).
 /// Control: Kaya equipped through impact deals `394` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya spell amp on Chain Frost launch (394); live Dota 7029 evaluates spell amp on impact (358)"]
 fn lich_chain_frost_kaya_backpack_mid_flight() {
     let (mut s, [lich, foe]) = duel(
         me().level(18)
@@ -1592,7 +1590,6 @@ fn lich_chain_frost_bkb_mid_flight_and_bounce() {
 /// bounces between them (Pudge `1637`, Sven `1227`). Normal vision is unaffected.
 /// Control: the first impact on Pudge (`365`) matches in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss all_vision treats an invisible unit seen by its own team as targetable (Chain Frost bounces onto invisible Sven: Pudge 1637 / Sven 1227); live Dota 7029 never bounces onto it (365 / 0)"]
 fn lich_chain_frost_linger_skips_invisible_enemy() {
     let (mut s, [lich, foe, hidden]) = TestServer::arena([
         me().level(18).learn(Ab::CHAIN_FROST, 3).passive(),

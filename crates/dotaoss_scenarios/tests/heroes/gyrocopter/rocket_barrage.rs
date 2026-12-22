@@ -207,7 +207,6 @@ fn rocket_barrage_bkb_reduced_magical_and_basic_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rocket Barrage rockets fired after Kaya is dropped mid-barrage use the current spell amp on live 7029 (the next 1.0s act=190 = 10 x 19) vs dotaoss keeping the cast-time Kaya amp (got=200 = 10 x 20)"]
 fn rocket_barrage_kaya_drop_mid_barrage_uses_current_spell_amp() {
     let (mut s, [g, foe]) = TestServer::arena([
         Seat::rad(HeroId::GYROCOPTER)
@@ -254,7 +253,6 @@ fn rocket_barrage_kaya_drop_mid_barrage_uses_current_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rocket Barrage (IMMEDIATE without IGNORE_CHANNEL) ordered mid-TP Scroll keeps the channel and casts on landing on live 7029 (t=1.0s CD=0 and no buff; lands d=0 at (2200,2600); CD=4.8s + barrage at t=3.7s) vs dotaoss casting at once and cancelling the TP (CD=4.8s + barrage at t=1.0s; stays at ARENA_WEST)"]
 fn rocket_barrage_immediate_during_tp_scroll() {
     let (mut s, [g, _]) = TestServer::arena([
         Seat::rad(HeroId::GYROCOPTER)
@@ -298,7 +296,6 @@ fn rocket_barrage_immediate_during_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting Rocket Barrage while Silenced accepted at admission in dotaoss vs live 7029 order_rejected=true"]
 fn rocket_barrage_silenced_cast_rejected() {
     let (mut s, [g, _]) = gyro_passive_vs(HeroId::PUDGE, 300, 7, &[(Ab::ROCKET_BARRAGE, 4)]);
     // In-test control: unsilenced Rocket Barrage succeeds.

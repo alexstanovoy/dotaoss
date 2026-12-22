@@ -106,7 +106,6 @@ fn amphibian_rhapsody_stance_songs_groovin_and_l20_ally_armor_linger() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R3 Fight Song Beat 1 deals 37 in dotaoss vs 40 on live Dota 7029 (live applies +10% spell amp buff before burst; Beat 2 control=40 in both)"]
 fn amphibian_rhapsody_fight_song_first_strum_self_amplifies_burst() {
     // On live Dota 7029, Bullbelly Blitz (Fight Song) applies its +10% spell amp buff BEFORE dealing
     // its 50 raw burst damage: Beat 1 deals 50 * 1.10 * 0.72625 = 40 (not 36)!
@@ -369,7 +368,6 @@ fn amphibian_rhapsody_toggle_during_tp_scroll_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering non-IGNORE_CHANNEL Fight Song mid-TP cancels TP (pos_dist=11806, dmg=19) in dotaoss vs completing TP (dmg=0, pos_dist<=900) on live Dota 7029"]
 fn amphibian_rhapsody_song_mid_tp_scroll_channel() {
     // Control: strumming Fight Song BEFORE TP deals R1 burst damage (24 raw -> ~17..19).
     // Test: ordering Fight Song (`IMMEDIATE` WITHOUT `IGNORE_CHANNEL`) mid-TP Scroll channel keeps

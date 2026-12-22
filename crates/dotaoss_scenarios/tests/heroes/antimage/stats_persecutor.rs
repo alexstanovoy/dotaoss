@@ -73,7 +73,6 @@ fn antimage_l21_exact_agi_growth_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Anti-Mage Persecutor innate reports ability level 0 instead of 1 on wire"]
 fn antimage_persecutor_innate_level_is_1_at_spawn() {
     let (s, [am, _]) = am_vs_sven(1, &[], 600);
     // In-test controls passing in both engines.

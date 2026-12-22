@@ -169,7 +169,6 @@ fn homing_missile_linkens_lotus_bkb_and_kaya_drop() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Homing Missile evaluates spell amp dynamically at impact on live 7029 (act=252 after dropping Kaya mid-flight) vs dotaoss snapshotting at cast (got=267)"]
 fn homing_missile_kaya_drop_mid_flight_uses_current_spell_amp() {
     let (mut s, [g, foe]) = TestServer::arena([
         Seat::rad(HeroId::GYROCOPTER)

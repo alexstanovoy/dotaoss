@@ -326,7 +326,6 @@ fn disruptor_glimpse_linkens_lotus_bkb_and_euls() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Glimpse evaluates spell amp at arrival on live (204 after dropping Kaya mid-travel) vs snapshotted at cast in dotaoss (216)"]
 fn disruptor_glimpse_kaya_drop_mid_travel_is_dynamic() {
     // L10 Disruptor max_mana = 639 (+192 Kaya = 831). Kaya = +6% spell amp.
     // R4 Glimpse at 1000u -> capped 280 raw: with Kaya = 216, without Kaya = 204.

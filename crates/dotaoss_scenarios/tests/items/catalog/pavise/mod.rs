@@ -196,7 +196,6 @@ fn pavise_recipe_non_activatable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pavise ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (item_cd.item_pavise 0 at +1s, then the TP lands >1000u away), while dotaoss uses it at once and cancels the TP (item_cd.item_pavise 15.2s at +1s, caster still at the start)"]
 fn pavise_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`IMMEDIATE | UNIT_TARGET` without `IGNORE_CHANNEL`): the item stays unused

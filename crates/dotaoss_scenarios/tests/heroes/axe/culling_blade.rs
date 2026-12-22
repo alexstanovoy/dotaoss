@@ -443,7 +443,6 @@ fn culling_blade_kaya_failed_damage_linkens_lotus_and_creep_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Culling Blade on creep at 187u walks east instead of casting in place via hull-inclusive range (live Dota 7029: pos == ARENA_WEST, dotaoss: pos.x = 13269.0)"]
 fn culling_blade_reaches_creep_at_187u_without_walking() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

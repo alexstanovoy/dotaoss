@@ -366,7 +366,6 @@ fn mage_slayer_manta_illusion_applies_debuff_and_spell_amp_cut() {
 }
 
 #[test]
-#[ignore = "pv3 RED: item_runtime/attacks.rs:328 pre-rounds Mage Slayer's 17.5 physical beat to 18 before armor, so the 4.70-armor L7 Lion takes 15/45/90 over 1/3/6 beats in dotaoss, whereas live Dota 7029 mitigates the exact 17.5 (17.5 / 1.282 = 13.65 -> act 14/42/84); 0-armor Tiny control reads 18/90 in both"]
 fn mage_slayer_dot_applies_armor_to_exact_17_5_beat_not_prerounded_18() {
     // 35 DPS in 0.5s beats = exact 17.5 pre-armor Physical per beat.
     // - Control (0-armor Tiny L1, same DoT): 18 after 1 beat (+0.7s) and 90 at +3.3s in both engines,

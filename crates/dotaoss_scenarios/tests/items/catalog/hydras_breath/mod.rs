@@ -142,7 +142,6 @@ fn hydras_breath_is_copied_by_tempest_double() {
 /// 7029 rounds every tick up: on `1380`-HP Sven (`27%` magic resistance) each tick is
 /// `ceil(1380 * 0.025 * 0.73 = 25.185) = 26`, so `26` after one tick and `78` after all three.
 #[test]
-#[ignore = "pv3 RED: Hydra's Breath Miasma on 1380-HP Sven deals 26 per tick on live 7029 (damage_taken.item_hydras_breath = 26 after 1 tick, 78 after 3 ticks, same in 4 live runs); dotaoss rounds each tick down (25 and 75)"]
 fn hydras_breath_miasma_rounds_each_tick_up() {
     let (mut s, [lina, sven]) = TestServer::arena([
         Seat::rad(HeroId::LINA).item("item_hydras_breath"),

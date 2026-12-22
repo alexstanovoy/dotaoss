@@ -126,7 +126,6 @@ fn magnataur_exact_l20_and_l30_armor_q16_precision() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate magnataur_solid_core wire level is 0 in dotaoss vs 1 on live Dota 7029 (control magnataur_shockwave=0)"]
 fn magnataur_solid_core_innate_reports_level_1_at_spawn() {
     // Solid Core (`magnataur_solid_core`) is an innate active at level 1 from spawn.
     let (mut s, [magnus, _]) = TestServer::arena([

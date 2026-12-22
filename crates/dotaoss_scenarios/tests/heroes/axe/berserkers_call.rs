@@ -326,7 +326,6 @@ fn berserkers_call_interrupts_tp_hits_invisible_creeps_and_tp_cancel_self() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering Berserker's Call mid-TP Scroll cancels TP instead of completing TP and deferring Call (live Dota 7029: TP completes >1000u & Call CD 11.8s, dotaoss: stays at ARENA_WEST & Call CD 9.1s)"]
 fn berserkers_call_during_tp_scroll_completes_tp_and_defers_call() {
     let (mut s, [axe, foe]) = axe_vs_sven(7, &[(Ab::BERSERKERS_CALL, 4)], 220);
     s.hero(axe).item("item_tpscroll").refresh_hero(true, true);

@@ -198,7 +198,6 @@ fn gem_active_scan_cooldown_octarine_controls_and_drops_on_death() {
 /// TP lands, whereas `dotaoss` casts it and cancels the TP. Control: Phase Boots
 /// (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
-#[ignore = "pv3 RED: ordering Gem's scan mid-TP Scroll casts it and cancels the TP in dotaoss (mid-TP item_cd=11.8s, outside ARENA_WEST=false, post item_cd=8.6s) vs the order dropped while the TP channels in Dota 7029 (act item_cd=0, landed act=true, post-TP item_cd act=0); Phase Boots control keeps the TP in both"]
 fn gem_mid_tp_scroll_scan_order_is_dropped_and_tp_completes() {
     let (mut s, [pudge, _foe]) = duel(
         Seat::rad(Hero::PUDGE).items(["item_gem", "item_tpscroll"]),

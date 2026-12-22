@@ -67,7 +67,6 @@ fn wild_axes_ranks_1_to_4_mana_cooldown_and_debuff() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wild Axes applies damage-amp stack before each axe deals damage (live Dota 7029: 266 on bare L1 Axe, dotaoss: 250)"]
 fn wild_axes_applies_amp_stack_before_each_axe_deals_damage() {
     // R4 Wild Axes (165 raw, 7% amp/stack) on bare L1 Axe (27.25% MR -> keep 0.7275):
     //   Live Dota 7029: stack 1 applies before Axe 1 (165*1.07*0.7275 = 128.44),
@@ -456,7 +455,6 @@ fn wild_axes_completes_flight_after_caster_dies() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wild Axes evaluates Kaya & Sange spell amp dynamically on hit instead of snapshotting at cast (live Dota 7029: 293 kept -> 266 dropped, dotaoss: 275 kept -> 275 dropped)"]
 fn wild_axes_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_flight() {
     // L7 BM bare max_mana = 399; with Kaya (+16 INT = +192 mana, +6% spell amp) -> max_mana = 591.
     // Control 1 (bare, no Kaya): live 266, dotaoss 250 -> with Kaya kept: +6% (+15..17 dmg) in both engines.

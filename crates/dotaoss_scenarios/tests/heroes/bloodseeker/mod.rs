@@ -112,7 +112,6 @@ fn bloodseeker_l11_float_agility_growth_floors_attack_damage_like_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bloodseeker Sanguivore innate reports ability level 0 instead of 1 (live Dota 7029: 1, dotaoss: 0)"]
 fn bloodseeker_sanguivore_innate_level_is_1() {
     let (s, [bs, _axe]) = bs_passive_vs_axe(1, &[], 500);
     // In-test control passing in both engines.

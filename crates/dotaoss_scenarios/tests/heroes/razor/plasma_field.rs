@@ -246,7 +246,6 @@ fn plasma_field_mid_range_distance_scaling_matches_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Plasma Field snapshots Kaya & Sange spell amp at cast (dotaoss 298 after drop vs live Dota 7029 bare 270)"]
 fn plasma_field_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_flight() {
     // Uses 890u (full max damage = 270 bare / 297 with Kaya & Sange +10% in BOTH engines,
     // zero confound with mid-range distance scaling!):

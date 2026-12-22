@@ -240,7 +240,6 @@ fn torrent_talents_l15_dmg_stun_l20_cd_l25_aoe_and_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Torrent snapshots Kaya spell amp at cast (dotaoss=252, live 7029=240 dynamic; carried control=248 live / 252 dotaoss)"]
 fn torrent_kaya_backpack_during_delay_spell_amp() {
     // Control: Kaya kept carried throughout 1.6s delay + eruption (248 live / 252 dotaoss).
     // Backpacking Kaya right after cast: live Dota 7029 reads dynamically (240 unamped),
@@ -278,7 +277,6 @@ fn torrent_kaya_backpack_during_delay_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Tidebringer starts with autocast OFF when learned in dotaoss (cd=0, cleave=0), whereas live 7029 starts ON by default (cd=4s, cleave>180; manual cast control cleaves in both)"]
 fn tidebringer_starts_with_autocast_on_when_learned() {
     // Control: manual cast_on(TIDEBRINGER, lion) cleaves onto behind hero in both engines.
     // Default autocast state: immediately after learning Tidebringer (WITHOUT toggling autocast),

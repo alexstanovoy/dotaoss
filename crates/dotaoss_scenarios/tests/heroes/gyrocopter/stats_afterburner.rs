@@ -64,7 +64,6 @@ fn gyrocopter_agi_gain_attack_damage_l6_to_l26() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate gyrocopter_afterburner reports wire ability_level=0 in dotaoss vs live 7029 act=1"]
 fn gyrocopter_afterburner_innate_level_1_at_spawn() {
     let (s, [g, _]) = gyro_passive_vs(HeroId::AXE, 600, 1, &[]);
     s.observe(g).max_hp.assert_eq(640);

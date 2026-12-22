@@ -285,7 +285,6 @@ fn monkey_king_mischief_0_1s_damage_immunity_hex_stun_creep_revert_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: project.rs swaps MISCHIEF->UNTRANSFORM on wire, reporting 0ns CD while transformed"]
 fn monkey_king_mischief_cooldown_observable_while_transformed() {
     // Live Dota 7029: casting Mischief immediately puts monkey_king_mischief on cooldown
     // (24.0s at L1) while transformed; Untransform occupies the active slot only visually.

@@ -298,7 +298,6 @@ fn icarus_dive_far_point_casts_immediately_without_walking() {
 }
 
 #[test]
-#[ignore = "pv3 RED: silenced Icarus Dive cast accepted at admission in dotaoss vs live 7029 order_rejected=true"]
 fn icarus_dive_silenced_cast_rejected() {
     let (mut s, [phoenix, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)

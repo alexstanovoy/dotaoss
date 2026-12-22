@@ -102,7 +102,6 @@ fn medusa_exact_l6_l20_l30_q16_precision() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate medusa_mana_shield wire level is 0 in dotaoss vs 1 on live Dota 7029 (control medusa_split_shot=0)"]
 fn medusa_mana_shield_innate_reports_level_1_at_spawn() {
     // Mana Shield (`medusa_mana_shield`) is an innate active at level 1 from spawn.
     let (mut s, [medusa, _]) = TestServer::arena([

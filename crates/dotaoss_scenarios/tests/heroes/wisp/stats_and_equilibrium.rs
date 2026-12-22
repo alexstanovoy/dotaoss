@@ -161,7 +161,6 @@ fn wisp_l1_to_l30_stat_growth_sweep() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wisp Equilibrium innate reports ability_level=0 in dotaoss vs 1 on live Dota 7029"]
 fn wisp_equilibrium_innate_reports_level_one_at_spawn() {
     // Control: Equilibrium is active at L1 (+4.3% spell amp -> Dagon 1 deals ~305 vs bare ~293)
     // in BOTH engines, and live Dota 7029 reports `ability_level.wisp_equilibrium = 1` (dotaoss reports 0).

@@ -123,7 +123,6 @@ fn ogre_magi_manta_illusion_excludes_l15r_green_bonus_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate ogre_magi_dumb_luck reports wire ability_level=0 in dotaoss vs live 7029 ability_level=1"]
 fn ogre_magi_dumb_luck_innate_level_1_at_spawn() {
     let (s, [ogre, _]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI).passive(),

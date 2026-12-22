@@ -154,7 +154,6 @@ fn necrophos_exact_fractional_growth_at_l11_and_l21() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate Sadist is level 1 in the sim, but the wire ability bar drops DOTA_ABILITY_BEHAVIOR_HIDDEN slots (project.rs slot_shown), so its level reads 0"]
 fn necrophos_sadist_innate_reports_level_1_at_spawn() {
     // Confirmed pv3 RED against live Dota 7029 (2/2 PASS in /tmp/necro_v1_report.json):
     // Live Dota 7029 reports `ability(Ab::SADIST).level == 1` at L1 spawn; dotaoss reports 0.

@@ -97,7 +97,6 @@ fn red_ledger_cooldown_octarine_no_magic_stick_and_controls() {
 /// Radiant fountain, whereas `dotaoss` fires it immediately (`CD = 119.8s`) and cancels TP.
 /// Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
-#[ignore = "pv3 RED: ordering Red Ledger mid-TP Scroll casts it at once and cancels the TP in dotaoss (mid-TP item_cd=119.8s, outside ARENA_WEST=false) vs deferred while the TP channels in Dota 7029 (act item_cd=0, landed act=true); Phase Boots control keeps the TP in both"]
 fn red_ledger_mid_tp_scroll_channel() {
     let (mut s, [bearer, _foe]) = arena_passive([
         Seat::rad(Hero::PUDGE)

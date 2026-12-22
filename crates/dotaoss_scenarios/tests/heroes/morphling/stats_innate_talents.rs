@@ -168,7 +168,6 @@ fn morphling_exact_str_agi_growth_at_l6_l11_and_l21() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate Ebb and Flow is level 1 in the sim, but the wire ability bar drops DOTA_ABILITY_BEHAVIOR_HIDDEN slots (project.rs slot_shown), so its level reads 0"]
 fn morphling_ebb_and_flow_innate_reports_level_1_at_spawn() {
     // Live Dota 7029 PASS: `morphling_ebb_and_flow` innate reports level 1 at L1 spawn.
     // dotaoss FAIL: reports `ability_level.morphling_ebb_and_flow == 0` (in-test control: max_hp == 520).

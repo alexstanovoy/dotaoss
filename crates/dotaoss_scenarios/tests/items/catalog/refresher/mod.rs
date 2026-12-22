@@ -111,7 +111,6 @@ fn refresher_auto_combine_stats_resets_abilities_and_charges_skips_items_and_ign
 /// `dotaoss` (`match_world.rs`) treats `IGNORE_CHANNEL` as never cancelling channels even without
 /// `IMMEDIATE`, keeping TP Scroll alive and teleporting Sniper to Radiant fountain `(1968, 2327)`.
 #[test]
-#[ignore = "pv3 RED: Refresher Orb (NO_TARGET|IGNORE_CHANNEL without IMMEDIATE) keeps TP Scroll alive in dotaoss (live cancels TP, pos_dist=0 from ARENA_WEST; dotaoss pos expected == Vec2 { x: 13248.00000, y: 5000.00000 }, got Vec2 { x: 1968.23446, y: 2327.33967 })"]
 fn refresher_ordered_mid_tp_scroll_cancels_teleport() {
     let (mut s, [sniper, foe]) = TestServer::arena([
         Seat::rad(HeroId::SNIPER)

@@ -275,7 +275,6 @@ fn warcry_shard_barrier_is_basic_dispellable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Warcry (IMMEDIATE without IGNORE_CHANNEL) ordered mid-TP Scroll keeps the channel and casts on landing on live 7029 (t=1.0s CD=0 and no Warcry; lands d=0 at (2200,2600); CD=23.3s + Warcry at t=3.7s) vs dotaoss casting at once and cancelling the TP (CD=23.3s + Warcry at t=1.0s; stays at ARENA_WEST)"]
 fn warcry_immediate_during_tp_scroll() {
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)

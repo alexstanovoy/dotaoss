@@ -147,7 +147,6 @@ fn boulder_smash_rank_sweep_talents_gleipnir_creep_and_basic_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Boulder Smash evaluates Kaya spell amp dynamically on impact in live Dota 7029 (291 vs 309 snapshotted in dotaoss)"]
 fn boulder_smash_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Control: keeping Kaya (+8%) equipped deals ~314 dmg (400*1.08*0.727) on Axe at 1100u in both engines.
     // Bug: moving Kaya to backpack mid-flight (at +0.2s of ~1.13s flight) drops damage to unamped ~291

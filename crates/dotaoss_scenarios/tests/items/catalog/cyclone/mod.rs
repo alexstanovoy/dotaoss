@@ -231,7 +231,6 @@ fn cyclone_puts_wind_waker_on_its_23s_shared_cooldown() {
 /// order waits on live 7029 like the `IMMEDIATE` items do (no cyclone at `+0.3s`), and the TP
 /// lands. Outside a channel the same self-cast cyclones at once in both engines.
 #[test]
-#[ignore = "pv3 RED: Eul's Scepter self-cast 0.5s into a TP Scroll channel waits for the channel on live 7029 (effect.modifier_eul_cyclone=false at +0.3s, TP lands pos_dist=153.59); dotaoss cyclones at once (true) and cancels the TP (pos_dist=11806)"]
 fn cyclone_self_cast_mid_tp_scroll_waits_for_the_channel() {
     let (mut s, [mars, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)

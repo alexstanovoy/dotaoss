@@ -312,7 +312,6 @@ fn arcane_boots_mute_silence_break_bkb_tp_channel_and_illusions() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an item_arcane_boots order mid-TP Scroll is held until the TP lands in live Dota 7029 (cd 0 at +0.2 s, lands 201 u from the fountain target, then fires: cd 49.2 at +3.5 s), whereas dotaoss casts it at once and cancels the TP (cd 49.8 at +0.2 s, stays at 13248,5000, cd 46.5 at +3.5 s)"]
 fn arcane_boots_ordered_mid_tp_scroll_does_not_cancel_tp() {
     let (mut s, [lion, _]) = TestServer::arena([
         Seat::rad(HeroId::LION).items([

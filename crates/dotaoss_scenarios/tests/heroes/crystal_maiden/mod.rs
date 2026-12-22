@@ -114,7 +114,6 @@ fn cm_l21_attack_damage_matches_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Crystal Maiden Glacial Guard innate reports ability level 0 instead of 1 (live Dota 7029: 1, dotaoss: 0)"]
 fn cm_glacial_guard_innate_level_is_1() {
     let (mut s, [cm, _sven]) = cm_passive_vs_sven(1, &[], 600);
     s.advance(100.ms());

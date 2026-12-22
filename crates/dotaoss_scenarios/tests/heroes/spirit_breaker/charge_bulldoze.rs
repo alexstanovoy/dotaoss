@@ -487,7 +487,6 @@ fn bulldoze_ranks_ms_status_resist_basic_dispel_l15r_cd_and_l20l_universal_barri
 }
 
 #[test]
-#[ignore = "pv3 RED: Bulldoze wrongly has IGNORE_CHANNEL in dotaoss so it casts immediately mid-TP Scroll (mid-TP has_effect=true, post-TP cd=12.8s) vs live Dota 7029 deferring Bulldoze until TP completes (mid-TP has_effect=false, post-TP cd=15.6s)"]
 fn bulldoze_mid_tp_scroll_channel() {
     // Bulldoze is NO_TARGET | IMMEDIATE without IGNORE_CHANNEL in Valve KV.
     // On live Dota 7029, ordering Bulldoze mid-TP Scroll does NOT cast during the channel;
@@ -529,7 +528,6 @@ fn bulldoze_mid_tp_scroll_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Planar Pocket wrongly has IGNORE_CHANNEL in dotaoss so it casts mid-TP Scroll (cd=26.8s) vs live Dota 7029 ignoring/dropping it during channel (cd=0s; TP completes in both)"]
 fn planar_pocket_mid_tp_scroll_channel() {
     // Planar Pocket is UNIT_TARGET | IMMEDIATE without IGNORE_CHANNEL in Valve KV.
     // On live Dota 7029, ordering Planar Pocket on an adjacent ally mid-TP Scroll does NOT cast

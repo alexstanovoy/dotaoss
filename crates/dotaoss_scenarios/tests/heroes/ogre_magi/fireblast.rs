@@ -226,7 +226,6 @@ fn fireblast_negative_orders_ally_and_no_mana() {
 }
 
 #[test]
-#[ignore = "pv3 RED: silenced Fireblast cast accepted at admission in dotaoss vs live 7029 order_rejected=true"]
 fn fireblast_silenced_cast_rejected() {
     let (mut s, [ogre, foe]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI)

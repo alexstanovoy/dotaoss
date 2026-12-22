@@ -245,7 +245,6 @@ fn lucent_beam_negative_orders_ally_and_no_mana() {
 }
 
 #[test]
-#[ignore = "pv3 RED: silenced Lucent Beam cast accepted at admission in dotaoss vs live 7029 order_rejected=true"]
 fn lucent_beam_silenced_cast_rejected() {
     let (mut s, [luna, foe]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)

@@ -210,7 +210,6 @@ fn lightning_bolt_l25_aoe_ground_cast_hits_and_stuns_all_and_scales_with_gleipni
 /// talent, so neither level 25 nor the harness causes the refusal. `dotaoss` keeps accepting
 /// unit-target casts with L25R learned.
 #[test]
-#[ignore = "pv3 RED: L25R AoE Lightning Bolt still accepts unit-target cast instead of ground-only AoE"]
 fn lightning_bolt_l25_aoe_rejects_unit_target_cast() {
     let (mut s, [z, foe]) = duel(
         me().level(25).learn(Ab::LIGHTNING_BOLT, 4),

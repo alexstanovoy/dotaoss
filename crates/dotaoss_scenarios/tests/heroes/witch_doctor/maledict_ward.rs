@@ -197,7 +197,6 @@ fn maledict_l20r_spread_burst_damage_matches_live_7029() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Maledict snapshots Kaya & Sange spell amp at cast in dotaoss (backpacked right after cast deals 130) vs live Dota 7029 reading dynamically per tick (112; carried control=130 in both)"]
 fn maledict_kaya_and_sange_backpack_mid_dot_spell_amp() {
     // R4 Maledict (30 DPS on 0.5s ticks + 40% burst at 4.0s) with Kaya & Sange (+10% spell amp):
     // Carried control = 130 in both engines; backpacked right after cast = 112 on live Dota 7029 vs 130 in dotaoss!

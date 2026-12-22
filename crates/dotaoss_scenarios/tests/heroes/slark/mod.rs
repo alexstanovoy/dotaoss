@@ -76,7 +76,6 @@ fn slark_l11_exact_growth_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Essence Shift innate reports level 0 instead of 1 (live Dota 7029: 1, dotaoss: 0)"]
 fn slark_essence_shift_innate_level_is_1() {
     let (s, [slark, _sven]) = slark_passive_vs(1, &[], HeroId::SVEN, 1200);
     s.observe(slark).max_hp.assert_eq(600);

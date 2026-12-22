@@ -239,7 +239,6 @@ fn foragers_health_damage_break_dispel_silence_and_mute() {
 /// channel and casts at once (`match_world.rs` immediate-cast path calls `cancel_action` for every
 /// item without `IGNORE_CHANNEL`).
 #[test]
-#[ignore = "pv3 RED: Forager's Health ordered mid-TP Scroll breaks the TP in dotaoss and consumes a charge at once (SOFT charges=0 at +0.1s, dist=11806) while live 7029 keeps the TP and consumes it only after the TP lands (act charges=1 at +0.1s, dist=200.57, item gone at +2.6s in both); match_world.rs immediate-cast path cancels channels for every non-IGNORE_CHANNEL item"]
 fn foragers_health_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [axe, _foe]) = duel(
         Seat::rad(Hero::AXE).items(["item_foragers_health", "item_tpscroll"]),

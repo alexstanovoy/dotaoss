@@ -104,7 +104,6 @@ fn wisp_cdr_octarine_flat_talent_silence_and_aegis() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering IMMEDIATE wisp_spirits mid-TP Scroll cancels TP in dotaoss (dist=11806u) vs completes TP to fountain (dist~201u) on live Dota 7029; live defers the Spirits cast until arrival (CD 14.3s at the read) while dotaoss casts at the order (11.8s)"]
 fn wisp_tp_scroll_completes_when_spirits_ordered_mid_channel() {
     // `wisp_spirits` is IMMEDIATE without IGNORE_CHANNEL: live Dota 7029 keeps TP Scroll channeling
     // to Radiant fountain (`dist ~201`), whereas dotaoss cancels TP (`dist = 11806`)!
@@ -149,7 +148,6 @@ fn wisp_tp_scroll_completes_when_spirits_ordered_mid_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering IMMEDIATE wisp_overcharge mid-TP Scroll cancels TP in dotaoss (dist=11806u) vs completes TP to fountain (dist~201u) on live Dota 7029; live defers the Overcharge cast until arrival (CD 15.3s at the read) while dotaoss casts at the order (12.8s)"]
 fn wisp_tp_scroll_completes_when_overcharge_ordered_mid_channel() {
     // `wisp_overcharge` is IMMEDIATE without IGNORE_CHANNEL: live Dota 7029 keeps TP Scroll channeling
     // to Radiant fountain (`dist ~201`), whereas dotaoss cancels TP (`dist = 11806`)!
@@ -224,7 +222,6 @@ fn wisp_tp_scroll_with_ignore_channel_spirits_in_toggle() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering wisp_tether_break mid-TP Scroll breaks Tether in dotaoss (false) vs keeps Tether active mid-TP (true) on live Dota 7029"]
 fn wisp_tp_scroll_keeps_tether_when_tether_break_ordered_mid_channel() {
     // `wisp_tether_break` has NO IGNORE_CHANNEL in KV while dotaoss (`definition.rs:17`) adds
     // `IMMEDIATE | IGNORE_CHANNEL`. When Io orders `WISP_TETHER_BREAK` mid-TP Scroll (after its

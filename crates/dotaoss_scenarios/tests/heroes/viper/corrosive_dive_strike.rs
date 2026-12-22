@@ -115,7 +115,6 @@ fn corrosive_skin_passive_mr_retaliation_range_blade_mail_break_l10l_and_scepter
 }
 
 #[test]
-#[ignore = "pv3 RED: Corrosive Skin snapshots Kaya & Sange spell amp at proc in dotaoss (backpacked deals 80) vs live Dota 7029 reading dynamically per tick (72; carried control=80 in both)"]
 fn corrosive_skin_kaya_and_sange_backpack_mid_dot_spell_amp() {
     // R4 Corrosive Skin (4 ticks * 25 DPS) with Kaya & Sange (+10% spell amp):
     // Carried control = 80 in both engines; backpacked right after proc = 72 on live Dota 7029 vs 80 in dotaoss!
@@ -395,7 +394,6 @@ fn viper_strike_ranks_ticks_decaying_slow_bkb_break_undispellable_talents_linken
 }
 
 #[test]
-#[ignore = "pv3 RED: Viper Strike snapshots Kaya & Sange spell amp at cast in dotaoss (backpacked mid-flight deals 726) vs live Dota 7029 reading dynamically (660; carried control=726 in both)"]
 fn viper_strike_kaya_and_sange_backpack_mid_flight_spell_amp() {
     // R3 Viper Strike (150 DPS, 6 ticks) with Kaya & Sange (+10% spell amp):
     // Carried control = 726 in both engines; backpacked mid-flight = 660 on live Dota 7029 vs 726 in dotaoss!

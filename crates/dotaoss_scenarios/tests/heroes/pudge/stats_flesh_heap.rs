@@ -59,7 +59,6 @@ fn pudge_base_stats_l1_to_l30_and_l10r_armor() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pudge Flesh Heap innate (pudge_innate_graft_flesh) reports ability level 0 instead of 1 on wire"]
 fn pudge_flesh_heap_innate_level_is_1_at_spawn() {
     // Probe innate ability level of pudge_innate_graft_flesh at spawn in live Dota 7029 vs dotaoss.
     let (mut s, [p, _]) = TestServer::arena([

@@ -61,7 +61,6 @@ fn lina_base_stats_levels_1_to_30_and_l15r_damage_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Slow Burn innate ability level at spawn is 0 in dotaoss (live Dota 7029: 1)"]
 fn lina_slow_burn_innate_level_is_1_at_spawn() {
     let (s, [lina, _foe]) = lina_passive_vs_axe(1, &[], 500);
     // In-test control: L1 Lina spawns with 620 max_hp in both engines.

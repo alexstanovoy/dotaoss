@@ -175,7 +175,6 @@ fn satanic_stats_lifesteal_unholy_rage_dispel_skadi_locket_mute_break_and_backpa
 /// until the channel ends (no Unholy Rage and Satanic ready at `+0.3s`), lands the TP, and
 /// starts Unholy Rage on landing.
 #[test]
-#[ignore = "pv3 RED: Satanic ordered 0.5s into a TP Scroll channel waits for the channel on live 7029 (effect.modifier_item_satanic_unholy=false at +0.3s, TP lands pos_dist=200.57, Unholy Rage on landing); dotaoss starts Unholy Rage at once (true) and cancels the TP (pos_dist=11806)"]
 fn satanic_ordered_mid_tp_scroll_waits_for_the_channel() {
     let (mut s, [mars, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)

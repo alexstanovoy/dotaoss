@@ -149,7 +149,6 @@ fn psychic_headband_bypasses_linkens_allows_silence_and_does_not_cancel_tp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: targeting self with Psychic Headband is rejected on live Dota 7.42a (order_rejected.item=true), while dotaoss accepts Order::Use on self at admission"]
 fn psychic_headband_rejects_self_cast() {
     // Live Dota 7.42a (`7029`): Psychic Headband cannot target its own carrier (`order_rejected.item=true`).
     // Control: targeting an ally succeeds and pushes them 400u in both engines.
@@ -207,7 +206,6 @@ fn psychic_headband_blocked_by_mute() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Psychic Headband ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (item_cd.item_psychic_headband 0 at +1s, then the TP lands >1000u away), while dotaoss uses it at once and cancels the TP (item_cd.item_psychic_headband 13.2s at +1s, caster still at the start)"]
 fn psychic_headband_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`UNIT_TARGET`): the item stays unused mid-channel and the caster teleports,

@@ -309,7 +309,6 @@ fn infused_raindrop_break_mute_and_manta_illusion() {
 /// Carrying two Infused Raindrops: both copies share the `7.0s` cooldown in Dota 7.42a
 /// (build 7029), so a second magical hit 1.0s later is NOT blocked (`292 = 400 * 0.73`).
 #[test]
-#[ignore = "pv3 RED: duplicate Infused Raindrops do not share 7s CD in dotaoss (2nd hit 1s later blocked to 205 in dotaoss vs unblocked act=292 in Dota 7029)"]
 fn infused_raindrop_duplicate_shares_cooldown() {
     let (mut s, [pudge, foe]) = duel(
         Seat::rad(Hero::PUDGE)

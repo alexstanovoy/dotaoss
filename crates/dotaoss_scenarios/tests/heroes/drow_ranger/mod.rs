@@ -142,7 +142,6 @@ fn drow_ranger_base_stats_precision_aura_innate_ally_aura_break_and_l15r_range()
 }
 
 #[test]
-#[ignore = "pv3 RED: Precision Aura innate reports ability level 0 instead of 1 (live Dota 7029: 1, dotaoss: 0)"]
 fn drow_ranger_precision_aura_innate_level_is_1() {
     // Control: L1 Drow has Precision Aura +2 AGI active in both engines (avg damage 56..=57).
     // Live Dota 7029 reports innate `drow_ranger_trueshot` level == 1; dotaoss reports 0.

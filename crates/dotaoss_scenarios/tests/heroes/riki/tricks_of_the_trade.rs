@@ -205,7 +205,6 @@ fn tricks_of_the_trade_root_ethereal_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Tricks of the Trade hits invisible enemies without True Sight"]
 fn tricks_of_the_trade_ignores_invisible_enemies() {
     // Live Dota 7029: Tricks of the Trade hits visible enemy (control: 604 dmg) and ignores
     // invisible Shadow Blade enemy without True Sight (0 dmg).

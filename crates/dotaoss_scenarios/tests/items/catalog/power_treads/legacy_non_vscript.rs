@@ -116,7 +116,6 @@ fn power_treads_toggle_cycle_pool_percent_preservation_and_silence() {
 /// at `ARENA_WEST`, `distance = 11806`); oracle-replayable siblings with the same root cause:
 /// `mekansm_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands` et al.
 #[test]
-#[ignore = "pv3 RED: Power Treads ordered mid-TP Scroll cancels the TP in dotaoss and switches at once (SOFT max_hp=720 at +0.1s, dist=11806) while live 7029 keeps the TP and switches only after it lands (act max_hp=920 at +0.1s, dist=200.57, max_hp=720 after landing; verified by a CAST_NO_TARGET-patched export, the CAST_TOGGLE export is vacuous)"]
 fn power_treads_toggle_during_tp_scroll_does_not_cancel_tp() {
     use dotaoss_scenarios::helpers::prelude::*;
     use dotaoss_testkit::{Interval, fixed};

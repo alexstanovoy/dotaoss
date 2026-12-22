@@ -165,7 +165,6 @@ fn armlet_toggle_mid_tp_scroll_and_manta_illusion_inheritance() {
 /// `+4` STR (`+80` HP) per `0.1s` from `860` to `1360` (`860, 940, 1020, ...`, full after
 /// `0.6s`). The ramp phase shifts by one `0.1s` step across live runs (`940` or `1020` at `+0.33s`).
 #[test]
-#[ignore = "pv3 RED: a Manta illusion of Mars with active Armlet reads max_hp 860 right after spawn on live 7029 (then +80 per 0.1s: 940, 1020, 1100, 1180, 1260, 1360); dotaoss spawns it already ramped (1360)"]
 fn armlet_manta_illusion_ramps_unholy_strength_from_base_hp() {
     let (mut s, [mars, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)

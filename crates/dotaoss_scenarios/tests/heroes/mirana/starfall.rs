@@ -172,7 +172,6 @@ fn mirana_starstorm_aoe_gleipnir_retarget_on_death_and_caster_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Starstorm snapshots Kaya spell amp at cast (dotaoss: 418; live Dota 7029: 394 dynamic at meteor impact)"]
 fn mirana_starstorm_kaya_drop_mid_delay_is_dynamic() {
     // Probes whether Starstorm evaluates Kaya (+6% spell amp) dynamically at meteor impact or snapshots at cast!
     // L10 Mirana INT = 22 + 9*1.9 = 39.1 (floor 39) -> max_mana = 75 + 39*12 = 543 (+192 Kaya = 735).

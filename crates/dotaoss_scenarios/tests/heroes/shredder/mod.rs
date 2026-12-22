@@ -114,7 +114,6 @@ fn shredder_base_stats_every_level_1_to_30_attack_range_and_l10l_mana_regen() {
 /// `vscript_oracle` because `CreateUnitByName` spawns Timbersaw as a non-selected hero owned by a
 /// Wisp bot (`tree_cut` restores 0 on both planted and real map trees in `vscript_oracle`).
 #[test]
-#[ignore = "pv3 RED: dotaoss reports ability_level.shredder_exposure_therapy == 0 at L1 (omits hidden innate from snapshot); live Dota 7029 reports level == 1"]
 fn shredder_exposure_therapy_innate_exposed_at_level_one() {
     let (s, [ts, _foe]) = duel(me(), lina_at(500));
     s.observe(ts).ability(Ab::WHIRLING_DEATH).level.assert_eq(0);
@@ -438,7 +437,6 @@ fn shredder_timber_chain_landing_standoff_112u_before_tree() {
 /// `225` Pure; `dotaoss` snapshots `damage_amp_bp` at cast time in `TimberChainFlight` (`248`).
 /// Control: Kaya equipped throughout pull deals `248` Pure in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya spell amp on Timber Chain cast (248 Pure); live Dota 7029 evaluates spell amp dynamically on pull hit (225 Pure after Kaya backpacked)"]
 fn shredder_timber_chain_kaya_backpack_mid_flight() {
     let (mut s, [ts, foe]) = duel(
         me().level(12)
@@ -715,7 +713,6 @@ fn shredder_reactive_armor_scepter_bomb_does_not_explode_early_on_barrier_break(
 /// damage to `715` Magical; `dotaoss` snapshots `damage_amp_bp` at cast time (`787`).
 /// Control: Kaya equipped throughout 8s expiry deals `787` Magical in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya spell amp on Scepter Reactive Armor cast (787 Magical); live Dota 7029 evaluates spell amp dynamically on explosion (715 after Kaya backpacked)"]
 fn shredder_reactive_armor_scepter_bomb_kaya_backpack_mid_buff() {
     let (mut s, [ts, foe]) = duel(
         me().level(12)
@@ -997,7 +994,6 @@ fn shredder_chakram_ranks_disarm_return_tp_mana_and_break_distance() {
 /// `dotaoss` reports `ability_cd.shredder_chakram == 0s` while Chakram is active.
 /// Control: casting Chakram R3 spends `150` mana and applies `CHAKRAM_DISARM` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss reports ability_cd.shredder_chakram == 0s while Chakram is active; live Dota 7029 starts the 8s cooldown immediately on cast"]
 fn shredder_chakram_cooldown_starts_on_cast() {
     let (mut s, [ts, _foe]) = duel(me().level(18).learn(Ab::CHAKRAM, 3), lina_at(500));
     let full_mp = 903;
@@ -1121,7 +1117,6 @@ fn shredder_bkb_dormant_whirling_death_and_chakram_debuffs() {
 /// to `210` Pure; `dotaoss` snapshots `damage_amp_bp` at cast time in `ChakramSaw` (`231`).
 /// Control: outbound pass with Kaya equipped deals `231` Pure in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya spell amp on Chakram cast (231 Pure return pass); live Dota 7029 evaluates spell amp dynamically (210 Pure after Kaya backpacked)"]
 fn shredder_chakram_kaya_backpack_mid_spin() {
     let (mut s, [ts, foe]) = duel(
         me().level(18)
@@ -1189,7 +1184,6 @@ fn assert_immediate_order_dropped_mid_tp(timbersaw: Seat, ability: Ab) {
 /// Live Dota 7029 RED: Whirling Death ordered mid-TP Scroll is dropped (`0s` CD) and the TP lands
 /// `1741u` away; `dotaoss` casts it (`5.7s` CD left) and cancels the TP (`0u`).
 #[test]
-#[ignore = "pv3 RED: IMMEDIATE Whirling Death mid-TP Scroll is cast in dotaoss (CD 5.7s, TP cancelled, 0u moved); live Dota 7029 drops the order (CD 0s) and completes the TP (1741u)"]
 fn shredder_whirling_death_mid_tp_scroll_is_dropped_and_tp_completes() {
     assert_immediate_order_dropped_mid_tp(
         me().level(10).learn(Ab::WHIRLING_DEATH, 4),
@@ -1200,7 +1194,6 @@ fn shredder_whirling_death_mid_tp_scroll_is_dropped_and_tp_completes() {
 /// Live Dota 7029 RED: Flamethrower (Shard) ordered mid-TP Scroll is dropped (`0s` CD) and the TP
 /// lands `1741u` away; `dotaoss` casts it (`19.7s` CD left) and cancels the TP (`0u`).
 #[test]
-#[ignore = "pv3 RED: IMMEDIATE Flamethrower mid-TP Scroll is cast in dotaoss (CD 19.7s, TP cancelled, 0u moved); live Dota 7029 drops the order (CD 0s) and completes the TP (1741u)"]
 fn shredder_flamethrower_mid_tp_scroll_is_dropped_and_tp_completes() {
     assert_immediate_order_dropped_mid_tp(me().level(15).shard(), Ab::FLAMETHROWER);
 }

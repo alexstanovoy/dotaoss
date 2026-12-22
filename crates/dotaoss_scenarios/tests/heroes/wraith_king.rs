@@ -487,7 +487,6 @@ fn wraithfire_blast_dot_ticks_immediately_when_stun_ends() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wraithfire Blast snapshots Kaya spell amp on projectile launch in dotaoss (99 vs live dynamic 94 when Kaya backpacked mid-flight)"]
 fn wraithfire_blast_kaya_spell_amp_is_dynamic_not_snapshotted() {
     let (mut s, [wk, foe]) = TestServer::arena([
         me().level(25)

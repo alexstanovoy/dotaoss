@@ -228,7 +228,6 @@ fn leshrac_diabolic_edict_first_explosion_at_cast() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Diabolic Edict snapshots Kaya's +6% spell amp at cast in dotaoss (SOFT: all 40 explosions after dropping Kaya at cast stay amped, 40 x 32 = 1280) while live Dota 7029 re-evaluates it per explosion (act 1202 = 39 x 30 + 1 x 32, 2 runs)"]
 fn leshrac_diabolic_edict_kaya_drop_mid_duration_is_dynamic() {
     // L10 Leshrac max_mana = 711 (+192 Kaya = 903). Kaya = +6% spell amp. R4 Edict = 40 explosions x 30 Pure over 8.0s.
     // Positive control: keeping Kaya, all 40 explosions deal 40 x round(31.8) = 1280 Pure (SOFT 1280, live act 1280).

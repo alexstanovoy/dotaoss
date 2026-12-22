@@ -100,7 +100,6 @@ fn lunar_orbit_ranks_1_to_4_dr_shard_undispellable_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: live 7029 absorbs Pipe barrier BEFORE Lunar Orbit 20% DR (act=187 on 900 Magical) vs dotaoss applying DR before barrier (got=143)"]
 fn lunar_orbit_pipe_barrier_absorbs_before_damage_reduction() {
     let (mut s, [luna, foe]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)
@@ -236,7 +235,6 @@ fn lunar_orbit_t0_no_instant_damage_until_glaives_expand() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lunar Orbit (IMMEDIATE without IGNORE_CHANNEL) ordered mid-TP Scroll keeps the channel and casts on landing on live 7029 (t=1.0s CD=0 and no orbit; lands d=0 at (2200,2600); CD=24.3s + orbit at t=3.7s) vs dotaoss casting at once and cancelling the TP (CD=24.3s + orbit at t=1.0s; stays at ARENA_WEST)"]
 fn lunar_orbit_immediate_during_tp_scroll() {
     let (mut s, [luna, _]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)

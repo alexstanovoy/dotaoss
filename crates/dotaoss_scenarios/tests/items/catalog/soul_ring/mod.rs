@@ -264,7 +264,6 @@ fn soul_ring_overflow_temporarily_raises_max_mana() {
 /// cancels TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
 /// engines.
 #[test]
-#[ignore = "pv3 RED: ordering Soul Ring mid-TP Scroll activates it at once and cancels the TP in dotaoss (mid-TP SOUL_RING_BUFF=true, outside ARENA_WEST=false) vs deferred while the TP channels in Dota 7029 (act buff=false, landed act=true, post-TP buff act=true); Phase Boots control keeps the TP in both"]
 fn soul_ring_mid_tp_scroll_channel() {
     let (mut s, [pudge, _foe]) = duel(
         Seat::rad(Hero::PUDGE).items(["item_soul_ring", "item_tpscroll"]),

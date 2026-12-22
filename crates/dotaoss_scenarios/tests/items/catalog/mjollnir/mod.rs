@@ -294,7 +294,6 @@ fn mjollnir_manta_illusions_never_proc_chain_lightning() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions of a no-auto-attack seat held 100 u from an enemy stay idle on live 7029 (0 attack damage over 2 s, like the held hero control: 0), whereas dotaoss applies the seat's no-auto-attack flag to the hero only and its held illusions attack the enemy (112 attack damage)"]
 fn mjollnir_manta_illusions_on_hold_beside_an_enemy_do_not_auto_attack() {
     // `.no_auto_attack()` lowers to `dota_player_units_auto_attack_mode 0` on live, which covers
     // every unit the player controls; dotaoss applies the seat flag to the seat's hero only

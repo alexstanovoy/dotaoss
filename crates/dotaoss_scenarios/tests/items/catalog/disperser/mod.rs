@@ -319,7 +319,6 @@ fn disperser_active_slows_without_rooting_enemy_lane_creep() {
 /// whereas `dotaoss` casts it and cancels the TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered
 /// mid-TP keep the channel in both engines.
 #[test]
-#[ignore = "pv3 RED: ordering Disperser on an enemy mid-TP Scroll casts it and cancels the TP in dotaoss (mid-TP item_cd=14.8s, outside ARENA_WEST=false, post item_cd=11.6s) vs the order dropped while the TP channels in Dota 7029 (act item_cd=0, landed act=true, post-TP item_cd act=0); Phase Boots control keeps the TP in both"]
 fn disperser_mid_tp_scroll_order_is_dropped_and_tp_completes() {
     let (mut s, [pudge, foe]) = duel(
         Seat::rad(Hero::PUDGE).items(["item_disperser", "item_tpscroll"]),

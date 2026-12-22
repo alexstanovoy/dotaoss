@@ -76,7 +76,6 @@ fn ursa_base_stats_level_1_l2_l30_maul_l10l_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ursa_maul innate starts at ability level 0 instead of 1 at L1"]
 fn ursa_maul_innate_starts_at_level_1() {
     let (s, [ursa, _]) = TestServer::arena([
         Seat::rad(HeroId::URSA).level(1).held().no_auto_attack(),

@@ -147,7 +147,6 @@ fn axe_l11_attack_damage_matches_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Axe One Man Army innate reports ability level 0 instead of 1 (live Dota 7029: 1, dotaoss: 0)"]
 fn axe_one_man_army_innate_level_is_1() {
     let (mut s, [axe, _foe]) = axe_passive_vs_sven(1, &[], 800);
     s.advance(100.ms());

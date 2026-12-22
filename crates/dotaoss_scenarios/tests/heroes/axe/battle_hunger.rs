@@ -157,7 +157,6 @@ fn battle_hunger_facing_slow_and_axe_death_behavior() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Battle Hunger snapshots spell amp at cast instead of updating dynamically when Kaya is dropped (live Dota 7029: 64 Pure after drop, dotaoss: 68 Pure)"]
 fn battle_hunger_kaya_spell_amp_updates_dynamically_on_drop() {
     // L15R TalentSlot::of::<3>() (+8 DPS -> R4 24 + 8 = 32 Pure DPS = 16/tick).
     // Kaya (+6% spell amp): 16 * 1.06 = 16.96 -> 17/tick (68 over 4 ticks).
@@ -385,7 +384,6 @@ fn battle_hunger_aether_lens_extends_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Battle Hunger duration is shortened by Status Resistance in dotaoss but lasts full 12.0s in live Dota 7029 (live at 10.4s: true, dotaoss: false)"]
 fn battle_hunger_duration_ignores_status_resistance() {
     // SnY (16% status resistance): dotaoss shortens Battle Hunger from 12.0s to 10.08s;
     // live Dota 7029 keeps Battle Hunger active past 10.4s and expires at 12.0s.

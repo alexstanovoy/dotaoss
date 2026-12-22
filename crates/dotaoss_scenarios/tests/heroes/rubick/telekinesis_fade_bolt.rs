@@ -365,7 +365,6 @@ fn fade_bolt_ranks_bounce_decay_delay_dispel_l15l_and_lotus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fade Bolt blocked by Linken's Sphere still bounces to secondary enemies in live Dota 7029 (57 dmg at R1), whereas dotaoss stops the chain on Linken's block (0 dmg)"]
 fn fade_bolt_blocked_by_linkens_still_bounces_to_secondary_enemies() {
     // Live Dota 7029: Linken's Sphere blocks R1 Fade Bolt's primary damage on foe1 (0 dmg),
     // yet Fade Bolt STILL bounces after 0.25s to secondary foe2 (300u away <= 440u) for 57 dmg!

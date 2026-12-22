@@ -243,7 +243,6 @@ fn stroke_of_fate_l25_range_speed_talent_hits_1600u_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Stroke of Fate snapshots Kaya spell amp at cast (dotaoss=201, live 7029=189 dynamic; carried control=201)"]
 fn stroke_of_fate_kaya_backpack_mid_flight_spell_amp() {
     // Control: keeping Kaya carried (+6% spell amp) deals 201 on L1 Lion (vs 189 unamped).
     // Backpacking Kaya right after cast (projectile travels 1150u at 2000 u/s = 575ms):
@@ -395,7 +394,6 @@ fn phantoms_embrace_ticks_on_latch_then_every_half_second() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Phantom's Embrace snapshots Kaya spell amp at cast (dotaoss=438, live 7029=412 dynamic; carried control=438)"]
 fn phantoms_embrace_kaya_backpack_mid_latch_spell_amp() {
     // Control: Kaya kept carried throughout latch (438 in both engines).
     // Backpacking Kaya right after latch: live Dota 7029 reads dynamically (412),

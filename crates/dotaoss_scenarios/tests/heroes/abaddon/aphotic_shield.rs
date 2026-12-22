@@ -345,7 +345,6 @@ fn aphotic_shield_l20r_l25l_charges_octarine_and_kaya_snapshot() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aphotic Shield snapshots Kaya spell amp at cast time instead of evaluating dynamically on explosion (live 7029 act=290 after dropping Kaya vs dotaoss 308)"]
 fn aphotic_shield_drop_kaya_before_break_uses_current_spell_amp() {
     let (mut s, [a, foe]) = abaddon_passive_vs(HeroId::PUDGE, 1000, 25, &[(Ab::APHOTIC_SHIELD, 4)]);
     let creep = s.spawn_demo_melee_creep(a, Team::Dire, arena_offset(200, 100));
@@ -526,7 +525,6 @@ fn aphotic_shield_cast_range_boundary() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aphotic Shield cast while silenced is accepted at order admission instead of rejected (live 7029 order_rejected=true vs dotaoss accepted)"]
 fn aphotic_shield_silenced_cast_rejected() {
     let (mut s, [a, ally, _]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)

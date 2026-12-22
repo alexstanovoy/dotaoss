@@ -96,7 +96,6 @@ fn razor_cdr_octarine_silence_root_and_aegis_reincarnation() {
 }
 
 #[test]
-#[ignore = "pv3 RED: IMMEDIATE Plasma Field ordered mid-TP Scroll cancels TP in dotaoss (dist 11806 vs live Dota 7029 arrives at fountain dist 201; live defers the Plasma Field cast until arrival (CD 9.5s at the read) while dotaoss casts at the order (6.8s))"]
 fn razor_tp_scroll_completes_when_plasma_field_ordered_mid_channel() {
     // `razor_plasma_field` is IMMEDIATE without IGNORE_CHANNEL:
     //   - Control: TP Scroll enters cooldown (~79.5s) as channeling starts in BOTH engines.
@@ -144,7 +143,6 @@ fn razor_tp_scroll_completes_when_plasma_field_ordered_mid_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: IMMEDIATE Eye of the Storm ordered mid-TP Scroll cancels TP in dotaoss (dist 11806 vs live Dota 7029 arrives at fountain dist 201; live defers the Eye of the Storm cast until arrival (CD 59.5s at the read) while dotaoss casts at the order (56.8s))"]
 fn razor_tp_scroll_completes_when_eye_of_the_storm_ordered_mid_channel() {
     // `razor_eye_of_the_storm` is IMMEDIATE without IGNORE_CHANNEL:
     //   - Control: TP Scroll enters cooldown (~79.5s) as channeling starts in BOTH engines.

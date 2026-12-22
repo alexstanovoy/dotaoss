@@ -242,7 +242,6 @@ fn overload_gleipnir_splash_radius_check() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Electric Rave (IMMEDIATE without IGNORE_CHANNEL) ordered mid-TP Scroll keeps the channel and casts on landing on live 7029 (t=1.0s CD=0 and no Rave; lands d=0 at (2200,2600); CD=29.3s + Rave at t=3.7s) vs dotaoss casting at once and cancelling the TP (CD=29.3s + Rave at t=1.0s; stays at ARENA_WEST)"]
 fn overload_shard_electric_rave_during_tp_scroll() {
     let (mut s, [storm, _]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)

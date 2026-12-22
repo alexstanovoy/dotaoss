@@ -122,7 +122,6 @@ fn split_shot_ranks_primary_reduction_secondary_arrows_scepter_l20l_break_manta_
 }
 
 #[test]
-#[ignore = "pv3 RED: toggling Split Shot mid-TP Scroll cancels TP at ARENA_WEST in dotaoss (pos_dist=11806) vs live Dota 7029 completing TP to Radiant fountain with Split Shot ON (pos_dist<=900)"]
 fn split_shot_toggle_mid_tp_scroll_channel() {
     // Split Shot is `NO_TARGET | TOGGLE | IMMEDIATE | IGNORE_SILENCE | IGNORE_INVISIBLE` (NO
     // `IGNORE_CHANNEL`). Ordering Split Shot toggle mid-TP Scroll channel keeps TP Scroll
@@ -399,7 +398,6 @@ fn cold_blooded_range_boundary_ignores_wrath_beyond_2000u() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mystic Snake snapshots Kaya & Sange spell amp at cast (backpacked mid-flight deals 193 in dotaoss vs 176 on live Dota 7029; carried control=193 in both)"]
 fn mystic_snake_kaya_backpack_mid_flight_spell_amp() {
     // Mystic Snake spell amp is read dynamically at impact on live Dota 7029:
     // - Control: carrying Kaya & Sange (+10% spell amp in 7.42a) -> 240*1.10*0.73 = 192.7 -> 193.

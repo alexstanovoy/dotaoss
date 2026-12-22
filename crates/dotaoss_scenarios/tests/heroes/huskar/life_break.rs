@@ -294,7 +294,6 @@ fn life_break_lotus_reflect_and_interrupts() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere blocks Life Break at cast start (pos stays ARENA_WEST), not on impact after leaping"]
 fn life_break_linkens_blocks_at_cast_start_without_leaping() {
     // Live Dota 7029: casting Life Break on a Linken's Sphere target consumes Linken's at cast start
     // without leaping at all (pos == ARENA_WEST, 0 damage, no slow); a second cast after Linken's is

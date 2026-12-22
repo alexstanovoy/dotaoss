@@ -158,7 +158,6 @@ fn refraction_shard_casts_while_stunned_and_misses_do_not_consume_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting Refraction (IMMEDIATE without IGNORE_CHANNEL) mid-TP Scroll completes TP and defers cast at fountain on live Dota 7029 (outside=true, cd=13.3s vs dotaoss pos=ARENA_WEST, cd=10.8s)"]
 fn templar_assassin_refraction_during_tp_scroll_completes_tp_and_defers_cast() {
     // Refraction is IMMEDIATE without IGNORE_CHANNEL: live Dota 7029 finishes TP & casts at fountain!
     let (mut s, [ta, _lion]) = ta_passive_vs_lion(7, &[(Ab::REFRACTION, 4)], 800);

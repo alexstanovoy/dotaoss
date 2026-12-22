@@ -175,7 +175,6 @@ fn dust_silence_allows_mute_blocks_and_last_charge_consumes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dust of Appearance ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (has_item.item_dust true at +1s, then the TP lands >1000u away), while dotaoss uses it at once and cancels the TP (has_item.item_dust false at +1s, caster still at the start)"]
 fn dust_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`IMMEDIATE | NO_TARGET` without `IGNORE_CHANNEL`): the item stays unused

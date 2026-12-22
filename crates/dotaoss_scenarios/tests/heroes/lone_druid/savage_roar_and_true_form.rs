@@ -267,7 +267,6 @@ fn true_form_rank_sweep_transform_stun_bonuses_full_hp_add_l10r_duration_and_l25
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering Entangle mid-TP Scroll completes TP and defers cast in live Dota 7029 (outside=true, cd=0s), dotaoss cancels TP and casts Entangle (pos=ARENA_WEST, cd=14.23s)"]
 fn lone_druid_entangle_during_tp_scroll_completes_tp_and_defers_cast() {
     let (mut s, [ld, pudge]) = ld_passive_vs_pudge(7, &[(Ab::LONE_DRUID_ENTANGLE, 4)], 400);
     s.hero(ld)

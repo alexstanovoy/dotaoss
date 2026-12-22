@@ -221,7 +221,6 @@ fn whirling_axes_ranged_rank_sweep_talents_scepter_gleipnir_linkens_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Whirling Axes (Ranged) snapshots Kaya spell amp on cast in dotaoss (198 vs live dynamic 187 when Kaya backpacked mid-flight)"]
 fn whirling_axes_ranged_kaya_spell_amp_is_dynamic_not_snapshotted() {
     let (mut s, [troll, foe]) = TestServer::arena([
         me().level(25)
@@ -522,7 +521,6 @@ fn whirling_axes_melee_does_not_overreach_outer_radius_bare_or_with_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Whirling Axes (Melee) snapshots Kaya spell amp on cast in dotaoss (149 vs live dynamic 140 when Kaya backpacked mid-whirl)"]
 fn whirling_axes_melee_kaya_spell_amp_is_dynamic_not_snapshotted() {
     let (mut s, [troll, foe]) = TestServer::arena([
         me().level(25)
@@ -571,7 +569,6 @@ fn whirling_axes_melee_kaya_spell_amp_is_dynamic_not_snapshotted() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an IMMEDIATE Whirling Axes (Melee) order issued mid-TP Scroll channel is dropped by live Dota 7029 (no whirl, no cooldown, TP completes); dotaoss (match_world.rs immediate-cast path) cancels the TP and whirls in place"]
 fn whirling_axes_melee_order_mid_tp_scroll_is_dropped_and_tp_completes() {
     let (mut s, [troll, foe]) = TestServer::arena([
         me().level(25)

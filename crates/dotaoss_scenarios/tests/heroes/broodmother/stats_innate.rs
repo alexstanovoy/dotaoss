@@ -75,7 +75,6 @@ fn broodmother_exact_integer_agi_growth_at_l11_and_l21() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate Spider's Milk is level 1 in the sim, but the wire ability bar drops DOTA_ABILITY_BEHAVIOR_HIDDEN slots (project.rs slot_shown), so its level reads 0"]
 fn broodmother_spiders_milk_innate_reports_level_1_at_spawn() {
     let (s, [b, _]) = brood_passive_vs(HeroId::AXE, 500, 1, &[]);
     // In-test control passing in both engines.

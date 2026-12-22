@@ -284,7 +284,6 @@ fn fire_spirits_gleipnir_radius_check() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fire Spirits (IMMEDIATE without IGNORE_CHANNEL) ordered mid-TP Scroll keeps the channel and casts on landing on live 7029 (t=1.0s CD=0 and no spirits; lands d=0 at (2200,2600); CD=19.3s + spirits at t=3.7s) vs dotaoss casting at once and cancelling the TP (spirits at t=1.0s; stays at ARENA_WEST)"]
 fn fire_spirits_immediate_during_tp_scroll() {
     let (mut s, [phoenix, _]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)
@@ -334,7 +333,6 @@ fn fire_spirits_immediate_during_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: silenced Fire Spirits cast accepted at admission in dotaoss vs live 7029 order_rejected=true"]
 fn fire_spirits_silenced_cast_rejected() {
     let (mut s, [phoenix, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)

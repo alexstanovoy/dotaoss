@@ -229,7 +229,6 @@ fn mirana_sacred_arrow_scepter_starstorm_and_l25r_triple_arrows() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sacred Arrow snapshots Kaya spell amp at launch (dotaoss: 389; live Dota 7029: 367 dynamic at impact)"]
 fn mirana_sacred_arrow_kaya_drop_mid_flight_is_dynamic() {
     // Probes whether Sacred Arrow evaluates Kaya (+6% spell amp) dynamically at impact or snapshots at launch!
     // L10 Mirana max_mana = 543 (+192 Kaya = 735). R4 arrow at 1200u (1.33s flight):

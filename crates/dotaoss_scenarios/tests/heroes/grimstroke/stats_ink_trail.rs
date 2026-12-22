@@ -79,7 +79,6 @@ fn grimstroke_exact_l21_attack_damage_q16_truncation() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate grimstroke_ink_trail reports level 0 on wire (live 7029 = 1; control stroke_of_fate = 0)"]
 fn grimstroke_ink_trail_innate_reports_level_1_at_spawn() {
     let (s, [g, _]) = grim_passive_vs(HeroId::LION, 600, 1, &[]);
     s.observe(g).ability(Ab::STROKE_OF_FATE).level.assert_eq(0);

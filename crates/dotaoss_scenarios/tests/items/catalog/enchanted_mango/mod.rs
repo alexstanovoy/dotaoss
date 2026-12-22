@@ -188,7 +188,6 @@ fn enchanted_mango_can_be_eaten_at_full_mana() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss marks Enchanted Mango ignores_channel and eats it the tick it is ordered mid-TP Scroll (mana 125 and Mango gone at +0.3s), whereas live Dota 7029 defers it until the TP lands (act mana 25 and Mango still held at +0.3s; eaten after landing, mana 128 in both)"]
 fn enchanted_mango_eaten_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`build 7029`): Mango ordered during a TP Scroll channel is not eaten until
     // the TP lands (the TP itself completes in both engines).

@@ -145,7 +145,6 @@ fn flicker_mute_blocks_cast() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an item_flicker order mid-TP Scroll is held until the TP lands in live Dota 7029 (cd 0 at +0.2 s, lands 209 u from the fountain target, then fires: cd 7.2 at +3.5 s), whereas dotaoss casts it at once and cancels the TP (cd 7.8 at +0.2 s, stays at 12890,5098, cd 4.5 at +3.5 s)"]
 fn flicker_ordered_mid_tp_scroll_does_not_cancel_tp() {
     let (mut s, [lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

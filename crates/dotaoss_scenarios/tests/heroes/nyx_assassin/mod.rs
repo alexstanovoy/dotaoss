@@ -85,7 +85,6 @@ fn nyx_l11_universal_growth_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scarab Metabolism innate reports level 0 instead of 1 (live Dota 7029: 1, dotaoss: 0)"]
 fn nyx_scarab_metabolism_innate_level_is_1() {
     // Control: L1 Nyx max_hp == 540 and Scarab MS == 316 pass in both engines;
     // ability level for innate Scarab Metabolism is 1 in live Dota 7029 vs 0 in dotaoss.

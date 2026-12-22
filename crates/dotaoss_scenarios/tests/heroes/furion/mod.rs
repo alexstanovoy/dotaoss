@@ -114,7 +114,6 @@ fn furion_universal_attack_damage_matches_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: furion_spirit_of_the_forest innate starts at level 1 in live Dota 7029 (act=1), dotaoss reports 0"]
 fn furion_spirit_of_the_forest_innate_level_is_1() {
     let (mut s, [np, _pudge]) = furion_passive_vs_pudge(1, &[], 800);
     s.advance(100.ms());

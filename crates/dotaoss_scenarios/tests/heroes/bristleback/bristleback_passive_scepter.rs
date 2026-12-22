@@ -312,7 +312,6 @@ fn bristleback_passive_break_stun_and_hex() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bristleback illusions get no rear damage reduction in dotaoss (hitting.rs checks illusion.is_none() -> 485 dmg), whereas live Dota 7029 applies 40% rear reduction to illusions (291 dmg vs 485 front)"]
 fn bristleback_passive_illusions_inherit_rear_damage_reduction() {
     // Control passing in both engines: Manta melee illusion facing EAST (toward Lina) takes full
     // 300% Dragon Slave R4 (485 dmg).

@@ -182,7 +182,6 @@ fn call_down_bkb_gleipnir_and_death_persistence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Call Down evaluates spell amp dynamically at impact on live 7029 (act=350 after dropping Kaya) vs dotaoss snapshotting at cast (got=371)"]
 fn call_down_kaya_drop_before_landing_uses_current_spell_amp() {
     let (mut s, [g, foe]) = TestServer::arena([
         Seat::rad(HeroId::GYROCOPTER)

@@ -66,7 +66,6 @@ fn mirana_celestial_quiver_innate_level_is_1_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Celestial Quiver spawns with autocast OFF in dotaoss (plain Desolator hit gives -3.0 armor; live Dota 7029 spawns with autocast ON giving -4.2 armor)"]
 fn mirana_celestial_quiver_spawns_with_autocast_on_by_default() {
     // Positive control: manual cast of Celestial Quiver applies +20% Desolator (-7.2 armor -> -4.2) in both engines.
     // On live Dota 7029, Celestial Quiver spawns with autocast ON by default, so Mirana's first plain attack
@@ -239,7 +238,6 @@ fn mirana_celestial_quiver_damage_l20l_manta_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Celestial Quiver snapshots Kaya spell amp at attack launch (dotaoss: 89; live Dota 7029: 84 dynamic at impact)"]
 fn mirana_celestial_quiver_kaya_drop_mid_flight_is_dynamic() {
     // L20 Mirana + L20L (+50): 115 raw Magical on L1 Axe (0.7275) -> bare ~84, with Kaya (+6%) ~89!
     // L20 Mirana INT = 58 -> max_mana = 75 + 58*12 = 771 (+192 Kaya = 963).

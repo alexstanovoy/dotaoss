@@ -198,7 +198,6 @@ fn moon_shard_carried_as_inherited_by_manta_illusions() {
 /// the order until the channel ends (the Shard is still carried at `+0.3s`), lands the TP, and
 /// consumes the Shard on landing.
 #[test]
-#[ignore = "pv3 RED: Moon Shard ordered 0.5s into a TP Scroll channel waits for the channel on live 7029 (has_item.item_moon_shard=true at +0.3s, TP lands pos_dist=200.57, Shard consumed on landing); dotaoss consumes it at once (has_item=false) and cancels the TP (pos_dist=11806)"]
 fn moon_shard_ordered_mid_tp_scroll_waits_for_the_channel() {
     let (mut s, [hero, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)

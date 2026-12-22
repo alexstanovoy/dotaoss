@@ -101,7 +101,6 @@ fn aa_base_stats_and_exact_growth_across_levels() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ancient_apparition_bone_chill innate level is 0 in dotaoss vs 1 in live Dota 7029"]
 fn aa_bone_chill_innate_level_is_1() {
     let (mut s, [aa, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION).level(1),

@@ -55,7 +55,6 @@ fn beastmaster_primal_roar_primary_and_secondary_shove_interrupt_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering Summon Razorback mid-TP Scroll channel completes TP and casts at fountain in Dota 7029 (live: arrives at fountain & CD 29.8s, dotaoss: cancels TP at ARENA_WEST & CD 27.1s)"]
 fn beastmaster_tp_scroll_completes_when_summon_razorback_ordered_mid_channel() {
     // Control: ordering Summon Razorback with no TP active casts immediately at ARENA_WEST (CD ~29.8s) in both engines.
     // When ordered mid-TP Scroll channel, live Dota 7029 lets TP complete to Radiant fountain and casts

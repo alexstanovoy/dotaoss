@@ -207,7 +207,6 @@ fn bloodstone_aura_radius_aoe_increase_veil_non_stacking_and_mute() {
 /// at once (CD `29.9s` mid-channel), stranding the hero at `ARENA_WEST` (`distance = 11599u` from
 /// `(1960, 2332)`).
 #[test]
-#[ignore = "pv3 RED: Bloodstone ordered mid-TP Scroll cancels TP in dotaoss (live defers Bloodpact and completes TP pos_dist=8.944 from (1960, 2332); dotaoss stays at ARENA_WEST, got Vec2 { x: 13248.00000, y: 5000.00000 } (distance 11599))"]
 fn bloodstone_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [lina, _]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

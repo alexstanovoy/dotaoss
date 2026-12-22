@@ -104,7 +104,6 @@ fn static_remnant_ranks_1_to_4_arming_point_walk_l15l_l20l_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Static Remnant snapshots Kaya spell amp at cast (got 208 after drop) vs live dynamic amp at detonation (act=196)"]
 fn static_remnant_kaya_drop_before_detonation_uses_current_spell_amp() {
     let (mut s, [storm, foe]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)
@@ -346,7 +345,6 @@ fn electric_vortex_ranks_1_to_4_pull_stun_phased_l20r_dispel_bkb_scepter_linkens
 }
 
 #[test]
-#[ignore = "pv3 RED: silenced Storm Spirit Electric Vortex cast accepted in dotaoss vs live order_rejected=true"]
 fn electric_vortex_silenced_cast_rejected() {
     let (mut s, [storm, foe]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)

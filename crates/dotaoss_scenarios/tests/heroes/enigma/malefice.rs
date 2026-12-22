@@ -158,7 +158,6 @@ fn malefice_l25r_instances_shard_stun_dispel_linkens_lotus_and_bkb_dormancy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Malefice updates Kaya spell amp dynamically on drop in live Dota 7029 (219 over 3 post-drop procs), dotaoss snapshots Kaya at cast (234)"]
 fn malefice_kaya_drop_updates_dynamically() {
     let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(25, &[(Ab::MALEFICE, 4)], 450);
     s.hero(enigma)
@@ -194,7 +193,6 @@ fn malefice_kaya_drop_updates_dynamically() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering Malefice mid-TP Scroll completes TP and defers cast in live Dota 7029 (outside=true, effect=false), dotaoss cancels TP and casts Malefice (pos=ARENA_WEST, effect=true)"]
 fn enigma_malefice_during_tp_scroll_completes_tp_and_defers_cast() {
     let (mut s, [enigma, pudge]) = enigma_passive_vs_pudge(7, &[(Ab::MALEFICE, 4)], 450);
     s.hero(enigma)

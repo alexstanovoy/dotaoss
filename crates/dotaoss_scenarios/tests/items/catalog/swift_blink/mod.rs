@@ -179,7 +179,6 @@ fn swift_blink_recipe_non_activatable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Swift Blink ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (item_cd.item_swift_blink 0 at +1s, 14.9s just after the TP lands), while dotaoss uses it at once and cancels the TP (item_cd.item_swift_blink 14.333s at +1s, 12.033s at the post-landing read)"]
 fn swift_blink_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`POINT`): the item stays unused mid-channel and the caster teleports, then

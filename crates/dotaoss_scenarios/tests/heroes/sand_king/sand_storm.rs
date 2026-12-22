@@ -172,7 +172,6 @@ fn sand_storm_kaya_drop_snapshots_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting Sand Storm mid-TP Scroll completes TP and defers cast at fountain on live Dota 7029 (outside=true, cd=21.4s vs dotaoss pos=ARENA_WEST, cd=18.8s)"]
 fn sand_king_sand_storm_during_tp_scroll_completes_tp_and_defers_cast() {
     let (mut s, [sk, _pudge]) = sk_passive_vs_pudge(7, &[(Ab::SAND_STORM, 4)], 800);
     s.hero(sk)

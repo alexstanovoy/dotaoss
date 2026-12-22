@@ -81,7 +81,6 @@ fn royale_with_cheese_restore_40s_cd_barrier_post_mr_order_partial_recharge_and_
 }
 
 #[test]
-#[ignore = "pv3 RED: breaking Block of Cheese barrier to 0 deletes ModifierKind::Barrier permanently in dotaoss (hp_delta=500 at +11s); live Dota 7029 keeps the shield modifier and recharges to full 500 after 5s idle + 5s regen (act hp_delta=0)"]
 fn royale_with_cheese_broken_barrier_recharges_after_five_second_idle() {
     // Control: partially damaged barrier (300/500) recharges back to 500 after 11s in both engines.
     // Subject: completely broken barrier (600 Pure -> 100 HP lost, 0/500 left) STILL stays on the
@@ -249,7 +248,6 @@ fn royale_with_cheese_combines_from_three_greater_lotuses_and_cheese() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss eats Block of Cheese (IMMEDIATE, no IGNORE_CHANNEL) the tick it is ordered mid-TP Scroll and cancels the teleport (hp 640 at +0.3s, still at origin after 3.3s), whereas live Dota 7029 keeps the TP and eats it only after landing (act hp 103 at +0.3s; landed, hp 640 at +3.3s)"]
 fn royale_with_cheese_eaten_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`build 7029`): an immediate item without IGNORE_CHANNEL ordered during a
     // TP Scroll channel neither breaks the channel nor goes off; it is used once the TP lands.

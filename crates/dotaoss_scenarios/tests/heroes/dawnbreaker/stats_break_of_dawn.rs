@@ -38,7 +38,6 @@ fn dawnbreaker_base_stats_l1_to_l30_at_night() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dawnbreaker Break of Dawn innate reports ability level 0 instead of 1 on wire"]
 fn dawnbreaker_break_of_dawn_innate_level_is_1_at_spawn() {
     let (s, [db, _]) = db_night_vs_lina(1, &[], 500);
     // In-test controls passing in both engines.

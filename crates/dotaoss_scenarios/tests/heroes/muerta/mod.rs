@@ -98,7 +98,6 @@ fn muerta_base_stats_every_level_1_to_30_attack_range_and_stat_talents() {
 /// live Dota 7029; `dotaoss` omits the hidden innate from the snapshot (`level == 0`).
 /// Control: `muerta_dead_shot` is `level == 0` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss reports ability_level.muerta_supernatural == 0 at L1 (omits hidden innate from snapshot); live Dota 7029 reports level == 1"]
 fn muerta_supernatural_innate_exposed_at_level_one() {
     let (s, [muerta, _foe]) = duel(me(), pudge_at(500));
     s.observe(muerta).ability(Ab::DEAD_SHOT).level.assert_eq(0);
@@ -551,7 +550,6 @@ fn muerta_dead_shot_scepter_pierce_l25l_charges_bkb_dispel_linkens_and_lotus() {
 /// impact (`232` live vs `256` `dotaoss`, which snapshots `damage_amp_bp` at cast).
 /// Control: Kaya equipped through impact deals `256` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya spell amp on Dead Shot launch (256); live Dota 7029 evaluates spell amp on impact (232)"]
 fn muerta_dead_shot_kaya_backpack_mid_flight() {
     let (mut s, [muerta, foe]) = duel(
         me().level(12)
@@ -659,7 +657,6 @@ fn muerta_the_calling_ranks_talents_dead_zone_and_dispel() {
 /// hits (`129` live vs `142` `dotaoss`, which snapshots `damage_amp_bp` into `CallingZone`).
 /// Control: first hit with Kaya equipped deals `142` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya spell amp in CallingZone on cast (142); live Dota 7029 evaluates Calling revenant spell amp dynamically (129 after Kaya backpacked)"]
 fn muerta_the_calling_kaya_backpack_mid_zone() {
     let (mut s, [muerta, foe]) = duel(
         me().level(12)
@@ -1269,7 +1266,6 @@ const FAR_TP: Vec2 = arena_offset(-6000, -4000);
 /// Controls: a bare TP Scroll to another destination completes, and the mid-TP toggle turns
 /// Gunslinger OFF, in both engines.
 #[test]
-#[ignore = "pv3 RED: toggling IMMEDIATE Gunslinger mid-TP Scroll cancels the TP in dotaoss (0u moved); live Dota 7029 toggles it without interrupting the channel (TP completes, 1741u)"]
 fn muerta_gunslinger_toggle_mid_tp_scroll_keeps_the_channel() {
     let (mut s, [muerta, _foe]) = duel(
         me().level(10)

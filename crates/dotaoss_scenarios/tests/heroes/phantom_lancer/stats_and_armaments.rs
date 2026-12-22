@@ -84,7 +84,6 @@ fn pl_stats_exact_integers_at_l6_l11_l16_l21_l26() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Illusory Armaments innate ability level at spawn is 0 in dotaoss (live Dota 7029: 1)"]
 fn pl_illusory_armaments_innate_level_is_1_at_spawn() {
     let (s, [pl, _axe]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_LANCER).level(1),

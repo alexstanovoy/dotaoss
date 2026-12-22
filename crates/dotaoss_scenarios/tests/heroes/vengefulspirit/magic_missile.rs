@@ -251,7 +251,6 @@ fn magic_missile_shard_bounces_even_when_linkens_blocks_primary() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Magic Missile snapshots Kaya spell amp at cast (dotaoss 252 after drop) vs live dynamic amp at impact (act=238)"]
 fn magic_missile_kaya_drop_mid_flight_uses_current_spell_amp() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)
@@ -297,7 +296,6 @@ fn magic_missile_kaya_drop_mid_flight_uses_current_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: silenced Vengeful Spirit Magic Missile cast accepted in dotaoss vs live order_rejected=true"]
 fn magic_missile_silenced_cast_rejected() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)

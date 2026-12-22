@@ -283,7 +283,6 @@ fn eclipse_refresher_double_cast_stacks_both_eclipses() {
 }
 
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 casts Eclipse without Lucent Beam learned (spends 250 mana, 105s CD) vs dotaoss rejecting cast (got mana=735, CD=0s)"]
 fn eclipse_casts_without_lucent_beam() {
     let (mut s, [luna, _axe]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)

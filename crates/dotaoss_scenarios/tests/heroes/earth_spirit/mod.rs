@@ -181,7 +181,6 @@ fn stone_caller_used_buff_non_stacking_10s_expiry_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: leveling Earth Spirit to L10 keeps 7 Stone Caller charges in live Dota 7029 and recharges over 18s (dotaoss instantly jumps to 9)"]
 fn stone_caller_charges_do_not_instant_fill_on_level_up() {
     // Control: at L1 both engines have 7 charges.
     // Bug: leveling to L10 raises max charges to 9 without granting free current charges in live

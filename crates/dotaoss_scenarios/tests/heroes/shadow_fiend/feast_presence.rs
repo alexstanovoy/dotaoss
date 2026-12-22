@@ -90,7 +90,6 @@ fn feast_of_souls_ranks_1_to_4_ms_collection_l10l_l15l_heal_dispel_and_instant_c
 }
 
 #[test]
-#[ignore = "pv3 RED: Feast of Souls (IMMEDIATE without IGNORE_CHANNEL) ordered mid-TP Scroll keeps the channel and casts on landing on live 7029 (t=1.0s CD=0 and no feast; lands d=0 at (2200,2600); CD=20.3s + feast at t=3.7s) vs dotaoss casting at once and cancelling the TP (CD=20.3s + feast at t=1.0s; stays at ARENA_WEST)"]
 fn feast_of_souls_immediate_during_tp_scroll() {
     let (mut s, [sf, _]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_FIEND)

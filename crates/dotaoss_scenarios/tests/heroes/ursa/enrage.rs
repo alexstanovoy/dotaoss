@@ -187,7 +187,6 @@ fn enrage_refresher_recast_stacks_duration_additively() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting IMMEDIATE Enrage mid-TP Scroll cancels teleport instead of completing TP"]
 fn enrage_immediate_cast_mid_tp_scroll_channel_completes_tp() {
     // Live Dota 7029: bare TP Scroll (control) and TP Scroll with IMMEDIATE Enrage issued mid-channel
     // BOTH complete teleport to Radiant Fountain (outside 500u of ARENA_WEST).
@@ -233,7 +232,6 @@ fn enrage_immediate_cast_mid_tp_scroll_channel_completes_tp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting IMMEDIATE Earthshock mid-TP Scroll cancels teleport instead of completing TP"]
 fn earthshock_immediate_cast_mid_tp_scroll_channel_completes_tp() {
     // Live Dota 7029: bare TP Scroll (control) and TP Scroll with IMMEDIATE Earthshock issued
     // mid-channel BOTH complete teleport to Radiant Fountain (outside 500u of ARENA_WEST).

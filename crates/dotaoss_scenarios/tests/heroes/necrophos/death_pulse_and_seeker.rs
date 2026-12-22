@@ -289,7 +289,6 @@ fn necrophos_shard_death_seeker_enemy_ally_root_linkens_lotus_and_corporeal_targ
 }
 
 #[test]
-#[ignore = "pv3 RED: Death Seeker flies before Linken's block instead of blocking on cast"]
 fn necrophos_death_seeker_blocked_by_linkens_on_cast_without_flying() {
     // Confirmed pv3 RED against live Dota 7029 (6/6 PASS in /tmp/necro_v3_b1_report.json):
     //   - Target property: WITH Linken's, live Dota 7029 pops Linken's ON CAST — Necro stays at

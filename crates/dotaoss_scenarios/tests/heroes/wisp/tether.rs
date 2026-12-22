@@ -273,7 +273,6 @@ fn tether_break_has_one_second_lockout_cooldown_after_tether_cast() {
 }
 
 #[test]
-#[ignore = "pv3 RED: wisp_tether reports cooldown=0ns while active in dotaoss vs 11.8s (12s CD) on live Dota 7029"]
 fn tether_cooldown_is_reported_while_tether_is_active() {
     // Control: Tether links Io to Sven (`has_effect(WISP_TETHER) == true`, Sven MS 344.5) in BOTH.
     // Live Dota 7029 reports `wisp_tether`'s 12s cooldown immediately while Tethered (`11.8..12.0s`),

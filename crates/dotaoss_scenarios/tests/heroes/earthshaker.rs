@@ -515,7 +515,6 @@ fn earthshaker_enchant_totem_scepter_self_cast_leap_and_cleave() {
 /// works in place while Rooted.
 /// `dotaoss` leaps Earthshaker 500u through Root on point-target Scepter Enchant Totem.
 #[test]
-#[ignore = "pv3 RED: Scepter Enchant Totem point-target leaps through Root in dotaoss (blocked by Root in Dota 7029)"]
 fn earthshaker_scepter_enchant_totem_point_leap_blocked_by_root() {
     let (mut s, [es, foe]) = arena_passive([
         me().level(10)

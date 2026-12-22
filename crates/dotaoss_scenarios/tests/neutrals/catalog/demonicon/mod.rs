@@ -175,7 +175,6 @@ fn demonicon_warrior_mana_break_last_will_archer_purge_bkb_silence_break_and_mut
 }
 
 #[test]
-#[ignore = "pv3 RED: an item_demonicon order mid-TP Scroll is held until the TP lands in live Dota 7029 (cd 0 at +0.2 s, lands 201 u from the fountain target, then fires: cd 74.2 at +3.5 s), whereas dotaoss casts it at once and cancels the TP (cd 74.8 at +0.2 s, stays at 13248,5000, cd 71.5 at +3.5 s)"]
 fn demonicon_ordered_mid_tp_scroll_does_not_cancel_tp() {
     let (mut s, [lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

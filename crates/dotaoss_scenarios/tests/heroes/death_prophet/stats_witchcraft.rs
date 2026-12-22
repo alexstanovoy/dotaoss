@@ -146,7 +146,6 @@ fn death_prophet_l10_stat_talents_hp_and_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate death_prophet_witchcraft is dropped from wire ability bar (dotaoss reads 0, live 7029 reads 1)"]
 fn death_prophet_witchcraft_innate_reports_level_1_at_spawn() {
     let (s, [d, _]) = dp_passive_vs(HeroId::AXE, 600, 1, &[]);
     s.observe(d).ability(Ab::CRYPT_SWARM).level.assert_eq(0);

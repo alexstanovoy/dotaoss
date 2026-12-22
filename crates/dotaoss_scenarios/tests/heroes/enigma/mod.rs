@@ -76,7 +76,6 @@ fn enigma_base_stats_level_1_to_30_growth_and_l15r_hp_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: enigma_event_horizon innate starts at level 1 in live Dota 7029 (act=1), dotaoss reports 0"]
 fn enigma_event_horizon_innate_level_is_1() {
     let (mut s, [enigma, _pudge]) = enigma_passive_vs_pudge(1, &[], 800);
     s.advance(100.ms());

@@ -278,7 +278,6 @@ fn switch_discipline_scepter_backpack_mid_window_and_l10r_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting immediate Switch Discipline mid-TP Scroll cancels TP instead of completing"]
 fn switch_discipline_mid_tp_scroll_completes_teleport() {
     // Live Dota 7029: Switch Discipline (IMMEDIATE) cast mid-TP Scroll channel does NOT cancel TP!
     // dotaoss: casting Switch Discipline mid-TP Scroll cancels the channel (Kez stays at ARENA_WEST)!

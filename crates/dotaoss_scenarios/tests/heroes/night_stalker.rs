@@ -81,7 +81,6 @@ fn night_stalker_base_stats_l1_to_l30_day_and_l20l_str() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Night Stalker Hunter in the Night innate reports ability level 0 instead of 1 on wire"]
 fn night_stalker_hunter_in_the_night_innate_level_is_1_at_spawn() {
     // In-test controls passing in both engines; live Dota 7029 reports innate level 1 vs dotaoss 0.
     let (mut s, [ns, _]) = TestServer::arena([

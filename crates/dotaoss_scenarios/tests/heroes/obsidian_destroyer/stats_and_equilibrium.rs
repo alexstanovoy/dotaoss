@@ -136,7 +136,6 @@ fn od_attack_damage_int_exact_integers_at_l6_and_l11() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Equilibrium innate (`obsidian_destroyer_equilibrium`) reports ability_level 0 at spawn in dotaoss (SOFT 0) vs 1 on live Dota 7029 (act 1)"]
 fn od_equilibrium_innate_level_is_1_at_spawn() {
     let (s, [od, _foe]) = od_passive_vs_axe(1, &[], 500);
     // In-test control: L1 OD spawns with 620 max_hp in both engines.

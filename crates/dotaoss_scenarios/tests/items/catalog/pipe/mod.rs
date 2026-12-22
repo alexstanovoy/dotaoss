@@ -261,7 +261,6 @@ fn pipe_barrier_reaches_ally_at_bare_radius_plus_hero_hull() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss casts Pipe (IMMEDIATE, no IGNORE_CHANNEL) the tick it is ordered mid-TP Scroll and cancels the teleport (mana 78 and barrier at +0.3s, still at origin after 3.3s), whereas live Dota 7029 keeps the TP and casts Pipe only after landing (act mana 228, no barrier at +0.3s; landed with barrier at +3.3s)"]
 fn pipe_used_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`build 7029`): an immediate item without IGNORE_CHANNEL ordered during a
     // TP Scroll channel neither breaks the channel nor goes off; it is cast once the TP lands.

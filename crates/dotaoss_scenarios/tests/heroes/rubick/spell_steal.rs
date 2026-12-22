@@ -107,7 +107,6 @@ fn spell_steal_ranks_cd_mana_stolen_cdr_bkb_linkens_lotus_scepter_two_slots_and_
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L (+30% stolen spell amp) amplifies stolen R4 Dragon Slave in live Dota 7029 (170 -> 220), whereas dotaoss deals 170 unchanged"]
 fn spell_steal_l25l_30pct_spell_amp_applies_to_stolen_dragon_slave() {
     // Live Dota 7029: learning L25L (`special_bonus_unique_rubick_5`, +30% stolen spell amp)
     // increases stolen R4 Dragon Slave damage on L6 Lina from 170 -> 220 (+30%).

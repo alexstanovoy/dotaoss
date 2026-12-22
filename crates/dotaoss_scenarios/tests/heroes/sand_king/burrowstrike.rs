@@ -126,7 +126,6 @@ fn burrowstrike_rank_sweep_mana_cd_range_knockup_damage_stun_l20r_scepter_linken
 }
 
 #[test]
-#[ignore = "pv3 RED: casting Burrowstrike mid-TP Scroll completes TP without casting on live Dota 7029 (outside=true, cd=0s vs dotaoss pos=13648, cd=7.93s)"]
 fn sand_king_burrowstrike_during_tp_scroll_completes_tp() {
     let (mut s, [sk, _pudge]) = sk_passive_vs_pudge(7, &[(Ab::BURROWSTRIKE, 4)], 800);
     s.hero(sk)

@@ -119,7 +119,6 @@ fn riftshadow_prism_blocked_by_mute() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Riftshadow Prism ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (item_cd.item_riftshadow_prism 0 at +1s, then the TP lands >1000u away), while dotaoss uses it at once and cancels the TP (item_cd.item_riftshadow_prism 26.2s at +1s, caster still at the start)"]
 fn riftshadow_prism_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`IMMEDIATE | NO_TARGET` without `IGNORE_CHANNEL`): the item stays unused

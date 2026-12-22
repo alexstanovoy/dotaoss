@@ -262,7 +262,6 @@ fn cold_feet_lotus_dispel_sny_bkb_kaya_tp_interrupt_and_death_persist() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Cold Feet spell amp is dynamic in live Dota 7029 (217 after backpack vs ~238 snapshotted in dotaoss)"]
 fn cold_feet_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7029: moving Kaya (+8% spell amp) to backpack after beat 0 immediately drops
     // remaining 7 beats of R4 Cold Feet back to unamped damage (`217` = 7 * 31).
@@ -451,7 +450,6 @@ fn ice_vortex_gleipnir_no_drag_bkb_undispellable_and_death_persist() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Cold Feet deals DPS/2 per half-second beat in live Dota 7029, each instance rounded (25 DPS on a 0% MR creep: 12 per beat, 96 over 4s); dotaoss pre-splits every second into whole beats (12 + 13) and deals 100"]
 fn cold_feet_beats_deal_half_second_share_without_whole_number_carry() {
     let (mut s, [aa, _sven]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)

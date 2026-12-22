@@ -57,7 +57,6 @@ fn enchantress_exact_integer_agi_growth_at_l11_and_l21() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate Rabble-Rouser is level 1 in the sim, but the wire ability bar drops DOTA_ABILITY_BEHAVIOR_HIDDEN slots (project.rs slot_shown), so its level reads 0"]
 fn enchantress_rabblerouser_innate_reports_level_1_at_spawn() {
     // Control: unlearned Impetus reports level 0; innate Rabble-Rouser reports level 1 on live Dota 7029.
     let (s, [e, _]) = ench_passive_vs(HeroId::LION, 900, 1, &[]);

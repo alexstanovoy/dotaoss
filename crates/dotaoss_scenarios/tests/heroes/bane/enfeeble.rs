@@ -118,7 +118,6 @@ fn enfeeble_reduces_only_base_damage_not_bonus_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Enfeeble omits final expiry tick (live Dota 7029: 10 ticks = 430 / 344 remaining after t=1.25s with L15R, dotaoss: 9 ticks = 387 / 301 remaining)"]
 fn enfeeble_deals_10_ticks_including_expiry_tick_and_dynamic_kaya() {
     // R4 Enfeeble (30) + L15R TalentSlot::of::<3>() (+13 -> 43 Pure/tick) over full 9.0s.
     let (mut s, [bane, sven]) = bane_passive_vs_sven(15, &[(Ab::ENFEEBLE, 4)], 400);

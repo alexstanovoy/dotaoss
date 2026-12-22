@@ -116,7 +116,6 @@ fn tame_the_beasts_rank_sweep_full_channel_damage_phased_fear_l10l_l15l_l20l_bkb
 }
 
 #[test]
-#[ignore = "pv3 RED: casting Impalement Arts mid-TP Scroll completes TP on live Dota 7029 (outside=true) while dotaoss cancels TP (pos=ARENA_WEST)"]
 fn ringmaster_impalement_during_tp_scroll_completes_tp() {
     let (mut s, [rm, _pudge]) = rm_passive_vs_pudge(7, &[(Ab::IMPALEMENT_ARTS, 4)], 450);
     s.hero(rm)

@@ -91,7 +91,6 @@ fn winter_wyvern_l11_and_l21_exact_int_growth_stats() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Winter Wyvern Eldwurm's Edda innate reports ability level 0 instead of 1 on wire (live Dota 7029 reports 1)"]
 fn winter_wyvern_eldwurms_edda_innate_level_is_1_at_spawn() {
     // In-test controls passing in both engines: L1 HP 640, unlearned Q level 0.
     // Live Dota 7029 reports innate winter_wyvern_eldwurms_edda at level 1 at spawn.

@@ -143,7 +143,6 @@ fn refresher_shard_consumes_charge_resets_abilities_skips_items_shared_cd_sharea
 /// consumes it at once, stranding the hero at `ARENA_WEST` (`distance = 11599u` from
 /// `(1960, 2332)`).
 #[test]
-#[ignore = "pv3 RED: Refresher Shard ordered mid-TP Scroll cancels TP in dotaoss (live defers the Shard and completes TP pos_dist=8.944 from (1960, 2332); dotaoss stays at ARENA_WEST, got Vec2 { x: 13248.00000, y: 5000.00000 } (distance 11599))"]
 fn refresher_shard_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [lina, _]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

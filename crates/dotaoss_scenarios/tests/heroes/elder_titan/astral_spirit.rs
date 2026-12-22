@@ -100,7 +100,6 @@ fn elder_titan_astral_spirit_all_ranks_mana_pass_damage_and_hero_creep_buffs() {
 }
 
 #[test]
-#[ignore = "pv3 RED: project.rs replaces ANCESTRAL_SPIRIT with RETURN_SPIRIT while Spirit is out, so ANCESTRAL_SPIRIT cooldown reads 0ns on wire instead of 23/21/19/17s"]
 fn elder_titan_astral_spirit_cooldown_starts_on_cast_while_deployed() {
     // Control: mana is spent on cast (both engines); on live Dota 7029, ANCESTRAL_SPIRIT
     // enters its 23/21/19/17s cooldown immediately while Spirit is deployed.

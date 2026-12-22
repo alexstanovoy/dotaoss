@@ -163,7 +163,6 @@ fn jidi_pollen_bag_radius_ignores_aoe_dot_timeline_non_lethal_blink_regen_loss_d
 /// `(1960, 2332)`). `dotaoss` (`match_world.rs` immediate-cast path) breaks the channel and casts
 /// at once, stranding the hero at `ARENA_WEST` (`distance = 11599u` from `(1960, 2332)`).
 #[test]
-#[ignore = "pv3 RED: Jidi Pollen Bag ordered mid-TP Scroll cancels TP in dotaoss (live completes TP pos_dist=8.944 from (1960, 2332); dotaoss stays at ARENA_WEST, got Vec2 { x: 13248.00000, y: 5000.00000 } (distance 11599))"]
 fn jidi_pollen_bag_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

@@ -337,7 +337,6 @@ fn hoof_stomp_bkb_dormant_stun_dispel_polarity_and_status_resist() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hoof Stomp evaluates Kaya & Sange spell amp dynamically when landing instead of snapshotting at windup (live Dota 7029: 225 kept -> 204 dropped, dotaoss: 225 kept -> 225 dropped)"]
 fn hoof_stomp_kaya_spell_amp_is_evaluated_dynamically_on_landing() {
     // R4 Hoof Stomp on L1 Axe (72.75% keep):
     //   Control (Kaya & Sange kept, +10% spell amp): 225 in both engines.

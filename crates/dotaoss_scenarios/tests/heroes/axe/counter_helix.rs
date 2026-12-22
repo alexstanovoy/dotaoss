@@ -359,7 +359,6 @@ fn counter_helix_scepter_own_attacks_stacks_attack_reduction_allies_dagon_and_di
 }
 
 #[test]
-#[ignore = "pv3 RED: Counter Helix Scepter debuff only reduces attacks in dotaoss, not physical spells like Slithereen Crush (live Dota 7029: 82 after 5 stacks vs 205 before, dotaoss: 205)"]
 fn counter_helix_scepter_reduces_physical_spell_damage_to_axe() {
     let (mut s, [axe, slardar]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

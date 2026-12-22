@@ -49,7 +49,6 @@ fn largo_base_stats_level_1_and_per_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate largo_encore wire level is 0 in dotaoss vs 1 on live Dota 7029 (control largo_catchy_lick=0)"]
 fn largo_encore_innate_reports_level_1_at_spawn() {
     let (mut s, [l, _]) = largo_passive_vs(HeroId::LION, 600, 1, &[]);
     s.advance(100.ms());

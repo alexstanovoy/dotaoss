@@ -123,7 +123,6 @@ fn undying_flesh_golem_all_ranks_str_pct_ms_plague_amp_dispel_decay_and_l25r() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ordering non-IGNORE_CHANNEL IMMEDIATE Flesh Golem mid-TP Scroll cancels the TP and casts at once in dotaoss (SOFT: stays at ARENA_WEST, CD 136.4s left) while live Dota 7029 keeps channeling and casts it right after the TP completes (act: outside 800u, CD 138.8s left)"]
 fn undying_flesh_golem_immediate_does_not_cancel_tp_scroll() {
     // Flesh Golem is NO_TARGET | IMMEDIATE WITHOUT IGNORE_CHANNEL!
     // Control: bare TP Scroll completes (>800u from ARENA_WEST).

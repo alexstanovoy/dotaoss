@@ -97,7 +97,6 @@ fn rearm_rank_sweep_mana_cd_channel_cancel_l25l_and_refreshes_abilities_not_item
 }
 
 #[test]
-#[ignore = "pv3 RED: Learning Rearm starts Keen Conveyance on a 20s cooldown instead of ready (live Dota 7029: 0s CD, dotaoss: 19.9s CD)"]
 fn keen_conveyance_ready_immediately_when_learning_rearm() {
     // Live Dota 7.42a build 7029: leveling Rearm syncs Keen Conveyance to level 1 (control passing in both engines)
     // with 0s cooldown (immediately ready). dotaoss applies `additional_starting_cooldown` (20s) on learn.

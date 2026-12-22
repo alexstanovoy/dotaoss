@@ -123,7 +123,6 @@ fn bane_universal_attack_damage_matches_live_dota_at_even_levels() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bane Ichor of Nyctasha innate reports ability level 0 instead of 1 (live Dota 7029: 1, dotaoss: 0)"]
 fn bane_ichor_of_nyctasha_innate_level_is_1() {
     let (mut s, [bane, _sven]) = bane_passive_vs_sven(1, &[], 600);
     s.advance(100.ms());

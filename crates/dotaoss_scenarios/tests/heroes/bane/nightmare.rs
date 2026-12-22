@@ -277,7 +277,6 @@ fn nightmare_lotus_reflection_dispel_death_persistence_and_tp_interrupt() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bane cannot self-cast Nightmare while Debuff Immune (BKB) in dotaoss (live Dota 7029: modifier_bane_nightmare == true, cd == 15.8s; dotaoss: false, cd == 0s)"]
 fn nightmare_self_cast_under_bkb_applies_nightmare_and_starts_cd() {
     let (mut s, [bane, _foe]) = bane_vs_sven(7, &[(Ab::NIGHTMARE, 4)], 350);
     s.hero(bane).item("item_black_king_bar");

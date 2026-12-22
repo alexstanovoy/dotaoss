@@ -92,7 +92,6 @@ fn omniknight_base_stats_level_1_to_30_growth_and_l10l_base_damage_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: omniknight_degen_aura innate starts at level 1 in live Dota 7029 (act=1), dotaoss reports 0"]
 fn omniknight_degen_aura_innate_level_is_1() {
     let (mut s, [omni, _pudge]) = omni_passive_vs_pudge(1, &[], 800);
     s.advance(100.ms());

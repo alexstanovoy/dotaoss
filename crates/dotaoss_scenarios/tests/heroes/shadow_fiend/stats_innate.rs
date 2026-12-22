@@ -190,7 +190,6 @@ fn necromastery_manta_illusion_does_not_deal_soul_bonus_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate nevermore_necromastery reports wire ability_level=0 in dotaoss vs live 7029 ability_level=1"]
 fn shadow_fiend_necromastery_innate_level_1_at_spawn() {
     let (s, [sf, _]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_FIEND).passive(),

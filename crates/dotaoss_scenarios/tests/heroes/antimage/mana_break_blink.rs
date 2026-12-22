@@ -359,7 +359,6 @@ fn scepter_empowered_mana_break_blocks_arcane_blink_and_does_not_consume_on_mana
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Empowered Mana Break buff is undispellable in live Dota 7029 (true), but dotaoss declares it Basic-dispellable (false)"]
 fn scepter_empowered_mana_break_buff_is_undispellable() {
     // Live Dota 7029: Blinking with Scepter grants `modifier_antimage_empowered_mana_break`, which
     // survives Basic Dispel (`s.dispel(am, false, true)` -> still `true`).

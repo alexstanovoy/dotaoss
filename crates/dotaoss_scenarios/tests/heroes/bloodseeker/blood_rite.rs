@@ -232,7 +232,6 @@ fn blood_rite_bkb_dispel_status_resist_walk_out_and_caster_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Blood Rite snapshots Spell Amp at cast instead of detonation (live Dota 7029: 329, dotaoss: 265)"]
 fn blood_rite_mid_delay_bloodrage_spell_amp() {
     // Control: casting Bloodrage BEFORE Blood Rite amplifies Pure damage to 265 * 1.24 = 329 in both engines.
     let (mut s, [bs, axe]) = bs_passive_vs_axe(7, &[(Ab::BLOODRAGE, 4), (Ab::BLOOD_RITE, 4)], 500);

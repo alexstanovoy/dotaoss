@@ -67,7 +67,6 @@ fn alchemist_l11_and_l21_exact_str_growth_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Alchemist Greevil's Greed innate reports ability level 0 instead of 1 on wire"]
 fn alchemist_goblins_greed_innate_level_is_1_at_spawn() {
     let (s, [alch, _]) = alch_vs_sven(1, &[], 600);
     // In-test controls passing in both engines.

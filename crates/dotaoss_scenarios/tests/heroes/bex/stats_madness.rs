@@ -64,7 +64,6 @@ fn bex_base_stats_levels_1_to_30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bex innate `bex_madness` reports ability_level 0 in dotaoss vs 1 on live Dota 7029"]
 fn bex_madness_innate_level_is_1_at_spawn() {
     // Positive controls (equal in both engines): L1 max_hp = 600, ungranted Scepter `bex_tendril` level = 0.
     // Failing contract: live Dota 7029 reports `ability_level.bex_madness == 1`, dotaoss reports `0`.

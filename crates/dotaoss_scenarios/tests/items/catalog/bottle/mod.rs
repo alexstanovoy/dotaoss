@@ -177,7 +177,6 @@ fn bottle_ally_target_fountain_refill_and_controls() {
 /// cancels TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both
 /// engines.
 #[test]
-#[ignore = "pv3 RED: ordering Bottle mid-TP Scroll spends a charge at once and cancels the TP in dotaoss (mid-TP charges=2, outside ARENA_WEST=false) vs deferred while the TP channels in Dota 7029 (act charges=3, landed act=true); Phase Boots control keeps the TP in both"]
 fn bottle_mid_tp_scroll_channel() {
     let (mut s, [pudge, _foe]) = duel(
         Seat::rad(Hero::PUDGE).items(["item_bottle", "item_tpscroll"]),

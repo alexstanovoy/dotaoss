@@ -249,7 +249,6 @@ fn greater_famango_not_cloned_by_arc_warden_tempest_double() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an item_greater_famango order mid-TP Scroll is held until the TP lands in live Dota 7029 (still has_item=true at +0.2 s, lands 201 u from the fountain target, then eaten: has_item=false at +3.5 s), whereas dotaoss eats it at once and cancels the TP (has_item=false at +0.2 s, stays at 13248,5000)"]
 fn greater_famango_ordered_mid_tp_scroll_does_not_cancel_tp() {
     let (mut s, [tide, _]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER).level(10).items([

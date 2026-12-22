@@ -151,7 +151,6 @@ fn snowball_boards_ally_mid_roll_and_releases_on_impact() {
 /// Snowball (`cd ~15s`), and Ice Shards too (`snowball_allows_casting_ice_shards_while_inside`).
 /// `dotaoss` blocks every cast but Launch Snowball during `TUSK_SNOWBALL_MOVEMENT` (`cd == 0`).
 #[test]
-#[ignore = "pv3 RED: Tusk cannot cast Tag Team while inside Snowball"]
 fn snowball_allows_casting_tag_team_while_inside() {
     let (mut s, [t, foe]) = duel(
         me().level(18)
@@ -173,7 +172,6 @@ fn snowball_allows_casting_tag_team_while_inside() {
 /// inside the Snowball during its windup (`cd > 13s` at R4 14s), so the in-Snowball cast allowance is
 /// not limited to the IMMEDIATE Tag Team. `dotaoss` blocks the cast (`cd == 0`).
 #[test]
-#[ignore = "pv3 RED: Tusk cannot cast Ice Shards while inside Snowball"]
 fn snowball_allows_casting_ice_shards_while_inside() {
     let (mut s, [t, foe]) = duel(
         me().level(18)
@@ -251,7 +249,6 @@ fn snowball_auto_launches_after_3s_windup_and_hits_secondary_enemies_along_path(
 /// `dotaoss` sets `BlockTiming::Impact` (`tusk/definition.rs:17`), letting Tusk enter Snowball
 /// and roll before popping Linken's on impact.
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere blocks Snowball on impact instead of on cast"]
 fn snowball_linkens_blocks_on_cast() {
     let (mut s, [t, mid_foe, primary]) = arena_passive([
         me().level(10).learn(Ab::SNOWBALL, 4),

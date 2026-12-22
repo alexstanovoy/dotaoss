@@ -214,7 +214,6 @@ fn rapier_two_copies_stack_physical_damage_but_not_spell_amp() {
 /// Toggling Divine Rapier `0.5s` into a TP Scroll channel switches it to spell mode at once in
 /// both engines (`401 -> 151` attack damage on Lion), and on live 7029 the TP still lands.
 #[test]
-#[ignore = "pv3 RED: Divine Rapier toggled 0.5s into a TP Scroll channel switches mode at once in both engines (attack_damage 151 at +0.3s), but live 7029 keeps the channel and lands the TP (pos_dist=200.57) while dotaoss cancels it (pos_dist=11806)"]
 fn rapier_toggle_mid_tp_scroll_switches_mode_and_keeps_the_channel() {
     let (mut s, [lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

@@ -262,7 +262,6 @@ fn disruptor_thunder_strike_dispel_linkens_lotus_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thunder Strike evaluates spell amp dynamically per strike on live (Strike 2 after Kaya drop = 88) vs snapshotted at cast in dotaoss (93)"]
 fn disruptor_thunder_strike_kaya_drop_mid_duration_is_dynamic() {
     // L10 Disruptor max_mana = 639 (+192 Kaya = 831). Kaya = +6% spell amp.
     // Positive control: Strike 1 with Kaya deals 93 in both engines.

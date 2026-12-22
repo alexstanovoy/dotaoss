@@ -109,7 +109,6 @@ fn terrorblade_cdr_octarine_flat_talents_silence_root_and_aegis() {
 }
 
 #[test]
-#[ignore = "pv3 RED: IMMEDIATE Metamorphosis ordered mid-TP Scroll cancels TP in dotaoss (dist 11806 vs live Dota 7029 arrives at fountain dist 201; live defers the Metamorphosis cast until arrival (CD 129.4s at the read) while dotaoss casts at the order (126.8s))"]
 fn terrorblade_tp_scroll_completes_when_metamorphosis_ordered_mid_channel() {
     // `terrorblade_metamorphosis` is IMMEDIATE without IGNORE_CHANNEL:
     //   - Control: TP Scroll enters cooldown (~79.5s) as channeling starts in BOTH engines.
@@ -155,7 +154,6 @@ fn terrorblade_tp_scroll_completes_when_metamorphosis_ordered_mid_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: IMMEDIATE Terror Wave ordered mid-TP Scroll cancels TP in dotaoss (dist 11806 vs live Dota 7029 arrives at fountain dist 201; live defers the Terror Wave cast until arrival (CD 82.1s at the read) while dotaoss casts at the order (79.5s))"]
 fn terrorblade_tp_scroll_completes_when_terror_wave_ordered_mid_channel() {
     // `terrorblade_terror_wave` is IMMEDIATE without IGNORE_CHANNEL:
     //   - Control: TP Scroll enters cooldown (~79.5s) as channeling starts in BOTH engines.

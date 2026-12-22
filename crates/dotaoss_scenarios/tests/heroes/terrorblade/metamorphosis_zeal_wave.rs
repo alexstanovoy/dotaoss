@@ -373,7 +373,6 @@ fn terror_wave_fears_enemy_creeps_in_addition_to_heroes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Terror Wave snapshots Kaya & Sange spell amp at cast in dotaoss (201 after mid-delay drop vs live Dota 7029 bare 183)"]
 fn terror_wave_spell_amp_is_evaluated_dynamically_when_kaya_dropped_mid_delay() {
     // Control: keeping Kaya & Sange (+10%) deals 201 Magical damage on L1 Pudge in BOTH engines.
     // Dropping Kaya & Sange immediately after cast (during the 0.6s spawn delay, verified via max_mana):

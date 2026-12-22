@@ -75,7 +75,6 @@ fn dark_seer_int_gain_attack_damage_l11_and_l21() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate dark_seer_aggrandize reports wire ability_level=0 in dotaoss vs live 7029 act=1"]
 fn dark_seer_aggrandize_innate_level_1_at_spawn() {
     let (s, [d, _]) = ds_passive_vs(HeroId::AXE, 600, 1, &[]);
     s.observe(d).max_hp.assert_eq(600);

@@ -253,7 +253,6 @@ fn black_king_bar_controls_and_manta_illusion_stats() {
 /// after TP completes to Radiant fountain, whereas `dotaoss` activates BKB immediately and cancels
 /// TP. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP keep the channel in both engines.
 #[test]
-#[ignore = "pv3 RED: ordering Black King Bar mid-TP Scroll activates Avatar at once and cancels the TP in dotaoss (mid-TP debuff_immune=true, outside ARENA_WEST=false) vs deferred while the TP channels in Dota 7029 (act debuff_immune=false, landed act=true, post-TP debuff_immune act=true); Phase Boots control keeps the TP in both"]
 fn black_king_bar_mid_tp_scroll_channel() {
     let (mut s, [pudge, _foe]) = duel(
         Seat::rad(Hero::PUDGE).items(["item_black_king_bar", "item_tpscroll"]),
@@ -285,7 +284,6 @@ fn black_king_bar_mid_tp_scroll_channel() {
 /// Controls: the order changes nothing while the stun lasts, and the same order given under Mute
 /// is dropped for good, in both engines.
 #[test]
-#[ignore = "pv3 RED: BKB ordered during a 1.0s stun is dropped in dotaoss (0.3s past the stun's end debuff_immune=false, item_cd=0ns) vs held and cast as the stun ends in Dota 7029 (act debuff_immune=true, item_cd=94.7s); Mute control drops it in both"]
 fn black_king_bar_ordered_while_stunned_activates_when_stun_ends() {
     let (mut s, [pudge, _foe]) = duel(
         Seat::rad(Hero::PUDGE).item("item_black_king_bar"),

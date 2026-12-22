@@ -147,7 +147,6 @@ fn spectre_spectral_dagger_ranks_damage_cd_talents_haste_slow_bkb_linkens_lotus_
 }
 
 #[test]
-#[ignore = "pv3 RED: Spectral Dagger haste buff is Basic-dispellable off-path on live Dota 7029"]
 fn spectre_spectral_dagger_haste_is_basic_dispellable_off_path() {
     // Live Dota 7029: Spectral Dagger's haste modifier (`modifier_spectre_spectral_dagger_in_path`)
     // is Basic-dispellable: stepping off the trail during its 4s persistence and Basic-dispelling

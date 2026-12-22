@@ -202,7 +202,6 @@ fn bristleback_prickly_innate_level_scaling_and_break_on_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: amplify_prickly truncates the amplified damage to whole points before armor, so L25 rear R4 Quill Spray deals 84 (and 142 through 2 Goo stacks + Kaya) instead of live Dota 7029's 85 (143)"]
 fn bristleback_prickly_amp_is_not_truncated_before_armor() {
     // L25 Prickly = +17.5%: R4 Quill Spray 85 * 1.175 = 99.875 before armor. Live Dota 7029 keeps the
     // fraction through armor (L1 Lion: 85; Lion at -9 armor with Kaya: 143); dotaoss drops it first (84, 142).
@@ -271,7 +270,6 @@ fn bristleback_prickly_amp_is_not_truncated_before_armor() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Prickly excludes creeps in dotaoss (hitting.rs checks UnitKind::Hero), but live Dota 7029 amplifies rear creep damage (76 front -> 81 L1 rear -> 90 L25 rear vs dotaoss 76)"]
 fn bristleback_prickly_amplifies_creeps_too() {
     // In-test control passing in both engines: facing east (front), Dire melee creep (armor 2,
     // mult 0.8929) takes 76 from Quill Spray R4.

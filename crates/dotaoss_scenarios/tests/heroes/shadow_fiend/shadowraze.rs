@@ -352,7 +352,6 @@ fn shadowraze_cast_point_cancel_and_no_mana_rejected() {
 }
 
 #[test]
-#[ignore = "pv3 RED: silenced Shadowraze cast accepted at admission in dotaoss vs live 7029 order_rejected=true"]
 fn shadowraze_silenced_cast_rejected() {
     let (mut s, [sf, foe]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_FIEND)

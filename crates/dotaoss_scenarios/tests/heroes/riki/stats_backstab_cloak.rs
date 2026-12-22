@@ -38,7 +38,6 @@ fn riki_base_stats_level_1_l2_and_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: riki_innate_backstab starts at ability level 0 instead of 1 at L1"]
 fn riki_innate_backstab_starts_at_level_1() {
     let (s, [riki, _]) = TestServer::arena([
         Seat::rad(HeroId::RIKI).level(1).held().no_auto_attack(),

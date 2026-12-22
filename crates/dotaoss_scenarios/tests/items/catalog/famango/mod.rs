@@ -132,7 +132,6 @@ fn famango_holy_locket_heal_amp_and_skadi_restoration_reduction() {
 /// order until the channel ends (the Lotus is still carried at `+0.3s`), lands the TP, and eats
 /// the Lotus on landing.
 #[test]
-#[ignore = "pv3 RED: Healing Lotus ordered 0.5s into a TP Scroll channel waits for the channel on live 7029 (has_item.item_famango=true at +0.3s, TP lands pos_dist=200.57, eaten on landing); dotaoss eats it at once (has_item=false) and cancels the TP (pos_dist=11806)"]
 fn famango_ordered_mid_tp_scroll_waits_for_the_channel() {
     let (mut s, [hero, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)

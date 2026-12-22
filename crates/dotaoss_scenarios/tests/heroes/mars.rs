@@ -116,7 +116,6 @@ fn mars_base_stats_growth_l1_to_l30_and_dauntless_regen_outnumbered_and_break() 
 }
 
 #[test]
-#[ignore = "pv3 RED: mars_dauntless innate reports level 0 instead of 1"]
 fn mars_dauntless_innate_level_is_1() {
     let (mut s, [mars, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).level(1),
@@ -332,7 +331,6 @@ fn dotaoss_bug_spear_of_mars_phases_the_hero_it_carries() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spear of Mars snapshots Kaya spell amp on cast (251) instead of evaluating dynamically on hit (live 238)"]
 fn spear_of_mars_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) while Spear is in flight
     // drops impact damage to unamped (R4 325*0.73 = 237..238).
@@ -836,7 +834,6 @@ fn arena_of_blood_scepter_cd_kill_buff_for_mars_and_ally_refresher_and_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Arena of Blood snapshots Kaya spell amp on cast (404/2 beats) instead of dynamic (live 380)"]
 fn arena_of_blood_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) mid-Arena drops subsequent
     // R3 wall spear beats from 202 to unamped 190 (2 beats = 380).
@@ -906,7 +903,6 @@ fn bulwark_recast_keeps_the_shield_raised() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Bulwark order issued mid-TP Scroll channel waits for the teleport in live Dota 7029 (shield down at +0.15s, TP completes); dotaoss (match_world.rs immediate-cast path) raises the shield and cancels the TP"]
 fn bulwark_order_mid_tp_scroll_waits_for_the_teleport() {
     let (mut s, [mars, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)

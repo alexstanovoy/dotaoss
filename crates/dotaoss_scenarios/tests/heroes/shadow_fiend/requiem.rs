@@ -130,7 +130,6 @@ fn requiem_ranks_1_to_3_phased_windup_zero_souls_fear_slow_l20l_bkb_dispel_and_k
 }
 
 #[test]
-#[ignore = "pv3 RED: Requiem snapshots Kaya spell amp at cast in dotaoss (got 118 after dropping Kaya mid-flight) vs live 7029 dynamic spell amp at impact (act=111)"]
 fn requiem_kaya_drop_mid_flight_uses_current_spell_amp() {
     let (mut s, [sf, foe]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_FIEND)
@@ -292,7 +291,6 @@ fn requiem_death_release_with_six_souls_fires_three_lines() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Requiem's returning line heals Shadow Fiend for the raw 160 line damage on live 7029 (400 HP -> act=593 at 2.6s; +161 when the line comes home) vs dotaoss healing the 105 Lion took after magic resistance (got=538)"]
 fn requiem_scepter_return_heal_uses_raw_line_damage() {
     let (mut s, [sf, foe]) = sf_with_souls_vs_lion(6);
     s.hero(sf)

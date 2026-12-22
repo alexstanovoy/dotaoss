@@ -178,7 +178,6 @@ fn guardian_greaves_mek_lockout_self_dispel_only_mute_and_illusion() {
 /// once (`match_world.rs` immediate-cast path calls `cancel_action` for every item without
 /// `IGNORE_CHANNEL`).
 #[test]
-#[ignore = "pv3 RED: Guardian Greaves ordered mid-TP Scroll breaks the TP in dotaoss and casts Mend at once (SOFT item_cd=44.9s at +0.1s, dist=11806, item_cd=42.4s at +2.6s) while live 7029 keeps the TP and casts Mend only after the TP lands (act item_cd=0 at +0.1s, dist=200.57, item_cd=44.5-44.6s at +2.6s); match_world.rs immediate-cast path cancels channels for every non-IGNORE_CHANNEL item"]
 fn guardian_greaves_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [axe, _foe]) = duel(
         Seat::rad(Hero::AXE).items(["item_guardian_greaves", "item_tpscroll"]),

@@ -119,7 +119,6 @@ fn ink_swell_gleipnir_aoe_widening() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ink Swell snapshots Kaya spell amp at cast (dotaoss=458, live 7029=416 b15 / 427 b1 dynamic; carried control=446 b15 / 458 b1 live, 458 dotaoss)"]
 fn ink_swell_kaya_backpack_mid_buff_spell_amp() {
     // Control: Kaya carried throughout 3s Ink Swell (446 live / 458 dotaoss).
     // Backpacking Kaya right after cast: live Dota 7029 drops to unamped (416),

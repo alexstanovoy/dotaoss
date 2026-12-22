@@ -756,7 +756,6 @@ fn clinkz_searing_arrows_orb_walking_avoids_creep_aggro() {
 /// firing at `720u` with `0u` movement, whereas `dotaoss` leaves manual Searing Arrows cast range
 /// capped at `600` (`+48` hulls) and forces Clinkz to walk `~76u` (`unwired.txt`: `ability_cast_range`).
 #[test]
-#[ignore = "pv3 RED: manual Searing Arrows ignores L15R (+50) and Dragon Lance (+130) in dotaoss (walks ~76u at 720u); live Dota 7029 casts at 720u without moving"]
 fn clinkz_searing_arrows_manual_cast_range_scales_with_dragon_lance() {
     let (mut s, [c, foe]) = duel(
         me().level(15).learn(Ab::SEARING_ARROWS, 4),
@@ -1531,7 +1530,6 @@ const FAR_TP: Vec2 = arena_offset(-6000, -4000);
 /// casts Strafe (`14.7s` CD left) and cancels the TP (`0u`).
 /// Control: a bare TP Scroll to another destination completes in both engines.
 #[test]
-#[ignore = "pv3 RED: IMMEDIATE Strafe mid-TP Scroll is cast in dotaoss (CD 14.7s, TP cancelled, 0u moved); live Dota 7029 drops the order (CD 0s) and completes the TP (1741u)"]
 fn clinkz_strafe_mid_tp_scroll_is_dropped_and_tp_completes() {
     let (mut s, [c, _foe]) = duel(
         me().level(10).learn(Ab::STRAFE, 4).item("item_tpscroll"),

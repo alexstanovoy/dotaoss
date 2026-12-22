@@ -63,7 +63,6 @@ fn centaur_hoof_stomp_interrupts_enemy_tp_scroll_and_cdr_flat_plus_octarine() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering IMMEDIATE Stampede mid-TP Scroll channel completes TP in Dota 7029 (live: arrives at Radiant fountain, dotaoss: cancels TP at ARENA_WEST / dist 11806; live defers the Stampede cast until arrival (CD 89.5s at the read) while dotaoss casts at the order (86.8s))"]
 fn centaur_tp_scroll_completes_when_stampede_ordered_mid_channel() {
     // Control: TP Scroll is started and enters cooldown cleanly.
     // Ordering `centaur_stampede` (IMMEDIATE without IGNORE_CHANNEL) mid-TP Scroll channel:
@@ -102,7 +101,6 @@ fn centaur_tp_scroll_completes_when_stampede_ordered_mid_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering IMMEDIATE Hoof Stomp mid-TP Scroll channel completes TP in Dota 7029 (live: arrives at Radiant fountain, dotaoss: cancels TP at ARENA_WEST / dist 11806; live defers the Hoof Stomp cast until arrival (CD 11.5s at the read) while dotaoss casts at the order (8.8s))"]
 fn centaur_tp_scroll_completes_when_hoof_stomp_ordered_mid_channel() {
     // Ordering `centaur_hoof_stomp` (IMMEDIATE without IGNORE_CHANNEL) mid-TP Scroll channel:
     // live Dota 7029 completes TP to Radiant fountain, whereas dotaoss cancels TP at ARENA_WEST!

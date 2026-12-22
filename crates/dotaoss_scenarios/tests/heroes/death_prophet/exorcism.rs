@@ -211,7 +211,6 @@ fn exorcism_refresher_recast_heals_from_first_swarm_and_restarts() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Exorcism ignores caster Spell Amp (systems/death_prophet.rs passes NOMINAL_BP): one R3 spirit with Kaya & Sange (+10%) vs -2 armor deals 78 in dotaoss vs 83..=88 on live 7029 (4 runs; unamped control: 79..=81 live / 80 dotaoss)"]
 fn exorcism_amplified_by_kaya_and_sange_spell_amp() {
     // Assault Cuirass aura (-5 armor on L1 Axe -> -2 armor, phys mult 1.10714); live rounds each hit up.
     //   Control (unamped R3 Exorcism 68..=74): 75.3..=81.9 -> 75..=82 under either rounding.
@@ -288,7 +287,6 @@ fn exorcism_r1_spirits_hit_a_lone_hero_at_live_cadence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering Exorcism mid-TP Scroll cancels TP in dotaoss (ability_cd=144s at 2s, pos_dist=11806), whereas live 7029 completes TP to fountain (ability_cd=0s at 2s, pos_dist=200.6)"]
 fn death_prophet_tp_scroll_completes_when_exorcism_ordered_mid_channel() {
     // Control: casting Exorcism while not channeling puts Exorcism on 145s CD.
     // Ordering Exorcism mid-TP Scroll channel:

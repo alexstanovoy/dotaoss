@@ -147,7 +147,6 @@ fn od_objurgation_scepter_auto_trigger_strong_dispel_and_death_refresh() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ordering non-IGNORE_CHANNEL IMMEDIATE Objurgation mid-TP Scroll cancels the TP and casts at once in dotaoss (SOFT: stays at ARENA_WEST, CD 23.4s left) while live Dota 7029 keeps channeling and casts it right after the TP completes (act: outside 800u, CD 25.9s left)"]
 fn od_objurgation_immediate_does_not_cancel_tp_scroll() {
     // Objurgation is NO_TARGET | IMMEDIATE WITHOUT IGNORE_CHANNEL!
     // Control: bare TP Scroll completes (>800u from ARENA_WEST).

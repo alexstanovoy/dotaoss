@@ -89,7 +89,6 @@ fn tidehunter_kraken_shell_block_active_undispellable_break_and_bkb_suppression(
 }
 
 #[test]
-#[ignore = "pv3 RED: activating Kraken Shell (NO_TARGET | IMMEDIATE) cancels a TP Scroll channel in dotaoss, while live Dota 7029 keeps channelling and teleports Tidehunter ~11600u away"]
 fn tidehunter_kraken_shell_active_does_not_cancel_tp_scroll() {
     // Build 7029 Kraken Shell active is NO_TARGET | IMMEDIATE without IGNORE_CHANNEL. Live Dota runs
     // IMMEDIATE casts beside the current channel, so the TP Scroll still lands at the fountain;

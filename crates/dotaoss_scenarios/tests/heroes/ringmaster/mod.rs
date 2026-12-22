@@ -82,7 +82,6 @@ fn ringmaster_base_stats_level_1_to_30_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: innate ringmaster_dark_carnival_souvenirs starts at level 1 on live Dota 7029 (act=1 vs dotaoss=0)"]
 fn ringmaster_dark_carnival_souvenirs_innate_level_is_1() {
     let (mut s, [rm, _pudge]) = rm_passive_vs_pudge(1, &[], 800);
     s.advance(100.ms());

@@ -122,7 +122,6 @@ fn gorgon_grasp_three_volleys_timeline_single_hit_ranks_dot_bkb_gleipnir_and_tal
 }
 
 #[test]
-#[ignore = "pv3 RED: Gorgon's Grasp snapshots Kaya & Sange spell amp at cast (backpacked during 0.8s delay deals 364 in dotaoss vs 340 on live Dota 7029, b15 + b1; carried control=374 in both)"]
 fn gorgon_grasp_kaya_backpack_during_delay_spell_amp() {
     // Gorgon's Grasp has a 0.8s delay before landing; spell amp is read dynamically on live Dota 7029:
     // R4: 240 burst + 48 DPS for 2.0s in 0.2s ticks (10 ticks of 9.6, rounded up per tick on live) on a 0% MR creep.

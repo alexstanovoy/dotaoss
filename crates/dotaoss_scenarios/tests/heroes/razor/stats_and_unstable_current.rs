@@ -97,7 +97,6 @@ fn razor_l1_base_stats_growth_unstable_current_break_yasha_manta_and_stat_talent
 }
 
 #[test]
-#[ignore = "pv3 RED: Unstable Current innate reports ability_level 0 in dotaoss (live Dota 7029: 1)"]
 fn razor_unstable_current_innate_reports_level_one_at_spawn() {
     // Control: Unstable Current is active at L1 (280 * 1.01 = 282.8 MS) in BOTH engines,
     // and live Dota 7029 reports `ability_level.razor_unstable_current = 1` (dotaoss reports 0).

@@ -109,7 +109,6 @@ fn snapfire_base_stats_every_level_1_to_30_and_attack_range() {
 /// Dota 7029; `dotaoss` omits hidden innates from the exposed ability table (reports level `0`).
 /// Control: unlearned active `snapfire_scatterblast` is level `0` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss reports ability_level.snapfire_boomstick == 0 at L1 (omits B::HIDDEN innate); live Dota 7029 reports 1"]
 fn snapfire_boomstick_innate_exposed_at_level_one() {
     let (s, [snap, _foe]) = duel(me(), lina_at(600));
     s.observe(snap).ability(Ab::SCATTERBLAST).level.assert_eq(0);
@@ -759,7 +758,6 @@ fn snapfire_firesnap_cookie_shard_glob_has_lob_travel_time() {
 /// dynamically on landing (`209` with Kaya kept -> `197` with Kaya backpacked); `dotaoss`
 /// (`systems/snapfire.rs:282`) snapshots spell amp at cast time (`209` -> `209`).
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya spell amp at Firesnap Cookie cast time (209); live Dota 7029 evaluates dynamically on landing (197)"]
 fn snapfire_firesnap_cookie_kaya_backpack_mid_flight() {
     let (mut s, [snap, ally, foe]) = arena_passive([
         me().level(10)
@@ -1166,7 +1164,6 @@ fn snapfire_spit_creep_uses_mortimer_kisses_impact_damage_and_slow() {
 /// `MagmaGlob` (`164` -> `164`).
 /// Control: K&S-kept 4-tick burn total (`164`) passes in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya & Sange spell amp at Spit Creep cast time (164 for 4 burn ticks); live Dota 7029 evaluates dynamically (148)"]
 fn snapfire_spit_creep_kaya_backpack_mid_flight() {
     let (mut s, [snap, ally, foe]) = arena_passive([
         me().level(18)
@@ -1452,7 +1449,6 @@ fn snapfire_mortimer_kisses_retarget_while_channeling() {
 /// with Kaya kept -> `234` with Kaya backpacked); `dotaoss` (`systems/snapfire.rs:766`) snapshots
 /// `damage_amp_bp` at channel start (`248` -> `248`).
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Kaya spell amp at Mortimer Kisses channel start (248); live Dota 7029 evaluates dynamically on glob impact (234)"]
 fn snapfire_mortimer_kisses_kaya_backpack_mid_channel() {
     let (mut s, [snap, foe]) = duel(
         me().level(18)

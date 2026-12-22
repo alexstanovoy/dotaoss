@@ -268,7 +268,6 @@ fn broodmother_insatiable_hunger_undispellable_silence_root_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Insatiable Hunger clears on death instead of persisting like live Dota 7029"]
 fn broodmother_insatiable_hunger_persists_through_death() {
     let (mut s, [b, _]) = brood_passive_vs(HeroId::AXE, 400, 10, &[(Ab::INSATIABLE_HUNGER, 4)]);
     s.hero(b).item("item_black_king_bar");

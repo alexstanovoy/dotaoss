@@ -186,7 +186,6 @@ fn holy_locket_passive_and_active_heal_amp_expiry_and_rejections() {
 /// (`match_world.rs` immediate-cast path calls `cancel_action` for every item without
 /// `IGNORE_CHANNEL`).
 #[test]
-#[ignore = "pv3 RED: Holy Locket ordered mid-TP Scroll breaks the TP in dotaoss and spends the charge at once (SOFT charges=0 at +0.1s, dist=11806) while live 7029 keeps the TP and spends it only after the TP lands (act charges=1 at +0.1s, dist=200.57, charges=0 at +2.6s in both); match_world.rs immediate-cast path cancels channels for every non-IGNORE_CHANNEL item"]
 fn holy_locket_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [axe, lina, _foe]) = arena_passive([
         Seat::rad(Hero::AXE).items(["item_holy_locket", "item_tpscroll"]),
@@ -261,7 +260,6 @@ fn holy_locket_cast_puts_magic_wand_on_shared_cooldown() {
 /// Wand in slot 0 the Wand gains it (`0 -> 1`, Locket stays `1`). `dotaoss`
 /// (`cast_settle.rs`) always charges the item with the larger `cast_charges` cap (Holy Locket).
 #[test]
-#[ignore = "pv3 RED: cast_settle.rs charges the stick-family item with the largest cap (Holy Locket) in dotaoss (SOFT wand=0, locket=2) while live 7029 charges the first one in inventory order (act wand=1, locket=1)"]
 fn enemy_spell_charges_the_first_stick_item_in_inventory_order() {
     let (mut s, [locket_first, wand_first, foe]) = arena_passive([
         Seat::rad(Hero::LINA).items(["item_holy_locket", "item_magic_wand"]),

@@ -119,7 +119,6 @@ fn lina_dragon_slave_unit_target_ignores_linkens_and_lotus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dragon Slave snapshots Kaya spell amp at cast (dotaoss: 189; live Dota 7029: 179 dynamic at impact)"]
 fn lina_dragon_slave_kaya_drop_mid_flight_is_dynamic() {
     // L10 Lina max_mana = 843 (+192 Kaya = 1035). At 900u (speed 1200 -> 0.75s flight):
     // with Kaya (+6%): ~189; bare after dropping Kaya mid-flight: ~178..179.
@@ -326,7 +325,6 @@ fn lina_light_strike_array_gleipnir_bkb_dispels_and_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Light Strike Array snapshots Kaya spell amp at cast (dotaoss: 166; live Dota 7029: 157 dynamic at detonation)"]
 fn lina_light_strike_array_kaya_drop_mid_delay_is_dynamic() {
     // L10 Lina max_mana = 843 (+192 Kaya = 1035). R4 LSA (215): with Kaya (+6%) ~166, bare ~156..157.
     let (mut s, [lina, foe]) = lina_passive_vs_axe(10, &[(Ab::LIGHT_STRIKE_ARRAY, 4)], 300);

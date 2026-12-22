@@ -95,7 +95,6 @@ fn sand_king_universal_attack_damage_matches_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: innate sandking_caustic_finale starts at level 1 on live Dota 7029 (act=1 vs dotaoss=0)"]
 fn sand_king_caustic_finale_innate_level_is_1() {
     let (mut s, [sk, _pudge]) = sk_passive_vs_pudge(1, &[], 800);
     s.advance(100.ms());

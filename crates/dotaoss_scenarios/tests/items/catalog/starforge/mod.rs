@@ -379,7 +379,6 @@ fn starforge_recipe_non_activatable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Starforge ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (item_cd.item_starforge 0 at +1s, then the TP lands >1000u away), while dotaoss uses it at once and cancels the TP (item_cd.item_starforge 23.333s at +1s, caster still at the start)"]
 fn starforge_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`POINT | AOE | CHANNELLED`): the item stays unused mid-channel and the caster
@@ -458,7 +457,6 @@ fn starforge_dropped_mid_channel_cancels_the_meteor() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Starforge moved to the backpack mid-channel still drops its meteor on live Dota 7.42a (impact 258 = ceil((150 + 15% * 1360) * 0.72625) without the item's 6% amp, foe stunned), while dotaoss ends the channel (0 damage, foe not stunned)"]
 fn starforge_backpacked_mid_channel_still_drops_its_meteor() {
     // Live Dota 7.42a (`7029`): moving a channelling Starforge to the backpack leaves the channel
     // running; the meteor lands 2.5s after the cast for (150 + 15% of the foe's 1360 max HP) *

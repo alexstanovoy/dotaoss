@@ -901,7 +901,6 @@ fn weaver_shukuchi_shard_mark_triggers_on_natural_expiry() {
 /// Live Dota 7029: `weaver_geminate_attack` starts with autocast ON when learned so a regular
 /// attack immediately procs Geminate Attack. `dotaoss` initializes autocast OFF.
 #[test]
-#[ignore = "pv3 RED: Geminate Attack autocast starts off on learn in dotaoss (defaults on in Dota 7029)"]
 fn weaver_geminate_attack_autocast_starts_enabled_on_learn() {
     let (mut s, [w, foe]) = arena_facing([
         me().level(7)

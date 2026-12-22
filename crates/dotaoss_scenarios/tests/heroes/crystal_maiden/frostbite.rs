@@ -142,7 +142,6 @@ fn frostbite_creep_4x_talents_l15r_l25r_dispel_linkens_lotus_sr_and_tp_interrupt
 }
 
 #[test]
-#[ignore = "pv3 RED: Frostbite snapshots Kaya +6% spell amp at cast time instead of updating dynamically on drop (live Dota 7029: 228 over 12 post-drop ticks, dotaoss: 240)"]
 fn frostbite_kaya_spell_amp_updates_dynamically_on_drop() {
     // L25R (4.0s = 16 ticks at 0.25s) on L1 Sven (27% MR):
     // With Kaya (+6%): 20/tick; without Kaya: 19/tick.

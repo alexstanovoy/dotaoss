@@ -279,7 +279,6 @@ fn fiends_grip_scepter_snapshots_kaya_spell_amp_on_drop() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering Enfeeble mid-TP Scroll cancels TP and casts Enfeeble in dotaoss (live Dota 7029: outside=true, modifier_bane_enfeeble_effect=false; dotaoss: pos==ARENA_WEST, effect=true)"]
 fn bane_enfeeble_during_tp_scroll_completes_tp_and_defers_cast() {
     let (mut s, [bane, sven]) = bane_passive_vs_sven(7, &[(Ab::ENFEEBLE, 4)], 400);
     s.hero(bane)

@@ -145,7 +145,6 @@ fn sprout_linkens_blocks_lotus_reflects_and_rejects_ancient() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering Sprout mid-TP Scroll completes TP and defers cast in live Dota 7029 (outside=true, dmg=0), dotaoss cancels TP and casts Sprout (pos=ARENA_WEST, dmg=205)"]
 fn furion_sprout_during_tp_scroll_completes_tp_and_defers_cast() {
     let (mut s, [np, pudge]) = furion_passive_vs_pudge(7, &[(Ab::SPROUT, 4)], 450);
     s.hero(np)

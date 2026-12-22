@@ -236,7 +236,6 @@ fn wave_of_terror_l20r_steal_grants_enemy_armor_and_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wave of Terror snapshots Kaya spell amp at cast (dotaoss 89 after drop) vs live dynamic amp at impact (act=84)"]
 fn wave_of_terror_kaya_drop_mid_flight_uses_current_spell_amp() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)

@@ -338,7 +338,6 @@ fn smoldering_resin_break_bkb_death_creep_and_napalm_trigger() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Smoldering Resin overwrites instead of stacking independently across attacks"]
 fn smoldering_resin_stacks_independently_across_multiple_attacks() {
     // Live Dota 7029: 2 hits stack Smoldering Resin independently -> 4 ticks (66).
     // dotaoss: put_modifier overwrites the single modifier -> only 2 ticks (34).
@@ -367,7 +366,6 @@ fn smoldering_resin_stacks_independently_across_multiple_attacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Smoldering Resin is basic-dispellable in dotaoss instead of undispellable"]
 fn smoldering_resin_is_undispellable_by_basic_dispel() {
     // Live Dota 7029: Smoldering Resin has no SpellDispellableType -> survives basic dispel (40..42 dmg).
     // dotaoss: definition.rs registers it as dispellable_debuff -> removed by basic dispel (0 dmg).

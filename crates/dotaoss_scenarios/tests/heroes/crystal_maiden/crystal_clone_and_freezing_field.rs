@@ -242,7 +242,6 @@ fn freezing_field_scepter_mobile_self_slow_stop_cd_frostbite_once_and_interrupts
 }
 
 #[test]
-#[ignore = "pv3 RED: ordering Crystal Nova mid-TP Scroll cancels TP and casts Nova in dotaoss (live Dota 7029: outside=true, cd=0s; dotaoss: pos==ARENA_WEST, cd=5.23s)"]
 fn cm_crystal_nova_during_tp_scroll_completes_tp_and_defers_cast() {
     let (mut s, [cm, _sven]) = cm_passive_vs_sven(7, &[(Ab::CRYSTAL_NOVA, 4)], 400);
     s.hero(cm)

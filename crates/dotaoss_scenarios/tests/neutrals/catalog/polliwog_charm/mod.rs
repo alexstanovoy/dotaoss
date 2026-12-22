@@ -128,7 +128,6 @@ fn polliwog_charm_water_movespeed_in_slardar_puddle_silence_and_enemy_reject() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Polliwog Charm ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (item_cd.item_polliwog_charm 0 at +1s, then the TP lands >1000u away), while dotaoss uses it at once and cancels the TP (item_cd.item_polliwog_charm 34.2s at +1s, caster still at the start)"]
 fn polliwog_charm_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until
     // the teleport lands (`IMMEDIATE | UNIT_TARGET` without `IGNORE_CHANNEL`): Polliwog Charm stays

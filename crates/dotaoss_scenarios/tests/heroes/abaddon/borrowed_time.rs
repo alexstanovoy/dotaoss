@@ -260,7 +260,6 @@ fn borrowed_time_pre_mitigation_heal_priority_and_massive_blow() {
 /// Live Dota 7029: when Abaddon has Aeon Disk ready below 70% HP and takes an enemy hit during
 /// Borrowed Time, Aeon Disk procs (105s CD) while Borrowed Time still heals the hit.
 #[test]
-#[ignore = "pv3 RED: hitting.rs short-circuits Borrowed Time before Aeon Disk check, so ready Aeon Disk below 70% HP never procs (live 7029 item_cd=104.7s vs dotaoss 0s)"]
 fn borrowed_time_enemy_hit_below_70pct_triggers_aeon_disk() {
     let (mut s, [a, foe]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)

@@ -501,7 +501,6 @@ fn hoodwink_acorn_shot_point_alt_cast_bounces_slow_boundary_and_talents() {
 /// Controls: the first Acorn impact on Pudge (`236..240`) and Bushwhack's stun on Pudge match in
 /// both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss all_vision treats an invisible unit seen by its own team as targetable (Acorn bounces onto invisible Lina: Pudge 460 / Lina 673, Bushwhack stuns her); live Dota 7029 skips her (240 / 0, not stunned)"]
 fn hoodwink_invisibility_skips_acorn_and_bushwhack() {
     let (mut s, [hw, vis, inv]) = TestServer::arena([
         me().level(18)
@@ -1085,7 +1084,6 @@ fn hoodwink_decoy_invis_ms_and_break_on_attack() {
 /// Live Dota 7029 RED: Decoy invisibility survives enemy Basic dispel (Scurry active buff serves
 /// as the positive control dispelled in both engines; `dotaoss` dispels Decoy invis).
 #[test]
-#[ignore = "pv3 RED: dotaoss dispels Decoy invisibility on enemy Basic dispel (false); live Dota 7029 keeps modifier_hoodwink_decoy_invisibility active (true)"]
 fn hoodwink_decoy_invisibility_survives_basic_dispel() {
     let (mut s, [hw, _foe]) = duel(
         me().level(12).learn(Ab::HOODWINK_SCURRY, 4).scepter(),
@@ -1847,7 +1845,6 @@ const FAR_TP: Vec2 = arena_offset(-6000, -4000);
 /// casts Scurry (charge spent, so its cooldown still reads `0s`) and cancels the TP (`0u`).
 /// Control: a bare TP Scroll to another destination completes in both engines.
 #[test]
-#[ignore = "pv3 RED: IMMEDIATE Scurry mid-TP Scroll is cast in dotaoss (Scurry active, TP cancelled, 0u moved); live Dota 7029 drops the order (no Scurry) and completes the TP (1741u)"]
 fn hoodwink_scurry_mid_tp_scroll_is_dropped_and_tp_completes() {
     let (mut s, [hw, _foe]) = duel(
         me().level(10)

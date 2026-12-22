@@ -114,7 +114,6 @@ fn venomancer_universal_attack_damage_floors_attributes_at_l12_l13_l14_l17_l29()
 }
 
 #[test]
-#[ignore = "pv3 RED: Poison Sting innate ability level at spawn is 0 in dotaoss (live Dota 7029: 1)"]
 fn venomancer_poison_sting_innate_level_is_1_at_spawn() {
     let (s, [v, _axe]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER).level(1),

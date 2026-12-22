@@ -254,7 +254,6 @@ fn leshrac_lightning_storm_linkens_blocks_primary_but_bounces_continue() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lightning Storm evaluates Kaya spell amp dynamically per bounce on live (Jump 3 after dropping Kaya = 176) vs snapshotted at cast in dotaoss (186)"]
 fn leshrac_lightning_storm_kaya_drop_mid_chain_is_dynamic() {
     // L10 Leshrac max_mana = 711 (+192 Kaya = 903). Kaya = +6% spell amp.
     // Positive control: keeping Kaya through Jump 3 deals 186 in both engines.
@@ -412,7 +411,6 @@ fn leshrac_scepter_nihilism_disarm_has_zero_linger() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ordering IMMEDIATE non-IGNORE_CHANNEL Scepter `leshrac_greater_lightning_storm` mid-TP Scroll cancels the TP and casts at once in dotaoss (SOFT: stays at ARENA_WEST, CD 21.8s left) while live Dota 7029 keeps channeling and casts it right after the TP completes (act: outside 800u, CD 24.3s left)"]
 fn leshrac_scepter_greater_lightning_storm_immediate_does_not_cancel_tp_scroll() {
     // Positive control: bare TP Scroll completes (>800u from ARENA_WEST) in both engines.
     // Ordering IMMEDIATE non-IGNORE_CHANNEL Scepter Greater Lightning Storm mid-TP Scroll keeps TP channeling on live vs cancels in dotaoss!

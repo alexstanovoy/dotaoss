@@ -108,7 +108,6 @@ fn cheese_restore_2500_hp_1500_mana_shareability_and_mute() {
 /// began). `dotaoss` breaks the channel and eats it at once (gone, HP `1000` mid-channel),
 /// stranding the hero at `ARENA_WEST` (`distance = 11599u` from `(1960, 2332)`).
 #[test]
-#[ignore = "pv3 RED: Cheese ordered mid-TP Scroll cancels TP in dotaoss (live defers the Cheese and completes TP pos_dist=8.944 from (1960, 2332); dotaoss stays at ARENA_WEST, got Vec2 { x: 13248.00000, y: 5000.00000 } (distance 11599))"]
 fn cheese_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

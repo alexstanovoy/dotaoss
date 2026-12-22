@@ -215,7 +215,6 @@ fn solar_crest_shared_cd_backpack_mute_silence_and_enemy_refuse() {
 /// `15.4s` 3.8 s after the TP began). `dotaoss` breaks the channel and casts at once (CD `15.9s`
 /// mid-channel), stranding the hero at `ARENA_WEST` (`distance = 11599u` from `(1960, 2332)`).
 #[test]
-#[ignore = "pv3 RED: Solar Crest ordered mid-TP Scroll cancels TP in dotaoss (live defers the cast and completes TP pos_dist=8.944 from (1960, 2332); dotaoss stays at ARENA_WEST, got Vec2 { x: 13248.00000, y: 5000.00000 } (distance 11599))"]
 fn solar_crest_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     let (mut s, [lion, _]) = TestServer::arena([
         Seat::rad(HeroId::LION)

@@ -310,7 +310,6 @@ fn heavens_halberd_recipe_non_activatable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Heaven's Halberd ordered mid-TP Scroll waits for the teleport to land on live Dota 7.42a (item_cd.item_heavens_halberd 0 at +1s, then the TP lands >1000u away), while dotaoss uses it at once and cancels the TP (item_cd.item_heavens_halberd 14.2s at +1s, caster still at the start)"]
 fn heavens_halberd_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
     // Live Dota 7.42a (`7029`): an item order given while a TP Scroll channels is queued until the
     // teleport lands (`UNIT_TARGET` (enemy)): the item stays unused mid-channel and the caster

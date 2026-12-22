@@ -123,7 +123,6 @@ fn epicenter_rank_sweep_mana_cd_cast_cancel_pulses_slow_bkb_l15l_l20l_and_shard(
 }
 
 #[test]
-#[ignore = "pv3 RED: Epicenter spell amp updates dynamically when Kaya is dropped (live Dota 7029: 17 post-drop pulses act=1003 = 17 * 59 in 2 runs; dotaoss snapshots Kaya: 1054 = 17 * 62)"]
 fn epicenter_kaya_drop_updates_dynamically() {
     // R3 Epicenter (KV: 20 pulses of 80 Magical over 6.0s, one every 0.3s from t=0.3s) with Kaya (+6%).
     // L18 SK base INT = 17 + 17*2 = 51 -> max_mana = 75 + 51*12 = 687 (with Kaya +16 INT = 879).

@@ -375,7 +375,6 @@ fn quill_spray_autocast_and_silence_gating() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting immediate Quill Spray while channeling TP Scroll cancels TP and fires Quill Spray (73 dmg) in dotaoss, whereas live Dota 7029 completes TP without casting Quill Spray (0 dmg, hero teleports)"]
 fn quill_spray_cast_during_tp_scroll_channel() {
     // In-test control passing in both engines: normal Quill Spray hits L1 Lion for 73 dmg.
     // During TP Scroll channel: live Dota 7029 completes TP (pos moves >500u from ARENA_WEST) and

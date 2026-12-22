@@ -115,7 +115,6 @@ fn windrunner_base_stats_every_level_1_to_30_and_attack_range() {
 /// `dotaoss` omits `B::HIDDEN` innates (`0`).
 /// Control: unlearned active `windrunner_shackleshot` is level `0` in both engines.
 #[test]
-#[ignore = "pv3 RED: hidden innate windrunner_tailwind reported as level 0 instead of 1"]
 fn windrunner_tailwind_innate_exposed_at_level_one() {
     let (s, [wr, _foe]) = duel(me(), lina_at(600));
     s.observe(wr).ability(Ab::SHACKLESHOT).level.assert_eq(0);
@@ -640,7 +639,6 @@ fn windrunner_powershot_ranks_partial_pierce_width_trees_talents_and_bkb() {
 /// (`systems/windrunner.rs:400`) snapshots `amp_bp` at arrow release (`378` -> `378`).
 /// Control: K&S-kept Powershot (`378`) passes in both engines.
 #[test]
-#[ignore = "pv3 RED: Powershot snapshots Kaya spell amp at release instead of impact"]
 fn windrunner_powershot_kaya_backpack_mid_flight() {
     let (mut s, [wr, foe]) = duel(
         me().level(18)
@@ -1192,7 +1190,6 @@ const FAR_TP: Vec2 = arena_offset(-6000, -4000);
 /// completes (`1741u` from `ARENA_WEST`); `dotaoss` casts Windrun (`10.7s` CD) and cancels the
 /// TP (`0u`). Control: a bare TP Scroll channel to another destination completes in both engines.
 #[test]
-#[ignore = "pv3 RED: IMMEDIATE Windrun mid-TP Scroll is cast in dotaoss (CD 10.7s, TP cancelled, 0u moved); live Dota 7029 drops the order (CD 0s) and completes the TP (1741u)"]
 fn windrunner_windrun_mid_tp_scroll_is_dropped_and_tp_completes() {
     let (mut s, [wr, _foe]) = duel(
         me().level(10).learn(Ab::WINDRUN, 4).item("item_tpscroll"),

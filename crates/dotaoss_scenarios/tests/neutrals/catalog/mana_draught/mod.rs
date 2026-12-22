@@ -195,7 +195,6 @@ fn mana_draught_river_acceleration_skips_the_first_300ms_after_cast() {
 /// (`match_world.rs` immediate-cast path calls `cancel_action` for every item without
 /// `IGNORE_CHANNEL`).
 #[test]
-#[ignore = "pv3 RED: Mana Draught ordered mid-TP Scroll breaks the TP in dotaoss and casts at once (SOFT item_cd=59.9s at +0.1s, dist=11806, item_cd=57.4s at +2.6s) while live 7029 keeps the TP and casts it only after the TP lands (act item_cd=0 at +0.1s, dist=200.57, item_cd=59.5-59.6s at +2.6s); match_world.rs immediate-cast path cancels channels for every non-IGNORE_CHANNEL item"]
 fn mana_draught_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
     let (mut s, [axe, _foe]) = duel(
         Seat::rad(Hero::AXE).item("item_tpscroll").neutral(

@@ -205,7 +205,6 @@ fn dying_light_no_debuff_at_full_hp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: hidden innate phoenix_dying_light reports wire ability_level=0 in dotaoss vs live 7029 ability_level=1"]
 fn phoenix_dying_light_innate_level_1_at_spawn() {
     let (s, [phoenix, _]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX).passive(),

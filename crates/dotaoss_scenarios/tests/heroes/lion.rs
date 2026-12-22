@@ -162,7 +162,6 @@ fn to_hell_and_back_debuff_amp_respawn_spell_amp_nullifier_and_kill_clear() {
 }
 
 #[test]
-#[ignore = "pv3 RED: lion_to_hell_and_back innate reports level 0 instead of 1"]
 fn lion_to_hell_and_back_innate_level_is_1() {
     let (mut s, [lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).level(1),
@@ -390,7 +389,6 @@ fn earth_spike_ranks_air_time_overlapping_dispel_bkb_linkens_talents_and_tp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Earth Spike snapshots Kaya spell amp on cast (233) instead of evaluating dynamically on landing (live 219)"]
 fn earth_spike_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) during Earth Spike's 0.5s
     // air time drops landing damage to unamped (R4 300*0.73 = 219).
@@ -943,7 +941,6 @@ fn finger_punch_cleave_grace_stacks_and_l20r_spell_scaling() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Finger of Death snapshots Kaya spell amp on cast (620) instead of evaluating dynamically on 0.25s settle (live 584)"]
 fn finger_of_death_kaya_spell_amp_is_dynamic_not_snapshotted() {
     // Live Dota 7.42a (`build 7029`): backpacking Kaya (+6% spell amp) during Finger's 0.25s delay
     // drops settled damage to unamped (R3 800 * 0.73 = 584).

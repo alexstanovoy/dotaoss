@@ -113,7 +113,6 @@ fn prophets_pendulum_mute_does_not_disable_delay() {
 }
 
 #[test]
-#[ignore = "pv3 RED: item_prophets_pendulum delays Soul Ring 170 HP-removal cost by 30% in live Dota 7029 (act immediate hp_delta=-119, then continues dropping), whereas dotaoss skips removal=true and takes full -170 immediately"]
 fn prophets_pendulum_delays_soul_ring_self_hp_cost_by_30pct() {
     let (mut s, [tide, foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)

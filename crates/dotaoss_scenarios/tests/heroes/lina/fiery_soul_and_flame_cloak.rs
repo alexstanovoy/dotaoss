@@ -212,7 +212,6 @@ fn lina_scepter_flame_cloak_mr_spell_amp_no_fiery_soul_and_scepter_drop() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ordering non-IGNORE_CHANNEL IMMEDIATE Scepter Flame Cloak mid-TP Scroll cancels the TP and casts at once in dotaoss (SOFT: stays at ARENA_WEST, CD 21.4s left) while live Dota 7029 keeps channeling and casts it right after the TP completes (act: outside 800u, CD 23.9s left)"]
 fn lina_scepter_flame_cloak_immediate_does_not_cancel_tp_scroll() {
     // Flame Cloak is IMMEDIATE | NO_TARGET WITHOUT IGNORE_CHANNEL!
     // Control: bare TP Scroll completes to fountain (outside ARENA_WEST by >800u).

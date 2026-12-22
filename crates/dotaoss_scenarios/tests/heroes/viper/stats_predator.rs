@@ -60,7 +60,6 @@ fn viper_base_stats_level_1_per_level_growth_and_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: innate viper_predator wire level is 0 in dotaoss vs 1 on live Dota 7029 (control viper_poison_attack=0)"]
 fn viper_predator_innate_reports_level_1_at_spawn() {
     let (s, [viper, _]) =
         TestServer::arena([Seat::rad(HeroId::VIPER), Seat::dire(HeroId::LION).east(600)])

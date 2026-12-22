@@ -112,7 +112,6 @@ fn idol_of_screeauk_silence_break_allow_mute_blocks_and_tp_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an item_idol_of_screeauk order mid-TP Scroll is held until the TP lands in live Dota 7029 (cd 0 at +0.2 s, lands 201 u from the fountain target, then fires: cd 29.3 at +3.5 s), whereas dotaoss casts it at once and cancels the TP (cd 29.8 at +0.2 s, stays at 13248,5000, cd 26.5 at +3.5 s)"]
 fn idol_of_screeauk_ordered_mid_tp_scroll_does_not_cancel_tp() {
     let (mut s, [lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

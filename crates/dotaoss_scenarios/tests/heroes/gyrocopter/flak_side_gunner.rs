@@ -188,7 +188,6 @@ fn flak_cannon_secondary_attack_procs_diffusal_desolator_and_manta() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Flak Cannon (IMMEDIATE without IGNORE_CHANNEL) ordered mid-TP Scroll keeps the channel and casts on landing on live 7029 (t=1.0s CD=0 and no buff; lands d=0 at (2200,2600); CD=23.3s + buff at t=3.7s) vs dotaoss casting at once and cancelling the TP (CD=23.3s + buff at t=1.0s; stays at ARENA_WEST)"]
 fn flak_cannon_immediate_during_tp_scroll() {
     let (mut s, [g, _]) = TestServer::arena([
         Seat::rad(HeroId::GYROCOPTER)
