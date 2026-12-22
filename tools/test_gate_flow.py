@@ -60,7 +60,7 @@ STATIC = {
     "fmt": "cargo fmt --all --check", "import-fmt": "cargo fmt --manifest-path tools/import_items/Cargo.toml --check",
     "import-map-fmt": "cargo fmt --manifest-path tools/import_map/Cargo.toml --check",
     "panic-audit-fmt": "cargo fmt --manifest-path tools/panic_audit/Cargo.toml --check",
-    "ignored-audit": "ignored_audit.sh", "scenarios-layout": "scenarios_layout.py", "intervals": "test_intervals.py origin/main",
+    "ignored-audit": "ignored_audit.sh", "scenarios-layout": "scenarios_layout.py", "intervals": "test_intervals.py",
     "debug-assert-audit": "debug_assert_audit.py", "no-hand-unitdefs": "no_hand_unitdefs.py",
     "no-systems-gameplay-consts": "no_systems_gameplay_consts.py", "no-amp-snapshot": "no_amp_snapshot.py",
     "no-wall-clock-tests": "no_wall_clock_tests.py", "red-ledger": "red_ledger.py check", "crate-graph": "crate_graph.py",
@@ -150,6 +150,12 @@ class GateFlow(unittest.TestCase):
     def test_a_standard_gate_runs_every_static_check_and_the_affected_groups(self):
         self.assertEqual(self.passes(), sorted([*STATIC.values(), BUILT, "test_groups.py run core", "test_groups.py pending core"]))
         self.assertIn("GATE-OK standard (21 steps ran, 0 had passed", self.told)
+
+    def test_every_static_check_runs_whatever_is_selected(self):
+        for selection in (("standard", "--all"), ("extended", "--all"), ("full",), ("standard", "--base", "work")):
+            with self.subTest(selection=selection):
+                self.assertLessEqual(set(STATIC.values()), set(self.passes(*selection, "--again")))
+                self.assertNotRegex(self.told, r"--      (%s):" % "|".join(STATIC))
 
     def test_each_check_that_fails_stops_the_gate_by_its_name(self):
         for name, call in STATIC.items():

@@ -21,7 +21,7 @@ class IntervalRatchet(unittest.TestCase):
         self.assertNotRegex("a.abs() > 0", ABS)
 
 
-def check(_base: str | None = None):
+def check():
     failures = []
     counts = {"escape": 0, "raw abs": 0, "legacy": 0}
     for path in sorted([*TESTS.parent.rglob("*.rs"), *KIT.rglob("*.rs")]):
@@ -39,4 +39,4 @@ def check(_base: str | None = None):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1] if len(sys.argv) > 1 else None)
+    check()
