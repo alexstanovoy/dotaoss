@@ -157,12 +157,12 @@ pub enum Stage {
 /// What steps in between a settled blow and the health it would take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Interceptor {
-    /// Aeon Disk stops an enemy player's blow at the health it goes off at.
-    AeonDisk,
     /// Borrowed Time turns what the blow attempted into healing.
     BorrowedTime,
     /// False Promise keeps what the blow takes until the promise settles.
     FalsePromise,
+    /// Aeon Disk stops an enemy player's blow at the health it goes off at.
+    AeonDisk,
     /// Fowl Play leaves its bearer a point instead of a death.
     FowlPlay,
     /// The barrier Objurgation raises on its own takes the whole blow.
@@ -173,12 +173,13 @@ pub enum Interceptor {
 
 /// Every interceptor at the stage it acts in, in the order Dota asks them.
 ///
-/// Aeon Disk is the first: Dota 7.42a (build 7029) puts it on its cooldown even where Borrowed
-/// Time heals the blow that set it off, or False Promise defers it.
+/// Aeon Disk is asked about a redirected blow too, by the health it leaves (Dota 7.42a, build 7029).
+/// Under a False Promise, which keeps the whole blow, 600 set it off at 60 % of the health and 1500
+/// at full health do not; under Borrowed Time it goes off where the heal ends below its threshold.
 pub const INTERCEPTORS: [(Stage, Interceptor); 6] = [
-    (Stage::Redirect, Interceptor::AeonDisk),
     (Stage::Redirect, Interceptor::BorrowedTime),
     (Stage::Redirect, Interceptor::FalsePromise),
+    (Stage::Pay, Interceptor::AeonDisk),
     (Stage::Pay, Interceptor::FowlPlay),
     (Stage::Pay, Interceptor::Objurgation),
     (Stage::Pay, Interceptor::FlingShare),

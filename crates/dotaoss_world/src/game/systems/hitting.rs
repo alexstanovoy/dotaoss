@@ -1,7 +1,5 @@
 //! Taking blows off the health they landed on.
 
-use std::ops::ControlFlow;
-
 use dotaoss_core::{
     AmpRule, BarrierKind, Damage, DamageFlags, Defender, Effects, INTERCEPTORS, Interceptor,
     ItemDef, ItemPotency, ModifierKind, Odds, Outcome, Packet, Soaked, Stage, Step, bite,
@@ -479,6 +477,30 @@ struct Payment {
     stolen: Damage,
     /// Whether the blow may still finish off a target it leaves below a threshold.
     executes: bool,
+    /// Whether the blow has gone elsewhere: nothing of it is left to pay.
+    redirected: bool,
+}
+
+impl Payment {
+    /// A blow that takes nothing off the health.
+    const NOTHING: Self = Self {
+        lost: Fixed::ZERO,
+        stolen: Damage::ZERO,
+        executes: false,
+        redirected: false,
+    };
+    const REDIRECTED: Self = Self {
+        redirected: true,
+        ..Self::NOTHING
+    };
+}
+
+/// Nothing steps in for health that is removed rather than damaged, but Aeon Disk for what a False
+/// Promise settles (Dota 7.42a, build 7029: the 1500 it kept from a full 3570 take 1071 as it ends,
+/// down to the 70 % Aeon Disk goes off at).
+fn steps_in(interceptor: Interceptor, blow: Hit) -> bool {
+    let settles = blow.effect == HitEffect::PromiseSettlement;
+    !blow.removal || (settles && interceptor == Interceptor::AeonDisk)
 }
 
 struct HitReductions {
@@ -2221,54 +2243,44 @@ impl HitCx<'_> {
             lost: loss.lost.min((due.hp - floor).max(Fixed::ZERO)),
             stolen: if steals { loss.stolen } else { Damage::ZERO },
             executes: !spared,
+            redirected: false,
         };
-        // Nothing steps in for health that is removed rather than damaged.
-        if !blow.removal {
-            for (_, interceptor) in INTERCEPTORS {
-                if self.intercept(interceptor, &due, &mut payment).is_break() {
-                    self.pay_health(landed, Fixed::ZERO, Damage::ZERO);
-                    return;
-                }
+        for (_, interceptor) in INTERCEPTORS {
+            if steps_in(interceptor, blow) {
+                self.intercept(interceptor, &due, &mut payment);
             }
         }
         self.pay_health(landed, payment.lost, payment.stolen);
         self.answer_payment(blow, landed, stat, payment.executes, due.passives_broken);
     }
 
-    /// Lets one interceptor act on the payment a blow is due. It breaks off where the blow goes
-    /// elsewhere and nothing is paid.
-    fn intercept(
-        &mut self,
-        interceptor: Interceptor,
-        due: &Due<'_>,
-        payment: &mut Payment,
-    ) -> ControlFlow<()> {
+    /// Lets one interceptor act on the payment a blow is due.
+    fn intercept(&mut self, interceptor: Interceptor, due: &Due<'_>, payment: &mut Payment) {
         let (blow, stat, target) = (due.blow, due.stat, due.blow.target);
         let hurts = payment.lost > Fixed::ZERO;
         match interceptor {
-            Interceptor::AeonDisk => {
-                if hurts
-                    && due.enemy_player
-                    && let Some(clamped) =
-                        self.aeon_clamp(target, stat.max_hp, due.hp, payment.lost)
-                {
-                    payment.lost = clamped;
-                    payment.stolen = payment.stolen.min(Damage::fixed(clamped));
-                    payment.executes = false;
-                }
-            }
             // Dota 7.42a, build 6997: 300 physical Slithereen Crush heals 300 through 27 armor.
             Interceptor::BorrowedTime => {
                 let attempted = due.loss.attempted;
                 if attempted > Damage::ZERO && self.borrowed_time_active(target) {
-                    self.triggers
-                        .push(HitTrigger::BorrowedTimeHeal(target, attempted.health()));
-                    return ControlFlow::Break(());
+                    self.heal_by_borrowed_time(target, attempted.health());
+                    *payment = Payment::REDIRECTED;
                 }
             }
             Interceptor::FalsePromise => {
-                if delay_promise_damage(self.modifiers, blow, due.loss.raw) {
-                    return ControlFlow::Break(());
+                if !payment.redirected && delay_promise_damage(self.modifiers, blow, due.loss.raw) {
+                    *payment = Payment::REDIRECTED;
+                }
+            }
+            Interceptor::AeonDisk => {
+                let hp = self.health.get(target).map_or(due.hp, |pool| pool.hp);
+                if (hurts || payment.redirected)
+                    && due.enemy_player
+                    && let Some(clamped) = self.aeon_clamp(target, stat.max_hp, hp, payment.lost)
+                {
+                    payment.lost = clamped;
+                    payment.stolen = payment.stolen.min(Damage::fixed(clamped));
+                    payment.executes = false;
                 }
             }
             Interceptor::FowlPlay => {
@@ -2286,11 +2298,7 @@ impl HitCx<'_> {
                     && !due.passives_broken
                     && self.trigger_objurgation(target, stat, due.hp - payment.lost)
                 {
-                    *payment = Payment {
-                        lost: Fixed::ZERO,
-                        stolen: Damage::ZERO,
-                        executes: false,
-                    };
+                    *payment = Payment::NOTHING;
                 }
             }
             Interceptor::FlingShare => {
@@ -2302,7 +2310,21 @@ impl HitCx<'_> {
                 }
             }
         }
-        ControlFlow::Continue(())
+    }
+
+    /// Borrowed Time heals as it takes the blow, before anything else looks at the health.
+    fn heal_by_borrowed_time(&mut self, unit: Entity, amount: Fixed) {
+        let healed = super::restoration::heal_from(
+            Some(unit),
+            unit,
+            amount,
+            None,
+            self.stats,
+            self.health,
+            self.modifiers,
+        );
+        self.triggers
+            .push(HitTrigger::BorrowedTimeHeal(unit, healed));
     }
 
     /// What answers the health a blow took once it is paid: an execution below its threshold,

@@ -579,13 +579,10 @@ impl World {
         }
     }
 
-    /// Routes Borrowed Time damage-to-heal conversion through `restoration::heal` and emits
-    /// `EventKind::Healed` so restoration modifiers (Withering Mist, Ice Blast, Skadi, Holy
-    /// Locket) apply accurately.
-    pub(crate) fn apply_borrowed_time_heal(&mut self, hero: Entity, amount: Fixed) {
-        if self.alive(hero) && amount > Fixed::ZERO {
-            self.heal_from_ability(hero, hero, Ab::BORROWED_TIME, amount);
-        }
+    /// Tells what Borrowed Time healed of a blow it took.
+    pub(crate) fn tell_borrowed_time_heal(&mut self, hero: Entity, healed: Fixed) {
+        let with = Inflictor::Ability(Ab::BORROWED_TIME);
+        self.tell_healed((hero, with), hero, healed.to_int().max(0), 0);
     }
 
     #[inline(never)]

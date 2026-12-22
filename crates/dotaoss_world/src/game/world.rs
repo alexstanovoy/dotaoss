@@ -3608,8 +3608,8 @@ impl World {
                     });
                 }
                 HitTrigger::BorrowedTime(hero) => self.trigger_borrowed_time_dispel(hero),
-                HitTrigger::BorrowedTimeHeal(hero, amount) => {
-                    self.apply_borrowed_time_heal(hero, amount)
+                HitTrigger::BorrowedTimeHeal(hero, healed) => {
+                    self.tell_borrowed_time_heal(hero, healed)
                 }
                 HitTrigger::Carapace(trigger) => self.trigger_spiked_carapace(trigger),
                 HitTrigger::Objurgation(hero) => {

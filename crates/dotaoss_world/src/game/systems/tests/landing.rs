@@ -809,8 +809,12 @@ fn an_illusions_bubble_tells_what_it_absorbed_to_the_point() {
     }
 }
 
-#[test]
-fn aeon_disk_goes_off_on_a_blow_false_promise_defers_whole() {
+fn went_off(f: &HeroTestFixture, bearer: Entity) -> bool {
+    f.has_modifier(bearer, |held| held.kind == ModifierKind::ComboBreaker)
+}
+
+/// An ally of Oracle's under a False Promise, with an Aeon Disk and so much of 5000 health.
+fn promised(hp: i32) -> (HeroTestFixture, Entity) {
     let mut f = duel(HeroId::ORACLE);
     let ally = f.spawn_seated(2, Team::Radiant, HeroId::AXE, (100, 0));
     give_item(&mut f.world, ally, SlotId::of::<2>(), ItemId::AEON_DISK);
@@ -819,16 +823,71 @@ fn aeon_disk_goes_off_on_a_blow_false_promise_defers_whole() {
             .cast_false_promise(f.hero, 0, Target::Unit(wire_id(ally)))
     );
     toughen(&mut f.world, ally);
-    f.world.health.get_mut(ally).expect("health").hp = Fixed::from_int(1_200);
-    let blow = land(&mut f.world, spell(f.foe, ally, 600, DamageKind::Pure));
-    assert_eq!(blow.health_lost, Fixed::ZERO);
-    assert!(f.has_modifier(ally, |held| held.kind == ModifierKind::ComboBreaker));
-    let ledger = f
-        .world
-        .modifiers
-        .promise_ledger(ally)
-        .expect("the promise holds");
-    assert_eq!(ledger.lethal_damage, i64::from(Fixed::from_int(600).raw));
+    f.world.health.get_mut(ally).expect("health").hp = Fixed::from_int(hp);
+    (f, ally)
+}
+
+/// Dota 7.42a (build 7029): 600 at 60 % of the health set it off, 1500 at full health do not, and
+/// the promise keeps all of either.
+#[test]
+fn aeon_disk_answers_a_blow_false_promise_defers_by_the_health_it_leaves() {
+    for (hp, amount, goes_off) in [
+        (1_200, 600, true),
+        (3_000, 600, true),
+        (5_000, 1_500, false),
+    ] {
+        let (mut f, ally) = promised(hp);
+        let blow = land(&mut f.world, spell(f.foe, ally, amount, DamageKind::Pure));
+        assert_eq!(blow.health_lost, Fixed::ZERO);
+        assert_eq!(went_off(&f, ally), goes_off, "{amount} at {hp}");
+        let ledger = f
+            .world
+            .modifiers
+            .promise_ledger(ally)
+            .expect("the promise holds");
+        assert_eq!(ledger.lethal_damage, i64::from(Fixed::from_int(amount).raw));
+    }
+}
+
+/// Dota 7.42a (build 7029): 1500 deferred at a full 3570 take 1071 as the promise ends.
+#[test]
+fn aeon_disk_stops_what_a_false_promise_settles_at_its_threshold() {
+    let (mut f, ally) = promised(5_000);
+    let deferred = land(&mut f.world, spell(f.foe, ally, 2_000, DamageKind::Pure));
+    assert_eq!(deferred.health_lost, Fixed::ZERO);
+    let settlement = Hit {
+        spell: false,
+        ..spell(f.foe, ally, 2_000, DamageKind::Pure)
+    }
+    .with_removal(true)
+    .unamplified()
+    .with_effect(HitEffect::PromiseSettlement);
+    let settled = land(&mut f.world, settlement);
+    assert_eq!(settled.health_lost, Fixed::from_int(1_500));
+    assert!(went_off(&f, ally));
+}
+
+/// Dota 7.42a (build 7029): under Borrowed Time it goes off where the heal ends below 70 % of the
+/// health, and neither at full health nor where the heal lifts it above.
+#[test]
+fn aeon_disk_under_borrowed_time_answers_by_the_health_the_blow_heals_to() {
+    // Percentages of the health it has at most: before the blow, and the blow.
+    for (before, blow, goes_off) in [(60, 5, true), (60, 20, false), (100, 40, false)] {
+        let mut f = HeroTestFixture::new(HeroId::LINA, 300);
+        give_item(&mut f.world, f.foe, SlotId::of::<1>(), ItemId::AEON_DISK);
+        let borrowed = ModifierKind::state(EffectId::BORROWED_TIME, ModFlags::NONE);
+        let held = Modifier::from_delta(borrowed, Some(f.foe), None, Some(300));
+        f.world.modifiers.put_raw(f.foe, held);
+        let max = f.world.stats.get(f.foe).expect("stats").max_hp;
+        let share = |percent| Damage::fixed(max).percent(percent).health();
+        f.world.health.get_mut(f.foe).expect("health").hp = share(before);
+        let mut heals = spell(f.hero, f.foe, 0, DamageKind::Pure);
+        heals.amount = Damage::fixed(share(blow));
+        assert_eq!(land(&mut f.world, heals).health_lost, Fixed::ZERO);
+        let healed = (share(before) + share(blow)).min(max);
+        assert_eq!(f.hp(f.foe), healed, "{blow} % at {before} %");
+        assert_eq!(went_off(&f, f.foe), goes_off, "{blow} % at {before} %");
+    }
 }
 
 /// Gives `unit` fresh Infused Raindrops, past the cooldown a new one comes with.
