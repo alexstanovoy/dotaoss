@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Verify or record the determinism pins: whole matches whose state is hashed tick by tick.
+
+    tools/pins.py verify coverage                 every hero, item and objective (tools/coverage_determinism_pins.json)
+    tools/pins.py verify workshop [--ticks N]     two public Workshop bot packs, five against five (tools/workshop_determinism_pin.json);
+                                                  --ticks checks a prefix, up to one of the pin's checkpoints
+    tools/pins.py record coverage
+    tools/pins.py record workshop [--max-ticks N]
+
+tools/gate verifies the committed pins. Recording is for a change of the rules that was meant and agreed on.
+A run passes only when the test itself says that it verified or recorded the pin, so that one that ran nothing does not.
+
+Environment (paths may be relative to where the caller is):
+    DOTAOSS_COVERAGE_PIN_FILE, DOTAOSS_WORKSHOP_PIN_FILE   another pin than the committed one
+    DOTAOSS_COVERAGE_TAPE_DIR, DOTAOSS_WORKSHOP_TAPE_FILE  DWTAPE01 tapes, to name the exact tick of a divergence
+    DOTAOSS_COVERAGE_DUMP_TAPE_DIR                         where `record coverage` leaves its tapes
+    DOTAOSS_WORKSHOP_CACHE_DIR                             checkouts of the packs (default ${XDG_CACHE_HOME:-~/.cache}/dotaoss/workshop-bots)
+    DOTAOSS_WORKSHOP_GIT_CACHE                             a local mirror of their repositories, to clone without a network
+Every other DOTAOSS_COVERAGE_* and DOTAOSS_WORKSHOP_* variable is dropped: none may filter, cut short or record a verification.
+"""
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+COMMITTED = {
+    "coverage": ROOT / "tools/coverage_determinism_pins.json",
+    "workshop": ROOT / "tools/workshop_determinism_pin.json",
+}
+TESTS = {
+    "coverage": ["-p", "dotaoss_world", "--features", "bench", "--test", "coverage_determinism", "full_coverage_determinism_pins", "--", "--exact", "--nocapture"],
+    "workshop": ["-p", "dotaoss_lua", "--features", "native", "--test", "workshop_determinism", "workshop_top2_5v5_determinism_pin",
+                 "--", "--ignored", "--exact", "--nocapture"],
+}
+SENTINELS = {
+    ("verify", "coverage"): r"COVERAGE-PINS-VERIFIED 0x[0-9a-f]{16}",
+    ("record", "coverage"): r"COVERAGE-PINS-RECORDED 0x[0-9a-f]{16}",
+    ("verify", "workshop"): r"WORKSHOP-PIN-VERIFIED 0x[0-9a-f]{16}",
+    ("record", "workshop"): r"WORKSHOP-PIN-RECORDED 0x[0-9a-f]{16}",
+}
+KEPT = {
+    ("verify", "coverage"): ("DOTAOSS_COVERAGE_TAPE_DIR",),
+    ("record", "coverage"): ("DOTAOSS_COVERAGE_DUMP_TAPE_DIR",),
+    ("verify", "workshop"): ("DOTAOSS_WORKSHOP_TAPE_FILE",),
+    ("record", "workshop"): ("DOTAOSS_WORKSHOP_TAPE_FILE",),
+}
+
+
+class Failure(Exception):
+    pass
+
+
+def named_path(variable: str) -> str | None:
+    value = os.environ.get(variable)
+    return os.path.abspath(value) if value else None
+
+
+def fetch_packs(pin_file: Path, verify_digest: bool) -> tuple[str, str]:
+    """The checkouts of the two packs the pin names, at the commits it names."""
+    default = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "dotaoss/workshop-bots"
+    command = [sys.executable, "-B", str(ROOT / "tools/bisect_workshop_determinism.py"), "fetch", "--pin", str(pin_file),
+               "--cache-dir", named_path("DOTAOSS_WORKSHOP_CACHE_DIR") or str(default), "--format", "lines"]
+    mirror = named_path("DOTAOSS_WORKSHOP_GIT_CACHE")
+    command += ["--git-cache", mirror] if mirror else []
+    command += [] if verify_digest else ["--no-verify-digest"]
+    fetched = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+    packs = fetched.stdout.splitlines()
+    if fetched.returncode != 0 or len(packs) != 2 or not all(packs):
+        raise Failure(f"workshop-fetch (exit status {fetched.returncode}, {len(packs)} packs)")
+    print(f"pins: radiant {packs[0]}\npins: dire    {packs[1]}")
+    return packs[0], packs[1]
+
+
+def environment_of(action: str, pin: str, pin_file: Path, options: argparse.Namespace, token: Path) -> dict[str, str]:
+    prefix = f"DOTAOSS_{pin.upper()}_"
+    environment = {name: value for name, value in os.environ.items() if not name.startswith(("DOTAOSS_COVERAGE_", "DOTAOSS_WORKSHOP_"))}
+    environment |= {name: path for name in KEPT[action, pin] if (path := named_path(name))}
+    environment[f"{prefix}PIN_FILE"] = str(pin_file)
+    if action == "record":
+        environment |= {f"{prefix}RECORD_PIN": "1", f"{prefix}RECORD_TOKEN": str(token)}
+    elif pin == "coverage":
+        environment[f"{prefix}VERIFY"] = "1"
+    if pin == "workshop":
+        environment[f"{prefix}PACK_RADIANT"], environment[f"{prefix}PACK_DIRE"] = fetch_packs(pin_file, action == "verify")
+        if options.ticks is not None:
+            environment[f"{prefix}VERIFY_TICKS"] = str(options.ticks)
+        if options.max_ticks is not None:
+            print(f"pins: WARNING: --max-ticks {options.max_ticks} replaces the horizon of the pin", file=sys.stderr)
+            environment[f"{prefix}MAX_TICKS"] = str(options.max_ticks)
+    return environment
+
+
+def run(options: argparse.Namespace) -> None:
+    action, pin = options.action, options.pin
+    pin_file = Path(named_path(f"DOTAOSS_{pin.upper()}_PIN_FILE") or COMMITTED[pin])
+    if not pin_file.is_file():
+        raise Failure(f"no pin {pin_file}")
+    sentinel = SENTINELS[action, pin]
+    if options.ticks is not None:
+        sentinel = rf"WORKSHOP-PREFIX-VERIFIED {options.ticks} 0x[0-9a-f]{{16}}"
+    print(f"pins: {action} {pin}: {pin_file} (sha256:{hashlib.sha256(pin_file.read_bytes()).hexdigest()})", flush=True)
+    with tempfile.NamedTemporaryFile(prefix="dotaoss-pin-token-") as token:
+        environment = environment_of(action, pin, pin_file, options, Path(token.name))
+        process = subprocess.Popen(["cargo", "test", "--profile", "test-release", *TESTS[pin]], cwd=ROOT, env=environment, stdout=subprocess.PIPE, text=True)
+        said = False
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            said = said or bool(re.fullmatch(sentinel, line.rstrip("\n")))
+        status = process.wait()
+        # The test takes the token away when it records; the file object must still find something to remove.
+        Path(token.name).touch()
+    if status != 0:
+        raise Failure(f"the {pin} test failed (exit status {status})")
+    if not said:
+        raise Failure(f"the {pin} test did not say {sentinel.split()[0]}: it ran nothing, or something else")
+    if action == "record":
+        print(f"pins: recorded {pin_file} (sha256:{hashlib.sha256(pin_file.read_bytes()).hexdigest()})")
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="tools/pins.py", description=__doc__.splitlines()[0])
+    parser.add_argument("action", choices=("verify", "record"))
+    parser.add_argument("pin", choices=tuple(TESTS))
+    parser.add_argument("--ticks", type=int, default=None, help="verify workshop: check the match up to this tick, a checkpoint of the pin")
+    parser.add_argument("--max-ticks", type=int, default=None, help="record workshop: play this many ticks instead of the pin's")
+    options = parser.parse_args(argv)
+    if options.ticks is not None and (options.action, options.pin) != ("verify", "workshop"):
+        parser.error("--ticks is for `verify workshop`")
+    if options.max_ticks is not None and (options.action, options.pin) != ("record", "workshop"):
+        parser.error("--max-ticks is for `record workshop`")
+    try:
+        run(options)
+    except Failure as failure:
+        print(f"PINS-FAIL {options.action} {options.pin}: {failure}", file=sys.stderr)
+        return 1
+    qualified = "" if not named_path(f"DOTAOSS_{options.pin.upper()}_PIN_FILE") else " (custom pin)"
+    print(f"PINS-{'RECORDED' if options.action == 'record' else 'OK'} {options.pin}{qualified}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

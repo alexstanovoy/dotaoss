@@ -66,11 +66,11 @@ also use the client library.
   than raw server ticks or internal `World` access.
 - `dotaoss_scenarios`: black-box end-to-end gameplay, replay-parity, and view-contract test suites built on `dotaoss_testkit`
   (`publish = false`). Kept separate from `dotaoss_server` so behavioral tests cannot reach into server internals.
-- `dotaoss_dev_features`: development-only empty crate (`publish = false`) added as a `[dev-dependencies]` edge on every
+- `dotaoss_dev_features`: development-only crate (`publish = false`) added as a `[dev-dependencies]` edge on every
   workspace crate. Cargo resolves dependency features per invocation, so without it `cargo test -p A` and
   `cargo test -p B` would compile shared third-party dependencies with different feature sets (twice). `dotaoss_dev_features`
   unifies those features across all test builds, and `python3 tools/feature_forks.py` enforces zero feature forks in
-  `precheck.sh` and `gate.sh`.
+  `tools/gate`. Its only code is `hang_guard()`, the one wall-clock time a test may name.
 
 ## Running a server
 
@@ -269,26 +269,64 @@ Chat never enters the simulation or a tick's hash. A client may ask for its conn
 
 ## Tests
 
-Use the smallest loop that covers your edit, escalating to `tools/precheck.sh` before hand-off and `tools/gate.sh` before merge:
+Use the smallest loop that covers your edit, and `tools/gate` before a merge:
 
-1. **Focused test or module (~8 s incremental rebuild):**
-   `tools/test-fast.sh -p dotaoss_server --test <file> -- <filter>` or `tools/test-fast.sh -p dotaoss_server --lib -- <module>`.
-   `tools/test-fast.sh` runs `RUSTC_WRAPPER="" cargo test --profile test-fast` — the same `opt-level = 3`, `debug-assertions`, and `overflow-checks` as `test-release`, with `incremental = true` and `codegen-units = 64` (clearing `RUSTC_WRAPPER` so `sccache` does not disable incremental compilation).
+1. **Focused test or module:** `cargo test --profile test-release -p dotaoss_server --lib -- <filter>`. Every test build uses
+   this profile, so the gate finds what you built.
 2. **Affected subsystem groups:**
    - `python3 tools/test_groups.py list` prints all test groups and marks heavy setup/bench/importer/tooling groups.
    - `python3 tools/test_groups.py plan` shows which groups and crates your diff since `origin/main` affects.
-   - `python3 tools/test_groups.py run --profile test-fast <group...>` runs specific groups; `python3 tools/test_groups.py run --affected --fast-only` runs only the fast affected Rust groups in `test-fast`.
-3. **Precheck (`tools/precheck.sh`):**
-   The quick full-scope check before hand-off: clippy, feature-forks, source-level `test_groups.py check --no-build`, fuzz-smoke, affected test groups (defaulting to `--profile test-fast` with fast unit/match groups running before heavy `before`/importer/tooling groups, plus `radovid` and `dummy --test` on `test-fast`; set `PRECHECK_FAST=0` for `test-release`), and the pending parity contracts of those groups (see below). It stamps a green tree.
-4. **Merge gate (`tools/gate.sh`):**
-   The merge confirmation; its header lists every step: ignored-audit, scenarios-layout, feature-forks, tcb-audit, compiled `test_groups.py check`, fuzz-smoke, clippy (workspace plus isolated minimal and full-feature checks; opt-in wasm32 checks via `GATE_WASM=1`), doc-proto, `panic-audit` (below), `kani-fast` (`tools/kani.sh --lane gate`, run whenever `dotaoss_proto`, `dotaoss_wire`, or `dotaoss_core` is affected, `tools/kani.sh` itself changes, or `GATE_FULL=1`; requires pinned `kani-verifier 0.68.0` via `cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup`), all affected tests in `test-release` (with `server_profile` in `dev`, `dotaoss_wire` in `release`, the `release` `codegen-units = 1` `dotaoss_server` for `dotaoss_radovid` e2e, and `dummy` bench digests in `test-release`), `pending-contracts`, `cargo deny check`, the item/map importers (`tools/import_items`, `tools/import_map`, which check the committed tables against a Dota 2 install), and `fmt`. `dotaoss_lua` (clippy with all features, opt-in wasm check via `GATE_WASM=1`, and the `lua` group) is a workspace member like the others. The gate stops at the first failure, prints `GATE-OK`, and fails when a step can't run. `GATE_PRECHECKED=1` allows running `gate.sh` directly when precheck already ran elsewhere (e.g. an author branch handed off for landing). `GATE_FULL=1` (`PRECHECK_ALL=1`) runs everything, for releases and after a batch of changes.
-5. **Extended gate (`tools/extended_gate.sh`):**
-   Runs in order: (1) `tools/gate.sh` (skip with `EXTENDED_ONLY=1`), (2) `[profile.bench]` `dummy` digest verification (`cargo bench -p dotaoss_world --features bench --bench dummy -- --test`) and release-profile ASan fuzz smoke, (3) allocation budget regression tests (`steady_state_alloc`, `laning_alloc_budget`), (4) `kani-ext` (`tools/kani.sh --lane ext`, running the full extended Kani proof suite sequentially with per-harness `ulimit -v` and `timeout`; skip with `SKIP_KANI=1`), (5) minimal full-coverage determinism pins (`128/128` heroes, items/neutrals, map objectives), (6) the Linux-only top-2 public Git Workshop 5v5 determinism pin (`crates/dotaoss_lua/tests/workshop_determinism.rs`, pinned in `tools/workshop_determinism_pin.json` with zero third-party Lua committed; skip with `SKIP_WORKSHOP=1`; takes ~3 minutes in `test-release` and clones pinned commits on demand over HTTPS or offline via `DOTAOSS_WORKSHOP_GIT_CACHE`), and (7) optional `.dem` conformance when `DOTAOSS_TEST_DEM_DIR` is set. Plain `EXTENDED-GATE-OK` is printed only when every step runs and passes on the default committed pins (the final line lists every skipped step and any custom pin in use together).
-   - `tools/kani.sh` supports `--lane gate` (`<= 5 min` fast subset), `--lane ext` (full gate + extended set across `dotaoss_proto`, `dotaoss_wire`, and `dotaoss_core`), `--lane night` (heavy postcard decode and roundtrip proofs, default 1800s per-harness timeout), `--lane all`, and `--list` (offline manifest dump). It fails unless the installed Kani is exactly the pinned version. `P2` decodes every `ClientMsg`, `Order`, `SeatOrder` and `Cheat` tag: `tools/test_kani_gate.py` compares its tables with `registry/wire.txt`, so a new variant needs an arm in `crates/dotaoss_proto/src/proofs.rs`. `P3` roundtrips every `Order` and `SeatOrder`, and every `ClientMsg` but `Say` and `Cheat`, so none of the `Cheat`s. `W3` and `W12` take what the inflater and the packer do from models: the codec's own tests and the panic audit answer for the two. `W9` checks the shared inbound buckets on `AtomicBuckets`, a stand-in for the server's tokio semaphores. `W10` drives the outbox's queue with lengths for frames and small caps, so that every cap is met in a few steps, and `W11` ends at the connection's state machine: what the tasks around it do with timers and sockets is tested, not proved. Every harness runs strictly sequentially under `KANI_MEM_LIMIT_KB` (default `10485760` KiB = 10 GiB) and `KANI_HARNESS_TIMEOUT`.
-   - `tools/bisect_workshop_determinism.py` provides `fetch` (immutable `<cache>/<name>@<commit>` checkouts with ownership marker, hardened git config, and SHA-256 content-digest verification), `diff-tape` (`DWTAPE01` header + FNV-1a checksum + interleaved per-tick `(world_hash, orders_hash)` comparison), and `bisect` (detached-worktree first-parent binary search with unbuildable/crash-commit skip, respecting `HEAVY` or `--runner`, for commit ranges starting at or after the harness commit).
-   - Honoured path variables (absolutized against the caller's cwd by `extended_gate.sh`): `DOTAOSS_WORKSHOP_PIN_FILE`, `DOTAOSS_WORKSHOP_CACHE_DIR`, `DOTAOSS_WORKSHOP_GIT_CACHE`, and `DOTAOSS_WORKSHOP_TAPE_FILE` (an explicit missing/unreadable path fails loudly in verify mode; a corrupt/stale tape reports `LOCAL TAPE STALE/CORRUPT`, while a checksum-valid mid-interval tape mismatch prints ticks `T-1`/`T`).
-   - Debug/record overrides (scrubbed automatically in normal `extended_gate.sh` verify mode): `DOTAOSS_WORKSHOP_RECORD_PIN=1` (also requires a one-shot regular file in `DOTAOSS_WORKSHOP_RECORD_TOKEN`, consumed before recording so a leaked env var can never silently re-record even via `tools/gate.sh`), `DOTAOSS_WORKSHOP_RECORD_TOKEN`, `DOTAOSS_WORKSHOP_DUMP_TAPE`, `DOTAOSS_WORKSHOP_DUMP_TICK`, `DOTAOSS_WORKSHOP_STOP_AFTER_DUMP=1`, and `DOTAOSS_WORKSHOP_MAX_TICKS` (`RECORD=1` also scrubs leaked `DOTAOSS_WORKSHOP_MAX_TICKS`; pass explicit `RECORD_MAX_TICKS=<N>` to override the horizon).
-   - **Re-pinning workflow:** Never silently re-pin a changed hash — report the exact old→new hash, first divergent tick, and root cause to the owner first. After approval, regenerate the pin and local tape with `RECORD=1 DOTAOSS_WORKSHOP_TAPE_FILE=/path/to/tape.bin tools/extended_gate.sh` (which creates a one-shot token, runs two bit-exact passes, and prints `EXTENDED-GATE-RECORDED`), then verify in a fresh process with `EXTENDED_ONLY=1 DOTAOSS_WORKSHOP_TAPE_FILE=/path/to/tape.bin tools/extended_gate.sh`. To regenerate only a local tape without touching the committed pin, run verify mode with `DOTAOSS_WORKSHOP_DUMP_TAPE=/path/to/tape.bin`.
+   - `python3 tools/test_groups.py run <group...>` runs specific groups; `run --affected --fast-only` runs the affected ones
+     that need no setup.
+3. **`tools/gate`** (or `tools/gate standard`), before a merge: the static checks, clippy (the workspace, then the features a
+   plain build leaves out), the development wasm32 type check, the affected test groups in `test-release` with their pending
+   parity contracts, the fuzz smoke budget, the panic audit (below), and `tools/kani.sh --lane gate` when a proved crate changed.
+4. **`tools/gate extended`**, for what takes longer than a merge should wait: also the coverage pins, the first 9,000 ticks of
+   the Workshop pin, the bench digests under `[profile.bench]`, AddressSanitizer runs, each fuzz package built alone,
+   allocation budgets, `tools/kani.sh --lane ext`, `dotaoss_radovid` against the release server, and every network test whose
+   file changed 50 times over, with four test threads for each CPU (`tools/stress_tests.py`).
+5. **`tools/gate full`**, before a release: everything, whatever changed, with the whole Workshop match (36,000 ticks), every
+   proof anew (`tools/kani.sh --lane all --again`) and the release wasm32 check.
+
+`tools/gate_steps.py` lists the steps; `tools/gate --dry-run` says which would run and why the others do not. Independent
+steps run side by side, and the first failure stops the gate. What passed is remembered for each step and each content of the
+tree, so a run after a failure goes on where it stopped, and `extended` runs only what `standard` did not. `--again` runs it all
+anew, `--all` checks more than the change affects, and `--only STEP` runs one step to iterate on, which is no pass. One gate
+runs in a worktree at a time; a second one says which process holds it. Each step's output is in `temp/gate/<tier>/`. Where the
+`heavy` governor is installed, the gate also checks that its builds went through the shared cache with the configured flags.
+
+**No test depends on the wall clock.** A busy machine stalls any thread for seconds, so a test that sleeps, compares elapsed
+time or gives something a short while to happen fails sooner or later. Wait for the event itself, or move a clock of the
+test's own: a paused tokio runtime, `HeldTime` for a server over real sockets, `VirtualClock` for a match. Bound a wait that
+could hang with `dotaoss_dev_features::hang_guard()`, which only ends a deadlock. `tools/no_wall_clock_tests.py` (a step of
+`tools/gate`) holds every Rust and Python test to this. `tools/wall_clock_escapes.json` lists the few exceptions, each with the
+reason its result holds on any machine; their number may only fall.
+
+**Proofs.** `tools/kani.sh` compiles each proved crate once and proves its harnesses side by side, each CBMC under
+`KANI_MEM_LIMIT_KB` (10 GiB by default) and admitted when its memory fits. It fails unless the installed Kani is exactly the
+pinned version (`cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup`).
+
+- Lanes: `gate` (the fast subset), `ext` (gate and the extended set), `night` (heavy decoding and roundtrips), `all`; `--list`
+  prints the harnesses offline, `--harness` proves one.
+- `--crate NAME` proves one crate. `--affected` proves the crates a change can reach: the crate or one it builds on changed.
+  `dotaoss_wire` and `dotaoss_core` build on `dotaoss_proto`, not on each other, and nothing proved builds on the simulation.
+- Proofs that passed are remembered by the hash of all they depend on, in `${XDG_CACHE_HOME:-~/.cache}/dotaoss/kani-stamps` for
+  every worktree of the machine, and are neither compiled nor run again. `--again` proves them anew.
+- Every harness needs a `kani::cover!`, and every cover must be satisfied: assertions behind an assumption that nothing meets
+  prove nothing.
+- `tools/kani_budgets.tsv` registers every harness with what CBMC worked through for it. A run fails a harness that takes over
+  20 % more steps, checks or conditions; `--record-budgets` writes them anew after a change that was meant.
+- `P2` decodes every `ClientMsg`, `Order`, `SeatOrder` and `Cheat` tag: `tools/test_kani_gate.py` compares its tables with
+  `registry/wire.txt`, so a new variant needs an arm in `crates/dotaoss_proto/src/proofs.rs`. The header of `tools/kani.sh` says
+  what `P2`, `P3`, `W3` and `W9`-`W12` leave out.
+
+**Pins of whole matches.** `tools/pins.py verify coverage|workshop` checks them, and the gate runs it. The Workshop pin
+(`tools/workshop_determinism_pin.json`, Linux only) plays two public Git bot packs against each other; their pinned commits are
+cloned on demand, or offline from `DOTAOSS_WORKSHOP_GIT_CACHE`, and no third-party Lua is committed.
+
+- `tools/bisect_workshop_determinism.py` provides `fetch` (immutable `<cache>/<name>@<commit>` checkouts with ownership marker, hardened git config, and SHA-256 content-digest verification), `diff-tape` (`DWTAPE01` header + FNV-1a checksum + interleaved per-tick `(world_hash, orders_hash)` comparison), and `bisect` (detached-worktree first-parent binary search with unbuildable/crash-commit skip, respecting `HEAVY` or `--runner`, for commit ranges starting at or after the harness commit).
+- `tools/pins.py` honours `DOTAOSS_WORKSHOP_PIN_FILE`, `DOTAOSS_WORKSHOP_CACHE_DIR`, `DOTAOSS_WORKSHOP_GIT_CACHE` and `DOTAOSS_WORKSHOP_TAPE_FILE`, relative to the caller's directory (a tape that is named but missing fails; a corrupt or stale one reports `LOCAL TAPE STALE/CORRUPT`, and a valid one that differs within an interval prints ticks `T-1`/`T`). It drops every other `DOTAOSS_WORKSHOP_*` and `DOTAOSS_COVERAGE_*` variable, so that nothing left in a shell can filter, shorten or record a verification.
+- **Re-pinning workflow:** Never silently re-pin a changed hash: report the exact old→new hash, first divergent tick, and root cause to the owner first. After approval, regenerate the pin and a local tape with `DOTAOSS_WORKSHOP_TAPE_FILE=/path/to/tape.bin tools/pins.py record workshop` (two bit-exact passes under a one-shot token; it prints `PINS-RECORDED`), then verify in a fresh process with `DOTAOSS_WORKSHOP_TAPE_FILE=/path/to/tape.bin tools/pins.py verify workshop`.
 
 Every test is in exactly one of the groups of `tools/test_groups.toml`, which follow the crates and the game's subsystems, and every file says which groups a change to it runs. `tools/test_groups.py check` proves both from libtest's own test lists (`--all` checks every crate and build; `--no-build` reads the tests from source and builds nothing), and `run` runs test binaries side by side within the CPUs the run may use (`TEST_GROUPS_CPUS` sets that share).
 
@@ -297,7 +335,7 @@ A gate run executes every selected test, so an ignored test is either classified
 - manual recorders (`MANUAL_RECORDERS` in `tools/test_groups.py`), which write reference data by hand and never run in a gate;
 - optional local conformance (`LOCAL_CONFORMANCE`), which needs sources that are never fetched or committed: `run` leaves the test out and says which environment variable (`DOTAOSS_LUA_LOCAL_PACK`, `DOTAOSS_WORKSHOP_PACK_RADIANT`, `DOTAOSS_TEST_DEM_DIR`) and command run it, and with the variable set the test executes;
 - tests of groups that run ignored tests on purpose (`--include-ignored` in `tools/test_groups.toml`);
-- pending parity contracts: a canonical review test that is red until its fix wave lands is written `#[ignore = "pv3 RED: ..."]`, and the wave that fixes it removes the attribute in the same change. `run` does not execute them but counts them, prints `pending: N` per test binary, and fails when the number of ignored tests differs from the number of `pv3 RED:` tests the source writes (a test ignored for any other reason still fails the run). The `pending-contracts` step (`python3 tools/test_groups.py pending <group...>`, also part of the precheck) runs exactly those tests with `--ignored` and fails for each that passes, naming it: its wave has to un-ignore it. `ignored_audit.sh` accepts a file whose every `#[ignore]` has the `pv3 RED:` reason.
+- pending parity contracts: a canonical review test that is red until its fix wave lands is written `#[ignore = "pv3 RED: ..."]`, and the wave that fixes it removes the attribute in the same change. `run` does not execute them but counts them, prints `pending: N` per test binary, and fails when the number of ignored tests differs from the number of `pv3 RED:` tests the source writes (a test ignored for any other reason still fails the run). The `pending-contracts` step (`python3 tools/test_groups.py pending <group...>`) runs exactly those tests with `--ignored` and fails for each that passes, naming it: its wave has to un-ignore it. `ignored_audit.sh` accepts a file whose every `#[ignore]` has the `pv3 RED:` reason.
 
 Nothing a peer sends may reach a panic, the dependencies' and std's included: it kills a server's match, and a browser
 client, where nothing can catch it. `tools/panic_audit.py` (the gate's `panic-audit`, about a minute after a change of
@@ -312,7 +350,7 @@ What the main suites cover:
   streams every 1500 ticks) on every map, and replays them with all-seeing drivers to prove that what a side is shown
   never changes the simulation. A deliberate rule change re-records them with the ignored `print_pins` and
   `print_blind_pins` tests; `cargo test --profile test-release -p dotaoss_world --features bench --bench dummy -- --test`
-  checks the bench digests in the standard gate (and `tools/extended_gate.sh` also verifies them under `[profile.bench]`
+  checks the bench digests in the standard gate (and `tools/gate extended` also verifies them under `[profile.bench]`
   via `cargo bench -p dotaoss_world --features bench --bench dummy -- --test`).
   Rule identities never enter these state/output digests. Keep the golden expectations: a changed source hash
   must not automatically approve changed output. A merge needs new pins only when its actual output changes;

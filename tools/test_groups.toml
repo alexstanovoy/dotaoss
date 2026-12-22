@@ -25,7 +25,7 @@ features = ["reader", "writer"]
 features = ["native"]
 
 [crate.dotaoss_client]
-# `web` is the browser's (wasm32 only; `GATE_WASM=1 tools/gate.sh` checks it).
+# `web` is the browser's (wasm32 only; the gate's wasm steps check it).
 features = ["replay", "tokio", "websocket", "test-support"]
 wasm_only_features = ["web"]
 
@@ -169,7 +169,7 @@ tests = [{ crate = "import_map", args = ["--include-ignored"] }]
 
 [[group]]
 name = "tooling"
-about = "the gate's own machinery: test groups, routing, stamps and the gate and precheck flow (Python unittest)"
+about = "the gate's own machinery: test groups, routing, stamps, pins and the gate's flow (Python unittest)"
 paths = [
     "tools/test_*.py",
     "tools/bisect_workshop_determinism.py",
@@ -181,27 +181,31 @@ paths = [
     "tools/no_systems_gameplay_consts.py",
     "tools/feature_forks.py",
     "tools/crate_graph.py",
+    "tools/fuzz_asan.py",
     "tools/fuzz_smoke.py",
+    "tools/gate",
+    "tools/gate_flow.py",
+    "tools/gate_steps.py",
+    "tools/kani.py",
+    "tools/kani_cbmc.py",
+    "tools/kani_budgets.tsv",
     "tools/live_f32_growth.tsv",
     "tools/no_amp_snapshot.py",
+    "tools/no_wall_clock_tests.py",
     "tools/oracle_diff.py",
     "tools/panic_audit.py",
     "tools/panic_audit/**",
+    "tools/pins.py",
     "tools/probes/*.lua",
     "tools/red_ledger.py",
     "tools/red_ledger.tsv",
     "tools/scenarios_layout.py",
+    "tools/stress_tests.py",
     "tools/tcb_audit.py",
     "tools/tcb.toml",
     "tools/valve_quirks.tsv",
     "tools/vscript_oracle.py",
-    "tools/no_wall_clock_tests.py",
     "tools/wall_clock_escapes.json",
-    "tools/stress_tests.py",
-    "tools/fuzz_asan.py",
-    "tools/kani.py",
-    "tools/kani_cbmc.py",
-    "tools/kani_budgets.tsv",
 ]
 also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_wire/src/unpack.rs", "crates/dotaoss_wire/src/unpack/inflate.rs", "crates/dotaoss_wire/src/frame.rs", "crates/dotaoss_wire/src/server/deflate.rs", "crates/dotaoss_wire/src/server/deflate/pack.rs", "crates/dotaoss_proto/registry/wire.txt", "crates/dotaoss_proto/src/proofs.rs", "crates/dotaoss_wire/src/proofs.rs", "crates/dotaoss_wire/src/server/transport_proofs.rs", "crates/dotaoss_core/src/proofs.rs", "crates/dotaoss_proto/clippy.toml", "crates/dotaoss_wire/clippy.toml", "crates/dotaoss_core/clippy.toml"]
 tests = [{ unittest = "tools" }]

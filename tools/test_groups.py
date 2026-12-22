@@ -5,11 +5,10 @@
                                                       every test in exactly one group, every file routed, at most 36 groups
     tools/test_groups.py list                         every group with its description and whether it is heavy
     tools/test_groups.py plan [--base REV | --all]    the groups and crates the change since the merge-base with REV affects
-    tools/test_groups.py run [--record FILE] [--cpus N] [--profile PROFILE] [--affected [--base REV]] [--fast-only] [GROUP...]
+    tools/test_groups.py run [--record FILE] [--cpus N] [--affected [--base REV]] [--fast-only] [GROUP...]
                                                       the groups' tests and commands side by side, their threads within
                                                       N CPUs (TEST_GROUPS_CPUS; default: the CPUs the run may use),
-                                                      optionally overriding the default test-release profile
-                                                      (TEST_GROUPS_PROFILE, e.g. test-fast), stopping at the first failure
+                                                      stopping at the first failure
     tools/test_groups.py pending [the options of run] [GROUP...]
                                                       the groups' pending parity contracts (see below) with --ignored, and
                                                       fails for each that passes
@@ -91,7 +90,7 @@ LOCAL_CONFORMANCE = {
     ("dotaoss_lua", "test:runtime_sandbox", "local_scripts::local_scripts_play_a_complete_match_without_script_failures"):
         ("DOTAOSS_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
     ("dotaoss_lua", "test:workshop_determinism", "workshop_top2_5v5_determinism_pin"):
-        ("DOTAOSS_WORKSHOP_PACK_RADIANT", "tools/extended_gate.sh"),
+        ("DOTAOSS_WORKSHOP_PACK_RADIANT", "tools/pins.py verify workshop"),
     ("dotaoss_dem_convert", "test:parity_v3_s03", "dem_conversion_caps_buffered_pregame_snapshots_in_playback"):
         ("DOTAOSS_TEST_DEM_DIR", "tools/test_groups.py run dem_convert"),
 }
@@ -487,49 +486,6 @@ def test_binary_ld_path(executable: Path, current: str | None = None) -> str:
     return os.pathsep.join(entries)
 
 
-def cargo_env(build: Build) -> dict[str, str]:
-    """Environment for cargo invocations of `build`; test-fast uses incremental compilation so sccache cannot cache it."""
-    env = dict(os.environ)
-    if build.profile == "test-fast":
-        env["RUSTC_WRAPPER"] = ""
-    return env
-
-
-def rewrite_fast_command(command: tuple[str, ...]) -> tuple[str, ...]:
-    """Rewrites release-only helper builds and test-release/bench checks onto `test-fast` when running with `--profile test-fast`."""
-    if len(command) >= 3 and command[:3] == ("cargo", "build", "--release"):
-        return ("cargo", "build", "--profile", "test-fast", *command[3:])
-    if len(command) >= 2 and command[:2] == ("cargo", "bench"):
-        return ("cargo", "test", "--profile", "test-fast", *command[2:])
-    if len(command) >= 4 and command[:4] == ("cargo", "test", "--profile", PROFILE):
-        return ("cargo", "test", "--profile", "test-fast", *command[4:])
-    return command
-
-
-def with_profile(chosen: list[Group], profile: str | None) -> list[Group]:
-    """Replaces the default `PROFILE` (`test-release`) on selectors with `profile`, keeping explicit release/unittest builds.
-    Under `test-fast`, helper `before` builds and `cargo bench` commands also share the `test-fast` profile."""
-    if not profile or profile == PROFILE:
-        return chosen
-    fast = profile == "test-fast"
-    replaced = []
-    for group in chosen:
-        selectors = tuple(
-            Selector(
-                Build(s.build.crate, profile if s.build.profile == PROFILE else s.build.profile, s.build.features),
-                s.target,
-                s.filters,
-                s.args,
-                tuple((k, v.replace("{target_dir}/release/", "{target_dir}/test-fast/")) for k, v in s.env) if fast else s.env,
-                tuple(rewrite_fast_command(command) for command in s.before) if fast else s.before,
-            )
-            for s in group.selectors
-        )
-        commands = [list(rewrite_fast_command(tuple(command))) for command in group.commands] if fast else group.commands
-        replaced.append(replace(group, selectors=selectors, commands=commands))
-    return replaced
-
-
 def batch_command(crates: dict[str, Crate], batch: list[Build]) -> list[str]:
     """One `cargo test` command covering every `Build` in `batch` (all share manifest and profile)."""
     if len(batch) == 1:
@@ -738,8 +694,7 @@ def list_batch(
 ) -> dict[Build, Listed]:
     """Build all test targets of `batch` in one Cargo invocation, then list binaries and doc tests."""
     command = batch_command(crates, batch) + ["--no-run", "--message-format=json-render-diagnostics"]
-    env = cargo_env(batch[0])
-    built = subprocess.run(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
+    built = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True)
     if built.returncode != 0:
         raise Failure(f"building the tests of {batch} failed: {' '.join(command)}")
     by_manifest = {(ROOT / crates[b.crate].directory / "Cargo.toml").resolve(): b for b in batch}
@@ -800,7 +755,7 @@ def list_batch(
         # still keep their feature flags and avoid triggering a recompile).
         doc_scope = batch if all(has_lib[b] for b in batch) else doc_builds
         doc_cmd = batch_command(crates, doc_scope) + ["--doc", "--", "--list", "--format", "terse"]
-        doc = subprocess.run(doc_cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+        doc = subprocess.run(doc_cmd, cwd=ROOT, capture_output=True, text=True)
         if doc.returncode != 0:
             raise Failure(f"listing the doc tests of {doc_builds} failed:\n{doc.stderr[-2000:]}")
         doc_build_set = set(doc_builds)
@@ -859,7 +814,7 @@ def list_builds(
                 if key in checked_standalone:
                     continue
                 checked_standalone.add(key)
-                checked = subprocess.run(cmd, cwd=ROOT, env=cargo_env(replace(build, profile=check_profile)), capture_output=True, text=True)
+                checked = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
                 if checked.returncode != 0:
                     raise Failure(f"standalone check of {build} failed: {' '.join(cmd)}\n{checked.stderr[-4000:]}")
     return listings
@@ -2113,13 +2068,10 @@ def invocations(
             runs.extend(doc_invs)
             continue
         doc_cmd = batched_doc_command(crates, batch, doc_scope) + list(doc_args)
-        doc_env: dict[str, str] = {}
-        if batch[0].profile == "test-fast":
-            doc_env["RUSTC_WRAPPER"] = ""
         doc_groups = set().union(*(inv.groups for inv in doc_invs))
         doc_expected = sum(inv.expected or 0 for inv in doc_invs)
         doc_key = f"doc-batch {batch[0].profile} {' '.join(sorted(doc_groups))}"
-        runs.append(Invocation(doc_key, doc_cmd, ROOT, doc_env, doc_expected, doc_groups))
+        runs.append(Invocation(doc_key, doc_cmd, ROOT, {}, doc_expected, doc_groups))
     return runs
 
 
@@ -2137,8 +2089,6 @@ def invocation(crates: dict[str, Crate], listed: Listed, target: Target, owners:
     key = " ".join([build.crate, build.profile, ",".join(build.features), target.name, *target.filters, *target.args])
     env = {k: v.format(**places) for k, v in target.env}
     if target.name == "doc":  # rustdoc builds and runs them: only cargo can
-        if build.profile == "test-fast":
-            env.setdefault("RUSTC_WRAPPER", "")
         command = cargo_test(crates, build) + ["--doc", "--", *target.filters, *target.args]
         return Invocation(key, command, ROOT, env, expected, owners)
     crate = crates[build.crate]
@@ -2174,11 +2124,6 @@ def run(crates: dict[str, Crate], chosen: list[Group], record: Path | None, shar
         return run_logged(crates, chosen, record, share, places, logs, still_red)
     finally:
         shutil.rmtree(logs, ignore_errors=True)
-
-
-def command_env(command: list[str] | tuple[str, ...]) -> dict[str, str]:
-    """Environment overrides for `before` and group commands; disables sccache for incremental `test-fast` builds."""
-    return {"RUSTC_WRAPPER": ""} if "test-fast" in command else {}
 
 
 def is_heavy_group(crates: dict[str, Crate], group: Group) -> bool:
@@ -2228,7 +2173,7 @@ def run_batch(crates: dict[str, Crate], chosen: list[Group], record: Path | None
             " ".join(command),
             list(command),
             ROOT,
-            command_env(command),
+            {},
             None,
             {name},
             cost_of(entry, cap) if (entry := history.get(" ".join(command))) else default_before_cost,
@@ -2266,7 +2211,7 @@ def run_batch(crates: dict[str, Crate], chosen: list[Group], record: Path | None
                 entry = history.get(key)
                 cost = cost_of(entry, cap) if entry else min(cap, default_cost_cap)
                 reqs = cargo_before_keys if (c and c[0] == "cargo") else ()
-                runs.append(Invocation(key, c, ROOT, command_env(c), None, {group.name}, cost, requires=reqs))
+                runs.append(Invocation(key, c, ROOT, {}, None, {group.name}, cost, requires=reqs))
     required_keys = {req for each in runs for req in each.requires}
     all_runs = before_runs + runs
     all_runs.sort(key=lambda each: (0 if each.key in required_keys else 1, -history.get(each.key, {}).get("seconds", float("inf"))))
@@ -2658,12 +2603,10 @@ def main() -> int:
         running.add_argument("--record", type=Path, help="write the names of the groups that failed here")
         running.add_argument("--cpus", default=os.environ.get("TEST_GROUPS_CPUS"),
                              help="the CPU share the run's test threads keep within (default TEST_GROUPS_CPUS, else the CPUs it may use)")
-        running.add_argument("--profile", default=os.environ.get("TEST_GROUPS_PROFILE"),
-                             help="override the default test-release Cargo profile (default TEST_GROUPS_PROFILE, e.g. test-fast)")
         running.add_argument("--affected", action="store_true", help="select the groups affected since --base (default origin/main)")
         running.add_argument("--base", default=None, help="merge-base revision used with --affected (default origin/main)")
         running.add_argument("--fast-only", action="store_true",
-                             help="skip heavy setup/bench/importer/tooling groups and default --profile to test-fast")
+                             help="skip heavy setup/bench/importer/tooling groups")
         running.add_argument("groups", nargs="*")
     options = parser.parse_args()
     try:
@@ -2686,12 +2629,7 @@ def main() -> int:
             cpus = None if options.cpus is None else options.cpus.strip()
             if cpus is not None and (not cpus.isdigit() or int(cpus) < 1):
                 raise Failure(f"--cpus or TEST_GROUPS_CPUS {options.cpus!r}: a whole number of at least one")
-            profile = None if options.profile is None else options.profile.strip()
-            if profile is None and options.fast_only:
-                profile = "test-fast"
-            if profile is not None and not re.fullmatch(r"[A-Za-z0-9_-]+", profile):
-                raise Failure(f"--profile or TEST_GROUPS_PROFILE {options.profile!r}: invalid Cargo profile name")
-            chosen = with_profile(select_run_groups(crates, groups, requested, options.fast_only), profile)
+            chosen = select_run_groups(crates, groups, requested, options.fast_only)
             if not chosen:
                 print("test-groups: 0 groups selected")
                 return 0

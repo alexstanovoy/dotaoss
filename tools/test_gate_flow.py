@@ -1,74 +1,75 @@
-"""The gate's and the precheck's flow (stamps, selection, refusals), run on a scratch repository with cargo and
-tools/test_groups.py replaced by stand-ins: no Rust is built."""
+"""The flow of tools/gate (what runs, what is remembered, what is refused), on a scratch repository where every tool and
+cargo is a stand-in that writes down how it was called: no Rust is built."""
 
+import fcntl
 import os
+from pathlib import Path
+import re
+import select
+import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 INSTALL = ".steam/steam/steamapps/common/dota 2 beta/game/dota/pak01_dir.vpk"
-
-# `cargo fmt --emit stdout` is what tree_key hashes the crates' Rust by; every other call is only traced.
-CARGO = """#!/usr/bin/env python3
-import os, sys
+OWN = ("gate", "gate_flow.py", "gate_steps.py")
+STAND_INS = (
+    "crate_graph.py", "debug_assert_audit.py", "feature_forks.py", "fuzz_asan.py", "fuzz_smoke.py", "ignored_audit.sh", "kani.sh",
+    "no_amp_snapshot.py", "no_hand_unitdefs.py", "no_systems_gameplay_consts.py", "no_wall_clock_tests.py", "panic_audit.py", "pins.py",
+    "red_ledger.py", "scenarios_layout.py", "stress_tests.py", "tcb_audit.py", "test_groups.py", "test_intervals.py",
+)
+# Each stand-in tells its name and arguments. FLOW_FAILS names the calls that fail, by any part of them.
+STAND_IN = r'''#!/usr/bin/env python3
+import hashlib, os, signal, subprocess, sys
 from pathlib import Path
-if sys.argv[1:2] == ["fmt"] and "--emit" in sys.argv:
-    if os.environ.get("FLOW_FMT_FAILS"):
-        sys.exit("error: expected item, found `}`")
-    if os.environ.get("FLOW_FMT_MUTATES"):
-        marker = Path(os.environ["FLOW_FMT_MUTATES"])
-        if marker.exists():
-            print("fn sample() { /* sibling path dep edited mid-run */ }")
-        else:
-            marker.write_text("seen")
-            print("fn sample() {}")
-    else:
-        print("fn sample() {}")
-with open(os.environ["FLOW_TRACE"], "a") as trace:
-    print("cargo", *sys.argv[1:], file=trace)
-"""
-
-# plan prints what FLOW_GROUPS asks for and a scope made like the real one; check and run succeed unless told otherwise.
-GROUPS = """import hashlib, os, subprocess, sys
-from pathlib import Path
-arguments = sys.argv[1:]
-with open(os.environ["FLOW_TRACE"], "a") as trace:
-    print("test_groups", *arguments, file=trace)
-if arguments[0] == "plan":
-    if "--all" in arguments:
-        scope = "full"
-    else:
-        base = arguments[arguments.index("--base") + 1]
-        found = subprocess.run(["git", "merge-base", "HEAD", base], capture_output=True, text=True)
+name, arguments = Path(sys.argv[0]).name, sys.argv[1:]
+called = " ".join([name, *arguments])
+if called.startswith("test_groups.py plan"):
+    scope = "full"
+    if "--all" not in arguments:
+        found = subprocess.run(["git", "merge-base", "HEAD", arguments[arguments.index("--base") + 1]], capture_output=True, text=True)
         if found.returncode != 0:
             sys.exit(found.stderr)
-        groups = os.environ.get("FLOW_GROUPS", "core")
-        scope = "affected-" + hashlib.sha256((found.stdout + groups).encode()).hexdigest()[:16]
-        scope = os.environ.get("FLOW_SCOPE", scope)  # the real plan says full when a change selects everything
+        scope = "affected-" + hashlib.sha256((found.stdout + os.environ.get("FLOW_GROUPS", "core")).encode()).hexdigest()[:16]
     print("groups", os.environ.get("FLOW_GROUPS", "core"))
     print("crates", os.environ.get("FLOW_CRATES", ""))
     print("fuzz", os.environ.get("FLOW_FUZZ", "0"))
     print("scope", scope)
-elif arguments[0] == "check" and os.environ.get("FLOW_CHECK_FAILS"):
-    sys.exit("test-groups: a test in no group")
-elif arguments[0] == "run" and os.environ.get("FLOW_FAIL_ON_COV_ENV"):
-    leaked = sorted(k for k in os.environ if k.startswith("DOTAOSS_COVERAGE_") and k != "DOTAOSS_COVERAGE_VERIFY")
-    if leaked:
-        sys.exit(f"leaked coverage env: {leaked}")
-elif arguments[0] == "run" and os.environ.get("FLOW_MUTATES"):
-    Path("mutation.txt").write_text("written while the checks ran")
-elif arguments[0] == "run" and os.environ.get("FLOW_UNREADABLE"):
-    target = Path("unreadable.txt")
-    target.write_text("cannot be indexed")
-    target.chmod(0)
-elif arguments[0] == "run" and os.environ.get("FLOW_FAILS") in arguments:
-    Path(arguments[arguments.index("--record") + 1]).write_text(os.environ["FLOW_FAILS"] + "\\n")
-    sys.exit(1)
-elif arguments[0] == "pending" and os.environ.get("FLOW_PENDING_FAILS"):
-    sys.exit("test-groups: a pending parity contract passes")
-"""
+    sys.exit(0)
+with open(os.environ["FLOW_TRACE"], "a") as trace:
+    trace.write(called + "\n")
+leaked = sorted(key for key in os.environ if key.startswith(("DOTAOSS_COVERAGE_", "DOTAOSS_WORKSHOP_")) and not key.endswith("_CACHE_DIR"))
+if leaked:
+    sys.exit(f"leaked: {leaked}")
+if os.environ.get("FLOW_WAITS") and os.environ["FLOW_WAITS"] in called:
+    Path(os.environ["FLOW_TELL"]).write_text(str(os.getpid()))
+    signal.pause()
+if os.environ.get("FLOW_CHANGES") and os.environ["FLOW_CHANGES"] in called:
+    Path("written-meanwhile.txt").write_text("by a step or by hand")
+if os.environ.get("FLOW_NESTS") and os.environ["FLOW_NESTS"] in called:
+    sys.exit(subprocess.run([sys.executable, "tools/gate", "extended"]).returncode)
+if any(part in called for part in os.environ.get("FLOW_FAILS", "").split(";") if part):
+    sys.exit(f"{name}: told to fail")
+if called.startswith("cargo test"):
+    print("test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out")
+'''
+STATIC = {
+    "fmt": "cargo fmt --all --check", "import-fmt": "cargo fmt --manifest-path tools/import_items/Cargo.toml --check",
+    "import-map-fmt": "cargo fmt --manifest-path tools/import_map/Cargo.toml --check",
+    "panic-audit-fmt": "cargo fmt --manifest-path tools/panic_audit/Cargo.toml --check",
+    "ignored-audit": "ignored_audit.sh", "scenarios-layout": "scenarios_layout.py", "intervals": "test_intervals.py origin/main",
+    "debug-assert-audit": "debug_assert_audit.py", "no-hand-unitdefs": "no_hand_unitdefs.py",
+    "no-systems-gameplay-consts": "no_systems_gameplay_consts.py", "no-amp-snapshot": "no_amp_snapshot.py",
+    "no-wall-clock-tests": "no_wall_clock_tests.py", "red-ledger": "red_ledger.py check", "crate-graph": "crate_graph.py",
+    "feature-forks": "feature_forks.py", "tcb-audit": "tcb_audit.py", "test-groups": "test_groups.py check --no-build --all",
+    "deny": "cargo deny check",
+}
+BUILT = "test_groups.py check --base origin/main"
+WHOLE = {"FLOW_CRATES": "dotaoss_bot dotaoss_bot_sdk dotaoss_client dotaoss_core dotaoss_dem_convert dotaoss_lua dotaoss_proto dotaoss_radovid "
+         "dotaoss_wire dotaoss_world", "FLOW_GROUPS": "core game_world game_determinism radovid", "FLOW_FUZZ": "1"}
 
 
 class GateFlow(unittest.TestCase):
@@ -79,61 +80,33 @@ class GateFlow(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.repo = self.root / "repo"
-        for name in ("gate.sh", "precheck.sh", "stamp.sh", "steps.sh"):
+        for name in OWN:
             self.write(f"tools/{name}", (TOOLS / name).read_text(), executable=True)
-        self.write("tools/test_groups.py", GROUPS)
-        self.write("tools/scenarios_layout.py", 'import os, sys\nsys.exit(int("FLOW_LAYOUT_FAILS" in os.environ))\n')
-        self.write("tools/debug_assert_audit.py", 'import os, sys\nsys.exit(int("FLOW_DEBUG_ASSERT_FAILS" in os.environ))\n')
-        self.write("tools/no_hand_unitdefs.py", 'import os, sys\nsys.exit(int("FLOW_HAND_UNITDEFS_FAILS" in os.environ))\n')
-        self.write("tools/no_systems_gameplay_consts.py", 'import os, sys\nsys.exit(int("FLOW_SYSTEMS_CONSTS_FAILS" in os.environ))\n')
-        self.write("tools/no_amp_snapshot.py", 'import os, sys\nsys.exit(int("FLOW_NO_AMP_SNAPSHOT_FAILS" in os.environ))\n')
-        self.write("tools/red_ledger.py", 'import os, sys\nsys.exit(int("FLOW_RED_LEDGER_FAILS" in os.environ))\n')
-        self.write("tools/crate_graph.py", 'import os, sys\nsys.exit(int("FLOW_GRAPH_FAILS" in os.environ))\n')
-        self.write("tools/feature_forks.py", "import sys\nsys.exit(0)\n")
-        self.write("tools/tcb_audit.py", 'import os, sys\nsys.exit(int("FLOW_TCB_FAILS" in os.environ))\n')
-        self.write("tools/panic_audit.py", """import os, sys
-with open(os.environ['FLOW_TRACE'], 'a') as trace:
-    print('panic_audit', *sys.argv[1:], file=trace)
-sys.exit(int('FLOW_PANIC_AUDIT_FAILS' in os.environ))
-""")
-        self.write(
-            "tools/kani.sh",
-            '#!/bin/sh\necho "kani.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_KANI_FAILS" ]\n',
-            executable=True,
-        )
-        self.write("tools/ignored_audit.sh", "#!/bin/sh\n", executable=True)
-        self.write("tools/fuzz_smoke.py", """import os, sys
-with open(os.environ['FLOW_TRACE'], 'a') as trace:
-    print('smoke', *sys.argv[1:], file=trace)
-sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
-""")
-        self.write("fuzz/Cargo.toml", "")
-        self.write("crates/dotaoss_lua/fuzz/Cargo.toml", "")
-        self.write("fuzz/fuzz.sh", '#!/bin/sh\necho "fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_FUZZ_FAILS" ]\n', executable=True)
-        self.write("crates/dotaoss_lua/fuzz/fuzz.sh", '#!/bin/sh\necho "lua-fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_LUA_FUZZ_FAILS" ]\n', executable=True)
-        self.write("tools/import_items/src/main.rs", "fn main() {}\n")
+        for name in ("gate.sh", "precheck.sh", "extended_gate.sh"):
+            self.write(f"tools/{name}", (TOOLS / name).read_text(), executable=True)
+        for name in STAND_INS:
+            self.write(f"tools/{name}", STAND_IN, executable=True)
+        for name in ("fuzz/Cargo.toml", "crates/dotaoss_lua/fuzz/Cargo.toml"):
+            self.write(name, "")
         self.write("crates/sample/src/lib.rs", "fn sample() {}\n")
-        self.write(".gitignore", "/temp/\n")
+        self.write(".gitignore", "/temp/\n__pycache__/\n")
         self.write("README.md", "dotaoss\n")
         (self.root / "bin").mkdir()
-        (self.root / "bin/cargo").write_text(CARGO)
+        (self.root / "bin/cargo").write_text(STAND_IN)
         (self.root / "bin/cargo").chmod(0o755)
         (self.root / "home" / INSTALL).parent.mkdir(parents=True)
         (self.root / "home" / INSTALL).touch()
         self.trace = self.root / "trace"
         self.trace.touch()
         # Install discovery must use the fixture home even under a host's pinned install.
-        clean = {k: v for k, v in os.environ.items()
-                 if k != "DOTAOSS_DOTA_PATH" and not k.startswith(("GATE_", "PRECHECK_", "FLOW_"))}
+        clean = {name: value for name, value in os.environ.items()
+                 if not name.startswith(("DOTAOSS_", "GATE_", "FLOW_", "HEAVY_", "RECORD", "CARGO_TARGET_DIR"))}
         self.environment = clean | {
-            "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
-            "HOME": str(self.root / "home"),
-            "FLOW_TRACE": str(self.trace),
-            "GIT_CONFIG_GLOBAL": os.devnull,
+            "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.root / "home"),
+            "FLOW_TRACE": str(self.trace), "GIT_CONFIG_GLOBAL": os.devnull,
         }
         self.git("init", "-q", "-b", "work")
-        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "add", ".")
-        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "base")
+        self.commit()
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.write("crates/sample/src/extra.rs", "fn extra() {}\n")  # the change under check
 
@@ -145,456 +118,301 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
             path.chmod(0o755)
 
     def git(self, *arguments):
-        return subprocess.check_output(["git", *arguments], cwd=self.repo, env=self.environment, text=True)
+        return subprocess.check_output(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *arguments], cwd=self.repo,
+                                       env=self.environment, text=True)
 
-    def run_script(self, script, **environment):
-        return subprocess.run(["bash", f"tools/{script}.sh"], cwd=self.repo, env=self.environment | environment,
-                              capture_output=True, text=True)
+    def commit(self, *arguments):
+        self.git("add", ".")
+        self.git("commit", "-qm", "base", *arguments)
 
-    def passes(self, script, **environment):
-        result = self.run_script(script, **environment)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        return result
+    def gate(self, *arguments, **environment):
+        return subprocess.run([sys.executable, "tools/gate", *arguments], cwd=self.repo, env=self.environment | environment, capture_output=True, text=True)
 
-    def refused(self, script, code, message, **environment):
-        result = self.run_script(script, **environment)
-        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
-        self.assertIn(message, result.stdout + result.stderr)
-
-    def test_an_unapproved_edge_stops_both_checks(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL crate-graph", FLOW_GRAPH_FAILS="1")
-        self.passes("precheck")
-        self.refused("gate", 1, "GATE-FAIL crate-graph", FLOW_GRAPH_FAILS="1")
-
-    def test_side_effecting_debug_assert_stops_both_checks(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL debug-assert-audit", FLOW_DEBUG_ASSERT_FAILS="1")
-        self.passes("precheck")
-        self.refused("gate", 1, "GATE-FAIL debug-assert-audit", FLOW_DEBUG_ASSERT_FAILS="1")
-
-    def test_a_scenarios_layout_violation_stops_both_checks(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL scenarios-layout", FLOW_LAYOUT_FAILS="1")
-        self.passes("precheck")
-        self.refused("gate", 1, "GATE-FAIL scenarios-layout", FLOW_LAYOUT_FAILS="1")
-
-    def test_a_tcb_audit_violation_stops_the_gate(self):
-        self.refused("gate", 1, "GATE-FAIL tcb-audit", FLOW_TCB_FAILS="1")
-        self.passes("gate")
-
-    def test_the_gate_audits_for_panics_when_a_crate_that_peers_reach_or_the_audit_changes_and_not_otherwise(self):
-        lint = "cargo clippy --manifest-path tools/panic_audit/Cargo.toml --locked -- -D warnings"
-        output = self.passes("gate", FLOW_CRATES="dotaoss_core dotaoss_client").stdout
-        self.assertIn("== panic-audit: not affected (dotaoss_wire, what it builds on and the audit are unchanged)", output)
-        self.assertEqual(self.traced("panic_audit"), [])
-        self.assertNotIn(lint, self.traced("cargo clippy"))
-
-        self.passes("gate", FLOW_CRATES="dotaoss_client dotaoss_wire", GATE_AGAIN="1")
-        self.assertEqual(self.traced("panic_audit"), ["panic_audit"])
-        self.assertIn(lint, self.traced("cargo clippy"))
-
-        for name in ("tools/panic_audit.py", "tools/panic_audit/indirect.toml"):
-            self.trace.write_text("")
-            text = (self.repo / name).read_text() if (self.repo / name).exists() else ""
-            self.write(name, text + "# changed\n")
-            self.passes("gate")
-            self.assertEqual(self.traced("panic_audit"), ["panic_audit"], name)
-
-    def test_a_panic_within_reach_of_a_peer_stops_the_gate(self):
-        self.refused("gate", 1, "GATE-FAIL panic-audit", FLOW_CRATES="dotaoss_wire", FLOW_PANIC_AUDIT_FAILS="1")
-        self.passes("gate", FLOW_CRATES="dotaoss_wire")
-
-    def test_kani_fast_runs_only_for_verified_crates_the_runner_or_full_gate(self):
-        self.write("tools/test_kani_gate.py", "# changed\n")
-        output = self.passes("gate", FLOW_CRATES="dotaoss_client").stdout
-        unchanged = "dotaoss_proto, dotaoss_wire, dotaoss_core and tools/kani.sh are unchanged"
-        self.assertIn(f"== kani-fast: not affected ({unchanged})", output)
-        self.assertEqual(self.traced("kani.sh"), [])
-        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
-            self.trace.write_text("")
-            self.passes("gate", FLOW_CRATES=crate, GATE_AGAIN="1")
-            self.assertEqual(self.traced("kani.sh"), ["kani.sh --lane gate"])
+    def passes(self, *arguments, **environment):
+        """The calls a passing gate made, in one order."""
         self.trace.write_text("")
-        self.passes("gate", GATE_FULL="1", GATE_AGAIN="1")
-        self.assertEqual(self.traced("kani.sh"), ["kani.sh --lane gate"])
-        self.refused("gate", 1, "GATE-FAIL kani-fast", FLOW_CRATES="dotaoss_proto", FLOW_KANI_FAILS="1", GATE_AGAIN="1")
-        self.trace.write_text("")
-        self.write("tools/kani.sh", (self.repo / "tools/kani.sh").read_text() + "# changed\n", executable=True)
-        self.passes("gate", FLOW_CRATES="dotaoss_client")
-        self.assertEqual(self.traced("kani.sh"), ["kani.sh --lane gate"])
+        done = self.gate(*arguments, **environment)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertRegex(done.stdout.splitlines()[-1], r"^GATE-OK (standard|extended|full) \(")
+        self.told = done.stdout
+        return sorted(self.trace.read_text().splitlines())
 
-    def test_default_client_is_linted_and_tested_when_client_changes(self):
-        self.passes("precheck", FLOW_CRATES="dotaoss_client")
-        self.assertIn(
+    def refused(self, status, message, *arguments, **environment):
+        self.trace.write_text("")
+        done = self.gate(*arguments, **environment)
+        self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+        self.assertIn(message, done.stdout + done.stderr)
+        self.assertNotIn("GATE-OK", done.stdout)
+        return done.stdout + done.stderr
+
+    # --- what a tier runs
+
+    def test_a_standard_gate_runs_every_static_check_and_the_affected_groups(self):
+        self.assertEqual(self.passes(), sorted([*STATIC.values(), BUILT, "test_groups.py run core", "test_groups.py pending core"]))
+        self.assertIn("GATE-OK standard (21 steps ran, 0 had passed", self.told)
+
+    def test_each_check_that_fails_stops_the_gate_by_its_name(self):
+        for name, call in STATIC.items():
+            with self.subTest(step=name):
+                self.refused(1, f"GATE-FAIL {name} after", "--again", FLOW_FAILS=call)
+        for name, call, environment in (
+            ("test-groups-built", BUILT, {}), ("test", "test_groups.py run core", {}), ("pending-contracts", "test_groups.py pending", {}),
+            ("clippy", "cargo clippy -p dotaoss_wire", {"FLOW_CRATES": "dotaoss_wire"}), ("fuzz-smoke", "fuzz_smoke.py", {"FLOW_FUZZ": "1"}),
+            ("panic-audit", "panic_audit.py", {"FLOW_CRATES": "dotaoss_wire"}), ("kani-gate", "kani.sh", {"FLOW_CRATES": "dotaoss_core"}),
+        ):
+            with self.subTest(step=name):
+                self.refused(1, f"GATE-FAIL {name} after", "--again", FLOW_FAILS=call, **environment)
+
+    def test_a_document_runs_the_static_checks_alone(self):
+        (self.repo / "crates/sample/src/extra.rs").unlink()
+        self.write("README.md", "dotaoss, told better\n")
+        self.assertEqual(self.passes(FLOW_GROUPS=""), sorted([*STATIC.values(), BUILT]))
+
+    def test_the_features_a_plain_build_leaves_out_are_linted_and_tested_for_the_crates_that_changed(self):
+        calls = self.passes(FLOW_CRATES="dotaoss_client dotaoss_dem_convert dotaoss_lua")
+        for call in (
+            "cargo clippy -p dotaoss_client -p dotaoss_dem_convert --all-targets -- -D warnings",
             "cargo clippy -p dotaoss_client --no-default-features --all-targets -- -D warnings",
-            self.traced("cargo clippy"),
-        )
-        self.assertIn(
             "cargo clippy -p dotaoss_client --features tokio --all-targets -- -D warnings",
-            self.traced("cargo clippy"),
-        )
-        self.assertIn(
-            "cargo test --profile test-fast -p dotaoss_client --no-default-features --lib --quiet",
-            self.traced("cargo test"),
-        )
-        self.trace.write_text("")
-        self.passes("gate", FLOW_CRATES="dotaoss_client")
-        self.assertIn(
+            "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings",
+            "cargo clippy -p dotaoss_lua --all-features --all-targets -- -D warnings",
             "cargo test --profile test-release -p dotaoss_client --no-default-features --lib --quiet",
-            self.traced("cargo test"),
-        )
-
-    def test_minimal_dem_convert_is_linted_and_tested_when_dem_convert_changes(self):
-        self.passes("precheck", FLOW_CRATES="dotaoss_dem_convert")
-        self.assertIn(
-            "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings",
-            self.traced("cargo clippy"),
-        )
-        self.assertIn(
-            "cargo test --profile test-fast -p dotaoss_dem_convert --no-default-features --quiet",
-            self.traced("cargo test"),
-        )
-        self.trace.write_text("")
-        self.passes("gate", FLOW_CRATES="dotaoss_dem_convert")
-        self.assertIn(
-            "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings",
-            self.traced("cargo clippy"),
-        )
-        self.assertIn(
             "cargo test --profile test-release -p dotaoss_dem_convert --no-default-features --quiet",
-            self.traced("cargo test"),
-        )
+        ):
+            self.assertIn(call, calls)
+        self.assertFalse([call for call in calls if "dotaoss_bot" in call or "dotaoss_radovid" in call])
+        self.assertIn("test-client-default", self.told)
+        self.assertIn("(3 passed, 0 failed, 1 ignored)", self.told)
 
-    def test_both_scripts_refuse_an_invalid_plan_before_stamping(self):
-        for script in ("precheck", "gate"):
-            self.refused(script, 2, "FAIL plan", FLOW_FUZZ="unknown")
+    def test_the_fuzz_targets_run_when_the_plan_says_so(self):
+        self.assertFalse([call for call in self.passes() if "fuzz" in call])
+        self.assertIn("fuzz-smoke: not affected (no fuzz target or dependency changed)", self.told)
+        self.assertEqual([call for call in self.passes(FLOW_FUZZ="1") if "fuzz" in call], ["fuzz_smoke.py fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
 
-    def test_the_gate_starts_directly_and_runs_once_per_tree(self):
-        self.assertIn("GATE-OK (affected: 1 groups)", self.passes("gate").stdout)
-        self.refused("gate", 3, "already passed")
+    def test_the_panic_audit_runs_for_what_a_peer_reaches_and_for_itself(self):
+        lint = "cargo clippy --manifest-path tools/panic_audit/Cargo.toml --locked -- -D warnings"
+        self.assertNotIn("panic_audit.py", self.passes(FLOW_CRATES="dotaoss_core dotaoss_client"))
+        self.assertIn("panic-audit: not affected (dotaoss_wire, what it builds on and the audit are unchanged)", self.told)
+        calls = self.passes(FLOW_CRATES="dotaoss_client dotaoss_wire")
+        self.assertIn("panic_audit.py", calls)
+        self.assertIn(lint, calls)
+        for name in ("tools/panic_audit.py", "tools/panic_audit/indirect.toml"):
+            before = (self.repo / name).read_text() if (self.repo / name).exists() else ""
+            self.write(name, before + "# changed\n", executable=True)
+            self.assertIn("panic_audit.py", self.passes(), name)
 
-    def test_an_affected_gate_pass_does_not_stand_for_a_full_gate(self):
-        self.passes("gate")
-        self.assertIn("GATE-OK (full: 1 groups)", self.passes("gate", GATE_FULL="1").stdout)
+    def test_the_proofs_run_for_a_proved_crate_or_their_runner_and_for_nothing_else(self):
+        def proofs(calls):
+            return [call for call in calls if call.startswith("kani")]
 
-    def test_a_full_gate_pass_stands_for_an_affected_one(self):
-        self.assertIn("GATE-OK (full: 1 groups)", self.passes("gate", GATE_FULL="1").stdout)
-        self.refused("gate", 3, "already passed")
+        for crates in ("dotaoss_world dotaoss_server", "dotaoss_bot", "dotaoss_scenarios"):
+            for tier in ("standard", "extended"):
+                self.assertEqual(proofs(self.passes(tier, FLOW_CRATES=crates)), [], (crates, tier))
+        for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
+            self.assertEqual(proofs(self.passes("--again", FLOW_CRATES=crate)), ["kani.sh --lane gate --affected --base origin/main --again"])
+        self.write("tools/kani_budgets.tsv", "changed\n")
+        self.assertEqual(proofs(self.passes()), ["kani.sh --lane gate --affected --base origin/main"])
+        self.assertEqual(proofs(self.passes("--all", FLOW_CRATES="dotaoss_core")), ["kani.sh --lane gate"])
 
-    def test_a_change_that_selects_everything_is_a_full_check(self):
-        self.passes("gate", FLOW_SCOPE="full")
-        self.refused("gate", 3, "already passed", FLOW_SCOPE="full")
+    def test_wasm32_is_only_type_checked_and_in_the_release_profile_only_when_asked(self):
+        def wasm(calls):
+            return [call for call in calls if "wasm32" in call]
 
-    def test_a_gate_pass_of_another_selection_does_not_stand_for_a_different_selection(self):
-        self.passes("gate")
-        self.passes("gate", FLOW_GROUPS="core server")
+        crates = {"FLOW_CRATES": "dotaoss_client dotaoss_world dotaoss_lua dotaoss_radovid"}
+        calls = wasm(self.passes(**crates))
+        self.assertEqual(len(calls), 5, calls)
+        self.assertFalse([call for call in calls if "--release" in call or not call.startswith("cargo check ")])
+        calls = wasm(self.passes("--arch", "all", **crates))
+        self.assertEqual(len(calls), 5, "the development checks passed already")
+        self.assertFalse([call for call in calls if not call.startswith("cargo check --release --target wasm32-unknown-unknown ")])
 
-    def test_a_new_merge_base_invalidates_the_gate_stamp(self):
-        self.passes("gate")
-        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "later")
+    def test_no_debug_or_record_override_reaches_a_step(self):
+        self.passes("extended", DOTAOSS_COVERAGE_PIN="x", DOTAOSS_COVERAGE_RECORD_PIN="1", DOTAOSS_COVERAGE_PIN_FILE="/x", DOTAOSS_WORKSHOP_MAX_TICKS="9",
+                    DOTAOSS_WORKSHOP_CACHE_DIR="/cache", **WHOLE)
+
+    def test_the_importers_need_an_install_when_they_run(self):
+        shutil.rmtree(self.root / "home/.steam")
+        self.passes()
+        self.refused(1, "group import_items runs, and there is no Dota 2 install", FLOW_GROUPS="core import_items")
+        install = self.root / "elsewhere"
+        for name in ("pak01_dir.vpk", "steam.inf"):
+            (install / "game/dota").mkdir(parents=True, exist_ok=True)
+            (install / "game/dota" / name).touch()
+        self.refused(2, "must be an absolute path", FLOW_GROUPS="import_items", DOTAOSS_DOTA_PATH="elsewhere")
+        self.passes(FLOW_GROUPS="import_items", DOTAOSS_DOTA_PATH=str(install))
+
+    # --- what is remembered
+
+    def test_nothing_that_passed_runs_again_with_the_same_tree(self):
+        self.passes()
+        self.assertEqual(self.passes(), [])
+        self.assertIn("GATE-OK standard (0 steps ran, 21 had passed", self.told)
+        self.assertEqual(len(self.passes("--again")), 21)
+        self.assertEqual(len(self.passes("--no-cache")), 21)
+
+    def test_a_run_after_a_failure_goes_on_where_it_stopped(self):
+        # `deny` still runs when the gate fails, and is stopped. Which other static checks have ended by then depends on the load.
+        told = self.refused(1, "GATE-FAIL pending-contracts", FLOW_FAILS="pending", FLOW_WAITS="cargo deny", FLOW_TELL=os.devnull)
+        passed = set(re.findall(r"^  ok +(\S+)", told, re.MULTILINE))
+        self.assertLessEqual({"test-groups-built", "test"}, passed)
+        calls = self.passes()
+        reused = set(re.findall(r"^  passed  (\S+):", self.told, re.MULTILINE))
+        self.assertLessEqual(passed, reused)
+        self.assertLessEqual({"cargo deny check", "test_groups.py pending core"}, set(calls))
+        self.assertEqual(len(calls) + len(reused), 21)
+
+    def test_extended_and_full_run_only_what_no_earlier_tier_did(self):
+        standard = self.passes(**WHOLE)
+        self.assertFalse([call for call in standard if call.startswith(("pins.py", "stress_tests.py", "fuzz_asan.py", "cargo bench"))])
+        extended = self.passes("extended", **WHOLE)
+        self.assertEqual(extended, sorted([
+            "cargo bench -q -p dotaoss_world --features bench --bench dummy -- --test", "fuzz_asan.py",
+            "fuzz_smoke.py --apart fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml", "kani.sh --lane ext --affected --base origin/main",
+            "pins.py verify workshop --ticks 9000", "stress_tests.py --base origin/main",
+        ]), "the allocation budgets, the coverage pins and the radovid matches passed with their test groups")
+        full = self.passes("full", **WHOLE)
+        self.assertFalse(set(full) & (set(standard) | set(extended)), "nothing is repeated")
+        self.assertIn("kani.sh --lane all --again", full)
+        self.assertIn("pins.py verify workshop", full)
+        self.assertEqual(sum("--release --target wasm32" in call for call in full), 7)
+        self.assertEqual(self.passes("full", **WHOLE), [])
+        self.assertEqual(self.passes("extended", "--all", **WHOLE), [], "a release stands for what comes before it")
+
+    def test_extended_checks_itself_what_no_test_group_did(self):
+        calls = self.passes("extended")
+        for call in ("pins.py verify coverage", "test_groups.py run radovid",
+                     "cargo test --profile test-release -p dotaoss_world --features bench --test steady_state_alloc --test laning_alloc_budget"):
+            self.assertIn(call, calls)
+
+    def test_a_pass_of_everything_stands_for_a_part_and_not_the_other_way_round(self):
+        self.passes()
+        self.assertEqual(self.passes("--all"), ["test_groups.py check --all"], "only what depends on the selection")
+        self.assertEqual(self.passes(), [])
+        self.assertEqual(self.passes(FLOW_GROUPS="core lua"), ["test_groups.py pending lua", "test_groups.py run lua"])
+
+    def test_a_new_merge_base_checks_the_selection_again(self):
+        self.passes()
+        self.git("commit", "--allow-empty", "-qm", "later")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.passes("gate")
+        self.assertEqual(self.passes(), [BUILT])
 
-    def test_a_change_to_rust_outside_the_crates_invalidates_the_gate_stamp(self):
-        self.passes("gate")
-        self.write("tools/import_items/src/main.rs", "fn main() { todo!() }\n")
-        self.passes("gate")
+    def test_any_change_of_the_tree_checks_it_anew_and_going_back_does_not(self):
+        self.passes()
+        self.write("tools/import_items/src/main.rs", "fn main() {}\n")
+        self.assertEqual(len(self.passes()), 21)
+        (self.repo / "tools/import_items/src/main.rs").unlink()
+        self.assertEqual(self.passes(), [])
+        self.commit()
+        self.assertEqual(self.passes(), [], "a commit changes no content")
 
-    def test_any_step_left_out_fails_the_gate_and_stamps_nothing(self):
-        self.passes("precheck")
-        for skip in ("deny", "a-step-that-does-not-exist"):
-            self.refused("gate", 1, "GATE-FAIL steps were skipped", GATE_SKIP=skip)
-        self.passes("gate")
+    def test_a_tree_that_changes_while_it_is_checked_does_not_pass(self):
+        self.refused(1, "the tree changed while it ran", FLOW_CHANGES="test_groups.py run")
+        (self.repo / "written-meanwhile.txt").unlink()
+        self.assertIn("test_groups.py run core", self.passes())
 
-    def test_both_gates_run_the_seed_corpus_of_each_affected_fuzz_workspace(self):
-        self.passes("precheck")
-        self.assertEqual(self.traced("smoke"), [])
-        self.passes("precheck", FLOW_FUZZ="1")
-        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
-        self.refused("gate", 1, "GATE-FAIL fuzz-smoke", FLOW_FUZZ="1", FLOW_SMOKE_FAILS="1")
+    def test_one_step_alone_is_no_pass(self):
+        self.refused(3, "GATE-PARTIAL standard: only deny", "--only", "deny")
+        self.assertEqual(self.trace.read_text(), "cargo deny check\n")
+        self.refused(2, "no such step in standard: no-such-step", "--only", "no-such-step")
 
-    def test_the_precheck_runs_fuzz_smoke_when_the_plan_says_so(self):
-        self.passes("precheck", FLOW_FUZZ="1")
-        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
+    def test_a_dry_run_says_what_would_run_and_runs_nothing(self):
+        done = self.gate("extended", "--dry-run")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.trace.read_text(), "")
+        self.assertIn("  would   pins", done.stdout.replace("workshop-pin-prefix", "pins"))
+        self.assertNotIn("GATE-OK", done.stdout)
+        self.assertEqual(len(self.passes()), 21)
 
-    def test_the_precheck_leaves_the_fuzz_targets_alone_when_nothing_they_build_on_changed(self):
-        self.passes("precheck", FLOW_FUZZ="0")
-        self.assertEqual(self.traced("smoke"), [])
+    # --- what is refused
 
-    def test_a_failing_fuzz_smoke_stops_the_precheck(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL fuzz-smoke", FLOW_FUZZ="1", FLOW_SMOKE_FAILS="1")
+    def test_an_incomplete_plan_or_a_missing_base_is_refused(self):
+        self.refused(2, "GATE-FAIL plan", FLOW_FUZZ="unknown")
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.refused(2, "GATE-FAIL plan")
 
-    def test_a_change_to_the_fuzz_targets_alone_is_still_checked_by_the_precheck(self):
-        (self.repo / "crates/sample/src/extra.rs").unlink()
-        self.write("fuzz/fuzz_targets/sample.rs", "fn main() {}\n")
-        self.passes("precheck", FLOW_GROUPS="", FLOW_FUZZ="1")
-        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
+    def test_a_file_that_cannot_be_read_is_refused(self):
+        self.write("unreadable.txt", "cannot be indexed")
+        (self.repo / "unreadable.txt").chmod(0)
+        self.refused(2, "GATE-FAIL git add")
 
-    def test_the_gate_runs_fuzz_smoke_when_the_plan_says_so_and_not_otherwise(self):
-        self.passes("precheck", FLOW_FUZZ="1")
-        self.trace.write_text("")
-        self.passes("gate", FLOW_FUZZ="1")
-        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
-        self.passes("precheck", FLOW_FUZZ="0", PRECHECK_ALL="1")
-        self.trace.write_text("")
-        self.assertIn("fuzz-smoke: not affected", self.passes("gate", FLOW_FUZZ="0", GATE_AGAIN="1").stdout)
-        self.assertEqual(self.traced("smoke"), [])
+    def test_a_second_gate_is_refused_at_once_with_the_first_ones_process_and_tier(self):
+        lock = self.repo / ".git/gate.lock"
+        with open(lock, "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            held.write("PID 4711, tier extended\n")
+            held.flush()
+            self.refused(75, "a gate already runs in this worktree (PID 4711, tier extended)")
+            self.assertEqual(self.trace.read_text(), "")
+        self.passes()
 
-    def traced(self, prefix):
-        return [line for line in self.trace.read_text().splitlines() if line.startswith(prefix)]
+    def test_a_gate_within_a_gate_is_refused(self):
+        self.refused(1, "GATE-FAIL test after", FLOW_NESTS="test_groups.py run")
+        self.assertRegex((self.repo / "temp/gate/standard/test.log").read_text(), r"a gate already runs in this worktree \(PID \d+, tier standard\)")
 
-    def test_every_fuzz_crate_is_covered_when_the_plan_says_so_the_bot_script_hosts_too(self):
-        self.passes("precheck", FLOW_FUZZ="1")
-        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
+    def test_a_gate_that_is_stopped_stops_its_steps(self):
+        told = self.root / "told"
+        os.mkfifo(told)
+        waits = {"FLOW_WAITS": "test_groups.py run", "FLOW_TELL": str(told)}
+        gate = subprocess.Popen([sys.executable, "tools/gate"], cwd=self.repo, env=self.environment | waits, stdout=subprocess.PIPE, text=True)
+        step = os.pidfd_open(int(told.read_text()))
+        self.addCleanup(os.close, step)
+        gate.send_signal(signal.SIGTERM)
+        out, _ = gate.communicate(timeout=600)
+        self.assertEqual(gate.returncode, 1, out)
+        self.assertIn("GATE-FAIL interrupted by SIGTERM", out)
+        self.assertEqual(select.select([step], [], [], 600)[0], [step], "the step outlived its gate")
+        self.assertIn("test_groups.py run core", self.passes())
 
-    def test_the_bot_script_host_is_checked_with_all_its_features_where_the_plan_names_it(self):
-        self.passes("precheck", FLOW_CRATES="dotaoss_core dotaoss_lua")
-        self.assertIn(
-            "cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings",
-            self.traced("cargo clippy"),
-        )
+    def test_the_old_scripts_name_the_command_that_replaced_them(self):
+        for script, environment, command in (
+            ("precheck.sh", {}, "tools/gate standard"), ("gate.sh", {}, "tools/gate standard"), ("gate.sh", {"GATE_FULL": "1"}, "tools/gate standard --all"),
+            ("extended_gate.sh", {}, "tools/gate extended"), ("extended_gate.sh", {"RECORD": "1"}, "tools/pins.py record workshop"),
+            ("extended_gate.sh", {"RECORD_COVERAGE": "1"}, "tools/pins.py record coverage"),
+        ):
+            with self.subTest(script=script, environment=environment):
+                done = subprocess.run(["bash", f"tools/{script}"], cwd=self.repo, env=self.environment | environment, capture_output=True, text=True)
+                self.assertEqual((done.returncode, done.stdout, done.stderr), (64, "", f"{script} is gone. Run: {command}\n"))
+        self.assertEqual(self.trace.read_text(), "")
 
-    def test_isolated_full_feature_clippy_steps_run_for_bot_radovid_and_lua(self):
-        self.passes("precheck", FLOW_CRATES="dotaoss_bot dotaoss_bot_sdk dotaoss_lua dotaoss_radovid")
-        traced = self.traced("cargo clippy")
-        self.assertIn(
-            "cargo clippy -p dotaoss_bot -p dotaoss_bot_sdk --all-targets -- -D warnings",
-            traced,
-        )
-        self.assertIn(
-            "cargo clippy -p dotaoss_bot_sdk --no-default-features --all-targets -- -D warnings",
-            traced,
-        )
-        self.assertIn(
-            "cargo clippy -p dotaoss_bot_sdk --all-targets --all-features -- -D warnings",
-            traced,
-        )
-        self.assertIn(
-            "cargo clippy -p dotaoss_bot --no-default-features --all-targets -- -D warnings",
-            traced,
-        )
-        self.assertIn(
-            "cargo clippy -p dotaoss_bot --all-targets --all-features -- -D warnings",
-            traced,
-        )
-        self.assertIn(
-            "cargo clippy -p dotaoss_radovid --all-targets --features e2e -- -D warnings",
-            traced,
-        )
-        self.assertIn(
-            "cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings",
-            traced,
-        )
+    # --- the audit of the builds
 
-    def test_standard_precheck_and_gate_omit_wasm32_checks_and_gate_wasm_opts_in(self):
-        self.passes("precheck", FLOW_CRATES="dotaoss_client dotaoss_world dotaoss_lua dotaoss_radovid")
-        self.assertEqual([line for line in self.traced("cargo") if "wasm32" in line], [])
-        self.trace.write_text("")
-        self.passes("gate", FLOW_CRATES="dotaoss_client dotaoss_world dotaoss_lua dotaoss_radovid")
-        self.assertEqual([line for line in self.traced("cargo") if "wasm32" in line], [])
-        self.trace.write_text("")
-        self.passes("gate", GATE_AGAIN="1", GATE_WASM="1", FLOW_CRATES="dotaoss_client dotaoss_world dotaoss_lua dotaoss_radovid")
-        wasm_traced = [line for line in self.traced("cargo") if "wasm32" in line]
-        self.assertIn("cargo check --target wasm32-unknown-unknown -p dotaoss_client -p dotaoss_proto", wasm_traced)
-        self.assertIn("cargo check --target wasm32-unknown-unknown -p dotaoss_radovid --features web", wasm_traced)
+    def test_the_builds_are_audited_where_heavy_is_there(self):
+        self.passes()
+        self.assertIn("build-audit: skipped (no build_audit.py in $HEAVY_HOME or ../heavy)", self.told)
+        home = self.root / "governor"
+        home.mkdir()
+        (home / "build_audit.py").write_text(STAND_IN)
+        calls = [call for call in self.passes("--again", HEAVY_HOME=str(home)) if call.startswith("build_audit.py")]
+        self.assertRegex(calls[0], rf"^build_audit.py check --baseline \S+ --workspace {self.repo.resolve()} --target-dir {self.repo.resolve()}/target ")
+        self.assertRegex(calls[1], r"^build_audit.py snapshot --out \S+$")
+        self.refused(1, "GATE-FAIL build-audit", "--again", HEAVY_HOME=str(home), FLOW_FAILS="build_audit.py check")
+        self.passes(HEAVY_HOME=str(home))
+        self.assertIn("build-audit: skipped (nothing was built)", self.told)
 
-    def test_the_bot_script_host_is_left_alone_where_the_plan_does_not_name_it(self):
-        self.passes("precheck", FLOW_CRATES="dotaoss_core")
-        self.assertEqual(self.traced("lua-fuzz.sh"), [])
-        self.assertFalse([line for line in self.traced("cargo") if "dotaoss_lua" in line])
+    def test_how_much_came_from_the_cache_is_told_and_not_judged(self):
+        home = self.root / "governor"
+        home.mkdir()
+        (home / "build_audit.py").write_text(
+            "import sys\nif sys.argv[1] == 'check':\n    assert sys.argv[-2:] == ['--min-hit-rate', '0'], 'a changed crate is new to every cache'\n"
+            "    print('build audit: 281 units in debug, test-release; cache 55 hits, 119 misses; no problem(s)')\n")
+        self.passes(HEAVY_HOME=str(home))
+        self.assertRegex(self.told, r"ok      build-audit \S+ s \(281 units in debug, test-release; cache 55 hits, 119 misses\)")
 
-    def test_a_failing_group_check_fails_the_gate(self):
-        self.passes("precheck")
-        self.refused("gate", 1, "GATE-FAIL test-groups", FLOW_CHECK_FAILS="1")
+    def test_a_gate_that_compiled_nothing_passes_and_an_audit_that_broke_does_not(self):
+        home = self.root / "governor"
+        home.mkdir()
+        answers = "import sys\nif sys.argv[1] == 'check':\n    print('build audit: {}', file=sys.stderr)\n    sys.exit(2)\n"
+        (home / "build_audit.py").write_text(answers.format("nothing was built in target"))
+        self.passes(HEAVY_HOME=str(home))
+        self.assertRegex(self.told, r"ok      build-audit \S+ s \(nothing was built\)")
+        (home / "build_audit.py").write_text(answers.format("the counters of the cache cannot be read"))
+        self.refused(1, "GATE-FAIL build-audit", "--again", HEAVY_HOME=str(home))
 
-    def test_a_tree_changed_while_the_checks_ran_gets_no_stamp(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL the tree changed", FLOW_MUTATES="1")
-        (self.repo / "mutation.txt").unlink()
-        self.trace.write_text("")
-        self.passes("precheck")
-        # Both start and end recompute full `tree_key()` so edits to sibling path deps are caught.
-        self.assertEqual(
-            [line for line in self.traced("cargo fmt") if "--emit stdout" in line],
-            ["cargo fmt --all -- --emit stdout", "cargo fmt --all -- --emit stdout"],
-        )
-        self.refused("gate", 1, "GATE-FAIL the tree changed", FLOW_MUTATES="1")
-        stamps = (self.repo / ".git/checked-trees").glob("*")
-        self.assertFalse(any(" gate " in f" {stamp.read_text()}" for stamp in stamps))
-
-    def test_a_sibling_dependency_change_in_cargo_fmt_output_gets_no_stamp(self):
-        marker = self.root / "fmt-seen"
-        self.refused("precheck", 1, "PRECHECK-FAIL the tree changed", FLOW_FMT_MUTATES=str(marker))
-        marker.unlink()
-        self.refused("gate", 1, "GATE-FAIL the tree changed", FLOW_FMT_MUTATES=str(marker))
-        stamps = list((self.repo / ".git/checked-trees").glob("*"))
-        self.assertEqual(stamps, [])
-
-    def test_an_unreadable_file_created_mid_run_fails_closed_and_gets_no_stamp(self):
-        unreadable = self.repo / "unreadable.txt"
-
-        def restore_perms():
-            if unreadable.exists():
-                unreadable.chmod(0o600)
-
-        self.addCleanup(restore_perms)
-        self.refused("precheck", 2, "git index snapshot failed", FLOW_UNREADABLE="1")
-        restore_perms()
-        unreadable.unlink()
-        self.refused("gate", 2, "git index snapshot failed", FLOW_UNREADABLE="1")
-        restore_perms()
-        unreadable.unlink()
-        stamps = list((self.repo / ".git/checked-trees").glob("*"))
-        self.assertEqual(stamps, [])
-
-    def test_the_importer_needs_a_dota_install_only_when_its_group_runs(self):
-        (self.root / "home" / INSTALL).unlink()
-        self.passes("precheck")
-        self.passes("gate")
-        self.passes("precheck", FLOW_GROUPS="import_items")
-        self.refused("gate", 1, "no Dota 2 install", FLOW_GROUPS="import_items")
-
-    def test_the_groups_that_failed_run_first_next_time(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL test", FLOW_GROUPS="core server", FLOW_FAILS="server")
-        self.trace.write_text("")
-        self.passes("precheck", FLOW_GROUPS="core server")
-        runs = [line.split()[-1] for line in self.trace.read_text().splitlines() if line.startswith("test_groups run")]
-        self.assertEqual(runs, ["server", "core"])
-
-    def test_a_tree_cargo_fmt_cannot_read_has_no_stamp(self):
-        self.refused("precheck", 2, "`cargo fmt --all` failed", FLOW_FMT_FAILS="1")
-
-    def test_without_its_base_the_precheck_fails_closed(self):
-        self.git("update-ref", "-d", "refs/remotes/origin/main")  # and there is no main either
-        self.refused("precheck", 2, "PRECHECK-FAIL plan")
-
-    def test_a_documents_only_change_passes_the_gate_at_once_and_is_stamped(self):
-        # The documents-only path once printed GATE-OK and then died on an unset variable, unstamped.
-        (self.repo / "crates/sample/src/extra.rs").unlink()
-        self.write("README.md", "DotaOSS, a simulator\n")
-        self.passes("precheck")
-        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "words")
-        self.trace.write_text("")
-        self.assertIn("GATE-OK (documents only", self.passes("gate").stdout)
-        self.assertNotIn("test_groups check", self.trace.read_text())
-        self.refused("gate", 3, "already passed")
-
-    def test_the_precheck_uses_source_level_group_check_and_the_gate_keeps_the_full_check(self):
-        self.passes("precheck")
-        precheck_checks = self.traced("test_groups check")
-        self.assertEqual(len(precheck_checks), 1, precheck_checks)
-        self.assertIn("--no-build", precheck_checks[0].split())
-        self.trace.write_text("")
-        self.passes("gate")
-        gate_checks = self.traced("test_groups check")
-        self.assertEqual(len(gate_checks), 1, gate_checks)
-        self.assertNotIn("--no-build", gate_checks[0].split())
-
-    def test_precheck_fast_passes_test_fast_profile_to_test_groups_run(self):
-        self.passes("precheck")
-        runs = self.traced("test_groups run")
-        self.assertEqual(len(runs), 1, runs)
-        self.assertIn("--profile test-fast", runs[0])
-        self.trace.write_text("")
-        self.passes("precheck", PRECHECK_FAST="0")
-        runs = self.traced("test_groups run")
-        self.assertEqual(len(runs), 1, runs)
-        self.assertNotIn("--profile test-fast", runs[0])
-
-    def test_the_gate_checks_that_the_pending_contracts_of_its_groups_still_fail_after_their_tests(self):
-        self.passes("precheck", FLOW_GROUPS="core server")
-        self.trace.write_text("")
-        self.passes("gate", FLOW_GROUPS="core server")
-        calls = [line for line in self.traced("test_groups") if line.startswith(("test_groups run", "test_groups pending"))]
-        self.assertEqual(calls, ["test_groups run core server", "test_groups pending core server"])
-
-    def test_a_pending_contract_that_passes_fails_the_gate_and_the_precheck(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL pending", FLOW_PENDING_FAILS="1")
-        self.passes("precheck")
-        self.refused("gate", 1, "GATE-FAIL pending-contracts", FLOW_PENDING_FAILS="1")
-
-    def test_a_change_that_runs_no_group_checks_no_pending_contract(self):
-        self.passes("precheck", FLOW_GROUPS="")
-        self.trace.write_text("")
-        self.assertIn("== pending-contracts: not affected (no test group)", self.passes("gate", FLOW_GROUPS="").stdout)
-        self.assertEqual(self.traced("test_groups pending"), [])
-
-    def test_the_precheck_runs_the_pending_contracts_in_the_profile_of_its_tests(self):
-        self.passes("precheck")
-        self.assertEqual(self.traced("test_groups pending"), ["test_groups pending --profile test-fast core"])
-        self.trace.write_text("")
-        self.passes("precheck", PRECHECK_FAST="0")
-        self.assertEqual(self.traced("test_groups pending"), ["test_groups pending core"])
-
-    def test_gate_and_precheck_scrub_coverage_determinism_overrides(self):
-        leaked = {
-            "DOTAOSS_COVERAGE_PIN": "heroes_00",
-            "DOTAOSS_COVERAGE_PIN_FILE": "/tmp/custom.json",
-            "DOTAOSS_COVERAGE_RECORD_PIN": "1",
-            "DOTAOSS_COVERAGE_RECORD_TOKEN": "/tmp/tok",
-            "DOTAOSS_COVERAGE_DUMP_TICK": "10",
-            "DOTAOSS_COVERAGE_STOP_AFTER_DUMP": "1",
-            "DOTAOSS_COVERAGE_DUMP_TAPE_DIR": "/tmp/dump",
-            "DOTAOSS_COVERAGE_TAPE_DIR": "/tmp/tapes",
-            "FLOW_FAIL_ON_COV_ENV": "1",
-        }
-        self.passes("precheck", **leaked)
-        self.passes("gate", **leaked)
-
-    def test_no_amp_snapshot_and_red_ledger_failures_stop_both_checks(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL no-amp-snapshot", FLOW_NO_AMP_SNAPSHOT_FAILS="1")
-        self.refused("gate", 1, "GATE-FAIL no-amp-snapshot", FLOW_NO_AMP_SNAPSHOT_FAILS="1")
-        self.refused("precheck", 1, "PRECHECK-FAIL red-ledger", FLOW_RED_LEDGER_FAILS="1")
-        self.refused("gate", 1, "GATE-FAIL red-ledger", FLOW_RED_LEDGER_FAILS="1")
-
-
-class IgnoredAudit(unittest.TestCase):
-    """tools/ignored_audit.sh on a scratch repository: what it accepts and what it names."""
-
-    PENDING = '#[test]\n#[ignore = "pv3 RED: un-ignored by its fix wave"]\nfn red() {}\n'
-
-    def audit(self, files):
-        scratch = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=TOOLS, text=True).strip()) / "temp"
-        scratch.mkdir(exist_ok=True)
-        directory = tempfile.TemporaryDirectory(dir=scratch)
-        self.addCleanup(directory.cleanup)
-        repo = Path(directory.name)
-        for name, text in {"tools/ignored_audit.sh": (TOOLS / "ignored_audit.sh").read_text(), **files}.items():
-            (repo / name).parent.mkdir(parents=True, exist_ok=True)
-            (repo / name).write_text(text)
-        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-        subprocess.run(["git", "add", "."], cwd=repo, check=True)
-        result = subprocess.run(["bash", "tools/ignored_audit.sh"], cwd=repo, capture_output=True, text=True)
-        return result.returncode, result.stdout + result.stderr
-
-    def test_a_file_whose_every_ignore_is_a_pending_parity_contract_is_classified(self):
-        code, out = self.audit({"crates/a/tests/parity_v3_s01.rs": self.PENDING * 3})
-        self.assertEqual((code, out), (0, "ignored_audit: every ignored test is classified\n"))
-
-    def test_a_file_with_one_other_ignore_beside_pending_contracts_is_named(self):
-        for other in ('#[test]\n#[ignore]\nfn slow() {}\n', '#[test]\n#[ignore = "takes minutes"]\nfn slow() {}\n'):
-            with self.subTest(other=other):
-                code, out = self.audit({"crates/a/tests/parity_v3_s01.rs": self.PENDING + other})
-                self.assertEqual(code, 1)
-                self.assertIn("ignored_audit: crates/a/tests/parity_v3_s01.rs has ignored tests that no gate step runs", out)
-
-    def test_a_reason_that_only_resembles_the_pending_one_is_named(self):
-        for reason in ("pv3 REDX: wave", "see pv3 RED: wave", "pv3 red: wave"):
-            with self.subTest(reason=reason):
-                code, out = self.audit({"crates/a/tests/t.rs": f'#[test]\n#[ignore = "{reason}"]\nfn red() {{}}\n'})
-                self.assertEqual(code, 1, out)
-                self.assertIn("crates/a/tests/t.rs", out)
-
-    def test_a_file_with_an_ignore_and_no_pending_contract_is_named(self):
-        code, out = self.audit({"crates/a/src/lib.rs": '#[test]\n#[ignore = "slow"]\nfn slow() {}\n'})
-        self.assertEqual(code, 1)
-        self.assertIn("crates/a/src/lib.rs", out)
-
-    def test_the_replay_conversion_witness_that_needs_a_local_corpus_is_classified(self):
-        local = '#[test]\n#[ignore = "needs DOTAOSS_TEST_DEM_DIR holding a replay; run with --ignored"]\nfn dem() {}\n'
-        code, out = self.audit({"crates/dotaoss_dem_convert/tests/parity_v3_s03.rs": local})
-        self.assertEqual(code, 0, out)
-
-    def test_this_repositorys_own_ignored_tests_are_all_classified(self):
-        result = subprocess.run(["bash", str(TOOLS / "ignored_audit.sh")], capture_output=True, text=True)
-        self.assertEqual((result.returncode, result.stdout), (0, "ignored_audit: every ignored test is classified\n"), result.stderr)
+    def test_the_documentation_is_built_apart_from_the_builds_that_are_audited(self):
+        for environment, target in (({}, "target"), ({"CARGO_TARGET_DIR": "/elsewhere"}, "/elsewhere")):
+            with self.subTest(target=target):
+                calls = self.passes("--again", **WHOLE, **environment)
+                self.assertIn(f"cargo doc --no-deps --locked -p dotaoss_proto --target-dir {target}/docs", calls)
 
 
 if __name__ == "__main__":

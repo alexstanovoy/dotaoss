@@ -13,7 +13,6 @@ import sys
 import tempfile
 import tomllib
 import threading
-import time
 import unittest
 from pathlib import Path
 
@@ -100,7 +99,7 @@ class Routing(unittest.TestCase):
         self.assertEqual(groups_of("somewhere/new.txt"), set(ROUTER.names))
 
     def test_the_gate_machinery_runs_everything(self):
-        self.assertEqual(test_groups.plan(ROUTER, ["tools/gate.sh"]), (set(ROUTER.names), ROUTER.linted(), True))
+        self.assertEqual(test_groups.plan(ROUTER, ["tools/kani.sh"]), (set(ROUTER.names), ROUTER.linted(), True))
 
     def test_documents_run_nothing_and_lint_nothing(self):
         self.assertEqual(test_groups.plan(ROUTER, ["DEVELOPMENT.md", "crates/dotaoss_server/README.md"]), (set(), set(), False))
@@ -136,7 +135,7 @@ class Routing(unittest.TestCase):
         self.assertNotIn("server_practice", groups_of(f"{WORLD}/game/systems/walk.rs"))
 
     def test_globs_match_within_a_directory_with_one_star_and_across_with_two(self):
-        self.assertTrue(test_groups.glob_regex("tools/*.sh").match("tools/gate.sh"))
+        self.assertTrue(test_groups.glob_regex("tools/*.sh").match("tools/kani.sh"))
         self.assertFalse(test_groups.glob_regex("tools/*.sh").match("tools/import_items/x.sh"))
         self.assertTrue(test_groups.glob_regex("**.md").match("crates/dotaoss_core/README.md"))
 
@@ -187,7 +186,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(test_groups.scope_of(None, ["core"], [], False), "full")
 
     def test_a_change_that_selects_everything_is_stamped_as_full(self):
-        self.assertEqual(test_groups.plan_report(ROUTER, "a" * 40, ["tools/gate.sh"])[-1], "scope full")
+        self.assertEqual(test_groups.plan_report(ROUTER, "a" * 40, ["tools/kani.sh"])[-1], "scope full")
         self.assertTrue(test_groups.plan_report(ROUTER, "a" * 40, [f"{SERVER}/net/conn.rs"])[-1].startswith("scope affected-"))
 
 
@@ -1144,26 +1143,11 @@ class FastIterationTest(unittest.TestCase):
         self.assertTrue(derive_calls[0][1], "whole-crate invocations should still list doc tests")
         self.assertGreaterEqual(len(runs), 2)
 
-    def test_run_profile_override_replaces_default_profile_only(self):
-        chosen = [g for g in GROUPS if g.name in ("proto", "import_items", "game_heroes_a_d", "tooling", "radovid", "game_determinism")]
-        overridden = test_groups.with_profile(chosen, "test-fast")
-        by_name = {g.name: g for g in overridden}
-        self.assertEqual([s.build.profile for s in by_name["proto"].selectors], ["test-fast"])
-        self.assertEqual([s.build.profile for s in by_name["import_items"].selectors], ["release"])
-        self.assertEqual({s.build.profile for s in by_name["game_heroes_a_d"].selectors}, {"test-fast"})
-        self.assertEqual([s.build.profile for s in by_name["tooling"].selectors], [test_groups.UNITTEST])
-        self.assertEqual(
-            by_name["radovid"].selectors[0].before,
-            (("cargo", "build", "--profile", "test-fast", "-p", "dotaoss_server"),),
-        )
-        self.assertEqual(
-            dict(by_name["radovid"].selectors[0].env)["DOTAOSS_SERVER_BIN"],
-            "{target_dir}/test-fast/dotaoss_server",
-        )
-        self.assertEqual(
-            by_name["game_determinism"].commands,
-            [["cargo", "test", "--profile", "test-fast", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"]],
-        )
+    def test_every_build_of_the_groups_uses_the_shared_profiles(self):
+        profiles = {selector.build.profile for group in GROUPS for selector in group.selectors}
+        self.assertEqual(profiles, {"test-release", "release", "dev", test_groups.UNITTEST})
+        manifest = tomllib.loads((test_groups.ROOT / "Cargo.toml").read_text())
+        self.assertEqual({name for name in manifest["profile"] if name.startswith("test")}, {"test", "test-release"} & set(manifest["profile"]))
 
     def test_heavy_group_classification_splits_fast_unit_groups_from_slow_setup_groups(self):
         by_name = {g.name: g for g in GROUPS}
@@ -1197,16 +1181,7 @@ class FastIterationTest(unittest.TestCase):
         chosen = run.call_args.args[1]
         self.assertEqual({group.name for group in chosen}, {"game_world", "game_movement", "server_matches"})
         profiles = {selector.build.profile for group in chosen for selector in group.selectors}
-        self.assertEqual(profiles, {"test-fast"})
-
-    def test_cargo_env_disables_rustc_wrapper_only_for_test_fast(self):
-        fast = test_groups.Build("dotaoss_server", "test-fast", ())
-        release = test_groups.Build("dotaoss_server", "test-release", ())
-        with patch.dict(os.environ, {"RUSTC_WRAPPER": "/usr/bin/sccache"}, clear=False):
-            self.assertEqual(test_groups.cargo_env(fast)["RUSTC_WRAPPER"], "")
-            self.assertEqual(test_groups.cargo_env(release)["RUSTC_WRAPPER"], "/usr/bin/sccache")
-        self.assertEqual(test_groups.command_env(["cargo", "build", "--profile", "test-fast"]), {"RUSTC_WRAPPER": ""})
-        self.assertEqual(test_groups.command_env(["cargo", "build", "--release"]), {})
+        self.assertEqual(profiles, {"test-release"})
 
 
 class BatchingAndDagTest(unittest.TestCase):

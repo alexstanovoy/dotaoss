@@ -4911,7 +4911,7 @@ fn assert_runs_bit_exact(a: &PinRunOutcome, b: &PinRunOutcome) -> Result<(), Str
 }
 
 // ---------------------------------------------------------------------------
-// Standard-gate entrypoint (`tools/gate.sh` game_determinism + `tools/extended_gate.sh`)
+// Standard-gate entrypoint (`tools/gate`: group game_determinism, or `tools/pins.py`)
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -5134,7 +5134,7 @@ fn full_coverage_determinism_pins() {
 }
 
 // ---------------------------------------------------------------------------
-// Offline NON-IGNORED unit tests (run in standard tools/gate.sh)
+// Offline NON-IGNORED unit tests (run in tools/gate)
 // ---------------------------------------------------------------------------
 
 mod offline_tests {

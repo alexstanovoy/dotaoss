@@ -1,8 +1,8 @@
 //! Deterministic 5v5 Workshop bot match world-hash pin, `DWTAPE01` per-tick
 //! `(world_hash, orders_hash)` tape, and exact-first-tick divergence reporting.
 //!
-//! Offline unit tests always run in standard `tools/gate.sh`.
-//! The ignored 5v5 top-2 Workshop test runs via `tools/extended_gate.sh`.
+//! Offline unit tests always run in `tools/gate`.
+//! The ignored 5v5 top-2 Workshop test runs via `tools/pins.py`: a prefix in `tools/gate extended`, whole in `tools/gate full`.
 
 #[path = "support/mod.rs"]
 mod support;
@@ -82,7 +82,7 @@ fn consume_record_token(path: Option<&Path>) -> Result<(), String> {
     let Some(p) = path.filter(|p| !p.as_os_str().is_empty()) else {
         return Err(
             "DOTAOSS_WORKSHOP_RECORD_PIN=1 requires a one-shot token file in \
-             DOTAOSS_WORKSHOP_RECORD_TOKEN (use `RECORD=1 tools/extended_gate.sh`; \
+             DOTAOSS_WORKSHOP_RECORD_TOKEN (use `tools/pins.py record workshop`; \
              refusing to silently re-record)"
                 .to_owned(),
         );
@@ -1438,6 +1438,56 @@ fn run_record_mode(
     println!("WORKSHOP-PIN-RECORDED {}", doc.pin.final_world_hash);
 }
 
+/// The pin of the same match ended at `ticks`, one of its checkpoints. How many orders were given
+/// until then is not pinned: the hash of the orders is.
+fn pin_of_prefix(pin: &PinResult, ticks: u32) -> Result<PinResult, String> {
+    let end = pin
+        .checkpoints
+        .iter()
+        .position(|checkpoint| checkpoint.tick == ticks)
+        .ok_or_else(|| {
+            format!(
+                "DOTAOSS_WORKSHOP_VERIFY_TICKS={ticks} is no checkpoint of the pin (every {} ticks up to {})",
+                pin.checkpoint_interval, pin.final_tick
+            )
+        })?;
+    let last = &pin.checkpoints[end];
+    Ok(PinResult {
+        final_tick: ticks,
+        winner: winner_label(None),
+        final_world_hash: last.world_hash.clone(),
+        final_orders_hash: last.orders_hash.clone(),
+        checkpoints: pin.checkpoints[..=end].to_vec(),
+        ..pin.clone()
+    })
+}
+
+/// Plays the match up to `ticks` and compares every checkpoint on the way with the pin.
+#[cfg(all(feature = "native", target_os = "linux"))]
+fn run_prefix_mode(rad: &Path, dire: &Path, pin_file: &Path, ticks: u32) {
+    let mut doc = load_pin_file(pin_file).expect("load pin JSON");
+    verify_pack_digest("radiant", &doc.radiant, rad).expect("radiant digest");
+    verify_pack_digest("dire", &doc.dire, dire).expect("dire digest");
+    let mut pin = pin_of_prefix(&doc.pin, ticks).expect("a checkpoint");
+    doc.match_cfg.max_ticks = ticks;
+    let opts = RunOptions {
+        checkpoint_interval: pin.checkpoint_interval,
+        expected_tape: None,
+        dump_tick: None,
+        stop_after_dump: false,
+    };
+    let actual = run_workshop_5v5(rad, dire, &doc.match_cfg, opts).expect("verify run");
+    print_summary("verify-prefix", &actual);
+    pin.total_orders = actual.total_orders;
+    if let Err(report) = verify_run_against_pin(&pin, &actual, None, None) {
+        panic!("{report}");
+    }
+    println!(
+        "WORKSHOP-PREFIX-VERIFIED {ticks} {}",
+        fmt_hex_u64(actual.final_world_hash)
+    );
+}
+
 #[cfg(all(feature = "native", target_os = "linux"))]
 fn run_verify_mode(
     rad: &Path,
@@ -1499,7 +1549,7 @@ fn run_verify_mode(
 
 #[cfg(feature = "native")]
 #[test]
-#[ignore = "extended gate: requires cloned workshop bot packs via tools/extended_gate.sh"]
+#[ignore = "extended gate: requires cloned workshop bot packs via tools/pins.py"]
 fn workshop_top2_5v5_determinism_pin() {
     #[cfg(not(target_os = "linux"))]
     panic!("workshop_top2_5v5_determinism_pin requires Linux (openat2 sandboxed pack loader)");
@@ -1525,8 +1575,20 @@ fn workshop_top2_5v5_determinism_pin() {
             .filter(|v| !v.is_empty())
             .map(|v| v.parse::<u32>().expect("DOTAOSS_WORKSHOP_DUMP_TICK u32"));
         let stop = std::env::var("DOTAOSS_WORKSHOP_STOP_AFTER_DUMP").as_deref() == Ok("1");
+        let prefix = std::env::var("DOTAOSS_WORKSHOP_VERIFY_TICKS")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .map(|v| v.parse::<u32>().expect("DOTAOSS_WORKSHOP_VERIFY_TICKS u32"));
 
-        if record {
+        if let Some(ticks) = prefix {
+            assert!(!record, "a prefix is verified, never recorded");
+            run_prefix_mode(
+                &rad,
+                &dire,
+                pin.as_deref().expect("PIN_FILE required"),
+                ticks,
+            );
+        } else if record {
             run_record_mode(
                 &rad,
                 &dire,
@@ -1571,7 +1633,7 @@ fn workshop_top2_5v5_determinism_pin() {
 }
 
 // ---------------------------------------------------------------------------
-// Offline NON-IGNORED unit tests (always run in standard tools/gate.sh)
+// Offline NON-IGNORED unit tests (always run in tools/gate)
 // ---------------------------------------------------------------------------
 
 mod offline_tests {
@@ -1667,6 +1729,38 @@ mod offline_tests {
             (d.lua_file_count, d.content_digest.as_str()),
             (4, SHARED_DIGEST)
         );
+    }
+
+    #[test]
+    fn a_prefix_of_the_pin_ends_at_one_of_its_checkpoints() {
+        let at = |tick: u32| PinCheckpoint {
+            tick,
+            world_hash: fmt_hex_u64(u64::from(tick)),
+            orders_hash: fmt_hex_u64(u64::from(tick) + 1),
+        };
+        let whole = PinResult {
+            drafted_heroes: vec!["npc_dota_hero_sven".to_owned()],
+            final_tick: 900,
+            winner: "radiant".to_owned(),
+            final_world_hash: at(900).world_hash,
+            final_orders_hash: at(900).orders_hash,
+            total_orders: 99,
+            checkpoint_interval: 300,
+            checkpoints: vec![at(300), at(600), at(900)],
+        };
+        let prefix = pin_of_prefix(&whole, 600).expect("a checkpoint");
+        assert_eq!(prefix.checkpoints, [at(300), at(600)]);
+        assert_eq!((prefix.final_tick, prefix.winner.as_str()), (600, "none"));
+        assert_eq!(prefix.final_world_hash, at(600).world_hash);
+        assert_eq!(prefix.final_orders_hash, at(600).orders_hash);
+        assert_eq!(prefix.drafted_heroes, whole.drafted_heroes);
+        for ticks in [0, 301, 1200] {
+            let refused = pin_of_prefix(&whole, ticks).expect_err("no checkpoint");
+            assert!(
+                refused.contains("is no checkpoint of the pin (every 300 ticks up to 900)"),
+                "{refused}"
+            );
+        }
     }
 
     #[test]

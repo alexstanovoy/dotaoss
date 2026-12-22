@@ -611,7 +611,7 @@ def render_baseline(metadata: dict, root_crate: str, registry_roots: list[Path] 
     include_entries.sort()
     header = [
         "# Trusted Computing Base (TCB) unsafe-equivalent token baseline for `dotaoss_server`.",
-        "# Checked by `tools/tcb_audit.py` (wired into `tools/gate.sh`).",
+        "# Checked by `tools/tcb_audit.py` (a step of `tools/gate`).",
         "#",
         "# `[crates]` records the reviewed upper bound on unsafe-equivalent Rust tokens",
         "# (`unsafe`, `extern \"...\" {` / `extern {`, `#[no_mangle]`, `#[export_name]`,",

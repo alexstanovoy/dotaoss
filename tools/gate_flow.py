@@ -1,0 +1,435 @@
+"""How tools/gate runs its steps (tools/gate_steps.py): once for each content of the tree, side by side, stopping at the
+first failure.
+
+What passed is remembered for each step and each content of the tree, in the repository's common git directory. So a run
+after a failure goes on where it stopped, `extended` runs only what `standard` did not, and `full` what neither did. Only one
+gate runs in a worktree at a time.
+"""
+
+import argparse
+import contextlib
+from dataclasses import dataclass, field
+import fcntl
+import os
+from pathlib import Path
+import re
+import select
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import gate_steps
+from gate_steps import LANES, STATIC, Plan, Step
+
+ROOT = Path(__file__).resolve().parents[1]
+TREES_KEPT = 200
+STATIC_AT_ONCE = 8
+LANES_AT_ONCE = 4
+SHOWN_LINES = 40
+STOP_SECONDS = 10
+STEP_SECONDS = 3 * 3600  # a hang guard
+# What a caller's environment may carry over from recording or tracing a pin, or from an older gate: none of it reaches a step.
+SCRUBBED = re.compile(r"DOTAOSS_(?:COVERAGE|WORKSHOP)_(?!CACHE_DIR$|GIT_CACHE$)|GATE_")
+
+
+class Refusal(Exception):
+    """A gate that cannot start or go on: the exit status and what is wrong."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def git(*arguments: str, environment: dict[str, str] | None = None) -> str:
+    done = subprocess.run(["git", *arguments], cwd=ROOT, env=environment, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise Refusal(2, f"GATE-FAIL git {' '.join(arguments[:2])}: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def git_path(name: str) -> Path:
+    return (ROOT / git("rev-parse", "--git-path", name)).resolve()
+
+
+# --- what is checked ---------------------------------------------------------------------------------------------------------
+
+
+def tree_key() -> str:
+    """The name of what is in the worktree: git's own hash of the tracked and the not ignored new files. A file kept
+    different from the commit on purpose (skip-worktree) counts as the commit has it."""
+    with tempfile.TemporaryDirectory() as scratch:
+        index = Path(scratch) / "index"
+        with contextlib.suppress(FileNotFoundError):
+            shutil.copyfile(git_path("index"), index)
+        environment = os.environ | {"GIT_INDEX_FILE": str(index)}
+        git("add", "--all", "--", ".", environment=environment)
+        return git("write-tree", environment=environment)
+
+
+def default_base() -> str:
+    found = subprocess.run(["git", "rev-parse", "-q", "--verify", "origin/main"], cwd=ROOT, capture_output=True)
+    return "origin/main" if found.returncode == 0 else "main"
+
+
+def changed_files(base: str) -> tuple[str, ...]:
+    merge_base = git("merge-base", "HEAD", base)
+    listed = git("diff", "--name-only", "--no-renames", merge_base) + "\n" + git("ls-files", "--others", "--exclude-standard")
+    return tuple(sorted({name for name in listed.splitlines() if name}))
+
+
+def read_plan(everything: bool, base: str) -> Plan:
+    """What the change affects. A plan that is not whole cannot stand for a pass."""
+    selection = ("--all",) if everything else ("--base", base)
+    planned = subprocess.run([sys.executable, "-B", "tools/test_groups.py", "plan", *selection], cwd=ROOT, capture_output=True, text=True)
+    rows = planned.stdout.splitlines()
+    shapes = (r"groups( [a-zA-Z0-9_-]+)* ?", r"crates( [a-zA-Z0-9_-]+)* ?", r"fuzz [01]", r"scope (full|affected-[0-9a-f]{16})")
+    if planned.returncode != 0 or len(rows) != len(shapes) or not all(re.fullmatch(shape, row) for shape, row in zip(shapes, rows)):
+        raise Refusal(2, f"GATE-FAIL plan (tools/test_groups.py plan {' '.join(selection)}): {(planned.stderr or planned.stdout).strip()[-2000:]}")
+    groups, crates, fuzz, scope = (tuple(row.split()[1:]) for row in rows)
+    return Plan(selection, groups, crates, fuzz == ("1",), scope[0], () if everything else changed_files(base))
+
+
+# --- one gate at a time ------------------------------------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def only_gate_of_this_worktree(tier: str):
+    """Holds the worktree's gate lock, or says at once which gate does. A step that calls the gate ends here too."""
+    path = git_path("gate.lock")
+    handle = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = os.pread(handle, 4096, 0).decode(errors="replace").strip() or "PID unknown"
+            raise Refusal(75, f"GATE-REFUSED: a gate already runs in this worktree ({holder}); wait for it, or stop it") from None
+        os.ftruncate(handle, 0)
+        os.pwrite(handle, f"PID {os.getpid()}, tier {tier}\n".encode(), 0)
+        yield
+    finally:
+        os.close(handle)
+
+
+# --- what passed -------------------------------------------------------------------------------------------------------------
+
+
+class Passed:
+    """The units that passed with one content of the tree. A file for each content, a line for each unit."""
+
+    def __init__(self, directory: Path, tree: str):
+        self.directory = directory
+        self.path = directory / tree
+        self.lock = threading.Lock()
+        with contextlib.suppress(FileNotFoundError):
+            os.utime(self.path)
+        try:
+            self.units = {line.split("\t")[0] for line in self.path.read_text().splitlines() if line.endswith("\tok")}
+        except FileNotFoundError:
+            self.units = set()
+
+    def add(self, units: list[str]) -> None:
+        with self.lock:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a") as file:  # one write of whole lines: another worktree may add to the same content
+                file.write("".join(f"{unit}\t{time.strftime('%FT%T')}\tok\n" for unit in units))
+            self.units.update(units)
+            by_age = sorted(self.directory.iterdir(), key=lambda path: path.stat().st_mtime_ns, reverse=True)
+            for old in by_age[TREES_KEPT:]:
+                old.unlink(missing_ok=True)
+
+
+@dataclass
+class Tally:
+    ran: list[str] = field(default_factory=list)
+    reused: list[str] = field(default_factory=list)
+    not_needed: list[str] = field(default_factory=list)
+
+
+# --- running -----------------------------------------------------------------------------------------------------------------
+
+
+class Runner:
+    """Runs the steps of one gate; the first failure stops the others."""
+
+    def __init__(self, passed: Passed, tree: str, logs: Path, again: bool, dry_run: bool = False):
+        self.passed = passed
+        self.tree = tree
+        self.logs = logs
+        self.again = again
+        self.dry_run = dry_run
+        self.tally = Tally()
+        self.lock = threading.Lock()
+        self.failure: str | None = None
+        self.stopped, self.stop = os.pipe()  # closing `stop` makes `stopped` readable for every step at once
+
+    def left(self, step: Step) -> tuple[str, ...]:
+        """The units of `step` that did not pass yet with this tree."""
+        if self.again or not step.remembered:
+            return tuple(step.parts())
+        if self.passed.units & set(step.also_checked_by):
+            return ()
+        return tuple(unit for unit, name in step.parts().items() if name not in self.passed.units)
+
+    def say(self, text: str) -> None:
+        with self.lock:
+            if self.failure is None:
+                print(text, flush=True)
+
+    def take(self, step: Step) -> None:
+        if self.failure is not None:
+            return
+        if not step.needed:
+            self.tally.not_needed.append(step.name)
+            self.say(f"  --      {step.name}: not affected ({step.reason})")
+            return
+        left = self.left(step)
+        if not left:
+            self.tally.reused.append(step.name)
+            self.say(f"  passed  {step.name}: earlier, with this very tree")
+            return
+        command = step.command(left)
+        if self.dry_run:
+            self.tally.ran.append(step.name)
+            self.say(f"  would   {step.name}: {shlex.join(command)}")
+            return
+        began = time.monotonic()
+        problem = self.execute(step, command)
+        seconds = time.monotonic() - began
+        self.time_step(step, seconds, problem)
+        if problem is not None:
+            self.fail(f"GATE-FAIL {step.name} after {seconds:.0f} s ({problem}; full output: {self.log(step)})", self.log(step))
+            return
+        self.tally.ran.append(step.name)
+        if step.remembered:
+            self.passed.add([step.parts()[unit] for unit in left])
+        self.say(f"  ok      {step.name} {seconds:.1f} s{self.counted(step)}")
+
+    def execute(self, step: Step, command: list[str]) -> str | None:
+        """Runs one step to its end; what is wrong, if anything."""
+        environment = {name: value for name, value in os.environ.items() if not SCRUBBED.match(name)} | step.environment
+        with open(self.log(step), "wb") as log:
+            try:
+                process = subprocess.Popen(command, cwd=ROOT, env=environment, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                           start_new_session=True)
+            except OSError as error:
+                return str(error)
+            status = self.wait(process)
+        if status is None:
+            return "stopped" if self.failure is not None else f"no end after {STEP_SECONDS} s"
+        if status != 0 and not (status == 2 and self.was_idle(step)):
+            return f"exit status {status}"
+        now = tree_key()
+        return None if now == self.tree else "the tree changed while it ran, so what it checked is not known (git status --short)"
+
+    def wait(self, process: subprocess.Popen) -> int | None:
+        """The exit status of a step, or none when it was stopped: by a failure elsewhere or after STEP_SECONDS. Nothing of
+        its process group outlives it. The group is signalled before its leader is reaped: until then its number is its own."""
+        ending = os.pidfd_open(process.pid)
+        try:
+            ready, _, _ = select.select([ending, self.stopped], [], [], STEP_SECONDS)
+            ended = ending in ready
+            if not ended:
+                os.killpg(process.pid, signal.SIGTERM)
+                select.select([ending], [], [], STOP_SECONDS)
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+        finally:
+            os.close(ending)
+        status = process.wait()
+        return status if ended else None
+
+    def log(self, step: Step) -> Path:
+        return self.logs / f"{step.name}.log"
+
+    def was_idle(self, step: Step) -> bool:
+        return bool(step.idle) and step.idle in self.log(step).read_text(errors="replace")
+
+    def counted(self, step: Step) -> str:
+        if self.was_idle(step):
+            return f" ({step.idle})"
+        output = self.log(step).read_text(errors="replace")
+        if step.summary and (said := re.search(step.summary, output)):
+            return f" ({said[1]})"
+        results = re.findall(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", output, re.MULTILINE)
+        passed, failed, ignored = (sum(int(row[column]) for row in results) for column in range(3))
+        return f" ({passed} passed, {failed} failed, {ignored} ignored)" if results else ""
+
+    def time_step(self, step: Step, seconds: float, problem: str | None) -> None:
+        with self.lock, open(self.logs / "steps.tsv", "a") as file:
+            file.write(f"{time.strftime('%FT%T')}\t{step.name}\t{seconds:.1f}\t{'ok' if problem is None else problem}\n")
+
+    def fail(self, summary: str, log: Path | None = None) -> None:
+        with self.lock:
+            if self.failure is not None:
+                return
+            self.failure = summary
+            if log is not None:
+                print("\n".join(log.read_text(errors="replace").splitlines()[-SHOWN_LINES:]))
+            print(summary, flush=True)
+            os.close(self.stop)
+
+    def run(self, steps: list[Step]) -> bool:
+        """Runs the static steps at once and the lanes side by side."""
+        works = [[step] for step in steps if step.lane == STATIC]
+        lanes = [[step for step in steps if step.lane == lane] for lane in LANES]
+        pools = [(works, STATIC_AT_ONCE), ([lane for lane in lanes if lane], 1 if self.dry_run else LANES_AT_ONCE)]
+        threads = []
+        for work, at_once in pools:
+            queue = iter(work)
+            shared = threading.Lock()
+            threads += [threading.Thread(target=self.drain, args=(queue, shared)) for _ in range(min(at_once, len(work)))]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return self.failure is None
+
+    def drain(self, queue, shared: threading.Lock) -> None:
+        while True:
+            with shared:
+                work = next(queue, None)
+            if work is None:
+                return
+            for step in work:
+                try:
+                    self.take(step)
+                except BaseException as error:  # the gate itself failed: never a pass
+                    self.fail(f"GATE-FAIL {step.name} (the gate: {error!r})")
+
+
+# --- the audit of the builds -------------------------------------------------------------------------------------------------
+
+
+class BuildAudit:
+    """`heavy`'s check that every build of this gate went through the shared cache with the flags of the configuration, where
+    `heavy` is there."""
+
+    def __init__(self, scratch: Path):
+        homes = [Path(os.environ["HEAVY_HOME"])] if os.environ.get("HEAVY_HOME") else []
+        self.tool = next((home / "build_audit.py" for home in (*homes, ROOT.parent / "heavy") if (home / "build_audit.py").is_file()), None)
+        self.baseline = scratch / "builds"
+
+    def command(self, *arguments: str) -> list[str]:
+        return [sys.executable, "-B", str(self.tool), *arguments]
+
+    def begin(self) -> str | None:
+        if self.tool is None:
+            return "no build_audit.py in $HEAVY_HOME or ../heavy"
+        done = subprocess.run(self.command("snapshot", "--out", str(self.baseline)), cwd=ROOT, capture_output=True, text=True)
+        return None if done.returncode == 0 else f"its snapshot failed: {(done.stderr or done.stdout).strip()[-300:]}"
+
+    def step(self) -> Step:
+        flags = [f"--allow-rustflag={flag}" for flag in ("-Cpasses=*", "-Cllvm-args=*", "--cfg=*", "-Cdebug-assertions*", "-Coverflow-checks*", "-Cjump-tables=*", "-Ctarget-cpu=*", "-Zsanitizer=*")]
+        target = ROOT / gate_steps.target_directory()
+        # A build that went past the cache is a problem. One that found little there is not: what changed has to be compiled.
+        command = self.command("check", "--baseline", str(self.baseline), "--workspace", str(ROOT), "--target-dir", str(target), *flags, "--min-hit-rate", "0")
+        return Step("build-audit", STATIC, lambda _: command, remembered=False, idle="nothing was built",
+                    summary=r"build audit: (\d+ units in .*); no problem")
+
+
+# --- the command line --------------------------------------------------------------------------------------------------------
+
+
+def parse(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="tools/gate", description="The checks a change must pass before it is merged or released.")
+    parser.add_argument("tier", nargs="?", choices=gate_steps.TIERS, default="standard", help="standard (default) before a merge; extended also "
+                        "runs what takes longer; full before a release: everything, whatever changed")
+    parser.add_argument("--arch", choices=("native", "all"), default="native", help="all: check the wasm32 builds in the release profile too (full does)")
+    parser.add_argument("--all", action="store_true", help="check everything, not only what the change affects (full does)")
+    parser.add_argument("--base", default=None, help="what the change is measured against (default origin/main, or main without an origin)")
+    parser.add_argument("--again", "--no-cache", action="store_true", help="run what passed already with this very tree as well")
+    parser.add_argument("--dry-run", action="store_true", help="say what would run and run nothing")
+    parser.add_argument("--only", action="append", default=[], metavar="STEP", help="run this step alone, to iterate on it; may be given again; never a pass")
+    return parser.parse_args(argv)
+
+
+def chosen_steps(options: argparse.Namespace, plan: Plan) -> list[Step]:
+    steps = gate_steps.steps(plan, options.tier, options.arch, options.again)
+    unknown = sorted(set(options.only) - {step.name for step in steps})
+    if unknown:
+        raise Refusal(2, f"GATE-FAIL no such step in {options.tier}: {', '.join(unknown)} (steps: {', '.join(step.name for step in steps)})")
+    if set(gate_steps.FUZZ_MANIFESTS) != gate_steps.fuzz_manifests(ROOT):
+        raise Refusal(2, f"GATE-FAIL the fuzz crates are {sorted(gate_steps.fuzz_manifests(ROOT))}, and tools/gate_steps.py names others")
+    return [step for step in steps if not options.only or step.name in options.only]
+
+
+def needs_an_install(steps: list[Step], runner: Runner) -> None:
+    """The importers check their committed tables against a Dota 2 install: without one their groups cannot run."""
+    due = {unit for step in steps if step.name == "test" and step.needed for unit in runner.left(step)} & {"import_items", "import_map"}
+    if due and not dota_install():
+        raise Refusal(1, f"GATE-FAIL test (group {' and '.join(sorted(due))} runs, and there is no Dota 2 install: its committed tables cannot be "
+                         "checked against it; DOTAOSS_DOTA_PATH names one)")
+
+
+def dota_install() -> Path | None:
+    named = os.environ.get("DOTAOSS_DOTA_PATH")
+    if named:
+        if not Path(named).is_absolute():
+            raise Refusal(2, f"GATE-FAIL DOTAOSS_DOTA_PATH must be an absolute path, not {named}")
+        whole = all((Path(named) / "game/dota" / file).is_file() for file in ("pak01_dir.vpk", "steam.inf"))
+        return Path(named) if whole else None
+    libraries = (".var/app/com.valvesoftware.Steam/.local/share/Steam", ".steam/steam", ".local/share/Steam")
+    installs = (Path.home() / library / "steamapps/common/dota 2 beta" for library in libraries)
+    return next((install for install in installs if (install / "game/dota/pak01_dir.vpk").is_file()), None)
+
+
+def main(argv: list[str]) -> int:
+    options = parse(argv)
+    try:
+        with only_gate_of_this_worktree(options.tier):
+            return gate(options)
+    except Refusal as refusal:
+        print(refusal, file=sys.stderr)
+        return refusal.status
+
+
+def gate(options: argparse.Namespace) -> int:
+    began = time.monotonic()
+    plan = read_plan(options.all or options.tier == "full", options.base or default_base())
+    tree = tree_key()
+    logs = ROOT / "temp/gate" / options.tier
+    logs.mkdir(parents=True, exist_ok=True)
+    common = (ROOT / git("rev-parse", "--git-common-dir")).resolve()
+    runner = Runner(Passed(common / "gate-passed", tree), tree, logs, options.again, options.dry_run)
+    steps = chosen_steps(options, plan)
+    needs_an_install(steps, runner)
+    print(f"gate: {options.tier} of tree {tree[:12]} ({' '.join(plan.selection)}): groups {' '.join(plan.groups) or 'none'}; crates {' '.join(plan.crates) or 'none'}", flush=True)
+
+    def interrupted(number, _frame):
+        runner.fail(f"GATE-FAIL interrupted by {signal.Signals(number).name}")
+
+    earlier = {number: signal.signal(number, interrupted) for number in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        with tempfile.TemporaryDirectory(prefix="gate-") as scratch:
+            audit = BuildAudit(Path(scratch))
+            missing = "a dry run builds nothing" if options.dry_run else audit.begin()
+            passed = runner.run(steps)
+            if passed and missing is None and runner.tally.ran:
+                runner.take(audit.step())
+            elif passed:
+                print(f"  --      build-audit: skipped ({missing or 'nothing was built'})")
+    finally:
+        for number, handler in earlier.items():
+            signal.signal(number, handler)
+    return conclude(options, runner, time.monotonic() - began)
+
+
+def conclude(options: argparse.Namespace, runner: Runner, seconds: float) -> int:
+    tally = runner.tally
+    told = f"{len(tally.ran)} steps ran, {len(tally.reused)} had passed, {len(tally.not_needed)} not affected; {seconds:.0f} s"
+    if runner.failure is not None:
+        print(f"{runner.failure.splitlines()[0]}\ngate: what passed is remembered: the next run goes on from here ({told})")
+        return 1
+    if options.dry_run:
+        print(f"gate: a dry run of {options.tier}: {len(tally.ran)} steps would run, {len(tally.reused)} had passed, {len(tally.not_needed)} not affected")
+        return 0
+    if options.only:
+        print(f"GATE-PARTIAL {options.tier}: only {', '.join(options.only)} ({told}): that is not a pass")
+        return 3
+    print(f"GATE-OK {options.tier} ({told})")
+    return 0

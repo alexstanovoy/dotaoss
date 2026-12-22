@@ -767,7 +767,7 @@ bwd.write_tape(Path(os.environ["DOTAOSS_WORKSHOP_DUMP_TAPE"]), entries)
         self.assertIn(key, test_groups.LOCAL_CONFORMANCE)
         var, cmd = test_groups.LOCAL_CONFORMANCE[key]
         self.assertEqual(var, "DOTAOSS_WORKSHOP_PACK_RADIANT")
-        self.assertEqual(cmd, "tools/extended_gate.sh")
+        self.assertEqual(cmd, "tools/pins.py verify workshop")
 
     def test_p1a_repo_hooks_never_execute_and_autocrlf_ignored_during_fetch(self) -> None:
         """P1-A + P2-2 regression: hostile core.hooksPath=.githooks and core.autocrlf=true never fire or skew digests."""

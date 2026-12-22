@@ -140,19 +140,3 @@ codegen-units = 1
 
 [profile.test-release.build-override]
 opt-level = 3
-
-# Fast local inner-loop test profile: incremental compilation and finer codegen units
-# while keeping test-release untouched for sccache and CI gates.
-[profile.test-fast]
-inherits = "test-release"
-incremental = true
-codegen-units = 64
-
-[profile.test-fast.package."*"]
-debug-assertions = false
-overflow-checks = false
-codegen-units = 1
-incremental = false
-
-[profile.test-fast.build-override]
-opt-level = 3

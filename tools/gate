@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""The checks a change must pass before it is merged or released.
+
+    tools/gate [standard]    before a merge: static checks, clippy, the affected test groups, fuzz smoke, panic audit, proofs
+    tools/gate extended      also the pins, sanitizers, the extended proofs, release-server matches and repeated network tests
+    tools/gate full          before a release: everything, whatever changed, with the longest proofs and matches
+
+tools/gate_steps.py lists the steps, tools/gate_flow.py runs them. `tools/gate --help` tells the options.
+"""
+
+import sys
+
+sys.dont_write_bytecode = True
+
+import gate_flow  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(gate_flow.main(sys.argv[1:]))
