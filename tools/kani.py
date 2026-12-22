@@ -485,7 +485,8 @@ def unproved(options: argparse.Namespace, selected: list[Harness], stamps: Stamp
     left = {}
     for (crate, lane), content in contents(selected, prover).items():
         of_lane = [each for each in selected if (each.crate, each.lane) == (crate, lane)]
-        if not options.again and not options.harness and stamps.holds(crate, lane, content, of_lane):
+        trusted = not (options.again or options.harness or options.record_budgets)  # a stamp has no counts to record
+        if trusted and stamps.holds(crate, lane, content, of_lane):
             print(f"kani: {crate} ({lane}) unchanged — stamp {content[:12]}", flush=True)
         else:
             left[crate, lane] = content

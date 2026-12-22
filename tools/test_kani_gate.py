@@ -381,9 +381,10 @@ sys.exit(1 if mode in ("fail", "timeout", "rc", "spins") else 0)
 """
 FAKE_CBMC = """#!/bin/sh
 echo "CBMC version 6.11.0"
+[ "$1" = --version ] && exit 0
 echo "size of program expression: ${FAKE_STEPS:-100} steps"
 echo "Generated 40 VCC(s), 9 remaining after simplification"
-while [ "${FAKE_MODE:-}" = spins ] && [ "$1" != --version ]; do :; done
+while [ "${FAKE_MODE:-}" = spins ]; do :; done
 """
 CRATES = {
     "dotaoss_dev_features": [],
@@ -554,6 +555,14 @@ class KaniRunnerBehaviorTest(RunnerFixture):
         self.assertIn("C1\tgate\tdotaoss_core\tproofs::one\t900\t12\t40\t", "\n".join(rows))
         self.assertIn("P1\tgate\tdotaoss_proto\tproofs::one\t100\t12\t40\t500", rows)
         self.assertFalse(self.stamps.exists())
+
+    def test_budgets_are_recorded_anew_although_the_proofs_have_a_stamp(self) -> None:
+        self.assertEqual(self.run_kani("--crate", "dotaoss_core").returncode, 0)
+        self.assertEqual(self.proved(), [("dotaoss_core", ["proofs::one", "proofs::two"])])
+        proc = self.run_kani("--crate", "dotaoss_core", "--record-budgets", FAKE_STEPS="110")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.proved(), [("dotaoss_core", ["proofs::one", "proofs::two"])])
+        self.assertIn("C1\tgate\tdotaoss_core\tproofs::one\t110\t12\t40\t", (self.repo / "tools/kani_budgets.tsv").read_text())
 
     def test_the_night_lane_has_a_longer_hang_guard(self) -> None:
         self.assertIn("timeout_s=1800", self.run_kani("--lane", "night").stdout)
