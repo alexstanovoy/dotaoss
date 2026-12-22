@@ -48,6 +48,13 @@ class FeatureForkTests(unittest.TestCase):
         self.assertIn("feature forks: 1 packages", output)
         self.assertNotIn(str(self.root), output)
 
+    def test_a_cargo_tree_that_does_not_end_is_told_with_the_time_it_had(self):
+        def never_ends(command, **options):
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+
+        with mock.patch.object(subprocess, "run", never_ends), self.assertRaisesRegex(ValueError, "^core: cargo tree took longer than 600 s$"):
+            feature_forks.features_for("core", ("-p", "dotaoss_core"))
+
     def test_test_builds_that_agree_pass(self):
         self.workspace()
         status, output = self.check()

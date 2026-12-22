@@ -21,6 +21,7 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
+CARGO_SECONDS = 600  # a hang guard: cargo waits for the locks of every build on the machine
 TEST_EDGES = ("--edges", "normal,build,dev")
 
 
@@ -44,9 +45,9 @@ def invocations() -> tuple[dict[tuple[str, ...], str], dict[str, set[str]]]:
 def features_for(label: str, arguments: tuple[str, ...]) -> dict[str, set[frozenset[str]]]:
     command = ["cargo", "tree", "-q", "--locked", "--offline", "--color", "never", "--prefix", "none", "--format", "{p}\t{f}", *arguments]
     try:
-        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=600)
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=CARGO_SECONDS)
     except subprocess.TimeoutExpired:
-        raise ValueError(f"{label}: cargo tree took longer than 300 s") from None
+        raise ValueError(f"{label}: cargo tree took longer than {CARGO_SECONDS} s") from None
     if result.returncode:
         raise ValueError(f"{label}: cargo tree failed\n{result.stderr.strip()}")
     features = {}
@@ -69,10 +70,10 @@ def describe(feature_sets: frozenset[frozenset[str]]) -> str:
 def forwarding_features(tree: Path):
     """Find one-to-one feature forwards on ordinary, unconditional Cargo edges."""
     host = next(row.removeprefix("host: ") for row in subprocess.check_output(
-        ["rustc", "-vV"], text=True, timeout=600).splitlines() if row.startswith("host: "))
+        ["rustc", "-vV"], text=True, timeout=CARGO_SECONDS).splitlines() if row.startswith("host: "))
     meta = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--offline", "--format-version", "1", "--filter-platform", host],
-        cwd=tree, text=True, timeout=600))
+        cwd=tree, text=True, timeout=CARGO_SECONDS))
     packages = {p["id"]: p for p in meta["packages"]}
     for node in meta["resolve"]["nodes"]:
         parent = packages[node["id"]]
@@ -191,7 +192,7 @@ def unifier_manifest() -> str:
         def run_tree(args: tuple[str, ...]) -> str:
             return subprocess.check_output(
                 ["cargo", "tree", "-q", "--offline", "--charset", "ascii", "--no-dedupe", "--format", "{p}|{f}", *args],
-                cwd=tree, text=True, timeout=600,
+                cwd=tree, text=True, timeout=CARGO_SECONDS,
             )
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
