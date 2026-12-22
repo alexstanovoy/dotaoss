@@ -459,3 +459,35 @@ fn a_returning_requiem_line_heals_by_its_raw_damage_through_a_shield() {
     assert_eq!(land(&mut f.world, line).health_lost, Fixed::ZERO);
     assert_eq!(f.hp(f.hero), Fixed::from_int(180));
 }
+
+#[test]
+fn nethertoxin_burns_on_for_half_a_second_past_the_pool() {
+    let mut f = HeroTestFixture::new(HeroId::VIPER, 350);
+    f.set_level_and_skills(f.hero, 15, [0, 4, 0, 0]);
+    let foe_at = f.pos(f.foe);
+    assert!(f.world.cast_nethertoxin(f.hero, 3, Target::Pos(foe_at)));
+    let toxin = EffectId::VIPER_NETHERTOXIN;
+    let mut stood = 0;
+    while !f.has_effect(f.foe, toxin) {
+        f.step(1);
+        stood += 1;
+        assert!(stood < 90, "the pool never reached the foe");
+    }
+    // Out of the pool on the fortieth tick of it, as the live victim was.
+    let (mut beats, mut held) = (Vec::new(), 1);
+    for tick in 1..=70 {
+        if tick == 40 {
+            f.world.transform.get_mut(f.foe).expect("stands").pos =
+                foe_at + Vec2::from_ints(0, 1_500);
+        }
+        let events = f.world.step();
+        let told = told(&events, f.foe, AbilityId::NETHERTOXIN);
+        beats.extend(told.into_iter().map(|_| tick));
+        held += usize::from(f.has_effect(f.foe, toxin));
+    }
+    assert_eq!(beats, [15, 30, 45]);
+    assert_eq!(
+        held, 55,
+        "forty ticks in the pool and half a second after it"
+    );
+}

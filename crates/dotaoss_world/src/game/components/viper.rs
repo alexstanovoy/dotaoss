@@ -75,27 +75,14 @@ impl NethertoxinPool {
         }
     }
 
-    /// Computes the next `ViperNethertoxin` modifier state and half-second beat damage for a victim.
-    pub fn step_victim(&self, prev: Option<(u16, u8)>) -> (dotaoss_core::ModifierKind, i32) {
-        let (el, bt) = prev.unwrap_or((0, 0));
-        let elapsed_ticks = el
-            .saturating_add(1)
-            .min(dotaoss_core::rules::NETHERTOXIN_MAX_DURATION_TICKS);
-        let mut beat_ticks = bt.saturating_add(1);
-        let dmg = if beat_ticks >= dotaoss_core::rules::NETHERTOXIN_TICK_INTERVAL_TICKS {
-            beat_ticks = 0;
-            dotaoss_core::nethertoxin_dps(self.min_dps, self.max_dps, elapsed_ticks) / 2
-        } else {
-            0
-        };
-        let kind = dotaoss_core::ModifierKind::ViperNethertoxin {
+    /// What it lays on a victim that has stood in it since the tick `since`.
+    pub fn debuff(&self, since: u32) -> dotaoss_core::ModifierKind {
+        dotaoss_core::ModifierKind::ViperNethertoxin {
             min_dps: self.min_dps,
             max_dps: self.max_dps,
             attack_slow: self.attack_slow,
-            elapsed_ticks,
-            beat_ticks,
-        };
-        (kind, dmg)
+            since,
+        }
     }
 }
 
@@ -189,14 +176,10 @@ impl ViperState {
         })
     }
 
-    /// Reads existing `(elapsed_ticks, beat_ticks)` of `ViperNethertoxin` on `mods`.
-    pub fn nethertoxin_state(mods: Option<&crate::game::Modifiers>) -> Option<(u16, u8)> {
+    /// Reads existing `since` tick of `ViperNethertoxin` on `mods`.
+    pub fn nethertoxin_since(mods: Option<&crate::game::Modifiers>) -> Option<u32> {
         mods?.active().find_map(|h| match h.kind {
-            dotaoss_core::ModifierKind::ViperNethertoxin {
-                elapsed_ticks,
-                beat_ticks,
-                ..
-            } => Some((elapsed_ticks, beat_ticks)),
+            dotaoss_core::ModifierKind::ViperNethertoxin { since, .. } => Some(since),
             _ => None,
         })
     }

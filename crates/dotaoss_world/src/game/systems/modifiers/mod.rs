@@ -490,6 +490,7 @@ impl World {
             ModifierKind::ViperPoisonAttack { .. } | ModifierKind::CorrosiveSkinSlow { .. } => {
                 self.tick_viper_dot(unit, *removed);
             }
+            ModifierKind::ViperNethertoxin { .. } => self.tick_nethertoxin(unit, *removed),
             ModifierKind::Periodic { .. } => self.fire_periodic_beat(unit, removed),
             _ => {}
         }
@@ -2169,6 +2170,9 @@ impl World {
                     | ModifierKind::CorrosiveSkinSlow { .. }
                     | ModifierKind::ViperStrike { .. } => {
                         self.tick_viper_dot(entity, modifier);
+                    }
+                    ModifierKind::ViperNethertoxin { .. } => {
+                        self.tick_nethertoxin(entity, modifier);
                     }
                     ModifierKind::Frostbite { .. } => self.tick_frostbite(entity, modifier),
                     ModifierKind::FreezingField { .. } => {

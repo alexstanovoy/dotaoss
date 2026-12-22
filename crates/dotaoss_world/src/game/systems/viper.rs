@@ -2,8 +2,8 @@
 //! Viper Strike, Scepter Nose Dive, and innate Predator.
 
 use dotaoss_core::{
-    ModifierKind as Mk, Talent, clamp_to_map, facing_towards, kind_def, move_towards, per_tick,
-    predator_damage, rules as r,
+    Damage, ModifierKind as Mk, Talent, clamp_to_map, facing_towards, kind_def, move_towards,
+    per_tick, predator_damage, rules as r,
 };
 use dotaoss_proto::{AbilityId, DamageKind, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -12,6 +12,12 @@ use crate::game::{
     AreaQuery, Hit, HitEffect, Landed, Modifier, NethertoxinPool, NethertoxinShot, NoseDiveFlight,
     Pierce, TrackingPayload, TrackingProjectile, ViperState, World,
 };
+
+/// Whether a burn laid `elapsed` ticks ago beats now: every `interval` ticks, the first of them a
+/// whole interval in.
+fn burn_beats(elapsed: u32, interval: u32) -> bool {
+    elapsed > 0 && elapsed.is_multiple_of(interval)
+}
 
 impl World {
     fn is_enemy(&self, a: Entity, b: Entity) -> bool {
@@ -396,7 +402,7 @@ impl World {
             return;
         };
         let elapsed = self.tick.saturating_sub(since);
-        let due = elapsed > 0 && elapsed.is_multiple_of(r::TICKS_PER_SECOND) && dmg > 0;
+        let due = burn_beats(elapsed, r::TICKS_PER_SECOND) && dmg > 0;
         if due && !self.is_spell_blocked(entity, pierces) {
             if ab == AbilityId::CORROSIVE_SKIN {
                 self.hits.push_back(
@@ -413,6 +419,35 @@ impl World {
                 self.push_spell_hit(m.source, ab, entity, dmg, DamageKind::Magical);
             }
         }
+    }
+
+    /// A beat of Nethertoxin, every half second it has been on: the first at its least damage, and
+    /// the last as it lifts, half a second after the pool is left or gone (Dota 7.42a, build 7029:
+    /// rank 4 takes 17, 21, 24, ... 42 and then 46 a beat off a level 1 Axe, 17 beats in all).
+    pub(crate) fn tick_nethertoxin(&mut self, entity: Entity, m: Modifier) {
+        let Mk::ViperNethertoxin {
+            min_dps,
+            max_dps,
+            since,
+            ..
+        } = m.kind
+        else {
+            return;
+        };
+        let interval = u32::from(r::NETHERTOXIN_TICK_INTERVAL_TICKS);
+        let elapsed = self.tick.saturating_sub(since);
+        if !burn_beats(elapsed, interval) || !self.alive(entity) {
+            return;
+        }
+        let ramped = (elapsed - interval).min(u32::from(r::NETHERTOXIN_MAX_DURATION_TICKS)) as u16;
+        let dps = Damage::whole(dotaoss_core::nethertoxin_dps(min_dps, max_dps, ramped));
+        self.push_spell_damage(
+            m.source,
+            AbilityId::NETHERTOXIN,
+            entity,
+            dps.ratio(interval.into(), r::TICKS_PER_SECOND.into()),
+            DamageKind::Magical,
+        );
     }
 
     /// Advances Viper's Nethertoxin shots, ground pools, Scepter ramp, and Nose Dive flights.
@@ -458,13 +493,16 @@ impl World {
                     continue;
                 }
                 affected.push(on);
-                let prev = ViperState::nethertoxin_state(world.modifiers.get(on));
-                let (kind, dmg) = pool.step_victim(prev);
-                let ab = AbilityId::NETHERTOXIN;
-                if dmg > 0 {
-                    world.push_spell_hit(Some(pool.owner), ab, on, dmg, DamageKind::Magical);
-                }
-                world.apply_ability_mod(on, kind, Some(pool.owner), ab, Some(2));
+                let since =
+                    ViperState::nethertoxin_since(world.modifiers.get(on)).unwrap_or(world.tick);
+                let fresh = Modifier::new(
+                    pool.debuff(since),
+                    Some(pool.owner),
+                    Some(Inflictor::Ability(AbilityId::NETHERTOXIN)),
+                    // This tick in the pool, then half a second past it.
+                    Some(1 + r::AURA_LINGER_TICKS),
+                );
+                world.apply_modifier(super::modifiers::ApplyCtx::fixed(on), fresh);
             }
             pool.ticks_left = pool.ticks_left.saturating_sub(1);
             pool.ticks_left > 0

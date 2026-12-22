@@ -395,8 +395,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             min_dps: 15,
             max_dps: 35,
             attack_slow: 30,
-            elapsed_ticks: 15,
-            beat_ticks: 0,
+            since: 1,
         },
         ModifierKind::CorrosiveSkinSlow {
             dps: 10,

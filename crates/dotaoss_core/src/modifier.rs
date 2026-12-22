@@ -970,8 +970,7 @@ macro_rules! with_modifier_kinds {
                 min_dps: i32,
                 max_dps: i32,
                 attack_slow: u8,
-                elapsed_ticks: u16,
-                beat_ticks: u8,
+                since: u32,
             },
             145 =>
             /// Viper's Corrosive Skin retaliation debuff (1.0s Magical DoT and attack speed slow).
@@ -1846,6 +1845,7 @@ impl ModifierKind {
             | ModifierKind::SoulDamage { .. }
             | ModifierKind::BloodslingerDebuff { .. }
             | ModifierKind::ViperPoisonAttack { .. }
+            | ModifierKind::ViperNethertoxin { .. }
             | ModifierKind::CorrosiveSkinSlow { .. }
             | ModifierKind::ViperStrike { .. }
             | ModifierKind::Frostbite { .. }
