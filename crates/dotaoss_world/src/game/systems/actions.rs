@@ -953,21 +953,10 @@ impl World {
     /// broken off or carried on, and what comes due after it is done.
     fn run_action(&mut self, entity: Entity) {
         if self.has_effect(entity, dotaoss_proto::EffectId::TUSK_SNOWBALL_MOVEMENT) {
-            let is_owner = self.tusk.snowballs.iter().any(|s| s.owner == entity);
-            let wants_launch = is_owner
-                && self
-                    .orders
-                    .get(entity)
-                    .and_then(|o| o.immediate)
-                    .is_some_and(|p| match p {
-                        PendingCast::Ability { slot, .. } => {
-                            self.ability_in(entity, slot)
-                                == dotaoss_proto::AbilityId::LAUNCH_SNOWBALL
-                        }
-                        PendingCast::Item { .. } => false,
-                    });
-            if wants_launch {
-                self.try_immediate(entity);
+            // Tusk goes on casting from inside the Snowball, whose states keep him from walking,
+            // swinging and using items; those he carries do nothing.
+            if self.tusk.snowballs.iter().any(|s| s.owner == entity) {
+                self.run_ordinary_action(entity);
             }
             return;
         }
