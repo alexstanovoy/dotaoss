@@ -2361,6 +2361,7 @@ mod tests {
     fn tcp_first_byte_deadline_closes_silent_peers_promptly_without_pending_slot() {
         use crate::server::{PendingAdmissions, SEND_BUFFER_BYTES, spawn_tcp_acceptor};
         use dotaoss_proto::Role;
+        use futures_util::FutureExt;
 
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -2398,25 +2399,27 @@ mod tests {
             );
             assert!(rx.try_recv().is_err());
 
-            // Just before 2 s: peer is still waiting for its first byte (no EOF yet).
-            tokio::time::advance(TCP_FIRST_BYTE_DEADLINE - Duration::from_millis(1)).await;
-            for _ in 0..8 {
-                tokio::task::yield_now().await;
-            }
-            assert_eq!(pending.active_count(), 0);
-            assert!(rx.try_recv().is_err());
-
-            // Past 2 s: silent TCP peer is closed immediately without ever reaching PendingAdmissions.
-            tokio::time::advance(Duration::from_millis(2)).await;
-            for _ in 0..8 {
-                tokio::task::yield_now().await;
-            }
-            assert_eq!(pending.active_count(), 0);
-            assert!(rx.try_recv().is_err());
+            // Just before 2 s: the server still waits for its first byte, and the peer sees no EOF.
             let mut probe = [0u8; 1];
-            let read_res = silent_client.read(&mut probe).await;
+            tokio::time::advance(Duration::from_millis(1999)).await;
+            for _ in 0..8 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(pending.active_count(), 0);
+            assert!(rx.try_recv().is_err());
+            let early = silent_client.read(&mut probe).now_or_never();
+            assert!(early.is_none(), "closed ahead of its deadline: {early:?}");
+
+            // At 2 s it is closed without ever reaching PendingAdmissions.
+            tokio::time::advance(Duration::from_millis(1)).await;
+            for _ in 0..8 {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(pending.active_count(), 0);
+            assert!(rx.try_recv().is_err());
+            let read_res = silent_client.read(&mut probe).now_or_never();
             assert!(
-                matches!(read_res, Ok(0)),
+                matches!(read_res, Some(Ok(0))),
                 "silent TCP peer must observe EOF at 2 s first-byte deadline, got {read_res:?}"
             );
 
