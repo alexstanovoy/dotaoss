@@ -226,6 +226,8 @@ pub struct TestServer {
     pub(crate) recorded_tape: Vec<ReplayRecord>,
     pub(crate) recorder: Option<Rc<RefCell<ScenarioRecorder>>>,
     pub(crate) suppress_depth: Rc<Cell<u32>>,
+    /// Whether each seat's player has Dota's "Teleports Require Hold/Stop to Cancel" on.
+    pub(crate) teleport_requires_halt: Vec<bool>,
 }
 
 impl Drop for TestServer {
@@ -350,6 +352,7 @@ impl TestServer {
             recorded_tape: Vec::new(),
             recorder: None,
             suppress_depth: Rc::new(Cell::new(0)),
+            teleport_requires_halt: vec![true; n],
         };
         let _ = server.ingest_streams(opening);
         (server, seats)
@@ -2496,7 +2499,8 @@ impl TestServer {
                 (actor_name, actor_view, target_entity, resolved_target)
             });
 
-        let outgoing = self.sessions[seat].issue_recorded(recorded.clone());
+        let outgoing = self.as_sent_by_client(seat, recorded.clone());
+        let outgoing = self.sessions[seat].issue_recorded(outgoing);
         let single = [outgoing];
         let mut batches: Vec<&[OutgoingOrder]> = vec![&[]; self.seat_count()];
         batches[seat] = &single;
@@ -2539,6 +2543,25 @@ impl TestServer {
             );
         }
         rejected
+    }
+
+    /// The order as the seat's client puts it on the wire: one the player did not queue waits for
+    /// a teleport its unit channels while the seat has "Teleports Require Hold/Stop to Cancel"
+    /// on ([`SeatSpec::teleport_requires_halt`](crate::SeatSpec::teleport_requires_halt)).
+    fn as_sent_by_client(&self, seat: usize, mut recorded: RecordedOrder) -> RecordedOrder {
+        if let RecordedOrder::Unit { unit, queue, .. } = &mut recorded
+            && *queue == QueueMode::Now
+            && self.teleport_requires_halt[seat]
+        {
+            let body = match unit {
+                Some(id) => self.raw_view(seat).unit(*id),
+                None => self.own_hero_view(seat),
+            };
+            if let Some(body) = body {
+                *queue = dotaoss_core::teleport_halt_mode(body);
+            }
+        }
+        recorded
     }
 
     #[track_caller]

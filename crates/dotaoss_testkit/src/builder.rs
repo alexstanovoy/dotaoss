@@ -275,11 +275,13 @@ impl SeatSpec {
             setup: Vec::new(),
         }
     }
-    /// Controls Dota's per-seat "Teleport Requires Hold/Stop" option for VScript oracle lowering.
+    /// The seat's "Teleports Require Hold/Stop to Cancel" option, a setting of Dota's client.
     ///
-    /// - `true` (default): hero is spawned owned by a bot seat, matching live Dota's default.
-    /// - `false`: hero is spawned ownerless (`CreateUnitByName(..., nil, nil, team)`), which
-    ///   cancels teleport channels on incoming orders in live Dota 7.42a without a no-op convar.
+    /// - `true` (default, as in Dota): an order given while its unit channels a teleport is sent
+    ///   to wait for it. The oracle spawns the hero owned by a bot seat.
+    /// - `false`: such an order cancels the teleport. The oracle spawns the hero ownerless
+    ///   (`CreateUnitByName(..., nil, nil, team)`), which cancels teleport channels on incoming
+    ///   orders in live Dota 7.42a without a no-op convar.
     #[must_use]
     pub fn teleport_requires_halt(mut self, enabled: bool) -> Self {
         self.teleport_requires_halt = enabled;
@@ -747,6 +749,7 @@ impl ScenarioBuilder {
             if spec.is_no_auto_attack() || self.passive_all || self.no_auto_attack_all {
                 server.set_seat_no_auto_attack(handles[i], true);
             }
+            server.teleport_requires_halt[i] = spec.teleport_requires_halt;
         }
 
         let pending_recorder = crate::vscript::export_dir().map(|dir| {
