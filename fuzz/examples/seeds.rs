@@ -1108,74 +1108,53 @@ fn wire_ws_server_seeds() {
 }
 
 fn wire_outbox_seeds() {
-    // Init byte: bit 0 = seated, bit 1 = use_spectate.
-    // Ops (op % 11): 0: Frame(count_tag, u16 id), 1: Lobby, 2: Chat(len), 3: Urgent(u16),
-    // 4: Compress, 5: Tick(ev_count), 6: PauseUpdate, 7: SetSeated, 8: DrainInbox,
-    // 9: PollWrite(u16 ms), 10: Close/Abort.
-    let seated_coalesce = vec![
-        0x01, // seated=true, SideRecord
-        4,    // Compress
-        1, 1, // Lobby x2 (latest-wins)
-        5, 3, // Tick 1 (opening, 3 events)
-        6, // Pause update on tick 1
-        5, 4, // Tick 2 (4 events)
-        0x85, 2, // Tick 3 (2 events + workshop) -> folds tick 2
-        2, 12, // Chat (must stay uncompressed)
-        3, 7, 0, // Urgent Echo
-        5, 5, // Tick 4 (5 events) -> folds tick 3
-        9, 50, 0, // PollWrite
-        9, 50, 0, // PollWrite
-        9, 50, 0, // PollWrite
-    ];
-    write_seed(
-        "wire_outbox",
-        "seed-seated-coalesce-compress",
-        &seated_coalesce,
-    );
+    // The first byte: bit 0 for full records, else one side's. Then ops, the low seven bits % 11
+    // with the top bit as a flag: 0 frame (kind: 0 an echo with its u16 id, 5 a large one),
+    // 1 lobby, 2 chat (length), 3 answer to a probe (u16 id), 4 compress, 5 tick (events; flagged
+    // with an observation), 6 pause update, 7 ticks in a row (u16), 8 drain, 9 write (u16 ms),
+    // 10 close (flagged abort).
+    const OBSERVED_TICK: u8 = 0x80 | 5;
+    const ABORT: u8 = 0x80 | 10;
+    const LARGE_FRAME: [u8; 2] = [0, 5];
+    /// As many large frames as the byte budget holds.
+    const BUDGET: usize = 20;
+    let ticks_in_a_row = |count: u16| [7, count.to_le_bytes()[0], count.to_le_bytes()[1]];
 
-    // Spectator hitting 8 MiB byte budget via large Orders batches.
-    let mut spectator_overflow = vec![0x00]; // seated=false
-    for _ in 0..40 {
-        spectator_overflow.extend_from_slice(&[0, 5]); // 24,000 orders (~240 KB each)
-        spectator_overflow.push(8); // DrainInbox into OutboxCore
+    let mut replaced = vec![0, 4]; // Compressed.
+    replaced.extend_from_slice(&[1, 1, 5, 3, 6, 5, 4, OBSERVED_TICK, 2, 2, 12, 3, 7, 0, 5, 5]);
+    replaced.extend_from_slice(&[9, 50, 0, 9, 50, 0, 9, 50, 0]);
+
+    let mut past_the_budget = vec![0, 5, 3];
+    past_the_budget.extend_from_slice(&LARGE_FRAME.repeat(BUDGET + 1));
+
+    let mut without_observation = vec![0, 5, 3, 8];
+    without_observation.extend_from_slice(&LARGE_FRAME.repeat(BUDGET));
+    without_observation.extend_from_slice(&[OBSERVED_TICK, 2, 8, 9, 10, 0]);
+
+    let pause_updates = vec![1, 5, 2, 6, 6, 5, 3, 5, 4, 2, 8, 9, 250, 10, 10];
+
+    // The first tick, and the last one with the most it may take the place of.
+    let far_behind = u16::try_from(dotaoss_proto::MAX_SKIPPED_TICKS).expect("fits") + 2;
+    let mut as_far_behind_as_may_be = vec![0];
+    as_far_behind_as_may_be.extend_from_slice(&ticks_in_a_row(far_behind));
+    as_far_behind_as_may_be.extend_from_slice(&[8, 9, 10, 0]);
+    let mut too_far_behind = vec![1];
+    too_far_behind.extend_from_slice(&ticks_in_a_row(far_behind + 1));
+    too_far_behind.extend_from_slice(&[8, 9, 10, 0]);
+
+    let seeds = [
+        ("seed-ticks-replaced-compressed", replaced),
+        ("seed-frames-past-the-budget", past_the_budget),
+        ("seed-tick-without-observation", without_observation),
+        ("seed-pause-updates-full-records", pause_updates),
+        ("seed-as-far-behind-as-may-be", as_far_behind_as_may_be),
+        ("seed-too-far-behind", too_far_behind),
+        ("seed-close-and-push", vec![0, 5, 2, 0, 1, 10, 5, 2]),
+        ("seed-abort-and-push", vec![0, 5, 2, 0, 1, ABORT, 5, 2]),
+    ];
+    for (name, seed) in seeds {
+        write_seed("wire_outbox", name, &seed);
     }
-    write_seed(
-        "wire_outbox",
-        "seed-spectator-byte-overflow",
-        &spectator_overflow,
-    );
-
-    // Seated peer hitting 8 MiB byte pressure -> coalesces opening tick & drops workshop.
-    let mut seated_pressure = vec![0x01]; // seated=true
-    seated_pressure.extend_from_slice(&[0x85, 3, 0x85, 3, 8]);
-    for _ in 0..38 {
-        seated_pressure.extend_from_slice(&[0, 5, 8]);
-    }
-    seated_pressure.extend_from_slice(&[9, 10, 0, 9, 10, 0]);
-    write_seed("wire_outbox", "seed-seated-byte-coalesce", &seated_pressure);
-
-    let spectate_pause = vec![
-        0x02, // seated=false, FullRecord (Spectate)
-        5, 2, // Tick 1
-        6, // Pause update
-        6, // Second pause update replaces first
-        5, 3,    // Tick 2 drops pause update
-        0x87, // SetSeated(true)
-        5, 4, // Tick 3 folds tick 2
-        2, 8, // Chat
-        9, 250, 10, // PollWrite (triggers ping too)
-        10, // Close(MatchOver)
-    ];
-    write_seed(
-        "wire_outbox",
-        "seed-spectate-pause-updates",
-        &spectate_pause,
-    );
-
-    let close_abort = vec![
-        0x01, 5, 2, 0, 1, 10, 5, 2, 0x8A, // Push, Close, post-close push, Abort
-    ];
-    write_seed("wire_outbox", "seed-close-and-abort", &close_abort);
 }
 
 fn wire_client_socket_seeds() {

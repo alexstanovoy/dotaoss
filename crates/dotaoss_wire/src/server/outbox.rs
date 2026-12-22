@@ -37,10 +37,11 @@ pub const URGENT_LIMIT: usize = 8;
 /// Queued entries past this many close the connection as hopeless.
 pub const QUEUE_LIMIT: usize = 1024;
 
-/// Per-connection queued payload byte budget (8 MiB).
+/// Bytes a connection's queue holds at most; past them the peer is dropped as dead.
 ///
-/// On overflow, a spectator (non-seat) disconnects cleanly, while a seated peer coalesces via
-/// the existing tick-skip mechanism and drops cleanly if still over budget after coalescing.
+/// Ticks do not add up to it: each takes the place of the one before it that still waits, all but
+/// the first, which the client starts from. One that is over the budget even so goes without its
+/// optional observation before the connection is given up.
 pub const MAX_OUTBOX_BYTES: usize = 8 * 1024 * 1024;
 
 /// Maximum unconsumed commands buffered in the simulation-to-I/O channel for one connection.
@@ -254,7 +255,6 @@ struct ChargedCmd {
 pub struct Outbox {
     tx: mpsc::Sender<ChargedCmd>,
     aborted: Arc<AtomicBool>,
-    seated: Arc<AtomicBool>,
     abort_signal: Arc<watch::Sender<bool>>,
     /// How to part, when the channel had no room left to say so. Read without a lock, unlike the
     /// signal beside it, which only wakes the writer.
@@ -289,7 +289,6 @@ pub struct OutboxReader {
     close_signal: watch::Receiver<bool>,
     sent: Option<std_mpsc::Sender<Infallible>>,
     aborted_flag: Arc<AtomicBool>,
-    seated_flag: Arc<AtomicBool>,
     ws_idle: Option<oneshot::Sender<()>>,
 }
 
@@ -364,8 +363,11 @@ impl<T> OutboxQueue<T> for VecDeque<T> {
         VecDeque::clear(self);
     }
 
-    fn position<F: FnMut(&T) -> bool>(&self, pred: F) -> Option<usize> {
-        self.iter().position(pred)
+    fn position<F: FnMut(&T) -> bool>(&self, mut pred: F) -> Option<usize> {
+        // `Iterator::position` counts with an addition that may panic.
+        (0..VecDeque::len(self))
+            .zip(self)
+            .find_map(|(at, item)| pred(item).then_some(at))
     }
 
     #[cfg(any(test, feature = "test-support", kani))]
@@ -381,7 +383,6 @@ impl<T> OutboxQueue<T> for VecDeque<T> {
 pub(crate) trait OutboxBox {
     type Slot<T>: std::ops::Deref<Target = T> + std::ops::DerefMut;
 
-    fn wrap<T>(value: T) -> Self::Slot<T>;
     fn unwrap<T>(slot: Self::Slot<T>) -> T;
 }
 
@@ -390,10 +391,6 @@ pub(crate) struct HeapBox;
 
 impl OutboxBox for HeapBox {
     type Slot<T> = Box<T>;
-
-    fn wrap<T>(value: T) -> Box<T> {
-        Box::new(value)
-    }
 
     fn unwrap<T>(slot: Box<T>) -> T {
         *slot
@@ -430,14 +427,11 @@ pub(crate) struct OutboxCore<
     /// Exact byte count of every payload currently stored in `queue` and `urgent`.
     queued_bytes: usize,
     limits: OutboxLimits,
-    /// True for a seated player/bot (coalesces ticks on byte overflow); false for spectators and
-    /// unseated peers (disconnect cleanly on byte overflow).
-    seated: bool,
     /// Drain what is queued, then hang up and part so.
     closed: Option<Parting>,
     /// Drop what is queued and stop at once: the peer is gone or hopeless.
     aborted: bool,
-    /// Whether a tick was ever queued: the first one is kept whole while under byte budget.
+    /// Whether a tick was ever queued: the first one is kept whole.
     ticked: bool,
 }
 
@@ -487,14 +481,14 @@ pub(crate) struct QueuedTickEntry<E: OutboxEvents, P = Vec<u8>> {
     /// Events of `tick`, kept beside the encoded frame so slow-peer coalescing never decodes
     /// `frame` on the simulation thread.
     pub(crate) events: E,
-    /// An observation of this tick's snapshot alone. Dropped when the tick is skipped or under
-    /// seat byte-budget pressure.
+    /// An observation of this tick's snapshot alone. Dropped when the tick is skipped, and when
+    /// only without it the tick is within the budget.
     pub(crate) workshop: Option<P>,
     /// Ticks this one replaced, oldest first.
     pub(crate) skipped: E::SkippedList,
     /// Exact byte cost sum of `self.skipped` (maintained incrementally on every coalesce).
     pub(crate) skipped_bytes: usize,
-    /// Whether it is the first tick the peer is sent, which no later one replaces under budget.
+    /// Whether it is the first tick the peer is sent, which no later one replaces.
     pub(crate) first: bool,
     /// Whether this entry is a same-tick pause update while the simulation tick is frozen.
     pub(crate) pause_update: bool,
@@ -540,7 +534,6 @@ impl Outbox {
         let (close_signal_tx, close_signal_rx) = watch::channel(false);
         let (sent_tx, sent_rx) = std_mpsc::channel::<Infallible>();
         let aborted = Arc::new(AtomicBool::new(false));
-        let seated = Arc::new(AtomicBool::new(false));
         let channel_bytes = Arc::new(AtomicUsize::new(0));
         let mode = match linger {
             Linger::For(span) => LingerMode::For(*span),
@@ -550,7 +543,6 @@ impl Outbox {
         let producer = Self {
             tx,
             aborted: Arc::clone(&aborted),
-            seated: Arc::clone(&seated),
             abort_signal: Arc::new(abort_signal_tx),
             closing: Arc::clone(&closing),
             close_signal: Arc::new(close_signal_tx),
@@ -567,16 +559,9 @@ impl Outbox {
             close_signal: close_signal_rx,
             sent: Some(sent_tx),
             aborted_flag: aborted,
-            seated_flag: seated,
             ws_idle: None,
         };
         (producer, reader, SentSignal(sent_rx))
-    }
-
-    /// Marks this connection as a seated player/bot (`true`) or unseated spectator (`false`) for
-    /// [`MAX_OUTBOX_BYTES`] overflow policy.
-    pub fn set_seated(&self, seated: bool) {
-        self.seated.store(seated, Ordering::Release);
     }
 
     fn send_cmd(&self, cmd: OutboxCmd) {
@@ -744,14 +729,8 @@ impl Outbox {
 }
 
 impl OutboxReader {
-    fn sync_seated(&mut self) {
-        self.state
-            .set_seated(self.seated_flag.load(Ordering::Acquire));
-    }
-
     /// Drains all immediately queued producer commands into local state.
     pub(super) fn drain(&mut self) {
-        self.sync_seated();
         while let Ok(charged) = self.rx.try_recv() {
             self.apply(charged.cmd);
         }
@@ -784,7 +763,6 @@ impl OutboxReader {
 
     /// Applies one producer command to the local outbox state.
     pub(super) fn apply(&mut self, cmd: OutboxCmd) {
-        self.sync_seated();
         match cmd {
             OutboxCmd::Entry(entry) => self.state.enqueue(entry),
             OutboxCmd::Urgent(bytes) => self.state.push_urgent(bytes),
@@ -1031,15 +1009,10 @@ impl<E: OutboxEvents, P, Q: QueueFamily, B: OutboxBox> OutboxCore<E, P, Q, B> {
             urgent: Q::Queue::with_bound(limits.max_urgent),
             queued_bytes: 0,
             limits,
-            seated: false,
             closed: None,
             aborted: false,
             ticked: false,
         }
-    }
-
-    pub(crate) fn set_seated(&mut self, seated: bool) {
-        self.seated = seated;
     }
 
     pub(crate) fn close(&mut self, parting: Parting) {
@@ -1117,7 +1090,9 @@ impl<E: OutboxEvents, P: OutboxPayload, Q: QueueFamily, B: OutboxBox> OutboxCore
                 lobbies = lobbies.saturating_add(1);
             }
             if let QueuedEntry::Tick(tick) = entry {
-                assert!(E::skipped_len(&tick.skipped) <= max_skipped);
+                let skipped = E::skipped_len(&tick.skipped);
+                assert!(skipped <= max_skipped);
+                assert!(!tick.first || skipped == 0);
             }
         });
         self.urgent.for_each(|frame| {
@@ -1144,16 +1119,21 @@ impl<E: OutboxEvents, P: OutboxPayload, Q: QueueFamily, B: OutboxBox> OutboxCore
         self.queue.push_back(entry);
     }
 
-    fn remove_queue(&mut self, at: usize) -> Option<QueuedEntry<E, P, B>> {
-        let removed = self.queue.remove_at(at)?;
-        let len = removed.byte_len();
+    /// Takes the first entry that `is` picks out of the queue.
+    fn take_queued(
+        &mut self,
+        is: impl Fn(&QueuedEntry<E, P, B>) -> bool,
+    ) -> Option<QueuedEntry<E, P, B>> {
+        let at = self.queue.position(is)?;
+        let taken = self.queue.remove_at(at)?;
+        let len = taken.byte_len();
         debug_assert!(
             self.queued_bytes >= len,
-            "outbox byte accounting underflow on remove: {} < {len}",
+            "outbox byte accounting underflow on take: {} < {len}",
             self.queued_bytes
         );
         self.queued_bytes = self.queued_bytes.saturating_sub(len);
-        Some(removed)
+        Some(taken)
     }
 
     fn pop_queue(&mut self) -> Option<QueuedEntry<E, P, B>> {
@@ -1173,7 +1153,7 @@ impl<E: OutboxEvents, P: OutboxPayload, Q: QueueFamily, B: OutboxBox> OutboxCore
         if self.closed.is_none()
             && !self.aborted
             && self.urgent.len() < self.limits.max_urgent
-            && self.queued_bytes.saturating_add(len) <= self.limits.max_bytes
+            && !self.exceeds_budget(len)
         {
             self.queued_bytes = self.queued_bytes.saturating_add(len);
             self.urgent.push_back(bytes);
@@ -1232,152 +1212,59 @@ impl<E: OutboxEvents, P: OutboxPayload, Q: QueueFamily, B: OutboxBox> OutboxCore
         true
     }
 
-    /// Coalesces two queued advancing ticks (the preserved `first` tick into the newer queued
-    /// tick) when a seated peer hits the byte budget while enqueueing a non-tick frame.
-    fn coalesce_queued_ticks_for_seat(&mut self) {
-        let Some(first_at) = self.queue.position(
-            |queued| matches!(queued, QueuedEntry::Tick(t) if t.first && !t.pause_update),
-        ) else {
-            return;
-        };
-        let Some(newer_at) = self.queue.position(
-            |queued| matches!(queued, QueuedEntry::Tick(t) if !t.first && !t.pause_update),
-        ) else {
-            return;
-        };
-        // Remove the higher index first so the lower index stays valid.
-        let (first_tick, mut newer_tick) = if newer_at > first_at {
-            let Some(QueuedEntry::Tick(newer)) = self.remove_queue(newer_at) else {
-                return;
-            };
-            let Some(QueuedEntry::Tick(first)) = self.remove_queue(first_at) else {
-                return;
-            };
-            (B::unwrap(first), B::unwrap(newer))
-        } else {
-            let Some(QueuedEntry::Tick(first)) = self.remove_queue(first_at) else {
-                return;
-            };
-            let Some(QueuedEntry::Tick(newer)) = self.remove_queue(newer_at) else {
-                return;
-            };
-            (B::unwrap(first), B::unwrap(newer))
-        };
-        if !Self::fold_older_into(first_tick, &mut newer_tick, self.limits.max_skipped) {
-            self.abort();
-            return;
+    /// Has `newer` take the place of the tick that waits to be sent, never of the first one. False
+    /// when it would then stand for more ticks than a client is told of.
+    fn replace_queued_tick(&mut self, newer: &mut QueuedTickEntry<E, P>) -> bool {
+        newer.first = !self.ticked;
+        self.ticked = true;
+        let waiting = self.take_queued(
+            |queued| matches!(queued, QueuedEntry::Tick(tick) if !tick.first && !tick.pause_update),
+        );
+        match waiting {
+            Some(QueuedEntry::Tick(older)) => {
+                Self::fold_older_into(B::unwrap(older), newer, self.limits.max_skipped)
+            }
+            _ => true,
         }
-        newer_tick.first = true;
-        self.push_queue(QueuedEntry::Tick(B::wrap(newer_tick)));
     }
 
     pub(crate) fn enqueue(&mut self, mut entry: QueuedEntry<E, P, B>) {
         if self.closed.is_some() || self.aborted {
             return;
         }
-        if matches!(entry, QueuedEntry::Lobby(_))
-            && let Some(at) = self
-                .queue
-                .position(|queued| matches!(queued, QueuedEntry::Lobby(_)))
-        {
-            drop(self.remove_queue(at));
+        match &mut entry {
+            QueuedEntry::Lobby(_) => {
+                drop(self.take_queued(|queued| matches!(queued, QueuedEntry::Lobby(_))));
+            }
+            QueuedEntry::Tick(newer) => {
+                // At most one pause update waits. Another of its tick, or a later tick, has its say.
+                let (tick, pause_update) = (newer.tick, newer.pause_update);
+                drop(self.take_queued(|queued| {
+                    matches!(
+                        queued,
+                        QueuedEntry::Tick(older) if older.pause_update
+                            && (older.tick < tick || pause_update && older.tick == tick)
+                    )
+                }));
+                if !pause_update && !self.replace_queued_tick(newer) {
+                    self.abort();
+                    return;
+                }
+                if self.exceeds_budget(newer.byte_len()) {
+                    newer.workshop = None;
+                }
+            }
+            QueuedEntry::Frame(_) | QueuedEntry::Chat(_) | QueuedEntry::Compress => {}
         }
-        if let QueuedEntry::Tick(newer) = &mut entry {
-            if newer.pause_update {
-                if let Some(at) = self.queue.position(|queued| {
-                    matches!(
-                        queued,
-                        QueuedEntry::Tick(older) if older.pause_update && older.tick <= newer.tick
-                    )
-                }) {
-                    drop(self.remove_queue(at));
-                }
-            } else {
-                newer.first = !self.ticked;
-                self.ticked = true;
-                // Drop the superseded pause update (at most one exists by invariant above).
-                if let Some(at) = self.queue.position(|queued| {
-                    matches!(
-                        queued,
-                        QueuedEntry::Tick(older) if older.pause_update && older.tick < newer.tick
-                    )
-                }) {
-                    drop(self.remove_queue(at));
-                }
-                if let Some(at) = self.queue.position(|queued| {
-                    matches!(
-                        queued,
-                        QueuedEntry::Tick(tick) if !tick.first && !tick.pause_update
-                    )
-                }) {
-                    match self.remove_queue(at) {
-                        Some(QueuedEntry::Tick(older)) => {
-                            if !Self::fold_older_into(
-                                B::unwrap(older),
-                                newer,
-                                self.limits.max_skipped,
-                            ) {
-                                self.abort();
-                                return;
-                            }
-                        }
-                        _ => {
-                            self.abort();
-                            return;
-                        }
-                    }
-                }
-                // Seated peers that still exceed MAX_OUTBOX_BYTES coalesce even the preserved
-                // opening tick (and drop optional workshop observations) before giving up.
-                if self.seated
-                    && self.queued_bytes.saturating_add(newer.byte_len()) > self.limits.max_bytes
-                {
-                    if let Some(at) = self.queue.position(|queued| {
-                        matches!(
-                            queued,
-                            QueuedEntry::Tick(tick) if tick.first && !tick.pause_update
-                        )
-                    }) {
-                        match self.remove_queue(at) {
-                            Some(QueuedEntry::Tick(older)) => {
-                                if !Self::fold_older_into(
-                                    B::unwrap(older),
-                                    newer,
-                                    self.limits.max_skipped,
-                                ) {
-                                    self.abort();
-                                    return;
-                                }
-                                newer.first = true;
-                            }
-                            _ => {
-                                self.abort();
-                                return;
-                            }
-                        }
-                    }
-                    if self.queued_bytes.saturating_add(newer.byte_len()) > self.limits.max_bytes {
-                        newer.workshop = None;
-                    }
-                }
-            }
-        } else if self.queued_bytes.saturating_add(entry.byte_len()) > self.limits.max_bytes {
-            if !self.seated {
-                self.abort();
-                return;
-            }
-            self.coalesce_queued_ticks_for_seat();
-            if self.aborted {
-                return;
-            }
-        }
-        let projected_bytes = self.queued_bytes.saturating_add(entry.byte_len());
-        let projected_len = self.queue.len().saturating_add(1);
-        if projected_bytes > self.limits.max_bytes || projected_len > self.limits.max_queue {
+        if self.exceeds_budget(entry.byte_len()) || self.queue.len() >= self.limits.max_queue {
             self.abort();
             return;
         }
         self.push_queue(entry);
+    }
+
+    fn exceeds_budget(&self, more: usize) -> bool {
+        self.queued_bytes.saturating_add(more) > self.limits.max_bytes
     }
 }
 
@@ -1648,92 +1535,81 @@ mod channel_bound_tests {
         assert_eq!(outbox.channel_bytes(), 0);
     }
 
-    #[test]
-    fn spectator_outbox_disconnects_cleanly_on_8_mib_byte_overflow() {
-        let mut state = OutboxState::default();
-        assert!(!state.seated);
+    const MIB: usize = 1024 * 1024;
 
-        // First 5 MiB tick fits cleanly under 8 MiB.
-        state.enqueue(dummy_tick_entry(
-            1,
-            5 * 1024 * 1024,
-            Vec::new(),
-            None,
-            false,
-        ));
-        assert!(!state.is_aborted());
-        assert_eq!(state.queued_bytes(), 5 * 1024 * 1024);
-        assert_eq!(state.queued_bytes(), state.recomputed_bytes());
+    /// The ticks that go out, in their order, each with those it replaced.
+    fn ticks_sent(state: &mut OutboxState) -> Vec<(u32, Vec<u32>)> {
+        std::iter::from_fn(|| state.next(false))
+            .filter_map(|step| match step {
+                Step::Send(Queued::Tick(tick)) => Some((
+                    tick.tick.index(),
+                    tick.skipped
+                        .iter()
+                        .map(|skipped| skipped.tick.index())
+                        .collect(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
 
-        // Second 4 MiB tick pushes total to 9 MiB > MAX_OUTBOX_BYTES: spectator disconnects cleanly.
-        state.enqueue(dummy_tick_entry(
-            2,
-            4 * 1024 * 1024,
-            Vec::new(),
-            None,
-            false,
-        ));
-        assert!(
-            state.is_aborted(),
-            "spectator exceeding MAX_OUTBOX_BYTES must disconnect cleanly"
-        );
+    fn assert_dropped(state: &OutboxState) {
+        assert!(state.is_aborted());
         assert_eq!(state.queued_bytes(), 0);
+        assert_eq!(state.recomputed_bytes(), 0);
         assert_eq!(state.queue_len(), 0);
+    }
+
+    /// It is the state the client starts from, as `dotaoss_proto::contract` promises.
+    #[test]
+    fn the_first_tick_is_sent_whole_however_many_come_after_it() {
+        let mut state = OutboxState::default();
+        for tick in 1..=4 {
+            state.enqueue(dummy_tick_entry(tick, 3 * MIB, Vec::new(), None, false));
+        }
         assert_eq!(state.queued_bytes(), state.recomputed_bytes());
+        assert_eq!(ticks_sent(&mut state), [(1, vec![]), (4, vec![2, 3])]);
+        assert!(!state.is_aborted());
     }
 
     #[test]
-    fn seated_outbox_coalesces_on_8_mib_overflow_and_drops_cleanly_if_still_over() {
+    fn a_tick_with_room_only_in_place_of_the_first_drops_the_connection() {
         let mut state = OutboxState::default();
-        state.set_seated(true);
+        state.enqueue(dummy_tick_entry(1, 5 * MIB, Vec::new(), None, false));
+        assert_eq!(state.queued_bytes(), 5 * MIB);
+        state.enqueue(dummy_tick_entry(2, 4 * MIB, Vec::new(), Some(1024), false));
+        assert_dropped(&state);
+    }
 
-        let ev1 = vec![EventKind::BoughtBack {
-            slot: SlotId::of::<0>(),
-        }];
-        let ev2 = vec![EventKind::MegaCreeps {
-            team: Team::Radiant,
-        }];
-        let ev1_cost = event_slice_skipped_cost(&ev1);
+    #[test]
+    fn a_frame_with_room_only_in_place_of_the_first_tick_drops_the_connection() {
+        let mut state = OutboxState::default();
+        state.enqueue(dummy_tick_entry(1, 3 * MIB, Vec::new(), None, false));
+        state.enqueue(dummy_tick_entry(2, 3 * MIB, Vec::new(), None, false));
+        state.enqueue(Queued::Frame(vec![0x99; 3 * MIB]));
+        assert_dropped(&state);
+    }
 
-        // Tick 1 (5 MiB) fits under 8 MiB.
+    #[test]
+    fn a_tick_past_the_budget_goes_without_its_observation() {
+        let mut state = OutboxState::default();
+        state.enqueue(dummy_tick_entry(1, MIB, Vec::new(), None, false));
         state.enqueue(dummy_tick_entry(
-            1,
-            5 * 1024 * 1024,
-            ev1.clone(),
-            None,
+            2,
+            4 * MIB,
+            Vec::new(),
+            Some(4 * MIB),
             false,
         ));
+        assert_eq!(state.queued_bytes(), 5 * MIB);
+        assert_eq!(state.queued_bytes(), state.recomputed_bytes());
+        assert_eq!(ticks_sent(&mut state), [(1, vec![]), (2, vec![])]);
         assert!(!state.is_aborted());
-        assert_eq!(state.queued_bytes(), 5 * 1024 * 1024);
-        assert_eq!(state.queued_bytes(), state.recomputed_bytes());
-
-        // Tick 2 (4 MiB) would make 9 MiB > 8 MiB: seat coalesces Tick 1 into Tick 2 and survives!
-        state.enqueue(dummy_tick_entry(2, 4 * 1024 * 1024, ev2, Some(1024), false));
-        assert!(
-            !state.is_aborted(),
-            "seated peer must survive 8 MiB overflow by coalescing via tick skip"
-        );
-        assert_eq!(state.queue_len(), 1);
-        assert_eq!(state.max_skipped_len(), 1);
-        assert_eq!(state.queued_bytes(), 4 * 1024 * 1024 + 1024 + ev1_cost);
-        assert_eq!(state.queued_bytes(), state.recomputed_bytes());
-        assert!(state.queued_bytes() <= MAX_OUTBOX_BYTES);
-
-        // Non-tick frames totaling 4.5 MiB push past 8 MiB with nothing left to coalesce: drops cleanly.
-        state.enqueue(Queued::Frame(vec![0x99; 4 * 1024 * 1024 + 512 * 1024]));
-        assert!(
-            state.is_aborted(),
-            "seated peer still over 8 MiB after coalescing must drop cleanly"
-        );
-        assert_eq!(state.queued_bytes(), 0);
-        assert_eq!(state.queue_len(), 0);
-        assert_eq!(state.queued_bytes(), state.recomputed_bytes());
     }
 
     #[test]
     fn outbox_byte_accounting_has_zero_drift_across_enqueue_coalesce_lobby_urgent_and_pop() {
         let mut state = OutboxState::default();
-        state.set_seated(true);
 
         state.enqueue(Queued::Lobby(vec![1; 100]));
         assert_eq!(state.queued_bytes(), state.recomputed_bytes());
@@ -1750,7 +1626,7 @@ mod channel_bound_tests {
         assert_eq!(state.queued_bytes(), state.recomputed_bytes());
         assert_eq!(state.queued_bytes(), 314);
 
-        // Normal steady-state ticks under 8 MiB preserve first tick and coalesce ticks 2 -> 3.
+        // The first tick stays, and tick 3 takes the place of tick 2.
         state.enqueue(dummy_tick_entry(
             1,
             1000,

@@ -982,11 +982,10 @@ impl Connection {
     }
 
     /// Has the peer's messages draw on the seats' share of the inbound queue, which the
-    /// peers without a seat cannot use up, and switches the outbox to seat overflow coalescing.
+    /// peers without a seat cannot use up.
     pub fn seat(&self) {
         self.greeted();
         self.budget.seat();
-        self.outbox.set_seated(true);
     }
 
     fn greeted(&self) {

@@ -19,7 +19,7 @@ use dotaoss_proto::{
 use super::conn::state::{AwaitPreamble, CloseReason, Conn, ConnEvent, PreambleTransition};
 use super::outbox::{
     OutboxBox, OutboxCore, OutboxEvents, OutboxLimits, OutboxPayload, OutboxQueue, QueueFamily,
-    QueuedEntry, QueuedTickEntry,
+    QueuedEntry, QueuedTickEntry, Step,
 };
 use super::{Allowance, Breach, Parting, STRANGER_CLOSE_GRACE};
 use crate::MonoTime;
@@ -145,10 +145,6 @@ struct InlineBox;
 impl OutboxBox for InlineBox {
     type Slot<T> = InlineSlot<T>;
 
-    fn wrap<T>(value: T) -> InlineSlot<T> {
-        InlineSlot(value)
-    }
-
     fn unwrap<T>(slot: InlineSlot<T>) -> T {
         slot.0
     }
@@ -182,7 +178,7 @@ impl OutboxEvents for SymbolicEvents {
     }
 
     fn push_skipped(list: &mut Self::SkippedList, _tick: Tick, events: Self) -> usize {
-        let cost = 1usize.saturating_add(events.0);
+        let cost = skipped_cost(events.0);
         list.count = list.count.saturating_add(1);
         list.bytes = list.bytes.saturating_add(cost);
         cost
@@ -204,6 +200,11 @@ fn any_payload() -> SymbolicPayload {
     let n: u8 = kani::any();
     kani::assume(n <= 80);
     SymbolicPayload(usize::from(n))
+}
+
+/// What a tick with events of this cost adds to the one that takes its place.
+fn skipped_cost(events: usize) -> usize {
+    events.saturating_add(1)
 }
 
 fn any_ev_cost() -> usize {
@@ -228,13 +229,24 @@ fn tick_entry(
     workshop: Option<SymbolicPayload>,
     pause_update: bool,
 ) -> ProofEntry {
-    QueuedEntry::Tick(InlineBox::wrap(QueuedTickEntry::new(
+    QueuedEntry::Tick(InlineSlot(QueuedTickEntry::new(
         frame,
         Tick::new(tick),
         SymbolicEvents(ev_cost),
         workshop,
         pause_update,
     )))
+}
+
+/// The tick that goes out next, if one does: its number, the bytes of its frame, and how many it
+/// took the place of.
+fn sent_tick(core: &mut ProofOutbox) -> Option<(u32, usize, usize)> {
+    match core.next(false) {
+        Some(Step::Send(QueuedEntry::Tick(tick))) => {
+            Some((tick.tick.index(), tick.frame.0, tick.skipped.count))
+        }
+        _ => None,
+    }
 }
 
 fn apply_outbox_op(core: &mut ProofOutbox, last_tick: &mut u32, op: u8) {
@@ -287,99 +299,89 @@ fn apply_outbox_op(core: &mut ProofOutbox, last_tick: &mut u32, op: u8) {
     }
 }
 
-/// Proves `OutboxCore` enforces queue count, per-connection byte budget, skipped-tick cap, exact
-/// zero-drift byte accounting, spectator disconnect on overflow, and seat coalescing via tick skip.
+/// Proves that the queue keeps to its byte budget by dropping the connection, once a tick has
+/// given up its observation, and never in place of the first tick, which stays as it was queued.
 #[kani::proof]
 #[kani::unwind(4)]
 fn outbox_byte_budget() {
-    let limits = proof_outbox_limits();
-    let mut core = ProofOutbox::with_limits(limits);
-    let seated: bool = kani::any();
-    core.set_seated(seated);
-
-    let t1 = any_payload();
-    let t2 = any_payload();
-    let ev1 = any_ev_cost();
-    let ws2 = if kani::any() {
+    let mut core = ProofOutbox::with_limits(proof_outbox_limits());
+    let (first, first_events) = (any_payload(), any_ev_cost());
+    let next = any_payload();
+    let is_tick: bool = kani::any();
+    let observation = if is_tick && kani::any() {
         Some(any_payload())
     } else {
         None
     };
 
-    core.enqueue(tick_entry(t1, 1, ev1, None, false));
-    let was_ok_after_t1 = !core.is_aborted();
-    core.enqueue(tick_entry(t2, 2, 2, ws2, false));
+    core.enqueue(tick_entry(first, 1, first_events, None, false));
+    core.enqueue(if is_tick {
+        tick_entry(next, 2, any_ev_cost(), observation, false)
+    } else {
+        QueuedEntry::Frame(next)
+    });
 
-    let skip1 = 1usize.saturating_add(ev1);
-    let overflowed_pair = was_ok_after_t1 && t1.0.saturating_add(t2.0) > PROOF_MAX_BYTES;
-    if overflowed_pair && t2.0.saturating_add(skip1) <= PROOF_MAX_BYTES {
-        if seated {
-            assert!(!core.is_aborted());
-            assert_eq!(core.queue_len(), 1);
-            assert_eq!(core.max_skipped_len(), 1);
-            kani::cover!(true, "seated peer coalesces opening tick on byte overflow");
-        } else {
-            assert!(core.is_aborted());
-            kani::cover!(true, "spectator disconnects cleanly on byte overflow");
-        }
+    let both = first.0 + next.0;
+    let with_observation = both + observation.map_or(0, |frame| frame.0);
+    assert!(core.is_aborted() == (both > PROOF_MAX_BYTES));
+    if !core.is_aborted() {
+        assert_eq!(core.queue_len(), 2);
+        assert!(
+            core.queued_bytes()
+                == if with_observation > PROOF_MAX_BYTES {
+                    both
+                } else {
+                    with_observation
+                }
+        );
     }
-    kani::cover!(
-        seated && core.is_aborted(),
-        "seated peer disconnects cleanly when still over budget after coalescing"
-    );
-    kani::cover!(
-        !core.is_aborted() && core.queue_len() == 2,
-        "two in-budget ticks stay queued without coalescing"
-    );
     core.check_invariants();
+    kani::cover!(
+        is_tick && core.is_aborted() && skipped_cost(first_events) + next.0 <= PROOF_MAX_BYTES,
+        "a tick with room only in place of the first drops the connection"
+    );
+    kani::cover!(
+        !is_tick && core.is_aborted() && first.0 <= PROOF_MAX_BYTES,
+        "a frame past the budget drops the connection"
+    );
+    kani::cover!(
+        !core.is_aborted() && with_observation > PROOF_MAX_BYTES,
+        "a tick past the budget goes without its observation"
+    );
+    kani::cover!(
+        !core.is_aborted() && with_observation > both && with_observation <= PROOF_MAX_BYTES,
+        "a tick within the budget keeps its observation"
+    );
 }
 
-/// Proves non-tick byte-budget overflow (`coalesce_queued_ticks_for_seat` vs spectator abort),
-/// 3rd-tick coalescing, and draining back to zero without byte underflow.
+/// Proves that the first tick goes out as it was queued whatever comes after it, that each later
+/// one takes the place of the one before it and tells of it, and that sending them all leaves
+/// nothing on the byte count.
 #[kani::proof]
 #[kani::unwind(4)]
-fn outbox_seat_coalesce() {
-    let limits = proof_outbox_limits();
-    let mut core = ProofOutbox::with_limits(limits);
-    let seated: bool = kani::any();
-    core.set_seated(seated);
+fn outbox_tick_replacement() {
+    let mut core = ProofOutbox::with_limits(proof_outbox_limits());
+    let [first, second, third] = [any_payload(), any_payload(), any_payload()];
+    let second_events = any_ev_cost();
+    core.enqueue(tick_entry(first, 1, any_ev_cost(), None, false));
+    core.enqueue(tick_entry(second, 2, second_events, None, false));
+    core.enqueue(tick_entry(third, 3, any_ev_cost(), None, false));
 
-    let t1: u8 = kani::any();
-    let t2: u8 = kani::any();
-    kani::assume(t1 <= 32);
-    kani::assume(t2 <= 32);
-    let t1 = usize::from(t1);
-    let t2 = usize::from(t2);
-
-    core.enqueue(tick_entry(SymbolicPayload(t1), 1, 2, None, false));
-    core.enqueue(tick_entry(SymbolicPayload(t2), 2, 2, None, false));
-
-    if kani::any() {
-        let frame = any_payload();
-        core.enqueue(QueuedEntry::Frame(frame));
-        if !seated && t1.saturating_add(t2).saturating_add(frame.0) > PROOF_MAX_BYTES {
-            assert!(core.is_aborted());
-            kani::cover!(true, "spectator aborts cleanly on non-tick byte overflow");
-        }
-        kani::cover!(
-            seated && !core.is_aborted() && t1 + t2 + frame.0 > PROOF_MAX_BYTES,
-            "seated peer survives non-tick overflow by coalescing queued ticks"
-        );
-    } else {
-        core.enqueue(tick_entry(any_payload(), 3, 2, None, false));
-        kani::cover!(
-            !core.is_aborted() && core.max_skipped_len() >= 1,
-            "third advancing tick coalesces cleanly into queued tick"
-        );
-    }
+    let within_budget = first.0 + second.0 <= PROOF_MAX_BYTES
+        && first.0 + third.0 + skipped_cost(second_events) <= PROOF_MAX_BYTES;
+    assert!(core.is_aborted() != within_budget);
     core.check_invariants();
-    let _ = core.next(false);
-    let _ = core.next(false);
+    kani::cover!(within_budget, "three ticks fit, the second in the third");
     kani::cover!(
-        !core.is_aborted() && core.queued_bytes() == 0,
-        "draining queued entries returns byte count to zero without underflow"
+        !within_budget && first.0 + second.0 <= PROOF_MAX_BYTES,
+        "a tick past the budget in place of the one before it drops the connection"
     );
-    core.check_invariants();
+    if within_budget {
+        assert!(sent_tick(&mut core) == Some((1, first.0, 0)));
+        assert!(sent_tick(&mut core) == Some((3, third.0, 1)));
+        assert!(core.next(false).is_none());
+        assert_eq!(core.queued_bytes(), 0);
+    }
 }
 
 /// Proves arbitrary 2-step entry/lifecycle sequences (`Frame`, `Lobby`, `Chat`, `Compress`,
@@ -390,7 +392,6 @@ fn outbox_seat_coalesce() {
 fn outbox_ops_accounting() {
     let limits = proof_outbox_limits();
     let mut core = ProofOutbox::with_limits(limits);
-    core.set_seated(kani::any());
     let mut last_tick: u32 = 0;
 
     let op1: u8 = kani::any();
