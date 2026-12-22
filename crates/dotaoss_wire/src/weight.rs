@@ -1,17 +1,18 @@
 //! Decoded heap weight accounting shared by browser [`Inbox`](crate::Inbox) and native socket
 //! [`Net`](crate::Net) inboxes.
 
-use std::mem::size_of;
+use std::mem::{size_of, size_of_val};
 
 use dotaoss_proto::{
-    AbilityDraftSnapshot, AbilityId, AbilityView, AggroView, Body, CaptainsModeState,
-    DraftAbilitySlot, DraftHeroSlot, EffectView, EntityId, EventKind, FullRecord, GlyphView,
-    GoldAward, GroundZoneView, HeroId, ItemId, ItemView, LairView, LobbySlot, LootView, MatchInfo,
-    MatchLeave, MatchStats, NeutralEnchantmentView, Order, OrderDelayView, Pick, PickPhase,
-    PlantedTreeView, PlayerView, PoolView, ProjectileView, RadarView, RelocateWarning, RuneView,
-    ScanView, SeatDraftState, ServerMsg, ShopEntry, ShopZoneView, SideRecord, SkippedTick,
-    SlotOrder, SlotStats, StockView, TalentView, TeleportView, TetherSpan, TetherView, UnitView,
-    Vec2, WorldView, payload_len,
+    AbilityDraftSnapshot, AbilityId, AbilityView, AggroView, BarrierView, Body, CaptainsModeState,
+    DeathRecap, DenyEligibility, DraftAbilitySlot, DraftHeroSlot, EffectView, EntityId, EventKind,
+    FullRecord, GlyphView, GoldAward, GroundZoneView, Heard, HeroId, ItemId, ItemView, Kit,
+    LairView, LobbySlot, LootView, MatchInfo, MatchLeave, MatchStats, NeutralEnchantmentView,
+    Order, OrderDelayView, Pick, PickPhase, PlantedTreeView, PlayerView, PoolView, ProjectileView,
+    RadarView, RecapEntry, RecapRow, RecordedOrder, RelocateWarning, RuneView, ScanView,
+    SeatDraftState, ServerMsg, ShopEntry, ShopZoneView, SideRecord, SkippedTick, SlotOrder,
+    SlotStats, Speaker, StockView, TalentView, TeleportView, TetherSpan, TetherView, UnitView,
+    Vec2, WorkshopCastability, WorldView, payload_len,
 };
 
 /// What a skipped tick is counted as besides its events.
@@ -34,7 +35,7 @@ pub(crate) fn skipped_cost(skipped: &SkippedTick) -> usize {
 }
 
 /// What one event takes: itself and the heap data of the few variants that own some (a death's gold
-/// awards and credited hero; the rest are plain values).
+/// awards, and the handles kept out of line; the rest are plain values).
 pub(crate) fn event_cost(event: &EventKind) -> usize {
     let heap = match event {
         EventKind::Died {
@@ -46,12 +47,31 @@ pub(crate) fn event_cost(event: &EventKind) -> usize {
                 size_of::<Vec<GoldAward>>()
                     .saturating_add(awards.len().saturating_mul(size_of::<GoldAward>()))
             });
-            let hero_bytes = credited_hero.as_ref().map_or(0, |_| size_of::<EntityId>());
-            awards_bytes.saturating_add(hero_bytes)
+            awards_bytes.saturating_add(boxed(credited_hero.as_deref()))
         }
+        EventKind::AbilityCast { target, .. } => boxed(target.as_deref()),
+        EventKind::ProjectileLaunched { source, target, .. } => {
+            boxed(source.as_deref()).saturating_add(boxed(target.as_deref()))
+        }
+        EventKind::UnitSpawned { source, .. } => boxed(source.as_deref()),
         _ => 0,
     };
     size_of::<EventKind>().saturating_add(heap)
+}
+
+/// What a handle in a box of its own takes there.
+fn boxed(handle: Option<&EntityId>) -> usize {
+    handle.map_or(0, size_of_val)
+}
+
+fn orders_weight(orders: &[SlotOrder]) -> usize {
+    sum_sat(orders.iter().map(|told| {
+        let heap = match &told.order {
+            RecordedOrder::Cheat { cheat, .. } => size_of_val(&**cheat),
+            RecordedOrder::Unit { .. } | RecordedOrder::Seat(_) => 0,
+        };
+        size_of::<SlotOrder>().saturating_add(heap)
+    }))
 }
 
 fn decoded_weight(message: &ServerMsg) -> usize {
@@ -59,11 +79,11 @@ fn decoded_weight(message: &ServerMsg) -> usize {
         ServerMsg::Tick(record) => size_of::<SideRecord>()
             .saturating_add(snapshot_weight(&record.view))
             .saturating_add(sum_sat(record.events.iter().map(event_cost)))
-            .saturating_add(record.orders.len().saturating_mul(size_of::<SlotOrder>())),
+            .saturating_add(orders_weight(&record.orders)),
         ServerMsg::Spectate(record) => size_of::<FullRecord>()
             .saturating_add(snapshot_weight(&record.view))
             .saturating_add(sum_sat(record.events.iter().map(event_cost))),
-        ServerMsg::Orders { orders, .. } => orders.len().saturating_mul(size_of::<SlotOrder>()),
+        ServerMsg::Orders { orders, .. } => orders_weight(orders),
         ServerMsg::Scenery { trees, .. } => trees.len().saturating_mul(size_of::<Vec2>()),
         ServerMsg::LobbyState {
             slots,
@@ -114,13 +134,26 @@ fn decoded_weight(message: &ServerMsg) -> usize {
             .name
             .len()
             .saturating_add(id.version.as_ref().map_or(0, String::len)),
-        ServerMsg::Heard(heard) => match &heard.line.body {
-            Body::Text(text) => text.len(),
-            _ => 0,
-        },
+        ServerMsg::Heard(heard) => heard_weight(heard),
+        ServerMsg::WorkshopCastability(ready) => ready
+            .units
+            .len()
+            .saturating_mul(size_of::<(EntityId, WorkshopCastability)>()),
         _ => 0,
     };
     size_of::<ServerMsg>().saturating_add(heap)
+}
+
+fn heard_weight(heard: &Heard) -> usize {
+    let speaker = match &heard.from {
+        Speaker::Spectator(name) => name.len(),
+        Speaker::Seat(_) => 0,
+    };
+    let text = match &heard.line.body {
+        Body::Text(text) => text.len(),
+        Body::Ping(_) | Body::Call(_) => 0,
+    };
+    speaker.saturating_add(text)
 }
 
 fn match_info_weight(info: &MatchInfo) -> usize {
@@ -224,9 +257,18 @@ fn snapshot_weight(view: &WorldView) -> usize {
 }
 
 fn unit_weight(unit: &UnitView) -> usize {
+    let deniers = match &unit.deny {
+        Some(DenyEligibility::Only(issuers)) => issuers.len().saturating_mul(size_of::<EntityId>()),
+        Some(DenyEligibility::AnyAlly) | None => 0,
+    };
     size_of::<UnitView>()
         .saturating_add(
             unit.abilities
+                .len()
+                .saturating_mul(size_of::<AbilityView>()),
+        )
+        .saturating_add(
+            unit.hidden_abilities
                 .len()
                 .saturating_mul(size_of::<AbilityView>()),
         )
@@ -237,6 +279,8 @@ fn unit_weight(unit: &UnitView) -> usize {
         )
         .saturating_add(unit.effects.len().saturating_mul(size_of::<EffectView>()))
         .saturating_add(unit.queue.len().saturating_mul(size_of::<Order>()))
+        .saturating_add(unit.barriers.len().saturating_mul(size_of::<BarrierView>()))
+        .saturating_add(deniers)
 }
 
 fn player_weight(player: &PlayerView) -> usize {
@@ -247,16 +291,7 @@ fn player_weight(player: &PlayerView) -> usize {
         .saturating_add(player.courier_bag.as_ref().map_or(0, |bag| {
             bag.len().saturating_mul(size_of::<Option<ItemView>>())
         }))
-        .saturating_add(player.kit.as_ref().map_or(0, |kit| {
-            kit.abilities
-                .len()
-                .saturating_mul(size_of::<AbilityView>())
-                .saturating_add(
-                    kit.items
-                        .len()
-                        .saturating_mul(size_of::<Option<ItemView>>()),
-                )
-        }))
+        .saturating_add(player.kit.as_ref().map_or(0, kit_weight))
         .saturating_add(player.neutral_offer.as_ref().map_or(0, |offer| {
             offer
                 .artifacts
@@ -271,13 +306,61 @@ fn player_weight(player: &PlayerView) -> usize {
         }))
 }
 
+/// What a kit owns besides itself, which is counted with its player.
+fn kit_weight(kit: &Kit) -> usize {
+    kit.abilities
+        .len()
+        .saturating_mul(size_of::<AbilityView>())
+        .saturating_add(
+            kit.items
+                .len()
+                .saturating_mul(size_of::<Option<ItemView>>()),
+        )
+        .saturating_add(kit.recap.as_ref().map_or(0, recap_weight))
+}
+
+fn recap_weight(recap: &DeathRecap) -> usize {
+    sum_sat(recap.rows.iter().map(|row| {
+        size_of::<RecapRow>()
+            .saturating_add(row.entries.len().saturating_mul(size_of::<RecapEntry>()))
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use dotaoss_proto::{
         AbilityDraftPool, CaptainsModePhase, GameSpan, LaneSet, MapId, MatchRules, ObjectiveSet,
-        RulePreset, RuneSet, Team, Tick, TickMode, Ticks,
+        RulePreset, RuneSet, Team, Tick, TickMode, Ticks, decode_payload,
     };
+
+    /// A value whose payload is zeros alone: of a view, one with nothing in it.
+    macro_rules! zeros {
+        () => {
+            (1..=512)
+                .find_map(|len| decode_payload(&vec![0; len]).ok())
+                .expect("zeros are a payload")
+        };
+    }
+
+    #[test]
+    fn a_unit_is_charged_for_its_hidden_abilities_barriers_and_deniers() {
+        let mut unit: UnitView = zeros!();
+        let mut expected = size_of::<UnitView>();
+        assert_eq!(unit_weight(&unit), expected);
+
+        unit.hidden_abilities = vec![zeros!(); 3];
+        expected += 3 * size_of::<AbilityView>();
+        assert_eq!(unit_weight(&unit), expected);
+
+        unit.barriers = vec![zeros!(); 2];
+        expected += 2 * size_of::<BarrierView>();
+        assert_eq!(unit_weight(&unit), expected);
+
+        unit.deny = Some(DenyEligibility::Only(vec![EntityId::new(1, 1); 4]));
+        expected += 4 * size_of::<EntityId>();
+        assert_eq!(unit_weight(&unit), expected);
+    }
 
     #[test]
     fn decoded_weight_charges_boxed_server_msg_payloads() {
