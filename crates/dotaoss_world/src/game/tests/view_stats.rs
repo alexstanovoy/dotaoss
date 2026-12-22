@@ -251,3 +251,38 @@ fn the_view_keeps_the_fountains_regeneration_for_its_three_seconds_after_a_telep
         "level 6 out of the fountain",
     );
 }
+
+/// A Dismember phases what it pulls, and only while it pulls it: the pull ends in the middle of the
+/// hold, in a tick that changes nothing else about its victim.
+#[test]
+fn the_view_shows_a_creep_no_longer_phased_in_the_tick_a_dismember_stops_pulling_it() {
+    let mut f = HeroTestFixture::new(HeroId::PUDGE, 3000);
+    f.set_level_and_skills(f.hero, 12, [4, 1, 4, 2]);
+    let creep = f.world.spawn_unit(
+        &dotaoss_core::MELEE_CREEP,
+        dotaoss_proto::Team::Dire,
+        f.mid + Vec2::from_ints(130, 0),
+    );
+    f.world.refresh_stats();
+    watch_view_stats();
+    f.cast_hero_projected(AbilityId::DISMEMBER, Target::Unit(wire_id(creep)));
+    let pulling = |f: &HeroTestFixture| {
+        f.world.modifiers.get(creep).and_then(|held| {
+            held.active().find_map(|modifier| match modifier.kind {
+                dotaoss_core::ModifierKind::Dismembered { pulling, .. } => Some(pulling),
+                _ => None,
+            })
+        })
+    };
+    let mut phases = Vec::new();
+    for _ in 0..60 {
+        f.step(1);
+        if let Some(pulling) = pulling(&f) {
+            let phased = stats_of(&f.world, creep).phased;
+            assert_eq!(phased, pulling, "after {phases:?}");
+            phases.push(phased);
+        }
+    }
+    phases.dedup();
+    assert_eq!(phases, [true, false], "pulled first, then held where it is");
+}

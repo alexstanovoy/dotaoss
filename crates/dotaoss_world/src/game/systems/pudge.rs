@@ -266,6 +266,7 @@ impl World {
             }
         }
         if changed {
+            self.modifiers.mark_changed(on);
             self.ensure_stats(on);
         }
     }
