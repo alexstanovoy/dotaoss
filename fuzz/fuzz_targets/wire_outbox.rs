@@ -1,5 +1,6 @@
-//! Differential fuzzer for `Outbox`: its limits and byte accounting, the first tick kept whole,
-//! every later tick and event told once and in order, and chat kept out of the compressed stream.
+//! Differential fuzzer for `Outbox`: the limits of its channel and of its queue, the byte
+//! accounting, the first tick kept whole, everything else told once and in order, and chat kept
+//! out of the compressed stream.
 #![no_main]
 
 use std::sync::{Arc, OnceLock};
@@ -23,8 +24,11 @@ const MAX_QUEUE: usize = 1024;
 const MAX_URGENT: usize = 8;
 /// Large frames made in one run at most: enough to pass the byte budget.
 const MAX_LARGE_FRAMES: usize = 24;
-/// Ticks pushed in bursts in one run at most: enough for a peer to fall behind for good.
-const MAX_BURST_TICKS: usize = 2 * (MAX_SKIPPED_TICKS + 2);
+/// Ticks and frames pushed in a row in one run at most: enough to fill the channel or the queue,
+/// and for a peer to fall behind for good.
+const MAX_IN_A_ROW: usize = 2 * (MAX_SKIPPED_TICKS + 2);
+/// Marks the id of an answer to a probe, which may be left out, unlike the frames counted by it.
+const ANSWER: u32 = 1 << 31;
 
 struct Cursor<'a> {
     data: &'a [u8],
@@ -106,11 +110,13 @@ fn tick_message(
     ServerMsg::Tick(Box::new(record))
 }
 
-/// What a peer was sent, or what it was told: the ticks and their events, and the chat lines.
+/// What a peer was sent, or what it was told: the ticks and their events, the chat lines and the
+/// frames that must arrive.
 #[derive(Default)]
 struct Told {
     ticks: Vec<(Tick, Vec<EventKind>)>,
     chats: usize,
+    frames: u32,
 }
 
 /// The other end of the connection: reads the frames as they come and unpacks them.
@@ -123,6 +129,10 @@ struct Peer {
 
 impl Peer {
     fn read(&mut self, mut bytes: &[u8]) {
+        // The large frame is told by its bytes, as to decode it each time takes most of a run.
+        while let Some(rest) = bytes.strip_prefix(large_frame()) {
+            bytes = rest;
+        }
         while !bytes.is_empty() {
             let room = self.frames.remaining_room().max(1).min(bytes.len());
             let (chunk, rest) = bytes.split_at(room);
@@ -148,6 +158,13 @@ impl Peer {
             ServerMsg::Heard(_) => {
                 assert!(!packed, "a chat line was compressed");
                 self.told.chats += 1;
+            }
+            ServerMsg::Echo { id } if id & ANSWER == 0 => {
+                assert_eq!(
+                    id, self.told.frames,
+                    "a frame was lost or told out of order"
+                );
+                self.told.frames += 1;
             }
             ServerMsg::Tick(record) => {
                 self.see(record.tick, record.view.skipped_ticks, record.events);
@@ -202,7 +219,7 @@ struct Run {
     end: Option<End>,
     events: u32,
     large_frames: usize,
-    burst_ticks: usize,
+    in_a_row: usize,
 }
 
 impl Run {
@@ -220,7 +237,7 @@ impl Run {
             end: None,
             events: 0,
             large_frames: 0,
-            burst_ticks: 0,
+            in_a_row: 0,
         }
     }
 
@@ -236,20 +253,27 @@ impl Run {
             })),
             2 => self.push_chat(usize::from(cursor.u8().unwrap_or(4) % 32)),
             3 => self.outbox.push_urgent(frame(&ServerMsg::Echo {
-                id: u32::from(cursor.u16().unwrap_or(1)),
+                id: ANSWER | u32::from(cursor.u16().unwrap_or(1)),
             })),
             4 => self.outbox.compress(),
             5 => self.push_tick(u32::from(cursor.u8().unwrap_or(1) % 6), flag),
             6 => self.push_pause_update(),
             7 => {
-                let left = MAX_BURST_TICKS - self.burst_ticks;
-                let burst = left.min(usize::from(cursor.u16().unwrap_or(2)));
-                self.burst_ticks += burst;
-                for _ in 0..burst {
-                    self.push_tick(0, false);
+                let left = MAX_IN_A_ROW - self.in_a_row;
+                let count = left.min(usize::from(cursor.u16().unwrap_or(2)));
+                self.in_a_row += count;
+                for _ in 0..count {
+                    if flag {
+                        self.push_counted();
+                    } else {
+                        self.push_tick(0, false);
+                    }
                 }
             }
-            8 => self.reader.drain_for_fuzz(),
+            8 => {
+                self.reader.drain_for_fuzz();
+                self.check_drained();
+            }
             9 => {
                 let wait = u64::from(cursor.u16().unwrap_or(10) % 6000);
                 self.now = self.now.saturating_add(Duration::from_millis(wait));
@@ -261,7 +285,6 @@ impl Run {
                 self.outbox.close(Parting::MatchOver);
             }
         }
-        self.reader.drain_for_fuzz();
         self.check();
     }
 
@@ -270,12 +293,15 @@ impl Run {
         !self.closed && !self.outbox.is_aborted()
     }
 
+    fn push_counted(&mut self) {
+        let id = self.pushed.frames;
+        self.pushed.frames += u32::from(self.owed());
+        self.outbox.push(frame(&ServerMsg::Echo { id }));
+    }
+
     fn push_frame(&mut self, cursor: &mut Cursor<'_>) {
         let orders = match cursor.u8().unwrap_or(0) % 6 {
-            0 => {
-                let id = u32::from(cursor.u16().unwrap_or(1));
-                return self.outbox.push(frame(&ServerMsg::Echo { id }));
-            }
+            0 => return self.push_counted(),
             1 => 1,
             2 => 8,
             3 => 32,
@@ -370,6 +396,7 @@ impl Run {
             OutboxPoll::HangUp(_) => self.end = Some(End::HungUp),
             OutboxPoll::Abort => self.end = Some(End::Aborted),
         }
+        self.check_drained();
         false
     }
 
@@ -382,6 +409,12 @@ impl Run {
         assert!(reader.queued_bytes() <= MAX_OUTBOX_BYTES);
         assert_eq!(reader.queued_bytes(), reader.recomputed_bytes());
         assert!(self.outbox.channel_bytes() <= MAX_OUTBOX_CHANNEL_BYTES);
+    }
+
+    /// Everything pushed has gone from the channel to the queue, or nowhere.
+    fn check_drained(&self) {
+        let reader = &self.reader;
+        assert_eq!(self.outbox.channel_bytes(), 0);
         if self.outbox.is_aborted() {
             assert_eq!(reader.queued_bytes(), 0);
             assert_eq!(reader.queue_len(), 0);
@@ -403,9 +436,11 @@ impl Run {
             "a tick or an event was lost, told twice or out of order"
         );
         assert!(told.chats <= pushed.chats);
+        assert!(told.frames <= pushed.frames);
         if self.end == Some(End::HungUp) && !self.outbox.is_aborted() {
             assert_eq!(told.ticks.len(), pushed.ticks.len(), "a tick never came");
             assert_eq!(told.chats, pushed.chats, "a chat line never came");
+            assert_eq!(told.frames, pushed.frames, "a frame never came");
         }
     }
 }

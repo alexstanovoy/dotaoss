@@ -1109,48 +1109,104 @@ fn wire_ws_server_seeds() {
 
 fn wire_outbox_seeds() {
     // The first byte: bit 0 for full records, else one side's. Then ops, the low seven bits % 11
-    // with the top bit as a flag: 0 frame (kind: 0 an echo with its u16 id, 5 a large one),
-    // 1 lobby, 2 chat (length), 3 answer to a probe (u16 id), 4 compress, 5 tick (events; flagged
-    // with an observation), 6 pause update, 7 ticks in a row (u16), 8 drain, 9 write (u16 ms),
-    // 10 close (flagged abort).
+    // with the top bit as a flag: 0 frame (kind: 0 a counted one, 5 a large one), 1 lobby,
+    // 2 chat (length), 3 answer to a probe (u16 id), 4 compress, 5 tick (events; flagged with an
+    // observation), 6 pause update, 7 ticks in a row (u16; flagged counted frames), 8 drain,
+    // 9 write (u16 ms), 10 close (flagged abort).
     const OBSERVED_TICK: u8 = 0x80 | 5;
     const ABORT: u8 = 0x80 | 10;
     const LARGE_FRAME: [u8; 2] = [0, 5];
-    /// As many large frames as the byte budget holds.
+    /// As many large frames as the byte budgets of the channel and of the queue hold.
     const BUDGET: usize = 20;
-    let ticks_in_a_row = |count: u16| [7, count.to_le_bytes()[0], count.to_le_bytes()[1]];
-
-    let mut replaced = vec![0, 4]; // Compressed.
-    replaced.extend_from_slice(&[1, 1, 5, 3, 6, 5, 4, OBSERVED_TICK, 2, 2, 12, 3, 7, 0, 5, 5]);
-    replaced.extend_from_slice(&[9, 50, 0, 9, 50, 0, 9, 50, 0]);
-
-    let mut past_the_budget = vec![0, 5, 3];
-    past_the_budget.extend_from_slice(&LARGE_FRAME.repeat(BUDGET + 1));
-
-    let mut without_observation = vec![0, 5, 3, 8];
-    without_observation.extend_from_slice(&LARGE_FRAME.repeat(BUDGET));
-    without_observation.extend_from_slice(&[OBSERVED_TICK, 2, 8, 9, 10, 0]);
-
-    let pause_updates = vec![1, 5, 2, 6, 6, 5, 3, 5, 4, 2, 8, 9, 250, 10, 10];
-
+    /// As many entries as either holds.
+    const ENTRIES: u16 = 1024;
+    let in_a_row = |op: u8, count: u16| [op, count.to_le_bytes()[0], count.to_le_bytes()[1]];
+    let ticks = |count| in_a_row(7, count);
+    let frames = |count| in_a_row(0x80 | 7, count);
     // The first tick, and the last one with the most it may take the place of.
     let far_behind = u16::try_from(dotaoss_proto::MAX_SKIPPED_TICKS).expect("fits") + 2;
-    let mut as_far_behind_as_may_be = vec![0];
-    as_far_behind_as_may_be.extend_from_slice(&ticks_in_a_row(far_behind));
-    as_far_behind_as_may_be.extend_from_slice(&[8, 9, 10, 0]);
-    let mut too_far_behind = vec![1];
-    too_far_behind.extend_from_slice(&ticks_in_a_row(far_behind + 1));
-    too_far_behind.extend_from_slice(&[8, 9, 10, 0]);
 
-    let seeds = [
-        ("seed-ticks-replaced-compressed", replaced),
-        ("seed-frames-past-the-budget", past_the_budget),
-        ("seed-tick-without-observation", without_observation),
-        ("seed-pause-updates-full-records", pause_updates),
-        ("seed-as-far-behind-as-may-be", as_far_behind_as_may_be),
-        ("seed-too-far-behind", too_far_behind),
-        ("seed-close-and-push", vec![0, 5, 2, 0, 1, 10, 5, 2]),
-        ("seed-abort-and-push", vec![0, 5, 2, 0, 1, ABORT, 5, 2]),
+    let seeds: [(&str, Vec<u8>); 12] = [
+        (
+            "seed-ticks-replaced-compressed",
+            [
+                &[
+                    0,
+                    4,
+                    1,
+                    1,
+                    5,
+                    3,
+                    6,
+                    5,
+                    4,
+                    OBSERVED_TICK,
+                    2,
+                    2,
+                    12,
+                    3,
+                    7,
+                    0,
+                    8,
+                    5,
+                    5,
+                ][..],
+                &[9, 50, 0, 9, 50, 0, 9, 50, 0],
+            ]
+            .concat(),
+        ),
+        (
+            "seed-pause-updates-full-records",
+            vec![1, 5, 2, 6, 6, 8, 5, 3, 5, 4, 2, 8, 9, 250, 10, 10],
+        ),
+        (
+            "seed-queue-past-its-bytes",
+            [
+                &[0, 5, 3][..],
+                &LARGE_FRAME.repeat(BUDGET / 2),
+                &[8],
+                &LARGE_FRAME.repeat(BUDGET / 2 + 1),
+                &[8],
+            ]
+            .concat(),
+        ),
+        (
+            "seed-queue-past-its-entries",
+            [&[0][..], &frames(ENTRIES), &[8], &frames(1), &[8]].concat(),
+        ),
+        (
+            "seed-channel-past-its-bytes",
+            [&[0, 5, 3][..], &LARGE_FRAME.repeat(BUDGET + 1)].concat(),
+        ),
+        (
+            "seed-channel-past-its-entries",
+            [&[0][..], &frames(ENTRIES + 1)].concat(),
+        ),
+        (
+            "seed-close-past-a-full-channel",
+            [&[0][..], &frames(ENTRIES), &[10, 5, 2, 0, 0]].concat(),
+        ),
+        (
+            "seed-tick-without-observation",
+            [
+                &[0, 5, 3][..],
+                &LARGE_FRAME.repeat(BUDGET / 2),
+                &[8],
+                &LARGE_FRAME.repeat(BUDGET / 2),
+                &[8, OBSERVED_TICK, 2, 8, 9, 10, 0],
+            ]
+            .concat(),
+        ),
+        (
+            "seed-as-far-behind-as-may-be",
+            [&[0][..], &ticks(far_behind), &[8, 9, 10, 0]].concat(),
+        ),
+        (
+            "seed-too-far-behind",
+            [&[1][..], &ticks(far_behind + 1), &[8, 9, 10, 0]].concat(),
+        ),
+        ("seed-close-and-push", vec![0, 5, 2, 0, 0, 10, 5, 2]),
+        ("seed-abort-and-push", vec![0, 5, 2, 8, 0, 0, ABORT, 5, 2]),
     ];
     for (name, seed) in seeds {
         write_seed("wire_outbox", name, &seed);
