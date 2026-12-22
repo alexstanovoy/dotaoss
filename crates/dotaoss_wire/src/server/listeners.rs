@@ -6,10 +6,13 @@ use std::future::Future;
 use std::io;
 use std::net::TcpListener;
 use std::sync::mpsc::Sender;
+use std::time::Duration;
 
 use tokio::net::TcpListener as TokioTcpListener;
 use tokio::runtime::Handle;
+use tokio::time::Instant;
 
+use super::ACCEPT_RETRY;
 use super::admission_deadlines::{TaskObserver, spawn_tracked};
 #[cfg(any(test, feature = "test-support"))]
 use crate::server::Acceptor;
@@ -44,21 +47,63 @@ pub enum AcceptExit {
     Unexpected,
 }
 
-/// Whether an accept error is transient (retry after [`super::ACCEPT_RETRY`]) versus fatal.
-pub(crate) fn is_transient_accept_error(err: &io::Error) -> bool {
-    if matches!(
-        err.kind(),
-        io::ErrorKind::WouldBlock
-            | io::ErrorKind::Interrupted
-            | io::ErrorKind::ConnectionAborted
-            | io::ErrorKind::ConnectionReset
-            | io::ErrorKind::ConnectionRefused
-            | io::ErrorKind::TimedOut
-    ) {
-        return true;
+/// The least time between two lines in the log about a listener that keeps failing to accept.
+const ACCEPT_ERROR_LOG_INTERVAL: Duration = Duration::from_secs(10);
+
+/// What an accept loop does about its errors.
+pub(super) struct AcceptErrors {
+    listener: &'static str,
+    /// Failures since the last line in the log.
+    unreported: u64,
+    next_report: Option<Instant>,
+}
+
+impl AcceptErrors {
+    pub(super) fn of(listener: &'static str) -> Self {
+        Self {
+            listener,
+            unreported: 0,
+            next_report: None,
+        }
     }
-    // Linux/POSIX transient resource-exhaustion errnos (EMFILE, ENFILE, ENOBUFS, ENOMEM, EPERM).
-    matches!(err.raw_os_error(), Some(1 | 12 | 23 | 24 | 105))
+
+    /// Rests for [`ACCEPT_RETRY`] before the next try. Gives the error back when no try can go
+    /// well any more.
+    pub(super) async fn retry(&mut self, error: io::Error) -> io::Result<()> {
+        if is_broken_listener(&error) {
+            return Err(error);
+        }
+        if let Some(failures) = self.report_due(Instant::now()) {
+            tracing::error!(
+                listener = self.listener,
+                error = %error,
+                failures,
+                "cannot accept connections; trying again"
+            );
+        }
+        tokio::time::sleep(ACCEPT_RETRY).await;
+        Ok(())
+    }
+
+    /// Counts a failure; how many there were since the last line in the log, when one is due.
+    fn report_due(&mut self, now: Instant) -> Option<u64> {
+        self.unreported = self.unreported.saturating_add(1);
+        if self.next_report.is_some_and(|due| now < due) {
+            return None;
+        }
+        self.next_report = now.checked_add(ACCEPT_ERROR_LOG_INTERVAL);
+        Some(std::mem::take(&mut self.unreported))
+    }
+}
+
+/// Whether an error of `accept` means that the listening socket itself is of no use, so that no
+/// later call can go well. Any other is about the peer that was next, or about what the host is
+/// short of now (descriptors, memory, epoll watches, a network): the server must live through it,
+/// as ending costs its players their match.
+fn is_broken_listener(error: &io::Error) -> bool {
+    // EBADF, EFAULT, EINVAL and ENOTSOCK, by Linux's numbers. Other systems have other numbers for
+    // the last, and there every error is retried.
+    cfg!(target_os = "linux") && matches!(error.raw_os_error(), Some(9 | 14 | 22 | 88))
 }
 
 fn panic_detail(payload: &(dyn std::any::Any + Send)) -> String {
@@ -232,7 +277,7 @@ mod supervisor_tests {
     use crate::server::{Accepted, MockSocketControl};
     use std::net::IpAddr;
     use std::sync::mpsc as std_mpsc;
-    use tokio::io::{DuplexStream, ReadHalf, WriteHalf};
+    use tokio::io::{AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
 
     struct PanickingAcceptor;
 
@@ -246,15 +291,193 @@ mod supervisor_tests {
         }
     }
 
-    struct FatalErrorAcceptor;
+    /// Fails with each error in turn, then hands over its peer, then has nobody.
+    struct FailingAcceptor {
+        errors: std::vec::IntoIter<io::Error>,
+        peer: Option<DuplexStream>,
+    }
 
-    impl Acceptor for FatalErrorAcceptor {
+    impl FailingAcceptor {
+        fn new(numbers: &[i32], peer: Option<DuplexStream>) -> Self {
+            let errors: Vec<_> = numbers
+                .iter()
+                .map(|&number| io::Error::from_raw_os_error(number))
+                .collect();
+            Self {
+                errors: errors.into_iter(),
+                peer,
+            }
+        }
+    }
+
+    impl Acceptor for FailingAcceptor {
         type Read = ReadHalf<DuplexStream>;
         type Write = WriteHalf<DuplexStream>;
         type Control = MockSocketControl;
 
         async fn accept(&mut self) -> io::Result<Accepted<Self::Read, Self::Write, Self::Control>> {
-            Err(io::Error::other("simulated fatal listener error"))
+            if let Some(error) = self.errors.next() {
+                return Err(error);
+            }
+            let Some(peer) = self.peer.take() else {
+                return std::future::pending().await;
+            };
+            let ip: IpAddr = "198.51.100.7".parse().expect("ip");
+            let (read, write) = tokio::io::split(peer);
+            Ok(Accepted::Stream(
+                read,
+                write,
+                MockSocketControl::new(Some(ip)),
+                ip,
+            ))
+        }
+    }
+
+    /// Errors of `accept` on Linux that a server must live through.
+    #[cfg(target_os = "linux")]
+    const PASSING: [(i32, &str); 19] = [
+        (1, "EPERM"),
+        (4, "EINTR"),
+        (11, "EAGAIN"),
+        (12, "ENOMEM"),
+        (23, "ENFILE"),
+        (24, "EMFILE"),
+        (28, "ENOSPC"),
+        (64, "ENONET"),
+        (71, "EPROTO"),
+        (92, "ENOPROTOOPT"),
+        (95, "EOPNOTSUPP"),
+        (100, "ENETDOWN"),
+        (101, "ENETUNREACH"),
+        (103, "ECONNABORTED"),
+        (104, "ECONNRESET"),
+        (105, "ENOBUFS"),
+        (110, "ETIMEDOUT"),
+        (112, "EHOSTDOWN"),
+        (113, "EHOSTUNREACH"),
+    ];
+
+    /// Errors of `accept` on Linux after which no call can go well.
+    #[cfg(target_os = "linux")]
+    const BROKEN: [(i32, &str); 4] = [
+        (9, "EBADF"),
+        (14, "EFAULT"),
+        (22, "EINVAL"),
+        (88, "ENOTSOCK"),
+    ];
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_the_errors_of_a_broken_listening_socket_end_an_accept_loop() {
+        for (number, name) in PASSING {
+            let error = io::Error::from_raw_os_error(number);
+            assert!(!is_broken_listener(&error), "{name} is retried");
+        }
+        for (number, name) in BROKEN {
+            let error = io::Error::from_raw_os_error(number);
+            assert!(is_broken_listener(&error), "{name} is not retried");
+        }
+        assert!(
+            !is_broken_listener(&io::Error::other("no number")),
+            "an error the system did not give is retried"
+        );
+    }
+
+    /// A full epoll watch list (`ENOSPC`, 28) and a peer gone wrong (`EPROTO`, 71) among them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn both_listeners_admit_the_next_peer_after_every_passing_accept_error() {
+        const UPGRADE: &[u8] = b"GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n\
+Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+
+        let numbers = PASSING.map(|(number, _)| number);
+        for (listener, opening) in [("tcp", b"D".as_slice()), ("ws", UPGRADE)] {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .start_paused(true)
+                .build()
+                .expect("paused runtime");
+            rt.block_on(async {
+                let deadlines = AdmissionDeadlines::from_handle(Handle::current());
+                let pending = PendingAdmissions::start_with_deadlines(&deadlines).expect("pending");
+                let (tx, rx) = std_mpsc::channel();
+                let (mut client, server) = tokio::io::duplex(4096);
+                client.write_all(opening).await.expect("opening bytes");
+                let acceptor = FailingAcceptor::new(&numbers, Some(server));
+                if listener == "tcp" {
+                    spawn_tcp_acceptor(acceptor, tx, pending, &deadlines).expect("spawn");
+                } else {
+                    spawn_ws_acceptor(acceptor, None, tx, pending, &deadlines).expect("spawn");
+                }
+
+                let rests = ACCEPT_RETRY * u32::try_from(numbers.len()).expect("few errors");
+                tokio::time::sleep(rests - Duration::from_millis(1)).await;
+                assert!(
+                    rx.try_recv().is_err(),
+                    "{listener}: the loop rests after each error"
+                );
+                tokio::time::sleep(Duration::from_millis(2)).await;
+                match rx.try_recv() {
+                    Ok(NetEvent::Connected(_)) => {}
+                    Ok(NetEvent::ListenerFailed(failure)) => panic!("{failure}"),
+                    _ => panic!("{listener}: the next peer was not admitted"),
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_listener_that_keeps_failing_says_so_once_an_interval_with_the_count() {
+        let mut errors = AcceptErrors::of("tcp");
+        let start = Instant::now();
+        assert_eq!(
+            errors.report_due(start),
+            Some(1),
+            "the first is told at once"
+        );
+        let step = Duration::from_millis(1);
+        for _ in 0..500 {
+            assert_eq!(errors.report_due(start + step), None);
+        }
+        assert_eq!(
+            errors.report_due(start + ACCEPT_ERROR_LOG_INTERVAL - step),
+            None
+        );
+        assert_eq!(
+            errors.report_due(start + ACCEPT_ERROR_LOG_INTERVAL),
+            Some(502),
+            "those since, this one included"
+        );
+        assert_eq!(
+            errors.report_due(start + ACCEPT_ERROR_LOG_INTERVAL + step),
+            None
+        );
+    }
+
+    /// A listening socket that was shut down fails every `accept` with `EINVAL`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_listening_socket_that_is_really_gone_is_reported() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let other = listener.try_clone().expect("another handle of the socket");
+        let deadlines = AdmissionDeadlines::start().expect("runtime");
+        let (tx, rx) = std_mpsc::channel();
+        Listeners::from(listener)
+            .start_with_deadlines(&tx, deadlines.clone())
+            .expect("listening");
+        socket2::SockRef::from(&other)
+            .shutdown(std::net::Shutdown::Both)
+            .expect("shut down");
+        match rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(NetEvent::ListenerFailed(failure)) => {
+                assert_eq!(failure.listener, "tcp");
+                assert!(
+                    failure.detail.contains("os error 22"),
+                    "unexpected detail: {}",
+                    failure.detail
+                );
+            }
+            _ => panic!("expected ListenerFailed"),
         }
     }
 
@@ -301,8 +524,9 @@ mod supervisor_tests {
         });
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
-    fn accept_loop_supervisor_reports_fatal_error_and_unexpected_exit() {
+    fn accept_loop_supervisor_reports_a_fatal_error() {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .start_paused(true)
@@ -312,19 +536,33 @@ mod supervisor_tests {
             let deadlines = AdmissionDeadlines::from_handle(Handle::current());
             let pending = PendingAdmissions::start_with_deadlines(&deadlines).expect("pending");
             let (tx, rx) = std_mpsc::channel();
-            spawn_tcp_acceptor(FatalErrorAcceptor, tx.clone(), pending, &deadlines).expect("spawn");
+            // EBADF: a listening socket that is not one any more.
+            let acceptor = FailingAcceptor::new(&[9], None);
+            spawn_tcp_acceptor(acceptor, tx, pending, &deadlines).expect("spawn");
             for _ in 0..8 {
                 tokio::task::yield_now().await;
             }
             match rx.try_recv().expect("fatal error event") {
                 NetEvent::ListenerFailed(failure) => {
                     assert_eq!(failure.listener, "tcp");
-                    assert!(failure.detail.contains("simulated fatal listener error"));
+                    assert!(
+                        failure.detail.contains("os error 9"),
+                        "unexpected detail: {}",
+                        failure.detail
+                    );
                 }
                 _ => panic!("expected ListenerFailed"),
             }
+        });
+    }
 
-            // Direct Unexpected exit also signals ListenerFailed.
+    #[test]
+    fn accept_loop_supervisor_reports_an_unexpected_exit() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        rt.block_on(async {
+            let (tx, rx) = std_mpsc::channel();
             supervise_accept_loop(&Handle::current(), None, "ws", tx, async {
                 Ok(AcceptExit::Unexpected)
             });

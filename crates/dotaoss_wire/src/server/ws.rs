@@ -44,12 +44,12 @@ use super::conn::{
     state::{Conn as ConnState, ConnEvent},
     wait_true,
 };
-use super::listeners::{AcceptExit, is_transient_accept_error, supervise_accept_loop};
+use super::listeners::{AcceptErrors, AcceptExit, supervise_accept_loop};
 use super::outbox::{Write, Writer};
 use super::socket_control::{Accepted, Acceptor, JoinedStream, SocketControl, read_first_byte};
 use crate::server::{
-    ACCEPT_RETRY, Allowance, Breach, FrameStream, Group, Groups, NetEvent, Outbox, OutboxReader,
-    Parting, ReadEnd, ReservedGroups, SEND_BUFFER_BYTES, SpawnContext,
+    Allowance, Breach, FrameStream, Group, Groups, NetEvent, Outbox, OutboxReader, Parting,
+    ReadEnd, ReservedGroups, SEND_BUFFER_BYTES, SpawnContext,
 };
 
 /// How long a peer has to send its first byte (TLS ClientHello or HTTP upgrade request).
@@ -486,6 +486,7 @@ pub(super) async fn accept_all<A: Acceptor>(
     #[cfg(test)] held_handshakes: Option<std_mpsc::Sender<()>>,
 ) -> io::Result<AcceptExit> {
     let mut handshakes = HandshakeTable::default();
+    let mut errors = AcceptErrors::of("ws");
     let (release_tx, mut release_rx) = mpsc::unbounded_channel::<u64>();
     let server_gone = Arc::new(AtomicBool::new(false));
     let handle = Handle::current();
@@ -503,11 +504,10 @@ pub(super) async fn accept_all<A: Acceptor>(
                 let (read, write, control, peer_ip) = match accepted {
                     Ok(Accepted::Stream(read, write, control, ip)) => (read, write, control, ip),
                     Ok(Accepted::Closed) => return Ok(AcceptExit::Shutdown),
-                    Err(err) if is_transient_accept_error(&err) => {
-                        tokio::time::sleep(ACCEPT_RETRY).await;
+                    Err(error) => {
+                        errors.retry(error).await?;
                         continue;
                     }
-                    Err(err) => return Err(err),
                 };
                 let Some(handshake_id) = handshakes.reserve(peer_ip) else {
                     continue;

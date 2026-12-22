@@ -21,7 +21,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::admission_deadlines::{DriverRuntime, TaskClock, TaskObserver, spawn_tracked};
 use super::inbound::{PeerBudget, Refused, Standing};
-use super::listeners::{AcceptExit, ListenerFailure, is_transient_accept_error};
+use super::listeners::{AcceptErrors, AcceptExit, ListenerFailure};
 use super::outbox::{SentSignal, Write, Writer};
 use super::socket_control::{Accepted, Acceptor, SocketControl, TcpSocketControl, read_first_byte};
 use super::ws::{HandshakeRelease, HandshakeTable};
@@ -2024,6 +2024,7 @@ pub(super) async fn accept_tcp<A: Acceptor>(
     observer: Option<TaskObserver>,
 ) -> io::Result<AcceptExit> {
     let mut pre_admit = HandshakeTable::default();
+    let mut errors = AcceptErrors::of("tcp");
     let (release_tx, mut release_rx) = mpsc::unbounded_channel::<u64>();
     let server_gone = Arc::new(AtomicBool::new(false));
     let handle = Handle::current();
@@ -2041,11 +2042,10 @@ pub(super) async fn accept_tcp<A: Acceptor>(
                 let (read, write, control, peer_ip) = match accepted {
                     Ok(Accepted::Stream(read, write, control, ip)) => (read, write, control, ip),
                     Ok(Accepted::Closed) => return Ok(AcceptExit::Shutdown),
-                    Err(err) if is_transient_accept_error(&err) => {
-                        tokio::time::sleep(ACCEPT_RETRY).await;
+                    Err(error) => {
+                        errors.retry(error).await?;
                         continue;
                     }
-                    Err(err) => return Err(err),
                 };
                 let Some(slot_id) = pre_admit.reserve_groups(groups(peer_ip)) else {
                     continue;
