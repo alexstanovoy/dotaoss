@@ -500,11 +500,11 @@ impl World {
                 let mut abilities = Vec::new();
                 self.ability_views(
                     hero,
-                    AbilityProjectionMode::Own {
-                        level: seat.level,
-                        mana_rate,
-                        upgrades: self.effective_upgrades_of(hero),
-                    },
+                    AbilityProjectionMode::Own(self.ability_holder(
+                        hero,
+                        seat.level,
+                        self.effective_upgrades_of(hero),
+                    )),
                     &mut abilities,
                     ability_slots,
                     false,
@@ -1802,12 +1802,9 @@ impl World {
             dotaoss_proto::HeroUpgrades::default()
         };
         let observe_castability = observe_castability && view.hp > 0;
-        let mode = if own_side {
-            AbilityProjectionMode::Own {
-                level: view.level,
-                mana_rate,
-                upgrades,
-            }
+        // Most units hold no ability, and nothing is to be worked out for them.
+        let mode = if own_side && self.abilities.get(entity).is_some() {
+            AbilityProjectionMode::Own(self.ability_holder(entity, view.level, upgrades))
         } else {
             AbilityProjectionMode::Enemy
         };
@@ -2558,12 +2555,31 @@ fn can_drop_hud_slot(id: AbilityId) -> bool {
 
 #[derive(Clone, Copy)]
 enum AbilityProjectionMode {
-    Own {
-        level: u8,
-        mana_rate: i32,
-        upgrades: dotaoss_proto::HeroUpgrades,
-    },
+    Own(AbilityHolder),
     Enemy,
+}
+
+/// All that can make a passive castable. One that is passive even so is never cast by anyone.
+const EVERY_UPGRADE: dotaoss_proto::HeroUpgrades = dotaoss_proto::HeroUpgrades {
+    shard: true,
+    scepter_blessing: true,
+    moon_shard: true,
+    scepter_option: 0,
+    shard_option: 0,
+};
+
+/// What a unit brings to every ability it holds, worked out once for all of them.
+#[derive(Clone, Copy)]
+struct AbilityHolder {
+    level: u8,
+    upgrades: dotaoss_proto::HeroUpgrades,
+    /// Whether it has a Scepter in effect. The upgrades do not tell it for every body: a Spirit Bear
+    /// carries a Scepter of its own.
+    scepter: bool,
+    /// Whether ability points are its to spend.
+    learns: bool,
+    /// Whether it is in Elder Dragon Form, which lengthens its casts.
+    elder_dragon: bool,
 }
 
 impl World {
@@ -2773,12 +2789,7 @@ impl World {
         hidden: &mut Vec<AbilityView>,
     ) {
         hidden.clear();
-        let AbilityProjectionMode::Own {
-            level,
-            mana_rate,
-            upgrades,
-        } = mode
-        else {
+        let AbilityProjectionMode::Own(holder) = mode else {
             return;
         };
         let Some(book) = self.abilities.get(entity) else {
@@ -2805,12 +2816,12 @@ impl World {
             .copied()
             .chain(beside_the_book);
         hidden.extend(off_the_bar.map(|held| {
-            let mut view = self.project_held_ability(entity, book, &held, (mana_rate, upgrades));
+            let mut view = self.project_held_ability(entity, book, &held, holder);
             // Dota grants some actions with a hero level, before the ability they belong to is
             // learned. The book holds them at the rank of that ability, so that none is used early.
             let granted = dotaoss_core::ability_def(held.id)
                 .and_then(|def| def.granted_at)
-                .is_some_and(|from| level >= from);
+                .is_some_and(|from| holder.level >= from);
             view.level = view.level.max(Some(u8::from(granted)));
             view
         }));
@@ -2903,18 +2914,9 @@ impl World {
         points_spent: &std::cell::OnceCell<u8>,
     ) -> AbilityView {
         match mode {
-            AbilityProjectionMode::Own {
-                level,
-                mana_rate,
-                upgrades,
-            } => self.project_own_ability(
-                entity,
-                book,
-                (index, ability),
-                level,
-                (mana_rate, upgrades),
-                points_spent,
-            ),
+            AbilityProjectionMode::Own(holder) => {
+                self.project_own_ability(entity, book, (index, ability), holder, points_spent)
+            }
             AbilityProjectionMode::Enemy => self.project_enemy_ability(entity, ability),
         }
     }
@@ -2941,31 +2943,45 @@ impl World {
         view
     }
 
+    fn ability_holder(
+        &self,
+        entity: Entity,
+        level: u8,
+        upgrades: dotaoss_proto::HeroUpgrades,
+    ) -> AbilityHolder {
+        AbilityHolder {
+            level,
+            upgrades,
+            scepter: self.has_scepter(entity),
+            learns: self.may_learn_directly(entity),
+            elder_dragon: self.has_elder_dragon_form(entity),
+        }
+    }
+
     /// A button of a unit's own bar: the ability it holds, and what its place on the bar adds.
     fn project_own_ability(
         &self,
         entity: Entity,
         book: &crate::game::AbilityBook,
         (index, ability): (usize, &crate::game::AbilityState),
-        level: u8,
-        rates: (i32, dotaoss_proto::HeroUpgrades),
+        holder: AbilityHolder,
         points_spent: &std::cell::OnceCell<u8>,
     ) -> AbilityView {
-        let mut view = self.project_held_ability(entity, book, ability, rates);
+        let mut view = self.project_held_ability(entity, book, ability, holder);
         // Ensnare's alt-cast is a drafted ability of its own.
         view.on |= self
             .ensnare_reel_in_slot(entity, index)
             .and_then(|extra| book.slot(extra))
             .is_some_and(|held| held.auto_cast);
         view.learnable = Some(
-            self.may_learn_directly(entity)
+            holder.learns
                 && ability.id != AbilityId::SONG_OF_THE_SIREN_CANCEL
                 && dotaoss_core::ability_def(ability.id).is_some_and(|def| !def.hidden)
-                && book.can_raise_with_points(index, level, || {
+                && book.can_raise_with_points(index, holder.level, || {
                     *points_spent.get_or_init(|| book.points_spent())
                 }),
         );
-        view.visible = dotaoss_core::ability_visible(ability.id, self.has_scepter(entity), |e| {
+        view.visible = dotaoss_core::ability_visible(ability.id, holder.scepter, |e| {
             self.has_effect(entity, e)
         });
         if !self.linked_command_active(entity, ability.id) {
@@ -2981,13 +2997,40 @@ impl World {
         entity: Entity,
         book: &crate::game::AbilityBook,
         ability: &crate::game::AbilityState,
-        (mana_rate, upgrades): (i32, dotaoss_proto::HeroUpgrades),
+        holder: AbilityHolder,
     ) -> AbilityView {
-        let on = self.ability_on(entity, ability.id) || ability.auto_cast;
-        let mut view = ability_view(ability, on, false, mana_rate, upgrades);
-        view.max_level = book.max_level(ability.id);
-        view.visible = false;
-        if self.has_elder_dragon_form(entity)
+        let upgrades = holder.upgrades;
+        let def = dotaoss_core::ability_def(ability.id);
+        let never_cast = dotaoss_core::ability_passive(ability.id, EVERY_UPGRADE);
+        let (charges, charge_restore_left) = self.project_ability_charges(entity, ability);
+        let mut view = AbilityView {
+            id: ability.id,
+            level: Some(ability.level),
+            max_level: book.max_level(ability.id),
+            cooldown_left: Ticks::new(def.map_or(ability.cooldown, |def| {
+                self.cast_wait(entity, *ability, def)
+            })),
+            mana_cost: Some(if never_cast {
+                0
+            } else {
+                self.ability_mana_cost(entity, ability.id, ability.level)
+            }),
+            range: Some(dotaoss_core::ability_range(ability.id, upgrades)),
+            aim: def.map_or(dotaoss_proto::Aim::Own, |def| {
+                dotaoss_core::effective_targeting(def, upgrades, ability.auto_cast, |key| {
+                    book.has_talent_key(key)
+                })
+                .aim
+            }),
+            passive: dotaoss_core::ability_passive(ability.id, upgrades),
+            on: self.ability_on(entity, ability.id) || ability.auto_cast,
+            learnable: Some(false),
+            charges,
+            charge_restore_left: Ticks::new(charge_restore_left),
+            visible: false,
+            enabled: def.map(|_| !never_cast && self.ability_enabled(entity, *ability)),
+        };
+        if holder.elder_dragon
             || matches!(
                 ability.id,
                 AbilityId::ARCANE_ORB
@@ -3004,19 +3047,6 @@ impl World {
         {
             view.range = Some(self.ability_cast_range(entity, ability.id, ability.level, false));
         }
-        let (charges, charge_restore_left) = self.project_ability_charges(entity, ability);
-        view.charges = charges;
-        view.charge_restore_left = Ticks::new(charge_restore_left);
-        if let Some(def) = dotaoss_core::ability_def(ability.id) {
-            let eff_def =
-                dotaoss_core::effective_targeting(def, upgrades, ability.auto_cast, |key| {
-                    book.has_talent_key(key)
-                });
-            view.aim = eff_def.aim;
-            view.cooldown_left = Ticks::new(self.cast_wait(entity, *ability, def));
-            view.enabled = Some(self.ability_enabled(entity, *ability));
-        }
-        view.mana_cost = Some(self.ability_mana_cost(entity, ability.id, ability.level));
         self.project_familiar_command(entity, &mut view);
         let edda_extended = ability.level == 5 && book.edda_level(ability.id) != 0;
         self.project_cast_range(entity, ability, &mut view, edda_extended);
@@ -4535,6 +4565,20 @@ mod ability_roster_tests {
             slotless += usize::from(!def.abilities.contains(&innate));
         }
         assert!(slotless > 0, "some innates sit in no slot");
+    }
+
+    /// The projection does not ask what an ability costs that nobody can cast.
+    #[test]
+    fn an_ability_passive_with_every_upgrade_costs_no_mana() {
+        let mut passives = 0;
+        for def in dotaoss_core::ABILITIES.iter().filter(|def| !def.retired) {
+            if dotaoss_core::ability_passive(def.id, EVERY_UPGRADE) {
+                let costs = (0..=def.max_level).map(|level| ability_mana_cost(def.id, level));
+                assert_eq!(costs.max(), Some(0), "{}", def.key);
+                passives += 1;
+            }
+        }
+        assert!(passives > 100, "only {passives} passives");
     }
 
     #[test]
