@@ -806,7 +806,7 @@ impl HitCx<'_> {
         else {
             return;
         };
-        self.finish_hit(blow, &stat, attacker_amp, landed);
+        self.finish_hit(blow, &stat, landed);
     }
 
     fn settle_health_cost(&mut self, blow: Hit, stat: &Stats, at: Vec2, side: Team) {
@@ -1401,6 +1401,7 @@ impl HitCx<'_> {
             });
         }
         blow.amount = blow.amount.saturating_add(Damage::whole(mana_burn_bonus));
+        stack_wild_axes(*blow, &stat, attacker_amp, modifiers);
         broodmother.mark_spiderling_victim(
             *blow,
             &stat,
@@ -2556,14 +2557,14 @@ impl HitCx<'_> {
         false
     }
 
-    fn finish_hit(&mut self, blow: Hit, stat: &Stats, attacker_amp: i32, landed: Landed) {
+    fn finish_hit(&mut self, blow: Hit, stat: &Stats, landed: Landed) {
         self.record_paid_damage(blow, landed.side, landed.health_lost);
         self.heal_on_hit(blow, &landed);
-        if !landed.fatal && !landed.reflected {
-            stack_wild_axes(blow, stat, attacker_amp, self.modifiers);
-            if landed.health_lost > Fixed::ZERO || blow.effect.holds() {
-                apply_hit_effect(blow, self.stats, self.modifiers);
-            }
+        if !landed.fatal
+            && !landed.reflected
+            && (landed.health_lost > Fixed::ZERO || blow.effect.holds())
+        {
+            apply_hit_effect(blow, self.stats, self.modifiers);
         }
         if landed.fatal {
             self.reset_night_stalker_scepter_on_hero_kill(landed);
