@@ -42,7 +42,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PROGRAM = ROOT / "tools/panic_audit"
 # A `match` could otherwise become a jump through a table, which the audit cannot tell from a call through a pointer.
-RUSTFLAGS = "-Cjump-tables=no"
+# The processor is named too: the audit reads the instructions of the plain x86_64 every build may run on, not of this host.
+RUSTFLAGS = ("-Cjump-tables=no", "-Ctarget-cpu=x86-64")
 
 # Instructions that kill the process: `core::intrinsics::abort` is one.
 TRAPS = {"ud0", "ud1", "ud2", "int3", "hlt"}
@@ -608,7 +609,7 @@ def build() -> Path:
         [*command, "--message-format", "json-render-diagnostics"],
         stdout=subprocess.PIPE,
         text=True,
-        env=environment | {"RUSTFLAGS": RUSTFLAGS},
+        env=environment | {"RUSTFLAGS": " ".join(RUSTFLAGS)},
     )
     if result.returncode:
         raise Failure("tools/panic_audit does not build")

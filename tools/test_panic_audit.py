@@ -174,7 +174,7 @@ def compile_program(directory: Path, name: str) -> Path:
     helper.write_text(HELPER, encoding="utf-8")
     escapes = "\n".join(f"    std::hint::black_box({entrypoint} as *const ());" for entrypoint in entrypoints)
     (folder / "main.rs").write_text(f"{code}\nfn main() {{\n{escapes}\n}}\n", encoding="utf-8")
-    options = ["-Copt-level=3", "-Clto=fat", "-Ccodegen-units=1", "-Cdebuginfo=line-tables-only", panic_audit.RUSTFLAGS]
+    options = ["-Copt-level=3", "-Clto=fat", "-Ccodegen-units=1", "-Cdebuginfo=line-tables-only", *panic_audit.RUSTFLAGS]
     subprocess.run(
         ["rustc", "--edition=2024", "--crate-name=scratch", *options, "-o", "scratch", "main.rs"],
         cwd=folder,
