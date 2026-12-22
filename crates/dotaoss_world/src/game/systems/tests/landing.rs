@@ -193,6 +193,25 @@ fn shadow_realms_bonus_takes_partisans_brand_and_what_a_thief_adds() {
     assert_eq!(stolen, own.saturating_add(Damage::whole(60)));
 }
 
+/// A Noxious Plague's strike is one of the blows that land at once.
+#[test]
+fn a_blow_that_lands_at_once_takes_brain_drain() {
+    let mut f = duel(HeroId::SILENCER);
+    f.step(1);
+    toughen(&mut f.world, f.foe);
+    let raised_bp = f.world.brain_drain_damage_bp(f.hero);
+    assert!(raised_bp > 0);
+    let blow = spell(f.hero, f.foe, 1_000, DamageKind::Pure);
+    let plain = land(&mut f.world, blow).health_lost;
+    assert_eq!(plain, Fixed::from_int(1_000));
+    let silence = ModifierKind::state(EffectId(1), ModFlags::SILENCED);
+    let held = Modifier::from_delta(silence, Some(f.hero), None, Some(300));
+    f.world.modifiers.put_raw(f.foe, held);
+    let raised = land(&mut f.world, blow).health_lost;
+    let expected = Damage::whole(1_000).basis_points(rules::NOMINAL_BP + raised_bp);
+    assert_eq!(raised, expected.health());
+}
+
 /// Dota 7.42a (build 7029): a blow of 644 that Prickly made of 560 comes back as 779, one of 560
 /// as 678.
 #[test]

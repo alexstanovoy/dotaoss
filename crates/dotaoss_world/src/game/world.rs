@@ -3571,7 +3571,7 @@ impl World {
 
     /// What changes the waiting blows before they are felt: Mistwoods Wayfarer's filter and Brain
     /// Drain.
-    fn prepare_hits(&mut self) {
+    pub(super) fn prepare_hits(&mut self) {
         self.filter_mistwoods_wayfarer_hits();
         if self
             .active_heroes

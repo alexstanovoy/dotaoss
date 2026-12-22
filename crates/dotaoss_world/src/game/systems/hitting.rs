@@ -593,7 +593,9 @@ impl World {
             hit.origin = self.running_cast_origin(hit.source);
         }
         let landed_before = self.landed.len();
-        let mut one = VecDeque::from([hit]);
+        let waiting = std::mem::replace(&mut self.hits, VecDeque::from([hit]));
+        self.prepare_hits();
+        let mut one = std::mem::replace(&mut self.hits, waiting);
         let (orphans, triggers) = self.settle_hit_queue(&mut one);
         let grave_targets: Vec<Entity> = self
             .landed
