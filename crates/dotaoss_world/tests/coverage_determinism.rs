@@ -29,7 +29,7 @@ use dotaoss_core::{
     Catalogue, DOTA_ID, DOTA_LOTUS_POOLS, DOTA_OUTPOSTS, DOTA_SECRET_SHOPS, DOTA_SHRINES,
     DOTA_TWIN_GATES, DOTA_WATCHERS, HERO_COUNT, HEROES, ITEM_COUNT, ITEMS, NEUTRAL_CRAFTING,
     ROSHAN_DAY_PIT, ROSHAN_DROPS, UseSpec, hero_def, item_by_key, item_def, map_of,
-    neutral_artifact_tier, purchase_parts, rules_for, sold_items,
+    neutral_artifact_tier, purchase_parts, rules, rules_for, sold_items,
 };
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Aim, Attribute, Cheat, EffectId, EntityId, EventKind, Fixed, HeroId,
@@ -827,6 +827,18 @@ impl<'a> MatchDriver<'a> {
     fn seat_alive(&mut self, seat: SlotId) -> bool {
         let side = self.side_record(Self::side_of(seat));
         unit_of(&side.view, seat).is_some_and(|u| u.hp > 0)
+    }
+
+    fn swinging(&mut self, seat: SlotId) -> bool {
+        let side = self.side_record(Self::side_of(seat));
+        unit_of(&side.view, seat)
+            .and_then(|u| u.action_phase)
+            .is_some_and(|action| {
+                matches!(
+                    action.phase,
+                    UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing
+                )
+            })
     }
 
     fn ensure_alive_all(&mut self) {
@@ -1842,6 +1854,15 @@ fn activate_slot_in_drill(
         }
         d.submit_order(seat, None, ord);
         if d.wait_until(8, |drv| drv.cov.items_used.contains(&item)) {
+            break;
+        }
+        // A carrier that comes to face an enemy while it turns to its aim swings at it first, and
+        // makes the use it was ordered once that swing is over.
+        if d.swinging(seat)
+            && d.wait_until(2 * rules::TICKS_PER_SECOND, |drv| {
+                drv.cov.items_used.contains(&item)
+            })
+        {
             break;
         }
     }
