@@ -1,7 +1,25 @@
-//! The outgoing side of one connection: bounded lock-free command channel + task-owned coalescing
-//! queue with an explicit 8 MiB per-connection byte budget.
+//! The outgoing side of one connection: a bounded channel from the simulation, and the queue of the
+//! writer task, in which a tick takes the place of the one before it.
 //!
 //! Zero `std::sync::Mutex`, zero `Condvar`, zero per-connection OS threads.
+//!
+//! # What one connection holds
+//!
+//! The channel and the queue have a budget each, [`MAX_OUTBOX_CHANNEL_BYTES`] and
+//! [`MAX_OUTBOX_BYTES`]: at worst 16 MiB wait for one peer, not 8. Beside them there are
+//!
+//! - what the writer has taken off the queue to send: one entry, which is a frame of up to 4 MiB
+//!   with an observation of as much, and its compressed copy while that is made. A WebSocket
+//!   buffers one more frame;
+//! - the compressor, under half a MiB, once the peer asked for it;
+//! - the entries themselves, up to 1024 on either side and under 256 bytes each;
+//! - the events of the ticks in the channel, which connections share. Each connection is charged
+//!   for them once a later tick has taken the place of theirs.
+//!
+//! A peer that reads nothing fills its queue alone, since the writer goes on taking in what comes
+//! while its socket is stalled. The channel fills when the I/O thread itself stands still. It has
+//! no means to replace a tick, so past its budget the connection is dropped, a seated player's
+//! too.
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -43,12 +61,11 @@ pub const QUEUE_LIMIT: usize = 1024;
 /// optional observation before the connection is given up.
 pub const MAX_OUTBOX_BYTES: usize = 8 * 1024 * 1024;
 
-/// Maximum unconsumed commands buffered in the simulation-to-I/O channel for one connection.
-/// Matches [`QUEUE_LIMIT`] so a stalled transport task cannot grow channel memory unboundedly.
+/// Entries the channel to the writer holds at most; one more drops the connection.
 pub const OUTBOX_CHANNEL_CAPACITY: usize = QUEUE_LIMIT;
 
-/// Maximum unconsumed payload bytes buffered in the simulation-to-I/O channel for one connection
-/// (matching [`MAX_OUTBOX_BYTES`]) so a stalled transport task cannot accumulate unbounded frames.
+/// Bytes of frames the channel to the writer holds at most, on top of [`MAX_OUTBOX_BYTES`]; past
+/// them the connection is dropped, whatever a later tick could have replaced.
 pub const MAX_OUTBOX_CHANNEL_BYTES: usize = MAX_OUTBOX_BYTES;
 
 const _: () = {
@@ -56,6 +73,7 @@ const _: () = {
     assert!(MAX_OUTBOX_CHANNEL_BYTES == MAX_OUTBOX_BYTES);
     assert!(OUTBOX_CHANNEL_CAPACITY == QUEUE_LIMIT);
     assert!(QUEUE_LIMIT > MAX_SKIPPED_TICKS);
+    assert!(size_of::<ChargedCmd>() + size_of::<QueuedTick>() < 256);
 };
 
 /// When a peer let go stops being read, after the writer's hang-up.
@@ -232,10 +250,9 @@ struct ChargedCmd {
 /// Producer handle for frames waiting to leave on one connection.
 ///
 /// The simulation thread pushes via a bounded, lock-free `tokio::sync::mpsc::channel` (capped in
-/// both entry count and payload bytes) and never blocks: if the transport stalls past the channel
-/// ceiling, the connection is aborted immediately so channel memory stays strictly bounded. The
-/// connection's async writer task owns [`OutboxReader`] and drains onto the socket at whatever
-/// pace the peer accepts, coalescing ticks within [`MAX_OUTBOX_BYTES`] and pinging every
+/// both entry count and payload bytes) and never blocks: past either cap the connection is aborted
+/// at once. The connection's async writer task owns [`OutboxReader`] and drains onto the socket at
+/// whatever pace the peer accepts, coalescing ticks within [`MAX_OUTBOX_BYTES`] and pinging every
 /// [`PING_INTERVAL`].
 ///
 /// Once the peer asks for compression, everything queued after the request goes out compressed,
