@@ -262,6 +262,10 @@ class GateFlow(unittest.TestCase):
         shutil.rmtree(self.root / "home/.steam")
         self.passes()
         self.refused(1, "group import_items runs, and there is no Dota 2 install", FLOW_GROUPS="core import_items")
+        for tier in (("full",), ("standard", "--all")):
+            done = self.gate(*tier, "--dry-run", FLOW_GROUPS="core import_items")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("  would   test: python3 tools/test_groups.py run import_items\n", done.stdout)
         install = self.root / "elsewhere"
         for name in ("pak01_dir.vpk", "steam.inf"):
             (install / "game/dota").mkdir(parents=True, exist_ok=True)

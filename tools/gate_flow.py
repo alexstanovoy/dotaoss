@@ -537,7 +537,8 @@ def gate(options: argparse.Namespace) -> int:
     common = (ROOT / git("rev-parse", "--git-common-dir")).resolve()
     with contextlib.closing(Runner(Passed(common / "gate-passed", tree), tree, logs, options.again, options.dry_run)) as runner:
         steps = chosen_steps(options, plan)
-        needs_an_install(steps, runner)
+        if not options.dry_run:
+            needs_an_install(steps, runner)
         print(f"gate: {options.tier} of tree {tree[:12]} ({' '.join(plan.selection)}): groups {' '.join(plan.groups) or 'none'}; crates {' '.join(plan.crates) or 'none'}", flush=True)
         with stopped_by_signals(runner), tempfile.TemporaryDirectory(prefix="gate-") as scratch:
             audit = BuildAudit(Path(scratch))
