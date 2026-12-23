@@ -1600,7 +1600,7 @@ impl ModifierKind {
     #[allow(clippy::too_many_arguments)]
     pub const fn pulsed(
         effect: EffectId,
-        pulses: u16,
+        pulses: NonZeroU16,
         total: i32,
         kind: DamageKind,
         is_heal: bool,
@@ -1609,7 +1609,7 @@ impl ModifierKind {
         delta: PeriodicStats,
         flags: ModFlags,
     ) -> DeltaModifier {
-        let rhythm = Rhythm::Pulses(NonZeroU16::new(pulses).expect("it pulses at least once"));
+        let rhythm = Rhythm::Pulses(pulses);
         Self::repeating(
             effect, rhythm, total, kind, is_heal, lethal, since, delta, flags,
         )

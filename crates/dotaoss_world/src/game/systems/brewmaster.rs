@@ -1,6 +1,8 @@
 //! Brewmaster (`npc_dota_hero_brewmaster`): Thunder Clap, Cinder Brew, Drunken Brawler, the
 //! innate Liquid Courage, and Primal Split with its Earth, Storm and Fire Brewlings.
 
+use std::num::NonZeroU16;
+
 use dotaoss_core::heroes::brewmaster::data::{
     BREWMASTER_CINDER_BREW_V, BREWMASTER_DRUNKEN_BRAWLER_V, BREWMASTER_LIQUID_COURAGE_V,
     BREWMASTER_PRIMAL_SPLIT_V, BREWMASTER_THUNDER_CLAP_V,
@@ -198,7 +200,7 @@ impl World {
         let total = self.lv_int(brewer, &BREWMASTER_CINDER_BREW_V.total_ignite_damage, level);
         let burn = ModifierKind::pulsed(
             EffectId::CINDER_BREW_IGNITE,
-            8,
+            const { NonZeroU16::new(8).expect("it pulses at least once") },
             total,
             DamageKind::Magical,
             false,
