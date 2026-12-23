@@ -209,7 +209,16 @@ impl World {
         true
     }
 
-    pub(crate) fn break_blur(&mut self, unit: Entity) {
+    /// Ends Blur with an attack on `target`, unless that is one whose nearness makes Blur vanish
+    /// anyway: it then goes on through its vanish buffer (Dota 7.42a, build 7029).
+    pub(crate) fn break_blur_on_attack(&mut self, unit: Entity, target: Entity) {
+        let hero = self.is_hero_or_creep_hero(target);
+        if (hero && !self.is_non_illusion_hero(target)) || self.structure(target) {
+            self.break_blur(unit);
+        }
+    }
+
+    fn break_blur(&mut self, unit: Entity) {
         let n = self.remove_modifiers_where(unit, Rm::Consumed, |h| {
             matches!(h.kind.effect_id(), Ef::BLUR_ACTIVE | Ef::BLURRED)
         });

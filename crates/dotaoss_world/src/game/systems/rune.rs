@@ -824,9 +824,7 @@ impl World {
         self.break_meld(unit);
         self.end_disguise(unit);
         self.break_cloak_and_dagger(unit);
-        if self.is_hero_or_creep_hero(target) || self.structure(target) {
-            self.break_blur(unit);
-        }
+        self.break_blur_on_attack(unit, target);
         if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
             held.kind.effect_id() == dotaoss_proto::EffectId::HOODWINK_DECOY_INVIS
         }) > 0
