@@ -95,3 +95,23 @@ fn spell_lifesteal_items_stack_additively_across_duplicates() {
         70
     );
 }
+
+/// The world hands auras out by how many others each gives way to, so that what one gives way to is
+/// out before it.
+#[test]
+fn an_aura_gives_way_to_more_auras_than_any_of_those_does() {
+    let auras: Vec<_> = crate::ITEMS
+        .iter()
+        .flat_map(|def| {
+            let effect = |aura: &crate::ItemAura| def.modifiers[usize::from(aura.index)].effect;
+            def.auras
+                .iter()
+                .map(move |aura| (effect(aura), aura.yields_to))
+        })
+        .collect();
+    for (effect, yields_to) in &auras {
+        for (stronger, others) in auras.iter().filter(|(aura, _)| yields_to.contains(aura)) {
+            assert!(others.len() < yields_to.len(), "{effect:?} to {stronger:?}");
+        }
+    }
+}

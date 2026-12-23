@@ -26,6 +26,13 @@ struct Source {
     yields_to: &'static [EffectId],
 }
 
+impl Source {
+    /// How many auras it gives way to, always more than any of those does.
+    fn rank(&self) -> usize {
+        self.yields_to.len()
+    }
+}
+
 /// A storm's burn, from [`Spell::Storm`], and the spell it is.
 #[derive(Clone, Copy)]
 struct Storm {
@@ -73,7 +80,7 @@ impl World {
 
     /// Hands out every aura for the tick, carrier by carrier in slot order,
     /// whatever the tick's coin: a unit's own first, then its abilities' in
-    /// the order of its slots.
+    /// the order of its slots. Those that give way to others follow the rest.
     ///
     /// Each puts its modifier afresh on every unit it reaches, which then
     /// lingers for the aura's [`Aura::linger`] once it stops reaching it. A
@@ -100,13 +107,18 @@ impl World {
         }
         self.gather_healing_wards(&mut scratch.sources);
         let inner = &mut *scratch;
-        for source in inner.sources.iter().copied() {
-            inner.near.clear();
-            if let Some(from) = self.pos(source.carrier) {
-                let span = i64::from((source.reach + inner.widest_hull).raw);
-                inner.near.extend(inner.spots.around(from, span));
+        // One that gives way to others goes out after them, and so finds them on whoever has just
+        // come into the reach of both, in whatever order their carriers and slots stand.
+        let ranks = inner.sources.iter().map(Source::rank).max().unwrap_or(0);
+        for rank in 0..=ranks {
+            for source in inner.sources.iter().filter(|source| source.rank() == rank) {
+                inner.near.clear();
+                if let Some(from) = self.pos(source.carrier) {
+                    let span = i64::from((source.reach + inner.widest_hull).raw);
+                    inner.near.extend(inner.spots.around(from, span));
+                }
+                self.hand_aura_out(*source, &inner.near);
             }
-            self.hand_aura_out(source, &inner.near);
         }
         self.aura_scratch = scratch;
         self.assimilate_hivemind();

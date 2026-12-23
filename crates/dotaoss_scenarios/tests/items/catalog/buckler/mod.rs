@@ -9,7 +9,9 @@
 mod legacy_non_vscript;
 
 use dotaoss_proto::{EffectId as Ef, Fixed, HeroId, ItemId, Team};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, fixed};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, fixed,
+};
 
 /// Ring of Protection + Recipe: Buckler auto-combines into Buckler; holder gains `+2` passive
 /// armor plus `+1` aura armor (`+3` total), nearby allied heroes gain `+1` aura armor, and
@@ -207,6 +209,77 @@ fn buckler_aura_stacks_with_vladmirs_offering_aura() {
         .has_effect(Ef::BUCKLER_EFFECT)
         .assert_false();
     s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
+}
+
+/// Two allies with these items, and an L1 Lina (`3.5` base armor) who has just come into the reach of
+/// both.
+fn lina_comes_to_the_holders_of(bags: [&[&'static str]; 2]) -> (TestServer, SeatHandle) {
+    let [first, second] = bags.map(|items| Seat::rad(HeroId::SVEN).items(items.iter().copied()));
+    let (mut s, [_first, _second, lina, _foe]) = TestServer::arena([
+        first,
+        second.east(100),
+        Seat::rad(HeroId::LINA).east(3500),
+        Seat::dire(HeroId::PUDGE).east(5000),
+    ])
+    .passive()
+    .build();
+    s.advance(1.s());
+    s.observe(lina).armor.assert_eq(Fixed::from_ratio(7, 2));
+    s.hero(lina).at(arena_east(300));
+    (s, lina)
+}
+
+/// Whoever comes into the reach of Buckler and Vladmir's Offering at once has the armor of
+/// Vladmir's alone from the start (live Dota 7.42a, `build 7029`).
+#[test]
+fn buckler_gives_way_to_vladmirs_in_a_later_slot_from_the_start() {
+    let (mut s, lina) = lina_comes_to_the_holders_of([&["item_buckler", "item_vladmir"], &[]]);
+    for _ in 0..8 {
+        s.advance(100.ms());
+        s.observe(lina).armor.assert_eq(Fixed::from_ratio(9, 2));
+    }
+}
+
+#[test]
+fn buckler_gives_way_to_vladmirs_of_a_later_holder_from_the_start() {
+    let (mut s, lina) = lina_comes_to_the_holders_of([&["item_buckler"], &["item_vladmir"]]);
+    for _ in 0..8 {
+        s.advance(100.ms());
+        s.observe(lina).armor.assert_eq(Fixed::from_ratio(9, 2));
+    }
+}
+
+/// Dota's behaviour is wrong here: with Vladmir's in the earlier slot, or on the earlier hero, the
+/// two auras add up for half a second. In dotaoss the order makes no difference.
+#[test]
+fn buckler_gives_way_to_vladmirs_in_an_earlier_slot_from_the_start() {
+    let (mut s, lina) = lina_comes_to_the_holders_of([&["item_vladmir", "item_buckler"], &[]]);
+    for _ in 0..8 {
+        s.advance(100.ms());
+        s.observe(lina)
+            .armor
+            .expect_dota_bug(
+                "dota-742a-7029-buckler-stacks-with-an-earlier-vladmirs",
+                "the auras add up for 0.5 s where Vladmir's comes before the Buckler",
+            )
+            .assert_eq(Fixed::from_ratio(9, 2));
+    }
+}
+
+/// Dota's behaviour is wrong here too, as with the slots of one holder.
+#[test]
+fn buckler_gives_way_to_vladmirs_of_an_earlier_holder_from_the_start() {
+    let (mut s, lina) = lina_comes_to_the_holders_of([&["item_vladmir"], &["item_buckler"]]);
+    for _ in 0..8 {
+        s.advance(100.ms());
+        s.observe(lina)
+            .armor
+            .expect_dota_bug(
+                "dota-742a-7029-buckler-stacks-with-an-earlier-vladmirs",
+                "the auras add up for 0.5 s where Vladmir's comes before the Buckler",
+            )
+            .assert_eq(Fixed::from_ratio(9, 2));
+    }
 }
 
 /// Buckler passive armor and aura ignore Mute and Break, drop on backpack/ground-drop/death
