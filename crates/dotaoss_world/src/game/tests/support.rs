@@ -401,15 +401,20 @@ pub(crate) fn fell_at(world: &mut World, pos: Vec2) {
 
 /// Magic damage told of on one unit.
 pub(crate) fn burns_on(events: &[Event], unit: Entity) -> Vec<i32> {
+    blows_on(events, unit, DamageKind::Magical)
+}
+
+/// What each blow of `dealt` damage in `events` took from `unit`.
+pub(crate) fn blows_on(events: &[Event], unit: Entity, dealt: DamageKind) -> Vec<i32> {
     events
         .iter()
         .filter_map(|event| match event.kind() {
             EventKind::Damaged {
                 target,
                 amount,
-                kind: DamageKind::Magical,
+                kind,
                 ..
-            } if target == wire_id(unit) => Some(amount),
+            } if target == wire_id(unit) && kind == dealt => Some(amount),
             _ => None,
         })
         .collect()

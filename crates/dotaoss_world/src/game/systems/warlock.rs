@@ -11,9 +11,7 @@ use dotaoss_core::heroes::warlock::{
     WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT,
 };
 use dotaoss_core::{DamageFlags, Laying, ModFlags, ModifierKind, Rhythm, clamp_to_map, rules};
-use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
-};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use super::cadence::period_of;
 use crate::engine::Entity;
@@ -311,8 +309,7 @@ impl World {
             .ability_duration(caster, AbilityId::UPHEAVAL, (lvl + 1) as u8)
             .max(1);
         self.spawn_ground_zone(GroundZone {
-            period: Period::MAX,
-            next_tick_in: u16::MAX,
+            period: None,
             damage: lvl as i32,
             pierces_bkb: true,
             ..GroundZone::new(

@@ -122,17 +122,8 @@ impl crate::engine::Specimen for GameSpan {
 /// milliseconds where it is no whole count.
 impl StateHash for Period {
     fn state_hash(&self, fnv: &mut Fnv) {
-        period_ticks(*self).state_hash(fnv);
+        self.nearest_ticks().state_hash(fnv);
         hash_period_fraction(*self, fnv);
-    }
-}
-
-/// The longest period stands for what never repeats and goes in as the longest count of ticks.
-fn period_ticks(period: Period) -> u16 {
-    if period == Period::MAX {
-        u16::MAX
-    } else {
-        period.nearest_ticks()
     }
 }
 
@@ -141,18 +132,16 @@ fn period_ticks(period: Period) -> u16 {
 impl StateHash for Rhythm {
     fn state_hash(&self, fnv: &mut Fnv) {
         match *self {
-            Self::Every(period) => period_ticks(period),
+            Self::Every(period) => period.nearest_ticks(),
             Self::Pulses(count) => count.get(),
         }
         .state_hash(fnv);
     }
 }
 
-/// What [`period_ticks`] leaves out of a period.
+/// What its nearest count of ticks leaves out of a period.
 pub(super) fn hash_period_fraction(period: Period, fnv: &mut Fnv) {
-    if period != Period::MAX
-        && let Some(ms) = period.fractional_millis()
-    {
+    if let Some(ms) = period.fractional_millis() {
         fnv.u8(0xD6);
         ms.state_hash(fnv);
     }
@@ -792,10 +781,9 @@ macro_rules! impl_modifier_state_hash {
                         scepter,
                     } => {
                         fnv.u8(level);
-                        fnv.u8(period_ticks(period) as u8);
+                        period.state_hash(fnv);
                         fnv.u32(next_strike_tick);
                         scepter.state_hash(fnv);
-                        hash_period_fraction(period, fnv);
                         return;
                     }
                     ModifierKind::Shadowraze { stacks, slow_pct } => {
@@ -1067,7 +1055,6 @@ mod modifier_hash_layout_tests {
             let period = Period::try_ticks(u32::from(ticks)).expect("whole ticks");
             assert_eq!(hash_value(&period), hash_value(&ticks));
         }
-        assert_eq!(hash_value(&Period::MAX), hash_value(&u16::MAX));
     }
 
     #[test]
@@ -1080,20 +1067,17 @@ mod modifier_hash_layout_tests {
     }
 
     #[test]
-    fn an_eye_of_the_storm_hashes_its_period_as_one_byte() {
-        let mut expected = Fnv::new();
-        for byte in [165, 2, 21] {
-            expected.u8(byte);
-        }
-        77u32.state_hash(&mut expected);
-        true.state_hash(&mut expected);
-        let storm = ModifierKind::EyeOfTheStorm {
+    fn eyes_of_the_storm_whose_periods_share_a_low_byte_hash_apart() {
+        let storm = |period| ModifierKind::EyeOfTheStorm {
             level: 2,
-            period: Period::of_ticks::<21>(),
+            period,
             next_strike_tick: 77,
             scepter: true,
         };
-        assert_eq!(hash_value(&storm), expected.done());
+        assert_ne!(
+            hash_value(&storm(Period::of_ticks::<1>())),
+            hash_value(&storm(Period::of_ticks::<257>()))
+        );
     }
 
     #[test]

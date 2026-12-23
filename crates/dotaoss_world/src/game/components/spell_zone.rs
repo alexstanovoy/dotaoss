@@ -21,7 +21,8 @@ pub struct GroundZone {
     pub center: Vec2,
     pub radius: i32,
     pub remaining_ticks: u32,
-    pub period: Period,
+    /// The time between two pulses; a zone without one never pulses.
+    pub period: Option<Period>,
     pub next_tick_in: u16,
     pub damage: i32,
     pub damage_kind: DamageKind,
@@ -44,9 +45,36 @@ pub struct GroundZone {
     pub(in crate::game) impact: Option<GroundImpact>,
     #[state_hash(ext = 0x9e)]
     pub(in crate::game) fells_trees: bool,
+    /// Whether it keeps its modifier on whoever stands in it, as a [`ZoneDef`] says, rather than
+    /// lay it with each pulse.
+    #[state_hash(ext = 0x9f)]
+    pub(in crate::game) keeps_modifier: bool,
+}
+
+/// What a zone keeps on whoever stands in it.
+///
+/// A periodic debuff beats on its wearer and by the clock of the instance worn: from the tick the
+/// wearer steps in, as the effect's schedule says, once however many such zones overlap there, and
+/// on for `linger` ticks after it has left the last of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ZoneDef {
+    pub debuff: dotaoss_core::DeltaModifier,
+    pub linger: u32,
 }
 
 impl GroundZone {
+    /// The zone, keeping what `def` says on whoever stands in it.
+    #[must_use]
+    pub fn keeping(self, def: ZoneDef) -> Self {
+        Self {
+            period: None,
+            modifier: Some(def.debuff),
+            modifier_ticks: def.linger,
+            keeps_modifier: true,
+            ..self
+        }
+    }
+
     pub(in crate::game) fn with_impact(mut self, now: u32, payload: GroundImpactPayload) -> Self {
         self.impact = Some(GroundImpact {
             land_at: now + self.remaining_ticks,
@@ -70,7 +98,7 @@ impl GroundZone {
             center,
             radius,
             remaining_ticks,
-            period: Period::of_ticks::<1>(),
+            period: Some(Period::of_ticks::<1>()),
             next_tick_in: 1,
             damage: 0,
             damage_kind: DamageKind::Magical,
@@ -87,6 +115,7 @@ impl GroundZone {
             water: None,
             impact: None,
             fells_trees: false,
+            keeps_modifier: false,
         }
     }
 }

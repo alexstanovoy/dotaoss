@@ -156,7 +156,7 @@ impl World {
             ModFlags::NONE,
         );
         self.spawn_ground_zone(GroundZone {
-            period: period_of(interval),
+            period: Some(period_of(interval)),
             affect_enemies: true,
             pierces_bkb: true,
             modifier: Some(burn),

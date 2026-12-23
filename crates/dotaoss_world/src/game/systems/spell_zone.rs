@@ -1,9 +1,10 @@
 //! Execution systems for generic [`GroundZone`] spell primitives.
 
-use dotaoss_core::{ModifierKind, kind_def};
+use dotaoss_core::{DeltaModifier, ModifierKind, kind_def};
 use dotaoss_proto::{AbilityId, Fixed, Inflictor, Team, UnitKind, Vec2};
 
-use crate::game::{Entity, GroundImpact, GroundImpactPayload, GroundZone, Hit, World};
+use super::modifiers::ApplyCtx;
+use crate::game::{Entity, GroundImpact, GroundImpactPayload, GroundZone, Hit, Modifier, World};
 
 impl World {
     /// Spawns a bounded [`GroundZone`], evicting the oldest active zone (FIFO) when at
@@ -44,11 +45,16 @@ impl World {
             if zone.remaining_ticks == 0 {
                 return false;
             }
-            if zone.next_tick_in <= 1 {
-                world.pulse_ground_zone(zone);
-                zone.next_tick_in = zone.period.nearest_ticks().max(1);
-            } else {
-                zone.next_tick_in -= 1;
+            if zone.keeps_modifier {
+                world.keep_zone_modifier(zone);
+            }
+            if let Some(period) = zone.period {
+                if zone.next_tick_in <= 1 {
+                    world.pulse_ground_zone(zone);
+                    zone.next_tick_in = period.nearest_ticks().max(1);
+                } else {
+                    zone.next_tick_in -= 1;
+                }
             }
             zone.remaining_ticks -= 1;
             zone.remaining_ticks > 0
@@ -123,7 +129,7 @@ impl World {
             return;
         }
         self.fell_ground_zone_trees(zone);
-        let reach = self.widened_of(zone.owner, zone.radius);
+        let reach = self.ground_zone_reach(zone);
         let with = Inflictor::Ability(zone.ability);
         if zone.ability == dotaoss_proto::AbilityId::MIDNIGHT_PULSE {
             self.pulse_midnight_pulse(zone, reach);
@@ -133,13 +139,60 @@ impl World {
             self.pulse_mystic_flare(zone, reach);
             return;
         }
+        self.each_in_ground_zone(zone, reach, |world, unit| {
+            world.apply_ground_zone(zone, unit, with);
+        });
+    }
+
+    fn ground_zone_reach(&self, zone: &GroundZone) -> Fixed {
+        self.widened_of(zone.owner, zone.radius)
+    }
+
+    /// Does `act` to everything the zone affects within `reach` of its centre.
+    fn each_in_ground_zone(
+        &mut self,
+        zone: &GroundZone,
+        reach: Fixed,
+        mut act: impl FnMut(&mut Self, Entity),
+    ) {
         let candidates = self.take_entity_snapshot();
         for unit in candidates.iter().copied() {
             if self.valid_ground_zone_target(zone, unit, reach) {
-                self.apply_ground_zone(zone, unit, with);
+                act(self, unit);
             }
         }
         self.recycle_entity_snapshot(candidates);
+    }
+
+    /// Keeps a zone's modifier on everything that stands in it for another `modifier_ticks`.
+    fn keep_zone_modifier(&mut self, zone: &GroundZone) {
+        let Some(modifier) = zone.modifier else {
+            return;
+        };
+        let reach = self.ground_zone_reach(zone);
+        self.each_in_ground_zone(zone, reach, |world, unit| {
+            world.keep_worn(unit, zone, modifier);
+        });
+    }
+
+    fn keep_worn(&mut self, unit: Entity, zone: &GroundZone, mut laid: DeltaModifier) {
+        if let ModifierKind::Periodic { ref mut since, .. } = laid.kind {
+            *since = self.tick;
+        }
+        let mut fresh = Modifier::from_delta(
+            laid,
+            Some(zone.owner),
+            Some(Inflictor::Ability(zone.ability)),
+            Some(zone.modifier_ticks),
+        );
+        if let Some(on_it) = self.modifiers.get(unit) {
+            on_it.go_on_beating(&mut fresh.modifier);
+        }
+        let ctx = ApplyCtx::fixed(unit);
+        if !self.renew_modifier_input(ctx, &fresh) {
+            self.apply_modifier(ctx, fresh);
+            self.ensure_stats(unit);
+        }
     }
 
     fn valid_ground_zone_target(&self, zone: &GroundZone, unit: Entity, reach: Fixed) -> bool {

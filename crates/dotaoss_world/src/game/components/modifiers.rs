@@ -1640,6 +1640,20 @@ impl Modifiers {
         modifier.flags.set(paid, previous.flags.has(paid));
     }
 
+    /// Has `fresh`, which a zone lays, beat by the clock of the instance it would replace, whoever
+    /// laid that one: of the zones that overlap, each in turn renews one debuff.
+    pub(crate) fn go_on_beating(&self, fresh: &mut Modifier) {
+        let worn = self
+            .active()
+            .find(|held| replaces_instance(fresh, held, None, &|_| None))
+            .map(|held| Modifier {
+                source: fresh.source,
+                inflictor: fresh.inflictor,
+                ..*held
+            });
+        Self::keep_periodic_phase(fresh, worn.as_ref());
+    }
+
     /// The one held instance a [`put`](Self::put) of `fresh` would replace,
     /// when it already equals `fresh` in everything but its timer: an aura
     /// renewing what it holds. Kinds a put admits beside, or carries state

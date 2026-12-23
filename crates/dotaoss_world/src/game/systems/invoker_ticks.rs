@@ -135,8 +135,7 @@ impl World {
             return;
         };
         self.spawn_ground_zone(GroundZone {
-            period: period_of(ticks),
-            next_tick_in: u16::MAX,
+            period: None,
             heroes_only: true,
             vision_radius: radius,
             ..GroundZone::new(owner, team, ability, at, 0, ticks)
@@ -381,6 +380,7 @@ impl World {
                     && !zone.affect_enemies
                     && zone.damage > 0
                     && zone.remaining_ticks > 0
+                    && zone.period.is_some()
                     && zone.next_tick_in <= 1
             })
             .collect();
@@ -429,7 +429,7 @@ impl World {
             return;
         };
         self.spawn_ground_zone(GroundZone {
-            period: period_of(pulse),
+            period: Some(period_of(pulse)),
             damage: per_second * i32::try_from(pulse).unwrap_or(1)
                 / i32::try_from(rules::TICKS_PER_SECOND).unwrap_or(30),
             // Pulsed by `tick_invoker_twisters` so creeps take 50% damage.

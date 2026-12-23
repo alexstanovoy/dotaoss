@@ -95,7 +95,7 @@ impl World {
             .lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         self.spawn_ground_zone(GroundZone {
-            period: period_of(tick_rate),
+            period: Some(period_of(tick_rate)),
             pierces_bkb: true,
             ..GroundZone::new(caster, side, Ab::ACID_SPRAY, to, radius, duration)
         });
@@ -267,7 +267,7 @@ impl World {
             }
             if spray.next_tick_in <= 1 {
                 self.pulse_acid_spray(spray);
-                spray.next_tick_in = spray.period.nearest_ticks();
+                spray.next_tick_in = spray.period.nearest_ticks().max(1);
             } else {
                 spray.next_tick_in -= 1;
             }

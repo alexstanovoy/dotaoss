@@ -1194,7 +1194,7 @@ impl World {
             0,
         );
         self.spawn_ground_zone(GroundZone {
-            period: Period::of_ticks::<3>(),
+            period: Some(Period::of_ticks::<3>()),
             affect_enemies: true,
             modifier: Some(ModifierKind::stat_mod(
                 EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW,

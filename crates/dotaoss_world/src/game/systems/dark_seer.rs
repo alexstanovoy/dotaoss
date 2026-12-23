@@ -572,7 +572,7 @@ impl World {
                         ModFlags::NONE,
                     );
                     self.spawn_ground_zone(GroundZone {
-                        period: Period::of_ticks::<3>(),
+                        period: Some(Period::of_ticks::<3>()),
                         damage: 0,
                         affect_enemies: true,
                         modifier: Some(trail_debuff),

@@ -411,7 +411,7 @@ impl World {
             .ratio(1, i64::from(beats))
             .parts();
         let make_zone = |center: Vec2| GroundZone {
-            period: period_of(interval),
+            period: Some(period_of(interval)),
             next_tick_in: interval,
             damage,
             damage_fraction,

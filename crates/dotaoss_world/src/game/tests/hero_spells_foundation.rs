@@ -362,7 +362,7 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
     let foe_pos = f.pos(f.foe);
     let nearby_creep = spawn_creep(&mut f.world, Team::Dire, foe_pos + Vec2::from_ints(120, 0));
     let dot_mod = ModifierKind::periodic(
-        EffectId::BATTLE_HUNGER,
+        EffectId::FIREBALL_BURN,
         Period::of_ticks::<15>(),
         40,
         DamageKind::Pure,
@@ -600,7 +600,7 @@ fn assert_ground_zone_heals(f: &mut HeroTestFixture, foe_pos: Vec2) {
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
     let low_hp = f.hp(f.hero);
     f.world.spawn_ground_zone(GroundZone {
-        period: Period::of_ticks::<10>(),
+        period: Some(Period::of_ticks::<10>()),
         next_tick_in: 10,
         damage: 50,
         is_heal: true,
@@ -647,7 +647,7 @@ fn assert_ground_zone_damage_modifiers_and_vision(f: &mut HeroTestFixture) {
         ModFlags::NONE,
     );
     f.world.spawn_ground_zone(GroundZone {
-        period: Period::of_ticks::<15>(),
+        period: Some(Period::of_ticks::<15>()),
         next_tick_in: 15,
         damage: 60,
         damage_kind: DamageKind::Pure,
@@ -690,7 +690,7 @@ fn assert_ground_zone_fifo_and_reset(f: &mut HeroTestFixture) {
     // 3. Pool cap `MAX_GROUND_ZONES = 128` FIFO eviction and `ResetHero` cleanup.
     for i in 0..(MAX_GROUND_ZONES + 5) {
         f.world.spawn_ground_zone(GroundZone {
-            period: Period::SECOND,
+            period: Some(Period::SECOND),
             next_tick_in: 30,
             damage: 10,
             affect_enemies: true,
@@ -1281,7 +1281,7 @@ fn equally_near_units_go_by_the_seekers_seeded_rank_and_a_held_one_stays_first()
 
 fn sample_ground_zone(owner: crate::game::Entity, center: Vec2) -> GroundZone {
     GroundZone {
-        period: Period::of_ticks::<5>(),
+        period: Some(Period::of_ticks::<5>()),
         next_tick_in: 5,
         damage: 1,
         affect_enemies: true,

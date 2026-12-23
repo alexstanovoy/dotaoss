@@ -113,7 +113,8 @@ impl World {
                 Mk::state(Ef::ENIGMA_MIDNIGHT_PULSE, dotaoss_core::ModFlags::NONE),
                 Some(zone.owner),
                 zone.ability,
-                Some(u32::from(zone.period.nearest_ticks())),
+                zone.period
+                    .map(|period| u32::from(period.nearest_ticks()).max(1)),
             );
         }
         self.recycle_entity_snapshot(candidates);
@@ -439,7 +440,7 @@ impl World {
         self.fell_trees_along(to, to, widened_r, caster);
 
         self.spawn_ground_zone(GroundZone {
-            period: period_of(tick_rate),
+            period: Some(period_of(tick_rate)),
             next_tick_in: tick_rate,
             damage: base_damage,
             affect_enemies: true,

@@ -14,7 +14,6 @@ use dotaoss_proto::{
     Target, Team, UnitKind, Vec2,
 };
 
-use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Event, GroundZone, StatBonus, Tree, World, wire_id};
 use dotaoss_core::heroes::furion::data::{
@@ -157,8 +156,7 @@ impl World {
             self.lay_forest();
         }
         self.spawn_ground_zone(GroundZone {
-            period: period_of(dur),
-            next_tick_in: dur.max(1) as u16,
+            period: None,
             pierces_bkb: true,
             vision_radius: vision_r,
             ..GroundZone::new(np, side, Ab::SPROUT, center, 0, dur)

@@ -1185,7 +1185,7 @@ impl World {
             ModFlags::NONE,
         );
         self.spawn_ground_zone(GroundZone {
-            period: period_of(g.burn_interval),
+            period: Some(period_of(g.burn_interval)),
             next_tick_in: dotaoss_core::TickPhase::Delayed
                 .delay(g.burn_interval)
                 .saturating_add(1),

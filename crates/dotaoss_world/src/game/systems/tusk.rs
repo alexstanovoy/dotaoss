@@ -649,7 +649,7 @@ impl World {
                 ModFlags::NONE,
             ));
             self.spawn_ground_zone(GroundZone {
-                period: period_of(interval),
+                period: Some(period_of(interval)),
                 damage: pulse_dmg,
                 affect_enemies: true,
                 modifier: slow_mod,

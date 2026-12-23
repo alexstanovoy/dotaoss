@@ -6,3 +6,4 @@ mod plague;
 mod raze;
 mod spawn_modifier;
 mod support;
+mod zones;

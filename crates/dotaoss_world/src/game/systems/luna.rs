@@ -3,9 +3,7 @@
 
 use dotaoss_core::heroes::luna::stats::LunarBlessingForm;
 use dotaoss_core::{Damage, ItemPotency, Laying, ModFlags, ModifierKind, UnitTargets, rules};
-use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Team, Vec2,
-};
+use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
@@ -398,8 +396,7 @@ impl World {
             .with_cached_radius(Some(level as i32)),
         );
         self.spawn_ground_zone(GroundZone {
-            period: Period::MAX,
-            next_tick_in: u16::MAX,
+            period: None,
             damage: level as i32,
             heroes_only: ground_pos.is_some(),
             modifier_ticks: if ground_pos.is_some() {
