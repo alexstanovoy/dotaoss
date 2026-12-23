@@ -3754,13 +3754,21 @@ fn spend_barrier(
             ..
         } if barrier_tier(*kind) == tier && spending.accepts_kind(*kind) => {
             let effect = *effect;
+            // A spell's barrier meets whole points alone: what a blow has over them is lost on it,
+            // where an item's barrier lets the fraction through (Dota 7.42a build 7029: 94.9 on a
+            // barrier of 51 leaves 43, 700.2 on a Pipe's 425 leaves 276).
+            let met = if shatter || (*remaining == 0 && held.damage_fraction == 0) {
+                taken
+            } else {
+                Damage::whole(taken.floor())
+            };
             let absorbed = if shatter {
-                soak_capacity(remaining, &mut held.damage_fraction, taken)
+                soak_capacity(remaining, &mut held.damage_fraction, met)
             } else {
                 let incoming = if effect == EffectId::FLAME_GUARD {
-                    taken.percent(EMBER_SPIRIT_FLAME_GUARD_V.shield_pct_absorb.first().int())
+                    met.percent(EMBER_SPIRIT_FLAME_GUARD_V.shield_pct_absorb.first().int())
                 } else {
-                    taken
+                    met
                 };
                 absorb_capacity_barrier(
                     incoming,
@@ -3780,7 +3788,7 @@ fn spend_barrier(
                     depleted: crate::game::depleted_kit_barrier(held),
                 });
             }
-            absorbed
+            return met.subtract(absorbed);
         }
         ModifierKind::ItemInvis {
             magic_barrier_left, ..

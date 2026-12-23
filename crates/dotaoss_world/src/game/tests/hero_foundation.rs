@@ -619,6 +619,47 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
 }
 
 #[test]
+fn spell_barrier_meets_whole_points_of_damage_alone() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Disarmed, None, None, Some(500)),
+        );
+    }
+    f.world.put_modifier(
+        f.hero,
+        Modifier::new(
+            ModifierKind::Barrier {
+                effect: EffectId::SHIELD_OF_THE_SCION_BARRIER,
+                dispel: CoreDispel::Basic,
+                kind: BarrierKind::Magical,
+                remaining: 100,
+            },
+            Some(f.hero),
+            None,
+            Some(300),
+        ),
+    );
+    f.world.refresh_stats();
+    // 80 less Sven's 27 % magic resistance: 58.4 a blow.
+    let blow = |f: &mut HeroTestFixture| {
+        f.world
+            .push_hit(Some(f.foe), f.hero, 80, DamageKind::Magical, None);
+        losses_of(&run(f, 1), f.hero).iter().sum::<i32>()
+    };
+
+    assert_eq!(blow(&mut f), 0, "the first blow is absorbed whole");
+    assert!(
+        f.has_modifier(f.hero, |m| {
+            matches!(m.kind, ModifierKind::Barrier { remaining: 42, .. })
+        }),
+        "58 of 58.4 come off the barrier"
+    );
+    assert_eq!(blow(&mut f), 16, "58 of 58.4 less the 42 left");
+}
+
+#[test]
 fn barrier_absorbs_matching_damage_kinds_and_removes_on_depletion() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 500);
     f.world.put_modifier(
