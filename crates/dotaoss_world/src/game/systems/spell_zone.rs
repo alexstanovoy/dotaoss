@@ -166,7 +166,8 @@ impl World {
         self.recycle_entity_snapshot(candidates);
     }
 
-    /// Keeps a zone's modifier on everything that stands in it for another `modifier_ticks`.
+    /// Keeps a zone's modifier on everything that stands in it for another `modifier_ticks`. Whoever
+    /// did not wear it yet takes the zone's `damage` as well.
     fn keep_zone_modifier(&mut self, zone: &GroundZone) {
         let Some(modifier) = zone.modifier else {
             return;
@@ -179,20 +180,25 @@ impl World {
                 Some(Inflictor::Ability(zone.ability)),
                 Some(zone.modifier_ticks),
             );
-            world.keep_worn(unit, worn);
+            if world.keep_worn(unit, worn) {
+                world.damage_in_ground_zone(zone, unit, Inflictor::Ability(zone.ability));
+            }
         });
     }
 
     /// Keeps on `unit` what a zone or an aura lays on whoever stands in it, for as long as `fresh`
-    /// lasts: one instance however many overlap, beating by the clock it has.
-    pub(super) fn keep_worn(&mut self, unit: Entity, mut fresh: ModifierWithExtra) {
+    /// lasts: one instance however many overlap, beating by the clock it has. Tells whether `unit`
+    /// did not wear it before.
+    pub(super) fn keep_worn(&mut self, unit: Entity, mut fresh: ModifierWithExtra) -> bool {
         if let ModifierKind::Periodic { ref mut since, .. } = fresh.modifier.kind {
             *since = self.tick;
         }
+        let mut newcomer = true;
         if let Some(on_it) = self.modifiers.get(unit) {
             if on_it.kept_by_another(&fresh.modifier) {
-                return;
+                return false;
             }
+            newcomer = !on_it.is_replaced_by(&fresh.modifier);
             on_it.go_on_beating(&mut fresh.modifier);
         }
         let ctx = ApplyCtx::fixed(unit);
@@ -200,6 +206,7 @@ impl World {
             self.apply_modifier(ctx, fresh);
             self.ensure_stats(unit);
         }
+        newcomer
     }
 
     fn valid_ground_zone_target(&self, zone: &GroundZone, unit: Entity, reach: Fixed) -> bool {
@@ -237,33 +244,38 @@ impl World {
             .is_some_and(|p| p.within(zone.center, reach + hull))
     }
 
+    fn damage_in_ground_zone(&mut self, zone: &GroundZone, unit: Entity, with: Inflictor) {
+        if zone.damage <= 0 {
+            return;
+        }
+        let mut hit = Hit::spell_damage(
+            Some(zone.owner),
+            Some(with),
+            unit,
+            zone.damage,
+            zone.damage_kind,
+        );
+        if zone.pierces_bkb {
+            hit = hit.with_pierces_immunity(true);
+        }
+        self.hits.push_back(hit);
+    }
+
     fn apply_ground_zone(&mut self, zone: &GroundZone, unit: Entity, with: Inflictor) {
-        if zone.damage > 0 {
-            if zone.is_heal {
-                let healed = super::restoration::heal_from(
-                    Some(zone.owner),
-                    unit,
-                    Fixed::from_int(zone.damage),
-                    None,
-                    &self.stats,
-                    &mut self.health,
-                    &mut self.modifiers,
-                );
-                if healed > Fixed::ZERO {
-                    self.tell_healed((zone.owner, with), unit, healed.to_int(), 0);
-                }
-            } else {
-                let mut hit = Hit::spell_damage(
-                    Some(zone.owner),
-                    Some(with),
-                    unit,
-                    zone.damage,
-                    zone.damage_kind,
-                );
-                if zone.pierces_bkb {
-                    hit = hit.with_pierces_immunity(true);
-                }
-                self.hits.push_back(hit);
+        if !zone.is_heal {
+            self.damage_in_ground_zone(zone, unit, with);
+        } else if zone.damage > 0 {
+            let healed = super::restoration::heal_from(
+                Some(zone.owner),
+                unit,
+                Fixed::from_int(zone.damage),
+                None,
+                &self.stats,
+                &mut self.health,
+                &mut self.modifiers,
+            );
+            if healed > Fixed::ZERO {
+                self.tell_healed((zone.owner, with), unit, healed.to_int(), 0);
             }
         }
 

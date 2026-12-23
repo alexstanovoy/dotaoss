@@ -1684,6 +1684,11 @@ impl Modifiers {
         })
     }
 
+    /// Whether an instance is worn already that `fresh`, which a zone lays, would replace.
+    pub(crate) fn is_replaced_by(&self, fresh: &Modifier) -> bool {
+        self.replaced_by(fresh).is_some()
+    }
+
     /// Has `fresh`, which a zone lays, beat by the clock of the instance it would replace, whoever
     /// laid that one: a zone that takes over from another moves no beat.
     pub(crate) fn go_on_beating(&self, fresh: &mut Modifier) {
