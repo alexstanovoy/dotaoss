@@ -2,12 +2,15 @@
 //! Cursed Crown, Bedlam, Pixie Dust (innate), and Terrorize.
 
 use dotaoss_core::heroes::dark_willow::data::DARK_WILLOW_PIXIE_DUST_V;
+use dotaoss_core::rank::Rank;
 use dotaoss_core::{
-    Control, ModFlags, ModifierKind, clamp_to_map, move_towards, point_ahead, rules,
+    Control, Dec, ModFlags, ModifierKind, clamp_to_map, move_towards, point_ahead, rules,
 };
-use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Target, Team, Vec2};
+use dotaoss_proto::{
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Period, RejectReason, Target, Team, Vec2,
+};
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of, period_of_ms};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, RemovalReason, World};
 use dotaoss_core::heroes::dark_willow::data::{
@@ -69,9 +72,9 @@ pub struct BedlamActive {
     pub attack_radius: i32,
     pub damage: i32,
     pub target_count: u8,
-    pub interval: u16,
-    pub next_attack_in: u16,
-    pub ticks_left: u16,
+    pub interval: Period,
+    pub elapsed: u16,
+    pub duration: u16,
 }
 
 /// Active Terrorize wisp flight (outbound to destination, then returning to caster).
@@ -183,7 +186,7 @@ impl World {
         ring_radius: i32,
         count: usize,
         angle_offset_brads: i32,
-        arm_ticks: u16,
+        arm_ticks: impl Fn(usize) -> u16,
         duration_ticks: u16,
         bm_level: usize,
     ) {
@@ -199,7 +202,6 @@ impl World {
             &DARK_WILLOW_BRAMBLE_MAZE_V.damage_per_tick,
             bm_level,
         );
-        let scaled_r = self.widened_of(caster, ring_radius);
         let step = if count > 0 {
             65_536 / (count as i32)
         } else {
@@ -209,7 +211,7 @@ impl World {
             let ang = Angle {
                 brads: ((angle_offset_brads + step * (i as i32)) & 0xFFFF) as u16,
             };
-            let pos = clamp_to_map(point_ahead(center, ang, scaled_r));
+            let pos = clamp_to_map(point_ahead(center, ang, rules::units(ring_radius)));
             if self.dark_willow.brambles.len() >= MAX_BRAMBLES {
                 self.dark_willow.brambles.remove(0);
             }
@@ -220,7 +222,7 @@ impl World {
                 latch_radius,
                 latch_ticks,
                 damage_per_tick: dmg_per_tick,
-                arm_left: arm_ticks,
+                arm_left: arm_ticks(i),
                 ticks_left: duration_ticks,
             });
         }
@@ -247,13 +249,26 @@ impl World {
         let duration = self
             .lv_ticks(caster, &DARK_WILLOW_BRAMBLE_MAZE_V.placement_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let arm = self
-            .lv_ticks(
-                caster,
-                &DARK_WILLOW_BRAMBLE_MAZE_V.initial_creation_delay,
-                idx,
-            )
-            .min(u32::from(u16::MAX)) as u16;
+        // The bushes grow one after another, the inner ring first, and each only then latches.
+        let first = self.lv(
+            caster,
+            &DARK_WILLOW_BRAMBLE_MAZE_V.initial_creation_delay,
+            idx,
+        );
+        let next = self.lv(
+            caster,
+            &DARK_WILLOW_BRAMBLE_MAZE_V.latch_creation_interval,
+            idx,
+        );
+        let latch = self.lv(
+            caster,
+            &DARK_WILLOW_BRAMBLE_MAZE_V.latch_creation_delay,
+            idx,
+        );
+        let arm = |bush: usize| {
+            let grown = Dec(first.0 + latch.0 + next.0 * bush as i32);
+            grown.secs().ticks().min(u32::from(u16::MAX)) as u16
+        };
 
         let inner_count = count / 2;
         let outer_count = count - inner_count;
@@ -266,7 +281,7 @@ impl World {
             outer_r,
             outer_count,
             8_192, // 45 degrees
-            arm,
+            |bush| arm(inner_count + bush),
             duration,
             idx,
         );
@@ -450,10 +465,11 @@ impl World {
                 );
             }
         }
-        if crown.shard_brambles > 0 {
-            let bm_lvl = usize::from(self.carried_level(crown.caster, AbilityId::BRAMBLE_MAZE))
-                .saturating_sub(1)
-                .min(3);
+        if crown.shard_brambles > 0
+            && let Some(rank) =
+                Rank::learned(self.carried_level(crown.caster, AbilityId::BRAMBLE_MAZE))
+        {
+            let bm_lvl = rank.index();
             let dur = self
                 .lv_ticks(
                     crown.caster,
@@ -467,7 +483,7 @@ impl World {
                 crown.shard_radius,
                 usize::from(crown.shard_brambles),
                 0,
-                0,
+                |_| 0,
                 dur,
                 bm_lvl,
             );
@@ -480,23 +496,17 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        // Cannot cast Bedlam while Terrorize wisp is out.
-        if self
-            .owned_effects
-            .records
-            .terrorizes
-            .iter()
-            .any(|t| t.caster == caster)
-        {
+        if self.terrorize_wisp_flies(caster) {
             return false;
         }
         let idx = level.min(2);
         let duration = self
             .lv_ticks(caster, &DARK_WILLOW_BEDLAM_V.roaming_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let interval = self
-            .lv_ticks(caster, &DARK_WILLOW_BEDLAM_V.attack_interval, idx)
-            .clamp(1, u32::from(u16::MAX)) as u16;
+        let interval = period_of_ms(
+            self.lv(caster, &DARK_WILLOW_BEDLAM_V.attack_interval, idx)
+                .secs(),
+        );
         let damage = self.lv_int(caster, &DARK_WILLOW_BEDLAM_V.attack_damage, idx);
         let attack_radius = self.lv_int(caster, &DARK_WILLOW_BEDLAM_V.attack_radius, idx);
         let roaming_radius = self.lv_int(caster, &DARK_WILLOW_BEDLAM_V.roaming_radius, idx);
@@ -535,10 +545,30 @@ impl World {
             damage,
             target_count,
             interval,
-            next_attack_in: interval,
-            ticks_left: duration,
+            elapsed: 0,
+            duration,
         });
         true
+    }
+
+    /// Refuses a Bedlam while the wisp is out on a Terrorize. What refuses a Terrorize while it
+    /// circles her is [`dotaoss_core::admission::recast_blocking_effect`].
+    pub(super) fn dark_willow_refusal(
+        &self,
+        caster: Entity,
+        ability: AbilityId,
+    ) -> Option<RejectReason> {
+        (ability == AbilityId::BEDLAM && self.terrorize_wisp_flies(caster))
+            .then_some(RejectReason::Disabled)
+    }
+
+    /// Whether Dark Willow's wisp is out on a Terrorize, and cannot circle her.
+    fn terrorize_wisp_flies(&self, caster: Entity) -> bool {
+        self.owned_effects
+            .records
+            .terrorizes
+            .iter()
+            .any(|flight| flight.caster == caster)
     }
 
     /// R — Terrorize (`dark_willow_terrorize`): sends Jex to target point, fearing enemies
@@ -622,7 +652,7 @@ impl World {
             let enemies = self.enemy_area_targets(
                 bush.caster,
                 bush.pos,
-                crate::game::Radius::aoe(bush.latch_radius),
+                crate::game::Radius::fixed(bush.latch_radius),
                 true,
             );
             let victim = enemies.into_iter().min_by_key(|&e| {
@@ -715,40 +745,39 @@ impl World {
         let mut bi = 0;
         while bi < self.dark_willow.bedlams.len() {
             let mut b = self.dark_willow.bedlams[bi];
-            if !self.alive(b.caster) || b.ticks_left == 0 {
+            b.elapsed += 1;
+            // The wisp is home by the tick Bedlam ends on, and strikes nobody then.
+            if !self.alive(b.caster) || b.elapsed >= b.duration {
                 self.dark_willow.bedlams.remove(bi);
                 continue;
             }
-            b.ticks_left -= 1;
             b.angle_brads = (b.angle_brads + b.brads_per_tick) & 0xFFFF;
-            if b.next_attack_in <= 1 {
-                b.next_attack_in = b.interval;
-                if let Some(c_pos) = self.pos(b.caster) {
-                    let wisp_pos = point_ahead(
-                        c_pos,
-                        Angle {
-                            brads: b.angle_brads as u16,
-                        },
-                        rules::units(b.roaming_radius),
-                    );
-                    let mut enemies = self.enemy_area_targets(
-                        b.caster,
-                        wisp_pos,
-                        crate::game::Radius::aoe(b.attack_radius),
-                        true,
-                    );
-                    enemies.sort_by_key(|&e| {
-                        let d2 = self
-                            .pos(e)
-                            .map_or(i64::MAX, |p| p.distance_squared(wisp_pos));
-                        (!self.is_hero(e), d2, e.index().0)
-                    });
-                    for target in enemies.into_iter().take(usize::from(b.target_count)) {
-                        bedlam_zaps.push((b.caster, target, b.damage));
-                    }
+            if beats(u32::from(b.elapsed), b.interval)
+                && let Some(c_pos) = self.pos(b.caster)
+            {
+                let wisp_pos = point_ahead(
+                    c_pos,
+                    Angle {
+                        brads: b.angle_brads as u16,
+                    },
+                    rules::units(b.roaming_radius),
+                );
+                let mut enemies = self.enemy_area_targets(
+                    b.caster,
+                    wisp_pos,
+                    crate::game::Radius::aoe(b.attack_radius),
+                    true,
+                );
+                enemies.retain(|&enemy| self.can_see_of(b.caster, enemy));
+                enemies.sort_by_key(|&e| {
+                    let d2 = self
+                        .pos(e)
+                        .map_or(i64::MAX, |p| p.distance_squared(wisp_pos));
+                    (!self.is_hero(e), d2, e.index().0)
+                });
+                for target in enemies.into_iter().take(usize::from(b.target_count)) {
+                    bedlam_zaps.push((b.caster, target, b.damage));
                 }
-            } else {
-                b.next_attack_in -= 1;
             }
             self.dark_willow.bedlams[bi] = b;
             bi += 1;
