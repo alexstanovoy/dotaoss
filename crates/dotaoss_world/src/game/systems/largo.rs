@@ -2,7 +2,7 @@
 //! Encore (innate + Shard), and Amphibian Rhapsody (+ Bullbelly Blitz, Hotfeet Hustle,
 //! Island Elixir rhythm songs).
 
-use dotaoss_core::{Dispel, Laying, ModifierKind, rules};
+use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind, rules};
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
 };
@@ -41,6 +41,8 @@ pub struct RhapsodyStance {
     pub grace_ticks: u16,
     pub strummed_this_beat: u8,
     pub first_song_this_beat: Option<AbilityId>,
+    /// Whether he has strummed a song in it: from then on it disarms him (measured on build 7029).
+    pub strummed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -808,6 +810,7 @@ impl World {
             grace_ticks: grace,
             strummed_this_beat: 0,
             first_song_this_beat: None,
+            strummed: false,
         });
         if let Some(book) = self.abilities.get_mut(caster) {
             let r_lvl = (level + 1) as u8;
@@ -886,13 +889,17 @@ impl World {
         {
             let st = &mut self.largo.rhapsodies[r_idx];
             st.strummed_this_beat += 1;
+            st.strummed = true;
             if st.first_song_this_beat.is_none() {
                 st.first_song_this_beat = Some(song);
             }
         }
-        let next = self.groovin_stacks(caster).saturating_add(1);
-        self.set_groovin_stacks(caster, lvl, next);
+        if !stance.strummed {
+            self.lay_down_arms_to_strum(caster);
+        }
+        // The second song of a chord counts the stacks he had before it.
         let stacks = self.groovin_stacks(caster);
+        self.set_groovin_stacks(caster, lvl, stacks.saturating_add(1));
         let Some(pos) = self.pos(caster) else {
             return true;
         };
@@ -916,6 +923,24 @@ impl World {
             self.fight_song_damage(caster, pos, radius, bonus);
         }
         true
+    }
+
+    /// Whether Largo may strum two songs on a beat, so that none has the others wait.
+    pub(crate) fn strums_double_songs(&self, caster: Entity) -> bool {
+        self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.double_song, 0) > 0
+    }
+
+    fn lay_down_arms_to_strum(&mut self, caster: Entity) {
+        self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |h| {
+            h.kind.effect_id() == EffectId::LARGO_AMPHIBIAN_RHAPSODY
+        });
+        self.apply_ability_mod(
+            caster,
+            ModifierKind::state(EffectId::LARGO_AMPHIBIAN_RHAPSODY, ModFlags::DISARMED),
+            Some(caster),
+            AbilityId::AMPHIBIAN_RHAPSODY,
+            None,
+        );
     }
 
     fn apply_fight_song(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
