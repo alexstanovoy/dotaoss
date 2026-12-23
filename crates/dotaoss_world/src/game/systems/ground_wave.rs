@@ -364,6 +364,10 @@ impl World {
                 );
             }
             if wave.stop_on_first_hit {
+                // An arrow of a volley flies past whomever another one of it struck.
+                if self.struck_by_volley(wave, unit) {
+                    continue;
+                }
                 let key = (pos.distance_squared(prev), unit.index().0);
                 if first.is_none_or(|(best, _)| key < best) {
                     first = Some((key, unit));
@@ -377,6 +381,16 @@ impl World {
             self.contact_ground_wave(unit, wave);
         }
         first.is_some()
+    }
+
+    /// Whether another wave of the volley `wave` belongs to has struck `unit`.
+    fn struck_by_volley(&self, wave: &GroundWave, unit: Entity) -> bool {
+        wave.dedup_group.is_some_and(|volley| {
+            self.wave_hit_sets
+                .0
+                .iter()
+                .any(|(group, struck)| *group == volley && struck.contains(unit))
+        })
     }
 
     fn wave_can_hit(&self, wave: &GroundWave, side: Team, unit: Entity) -> bool {

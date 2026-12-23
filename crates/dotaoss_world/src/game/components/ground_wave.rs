@@ -151,6 +151,10 @@ impl CastHitSet {
         self.0.push(unit);
         true
     }
+
+    pub(crate) fn contains(&self, unit: Entity) -> bool {
+        self.0.contains(&unit)
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
