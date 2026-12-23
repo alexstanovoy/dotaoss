@@ -853,13 +853,6 @@ impl World {
                 matches!(h.kind, Mk::WraithDelay { .. })
                     || h.kind.effect_id() == Ef::SHALLOW_GRAVE
                     || h.kind.effect_id() == Ef::BATTLE_TRANCE
-                    || (h.kind.effect_id() == Ef::NOTHL_PROJECTION_BODY
-                        && h.source.is_some_and(|soul| {
-                            self.modifiers.get(soul).is_some_and(|sm| {
-                                sm.active()
-                                    .any(|sh| sh.kind.effect_id() == Ef::SHALLOW_GRAVE)
-                            })
-                        }))
             })
         }) || self.kind.get(target).is_some_and(|k| {
             dotaoss_core::kind_def(*k).minimum_health_bp > 0

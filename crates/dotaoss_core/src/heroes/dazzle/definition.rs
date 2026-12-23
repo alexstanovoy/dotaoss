@@ -2,13 +2,6 @@ use crate::{State, StateRow};
 
 unit!(300);
 
-/// Immobile, non-attacking physical body left behind while Dazzle is in Nothl Projection.
-pub const NOTHL_PROJECTION_BODY_UNIT: UnitDef = DAZZLE
-    .with_move_speed(0)
-    .with_attack_range(0)
-    .with_damage(0, 0)
-    .with_hp_regen(dotaoss_proto::Fixed::ZERO);
-
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, INNATE_WEAVE, None);
 
 abilities!(
@@ -65,12 +58,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(debuff, INNATE_WEAVE_ARMOR).with_stat(stats::innate_weave_armor),
     effect!(buff, NOTHL_PROJECTION_SOUL)
         .with_states(StateRow::always(State::INVULNERABLE.union(State::PHASED))),
-    effect!(buff, NOTHL_PROJECTION_BODY).with_states(StateRow::always(
-        State::STUNNED
-            .union(State::SILENCED)
-            .union(State::DISARMED)
-            .union(State::MUTED),
-    )),
+    effect!(buff, NOTHL_PROJECTION_BODY).with_states(StateRow::always(State::STUNNED)),
 ];
 
 hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

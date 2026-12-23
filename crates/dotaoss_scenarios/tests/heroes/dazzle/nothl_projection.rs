@@ -1,12 +1,12 @@
-//! Nothl Projection (R) oracle tests, body-vs-soul parity REDs, TP Scroll, Aegis, Refresher,
-//! and cross-mechanic interactions for Dazzle.
+//! Nothl Projection (R) oracle tests: the body that stays, the soul that goes, what they share,
+//! and TP Scroll, Aegis, Refresher and cross-mechanic interactions for Dazzle.
 
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2,
 };
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
 
-use super::{dazzle_passive_vs_axe, fx};
+use super::{dazzle_passive_vs_axe, fx, nothl_soul};
 
 #[test]
 fn dazzle_nothl_projection_ranks_mana_cd_and_l20l_talent() {
@@ -82,9 +82,8 @@ fn dazzle_nothl_projection_cast_range_bare_450_and_shard_650() {
     s.observe(dazzle).pos.assert_eq(ARENA_WEST);
 }
 
-/// Dazzle Nothl Projection body is `stunned` and vulnerable (NOT `invulnerable`, `debuff_immune`, or `phased`).
+/// Dazzle's hero stays behind: stunned, and neither invulnerable, debuff immune nor phased.
 #[test]
-#[ignore = "pv3 RED: Nothl Projection leaves rad_0 as stunned vulnerable body on live Dota 7029 (stunned=true, invulnerable=false, phased=false) vs invulnerable phased soul in dotaoss (stunned=false, invulnerable=true, phased=true)"]
 fn dotaoss_bug_dazzle_nothl_projection_body_flags() {
     let (mut s, [dazzle, _axe]) = dazzle_passive_vs_axe(18, &[(Ab::NOTHL_PROJECTION, 3)], 800);
 
@@ -106,7 +105,6 @@ fn dotaoss_bug_dazzle_nothl_projection_body_flags() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dagon on Dazzle rad_0 during Nothl Projection hits vulnerable physical body on live Dota 7029 (damage=259) vs rejected/0 dmg on invulnerable soul in dotaoss"]
 fn dazzle_nothl_projection_physical_body_takes_dagon_damage_while_projected() {
     let (mut s, [dazzle, axe]) = dazzle_passive_vs_axe(18, &[(Ab::NOTHL_PROJECTION, 3)], 300);
     s.hero(axe).item(ItemId::DAGON);
@@ -140,6 +138,137 @@ fn dazzle_nothl_projection_physical_body_takes_dagon_damage_while_projected() {
             "Dagon hits physical body rad_0 during Nothl Projection",
             250..=270,
         ));
+}
+
+#[test]
+fn nothl_projection_soul_is_an_invulnerable_body_that_moves_and_shares_its_bodys_health() {
+    let (mut s, [dazzle, _axe]) = dazzle_passive_vs_axe(18, &[(Ab::NOTHL_PROJECTION, 3)], 1200);
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(250))
+        .until_cast();
+    let soul = nothl_soul(&mut s, dazzle);
+    s.advance(0.8.s());
+    s.observe(soul).invulnerable.assert_true();
+    s.observe(soul).stunned.assert_false();
+
+    s.set_hp(dazzle, 500);
+    s.advance(200.ms());
+    s.observe(soul).hp.assert_in(Interval::data(
+        "the soul has its body's 500 HP and what that regenerates in 0.2 s",
+        500..=503,
+    ));
+
+    s.unit(soul).move_to(arena_east(600));
+    s.advance(1.5.s());
+    s.observe(soul).pos.assert_within(
+        arena_east(600),
+        Interval::data("the soul walked", fx(0)..=fx(20)),
+    );
+    s.observe(dazzle).pos.assert_eq(ARENA_WEST);
+}
+
+#[test]
+fn nothl_projection_soul_casts_on_its_body_and_not_on_itself() {
+    let (mut s, [dazzle, _axe]) = dazzle_passive_vs_axe(
+        18,
+        &[
+            (Ab::SHADOW_WAVE, 4),
+            (Ab::SHALLOW_GRAVE, 4),
+            (Ab::NOTHL_PROJECTION, 3),
+        ],
+        1200,
+    );
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(250))
+        .until_cast();
+    let soul = nothl_soul(&mut s, dazzle);
+    s.advance(1.0.s());
+    s.set_hp(dazzle, 500);
+    s.advance(100.ms());
+
+    // An invulnerable unit is nobody's target, its own neither.
+    s.unit(soul)
+        .try_cast_on(Ab::SHADOW_WAVE, soul)
+        .allow_rejected();
+    s.advance(0.6.s());
+    s.observe(soul)
+        .ability(Ab::SHADOW_WAVE)
+        .cooldown
+        .assert_eq(0.ms());
+
+    s.unit(soul).cast_on(Ab::SHADOW_WAVE, dazzle).until_cast();
+    s.advance(100.ms());
+    s.observe(dazzle).hp.assert_in(Interval::data(
+        "500 HP, one heal of 145 and a second's regeneration",
+        645..=655,
+    ));
+    s.unit(soul).cast_on(Ab::SHALLOW_GRAVE, dazzle).until_cast();
+    s.advance(100.ms());
+    s.observe(dazzle)
+        .has_effect(Ef::SHALLOW_GRAVE)
+        .assert_true();
+}
+
+#[test]
+fn nothl_projection_return_keeps_the_longer_cooldowns_and_the_heros_own_mana() {
+    let (mut s, [dazzle, axe]) = dazzle_passive_vs_axe(
+        18,
+        &[
+            (Ab::POISON_TOUCH, 4),
+            (Ab::SHALLOW_GRAVE, 4),
+            (Ab::NOTHL_PROJECTION, 3),
+        ],
+        600,
+    );
+    s.hero(dazzle)
+        .cast_on(Ab::SHALLOW_GRAVE, dazzle)
+        .until_effect(dazzle, Ef::SHALLOW_GRAVE);
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(250))
+        .until_cast();
+    let soul = nothl_soul(&mut s, dazzle);
+    let mana = s.observe(dazzle).mana;
+    s.advance(0.5.s());
+    s.unit(soul).cast_on(Ab::POISON_TOUCH, axe).until_cast();
+    s.advance(100.ms());
+    // Its casts take from a pool of its own.
+    s.observe(soul).mana.assert_lt(mana.value());
+    s.advance(0.8.s());
+    s.unit(soul).cast(Ab::NOTHL_PROJECTION_END);
+    s.advance(1.0.s());
+
+    s.observe(dazzle).stunned.assert_false();
+    s.observe(dazzle).pos.assert_eq(ARENA_WEST);
+    s.observe(dazzle).mana.assert_ge(mana.value());
+    s.observe(dazzle)
+        .ability(Ab::POISON_TOUCH)
+        .cooldown
+        .assert_in_10hz(Interval::data(
+            "the soul's Poison Touch, 15 s, cast 1.9 s ago and the orders' ticks",
+            12.5.s()..=13.1.s(),
+        ));
+    s.observe(dazzle)
+        .ability(Ab::SHALLOW_GRAVE)
+        .cooldown
+        .assert_in(Interval::data(
+            "the hero's own Shallow Grave, 18 s, still runs",
+            13.5.s()..=15.5.s(),
+        ));
+}
+
+#[test]
+fn nothl_projection_soul_falls_with_its_body() {
+    let (mut s, [dazzle, axe]) = dazzle_passive_vs_axe(18, &[(Ab::NOTHL_PROJECTION, 3)], 700);
+    s.hero(dazzle)
+        .cast_on(Ab::NOTHL_PROJECTION, arena_east(250))
+        .until_cast();
+    let soul = nothl_soul(&mut s, dazzle);
+    s.advance(0.5.s());
+    s.observe(soul).alive.assert_true();
+    s.kill_credited(axe, dazzle);
+    s.wait_death(dazzle);
+    s.advance(100.ms());
+    s.observe(soul).alive.assert_false();
 }
 
 #[test]

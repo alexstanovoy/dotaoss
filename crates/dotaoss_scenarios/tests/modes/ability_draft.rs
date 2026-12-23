@@ -1125,9 +1125,9 @@ fn ad_queued_cast_slot_stability_and_nothl_projection_return() {
     )
     .build();
     cast_s(&mut s2, axe2, 3, Target::Pos(offset(ARENA_WEST, 300, 0)));
-    wait_slot(&mut s2, axe2, 3, Ab::NOTHL_PROJECTION_END);
+    let soul = s2.summoned(axe2, Ab::NOTHL_PROJECTION, "npc_dota_hero_axe", 0);
     assert_eq!(
-        bar(&s2, axe2),
+        s2.unit_view(soul).ability_bar(),
         vec![
             Ab::RAZE_NEAR,
             Ab::METAMORPHOSIS,
@@ -1139,15 +1139,21 @@ fn ad_queued_cast_slot_stability_and_nothl_projection_return() {
             Ab::THROUGH_THE_REALM,
         ]
     );
+    assert_eq!(bar(&s2, axe2)[3], Ab::NOTHL_PROJECTION);
     s2.hero(axe2).scepter();
-    assert!(
-        !bar(&s2, axe2).contains(&Ab::TERROR_WAVE)
-            && bar(&s2, axe2).contains(&Ab::THROUGH_THE_REALM)
-    );
+    for bar in [bar(&s2, axe2), s2.unit_view(soul).ability_bar()] {
+        assert!(!bar.contains(&Ab::TERROR_WAVE));
+        assert!(bar.contains(&Ab::THROUGH_THE_REALM));
+    }
 
     s2.advance(1.6.s());
-    cast_s(&mut s2, axe2, 3, Target::None);
-    wait_slot(&mut s2, axe2, 3, Ab::NOTHL_PROJECTION);
+    s2.unit(soul).order(Order::Cast {
+        slot: AbilitySlot::new(3).expect("slot"),
+        target: Target::None,
+    });
+    s2.wait_for_unit_gone(soul, 3.s());
+    assert_eq!(bar(&s2, axe2)[3], Ab::NOTHL_PROJECTION);
+    assert!(!s2.view(axe2).is_stunned());
 }
 
 #[test]

@@ -1874,15 +1874,6 @@ impl HitCx<'_> {
                     matches!(h.kind, ModifierKind::WraithDelay { .. })
                         || h.kind.effect_id() == dotaoss_proto::EffectId::SHALLOW_GRAVE
                         || h.kind.effect_id() == dotaoss_proto::EffectId::BATTLE_TRANCE
-                        || (h.kind.effect_id() == dotaoss_proto::EffectId::NOTHL_PROJECTION_BODY
-                            && h.source.is_some_and(|soul| {
-                                modifiers.get(soul).is_some_and(|sm| {
-                                    sm.active().any(|sh| {
-                                        sh.kind.effect_id()
-                                            == dotaoss_proto::EffectId::SHALLOW_GRAVE
-                                    })
-                                })
-                            }))
                 })
             })
             || kind.get(blow.target).is_some_and(|k| {

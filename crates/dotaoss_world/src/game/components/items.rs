@@ -502,6 +502,15 @@ impl Inventory {
         self.slots.iter().flatten()
     }
 
+    /// Every stack (inventory, backpack, town portal, and neutral artifact).
+    pub fn every_stack(&self) -> impl Iterator<Item = &ItemStack> {
+        self.slots
+            .iter()
+            .chain(self.town_portal.iter())
+            .flatten()
+            .chain(self.neutral.iter().map(|slot| &slot.artifact))
+    }
+
     /// Every stack (inventory, backpack, town portal, and neutral artifact), to be changed in place.
     pub fn every_stack_mut(&mut self) -> impl Iterator<Item = &mut ItemStack> {
         self.slots

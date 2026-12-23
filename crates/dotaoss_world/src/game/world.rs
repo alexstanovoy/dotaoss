@@ -296,7 +296,7 @@ world_tables! {
         /// Active Naga Siren splits, illusions, Rip Tide counters, Songs, and nets.
         /// Empty by default (zero bytes in StateHash).
         pub naga_siren: @lazy crate::game::NagaSirenState;
-        /// Active Dazzle Nothl Projection soul-to-body links and return trajectories.
+        /// Dazzles in Nothl Projection: each one's soul, his body and how they move to each other.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub dazzle: @lazy crate::game::DazzleState;
         /// Active Earth Spirit Stone Remnants, kicks, rolls, pulls, and petrifications.
@@ -3052,13 +3052,6 @@ impl World {
         }
         let mut felt = std::mem::take(&mut self.felt_scratch);
         self.drain_damage_waves_into(&mut felt);
-        if !self.dazzle.is_idle()
-            || self
-                .active_heroes
-                .may_have(dotaoss_core::heroes::dazzle::HERO.kit_mask())
-        {
-            self.on_damage_dazzle(&mut felt);
-        }
         self.note_hurt(&felt);
         if !self.rubick.curiosity.is_empty() && felt.iter().any(|hit| hit.fatal) {
             self.remember_curiosity_damage();

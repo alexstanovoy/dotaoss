@@ -2,7 +2,6 @@
 //! (Aghanim's Shard), Weave (`dazzle_innate_weave` innate), and Nothl Projection /
 //! End Projection.
 
-use dotaoss_core::heroes::dazzle::NOTHL_PROJECTION_BODY_UNIT;
 use dotaoss_core::heroes::dazzle::data::{DAZZLE_POISON_TOUCH, DAZZLE_SHALLOW_GRAVE};
 use dotaoss_core::heroes::dazzle::stats::WeaveForm;
 use dotaoss_core::{
@@ -16,9 +15,7 @@ use dotaoss_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::carriers::Carrier;
-use crate::game::{
-    CooldownAdjust, Entity, Hit, InstantAttackSpec, Landed, Modifier, RemovalReason, World,
-};
+use crate::game::{CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, RemovalReason, World};
 use dotaoss_core::heroes::dazzle::data::{
     DAZZLE_INNATE_WEAVE_V, DAZZLE_NOTHL_PROJECTION_V, DAZZLE_POISON_TOUCH_V, DAZZLE_SHADOW_WAVE_V,
     DAZZLE_SHALLOW_GRAVE_V,
@@ -28,18 +25,15 @@ const POISON_TOUCH_HEX_MOVESPEED: i32 = 140;
 /// Bounded DoS cap on concurrent Nothl Projections across a match.
 pub const MAX_NOTHL_PROJECTIONS: usize = 16;
 
-/// Active Nothl Projection link between Dazzle's invulnerable soul (`soul`) and his attackable
-/// physical body (`body`).
+/// A Dazzle in Nothl Projection. His hero is the `body` that stays behind, stunned and open to
+/// harm; the `soul` is a second body of his under the player's command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct NothlProjectionLink {
     pub soul: Entity,
     pub body: Entity,
-    pub started_tick: u32,
     /// `0` = active projection, `> 0` = soul returning to body (`ticks_left`),
     /// `< 0` = body pulling toward soul at `-phase_code` speed per tick (Fixed raw).
     pub phase_code: i32,
-    /// Shared HP pool snapshot from the last sync so heals/damage on either entity merge cleanly.
-    pub last_hp: Fixed,
     /// Remaining outbound launch destination while traveling at `initial_travel_speed`.
     pub launch_dest: Option<Vec2>,
 }
@@ -71,73 +65,28 @@ impl World {
         })
     }
 
-    /// Returns the physical body entity linked to `soul` during an active Nothl Projection.
-    pub fn nothl_body_of(&self, soul: Entity) -> Option<Entity> {
+    /// The Dazzle whose spells `unit` casts: a soul's are its hero's, who outlives it.
+    fn dazzle_behind(&self, unit: Entity) -> Entity {
         self.dazzle
             .projections
             .iter()
-            .find(|l| l.soul == soul)
-            .map(|l| l.body)
+            .find(|link| link.soul == unit)
+            .map_or(unit, |link| link.body)
     }
 
-    /// Returns the Dazzle soul entity linked to `body` during an active Nothl Projection.
-    pub(crate) fn nothl_soul_of_body(&self, body: Entity) -> Option<Entity> {
+    /// Whether `unit` is out in Nothl Projection, as the soul or as the body left behind.
+    fn is_projecting(&self, unit: Entity) -> bool {
         self.dazzle
             .projections
             .iter()
-            .find(|l| l.body == body)
-            .map(|l| l.soul)
-    }
-
-    fn sync_nothl_body_stats_and_hp(&mut self, soul: Entity, body: Entity) {
-        if !self.entities.contains(soul) || !self.entities.contains(body) {
-            return;
-        }
-        let max_hp = self.stats.get(soul).map_or(Fixed::ZERO, |s| s.max_hp);
-        if let Some(soul_st) = self.stats.get(soul).copied()
-            && let Some(body_st) = self.stats.get_mut(body)
-        {
-            body_st.max_hp = soul_st.max_hp;
-            body_st.hp_regen = Fixed::ZERO;
-            body_st.armor = soul_st.armor;
-            body_st.armor_subunits = soul_st.armor_subunits;
-            body_st.magic_resist = soul_st.magic_resist;
-            body_st.restoration = soul_st.restoration;
-            body_st.heal_restoration = soul_st.heal_restoration;
-        }
-        if let (Some(soul_hp), Some(body_hp)) = (
-            self.health.get(soul).map(|h| h.hp),
-            self.health.get(body).map(|h| h.hp),
-        ) {
-            let merged = if let Some(link) = self
-                .dazzle
-                .projections
-                .iter_mut()
-                .find(|l| l.soul == soul && l.body == body)
-            {
-                let soul_delta = soul_hp - link.last_hp;
-                let body_delta = body_hp - link.last_hp;
-                let combined = (link.last_hp + soul_delta + body_delta)
-                    .clamp(Fixed::ZERO, max_hp.max(Fixed::ONE));
-                link.last_hp = combined;
-                combined
-            } else {
-                soul_hp
-            };
-            if let Some(soul_h) = self.health.get_mut(soul) {
-                soul_h.hp = merged;
-            }
-            if let Some(body_h) = self.health.get_mut(body) {
-                body_h.hp = merged;
-            }
-        }
+            .any(|link| link.soul == unit || link.body == unit)
     }
 
     fn heal_dazzle_target(&mut self, caster: Entity, target: Entity, amount: i32) {
-        if amount <= 0 {
+        // A soul has no health of its own to mend.
+        if amount <= 0 || self.is_in_nothl_projection(target) {
             return;
         }
-        let target = self.nothl_soul_of_body(target).unwrap_or(target);
         super::restoration::heal_from(
             Some(caster),
             target,
@@ -147,15 +96,12 @@ impl World {
             &mut self.health,
             &mut self.modifiers,
         );
-        if let Some(body) = self.nothl_body_of(target) {
-            self.sync_nothl_body_stats_and_hp(target, body);
-        }
     }
 
     /// Innate Weave (`dazzle_innate_weave`): applies stacking armor increase to affected allies
     /// and stacking armor reduction to affected enemies whenever Dazzle's abilities affect them.
     pub(crate) fn apply_dazzle_weave(&mut self, caster: Entity, target: Entity) {
-        let target = self.nothl_soul_of_body(target).unwrap_or(target);
+        let caster = self.dazzle_behind(caster);
         if !self.alive(caster)
             || !self.alive(target)
             || self.broken(caster)
@@ -187,9 +133,6 @@ impl World {
             armor,
             Some(dur_ticks),
         );
-        if let Some(body) = self.nothl_body_of(target) {
-            self.sync_nothl_body_stats_and_hp(target, body);
-        }
     }
 
     /// Q — Poison Touch: releases a cone of poison homing projectiles that deal Physical damage
@@ -273,8 +216,9 @@ impl World {
 
         // The poison deals its damage on its beats alone, the first as it takes hold; the
         // projectile strikes with nothing of its own.
+        let thrower = self.dazzle_behind(caster);
         for victim in targets.into_iter().skip(usize::from(blocked)) {
-            self.spawn_spell_projectile(
+            let missile = self.spawn_spell_projectile(
                 caster,
                 victim,
                 ab,
@@ -289,6 +233,9 @@ impl World {
                 false,
                 false,
             );
+            if let Some(thrown) = self.tracking.get_mut(missile) {
+                thrown.owner = thrower;
+            }
         }
         true
     }
@@ -309,7 +256,7 @@ impl World {
             self.resolve_single_hit_now(hit);
         }
         self.apply_dazzle_weave(caster, victim);
-        if self.is_in_nothl_projection(caster) {
+        if self.is_projecting(caster) {
             let np_lvl = self
                 .carried_level(caster, AbilityId::NOTHL_PROJECTION)
                 .max(1);
@@ -335,6 +282,7 @@ impl World {
         if !self.alive(atk) || !self.alive(def) || self.wears_illusion(atk) {
             return;
         }
+        let atk = self.dazzle_behind(atk);
         let has_pt = self.modifiers.get(def).is_some_and(|m| {
             m.active()
                 .any(|h| h.source == Some(atk) && h.kind.effect_id() == EffectId::POISON_TOUCH)
@@ -389,14 +337,14 @@ impl World {
         let Target::Unit(id) = target else {
             return false;
         };
-        let Some(raw_on) = self.of_wire(id) else {
+        let Some(on) = self.of_wire(id) else {
             return false;
         };
         if !self.alive(caster)
-            || !self.alive(raw_on)
-            || self.team.get(raw_on) != self.team.get(caster)
-            || self.kind.get(raw_on) != Some(&UnitKind::Hero)
-            || !self.can_see_of(caster, raw_on)
+            || !self.alive(on)
+            || self.team.get(on) != self.team.get(caster)
+            || self.kind.get(on) != Some(&UnitKind::Hero)
+            || !self.can_see_of(caster, on)
         {
             return false;
         }
@@ -405,16 +353,15 @@ impl World {
             .first()
             .copied()
             .unwrap_or(900);
-        if caster != raw_on
+        if caster != on
             && !self.within_reach(
                 caster,
-                raw_on,
+                on,
                 rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
             )
         {
             return false;
         }
-        let on = self.nothl_soul_of_body(raw_on).unwrap_or(raw_on);
         if on != caster && self.blocks_ally_targeting(on) {
             return false;
         }
@@ -425,7 +372,7 @@ impl World {
 
         let grave = Modifier::from_delta(
             ModifierKind::stat_mod(EffectId::SHALLOW_GRAVE, amp, ModFlags::NONE),
-            Some(caster),
+            Some(self.dazzle_behind(caster)),
             Some(Inflictor::Ability(AbilityId::SHALLOW_GRAVE)),
             Some(dur),
         );
@@ -433,9 +380,6 @@ impl World {
         self.put_modifier(on, grave);
         self.apply_dazzle_weave(caster, on);
         self.ensure_stats(on);
-        if let Some(body) = self.nothl_body_of(on) {
-            self.sync_nothl_body_stats_and_hp(on, body);
-        }
         true
     }
 
@@ -447,8 +391,8 @@ impl World {
         let Some(caster) = removed.source.filter(|&c| self.entities.contains(c)) else {
             return;
         };
-        let empower = self.modifiers.cached_radius(removed).unwrap_or(0) > 0
-            || self.is_in_nothl_projection(caster);
+        let empower =
+            self.modifiers.cached_radius(removed).unwrap_or(0) > 0 || self.is_projecting(caster);
         if !empower {
             return;
         }
@@ -539,11 +483,9 @@ impl World {
         bounce_radius: i32,
         max_other_targets: usize,
     ) -> Vec<Entity> {
-        let caster_body = self.nothl_body_of(caster);
-
         // Dazzle is always included; builds the bounce chain starting from `caster` and `on`.
         let mut chain = vec![caster];
-        if on != caster && Some(on) != caster_body {
+        if on != caster {
             chain.push(on);
         }
 
@@ -557,14 +499,9 @@ impl World {
                 .iter()
                 .filter(|&u| {
                     !chain.contains(&u)
-                        && Some(u) != caster_body
-                        && self
-                            .nothl_soul_of_body(u)
-                            .is_none_or(|s| !chain.contains(&s))
                         && self.alive(u)
                         && !self.is_out_of_world(u)
-                        && (!self.stats.get(u).is_some_and(|s| s.invulnerable)
-                            || self.is_in_nothl_projection(u))
+                        && !self.stats.get(u).is_some_and(|s| s.invulnerable)
                         && self.kind.get(u).is_some_and(|&k| {
                             dotaoss_core::TargetFilter::HEROES_AND_BASIC.takes(k, true)
                         })
@@ -657,7 +594,6 @@ impl World {
     }
 
     fn mend_with_shadow_wave(&mut self, caster: Entity, ally: Entity, amount: i32) {
-        let ally = self.nothl_soul_of_body(ally).unwrap_or(ally);
         self.heal_dazzle_target(caster, ally, amount);
         self.apply_dazzle_weave(caster, ally);
     }
@@ -678,8 +614,8 @@ impl World {
         );
     }
 
-    /// R — Nothl Projection: leaves Dazzle's attackable physical body at `body_pos` with a shared
-    /// HP link while projecting Dazzle's invulnerable, phased, tree-walking soul to `soul_pos`.
+    /// R — Nothl Projection: Dazzle's hero stays where he is, stunned and open to harm, and his
+    /// invulnerable, phased, tree-walking soul flies out to `target` under his player's command.
     pub(crate) fn cast_nothl_projection(
         &mut self,
         caster: Entity,
@@ -694,331 +630,265 @@ impl World {
             },
             Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
         };
-        if !self.alive(caster) || self.is_in_nothl_projection(caster) {
+        if !self.alive(caster) || self.is_projecting(caster) {
             return false;
         }
-        let (Some(body_pos), Some(side)) = (self.pos(caster), self.team.get(caster).copied())
-        else {
+        let Some(from) = self.pos(caster) else {
             return false;
         };
         let idx = level.min(2);
         let data = &DAZZLE_NOTHL_PROJECTION_V;
         let max_range = self.lv_int(caster, &data.ability_cast_range, idx);
-        let max_dur = self.lv_ticks(caster, &data.max_duration, idx);
-
         if self.dazzle.projections.len() >= MAX_NOTHL_PROJECTIONS {
             let oldest = self.dazzle.projections[0].soul;
-            self.finish_nothl_projection(oldest, true);
+            self.finish_nothl_projection(oldest);
         }
-
-        let body = self.spawn_body(&NOTHL_PROJECTION_BODY_UNIT, side, body_pos);
-        self.give_hull(body, &NOTHL_PROJECTION_BODY_UNIT);
-        if let Some(&h) = self.hero.get(caster) {
-            self.hero.insert(body, h);
-        }
-        if let Some(&lvl) = self.level.get(caster) {
-            self.level.insert(body, lvl);
-        }
-        if let Some(tr) = self.transform.get_mut(body) {
-            tr.step_to(body_pos);
-        }
-
-        let soul_dest = clamp_to_map(move_towards(
-            body_pos,
+        let dest = clamp_to_map(move_towards(
+            from,
             clamp_to_map(aim),
             rules::units(max_range),
         ));
         let travel_speed = self.lv_int(caster, &data.initial_travel_speed, idx).max(1);
         let first_step = clamp_to_map(move_towards(
-            body_pos,
-            soul_dest,
+            from,
+            dest,
             per_tick(Fixed::from_int(travel_speed)),
         ));
-        let launch_dest = (first_step != soul_dest).then_some(soul_dest);
-        if let Some(tr) = self.transform.get_mut(caster) {
-            tr.step_to(first_step);
-        }
-        self.forget_walk(caster);
-        let init_hp = self.health.get(caster).map_or(Fixed::ZERO, |h| h.hp);
-        if let Some(body_h) = self.health.get_mut(body) {
-            body_h.hp = init_hp;
-        }
-
-        self.put_modifier(
-            caster,
-            Modifier::from_delta(
-                ModifierKind::state(EffectId::NOTHL_PROJECTION_SOUL, ModFlags::FREE_PATHING),
-                Some(body),
-                Some(Inflictor::Ability(AbilityId::NOTHL_PROJECTION)),
-                Some(max_dur),
-            ),
-        );
-        self.put_modifier(
-            body,
-            Modifier::new(
-                ModifierKind::Marker {
-                    effect: EffectId::NOTHL_PROJECTION_BODY,
-                },
-                Some(caster),
-                Some(Inflictor::Ability(AbilityId::NOTHL_PROJECTION)),
-                Some(max_dur),
-            ),
-        );
+        let Some(soul) = self.field_double(caster, first_step) else {
+            return false;
+        };
         self.dazzle.projections.push(NothlProjectionLink {
-            soul: caster,
-            body,
-            started_tick: self.tick,
+            soul,
+            body: caster,
             phase_code: 0,
-            last_hp: init_hp,
-            launch_dest,
+            launch_dest: (first_step != dest).then_some(dest),
         });
-        self.ensure_stats(caster);
-        self.ensure_stats(body);
-        self.sync_nothl_body_stats_and_hp(caster, body);
+        self.dress_nothl_soul(soul, caster, idx);
+        self.apply_ability_stat_mod(
+            caster,
+            ModifierKind::Marker {
+                effect: EffectId::NOTHL_PROJECTION_BODY,
+            },
+            Some(caster),
+            AbilityId::NOTHL_PROJECTION,
+            None,
+        );
+        let cause = Some(Inflictor::Ability(AbilityId::NOTHL_PROJECTION));
+        self.tell_unit_spawned(soul, Some(caster), cause);
         true
     }
 
-    /// Sub-ability — End Projection (`dazzle_nothl_projection_end`): enforces `min_duration`
-    /// (`1.0s` = `30` ticks) and glides Dazzle's soul back to his physical body over
-    /// `soul_return_time` (`0.5s` = `15` ticks).
-    pub(crate) fn cast_nothl_projection_end(&mut self, caster: Entity) -> bool {
-        if !self.alive(caster) || !self.is_in_nothl_projection(caster) {
-            return false;
-        }
-        let Some(link_idx) = self
-            .dazzle
-            .projections
-            .iter()
-            .position(|l| l.soul == caster && l.phase_code == 0)
-        else {
-            return false;
-        };
-        let started = self.dazzle.projections[link_idx].started_tick;
-        let lvl = self
-            .carried_level(caster, AbilityId::NOTHL_PROJECTION)
-            .max(1);
-        let idx = usize::from(lvl - 1).min(2);
+    /// Has a new soul face as `body` does, wait on its items as it does and share its pools, and
+    /// keeps it out for `max_duration`, the first `min_duration` of it at least.
+    fn dress_nothl_soul(&mut self, soul: Entity, body: Entity, rank: usize) {
         let data = &DAZZLE_NOTHL_PROJECTION_V;
-        let min_ticks = self.lv_ticks(caster, &data.min_duration, idx);
-        if self.tick.saturating_sub(started) < min_ticks {
-            return false;
+        if let Some(facing) = self.transform.get(body).map(|at| at.facing)
+            && let Some(at) = self.transform.get_mut(soul)
+        {
+            at.facing = facing;
         }
-        let return_ticks = self.lv_ticks(caster, &data.soul_return_time, idx).max(1) as i32;
-        let body = self.dazzle.projections[link_idx].body;
-        if self.pos(caster) == self.pos(body) {
-            self.finish_nothl_projection(caster, true);
-        } else {
-            self.dazzle.projections[link_idx].launch_dest = None;
-            self.dazzle.projections[link_idx].phase_code = return_ticks;
-            self.extend_nothl_modifiers(caster, body, (return_ticks as u32) + 2);
+        if let Some(bag) = self.inventory.get(body).cloned()
+            && let Some(copied) = self.inventory.get_mut(soul)
+        {
+            for stack in copied.every_stack_mut() {
+                stack.cooldown = bag
+                    .every_stack()
+                    .find(|held| held.id == stack.id)
+                    .map_or(0, |held| held.cooldown);
+            }
         }
-        true
+        let least = self.lv_ticks(body, &data.min_duration, rank);
+        if let Some(book) = self.abilities.get_mut(soul)
+            && let Some(end) = book
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == AbilityId::NOTHL_PROJECTION_END)
+        {
+            end.cooldown = least;
+        }
+        let longest = self.lv_ticks(body, &data.max_duration, rank);
+        self.apply_ability_stat_mod(
+            soul,
+            ModifierKind::state(EffectId::NOTHL_PROJECTION_SOUL, ModFlags::FREE_PATHING),
+            Some(body),
+            AbilityId::NOTHL_PROJECTION,
+            Some(longest),
+        );
+        self.copy_current_pools(body, soul);
     }
 
-    /// D (Aghanim's Shard) — Through the Realm (`dazzle_through_the_realm`): usable even while
-    /// stunned (but not while rooted or leashed); pulls Dazzle's physical body smoothly at `500`
-    /// speed (`soul_return_min_speed`) toward his current soul position.
-    pub(crate) fn cast_through_the_realm(&mut self, caster: Entity) -> bool {
-        if !self.alive(caster)
-            || !self.is_in_nothl_projection(caster)
-            || self.rooted(caster)
-            || self.leashed(caster)
-        {
-            return false;
-        }
-        let Some(link_idx) = self
+    /// Sub-ability — End Projection (`dazzle_nothl_projection_end`): glides Dazzle's soul back to
+    /// his body over `soul_return_time` (`0.5s` = `15` ticks).
+    pub(crate) fn cast_nothl_projection_end(&mut self, soul: Entity) -> bool {
+        let Some(at) = self
             .dazzle
             .projections
             .iter()
-            .position(|l| l.soul == caster && l.phase_code == 0)
+            .position(|link| link.soul == soul && link.phase_code == 0)
         else {
             return false;
         };
-        let lvl = self
-            .carried_level(caster, AbilityId::NOTHL_PROJECTION)
+        self.call_nothl_soul_back(at);
+        true
+    }
+
+    fn call_nothl_soul_back(&mut self, at: usize) {
+        let NothlProjectionLink { soul, body, .. } = self.dazzle.projections[at];
+        if self.pos(soul) == self.pos(body) {
+            self.finish_nothl_projection(soul);
+            return;
+        }
+        let rank = self.nothl_rank(soul);
+        let return_ticks = self
+            .lv_ticks(soul, &DAZZLE_NOTHL_PROJECTION_V.soul_return_time, rank)
             .max(1);
-        let idx = usize::from(lvl - 1).min(2);
-        let speed = self
-            .lv_int(
-                caster,
-                &DAZZLE_NOTHL_PROJECTION_V.soul_return_min_speed,
-                idx,
-            )
-            .max(500);
-        let speed = Fixed::from_int(speed);
-        let body = self.dazzle.projections[link_idx].body;
+        let link = &mut self.dazzle.projections[at];
+        link.launch_dest = None;
+        link.phase_code = return_ticks as i32;
+        self.prolong_nothl_soul(soul, return_ticks + 2);
+    }
+
+    fn nothl_rank(&self, soul: Entity) -> usize {
+        let level = self.carried_level(soul, AbilityId::NOTHL_PROJECTION);
+        usize::from(level.max(1) - 1).min(2)
+    }
+
+    /// D (Aghanim's Shard) — Through the Realm (`dazzle_through_the_realm`): pulls Dazzle's body
+    /// smoothly at `500` speed (`soul_return_min_speed`) toward his soul, unless a root or a leash
+    /// holds the body.
+    pub(crate) fn cast_through_the_realm(&mut self, soul: Entity) -> bool {
+        let Some(at) = self
+            .dazzle
+            .projections
+            .iter()
+            .position(|link| link.soul == soul && link.phase_code == 0)
+        else {
+            return false;
+        };
+        let body = self.dazzle.projections[at].body;
         if self.rooted_or_leashed(body) {
             return false;
         }
+        let speed = self
+            .lv_int(
+                soul,
+                &DAZZLE_NOTHL_PROJECTION_V.soul_return_min_speed,
+                self.nothl_rank(soul),
+            )
+            .max(500);
+        let speed = Fixed::from_int(speed);
         if self
-            .pos(caster)
+            .pos(soul)
             .zip(self.pos(body))
             .is_none_or(|(s, b)| s.within(b, per_tick(speed)))
         {
-            self.finish_nothl_projection(caster, false);
-        } else if self.start_body_follow(
+            self.join_nothl_soul(soul, body);
+            return true;
+        }
+        if !self.start_body_follow(
             body,
-            caster,
+            soul,
             AbilityId::THROUGH_THE_REALM,
             speed,
             Fixed::ZERO,
             crate::game::FollowControl::RootOrLeash,
         ) {
-            self.dazzle.projections[link_idx].launch_dest = None;
-            self.dazzle.projections[link_idx].phase_code = -speed.raw;
-            self.extend_nothl_modifiers(caster, body, 120);
-        } else {
             return false;
         }
+        let link = &mut self.dazzle.projections[at];
+        link.launch_dest = None;
+        link.phase_code = -speed.raw;
+        self.prolong_nothl_soul(soul, 120);
         true
     }
 
-    fn extend_nothl_modifiers(&mut self, soul: Entity, body: Entity, min_ticks: u32) {
-        for (u, ef) in [
-            (soul, EffectId::NOTHL_PROJECTION_SOUL),
-            (body, EffectId::NOTHL_PROJECTION_BODY),
-        ] {
-            if let Some(mods) = self.modifiers.get_mut(u) {
-                for h in mods.iter_mut() {
-                    if h.kind.effect_id() == ef {
-                        h.prolong_to(min_ticks);
-                    }
-                }
-            }
-        }
+    fn prolong_nothl_soul(&mut self, soul: Entity, least_ticks: u32) {
+        self.modifiers.edit_matching(
+            soul,
+            |held| held.kind.effect_id() == EffectId::NOTHL_PROJECTION_SOUL,
+            |held, _| held.prolong_to(least_ticks),
+        );
     }
 
-    pub(crate) fn finish_nothl_projection(&mut self, caster: Entity, return_to_body: bool) {
-        let body = self
+    /// Ends the projection with Dazzle where his soul stands.
+    fn join_nothl_soul(&mut self, soul: Entity, body: Entity) {
+        if let Some(at) = self.pos(soul) {
+            self.place_unit(body, at, RelocationCause::Forced);
+        }
+        self.finish_nothl_projection(soul);
+    }
+
+    /// Ends the projection where Dazzle's body is: he waits on what his soul has used and is free.
+    fn finish_nothl_projection(&mut self, soul: Entity) {
+        let Some(at) = self
             .dazzle
             .projections
             .iter()
-            .position(|l| l.soul == caster)
-            .map(|idx| self.dazzle.projections.remove(idx).body);
-        let carried_debuffs: Vec<crate::game::ModifierWithExtra> = body
-            .and_then(|b| self.modifiers.get(b))
-            .map(|mods| {
-                mods.active()
-                    .filter(|h| {
-                        !matches!(
-                            h.kind.effect_id(),
-                            EffectId::NOTHL_PROJECTION_BODY | EffectId::NOTHL_PROJECTION_SOUL
-                        ) && h.is_hostile()
-                    })
-                    .copied()
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-            .into_iter()
-            .map(|held| self.modifiers.input_from(held))
-            .collect();
-        if return_to_body
-            && let Some(b) = body
-            && let Some(pos) = self.pos(b)
-            && self.transform.get(caster).is_some()
+            .position(|link| link.soul == soul)
+        else {
+            return;
+        };
+        let body = self.dazzle.projections.remove(at).body;
+        self.take_over_nothl_waits(soul, body);
+        self.carry_fights_on(soul);
+        self.despawn(soul);
+        self.free_nothl_body(body);
+    }
+
+    /// Dota 7.42a (build 7029): each ability and item waits for the longer of the two bodies'
+    /// cooldowns, and the charges the soul spent are gone. The mana it spent was its own.
+    fn take_over_nothl_waits(&mut self, soul: Entity, body: Entity) {
+        if let Some(used) = self.abilities.get(soul).cloned()
+            && let Some(book) = self.abilities.get_mut(body)
         {
-            self.place_unit(caster, clamp_to_map(pos), RelocationCause::Blink);
-        }
-        if let Some(b) = body
-            && self.entities.contains(b)
-        {
-            self.despawn(b);
-        }
-        self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |h| {
-            matches!(
-                h.kind.effect_id(),
-                EffectId::NOTHL_PROJECTION_SOUL | EffectId::NOTHL_PROJECTION_BODY
-            )
-        });
-        if !carried_debuffs.is_empty() && self.alive(caster) {
-            self.ensure_stats(caster);
-            for debuff in carried_debuffs {
-                self.apply_modifier(super::modifiers::ApplyCtx::fixed(caster), debuff);
+            for slot in &mut book.slots {
+                if let Some(twin) = used.slots.iter().find(|twin| twin.id == slot.id) {
+                    slot.cooldown = slot.cooldown.max(twin.cooldown);
+                }
             }
-            self.ensure_stats(caster);
+        }
+        let Some(used) = self.inventory.get(soul).cloned() else {
+            return;
+        };
+        for stack in used.every_stack() {
+            self.start_item_cooldown(body, stack.id, stack.cooldown);
+        }
+        if let Some(bag) = self.inventory.get_mut(body) {
+            for (held, twin) in bag.slots.iter_mut().zip(&used.slots) {
+                if let (Some(held), Some(twin)) = (held, twin)
+                    && held.id == twin.id
+                {
+                    held.charges = twin.charges;
+                }
+            }
         }
     }
 
+    fn free_nothl_body(&mut self, body: Entity) {
+        self.stop_body_follow(body, AbilityId::THROUGH_THE_REALM);
+        self.remove_stat_modifiers_where(body, RemovalReason::Replaced, |held| {
+            held.kind.effect_id() == EffectId::NOTHL_PROJECTION_BODY
+        });
+    }
+
+    /// A soul falls with its body; a body whose soul is gone is free.
     #[inline(never)]
     pub(crate) fn teardown_dazzle(&mut self, entity: Entity, _full: bool) {
-        let mut to_remove = Vec::new();
-        self.dazzle.projections.retain(|l| {
-            let hit = l.soul == entity || l.body == entity;
-            if hit {
-                to_remove.push(*l);
+        let ended: Vec<_> = self
+            .dazzle
+            .projections
+            .extract_if(.., |link| link.soul == entity || link.body == entity)
+            .collect();
+        for link in ended {
+            if link.body == entity {
+                self.despawn(link.soul);
             }
-            !hit
-        });
-        for link in to_remove {
-            if link.soul != entity && self.entities.contains(link.soul) {
-                self.remove_stat_modifiers_where(link.soul, RemovalReason::Teardown, |h| {
-                    matches!(
-                        h.kind.effect_id(),
-                        EffectId::NOTHL_PROJECTION_SOUL | EffectId::NOTHL_PROJECTION_BODY
-                    )
-                });
-            }
-            if link.body != entity && self.entities.contains(link.body) {
-                self.despawn(link.body);
-            }
+            self.free_nothl_body(link.body);
         }
     }
 
-    /// Mirrors damage felt by any active Nothl Projection physical body onto Dazzle (`soul`),
-    /// and transfers fatal blows onto `soul` so killing the physical body kills Dazzle with full
-    /// kill credit.
-    #[inline(never)]
-    pub(crate) fn on_damage_dazzle(&mut self, felt: &mut [Landed]) {
-        if self.dazzle.projections.is_empty() {
-            return;
-        }
-        let links = self.dazzle.projections.clone();
-        for link in links {
-            let mut body_hurt = false;
-            let mut fatal_on_body = false;
-            for blow in felt.iter_mut() {
-                if blow.target == link.body {
-                    body_hurt = true;
-                    if blow.fatal {
-                        fatal_on_body = true;
-                        blow.target = link.soul;
-                    }
-                }
-            }
-            if !body_hurt {
-                continue;
-            }
-            let body_hp = self
-                .health
-                .get(link.body)
-                .map_or(Fixed::ZERO, |h| h.hp)
-                .max(Fixed::ZERO);
-            if fatal_on_body || body_hp <= Fixed::ZERO {
-                if let Some(bpos) = self.pos(link.body)
-                    && self.transform.get(link.soul).is_some()
-                {
-                    self.place_unit(link.soul, bpos, RelocationCause::Forced);
-                }
-                if let Some(sh) = self.health.get_mut(link.soul) {
-                    sh.hp = Fixed::ZERO;
-                }
-                self.finish_nothl_projection(link.soul, true);
-            } else if let Some(sh) = self.health.get_mut(link.soul) {
-                sh.hp = body_hp;
-                if let Some(l) = self
-                    .dazzle
-                    .projections
-                    .iter_mut()
-                    .find(|l| l.soul == link.soul && l.body == link.body)
-                {
-                    l.last_hp = body_hp;
-                }
-            }
-        }
-    }
-
-    /// Ticks Shallow Grave dynamic missing-HP heal amplification and Nothl Projection tether
-    /// leash pull, soul glide return, and Through the Realm body pull.
+    /// Ticks Shallow Grave dynamic missing-HP heal amplification and Nothl Projection: the health
+    /// a soul shares, its leash and its way back, and Through the Realm's pull of the body.
     #[inline(never)]
     pub(crate) fn tick_dazzle(&mut self) {
         let entities =
@@ -1077,18 +947,13 @@ impl World {
     }
 
     fn tick_nothl_projections(&mut self) {
-        if self.dazzle.projections.is_empty() {
-            return;
-        }
-        let links = self.dazzle.projections.clone();
-        for link in links {
-            let soul = link.soul;
-            let body = link.body;
+        for link in self.dazzle.projections.clone() {
+            let NothlProjectionLink { soul, body, .. } = link;
             if !self.alive(soul) || !self.alive(body) || !self.is_in_nothl_projection(soul) {
-                self.finish_nothl_projection(soul, true);
+                self.finish_nothl_projection(soul);
                 continue;
             }
-            self.sync_nothl_body_stats_and_hp(soul, body);
+            self.share_nothl_health(soul, body);
 
             // While in Nothl Projection, clear any building attack target on the soul.
             if let Some(t) = self.target_of(soul)
@@ -1098,109 +963,121 @@ impl World {
             }
 
             let (Some(soul_pos), Some(body_pos)) = (self.pos(soul), self.pos(body)) else {
-                self.finish_nothl_projection(soul, true);
+                self.finish_nothl_projection(soul);
                 continue;
             };
-
             if link.phase_code > 0 {
-                // Soul gliding back to body over `soul_return_time` (`0.5s` = 15 ticks).
-                let ticks_left = link.phase_code;
-                if ticks_left <= 1 || soul_pos == body_pos {
-                    self.finish_nothl_projection(soul, true);
-                    continue;
-                }
-                let dist = dist_units(soul_pos, body_pos);
-                let step = rules::units((dist / ticks_left).max(1));
-                let next_pos = clamp_to_map(move_towards(soul_pos, body_pos, step));
-                if let Some(tr) = self.transform.get_mut(soul) {
-                    tr.step_to(next_pos);
-                }
-                if next_pos == body_pos {
-                    self.finish_nothl_projection(soul, true);
-                } else if let Some(l) = self.dazzle.projections.iter_mut().find(|l| l.soul == soul)
-                {
-                    l.phase_code = ticks_left - 1;
-                }
-                continue;
+                self.glide_nothl_soul_back(link, soul_pos, body_pos);
+            } else if link.phase_code < 0 {
+                self.pull_nothl_body(link, soul_pos, body_pos);
+            } else if let Some(dest) = link.launch_dest {
+                self.launch_nothl_soul(soul, soul_pos, dest);
+            } else {
+                self.hold_nothl_soul(soul, soul_pos, body_pos);
             }
+        }
+    }
 
-            if link.phase_code < 0 {
-                if self.body_follows(body, AbilityId::THROUGH_THE_REALM) {
-                    continue;
-                }
-                let speed = Fixed {
-                    raw: -link.phase_code,
-                };
-                if body_pos.within(soul_pos, per_tick(speed)) && !self.rooted_or_leashed(body) {
-                    self.finish_nothl_projection(soul, false);
-                } else if let Some(l) = self.dazzle.projections.iter_mut().find(|l| l.soul == soul)
-                {
-                    l.phase_code = 0;
-                }
-                continue;
-            }
+    /// The health of a soul is its body's.
+    fn share_nothl_health(&mut self, soul: Entity, body: Entity) {
+        let most = self.stats.get(soul).map_or(Fixed::ONE, |s| s.max_hp);
+        if let Some(hp) = self.health.get(body).map(|pool| pool.hp)
+            && let Some(pool) = self.health.get_mut(soul)
+        {
+            pool.hp = hp.min(most);
+        }
+    }
 
-            // Active projection: advance outbound launch flight at `initial_travel_speed`,
-            // then check natural expiration or leash pull.
-            let lvl = self.carried_level(soul, AbilityId::NOTHL_PROJECTION).max(1);
-            let idx = usize::from(lvl - 1).min(2);
-            let data = &DAZZLE_NOTHL_PROJECTION_V;
-            if let Some(dest) = link.launch_dest {
-                let speed = self.lv_int(soul, &data.initial_travel_speed, idx).max(1);
-                let next_pos = clamp_to_map(move_towards(
-                    soul_pos,
-                    dest,
-                    per_tick(Fixed::from_int(speed)),
-                ));
-                if let Some(tr) = self.transform.get_mut(soul) {
-                    tr.step_to(next_pos);
-                }
-                self.forget_walk(soul);
-                if next_pos == dest
-                    && let Some(l) = self.dazzle.projections.iter_mut().find(|l| l.soul == soul)
-                {
-                    l.launch_dest = None;
-                }
-                continue;
-            }
+    fn step_nothl_soul(&mut self, soul: Entity, to: Vec2) {
+        if let Some(at) = self.transform.get_mut(soul) {
+            at.step_to(to);
+        }
+    }
 
-            let left = self
-                .modifiers
-                .get(soul)
-                .and_then(|m| {
-                    m.active()
-                        .find(|h| h.kind.effect_id() == EffectId::NOTHL_PROJECTION_SOUL)
-                        .and_then(|h| h.ticks_left.get())
-                })
-                .unwrap_or(0);
+    fn nothl_link_mut(&mut self, soul: Entity) -> Option<&mut NothlProjectionLink> {
+        self.dazzle
+            .projections
+            .iter_mut()
+            .find(|link| link.soul == soul)
+    }
 
-            let leash_start = self.lv_int(soul, &data.leash_start, idx);
-            let base_pull = self.lv_int(soul, &data.base_leash_pull, idx);
-            let dist = dist_units(soul_pos, body_pos);
-            if dist > leash_start {
-                let over = dist - leash_start;
-                let pull_per_sec = base_pull + over * 3 / 2;
-                let pull_step = (pull_per_sec / (rules::TICKS_PER_SECOND as i32)).max(1);
-                let pulled = clamp_to_map(point_along(
-                    soul_pos,
-                    body_pos,
-                    rules::units(pull_step.min(dist)),
-                ));
-                if let Some(tr) = self.transform.get_mut(soul) {
-                    tr.step_to(pulled);
-                }
-            }
+    /// The soul glides back to its body over `soul_return_time` (`0.5s` = 15 ticks).
+    fn glide_nothl_soul_back(&mut self, link: NothlProjectionLink, soul_pos: Vec2, body_pos: Vec2) {
+        let (soul, ticks_left) = (link.soul, link.phase_code);
+        let step = rules::units((dist_units(soul_pos, body_pos) / ticks_left).max(1));
+        let next = clamp_to_map(move_towards(soul_pos, body_pos, step));
+        if ticks_left <= 1 || next == body_pos {
+            self.finish_nothl_projection(soul);
+            return;
+        }
+        self.step_nothl_soul(soul, next);
+        if let Some(link) = self.nothl_link_mut(soul) {
+            link.phase_code = ticks_left - 1;
+        }
+    }
 
-            if left == 1 {
-                let return_ticks = self.lv_ticks(soul, &data.soul_return_time, idx).max(1) as i32;
-                if soul_pos == body_pos {
-                    self.finish_nothl_projection(soul, true);
-                } else if let Some(l) = self.dazzle.projections.iter_mut().find(|l| l.soul == soul)
-                {
-                    l.phase_code = return_ticks;
-                    self.extend_nothl_modifiers(soul, body, (return_ticks as u32) + 2);
-                }
-            }
+    fn pull_nothl_body(&mut self, link: NothlProjectionLink, soul_pos: Vec2, body_pos: Vec2) {
+        let NothlProjectionLink { soul, body, .. } = link;
+        if self.body_follows(body, AbilityId::THROUGH_THE_REALM) {
+            return;
+        }
+        let speed = Fixed {
+            raw: -link.phase_code,
+        };
+        if body_pos.within(soul_pos, per_tick(speed)) && !self.rooted_or_leashed(body) {
+            self.join_nothl_soul(soul, body);
+        } else if let Some(link) = self.nothl_link_mut(soul) {
+            link.phase_code = 0;
+        }
+    }
+
+    /// Flies a soul on to where it was sent, at `initial_travel_speed`.
+    fn launch_nothl_soul(&mut self, soul: Entity, soul_pos: Vec2, dest: Vec2) {
+        let speed = self
+            .lv_int(
+                soul,
+                &DAZZLE_NOTHL_PROJECTION_V.initial_travel_speed,
+                self.nothl_rank(soul),
+            )
+            .max(1);
+        let step = per_tick(Fixed::from_int(speed));
+        let next = clamp_to_map(move_towards(soul_pos, dest, step));
+        self.step_nothl_soul(soul, next);
+        self.forget_walk(soul);
+        if next == dest
+            && let Some(link) = self.nothl_link_mut(soul)
+        {
+            link.launch_dest = None;
+        }
+    }
+
+    /// Pulls a soul that has strayed past its leash, and calls it back as its time runs out.
+    fn hold_nothl_soul(&mut self, soul: Entity, soul_pos: Vec2, body_pos: Vec2) {
+        let rank = self.nothl_rank(soul);
+        let data = &DAZZLE_NOTHL_PROJECTION_V;
+        let leash_start = self.lv_int(soul, &data.leash_start, rank);
+        let base_pull = self.lv_int(soul, &data.base_leash_pull, rank);
+        let dist = dist_units(soul_pos, body_pos);
+        if dist > leash_start {
+            let over = dist - leash_start;
+            let pull_per_sec = base_pull + over * 3 / 2;
+            let pull_step = (pull_per_sec / (rules::TICKS_PER_SECOND as i32)).max(1);
+            let pulled = point_along(soul_pos, body_pos, rules::units(pull_step.min(dist)));
+            self.step_nothl_soul(soul, clamp_to_map(pulled));
+        }
+        let left = self.modifiers.get(soul).and_then(|worn| {
+            worn.active()
+                .find(|held| held.kind.effect_id() == EffectId::NOTHL_PROJECTION_SOUL)
+                .and_then(|held| held.ticks_left.get())
+        });
+        if left == Some(1)
+            && let Some(at) = self
+                .dazzle
+                .projections
+                .iter()
+                .position(|link| link.soul == soul)
+        {
+            self.call_nothl_soul_back(at);
         }
     }
 }

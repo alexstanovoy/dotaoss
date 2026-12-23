@@ -8,9 +8,14 @@ mod shallow_grave;
 mod stats_weave;
 
 use dotaoss_proto::{AbilityId as Ab, HeroId, StatusFlags};
-use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
+use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer, UnitHandle};
 
 pub(super) use dotaoss_scenarios::helpers::fx;
+
+/// The soul `dazzle` has out in Nothl Projection.
+pub(super) fn nothl_soul(s: &mut TestServer, dazzle: SeatHandle) -> UnitHandle {
+    s.summoned(dazzle, Ab::NOTHL_PROJECTION, "npc_dota_hero_dazzle", 0)
+}
 
 /// Standard 1v1 arena: Radiant Dazzle at `ARENA_WEST` vs Dire Axe at `east(dx)`, both `held`
 /// and `no_auto_attack` so only explicitly commanded attacks land.

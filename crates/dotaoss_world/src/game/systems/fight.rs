@@ -65,7 +65,6 @@ impl World {
         target: Entity,
         inflictor: Option<Inflictor>,
     ) {
-        let target = self.nothl_soul_of_body(target).unwrap_or(target);
         if !self.alive(target) {
             return;
         }
