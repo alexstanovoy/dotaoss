@@ -266,9 +266,11 @@ impl World {
     /// Lets every item toggled on work again for whoever holds it once more: one taken from the
     /// backpack when its mute runs out, one picked up at once (Dota 7.42a, build 7029).
     fn resume_unholy_strength(&mut self) {
+        let toggled_on = |stack: &ItemStack| stack.active && works_unholy_strength(stack.id);
         let resuming: Vec<(Entity, ItemId)> = self
             .inventory
             .iter()
+            .filter(|(_, bag)| bag.slots.iter().flatten().any(toggled_on))
             .filter(|&(entity, _)| {
                 self.alive(entity)
                     && self.has_hero_inventory(entity)
@@ -276,7 +278,7 @@ impl World {
             })
             .filter_map(|(entity, _)| {
                 self.active_item_stacks(entity)
-                    .find(|(_, stack)| stack.active && works_unholy_strength(stack.id))
+                    .find(|(_, stack)| toggled_on(stack))
                     .map(|(_, stack)| (entity, stack.id))
             })
             .collect();
@@ -301,7 +303,12 @@ impl World {
     }
 
     fn tick_unholy_strength(&mut self) {
+        self.grow_unholy_strength();
+        // Last, so that one taken up again lends and drains nothing before the next tick.
         self.resume_unholy_strength();
+    }
+
+    fn grow_unholy_strength(&mut self) {
         let bearers: Vec<(Entity, ItemId, u8)> = self
             .entities
             .iter()
@@ -1133,7 +1140,7 @@ impl World {
         let still_held = self.alive(entity)
             && self
                 .active_item_stacks(entity)
-                .any(|(_, stack)| stack.id == item);
+                .any(|(_, stack)| stack.id == item && stack.active);
         if still_held {
             return false;
         }

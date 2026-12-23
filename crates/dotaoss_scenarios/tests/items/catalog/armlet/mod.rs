@@ -222,3 +222,42 @@ fn armlet_duplicate_passive_stacking_check() {
 fn armlet_is_copied_by_tempest_double() {
     super::assert_tempest_double_copies("item_armlet", true);
 }
+
+#[test]
+fn armlet_put_away_takes_its_strength_along_past_an_idle_second_armlet() {
+    let (mut s, [mars, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS).items(["item_armlet", "item_armlet"]),
+        Seat::dire(HeroId::LINA).east(1000),
+    ])
+    .passive()
+    .build();
+    s.hero(mars).use_item("item_armlet");
+    s.advance(750.ms());
+    s.observe(mars).max_hp.assert_eq(1160);
+    s.hero(mars).backpack("item_armlet", 0);
+    s.advance(200.ms());
+    s.observe(mars)
+        .has_effect(Ef::UNHOLY_STRENGTH)
+        .assert_false();
+    s.observe(mars).max_hp.assert_eq(660);
+}
+
+#[test]
+fn armlet_back_from_the_backpack_grows_its_strength_from_nothing() {
+    let (mut s, [mars, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::MARS).item("item_armlet"),
+        Seat::dire(HeroId::LINA).east(1000),
+    ])
+    .passive()
+    .build();
+    s.hero(mars).use_item("item_armlet");
+    s.advance(750.ms());
+    s.hero(mars).backpack("item_armlet", 0);
+    s.advance(200.ms());
+    s.observe(mars).max_hp.assert_eq(660);
+    s.hero(mars).unbackpack("item_armlet", 0);
+    s.wait_effect(mars, Ef::UNHOLY_STRENGTH);
+    s.observe(mars).max_hp.assert_eq(660);
+    s.advance(800.ms());
+    s.observe(mars).max_hp.assert_eq(1160);
+}
