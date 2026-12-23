@@ -5,13 +5,14 @@ use dotaoss_core::heroes::doom_bringer::data::{
     DOOM_BRINGER_DEVOUR, DOOM_BRINGER_DOOM, DOOM_BRINGER_INFERNAL_BLADE,
 };
 use dotaoss_core::{
-    Lv, ModFlags, ModifierKind, NeutralAbility, StatDelta, ability_def, beats, kind_def, rules,
-    ticks_of_ms,
+    Damage, Lv, ModFlags, ModifierKind, NeutralAbility, StatDelta, ability_def, beats, kind_def,
+    rules, ticks_of_ms,
 };
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind};
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::game::carriers::Carrier;
 use crate::game::{
     AbilityState, CooldownAdjust, HitEffect, Landed, Modifier, RemovalReason, World,
 };
@@ -55,6 +56,8 @@ pub struct DoomBringerState {
     pub devour_charges: [u8; 0],
     pub devour_payouts: Vec<DevourPayout>,
     pub doom_auras: Vec<DoomScepterAura>,
+    /// Who switched a permanent Scorched Earth off: it stays off until cast again.
+    pub scorched_earth_off: Vec<Entity>,
 }
 
 impl DoomBringerState {
@@ -62,9 +65,10 @@ impl DoomBringerState {
         let Self {
             devour_payouts,
             doom_auras,
+            scorched_earth_off,
             ..
         } = self;
-        devour_payouts.is_empty() && doom_auras.is_empty()
+        devour_payouts.is_empty() && doom_auras.is_empty() && scorched_earth_off.is_empty()
     }
 }
 
@@ -77,6 +81,10 @@ impl StateHash for DoomBringerState {
         if !self.doom_auras.is_empty() {
             fnv.u8(0x9c);
             self.doom_auras.state_hash(fnv);
+        }
+        if !self.scorched_earth_off.is_empty() {
+            fnv.u8(0x9d);
+            self.scorched_earth_off.state_hash(fnv);
         }
     }
 }
@@ -266,7 +274,8 @@ impl World {
     }
 
     /// W — Scorched Earth: buffs movement speed and HP regen around the caster and deals periodic
-    /// AoE Magical damage to nearby enemies. With L25L talent (`is_permanent = 1`), toggles on/off.
+    /// AoE Magical damage to nearby enemies. With L25L talent (`is_permanent = 1`) it is on from the
+    /// moment the talent is learned, and a cast toggles it off and on again.
     pub(crate) fn cast_scorched_earth(&mut self, caster: Entity, level: usize) -> bool {
         if !self.alive(caster) {
             return false;
@@ -274,21 +283,46 @@ impl World {
         let idx = level.min(3);
         let data = &DOOM_BRINGER_SCORCHED_EARTH_V;
         let is_perm = self.lv_int(caster, &data.is_permanent, idx) > 0;
-        let already_on = self.modifiers.get(caster).is_some_and(|m| {
-            m.active()
-                .any(|h| h.kind.effect_id() == EffectId::SCORCHED_EARTH)
-        });
+        let already_on = self.has_effect(caster, EffectId::SCORCHED_EARTH);
         if is_perm && already_on {
             self.remove_stat_modifiers_where(caster, RemovalReason::Replaced, |m| {
                 m.kind.effect_id() == EffectId::SCORCHED_EARTH
             });
+            self.doom_bringer.scorched_earth_off.push(caster);
             return true;
         }
-        let dur = if is_perm {
-            None
-        } else {
-            Some(self.lv_ticks(caster, &data.duration, idx).max(1))
-        };
+        self.doom_bringer
+            .scorched_earth_off
+            .retain(|&unit| unit != caster);
+        let dur = (!is_perm).then(|| self.lv_ticks(caster, &data.duration, idx).max(1));
+        self.light_scorched_earth(caster, idx, dur);
+        true
+    }
+
+    /// Keeps the permanent Scorched Earth burning on whoever has it and has not switched it off.
+    fn keep_permanent_scorched_earth(&mut self) {
+        let carriers = self.snapshot_carrier(Carrier::Ability(AbilityId::SCORCHED_EARTH), false);
+        for &caster in &carriers {
+            let Some(idx) = self
+                .carried_level(caster, AbilityId::SCORCHED_EARTH)
+                .checked_sub(1)
+                .map(usize::from)
+            else {
+                continue;
+            };
+            if self.alive(caster)
+                && !self.wears_illusion(caster)
+                && self.lv_int(caster, &DOOM_BRINGER_SCORCHED_EARTH_V.is_permanent, idx) > 0
+                && !self.has_effect(caster, EffectId::SCORCHED_EARTH)
+                && !self.doom_bringer.scorched_earth_off.contains(&caster)
+            {
+                self.light_scorched_earth(caster, idx, None);
+            }
+        }
+        self.entity_scratch.recycle(carriers);
+    }
+
+    fn light_scorched_earth(&mut self, caster: Entity, idx: usize, duration: Option<u32>) {
         let m = Modifier::from_delta(
             ModifierKind::stat_mod(
                 EffectId::SCORCHED_EARTH,
@@ -297,11 +331,10 @@ impl World {
             ),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::SCORCHED_EARTH)),
-            dur,
+            duration,
         );
         let m = m.with_cached_radius(Some(self.tick as i32));
         self.put_stat_modifier(caster, m);
-        true
     }
 
     pub(crate) fn pulse_scorched_earth(&mut self, caster: Entity, lvl: usize) {
@@ -430,27 +463,32 @@ impl World {
                 AbilityId::INFERNAL_BLADE,
                 Some(stun),
             );
-            let flat_dps = self.lv_int(by, &data.burn_damage, idx);
-            let pct_milli = self.lv(by, &data.burn_damage_pct, idx).0;
-            let max_hp = self.stats.get(on).map_or(0, |s| s.max_hp.to_int());
-            let pct_dps = (i64::from(max_hp) * i64::from(pct_milli) / 100_000) as i32;
+            let max_hp = self.stats.get(on).map_or(Fixed::ZERO, |s| s.max_hp);
+            let pct_milli = i64::from(self.lv(by, &data.burn_damage_pct, idx).0);
+            let burn = Damage::whole(self.lv_int(by, &data.burn_damage, idx))
+                .saturating_add(Damage::fixed(max_hp).ratio(pct_milli, 100_000));
+            let (whole, fraction) = Modifier::split_damage_amount(burn);
             let burn_dur = self.lv_ticks(by, &data.burn_duration, idx).max(1);
-            self.apply_ability_stat_mod(
+            let kind = ModifierKind::periodic(
+                EffectId::INFERNAL_BLADE_BURN,
+                Period::SECOND,
+                whole,
+                DamageKind::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::ZERO,
+                ModFlags::NONE,
+            );
+            self.put_stat_modifier(
                 on,
-                ModifierKind::periodic(
-                    EffectId::INFERNAL_BLADE_BURN,
-                    Period::SECOND,
-                    flat_dps + pct_dps,
-                    DamageKind::Magical,
-                    false,
-                    true,
-                    self.tick,
-                    dotaoss_core::PeriodicStats::ZERO,
-                    ModFlags::NONE,
-                ),
-                Some(by),
-                AbilityId::INFERNAL_BLADE,
-                Some(burn_dur),
+                Modifier::from_delta(
+                    kind,
+                    Some(by),
+                    Some(Inflictor::Ability(AbilityId::INFERNAL_BLADE)),
+                    Some(burn_dur),
+                )
+                .with_damage_fraction(fraction),
             );
         }
     }
@@ -543,7 +581,7 @@ impl World {
         if damage == Fixed::ZERO {
             return;
         }
-        let radius = (self.lv_int(caster, &data.spread_radius, 0) * scale + 50) / 100;
+        let radius = self.lv_int(caster, &data.spread_radius, 0);
         for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
         {
             self.hits.push_back(crate::game::Hit::spell_damage(
@@ -670,6 +708,7 @@ impl World {
     pub(crate) fn tick_doom_bringer(&mut self) {
         self.pay_devour_payouts();
         self.sync_devour_neutral_levels();
+        self.keep_permanent_scorched_earth();
         self.tick_scorched_earth();
         self.tick_doom_auras();
     }
@@ -816,6 +855,9 @@ impl World {
             .lvl_pain_curses
             .retain(|curse| curse.target != entity);
         if full {
+            self.doom_bringer
+                .scorched_earth_off
+                .retain(|&unit| unit != entity);
             self.doom_bringer
                 .devour_payouts
                 .retain(|p| p.unit != entity);
