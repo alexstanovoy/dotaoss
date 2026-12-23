@@ -1953,7 +1953,6 @@ impl World {
                 if self.attack_reaction_allowed(by, on, TAG_TEAM) {
                     self.on_attack_landed_tag_team(blow);
                 }
-                self.on_attack_landed_snapfire(by, on, blow.effect);
                 self.on_attack_landed_huskar(by, on, blow.effect);
                 self.on_attack_landed_ancient_apparition(by, on, blow.effect);
                 self.on_attack_landed_overload(blow);

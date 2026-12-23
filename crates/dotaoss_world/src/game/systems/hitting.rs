@@ -929,6 +929,7 @@ impl HitCx<'_> {
             target_kind,
             attacker_amp,
         );
+        self.shred_with_lil_shredder(blow, &mut stat, attacker_amp);
         self.queue_attack_riders(blow, &stat, foe, target_kind);
         let Some(landed) = self.damage_health(blow, dealer, &stat, at, side, tidebringer) else {
             return;
@@ -3044,7 +3045,12 @@ fn damage_immune(modifiers: Option<&crate::game::Modifiers>) -> bool {
     })
 }
 
-fn apply_hit_armor_cut(stat: &mut Stats, stats: &mut Table<Stats>, target: Entity, cut: Fixed) {
+pub(super) fn apply_hit_armor_cut(
+    stat: &mut Stats,
+    stats: &mut Table<Stats>,
+    target: Entity,
+    cut: Fixed,
+) {
     if cut != Fixed::ZERO {
         let mut raw = stat.armor_for_damage() - i64::from(cut.raw) * Stats::ARMOR_SUBUNITS;
         if let Some(floor) = stat.min_armor {

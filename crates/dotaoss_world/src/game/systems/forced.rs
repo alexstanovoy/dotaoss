@@ -166,7 +166,11 @@ impl World {
     /// that carries it and one that runs beside it on the other axis, plus a Meat Hook drag.
     #[inline]
     pub(crate) fn motion_states(&self, unit: Entity) -> State {
-        if self.push.is_empty() && self.horizontal_push.is_empty() && self.hook.is_empty() {
+        if self.push.is_empty()
+            && self.horizontal_push.is_empty()
+            && self.hook.is_empty()
+            && self.snapfire.hops.is_empty()
+        {
             return State::NONE;
         }
         let mut held = State::NONE;
@@ -180,7 +184,7 @@ impl World {
         {
             held |= push.states();
         }
-        if self.held_by_hook(unit) {
+        if self.held_by_hook(unit) || self.is_cookie_hopping(unit) {
             held |= State::PHASED;
         }
         held
@@ -637,39 +641,6 @@ impl World {
             dotaoss_core::facing_towards(from, at)
         };
         let to = point_ahead(at, facing, distance);
-        let to = clamp_step(at, to, |end| {
-            self.body_in_the_way(target, at, end).is_none()
-        });
-        self.start_linear_push_to(
-            source,
-            target,
-            Inflictor::Ability(ability),
-            to,
-            duration,
-            None,
-        );
-    }
-
-    pub(super) fn push_to_boundary(
-        &mut self,
-        source: Entity,
-        target: Entity,
-        ability: dotaoss_proto::AbilityId,
-        from: Vec2,
-        boundary: Fixed,
-        duration: u32,
-    ) {
-        let Some(at) = self
-            .pos(target)
-            .filter(|at| at.distance_squared(from) < boundary.squared_raw())
-        else {
-            return;
-        };
-        let to = if at == from {
-            point_ahead(from, self.facing_of(source), boundary)
-        } else {
-            dotaoss_core::point_along(from, at, boundary)
-        };
         let to = clamp_step(at, to, |end| {
             self.body_in_the_way(target, at, end).is_none()
         });
