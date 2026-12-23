@@ -3,7 +3,7 @@
 use dotaoss_core::rules::units;
 use dotaoss_core::{
     Control, ItemPotency, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    facing_towards, move_towards, point_ahead,
+    facing_towards, move_towards, point_ahead, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -178,11 +178,9 @@ impl World {
     }
 
     pub(crate) fn on_attack_landed_antimage(&mut self, by: Entity, on: Entity) {
-        if self.broken(by)
-            || self.structure(on)
+        if self.structure(on)
             || self.kind.get(on) == Some(&UnitKind::Ward)
             || self.is_spell_blocked(on, false)
-            || self.blocks_instant_effect(on, false)
         {
             return;
         }
@@ -197,7 +195,10 @@ impl World {
         };
         let src = self.illusion.get(by).map_or(by, |i| i.owner());
         let mb_lvl = self.carried_level(by, Ab::MANA_BREAK);
-        if mb_lvl > 0 {
+        if mb_lvl > 0
+            && self.passive_active(by, Ab::MANA_BREAK)
+            && !self.blocks_instant_effect(on, false)
+        {
             let idx = usize::from(mb_lvl - 1);
             let flat = Fixed::from_int(self.lv_int(src, &MB_V.mana_per_hit, idx));
             let mut pct_milli = self.lv(src, &MB_V.mana_per_hit_pct, idx).0;
@@ -235,13 +236,22 @@ impl World {
                 let dmg_pct = self.lv_int(src, &MB_V.percent_damage_per_burn, idx);
                 let dmg = actual.scale_pct(dmg_pct).to_int();
                 if dmg > 0 && self.alive(on) {
-                    let hit = self.attack_bonus(by, Ab::MANA_BREAK, on, dmg, DamageKind::Physical);
+                    let mut hit =
+                        self.attack_bonus(by, Ab::MANA_BREAK, on, dmg, DamageKind::Physical);
+                    // An illusion's cut is in the mana it burned already.
+                    if self.wears_illusion(by) {
+                        hit = hit.at_share(rules::NOMINAL_BP);
+                    }
                     self.hits.push_back(hit);
                 }
             }
         }
 
-        if self.has_ability_or_innate(src, Ab::PERSECUTOR) && self.alive(on) {
+        // A debuff-immune target wears the slow dormant.
+        if self.has_ability_or_innate(src, Ab::PERSECUTOR)
+            && self.passive_active(by, Ab::PERSECUTOR)
+            && self.alive(on)
+        {
             let now_mana = self.mana.get(on).map_or(Fixed::ZERO, |m| m.mana);
             let slow = {
                 let values = self.caster_values(src);

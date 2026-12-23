@@ -36,7 +36,7 @@ const FIELD_TARGETS: UnitTargets = UnitTargets::HERO
     .and(UnitTargets::OTHER);
 
 impl World {
-    /// Q: Flux. Burns and slows its target for as long as no unit of its side stands near it.
+    /// Q: Flux. Slows its target, and burns it for as long as no unit of its side stands near it.
     pub(crate) fn cast_flux(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         let Some(cast) = self.validate_unit_cast(caster, AbilityId::FLUX, target, None, false)
         else {
@@ -51,7 +51,8 @@ impl World {
         let burn = FluxBurn {
             caster,
             target: cast.target,
-            next_beat: self.tick + beat_ticks,
+            // It burns as it lands.
+            next_beat: self.tick,
             ends_at: self.tick + self.lv_ticks(caster, &ARC_WARDEN_FLUX_V.duration, level),
             beat_ticks: beat_ticks.max(1) as u16,
             beats: 0,
@@ -94,11 +95,9 @@ impl World {
         company == 0
     }
 
-    /// Puts on the target what its burn shows now: the slow and the silence only while it is alone.
+    /// Puts on the target what its burn shows now: the slow, and the silence only while it is alone.
     fn wear_flux(&mut self, burn: FluxBurn) {
-        let alone = burn.alone;
-        let slow = if alone { burn.slow_pct } else { 0 };
-        let flags = if alone && burn.silences {
+        let flags = if burn.alone && burn.silences {
             ModFlags::SILENCED
         } else {
             ModFlags::NONE
@@ -107,7 +106,7 @@ impl World {
             ModifierKind::stat_mod(
                 EffectId::FLUX_DEBUFF,
                 StatDelta {
-                    move_speed_bp: percent_to_bp(-slow),
+                    move_speed_bp: percent_to_bp(-burn.slow_pct),
                     ..StatDelta::ZERO
                 },
                 flags,
@@ -157,7 +156,7 @@ impl World {
         }
     }
 
-    /// One beat of a burn: damage while alone, and the worn slow follows who stands near.
+    /// One beat of a burn: damage while alone, and the silence it lays follows who stands near.
     fn beat_flux(&mut self, burn: &mut FluxBurn, keep_modifier: bool) {
         let alone = self.flux_target_alone(burn.caster, burn.target);
         burn.beats += 1;

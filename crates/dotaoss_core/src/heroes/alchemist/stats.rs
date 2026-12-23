@@ -46,7 +46,7 @@ pub fn chemical_rage(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// Greevil's Greed's bonus damage, a stack a kill.
+/// Greevil's Greed's bonus damage, a stack for each gold the next kill brings.
 pub fn goblins_greed(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(
         StatDelta {

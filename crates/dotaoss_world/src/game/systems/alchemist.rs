@@ -5,13 +5,14 @@ use dotaoss_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Period, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Inflictor, Period, Target, UnitKind, Vec2,
 };
 
 use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
+use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    Dispel, DispelPower, GoldPool, GroundZone, RemovalReason, TrackingProjectile, World,
+    Dispel, DispelPower, GoldPool, GroundZone, Modifier, RemovalReason, TrackingProjectile, World,
 };
 use dotaoss_core::heroes::alchemist::data::{
     ALCHEMIST_ACID_SPRAY_V, ALCHEMIST_BERSERK_POTION_V, ALCHEMIST_CHEMICAL_RAGE_V,
@@ -29,7 +30,7 @@ pub struct AcidSprayPulse {
     pub center: Vec2,
     pub radius: i32,
     pub damage: i32,
-    pub armor_reduction: i16,
+    pub armor_tenths: i16,
     pub period: Period,
     pub next_tick_in: u16,
     pub remaining_ticks: u32,
@@ -84,10 +85,10 @@ impl World {
         else {
             return false;
         };
-        let radius = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.radius, lvl);
+        let script_radius = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.radius, lvl);
         let duration = self.lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.duration, lvl);
         let damage = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.damage, lvl);
-        let armor_cut = self
+        let armor_tenths = self
             .laid_stat(Ef::ACID_SPRAY, caster, lvl)
             .delta
             .armor_tenths;
@@ -97,22 +98,25 @@ impl World {
         self.spawn_ground_zone(GroundZone {
             period: Some(period_of(tick_rate)),
             pierces_bkb: true,
-            ..GroundZone::new(caster, side, Ab::ACID_SPRAY, to, radius, duration)
+            ..GroundZone::new(caster, side, Ab::ACID_SPRAY, to, script_radius, duration)
         });
         if duration > 0 {
             if self.alchemist.acid_sprays.len() >= MAX_ACID_SPRAYS {
                 self.alchemist.acid_sprays.remove(0);
             }
-            self.alchemist.acid_sprays.push(AcidSprayPulse {
+            let spray = AcidSprayPulse {
                 owner: caster,
                 center: to,
-                radius,
+                radius: self.lv_aoe(caster, &ALCHEMIST_ACID_SPRAY_V.radius, lvl),
                 damage,
-                armor_reduction: -armor_cut / 10,
+                armor_tenths,
                 period: period_of(tick_rate),
-                next_tick_in: 1,
+                next_tick_in: tick_rate,
                 remaining_ticks: duration,
-            });
+            };
+            // It burns at once, before it has taken any armor.
+            self.pulse_acid_spray(spray);
+            self.alchemist.acid_sprays.push(spray);
         }
         true
     }
@@ -176,13 +180,29 @@ impl World {
         });
 
         let lvl = usize::from(brew.level);
-        let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
+        // Dota 7.42a (build 7029): a thrown flask goes by its own numbers, not by those of the brew.
+        let (damage, stun_ticks) = self.brewed_values(
+            caster,
+            brew,
+            [
+                &ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.min_damage,
+                &ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.max_damage,
+            ],
+            [
+                &ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.min_stun,
+                &ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.max_stun,
+            ],
+        );
         let speed = self.lv_int(
             caster,
             &ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.projectile_speed,
             lvl,
         );
-        let radius = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.radius, lvl);
+        let radius = self.lv_int(
+            caster,
+            &ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.midair_explosion_radius,
+            lvl,
+        );
         let (modifier, ticks) = self.concoction_corrosion(caster, brew);
         self.spawn_spell_projectile(
             caster,
@@ -202,12 +222,18 @@ impl World {
         true
     }
 
-    fn concoction_scaled_values(&self, caster: Entity, brew: ConcoctionBrew) -> (i32, u32) {
+    /// The damage and the stun of a brew as long as it has been brewed, each between its least and
+    /// its most.
+    fn brewed_values(
+        &self,
+        caster: Entity,
+        brew: ConcoctionBrew,
+        damage: [&dotaoss_core::Lv; 2],
+        stun: [&dotaoss_core::Lv; 2],
+    ) -> (i32, u32) {
         let lvl = usize::from(brew.level);
-        let min_dmg = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.min_damage, lvl);
-        let max_dmg = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.max_damage, lvl);
-        let min_stun = self.lv_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.min_stun, lvl);
-        let max_stun = self.lv_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.max_stun, lvl);
+        let [min_dmg, max_dmg] = damage.map(|value| self.lv_int(caster, value, lvl));
+        let [min_stun, max_stun] = stun.map(|value| self.lv_ticks(caster, value, lvl));
         let num = u64::from(brew.elapsed_ticks.min(brew.brew_time_ticks));
         let den = u64::from(brew.brew_time_ticks.max(1));
         let damage = min_dmg + ((i64::from(max_dmg - min_dmg) * num as i64) / den as i64) as i32;
@@ -230,6 +256,7 @@ impl World {
     /// Advances active Unstable Concoction brews, Acid Spray zones, and Chemical Rage transforms.
     #[inline(never)]
     pub(crate) fn tick_alchemist(&mut self) {
+        self.tick_greevils_greed();
         self.tick_chemical_rage_transforms();
         self.tick_acid_sprays();
         if self.alchemist.brews.is_empty() {
@@ -265,6 +292,7 @@ impl World {
             if spray.remaining_ticks == 0 {
                 continue;
             }
+            self.keep_acid_spray_armor(spray);
             if spray.next_tick_in <= 1 {
                 self.pulse_acid_spray(spray);
                 spray.next_tick_in = spray.period.nearest_ticks().max(1);
@@ -280,22 +308,11 @@ impl World {
     }
 
     fn pulse_acid_spray(&mut self, spray: AcidSprayPulse) {
-        let armor_mod = Mk::stat_mod(
-            Ef::ACID_SPRAY,
-            StatDelta {
-                armor_tenths: -(spray.armor_reduction * 10),
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
-        let armor_ticks = u32::from(spray.period.nearest_ticks()).saturating_add(5);
-        let corrosion = self.corrosive_weaponry(spray.owner, 1);
-        for enemy in self.enemy_area_targets(
-            spray.owner,
-            spray.center,
-            crate::game::Radius::aoe(spray.radius),
-            true,
-        ) {
+        let corrosion = self
+            .passive_active(spray.owner, Ab::CORROSIVE_WEAPONRY)
+            .then(|| self.corrosive_weaponry(spray.owner, 1))
+            .flatten();
+        for enemy in self.acid_spray_victims(spray) {
             if spray.damage > 0 {
                 self.push_piercing_spell_hit(
                     Some(spray.owner),
@@ -305,16 +322,41 @@ impl World {
                     Dk::Physical,
                 );
             }
-            self.apply_ability_stat_mod(
-                enemy,
-                armor_mod,
-                Some(spray.owner),
-                Ab::ACID_SPRAY,
-                Some(armor_ticks),
-            );
             if let Some((kind, ticks)) = corrosion {
                 self.apply_corrosive_weaponry(spray.owner, enemy, kind, ticks);
             }
+        }
+    }
+
+    fn acid_spray_victims(&self, spray: AcidSprayPulse) -> AreaTargets {
+        let radius = crate::game::Radius::fixed(spray.radius);
+        self.enemy_area_targets(spray.owner, spray.center, radius, true)
+    }
+
+    /// Keeps the spray on everybody who stands in it, and for an aura's linger after they leave.
+    /// Dota 7.42a (build 7029): an illusion wears it and is burned by it, and loses no armor.
+    fn keep_acid_spray_armor(&mut self, spray: AcidSprayPulse) {
+        for enemy in self.acid_spray_victims(spray) {
+            let armor_tenths = if self.wears_illusion(enemy) {
+                0
+            } else {
+                spray.armor_tenths
+            };
+            let cut = Mk::stat_mod(
+                Ef::ACID_SPRAY,
+                StatDelta {
+                    armor_tenths,
+                    ..StatDelta::ZERO
+                },
+                ModFlags::NONE,
+            );
+            let worn = Modifier::from_delta(
+                cut,
+                Some(spray.owner),
+                Some(Inflictor::Ability(Ab::ACID_SPRAY)),
+                Some(rules::AURA_LINGER_TICKS),
+            );
+            self.keep_worn(enemy, worn);
         }
     }
 
@@ -330,7 +372,18 @@ impl World {
             return;
         };
         let lvl = usize::from(brew.level);
-        let (damage, stun_ticks) = self.concoction_scaled_values(caster, brew);
+        let (damage, stun_ticks) = self.brewed_values(
+            caster,
+            brew,
+            [
+                &ALCHEMIST_UNSTABLE_CONCOCTION_V.min_damage,
+                &ALCHEMIST_UNSTABLE_CONCOCTION_V.max_damage,
+            ],
+            [
+                &ALCHEMIST_UNSTABLE_CONCOCTION_V.min_stun,
+                &ALCHEMIST_UNSTABLE_CONCOCTION_V.max_stun,
+            ],
+        );
         let radius = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.radius, lvl);
         let (corrosion, corrosion_ticks) = self.concoction_corrosion(caster, brew);
         // The explosion can damage its thrower and leave a dormant stun.
@@ -383,7 +436,7 @@ impl World {
     pub(crate) fn on_attack_landed_alchemist(&mut self, attacker: Entity, target: Entity) {
         let lvl_u8 = self.carried_level(attacker, Ab::CORROSIVE_WEAPONRY);
         if lvl_u8 == 0
-            || self.broken(attacker)
+            || !self.passive_active(attacker, Ab::CORROSIVE_WEAPONRY)
             || self.wears_illusion(attacker)
             || !self.proc_target(attacker, target)
         {
@@ -401,14 +454,13 @@ impl World {
         }
     }
 
+    /// `stacks` of Corrosive Weaponry and how long they last. Whether Break keeps them back is the
+    /// caller's to ask: Dota 7.42a (build 7029) lays a concoction's while Alchemist is broken.
     fn corrosive_weaponry(
         &self,
         caster: Entity,
         stacks: u16,
     ) -> Option<(dotaoss_core::DeltaModifier, u32)> {
-        if self.broken(caster) {
-            return None;
-        }
         let rank = usize::from(
             self.carried_level(caster, Ab::CORROSIVE_WEAPONRY)
                 .checked_sub(1)?,
@@ -439,7 +491,6 @@ impl World {
         ticks: u32,
     ) {
         if self.carried_level(attacker, Ab::CORROSIVE_WEAPONRY) == 0
-            || self.broken(attacker)
             || self.structure(target)
             || matches!(
                 self.kind.get(target),
@@ -641,57 +692,88 @@ impl World {
         let Some(seat_idx) = self.seat_of(killer) else {
             return;
         };
-        let base_gold = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold, 0);
         let step_gold = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_bonus_gold, 0);
         let cap_gold = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold_cap, 0);
         let dur = self.lv_ticks(killer, &ALCHEMIST_GOBLINS_GREED_V.duration, 0);
         let synth_count = self.scepter_synth_count(killer);
         let per_scepter = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold_per_scepter, 0);
 
-        let prev_stacks = self
-            .modifiers
-            .get(killer)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::GOBLINS_GREED,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
-        let bonus = (base_gold + i32::from(prev_stacks) * step_gold).min(cap_gold)
-            + synth_count as i32 * per_scepter;
+        let gold = self
+            .worn_greed(killer)
+            .map_or_else(|| self.least_greed(killer), |(stacks, _)| i32::from(stacks));
+        let bonus = gold + synth_count as i32 * per_scepter;
         if bonus > 0 {
             self.seats[seat_idx].earn_gold(bonus, GoldPool::Unreliable);
         }
-        let max_stacks = if step_gold > 0 {
-            ((cap_gold - base_gold).max(0) / step_gold + 1).clamp(1, 32) as u16
-        } else {
-            1
-        };
-        let next_stacks = prev_stacks.saturating_add(1).min(max_stacks);
+        self.wear_greed(killer, (gold + step_gold).min(cap_gold), Some(dur));
+    }
+
+    /// The gold a kill brings before any other, which Greevil's Greed counts from.
+    fn least_greed(&self, bearer: Entity) -> i32 {
+        self.lv_int(bearer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold, 0)
+    }
+
+    /// The stacks of Greevil's Greed on `bearer`, each a gold the next kill brings, and what they
+    /// are worn as.
+    fn worn_greed(&self, bearer: Entity) -> Option<(u16, Modifier)> {
+        self.modifiers
+            .get(bearer)?
+            .active()
+            .find_map(|held| match held.kind {
+                Mk::Stacks {
+                    effect: Ef::GOBLINS_GREED,
+                    stacks,
+                    ..
+                } => Some((stacks, *held)),
+                _ => None,
+            })
+    }
+
+    fn wear_greed(&mut self, bearer: Entity, gold: i32, ticks: Option<u32>) {
+        let cap = self.lv_int(bearer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold_cap, 0);
+        let count = |gold: i32| gold.clamp(1, i32::from(u16::MAX)) as u16;
         self.apply_ability_stat_mod(
-            killer,
+            bearer,
             Mk::stacks_mod(
                 Ef::GOBLINS_GREED,
                 CoreDispel::No,
-                next_stacks,
-                max_stacks,
-                self.laid_stat(Ef::GOBLINS_GREED, killer, 0).delta,
+                count(gold),
+                count(cap),
+                self.laid_stat(Ef::GOBLINS_GREED, bearer, 0).delta,
             ),
-            Some(killer),
+            Some(bearer),
             Ab::GOBLINS_GREED,
-            Some(dur),
+            ticks,
         );
+    }
+
+    /// Has the stacks of Greevil's Greed be worth what the talent makes of them now, those gathered
+    /// before it was learned too, and the least there ever is of them once they are worth any damage.
+    fn tick_greevils_greed(&mut self) {
+        for seat in 0..self.seats.len() {
+            let Some(bearer) = self.seats[seat].unit else {
+                continue;
+            };
+            if self.carried_level(bearer, Ab::GOBLINS_GREED) == 0 || !self.alive(bearer) {
+                continue;
+            }
+            let worth = self.laid_stat(Ef::GOBLINS_GREED, bearer, 0).delta;
+            match self.worn_greed(bearer) {
+                Some((stacks, held)) if self.modifiers.delta(&held) != worth => {
+                    self.wear_greed(bearer, i32::from(stacks), held.ticks_left.get());
+                }
+                None if worth != StatDelta::ZERO => {
+                    self.wear_greed(bearer, self.least_greed(bearer), None);
+                }
+                _ => {}
+            }
+        }
     }
 
     fn greevils_greed_pays_for(&self, killer: Entity, fallen: Entity) -> bool {
         if !self.alive(killer)
             || self.carried_level(killer, Ab::GOBLINS_GREED) == 0
-            || self.broken(killer)
+            || !self.passive_active(killer, Ab::GOBLINS_GREED)
             || self.wears_illusion(killer)
         {
             return false;
@@ -717,7 +799,9 @@ impl World {
             .filter(|(_, s)| s.team == side)
             .filter_map(|(i, s)| s.unit.map(|u| (i, u)))
             .filter(|&(_, u)| {
-                self.alive(u) && self.carried_level(u, Ab::GOBLINS_GREED) > 0 && !self.broken(u)
+                self.alive(u)
+                    && self.carried_level(u, Ab::GOBLINS_GREED) > 0
+                    && self.passive_active(u, Ab::GOBLINS_GREED)
             })
             .collect();
         for (seat_idx, bearer) in bearers {
@@ -733,7 +817,7 @@ impl World {
     /// hero, whom the upgrade is kept for: no Tempest Double or Meepo clone gives or takes one.
     pub(crate) fn can_gift_scepter(&self, caster: Entity, ally: Entity) -> bool {
         self.carried_level(caster, Ab::GOBLINS_GREED) > 0
-            && !self.broken(caster)
+            && self.passive_active(caster, Ab::GOBLINS_GREED)
             && self.physical_inventory(caster)
             && self.alive(ally)
             && self.seat_of(ally).is_some()

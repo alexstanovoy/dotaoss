@@ -2,11 +2,11 @@
 //! Cold Feet, Ice Vortex, Chilling Touch, Bone Chill (innate), Ice Blast, and Ice Blast Release.
 
 use dotaoss_core::{
-    Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, move_towards,
+    Lv, ModFlags, ModifierKind as Mk, PeriodicStats, clamp_to_map, isqrt64, kind_def, move_towards,
     per_tick, percent_to_bp, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -39,7 +39,6 @@ fn beats_cold_feet(elapsed: u32) -> bool {
 fn cold_feet_beat_damage(dps: u16) -> i32 {
     (u32::from(dps) * COLD_FEET_TICK_INTERVAL / rules::TICKS_PER_SECOND) as i32
 }
-const ICE_VORTEX_TICK_INTERVAL: u16 = 30; // 1.0s
 const ICE_BLAST_DOT_INTERVAL: u32 = 30; // 1.0s
 const BONE_CHILL_MAX_STACKS: u16 = 200;
 
@@ -97,7 +96,6 @@ pub struct IceVortexZone {
     pub vision_radius: i32,
     pub dps: i32,
     pub remaining_ticks: u32,
-    pub next_dmg_in: u16,
 }
 
 /// Match-scoped Ancient Apparition runtime state; emits zero bytes to `StateHash` when empty.
@@ -291,7 +289,8 @@ impl World {
         else {
             return false;
         };
-        let radius = self.lv_int(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.radius, lvl);
+        // A bonus its caster gains later does not widen a vortex that stands.
+        let radius = self.lv_aoe(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.radius, lvl);
         let debuff = self.laid_stat(Ef::ICE_VORTEX, caster, lvl).delta;
         let vision_radius = self.lv_int(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.vision_aoe, lvl);
         let dps = self
@@ -320,7 +319,6 @@ impl World {
             vision_radius,
             dps,
             remaining_ticks: duration,
-            next_dmg_in: ICE_VORTEX_TICK_INTERVAL,
         });
         true
     }
@@ -634,16 +632,15 @@ impl World {
     }
 
     fn apply_ice_blast_debuff(&mut self, hail: &IceBlastHail, victim: Entity) {
-        let kill_pct = if self.wears_illusion(victim) {
-            0
-        } else {
-            hail.kill_pct
-        };
+        // Dota 7.42a (build 7029): the blast wounds an illusion and leaves no frostbite on it.
+        if self.wears_illusion(victim) {
+            return;
+        }
         self.apply_ability_stat_mod(
             victim,
             Mk::IceBlast {
                 dps: hail.dps,
-                kill_pct,
+                kill_pct: hail.kill_pct,
                 since: self.tick,
             },
             Some(hail.owner),
@@ -703,54 +700,39 @@ impl World {
         if vis_r > 0 {
             self.add_fow_viewer(vz.team, vz.center, vis_r, 2);
         }
-        let do_dmg = if vz.next_dmg_in <= 1 {
-            vz.next_dmg_in = ICE_VORTEX_TICK_INTERVAL;
-            true
-        } else {
-            vz.next_dmg_in -= 1;
-            false
-        };
-        let victims = self.enemy_area_targets(
-            vz.owner,
-            vz.center,
-            crate::game::Radius::aoe(vz.radius),
-            true,
-        );
-        let pulse_dmg = (vz.dps * i32::from(ICE_VORTEX_TICK_INTERVAL)
-            / rules::TICKS_PER_SECOND as i32)
-            .max(i32::from(vz.dps > 0));
-        for victim in victims {
-            if do_dmg && pulse_dmg > 0 {
-                self.push_spell_hit(
-                    Some(vz.owner),
-                    Ab::ICE_VORTEX,
-                    victim,
-                    pulse_dmg,
-                    Dk::Magical,
-                );
-            }
-            self.apply_ice_vortex_debuff(victim, vz);
+        let radius = crate::game::Radius::fixed(vz.radius);
+        for victim in self.enemy_area_targets(vz.owner, vz.center, radius, true) {
+            self.keep_in_ice_vortex(victim, vz);
         }
         vz.remaining_ticks -= 1;
         vz.remaining_ticks > 0
     }
 
-    fn apply_ice_vortex_debuff(&mut self, victim: Entity, vortex: &IceVortexZone) {
-        self.apply_ability_mod(
-            victim,
-            Mk::stat_mod(
-                Ef::ICE_VORTEX,
-                StatDelta {
-                    move_speed_bp: percent_to_bp(vortex.slow_pct),
-                    magic_resist_pct: vortex.mr_pct,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+    /// The one chill of a vortex, whose damage beats on its wearer: vortices that overlap neither
+    /// deepen it nor burn more than one of them.
+    fn keep_in_ice_vortex(&mut self, victim: Entity, vortex: &IceVortexZone) {
+        let chill = Mk::periodic(
+            Ef::ICE_VORTEX,
+            Period::SECOND,
+            vortex.dps,
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            PeriodicStats {
+                move_speed_bp: percent_to_bp(vortex.slow_pct),
+                magic_resist_pct: vortex.mr_pct,
+                ..PeriodicStats::ZERO
+            },
+            ModFlags::NONE,
+        );
+        let worn = Modifier::from_delta(
+            chill,
             Some(vortex.owner),
-            Ab::ICE_VORTEX,
+            Some(Inflictor::Ability(Ab::ICE_VORTEX)),
             Some(rules::AURA_LINGER_TICKS),
         );
+        self.keep_worn(victim, worn);
     }
 
     fn tick_cold_feet_and_frostbite(&mut self) {
@@ -904,7 +886,7 @@ impl World {
                 || !self.alive(blow.target)
                 || !self.foes(caster, blow.target)
                 || !self.has_ability_or_innate(caster, Ab::BONE_CHILL)
-                || self.broken(caster)
+                || !self.passive_active(caster, Ab::BONE_CHILL)
                 || self.wears_illusion(caster)
             {
                 continue;
