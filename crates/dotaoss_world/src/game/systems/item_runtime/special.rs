@@ -264,7 +264,8 @@ impl World {
     }
 
     /// Lets every item toggled on work again for whoever holds it once more: one taken from the
-    /// backpack when its mute runs out, one picked up at once (Dota 7.42a, build 7029).
+    /// backpack when its mute runs out, one picked up at once, an illusion's as it appears (Dota
+    /// 7.42a, build 7029).
     fn resume_unholy_strength(&mut self) {
         let toggled_on = |stack: &ItemStack| stack.active && works_unholy_strength(stack.id);
         let resuming: Vec<(Entity, ItemId)> = self
@@ -273,7 +274,7 @@ impl World {
             .filter(|(_, bag)| bag.slots.iter().flatten().any(toggled_on))
             .filter(|&(entity, _)| {
                 self.alive(entity)
-                    && self.has_hero_inventory(entity)
+                    && (self.is_hero(entity) || self.has_hero_inventory(entity))
                     && self.unholy_strength(entity).is_none()
             })
             .filter_map(|(entity, _)| {

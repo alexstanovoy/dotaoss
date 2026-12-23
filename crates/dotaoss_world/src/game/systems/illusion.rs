@@ -50,11 +50,13 @@ pub(crate) struct IllusionSpec {
 
 /// Whether an illusion shows what the hero it copies wears: what the hero keeps for good (its
 /// souls, its heap), and what its row says illusions copy. An effect that merely runs on through
-/// death has a clock, and stays the hero's alone.
+/// death has a clock, and stays the hero's alone. The strength of an item toggled on comes from the
+/// illusion's own copy of the item.
 fn shows_on_illusions(held: &Modifier) -> bool {
-    effect_def(held.kind.effect_id()).is_some_and(|def| {
-        def.inherited_by_illusions || (def.kept_through_death && held.ticks_left.is_none())
-    })
+    !matches!(held.kind, ModifierKind::UnholyStrength { .. })
+        && effect_def(held.kind.effect_id()).is_some_and(|def| {
+            def.inherited_by_illusions || (def.kept_through_death && held.ticks_left.is_none())
+        })
 }
 
 impl World {
@@ -143,14 +145,7 @@ impl World {
             .filter(shows_on_illusions)
             .map(|held| self.modifiers.input_from(held))
             .collect();
-        for mut held in shown {
-            // The strength an item lends grows on the illusion from nothing, as it did on the hero.
-            if let ModifierKind::UnholyStrength {
-                ramp_ticks, since, ..
-            } = &mut held.modifier.kind
-            {
-                (*ramp_ticks, *since) = (0, self.tick);
-            }
+        for held in shown {
             self.put_modifier(illusion, held);
         }
         level

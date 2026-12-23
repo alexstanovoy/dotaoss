@@ -302,7 +302,6 @@ fn berserkers_sabatons_ignore_channel_ignore_invis_undispellable_silence_break_a
 }
 
 #[test]
-#[ignore = "pv3 RED: a Manta illusion of Tidehunter with active item_berserkers_sabatons starts its own 0.6 s +30 STR ramp in live Dota 7029 (illusion max_hp 1100 and 1000 in two runs at +0.3 s, 1500 after 1 s), whereas dotaoss spawns it with the hero's fully ramped STR (max_hp 1500 at +0.3 s)"]
 fn berserkers_sabatons_manta_illusion_ramps_active_strength_from_zero() {
     let (mut s, [tide, _]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER).items(["item_berserkers_sabatons", "item_manta"]),
