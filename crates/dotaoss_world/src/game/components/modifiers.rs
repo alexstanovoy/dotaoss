@@ -1559,6 +1559,9 @@ impl Modifiers {
             let non_taunt = states.without(State::TAUNTED);
             let cleared = held.kind.cleared_states_with_effect(effect);
             let wos = dotaoss_core::disclosure::wearer_only_stun(effect);
+            if states == State::NONE && cleared == State::NONE && !wos {
+                continue;
+            }
             if held.states_yield_to_immunity() {
                 dormant_held |= non_taunt;
                 dormant_cleared |= cleared;

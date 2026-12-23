@@ -676,8 +676,10 @@ impl World {
 
     /// Whether an Aether Remnant drags `unit`, which no order reaches though nothing stuns it.
     pub(crate) fn pulled_by_aether_remnant(&self, unit: Entity) -> bool {
-        self.working_modifiers(unit)
-            .any(|held| held.kind.effect_id() == EffectId::AETHER_REMNANT_PULL)
+        !self.void_spirit.pulls.is_empty()
+            && self
+                .working_modifiers(unit)
+                .any(|held| held.kind.effect_id() == EffectId::AETHER_REMNANT_PULL)
     }
 
     fn aether_pull_time(&self, victim: Entity, caster: Entity) -> Option<u32> {
