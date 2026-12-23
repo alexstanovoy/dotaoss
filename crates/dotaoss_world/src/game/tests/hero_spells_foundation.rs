@@ -321,8 +321,8 @@ fn ticks_to_strike(f: &mut HeroTestFixture) -> u32 {
         .expect("the missile strikes")
 }
 
-#[test]
-fn missile_flies_from_the_tick_it_is_launched_in_and_strikes_the_edge_of_its_target() {
+/// Two heroes 300 apart who do not move, in a match that has not had a tick.
+fn stunned_pair() -> HeroTestFixture {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 300);
     for unit in [f.hero, f.foe] {
         f.world.put_modifier(
@@ -331,12 +331,26 @@ fn missile_flies_from_the_tick_it_is_launched_in_and_strikes_the_edge_of_its_tar
         );
     }
     f.world.refresh_stats();
+    f
+}
+
+#[test]
+fn missile_flies_from_the_tick_it_is_launched_in_and_strikes_the_edge_of_its_target() {
+    let mut f = stunned_pair();
+    f.step(1);
 
     // 276 to the hull at 33.3 a tick: the ninth step strikes, and the first is the launch's own.
     assert_eq!(ticks_to_strike(&mut f), 8);
 
     // Launched ahead of its tick's walk, it has that tick's flight before it instead.
     *f.world.bodies = crate::game::BodyIndex::empty();
+    assert_eq!(ticks_to_strike(&mut f), 9);
+}
+
+#[test]
+fn missile_launched_before_the_first_walk_of_a_match_takes_no_step_of_its_own() {
+    let mut f = stunned_pair();
+    assert_eq!(f.world.tick, 0);
     assert_eq!(ticks_to_strike(&mut f), 9);
 }
 

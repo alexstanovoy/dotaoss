@@ -200,7 +200,7 @@ impl World {
     /// A missile flies from the tick it is launched in. One launched before the walk still has
     /// this tick's flight ahead of it; one launched since makes its first step here.
     fn fly_launch_step(&mut self, missile: Entity, proj: TrackingProjectile) {
-        if self.bodies.walked_at == self.tick
+        if self.bodies.walked_at == Some(self.tick)
             && let Some(transform) = self.transform.get_mut(missile)
         {
             let step = per_tick(rules::units(proj.speed));

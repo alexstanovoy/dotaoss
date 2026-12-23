@@ -61,9 +61,9 @@ pub struct BodyIndex {
     items: Vec<Body>,
     max_bound: u32,
     max_collision: u32,
-    /// The tick whose walk last began: whoever is launched from then on is a step behind what
-    /// was in the air before it.
-    pub(super) walked_at: u32,
+    /// The tick whose walk last began, once one has: whoever is launched from then on is a step
+    /// behind what was in the air before it.
+    pub(super) walked_at: Option<u32>,
     /// Positioned entities omitted from the walking index.
     pub(super) area_extras: Vec<Entity>,
 }
@@ -75,7 +75,7 @@ impl BodyIndex {
             items: Vec::new(),
             max_bound: 0,
             max_collision: 0,
-            walked_at: 0,
+            walked_at: None,
             area_extras: Vec::with_capacity(crate::engine::INITIAL_SLOT_CAPACITY),
         }
     }
