@@ -101,6 +101,12 @@ class Routing(unittest.TestCase):
     def test_the_gate_machinery_runs_everything(self):
         self.assertEqual(test_groups.plan(ROUTER, ["tools/kani.sh"]), (set(ROUTER.names), ROUTER.linted(), True))
 
+    def test_every_file_of_the_gate_itself_runs_everything(self):
+        for path in ("tools/gate", "tools/gate_flow.py", "tools/gate_steps.py", "tools/gate.sh", "tools/test_groups.py", "tools/test_groups.toml"):
+            with self.subTest(path=path):
+                self.assertEqual(test_groups.forces_everything(ROUTER, ["DEVELOPMENT.md", path]), path)
+        self.assertEqual(groups_of("tools/test_gate_flow.py"), {"tooling"})
+
     def test_documents_run_nothing_and_lint_nothing(self):
         self.assertEqual(test_groups.plan(ROUTER, ["DEVELOPMENT.md", "crates/dotaoss_server/README.md"]), (set(), set(), False))
 
@@ -138,6 +144,146 @@ class Routing(unittest.TestCase):
         self.assertTrue(test_groups.glob_regex("tools/*.sh").match("tools/kani.sh"))
         self.assertFalse(test_groups.glob_regex("tools/*.sh").match("tools/import_items/x.sh"))
         self.assertTrue(test_groups.glob_regex("**.md").match("crates/dotaoss_core/README.md"))
+
+
+def direct(*paths):
+    return test_groups.plan(ROUTER, list(paths), direct=True)
+
+
+class DirectRouting(unittest.TestCase):
+    """`--direct`: the changed crates and the groups that test them, and nothing that builds on them."""
+
+    def test_a_change_selects_its_own_crate_and_the_groups_that_test_it(self):
+        for path, groups, crate in (
+            ("crates/dotaoss_core/src/lib.rs", {"core"}, "dotaoss_core"),
+            ("crates/dotaoss_core/src/data/items.rs", {"core"}, "dotaoss_core"),
+            ("crates/dotaoss_proto/src/lib.rs", {"proto"}, "dotaoss_proto"),
+            ("crates/dotaoss_wire/src/frame.rs", {"wire"}, "dotaoss_wire"),
+            ("crates/dotaoss_lua/src/lib.rs", {"lua"}, "dotaoss_lua"),
+            ("crates/dotaoss_client/src/lib.rs", {"client"}, "dotaoss_client"),
+            (f"{WORLD}/game/systems/walk.rs", {"game_movement", "game_world", "game_determinism"}, "dotaoss_world"),
+            (f"{WORLD}/chat.rs", {"game_match"}, "dotaoss_world"),
+            (f"{SERVER}/net/conn.rs", {"server_net", "server_launch", "server_transport", "server_matches", "server_practice"}, "dotaoss_server"),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(direct(path), (groups, {crate}, False))
+
+    def test_a_change_of_the_whole_world_runs_every_group_of_the_world_and_none_of_the_server(self):
+        groups, crates, _ = direct(f"{WORLD}/game/world.rs")
+        self.assertEqual(groups, {g.name for g in GROUPS if g.name.startswith("game_")} | {"server_profile"})
+        self.assertEqual(crates, {"dotaoss_world"})
+
+    def test_a_file_that_a_group_of_another_crate_names_runs_that_group(self):
+        self.assertEqual(direct("crates/dotaoss_server/examples/local_match.rs"), ({"game_match"}, {"dotaoss_server"}, False))
+
+    def test_a_file_outside_the_crates_runs_the_groups_its_route_names(self):
+        self.assertEqual(direct("tools/workshop_determinism_pin.json"), ({"lua", "tooling"}, set(), False))
+        self.assertEqual(direct("tools/import_common/lib.rs"), ({"import_items", "import_map"}, set(), False))
+
+    def test_a_crate_without_tests_of_its_own_runs_the_groups_of_what_builds_on_it(self):
+        untested = test_groups.Router(CRATES, [group for group in GROUPS if group.name != "core"], ROUTES)
+        groups, crates, _ = test_groups.plan(untested, ["crates/dotaoss_core/src/lib.rs"], direct=True)
+        self.assertLessEqual({"game_world", "server_net", "lua"}, groups)
+        self.assertEqual(crates, {"dotaoss_core"})
+
+    def test_several_changes_select_each_crate_and_no_other(self):
+        self.assertEqual(direct("crates/dotaoss_core/src/lib.rs", "crates/dotaoss_lua/src/lib.rs", "README.md"),
+                         ({"core", "lua"}, {"dotaoss_core", "dotaoss_lua"}, False))
+
+    def test_only_a_fuzz_manifest_or_target_selects_the_fuzz_targets(self):
+        for path in ("fuzz/Cargo.toml", "fuzz/fuzz_targets/server_orders.rs", "crates/dotaoss_lua/fuzz/fuzz_targets/lua_binding.rs"):
+            with self.subTest(path=path):
+                self.assertTrue(direct(path)[2])
+        for path in ("crates/dotaoss_lua/src/lib.rs", "crates/dotaoss_core/src/lib.rs", "Cargo.toml", "tools/fuzz_smoke.py"):
+            with self.subTest(path=path):
+                self.assertFalse(direct(path)[2])
+                self.assertTrue(test_groups.plan(ROUTER, [path])[2], "what builds on a change is fuzzed with the consumers")
+
+    def test_what_every_build_comes_from_and_a_file_nothing_names_select_everything(self):
+        for path in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", "rust-toolchain.toml", "clippy.toml", "somewhere/new.txt", "tools/gate_steps.py",
+                     "tools/test_groups.py", "crates/dotaoss_dev_features/Cargo.toml", f"{SERVER}/a_module_nothing_names.rs"):
+            with self.subTest(path=path):
+                self.assertEqual(test_groups.forces_everything(ROUTER, ["crates/dotaoss_core/src/lib.rs", path]), path)
+                self.assertEqual(direct("crates/dotaoss_core/src/lib.rs", path)[:2], (set(ROUTER.names), ROUTER.linted()))
+
+    def test_every_file_keeps_a_group_and_never_gains_one(self):
+        for path in test_groups.files():
+            routed = ROUTER.route(path)[0]
+            chosen = ROUTER.direct(path, routed)
+            self.assertLessEqual(chosen, routed, path)
+            self.assertEqual(bool(chosen), bool(routed), path)
+
+    def test_no_crate_but_the_scenarios_shares_a_group_with_what_it_builds_on(self):
+        """A group with tests of a crate and of one below it makes a change of the lower one build the upper one. The
+        scenarios are the tests of the world, and the derives are tested by what they derive."""
+        shared = {}
+        for group in GROUPS:
+            crates = {selector.build.crate for selector in group.selectors if selector.build.crate in CRATES}
+            for lower in crates:
+                shared.setdefault(lower, set()).update((ROUTER.above(lower) - {lower}) & crates)
+        self.assertEqual({crate: above for crate, above in shared.items() if above}, {
+            "dotaoss_world": {"dotaoss_scenarios"}, "dotaoss_testkit": {"dotaoss_scenarios"}, "dotaoss_derive": {"dotaoss_world"},
+        })
+
+
+class DirectCheck(unittest.TestCase):
+    """`check --direct` lists the tests of the changed crates alone; `check` those of every crate on top of them, too."""
+
+    def scope(self, *paths, **reach):
+        with patch.object(test_groups, "check_routing", return_value=[]), patch.object(test_groups, "check_tests", return_value=[]) as check_tests:
+            self.assertEqual(test_groups.check(CRATES, GROUPS, ROUTER, None if paths == (None,) else list(paths), **reach), [])
+        return check_tests.call_args.args[3]
+
+    def test_a_change_lists_its_own_crate(self):
+        self.assertEqual(self.scope("crates/dotaoss_core/src/lib.rs", direct=True), {"dotaoss_core"})
+        self.assertEqual(self.scope("crates/dotaoss_core/src/lib.rs"), ROUTER.above("dotaoss_core"))
+
+    def test_everything_is_listed_whatever_the_reach_when_a_file_forces_it(self):
+        for paths in ((None,), ("Cargo.toml",), ("crates/dotaoss_core/src/lib.rs", "somewhere/new.txt")):
+            for reach in ({"direct": True}, {}):
+                with self.subTest(paths=paths, reach=reach):
+                    self.assertEqual(self.scope(*paths, **reach), set(CRATES))
+
+    def test_only_the_builds_of_the_changed_crate_are_made(self):
+        builds = test_groups.builds_to_list(CRATES, GROUPS, ROUTER, {"dotaoss_core"}, ["crates/dotaoss_core/src/lib.rs"], direct=True)
+        self.assertEqual({build.crate for build in builds if build.profile != test_groups.UNITTEST}, {"dotaoss_core"})
+
+
+class PlanCommand(unittest.TestCase):
+    """What `plan` prints, line by line."""
+
+    def lines(self, *arguments, paths=("crates/dotaoss_lua/src/lib.rs",)):
+        out = io.StringIO()
+        with (patch.object(sys, "argv", ["test_groups.py", "plan", *arguments]), patch.object(test_groups, "changed", return_value=("a" * 40, list(paths))),
+              redirect_stdout(out)):
+            self.assertEqual(test_groups.main(), 0)
+        return out.getvalue().splitlines()
+
+    def test_direct_names_the_changed_crate_alone(self):
+        lines = self.lines("--direct")
+        self.assertEqual(lines[:-1], ["reach direct", "groups lua", "crates dotaoss_lua", "fuzz 0"])
+        self.assertRegex(lines[-1], r"^scope direct-[0-9a-f]{16}$")
+
+    def test_consumers_is_the_default_and_adds_all_that_builds_on_the_change(self):
+        lines = self.lines("--consumers")
+        self.assertEqual(lines, self.lines())
+        self.assertEqual(lines[:-1], ["reach consumers", "groups lua gym game_determinism", "crates dotaoss_gym dotaoss_lua", "fuzz 1"])
+        self.assertRegex(lines[-1], r"^scope consumers-[0-9a-f]{16}$")
+
+    def test_a_file_that_forces_everything_is_named(self):
+        for reach in ("--direct", "--consumers"):
+            with self.subTest(reach=reach):
+                lines = self.lines(reach, paths=("Cargo.toml", "crates/dotaoss_lua/src/lib.rs"))
+                self.assertEqual((lines[0], lines[1], lines[-1]), ("reach everything Cargo.toml", " ".join(["groups", *ROUTER.names]), "scope full"))
+        self.assertEqual(self.lines("--all")[0], "reach everything")
+
+    def test_one_reach_is_asked_for_at_a_time(self):
+        for action in ("plan", "check"):
+            for pair in (("--direct", "--consumers"), ("--direct", "--all")):
+                with self.subTest(action=action, pair=pair), patch.object(sys, "argv", ["test_groups.py", action, *pair]), redirect_stderr(io.StringIO()) as told:
+                    with self.assertRaises(SystemExit):
+                        test_groups.main()
+                    self.assertIn("not allowed with argument", told.getvalue())
 
 
 class Selection(unittest.TestCase):
@@ -185,9 +331,15 @@ class Selection(unittest.TestCase):
         self.assertNotEqual(one, test_groups.scope_of("a" * 40, ["core", "proto"], ["dotaoss_core"], True))
         self.assertEqual(test_groups.scope_of(None, ["core"], [], False), "full")
 
+    def test_a_stamp_of_the_changed_crates_is_none_of_their_consumers(self):
+        """Also where both select the same: `check` looks at more crates for the consumers."""
+        selection = ("a" * 40, ["core"], ["dotaoss_core"], False)
+        self.assertRegex(test_groups.scope_of(*selection, reach="direct"), r"^direct-[0-9a-f]{16}$")
+        self.assertRegex(test_groups.scope_of(*selection, reach="consumers"), r"^consumers-[0-9a-f]{16}$")
+
     def test_a_change_that_selects_everything_is_stamped_as_full(self):
         self.assertEqual(test_groups.plan_report(ROUTER, "a" * 40, ["tools/kani.sh"])[-1], "scope full")
-        self.assertTrue(test_groups.plan_report(ROUTER, "a" * 40, [f"{SERVER}/net/conn.rs"])[-1].startswith("scope affected-"))
+        self.assertTrue(test_groups.plan_report(ROUTER, "a" * 40, [f"{SERVER}/net/conn.rs"])[-1].startswith("scope consumers-"))
 
 
 class Partition(unittest.TestCase):

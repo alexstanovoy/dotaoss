@@ -33,14 +33,20 @@ from pathlib import Path
 name, arguments = Path(sys.argv[0]).name, sys.argv[1:]
 called = " ".join([name, *arguments])
 if called.startswith("test_groups.py plan"):
-    scope = "full"
+    # The groups and crates of the change, and with --consumers those above it, too.
+    groups, crates = os.environ.get("FLOW_GROUPS", "core"), os.environ.get("FLOW_CRATES", "")
+    if "--direct" not in arguments:
+        groups, crates = (" ".join([own, os.environ.get(above, "")]).strip() for own, above in ((groups, "FLOW_ABOVE_GROUPS"), (crates, "FLOW_ABOVE_CRATES")))
+    reach, scope = "everything", "full"
     if "--all" not in arguments:
         found = subprocess.run(["git", "merge-base", "HEAD", arguments[arguments.index("--base") + 1]], capture_output=True, text=True)
         if found.returncode != 0:
             sys.exit(found.stderr)
-        scope = "affected-" + hashlib.sha256((found.stdout + os.environ.get("FLOW_GROUPS", "core")).encode()).hexdigest()[:16]
-    print("groups", os.environ.get("FLOW_GROUPS", "core"))
-    print("crates", os.environ.get("FLOW_CRATES", ""))
+        reach = os.environ.get("FLOW_REACH", arguments[1].removeprefix("--"))
+        scope = os.environ.get("FLOW_SCOPE", reach + "-" + hashlib.sha256((found.stdout + groups).encode()).hexdigest()[:16])
+    print("reach", reach)
+    print("groups", groups)
+    print("crates", crates)
     print("fuzz", os.environ.get("FLOW_FUZZ", "0"))
     print("scope", scope)
     sys.exit(0)
@@ -73,7 +79,7 @@ STATIC = {
     "feature-forks": "feature_forks.py", "tcb-audit": "tcb_audit.py", "test-groups": "test_groups.py check --no-build --all",
     "deny": "cargo deny check",
 }
-BUILT = "test_groups.py check --base origin/main"
+BUILT = "test_groups.py check --direct --base origin/main"
 WHOLE = {"FLOW_CRATES": "dotaoss_bot dotaoss_bot_sdk dotaoss_client dotaoss_core dotaoss_dem_convert dotaoss_lua dotaoss_proto dotaoss_radovid "
          "dotaoss_wire dotaoss_world", "FLOW_GROUPS": "core game_world game_determinism radovid", "FLOW_FUZZ": "1"}
 
@@ -208,13 +214,15 @@ class GateFlow(unittest.TestCase):
 
     def test_the_fuzz_targets_run_when_the_plan_says_so(self):
         self.assertFalse([call for call in self.passes() if "fuzz" in call])
-        self.assertIn("fuzz-smoke: not affected (no fuzz target or dependency changed)", self.told)
+        self.assertIn("fuzz-smoke: not affected (no fuzz target changed; extended fuzzes the crates they build on)", self.told)
         self.assertEqual([call for call in self.passes(FLOW_FUZZ="1") if "fuzz" in call], ["fuzz_smoke.py fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml"])
 
     def test_the_panic_audit_runs_for_what_a_peer_reaches_and_for_itself(self):
         lint = "cargo clippy --manifest-path tools/panic_audit/Cargo.toml --locked -- -D warnings"
         self.assertNotIn("panic_audit.py", self.passes(FLOW_CRATES="dotaoss_core dotaoss_client"))
-        self.assertIn("panic-audit: not affected (dotaoss_wire, what it builds on and the audit are unchanged)", self.told)
+        self.assertIn("panic-audit: not affected (dotaoss_proto, dotaoss_wire and the audit are unchanged)", self.told)
+        self.assertIn("panic_audit.py", self.passes(FLOW_CRATES="dotaoss_proto"))
+        self.write("crates/sample/src/extra.rs", "fn extra() { again() }\n")
         calls = self.passes(FLOW_CRATES="dotaoss_client dotaoss_wire")
         self.assertIn("panic_audit.py", calls)
         self.assertIn(lint, calls)
@@ -231,18 +239,23 @@ class GateFlow(unittest.TestCase):
             for tier in ("standard", "extended"):
                 self.assertEqual(proofs(self.passes(tier, FLOW_CRATES=crates)), [], (crates, tier))
         for crate in ("dotaoss_proto", "dotaoss_wire", "dotaoss_core"):
-            self.assertEqual(proofs(self.passes("--again", FLOW_CRATES=crate)), ["kani.sh --lane gate --affected --base origin/main --again"])
+            self.assertEqual(proofs(self.passes("--again", FLOW_CRATES=crate)), [f"kani.sh --lane gate --crate {crate} --again"])
+            self.assertEqual(proofs(self.passes("extended", "--again", FLOW_CRATES=crate)), ["kani.sh --lane ext --affected --base origin/main --again"])
         self.write("tools/kani_budgets.tsv", "changed\n")
         self.assertEqual(proofs(self.passes()), ["kani.sh --lane gate --affected --base origin/main"])
         self.assertEqual(proofs(self.passes("--all", FLOW_CRATES="dotaoss_core")), ["kani.sh --lane gate"])
 
-    def test_wasm32_is_only_type_checked_and_in_the_release_profile_only_when_asked(self):
+    def test_wasm32_is_only_type_checked_and_only_when_asked(self):
         def wasm(calls):
             return [call for call in calls if "wasm32" in call]
 
         crates = {"FLOW_CRATES": "dotaoss_client dotaoss_world dotaoss_lua dotaoss_radovid"}
-        calls = wasm(self.passes(**crates))
+        for tier in ("standard", "extended"):
+            self.assertEqual(wasm(self.passes(tier, **crates)), [])
+            self.assertNotIn("wasm", self.told)
+        calls = wasm(self.passes("extended", "--wasm", **crates))
         self.assertEqual(len(calls), 5, calls)
+        self.assertEqual(wasm(self.passes("standard", "--wasm", **crates)), [], "extended checked them")
         self.assertFalse([call for call in calls if "--release" in call or not call.startswith("cargo check ")])
         calls = wasm(self.passes("--arch", "all", **crates))
         self.assertEqual(len(calls), 5, "the development checks passed already")
@@ -295,20 +308,34 @@ class GateFlow(unittest.TestCase):
 
     def test_extended_and_full_run_only_what_no_earlier_tier_did(self):
         standard = self.passes(**WHOLE)
-        self.assertFalse([call for call in standard if call.startswith(("pins.py", "stress_tests.py", "fuzz_asan.py", "cargo bench"))])
+        self.assertFalse([call for call in standard if call.startswith(("pins.py", "stress_tests.py", "fuzz_asan.py", "cargo bench")) or "wasm32" in call])
         extended = self.passes("extended", **WHOLE)
         self.assertEqual(extended, sorted([
             "cargo bench -q -p dotaoss_world --features bench --bench dummy -- --test", "fuzz_asan.py",
             "fuzz_smoke.py --apart fuzz/Cargo.toml crates/dotaoss_lua/fuzz/Cargo.toml", "kani.sh --lane ext --affected --base origin/main",
-            "pins.py verify workshop --ticks 9000", "stress_tests.py --base origin/main",
+            "pins.py verify workshop --ticks 9000", "stress_tests.py --base origin/main", "test_groups.py check --consumers --base origin/main",
         ]), "the allocation budgets, the coverage pins and the radovid matches passed with their test groups")
         full = self.passes("full", **WHOLE)
         self.assertFalse(set(full) & (set(standard) | set(extended)), "nothing is repeated")
         self.assertIn("kani.sh --lane all --again", full)
         self.assertIn("pins.py verify workshop", full)
-        self.assertEqual(sum("--release --target wasm32" in call for call in full), 7)
+        self.assertEqual(sum("cargo check --release --target wasm32" in call for call in full), 7)
+        self.assertEqual(sum("cargo check --target wasm32" in call for call in full), 7)
         self.assertEqual(self.passes("full", **WHOLE), [])
         self.assertEqual(self.passes("extended", "--all", **WHOLE), [], "a release stands for what comes before it")
+
+    def test_extended_checks_what_builds_on_the_change_and_takes_the_change_itself_as_standard_left_it(self):
+        change = {"FLOW_CRATES": "dotaoss_core", "FLOW_GROUPS": "core", "FLOW_ABOVE_CRATES": "dotaoss_world dotaoss_lua", "FLOW_ABOVE_GROUPS": "game_world lua"}
+        standard = self.passes(**change)
+        self.assertIn("test_groups.py run core", standard)
+        self.assertIn("cargo clippy -p dotaoss_core --all-targets -- -D warnings", standard)
+        self.assertFalse([call for call in standard if "dotaoss_world" in call or "dotaoss_lua" in call])
+        extended = self.passes("extended", **change)
+        for call in ("test_groups.py run game_world lua", "test_groups.py pending game_world lua", "test_groups.py check --consumers --base origin/main",
+                     "cargo clippy -p dotaoss_world --all-targets -- -D warnings", "cargo clippy -p dotaoss_lua --all-features --all-targets -- -D warnings"):
+            self.assertIn(call, extended)
+        self.assertFalse(set(standard) & set(extended), "nothing is repeated")
+        self.assertEqual(self.passes("extended", **change), [])
 
     def test_extended_checks_itself_what_no_test_group_did(self):
         calls = self.passes("extended")
@@ -405,6 +432,13 @@ class GateFlow(unittest.TestCase):
         self.refused(3, "GATE-PARTIAL standard: only deny", "--only", "deny")
         self.assertEqual(self.trace.read_text(), "cargo deny check\n")
         self.refused(2, "no such step in standard: no-such-step", "--only", "no-such-step")
+        self.refused(2, "those of the browser need --wasm", "--only", "wasm-lua")
+
+    def test_a_file_that_selects_every_crate_and_group_is_named(self):
+        self.passes(FLOW_REACH="everything Cargo.toml", FLOW_SCOPE="full")
+        self.assertIn("gate: every crate and group is selected, because Cargo.toml changed\n", self.told)
+        self.passes("--again")
+        self.assertNotIn("is selected, because", self.told)
 
     def test_a_dry_run_says_what_would_run_and_runs_nothing(self):
         done = self.gate("extended", "--dry-run")
@@ -418,6 +452,10 @@ class GateFlow(unittest.TestCase):
 
     def test_an_incomplete_plan_or_a_missing_base_is_refused(self):
         self.refused(2, "GATE-FAIL plan", FLOW_FUZZ="unknown")
+        self.refused(2, "GATE-FAIL plan", FLOW_REACH="consumers")
+        self.refused(2, "GATE-FAIL plan", "extended", FLOW_REACH="direct")
+        self.refused(2, "GATE-FAIL plan", FLOW_SCOPE="consumers-0123456789abcdef")
+        self.refused(2, "GATE-FAIL plan", FLOW_SCOPE="full")
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         self.refused(2, "GATE-FAIL plan")
 

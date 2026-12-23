@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """The test groups of this repository (tools/test_groups.toml): which tests a change runs, and the proof that none is left out.
 
-    tools/test_groups.py check [--base REV | --all] [--no-build]
+    tools/test_groups.py check [--direct | --consumers | --all] [--base REV] [--no-build]
                                                       every test in exactly one group, every file routed, at most 36 groups
     tools/test_groups.py list                         every group with its description and whether it is heavy
-    tools/test_groups.py plan [--base REV | --all]    the groups and crates the change since the merge-base with REV affects
+    tools/test_groups.py plan [--direct | --consumers | --all] [--base REV]
+                                                      the groups and crates the change since the merge-base with REV selects:
+                                                      --direct the changed crates and the groups that test them, --consumers
+                                                      (the default) every crate that builds on them and its groups as well
     tools/test_groups.py run [--record FILE] [--cpus N] [--affected [--base REV]] [--fast-only] [GROUP...]
                                                       the groups' tests and commands side by side, their threads within
                                                       N CPUs (TEST_GROUPS_CPUS; default: the CPUs the run may use),
@@ -13,7 +16,7 @@
                                                       the groups' pending parity contracts (see below) with --ignored, and
                                                       fails for each that passes
 
-REV defaults to origin/main (main where there is no origin). `check` lists the tests of the crates the change can touch
+REV defaults to origin/main (main where there is no origin). `check` lists the tests of the crates the change selects
 (every crate with --all) by building their test targets in each build the groups use and with all their features; a crate
 outside the change keeps the tests and the groups it had at the merge-base, which passed, and so does a build beyond a
 crate's plain one that no running group uses, no changed file names a feature of and no changed Rust file needs (see
@@ -25,8 +28,15 @@ its fix wave lands, and that wave un-ignores it. `run` does not execute it, coun
 unless exactly the tests the source marks so (and no other test) were ignored; `pending` runs them with `--ignored` and fails
 when one passes, because its wave has to un-ignore it. Any other ignored test fails `run` (see MANUAL_RECORDERS and
 LOCAL_CONFORMANCE for the exceptions).
-`plan` prints four lines: `groups NAME...`, `crates NAME...` (the crates to lint), `fuzz 0|1` (whether the fuzz targets are to be compiled: a crate they build on or the fuzz crate itself
-changed) and `scope` (what a stamp of the check names besides the tree).
+`plan` prints five lines:
+    reach direct|consumers|everything [FILE]    how far it looks past the changed crates. A change of FILE, which every build
+                                                comes from (Cargo.toml, this script) or which nothing names, selects everything
+    groups NAME...                              the groups to run
+    crates NAME...                              the crates to lint
+    fuzz 0|1                                    whether to run the fuzz targets: one of them or a fuzz manifest changed, or, but
+                                                for --direct, their runner or a crate they build on
+    scope full|direct-HASH|consumers-HASH       what a stamp of the check names besides the tree: a pass of the one reach is
+                                                none of the other
 
 `check --no-build` builds nothing: it reads the `#[test]` functions of every test target of every crate from the source (the
 module tree from the target's root file, the tests the repository's own `macro_rules!` macros write expanded, each test
@@ -61,6 +71,9 @@ ROOT = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_outp
 CONFIG = ROOT / "tools/test_groups.toml"
 # Every fuzz crate: the repository's own and the ones crates keep beside their sources (each a workspace of its own).
 FUZZ_PATTERNS = ("fuzz/Cargo.toml", "crates/*/fuzz/Cargo.toml")
+FUZZ_FILE = re.compile(r"(crates/[^/]+/)?fuzz/")
+# How far a plan looks past the changed crates: not at all, or to every crate that builds on them.
+DIRECT, CONSUMERS = "direct", "consumers"
 PROFILE = "test-release"
 # A unittest suite is a build of its own: its directory stands where a crate's name does.
 UNITTEST = "unittest"
@@ -325,9 +338,12 @@ class Router:
                     todo.append(dependent)
         return seen
 
-    def crate_wide(self, crate: str) -> set[str]:
-        crates = self.above(crate)
+    def testing(self, crates: set[str]) -> set[str]:
+        """The groups that hold tests of any of `crates`."""
         return {g.name for g in self.groups if any(s.build.crate in crates for s in g.selectors)}
+
+    def crate_wide(self, crate: str) -> set[str]:
+        return self.testing(self.above(crate))
 
     def expand(self, token: str) -> set[str]:
         if token == "*":
@@ -375,6 +391,14 @@ class Router:
         groups |= {name for take, leave, name in self.also if any(p.match(path) for p in take) and not any(p.match(path) for p in leave)}
         return groups, everything
 
+    def direct(self, path: str, routed: set[str]) -> set[str]:
+        """Those of the groups `routed` for a change to `path` that test the crate it is in. Where none does, the groups that
+        name the file, and where none does that, all of them: no change of a crate goes untested."""
+        crate = self.crate_of(path)
+        if crate is None:
+            return routed
+        return routed & self.testing({crate.name}) or routed & self.owners(path) or routed
+
 
 def files() -> list[str]:
     return sorted(set(git("ls-files").splitlines()) | set(git("ls-files", "--others", "--exclude-standard").splitlines()))
@@ -406,45 +430,60 @@ def fuzz_dependencies() -> set[str]:
     return found
 
 
-def plan(router: Router, paths: list[str] | None) -> tuple[set[str], set[str], bool]:
-    """Groups to run, workspace crates to lint and whether the fuzz targets are to be checked; `paths` None: everything."""
+def forces_everything(router: Router, paths: list[str]) -> str | None:
+    """The first of `paths` whose change selects everything: what every build comes from, or a file nothing names."""
+    for path in paths:
+        routed = router.route(path)
+        if routed is None or routed[1]:
+            return path
+    return None
+
+
+def plan(router: Router, paths: list[str] | None, direct: bool = False) -> tuple[set[str], set[str], bool]:
+    """Groups to run, workspace crates to lint and whether the fuzz targets are to be run; `paths` None: everything. With
+    `direct` only the changed crates and what tests them, else every crate that builds on them and its groups as well."""
     workspace = router.linted()
     if paths is None:
         return set(router.names), workspace, True
+    fuzz_changed = any(FUZZ_FILE.match(path) for path in paths)
+    if forces_everything(router, paths) is not None:
+        return set(router.names), workspace, fuzz_changed or not direct
     groups: set[str] = set()
     touched: set[str] = set()
     for path in paths:
-        routed = router.route(path)
-        if routed is None or routed[1]:  # unknown or the build itself: run everything
-            return set(router.names), workspace, True
-        groups |= routed[0]
+        routed, _ = router.route(path)
+        groups |= router.direct(path, routed) if direct else routed
         crate = router.crate_of(path)
-        if routed[0] and crate is not None and crate.name in workspace:
+        if routed and crate is not None and crate.name in workspace:
             touched.add(crate.name)
+    if direct:
+        return groups, touched, fuzz_changed
     crates: set[str] = set()
     for crate in touched:
         crates |= router.above(crate, launched=False) & workspace
     # `crates` holds every crate above a changed one, so it meets the fuzz targets' crates exactly when one of them is affected
-    fuzz_changed = "tools/fuzz_smoke.py" in paths or any(re.match(r"(crates/[^/]+/)?fuzz/", p) for p in paths)
-    return groups, crates, fuzz_changed or bool(crates & fuzz_dependencies())
+    return groups, crates, fuzz_changed or "tools/fuzz_smoke.py" in paths or bool(crates & fuzz_dependencies())
 
 
-def plan_report(router: Router, merge_base: str | None, paths: list[str] | None) -> list[str]:
-    """`plan`'s lines: the groups, the crates to lint, whether to check the fuzz targets, and the scope of the stamps."""
-    chosen, lint, fuzz = plan(router, paths)
+def plan_report(router: Router, merge_base: str | None, paths: list[str] | None, direct: bool = False) -> list[str]:
+    """`plan`'s lines (the header of this file says what each tells)."""
+    chosen, lint, fuzz = plan(router, paths, direct)
     ordered = [n for n in router.names if n in chosen]
-    everything = (set(router.names), router.linted(), True) == (chosen, lint, fuzz)
-    scope = scope_of(None if everything else merge_base, ordered, sorted(lint), fuzz)
-    return [" ".join(["groups", *ordered]), " ".join(["crates", *sorted(lint)]), f"fuzz {int(fuzz)}", f"scope {scope}"]
+    forced_by = None if paths is None else forces_everything(router, paths)
+    everything = paths is None or forced_by is not None
+    reach = DIRECT if direct else CONSUMERS
+    scope = scope_of(None if everything else merge_base, ordered, sorted(lint), fuzz, reach)
+    looked = " ".join(["everything", *([forced_by] if forced_by else [])]) if everything else reach
+    return [f"reach {looked}", " ".join(["groups", *ordered]), " ".join(["crates", *sorted(lint)]), f"fuzz {int(fuzz)}", f"scope {scope}"]
 
 
-def scope_of(merge_base: str | None, groups: list[str], crates: list[str], fuzz: bool) -> str:
-    """What a stamp of a check covers besides the tree: `full` (everything, also when a change selects it all), or what was
-    compared with and what that selected."""
+def scope_of(merge_base: str | None, groups: list[str], crates: list[str], fuzz: bool, reach: str = CONSUMERS) -> str:
+    """What a stamp of a check covers besides the tree: `full` (everything, also when a file of the change selects it all), or
+    how far it reached, what was compared with and what that selected."""
     if merge_base is None:
         return "full"
     selection = json.dumps([merge_base, groups, crates, fuzz])
-    return "affected-" + hashlib.sha256(selection.encode()).hexdigest()[:16]
+    return f"{reach}-{hashlib.sha256(selection.encode()).hexdigest()[:16]}"
 
 
 def cargo_test(crates: dict[str, Crate], build: Build) -> list[str]:
@@ -1536,19 +1575,16 @@ def test_file(listed: Listed, target: str, name: str) -> Path:
     return file
 
 
-def check(crates: dict[str, Crate], groups: list[Group], router: Router, paths: list[str] | None) -> list[str]:
-    """The checks of the module header; `paths` None: everything, else the change's paths."""
+def check(crates: dict[str, Crate], groups: list[Group], router: Router, paths: list[str] | None, direct: bool = False) -> list[str]:
+    """The checks of the module header; `paths` None: everything, else the change's paths. With `direct` the tests of the
+    changed crates alone are listed, else those of every crate that builds on them as well."""
     problems = check_routing(crates, groups, router, files())
-    scope = set(crates) if paths is None else set()
-    for path in paths or []:
-        routed = router.route(path)
-        crate = router.crate_of(path)
-        if routed is None or routed[1]:
-            scope = set(crates)
-            break
-        if crate is not None:
-            scope |= router.above(crate.name)
-    return problems + check_tests(crates, groups, router, scope, paths)
+    if paths is None or forces_everything(router, paths) is not None:
+        scope = set(crates)
+    else:
+        changed_crates = {crate.name for crate in map(router.crate_of, paths) if crate is not None}
+        scope = changed_crates if direct else {above for crate in changed_crates for above in router.above(crate)}
+    return problems + check_tests(crates, groups, router, scope, paths, direct)
 
 
 def check_routing(crates: dict[str, Crate], groups: list[Group], router: Router, every_file: list[str]) -> list[str]:
@@ -1653,7 +1689,7 @@ def plain_build(crate: Crate) -> Build:
     return Build(crate.name, crate.profile, build_features(crate))
 
 
-def check_tests(crates: dict[str, Crate], groups: list[Group], router: Router, scope: set[str], paths: list[str] | None) -> list[str]:
+def check_tests(crates: dict[str, Crate], groups: list[Group], router: Router, scope: set[str], paths: list[str] | None, direct: bool = False) -> list[str]:
     """Every test of the crates in `scope`, in every build a group uses and with all features, is in exactly one group, and a
     change to the file it is written in runs that group.
 
@@ -1663,7 +1699,7 @@ def check_tests(crates: dict[str, Crate], groups: list[Group], router: Router, s
     every file only such a build compiles routes to a group that uses it, and a test only that build holds is either in
     such a file or gated in its own file, which then names the feature."""
     candidates = builds_to_list(crates, groups, router, scope, None)
-    ordered = sorted(builds_to_list(crates, groups, router, scope, paths), key=str)
+    ordered = sorted(builds_to_list(crates, groups, router, scope, paths, direct), key=str)
     listings = list_builds(crates, ordered, verify_standalone=True)
     if paths is not None:
         outside = beyond_plain(crates, listings, paths)
@@ -1706,7 +1742,7 @@ def beyond_plain(crates: dict[str, Crate], listings: dict[Build, Listed], paths:
     return found
 
 
-def builds_to_list(crates: dict[str, Crate], groups: list[Group], router: Router, scope: set[str], paths: list[str] | None) -> set[Build]:
+def builds_to_list(crates: dict[str, Crate], groups: list[Group], router: Router, scope: set[str], paths: list[str] | None, direct: bool = False) -> set[Build]:
     builds = {s.build for g in groups for s in g.selectors if s.build.crate in scope or s.build.profile == UNITTEST}
     # Probe-only all_features builds (not executed by any group) only run `--list` and read
     # `.d` dep-info: building them in `dev` (same debug_assertions=true cfg as `test-release`)
@@ -1719,7 +1755,7 @@ def builds_to_list(crates: dict[str, Crate], groups: list[Group], router: Router
             builds.add(Build(c, probe_profile, crates[c].all_features))
     if paths is None:
         return builds
-    chosen = plan(router, paths)[0]
+    chosen = plan(router, paths, direct)[0]
     used = {s.build for g in groups if g.name in chosen for s in g.selectors}
     return {b for b in builds if b.profile == UNITTEST or b == plain_build(crates[b.crate]) or b in used
             or names_a_feature(crates[b.crate], b, paths)}
@@ -2607,7 +2643,10 @@ def main() -> int:
     for action in ("check", "plan"):
         each = sub.add_parser(action)
         each.add_argument("--base", default=None, help="compare with the merge-base with this revision (default origin/main)")
-        each.add_argument("--all", action="store_true", help="everything, whatever changed")
+        reach = each.add_mutually_exclusive_group()
+        reach.add_argument("--direct", action="store_true", help="the changed crates and the groups that test them, not what builds on them")
+        reach.add_argument("--consumers", action="store_true", help="every crate that builds on a changed one and its groups as well (the default)")
+        reach.add_argument("--all", action="store_true", help="everything, whatever changed")
         if action == "check":
             each.add_argument("--no-build", action="store_true", help="read the tests from the source instead of the built test binaries: builds nothing")
     for action in ("run", "pending"):
@@ -2648,11 +2687,11 @@ def main() -> int:
             return 0 if run(crates, chosen, options.record, int(cpus) if cpus else None, options.action == "pending") else 1
         merge_base, paths = (None, None) if options.all else changed(options.base or default_base())
         if options.action == "plan":
-            print("\n".join(plan_report(router, merge_base, paths)))
+            print("\n".join(plan_report(router, merge_base, paths, options.direct)))
             return 0
         if options.no_build:
             return report_source(*check_source(crates, groups, router), len(groups))
-        problems = check(crates, groups, router, paths)
+        problems = check(crates, groups, router, paths, options.direct)
         for problem in problems:
             print(f"test-groups: {problem}")
         print(f"test-groups: {'FAILED' if problems else 'ok'}: {len(groups)} groups (at most {MAX_GROUPS})")

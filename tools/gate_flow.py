@@ -171,16 +171,27 @@ def changed_files(base: str) -> tuple[str, ...]:
     return tuple(sorted({name for name in listed.splitlines() if name}))
 
 
-def read_plan(everything: bool, base: str) -> Plan:
-    """What the change affects. A plan that is not whole cannot stand for a pass."""
-    selection = ("--all",) if everything else ("--base", base)
-    planned = subprocess.run([sys.executable, "-B", "tools/test_groups.py", "plan", *selection], cwd=ROOT, capture_output=True, text=True)
-    rows = planned.stdout.splitlines()
-    shapes = (r"groups( [a-zA-Z0-9_-]+)* ?", r"crates( [a-zA-Z0-9_-]+)* ?", r"fuzz [01]", r"scope (full|affected-[0-9a-f]{16})")
-    if planned.returncode != 0 or len(rows) != len(shapes) or not all(re.fullmatch(shape, row) for shape, row in zip(shapes, rows)):
-        raise Refusal(2, f"GATE-FAIL plan (tools/test_groups.py plan {' '.join(selection)}): {(planned.stderr or planned.stdout).strip()[-2000:]}")
-    groups, crates, fuzz, scope = (tuple(row.split()[1:]) for row in rows)
-    return Plan(selection, groups, crates, fuzz == ("1",), scope[0], () if everything else changed_files(base))
+def read_plan(reach: str | None, base: str) -> Plan:
+    """What the change selects within `reach`, or everything without one. A plan that is not whole cannot stand for a pass."""
+    asked = (f"--{reach}", "--base", base) if reach else ("--all",)
+    planned = subprocess.run([sys.executable, "-B", "tools/test_groups.py", "plan", *asked], cwd=ROOT, capture_output=True, text=True)
+    plan = plan_of(planned.stdout.splitlines(), reach, base, changed_files(base) if reach else ()) if planned.returncode == 0 else None
+    if plan is None:
+        raise Refusal(2, f"GATE-FAIL plan (tools/test_groups.py plan {' '.join(asked)}): {(planned.stderr or planned.stdout).strip()[-2000:]}")
+    return plan
+
+
+def plan_of(rows: list[str], reach: str | None, base: str, changed: tuple[str, ...]) -> Plan | None:
+    """The plan that `rows` tell, or none when they are not what was asked for: a stamp of one reach must not stand for another."""
+    whole = not rows or rows[0] != f"reach {reach}"
+    looked, scope = (r"reach everything( .+)?", "full") if whole else (f"reach {reach}", rf"{reach}-[0-9a-f]{{16}}")
+    shapes = (looked, r"groups( [a-zA-Z0-9_-]+)* ?", r"crates( [a-zA-Z0-9_-]+)* ?", r"fuzz [01]", f"scope {scope}")
+    if len(rows) != len(shapes) or not all(re.fullmatch(shape, row) for shape, row in zip(shapes, rows)):
+        return None
+    groups, crates, fuzz, scopes = (tuple(row.split()[1:]) for row in rows[1:])
+    options, selection = ((f"--{reach}",), ("--base", base)) if reach else ((), ("--all",))
+    forced_by = rows[0].removeprefix("reach everything").strip() if whole else ""
+    return Plan(options, selection, groups, crates, fuzz == ("1",), scopes[0], changed, forced_by)
 
 
 # --- one gate at a time ------------------------------------------------------------------------------------------------------
@@ -477,10 +488,12 @@ class BuildAudit:
 
 def parse(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="tools/gate", description="The checks a change must pass before it is merged or released.")
-    parser.add_argument("tier", nargs="?", choices=gate_steps.TIERS, default="standard", help="standard (default) before a merge; extended also "
-                        "runs what takes longer; full before a release: everything, whatever changed")
-    parser.add_argument("--arch", choices=("native", "all"), default="native", help="all: check the wasm32 builds in the release profile too (full does)")
-    parser.add_argument("--all", action="store_true", help="check everything, not only what the change affects (full does)")
+    parser.add_argument("tier", nargs="?", choices=gate_steps.TIERS, default="standard", help="standard (default) while working: the crates the "
+                        "change touches, and nothing that builds on them; extended before a merge: every crate that builds on them as well, and what "
+                        "takes longer; full before a release: everything, whatever changed")
+    parser.add_argument("--wasm", action="store_true", help="also type-check the browser's wasm32 builds of the selected crates (full does)")
+    parser.add_argument("--arch", choices=("native", "all"), default="native", help="all: what --wasm does, and again in the release profile (full does)")
+    parser.add_argument("--all", action="store_true", help="check every crate and group, whatever changed (full does)")
     parser.add_argument("--base", default=None, help="what the change is measured against (default origin/main, or main without an origin)")
     parser.add_argument("--again", "--no-cache", action="store_true", help="run what passed already with this very tree as well")
     parser.add_argument("--dry-run", action="store_true", help="say what would run and run nothing")
@@ -489,10 +502,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
 
 
 def chosen_steps(options: argparse.Namespace, plan: Plan) -> list[Step]:
-    steps = gate_steps.steps(plan, options.tier, options.arch, options.again)
+    steps = gate_steps.steps(plan, options.tier, options.arch, options.again, options.wasm)
     unknown = sorted(set(options.only) - {step.name for step in steps})
     if unknown:
-        raise Refusal(2, f"GATE-FAIL no such step in {options.tier}: {', '.join(unknown)} (steps: {', '.join(step.name for step in steps)})")
+        raise Refusal(2, f"GATE-FAIL no such step in {options.tier}: {', '.join(unknown)} (steps: {', '.join(step.name for step in steps)}; "
+                         "those of the browser need --wasm or --arch all)")
     if set(gate_steps.FUZZ_MANIFESTS) != gate_steps.fuzz_manifests(ROOT):
         raise Refusal(2, f"GATE-FAIL the fuzz crates are {sorted(gate_steps.fuzz_manifests(ROOT))}, and tools/gate_steps.py names others")
     return [step for step in steps if not options.only or step.name in options.only]
@@ -530,7 +544,7 @@ def main(argv: list[str]) -> int:
 
 def gate(options: argparse.Namespace) -> int:
     began = time.monotonic()
-    plan = read_plan(options.all or options.tier == "full", options.base or default_base())
+    plan = read_plan(None if options.all else gate_steps.REACH.get(options.tier), options.base or default_base())
     tree = tree_key()
     logs = ROOT / "temp/gate" / options.tier
     logs.mkdir(parents=True, exist_ok=True)
@@ -539,7 +553,9 @@ def gate(options: argparse.Namespace) -> int:
         steps = chosen_steps(options, plan)
         if not options.dry_run:
             needs_an_install(steps, runner)
-        print(f"gate: {options.tier} of tree {tree[:12]} ({' '.join(plan.selection)}): groups {' '.join(plan.groups) or 'none'}; crates {' '.join(plan.crates) or 'none'}", flush=True)
+        print(f"gate: {options.tier} of tree {tree[:12]} ({' '.join((*plan.reach, *plan.selection))}): groups {' '.join(plan.groups) or 'none'}; crates {' '.join(plan.crates) or 'none'}", flush=True)
+        if plan.forced_by:
+            print(f"gate: every crate and group is selected, because {plan.forced_by} changed", flush=True)
         with stopped_by_signals(runner), tempfile.TemporaryDirectory(prefix="gate-") as scratch:
             audit = BuildAudit(Path(scratch))
             missing = "a dry run builds nothing" if options.dry_run else audit.begin()

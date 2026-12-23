@@ -24,13 +24,19 @@ Use the smallest feedback loop that covers your change:
    python3 tools/test_groups.py run --affected --fast-only
    ```
 
-3. **Before a merge:**
+3. **When the change is done:**
    ```sh
    tools/gate
    ```
-   It runs every check your change needs and remembers what passed with the same tree, so running it again after a failure
-   costs only what is left. `tools/gate extended` adds what takes longer, `tools/gate full` is for releases, and
-   `tools/gate --dry-run` says what would run. [DEVELOPMENT.md](DEVELOPMENT.md#tests) describes the steps.
+   It checks the crates your change touches and remembers what passed with the same tree, so running it again after a failure
+   costs only what is left. `tools/gate --dry-run` says what would run.
+
+4. **Before a merge:**
+   ```sh
+   tools/gate extended
+   ```
+   It goes on with every crate that builds on yours and with what takes longer. `--wasm` adds the browser's builds, and
+   `tools/gate full` is for releases. [DEVELOPMENT.md](DEVELOPMENT.md#tests) describes the steps.
 
 ## Key Invariants
 
@@ -52,7 +58,8 @@ Use the smallest feedback loop that covers your change:
 
 ## Code Checks
 
-Before opening a pull request, `tools/gate` must print `GATE-OK`. To run one of its steps while working on it:
+Before opening a pull request, `tools/gate` must print `GATE-OK`, and before it is merged `tools/gate extended` must. To run
+one of the steps while working on it:
 
 ```sh
 tools/gate --only clippy

@@ -269,28 +269,36 @@ Chat never enters the simulation or a tick's hash. A client may ask for its conn
 
 ## Tests
 
-Use the smallest loop that covers your edit, and `tools/gate` before a merge:
+Use the smallest loop that covers your edit, `tools/gate` when it is done, and `tools/gate extended` before a merge:
 
 1. **Focused test or module:** `cargo test --profile test-release -p dotaoss_server --lib -- <filter>`. Every test build uses
    this profile, so the gate finds what you built.
 2. **Affected subsystem groups:**
    - `python3 tools/test_groups.py list` prints all test groups and marks heavy setup/bench/importer/tooling groups.
-   - `python3 tools/test_groups.py plan` shows which groups and crates your diff since `origin/main` affects.
+   - `python3 tools/test_groups.py plan` shows which groups and crates your diff since `origin/main` affects: with `--direct`
+     the changed crates and the groups that test them, else (`--consumers`) every crate that builds on them as well.
    - `python3 tools/test_groups.py run <group...>` runs specific groups; `run --affected --fast-only` runs the affected ones
      that need no setup.
-3. **`tools/gate`** (or `tools/gate standard`), before a merge: the static checks, clippy (the workspace, then the features a
-   plain build leaves out), the development wasm32 type check, the affected test groups in `test-release` with their pending
-   parity contracts, the fuzz smoke budget, the panic audit (below), and `tools/kani.sh --lane gate` when a proved crate changed.
-4. **`tools/gate extended`**, for what takes longer than a merge should wait: also the coverage pins, the first 9,000 ticks of
-   the Workshop pin, the bench digests under `[profile.bench]`, AddressSanitizer runs, each fuzz package built alone,
-   allocation budgets, `tools/kani.sh --lane ext`, `dotaoss_radovid` against the release server, and every network test whose
-   file changed 50 times over, with four test threads for each CPU (`tools/stress_tests.py`).
+3. **`tools/gate`** (or `tools/gate standard`), while working: the static checks, and for the crates the change touches, not
+   for what builds on them, clippy (plain, then the features a plain build leaves out), the groups that test them in
+   `test-release` with their pending parity contracts, and, when one of those crates has any, its proofs (`tools/kani.sh --lane
+   gate`) and the panic audit (below). A changed fuzz target or manifest runs the fuzz smoke budget.
+4. **`tools/gate extended`**, before a merge: the same for every crate that builds on a changed one as well, the fuzz smoke
+   budget for whatever the fuzz targets build on, the coverage pins, the first 9,000 ticks of the Workshop pin, the bench
+   digests under `[profile.bench]`, AddressSanitizer runs, each fuzz package built alone, allocation budgets, `tools/kani.sh
+   --lane ext`, `dotaoss_radovid` against the release server, and every network test whose file changed 50 times over, with four
+   test threads for each CPU (`tools/stress_tests.py`).
 5. **`tools/gate full`**, before a release: everything, whatever changed, with the whole Workshop match (36,000 ticks), every
-   proof anew (`tools/kani.sh --lane all --again`) and the release wasm32 check.
+   proof anew (`tools/kani.sh --lane all --again`) and the wasm32 checks in the development and the release profile.
+
+`--wasm` adds the development wasm32 type check of the selected crates to `standard` or `extended`; use it when a change may
+break the browser's build. A change of what every build comes from (`Cargo.toml`, `Cargo.lock`, the gate's own scripts) or of a
+file that nothing names selects every crate and group in every tier, and the gate says which file did.
 
 `tools/gate_steps.py` lists the steps; `tools/gate --dry-run` says which would run and why the others do not. Independent
 steps run side by side, and the first failure stops the gate. What passed is remembered for each step and each content of the
-tree, so a run after a failure goes on where it stopped, and `extended` runs only what `standard` did not. `--again` runs it all
+tree, so a run after a failure goes on where it stopped, and `extended` runs only what `standard` did not: a crate or group
+that passed counts in every tier, and a pass of `standard` says nothing of the crates it left out. `--again` runs it all
 anew, `--all` checks more than the change affects, and `--only STEP` runs one step to iterate on, which is no pass. One gate
 runs in a worktree at a time; a second one says which process holds it. Each step's output is in `temp/gate/<tier>/`. Where the
 `heavy` governor is installed, the gate also checks that its builds went through the shared cache with the configured flags.
@@ -350,7 +358,7 @@ What the main suites cover:
   streams every 1500 ticks) on every map, and replays them with all-seeing drivers to prove that what a side is shown
   never changes the simulation. A deliberate rule change re-records them with the ignored `print_pins` and
   `print_blind_pins` tests; `cargo test --profile test-release -p dotaoss_world --features bench --bench dummy -- --test`
-  checks the bench digests in the standard gate (and `tools/gate extended` also verifies them under `[profile.bench]`
+  checks the bench digests in the `game_determinism` group (and `tools/gate extended` also verifies them under `[profile.bench]`
   via `cargo bench -p dotaoss_world --features bench --bench dummy -- --test`). The bench of the Lua host
   (`cargo bench -p dotaoss_lua --bench lua_host`) pins what its scripts see and order in the same way.
   Rule identities never enter these state/output digests. Keep the golden expectations: a changed source hash

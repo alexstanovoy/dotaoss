@@ -1,0 +1,205 @@
+"""What each tier of tools/gate checks for a change of this repository: its own routing (tools/test_groups.toml), the gate's own
+steps and its own memory of what passed. Nothing is run; tools/test_gate_flow.py tells how steps run."""
+
+import contextlib
+from pathlib import Path
+import sys
+import tempfile
+import tomllib
+import unittest
+
+sys.dont_write_bytecode = True
+import gate_flow  # noqa: E402
+import gate_steps  # noqa: E402
+import test_groups  # noqa: E402
+
+ROUTER = test_groups.Router(*test_groups.load())
+CORE = "crates/dotaoss_core/src/lib.rs"
+LUA = "crates/dotaoss_lua/src/lib.rs"
+WORLD = "crates/dotaoss_world/src/game/world.rs"
+BY_UNIT = ("test", "clippy", "pending-contracts")  # the steps that remember each crate or group on its own
+
+
+def steps(tier, *paths, wasm=False, arch="native"):
+    """The steps of `tier` by name, for a change of `paths`."""
+    reach = gate_steps.REACH.get(tier)
+    changed = list(paths) if reach else None
+    rows = test_groups.plan_report(ROUTER, "a" * 40 if reach else None, changed, direct=reach == "direct")
+    plan = gate_flow.plan_of(rows, reach, "origin/main", tuple(changed or ()))
+    return {step.name: step for step in gate_steps.steps(plan, tier, arch, again=False, wasm=wasm)}
+
+
+def needed(chosen):
+    """The steps that would run and are not the static checks, which always do."""
+    return {name for name, step in chosen.items() if step.needed and step.lane != gate_steps.STATIC}
+
+
+def called(step):
+    return step.command(tuple(step.parts()))
+
+
+class Standard(unittest.TestCase):
+    """The changed crates alone."""
+
+    def test_a_change_of_one_crate_checks_that_crate_and_no_other(self):
+        for path, crate, group, more in (
+            (CORE, "dotaoss_core", "core", {"clippy", "kani-gate"}),
+            (LUA, "dotaoss_lua", "lua", {"clippy-lua"}),
+            ("crates/dotaoss_gym/src/lib.rs", "dotaoss_gym", "gym", {"clippy"}),
+            ("crates/dotaoss_replay/src/lib.rs", "dotaoss_replay", "replay", {"clippy"}),
+        ):
+            with self.subTest(crate=crate):
+                chosen = steps("standard", path)
+                self.assertEqual(needed(chosen), {"test-groups-built", "test", "pending-contracts"} | more)
+                self.assertEqual(called(chosen["test"]), ["python3", "tools/test_groups.py", "run", group])
+                self.assertEqual(called(chosen["pending-contracts"]), ["python3", "tools/test_groups.py", "pending", group])
+                self.assertEqual(called(chosen["test-groups-built"]), ["python3", "tools/test_groups.py", "check", "--direct", "--base", "origin/main"])
+                for name in more & {"clippy", "clippy-lua"}:
+                    self.assertEqual([word for word in called(chosen[name]) if word.startswith("dotaoss_")], [crate])
+
+    def test_the_browser_is_left_to_the_other_tiers(self):
+        for path in (CORE, LUA, "crates/dotaoss_client/src/lib.rs", "Cargo.toml"):
+            with self.subTest(path=path):
+                self.assertFalse([name for name in steps("standard", path) if name.startswith("wasm")])
+
+    def test_only_a_changed_fuzz_target_is_fuzzed(self):
+        for path in (CORE, LUA, "Cargo.toml"):
+            with self.subTest(path=path):
+                self.assertNotIn("fuzz-smoke", needed(steps("standard", path)))
+        for path in ("fuzz/fuzz_targets/server_orders.rs", "fuzz/Cargo.toml", "crates/dotaoss_lua/fuzz/fuzz_targets/lua_binding.rs"):
+            with self.subTest(path=path):
+                self.assertIn("fuzz-smoke", needed(steps("standard", path)))
+
+    def test_the_proofs_are_those_of_the_changed_crates_or_all_for_their_runner(self):
+        def proved(*paths):
+            step = steps("standard", *paths)["kani-gate"]
+            return called(step)[3:] if step.needed else None
+
+        self.assertEqual(proved(CORE), ["--crate", "dotaoss_core"])
+        self.assertEqual(proved("crates/dotaoss_proto/src/lib.rs", CORE), ["--crate", "dotaoss_proto", "--crate", "dotaoss_core"])
+        for runner in (["tools/kani.py"], ["tools/kani_budgets.tsv", CORE]):  # which every proof depends on
+            self.assertEqual(proved(*runner), ["--affected", "--base", "origin/main"])
+        self.assertEqual(proved("Cargo.toml"), ["--affected", "--base", "origin/main"])
+        self.assertIsNone(proved(WORLD))
+        self.assertIsNone(proved(LUA))
+
+    def test_the_panic_audit_runs_for_a_crate_with_entrypoints_and_for_itself(self):
+        for path in ("crates/dotaoss_wire/src/frame.rs", "crates/dotaoss_proto/src/lib.rs", "tools/panic_audit.py", "tools/panic_audit/src/main.rs"):
+            with self.subTest(path=path):
+                self.assertLessEqual({"panic-audit", "panic-audit-clippy"}, needed(steps("standard", path)))
+        for path in (CORE, LUA, WORLD):
+            with self.subTest(path=path):
+                self.assertFalse({"panic-audit", "panic-audit-clippy"} & needed(steps("standard", path)))
+
+    def test_the_audited_crates_are_those_the_audited_program_builds_on(self):
+        manifest = tomllib.loads((gate_flow.ROOT / "tools/panic_audit/Cargo.toml").read_text())
+        self.assertEqual({name for name, spec in manifest["dependencies"].items() if "path" in spec}, set(gate_steps.AUDITED))
+
+    def test_a_step_that_is_left_out_does_not_claim_that_what_it_builds_on_is_unchanged(self):
+        self.assertEqual(steps("standard", CORE)["clippy-lua"].reason, "dotaoss_lua itself is unchanged")
+        self.assertEqual(steps("extended", LUA)["clippy-client-default"].reason, "dotaoss_client and what it builds on are unchanged")
+
+
+class Extended(unittest.TestCase):
+    """The changed crates and every crate that builds on them."""
+
+    def test_a_change_of_one_crate_checks_every_crate_above_it(self):
+        for path, crate in ((CORE, "dotaoss_core"), (LUA, "dotaoss_lua"), (WORLD, "dotaoss_world")):
+            with self.subTest(crate=crate):
+                chosen = steps("extended", path)
+                above = ROUTER.above(crate, launched=False) & ROUTER.workspace()
+                linted = {word for name, step in chosen.items() if name.startswith("clippy") and step.needed for word in called(step) if word.startswith("dotaoss_")}
+                self.assertEqual(linted, above)
+                self.assertLessEqual(ROUTER.crate_wide(crate), set(chosen["test"].units))
+                self.assertEqual(called(chosen["test-groups-built"]), ["python3", "tools/test_groups.py", "check", "--consumers", "--base", "origin/main"])
+                self.assertLessEqual({"fuzz-smoke", "fuzz-apart", "fuzz-asan", "network-stress", "bench-digests", "workshop-pin-prefix"}, needed(chosen))
+
+    def test_a_change_below_the_proved_crates_proves_what_it_reaches(self):
+        self.assertEqual(called(steps("extended", CORE)["kani-ext"]), ["tools/kani.sh", "--lane", "ext", "--affected", "--base", "origin/main"])
+        self.assertIn("panic-audit", needed(steps("extended", "crates/dotaoss_proto/src/lib.rs")))
+
+    def test_the_browser_is_checked_when_asked_for(self):
+        def wasm(**options):
+            return {name for name in needed(steps("extended", CORE, **options)) if name.startswith("wasm")}
+
+        development = {f"wasm{name}" for name in ("", "-world", "-bot-sdk", "-bot", "-lua", "-radovid", "-web")}
+        self.assertEqual(wasm(), set())
+        self.assertEqual(wasm(wasm=True), development)
+        self.assertEqual(wasm(arch="all"), development | {name.replace("wasm", "wasm-release", 1) for name in development})
+        self.assertEqual({name for name in needed(steps("extended", LUA, wasm=True)) if name.startswith("wasm")}, {"wasm-lua"})
+
+
+class Everything(unittest.TestCase):
+    def test_a_file_of_the_whole_workspace_checks_every_crate_and_group_in_both_tiers(self):
+        for path in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", "tools/gate_steps.py", "tools/test_groups.py", "new.txt"):
+            for tier, proofs in (("standard", "kani-gate"), ("extended", "kani-ext")):
+                with self.subTest(path=path, tier=tier):
+                    chosen = steps(tier, path)
+                    self.assertEqual(set(chosen["test"].units), set(ROUTER.names))
+                    self.assertEqual(set(chosen["clippy"].units), ROUTER.linted() - set(gate_steps.SERVER_CLIENTS))
+                    self.assertEqual(chosen["test-groups-built"].units, ("full",))
+                    self.assertLessEqual({"clippy-lua", "clippy-radovid", "doc-proto", "panic-audit", proofs}, needed(chosen))
+
+    def test_a_release_leaves_nothing_out(self):
+        chosen = steps("full")
+        self.assertEqual([name for name, step in chosen.items() if not step.needed], [])
+        self.assertEqual(set(chosen["test"].units), set(ROUTER.names))
+        self.assertEqual(called(chosen["kani-all"]), ["tools/kani.sh", "--lane", "all", "--again"])
+        self.assertEqual(called(chosen["workshop-pin"]), ["python3", "tools/pins.py", "verify", "workshop"])
+        self.assertEqual(sum(name.startswith("wasm") for name in chosen), 14)
+        self.assertLessEqual(set(steps("extended", "Cargo.toml", arch="all")) - {"kani-ext", "workshop-pin-prefix"}, set(chosen))
+
+
+class Remembered(unittest.TestCase):
+    """What a pass of one tier stands for in the next."""
+
+    def left(self, earlier, later):
+        """The units of each step of `later` that remain after every step of `earlier` passed, and nothing else did."""
+        with tempfile.TemporaryDirectory() as directory:
+            passed = gate_flow.Passed(Path(directory) / "passed", "tree")
+            passed.add([name for step in earlier.values() if step.needed for name in step.parts().values()])
+            with contextlib.closing(gate_flow.Runner(passed, "tree", Path(directory), again=False)) as runner:
+                return {name: set(runner.left(step)) for name, step in later.items() if step.needed and runner.left(step)}
+
+    def test_a_pass_of_the_changed_crate_leaves_every_crate_above_it_to_check(self):
+        for path, crate in ((CORE, "dotaoss_core"), (LUA, "dotaoss_lua"), (WORLD, "dotaoss_world")):
+            with self.subTest(crate=crate):
+                standard, extended = steps("standard", path), steps("extended", path)
+                left = self.left(standard, extended)
+                for name in BY_UNIT:
+                    checked = set(standard[name].units) if standard[name].needed else set()
+                    self.assertEqual(left.get(name, set()), set(extended[name].units) - checked, name)
+                self.assertTrue(left["test"], "the consumers' groups are still to run")
+                self.assertIn("test-groups-built", left, "the tests of the consumers were not listed")
+                self.assertIn("fuzz-smoke", left)
+                self.assertEqual("kani-ext" in left, crate == "dotaoss_core")
+                self.assertNotIn("fmt", left)
+
+    def test_a_pass_of_the_changed_crate_is_reused(self):
+        left = self.left(steps("standard", CORE), steps("extended", CORE))
+        self.assertNotIn("core", left["test"])
+        self.assertNotIn("dotaoss_core", left["clippy"])
+        self.assertIn("dotaoss_world", left["clippy"])
+        self.assertNotIn("clippy-lua", self.left(steps("standard", LUA), steps("extended", LUA)))
+
+    def test_a_pass_of_extended_leaves_standard_only_what_is_asked_of_the_selection(self):
+        left = self.left(steps("extended", CORE), steps("standard", CORE))
+        self.assertEqual(set(left), {"test-groups-built"})
+
+    def test_a_change_that_selects_everything_does_not_stand_for_the_repeated_tests_and_proofs_of_a_release(self):
+        """Both look at the changed files alone, also when one of those selects every crate and group."""
+        for tier in ("standard", "extended"):
+            with self.subTest(tier=tier):
+                left = self.left(steps(tier, "Cargo.toml", CORE), steps("full"))
+                self.assertEqual(called(steps("full")["network-stress"]), ["python3", "tools/stress_tests.py", "--all"])
+                self.assertLessEqual({"network-stress", "kani-all"}, set(left))
+
+    def test_a_pass_of_everything_is_reused_by_every_tier(self):
+        for tier in ("standard", "extended"):
+            with self.subTest(tier=tier):
+                self.assertEqual(self.left(steps("full"), steps(tier, "Cargo.toml", arch="all")), {})
+                self.assertEqual(self.left(steps("full"), steps(tier, CORE, wasm=True)), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

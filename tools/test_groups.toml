@@ -11,6 +11,9 @@
 #     to "@<crate>";
 #   - a file of a routed crate (dotaoss_server) must be named by a group or a route: `check` fails on one that is not;
 #   - a file outside the crates must be named too: "*" runs every group, an empty list none (documents in a crate too).
+# `plan --direct` (tools/gate standard) keeps of these groups those that hold tests of the file's own crate, and falls back on
+# the ones whose `paths` name the file. So a crate's tests belong in a group without tests of what builds on it: otherwise a
+# change of the crate builds that as well.
 # Group names in a route may end in "*" (every group of that prefix). `check` fails on a pattern that names no file, a
 # filter that selects no test, a test in no group or in two, a group with no test, more than 36 groups, a test target with
 # a harness of its own and a bench no group's command runs.
@@ -43,7 +46,7 @@ features = ["cli"]
 [crate.dotaoss_dem_convert]
 
 # Development-only feature set of every crate's test builds (crates/dotaoss_dev_features/Cargo.toml): no tests; a change to it
-# runs every group, since every crate builds its tests with it.
+# runs every group (the first route), since every crate builds its tests with it.
 [crate.dotaoss_dev_features]
 
 [crate.dotaoss_world]
@@ -72,7 +75,8 @@ profile = "release"
 
 # Files outside the crates.
 [[route]]
-paths = ["Cargo.toml", "Cargo.lock", "clippy.toml", "rust-toolchain.toml", "tools/*.sh", "tools/test_groups.py", "tools/test_groups.toml"]
+# What every build comes from, and what decides which checks run and how.
+paths = ["Cargo.toml", "Cargo.lock", "clippy.toml", "rust-toolchain.toml", "crates/dotaoss_dev_features/**", "tools/*.sh", "tools/gate*", "tools/test_groups.py", "tools/test_groups.toml"]
 groups = ["*"]
 
 [[route]]

@@ -55,7 +55,7 @@ See `cargo run --release -p dotaoss_server -- --help` for server flags and `carg
 ## Development
 
 - Build: `cargo build --release --workspace`
-- Test: `cargo test --profile test-release -p <crate> -- <filter>` (affected groups: `python3 tools/test_groups.py run --affected --fast-only`; before a merge: `tools/gate`)
+- Test: `cargo test --profile test-release -p <crate> -- <filter>` (affected groups: `python3 tools/test_groups.py run --affected --fast-only`; the changed crates: `tools/gate`; before a merge: `tools/gate extended`)
 - Lint & audit: `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `cargo deny check`
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for the crate graph, launcher contract, `BUILD_ID`, and determinism invariants.

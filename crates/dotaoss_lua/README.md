@@ -137,7 +137,8 @@ cargo test --profile test-release -p dotaoss_lua --features native
 cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings
 ```
 
-`tools/gate` covers it as well (clippy, the wasm check, the fuzz target and the `lua` test group).
+`tools/gate` covers it as well (clippy and the `lua` test group), and `tools/gate extended --wasm` also the fuzz target and the
+wasm check.
 
 Run `dotaoss_botscript` (`target/release/dotaoss_botscript`) with `--scripts DIR --team radiant`.
 Options include `--runtime-scripts DIR`, `--address HOST:PORT`, `--hero KEY` and

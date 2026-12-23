@@ -4,16 +4,20 @@ A step belongs to a lane. The steps of a lane run in the order given here, becau
 lock, or build on each other; lanes run side by side. The steps of the `static` lane build nothing and all run at once.
 """
 
+import hashlib
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 TIERS = ("standard", "extended", "full")
+# How far a tier looks past the crates a change touches (tools/test_groups.py plan); `full` checks everything.
+REACH = {"standard": "direct", "extended": "consumers"}
 STATIC = "static"
 # The lanes that build, the longest first: tools/gate_flow.py starts them in this order.
 LANES = ("test", "lint", "release", "proofs", "fuzz", "wasm", "panic")
 PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core")
+AUDITED = ("dotaoss_proto", "dotaoss_wire")  # the crates with the entrypoints that tools/panic_audit follows
 SERVER_CLIENTS = ("dotaoss_radovid", "dotaoss_lua")  # linted with their own features below
 FUZZ_MANIFESTS = ("fuzz/Cargo.toml", "crates/dotaoss_lua/fuzz/Cargo.toml")
 WORKSHOP_PREFIX_TICKS = 9_000
@@ -21,14 +25,33 @@ WORKSHOP_PREFIX_TICKS = 9_000
 
 @dataclass(frozen=True)
 class Plan:
-    """What a change affects (tools/test_groups.py plan)."""
+    """What a change selects (tools/test_groups.py plan)."""
 
+    reach: tuple[str, ...]  # --direct or --consumers; empty with --all
     selection: tuple[str, ...]  # how it was asked for: --all, or --base REVISION
     groups: tuple[str, ...]
-    crates: tuple[str, ...]  # the changed ones and every crate that builds on them
+    crates: tuple[str, ...]  # the changed ones, and with --consumers every crate that builds on them
     fuzz: bool
-    scope: str  # `full`, or a name for the merge-base and what it selected
+    scope: str  # `full`, or a name for the reach, the merge-base and what they selected
     changed: tuple[str, ...]  # the files; empty with --all
+    forced_by: str = ""  # the changed file that selects everything, if one does
+
+    @property
+    def direct(self) -> bool:
+        return self.reach == ("--direct",)
+
+    def unchanged(self, crate: str) -> str:
+        """Why a step of `crate` is not needed when the plan leaves it out."""
+        return f"{crate} itself is unchanged" if self.direct else f"{crate} and what it builds on are unchanged"
+
+    def touches(self, prefix: str) -> bool:
+        return any(name.startswith(prefix) for name in self.changed)
+
+    @property
+    def files(self) -> str:
+        """The name for what a step checked that looks at the changed files itself. A file that selects every crate and group
+        does not make it look at more, so only --all is `full`."""
+        return "changed-" + hashlib.sha256("\0".join(self.changed).encode()).hexdigest()[:16] if self.reach else "full"
 
 
 @dataclass(frozen=True)
@@ -102,7 +125,7 @@ def lint_steps(plan: Plan) -> list[Step]:
 
     def variant(name: str, crate: str, *features: str) -> Step:
         return Step(name, "lint", fixed("cargo", "clippy", "-p", crate, *features, "--all-targets", "--", "-D", "warnings"),
-                    crate in plan.crates, f"{crate} and what it builds on are unchanged")
+                    crate in plan.crates, plan.unchanged(crate))
 
     def importer(name: str, group: str) -> Step:
         return Step(name, "lint", fixed("cargo", "clippy", "--manifest-path", f"tools/{group}/Cargo.toml", "--all-targets", "--", "-D", "warnings"),
@@ -122,7 +145,7 @@ def lint_steps(plan: Plan) -> list[Step]:
         variant("clippy-lua", "dotaoss_lua", "--all-features"),
         # Apart from the other builds: rustdoc takes RUSTDOCFLAGS, and the audit of the builds expects the flags of the compiler.
         Step("doc-proto", "lint", fixed("cargo", "doc", "--no-deps", "--locked", "-p", "dotaoss_proto", "--target-dir", str(target_directory() / "docs")),
-             "dotaoss_proto" in plan.crates, "dotaoss_proto is unchanged", environment={"RUSTDOCFLAGS": "-D rustdoc::broken_intra_doc_links"}),
+             "dotaoss_proto" in plan.crates, plan.unchanged("dotaoss_proto"), environment={"RUSTDOCFLAGS": "-D rustdoc::broken_intra_doc_links"}),
         importer("import-clippy", "import_items"),
         importer("import-map-clippy", "import_map"),
     ]
@@ -134,11 +157,11 @@ def test_steps(plan: Plan) -> list[Step]:
 
     def minimal(name: str, crate: str, *targets: str) -> Step:
         return Step(name, "test", fixed("cargo", "test", "--profile", "test-release", "-p", crate, "--no-default-features", *targets, "--quiet"),
-                    crate in plan.crates, f"{crate} and what it builds on are unchanged")
+                    crate in plan.crates, plan.unchanged(crate))
 
     any_group = bool(plan.groups)
     return [
-        Step("test-groups-built", "test", python("test_groups.py", "check", *plan.selection), units=(plan.scope,), also_checked_by=("test-groups-built:full",)),
+        Step("test-groups-built", "test", python("test_groups.py", "check", *plan.reach, *plan.selection), units=(plan.scope,), also_checked_by=("test-groups-built:full",)),
         Step("test", "test", groups("run"), any_group, "no test group", units=plan.groups),
         minimal("test-client-default", "dotaoss_client", "--lib"),
         minimal("test-dem-convert-minimal", "dotaoss_dem_convert"),
@@ -147,10 +170,11 @@ def test_steps(plan: Plan) -> list[Step]:
 
 
 def audit_steps(plan: Plan) -> list[Step]:
-    audited = "dotaoss_wire" in plan.crates or any(name.startswith("tools/panic_audit") for name in plan.changed)
-    unchanged = "dotaoss_wire, what it builds on and the audit are unchanged"
+    audited = bool(set(AUDITED) & set(plan.crates)) or plan.touches("tools/panic_audit")
+    unchanged = f"{', '.join(AUDITED)} and the audit are unchanged"
+    fuzzed = "no fuzz target changed; extended fuzzes the crates they build on" if plan.direct else "no fuzz target or dependency changed"
     return [
-        Step("fuzz-smoke", "fuzz", python("fuzz_smoke.py", *FUZZ_MANIFESTS), plan.fuzz, "no fuzz target or dependency changed"),
+        Step("fuzz-smoke", "fuzz", python("fuzz_smoke.py", *FUZZ_MANIFESTS), plan.fuzz, fuzzed),
         Step("panic-audit", "panic", python("panic_audit.py"), audited, unchanged),
         Step("panic-audit-clippy", "panic", fixed("cargo", "clippy", "--manifest-path", "tools/panic_audit/Cargo.toml", "--locked", "--", "-D", "warnings"),
              audited, unchanged),
@@ -163,7 +187,7 @@ def wasm_steps(plan: Plan, release: bool) -> list[Step]:
 
     def checked(name: str, crate: str, *arguments: str) -> Step:
         command = ("cargo", "check", *profile, "--target", "wasm32-unknown-unknown", *arguments)
-        return Step(f"{kind}{name}", "wasm", fixed(*command), crate in plan.crates, f"{crate} and what it builds on are unchanged")
+        return Step(f"{kind}{name}", "wasm", fixed(*command), crate in plan.crates, plan.unchanged(crate))
 
     return [
         checked("", "dotaoss_client", "-p", "dotaoss_client", "-p", "dotaoss_proto"),
@@ -182,11 +206,17 @@ def proof_step(plan: Plan, tier: str, again: bool) -> Step:
     if tier == "full":
         return Step("kani-all", "proofs", fixed("tools/kani.sh", "--lane", "all", "--again"))
     lane = {"standard": "gate", "extended": "ext"}[tier]
-    needed = bool(set(PROVED) & set(plan.crates)) or any(name.startswith("tools/kani") for name in plan.changed)
-    selection = () if plan.selection == ("--all",) else ("--affected", *plan.selection)
-    return Step(f"kani-{lane}", "proofs", fixed("tools/kani.sh", "--lane", lane, *selection, *(["--again"] if again else [])), needed,
-                "dotaoss_proto, dotaoss_wire, dotaoss_core and the Kani runner are unchanged", units=(plan.scope,),
-                also_checked_by=(f"kani-{lane}:full", "kani-ext:full", f"kani-ext:{plan.scope}", "kani-all"))
+    proved = [crate for crate in PROVED if crate in plan.crates]
+    runner = plan.touches("tools/kani")
+    if not plan.reach:
+        selection = ()
+    elif plan.direct and not plan.forced_by and not runner:
+        selection = tuple(argument for crate in proved for argument in ("--crate", crate))
+    else:
+        selection = ("--affected", *plan.selection)
+    return Step(f"kani-{lane}", "proofs", fixed("tools/kani.sh", "--lane", lane, *selection, *(["--again"] if again else [])), bool(proved) or runner,
+                "dotaoss_proto, dotaoss_wire, dotaoss_core and the Kani runner are unchanged", units=(plan.files,),
+                also_checked_by=(f"kani-{lane}:full", "kani-ext:full", f"kani-ext:{plan.files}", "kani-all"))
 
 
 def extended_steps(plan: Plan) -> list[Step]:
@@ -197,16 +227,17 @@ def extended_steps(plan: Plan) -> list[Step]:
         Step("coverage-pins", "test", python("pins.py", "verify", "coverage"), also_checked_by=("test:game_determinism",)),
         Step("radovid-e2e", "test", python("test_groups.py", "run", "radovid"), also_checked_by=("test:radovid",)),
         Step("network-stress", "test", python("stress_tests.py", *plan.selection), plan.selection == ("--all",) or any(name.endswith(".rs") for name in plan.changed),
-             "no Rust changed", units=(plan.scope,), also_checked_by=("network-stress:full",)),
+             "no Rust changed", units=(plan.files,), also_checked_by=("network-stress:full",)),
         Step("bench-digests", "release", fixed("cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test")),
         Step("fuzz-apart", "fuzz", python("fuzz_smoke.py", "--apart", *FUZZ_MANIFESTS)),
         Step("fuzz-asan", "fuzz", python("fuzz_asan.py")),
     ]
 
 
-def steps(plan: Plan, tier: str, arch: str, again: bool) -> list[Step]:
-    """Every step of `tier`; one that the change does not need says so."""
-    chosen = static_steps(plan) + lint_steps(plan) + test_steps(plan) + audit_steps(plan) + wasm_steps(plan, release=False)
+def steps(plan: Plan, tier: str, arch: str, again: bool, wasm: bool) -> list[Step]:
+    """Every step of `tier`; one that the change does not need says so. The browser's builds are checked when `wasm` or `arch`
+    asks for them and before a release."""
+    chosen = static_steps(plan) + lint_steps(plan) + test_steps(plan) + audit_steps(plan)
     chosen.append(proof_step(plan, tier, again))
     if tier != "standard":
         chosen += extended_steps(plan)
@@ -214,7 +245,10 @@ def steps(plan: Plan, tier: str, arch: str, again: bool) -> list[Step]:
         whole = Step("workshop-pin", "release", python("pins.py", "verify", "workshop"))
         prefix = Step("workshop-pin-prefix", "release", python("pins.py", "verify", "workshop", "--ticks", str(WORKSHOP_PREFIX_TICKS)), also_checked_by=(whole.name,))
         chosen.append(whole if tier == "full" else prefix)
-    if arch == "all" or tier == "full":
+    release = arch == "all" or tier == "full"
+    if wasm or release:
+        chosen += wasm_steps(plan, release=False)
+    if release:
         chosen += wasm_steps(plan, release=True)
     names = [step.name for step in chosen]
     assert len(names) == len(set(names)), "a step is remembered by its name"
