@@ -863,6 +863,14 @@ impl Modifier {
                 .is_some_and(|row| row.immunity == ImmunityPolicy::HeldOff)
     }
 
+    /// Whether debuff immunity keeps its wearer out of the states it holds.
+    pub(crate) fn states_yield_to_immunity(&self) -> bool {
+        self.yields_to_immunity()
+            || (self.is_hostile()
+                && dotaoss_core::effect_def(self.effect_id())
+                    .is_some_and(|row| row.immunity == ImmunityPolicy::StatesHeldOff))
+    }
+
     /// Whether it holds on for longer than `other`.
     fn outlasts(&self, other: &Self) -> bool {
         match (self.ticks_left.get(), other.ticks_left.get()) {
@@ -1167,7 +1175,7 @@ fn default_pierces_immunity(
     item_mod: Option<ItemModifier>,
 ) -> bool {
     match dotaoss_core::effect_def(effect).map(|row| row.immunity) {
-        Some(ImmunityPolicy::Pierces) => return true,
+        Some(ImmunityPolicy::Pierces | ImmunityPolicy::StatesHeldOff) => return true,
         Some(ImmunityPolicy::HeldOff) => return false,
         Some(ImmunityPolicy::AsInflictor) | None => {}
     }
@@ -1551,7 +1559,7 @@ impl Modifiers {
             let non_taunt = states.without(State::TAUNTED);
             let cleared = held.kind.cleared_states_with_effect(effect);
             let wos = dotaoss_core::disclosure::wearer_only_stun(effect);
-            if held.yields_to_immunity() {
+            if held.states_yield_to_immunity() {
                 dormant_held |= non_taunt;
                 dormant_cleared |= cleared;
                 dormant_taunt |= is_taunt;

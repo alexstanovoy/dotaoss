@@ -47,6 +47,8 @@ pub enum ImmunityPolicy {
     /// It is held off, though the ability or item that laid it pierces debuff immunity, and though an
     /// ally laid it.
     HeldOff,
+    /// Only the states it puts its wearer in are held off: what it does to stats goes on.
+    StatesHeldOff,
 }
 
 /// What happens to an existing effect when its wearer is broken.
@@ -829,6 +831,12 @@ mod tests {
     }
 
     #[test]
+    fn winters_curse_has_its_duration_scaled() {
+        let curse = effect_def(EffectId::WINTERS_CURSE_AURA).expect("the curse is an effect");
+        assert_eq!(curse.resist, Resist::Scaled);
+    }
+
+    #[test]
     fn a_countdown_a_lifetime_and_a_pulse_carrier_keep_their_duration() {
         for carrier in [
             EffectId::CURSED_CROWN,
@@ -836,7 +844,6 @@ mod tests {
             EffectId::COLD_FEET,
             EffectId::DREAM_COIL,
             EffectId::DOOM,
-            EffectId::WINTERS_CURSE_AURA,
             EffectId::COLD_SNAP,
             EffectId::POISON_TOUCH,
             EffectId::VENOMANCER_VENOMOUS_GALE,
