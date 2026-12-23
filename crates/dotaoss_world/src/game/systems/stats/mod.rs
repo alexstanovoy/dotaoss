@@ -1381,29 +1381,33 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 let whole = bonus.to_int();
                 self.now.aoe_bonus = self.now.aoe_bonus.saturating_add(whole);
                 self.now.aoe_bonus_fraction = bonus - Fixed::from_int(whole);
+        // Break silences the damage of Wyrm's Wrath, not what it adds to every radius.
+        if !wearer.illusion
+            && let Some(book) = self.book
+            && let Some(slot) = self.ranks.learned(AbilityId::WYRMS_WRATH)
+        {
+            let idx = usize::from(slot.level - 1).min(3);
+            self.now.aoe_bonus += book
+                .talented(DRAGON_KNIGHT_WYRMS_WRATH_V.bonus_aoe.value, idx)
+                .int();
+        }
             }
-            if let Some(book) = self.book {
-                if let Some(slot) = self.ranks.learned(AbilityId::WYRMS_WRATH) {
-                    let idx = usize::from(slot.level - 1).min(3);
-                    self.now.aoe_bonus += book
-                        .talented(DRAGON_KNIGHT_WYRMS_WRATH_V.bonus_aoe.value, idx)
-                        .int();
-                }
-                if self.ranks.learned(AbilityId::DRAGON_BLOOD).is_some() {
-                    let db = &DRAGON_KNIGHT_DRAGON_BLOOD_V;
-                    let mult_pct = if self.in_dragon_form {
-                        100 + book
-                            .lv_talented(&db.regen_and_armor_multiplier_during_dragon_form, 0)
-                            .int()
-                    } else {
-                        100
-                    };
-                    let lvl_milli = 500 * i32::from(wearer.hero_level);
-                    let armor_base = book.lv_talented(&db.armor, 0).0 + lvl_milli;
-                    let regen_base = book.lv_talented(&db.health_regen, 0).0 + lvl_milli;
-                    self.now.armor += Fixed::from_ratio(armor_base * mult_pct, 100_000);
-                    self.intermediate.dragon_blood_regen_milli = regen_base * mult_pct / 100;
-                }
+            if let Some(book) = self.book
+                && self.ranks.learned(AbilityId::DRAGON_BLOOD).is_some()
+            {
+                let db = &DRAGON_KNIGHT_DRAGON_BLOOD_V;
+                let mult_pct = if self.in_dragon_form {
+                    100 + book
+                        .lv_talented(&db.regen_and_armor_multiplier_during_dragon_form, 0)
+                        .int()
+                } else {
+                    100
+                };
+                let lvl_milli = 500 * i32::from(wearer.hero_level);
+                let armor_base = book.lv_talented(&db.armor, 0).0 + lvl_milli;
+                let regen_base = book.lv_talented(&db.health_regen, 0).0 + lvl_milli;
+                self.now.armor += Fixed::from_ratio(armor_base * mult_pct, 100_000);
+                self.intermediate.dragon_blood_regen_milli = regen_base * mult_pct / 100;
             }
         }
     }
