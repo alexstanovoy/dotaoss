@@ -120,8 +120,6 @@ pub enum TrackingPayload {
         duration_ticks: u32,
         source_team: Team,
     },
-    #[state_hash(tag = 15)]
-    RocketBarrage { damage: i32, shard_missile: bool },
     #[state_hash(tag = 0x6a)]
     SplinterBlast {
         level: u8,
@@ -213,7 +211,6 @@ impl TrackingPayload {
                 | Self::ScreamBolt { .. }
                 | Self::DeathPulse { .. }
                 | Self::EchoSlam { .. }
-                | Self::RocketBarrage { .. }
                 | Self::ParalyzingCask { primary: false, .. }
                 | Self::MaledictSpread { .. }
                 | Self::DeathWardShot { .. }
@@ -263,7 +260,6 @@ impl TrackingPayload {
             Self::Gush(_) => Inflictor::Ability(AbilityId::GUSH),
             Self::DeadInTheWater { .. } => Inflictor::Ability(AbilityId::DEAD_IN_THE_WATER),
             Self::ViperStrike { .. } => Inflictor::Ability(AbilityId::VIPER_STRIKE),
-            Self::RocketBarrage { .. } => Inflictor::Ability(AbilityId::ROCKET_BARRAGE),
             Self::SplinterBlast { .. } => Inflictor::Ability(AbilityId::SPLINTER_BLAST),
             Self::Spiderlings(_) => Inflictor::Ability(AbilityId::SPAWN_SPIDERLINGS),
             Self::WarpFlare(_) => Inflictor::Ability(AbilityId::WARP_GRENADE),

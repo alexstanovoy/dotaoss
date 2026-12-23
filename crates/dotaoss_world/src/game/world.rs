@@ -2121,9 +2121,6 @@ impl World {
         if !self.gyrocopter.is_idle() {
             self.gyrocopter.afterburner.retain(|s| s.owner != entity);
             self.gyrocopter.side_gunners.retain(|c| c.owner != entity);
-            self.gyrocopter
-                .shard_rocket_skips
-                .retain(|&(o, t)| o != entity && t != entity);
         }
         if !self.razor.storm_surge_cds.is_empty() {
             self.razor.storm_surge_cds.retain(|c| c.owner != entity);
