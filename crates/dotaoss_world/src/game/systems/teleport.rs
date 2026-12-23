@@ -412,7 +412,6 @@ impl World {
         if self.exempt_from_multi_tp(building, side, landing) {
             return base_ticks;
         }
-        let caster_slot = self.teleport_seat(user).map(|i| self.seats[i].slot);
         let radius = rules::units(if is_outpost {
             rules::TELEPORT_MULTI_OUTPOST_RADIUS
         } else {
@@ -424,7 +423,6 @@ impl World {
             .iter()
             .filter(|entry| {
                 entry.team == side
-                    && caster_slot != Some(entry.seat)
                     && self.tick.saturating_sub(entry.started) < rules::TELEPORT_MULTI_WINDOW_TICKS
                     && self.is_outpost_tp_spot(entry.at) == is_outpost
                     && entry.at.within(landing, radius)
