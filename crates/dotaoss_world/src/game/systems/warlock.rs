@@ -10,9 +10,12 @@ use dotaoss_core::heroes::warlock::stats::ShadowWordForm;
 use dotaoss_core::heroes::warlock::{
     WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT,
 };
-use dotaoss_core::{DamageFlags, Laying, ModFlags, ModifierKind, clamp_to_map, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_core::{DamageFlags, Laying, ModFlags, ModifierKind, Rhythm, clamp_to_map, rules};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
+};
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, GroundZone, Hit, Landed, Modifier, Prefer, StatBonus, UnitOrder, World,
@@ -193,7 +196,7 @@ impl World {
         let interval = rules::TICKS_PER_SECOND as u16 / 2;
         let kind = ModifierKind::periodic(
             EffectId::SHADOW_WORD,
-            interval,
+            period_of(interval),
             dps,
             DamageKind::Magical,
             ally,
@@ -217,7 +220,7 @@ impl World {
 
     pub(super) fn pulse_shadow_word(&mut self, carrier: Entity, word: &Modifier, elapsed: u32) {
         let ModifierKind::Periodic {
-            interval_ticks,
+            rhythm: Rhythm::Every(period),
             amount: dps,
             ..
         } = word.kind
@@ -243,7 +246,7 @@ impl World {
                 .with_kept(&kept);
             Self::effect_stat(EffectId::SHADOW_WORD, &laying).delta
         });
-        let interval = u32::from(interval_ticks.max(1));
+        let interval = u32::from(period.ticks_ceil());
         let before = elapsed.saturating_sub(interval);
         let paid =
             |ticks: u32| i64::from(dps) * i64::from(ticks) / i64::from(rules::TICKS_PER_SECOND);
@@ -308,7 +311,7 @@ impl World {
             .ability_duration(caster, AbilityId::UPHEAVAL, (lvl + 1) as u8)
             .max(1);
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: u16::MAX,
+            period: Period::MAX,
             next_tick_in: u16::MAX,
             damage: lvl as i32,
             pierces_bkb: true,

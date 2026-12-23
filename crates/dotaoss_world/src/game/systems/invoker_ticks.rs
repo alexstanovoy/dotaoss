@@ -3,8 +3,9 @@
 
 use dotaoss_core::heroes::invoker::data as d;
 use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind, rules, segment_distance_squared};
-use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Vec2};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Period, Vec2};
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     BlastKind, DelayedBlast, Front, FrontKind, GroundZone, IceWall, Landed, MAX_FRONT_HITS,
@@ -134,7 +135,7 @@ impl World {
             return;
         };
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: u16::try_from(ticks).unwrap_or(u16::MAX).max(1),
+            period: period_of(ticks),
             next_tick_in: u16::MAX,
             heroes_only: true,
             vision_radius: radius,
@@ -428,7 +429,7 @@ impl World {
             return;
         };
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: u16::try_from(pulse).unwrap_or(u16::MAX),
+            period: period_of(pulse),
             damage: per_second * i32::try_from(pulse).unwrap_or(1)
                 / i32::try_from(rules::TICKS_PER_SECOND).unwrap_or(30),
             // Pulsed by `tick_invoker_twisters` so creeps take 50% damage.
@@ -503,7 +504,7 @@ impl World {
         );
         let burn = ModifierKind::periodic(
             Ef::CHAOS_METEOR_BURN,
-            u16::try_from(rules::TICKS_PER_SECOND).unwrap_or(30),
+            Period::SECOND,
             front.secondary,
             DamageKind::Magical,
             false,

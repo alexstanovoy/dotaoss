@@ -3,6 +3,7 @@
 use dotaoss_core::{Control, ModifierKind, Talent, clamp_to_map, move_towards, rules};
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Inflictor, Target, Vec2};
 
+use super::cadence::period_of;
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::Entity;
 use crate::game::{
@@ -29,10 +30,7 @@ impl World {
         let slow_pct = dotaoss_core::ability_rank_value(&rules::SHADOW_STRIKE_SLOW_PCT, level)
             .unsigned_abs()
             .min(100) as u8;
-        let interval_ticks = t_val(rules::SHADOW_STRIKE_INTERVAL_VALUE)
-            .secs()
-            .ticks()
-            .clamp(1, u32::from(u16::MAX)) as u16;
+        let period = period_of(t_val(rules::SHADOW_STRIKE_INTERVAL_VALUE).secs().ticks());
         let scepter_scream = t_val(rules::SHADOW_STRIKE_GENERATE_SCREAM_VALUE).trunc() > 0;
         let base_aoe = t_val(rules::SHADOW_STRIKE_AOE_VALUE).trunc();
 
@@ -75,7 +73,7 @@ impl World {
                 dot_damage,
                 slow_pct,
                 duration_ticks: rules::SHADOW_STRIKE_DURATION_TICKS,
-                interval_ticks,
+                period,
                 primary,
                 scepter_scream,
                 source_team: side,
@@ -110,7 +108,7 @@ impl World {
             dot_damage,
             slow_pct,
             duration_ticks,
-            interval_ticks,
+            period,
             primary,
             scepter_scream,
             source_team,
@@ -171,7 +169,7 @@ impl World {
         let kind = ModifierKind::ShadowStrike {
             slow_pct,
             tick_damage: dot_damage,
-            interval_ticks,
+            period,
             since: self.tick,
             scepter_scream,
         };

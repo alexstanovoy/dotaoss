@@ -7,6 +7,7 @@ use dotaoss_proto::{
     Team, UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -633,7 +634,7 @@ impl World {
             / (100 * i64::from(beats))) as i32;
         let burn = Mk::periodic(
             Ef::INFEST_DOT,
-            dot_interval,
+            period_of(dot_interval),
             dot_damage,
             Dk::Magical,
             false,

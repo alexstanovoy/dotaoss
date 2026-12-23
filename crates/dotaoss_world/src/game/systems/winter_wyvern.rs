@@ -6,13 +6,15 @@ use dotaoss_core::heroes::winter_wyvern::data::WINTER_WYVERN_SPLINTER_BLAST;
 use dotaoss_core::heroes::winter_wyvern::stats::ArcticBurnForm;
 use dotaoss_core::{Laying, ModFlags, ModifierKind, isqrt64, rules};
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, RejectReason, Target, Team, UnitKind,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, Period, RejectReason, Target, Team,
+    UnitKind,
 };
 
+use super::cadence::{period_of, period_of_ms};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, ItemStack, Modifier, ModifierExtra, RemovalReason,
-    TrackingPayload, TrackingProjectile, World,
+    CooldownAdjust, Dispel, DispelPower, ItemStack, Modifier, RemovalReason, TrackingPayload,
+    TrackingProjectile, World,
 };
 use dotaoss_core::heroes::winter_wyvern::data::{
     WINTER_WYVERN_ARCTIC_BURN_V, WINTER_WYVERN_COLD_EMBRACE_V, WINTER_WYVERN_ELDWURMS_EDDA_V,
@@ -154,7 +156,7 @@ impl World {
             on,
             ModifierKind::periodic(
                 EffectId::ARCTIC_BURN_SLOW,
-                tick_rate,
+                period_of(tick_rate),
                 pct_dmg,
                 DamageKind::Magical,
                 false,
@@ -177,14 +179,14 @@ impl World {
         victim: Entity,
         caster: Option<Entity>,
         pct_per_sec: i32,
-        interval_ticks: u16,
+        period: Period,
     ) {
         if !self.alive(victim) || pct_per_sec <= 0 {
             return;
         }
         let cur_hp = self.health.get(victim).map_or(0, |h| h.hp.to_int());
-        let dmg = (i64::from(cur_hp) * i64::from(pct_per_sec) * i64::from(interval_ticks)
-            / (100 * i64::from(rules::TICKS_PER_SECOND))) as i32;
+        let dmg = (i64::from(cur_hp) * i64::from(pct_per_sec) * i64::from(period.get())
+            / (100 * i64::from(Period::SECOND.get()))) as i32;
         if dmg <= 0 {
             return;
         }
@@ -394,16 +396,16 @@ impl World {
         };
         let data = &WINTER_WYVERN_COLD_EMBRACE_V;
         let dur = self.lv_ticks(caster, &data.duration, lvl).max(1);
-        let interval_ms = self.lv(caster, &data.tick_interval, lvl).secs().0.max(1);
+        let period = period_of_ms(self.lv(caster, &data.tick_interval, lvl).secs());
         let max_hp = self.stats.get(on).map_or(Fixed::ZERO, |stats| stats.max_hp);
         let heal_pct_milli = self.lv(caster, &data.heal_percentage, lvl).0;
         let heal_per_sec = self.lv_fixed(caster, &data.heal_additive, lvl)
             + max_hp.mul_ratio(heal_pct_milli, 100_000);
-        let pulse = heal_per_sec.mul_ratio(interval_ms as i32, 1_000);
+        let pulse = heal_per_sec.mul_ratio(period.get().into(), Period::SECOND.get().into());
         let (amount, fraction) = Modifier::split_damage_amount(dotaoss_core::Damage::fixed(pulse));
         let kind = ModifierKind::periodic(
             EffectId::COLD_EMBRACE,
-            self.lv_ticks(caster, &data.tick_interval, lvl).max(1) as u16,
+            period,
             amount,
             DamageKind::Magical,
             true,
@@ -421,11 +423,7 @@ impl World {
                 Some(Inflictor::Ability(AbilityId::COLD_EMBRACE)),
                 Some(dur),
             )
-            .with_damage_fraction(fraction)
-            .with_extra(ModifierExtra {
-                periodic_interval_ms: interval_ms,
-                ..ModifierExtra::default()
-            }),
+            .with_damage_fraction(fraction),
         );
         true
     }

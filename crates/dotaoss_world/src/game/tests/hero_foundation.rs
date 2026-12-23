@@ -7,7 +7,7 @@ use dotaoss_core::{
     unit_from_hero_data,
 };
 use dotaoss_proto::{
-    AbilityId, Aim, DamageKind, EffectId, Fixed, HeroId, Inflictor, TalentSlot, Team,
+    AbilityId, Aim, DamageKind, EffectId, Fixed, HeroId, Inflictor, Period, TalentSlot, Team,
 };
 
 use super::support::{HeroTestFixture, grant_scepter, grant_shard, stats_of};
@@ -392,7 +392,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     // 1. Periodic Pure DoT: 30 ticks (1.0s) interval for 90 ticks (3.0s) -> 3 beats of 100 Pure damage.
     let dot = ModifierKind::periodic(
         EffectId::BATTLE_HUNGER,
-        30,
+        Period::SECOND,
         100,
         DamageKind::Pure,
         false,
@@ -428,7 +428,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     low_hp_without_regen(&mut f);
     let non_lethal = ModifierKind::periodic(
         EffectId::BATTLE_HUNGER,
-        10,
+        Period::ticks(10),
         200,
         DamageKind::Pure,
         false,
@@ -454,7 +454,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
     let hot = ModifierKind::periodic(
         EffectId::VOODOO_RESTORATION_HEAL,
-        15,
+        Period::ticks(15),
         80,
         DamageKind::Magical,
         true,
@@ -510,7 +510,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     low_hp_without_regen(&mut f);
     let piercing_non_lethal = ModifierKind::periodic(
         EffectId::BATTLE_HUNGER,
-        10,
+        Period::ticks(10),
         200,
         DamageKind::Pure,
         false,
@@ -577,7 +577,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
 
     let amp_beat = ModifierKind::periodic(
         EffectId::BATTLE_HUNGER,
-        10,
+        Period::ticks(10),
         100,
         DamageKind::Pure,
         false,
@@ -781,7 +781,7 @@ fn wide_u16_hash_tags_and_state_hash_distinguish_declarative_modifiers() {
     );
     let periodic = ModifierKind::periodic(
         EffectId::BATTLE_HUNGER,
-        30,
+        Period::SECOND,
         50,
         DamageKind::Magical,
         false,

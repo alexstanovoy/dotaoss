@@ -127,6 +127,121 @@ impl GameSpan {
     }
 }
 
+/// The time between two beats of something that repeats, exact where it is no whole number of ticks.
+///
+/// It counts thirds of a millisecond: a tick at Dota's 30 Hz is 100 of them and a script's
+/// millisecond 3, so both are whole. It never travels over the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Period(NonZeroU16);
+
+impl Period {
+    const PER_MILLI: u32 = 3;
+    const PER_SECOND: u64 = 1000 * Self::PER_MILLI as u64;
+    /// What a tick at [`TickRate::DOTA`] is of [`get`](Self::get)'s unit.
+    pub const PER_TICK: u64 = match Self::PER_SECOND.checked_div(TickRate::DOTA.per_second() as u64)
+    {
+        Some(units) => units,
+        None => panic!("a match has a rate"),
+    };
+    /// One second.
+    pub const SECOND: Self = Self::millis(1000);
+    /// The longest period there is, 21.845 seconds.
+    pub const MAX: Self = Self(NonZeroU16::MAX);
+
+    /// `count` whole ticks. A period of none, or of over 655, stops the build of a constant.
+    #[expect(
+        clippy::panic,
+        reason = "for the literals of a rule; a value read at run time goes through try_ticks"
+    )]
+    pub const fn ticks(count: u16) -> Self {
+        match Self::try_ticks(count as u32) {
+            Some(period) => period,
+            None => panic!("a period lasts 1 to 655 ticks"),
+        }
+    }
+
+    /// `ms` milliseconds. A period of none, or of over 21845, stops the build of a constant.
+    #[expect(
+        clippy::panic,
+        reason = "for the literals of a rule; a value read at run time goes through try_millis"
+    )]
+    pub const fn millis(ms: u16) -> Self {
+        match Self::try_millis(ms as u32) {
+            Some(period) => period,
+            None => panic!("a period lasts 1 to 21845 milliseconds"),
+        }
+    }
+
+    /// `count` whole ticks, unless that is no time or longer than [`MAX`](Self::MAX).
+    pub const fn try_ticks(count: u32) -> Option<Self> {
+        Self::of_units(count, Self::PER_TICK)
+    }
+
+    /// `ms` milliseconds, unless that is no time or longer than [`MAX`](Self::MAX).
+    pub const fn try_millis(ms: u32) -> Option<Self> {
+        Self::of_units(ms, Self::PER_MILLI as u64)
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "local static bound: units is explicitly checked <= u16::MAX before cast"
+    )]
+    const fn of_units(count: u32, each: u64) -> Option<Self> {
+        let units = (count as u64).saturating_mul(each);
+        if units > u16::MAX as u64 {
+            return None;
+        }
+        match NonZeroU16::new(units as u16) {
+            Some(units) => Some(Self(units)),
+            None => None,
+        }
+    }
+
+    /// Thirds of a millisecond.
+    pub const fn get(self) -> u16 {
+        self.0.get()
+    }
+
+    /// The milliseconds it lasts, unless it is a whole number of ticks.
+    pub const fn fractional_millis(self) -> Option<u32> {
+        if (self.get() as u64).is_multiple_of(Self::PER_TICK) {
+            return None;
+        }
+        (self.get() as u32).checked_div(Self::PER_MILLI)
+    }
+
+    /// The nearest whole number of ticks, half up, for a clock that counts ticks down. Zero for less
+    /// than half a tick.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "local static bound: a u16 divided by a tick's 100 units"
+    )]
+    pub const fn nearest_ticks(self) -> u16 {
+        let half = Self::PER_TICK >> 1;
+        match (self.get() as u64)
+            .saturating_add(half)
+            .checked_div(Self::PER_TICK)
+        {
+            Some(ticks) => ticks as u16,
+            None => 0,
+        }
+    }
+
+    /// The first tick at or after its end: when the beat that follows the first is due.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "local static bound: a u16 divided by a tick's 100 units"
+    )]
+    pub const fn ticks_ceil(self) -> u16 {
+        (self.get() as u64).div_ceil(Self::PER_TICK) as u16
+    }
+}
+
+const _: () = {
+    assert!(Period::PER_SECOND.is_multiple_of(TickRate::DOTA.per_second() as u64));
+    assert!(Period::PER_TICK == 100);
+};
+
 /// Simulation steps per second of game time, announced at match start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TickRate(NonZeroU16);

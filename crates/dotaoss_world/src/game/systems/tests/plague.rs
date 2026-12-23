@@ -3,7 +3,7 @@
 
 use dotaoss_core::{ModFlags, ModifierKind, PeriodicStats, StatDelta, rules};
 use dotaoss_proto::{
-    AbilityId, Cheat, DamageKind, EffectId, EventKind, HeroId, Inflictor, Target, Team,
+    AbilityId, Cheat, DamageKind, EffectId, EventKind, HeroId, Inflictor, Period, Target, Team,
 };
 
 use crate::game::systems::modifiers::ApplyCtx;
@@ -54,7 +54,7 @@ fn infect(f: &mut HeroTestFixture, unit: Entity, origin: CastOrigin) {
 fn lay_gale(f: &mut HeroTestFixture, origin: CastOrigin) {
     let gale = ModifierKind::periodic(
         GALE,
-        rules::TICKS_PER_SECOND as u16,
+        Period::SECOND,
         20,
         DamageKind::Pure,
         false,

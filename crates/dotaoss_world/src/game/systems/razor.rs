@@ -4,6 +4,7 @@
 use dotaoss_core::{AbilityValue, Buff, ModifierKind, Stat, isqrt64, kind_def, rules as r};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     AreaQuery, DelayedPlasmaField, Hit, Modifier, Pierce, PlasmaFieldRing, StaticLink, World,
@@ -108,7 +109,7 @@ impl World {
         let (scepter, dur) = (self.has_scepter(caster), r::EYE_OF_THE_STORM_DURATION_TICKS);
         let kind = ModifierKind::EyeOfTheStorm {
             level: lvl as u8,
-            interval_ticks: step,
+            period: period_of(step),
             next_strike_tick: self.tick.saturating_add(u32::from(step)),
             scepter,
         };
@@ -452,13 +453,13 @@ impl World {
             for held in on_it.iter_mut() {
                 if let ModifierKind::EyeOfTheStorm {
                     level,
-                    interval_ticks,
+                    period,
                     next_strike_tick,
                     scepter,
                 } = &mut held.kind
                     && now >= *next_strike_tick
                 {
-                    *next_strike_tick = now.saturating_add(u32::from(*interval_ticks));
+                    *next_strike_tick = now.saturating_add(u32::from(period.nearest_ticks()));
                     let left = held.ticks_left.unwrap_or(1);
                     due.push((entity, usize::from(*level), *scepter, left));
                 }

@@ -12,6 +12,7 @@ use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, GroundZone, Hit, RemovalReason, StatBonus, World};
 use dotaoss_core::heroes::enigma::data::{
@@ -112,7 +113,7 @@ impl World {
                 Mk::state(Ef::ENIGMA_MIDNIGHT_PULSE, dotaoss_core::ModFlags::NONE),
                 Some(zone.owner),
                 zone.ability,
-                Some(u32::from(zone.interval_ticks).max(1)),
+                Some(u32::from(zone.period.nearest_ticks())),
             );
         }
         self.recycle_entity_snapshot(candidates);
@@ -126,15 +127,13 @@ impl World {
             return false;
         };
         let data = &ENIGMA_MALEFICE_V;
-        let interval_ticks = self
-            .lv_ticks(caster, &data.tick_rate, lvl)
-            .clamp(1, u32::from(u16::MAX)) as u16;
+        let interval = self.lv_ticks(caster, &data.tick_rate, lvl).max(1);
         let instances = self
             .lv_int(caster, &data.stun_instances, lvl)
             .clamp(1, i32::from(u8::MAX)) as u32;
         let kind = Mk::Malefice {
             since: self.tick,
-            interval_ticks,
+            period: period_of(interval),
             damage: self.lv_int(caster, &data.damage, lvl),
             stun_ticks: self
                 .lv_ticks(caster, &data.stun_duration, lvl)
@@ -143,7 +142,7 @@ impl World {
                 .lv_int(caster, &data.eidolon_spawns_per_tick, lvl)
                 .clamp(0, i32::from(u8::MAX)) as u8,
         };
-        let duration = (instances - 1) * u32::from(interval_ticks) + 1;
+        let duration = (instances - 1) * interval + 1;
         self.apply_ability_mod(uc.target, kind, Some(caster), Ab::MALEFICE, Some(duration));
         self.pulse_malefice(caster, uc.target, kind);
         true
@@ -440,7 +439,7 @@ impl World {
         self.fell_trees_along(to, to, widened_r, caster);
 
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: tick_rate,
+            period: period_of(tick_rate),
             next_tick_in: tick_rate,
             damage: base_damage,
             affect_enemies: true,

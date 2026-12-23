@@ -1,7 +1,9 @@
 //! What is on a unit: putting it on, doing its work each tick, taking it off.
 
-use dotaoss_core::{Damage, ModifierKind, Ms, dismember_bite_tick, item_def, kind_def, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, Team};
+use dotaoss_core::{
+    Damage, ModifierKind, Ms, Rhythm, dismember_bite_tick, item_def, kind_def, rules,
+};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, Period, Team};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -9,6 +11,7 @@ use crate::game::{
     cooldown_after, disabled_in,
 };
 
+use super::cadence::beats;
 use super::grenade::grenade_of;
 
 mod duration;
@@ -499,7 +502,7 @@ impl World {
     fn tick_shadow_strike(&mut self, entity: Entity, modifier: Modifier) {
         let ModifierKind::ShadowStrike {
             tick_damage,
-            interval_ticks,
+            period,
             since,
             ..
         } = modifier.kind
@@ -507,8 +510,7 @@ impl World {
             return;
         };
         let elapsed = self.tick.saturating_sub(since);
-        let interval = u32::from(interval_ticks.max(1));
-        if elapsed > 0 && elapsed.is_multiple_of(interval) {
+        if elapsed > 0 && beats(elapsed, period) {
             self.deal_periodic_spell_damage(
                 modifier.source,
                 Some(Inflictor::Ability(AbilityId::SHADOW_STRIKE)),
@@ -613,7 +615,7 @@ impl World {
 
     pub(super) fn fire_periodic_beat(&mut self, entity: Entity, modifier: &Modifier) {
         let ModifierKind::Periodic {
-            interval_ticks,
+            rhythm,
             amount,
             kind,
             is_heal,
@@ -625,48 +627,40 @@ impl World {
             return;
         };
         let elapsed = self.tick.saturating_sub(since);
-        let interval = u32::from(interval_ticks.max(1));
         let schedule = modifier.tick_schedule();
+        debug_assert_eq!(
+            matches!(rhythm, Rhythm::Pulses(_)),
+            schedule == dotaoss_core::TickSchedule::OverPulses,
+            "an effect counts its pulses or spaces its beats, as its row says"
+        );
         let exact_total = super::hoodwink::pays_whole_total(modifier);
         let full = modifier.ticks_total.unwrap_or(elapsed).max(1);
         let budget = Modifier::damage_amount(amount, modifier.damage_fraction);
-        let (amount, damage) = if schedule == dotaoss_core::TickSchedule::OverPulses {
-            let through =
-                |ticks: u32| u64::from(ticks.min(full)) * u64::from(interval) / u64::from(full);
-            let paid = |pulses: u64| i64::from(amount) * pulses as i64 / i64::from(interval);
-            let (before, after) = (through(elapsed.saturating_sub(1)), through(elapsed));
-            (
-                (paid(after) - paid(before)) as i32,
-                budget.slice(before as i64, after as i64, i64::from(interval)),
-            )
-        } else {
-            let tail = exact_total && elapsed >= full;
-            let extra = self.modifiers.extra(modifier);
-            let (interval_ms, first_beat) = (
-                extra.periodic_interval_ms,
-                u32::from(extra.periodic_first_beat),
-            );
-            let on_beat = if first_beat != 0 {
-                elapsed >= first_beat && (elapsed - first_beat).is_multiple_of(interval)
-            } else if interval_ms == 0 {
-                elapsed.is_multiple_of(interval)
-            } else {
-                // At 30 Hz an exact 250 ms interval first crosses a beat at tick 8,
-                // then 15, 23, 30, and so on. Keep the rational phase across beats.
-                let millis_per_second = 1_000;
-                let phase = u64::from(elapsed) * millis_per_second;
-                let period = u64::from(interval_ms) * u64::from(rules::TICKS_PER_SECOND);
-                phase % period < millis_per_second
-            };
-            let delay = if first_beat != 0 {
-                first_beat
-            } else {
-                u32::from(schedule.phase().delay(interval_ticks.max(1)))
-            };
-            if elapsed < delay || !(on_beat || tail) {
-                return;
+        let (amount, damage) = match rhythm {
+            Rhythm::Pulses(count) => {
+                let count = u32::from(count.get());
+                let through =
+                    |ticks: u32| u64::from(ticks.min(full)) * u64::from(count) / u64::from(full);
+                let paid = |pulses: u64| i64::from(amount) * pulses as i64 / i64::from(count);
+                let (before, after) = (through(elapsed.saturating_sub(1)), through(elapsed));
+                (
+                    (paid(after) - paid(before)) as i32,
+                    budget.slice(before as i64, after as i64, i64::from(count)),
+                )
             }
-            (amount, budget)
+            Rhythm::Every(period) => {
+                let tail = exact_total && elapsed >= full;
+                let first_beat = u32::from(self.modifiers.extra(modifier).periodic_first_beat);
+                let delay = if first_beat != 0 {
+                    first_beat
+                } else {
+                    u32::from(schedule.phase().delay(period.ticks_ceil()))
+                };
+                if elapsed < delay || !(beats(elapsed - first_beat, period) || tail) {
+                    return;
+                }
+                (amount, budget)
+            }
         };
         if (if is_heal {
             amount <= 0
@@ -714,7 +708,9 @@ impl World {
                 return;
             }
             dotaoss_proto::EffectId::ARCTIC_BURN_SLOW => {
-                self.pulse_arctic_burn(entity, modifier.source, amount, interval_ticks);
+                if let Rhythm::Every(period) = rhythm {
+                    self.pulse_arctic_burn(entity, modifier.source, amount, period);
+                }
                 return;
             }
             dotaoss_proto::EffectId::LICH_ICE_SPIRE => {
@@ -727,20 +723,24 @@ impl World {
             }
             _ => {}
         }
-        let damage = if modifier.effect_id() == EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY {
-            let max_hp = self
-                .stats
-                .get(entity)
-                .map_or(Fixed::ZERO, |stats| stats.max_hp);
-            let interval_ms = self.modifiers.extra(modifier).periodic_interval_ms;
-            Damage::fixed(max_hp).ratio(i64::from(amount) * i64::from(interval_ms), 100 * 1_000)
-        } else if modifier.effect_id() == EffectId::GORGON_GRASP_ROOT {
+        let a_second = i64::from(Period::SECOND.get());
+        let damage = match (modifier.effect_id(), rhythm) {
+            (EffectId::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, Rhythm::Every(period)) => {
+                let max_hp = self
+                    .stats
+                    .get(entity)
+                    .map_or(Fixed::ZERO, |stats| stats.max_hp);
+                Damage::fixed(max_hp)
+                    .ratio(i64::from(amount) * i64::from(period.get()), 100 * a_second)
+            }
             // This modifier carries a rate per second.
-            damage.ratio(i64::from(interval), i64::from(rules::TICKS_PER_SECOND))
-        } else if exact_total {
-            exact_total_beat(modifier, elapsed, interval, damage)
-        } else {
-            damage
+            (EffectId::GORGON_GRASP_ROOT, Rhythm::Every(period)) => {
+                damage.ratio(i64::from(period.get()), a_second)
+            }
+            (_, Rhythm::Every(period)) if exact_total => {
+                exact_total_beat(modifier, elapsed, period, damage)
+            }
+            _ => damage,
         };
         if is_heal {
             self.heal_periodic_beat(entity, modifier, amount);
@@ -2142,13 +2142,10 @@ impl World {
                         self.shatter_crystal_clone(entity);
                         self.discard(entity);
                     }
-                    ModifierKind::Malefice {
-                        since,
-                        interval_ticks,
-                        ..
-                    } if self.tick > since
-                        && (self.tick - since).is_multiple_of(u32::from(interval_ticks.max(1)))
-                        && let Some(caster) = modifier.source =>
+                    ModifierKind::Malefice { since, period, .. }
+                        if self.tick > since
+                            && beats(self.tick - since, period)
+                            && let Some(caster) = modifier.source =>
                     {
                         self.pulse_malefice(caster, entity, modifier.kind);
                     }

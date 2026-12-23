@@ -6,9 +6,11 @@ use dotaoss_core::{
     rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
+    Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, GroundZone, IllusionLifetime, IllusionSpec, MAX_DARK_SEER_ILLUSIONS_PER_OWNER,
@@ -128,7 +130,7 @@ impl World {
             uc.target,
             Mk::periodic(
                 Ef::DARK_SEER_ION_SHELL,
-                interval,
+                period_of(interval),
                 pulse_dmg,
                 Dk::Magical,
                 false,
@@ -557,7 +559,7 @@ impl World {
                     tr.dist_accum = Fixed::ZERO;
                     let trail_debuff = Mk::periodic(
                         Ef::DARK_SEER_SURGE_TRAIL,
-                        tr.trail_interval,
+                        period_of(tr.trail_interval),
                         tr.trail_pulse_dmg,
                         Dk::Magical,
                         false,
@@ -570,7 +572,7 @@ impl World {
                         ModFlags::NONE,
                     );
                     self.spawn_ground_zone(GroundZone {
-                        interval_ticks: 3,
+                        period: Period::ticks(3),
                         damage: 0,
                         affect_enemies: true,
                         modifier: Some(trail_debuff),

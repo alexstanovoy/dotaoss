@@ -4,8 +4,11 @@
 use dotaoss_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules,
 };
-use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Target, UnitKind, Vec2};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Period, Target, UnitKind, Vec2,
+};
 
+use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, GoldPool, GroundZone, RemovalReason, TrackingProjectile, World,
@@ -27,7 +30,7 @@ pub struct AcidSprayPulse {
     pub radius: i32,
     pub damage: i32,
     pub armor_reduction: i16,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub next_tick_in: u16,
     pub remaining_ticks: u32,
 }
@@ -92,7 +95,7 @@ impl World {
             .lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: tick_rate,
+            period: period_of(tick_rate),
             pierces_bkb: true,
             ..GroundZone::new(caster, side, Ab::ACID_SPRAY, to, radius, duration)
         });
@@ -106,7 +109,7 @@ impl World {
                 radius,
                 damage,
                 armor_reduction: -armor_cut / 10,
-                interval_ticks: tick_rate,
+                period: period_of(tick_rate),
                 next_tick_in: 1,
                 remaining_ticks: duration,
             });
@@ -264,7 +267,7 @@ impl World {
             }
             if spray.next_tick_in <= 1 {
                 self.pulse_acid_spray(spray);
-                spray.next_tick_in = spray.interval_ticks.max(1);
+                spray.next_tick_in = spray.period.nearest_ticks();
             } else {
                 spray.next_tick_in -= 1;
             }
@@ -285,7 +288,7 @@ impl World {
             },
             ModFlags::NONE,
         );
-        let armor_ticks = u32::from(spray.interval_ticks).saturating_add(5);
+        let armor_ticks = u32::from(spray.period.nearest_ticks()).saturating_add(5);
         let corrosion = self.corrosive_weaponry(spray.owner, 1);
         for enemy in self.enemy_area_targets(
             spray.owner,

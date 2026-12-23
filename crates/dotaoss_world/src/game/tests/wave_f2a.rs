@@ -9,7 +9,7 @@
 use dotaoss_core::{ModifierKind, Scroll, Stat, effect_def, item_by_key, rules};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, DamageKind, EffectId, HeroId, Inflictor, ItemId, ModifierSpec, Order,
-    SlotId, Target, Team, Vec2,
+    Period, SlotId, Target, Team, Vec2,
 };
 
 use super::support::{cast_for, give_item, order_for, spawn_seated, stats_of};
@@ -666,7 +666,7 @@ fn dormant_bkb_debuffs_do_not_emit_wire_status_flags() {
         Modifier::new(
             ModifierKind::ShadowStrike {
                 tick_damage: 30,
-                interval_ticks: 90,
+                period: Period::ticks(90),
                 slow_pct: 20,
                 since: world.tick,
                 scepter_scream: false,
@@ -858,7 +858,7 @@ fn dormant_shadow_strike_under_bkb_does_not_allow_deny_or_qop_as_bonus() {
         Modifier::new(
             ModifierKind::ShadowStrike {
                 tick_damage: 30,
-                interval_ticks: 90,
+                period: Period::ticks(90),
                 slow_pct: 20,
                 since: world.tick,
                 scepter_scream: false,
@@ -923,7 +923,7 @@ fn periodic_dot_compresses_tick_period_under_status_resistance_to_preserve_total
             Modifier::from_delta(
                 ModifierKind::periodic(
                     dotaoss_proto::EffectId::VENOMANCER_VENOMOUS_GALE,
-                    30,
+                    Period::SECOND,
                     50,
                     dotaoss_proto::DamageKind::Pure,
                     false,

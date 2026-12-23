@@ -1,7 +1,7 @@
 //! World-level deterministic state for Riki's Smoke Screen clouds and active
 //! Tricks of the Trade channels. Emits zero bytes to `StateHash` when empty.
 
-use dotaoss_proto::{Fixed, Team, Vec2};
+use dotaoss_proto::{Fixed, Period, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
@@ -18,7 +18,7 @@ pub struct TricksChannel {
     pub ally: Option<Entity>,
     pub radius: Fixed,
     pub attacks_left: u8,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub next_attack_tick: u32,
     pub fixed_damage: i32,
     pub base_dmg_pct: i32,

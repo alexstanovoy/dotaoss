@@ -14,10 +14,11 @@ use dotaoss_core::{
     rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
+    Team, UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{AreaQuery, CastOrigin, HitEffect, Landed, Pierce, RemovalReason, World};
@@ -296,7 +297,7 @@ impl World {
             if burn_dur > 0 && (dps > 0 || slow.move_speed_pct < 0) {
                 let burn = Mk::periodic(
                     Ef::FLAMEBREAK_BURN,
-                    r::TICKS_PER_SECOND as u16,
+                    Period::SECOND,
                     dps,
                     Dk::Magical,
                     false,
@@ -560,7 +561,7 @@ impl World {
                 let (tick_dmg, fraction) = crate::game::Modifier::split_damage_amount(tick_dmg);
                 let burn = Mk::periodic(
                     Ef::SMOLDERING_RESIN,
-                    tick_rate as u16,
+                    period_of(tick_rate),
                     tick_dmg,
                     Dk::Physical,
                     false,

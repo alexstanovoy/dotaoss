@@ -1,6 +1,6 @@
 //! Generic bounded ground zones and timed-summon tracking for hero spells.
 
-use dotaoss_proto::{AbilityId, DamageKind, Fixed, Team, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, Fixed, Period, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
@@ -21,7 +21,7 @@ pub struct GroundZone {
     pub center: Vec2,
     pub radius: i32,
     pub remaining_ticks: u32,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub next_tick_in: u16,
     pub damage: i32,
     pub damage_kind: DamageKind,
@@ -70,7 +70,7 @@ impl GroundZone {
             center,
             radius,
             remaining_ticks,
-            interval_ticks: 1,
+            period: Period::ticks(1),
             next_tick_in: 1,
             damage: 0,
             damage_kind: DamageKind::Magical,

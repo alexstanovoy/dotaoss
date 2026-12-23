@@ -2,7 +2,7 @@
 //! counters, Gobble Up / Spit Out passengers, and Mortimer Kisses barrage globs. Contributes
 //! zero bytes to `World`'s state hash when empty.
 
-use dotaoss_proto::{Fixed, Team, Vec2};
+use dotaoss_proto::{Fixed, Period, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{CastOrigin, Entity};
@@ -87,7 +87,7 @@ pub struct MortimerChannel {
     pub target_pos: Vec2,
     pub level: u8,
     pub globs_left: u8,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub next_glob_in: u16,
     pub min_range: Fixed,
     pub max_range: Fixed,

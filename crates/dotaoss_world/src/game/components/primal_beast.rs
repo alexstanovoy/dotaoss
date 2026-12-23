@@ -2,7 +2,7 @@
 //! trackers, Uproar Scepter projectile waves, Rock Throw boulders, and Pulverize grabs.
 //! Contributes zero bytes to `World`'s state hash when empty.
 
-use dotaoss_proto::{Fixed, Team, Vec2};
+use dotaoss_proto::{Fixed, Period, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::Entity;
@@ -110,7 +110,7 @@ pub struct PulverizeChannel {
     pub caster: Entity,
     pub victim: Entity,
     pub level: u8,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub next_slam_in: u16,
     pub slam_count: u8,
 }

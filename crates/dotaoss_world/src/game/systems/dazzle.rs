@@ -10,7 +10,8 @@ use dotaoss_core::{
     kind_def, move_towards, per_tick, point_along, rules,
 };
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, RelocationCause, Target, UnitKind,
+    Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
@@ -244,7 +245,7 @@ impl World {
 
         let mod_kind = ModifierKind::periodic(
             EffectId::POISON_TOUCH,
-            rules::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             dps,
             DamageKind::Physical,
             false,

@@ -8,14 +8,13 @@
 
 use dotaoss_core::heroes::furion::TREANT_UNIT;
 use dotaoss_core::heroes::furion::stats::CurseForm;
-use dotaoss_core::{
-    BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, rules as r,
-};
+use dotaoss_core::{BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, EventKind, Fixed, MAX_PLANTED_TREES, Target,
-    Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, EventKind, Fixed, MAX_PLANTED_TREES, Period,
+    Target, Team, UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Event, GroundZone, StatBonus, Tree, World, wire_id};
 use dotaoss_core::heroes::furion::data::{
@@ -158,7 +157,7 @@ impl World {
             self.lay_forest();
         }
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: dur.max(1) as u16,
+            period: period_of(dur),
             next_tick_in: dur.max(1) as u16,
             pierces_bkb: true,
             vision_radius: vision_r,
@@ -549,7 +548,7 @@ impl World {
             .unwrap_or(self.tick);
         let curse = Mk::periodic(
             Ef::CURSE_OF_THE_FOREST,
-            r::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             dps,
             Dk::Magical,
             false,

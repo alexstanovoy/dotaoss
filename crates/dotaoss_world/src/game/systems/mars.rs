@@ -7,9 +7,11 @@ use dotaoss_core::{
     segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
+    Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -495,7 +497,7 @@ impl World {
                     .max(1) as i32;
                     let burn = Mk::periodic(
                         Ef::MARS_SPEAR_BURN,
-                        sp.shard_interval.max(1),
+                        period_of(sp.shard_interval),
                         pulse_dmg,
                         Dk::Magical,
                         false,
@@ -508,7 +510,7 @@ impl World {
                         ModFlags::NONE,
                     );
                     self.spawn_ground_zone(GroundZone {
-                        interval_ticks: 1,
+                        period: Period::ticks(1),
                         damage: 0,
                         affect_enemies: true,
                         modifier: Some(burn),

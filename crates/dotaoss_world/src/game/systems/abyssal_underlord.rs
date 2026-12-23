@@ -10,9 +10,10 @@ use dotaoss_core::{
     facing_towards, isqrt64, kind_def, point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Period, Target, Team, UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, RemovalReason, World};
 use dotaoss_core::heroes::abyssal_underlord::data::{
@@ -52,7 +53,7 @@ pub struct ActiveFirestorm {
     pub center: Vec2,
     pub follow: Option<Entity>,
     pub waves_left: u8,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub next_wave_in: u16,
 }
 
@@ -155,7 +156,7 @@ impl World {
         let red_pct = self
             .lv_int(ul, &d.shard_wave_interval_reduction, lvl)
             .clamp(0, 90) as u32;
-        let interval_ticks =
+        let interval =
             dotaoss_core::ticks_of_ms(base_ms * (100 - red_pct as i32) / 100).max(1) as u16;
         self.evict_excess_firestorms(ul);
 
@@ -169,8 +170,8 @@ impl World {
                 center,
                 follow,
                 waves_left: total_waves - 1,
-                interval_ticks,
-                next_wave_in: interval_ticks,
+                period: period_of(interval),
+                next_wave_in: interval,
             });
         }
         true
@@ -229,7 +230,7 @@ impl World {
                     let since = self.firestorm_burn_since(owner, enemy);
                     let burn = Mk::periodic(
                         Ef::FIRESTORM_BURN,
-                        burn_interval,
+                        period_of(burn_interval),
                         tick_dmg,
                         Dk::Magical,
                         false,
@@ -749,7 +750,7 @@ impl World {
             if storm.next_wave_in <= 1 {
                 self.fire_firestorm_wave(storm.owner, usize::from(storm.level), storm.center);
                 storm.waves_left = storm.waves_left.saturating_sub(1);
-                storm.next_wave_in = storm.interval_ticks;
+                storm.next_wave_in = storm.period.nearest_ticks();
             } else {
                 storm.next_wave_in -= 1;
             }

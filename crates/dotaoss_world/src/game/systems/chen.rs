@@ -12,7 +12,9 @@ use dotaoss_core::{
     ticks_of_ms,
 };
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Team, Vec2,
+};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -1001,7 +1003,7 @@ impl World {
     fn hand_of_god_hot(&self, caster: Entity, level: usize) -> dotaoss_core::DeltaModifier {
         ModifierKind::periodic(
             EffectId::HAND_OF_GOD,
-            rules::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             self.lv_int(caster, &CHEN_HAND_OF_GOD_V.heal_per_second, level),
             DamageKind::Pure,
             true,

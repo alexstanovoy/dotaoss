@@ -6,9 +6,10 @@ use dotaoss_core::{
     ModFlags, ModifierKind as Mk, StatDelta, isqrt64, point_along, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     CastOrigin, CooldownAdjust, Landed, Modifier, World, segment_segment_distance_squared,
@@ -126,7 +127,7 @@ pub struct StaticStormZone {
     pub radius: i32,
     pub total_pulses: u8,
     pub pulses_done: u8,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub next_pulse_in: u16,
     pub damage_max: i32,
     pub remaining_ticks: u32,
@@ -216,7 +217,7 @@ impl World {
                 Mk::ThunderStrike {
                     strikes_left: remaining,
                     strike_idx: 1,
-                    interval_ticks: interval,
+                    period: period_of(interval),
                     next_strike_in: interval,
                     damage: pulse.damage as u16,
                     bonus_per_strike: bonus,
@@ -470,7 +471,7 @@ impl World {
             radius,
             total_pulses: pulses,
             pulses_done: 0,
-            interval_ticks: interval,
+            period: period_of(interval),
             next_pulse_in: 1,
             damage_max,
             remaining_ticks: duration,
@@ -812,7 +813,7 @@ impl World {
             }
             let do_pulse = if storm.next_pulse_in <= 1 && storm.pulses_done < storm.total_pulses {
                 storm.pulses_done += 1;
-                storm.next_pulse_in = storm.interval_ticks;
+                storm.next_pulse_in = storm.period.nearest_ticks();
                 true
             } else {
                 storm.next_pulse_in = storm.next_pulse_in.saturating_sub(1);
@@ -822,7 +823,7 @@ impl World {
                 // Linearly ramps from 1/N to N/N of `damage_max` DPS.
                 let num = i64::from(storm.damage_max)
                     * i64::from(storm.pulses_done)
-                    * i64::from(storm.interval_ticks);
+                    * i64::from(storm.period.nearest_ticks());
                 let den = i64::from(storm.total_pulses) * i64::from(rules::TICKS_PER_SECOND);
                 (num / den.max(1)).max(1) as i32
             } else {
@@ -886,7 +887,7 @@ impl World {
                 if let Mk::ThunderStrike {
                     strikes_left,
                     strike_idx,
-                    interval_ticks,
+                    period,
                     next_strike_in,
                     damage,
                     bonus_per_strike,
@@ -913,7 +914,7 @@ impl World {
                         }
                         *strikes_left -= 1;
                         *strike_idx = strike_idx.saturating_add(1);
-                        *next_strike_in = *interval_ticks;
+                        *next_strike_in = period.nearest_ticks();
                     } else {
                         *next_strike_in -= 1;
                     }

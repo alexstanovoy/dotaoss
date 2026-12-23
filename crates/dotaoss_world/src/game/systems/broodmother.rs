@@ -5,12 +5,15 @@ use dotaoss_core::heroes::broodmother::{SPIDERLING_UNITS, WEB_UNIT};
 use dotaoss_core::{
     Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules, segment_distance_squared,
 };
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Team, UnitKind, Vec2};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Inflictor, Period, Target, Team, UnitKind, Vec2,
+};
 
+use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Entity, Hit, Modifier, StatBonus, Stats, TrackingPayload, TrackingProjectile,
-    World,
+    CooldownAdjust, Entity, Hit, Modifier, ModifierRuntime, StatBonus, Stats, TrackingPayload,
+    TrackingProjectile, World,
 };
 use dotaoss_core::heroes::broodmother::data::{
     BROODMOTHER_INCAPACITATING_BITE_V, BROODMOTHER_INSATIABLE_HUNGER_V, BROODMOTHER_POISON_STING_V,
@@ -624,7 +627,7 @@ impl World {
                     Modifier::from_delta(
                         ModifierKind::periodic(
                             EffectId::SPIDERS_MILK_HEAL,
-                            interval,
+                            period_of(interval),
                             amount,
                             DamageKind::Magical,
                             true,
@@ -867,7 +870,7 @@ impl World {
             victim,
             ModifierKind::periodic(
                 EffectId::STICKY_SNARE_ROOT,
-                rules::TICKS_PER_SECOND as u16,
+                Period::SECOND,
                 snare.dps,
                 DamageKind::Magical,
                 false,
@@ -1011,7 +1014,7 @@ fn hunger_modifier(
     )
     .with_extra(crate::game::ModifierExtra {
         cached_radius: Some(lifesteal),
-        periodic_interval_ms: bat_cut_ms,
+        runtime: (bat_cut_ms > 0).then_some(ModifierRuntime::AttackTimeCut(bat_cut_ms)),
         ..Default::default()
     })
 }
@@ -1040,8 +1043,8 @@ pub(super) fn apply_broodmother_stats<'a>(
             } => {
                 let extra = table.extra(held);
                 now.lifesteal_pct += extra.cached_radius.unwrap_or(0);
-                let cut = if extra.periodic_interval_ms > 0 {
-                    extra.periodic_interval_ms
+                let cut = if let Some(ModifierRuntime::AttackTimeCut(cut)) = extra.runtime {
+                    cut
                 } else if let Some(book) = book
                     && book
                         .slots

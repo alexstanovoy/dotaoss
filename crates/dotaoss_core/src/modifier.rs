@@ -1,6 +1,8 @@
 //! What a modifier does to whatever wears it, and how much of it there is.
 
-use dotaoss_proto::{DamageKind, EffectId, Fixed, ItemId, StatusFlags, Team};
+use std::num::NonZeroU16;
+
+use dotaoss_proto::{DamageKind, EffectId, Fixed, ItemId, Period, StatusFlags, Team};
 
 use crate::{
     Act, Buff, Holding, NeutralAbility, Phase, Spell, State, StateRow, Strike, Then, Throe,
@@ -75,6 +77,15 @@ impl TickSchedule {
             _ => Self::AfterInterval,
         }
     }
+}
+
+/// What spaces the beats of a [`ModifierKind::Periodic`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rhythm {
+    /// A beat every period.
+    Every(Period),
+    /// This many pulses over however long it holds ([`TickSchedule::OverPulses`]).
+    Pulses(NonZeroU16),
 }
 
 /// Which damage kinds a [`ModifierKind::Barrier`] absorbs.
@@ -632,7 +643,7 @@ macro_rules! with_modifier_kinds {
             ShadowStrike {
                 slow_pct: u8,
                 tick_damage: i32,
-                interval_ticks: u16,
+                period: Period,
                 since: u32,
                 scepter_scream: bool,
             },
@@ -1066,7 +1077,7 @@ macro_rules! with_modifier_kinds {
             /// Razor's Eye of the Storm active storm cloud (`modifier_razor_eye_of_the_storm`).
             EyeOfTheStorm {
                 level: u8,
-                interval_ticks: u8,
+                period: Period,
                 next_strike_tick: u32,
                 scepter: bool,
             },
@@ -1116,7 +1127,7 @@ macro_rules! with_modifier_kinds {
             /// out-of-line [`PeriodicStats`] and [`ModFlags`].
             Periodic {
                 effect: EffectId,
-                interval_ticks: u16,
+                rhythm: $crate::Rhythm,
                 amount: i32,
                 kind: DamageKind,
                 is_heal: bool,
@@ -1233,7 +1244,7 @@ macro_rules! with_modifier_kinds {
             ThunderStrike {
                 strikes_left: u8,
                 strike_idx: u8,
-                interval_ticks: u16,
+                period: Period,
                 next_strike_in: u16,
                 damage: u16,
                 bonus_per_strike: u16,
@@ -1251,7 +1262,7 @@ macro_rules! with_modifier_kinds {
             275 => FatalBonds { group_id: u32, share_pct: u8 },
             276 => Malefice {
                 since: u32,
-                interval_ticks: u16,
+                period: Period,
                 damage: i32,
                 stun_ticks: u16,
                 eidolon_spawns: u8,
@@ -1534,7 +1545,45 @@ impl ModifierKind {
     #[allow(clippy::too_many_arguments)]
     pub const fn periodic(
         effect: EffectId,
-        interval_ticks: u16,
+        period: Period,
+        amount: i32,
+        kind: DamageKind,
+        is_heal: bool,
+        lethal: bool,
+        since: u32,
+        delta: PeriodicStats,
+        flags: ModFlags,
+    ) -> DeltaModifier {
+        let rhythm = Rhythm::Every(period);
+        Self::repeating(
+            effect, rhythm, amount, kind, is_heal, lethal, since, delta, flags,
+        )
+    }
+
+    /// A declarative modifier that deals `total` over `pulses` pulses, however long it holds: one
+    /// whose effect ticks [`TickSchedule::OverPulses`].
+    #[allow(clippy::too_many_arguments)]
+    pub const fn pulsed(
+        effect: EffectId,
+        pulses: u16,
+        total: i32,
+        kind: DamageKind,
+        is_heal: bool,
+        lethal: bool,
+        since: u32,
+        delta: PeriodicStats,
+        flags: ModFlags,
+    ) -> DeltaModifier {
+        let rhythm = Rhythm::Pulses(NonZeroU16::new(pulses).expect("it pulses at least once"));
+        Self::repeating(
+            effect, rhythm, total, kind, is_heal, lethal, since, delta, flags,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    const fn repeating(
+        effect: EffectId,
+        rhythm: Rhythm,
         amount: i32,
         kind: DamageKind,
         is_heal: bool,
@@ -1546,7 +1595,7 @@ impl ModifierKind {
         DeltaModifier {
             kind: Self::Periodic {
                 effect,
-                interval_ticks,
+                rhythm,
                 amount,
                 kind,
                 is_heal,
@@ -2550,7 +2599,7 @@ mod delta_guard_tests {
             .kind,
             ModifierKind::periodic(
                 EffectId::DOOM,
-                30,
+                Period::SECOND,
                 10,
                 DamageKind::Magical,
                 false,

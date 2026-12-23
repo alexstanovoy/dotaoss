@@ -6,8 +6,8 @@ use dotaoss_core::{
     PeriodicStats, StatDelta, item_by_key, item_def, rules,
 };
 use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, SlotId,
-    TalentSlot, Target, Team, Vec2,
+    AbilityId, Angle, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Period,
+    SlotId, TalentSlot, Target, Team, Vec2,
 };
 
 use crate::game::systems::hitting::{DamageBasis, PARTISANS_BRAND};
@@ -522,7 +522,7 @@ fn a_burn_an_echoed_cast_lays_beats_at_the_echos_strength() {
         let ability = AbilityId::VENOMOUS_GALE;
         let burn = ModifierKind::periodic(
             EffectId::VENOMANCER_VENOMOUS_GALE,
-            rules::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             100,
             DamageKind::Pure,
             false,

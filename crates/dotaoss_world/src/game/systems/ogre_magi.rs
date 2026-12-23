@@ -4,10 +4,10 @@
 use dotaoss_core::heroes::ogre_magi::stats::BloodlustForm;
 use dotaoss_core::{
     Control, Dispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, ability_def, item_def,
-    kind_def, rules,
+    kind_def,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Aim, DamageKind, EffectId as Ef, ItemId, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, Aim, DamageKind, EffectId as Ef, ItemId, Period, Target, Team, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
@@ -337,7 +337,7 @@ impl World {
         });
         let kind = Mk::periodic(
             Ef::OGRE_IGNITE,
-            rules::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             burn,
             DamageKind::Magical,
             false,

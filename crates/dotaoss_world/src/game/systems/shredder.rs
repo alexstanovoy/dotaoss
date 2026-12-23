@@ -6,8 +6,9 @@ use dotaoss_core::{
     BarrierKind, Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
     isqrt64, kind_def, move_towards, point_along, rules, segment_distance_squared,
 };
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Vec2};
 
+use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Modifier, RemovalReason, Tree, World};
 use dotaoss_core::heroes::shredder::data::{
@@ -80,7 +81,7 @@ pub struct ChakramSaw {
     pub dps: i32,
     pub slow_per_step: i32,
     pub slow_hp_step: i32,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub tick_accum: u16,
     pub break_distance: i32,
     pub mana_per_sec: i32,
@@ -455,9 +456,7 @@ impl World {
         let slow_hp_step = self
             .lv_int(caster, &SHREDDER_CHAKRAM_V.slow_health_percentage, level)
             .max(1);
-        let interval_ticks = self
-            .lv_ticks(caster, &SHREDDER_CHAKRAM_V.damage_interval, level)
-            .max(1) as u16;
+        let period = period_of(self.lv_ticks(caster, &SHREDDER_CHAKRAM_V.damage_interval, level));
         let break_distance = self.lv_int(caster, &SHREDDER_CHAKRAM_V.break_distance, level);
         let mana_per_sec = self.lv_int(caster, &SHREDDER_CHAKRAM_V.mana_per_second, level);
         let pass_slow_ticks = self.lv_ticks(caster, &SHREDDER_CHAKRAM_V.pass_slow_duration, level);
@@ -480,7 +479,7 @@ impl World {
             dps,
             slow_per_step,
             slow_hp_step,
-            interval_ticks,
+            period,
             tick_accum: 0,
             break_distance,
             mana_per_sec,
@@ -874,7 +873,7 @@ impl World {
             enemy,
             ModifierKind::periodic(
                 EffectId::FLAMETHROWER_DAMAGE,
-                15,
+                Period::ticks(15),
                 cone.dps / 2,
                 DamageKind::Magical,
                 false,
@@ -995,8 +994,9 @@ impl World {
                 saw.pass_slow_ticks,
             );
         }
+        let interval = saw.period.nearest_ticks();
         saw.tick_accum += 1;
-        if saw.tick_accum < saw.interval_ticks {
+        if saw.tick_accum < interval {
             return;
         }
         saw.tick_accum = 0;
@@ -1006,7 +1006,7 @@ impl World {
             self.widened_units_of(saw.caster, saw.radius),
             saw.caster,
         );
-        let damage = saw.dps * i32::from(saw.interval_ticks) / rules::TICKS_PER_SECOND as i32;
+        let damage = saw.dps * i32::from(interval) / rules::TICKS_PER_SECOND as i32;
         for enemy in enemies {
             self.push_spell_hit(
                 Some(saw.caster),

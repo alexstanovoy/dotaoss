@@ -6,7 +6,7 @@ use dotaoss_core::{
 };
 
 use crate::game::{Def, Mana, Modifier, Stats, World};
-use dotaoss_proto::{Fixed, Inflictor, ItemId, MapId, Team, Vec2};
+use dotaoss_proto::{Fixed, Inflictor, ItemId, MapId, Period, Team, Vec2};
 
 use super::support::*;
 
@@ -610,7 +610,7 @@ fn countdowns_invalidate_each_decaying_stat_modifier() {
             ShadowStrike {
                 slow_pct: 60,
                 tick_damage: 0,
-                interval_ticks: 30,
+                period: Period::SECOND,
                 since: 0,
                 scepter_scream: false,
             }

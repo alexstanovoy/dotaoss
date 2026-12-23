@@ -8,6 +8,7 @@ use dotaoss_core::heroes::skywrath_mage::data::{
 use dotaoss_core::{BarrierKind, Damage, Dispel, ModFlags, ModifierKind, StatDelta};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{AreaQuery, GroundZone, Hit, Landed, World, area_scratch::AreaTargets};
 
@@ -410,7 +411,7 @@ impl World {
             .ratio(1, i64::from(beats))
             .parts();
         let make_zone = |center: Vec2| GroundZone {
-            interval_ticks: interval,
+            period: period_of(interval),
             next_tick_in: interval,
             damage,
             damage_fraction,

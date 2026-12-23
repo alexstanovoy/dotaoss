@@ -8,9 +8,10 @@
 
 use dotaoss_core::{ModFlags, ModifierKind as Mk, rules as r};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, UnitKind,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{Category, GroundZone, Landed, WaveSpell, World};
 use dotaoss_core::heroes::dragon_knight::data::{
@@ -145,7 +146,7 @@ impl World {
             .trim_matches(3, |zone| zone.owner == dk && zone.ability == Ab::FIREBALL);
         let burn = Mk::periodic(
             Ef::FIREBALL_BURN,
-            interval as u16,
+            period_of(interval),
             tick_dmg,
             Dk::Magical,
             false,
@@ -155,7 +156,7 @@ impl World {
             ModFlags::NONE,
         );
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: interval as u16,
+            period: period_of(interval),
             affect_enemies: true,
             pierces_bkb: true,
             modifier: Some(burn),
@@ -267,7 +268,7 @@ impl World {
 
         let corrosive = (corrosive_dps > 0 && corrosive_dur > 0).then_some(Mk::periodic(
             Ef::CORROSIVE_BREATH_DOT,
-            r::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             corrosive_dps,
             Dk::Magical,
             false,

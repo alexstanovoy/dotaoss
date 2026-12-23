@@ -9,6 +9,7 @@ use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Target, Team, UnitKind,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{AreaQuery, CooldownAdjust, Event, GroundZone, Pierce, TricksChannel, World};
 
@@ -189,7 +190,7 @@ impl World {
             ally,
             radius,
             attacks_left: attacks,
-            interval_ticks: (dur / u32::from(attacks.saturating_sub(1).max(1))).max(1) as u16,
+            period: period_of(dur / u32::from(attacks.saturating_sub(1).max(1))),
             next_attack_tick: self.tick,
             fixed_damage: dotaoss_core::ability_rank_value(&TRICKS_OF_THE_TRADE_DAMAGE, lvl),
             base_dmg_pct: pct,
@@ -281,8 +282,9 @@ impl World {
             return;
         }
         self.riki.tricks[i].attacks_left -= 1;
-        self.riki.tricks[i].next_attack_tick =
-            self.tick.saturating_add(u32::from(ch.interval_ticks));
+        self.riki.tricks[i].next_attack_tick = self
+            .tick
+            .saturating_add(u32::from(ch.period.nearest_ticks()));
         let mut cands = self.area_targets(
             AreaQuery::enemies(ch.team, ch.center, ch.radius, Pierce::Bkb).seen_by(ch.team),
         );

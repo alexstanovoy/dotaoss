@@ -12,6 +12,7 @@ use dotaoss_proto::{
     UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     CastOrigin, CookieHop, CooldownAdjust, GobbleBelly, GroundZone, HitEffect, LilShredderState,
@@ -743,7 +744,7 @@ impl World {
             target_pos: aim,
             level: level as u8,
             globs_left: count.saturating_sub(1),
-            interval_ticks: interval,
+            period: period_of(interval),
             next_glob_in: interval,
             min_range: min_r,
             max_range: max_r,
@@ -788,7 +789,7 @@ impl World {
         if chan.next_glob_in <= 1 {
             self.launch_mortimer_glob(&chan);
             chan.globs_left -= 1;
-            chan.next_glob_in = chan.interval_ticks;
+            chan.next_glob_in = chan.period.nearest_ticks();
         } else {
             chan.next_glob_in -= 1;
         }
@@ -1184,7 +1185,7 @@ impl World {
             ModFlags::NONE,
         );
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: g.burn_interval,
+            period: period_of(g.burn_interval),
             next_tick_in: dotaoss_core::TickPhase::Delayed
                 .delay(g.burn_interval)
                 .saturating_add(1),

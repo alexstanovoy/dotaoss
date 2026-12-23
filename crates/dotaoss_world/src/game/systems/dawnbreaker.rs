@@ -7,10 +7,11 @@ use dotaoss_core::{
     facing_towards, isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, RelocationCause,
+    Target, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -1019,7 +1020,7 @@ impl World {
         .max(1) as i32;
         let burn_debuff = Mk::periodic(
             Ef::CELESTIAL_HAMMER_BURN,
-            h.burn_interval,
+            period_of(h.burn_interval),
             pulse_dmg,
             Dk::Magical,
             false,
@@ -1032,7 +1033,7 @@ impl World {
             ModFlags::NONE,
         );
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: 3,
+            period: Period::ticks(3),
             damage: 0,
             affect_enemies: true,
             pierces_bkb: true,
@@ -1057,7 +1058,7 @@ impl World {
                 ModFlags::NONE,
             );
             self.spawn_ground_zone(GroundZone {
-                interval_ticks: 3,
+                period: Period::ticks(3),
                 damage: 0,
                 is_heal: false,
                 affect_allies: true,

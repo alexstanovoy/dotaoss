@@ -17,6 +17,7 @@ use dotaoss_proto::{
     Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -471,7 +472,7 @@ impl World {
         let silence = min_silence + max_silence.saturating_sub(min_silence) * charge / max_charge;
         let slow_dot = Mk::periodic(
             Ef::PSIONIC_TRAP_SLOW,
-            interval as u16,
+            period_of(interval),
             damage,
             Dk::Magical,
             false,

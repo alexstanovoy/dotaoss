@@ -8,7 +8,9 @@ use dotaoss_core::heroes::lycan::data::{
     LYCAN_SUMMON_WOLVES_INVISIBILITY_V as LYCAN_WOLF_INVISIBILITY_V,
 };
 use dotaoss_core::{ModFlags, ModifierKind, Odds, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
+};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -511,7 +513,7 @@ impl World {
         }
         let kind = ModifierKind::periodic(
             EffectId::LYCAN_WOLF_CRIPPLE,
-            rules::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             data.maim_damage.first().int(),
             DamageKind::Physical,
             false,

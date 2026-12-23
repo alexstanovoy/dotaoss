@@ -196,7 +196,7 @@ impl World {
             return;
         };
         let total = self.lv_int(brewer, &BREWMASTER_CINDER_BREW_V.total_ignite_damage, level);
-        let burn = ModifierKind::periodic(
+        let burn = ModifierKind::pulsed(
             EffectId::CINDER_BREW_IGNITE,
             8,
             total,

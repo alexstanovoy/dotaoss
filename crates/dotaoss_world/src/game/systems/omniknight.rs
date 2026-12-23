@@ -7,6 +7,7 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, Target, UnitKind,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     CastOrigin, Hit, HitEffect, Landed, MAX_PENDING_PURIFICATIONS, Modifier, PendingPurification,
@@ -313,7 +314,7 @@ impl World {
             Modifier::from_delta(
                 ModifierKind::periodic(
                     EffectId::HAMMER_OF_PURITY_HEAL,
-                    (heal_dur / total_ticks as u32).max(1) as u16,
+                    period_of(heal_dur / total_ticks as u32),
                     amount,
                     DamageKind::Pure,
                     true,

@@ -8,8 +8,8 @@ use dotaoss_core::{
     clamp_to_map, point_along, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
-    Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period,
+    RelocationCause, Target, Team, UnitKind, Vec2,
 };
 
 use super::ground_wave::unit_dir_milli;
@@ -853,7 +853,7 @@ impl World {
             .unwrap_or(self.tick);
         let hot = Mk::periodic(
             Ef::TINKER_REPAIR_BOTS,
-            rules::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             bot.heal_per_sec,
             Dk::Magical,
             true,

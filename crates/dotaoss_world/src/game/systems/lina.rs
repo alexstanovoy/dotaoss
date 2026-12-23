@@ -1,9 +1,8 @@
 //! Lina (`npc_dota_hero_lina`) abilities: Dragon Slave, Light Strike Array, Fiery Soul,
 //! Flame Cloak (Scepter), Slow Burn (innate), and Laguna Blade (with Shard Supercharged).
 
-use dotaoss_core::rules;
 use dotaoss_core::{Control, Dispel, ModFlags, ModifierKind, StatDelta};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Inflictor, Period, Target};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -399,7 +398,7 @@ impl World {
                     crate::game::Modifier::from_delta(
                         ModifierKind::periodic(
                             EffectId::LINA_SLOW_BURN,
-                            rules::TICKS_PER_SECOND as u16,
+                            Period::SECOND,
                             per_tick,
                             DamageKind::Magical,
                             false,

@@ -3,8 +3,11 @@
 //! Island Elixir rhythm songs).
 
 use dotaoss_core::{Dispel, Laying, ModifierKind, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
+};
 
+use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Dispel as DispelTarget, DispelPower, Modifier, World};
 use dotaoss_core::heroes::largo::data::{
@@ -25,7 +28,7 @@ pub struct FrogstompZone {
     pub active: bool,
     pub radius: i32,
     pub stomps_left: u8,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub next_stomp_ticks: u16,
 }
 
@@ -549,7 +552,7 @@ impl World {
             active: false,
             radius,
             stomps_left: total,
-            interval_ticks: interval,
+            period: period_of(interval),
             next_stomp_ticks: delay,
         });
         true
@@ -745,7 +748,7 @@ impl World {
             Modifier::from_delta(
                 ModifierKind::periodic(
                     EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF,
-                    rules::TICKS_PER_SECOND as u16,
+                    Period::SECOND,
                     per_sec,
                     DamageKind::Magical,
                     false,
@@ -1075,7 +1078,7 @@ impl World {
                 self.execute_frogstomp_pulse(z);
                 z.active = true;
                 z.stomps_left -= 1;
-                z.next_stomp_ticks = z.interval_ticks;
+                z.next_stomp_ticks = z.period.nearest_ticks();
             }
             if z.active {
                 self.refresh_frogstomp_slow(z);

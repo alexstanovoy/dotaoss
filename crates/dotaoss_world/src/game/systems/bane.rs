@@ -14,6 +14,7 @@ use crate::game::{
     CastOrigin, CooldownAdjust, Hit, Landed, Modifier, RemovalReason, UnitOrder, World,
 };
 
+use super::cadence::period_of;
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use dotaoss_core::heroes::bane::data::{
     BANE_BRAIN_SAP_V, BANE_ENFEEBLE_V, BANE_FIENDS_GRIP_V, BANE_ICHOR_OF_NYCTASHA_V,
@@ -166,7 +167,7 @@ impl World {
             victim,
             Mk::periodic(
                 Ef::BANE_ENFEEBLE,
-                interval,
+                period_of(interval),
                 tick_dmg,
                 Dk::Pure,
                 false,

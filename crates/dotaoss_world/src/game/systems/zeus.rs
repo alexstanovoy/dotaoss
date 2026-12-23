@@ -4,6 +4,7 @@
 use dotaoss_core::{ModFlags, ModifierKind, UnitTargets, kind_def, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Target, Team, UnitKind, Vec2};
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{AreaQuery, ChainLife, CooldownAdjust, CrystalCloneHop, Pierce, World};
 use dotaoss_core::heroes::zeus::data::{
@@ -343,7 +344,7 @@ impl World {
         );
         let kind = ModifierKind::periodic(
             EffectId::ZEUS_CLOUD,
-            interval,
+            period_of(interval),
             rad,
             DamageKind::Magical,
             false,

@@ -1,7 +1,7 @@
 //! Every effect the server hands out is shown under its registered id.
 
 use dotaoss_core::{ModifierKind, NEUTRAL_ABILITIES, effect_def, spell_effect};
-use dotaoss_proto::{DamageKind, EffectId, Fixed, IdSpace, RegisteredId, registered};
+use dotaoss_proto::{DamageKind, EffectId, Fixed, IdSpace, Period, RegisteredId, registered};
 
 /// One modifier of every kind. A kind added to the enum fails to compile in
 /// the match below until it is listed here as well.
@@ -22,7 +22,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::Malefice {
             since: 1,
-            interval_ticks: 60,
+            period: Period::ticks(60),
             damage: 50,
             stun_ticks: 15,
             eidolon_spawns: 1,
@@ -208,7 +208,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::ShadowStrike {
             slow_pct: 25,
             tick_damage: 25,
-            interval_ticks: 90,
+            period: Period::ticks(90),
             since: 1,
             scepter_scream: false,
         },
@@ -458,7 +458,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Afterburner { half_ms: 2 },
         ModifierKind::EyeOfTheStorm {
             level: 0,
-            interval_ticks: 21,
+            period: Period::ticks(21),
             next_strike_tick: 21,
             scepter: false,
         },
@@ -556,7 +556,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::ThunderStrike {
             strikes_left: 3,
             strike_idx: 1,
-            interval_ticks: 60,
+            period: Period::ticks(60),
             next_strike_in: 60,
             damage: 30,
             bonus_per_strike: 0,
@@ -1171,7 +1171,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         .map(|effect| {
             ModifierKind::periodic(
                 effect,
-                30,
+                Period::SECOND,
                 10,
                 dotaoss_proto::DamageKind::Magical,
                 false,
@@ -1671,7 +1671,7 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
 fn invoker_modifiers() -> [ModifierKind; 3] {
     let burn = ModifierKind::periodic(
         EffectId::CHAOS_METEOR_BURN,
-        30,
+        Period::SECOND,
         10,
         dotaoss_proto::DamageKind::Magical,
         false,

@@ -4,8 +4,11 @@
 use dotaoss_core::{
     ModFlags, ModifierKind, facing_towards, isqrt64, move_towards, per_tick, rules,
 };
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
+};
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::owned_effect_records::ChainFrostLinger;
 use crate::game::{
@@ -177,7 +180,7 @@ impl World {
         let dur = self.lv_ticks(caster, &LICH_FROST_SHIELD_V.duration, lvl);
         let kind = ModifierKind::periodic(
             EffectId::LICH_FROST_SHIELD,
-            interval,
+            period_of(interval),
             pulse_dmg,
             DamageKind::Magical,
             false,
@@ -406,7 +409,7 @@ impl World {
         );
         let kind = ModifierKind::periodic(
             EffectId::LICH_ICE_SPIRE,
-            1,
+            Period::ticks(1),
             rad,
             DamageKind::Magical,
             false,

@@ -7,9 +7,10 @@ use dotaoss_core::{
     isqrt64, point_ahead, rules,
 };
 use dotaoss_proto::{
-    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use super::ground_wave::unit_dir_milli;
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
@@ -555,7 +556,7 @@ impl World {
             victim,
             ModifierKind::periodic(
                 EffectId::RINGMASTER_IMPALEMENT_BLEED,
-                interval,
+                period_of(interval),
                 tick_dmg.max(1),
                 DamageKind::Magical,
                 false,
@@ -1193,7 +1194,7 @@ impl World {
             0,
         );
         self.spawn_ground_zone(GroundZone {
-            interval_ticks: 3,
+            period: Period::ticks(3),
             affect_enemies: true,
             modifier: Some(ModifierKind::stat_mod(
                 EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW,

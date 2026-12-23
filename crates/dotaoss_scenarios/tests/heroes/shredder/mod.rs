@@ -887,7 +887,7 @@ fn shredder_flamethrower_kaya_backpack_mid_channel() {
 
 /// Live Dota 7029 RED: Flamethrower's burn ticks on the cast tick and then every `0.5s` (`26`
 /// per tick on an L1 Lina): `26` right after the cast and `130` at `+2.1s` (5 ticks).
-/// `dotaoss` (`systems/shredder.rs`, `Periodic { interval_ticks: 15 }` without a first tick)
+/// `dotaoss` (`systems/shredder.rs`, a `Period` of 15 ticks without a first tick)
 /// starts at `+0.5s`: `0` at the cast and `104` at `+2.1s`.
 /// Control: the 2 ticks between `+0.25s` and `+1.25s` deal `52` in both engines.
 #[test]

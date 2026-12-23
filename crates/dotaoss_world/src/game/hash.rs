@@ -3,13 +3,13 @@
 
 use dotaoss_core::{
     BarrierKind, Buff, Control, Dispel, GoldRange, MapDef, ModFlags, ModifierKind, NeutralAbility,
-    NeutralKind, Pierces, PowerCycle, Stat, StatDelta, Striker,
+    NeutralKind, Pierces, PowerCycle, Rhythm, Stat, StatDelta, Striker,
 };
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Attribute, ClockShift, CreepTier, DamageKind, EffectId, EntityId,
     GameSpan, GameTick, HeroId, Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec,
-    NeutralId, ObjectiveSet, Order, ProjectileModel, RejectReason, RulePreset, SlotId, Talents,
-    Target, Tick, Ticks,
+    NeutralId, ObjectiveSet, Order, Period, ProjectileModel, RejectReason, RulePreset, SlotId,
+    Talents, Target, Tick, Ticks,
 };
 use dotaoss_proto::{PlantedTreeView, RuneSet, TreeKind};
 
@@ -115,6 +115,56 @@ impl crate::engine::Specimen for GameSpan {
     }
     fn high() -> Self {
         Self::from_millis(crate::engine::Specimen::high())
+    }
+}
+
+/// A period goes in as the count of ticks the fingerprints were pinned with, and besides as its
+/// milliseconds where it is no whole count.
+impl StateHash for Period {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        period_ticks(*self).state_hash(fnv);
+        hash_period_fraction(*self, fnv);
+    }
+}
+
+/// The longest period stands for what never repeats and goes in as the longest count of ticks.
+fn period_ticks(period: Period) -> u16 {
+    if period == Period::MAX {
+        u16::MAX
+    } else {
+        period.nearest_ticks()
+    }
+}
+
+/// A count of pulses goes in where a period's ticks do: the effect's row tells the two apart. A
+/// modifier that is held adds [`hash_period_fraction`] after its other parts.
+impl StateHash for Rhythm {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match *self {
+            Self::Every(period) => period_ticks(period),
+            Self::Pulses(count) => count.get(),
+        }
+        .state_hash(fnv);
+    }
+}
+
+/// What [`period_ticks`] leaves out of a period.
+pub(super) fn hash_period_fraction(period: Period, fnv: &mut Fnv) {
+    if period != Period::MAX
+        && let Some(ms) = period.fractional_millis()
+    {
+        fnv.u8(0xD6);
+        ms.state_hash(fnv);
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for Period {
+    fn low() -> Self {
+        Self::ticks(1)
+    }
+    fn high() -> Self {
+        Self::MAX
     }
 }
 state_hash!(HeroId(0));
@@ -358,7 +408,7 @@ impl StateHash for dotaoss_core::DeltaModifier {
             } => hash_stat_mod(effect, stackable, &self.delta, flags, fnv),
             ModifierKind::Periodic {
                 effect,
-                interval_ticks,
+                rhythm,
                 amount,
                 kind,
                 is_heal,
@@ -368,7 +418,7 @@ impl StateHash for dotaoss_core::DeltaModifier {
                 ..
             } => hash_periodic(
                 effect,
-                interval_ticks,
+                rhythm,
                 amount,
                 kind,
                 is_heal,
@@ -433,7 +483,7 @@ pub(super) fn hash_stat_mod(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn hash_periodic(
     effect: EffectId,
-    interval_ticks: u16,
+    rhythm: Rhythm,
     amount: i32,
     kind: dotaoss_proto::DamageKind,
     is_heal: bool,
@@ -447,7 +497,7 @@ pub(super) fn hash_periodic(
     fnv.u8(1);
     fnv.u8(1);
     effect.state_hash(fnv);
-    interval_ticks.state_hash(fnv);
+    rhythm.state_hash(fnv);
     amount.state_hash(fnv);
     kind.state_hash(fnv);
     is_heal.state_hash(fnv);
@@ -523,7 +573,7 @@ macro_rules! impl_modifier_state_hash {
                     }
                     ModifierKind::Periodic {
                         effect,
-                        interval_ticks,
+                        rhythm,
                         amount,
                         kind,
                         is_heal,
@@ -534,7 +584,7 @@ macro_rules! impl_modifier_state_hash {
                     } => {
                         hash_periodic(
                             effect,
-                            interval_ticks,
+                            rhythm,
                             amount,
                             kind,
                             is_heal,
@@ -631,6 +681,19 @@ macro_rules! impl_modifier_state_hash {
                             fnv.u8(0xDA);
                             potency.state_hash(fnv);
                         }
+                        return;
+                    }
+                    ModifierKind::EyeOfTheStorm {
+                        level,
+                        period,
+                        next_strike_tick,
+                        scepter,
+                    } => {
+                        fnv.u8(level);
+                        fnv.u8(period_ticks(period) as u8);
+                        fnv.u32(next_strike_tick);
+                        scepter.state_hash(fnv);
+                        hash_period_fraction(period, fnv);
                         return;
                     }
                     ModifierKind::Shadowraze { stacks, slow_pct } => {
@@ -824,6 +887,40 @@ mod modifier_hash_layout_tests {
     }
 
     #[test]
+    fn a_period_of_whole_ticks_hashes_as_their_count() {
+        for ticks in [1u16, 8, 30, 655] {
+            assert_eq!(hash_value(&Period::ticks(ticks)), hash_value(&ticks));
+        }
+        assert_eq!(hash_value(&Period::MAX), hash_value(&u16::MAX));
+    }
+
+    #[test]
+    fn a_fractional_period_hashes_apart_from_the_ticks_nearest_to_it() {
+        let mut expected = Fnv::new();
+        8u16.state_hash(&mut expected);
+        expected.u8(0xD6);
+        250u32.state_hash(&mut expected);
+        assert_eq!(hash_value(&Period::millis(250)), expected.done());
+    }
+
+    #[test]
+    fn an_eye_of_the_storm_hashes_its_period_as_one_byte() {
+        let mut expected = Fnv::new();
+        for byte in [165, 2, 21] {
+            expected.u8(byte);
+        }
+        77u32.state_hash(&mut expected);
+        true.state_hash(&mut expected);
+        let storm = ModifierKind::EyeOfTheStorm {
+            level: 2,
+            period: Period::ticks(21),
+            next_strike_tick: 77,
+            scepter: true,
+        };
+        assert_eq!(hash_value(&storm), expected.done());
+    }
+
+    #[test]
     fn shared_modifier_hash_helpers_match_legacy_tag_byte_layouts() {
         let effect = EffectId(7);
         let flags = dotaoss_core::ModFlags::NONE;
@@ -860,7 +957,7 @@ mod modifier_hash_layout_tests {
         flags.state_hash(&mut expected);
         let periodic = ModifierKind::Periodic {
             effect,
-            interval_ticks: 15,
+            rhythm: Rhythm::Every(Period::ticks(15)),
             amount: 42,
             kind: dotaoss_proto::DamageKind::Magical,
             is_heal: false,

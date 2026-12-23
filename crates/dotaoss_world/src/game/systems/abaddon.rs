@@ -9,6 +9,7 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     AphoticShieldTrack, CooldownAdjust, Dispel, DispelPower, Hit, HitEffect, InstantAttackSpec,
@@ -437,7 +438,7 @@ impl World {
             });
             let kind = Mk::periodic(
                 Ef::CURSE_OF_AVERNUS_DEBUFF,
-                interval,
+                period_of(interval),
                 beat_dmg,
                 Dk::Magical,
                 false,

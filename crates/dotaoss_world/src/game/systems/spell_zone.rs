@@ -46,7 +46,7 @@ impl World {
             }
             if zone.next_tick_in <= 1 {
                 world.pulse_ground_zone(zone);
-                zone.next_tick_in = zone.interval_ticks.max(1);
+                zone.next_tick_in = zone.period.nearest_ticks().max(1);
             } else {
                 zone.next_tick_in -= 1;
             }

@@ -11,6 +11,7 @@ use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -581,7 +582,7 @@ impl World {
             caster,
             victim,
             level: level as u8,
-            interval_ticks: interval,
+            period: period_of(interval),
             next_slam_in: interval,
             slam_count: 0,
         });
@@ -633,7 +634,7 @@ impl World {
         let slam = {
             let p = &mut self.primal_beast.pulverizes[idx];
             if p.next_slam_in <= 1 {
-                p.next_slam_in = p.interval_ticks;
+                p.next_slam_in = p.period.nearest_ticks();
                 let count = p.slam_count;
                 p.slam_count = p.slam_count.saturating_add(1);
                 Some((usize::from(p.level), count))

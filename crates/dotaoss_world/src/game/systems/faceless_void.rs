@@ -9,8 +9,8 @@ use dotaoss_core::{
     Laying, ModFlags, ModifierKind as Mk, Odds, move_towards, point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
+    UnitKind, Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
@@ -321,7 +321,7 @@ impl World {
         let stacks = self.time_dilation_stacks(target);
         let debuff = Mk::periodic(
             Ef::TIME_DILATION_SLOW,
-            r::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             params.dps_per * stacks,
             Dk::Magical,
             false,

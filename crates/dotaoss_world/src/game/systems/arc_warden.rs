@@ -11,7 +11,7 @@ use dotaoss_core::heroes::arc_warden::data::{
     ARC_WARDEN_SPARK_WRAITH_V, ARC_WARDEN_TEMPEST_DOUBLE_V,
 };
 use dotaoss_core::{GoldRange, Laying, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Target};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, RuneKind, Target};
 
 use super::fight::other_side;
 use crate::engine::Entity;
@@ -956,7 +956,7 @@ impl World {
 fn wraith_vision_zone(wraith: &SparkWraith, vision: i32, lifetime: u32) -> GroundZone {
     GroundZone {
         // A zone that never pulses: it exists to give its side sight of the wraith.
-        interval_ticks: u16::MAX,
+        period: Period::MAX,
         next_tick_in: u16::MAX,
         vision_radius: vision,
         ..GroundZone::new(

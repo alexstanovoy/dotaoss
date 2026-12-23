@@ -10,6 +10,7 @@ use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     GorgonGraspVolley, InstantAttackSpec, MAX_GORGON_GRASPS, MAX_MYSTIC_SNAKES, MAX_STONE_GAZES,
@@ -632,7 +633,7 @@ impl World {
                         enemy,
                         Mk::periodic(
                             Ef::GORGON_GRASP_ROOT,
-                            g.damage_interval,
+                            period_of(g.damage_interval),
                             g.tick_damage,
                             Dk::Magical,
                             false,

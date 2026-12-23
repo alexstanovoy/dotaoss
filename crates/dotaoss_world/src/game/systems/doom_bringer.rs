@@ -9,7 +9,7 @@ use dotaoss_core::{
     ticks_of_ms,
 };
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind};
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
@@ -439,7 +439,7 @@ impl World {
                 on,
                 ModifierKind::periodic(
                     EffectId::INFERNAL_BLADE_BURN,
-                    rules::TICKS_PER_SECOND as u16,
+                    Period::SECOND,
                     flat_dps + pct_dps,
                     DamageKind::Magical,
                     false,
@@ -663,7 +663,7 @@ impl World {
             victim,
             ModifierKind::periodic(
                 EffectId::DOOM,
-                rules::TICKS_PER_SECOND as u16,
+                Period::SECOND,
                 dps,
                 DamageKind::Pure,
                 false,

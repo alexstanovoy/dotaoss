@@ -1,4 +1,4 @@
-use dotaoss_proto::{Team, Vec2};
+use dotaoss_proto::{Period, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::Entity;
@@ -50,7 +50,7 @@ pub enum TrackingPayload {
         dot_damage: i32,
         slow_pct: u8,
         duration_ticks: u32,
-        interval_ticks: u16,
+        period: Period,
         primary: bool,
         scepter_scream: bool,
         source_team: Team,

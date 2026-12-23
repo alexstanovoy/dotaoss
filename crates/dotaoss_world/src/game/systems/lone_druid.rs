@@ -21,8 +21,8 @@ use dotaoss_core::{
 };
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, EventKind, Fixed, Inflictor, RejectReason, SlotId, TalentSlot,
-    Talents, Target, UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, EventKind, Fixed, Inflictor, Period, RejectReason, SlotId,
+    TalentSlot, Talents, Target, UnitKind, Vec2,
 };
 
 use crate::game::{
@@ -874,7 +874,7 @@ impl World {
         let beat = per_second * ROOT_BEAT_TICKS as i32 / rules::TICKS_PER_SECOND as i32;
         let kind = ModifierKind::periodic(
             EffectId::LONE_DRUID_ENTANGLED,
-            ROOT_BEAT_TICKS as u16,
+            Period::ticks(ROOT_BEAT_TICKS as u16),
             beat,
             DamageKind::Magical,
             false,

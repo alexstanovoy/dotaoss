@@ -8,9 +8,10 @@ use dotaoss_core::{
     segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Vec2,
 };
 
+use super::cadence::period_of;
 use super::vengefulspirit::direction_or_facing;
 use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
@@ -418,7 +419,7 @@ impl World {
                 victim,
                 Mk::periodic(
                     Ef::LIQUID_FIRE_BURN,
-                    interval,
+                    period_of(interval),
                     per_beat,
                     Dk::Magical,
                     false,
@@ -492,7 +493,7 @@ impl World {
         let dur_ticks = self.lv_ticks(caster, &LIQUID_ICE_V.duration, level).max(1);
         let kind = Mk::periodic(
             Ef::LIQUID_ICE_DEBUFF,
-            interval,
+            period_of(interval),
             amount,
             Dk::Magical,
             false,
@@ -671,7 +672,7 @@ impl World {
         spell.modifier = Some((
             Mk::periodic(
                 Ef::DUAL_BREATH_BURN,
-                15,
+                Period::ticks(15),
                 tick_dmg,
                 Dk::Magical,
                 false,
@@ -859,7 +860,7 @@ impl World {
             enemy,
             Mk::periodic(
                 Ef::MACROPYRE_BURN,
-                zone.burn_interval,
+                period_of(zone.burn_interval),
                 zone.tick_damage,
                 zone.damage_kind,
                 false,

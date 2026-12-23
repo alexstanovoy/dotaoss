@@ -4,8 +4,8 @@
 use std::num::NonZeroU32;
 
 use dotaoss_core::{
-    BarrierKind, Buff, DeltaModifier, ItemModifier, ModifierKind, NeutralAbility, StackPolicy,
-    StatDelta, TickSchedule, item_def, rules, spell_effect,
+    BarrierKind, Buff, DeltaModifier, ItemModifier, ModifierKind, NeutralAbility, Rhythm,
+    StackPolicy, StatDelta, TickSchedule, item_def, rules, spell_effect,
 };
 use dotaoss_proto::{AbilityId, Fixed, Inflictor, Team};
 
@@ -83,6 +83,8 @@ pub(crate) enum ModifierRuntime {
         speed: Fixed,
     },
     ColdFeetOrigin(dotaoss_proto::Vec2),
+    /// Milliseconds Insatiable Hunger takes off its wearer's base attack time.
+    AttackTimeCut(u32),
 }
 
 impl crate::engine::StateHash for ModifierRuntime {
@@ -121,6 +123,10 @@ impl crate::engine::StateHash for ModifierRuntime {
             Self::ColdFeetOrigin(pos) => {
                 fnv.u8(8);
                 pos.state_hash(fnv);
+            }
+            Self::AttackTimeCut(ms) => {
+                fnv.u8(9);
+                ms.state_hash(fnv);
             }
         }
     }
@@ -443,8 +449,6 @@ const_assert!(std::mem::size_of::<Modifier>() <= 56);
 pub(crate) struct ModifierExtra {
     pub cached_radius: Option<i32>,
     pub move_speed_bp: i16,
-    /// A periodic interval in milliseconds when the cadence spans fractional ticks.
-    pub periodic_interval_ms: u32,
     /// Ticks after its application a periodic modifier first beats, when that is not a whole
     /// interval: the beats then fall at that tick and every interval after it.
     pub periodic_first_beat: u16,
@@ -472,7 +476,6 @@ impl ModifierExtra {
     const EMPTY: Self = Self {
         cached_radius: None,
         move_speed_bp: 0,
-        periodic_interval_ms: 0,
         periodic_first_beat: 0,
         attack_speed_flat: Fixed::ZERO,
         move_speed_flat: Fixed::ZERO,
@@ -1588,7 +1591,7 @@ impl Modifiers {
         if let (
             ModifierKind::Periodic {
                 effect,
-                interval_ticks,
+                rhythm,
                 kind,
                 is_heal,
                 since,
@@ -1596,7 +1599,7 @@ impl Modifiers {
             },
             Some(ModifierKind::Periodic {
                 effect: old_effect,
-                interval_ticks: old_interval,
+                rhythm: old_rhythm,
                 kind: old_kind,
                 is_heal: old_heal,
                 since: started,
@@ -1604,7 +1607,7 @@ impl Modifiers {
             }),
         ) = (&mut modifier.kind, prev_kind)
             && *effect == old_effect
-            && *interval_ticks == old_interval
+            && *rhythm == old_rhythm
             && *kind == old_kind
             && *is_heal == old_heal
             && previous.is_some_and(|held| {
@@ -2057,7 +2060,7 @@ mod payload_tests {
             .kind,
             ModifierKind::periodic(
                 dotaoss_proto::EffectId::DOOM,
-                30,
+                dotaoss_proto::Period::SECOND,
                 10,
                 dotaoss_proto::DamageKind::Magical,
                 false,
@@ -3060,7 +3063,7 @@ impl Modifier {
             }
             ModifierKind::Periodic {
                 effect,
-                interval_ticks,
+                rhythm,
                 amount,
                 kind,
                 is_heal,
@@ -3070,16 +3073,7 @@ impl Modifier {
                 ..
             } => {
                 crate::game::hash::hash_periodic(
-                    effect,
-                    interval_ticks,
-                    amount,
-                    kind,
-                    is_heal,
-                    lethal,
-                    since,
-                    delta,
-                    flags,
-                    fnv,
+                    effect, rhythm, amount, kind, is_heal, lethal, since, delta, flags, fnv,
                 );
             }
             ModifierKind::Stacks {
@@ -3141,9 +3135,16 @@ impl Modifier {
             extra.slow_resist_bp.state_hash(fnv);
             extra.hp_regen.state_hash(fnv);
         }
-        if extra.periodic_interval_ms != 0 {
+        if let ModifierKind::Periodic {
+            rhythm: Rhythm::Every(period),
+            ..
+        } = self.kind
+        {
+            crate::game::hash::hash_period_fraction(period, fnv);
+        }
+        if let Some(ModifierRuntime::AttackTimeCut(ms)) = extra.runtime {
             fnv.u8(0xD6);
-            extra.periodic_interval_ms.state_hash(fnv);
+            ms.state_hash(fnv);
         }
         if extra.periodic_first_beat != 0 {
             fnv.u8(0xD4);
@@ -3162,7 +3163,10 @@ impl Modifier {
             extra.magic_resist_bp.state_hash(fnv);
         }
         if extra.runtime.is_some()
-            && !matches!(extra.runtime, Some(ModifierRuntime::ColdFeetOrigin(_)))
+            && !matches!(
+                extra.runtime,
+                Some(ModifierRuntime::ColdFeetOrigin(_) | ModifierRuntime::AttackTimeCut(_))
+            )
         {
             fnv.u8(0x5E);
             extra.runtime.state_hash(fnv);

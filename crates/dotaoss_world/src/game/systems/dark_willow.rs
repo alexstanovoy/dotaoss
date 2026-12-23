@@ -7,6 +7,7 @@ use dotaoss_core::{
 };
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Target, Team, Vec2};
 
+use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, RemovalReason, World};
 use dotaoss_core::heroes::dark_willow::data::{
@@ -643,7 +644,7 @@ impl World {
                 victim,
                 ModifierKind::periodic(
                     EffectId::BRAMBLE_MAZE_ROOT,
-                    bramble_interval,
+                    period_of(bramble_interval),
                     dmg_per_tick,
                     DamageKind::Magical,
                     false,

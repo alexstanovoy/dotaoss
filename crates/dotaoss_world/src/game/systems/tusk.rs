@@ -11,6 +11,7 @@ use dotaoss_proto::{
     Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, Fissure, GroundZone, Hit, HitEffect, IceShardsFlight, InstantAttackSpec,
@@ -648,7 +649,7 @@ impl World {
                 ModFlags::NONE,
             ));
             self.spawn_ground_zone(GroundZone {
-                interval_ticks: interval,
+                period: period_of(interval),
                 damage: pulse_dmg,
                 affect_enemies: true,
                 modifier: slow_mod,

@@ -8,9 +8,10 @@ use dotaoss_core::{
     per_tick, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
 };
 
+use super::cadence::period_of;
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Hit, Modifier, ModifierAllegiance, RemovalReason, World};
@@ -34,7 +35,7 @@ pub struct AvalancheWave {
     pub radius: i32,
     pub wave_damage: i32,
     pub stun_ticks: u16,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub waves_left: u8,
     pub next_tick: u32,
 }
@@ -155,7 +156,7 @@ impl World {
             radius,
             wave_damage,
             stun_ticks,
-            interval_ticks: interval,
+            period: period_of(interval),
             waves_left: tick_count,
             next_tick: self.tick.saturating_add(travel_ticks),
         });
@@ -206,7 +207,9 @@ impl World {
             } else {
                 let entry = &mut self.tiny.avalanches[idx];
                 entry.waves_left -= 1;
-                entry.next_tick = self.tick.saturating_add(u32::from(entry.interval_ticks));
+                entry.next_tick = self
+                    .tick
+                    .saturating_add(u32::from(entry.period.nearest_ticks()));
                 idx += 1;
             }
         }

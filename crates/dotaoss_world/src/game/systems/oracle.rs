@@ -5,6 +5,7 @@
 use dotaoss_core::{BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
+use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, Entity, FortunesEndImpact, Hit, Landed, Modifier, Purpose, RemovalReason,
@@ -369,7 +370,7 @@ impl World {
             on,
             ModifierKind::periodic(
                 EffectId::ORACLE_PURIFYING_FLAMES,
-                interval as u16,
+                period_of(interval),
                 Fixed::from_ratio(
                     heal_per_sec * interval as i32,
                     rules::TICKS_PER_SECOND as i32,

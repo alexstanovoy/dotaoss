@@ -4,13 +4,15 @@ use dotaoss_core::heroes::wraith_king::{
     SKELETON_WARRIOR_REINCARNATED_UNIT, SKELETON_WARRIOR_UNIT,
 };
 use dotaoss_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, point_ahead, rules,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Rhythm, StatDelta, kind_def, point_ahead,
+    rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
+    UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use super::modifiers::ApplyCtx;
 use crate::engine::Entity;
 use crate::game::{
@@ -44,7 +46,7 @@ impl World {
         let dot_dmg = self.lv_int(wk, &HELLFIRE_BLAST_V.blast_dot_damage, lvl);
         let dot_mod = Mk::periodic(
             Ef::WRAITHFIRE_BLAST_DOT,
-            rules::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             dot_dmg,
             Dk::Magical,
             false,
@@ -352,7 +354,7 @@ impl World {
                 crate::game::Modifier::split_damage_amount(dotaoss_core::Damage::fixed(curse_dmg));
             let curse = Mk::periodic(
                 Ef::MORTAL_STRIKE_CURSE,
-                delay_ticks.min(u32::from(u16::MAX)) as u16,
+                period_of(delay_ticks),
                 curse_dmg,
                 Dk::Pure,
                 false,
@@ -404,7 +406,11 @@ impl World {
                         h.kind.effect_id() == Ef::WRAITHFIRE_BLAST_DOT
                             && self.modifiers.extra(h).periodic_first_beat == 0
                     })?;
-                    let Mk::Periodic { interval_ticks, .. } = dot.kind else {
+                    let Mk::Periodic {
+                        rhythm: Rhythm::Every(period),
+                        ..
+                    } = dot.kind
+                    else {
                         return None;
                     };
                     let dot_ticks = dot.ticks_left.get()?;
@@ -413,15 +419,15 @@ impl World {
                         self.modifiers.delta(dot),
                         stun_ticks,
                         dot_ticks,
-                        interval_ticks,
+                        period,
                     ))
                 });
-                if let Some((dot, dot_delta, stun_ticks, dot_ticks, interval_ticks)) = staged
+                if let Some((dot, dot_delta, stun_ticks, dot_ticks, period)) = staged
                     && stun_ticks > 0
                 {
                     let total_ticks = stun_ticks.saturating_add(dot_ticks);
                     let first_beat = stun_ticks
-                        .saturating_add(u32::from(interval_ticks.max(1)))
+                        .saturating_add(u32::from(period.ticks_ceil()))
                         .min(u32::from(u16::MAX)) as u16;
                     let delayed = Modifier::from_delta(
                         dotaoss_core::DeltaModifier {

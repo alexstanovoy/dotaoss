@@ -7,16 +7,16 @@ use dotaoss_core::{
     rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
+    UnitKind, Vec2,
 };
 
+use super::cadence::{period_of, period_of_ms};
 use crate::engine::Entity;
 use crate::game::{
     Bounty, CarriedDebuff, CastOrigin, Hit, MAX_GALE_HITS, MAX_NOXIOUS_PLAGUES,
-    MAX_PLAGUE_WARDS_PER_OWNER, MAX_VENOMOUS_GALES, Modifier, ModifierExtra, PlagueFlight,
-    PlagueSpread, RemovalReason, StatBonus, TrackingPayload, TrackingProjectile, VenomousGaleWave,
-    World,
+    MAX_PLAGUE_WARDS_PER_OWNER, MAX_VENOMOUS_GALES, Modifier, PlagueFlight, PlagueSpread,
+    RemovalReason, StatBonus, TrackingPayload, TrackingProjectile, VenomousGaleWave, World,
 };
 use dotaoss_core::heroes::venomancer::data::{
     VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE_V, VENOMANCER_PLAGUE_WARD_V as PLAGUE_WARD_V,
@@ -123,7 +123,7 @@ impl World {
                 on,
                 Mk::periodic(
                     Ef::VENOMANCER_SNAKEBITE,
-                    interval,
+                    period_of(interval),
                     beat_dmg,
                     Dk::Magical,
                     false,
@@ -289,7 +289,7 @@ impl World {
             on,
             Mk::periodic(
                 effect,
-                rules::TICKS_PER_SECOND as u16,
+                Period::SECOND,
                 dps,
                 Dk::Magical,
                 false,
@@ -358,9 +358,6 @@ impl World {
         self.strike_with_plague(caster, victim, impact_dmg);
         let data = &NOXIOUS_PLAGUE_V;
         let duration = self.lv_ticks(caster, &data.debuff_duration, lvl).max(1);
-        let interval_ticks = self
-            .lv_ticks(caster, &data.damage_tick_rate, lvl)
-            .clamp(1, u32::from(u16::MAX)) as u16;
         let reduce_pct = self
             .lv_int(caster, &data.impact_damage_reduce, lvl)
             .clamp(0, 100);
@@ -373,7 +370,7 @@ impl World {
             impact_damage: (i64::from(impact_dmg) * i64::from(100 - reduce_pct) / 100) as i32,
             dot: Mk::periodic(
                 Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY,
-                interval_ticks,
+                period_of_ms(self.lv(caster, &data.damage_tick_rate, lvl).secs()),
                 self.lv_int(caster, &data.damage_per_second, lvl),
                 Dk::Magical,
                 false,
@@ -434,13 +431,7 @@ impl World {
         }
         let ctx = super::modifiers::ApplyCtx::fixed(victim);
         let inflictor = Some(Inflictor::Ability(Ab::NOXIOUS_PLAGUE));
-        // A quarter of a second is no whole number of ticks.
-        let beat = self.lv(owner, &NOXIOUS_PLAGUE_V.damage_tick_rate, 0).secs();
-        let dot = Modifier::from_delta(spread.dot, Some(owner), inflictor, Some(duration))
-            .with_extra(ModifierExtra {
-                periodic_interval_ms: beat.0,
-                ..ModifierExtra::default()
-            });
+        let dot = Modifier::from_delta(spread.dot, Some(owner), inflictor, Some(duration));
         self.apply_modifier(ctx, dot);
         self.apply_modifier(
             ctx,
@@ -518,7 +509,7 @@ impl World {
                         other,
                         Mk::periodic(
                             Ef::VENOMANCER_VENOMOUS_GALE,
-                            wave.tick_interval,
+                            period_of(wave.tick_interval),
                             wave.tick_damage,
                             Dk::Magical,
                             false,

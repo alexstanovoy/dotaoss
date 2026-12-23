@@ -11,6 +11,7 @@ use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 
+use super::cadence::period_of;
 use super::ground_wave::unit_dir_milli;
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use super::modifiers::{ApplyCtx, BkbRule, SrRule};
@@ -558,7 +559,7 @@ impl World {
         let interval = 9u16; // 0.3s beats
         let trap_mod = Mk::periodic(
             Ef::HOODWINK_BUSHWHACK_TRAP,
-            interval,
+            period_of(interval),
             // The whole damage over `base_dur`, which the trap's beats pay exactly.
             total_dmg,
             Dk::Magical,

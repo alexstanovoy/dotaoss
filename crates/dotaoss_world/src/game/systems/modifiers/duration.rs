@@ -1,8 +1,10 @@
 //! How long a modifier holds: what status resistance and amplification make of the duration it was given.
 
 use dotaoss_core::{Damage, ModifierKind, Resist};
+use dotaoss_proto::Period;
 
 use crate::engine::Entity;
+use crate::game::systems::cadence::last_beat;
 use crate::game::{Modifier, Stats, Table, World};
 
 use super::{ApplyCtx, BkbRule, SrRule};
@@ -13,11 +15,11 @@ use super::{ApplyCtx, BkbRule, SrRule};
 pub(super) fn exact_total_beat(
     modifier: &Modifier,
     elapsed: u32,
-    interval: u32,
+    period: Period,
     amount: Damage,
 ) -> Damage {
     let full = modifier.ticks_total.unwrap_or(elapsed).max(1);
-    let paid_before = elapsed.saturating_sub(1) / interval * interval;
+    let paid_before = last_beat(elapsed.saturating_sub(1), period);
     amount.slice(
         i64::from(paid_before.min(full)),
         i64::from(elapsed.min(full)),

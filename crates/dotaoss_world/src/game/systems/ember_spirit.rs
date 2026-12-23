@@ -9,6 +9,7 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{CooldownAdjust, Entity, InstantAttackSpec, Modifier, RemovalReason, World};
@@ -127,7 +128,7 @@ impl World {
         for &victim in &candidates[..count] {
             let mod_kind = ModifierKind::periodic(
                 EffectId::SEARING_CHAINS,
-                interval as u16,
+                period_of(interval),
                 beat_dmg,
                 DamageKind::Magical,
                 false,

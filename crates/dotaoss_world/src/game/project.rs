@@ -4192,7 +4192,7 @@ mod ground_sight_tests {
         let at = world.map.fountains[1];
         let creep = thinking_creep_of(&mut world, Team::Dire, at);
         world.spawn_ground_zone(GroundZone {
-            interval_ticks: 30,
+            period: dotaoss_proto::Period::SECOND,
             next_tick_in: 30,
             heroes_only: true,
             ..GroundZone::new(creep, Team::Dire, AbilityId::MACROPYRE, at, 300, 600)

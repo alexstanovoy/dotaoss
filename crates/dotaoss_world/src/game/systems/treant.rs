@@ -14,10 +14,11 @@ use dotaoss_core::{
     ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, kind_def, move_towards, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team,
+    UnitKind, Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     AreaQuery, Category, CooldownAdjust, Landed, Pierce, RemovalReason, Tree, World,
@@ -126,7 +127,7 @@ pub struct LeechPulse {
     pub heal_per_pulse: Fixed,
     pub max_units: u8,
     pub pulses_left: u8,
-    pub interval_ticks: u16,
+    pub period: Period,
     pub next_pulse_in: u16,
 }
 
@@ -371,7 +372,7 @@ impl World {
             heal_per_pulse: Fixed::from_int(flat) + attack.scale_pct(pct),
             max_units: self.lv_int(caster, &data.max_heal_units, lvl).clamp(1, 20) as u8,
             pulses_left: pulses - 1,
-            interval_ticks: interval,
+            period: period_of(interval),
             next_pulse_in: interval,
         };
         self.heal_leech_allies(
@@ -690,7 +691,7 @@ impl World {
         let radius = self.lv_int(caster, &data.radius, lvl);
         let debuff = Mk::periodic(
             Ef::OVERGROWTH,
-            r::TICKS_PER_SECOND as u16,
+            Period::SECOND,
             self.lv_int(caster, &data.damage, lvl),
             Dk::Magical,
             false,
@@ -925,7 +926,7 @@ impl World {
             if p.next_pulse_in == 0 {
                 self.heal_leech_allies(p.owner, p.pos, p.radius, p.heal_per_pulse, p.max_units);
                 p.pulses_left = p.pulses_left.saturating_sub(1);
-                p.next_pulse_in = p.interval_ticks;
+                p.next_pulse_in = p.period.nearest_ticks();
             }
             if p.pulses_left > 0 {
                 keep.push(p);

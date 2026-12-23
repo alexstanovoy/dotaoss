@@ -255,6 +255,7 @@ paths = [
     "crates/dotaoss_world/src/game/systems/mod.rs",
     "crates/dotaoss_world/src/game/systems/spawn.rs",
     "crates/dotaoss_world/src/game/systems/actions.rs",
+    "crates/dotaoss_world/src/game/systems/cadence.rs",
     "crates/dotaoss_world/src/game/systems/modifiers/**",
     "crates/dotaoss_world/src/game/systems/reach.rs",
     "crates/dotaoss_world/src/game/systems/stats/**",
@@ -583,6 +584,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::tests::modifier_funnel::",
     "game::systems::tests::applied::",
     "game::systems::tests::spawn_modifier::",
+    "game::systems::cadence::tests::",
     "game::systems::modifiers::flags::tests::",
     "game::components::abilities::tests::",
 ] }, { crate = "dotaoss_scenarios", target = "test:combat", filters = [

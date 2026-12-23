@@ -17,6 +17,7 @@ use dotaoss_proto::{
     Vec2,
 };
 
+use super::cadence::period_of;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{Dispel, DispelPower, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::phoenix::data::{
@@ -830,7 +831,7 @@ impl World {
             self.phoenix.dives[i].hit.push(v);
             let burn = Mk::periodic(
                 Ef::ICARUS_DIVE_BURN,
-                tick_iv,
+                period_of(tick_iv),
                 per_beat.max(1),
                 Dk::Magical,
                 false,
@@ -913,7 +914,7 @@ impl World {
         for v in enemies {
             let burn = Mk::periodic(
                 Ef::FIRE_SPIRIT_BURN,
-                tick_iv,
+                period_of(tick_iv),
                 per_beat.max(1),
                 Dk::Magical,
                 false,

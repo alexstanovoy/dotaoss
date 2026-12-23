@@ -2,7 +2,7 @@
 //! Last Word, Brain Drain (innate), and Global Silence.
 
 use dotaoss_core::{ModFlags, ModifierKind, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target};
 
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -121,7 +121,7 @@ impl World {
             enemy,
             ModifierKind::periodic(
                 EffectId::ARCANE_CURSE,
-                rules::TICKS_PER_SECOND as u16,
+                Period::SECOND,
                 dps,
                 DamageKind::Magical,
                 false,
