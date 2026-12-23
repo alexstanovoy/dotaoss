@@ -73,10 +73,11 @@ fn cell_centres_between(aim: Vec2, inner: i32, outer: i32) -> impl Iterator<Item
 }
 
 /// Whether a body of `hull` at `at` stands clear of a closed navigation cell. Dota tests the
-/// square about the body rather than its circle, and one that only touches the cell is in it.
-pub fn hull_clears_cell(at: Vec2, hull: Fixed, cell: (usize, usize)) -> bool {
-    let outside = |at: Fixed, cell: usize| {
-        let low = i64::from(rules::GRID_CELL_SIZE) * cell as i64 * i64::from(Fixed::ONE.raw);
+/// square about the body rather than its circle, and one that only touches the cell is in it. The
+/// cells go on past every border of the map, below zero in the south and west.
+pub fn hull_clears_cell(at: Vec2, hull: Fixed, cell: (i32, i32)) -> bool {
+    let outside = |at: Fixed, cell: i32| {
+        let low = i64::from(rules::GRID_CELL_SIZE) * i64::from(cell) * i64::from(Fixed::ONE.raw);
         let high = low + i64::from(rules::units(rules::GRID_CELL_SIZE).raw);
         let (at, hull) = (i64::from(at.raw), i64::from(hull.raw));
         at + hull < low || at - hull > high

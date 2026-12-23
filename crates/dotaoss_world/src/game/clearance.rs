@@ -487,8 +487,8 @@ impl Clearance {
     }
 
     /// Whether a body set down at a point fits there: the square of its hull `bound` on open
-    /// cells alone ([`dotaoss_core::hull_clears_cell`]), and its collision size `radius` clear of
-    /// every structure.
+    /// cells alone ([`dotaoss_core::hull_clears_cell`]), of which there are none off the map, and
+    /// its collision size `radius` clear of every structure.
     pub fn body_fits(&self, at: Vec2, bound: Fixed, radius: Fixed) -> bool {
         let Some((column, row)) = CellGrid::cell_of(at) else {
             return false;
@@ -497,10 +497,8 @@ impl Clearance {
         let near = |cell: usize| (-around..=around).map(move |step| cell as i32 + step);
         let on_open_ground = near(row).all(|row| {
             near(column).all(|column| {
-                let (Ok(column), Ok(row)) = (usize::try_from(column), usize::try_from(row)) else {
-                    return true;
-                };
-                self.blocked.cell_open(column, row)
+                let on_the_map = usize::try_from(column).ok().zip(usize::try_from(row).ok());
+                on_the_map.is_some_and(|(column, row)| self.blocked.cell_open(column, row))
                     || dotaoss_core::hull_clears_cell(at, bound, (column, row))
             })
         });
@@ -1116,6 +1114,19 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_body_fits_as_near_to_one_border_of_the_map_as_to_any_other() {
+        let field = Clearance::open();
+        let (hull, middle) = (rules::units(24), rules::MAP_SIZE / 2);
+        for (off, fits) in [(10, false), (24, false), (25, true)] {
+            let far = rules::MAP_SIZE - off;
+            for at in [(off, middle), (far, middle), (middle, off), (middle, far)] {
+                let at = Vec2::from_ints(at.0, at.1);
+                assert_eq!(field.body_fits(at, hull, hull), fits, "{at:?}");
             }
         }
     }
