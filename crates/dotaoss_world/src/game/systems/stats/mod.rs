@@ -3119,18 +3119,23 @@ fn lasting_before(before: &Stats, now: &Stats) -> Fixed {
 
 /// The room in the maximum for temporary mana (Soul Ring's) the pool had none left for, `now` still
 /// without it. Dota 7.42a (build 7029) makes it as the mana comes and keeps it until the grant is
-/// over, however much is spent; of two grants, the one that is over takes its own room alone. A
-/// maximum that changes meanwhile has it made again out of what is still held past the old one.
+/// over, however much is spent; of two grants, the one that is over takes its own room alone, and
+/// with it whatever was regained there. A maximum that changes meanwhile has it made again out of
+/// what is still held past the old one.
+///
+/// It never exceeds the room of the grants that are on, so no change of the mana held within the
+/// maximum changes it: the stat cache need not follow one.
 fn overflow_mana(before: &Stats, now: &Stats, mana: Fixed) -> Fixed {
     let Some(room) = now.temp_mana_room else {
         return Fixed::ZERO;
     };
     let past = (mana - before.lasting_max_mana()).max(Fixed::ZERO);
-    if lasting_before(before, now) == now.max_mana {
-        past.max(before.overflow_mana.min(room))
+    let made = if lasting_before(before, now) == now.max_mana {
+        past.max(before.overflow_mana)
     } else {
         past
-    }
+    };
+    made.min(room)
 }
 
 /// Adds Slark's Essence Shift temporary/permanent Agility gains and enemy all-attribute drains

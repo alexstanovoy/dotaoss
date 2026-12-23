@@ -441,6 +441,82 @@ fn soul_ring_gives_all_its_mana_after_some_of_the_first_was_spent() {
         .assert_in(Interval::data("843 + 170 - 120 + 170", 1063..=1065));
 }
 
+/// A second Soul Ring keeps the whole room of its `170` in `max_mana` once the first is over, though
+/// it found `120` of the first one's room empty: Lina has `1013` until the second lapses, whatever
+/// becomes of the mana, and `843` after it.
+#[test]
+fn soul_ring_room_of_the_second_holds_after_the_first_lapses() {
+    let (mut s, [lina, _foe]) = arena_passive([
+        Seat::rad(Hero::LINA)
+            .level(10)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .item("item_soul_ring"),
+        sven_at(1400),
+    ]);
+    s.hero(lina).use_item("item_soul_ring").until_cast();
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(500))
+        .until_cast();
+    s.advance(3.s());
+    s.hero(lina).refresh_hero(true, false);
+    s.hero(lina).use_item("item_soul_ring").until_cast();
+
+    let room_holds = |s: &TestServer| {
+        s.observe(lina)
+            .max_mana
+            .expect_dota_bug(
+                "dota-742a-7029-second-soul-ring-capped-by-stale-maximum",
+                "a second Soul Ring gives 50 of its 170 mana, and makes no more room",
+            )
+            .assert_eq(1013);
+    };
+    // The first is over, the second is not.
+    s.advance(7.4.s());
+    room_holds(&s);
+    s.hero(lina).set_vitals(None, Some(893));
+    s.advance(0.1.s());
+    room_holds(&s);
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(500))
+        .until_cast();
+    s.advance(0.1.s());
+    room_holds(&s);
+
+    s.advance(3.s());
+    s.observe(lina)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_false();
+    s.observe(lina).max_mana.assert_eq(843);
+}
+
+/// A second Soul Ring that finds the first one's room empty of mana that was burned, not spent, makes
+/// room for no more than passes `1013`: the lapse of the first takes back all its `170`, and `853` of
+/// `853` are left (live Dota 7.42a, `build 7029`).
+#[test]
+fn soul_ring_refills_the_empty_room_of_the_first_before_it_makes_more() {
+    let (mut s, [lina, _foe]) = arena_passive([
+        Seat::rad(Hero::LINA).level(10).item("item_soul_ring"),
+        sven_at(1400),
+    ]);
+    s.hero(lina).use_item("item_soul_ring").until_cast();
+    s.hero(lina).set_vitals(None, Some(843));
+    s.advance(3.s());
+    s.hero(lina).refresh_hero(true, false);
+    s.hero(lina).use_item("item_soul_ring").until_cast();
+    s.advance(0.1.s());
+    let regained = |least: i32| Interval::data("3 s of 3.3 regenerated", least + 9..=least + 11);
+    s.observe(lina).mana.assert_in(regained(1013));
+    s.observe(lina).max_mana.assert_in(regained(1013));
+
+    // The first is over, the second is not.
+    s.advance(7.2.s());
+    s.observe(lina).mana.assert_in(regained(843));
+    s.observe(lina).max_mana.assert_in(regained(843));
+
+    s.advance(3.s());
+    s.observe(lina).max_mana.assert_eq(843);
+}
+
 /// Soul Ring (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel: in live Dota 7.42a
 /// (`build 7029`), Soul Ring is deferred during TP (`SOUL_RING_BUFF == false` mid-TP) and fires
 /// after TP completes to Radiant fountain. Control: Phase Boots (`IGNORE_CHANNEL`) ordered mid-TP

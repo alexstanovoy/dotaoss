@@ -191,6 +191,8 @@ impl World {
         if template.temp_mana > 0
             && let ModifierKind::ItemBuff { ref mut amount, .. } = kind
         {
+            // An item swapped in this very tick may have changed the maximum the mana comes to.
+            self.ensure_stats(target);
             let restored = self.restore_mana_via(
                 target,
                 dotaoss_proto::Fixed::from_int(template.temp_mana),
@@ -198,7 +200,7 @@ impl World {
             );
             *amount = restored.to_int();
             self.tell_healed((user, with), target, 0, *amount);
-            mana_room = self.mana_past_maximum(target);
+            mana_room = self.room_for_temporary_mana(target, restored);
         }
         let modifier = Modifier::new(kind, Some(user), Some(with), Some(ticks));
         if template.movement_steal.is_none() && def.curio_scaled("heal_reduce") {

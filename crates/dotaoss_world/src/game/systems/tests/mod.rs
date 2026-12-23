@@ -5,6 +5,7 @@ mod landing;
 mod plague;
 mod policies;
 mod raze;
+mod soul_ring;
 mod spawn_modifier;
 mod support;
 mod zones;

@@ -3,7 +3,9 @@
 use dotaoss_core::ModifierKind;
 use dotaoss_proto::{AbilityId, EffectId, Fixed, Inflictor, ItemId};
 
-use crate::game::{Entity, Health, Modifier, Modifiers, Restoration, Stats, Table, World};
+use crate::game::{
+    Entity, Health, Modifier, ModifierRuntime, Modifiers, Restoration, Stats, Table, World,
+};
 
 /// A requested restoration after the two restoration channels, before the recipient's HP cap.
 pub(crate) struct Gain {
@@ -286,10 +288,27 @@ impl World {
         }
     }
 
-    /// How far temporary mana that came just now fills the pool past its maximum, if it does.
-    pub(super) fn mana_past_maximum(&self, target: Entity) -> Option<Fixed> {
+    /// The room in the maximum that the temporary mana `given` just now needs for itself, if any: so
+    /// much of it as stands past the lasting maximum and past what is left there of earlier grants.
+    /// The room of theirs that was spent goes with them, and this mana stays.
+    pub(super) fn room_for_temporary_mana(&self, target: Entity, given: Fixed) -> Option<Fixed> {
         let (stats, pool) = (self.stats.get(target)?, self.mana.get(target)?);
-        Some(pool.mana - stats.max_mana).filter(|past| *past > Fixed::ZERO)
+        let earlier = self.modifiers.get(target).map_or(Fixed::ZERO, |on_it| {
+            on_it
+                .active()
+                .filter_map(
+                    |held| match (held.kind, self.modifiers.extra(held).runtime) {
+                        (
+                            ModifierKind::ItemBuff { amount, .. },
+                            Some(ModifierRuntime::ManaRoom(room)),
+                        ) => Some(room.min(Fixed::from_int(amount))),
+                        _ => None,
+                    },
+                )
+                .fold(Fixed::ZERO, |sum, room| sum + room)
+        });
+        let past = pool.mana - stats.lasting_max_mana() - earlier;
+        Some(past.min(given)).filter(|room| *room > Fixed::ZERO)
     }
 }
 

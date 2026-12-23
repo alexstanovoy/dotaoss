@@ -407,6 +407,10 @@ impl World {
         let Some(stats) = self.stats.get(entity) else {
             return false;
         };
+        debug_assert!(
+            stats.overflow_mana <= stats.temp_mana_room.unwrap_or(Fixed::ZERO),
+            "an overflow past the room made for it would change with the mana held"
+        );
         // Even a stat-neutral pool write can require a clamp.
         self.health
             .get(entity)
