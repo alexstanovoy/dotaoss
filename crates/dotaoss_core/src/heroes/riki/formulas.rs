@@ -26,18 +26,15 @@ pub const fn backstab_damage(
     hero_level: u8,
     has_talent: bool,
     ally_deny: bool,
-) -> i32 {
+) -> Fixed {
     if agility.raw <= 0 {
-        return 0;
+        return Fixed::ZERO;
     }
-    let mult = backstab_multiplier_milli(hero_level, has_talent) as i64;
-    let scaled = (agility.raw as i64) * mult;
-    let base = (scaled / (1000 * (1i64 << Fixed::FRAC_BITS))) as i32;
-    if ally_deny {
-        base * BACKSTAB_ALLY_PCT / 100
-    } else {
-        base
-    }
+    let multiplier = backstab_multiplier_milli(hero_level, has_talent) as i64;
+    let share_pct = if ally_deny { BACKSTAB_ALLY_PCT } else { 100 } as i64;
+    let scaled = (agility.raw as i64) * multiplier * share_pct / 100_000;
+    assert!(scaled <= i32::MAX as i64);
+    Fixed { raw: scaled as i32 }
 }
 
 /// Bonus Item Potency in basis points granted on Backstab attacks (`+10%`, `+10%` per 15 hero levels).
@@ -89,12 +86,21 @@ mod tests {
     fn riki_backstab_and_tricks_formulas() {
         // L1: 0.55 + 0.05 = 0.60 * 30 AGI = 18
         assert_eq!(backstab_multiplier_milli(1, false), 600);
-        assert_eq!(backstab_damage(Fixed::from_int(30), 1, false, false), 18);
-        // Ally deny: 30% of 18 = 5
-        assert_eq!(backstab_damage(Fixed::from_int(30), 1, false, true), 5);
+        assert_eq!(
+            backstab_damage(Fixed::from_int(30), 1, false, false),
+            Fixed::from_int(18)
+        );
+        // Ally deny: 30% of 18 = 5.4
+        assert_eq!(
+            backstab_damage(Fixed::from_int(30), 1, false, true),
+            Fixed::from_ratio(54, 10)
+        );
         // L20 with talent: (0.55 + 1.00 + 0.30) = 1.85 * 100 = 185
         assert_eq!(backstab_multiplier_milli(20, true), 1850);
-        assert_eq!(backstab_damage(Fixed::from_int(100), 20, true, false), 185);
+        assert_eq!(
+            backstab_damage(Fixed::from_int(100), 20, true, false),
+            Fixed::from_int(185)
+        );
         // Potency: +10% (1000 bp) at L1-14, +20% (2000 bp) at L15-29, +30% (3000 bp) at L30
         assert_eq!(backstab_bonus_potency_bp(1), 1000);
         assert_eq!(backstab_bonus_potency_bp(15), 2000);

@@ -1503,7 +1503,7 @@ impl World {
         {
             self.teardown_wisp(entity, full);
         }
-        // Keyed on allied hosts too: creep hosts must end Riki's Tricks channel immediately.
+        // Keyed on allied hosts too: Riki's Tricks must forget a creep it was cast on.
         if !self.riki.is_idle()
             || self
                 .active_heroes

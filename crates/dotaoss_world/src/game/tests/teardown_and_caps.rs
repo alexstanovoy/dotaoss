@@ -1230,7 +1230,7 @@ fn wraith_delay_expiry_can_finish_a_map_two_match_at_the_death_limit() {
 }
 
 #[test]
-fn despawning_a_tricks_host_ends_rikis_channel_immediately() {
+fn despawning_a_tricks_host_leaves_rikis_channel_going_without_it() {
     let mut fx = HeroTestFixture::new(HeroId::RIKI, 700);
     let ally = fx.spawn_seated(2, Team::Radiant, HeroId::LION, (100, 0));
     fx.world.refresh_stats();
@@ -1246,8 +1246,9 @@ fn despawning_a_tricks_host_ends_rikis_channel_immediately() {
         100,
     );
     assert!(fx.world.despawn(ally));
-    assert!(fx.world.riki.tricks.is_empty());
-    assert!(!fx.world.wears(fx.hero, ModifierKind::TricksOfTheTradePhase));
+    assert_eq!(fx.world.riki.tricks.len(), 1);
+    assert_eq!(fx.world.riki.tricks[0].ally, None);
+    assert!(fx.world.wears(fx.hero, ModifierKind::TricksOfTheTradePhase));
 }
 
 #[test]
@@ -1284,7 +1285,7 @@ fn despawn_clears_concoction_and_releases_infest_passengers() {
 }
 
 #[test]
-fn despawning_a_tricks_creep_host_ends_rikis_channel_immediately() {
+fn despawning_a_tricks_creep_host_leaves_rikis_channel_going_without_it() {
     let mut fx = HeroTestFixture::new(HeroId::RIKI, 700);
     let creep = super::support::spawn_creep(
         &mut fx.world,
@@ -1304,8 +1305,9 @@ fn despawning_a_tricks_creep_host_ends_rikis_channel_immediately() {
         100,
     );
     assert!(fx.world.despawn(creep));
-    assert!(fx.world.riki.tricks.is_empty());
-    assert!(!fx.world.wears(fx.hero, ModifierKind::TricksOfTheTradePhase));
+    assert_eq!(fx.world.riki.tricks.len(), 1);
+    assert_eq!(fx.world.riki.tricks[0].ally, None);
+    assert!(fx.world.wears(fx.hero, ModifierKind::TricksOfTheTradePhase));
 }
 
 #[test]

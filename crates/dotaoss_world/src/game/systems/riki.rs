@@ -6,7 +6,7 @@ use dotaoss_core::{
     point_ahead,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Target, Team, UnitKind,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Team, UnitKind,
 };
 
 use super::cadence::period_of;
@@ -206,15 +206,10 @@ impl World {
         let Some(i) = self.riki.tricks.iter().position(|c| c.caster == caster) else {
             return false;
         };
-        if let Some(host) = self.riki.tricks[i].ally {
-            if !self.alive(host) {
-                return false;
-            }
-            if let Some(pos) = self.pos(host) {
-                self.riki.tricks[i].center = pos;
-                if let Some(tf) = self.transform.get_mut(caster) {
-                    tf.step_to(pos);
-                }
+        if let Some(pos) = self.riki.tricks[i].ally.and_then(|host| self.pos(host)) {
+            self.riki.tricks[i].center = pos;
+            if let Some(tf) = self.transform.get_mut(caster) {
+                tf.step_to(pos);
             }
         }
         let final_phase_tick = self.modifiers.get(caster).is_some_and(|mods| {
@@ -231,17 +226,12 @@ impl World {
         true
     }
 
+    /// Ends the Tricks of a unit that leaves the fight. Those it was carrying go on where it fell.
     #[inline(never)]
     pub(crate) fn teardown_tricks(&mut self, unit: Entity) {
         self.tricks_ends(unit, Target::None);
-        while let Some(caster) = self
-            .riki
-            .tricks
-            .iter()
-            .find_map(|channel| (channel.ally == Some(unit)).then_some(channel.caster))
-        {
-            self.cancel_action(caster);
-            self.tricks_ends(caster, Target::None);
+        for channel in &mut self.riki.tricks {
+            channel.ally = channel.ally.filter(|&host| host != unit);
         }
     }
 
@@ -353,7 +343,7 @@ impl World {
         let tal = self.has_talent(a, Talent::BackstabMultiplier);
         let dmg =
             dotaoss_core::backstab_damage(agi, lvl, tal, self.team.get(a) == self.team.get(d));
-        if dmg <= 0 {
+        if dmg <= Fixed::ZERO {
             return;
         }
         let hit = self.attack_bonus(a, Ab::RIKI_INNATE_BACKSTAB, d, dmg, Dk::Physical);
