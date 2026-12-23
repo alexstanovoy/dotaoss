@@ -4,7 +4,7 @@ use super::data::{
     ELDER_TITAN_ANCESTRAL_SPIRIT_V as ANCESTRAL_SPIRIT,
     ELDER_TITAN_EARTH_SPLITTER_V as EARTH_SPLITTER,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// What Astral Spirit's return gives Elder Titan for the units it struck: damage, armor and a
 /// haste in basis points, each a sum over the creeps and the heroes. The laying keeps how many
@@ -24,7 +24,7 @@ pub fn ancestral_spirit_buff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         damage,
         armor_tenths: (armor_milli / 100).clamp(0, i64::from(i16::MAX)) as i16,
-        move_speed_bp: (haste_milli / 10).clamp(0, i64::from(haste_cap) * 100) as i16,
+        move_speed_bp: (haste_milli / 10).clamp(0, i64::from(haste_cap) * 100) as i32,
         ..StatDelta::ZERO
     })
 }
@@ -40,7 +40,7 @@ pub fn ancestral_spirit_immunity(laying: &Laying<'_>) -> EffectStat {
 /// Earth Splitter's slow.
 pub fn earth_splitter(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&EARTH_SPLITTER.slow_pct).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&EARTH_SPLITTER.slow_pct).clamp(0, 100) as i16)),
         ..StatDelta::ZERO
     })
 }

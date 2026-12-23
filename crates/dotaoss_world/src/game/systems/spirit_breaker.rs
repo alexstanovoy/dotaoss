@@ -404,7 +404,7 @@ impl World {
             self.hits.push_back(hit);
         }
 
-        if speed.move_speed_pct > 0 && speed_ticks > 0 {
+        if speed.move_speed_bp > 0 && speed_ticks > 0 {
             self.apply_ability_mod(
                 caster,
                 ModifierKind::stat_mod(EffectId::GREATER_BASH_SPEED, speed, ModFlags::NONE),
@@ -444,7 +444,7 @@ impl World {
             });
             Self::effect_stat(EffectId::BULL_RUSH, &laying).delta
         };
-        if speed.move_speed_pct > 0 && dur > 0 {
+        if speed.move_speed_bp > 0 && dur > 0 {
             if self.is_charging_of_darkness(caster) {
                 dur = dur.saturating_add(1);
             }

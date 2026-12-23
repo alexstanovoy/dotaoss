@@ -6,7 +6,7 @@ use super::data::{
     RINGMASTER_TAME_THE_BEASTS_V as TAME_THE_BEASTS, RINGMASTER_THE_BOX_V as THE_BOX,
     RINGMASTER_WHEEL_V as WHEEL, RINGMASTER_WHOOPEE_CUSHION_V as WHOOPEE_CUSHION,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The magic resistance Tame the Beasts gives its channeler.
 pub fn whip_channel(laying: &Laying<'_>) -> EffectStat {
@@ -19,7 +19,7 @@ pub fn whip_channel(laying: &Laying<'_>) -> EffectStat {
 /// The speed and magic resistance Escape Act gives the ally it hides.
 pub fn escape_act(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&THE_BOX.move_speed) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&THE_BOX.move_speed) as i16),
         magic_resist_pct: laying.int(&THE_BOX.magic_resist) as i16,
         ..StatDelta::ZERO
     })
@@ -28,7 +28,7 @@ pub fn escape_act(laying: &Laying<'_>) -> EffectStat {
 /// The slow Impalement Arts lays.
 pub fn impalement_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&IMPALEMENT.slow_percent) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&IMPALEMENT.slow_percent) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -44,7 +44,7 @@ pub fn spotlight_debuff(laying: &Laying<'_>) -> EffectStat {
 /// The slow the Wheel of Wonder's aura lays.
 pub fn wheel_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&WHEEL.aura_slow) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&WHEEL.aura_slow) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -62,7 +62,7 @@ pub fn strongman_tonic(laying: &Laying<'_>) -> EffectStat {
 /// The slow of the cloud the Whoopee Cushion leaves.
 pub fn whoopee_cushion_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&WHOOPEE_CUSHION.fart_cloud_slow) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&WHOOPEE_CUSHION.fart_cloud_slow) as i16),
         ..StatDelta::ZERO
     })
 }

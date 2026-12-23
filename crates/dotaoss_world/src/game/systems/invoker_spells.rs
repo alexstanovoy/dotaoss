@@ -423,7 +423,7 @@ impl World {
             slow_pct: i32::from(
                 self.invoked_stat(Ef::ICE_WALL_SLOW, caster)
                     .delta
-                    .move_speed_pct,
+                    .move_speed_pct(),
             ),
             slow_ticks: self.invoked_ticks(caster, &data.slow_duration),
             root_delay: self.invoked_ticks(caster, &data.root_delay),

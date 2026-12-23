@@ -3,7 +3,7 @@
 
 use dotaoss_core::{
     ItemPotency, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, move_towards,
-    rules,
+    percent_to_bp, rules,
 };
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
@@ -264,7 +264,7 @@ impl World {
             .lv_ticks(caster, &data.fade_delay, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let debuff = self.laid_stat(EffectId::SAND_STORM_SLOW, caster, idx).delta;
-        let (slow_pct, blind_pct) = (-debuff.move_speed_pct, -debuff.evasion_pct);
+        let (slow_pct, blind_pct) = (-debuff.move_speed_pct(), -debuff.evasion_pct);
         let damage_amp_bp = self.spell_amp_bp_now(caster, DamageKind::Magical);
 
         self.disjoint(caster);
@@ -414,7 +414,7 @@ impl World {
             .laid_stat(EffectId::SCORPION_STRIKE_SLOW, caster, idx)
             .delta;
         let slow_ticks = self.lv_ticks(caster, &data.debuff_duration, idx);
-        if self.alive(v) && slow.move_speed_pct < 0 && slow_ticks > 0 {
+        if self.alive(v) && slow.move_speed_bp < 0 && slow_ticks > 0 {
             self.apply_ability_stat_mod(
                 v,
                 ModifierKind::stat_mod(EffectId::SCORPION_STRIKE_SLOW, slow, ModFlags::NONE),
@@ -512,7 +512,7 @@ impl World {
         let base_radius = self.lv_int(caster, &data.epicenter_radius_base, idx);
         let radius_inc = self.lv_int(caster, &data.epicenter_radius_increment, idx);
         let slow = self.laid_stat(EffectId::EPICENTER_SLOW, caster, idx).delta;
-        let (slow_ms, slow_as) = (slow.move_speed_pct, slow.attack_speed);
+        let (slow_ms, slow_as) = (slow.move_speed_pct(), slow.attack_speed);
         let slow_ticks = self.lv_ticks(caster, &data.linger_duration, idx).max(1);
         let total_ticks = self.lv_ticks(caster, &data.ability_duration, idx).max(1);
 
@@ -573,7 +573,7 @@ impl World {
                 ModifierKind::stat_mod(
                     EffectId::EPICENTER_SLOW,
                     StatDelta {
-                        move_speed_pct: slow_ms,
+                        move_speed_bp: percent_to_bp(slow_ms),
                         attack_speed: slow_as,
                         ..StatDelta::ZERO
                     },
@@ -660,7 +660,7 @@ impl World {
                     ModifierKind::stat_mod(
                         EffectId::SAND_STORM_SLOW,
                         StatDelta {
-                            move_speed_pct: -st.slow_pct,
+                            move_speed_bp: percent_to_bp(-st.slow_pct),
                             evasion_pct: -st.blind_pct,
                             ..StatDelta::ZERO
                         },
@@ -762,7 +762,7 @@ impl World {
                 let rad = self.lv_int(owner, &data.shard_radius, idx);
                 let dmg = self.lv_int(owner, &data.epicenter_damage, idx);
                 let slow = self.laid_stat(EffectId::EPICENTER_SLOW, owner, idx).delta;
-                let (slow_ms, slow_as) = (slow.move_speed_pct, slow.attack_speed);
+                let (slow_ms, slow_as) = (slow.move_speed_pct(), slow.attack_speed);
                 let slow_ticks = self.lv_ticks(owner, &data.linger_duration, idx).max(1);
                 self.emit_epicenter_pulse(owner, pos, rad, dmg, slow_ms, slow_as, slow_ticks);
             }

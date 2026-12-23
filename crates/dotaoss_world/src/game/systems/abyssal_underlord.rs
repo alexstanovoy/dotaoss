@@ -325,7 +325,7 @@ impl World {
             crate::game::Radius::aoe(pit.radius),
             true,
         ) {
-            if slow.delta.move_speed_pct < 0 {
+            if slow.delta.move_speed_bp < 0 {
                 self.apply_ability_stat_mod(
                     enemy,
                     Mk::stat_mod(Ef::PIT_OF_MALICE_SLOW, slow.delta, ModFlags::NONE),

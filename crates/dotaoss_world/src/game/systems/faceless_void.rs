@@ -280,7 +280,7 @@ impl World {
         let duration = self.lv_ticks(fv, &d.duration, lvl);
         let slow = self.laid_stat(Ef::TIME_DILATION_SLOW, fv, lvl).delta;
         let params = TimeDilationParams {
-            ms_slow_per: -i32::from(slow.move_speed_pct),
+            ms_slow_per: -i32::from(slow.move_speed_pct()),
             as_slow_per: -i32::from(slow.attack_speed),
             cd_slow_pct: self.lv_int(fv, &d.cooldown_percentage, lvl).clamp(0, 99) as u8,
             dps_per: self.lv_int(fv, &d.damage_per_stack, lvl).max(0),

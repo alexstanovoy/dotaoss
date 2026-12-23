@@ -5,7 +5,7 @@
 use dotadem::{Entities, Entity, FieldPath, Handle, StringTables};
 use dotaoss_core::{
     Buff, CarriedItem, DisassembleRule, Lv, ModFlags, ModifierKind, NeutralAbility, Odds, Stat,
-    StatDelta, StatTalent, UnitDef, rules,
+    StatDelta, StatTalent, UnitDef, percent_to_bp, rules,
 };
 #[cfg(test)]
 use dotaoss_proto::EffectView;
@@ -2306,7 +2306,7 @@ impl ActiveStats {
         self.attack_speed += i32::from(delta.attack_speed);
         self.attack_range += i32::from(delta.attack_range);
         self.pace_flat += i32::from(delta.move_speed);
-        let pace = i32::from(delta.move_speed_pct) * 100 + i32::from(delta.move_speed_bp);
+        let pace = delta.move_speed_bp;
         self.pace_bonus += pace.max(0);
         self.pace_slow += pace.min(0);
         let magic_resist = if self.illusion {
@@ -2336,7 +2336,7 @@ impl ActiveStats {
             attack_speed: get(Stat::AttackSpeed) as i16,
             attack_range: get(Stat::AttackRange) as i16,
             move_speed: get(Stat::MoveFlat) as i16,
-            move_speed_pct: pace as i16,
+            move_speed_bp: percent_to_bp(pace as i16),
             magic_resist_pct: {
                 let creep_resist = get(Stat::MagicResistCreepPct);
                 if hero || creep_resist == 0 {
@@ -2486,7 +2486,7 @@ impl ActiveStats {
                     };
                     self.add_delta(StatDelta {
                         armor_tenths: -(hit.armor * Fixed::from_int(10)).to_int() as i16,
-                        move_speed_pct: -slow as i16,
+                        move_speed_bp: percent_to_bp(-slow as i16),
                         attack_speed: -attack_slow as i16,
                         ..StatDelta::ZERO
                     });
@@ -2512,7 +2512,7 @@ impl ActiveStats {
                         _ => 0,
                     });
                     self.add_delta(StatDelta {
-                        move_speed_pct: speed as i16,
+                        move_speed_bp: percent_to_bp(speed as i16),
                         ..StatDelta::ZERO
                     });
                 }
@@ -2773,10 +2773,10 @@ impl ActiveStats {
             {
                 self.cloak_speed = true;
                 let speed = dotaoss_core::heroes::riki::numbers::CLOAK_AND_DAGGER_INVIS_MS_VALUE;
-                delta.move_speed_bp = (speed
+                delta.move_speed_bp = speed
                     .talented(rank(AbilityId::CLOAK_AND_DAGGER), context.learned)
                     .0
-                    / 10) as i16;
+                    / 10;
             }
             "modifier_terrorblade_demon_zeal"
                 if modifier.inflictor
@@ -2786,10 +2786,10 @@ impl ActiveStats {
                 delta.attack_speed = DEMON_ZEAL.berserk_bonus_attack_speed.first().int() as i16;
             }
             "modifier_monkey_king_transform" => {
-                delta.move_speed_pct = MISCHIEF.movespeed.first().int() as i16;
+                delta.move_speed_bp = percent_to_bp(MISCHIEF.movespeed.first().int() as i16);
             }
             "modifier_phantom_assassin_blur_active" => {
-                delta.move_speed_bp = (hero_level_value(&BLUR.active_movespeed_bonus) / 10) as i16;
+                delta.move_speed_bp = hero_level_value(&BLUR.active_movespeed_bonus) / 10;
             }
             "modifier_chen_zealot_creep" => {
                 let Some(level) = modifier.caster_level else {
@@ -2810,16 +2810,15 @@ impl ActiveStats {
                 let stacks = modifier
                     .stacks
                     .min(value(&WARPATH.max_stacks, AbilityId::WARPATH).int().max(0) as u32);
-                delta.move_speed_bp = (value(&WARPATH.move_speed_per_stack, AbilityId::WARPATH).0
-                    / 10
-                    * stacks as i32) as i16;
+                delta.move_speed_bp =
+                    value(&WARPATH.move_speed_per_stack, AbilityId::WARPATH).0 / 10 * stacks as i32;
             }
             "modifier_bloodseeker_thirst" if modifier.self_cast && !context.broken => {
                 // Source stacks expose the summed missing HP percentage points.
                 let max = value(&THIRST.bonus_movement_speed, AbilityId::THIRST).0;
                 let span = THIRST.min_bonus_pct.first().int() - THIRST.max_bonus_pct.first().int();
                 let pace = i64::from(max) * i64::from(modifier.stacks) / (10 * i64::from(span));
-                delta.move_speed_bp = pace.clamp(0, i64::from(i16::MAX)) as i16;
+                delta.move_speed_bp = pace.clamp(0, i64::from(i16::MAX)) as i32;
                 self.unbounded |= delta.move_speed_bp > 0;
             }
             "modifier_necronomicon_archer_aura" => {
@@ -2828,17 +2827,19 @@ impl ActiveStats {
                 );
             }
             "modifier_doom_bringer_scorched_earth_effect" if modifier.self_cast => {
-                delta.move_speed_pct = value(
-                    &SCORCHED_EARTH.bonus_movement_speed_pct,
-                    AbilityId::SCORCHED_EARTH,
-                )
-                .trunc() as i16;
+                delta.move_speed_bp = percent_to_bp(
+                    value(
+                        &SCORCHED_EARTH.bonus_movement_speed_pct,
+                        AbilityId::SCORCHED_EARTH,
+                    )
+                    .trunc() as i16,
+                );
             }
             "modifier_treant_natures_guise_tree_walking"
                 if modifier.stacks == 2 && !context.broken =>
             {
                 delta.move_speed_bp =
-                    (value(&NATURES_GUISE.movement_bonus, AbilityId::NATURES_GUISE).0 / 10) as i16;
+                    value(&NATURES_GUISE.movement_bonus, AbilityId::NATURES_GUISE).0 / 10;
             }
             "modifier_brewmaster_drunken_brawler_passive" => {
                 let boost = if context.brewed_up {
@@ -2858,8 +2859,8 @@ impl ActiveStats {
                     }
                     Some(1) => {
                         delta.move_speed_bp =
-                            (value(&BRAWLER.bonus_move_speed, AbilityId::DRUNKEN_BRAWLER).0 * boost
-                                / 1_000) as i16;
+                            value(&BRAWLER.bonus_move_speed, AbilityId::DRUNKEN_BRAWLER).0 * boost
+                                / 1_000;
                         delta.evasion_pct = boosted(&BRAWLER.dodge_chance);
                     }
                     Some(2) => delta.attack_speed = boosted(&BRAWLER.attack_speed),
@@ -2869,7 +2870,8 @@ impl ActiveStats {
             "modifier_brewmaster_liquid_courage" | "modifier_brewmaster_liquid_courage_passive"
                 if modifier.ticks_total.is_some() =>
             {
-                delta.move_speed_pct = (hero_level_value(&LIQUID_COURAGE.max_speed) / 1_000) as i16;
+                delta.move_speed_bp =
+                    percent_to_bp((hero_level_value(&LIQUID_COURAGE.max_speed) / 1_000) as i16);
                 delta.status_resist_pct =
                     (hero_level_value(&LIQUID_COURAGE.status_resist) / 1_000) as i16;
             }
@@ -2889,7 +2891,7 @@ impl ActiveStats {
                 delta.move_speed_bp = modifier
                     .source_damage
                     .and_then(|damage| ancestral_spirit_speed_bonus(damage, level, context.learned))
-                    .unwrap_or(0) as i16;
+                    .unwrap_or(0);
             }
             "modifier_elder_titan_natural_order_armor" => {
                 self.base_armor_cut = self
@@ -2906,9 +2908,11 @@ impl ActiveStats {
                 );
             }
             "modifier_item_consecrated_wraps_speed_buff" => {
-                delta.move_speed_pct = dotaoss_core::item_def(ItemId::CONSECRATED_WRAPS)
-                    .and_then(|item| item.charge_barrier)
-                    .map_or(0, |barrier| i16::from(barrier.move_speed_pct));
+                delta.move_speed_bp = percent_to_bp(
+                    dotaoss_core::item_def(ItemId::CONSECRATED_WRAPS)
+                        .and_then(|item| item.charge_barrier)
+                        .map_or(0, |barrier| i16::from(barrier.move_speed_pct)),
+                );
             }
             "modifier_disperser_movespeed_buff"
             | "modifier_item_disperser_movespeed_buff"
@@ -2930,12 +2934,12 @@ impl ActiveStats {
                 } else {
                     (-100, spec.enemy_rate)
                 };
-                delta.move_speed_pct = dotaoss_core::decaying_step_pct(
+                delta.move_speed_bp = percent_to_bp(dotaoss_core::decaying_step_pct(
                     amount,
                     rate,
                     modifier.ticks_left,
                     modifier.ticks_total,
-                ) as i16;
+                ) as i16);
             }
             "modifier_chaos_knight_armageddon" if !context.broken => {
                 // The live modifier's stack count is the current flat speed bonus.
@@ -2944,8 +2948,7 @@ impl ActiveStats {
             }
             "modifier_night_stalker_hunter_in_the_night" if context.is_night && !context.broken => {
                 delta.move_speed_bp =
-                    (hero_level_value(&HUNTER_IN_THE_NIGHT.bonus_movement_speed_pct_night) / 10)
-                        as i16;
+                    hero_level_value(&HUNTER_IN_THE_NIGHT.bonus_movement_speed_pct_night) / 10;
                 delta.attack_speed =
                     (hero_level_value(&HUNTER_IN_THE_NIGHT.bonus_attack_speed_night) / 1_000)
                         as i16;
@@ -2957,12 +2960,12 @@ impl ActiveStats {
                 let stacks = modifier
                     .stacks
                     .min(FIERY_SOUL.fiery_soul_max_stacks.first().int() as u32);
-                delta.move_speed_bp = (value(
+                delta.move_speed_bp = value(
                     &FIERY_SOUL.fiery_soul_move_speed_bonus,
                     AbilityId::FIERY_SOUL,
                 )
                 .0 * stacks as i32
-                    / 10) as i16;
+                    / 10;
                 delta.attack_speed = (value(
                     &FIERY_SOUL.fiery_soul_attack_speed_bonus,
                     AbilityId::FIERY_SOUL,
@@ -2971,12 +2974,13 @@ impl ActiveStats {
                     * stacks as i32) as i16;
             }
             "modifier_bounty_hunter_wind_walk" | "modifier_bounty_hunter_wind_walk_ally" => {
-                delta.move_speed_pct =
-                    value(&SHADOW_WALK.bonus_move_speed_pct, AbilityId::SHADOW_WALK).trunc() as i16;
+                delta.move_speed_bp = percent_to_bp(
+                    value(&SHADOW_WALK.bonus_move_speed_pct, AbilityId::SHADOW_WALK).trunc() as i16,
+                );
             }
             "modifier_ogre_magi_bloodlust" => {
                 delta.move_speed_bp =
-                    (value(&BLOODLUST.bonus_movement_speed, AbilityId::BLOODLUST).0 / 10) as i16;
+                    value(&BLOODLUST.bonus_movement_speed, AbilityId::BLOODLUST).0 / 10;
                 let attack_speed = if modifier.self_cast {
                     &BLOODLUST.self_bonus
                 } else {
@@ -2991,9 +2995,9 @@ impl ActiveStats {
                 delta.move_speed_bp = if modifier.self_cast
                     || modifier.name == "modifier_spectre_spectral_dagger_haste"
                 {
-                    speed as i16
+                    speed
                 } else {
-                    -speed as i16
+                    -speed
                 };
             }
             "modifier_juggernaut_bladeform" | "modifier_juggernaut_bladeform_linger"
@@ -3003,11 +3007,10 @@ impl ActiveStats {
                     .stacks
                     .min(BLADEFORM.max_stacks.first().int() as u32);
                 delta.move_speed_bp =
-                    (BLADEFORM.movement_speed_pct_per_stack.first().0 * stacks as i32 / 10) as i16;
+                    BLADEFORM.movement_speed_pct_per_stack.first().0 * stacks as i32 / 10;
             }
             "modifier_broodmother_spin_web" => {
-                delta.move_speed_bp =
-                    (value(&SPIN_WEB.bonus_movespeed, AbilityId::SPIN_WEB).0 / 10) as i16;
+                delta.move_speed_bp = value(&SPIN_WEB.bonus_movespeed, AbilityId::SPIN_WEB).0 / 10;
                 self.unbounded |= value(&SPIN_WEB.break_move_cap, AbilityId::SPIN_WEB).0 > 0;
             }
             "modifier_largo_song_speed_burst" => {
@@ -3019,7 +3022,7 @@ impl ActiveStats {
                                 && key == "special_bonus_unique_largo_7")
                     },
                 );
-                delta.move_speed_bp = (speed.0 / 10) as i16;
+                delta.move_speed_bp = speed.0 / 10;
             }
             "modifier_wisp_tether_haste" => {
                 let speed = WISP_TETHER
@@ -3028,12 +3031,11 @@ impl ActiveStats {
                     .talented(rank(AbilityId::WISP_TETHER), |key| {
                         modifier.caster_speed_talent && key == "special_bonus_unique_wisp_3"
                     });
-                delta.move_speed_bp = (speed.0 / 10) as i16;
+                delta.move_speed_bp = speed.0 / 10;
             }
             "modifier_slark_shadow_dance_passive_regen" => {
                 delta.move_speed_bp =
-                    (value(&SHADOW_DANCE.bonus_movement_speed, AbilityId::SHADOW_DANCE).0 / 10)
-                        as i16;
+                    value(&SHADOW_DANCE.bonus_movement_speed, AbilityId::SHADOW_DANCE).0 / 10;
             }
             "modifier_nyx_assassin_scarab_metabolism" if !context.broken && !self.illusion => {
                 let multiplier = SCARAB_METABOLISM
@@ -3046,20 +3048,18 @@ impl ActiveStats {
                     * multiplier) as i16;
             }
             "modifier_nyx_assassin_vendetta" => {
-                delta.move_speed_bp =
-                    (value(&VENDETTA.movement_speed, AbilityId::VENDETTA).0 / 10) as i16;
+                delta.move_speed_bp = value(&VENDETTA.movement_speed, AbilityId::VENDETTA).0 / 10;
             }
             "modifier_death_prophet_witchcraft" if !context.broken => {
-                delta.move_speed_bp =
-                    (hero_level_value(&WITCHCRAFT.movement_speed_pct) / 10) as i16;
+                delta.move_speed_bp = hero_level_value(&WITCHCRAFT.movement_speed_pct) / 10;
             }
             "modifier_phantom_lancer_phantom_edge_boost" => {
                 self.pace_override = Some(PHANTOM_RUSH.bonus_speed.first().int());
             }
             "modifier_windrunner_tailwind_counter" => {
-                delta.move_speed_pct =
-                    decay(TAILWIND.movespeed_bonus.first().int() * modifier.stacks.min(10) as i32)
-                        as i16;
+                delta.move_speed_bp = percent_to_bp(decay(
+                    TAILWIND.movespeed_bonus.first().int() * modifier.stacks.min(10) as i32,
+                ) as i16);
             }
             "modifier_lone_druid_spirit_link" if !context.broken => {
                 let speed = if context.kind == UnitKind::Hero {
@@ -3073,8 +3073,9 @@ impl ActiveStats {
                 delta.move_speed = SEABORN.river_speed.first().int() as i16
             }
             "modifier_slardar_sprint" => {
-                delta.move_speed_pct =
-                    value(&SPRINT.bonus_speed, AbilityId::GUARDIAN_SPRINT).trunc() as i16
+                delta.move_speed_bp = percent_to_bp(
+                    value(&SPRINT.bonus_speed, AbilityId::GUARDIAN_SPRINT).trunc() as i16,
+                )
             }
             "modifier_dragon_knight_dragon_form" => {
                 delta.move_speed = value(
@@ -3112,8 +3113,7 @@ impl ActiveStats {
                     (rules::FLAGBEARER_AURA_MAGIC_RESIST_PCT * steps as i32) as i16;
             }
             "modifier_razor_unstable_current" if !context.broken => {
-                delta.move_speed_bp =
-                    (hero_level_value(&UNSTABLE_CURRENT.movespeed_pct) / 10) as i16;
+                delta.move_speed_bp = hero_level_value(&UNSTABLE_CURRENT.movespeed_pct) / 10;
             }
             "modifier_special_bonus_unique_beastmaster_5"
             | "modifier_special_bonus_unique_beastmaster_5_aura"
@@ -3124,7 +3124,7 @@ impl ActiveStats {
                 delta.move_speed = 15;
             }
             "modifier_courier_burst" if context.kind == UnitKind::Courier => {
-                delta.move_speed_pct = rules::COURIER_BURST_PCT as i16
+                delta.move_speed_bp = percent_to_bp(rules::COURIER_BURST_PCT as i16)
             }
             "modifier_fountain_aura_buff" if context.kind == UnitKind::Courier => {
                 self.floor = self.floor.max(rules::COURIER_FOUNTAIN_SPEED)
@@ -3160,8 +3160,9 @@ impl ActiveStats {
                     value(&CHARGE.movement_speed, AbilityId::CHARGE_OF_DARKNESS).trunc() as i16;
             }
             "modifier_spirit_breaker_bulldoze" => {
-                delta.move_speed_pct =
-                    value(&BULLDOZE.movement_speed, AbilityId::BULLDOZE).trunc() as i16;
+                delta.move_speed_bp = percent_to_bp(
+                    value(&BULLDOZE.movement_speed, AbilityId::BULLDOZE).trunc() as i16,
+                );
                 delta.status_resist_pct =
                     value(&BULLDOZE.status_resistance, AbilityId::BULLDOZE).trunc() as i16;
             }
@@ -3180,13 +3181,15 @@ impl ActiveStats {
                 self.uncapped_attack_speed = true;
             }
             "modifier_sven_warcry" | "modifier_sven_warcry_barrier" => {
-                delta.move_speed_pct = value(&WARCRY.movespeed, AbilityId::WARCRY).trunc() as i16;
+                delta.move_speed_bp =
+                    percent_to_bp(value(&WARCRY.movespeed, AbilityId::WARCRY).trunc() as i16);
                 delta.armor_tenths =
                     value(&WARCRY.bonus_armor, AbilityId::WARCRY).trunc() as i16 * 10;
             }
             "modifier_troll_warlord_battle_trance" => {
-                delta.move_speed_pct =
-                    value(&BATTLE_TRANCE.movement_speed, AbilityId::BATTLE_TRANCE).trunc() as i16;
+                delta.move_speed_bp = percent_to_bp(
+                    value(&BATTLE_TRANCE.movement_speed, AbilityId::BATTLE_TRANCE).trunc() as i16,
+                );
                 delta.attack_speed =
                     value(&BATTLE_TRANCE.attack_speed, AbilityId::BATTLE_TRANCE).trunc() as i16;
                 delta.status_resist_pct =
@@ -3245,8 +3248,9 @@ impl ActiveStats {
                 self.floor = self.floor.max(HIGHTAIL.min_movespeed.first().int());
             }
             "modifier_venomancer_venomous_gale" => {
-                delta.move_speed_pct =
-                    decay(value(&GALE.movement_slow, AbilityId::VENOMOUS_GALE).trunc()) as i16;
+                delta.move_speed_bp = percent_to_bp(decay(
+                    value(&GALE.movement_slow, AbilityId::VENOMOUS_GALE).trunc(),
+                ) as i16);
             }
             "modifier_kez_ravens_veil_blind" => self.ravens_blind = true,
             "modifier_bane_nightmare" => self.nightmare = true,

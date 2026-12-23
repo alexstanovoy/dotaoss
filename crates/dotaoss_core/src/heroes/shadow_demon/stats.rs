@@ -1,7 +1,7 @@
 //! What Shadow Demon's effects do to stats.
 
 use super::data::{SHADOW_DEMON_DEMONIC_PURGE_V as DEMONIC_PURGE, SHADOW_DEMON_MENACE_V as MENACE};
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The slow of Demonic Purge, which eases from its most to its least over the purge. It takes
 /// the two numbers the purge kept (its most, then its least) and the age of the purge; at no age
@@ -15,7 +15,7 @@ pub fn purge_slow(laying: &Laying<'_>) -> EffectStat {
         _ => least + (most - least) * lifetime.saturating_sub(elapsed) as i32 / lifetime as i32,
     };
     EffectStat::of(StatDelta {
-        move_speed_pct: -(slow as i16),
+        move_speed_bp: percent_to_bp(-(slow as i16)),
         ..StatDelta::ZERO
     })
 }

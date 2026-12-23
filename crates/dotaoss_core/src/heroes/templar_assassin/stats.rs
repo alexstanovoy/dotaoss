@@ -4,7 +4,7 @@ use super::data::{
     TEMPLAR_ASSASSIN_INNER_PEACE_V as INNER_PEACE, TEMPLAR_ASSASSIN_MELD_V as MELD,
     TEMPLAR_ASSASSIN_PSIONIC_TRAP_V as PSIONIC_TRAP,
 };
-use crate::{EffectStat, Laying, Lv, StatDelta};
+use crate::{EffectStat, Laying, Lv, StatDelta, percent_to_bp, tenths_to_hundredths};
 
 /// The attack range Meld gives.
 pub fn meld(laying: &Laying<'_>) -> EffectStat {
@@ -40,7 +40,7 @@ pub fn psionic_trap_slow(laying: &Laying<'_>) -> EffectStat {
         _ => least + (most - least) * charge as i32 / full as i32,
     };
     EffectStat::of(StatDelta {
-        move_speed_pct: -(slow as i16),
+        move_speed_bp: percent_to_bp(-(slow as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -59,7 +59,7 @@ pub fn inner_peace(laying: &Laying<'_>) -> EffectStat {
         (i64::from(most) * i64::from(elapsed) / (i64::from(ramp) * units)) as i16
     };
     EffectStat::of(StatDelta {
-        hp_regen_tenths: scaled(&INNER_PEACE.max_hp_regen, 100),
+        hp_regen_hundredths: tenths_to_hundredths(scaled(&INNER_PEACE.max_hp_regen, 100)),
         mana_regen_hundredths: scaled(&INNER_PEACE.max_mana_regen, 10),
         ..StatDelta::ZERO
     })

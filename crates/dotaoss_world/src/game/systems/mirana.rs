@@ -8,7 +8,7 @@ use dotaoss_core::heroes::mirana::data::{
 use dotaoss_core::heroes::mirana::stats::MoonlightForm;
 use dotaoss_core::{
     ItemPotency, Laying, Lv, ModFlags, ModifierKind as Mk, StatDelta, facing_towards, per_tick,
-    point_ahead, rules, segment_distance_squared,
+    percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -562,7 +562,7 @@ impl World {
                 fade_delay,
                 fade_left: fade_delay,
                 remaining: duration,
-                move_pct: ally_bonus.move_speed_pct,
+                move_pct: ally_bonus.move_speed_pct(),
                 evasion_pct: ally_bonus.evasion_pct,
                 outgoing_dmg_pct: if ally == caster {
                     own_bonus.outgoing_damage_pct
@@ -594,7 +594,7 @@ impl World {
             Mk::stat_mod(
                 Ef::MOONLIGHT_SHADOW,
                 StatDelta {
-                    move_speed_pct: if invisible { buff.move_pct } else { 0 },
+                    move_speed_bp: percent_to_bp(if invisible { buff.move_pct } else { 0 }),
                     evasion_pct: buff.evasion_pct,
                     outgoing_damage_pct: buff.outgoing_dmg_pct,
                     ..StatDelta::ZERO

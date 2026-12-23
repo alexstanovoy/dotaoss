@@ -3,12 +3,14 @@
 use super::data::{
     PHOENIX_ICARUS_DIVE_V as ICARUS_DIVE, PHOENIX_LAUNCH_FIRE_SPIRIT_V as FIRE_SPIRIT,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The slow the burn of Icarus Dive lays.
 pub fn icarus_dive_burn(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&ICARUS_DIVE.slow_movement_speed_pct).abs() as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying.int(&ICARUS_DIVE.slow_movement_speed_pct).abs() as i16),
+        ),
         ..StatDelta::ZERO
     })
 }

@@ -3,6 +3,7 @@
 use dotaoss_core::rules::units;
 use dotaoss_core::{
     ModFlags as Fl, ModifierKind as Mk, Odds, StatDelta as Sd, facing_towards, move_towards,
+    percent_to_bp,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target, Team,
@@ -114,7 +115,7 @@ impl World {
             let dur = self.lv_ticks(owner, &DAGGER_V.duration, lvl);
             if dur > 0 {
                 let d = Sd {
-                    move_speed_pct: slow,
+                    move_speed_bp: percent_to_bp(slow),
                     ..Sd::ZERO
                 };
                 let kind = Mk::stat_mod(Ef::STIFLING_DAGGER_SLOW, d, Fl::NONE);
@@ -194,7 +195,7 @@ impl World {
         self.disjoint(c);
         let dur = self.lv_ticks(c, &BLUR_V.duration, 0);
         let d = Sd {
-            move_speed_bp: self.lv(c, &BLUR_V.active_movespeed_bonus, 0).hundredths() as i16,
+            move_speed_bp: self.lv(c, &BLUR_V.active_movespeed_bonus, 0).hundredths(),
             ..Sd::ZERO
         };
         let active = Mk::stat_mod(Ef::BLUR_ACTIVE, d, Fl::NONE);

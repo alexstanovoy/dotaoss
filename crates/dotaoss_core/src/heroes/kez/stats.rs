@@ -6,7 +6,7 @@ use super::data::{
     KEZ_SHODO_SAI_V as SHODO_SAI, KEZ_SWITCH_WEAPONS_V as SWITCH_WEAPONS,
 };
 use crate::rules::NOMINAL_BP;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// A script value as whole points: a value no `i16` holds is the largest one.
 fn narrow(value: i32) -> i16 {
@@ -21,7 +21,9 @@ fn narrow_or_nothing(value: i32) -> i16 {
 /// The haste of switching to the Sai.
 pub fn sai_swap(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: narrow(laying.int(&SWITCH_WEAPONS.sai_swap_bonus_movement_speed)),
+        move_speed_bp: percent_to_bp(narrow(
+            laying.int(&SWITCH_WEAPONS.sai_swap_bonus_movement_speed),
+        )),
         ..StatDelta::ZERO
     })
 }
@@ -52,7 +54,7 @@ pub fn falcon_rush(laying: &Laying<'_>) -> EffectStat {
 /// The slow of holding a parry up.
 pub fn shodo_sai_parry(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -narrow_or_nothing(laying.int(&SHODO_SAI.speed_penalty)),
+        move_speed_bp: percent_to_bp(-narrow_or_nothing(laying.int(&SHODO_SAI.speed_penalty))),
         ..StatDelta::ZERO
     })
 }
@@ -60,7 +62,7 @@ pub fn shodo_sai_parry(laying: &Laying<'_>) -> EffectStat {
 /// Raven's Veil's haste.
 pub fn ravens_veil(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: narrow_or_nothing(laying.int(&RAVENS_VEIL.bonus_ms)),
+        move_speed_bp: percent_to_bp(narrow_or_nothing(laying.int(&RAVENS_VEIL.bonus_ms))),
         ..StatDelta::ZERO
     })
 }
@@ -68,7 +70,7 @@ pub fn ravens_veil(laying: &Laying<'_>) -> EffectStat {
 /// The slow Echo Slash's strikes leave.
 pub fn echo_slash_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -narrow_or_nothing(laying.int(&ECHO_SLASH.tag_slow)),
+        move_speed_bp: percent_to_bp(-narrow_or_nothing(laying.int(&ECHO_SLASH.tag_slow))),
         ..StatDelta::ZERO
     })
 }
@@ -78,7 +80,7 @@ pub fn echo_slash_slow(laying: &Laying<'_>) -> EffectStat {
 pub fn grappling_claw_slow(laying: &Laying<'_>) -> EffectStat {
     let slow = laying.kept_or(0, &GRAPPLING_CLAW.katana_ms_slow_pct);
     EffectStat::of(StatDelta {
-        move_speed_pct: -i16::try_from(slow).unwrap_or(0),
+        move_speed_bp: percent_to_bp(-i16::try_from(slow).unwrap_or(0)),
         ..StatDelta::ZERO
     })
 }

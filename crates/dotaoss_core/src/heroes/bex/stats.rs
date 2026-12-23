@@ -4,7 +4,7 @@ use super::data::{
     BEX_COSMIC_HORRORS_V as COSMIC_HORRORS, BEX_ELDRITCH_GRASP_V as ELDRITCH_GRASP,
     BEX_HOWLING_MASS_V as HOWLING_MASS, BEX_MADNESS_V as MADNESS, BEX_TENDRIL_V as TENDRIL,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Madness tracker's L20 talent magic resistance reduction per stack (`-0.2%` per stack).
 pub fn madness_tracker(laying: &Laying<'_>) -> EffectStat {
@@ -19,7 +19,7 @@ pub fn madness_tracker(laying: &Laying<'_>) -> EffectStat {
 pub fn madness_debuff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         attack_speed: laying.int(&MADNESS.attack_speed) as i16,
-        move_speed_pct: laying.int(&MADNESS.movement_speed_pct) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&MADNESS.movement_speed_pct) as i16),
         attack_range: laying.int(&MADNESS.attack_range_bonus) as i16,
         ..StatDelta::ZERO
     })
@@ -28,7 +28,7 @@ pub fn madness_debuff(laying: &Laying<'_>) -> EffectStat {
 /// Eldritch Grasp latch slow (movement slow + attack speed slow if granted).
 pub fn eldritch_grasp_latch(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&ELDRITCH_GRASP.slow_pct) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&ELDRITCH_GRASP.slow_pct) as i16)),
         attack_speed: -(laying.int(&ELDRITCH_GRASP.attackspeed_slow) as i16),
         ..StatDelta::ZERO
     })
@@ -49,7 +49,7 @@ pub fn howling_mass(laying: &Laying<'_>) -> EffectStat {
 /// Tendril Slam brief movement slow (`-100%`).
 pub fn tendril_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&TENDRIL.slow_pct) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&TENDRIL.slow_pct) as i16),
         ..StatDelta::ZERO
     })
 }

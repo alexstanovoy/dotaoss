@@ -4,7 +4,7 @@
 
 use dotaoss_core::{
     Buff, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, move_towards, per_tick, rules,
+    isqrt64, move_towards, per_tick, percent_to_bp, rules,
 };
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
@@ -1146,7 +1146,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(Ef::HOODWINK_SHARPSHOOTER_DEBUFF, caster, lvl)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
 
         if self.hoodwink.bolts.len() >= MAX_BOLTS {
             self.hoodwink.bolts.remove(0);
@@ -1295,7 +1295,7 @@ impl World {
         let debuff = Mk::stat_mod(
             Ef::HOODWINK_SHARPSHOOTER_DEBUFF,
             StatDelta {
-                move_speed_pct: -bolt.slow_pct,
+                move_speed_bp: percent_to_bp(-bolt.slow_pct),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,

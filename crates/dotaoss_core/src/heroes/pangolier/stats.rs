@@ -4,12 +4,12 @@ use super::data::{
     PANGOLIER_GYROSHELL_V as GYROSHELL, PANGOLIER_LUCKY_SHOT_V as LUCKY_SHOT,
     PANGOLIER_ROLLUP_V as ROLLUP, PANGOLIER_SWASHBUCKLE_V as SWASHBUCKLE,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Swashbuckle's slow.
 pub fn swashbuckle_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&SWASHBUCKLE.slow_percent).abs() as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&SWASHBUCKLE.slow_percent).abs() as i16)),
         ..StatDelta::ZERO
     })
 }

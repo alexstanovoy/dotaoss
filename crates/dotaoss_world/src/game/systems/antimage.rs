@@ -249,7 +249,7 @@ impl World {
                 Self::effect_stat(Ef::PERSECUTOR_SLOW, &laying)
             };
             let dur = self.lv_ticks(src, &PER_V.slow_duration, 0);
-            if slow.delta.move_speed_pct < 0 && dur > 0 {
+            if slow.delta.move_speed_bp < 0 && dur > 0 {
                 let slow = Mk::stat_mod(Ef::PERSECUTOR_SLOW, slow.delta, ModFlags::NONE);
                 self.apply_ability_stat_mod(on, slow, Some(by), Ab::PERSECUTOR, Some(dur));
             }

@@ -3,7 +3,7 @@
 
 use dotaoss_core::{
     Buff, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Stat, StatDelta, kind_def,
-    point_ahead, rules, segment_distance_squared,
+    percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
@@ -393,7 +393,7 @@ impl World {
         let slow_pct = self
             .laid_stat(Ef::THE_CALLING_SLOW, caster, lvl)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let silence_ticks = self.lv_ticks(caster, &MUERTA_THE_CALLING_V.silence_duration, lvl);
         // Convert rad/s (milli-rad/s from Dec) to milli-brads/tick:
         // 1 rad = 65536 / (2 * pi) ~= 10430 brads; per tick (/30) -> * 10430 / 30 ~= 348.
@@ -996,7 +996,7 @@ impl World {
         let slow_mod = Mk::stat_mod(
             Ef::THE_CALLING_SLOW,
             StatDelta {
-                move_speed_pct: z.slow_pct,
+                move_speed_bp: percent_to_bp(z.slow_pct),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,

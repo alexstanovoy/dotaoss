@@ -4,7 +4,7 @@
 use dotaoss_core::heroes::centaur::stats::CartForm;
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    point_ahead, rules,
+    percent_to_bp, point_ahead, rules,
 };
 use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
@@ -244,7 +244,7 @@ impl World {
             self.push_spell_hit(Some(caster), Ab::DOUBLE_EDGE, enemy, raw_dmg, Dk::Magical);
             if self.alive(enemy) {
                 // The Shard slows the enemy heroes struck, not every unit the damage reaches.
-                if shard_slow.move_speed_pct < 0 && shard_slow_ticks > 0 && self.is_hero(enemy) {
+                if shard_slow.move_speed_bp < 0 && shard_slow_ticks > 0 && self.is_hero(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
                         Mk::stat_mod(Ef::DOUBLE_EDGE_SLOW, shard_slow, ModFlags::NONE),
@@ -411,7 +411,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(Ef::CENTAUR_STAMPEDE_SLOW, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let slow_ticks = self
             .lv_ticks(caster, &STAMPEDE_V.slow_duration, level)
             .max(1);
@@ -687,7 +687,7 @@ impl World {
                         Mk::stat_mod(
                             Ef::CENTAUR_STAMPEDE_SLOW,
                             StatDelta {
-                                move_speed_pct: -st.slow_pct,
+                                move_speed_bp: percent_to_bp(-st.slow_pct),
                                 ..StatDelta::ZERO
                             },
                             ModFlags::NONE,

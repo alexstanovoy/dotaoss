@@ -5,12 +5,12 @@ use super::data::{
     MUERTA_SPECTRAL_SLUG_V as SPECTRAL_SLUG, MUERTA_SUPERNATURAL_V as SUPERNATURAL,
     MUERTA_THE_CALLING_V as THE_CALLING,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The slow where Dead Shot lands.
 pub fn dead_shot_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&DEAD_SHOT.impact_slow_percent) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&DEAD_SHOT.impact_slow_percent) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -18,7 +18,7 @@ pub fn dead_shot_slow(laying: &Laying<'_>) -> EffectStat {
 /// The slow of the revenants of The Calling.
 pub fn the_calling_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&THE_CALLING.aura_movespeed_slow) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&THE_CALLING.aura_movespeed_slow) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -26,7 +26,7 @@ pub fn the_calling_slow(laying: &Laying<'_>) -> EffectStat {
 /// What a Spectral Slug does to its target: the slow, and the spells it makes it take more of.
 pub fn spectral_slug_ethereal(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&SPECTRAL_SLUG.slow_pct) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&SPECTRAL_SLUG.slow_pct) as i16),
         magic_resist_pct: laying.int(&SPECTRAL_SLUG.bonus_spell_damage_pct) as i16,
         ..StatDelta::ZERO
     })

@@ -5,14 +5,14 @@ use super::data::{
     ENCHANTRESS_NATURES_ATTENDANTS_V as NATURES_ATTENDANTS,
     ENCHANTRESS_UNTOUCHABLE_V as UNTOUCHABLE,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 const WHOLE_POINTS: std::ops::RangeInclusive<i32> = (i16::MIN as i32)..=(i16::MAX as i32);
 
 /// Enchant's slow of a hero.
 pub fn enchant_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&ENCHANT.slow_movement_speed).abs() as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&ENCHANT.slow_movement_speed).abs() as i16)),
         ..StatDelta::ZERO
     })
 }

@@ -371,7 +371,7 @@ fn the_scan_sees_table_calls_inline_layings_and_literals() {
         "fn f() {
             let a = self.laid_stat(Ef::EARTHSHOCK_SLOW, c, 0);
             let b = Self::effect_stat(EffectId::OVERPOWER, &laying);
-            let c = Mk::stat_mod(Ef::X, StatDelta { move_speed_pct: 1, ..StatDelta::ZERO }, F);
+            let c = Mk::stat_mod(Ef::X, StatDelta { move_speed_bp: 1, ..StatDelta::ZERO }, F);
             let d = Mk::stat_mod(Ef::Y, StatDelta::ZERO, F);
             let e = Mk::Periodic { effect: Ef::Z, delta: PeriodicStats { attack_speed: 1, ..PeriodicStats::ZERO } };
             let g = Mk::Stacks { effect: Ef::W, per_stack: StatDelta::ZERO };

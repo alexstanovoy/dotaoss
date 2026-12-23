@@ -6,7 +6,7 @@ use super::data::{
     LONE_DRUID_SPIRIT_LINK_V as SPIRIT_LINK, LONE_DRUID_TRUE_FORM_V as TRUE_FORM,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// Savage Roar on a victim of the druid's own, on a victim of his bear's, or, with his Shard,
@@ -31,15 +31,19 @@ effect_forms! {
 pub fn savage_roar(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(match laying.form::<SavageRoarForm>() {
         SavageRoarForm::DruidFear => StatDelta {
-            move_speed_pct: i16::try_from(laying.int(&SAVAGE_ROAR.bonus_speed)).unwrap_or(0),
+            move_speed_bp: percent_to_bp(
+                i16::try_from(laying.int(&SAVAGE_ROAR.bonus_speed)).unwrap_or(0),
+            ),
             ..StatDelta::ZERO
         },
         SavageRoarForm::BearFear => StatDelta {
-            move_speed_pct: i16::try_from(laying.int(&BEAR_ROAR_BONUS_SPEED)).unwrap_or(0),
+            move_speed_bp: percent_to_bp(
+                i16::try_from(laying.int(&BEAR_ROAR_BONUS_SPEED)).unwrap_or(0),
+            ),
             ..StatDelta::ZERO
         },
         SavageRoarForm::ShardHaste => StatDelta {
-            move_speed_pct: laying.int(&SAVAGE_ROAR.shard_movement_speed_pct) as i16,
+            move_speed_bp: percent_to_bp(laying.int(&SAVAGE_ROAR.shard_movement_speed_pct) as i16),
             attack_speed: laying.int(&SAVAGE_ROAR.shard_attack_speed) as i16,
             ..StatDelta::ZERO
         },
@@ -74,7 +78,7 @@ pub fn true_form(laying: &Laying<'_>) -> EffectStat {
 /// Move-speed slow applied to the Spirit Bear while dragging a fetched target.
 pub fn spirit_bear_fetch_self(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&SPIRIT_BEAR_FETCH.self_slow) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&SPIRIT_BEAR_FETCH.self_slow) as i16)),
         ..StatDelta::ZERO
     })
 }

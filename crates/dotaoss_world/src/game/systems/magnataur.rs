@@ -4,7 +4,7 @@
 use dotaoss_core::heroes::magnataur::data::MAGNATAUR_SHOCKWAVE;
 use dotaoss_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
-    isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
+    isqrt64, move_towards, per_tick, percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -163,7 +163,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(Ef::MAGNATAUR_SHOCKWAVE, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let slow_ticks = self
             .lv_ticks(caster, &MAGNATAUR_SHOCKWAVE_V.basic_slow_duration, level)
             .max(1);
@@ -375,7 +375,7 @@ impl World {
             slow_pct: -self
                 .laid_stat(Ef::MAGNATAUR_SKEWER_SLOW, caster, level)
                 .delta
-                .move_speed_pct,
+                .move_speed_pct(),
             slow_ticks: self.lv_ticks(caster, &data.slow_duration, level).max(1),
             tree_hit_damage: self.lv_int(caster, &data.tree_hit_damage, level),
             cliff_hit_damage: self.lv_int(caster, &data.cliff_hit_damage, level),
@@ -421,7 +421,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(Ef::MAGNATAUR_HORN_TOSS_SLOW, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let slow_ticks = self.lv_ticks(caster, &data.slow_duration, level).max(1);
         let pull_offset = rules::units(self.lv_int(caster, &data.pull_offset, level));
         let dest_offset = rules::units(self.lv_int(caster, &data.destination_offset, level));
@@ -669,7 +669,7 @@ impl World {
             Mk::stat_mod(
                 Ef::MAGNATAUR_SHOCKWAVE,
                 StatDelta {
-                    move_speed_pct: -wave.slow_pct,
+                    move_speed_bp: percent_to_bp(-wave.slow_pct),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,
@@ -920,7 +920,7 @@ impl World {
                     Mk::stat_mod(
                         Ef::MAGNATAUR_SKEWER_SLOW,
                         StatDelta {
-                            move_speed_pct: -sk.slow_pct,
+                            move_speed_bp: percent_to_bp(-sk.slow_pct),
                             ..StatDelta::ZERO
                         },
                         ModFlags::NONE,
@@ -987,7 +987,7 @@ impl World {
             Mk::stat_mod(
                 Ef::MAGNATAUR_HORN_TOSS_SLOW,
                 StatDelta {
-                    move_speed_pct: -ht.slow_pct,
+                    move_speed_bp: percent_to_bp(-ht.slow_pct),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,

@@ -7,7 +7,7 @@ use super::data::{
 use crate::effect_stat::effect_forms;
 use dotaoss_proto::Fixed;
 
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// Precision Aura on Drow Ranger herself, or on an ally in its reach, who gets a share of
@@ -21,9 +21,11 @@ effect_forms! {
 /// Frost Arrows' slow.
 pub fn frost_arrows_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying
-            .int(&FROST_ARROWS.frost_arrows_movement_speed)
-            .clamp(-100, 0) as i16,
+        move_speed_bp: percent_to_bp(
+            laying
+                .int(&FROST_ARROWS.frost_arrows_movement_speed)
+                .clamp(-100, 0) as i16,
+        ),
         ..StatDelta::ZERO
     })
 }
@@ -45,9 +47,11 @@ pub fn frost_arrows_hypothermia(laying: &Laying<'_>) -> EffectStat {
 /// The slow Hypothermia's burst leaves.
 pub fn frost_arrows_hypothermia_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying
-            .int(&FROST_ARROWS.shard_burst_move_slow_pct)
-            .clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying
+                .int(&FROST_ARROWS.shard_burst_move_slow_pct)
+                .clamp(0, 100) as i16),
+        ),
         ..StatDelta::ZERO
     })
 }
@@ -55,7 +59,7 @@ pub fn frost_arrows_hypothermia_slow(laying: &Laying<'_>) -> EffectStat {
 /// The haste Gust gives Drow Ranger.
 pub fn gust_self_buff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&GUST.bonus_movespeed).clamp(0, 200) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&GUST.bonus_movespeed).clamp(0, 200) as i16),
         ..StatDelta::ZERO
     })
 }

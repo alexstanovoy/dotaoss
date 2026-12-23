@@ -4,7 +4,7 @@
 
 use dotaoss_core::{
     BarrierKind, Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, kind_def, move_towards, point_along, rules, segment_distance_squared,
+    isqrt64, kind_def, move_towards, percent_to_bp, point_along, rules, segment_distance_squared,
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Vec2};
 
@@ -408,7 +408,7 @@ impl World {
         let slow_pct = -i32::from(
             self.laid_stat(EffectId::FLAMETHROWER_DAMAGE, caster, 0)
                 .delta
-                .move_speed_pct,
+                .move_speed_pct(),
         );
         let building_dmg_pct = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.building_dmg_pct, 0);
         let linger_ticks =
@@ -880,7 +880,7 @@ impl World {
                 true,
                 self.tick,
                 dotaoss_core::PeriodicStats {
-                    move_speed_pct: -(cone.slow_pct as i16),
+                    move_speed_bp: percent_to_bp(-(cone.slow_pct as i16)),
                     ..dotaoss_core::PeriodicStats::ZERO
                 },
                 ModFlags::NONE,

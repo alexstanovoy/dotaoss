@@ -3,7 +3,8 @@
 //! Electromagnetic Repulsion (innate), and Static Storm.
 
 use dotaoss_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, isqrt64, point_along, rules, segment_distance_squared,
+    ModFlags, ModifierKind as Mk, StatDelta, isqrt64, percent_to_bp, point_along, rules,
+    segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
@@ -249,7 +250,7 @@ impl World {
             slow_pct: -self
                 .laid_stat(Ef::THUNDER_STRIKE_SLOW, caster, level)
                 .delta
-                .move_speed_pct as u8,
+                .move_speed_pct() as u8,
             slow_ticks: self
                 .lv_ticks(caster, &strike.slow_duration, level)
                 .clamp(1, u32::from(u16::MAX)) as u16,
@@ -290,7 +291,7 @@ impl World {
                     Mk::stat_mod(
                         Ef::THUNDER_STRIKE_SLOW,
                         StatDelta {
-                            move_speed_pct: -i16::from(slow_pct),
+                            move_speed_bp: percent_to_bp(-i16::from(slow_pct)),
                             attack_speed: -i16::from(slow_pct),
                             ..StatDelta::ZERO
                         },

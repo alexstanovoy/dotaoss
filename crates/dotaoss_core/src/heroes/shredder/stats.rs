@@ -6,7 +6,7 @@ use super::data::{
     SHREDDER_CHAKRAM_V as CHAKRAM, SHREDDER_FLAMETHROWER_V as FLAMETHROWER,
     SHREDDER_REACTIVE_ARMOR_V as REACTIVE_ARMOR, SHREDDER_WHIRLING_DEATH_V as WHIRLING_DEATH,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The tenths of an attribute `points` whole points lose to `pct` percent.
 fn lost_tenths(points: Fixed, pct: i32) -> i16 {
@@ -48,8 +48,7 @@ pub fn reactive_armor_stack(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(
         StatDelta {
             armor_tenths: ((armor_milli + 50) / 100) as i16,
-            hp_regen_tenths: (regen_milli / 100) as i16,
-            hp_regen_hundredths: (regen_milli % 100 / 10) as i16,
+            hp_regen_hundredths: regen_milli / 10,
             ..StatDelta::ZERO
         }
         .scaled(laying.stacks),
@@ -59,7 +58,7 @@ pub fn reactive_armor_stack(laying: &Laying<'_>) -> EffectStat {
 /// The slow of the flames a Flamethrower leaves.
 pub fn flamethrower_damage(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&FLAMETHROWER.move_slow_pct) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&FLAMETHROWER.move_slow_pct) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -72,7 +71,7 @@ pub fn chakram_debuff(laying: &Laying<'_>) -> EffectStat {
     let health_step = laying.kept_or(1, &CHAKRAM.slow_health_percentage).max(1);
     let steps = i32::from(laying.stacks) / health_step;
     EffectStat::of(StatDelta {
-        move_speed_pct: -((steps * slow_per_step).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(-((steps * slow_per_step).clamp(0, 100) as i16)),
         ..StatDelta::ZERO
     })
 }

@@ -4,7 +4,7 @@ use super::data::{
     MEEPO_FLING_RELEASE_V as FLING_RELEASE, MEEPO_GEOMANCY_V as GEOMANCY,
     MEEPO_PETRIFY_V as PETRIFY,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Dig's continuous health regeneration: `hp_restore` percent of maximum health over `duration`.
 pub fn petrify(laying: &Laying<'_>) -> EffectStat {
@@ -22,7 +22,7 @@ pub fn petrify(laying: &Laying<'_>) -> EffectStat {
 /// The slow of the ground a Fling lands on.
 pub fn fling_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&FLING_RELEASE.movement_slow) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&FLING_RELEASE.movement_slow) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -30,7 +30,7 @@ pub fn fling_slow(laying: &Laying<'_>) -> EffectStat {
 /// Geomancy's slow of what a Meepo standing in water strikes.
 pub fn geostrike_debuff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&GEOMANCY.water_move_slow) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&GEOMANCY.water_move_slow) as i16)),
         ..StatDelta::ZERO
     })
 }

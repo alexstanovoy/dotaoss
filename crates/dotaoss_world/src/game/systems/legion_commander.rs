@@ -153,7 +153,7 @@ impl World {
                 total_dmg,
                 Dk::Magical,
             );
-            if slow_ticks > 0 && slow.delta.move_speed_pct < 0 {
+            if slow_ticks > 0 && slow.delta.move_speed_bp < 0 {
                 self.apply_ability_stat_mod(
                     victim,
                     slow_mod,

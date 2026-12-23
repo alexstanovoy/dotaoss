@@ -284,7 +284,7 @@ impl World {
             hp_regen_tenths: self
                 .laid_stat(Self::stone_form_effect(ability), owner, level)
                 .delta
-                .hp_regen_tenths,
+                .hp_regen_tenths(),
         }
     }
 
@@ -906,7 +906,7 @@ impl World {
     }
 
     fn sync_cloak_protection(&mut self, owner: Entity, layers: i32, protection: StatDelta) {
-        let total_dr = -protection.incoming_damage_pct;
+        let total_dr = -protection.incoming_damage_pct();
         let cur_cached = self.modifiers.get(owner).and_then(|m| {
             m.active().find_map(|h| {
                 (h.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK)
@@ -950,7 +950,7 @@ impl World {
                         .then_some(self.modifiers.cached_radius(h).unwrap_or(-1))
                 })
             });
-            if cur != Some(i32::from(-fam_aura.incoming_damage_pct)) {
+            if cur != Some(i32::from(-fam_aura.incoming_damage_pct())) {
                 self.apply_familiar_cloak(fam, owner, fam_aura);
             }
         }
@@ -965,7 +965,7 @@ impl World {
                 Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
                 None,
             )
-            .with_cached_radius(Some(i32::from(-aura.incoming_damage_pct))),
+            .with_cached_radius(Some(i32::from(-aura.incoming_damage_pct()))),
         );
     }
 

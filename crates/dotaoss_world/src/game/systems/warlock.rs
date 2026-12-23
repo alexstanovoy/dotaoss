@@ -238,7 +238,7 @@ impl World {
         if self.is_out_of_world(carrier) {
             return;
         }
-        let speed = i32::from(delta.move_speed_pct.abs());
+        let speed = i32::from(delta.move_speed_pct().abs());
         let kept = [speed];
         let [enemy_slow, ally_haste] = [false, true].map(|ally| {
             let laying = Laying::unbonused(0)

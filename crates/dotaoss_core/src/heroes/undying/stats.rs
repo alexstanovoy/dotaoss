@@ -4,7 +4,7 @@ use super::data::{
     UNDYING_BITE_V as BITE, UNDYING_DECAY_V as DECAY, UNDYING_FLESH_GOLEM_V as FLESH_GOLEM,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// Deathlust on a Tombstone zombie's victim, stack by stack, or on the zombie itself once its
@@ -48,7 +48,7 @@ pub fn decay_buff(laying: &Laying<'_>) -> EffectStat {
 /// The slow of movement and damage Undying's Bite lays on a hero.
 pub fn undying_bite(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&BITE.zombie_slow) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&BITE.zombie_slow) as i16)),
         damage_pct: -(laying.int(&BITE.zombie_damage_reduction) as i16),
         ..StatDelta::ZERO
     })
@@ -59,11 +59,11 @@ pub fn undying_bite(laying: &Laying<'_>) -> EffectStat {
 pub fn tombstone_zombie_deathlust(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(match laying.form::<DeathlustForm>() {
         DeathlustForm::Chill => StatDelta {
-            move_speed_pct: -5,
+            move_speed_bp: percent_to_bp(-5),
             ..StatDelta::ZERO
         },
         DeathlustForm::Frenzy => StatDelta {
-            move_speed_pct: [35, 40, 45, 50][laying.rank.min(3)],
+            move_speed_bp: percent_to_bp([35, 40, 45, 50][laying.rank.min(3)]),
             attack_speed: [50, 60, 70, 80][laying.rank.min(3)],
             ..StatDelta::ZERO
         },
@@ -81,8 +81,8 @@ pub fn flesh_golem(laying: &Laying<'_>) -> EffectStat {
 /// The slow and the extra damage taken a plague lays on whoever Flesh Golem strikes.
 pub fn flesh_golem_plague(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&FLESH_GOLEM.slow).abs() as i16),
-        incoming_damage_pct: laying.int(&FLESH_GOLEM.damage_amp) as i16,
+        move_speed_bp: percent_to_bp(-(laying.int(&FLESH_GOLEM.slow).abs() as i16)),
+        incoming_damage_bp: percent_to_bp(laying.int(&FLESH_GOLEM.damage_amp) as i16),
         ..StatDelta::ZERO
     })
 }

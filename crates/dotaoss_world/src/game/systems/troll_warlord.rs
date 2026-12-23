@@ -800,13 +800,15 @@ fn whirling_trajectories(cast: &WhirlingAxes, origin: Vec2, melee: bool) -> Vec<
 
 #[cfg(test)]
 mod tests {
+    use dotaoss_core::percent_to_bp;
+
     use super::*;
     use crate::engine::{Fnv, StateHash};
 
     #[test]
     fn whirling_axes_hashes_debuff_delta_inline_like_base() {
         let mut delta = StatDelta::ZERO;
-        delta.move_speed_pct = -35;
+        delta.move_speed_bp = percent_to_bp(-35);
         let dm = ModifierKind::stat_mod(EffectId::WHIRLING_AXES_SLOW, delta, ModFlags::NONE);
         let debuff = Modifier::from_delta(
             dm,

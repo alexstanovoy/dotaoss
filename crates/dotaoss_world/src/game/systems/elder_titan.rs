@@ -4,7 +4,7 @@
 
 use dotaoss_core::heroes::elder_titan::ELDER_TITAN_ECHO_STOMP_SPIRIT_V;
 use dotaoss_core::{
-    Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, rules,
+    Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, percent_to_bp, rules,
 };
 use dotaoss_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, Team,
@@ -536,7 +536,7 @@ impl World {
             Self::effect_stat(EffectId::ANCESTRAL_SPIRIT_BUFF, &laying).delta
         };
         // The haste rides on the modifier's extra state, as the stat sums read it there.
-        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp);
+        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp) as i16;
         let buff_mod =
             ModifierKind::stat_mod(EffectId::ANCESTRAL_SPIRIT_BUFF, delta, ModFlags::NONE);
         self.put_modifier(
@@ -610,7 +610,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(EffectId::EARTH_SPLITTER, caster, idx)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let slow_ticks = self.lv_ticks(caster, &data.slow_duration, idx);
         let fallback = self
             .transform
@@ -792,7 +792,7 @@ impl World {
         let slow_mod = ModifierKind::stat_mod(
             EffectId::EARTH_SPLITTER,
             StatDelta {
-                move_speed_pct: -crack.slow_pct,
+                move_speed_bp: percent_to_bp(-crack.slow_pct),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,

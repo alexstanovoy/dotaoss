@@ -4,7 +4,7 @@ use super::data::{
     DRAGON_KNIGHT_BREATHE_FIRE_V as BREATHE_FIRE,
     DRAGON_KNIGHT_ELDER_DRAGON_FORM_V as ELDER_DRAGON_FORM,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Breathe Fire's cut of the damage the wearer's attacks deal.
 pub fn breathe_fire_reduction(laying: &Laying<'_>) -> EffectStat {
@@ -27,9 +27,11 @@ pub fn elder_dragon_form(laying: &Laying<'_>) -> EffectStat {
 /// Frost Breath's slow of move and attack speed.
 pub fn frost_breath_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying
-            .int(&ELDER_DRAGON_FORM.frost_bonus_movement_speed)
-            .abs() as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying
+                .int(&ELDER_DRAGON_FORM.frost_bonus_movement_speed)
+                .abs() as i16),
+        ),
         attack_speed: -(laying
             .int(&ELDER_DRAGON_FORM.frost_bonus_attack_speed)
             .abs() as i16),

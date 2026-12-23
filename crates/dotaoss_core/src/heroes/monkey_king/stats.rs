@@ -4,7 +4,7 @@ use super::data::{
     MONKEY_KING_JINGU_MASTERY_V as JINGU_MASTERY, MONKEY_KING_MISCHIEF_V as MISCHIEF,
     MONKEY_KING_PRIMAL_SPRING_V as PRIMAL_SPRING, MONKEY_KING_WUKONGS_COMMAND_V as WUKONGS_COMMAND,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The slow Primal Spring's landing leaves: its numbers as strong as the channel was, which the
 /// laying holds as its stacks, in basis points.
@@ -12,7 +12,7 @@ pub fn primal_spring_slow(laying: &Laying<'_>) -> EffectStat {
     let channeled =
         i64::from(laying.int(&PRIMAL_SPRING.impact_movement_slow)) * i64::from(laying.stacks);
     EffectStat::of(StatDelta {
-        move_speed_pct: -((channeled / 10_000).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(-((channeled / 10_000).clamp(0, 100) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -28,7 +28,7 @@ pub fn jingu_mastery_buff(laying: &Laying<'_>) -> EffectStat {
 /// The haste Monkey King has as a mischievous creature.
 pub fn mischief_transform(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&MISCHIEF.movespeed).clamp(0, 100) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&MISCHIEF.movespeed).clamp(0, 100) as i16),
         ..StatDelta::ZERO
     })
 }

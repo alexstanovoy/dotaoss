@@ -5,7 +5,7 @@ use super::data::{
     SNAPFIRE_SCATTERBLAST_V as SCATTERBLAST, SNAPFIRE_SPIT_CREEP_V as SPIT_CREEP,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, Lv, StatDelta};
+use crate::{EffectStat, Laying, Lv, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// A Scatterblast on a target at its far range, or point blank, where the slow is stronger.
@@ -35,7 +35,7 @@ pub fn scatterblast_slow(laying: &Laying<'_>) -> EffectStat {
         };
     let slow = |value: &Lv, most| (laying.int(value) * scale / 100).clamp(0, most) as i16;
     EffectStat::of(StatDelta {
-        move_speed_pct: -slow(&SCATTERBLAST.movement_slow_pct, 100),
+        move_speed_bp: percent_to_bp(-slow(&SCATTERBLAST.movement_slow_pct, 100)),
         attack_speed: -slow(&SCATTERBLAST.attack_slow_pct, 500),
         ..StatDelta::ZERO
     })
@@ -69,7 +69,7 @@ pub fn magma_burn_slow(laying: &Laying<'_>) -> EffectStat {
         MagmaBurnForm::Spit => &SPIT_CREEP.move_slow_pct,
     };
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(slow).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(slow).clamp(0, 100) as i16)),
         ..StatDelta::ZERO
     })
 }

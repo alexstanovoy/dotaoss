@@ -6,7 +6,9 @@
 
 use dotaoss_proto::{AbilityId, Attribute, Attributes, CreepTier, Fixed, Team, UnitKind};
 
-use crate::{Aura, AuraModifier, GoldRange, HitCount, ModifierKind, Reach, Whom, rules};
+use crate::{
+    Aura, AuraModifier, GoldRange, HitCount, ModifierKind, Reach, Whom, percent_to_bp, rules,
+};
 
 /// What an entity gains for each step of whatever raises it: a level past the
 /// first, or an upgrade interval.
@@ -1172,7 +1174,7 @@ pub const fn necronomicon_archer_aura(rank: u8) -> crate::StatDelta {
     assert!(ms_val >= i16::MIN as i32 && ms_val <= i16::MAX as i32);
     assert!(as_val >= i16::MIN as i32 && as_val <= i16::MAX as i32);
     crate::StatDelta {
-        move_speed_pct: ms_val as i16,
+        move_speed_bp: percent_to_bp(ms_val as i16),
         attack_speed: as_val as i16,
         ..crate::StatDelta::ZERO
     }

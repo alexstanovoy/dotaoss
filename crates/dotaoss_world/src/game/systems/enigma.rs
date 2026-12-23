@@ -724,7 +724,7 @@ impl World {
             };
             let radius = self.lv_int(bearer, &ENIGMA_EVENT_HORIZON_V.radius, 0);
             let slow = self.laid_stat(Ef::ENIGMA_EVENT_HORIZON, bearer, 0).delta;
-            if radius <= 0 || slow.move_speed_pct >= 0 {
+            if radius <= 0 || slow.move_speed_bp >= 0 {
                 continue;
             }
             let enemies =

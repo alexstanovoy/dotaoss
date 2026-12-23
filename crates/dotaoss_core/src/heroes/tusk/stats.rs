@@ -5,12 +5,12 @@ use super::data::{
     TUSK_ICE_SHARDS_V as ICE_SHARDS, TUSK_TAG_TEAM_V as TAG_TEAM,
     TUSK_WALRUS_KICK_V as WALRUS_KICK,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The speed and armor Drinking Buddies gives the pair it pulls together.
 pub fn drinking_buddies(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_bp: laying.value(&DRINKING_BUDDIES.movespeed_bonus).hundredths() as i16,
+        move_speed_bp: laying.value(&DRINKING_BUDDIES.movespeed_bonus).hundredths(),
         armor_tenths: (laying.int(&DRINKING_BUDDIES.armor_bonus) * 10).clamp(-1000, 1000) as i16,
         ..StatDelta::ZERO
     })
@@ -19,7 +19,7 @@ pub fn drinking_buddies(laying: &Laying<'_>) -> EffectStat {
 /// The slow a Walrus Kick lays.
 pub fn walrus_kick_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&WALRUS_KICK.move_slow).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&WALRUS_KICK.move_slow).clamp(0, 100) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -27,7 +27,7 @@ pub fn walrus_kick_slow(laying: &Laying<'_>) -> EffectStat {
 /// The slow Tag Team lays on the enemies it passes.
 pub fn tag_team_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&TAG_TEAM.movement_slow).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&TAG_TEAM.movement_slow).clamp(0, 100) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -35,7 +35,9 @@ pub fn tag_team_slow(laying: &Laying<'_>) -> EffectStat {
 /// The slow the ground under the Shard's Ice Shards lays.
 pub fn ice_shards_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&ICE_SHARDS.aghs_shard_move_slow).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying.int(&ICE_SHARDS.aghs_shard_move_slow).clamp(0, 100) as i16),
+        ),
         ..StatDelta::ZERO
     })
 }

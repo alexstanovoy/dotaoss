@@ -293,7 +293,7 @@ impl World {
             spec.damage_scale_bp = scale_bp;
             spec.item_potency = Some(ItemPotency::from_percent(potency));
             self.perform_instant_attack(spec);
-            if slow_dur > 0 && slow.move_speed_pct < 0 {
+            if slow_dur > 0 && slow.move_speed_bp < 0 {
                 let slow_mod = Mk::stat_mod(Ef::SWASHBUCKLE_SLOW, slow, ModFlags::NONE);
                 self.apply_ability_mod(
                     enemy,

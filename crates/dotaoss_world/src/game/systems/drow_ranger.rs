@@ -201,7 +201,7 @@ impl World {
                     Dk::Magical,
                 );
             }
-            if slow.move_speed_pct < 0 && slow_dur > 0 && self.alive(enemy) {
+            if slow.move_speed_bp < 0 && slow_dur > 0 && self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
                     Mk::stat_mod(Ef::FROST_ARROWS_HYPOTHERMIA_SLOW, slow, ModFlags::NONE),
@@ -258,7 +258,7 @@ impl World {
         let reveals_invis = self.lv_int(caster, &GUST_V.gust_reveals_invis, level) > 0;
         let haste = self.laid_stat(Ef::GUST_SELF_BUFF, caster, level).delta;
 
-        if haste.move_speed_pct > 0 {
+        if haste.move_speed_bp > 0 {
             self.apply_ability_stat_mod(
                 caster,
                 Mk::stat_mod(Ef::GUST_SELF_BUFF, haste, ModFlags::NONE),

@@ -525,7 +525,7 @@ impl World {
             slow_pct: -i32::from(
                 self.laid_stat(Ef::GRAPPLING_CLAW_SLOW, caster, level)
                     .delta
-                    .move_speed_pct,
+                    .move_speed_pct(),
             ),
             slow_ticks: self.lv_ticks(caster, &data.debuff_duration, level),
         };

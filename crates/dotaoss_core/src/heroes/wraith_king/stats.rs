@@ -4,12 +4,12 @@ use super::data::{
     SKELETON_KING_HELLFIRE_BLAST_V as HELLFIRE_BLAST,
     SKELETON_KING_REINCARNATION_V as REINCARNATION,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The slow the burn of a Wraithfire Blast lays.
 pub fn wraithfire_blast_dot(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&HELLFIRE_BLAST.blast_slow) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&HELLFIRE_BLAST.blast_slow) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -27,7 +27,7 @@ pub fn wraithfire_blast_skeleton_buff(_laying: &Laying<'_>) -> EffectStat {
 /// The slow of movement and attacks the enemies around a Reincarnation take.
 pub fn reincarnate_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&REINCARNATION.movespeed) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&REINCARNATION.movespeed) as i16),
         attack_speed: laying.int(&REINCARNATION.attackslow) as i16,
         ..StatDelta::ZERO
     })

@@ -435,7 +435,7 @@ impl World {
             slow_pct: (-i64::from(
                 self.laid_stat(Ef::POWERSHOT_SLOW, caster, level)
                     .delta
-                    .move_speed_pct,
+                    .move_speed_pct(),
             ) * charge
                 / 100) as i32,
             slow_ticks: scale(i64::from(ticks(&shot.slow_duration))) as u32,
@@ -785,7 +785,7 @@ impl World {
             &Laying::unbonused(0).with_kept(&[slow as i32]),
         )
         .delta;
-        if arrow.slow_ticks > 0 && slow_delta.move_speed_pct < 0 {
+        if arrow.slow_ticks > 0 && slow_delta.move_speed_bp < 0 {
             self.apply_ability_stat_mod(
                 target,
                 Mk::stat_mod(Ef::POWERSHOT_SLOW, slow_delta, ModFlags::NONE),

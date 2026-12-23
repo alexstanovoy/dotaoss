@@ -2,7 +2,7 @@
 //! Primitives, Cast Validation, Spatial Queries, `TrackingPayload::SpellHit`, `GroundZone`,
 //! `GroundWave`, Generalized `Chain`, `TimedSummon`, and Compact Hook Registration).
 
-use dotaoss_core::{ModFlags, ModifierKind, StatDelta, rules};
+use dotaoss_core::{ModFlags, ModifierKind, StatDelta, percent_to_bp, rules};
 use dotaoss_proto::{
     AbilityId, Angle, Cheat, DamageKind, EffectId, Fixed, HeroId, Inflictor, ItemId, Period,
     SlotId, Target, Team, Vec2,
@@ -317,7 +317,7 @@ fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and
     let slow_mod = ModifierKind::stat_mod(
         EffectId::CRYSTAL_NOVA,
         StatDelta {
-            move_speed_pct: -30,
+            move_speed_bp: percent_to_bp(-30),
             ..StatDelta::ZERO
         },
         ModFlags::NONE,
@@ -641,7 +641,7 @@ fn assert_ground_zone_damage_modifiers_and_vision(f: &mut HeroTestFixture) {
     let slow = ModifierKind::stat_mod(
         EffectId::CRYSTAL_NOVA,
         StatDelta {
-            move_speed_pct: -25,
+            move_speed_bp: percent_to_bp(-25),
             ..StatDelta::ZERO
         },
         ModFlags::NONE,
@@ -753,7 +753,7 @@ fn ground_wave_expanding_cone_single_hit_dedup_stun_modifier_and_reset_hero_clea
     let debuff = ModifierKind::stat_mod(
         EffectId::CRYSTAL_NOVA,
         StatDelta {
-            move_speed_pct: -20,
+            move_speed_bp: percent_to_bp(-20),
             ..StatDelta::ZERO
         },
         ModFlags::STUNNED,

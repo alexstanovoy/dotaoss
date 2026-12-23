@@ -3,7 +3,7 @@
 
 use dotaoss_core::{
     ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, move_towards,
-    rules, segment_distance_squared,
+    percent_to_bp, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
@@ -210,7 +210,7 @@ impl World {
         let trail_slow = -self
             .laid_stat(Ef::DARK_SEER_SURGE_TRAIL, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let trail_dps = self.lv_int(caster, &SURGE_V.trail_damage, level);
         let trail_interval = self
             .lv_ticks(caster, &SURGE_V.trail_damage_interval, level)
@@ -423,7 +423,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(Ef::DARK_SEER_WALL_SLOW, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let slow_ticks = self
             .lv_ticks(caster, &WALL_OF_REPLICA_V.slow_duration, level)
             .max(1);
@@ -566,7 +566,7 @@ impl World {
                         true,
                         self.tick,
                         dotaoss_core::PeriodicStats {
-                            move_speed_pct: -tr.trail_slow_pct,
+                            move_speed_bp: percent_to_bp(-tr.trail_slow_pct),
                             ..dotaoss_core::PeriodicStats::ZERO
                         },
                         ModFlags::NONE,
@@ -714,7 +714,7 @@ impl World {
                 Mk::stat_mod(
                     Ef::DARK_SEER_WALL_SLOW,
                     StatDelta {
-                        move_speed_pct: -wall.slow_pct,
+                        move_speed_bp: percent_to_bp(-wall.slow_pct),
                         ..StatDelta::ZERO
                     },
                     ModFlags::NONE,

@@ -294,7 +294,7 @@ impl World {
             if dmg_impact > 0 {
                 self.push_spell_hit(Some(caster), Ab::FLAMEBREAK, v, dmg_impact, Dk::Magical);
             }
-            if burn_dur > 0 && (dps > 0 || slow.move_speed_pct < 0) {
+            if burn_dur > 0 && (dps > 0 || slow.move_speed_bp < 0) {
                 let burn = Mk::periodic(
                     Ef::FLAMEBREAK_BURN,
                     Period::SECOND,

@@ -2047,7 +2047,7 @@ impl HitCx<'_> {
                         ..
                     }
                 ) {
-                    let pct = i32::from(self.modifiers.delta(held).incoming_damage_pct);
+                    let pct = i32::from(self.modifiers.delta(held).incoming_damage_pct());
                     if pct != 0 && frost_shield_count < frost_shields.len() {
                         frost_shields[frost_shield_count] = pct;
                         frost_shield_count += 1;

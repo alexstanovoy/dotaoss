@@ -5,7 +5,7 @@ use dotaoss_core::heroes::snapfire::stats::{MagmaBurnForm, ScatterblastForm};
 use dotaoss_core::heroes::snapfire::{MORTIMER_KISSES_DATA, SCATTERBLAST_DATA};
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    facing_towards, isqrt64, move_towards, point_ahead, rules,
+    facing_towards, isqrt64, move_towards, percent_to_bp, point_ahead, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -853,7 +853,7 @@ impl World {
         let laying = Laying::new(level, &values).with_form(form);
         -Self::effect_stat(Ef::SNAPFIRE_MAGMA_BURN_SLOW, &laying)
             .delta
-            .move_speed_pct
+            .move_speed_pct()
     }
 
     fn magma_glob(
@@ -1179,7 +1179,7 @@ impl World {
         let burn_slow = Mk::stat_mod(
             Ef::SNAPFIRE_MAGMA_BURN_SLOW,
             StatDelta {
-                move_speed_pct: -g.move_slow_pct,
+                move_speed_bp: percent_to_bp(-g.move_slow_pct),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,

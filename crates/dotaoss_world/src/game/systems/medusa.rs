@@ -3,8 +3,8 @@
 
 use dotaoss_core::{
     ModFlags, ModifierKind as Mk, StatDelta, ability_cooldown, clamp_to_map, cooldown_after,
-    cos_str_to_brads, facing_gap, facing_towards, move_towards, per_tick, point_ahead, point_along,
-    rules,
+    cos_str_to_brads, facing_gap, facing_towards, move_towards, per_tick, percent_to_bp,
+    point_ahead, point_along, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
@@ -378,7 +378,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(Ef::STONE_GAZE_FACING, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let face_ticks_needed = self
             .lv_ticks(caster, &STONE_GAZE_V.face_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -702,7 +702,7 @@ impl World {
                     Mk::stat_mod(
                         Ef::STONE_GAZE_FACING,
                         StatDelta {
-                            move_speed_pct: -g.slow_pct,
+                            move_speed_bp: percent_to_bp(-g.slow_pct),
                             attack_speed: -g.slow_pct,
                             ..StatDelta::ZERO
                         },

@@ -4,7 +4,7 @@
 use dotaoss_core::heroes::tusk::ICE_SHARDS_DATA;
 use dotaoss_core::{
     ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards, isqrt64, move_towards,
-    per_tick, point_ahead, rules, segment_distance_squared,
+    per_tick, percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -71,7 +71,7 @@ impl World {
         let dps_slow_pct = -self
             .laid_stat(Ef::TUSK_ICE_SHARDS_SLOW, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
 
         if self.tusk.ice_shards.len() >= MAX_ICE_SHARDS {
             self.tusk.ice_shards.remove(0);
@@ -202,7 +202,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(Ef::TUSK_TAG_TEAM_SLOW, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let slow_ticks = self
             .lv_ticks(caster, &TAG_TEAM_V.slow_duration, level)
             .max(1);
@@ -539,7 +539,7 @@ impl World {
                 Mk::stat_mod(
                     Ef::TUSK_TAG_TEAM_SLOW,
                     StatDelta {
-                        move_speed_pct: -aura.slow_pct,
+                        move_speed_bp: percent_to_bp(-aura.slow_pct),
                         ..StatDelta::ZERO
                     },
                     ModFlags::NONE,
@@ -643,7 +643,7 @@ impl World {
             let slow_mod = (sh.dps_slow_pct > 0).then_some(Mk::stat_mod(
                 Ef::TUSK_ICE_SHARDS_SLOW,
                 StatDelta {
-                    move_speed_pct: -sh.dps_slow_pct,
+                    move_speed_bp: percent_to_bp(-sh.dps_slow_pct),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,

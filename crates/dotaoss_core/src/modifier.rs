@@ -101,14 +101,40 @@ pub enum BarrierKind {
     PhysicalAttack,
 }
 
+/// Whole percent as the basis points of a [`StatDelta`].
+pub const fn percent_to_bp(percent: i16) -> i32 {
+    percent as i32 * 100
+}
+
+/// Tenths as the hundredths of a [`StatDelta`].
+pub const fn tenths_to_hundredths(tenths: i16) -> i32 {
+    tenths as i32 * 10
+}
+
+/// `fine` in a unit `each` times as coarse, toward zero, or the most of it that fits.
+const fn coarse(fine: i32, each: i32) -> i16 {
+    let whole = fine / each;
+    if whole > i16::MAX as i32 {
+        i16::MAX
+    } else if whole < i16::MIN as i32 {
+        i16::MIN
+    } else {
+        whole as i16
+    }
+}
+
 /// Compact, `Copy` stat delta carried by declarative modifiers ([`ModifierKind::StatMod`],
 /// [`ModifierKind::Periodic`], [`ModifierKind::Stacks`]).
+///
+/// Every stat has one field in one unit, which the field names. A number given in a coarser unit
+/// goes in through [`percent_to_bp`] or [`tenths_to_hundredths`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StatDelta {
     /// Flat movement speed delta (world units per second).
     pub move_speed: i16,
-    /// Percentage movement speed delta (positive for haste, negative for slow).
-    pub move_speed_pct: i16,
+    /// Percentage movement speed delta in basis points (positive for haste, negative for slow):
+    /// `+60` = `+0.6%`, one of Wex's steps.
+    pub move_speed_bp: i32,
     /// Flat attack speed delta.
     pub attack_speed: i16,
     /// Flat bonus (green) attack damage delta.
@@ -126,10 +152,8 @@ pub struct StatDelta {
     /// Evasion / miss chance delta in percentage points: positive adds evasion to the wearer,
     /// negative adds blind (miss chance) to the wearer's outgoing attacks.
     pub evasion_pct: i16,
-    /// Health regeneration delta in tenths per second (e.g., `+15` = `+1.5` HP/s).
-    pub hp_regen_tenths: i16,
-    /// Additional health regeneration in hundredths per second.
-    pub hp_regen_hundredths: i16,
+    /// Health regeneration delta in hundredths per second (e.g., `+150` = `+1.5` HP/s).
+    pub hp_regen_hundredths: i32,
     /// Max-health regeneration per second in hundredths of a percentage point.
     pub hp_regen_pct: i16,
     /// Mana regeneration delta in hundredths per second.
@@ -144,10 +168,8 @@ pub struct StatDelta {
     pub agi_tenths: i16,
     /// Intelligence delta in tenths.
     pub int_tenths: i16,
-    /// Incoming damage amplification delta in percentage points (positive increases damage taken,
+    /// Incoming damage amplification delta in basis points (positive increases damage taken,
     /// negative reduces damage taken).
-    pub incoming_damage_pct: i16,
-    /// Fractional incoming damage amplification in basis points.
     pub incoming_damage_bp: i32,
     /// Outgoing attack damage delta in percentage points (e.g., `-30` reduces attack damage dealt by 30%).
     pub outgoing_damage_pct: i16,
@@ -159,16 +181,15 @@ pub struct StatDelta {
     pub hp_regen_amp_pct: i16,
     /// Percentage modification to total armor (base + bonus), e.g. Metamorphic Mandible `-30%`.
     pub total_armor_pct: i16,
-    /// Percentage movement speed delta finer than [`StatDelta::move_speed_pct`], in basis points
-    /// (`+60` = `+0.6%`): Wex's steps of 0.6%.
-    pub move_speed_bp: i16,
 }
+
+const _: () = assert!(std::mem::size_of::<StatDelta>() <= 56);
 
 impl StatDelta {
     /// Zero stat delta across all fields.
     pub const ZERO: Self = Self {
         move_speed: 0,
-        move_speed_pct: 0,
+        move_speed_bp: 0,
         attack_speed: 0,
         damage: 0,
         damage_pct: 0,
@@ -177,7 +198,6 @@ impl StatDelta {
         status_resist_pct: 0,
         spell_amp_pct: 0,
         evasion_pct: 0,
-        hp_regen_tenths: 0,
         hp_regen_hundredths: 0,
         hp_regen_pct: 0,
         mana_regen_hundredths: 0,
@@ -186,23 +206,36 @@ impl StatDelta {
         str_tenths: 0,
         agi_tenths: 0,
         int_tenths: 0,
-        incoming_damage_pct: 0,
         incoming_damage_bp: 0,
         outgoing_damage_pct: 0,
         heal_amp_pct: 0,
         outgoing_heal_amp_pct: 0,
         hp_regen_amp_pct: 0,
         total_armor_pct: 0,
-        move_speed_bp: 0,
     };
+
+    /// The movement speed change in whole percent, toward zero.
+    pub const fn move_speed_pct(self) -> i16 {
+        coarse(self.move_speed_bp, percent_to_bp(1))
+    }
+
+    /// The incoming damage change in whole percent, toward zero.
+    pub const fn incoming_damage_pct(self) -> i16 {
+        coarse(self.incoming_damage_bp, percent_to_bp(1))
+    }
+
+    /// The health regeneration change in tenths per second, toward zero.
+    pub const fn hp_regen_tenths(self) -> i16 {
+        coarse(self.hp_regen_hundredths, tenths_to_hundredths(1))
+    }
 
     /// Whether this delta applies a movement speed slow.
     #[inline]
     pub const fn is_slow(self) -> bool {
-        self.move_speed < 0 || self.move_speed_pct < 0
+        self.move_speed < 0 || self.move_speed_bp < 0
     }
 
-    /// Scales every field by `stacks`, saturating at `i16` bounds.
+    /// Scales every field by `stacks`, saturating at its bounds.
     #[must_use]
     pub const fn scaled(self, stacks: u16) -> Self {
         const fn scale_i16(v: i16, s: u16) -> i16 {
@@ -217,7 +250,7 @@ impl StatDelta {
         }
         Self {
             move_speed: scale_i16(self.move_speed, stacks),
-            move_speed_pct: scale_i16(self.move_speed_pct, stacks),
+            move_speed_bp: self.move_speed_bp.saturating_mul(stacks as i32),
             attack_speed: scale_i16(self.attack_speed, stacks),
             damage: scale_i16(self.damage, stacks),
             damage_pct: scale_i16(self.damage_pct, stacks),
@@ -226,8 +259,7 @@ impl StatDelta {
             status_resist_pct: scale_i16(self.status_resist_pct, stacks),
             spell_amp_pct: scale_i16(self.spell_amp_pct, stacks),
             evasion_pct: scale_i16(self.evasion_pct, stacks),
-            hp_regen_tenths: scale_i16(self.hp_regen_tenths, stacks),
-            hp_regen_hundredths: scale_i16(self.hp_regen_hundredths, stacks),
+            hp_regen_hundredths: self.hp_regen_hundredths.saturating_mul(stacks as i32),
             hp_regen_pct: scale_i16(self.hp_regen_pct, stacks),
             mana_regen_hundredths: scale_i16(self.mana_regen_hundredths, stacks),
             attack_range: scale_i16(self.attack_range, stacks),
@@ -235,14 +267,12 @@ impl StatDelta {
             str_tenths: scale_i16(self.str_tenths, stacks),
             agi_tenths: scale_i16(self.agi_tenths, stacks),
             int_tenths: scale_i16(self.int_tenths, stacks),
-            incoming_damage_pct: scale_i16(self.incoming_damage_pct, stacks),
             incoming_damage_bp: self.incoming_damage_bp.saturating_mul(stacks as i32),
             outgoing_damage_pct: scale_i16(self.outgoing_damage_pct, stacks),
             heal_amp_pct: scale_i16(self.heal_amp_pct, stacks),
             outgoing_heal_amp_pct: scale_i16(self.outgoing_heal_amp_pct, stacks),
             hp_regen_amp_pct: scale_i16(self.hp_regen_amp_pct, stacks),
             total_armor_pct: scale_i16(self.total_armor_pct, stacks),
-            move_speed_bp: scale_i16(self.move_speed_bp, stacks),
         }
     }
 }
@@ -250,22 +280,22 @@ impl StatDelta {
 /// Stat changes applied while a periodic effect is active.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PeriodicStats {
-    pub move_speed_pct: i16,
+    pub move_speed_bp: i32,
     pub attack_speed: i16,
     pub damage_pct: i16,
-    pub incoming_damage_pct: i16,
-    pub hp_regen_tenths: i16,
+    pub incoming_damage_bp: i32,
+    pub hp_regen_hundredths: i32,
     pub heal_amp_pct: i16,
     pub magic_resist_pct: i16,
 }
 
 impl PeriodicStats {
     pub const ZERO: Self = Self {
-        move_speed_pct: 0,
+        move_speed_bp: 0,
         attack_speed: 0,
         damage_pct: 0,
-        incoming_damage_pct: 0,
-        hp_regen_tenths: 0,
+        incoming_damage_bp: 0,
+        hp_regen_hundredths: 0,
         heal_amp_pct: 0,
         magic_resist_pct: 0,
     };
@@ -274,11 +304,11 @@ impl PeriodicStats {
     /// hold, which would otherwise be lost.
     pub fn of(delta: StatDelta) -> Self {
         let stats = Self {
-            move_speed_pct: delta.move_speed_pct,
+            move_speed_bp: delta.move_speed_bp,
             attack_speed: delta.attack_speed,
             damage_pct: delta.damage_pct,
-            incoming_damage_pct: delta.incoming_damage_pct,
-            hp_regen_tenths: delta.hp_regen_tenths,
+            incoming_damage_bp: delta.incoming_damage_bp,
+            hp_regen_hundredths: delta.hp_regen_hundredths,
             heal_amp_pct: delta.heal_amp_pct,
             magic_resist_pct: delta.magic_resist_pct,
         };
@@ -293,16 +323,16 @@ impl PeriodicStats {
     /// Whether this periodic stat delta applies a movement speed slow.
     #[inline]
     pub const fn is_slow(self) -> bool {
-        self.move_speed_pct < 0
+        self.move_speed_bp < 0
     }
 
     pub const fn delta(self) -> StatDelta {
         StatDelta {
-            move_speed_pct: self.move_speed_pct,
+            move_speed_bp: self.move_speed_bp,
             attack_speed: self.attack_speed,
             damage_pct: self.damage_pct,
-            incoming_damage_pct: self.incoming_damage_pct,
-            hp_regen_tenths: self.hp_regen_tenths,
+            incoming_damage_bp: self.incoming_damage_bp,
+            hp_regen_hundredths: self.hp_regen_hundredths,
             heal_amp_pct: self.heal_amp_pct,
             magic_resist_pct: self.magic_resist_pct,
             ..StatDelta::ZERO
@@ -2219,9 +2249,7 @@ impl ModifierKind {
                 let slow = self
                     .stat_buff()
                     .is_some_and(|(buff, level)| buff.get(crate::Stat::MovePct, level) < 0)
-                    || template.and_then(|t| t.delta).is_some_and(|d| {
-                        d.move_speed < 0 || d.move_speed_pct < 0 || d.move_speed_bp < 0
-                    });
+                    || template.and_then(|t| t.delta).is_some_and(|d| d.is_slow());
                 status_if(slow, StatusFlags::SLOWED)
                     | status_if(
                         template.is_some_and(|t| t.pulse.is_some()),
@@ -2580,6 +2608,64 @@ pub const fn buff_at_percent(mut buff: crate::Buff, percent: i32) -> crate::Buff
         stat += 1;
     }
     buff
+}
+
+#[cfg(test)]
+mod delta_unit_tests {
+    use super::*;
+
+    #[test]
+    fn a_number_given_in_the_coarser_unit_reads_back_in_it() {
+        for given in i16::MIN..=i16::MAX {
+            let delta = StatDelta {
+                move_speed_bp: percent_to_bp(given),
+                incoming_damage_bp: percent_to_bp(given),
+                hp_regen_hundredths: tenths_to_hundredths(given),
+                ..StatDelta::ZERO
+            };
+            assert_eq!(delta.move_speed_bp, i32::from(given) * 100);
+            assert_eq!(delta.move_speed_pct(), given);
+            assert_eq!(delta.incoming_damage_pct(), given);
+            assert_eq!(delta.hp_regen_hundredths, i32::from(given) * 10);
+            assert_eq!(delta.hp_regen_tenths(), given);
+        }
+    }
+
+    #[test]
+    fn a_fraction_reads_in_the_coarser_unit_toward_zero() {
+        let delta = |move_speed_bp| StatDelta {
+            move_speed_bp,
+            ..StatDelta::ZERO
+        };
+        assert_eq!(delta(160).move_speed_pct(), 1);
+        assert_eq!(delta(-160).move_speed_pct(), -1);
+        assert_eq!(delta(-60).move_speed_pct(), 0);
+        assert_eq!(delta(i32::MAX).move_speed_pct(), i16::MAX);
+        assert_eq!(delta(i32::MIN).move_speed_pct(), i16::MIN);
+    }
+
+    #[test]
+    fn a_slow_of_under_a_percent_is_a_slow() {
+        let slow = StatDelta {
+            move_speed_bp: -60,
+            ..StatDelta::ZERO
+        };
+        assert!(slow.is_slow());
+    }
+
+    #[test]
+    fn stacks_scale_a_fine_stat_without_rounding() {
+        let step = StatDelta {
+            move_speed_bp: 60,
+            hp_regen_hundredths: 5,
+            incoming_damage_bp: -250,
+            ..StatDelta::ZERO
+        };
+        let scaled = step.scaled(3);
+        assert_eq!(scaled.move_speed_bp, 180);
+        assert_eq!(scaled.hp_regen_hundredths, 15);
+        assert_eq!(scaled.incoming_damage_bp, -750);
+    }
 }
 
 #[cfg(test)]

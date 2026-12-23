@@ -6,7 +6,7 @@ use super::data::{
     WARLOCK_SHADOW_WORD_V as SHADOW_WORD, WARLOCK_UPHEAVAL_V as UPHEAVAL,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// Shadow Word on an enemy, which it slows, or on an ally, whom it hastes.
@@ -28,10 +28,10 @@ impl ShadowWordForm {
 pub fn shadow_word(laying: &Laying<'_>) -> EffectStat {
     let speed = laying.kept_or(0, &SHADOW_WORD.shard_movement_speed_pct) as i16;
     EffectStat::of(StatDelta {
-        move_speed_pct: match laying.form::<ShadowWordForm>() {
+        move_speed_bp: percent_to_bp(match laying.form::<ShadowWordForm>() {
             ShadowWordForm::Enemy => -speed,
             ShadowWordForm::Ally => speed,
-        },
+        }),
         ..StatDelta::ZERO
     })
 }
@@ -45,7 +45,7 @@ pub fn upheaval(laying: &Laying<'_>) -> EffectStat {
         .max(per_second / 2)
         .min(laying.int(&UPHEAVAL.max_slow));
     EffectStat::of(StatDelta {
-        move_speed_pct: -(slow as i16),
+        move_speed_bp: percent_to_bp(-(slow as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -67,7 +67,7 @@ pub fn upheaval_ally(laying: &Laying<'_>) -> EffectStat {
 pub fn golem_immolation(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         armor_tenths: (laying.int(&RAIN_OF_CHAOS.bonus_armor) * 10) as i16,
-        incoming_damage_pct: -(laying.int(&RAIN_OF_CHAOS.bonus_damage_resist) as i16),
+        incoming_damage_bp: percent_to_bp(-(laying.int(&RAIN_OF_CHAOS.bonus_damage_resist) as i16)),
         ..StatDelta::ZERO
     })
 }

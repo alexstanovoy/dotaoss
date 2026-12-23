@@ -2254,7 +2254,7 @@ mod payload_tests {
         assert_eq!(ill1_delta, tb_delta, "illusion must inherit full StatDelta");
         assert_eq!(tb_delta.move_speed, 60);
         assert!(tb_delta.attack_speed > 0);
-        assert!(tb_delta.hp_regen_tenths > 0);
+        assert!(tb_delta.hp_regen_hundredths > 0);
 
         let zeal_stats = crate::game::tests::support::stats_of(world, ill1);
         assert_eq!(
@@ -2650,7 +2650,7 @@ impl ModifierTable {
                     *slows = delta.is_slow();
                     *harmful = delta.armor_tenths < 0;
                 }
-                ModifierKind::Periodic { slows, .. } => *slows = delta.move_speed_pct < 0,
+                ModifierKind::Periodic { slows, .. } => *slows = delta.move_speed_bp < 0,
                 _ => {}
             }
             if delta != prev_delta {

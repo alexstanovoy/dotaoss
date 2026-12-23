@@ -3,12 +3,12 @@
 use super::data::{
     URSA_EARTHSHOCK_V as EARTHSHOCK, URSA_ENRAGE_V as ENRAGE, URSA_OVERPOWER_V as OVERPOWER,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Earthshock's slow.
 pub fn earthshock_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&EARTHSHOCK.movement_slow) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&EARTHSHOCK.movement_slow) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -31,7 +31,7 @@ pub fn overpower(laying: &Laying<'_>) -> EffectStat {
 /// Enrage's cut of incoming damage and its status resistance.
 pub fn enrage(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        incoming_damage_pct: -(laying.int(&ENRAGE.damage_reduction) as i16),
+        incoming_damage_bp: percent_to_bp(-(laying.int(&ENRAGE.damage_reduction) as i16)),
         status_resist_pct: laying.int(&ENRAGE.status_resistance) as i16,
         ..StatDelta::ZERO
     })

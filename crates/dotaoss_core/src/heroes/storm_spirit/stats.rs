@@ -1,12 +1,12 @@
 //! What Storm Spirit's effects do to stats.
 
 use super::data::{STORM_SPIRIT_GALVANIZED_V as GALVANIZED, STORM_SPIRIT_OVERLOAD_V as OVERLOAD};
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The slow of movement and attacks Overload's burst lays.
 pub fn overload_debuff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&OVERLOAD.overload_move_slow) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&OVERLOAD.overload_move_slow) as i16),
         attack_speed: laying.int(&OVERLOAD.overload_attack_slow) as i16,
         ..StatDelta::ZERO
     })

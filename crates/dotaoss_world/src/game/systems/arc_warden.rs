@@ -10,7 +10,9 @@ use dotaoss_core::heroes::arc_warden::data::{
     ARC_WARDEN_FLUX_V, ARC_WARDEN_MAGNETIC_FIELD, ARC_WARDEN_MAGNETIC_FIELD_V,
     ARC_WARDEN_SPARK_WRAITH_V, ARC_WARDEN_TEMPEST_DOUBLE_V,
 };
-use dotaoss_core::{GoldRange, Laying, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
+use dotaoss_core::{
+    GoldRange, Laying, ModFlags, ModifierKind, StatDelta, UnitTargets, percent_to_bp, rules,
+};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, RuneKind, Target};
 
 use super::fight::other_side;
@@ -58,7 +60,7 @@ impl World {
             slow_pct: -self
                 .laid_stat(EffectId::FLUX_DEBUFF, caster, level)
                 .delta
-                .move_speed_pct,
+                .move_speed_pct(),
             silences: self.lv_int(caster, &ARC_WARDEN_FLUX_V.applies_silence, level) > 0,
             handed_from: None,
         };
@@ -105,7 +107,7 @@ impl World {
             ModifierKind::stat_mod(
                 EffectId::FLUX_DEBUFF,
                 StatDelta {
-                    move_speed_pct: -slow,
+                    move_speed_bp: percent_to_bp(-slow),
                     ..StatDelta::ZERO
                 },
                 flags,
@@ -431,7 +433,7 @@ impl World {
             slow_pct: -self
                 .laid_stat(EffectId::SPARK_WRAITH_SLOW, caster, level)
                 .delta
-                .move_speed_pct,
+                .move_speed_pct(),
             speed: self.lv_int(caster, &data.wraith_speed_base, level),
             vision_ticks: self.lv_ticks(caster, &data.wraith_vision_duration, level),
             launched: false,
@@ -503,7 +505,7 @@ impl World {
         let slow = ModifierKind::stat_mod(
             EffectId::SPARK_WRAITH_SLOW,
             StatDelta {
-                move_speed_pct: -wraith.slow_pct,
+                move_speed_bp: percent_to_bp(-wraith.slow_pct),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,
@@ -768,7 +770,7 @@ impl World {
             Self::effect_stat(EffectId::TEMPEST_DOUBLE_PENALTY, &laying).delta
         };
         // The slow rides on the modifier's extra state, as the stat sums read it there.
-        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp);
+        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp) as i16;
         let penalty = Modifier::from_delta(
             ModifierKind::stat_mod(EffectId::TEMPEST_DOUBLE_PENALTY, delta, ModFlags::NONE),
             None,

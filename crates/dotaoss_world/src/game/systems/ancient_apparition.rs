@@ -3,7 +3,7 @@
 
 use dotaoss_core::{
     Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, move_towards,
-    per_tick, rules, segment_distance_squared,
+    per_tick, percent_to_bp, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -315,7 +315,7 @@ impl World {
             center: to,
             radius,
             drag_speed_per_tick: Fixed::ZERO,
-            slow_pct: debuff.move_speed_pct,
+            slow_pct: debuff.move_speed_pct(),
             mr_pct: debuff.magic_resist_pct,
             vision_radius,
             dps,
@@ -741,7 +741,7 @@ impl World {
             Mk::stat_mod(
                 Ef::ICE_VORTEX,
                 StatDelta {
-                    move_speed_pct: vortex.slow_pct,
+                    move_speed_bp: percent_to_bp(vortex.slow_pct),
                     magic_resist_pct: vortex.mr_pct,
                     ..StatDelta::ZERO
                 },

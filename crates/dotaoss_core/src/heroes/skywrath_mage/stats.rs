@@ -5,12 +5,12 @@ use super::data::{
     SKYWRATH_MAGE_CONCUSSIVE_SHOT_V as CONCUSSIVE_SHOT,
     SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V as SHIELD_OF_THE_SCION,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The slow of a Concussive Shot.
 pub fn concussive_shot_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&CONCUSSIVE_SHOT.movement_speed_pct) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&CONCUSSIVE_SHOT.movement_speed_pct) as i16)),
         ..StatDelta::ZERO
     })
 }

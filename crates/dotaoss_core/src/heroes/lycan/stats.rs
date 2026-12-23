@@ -5,7 +5,7 @@ use super::data::{
     LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE_V as WOLF_CRIPPLE,
     LYCAN_SUMMON_WOLVES_HIGHTAIL_V as WOLF_HIGHTAIL,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, tenths_to_hundredths};
 
 /// Howl's cut of armor and attack damage: of all the damage the victim deals once Lycan holds
 /// the talent that makes it total, of the damage of its attacks before.
@@ -31,7 +31,9 @@ pub fn howl(laying: &Laying<'_>) -> EffectStat {
 pub fn feral_impulse(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         damage_pct: laying.int(&FERAL_IMPULSE.bonus_damage) as i16,
-        hp_regen_tenths: (laying.int(&FERAL_IMPULSE.bonus_hp_regen) * 10) as i16,
+        hp_regen_hundredths: tenths_to_hundredths(
+            (laying.int(&FERAL_IMPULSE.bonus_hp_regen) * 10) as i16,
+        ),
         ..StatDelta::ZERO
     })
 }
@@ -48,7 +50,7 @@ pub fn wolf_hightail(laying: &Laying<'_>) -> EffectStat {
 /// The slow a wolf's maiming strike leaves on movement and attack speed.
 pub fn wolf_cripple(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: (-laying.int(&WOLF_CRIPPLE.maim_movement_speed)) as i16,
+        move_speed_bp: percent_to_bp((-laying.int(&WOLF_CRIPPLE.maim_movement_speed)) as i16),
         attack_speed: (-laying.int(&WOLF_CRIPPLE.maim_attack_speed)) as i16,
         ..StatDelta::ZERO
     })

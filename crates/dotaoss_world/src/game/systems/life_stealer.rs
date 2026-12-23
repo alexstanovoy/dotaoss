@@ -1,7 +1,7 @@
 //! Lifestealer (`npc_dota_hero_life_stealer`) abilities: Rage, Open Wounds, Feast,
 //! Ghoul Frenzy (innate), Infest, and Consume.
 
-use dotaoss_core::{Damage, ModFlags, ModifierKind as Mk, rules};
+use dotaoss_core::{Damage, ModFlags, ModifierKind as Mk, percent_to_bp, rules};
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, RelocationCause, SlotId, Target,
     Team, UnitKind, Vec2,
@@ -772,9 +772,9 @@ impl World {
                         // for already counts status resistance and debuff amp.
                         let elapsed = held.ticks_total.unwrap_or(left).saturating_sub(left);
                         let step_idx = (elapsed / rules::TICKS_PER_SECOND) as usize;
-                        let slow = steps.at(step_idx).int() as i16;
-                        if delta.move_speed_pct != slow {
-                            delta.move_speed_pct = slow;
+                        let slow = percent_to_bp(steps.at(step_idx).int() as i16);
+                        if delta.move_speed_bp != slow {
+                            delta.move_speed_bp = slow;
                             changed = true;
                         }
                     }

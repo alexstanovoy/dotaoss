@@ -5,7 +5,7 @@ use super::data::{
     DAZZLE_SHALLOW_GRAVE_V as SHALLOW_GRAVE,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// Weave on an enemy of Dazzle's, whose armor it cuts, or on an ally, whose armor it raises.
@@ -33,7 +33,7 @@ pub fn innate_weave_armor(laying: &Laying<'_>) -> EffectStat {
 /// Poison Touch's slow.
 pub fn poison_touch(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&POISON_TOUCH.slow) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&POISON_TOUCH.slow) as i16),
         ..StatDelta::ZERO
     })
 }

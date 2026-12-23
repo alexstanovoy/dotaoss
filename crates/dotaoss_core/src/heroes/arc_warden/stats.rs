@@ -5,12 +5,12 @@ use super::data::{
     ARC_WARDEN_RUNIC_INFUSION_V as RUNIC_INFUSION, ARC_WARDEN_SPARK_WRAITH_V as SPARK_WRAITH,
     ARC_WARDEN_TEMPEST_DOUBLE_V as TEMPEST_DOUBLE,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Flux's slow on a victim standing alone.
 pub fn flux_debuff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&FLUX.move_speed_slow_pct) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&FLUX.move_speed_slow_pct) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -26,7 +26,7 @@ pub fn magnetic_field_buff(laying: &Laying<'_>) -> EffectStat {
 /// Spark Wraith's slow.
 pub fn spark_wraith_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&SPARK_WRAITH.move_speed_slow_pct) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&SPARK_WRAITH.move_speed_slow_pct) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -41,7 +41,7 @@ pub fn tempest_double_penalty(laying: &Laying<'_>) -> EffectStat {
     let slow = i64::from(laying.int(&TEMPEST_DOUBLE.max_slow) as i16);
     EffectStat::of(StatDelta {
         evasion_pct: -((blind * age / lifetime) as i16),
-        move_speed_bp: -((slow * 100 * age / lifetime) as i16),
+        move_speed_bp: -((slow * 100 * age / lifetime) as i32),
         ..StatDelta::ZERO
     })
 }

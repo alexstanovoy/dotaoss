@@ -719,7 +719,7 @@ impl World {
                     DamageKind::Magical,
                 );
             }
-            if slow.move_speed_pct < 0 {
+            if slow.move_speed_bp < 0 {
                 self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::stat_mod(EffectId::PRIMAL_SPRING_SLOW, slow, ModFlags::NONE),

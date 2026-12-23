@@ -277,7 +277,7 @@ impl World {
             dotaoss_core::PeriodicStats::ZERO,
             ModFlags::NONE,
         ));
-        let frost = ((frost_slow.move_speed_pct < 0 || frost_slow.attack_speed < 0)
+        let frost = ((frost_slow.move_speed_bp < 0 || frost_slow.attack_speed < 0)
             && frost_dur > 0)
             .then_some(Mk::stat_mod(
                 Ef::FROST_BREATH_SLOW,

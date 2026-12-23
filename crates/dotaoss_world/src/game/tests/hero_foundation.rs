@@ -3,8 +3,8 @@
 
 use dotaoss_core::{
     AbilityData, AbilityValue, BarrierKind, Bonus, BonusRef, Dec, Dispel as CoreDispel, Lv,
-    ModFlags, ModifierKind, StatDelta, ability_from_data, hero_talent_keys, rules,
-    unit_from_hero_data,
+    ModFlags, ModifierKind, StatDelta, ability_from_data, hero_talent_keys, percent_to_bp, rules,
+    tenths_to_hundredths, unit_from_hero_data,
 };
 use dotaoss_proto::{
     AbilityId, Aim, DamageKind, EffectId, Fixed, HeroId, Inflictor, Period, TalentSlot, Team,
@@ -184,7 +184,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
         EffectId::WARCRY,
         StatDelta {
             move_speed: 25,
-            move_speed_pct: 10,
+            move_speed_bp: percent_to_bp(10),
             attack_speed: 40,
             damage: 30,
             damage_pct: 20,
@@ -193,8 +193,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             status_resist_pct: 25,
             spell_amp_pct: 12,
             evasion_pct: 20,
-            hp_regen_tenths: 50, // +5.0 HP/s
-            hp_regen_hundredths: 0,
+            hp_regen_hundredths: tenths_to_hundredths(50), // +5.0 HP/s
             hp_regen_pct: 0,
             mana_regen_hundredths: 300, // +3.0 MP/s
             attack_range: 75,
@@ -202,13 +201,11 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             str_tenths: 100,
             agi_tenths: 50,
             int_tenths: 80,
-            incoming_damage_pct: -15,
-            incoming_damage_bp: 0,
+            incoming_damage_bp: percent_to_bp(-15),
             outgoing_damage_pct: 10,
             heal_amp_pct: 20,
             outgoing_heal_amp_pct: 0,
             hp_regen_amp_pct: 0,
-            move_speed_bp: 0,
             total_armor_pct: 0,
         },
         ModFlags::PHASED
@@ -291,7 +288,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             ModifierKind::stat_mod(
                 EffectId::CRYSTAL_NOVA,
                 StatDelta {
-                    move_speed_pct: -50,
+                    move_speed_bp: percent_to_bp(-50),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,
@@ -399,7 +396,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
         true,
         f.world.tick,
         dotaoss_core::PeriodicStats {
-            move_speed_pct: -20,
+            move_speed_bp: percent_to_bp(-20),
             ..dotaoss_core::PeriodicStats::ZERO
         },
         ModFlags::NONE,

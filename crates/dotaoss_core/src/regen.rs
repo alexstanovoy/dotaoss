@@ -135,10 +135,7 @@ fn stat_regen(delta: crate::StatDelta, max_hp: Fixed, rate: TickRate) -> (Fixed,
     let share = i64::from(max_hp.raw) * i64::from(delta.hp_regen_pct)
         / (10_000 * i64::from(rate.per_second()));
     (
-        hundredths_per_tick(
-            rate,
-            i32::from(delta.hp_regen_tenths) * 10 + i32::from(delta.hp_regen_hundredths),
-        ) + Fixed { raw: share as i32 },
+        hundredths_per_tick(rate, delta.hp_regen_hundredths) + Fixed { raw: share as i32 },
         hundredths_per_tick(rate, i32::from(delta.mana_regen_hundredths)),
     )
 }

@@ -4,13 +4,15 @@ use super::data::{
     BATRIDER_FIREFLY_V as FIREFLY, BATRIDER_FLAMEBREAK_V as FLAMEBREAK,
     BATRIDER_STICKY_NAPALM_V as STICKY_NAPALM,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Sticky Napalm's slow, a share a stack.
 pub fn sticky_napalm(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(
         StatDelta {
-            move_speed_pct: -(laying.int(&STICKY_NAPALM.movement_speed_pct).max(0) as i16),
+            move_speed_bp: percent_to_bp(
+                -(laying.int(&STICKY_NAPALM.movement_speed_pct).max(0) as i16),
+            ),
             ..StatDelta::ZERO
         }
         .scaled(laying.stacks),
@@ -20,7 +22,7 @@ pub fn sticky_napalm(laying: &Laying<'_>) -> EffectStat {
 /// Flamebreak's burn slow.
 pub fn flamebreak_burn(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&FLAMEBREAK.slow).max(0) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&FLAMEBREAK.slow).max(0) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -36,7 +38,7 @@ pub fn firefly(laying: &Laying<'_>) -> EffectStat {
         (i32::from(most) * elapsed.min(lifetime) as i32 / lifetime as i32) as i16
     };
     EffectStat::of(StatDelta {
-        move_speed_pct,
+        move_speed_bp: percent_to_bp(move_speed_pct),
         ..StatDelta::ZERO
     })
 }

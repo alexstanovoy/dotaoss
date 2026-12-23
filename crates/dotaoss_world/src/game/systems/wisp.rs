@@ -493,7 +493,7 @@ impl World {
                 hero_dmg,
                 DamageKind::Magical,
             );
-            if slow.move_speed_pct < 0
+            if slow.move_speed_bp < 0
                 && slow_dur > 0
                 && self.is_hero_or_creep_hero(enemy)
                 && !self.wears_illusion(enemy)

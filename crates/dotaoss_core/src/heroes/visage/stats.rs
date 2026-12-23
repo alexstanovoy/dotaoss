@@ -7,12 +7,12 @@ use super::data::{
     VISAGE_SUMMON_FAMILIARS_STONE_FORM_V as FAMILIAR_STONE_FORM,
     VISAGE_SUMMON_FAMILIARS_V as SUMMON_FAMILIARS,
 };
-use crate::{EffectStat, Laying, Lv, StatDelta};
+use crate::{EffectStat, Laying, Lv, StatDelta, percent_to_bp, tenths_to_hundredths};
 
 /// The slow of movement and attacks Grave Chill lays.
 pub fn grave_chill_debuff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&GRAVE_CHILL.movespeed_bonus) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&GRAVE_CHILL.movespeed_bonus) as i16)),
         attack_speed: -(laying.int(&GRAVE_CHILL.attackspeed_bonus) as i16),
         ..StatDelta::ZERO
     })
@@ -21,7 +21,7 @@ pub fn grave_chill_debuff(laying: &Laying<'_>) -> EffectStat {
 /// The speed and attack speed Grave Chill gives Visage and his familiars.
 pub fn grave_chill_buff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&GRAVE_CHILL.movespeed_bonus) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&GRAVE_CHILL.movespeed_bonus) as i16),
         attack_speed: laying.int(&GRAVE_CHILL.attackspeed_bonus) as i16,
         ..StatDelta::ZERO
     })
@@ -30,7 +30,7 @@ pub fn grave_chill_buff(laying: &Laying<'_>) -> EffectStat {
 /// The speed Silent as the Grave gives.
 pub fn silent_as_the_grave(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&SILENT_AS_THE_GRAVE.movespeed_bonus) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&SILENT_AS_THE_GRAVE.movespeed_bonus) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -61,7 +61,7 @@ pub fn gravekeepers_cloak(laying: &Laying<'_>) -> EffectStat {
         .clamp(0, 99);
     let reduction = (i32::from(laying.stacks) * per_layer).min(most);
     EffectStat::of(StatDelta {
-        incoming_damage_pct: -(reduction as i16),
+        incoming_damage_bp: percent_to_bp(-(reduction as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -73,7 +73,7 @@ fn stone_form_regen(laying: &Laying<'_>, hp_regen: &Lv) -> EffectStat {
         .kept(0)
         .unwrap_or_else(|| (laying.int(hp_regen) * 10).clamp(0, i32::from(i16::MAX)));
     EffectStat::of(StatDelta {
-        hp_regen_tenths: tenths as i16,
+        hp_regen_hundredths: tenths_to_hundredths(tenths as i16),
         ..StatDelta::ZERO
     })
 }

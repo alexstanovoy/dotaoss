@@ -4,7 +4,8 @@
 use dotaoss_core::heroes::dawnbreaker::stats::StarbreakerForm;
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    facing_towards, isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
+    facing_towards, isqrt64, move_towards, per_tick, percent_to_bp, point_ahead, rules,
+    segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, RelocationCause,
@@ -224,7 +225,7 @@ impl World {
         let move_slow_pct = -self
             .laid_stat(Ef::CELESTIAL_HAMMER_BURN, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let targets_allies = self.lv_int(caster, &CELESTIAL_HAMMER_V.targets_allies, level) > 0;
 
         self.dawnbreaker.hammers.retain(|h| h.owner != caster);
@@ -1027,7 +1028,7 @@ impl World {
             true,
             self.tick,
             dotaoss_core::PeriodicStats {
-                move_speed_pct: -h.move_slow_pct,
+                move_speed_bp: percent_to_bp(-h.move_slow_pct),
                 ..dotaoss_core::PeriodicStats::ZERO
             },
             ModFlags::NONE,
@@ -1052,7 +1053,7 @@ impl World {
             let ally_speed = Mk::stat_mod(
                 Ef::CELESTIAL_HAMMER_BURN,
                 StatDelta {
-                    move_speed_pct: h.move_slow_pct,
+                    move_speed_bp: percent_to_bp(h.move_slow_pct),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,

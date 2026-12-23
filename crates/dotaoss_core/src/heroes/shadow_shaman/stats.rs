@@ -3,12 +3,14 @@
 use super::data::{
     SHADOW_SHAMAN_FOWL_PLAY_V as FOWL_PLAY, SHADOW_SHAMAN_MASS_SERPENT_WARD_V as MASS_SERPENT_WARD,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The share of the damage Fowl Play lets its wearer take no longer.
 pub fn fowl_play_damage_reduction(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        incoming_damage_pct: -(laying.int(&FOWL_PLAY.damage_reduction_pct).clamp(0, 100) as i16),
+        incoming_damage_bp: percent_to_bp(
+            -(laying.int(&FOWL_PLAY.damage_reduction_pct).clamp(0, 100) as i16),
+        ),
         ..StatDelta::ZERO
     })
 }
@@ -16,7 +18,9 @@ pub fn fowl_play_damage_reduction(laying: &Laying<'_>) -> EffectStat {
 /// The speed a chicken runs at.
 pub fn fowl_play_chicken(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&FOWL_PLAY.movespeed_bonus_pct).clamp(-100, 300) as i16,
+        move_speed_bp: percent_to_bp(
+            laying.int(&FOWL_PLAY.movespeed_bonus_pct).clamp(-100, 300) as i16
+        ),
         ..StatDelta::ZERO
     })
 }

@@ -5,7 +5,7 @@
 use dotaoss_proto::{Attribute, ItemId};
 
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta, UseSpec};
+use crate::{EffectStat, Laying, StatDelta, UseSpec, percent_to_bp};
 
 effect_forms! {
     /// Who wears Phase Boots' active: a hero that fights up close or from afar, each with a speed
@@ -65,7 +65,7 @@ pub fn phase_boots_active(laying: &Laying<'_>) -> EffectStat {
         PhaseBootsForm::Ranged => ranged_pct,
     };
     EffectStat::of(StatDelta {
-        move_speed_pct: pct as i16,
+        move_speed_bp: percent_to_bp(pct as i16),
         ..StatDelta::ZERO
     })
 }
@@ -83,7 +83,7 @@ fn item_slow(laying: &Laying<'_>, item: ItemId) -> i16 {
 pub fn rattlecage_slow(laying: &Laying<'_>) -> EffectStat {
     let slow = item_slow(laying, ItemId::RATTLECAGE);
     EffectStat::of(StatDelta {
-        move_speed_pct: -slow,
+        move_speed_bp: percent_to_bp(-slow),
         attack_speed: -slow,
         ..StatDelta::ZERO
     })
@@ -92,7 +92,7 @@ pub fn rattlecage_slow(laying: &Laying<'_>) -> EffectStat {
 /// Stormcrafter's slow: movement speed alone.
 pub fn stormcrafter_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -item_slow(laying, ItemId::STORMCRAFTER),
+        move_speed_bp: percent_to_bp(-item_slow(laying, ItemId::STORMCRAFTER)),
         ..StatDelta::ZERO
     })
 }
@@ -121,7 +121,7 @@ mod tests {
         let stat = effect_stat(EffectId::RATTLECAGE_SLOW, &laid_by(ItemId::RATTLECAGE))
             .expect("Rattlecage's slow has a table");
         let slow = slow_of(ItemId::RATTLECAGE);
-        assert_eq!(stat.delta.move_speed_pct, -slow);
+        assert_eq!(stat.delta.move_speed_pct(), -slow);
         assert_eq!(stat.delta.attack_speed, -slow);
     }
 
@@ -129,7 +129,7 @@ mod tests {
     fn stormcrafter_slows_movement_alone_by_the_scripts_number() {
         let stat = effect_stat(EffectId::STORMCRAFTER_SLOW, &laid_by(ItemId::STORMCRAFTER))
             .expect("Stormcrafter's slow has a table");
-        assert_eq!(stat.delta.move_speed_pct, -slow_of(ItemId::STORMCRAFTER));
+        assert_eq!(stat.delta.move_speed_pct(), -slow_of(ItemId::STORMCRAFTER));
         assert_eq!(stat.delta.attack_speed, 0);
     }
 

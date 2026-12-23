@@ -3,7 +3,8 @@
 
 use dotaoss_core::heroes::broodmother::{SPIDERLING_UNITS, WEB_UNIT};
 use dotaoss_core::{
-    Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules, segment_distance_squared,
+    Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, percent_to_bp, rules,
+    segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Inflictor, Period, Target, Team, UnitKind, Vec2,
@@ -297,7 +298,7 @@ impl World {
             slow_pct: -self
                 .laid_stat(EffectId::SPAWN_SPIDERLINGS_SLOW, caster, level)
                 .delta
-                .move_speed_pct,
+                .move_speed_pct(),
         };
         self.spawn_tracking_projectile(
             uc.from,
@@ -345,7 +346,7 @@ impl World {
             ModifierKind::stat_mod(
                 EffectId::SPAWN_SPIDERLINGS_SLOW,
                 StatDelta {
-                    move_speed_pct: -payload.slow_pct,
+                    move_speed_bp: percent_to_bp(-payload.slow_pct),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,

@@ -11,7 +11,7 @@ use dotaoss_core::heroes::rattletrap::POWER_COG_UNIT;
 use dotaoss_core::heroes::rattletrap::stats::JetpackForm;
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    facing_towards, move_towards, per_tick, point_ahead, point_along, rules as r,
+    facing_towards, move_towards, per_tick, percent_to_bp, point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, ItemId, Target,
@@ -290,7 +290,7 @@ impl World {
             slow_pct: -self
                 .laid_stat(Ef::ROCKET_FLARE_SLOW, caster, level)
                 .delta
-                .move_speed_pct,
+                .move_speed_pct(),
             slow_ticks: self.lv_ticks(caster, &d.slow_duration, level),
             vision_ticks: self.lv_ticks(caster, &d.duration, level),
             flight_vision_radius: self.lv_int(caster, &d.projectile_vision_radius, level),
@@ -882,7 +882,7 @@ impl World {
         let slow = Mk::stat_mod(
             Ef::ROCKET_FLARE_SLOW,
             StatDelta {
-                move_speed_pct: -rocket.slow_pct,
+                move_speed_bp: percent_to_bp(-rocket.slow_pct),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,

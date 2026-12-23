@@ -3,7 +3,7 @@
 use super::data::{JUGGERNAUT_BLADEFORM_V as BLADEFORM, JUGGERNAUT_HEALING_WARD_V as HEALING_WARD};
 use dotaoss_proto::Fixed;
 
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// What Bladeform's stacks give: haste, and a share of the wearer's base agility that grows
 /// with its level, which the script gives as the share of every stack. Laying a single stack
@@ -13,8 +13,10 @@ pub fn bladeform(laying: &Laying<'_>) -> EffectStat {
     let share_milli = laying.value(&BLADEFORM.agi_bonus_pct_per_stack).0 * stacks;
     EffectStat {
         delta: StatDelta {
-            move_speed_pct: (laying.int(&BLADEFORM.movement_speed_pct_per_stack) * stacks)
-                .clamp(0, i32::from(i16::MAX)) as i16,
+            move_speed_bp: percent_to_bp(
+                (laying.int(&BLADEFORM.movement_speed_pct_per_stack) * stacks)
+                    .clamp(0, i32::from(i16::MAX)) as i16,
+            ),
             ..StatDelta::ZERO
         },
         agility: laying.wearer_base_agility * Fixed::from_ratio(share_milli, 100_000),

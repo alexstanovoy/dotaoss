@@ -1,7 +1,7 @@
 //! What Medusa's effects do to stats.
 
 use super::data::{MEDUSA_SPLIT_SHOT_V as SPLIT_SHOT, MEDUSA_STONE_GAZE_V as STONE_GAZE};
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The damage Split Shot takes off every arrow.
 pub fn split_shot(laying: &Laying<'_>) -> EffectStat {
@@ -14,7 +14,7 @@ pub fn split_shot(laying: &Laying<'_>) -> EffectStat {
 /// The haste Stone Gaze gives Medusa.
 pub fn stone_gaze(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&STONE_GAZE.speed_boost).clamp(0, 300) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&STONE_GAZE.speed_boost).clamp(0, 300) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -23,7 +23,7 @@ pub fn stone_gaze(laying: &Laying<'_>) -> EffectStat {
 pub fn stone_gaze_facing(laying: &Laying<'_>) -> EffectStat {
     let slow = laying.int(&STONE_GAZE.slow).clamp(0, 100) as i16;
     EffectStat::of(StatDelta {
-        move_speed_pct: -slow,
+        move_speed_bp: percent_to_bp(-slow),
         attack_speed: -slow,
         ..StatDelta::ZERO
     })

@@ -8,7 +8,7 @@ use super::data::{
     BREWMASTER_LIQUID_COURAGE_V as LIQUID_COURAGE, BREWMASTER_THUNDER_CLAP_V as THUNDER_CLAP,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// Drunken Brawler's stance, and whether Brewed Up strengthens it.
@@ -48,7 +48,7 @@ effect_forms! {
 /// Thunder Clap's slow.
 pub fn thunder_clap(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&THUNDER_CLAP.movement_slow) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&THUNDER_CLAP.movement_slow) as i16)),
         attack_speed: -(laying.int(&THUNDER_CLAP.attack_speed_slow) as i16),
         ..StatDelta::ZERO
     })
@@ -57,7 +57,9 @@ pub fn thunder_clap(laying: &Laying<'_>) -> EffectStat {
 /// Cinder Brew's slow.
 pub fn cinder_brew(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&CINDER_BREW.movement_slow).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying.int(&CINDER_BREW.movement_slow).clamp(0, 100) as i16),
+        ),
         ..StatDelta::ZERO
     })
 }
@@ -82,7 +84,7 @@ pub fn drunken_brawler(laying: &Laying<'_>) -> EffectStat {
         },
         F::Storm | F::StormBrewedUp => StatDelta {
             evasion_pct: value(&DRUNKEN_BRAWLER.dodge_chance),
-            move_speed_pct: value(&DRUNKEN_BRAWLER.bonus_move_speed),
+            move_speed_bp: percent_to_bp(value(&DRUNKEN_BRAWLER.bonus_move_speed)),
             ..StatDelta::ZERO
         },
         // The Fire stance's crit rolls on attack; its attack speed is a stat.
@@ -119,7 +121,7 @@ pub fn liquid_courage(laying: &Laying<'_>) -> EffectStat {
     };
     EffectStat::of(StatDelta {
         status_resist_pct: laying.kept_or(0, &LIQUID_COURAGE.status_resist) as i16,
-        move_speed_pct,
+        move_speed_bp: percent_to_bp(move_speed_pct),
         hp_regen_pct: regen_pct,
         ..StatDelta::ZERO
     })

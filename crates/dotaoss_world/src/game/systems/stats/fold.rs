@@ -6,7 +6,7 @@ use dotaoss_core::heroes::snapfire::data::SNAPFIRE_LIL_SHREDDER_V;
 use dotaoss_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD_V;
 use dotaoss_core::{
     AMPLIFY_DAMAGE_PCT, AMPLIFY_SPELL_AMP_BP, Buff, HASTE_RUNE_SPEED, INVISIBILITY_FADE_TICKS,
-    ModifierKind, NeutralAbility, Odds, Stat, cut_rate, item_def, rules, spell_buff,
+    ModifierKind, NeutralAbility, Odds, Stat, cut_rate, item_def, percent_to_bp, rules, spell_buff,
 };
 use dotaoss_proto::{EffectId, Fixed, ItemId, ModifierSpec};
 
@@ -240,16 +240,16 @@ fn fold_modifier(
         ModifierKind::Periodic { effect, flags, .. } => {
             let mut delta = modifiers.delta(held);
             if effect == EffectId::LICH_FROST_SHIELD {
-                delta.incoming_damage_pct = 0;
+                delta.incoming_damage_bp = 0;
             }
             if matches!(StatCurve::of(held), StatCurve::LinearFade { .. }) {
-                let kept = [i32::from(delta.move_speed_pct)];
+                let kept = [i32::from(delta.move_speed_pct())];
                 let laying = dotaoss_core::Laying::unbonused(0)
                     .with_kept(&kept)
                     .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default());
-                delta.move_speed_pct = crate::game::World::effect_stat(effect, &laying)
+                delta.move_speed_bp = crate::game::World::effect_stat(effect, &laying)
                     .delta
-                    .move_speed_pct;
+                    .move_speed_bp;
             }
             if effect == EffectId::BANE_ENFEEBLE {
                 sums.outgoing_attack_pct += i32::from(std::mem::take(&mut delta.damage_pct));
@@ -274,12 +274,11 @@ fn fold_modifier(
             {
                 let mut scaled = per_stack.scaled(stacks);
                 if effect == EffectId::TAILWIND {
-                    let kept = [i32::from(per_stack.move_speed_pct)];
+                    let kept = [i32::from(per_stack.move_speed_pct())];
                     let laying = dotaoss_core::Laying::unbonused(0)
                         .with_stacks(stacks)
                         .with_kept(&kept)
                         .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default());
-                    scaled.move_speed_pct = 0;
                     scaled.move_speed_bp = 0;
                     sums.pace.fractional_pct +=
                         crate::game::World::effect_stat(effect, &laying).pace;
@@ -288,9 +287,9 @@ fn fold_modifier(
                     scaled.armor_tenths =
                         scaled.armor_tenths.saturating_add(per_stack.armor_tenths);
                     let base_slow = BRISTLEBACK_VISCOUS_NASAL_GOO_V.base_move_slow.first().int();
-                    scaled.move_speed_pct = scaled
-                        .move_speed_pct
-                        .saturating_sub(base_slow.clamp(0, i32::from(i16::MAX)) as i16);
+                    scaled.move_speed_bp = scaled.move_speed_bp.saturating_sub(percent_to_bp(
+                        base_slow.clamp(0, i32::from(i16::MAX)) as i16,
+                    ));
                 }
                 add_stat_delta(
                     now,
@@ -844,7 +843,7 @@ fn fold_stat_mod(
     if effect == EffectId::LIQUID_COURAGE {
         let kept = [
             i32::from(delta.status_resist_pct),
-            i32::from(delta.move_speed_pct),
+            i32::from(delta.move_speed_pct()),
             i32::from(delta.hp_regen_pct),
         ];
         let laying = dotaoss_core::Laying::unbonused(0)
@@ -890,7 +889,7 @@ fn fold_stat_mod(
             let left = held.ticks_left.unwrap_or(0);
             let total = held.ticks_total.unwrap_or(1).max(1);
             let kept = [
-                i32::from(delta.move_speed_pct),
+                i32::from(delta.move_speed_pct()),
                 i32::from(delta.attack_speed),
             ];
             let laying = dotaoss_core::Laying::unbonused(0)
@@ -900,7 +899,7 @@ fn fold_stat_mod(
         }
         EffectId::FIREFLY => {
             if let (Some(left), Some(total)) = (held.ticks_left.get(), held.ticks_total.get()) {
-                let kept = [i32::from(delta.move_speed_pct)];
+                let kept = [i32::from(delta.move_speed_pct())];
                 let laying = dotaoss_core::Laying::unbonused(0)
                     .with_kept(&kept)
                     .with_age(total.saturating_sub(left), total.max(1));
@@ -1122,11 +1121,8 @@ fn add_stat_delta(
     if delta.move_speed != 0 {
         now.move_speed += sums.pace.flat_delta(i32::from(delta.move_speed));
     }
-    if delta.move_speed_pct != 0 {
-        sums.pace.change(i32::from(delta.move_speed_pct));
-    }
     if delta.move_speed_bp != 0 {
-        sums.pace.change_bp(i32::from(delta.move_speed_bp));
+        sums.pace.change_bp(delta.move_speed_bp);
     }
     if delta.attack_speed != 0 {
         now.attack_speed += Fixed::from_int(i32::from(delta.attack_speed));
@@ -1175,8 +1171,7 @@ fn add_stat_delta(
             .cast_range_bonus
             .saturating_add(i32::from(delta.cast_range));
     }
-    sums.incoming_damage_bp +=
-        i32::from(delta.incoming_damage_pct) * 100 + delta.incoming_damage_bp;
+    sums.incoming_damage_bp += delta.incoming_damage_bp;
     sums.outgoing_attack_pct += i32::from(delta.outgoing_damage_pct);
     if delta.heal_amp_pct != 0 {
         sums.add_restoration_mod(i32::from(delta.heal_amp_pct) * rules::NOMINAL_BP / 100);

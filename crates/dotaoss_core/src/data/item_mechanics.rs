@@ -15,7 +15,8 @@ use crate::{
     NeutralActive, NeutralAttack, NeutralCast, NeutralPassive, Odds, OnAttack, PLAIN,
     PermanentItem, Pool, ProcTargets, ProximityCooldown, PurgeSpec, Reach, Recipe, RestorationAura,
     Scroll, SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, StatDelta, Stock, Strike,
-    TargetEffectSpec, UpgradeOn, UseSpec, hundredths_per_second, points, points_with, rules,
+    TargetEffectSpec, UpgradeOn, UseSpec, hundredths_per_second, percent_to_bp, points,
+    points_with, rules,
 };
 
 const ASSAULT_ARMOR_AURA: EffectId = EffectId::ASSAULT_POSITIVE_ARMOR;
@@ -2468,7 +2469,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_SOLAR_CREST, "duration"),
                 basic_dispel: true,
                 delta: Some(StatDelta {
-                    move_speed_pct: int(&ITEM_SOLAR_CREST, "target_movement_speed") as i16,
+                    move_speed_bp: percent_to_bp(
+                        int(&ITEM_SOLAR_CREST, "target_movement_speed") as i16
+                    ),
                     attack_speed: int(&ITEM_SOLAR_CREST, "target_attack_speed") as i16,
                     armor_tenths: (int(&ITEM_SOLAR_CREST, "target_armor") * 10) as i16,
                     ..StatDelta::ZERO
@@ -2479,9 +2482,8 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 ticks: ticks(&ITEM_SOLAR_CREST, "duration"),
                 basic_dispel: true,
                 delta: Some(StatDelta {
-                    move_speed_bp: (int(&ITEM_SOLAR_CREST, "target_movement_speed")
-                        * int(&ITEM_SOLAR_CREST, "self_efficacy"))
-                        as i16,
+                    move_speed_bp: int(&ITEM_SOLAR_CREST, "target_movement_speed")
+                        * int(&ITEM_SOLAR_CREST, "self_efficacy"),
                     attack_speed: (int(&ITEM_SOLAR_CREST, "target_attack_speed")
                         * int(&ITEM_SOLAR_CREST, "self_efficacy")
                         / 100) as i16,

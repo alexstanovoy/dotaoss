@@ -6,7 +6,7 @@
 //! - Engine-wide combat/cast motion buffers (250u), AoE hull radii, hero projectile fixes
 //! - AoE assist gold order-of-operations, Status Resistance / negative SR / Debuff Amp, Roshan floors
 
-use dotaoss_core::{ModifierKind, Scroll, Stat, effect_def, item_by_key, rules};
+use dotaoss_core::{ModifierKind, Scroll, Stat, effect_def, item_by_key, percent_to_bp, rules};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, DamageKind, EffectId, HeroId, Inflictor, ItemId, ModifierSpec, Order,
     Period, SlotId, Target, Team, Vec2,
@@ -654,7 +654,7 @@ fn dormant_bkb_debuffs_do_not_emit_wire_status_flags() {
     let slow = ModifierKind::stat_mod(
         EffectId::STORMCRAFTER_SLOW,
         dotaoss_core::StatDelta {
-            move_speed_pct: -40,
+            move_speed_bp: percent_to_bp(-40),
             ..dotaoss_core::StatDelta::ZERO
         },
         dotaoss_core::ModFlags::NONE,

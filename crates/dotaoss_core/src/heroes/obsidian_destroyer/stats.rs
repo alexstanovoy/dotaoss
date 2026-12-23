@@ -2,7 +2,7 @@
 
 use super::data::OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V as ASTRAL_IMPRISONMENT;
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// A prison around an enemy, who is held still, or around an ally, whom the Shard lets move
@@ -22,7 +22,7 @@ pub fn astral_imprisonment_prison(laying: &Laying<'_>) -> EffectStat {
         PrisonForm::Ally => laying.int(&ASTRAL_IMPRISONMENT.allied_movement_speed_pct),
     };
     EffectStat::of(StatDelta {
-        move_speed_pct: -(100 - share).clamp(0, 100) as i16,
+        move_speed_bp: percent_to_bp(-(100 - share).clamp(0, 100) as i16),
         ..StatDelta::ZERO
     })
 }

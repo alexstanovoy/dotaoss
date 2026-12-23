@@ -6,7 +6,7 @@ use super::data::{
 };
 use dotaoss_proto::Fixed;
 
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The slow a Powershot lays on a target it strikes, from the slow its arrow keeps in hundredths
 /// of a percent (charged, and weaker by each target the arrow has struck), else the script's.
@@ -15,7 +15,7 @@ pub fn powershot_slow(laying: &Laying<'_>) -> EffectStat {
         .kept(0)
         .unwrap_or_else(|| laying.int(&POWERSHOT.slow) * 100);
     EffectStat::of(StatDelta {
-        move_speed_pct: -((hundredths / 100) as i16),
+        move_speed_bp: percent_to_bp(-((hundredths / 100) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -23,7 +23,7 @@ pub fn powershot_slow(laying: &Laying<'_>) -> EffectStat {
 /// The speed and evasion Windrun gives.
 pub fn windrun(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&WINDRUN.movespeed_bonus_pct) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&WINDRUN.movespeed_bonus_pct) as i16),
         evasion_pct: laying.int(&WINDRUN.evasion_pct_tooltip) as i16,
         ..StatDelta::ZERO
     })
@@ -37,7 +37,7 @@ pub fn tailwind(laying: &Laying<'_>) -> EffectStat {
     let together = Fixed::from_int(per_stack.saturating_mul(i32::from(laying.stacks)));
     EffectStat {
         delta: StatDelta {
-            move_speed_pct: per_stack as i16,
+            move_speed_bp: percent_to_bp(per_stack as i16),
             ..StatDelta::ZERO
         },
         pace: laying.fade_after_half(together),

@@ -253,28 +253,130 @@ state_hash!(Buff { stats });
 state_hash!(Dispel as u8: Dispel::Basic, Dispel::Strong);
 state_hash!(BarrierKind as u8: BarrierKind::All, BarrierKind::Physical);
 state_hash!(ModFlags(0));
-state_hash!(StatDelta {
-    move_speed,
-    move_speed_pct,
-    attack_speed,
-    damage,
-    damage_pct,
-    armor_tenths,
-    magic_resist_pct,
-    status_resist_pct,
-    spell_amp_pct,
-    evasion_pct,
-    hp_regen_tenths,
-    mana_regen_hundredths,
-    attack_range,
-    cast_range,
-    str_tenths,
-    agi_tenths,
-    int_tenths,
-    incoming_damage_pct,
-    outgoing_damage_pct,
-    heal_amp_pct
-}; 0x64 => { hp_regen_hundredths: 0 }; 0x6e => { incoming_damage_bp: 0 }; 0x6f => { move_speed_bp: 0 }; 0x70 => { hp_regen_amp_pct: 0 }; 0x71 => { outgoing_heal_amp_pct: 0 }; 0x72 => { total_armor_pct: 0 }; 0x73 => { hp_regen_pct: 0 });
+/// A stat delta of no effect in particular.
+impl StateHash for StatDelta {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        hash_stat_delta(None, self, fnv);
+    }
+}
+
+/// The fingerprints were pinned when a delta held whole percents and tenths beside their hundredths:
+/// each of its fine numbers goes in as those two parts, a zero rest as nothing. All of the number is
+/// rest for an effect whose table gave hundredths even where they came to a whole.
+fn hash_stat_delta(effect: Option<EffectId>, delta: &StatDelta, fnv: &mut Fnv) {
+    let StatDelta {
+        move_speed,
+        move_speed_bp,
+        attack_speed,
+        damage,
+        damage_pct,
+        armor_tenths,
+        magic_resist_pct,
+        status_resist_pct,
+        spell_amp_pct,
+        evasion_pct,
+        hp_regen_hundredths,
+        hp_regen_pct,
+        mana_regen_hundredths,
+        attack_range,
+        cast_range,
+        str_tenths,
+        agi_tenths,
+        int_tenths,
+        incoming_damage_bp,
+        outgoing_damage_pct,
+        heal_amp_pct,
+        outgoing_heal_amp_pct,
+        hp_regen_amp_pct,
+        total_armor_pct,
+    } = *delta;
+    let speed_all_rest = matches!(
+        effect,
+        Some(
+            EffectId::BLUR_ACTIVE
+                | EffectId::BRISTLEBACK_WARPATH
+                | EffectId::GHOSTSHIP_RUM_ABSORB
+                | EffectId::INVOKER_WEX_INSTANCE
+                | EffectId::TUSK_DRINKING_BUDDIES_BUFF
+        )
+    );
+    let damage_all_rest = effect == Some(EffectId::SHADOW_DEMON_MENACE);
+    let (speed_pct, speed_rest) = whole_and_rest(move_speed_bp, 100, speed_all_rest);
+    let (incoming_pct, incoming_rest) = whole_and_rest(incoming_damage_bp, 100, damage_all_rest);
+    let (regen_tenths, regen_rest) = whole_and_rest(hp_regen_hundredths, 10, false);
+    for part in [
+        move_speed,
+        speed_pct,
+        attack_speed,
+        damage,
+        damage_pct,
+        armor_tenths,
+        magic_resist_pct,
+        status_resist_pct,
+        spell_amp_pct,
+        evasion_pct,
+        regen_tenths,
+        mana_regen_hundredths,
+        attack_range,
+        cast_range,
+        str_tenths,
+        agi_tenths,
+        int_tenths,
+        incoming_pct,
+        outgoing_damage_pct,
+        heal_amp_pct,
+    ] {
+        part.state_hash(fnv);
+    }
+    hash_rest(0x64, regen_rest, fnv);
+    if incoming_rest != 0 {
+        fnv.u8(0x6e);
+        incoming_rest.state_hash(fnv);
+    }
+    hash_rest(0x6f, speed_rest, fnv);
+    hash_rest(0x70, hp_regen_amp_pct.into(), fnv);
+    hash_rest(0x71, outgoing_heal_amp_pct.into(), fnv);
+    hash_rest(0x72, total_armor_pct.into(), fnv);
+    hash_rest(0x73, hp_regen_pct.into(), fnv);
+}
+
+/// `fine` as wholes of `each` and the rest; all of it as the rest if `all_rest` says so or its
+/// wholes outgrow their two bytes.
+fn whole_and_rest(fine: i32, each: i32, all_rest: bool) -> (i16, i32) {
+    match i16::try_from(fine / each) {
+        Ok(whole) if !all_rest => (whole, fine % each),
+        _ => (0, fine),
+    }
+}
+
+/// A part that adds no byte while it is zero, and else its tag and its two bytes, or four where it
+/// needs them.
+fn hash_rest(tag: u8, rest: i32, fnv: &mut Fnv) {
+    if rest == 0 {
+        return;
+    }
+    fnv.u8(tag);
+    match i16::try_from(rest) {
+        Ok(rest) => rest.state_hash(fnv),
+        Err(_) => rest.state_hash(fnv),
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for StatDelta {
+    fn low() -> Self {
+        Self::ZERO
+    }
+    fn high() -> Self {
+        Self {
+            move_speed: crate::engine::Specimen::high(),
+            move_speed_bp: crate::engine::Specimen::high(),
+            incoming_damage_bp: crate::engine::Specimen::high(),
+            hp_regen_hundredths: crate::engine::Specimen::high(),
+            ..Self::ZERO
+        }
+    }
+}
 
 impl StateHash for NeutralAbility {
     fn state_hash(&self, fnv: &mut Fnv) {
@@ -476,7 +578,7 @@ pub(super) fn hash_stat_mod(
     fnv.u8(0);
     effect.state_hash(fnv);
     stackable.state_hash(fnv);
-    delta.state_hash(fnv);
+    hash_stat_delta(Some(effect), delta, fnv);
     flags.state_hash(fnv);
 }
 
@@ -503,7 +605,7 @@ pub(super) fn hash_periodic(
     is_heal.state_hash(fnv);
     lethal.state_hash(fnv);
     since.state_hash(fnv);
-    delta.state_hash(fnv);
+    hash_stat_delta(Some(effect), delta, fnv);
     flags.state_hash(fnv);
 }
 
@@ -522,7 +624,7 @@ pub(super) fn hash_stacks(
     dispel.state_hash(fnv);
     stacks.state_hash(fnv);
     max_stacks.state_hash(fnv);
-    per_stack.state_hash(fnv);
+    hash_stat_delta(Some(effect), per_stack, fnv);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -884,6 +986,79 @@ mod modifier_hash_layout_tests {
         let mut fnv = Fnv::new();
         val.state_hash(&mut fnv);
         fnv.done()
+    }
+
+    /// The bytes of a delta that changes nothing but its movement speed, by its two parts.
+    fn speed_parts(percent: i16, rest: Option<i16>) -> u64 {
+        let mut expected = Fnv::new();
+        0i16.state_hash(&mut expected);
+        percent.state_hash(&mut expected);
+        for _ in 0..18 {
+            0i16.state_hash(&mut expected);
+        }
+        if let Some(rest) = rest {
+            expected.u8(0x6f);
+            rest.state_hash(&mut expected);
+        }
+        expected.done()
+    }
+
+    fn speed_hash(effect: Option<EffectId>, move_speed_bp: i32) -> u64 {
+        let mut delta = StatDelta::ZERO;
+        delta.move_speed_bp = move_speed_bp;
+        let mut fnv = Fnv::new();
+        hash_stat_delta(effect, &delta, &mut fnv);
+        fnv.done()
+    }
+
+    #[test]
+    fn a_speed_change_hashes_as_whole_percents_and_the_rest() {
+        assert_eq!(speed_hash(None, -3_000), speed_parts(-30, None));
+        assert_eq!(speed_hash(None, 260), speed_parts(2, Some(60)));
+        assert_eq!(speed_hash(None, -60), speed_parts(0, Some(-60)));
+    }
+
+    #[test]
+    fn a_speed_change_pinned_in_basis_points_hashes_as_all_rest() {
+        let buddies = Some(EffectId::TUSK_DRINKING_BUDDIES_BUFF);
+        assert_eq!(speed_hash(buddies, 3_000), speed_parts(0, Some(3_000)));
+    }
+
+    #[test]
+    fn deltas_that_differ_in_one_stat_hash_apart() {
+        macro_rules! one_stat_each {
+            ($($field:ident: $($value:expr),+;)+) => {
+                [$($(StatDelta { $field: $value, ..StatDelta::ZERO },)+)+]
+            };
+        }
+        let deltas = one_stat_each! {
+            move_speed: 1, -1;
+            move_speed_bp: 1, 100, -100, 101, i32::from(i16::MAX) * 100, i32::MAX, i32::MIN;
+            attack_speed: 1;
+            damage: 1;
+            damage_pct: 1;
+            armor_tenths: 1;
+            magic_resist_pct: 1;
+            status_resist_pct: 1;
+            spell_amp_pct: 1;
+            evasion_pct: 1;
+            hp_regen_hundredths: 1, 10, 11, i32::MAX;
+            hp_regen_pct: 1;
+            mana_regen_hundredths: 1;
+            attack_range: 1;
+            cast_range: 1;
+            str_tenths: 1;
+            agi_tenths: 1;
+            int_tenths: 1;
+            incoming_damage_bp: 1, 100, 101, i32::MAX;
+            outgoing_damage_pct: 1;
+            heal_amp_pct: 1;
+            outgoing_heal_amp_pct: 1;
+            hp_regen_amp_pct: 1;
+            total_armor_pct: 1;
+        };
+        let hashes: std::collections::BTreeSet<u64> = deltas.iter().map(hash_value).collect();
+        assert_eq!(hashes.len(), deltas.len());
     }
 
     #[test]

@@ -5,7 +5,7 @@ use super::data::{
     LEGION_COMMANDER_OVERWHELMING_ODDS_V as OVERWHELMING_ODDS,
     LEGION_COMMANDER_PRESS_THE_ATTACK_V as PRESS_THE_ATTACK,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, tenths_to_hundredths};
 
 /// Overwhelming Odds's attack speed on Legion Commander.
 pub fn overwhelming_odds(laying: &Laying<'_>) -> EffectStat {
@@ -18,7 +18,7 @@ pub fn overwhelming_odds(laying: &Laying<'_>) -> EffectStat {
 /// Overwhelming Odds's slow.
 pub fn overwhelming_odds_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&OVERWHELMING_ODDS.movement_slow) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&OVERWHELMING_ODDS.movement_slow) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -27,8 +27,10 @@ pub fn overwhelming_odds_slow(laying: &Laying<'_>) -> EffectStat {
 pub fn press_the_attack(laying: &Laying<'_>) -> EffectStat {
     let regen = laying.int(&PRESS_THE_ATTACK.hp_regen) * 10;
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&PRESS_THE_ATTACK.move_speed) as i16,
-        hp_regen_tenths: regen.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&PRESS_THE_ATTACK.move_speed) as i16),
+        hp_regen_hundredths: tenths_to_hundredths(
+            regen.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+        ),
         ..StatDelta::ZERO
     })
 }

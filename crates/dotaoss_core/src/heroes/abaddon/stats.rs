@@ -6,12 +6,12 @@ use super::data::{
 };
 use dotaoss_proto::Fixed;
 
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Mist Coil's haste on an ally.
 pub fn mist_coil_ally_buff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: mist_coil_speed(laying),
+        move_speed_bp: percent_to_bp(mist_coil_speed(laying)),
         ..StatDelta::ZERO
     })
 }
@@ -19,7 +19,7 @@ pub fn mist_coil_ally_buff(laying: &Laying<'_>) -> EffectStat {
 /// Mist Coil's slow on an enemy.
 pub fn mist_coil_effect(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -mist_coil_speed(laying),
+        move_speed_bp: percent_to_bp(-mist_coil_speed(laying)),
         ..StatDelta::ZERO
     })
 }
@@ -31,7 +31,9 @@ fn mist_coil_speed(laying: &Laying<'_>) -> i16 {
 /// Curse of Avernus's slow on the unit it curses.
 pub fn curse_of_avernus_debuff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&CURSE_OF_AVERNUS.curse_slow).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying.int(&CURSE_OF_AVERNUS.curse_slow).clamp(0, 100) as i16),
+        ),
         ..StatDelta::ZERO
     })
 }

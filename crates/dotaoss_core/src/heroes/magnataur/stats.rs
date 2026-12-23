@@ -5,7 +5,7 @@ use super::data::{
     MAGNATAUR_REVERSE_POLARITY_V as REVERSE_POLARITY, MAGNATAUR_SHOCKWAVE_V as SHOCKWAVE,
     MAGNATAUR_SKEWER_V as SKEWER,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Shockwave's slow.
 pub fn shockwave_slow(laying: &Laying<'_>) -> EffectStat {
@@ -24,7 +24,7 @@ pub fn horn_toss_slow(laying: &Laying<'_>) -> EffectStat {
 
 fn slow(percent: i32) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(percent.clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(-(percent.clamp(0, 100) as i16)),
         ..StatDelta::ZERO
     })
 }

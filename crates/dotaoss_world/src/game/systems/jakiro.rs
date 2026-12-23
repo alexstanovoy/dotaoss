@@ -4,7 +4,7 @@
 
 use dotaoss_core::heroes::jakiro::{ICE_PATH_DATA, MACROPYRE_DATA};
 use dotaoss_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, rules,
+    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def, percent_to_bp, rules,
     segment_distance_squared,
 };
 use dotaoss_proto::{
@@ -627,7 +627,7 @@ impl World {
         let ice_edge_slow_pct = self
             .laid_stat(Ef::MACROPYRE_ICE_SLOW, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
 
         self.register_owned_record(MacropyreZone {
             owner: caster,
@@ -881,7 +881,7 @@ impl World {
             Mk::stat_mod(
                 Ef::MACROPYRE_ICE_SLOW,
                 StatDelta {
-                    move_speed_pct: zone.ice_edge_slow_pct,
+                    move_speed_bp: percent_to_bp(zone.ice_edge_slow_pct),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,

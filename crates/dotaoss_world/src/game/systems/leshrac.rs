@@ -1,7 +1,7 @@
 //! Leshrac (`npc_dota_hero_leshrac`) abilities: Split Earth, Diabolic Edict, Lightning Storm,
 //! Nihilism (Scepter), Defilement (innate), and Pulse Nova.
 
-use dotaoss_core::{ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules};
+use dotaoss_core::{ModFlags, ModifierKind as Mk, StatDelta, kind_def, percent_to_bp, rules};
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
 };
@@ -136,7 +136,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(Ef::LESHRAC_LIGHTNING_STORM_SLOW, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let slow_ticks = self.lv_ticks(caster, &LIGHTNING_STORM_V.slow_duration, level);
 
         if self.leshrac.chains.len() >= MAX_LIGHTNING_CHAINS {
@@ -185,7 +185,7 @@ impl World {
                 Mk::stat_mod(
                     Ef::LESHRAC_LIGHTNING_STORM_SLOW,
                     StatDelta {
-                        move_speed_pct: -slow_pct,
+                        move_speed_bp: percent_to_bp(-slow_pct),
                         ..StatDelta::ZERO
                     },
                     ModFlags::NONE,

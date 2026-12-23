@@ -1,7 +1,7 @@
 //! What Primal Beast's effects do to stats.
 
 use super::data::{PRIMAL_BEAST_TRAMPLE_V as TRAMPLE, PRIMAL_BEAST_UPROAR_V as UPROAR};
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The magic resistance Trample gives.
 pub fn trample(laying: &Laying<'_>) -> EffectStat {
@@ -29,7 +29,7 @@ pub fn uproar_slow(laying: &Laying<'_>) -> EffectStat {
     let stacks = i32::from(laying.stacks);
     let slow = (stacks * laying.int(&UPROAR.move_slow_per_stack)).clamp(0, 100) as i16;
     EffectStat::of(StatDelta {
-        move_speed_pct: -slow,
+        move_speed_bp: percent_to_bp(-slow),
         ..StatDelta::ZERO
     })
 }

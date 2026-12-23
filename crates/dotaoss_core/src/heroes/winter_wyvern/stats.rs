@@ -6,7 +6,7 @@ use super::data::{
     WINTER_WYVERN_WINTERS_CURSE_V as WINTERS_CURSE,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// Arctic Burn's flight, with Aghanim's Scepter (which adds speed) or without.
@@ -28,11 +28,11 @@ pub fn arctic_burn_flight(laying: &Laying<'_>) -> EffectStat {
     let scepter = laying.form::<ArcticBurnForm>() == ArcticBurnForm::Scepter;
     EffectStat::of(StatDelta {
         attack_range: laying.int(&ARCTIC_BURN.attack_range_bonus) as i16,
-        move_speed_pct: if scepter {
+        move_speed_bp: percent_to_bp(if scepter {
             laying.int(&ARCTIC_BURN.movement_scepter) as i16
         } else {
             0
-        },
+        }),
         ..StatDelta::ZERO
     })
 }
@@ -40,7 +40,7 @@ pub fn arctic_burn_flight(laying: &Laying<'_>) -> EffectStat {
 /// The slow Arctic Burn lays with the damage of its burn.
 pub fn arctic_burn_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&ARCTIC_BURN.move_slow) as i16),
+        move_speed_bp: percent_to_bp(-(laying.int(&ARCTIC_BURN.move_slow) as i16)),
         ..StatDelta::ZERO
     })
 }
@@ -48,7 +48,7 @@ pub fn arctic_burn_slow(laying: &Laying<'_>) -> EffectStat {
 /// The slow a Splinter Blast lays.
 pub fn splinter_blast_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&SPLINTER_BLAST.bonus_movespeed) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&SPLINTER_BLAST.bonus_movespeed) as i16),
         ..StatDelta::ZERO
     })
 }

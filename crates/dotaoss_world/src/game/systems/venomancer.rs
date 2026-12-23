@@ -62,7 +62,7 @@ impl World {
         let slow_pct = self
             .laid_stat(Ef::VENOMANCER_VENOMOUS_GALE, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let duration = self
             .lv_ticks(caster, &VENOMOUS_GALE_V.duration, level)
             .max(1);

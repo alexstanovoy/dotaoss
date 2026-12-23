@@ -5,7 +5,7 @@ use super::data::{
     DAWNBREAKER_CELESTIAL_HAMMER_V as CELESTIAL_HAMMER, DAWNBREAKER_FIRE_WREATH_V as STARBREAKER,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// The Shard's Starbreaker on Dawnbreaker: its slow, or below the swing's floor of move
@@ -37,9 +37,11 @@ pub fn starbreaker_caster(laying: &Laying<'_>) -> EffectStat {
     }
     EffectStat::of(StatDelta {
         magic_resist_pct,
-        move_speed_pct: -(laying
-            .int(&STARBREAKER.shard_movement_penalty)
-            .clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying
+                .int(&STARBREAKER.shard_movement_penalty)
+                .clamp(0, 100) as i16),
+        ),
         ..StatDelta::ZERO
     })
 }
@@ -47,7 +49,9 @@ pub fn starbreaker_caster(laying: &Laying<'_>) -> EffectStat {
 /// Starbreaker's swipe slow.
 pub fn starbreaker_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&STARBREAKER.swipe_slow).abs().clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying.int(&STARBREAKER.swipe_slow).abs().clamp(0, 100) as i16),
+        ),
         ..StatDelta::ZERO
     })
 }
@@ -56,10 +60,10 @@ pub fn starbreaker_slow(laying: &Laying<'_>) -> EffectStat {
 pub fn celestial_hammer_burn(laying: &Laying<'_>) -> EffectStat {
     let slow = laying.int(&CELESTIAL_HAMMER.move_slow).clamp(0, 100) as i16;
     EffectStat::of(StatDelta {
-        move_speed_pct: match laying.form::<CelestialHammerForm>() {
+        move_speed_bp: percent_to_bp(match laying.form::<CelestialHammerForm>() {
             CelestialHammerForm::Enemy => -slow,
             CelestialHammerForm::Ally => slow,
-        },
+        }),
         ..StatDelta::ZERO
     })
 }

@@ -5,12 +5,12 @@ use super::data::{
     KUNKKA_TORRENT_V as TORRENT,
 };
 use crate::rules::NOMINAL_BP;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// Torrent's slow: the script gives it as the number it is, negative.
 pub fn torrent_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&TORRENT.movespeed_bonus) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&TORRENT.movespeed_bonus) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -18,7 +18,7 @@ pub fn torrent_slow(laying: &Laying<'_>) -> EffectStat {
 /// Tidebringer's slow: the script gives it as the number it is, negative.
 pub fn tidebringer_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&TIDEBRINGER.movespeed_slow) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&TIDEBRINGER.movespeed_slow) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -28,10 +28,11 @@ pub fn tidebringer_slow(laying: &Laying<'_>) -> EffectStat {
 pub fn ghostship_rum_absorb(laying: &Laying<'_>) -> EffectStat {
     let factor = i32::from(laying.stacks);
     EffectStat::of(StatDelta {
-        incoming_damage_pct: -((laying.int(&ADMIRALS_RUM.ghostship_absorb) * factor).clamp(0, 80)
-            as i16),
+        incoming_damage_bp: percent_to_bp(
+            -((laying.int(&ADMIRALS_RUM.ghostship_absorb) * factor).clamp(0, 80) as i16),
+        ),
         move_speed_bp: (laying.value(&ADMIRALS_RUM.movespeed_bonus).hundredths() * factor)
-            .clamp(0, NOMINAL_BP) as i16,
+            .clamp(0, NOMINAL_BP),
         ..StatDelta::ZERO
     })
 }

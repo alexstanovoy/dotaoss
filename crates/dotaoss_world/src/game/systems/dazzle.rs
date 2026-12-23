@@ -7,7 +7,7 @@ use dotaoss_core::heroes::dazzle::data::{DAZZLE_POISON_TOUCH, DAZZLE_SHALLOW_GRA
 use dotaoss_core::heroes::dazzle::stats::WeaveForm;
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64,
-    kind_def, move_towards, per_tick, point_along, rules,
+    kind_def, move_towards, per_tick, percent_to_bp, point_along, rules,
 };
 use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, RelocationCause, Target, UnitKind,
@@ -346,7 +346,8 @@ impl World {
                     .saturating_add(bonus_slow_milli);
                 extra.cached_radius = Some(acc_milli);
                 let total_bonus_pct = (acc_milli / 1000) as i16;
-                delta.move_speed_pct = base_slow.saturating_add(total_bonus_pct).max(-100);
+                delta.move_speed_bp =
+                    percent_to_bp(base_slow.saturating_add(total_bonus_pct).max(-100));
                 refreshed = true;
             },
         );

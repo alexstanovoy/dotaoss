@@ -5,7 +5,7 @@ use super::data::{
     CHEN_PENITENCE_V as PENITENCE, CHEN_ZEALOT_V as ZEALOT,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp, tenths_to_hundredths};
 
 effect_forms! {
     /// A convert of Chen's, or his Anointed Zealot, which adds flat base damage.
@@ -18,7 +18,7 @@ effect_forms! {
 /// Penitence's slow.
 pub fn penitence(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&PENITENCE.bonus_movement_speed) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&PENITENCE.bonus_movement_speed) as i16),
         ..StatDelta::ZERO
     })
 }
@@ -46,8 +46,9 @@ pub fn divine_favor(laying: &Laying<'_>) -> EffectStat {
 /// Divine Favor's aura of health regeneration.
 pub fn divine_favor_aura(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        hp_regen_tenths: (laying.value(&DIVINE_FAVOR.heal_rate).0 / 100)
-            .clamp(0, i32::from(i16::MAX)) as i16,
+        hp_regen_hundredths: tenths_to_hundredths(
+            (laying.value(&DIVINE_FAVOR.heal_rate).0 / 100).clamp(0, i32::from(i16::MAX)) as i16,
+        ),
         ..StatDelta::ZERO
     })
 }

@@ -3,8 +3,8 @@
 
 use dotaoss_core::{
     Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards,
-    half_degrees_to_brads, isqrt64, kind_def, move_towards, per_tick, point_ahead, rules,
-    segment_distance_squared,
+    half_degrees_to_brads, isqrt64, kind_def, move_towards, per_tick, percent_to_bp, point_ahead,
+    rules, segment_distance_squared, tenths_to_hundredths,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
@@ -97,7 +97,7 @@ impl World {
         let shard_slow_pct = -self
             .laid_stat(Ef::MARS_SPEAR_BURN, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let shard_linger_ticks =
             self.lv_ticks(caster, &MARS_SPEAR_V.shard_debuff_linger_duration, level);
         let shard_interval = self
@@ -397,7 +397,7 @@ impl World {
         let health_regen_tenths = self
             .laid_stat(Ef::MARS_ARENA_REGEN, caster, level)
             .delta
-            .hp_regen_tenths;
+            .hp_regen_tenths();
         let scepter = self.has_scepter(caster);
         let kill_buff_ticks =
             self.lv_ticks(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_duration, level);
@@ -504,7 +504,7 @@ impl World {
                         true,
                         self.tick,
                         dotaoss_core::PeriodicStats {
-                            move_speed_pct: -sp.shard_slow_pct,
+                            move_speed_bp: percent_to_bp(-sp.shard_slow_pct),
                             ..dotaoss_core::PeriodicStats::ZERO
                         },
                         ModFlags::NONE,
@@ -747,7 +747,7 @@ impl World {
                 Mk::stat_mod(
                     Ef::MARS_ARENA_REGEN,
                     StatDelta {
-                        hp_regen_tenths: regen_tenths,
+                        hp_regen_hundredths: tenths_to_hundredths(regen_tenths),
                         ..StatDelta::ZERO
                     },
                     ModFlags::NONE,

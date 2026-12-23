@@ -4,7 +4,7 @@ use super::data::{
     CENTAUR_DOUBLE_EDGE_V as DOUBLE_EDGE, CENTAUR_MOUNT_V as MOUNT, CENTAUR_STAMPEDE_V as STAMPEDE,
 };
 use crate::effect_stat::effect_forms;
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 effect_forms! {
     /// Hitch a Ride's passenger, who reaches farther if it attacks in melee.
@@ -30,7 +30,9 @@ pub fn double_edge_buff(laying: &Laying<'_>) -> EffectStat {
 /// The Shard's Double Edge slow on the enemy heroes struck.
 pub fn double_edge_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&DOUBLE_EDGE.shard_movement_slow).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying.int(&DOUBLE_EDGE.shard_movement_slow).clamp(0, 100) as i16),
+        ),
         ..StatDelta::ZERO
     })
 }
@@ -38,7 +40,9 @@ pub fn double_edge_slow(laying: &Laying<'_>) -> EffectStat {
 /// Stampede's slow.
 pub fn stampede_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: -(laying.int(&STAMPEDE.slow_movement_speed).clamp(0, 100) as i16),
+        move_speed_bp: percent_to_bp(
+            -(laying.int(&STAMPEDE.slow_movement_speed).clamp(0, 100) as i16),
+        ),
         ..StatDelta::ZERO
     })
 }

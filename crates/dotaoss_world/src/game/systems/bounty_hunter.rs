@@ -2,7 +2,9 @@
 //! Shadow Walk, Friendly Shadow (Shard), Big Game Hunter (innate), and Track.
 
 use dotaoss_core::heroes::bounty_hunter::WIND_WALK_ALLY_DATA;
-use dotaoss_core::{Control, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules};
+use dotaoss_core::{
+    Control, ModFlags, ModifierKind as Mk, StatDelta, kind_def, percent_to_bp, rules,
+};
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
@@ -37,7 +39,7 @@ impl World {
         let slow_pct = -self
             .laid_stat(Ef::BOUNTY_HUNTER_WIND_WALK_SLOW, caster, level)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let slow_ticks = self.lv_ticks(caster, &SHURIKEN_TOSS_V.slow_duration, level);
         let bounce_aoe = self.lv_int(caster, &SHURIKEN_TOSS_V.bounce_aoe, level);
         let scepter_jinada = self.has_scepter(caster) && self.carried_level(caster, Ab::JINADA) > 0;
@@ -319,8 +321,8 @@ impl World {
             caster,
             fade_left: fade_ticks,
             faded,
-            move_speed_pct: walk.move_speed_pct,
-            damage_reduction_pct: -walk.incoming_damage_pct,
+            move_speed_pct: walk.move_speed_pct(),
+            damage_reduction_pct: -walk.incoming_damage_pct(),
             stun_ticks,
         });
         self.ensure_stats(target);
@@ -516,8 +518,8 @@ impl World {
                     let wind_walk = Mk::stat_mod(
                         Ef::BOUNTY_HUNTER_WIND_WALK,
                         StatDelta {
-                            move_speed_pct: w.move_speed_pct,
-                            incoming_damage_pct: -w.damage_reduction_pct,
+                            move_speed_bp: percent_to_bp(w.move_speed_pct),
+                            incoming_damage_bp: percent_to_bp(-w.damage_reduction_pct),
                             ..StatDelta::ZERO
                         },
                         ModFlags::INVISIBLE.and(ModFlags::PHASED),
@@ -586,7 +588,7 @@ impl World {
                     Mk::stat_mod(
                         Ef::BOUNTY_HUNTER_WIND_WALK_SLOW,
                         StatDelta {
-                            move_speed_pct: -f.slow_pct,
+                            move_speed_bp: percent_to_bp(-f.slow_pct),
                             ..StatDelta::ZERO
                         },
                         ModFlags::NONE,

@@ -11,7 +11,8 @@ use dotaoss_core::heroes::treant::data::{
     TREANT_NATURES_GRASP_V, TREANT_NATURES_GUISE_V, TREANT_OVERGROWTH_V,
 };
 use dotaoss_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, kind_def, move_towards, rules as r,
+    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, kind_def, move_towards, percent_to_bp,
+    rules as r,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team,
@@ -266,7 +267,7 @@ impl World {
             slow_pct: -self
                 .laid_stat(Ef::NATURES_GRASP, caster, lvl)
                 .delta
-                .move_speed_pct,
+                .move_speed_pct(),
             started: self.tick,
             creation: self.lv_ticks(caster, &data.creation_interval, lvl),
             latch: self.lv_ticks(caster, &data.initial_latch_delay, lvl),
@@ -882,7 +883,7 @@ impl World {
         let slow = Mk::stat_mod(
             Ef::NATURES_GRASP,
             StatDelta {
-                move_speed_pct: -cast.slow_pct,
+                move_speed_bp: percent_to_bp(-cast.slow_pct),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,
@@ -1005,7 +1006,7 @@ impl World {
             StatDelta::ZERO
         };
         let modifier = Mk::stat_mod(Ef::NATURES_GUISE, delta, flags);
-        if delta.move_speed_pct == 0 && flags == ModFlags::NONE {
+        if delta.move_speed_bp == 0 && flags == ModFlags::NONE {
             if self.has_guise_effect(unit, Ef::NATURES_GUISE) {
                 self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |held| {
                     held.kind.effect_id() == Ef::NATURES_GUISE

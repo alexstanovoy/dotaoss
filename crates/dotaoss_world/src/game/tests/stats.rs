@@ -2,7 +2,7 @@
 
 use dotaoss_core::{
     MEGA_MELEE_CREEP, MEGA_RANGED_CREEP, MELEE_CREEP, ModifierKind, SUPER_MELEE_CREEP,
-    SUPER_RANGED_CREEP, UnitDef, map_of, rules,
+    SUPER_RANGED_CREEP, UnitDef, map_of, percent_to_bp, rules, tenths_to_hundredths,
 };
 
 use crate::game::{Def, Mana, Modifier, Stats, World};
@@ -569,11 +569,11 @@ fn timer_stat_mod(effect: dotaoss_proto::EffectId) -> dotaoss_core::DeltaModifie
     ModifierKind::stat_mod(
         effect,
         dotaoss_core::StatDelta {
-            move_speed_pct: if effect == dotaoss_proto::EffectId::FIREFLY {
+            move_speed_bp: percent_to_bp(if effect == dotaoss_proto::EffectId::FIREFLY {
                 50
             } else {
                 0
-            },
+            }),
             attack_speed: if effect == dotaoss_proto::EffectId::FIREFLY {
                 0
             } else {
@@ -803,7 +803,7 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
 
     let mut fx = super::support::HeroTestFixture::new(HeroId::AXE, 250);
 
-    // 1. Declarative StatMod hp_regen_tenths (+10 HP/s = 10/30 per tick) is counted once, not twice.
+    // 1. Declarative StatMod health regeneration (+10 HP/s = 10/30 per tick) is counted once, not twice.
     let base_regen = fx.world.stats.get(fx.hero).unwrap().hp_regen;
     fx.world.put_modifier(
         fx.hero,
@@ -811,7 +811,7 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
             ModifierKind::stat_mod(
                 EffectId(2),
                 StatDelta {
-                    hp_regen_tenths: 100,
+                    hp_regen_hundredths: tenths_to_hundredths(100),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,
@@ -825,7 +825,7 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
     let delta_regen = fx.world.stats.get(fx.hero).unwrap().hp_regen - base_regen;
     assert!(
         (delta_regen.raw - Fixed::from_ratio(10, 30).raw).abs() <= 4,
-        "StatMod hp_regen_tenths=100 must add +10/30 per tick once, got {delta_regen:?}"
+        "StatMod +10 HP/s must add +10/30 per tick once, got {delta_regen:?}"
     );
 
     // 2. Slow Resistance reduces flat negative move_speed penalties (Sange and Yasha: 30% SR, +10% MS).
@@ -869,7 +869,7 @@ fn slow_resistance_scales_flat_penalty_and_stat_mod_regen_and_additive_damage_ta
                 ModifierKind::stat_mod_stackable(
                     id,
                     StatDelta {
-                        incoming_damage_pct: -30,
+                        incoming_damage_bp: percent_to_bp(-30),
                         ..StatDelta::ZERO
                     },
                     ModFlags::NONE,

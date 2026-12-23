@@ -4,7 +4,7 @@
 use dotaoss_core::heroes::kunkka::data::KUNKKA_TIDAL_WAVE;
 use dotaoss_core::{
     Damage, Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64,
-    per_tick, point_ahead, rules, segment_distance_squared,
+    per_tick, percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -210,7 +210,7 @@ impl World {
         let slow_pct = self
             .laid_stat(EffectId::TORRENT_SLOW, caster, idx)
             .delta
-            .move_speed_pct;
+            .move_speed_pct();
         let tick_interval = self
             .lv_ticks(caster, &data.damage_tick_interval, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -334,7 +334,7 @@ impl World {
         );
 
         // L10L Tidebringer slow on primary target + all cleaved units.
-        if slow.move_speed_pct < 0 && slow_ticks > 0 {
+        if slow.move_speed_bp < 0 && slow_ticks > 0 {
             let mut slow_targets = cleaved;
             if self.alive(on) {
                 slow_targets.push(on);
@@ -616,7 +616,11 @@ impl World {
             let laying = Laying::new(0, &values).with_stacks(factor);
             Self::effect_stat(EffectId::GHOSTSHIP_RUM_ABSORB, &laying).delta
         };
-        (rum_duration, -rum.incoming_damage_pct, rum.move_speed_bp)
+        (
+            rum_duration,
+            -rum.incoming_damage_pct(),
+            rum.move_speed_bp as i16,
+        )
     }
 
     /// Applies Admiral's Rum / Ghostship Rum damage-absorb buff to `target`.
@@ -636,7 +640,7 @@ impl World {
         let prev_absorb = self.modifiers.get(target).and_then(|mods| {
             mods.active()
                 .find(|held| held.kind.effect_id() == EffectId::GHOSTSHIP_RUM_ABSORB)
-                .map(|rum| -self.modifiers.delta(rum).incoming_damage_pct)
+                .map(|rum| -self.modifiers.delta(rum).incoming_damage_pct())
         });
         if let Some(prev_absorb) = prev_absorb
             && let Some(rum) = self.modifiers.get_mut(target).and_then(|mods| {
@@ -659,8 +663,8 @@ impl World {
             ModifierKind::stat_mod(
                 EffectId::GHOSTSHIP_RUM_ABSORB,
                 StatDelta {
-                    move_speed_bp: ms_bp,
-                    incoming_damage_pct: -absorb_pct,
+                    move_speed_bp: ms_bp.into(),
+                    incoming_damage_bp: percent_to_bp(-absorb_pct),
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,
@@ -921,7 +925,7 @@ impl World {
                         ModifierKind::stat_mod(
                             EffectId::TORRENT_SLOW,
                             StatDelta {
-                                move_speed_pct: tor.slow_pct,
+                                move_speed_bp: percent_to_bp(tor.slow_pct),
                                 ..StatDelta::ZERO
                             },
                             ModFlags::NONE,

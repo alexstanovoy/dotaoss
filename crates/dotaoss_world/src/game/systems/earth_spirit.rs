@@ -5,7 +5,7 @@ use dotaoss_core::heroes::earth_spirit::data::{
     EARTH_SPIRIT_BOULDER_SMASH, EARTH_SPIRIT_GEOMAGNETIC_GRIP, EARTH_SPIRIT_PETRIFY,
 };
 use dotaoss_core::{
-    ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, per_tick, rules,
+    ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, per_tick, percent_to_bp, rules,
 };
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
@@ -393,7 +393,7 @@ impl World {
             slow_pct: -self
                 .laid_stat(EffectId::BOULDER_SMASH_SLOW, caster, level)
                 .delta
-                .move_speed_pct,
+                .move_speed_pct(),
             slow_ticks: self.lv_ticks(caster, &data.duration, level),
             speed: self.lv_int(caster, &data.speed, level).max(1),
             rock_dist: self.lv_int(caster, &data.rock_distance, level),
@@ -578,7 +578,7 @@ impl World {
         let slow_mod = ModifierKind::stat_mod(
             EffectId::BOULDER_SMASH_SLOW,
             StatDelta {
-                move_speed_pct: -slow_pct.abs(),
+                move_speed_bp: percent_to_bp(-slow_pct.abs()),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,

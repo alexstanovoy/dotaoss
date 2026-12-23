@@ -8,8 +8,8 @@
 
 use dotaoss_core::heroes::grimstroke::PHANTOM_UNIT;
 use dotaoss_core::{
-    ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, move_towards, point_ahead,
-    point_along, rules as r,
+    ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, move_towards, percent_to_bp,
+    point_ahead, point_along, rules as r,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -222,7 +222,7 @@ impl World {
         let slow_pct = -i32::from(
             self.laid_stat(Ef::STROKE_OF_FATE_SLOW, grim, lvl)
                 .delta
-                .move_speed_pct,
+                .move_speed_pct(),
         );
         let slow_ticks = self.lv_ticks(grim, &d.slow_duration, lvl);
         let dir = if to == from {
@@ -784,7 +784,7 @@ impl World {
         let slow = Mk::stat_mod(
             Ef::STROKE_OF_FATE_SLOW,
             StatDelta {
-                move_speed_pct: -(wave.slow_pct as i16),
+                move_speed_bp: percent_to_bp(-(wave.slow_pct as i16)),
                 ..StatDelta::ZERO
             },
             ModFlags::NONE,

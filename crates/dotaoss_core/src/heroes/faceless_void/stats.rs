@@ -3,7 +3,7 @@
 use super::data::{
     FACELESS_VOID_CHRONOSPHERE_V as CHRONOSPHERE, FACELESS_VOID_TIME_DILATION_V as TIME_DILATION,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The Shard's Time Dilation haste on Faceless Void: move and attack speed for each cooldown it
 /// froze (the laying's stacks), fading to nothing over its lifetime. It keeps its move and
@@ -26,7 +26,7 @@ pub fn time_dilation_selfbuff(laying: &Laying<'_>) -> EffectStat {
         (i32::from(value) * left / lifetime as i32) as i16
     };
     EffectStat::of(StatDelta {
-        move_speed_pct: fade(move_speed_pct),
+        move_speed_bp: percent_to_bp(fade(move_speed_pct)),
         attack_speed: fade(attack_speed),
         ..StatDelta::ZERO
     })
@@ -53,7 +53,7 @@ pub fn time_dilation_slow(laying: &Laying<'_>) -> EffectStat {
     let stacks = i32::from(laying.stacks);
     let per = |at, value| laying.kept(at).unwrap_or_else(|| laying.int(value).max(0));
     EffectStat::of(StatDelta {
-        move_speed_pct: -((per(0, &TIME_DILATION.slow) * stacks) as i16),
+        move_speed_bp: percent_to_bp(-((per(0, &TIME_DILATION.slow) * stacks) as i16)),
         attack_speed: -((per(1, &TIME_DILATION.attack_slow) * stacks) as i16),
         ..StatDelta::ZERO
     })
