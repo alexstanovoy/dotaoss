@@ -1259,14 +1259,7 @@ impl World {
             }
             (Origin::Item { slot, item, .. }, _) => {
                 let base = dotaoss_core::item_def(item).map_or(0, |def| def.cooldown);
-                let ticks = self.cooldown_after_rate(by, base);
-                if let Some(stack) = self
-                    .inventory
-                    .get_mut(by)
-                    .and_then(|bag| bag.carried_stack_mut(slot))
-                {
-                    stack.cooldown = ticks;
-                }
+                self.hold_back_stack(by, slot, self.cooldown_after_rate(by, base));
             }
         }
     }
@@ -2287,15 +2280,11 @@ impl World {
         if let Some(bash) = self.item_bash(by, item) {
             self.start_wait(by, on, bash);
         } else {
-            let cooldown = self.item_cooldown(by, item);
             let slot = self
                 .active_item_stacks(by)
                 .find_map(|(slot, stack)| (stack.id == item).then_some(slot));
-            if let Some(stack) = slot
-                .zip(self.inventory.get_mut(by))
-                .and_then(|(slot, bag)| bag.carried_stack_mut(slot))
-            {
-                stack.cooldown = cooldown;
+            if let Some(slot) = slot {
+                self.hold_back_stack(by, slot, self.item_cooldown(by, item));
             }
         }
     }

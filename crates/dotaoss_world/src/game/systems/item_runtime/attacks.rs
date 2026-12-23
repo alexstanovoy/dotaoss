@@ -632,14 +632,21 @@ impl World {
         cd: u32,
         matches_proc: impl Fn(&dotaoss_core::ItemDef) -> bool,
     ) {
-        if cd > 0
-            && let Some(bag) = self.inventory.get_mut(holder)
-        {
+        if cd == 0 {
+            return;
+        }
+        let keeper = self.mirrored_inventory_owner(holder).unwrap_or(holder);
+        let mut waits = None;
+        if let Some(bag) = self.inventory.get_mut(keeper) {
             for stack in bag.every_stack_mut() {
                 if item_def(stack.id).is_some_and(|def| def.aim.is_none() && matches_proc(def)) {
                     stack.cooldown = stack.cooldown.max(cd);
+                    waits = Some(stack.id);
                 }
             }
+        }
+        if let Some(item) = waits {
+            self.sync_item_cooldown_copies(keeper, item);
         }
     }
 

@@ -1286,6 +1286,30 @@ impl World {
         self.sync_item_cooldown_copies(holder, waits_as);
     }
 
+    /// Has what `unit` carries in `slot` wait for `wait` ticks, for what it did by itself. The bodies
+    /// of a Meepo share that wait as they share the one of a use, whichever of them it befell (Dota
+    /// 7.42a, build 7029: Skull Basher, Orb of Venom, Witch Blade, Parasma, Aeon Disk).
+    pub(super) fn hold_back_stack(&mut self, unit: Entity, slot: usize, wait: u32) {
+        let Some(item) = self
+            .inventory
+            .get(unit)
+            .and_then(|bag| bag.carried_stack(slot))
+            .map(|stack| stack.id)
+        else {
+            return;
+        };
+        let waits_as = dotaoss_core::item_wait_key(item);
+        let holder = self.item_cooldown_holder(unit, waits_as);
+        if let Some(stack) = self
+            .inventory
+            .get_mut(holder)
+            .and_then(|bag| bag.carried_stack_mut(slot))
+        {
+            stack.cooldown = stack.cooldown.max(wait);
+        }
+        self.sync_item_cooldown_copies(holder, waits_as);
+    }
+
     /// The cooldown the other items of `used`'s group take from its use. They take over what is left
     /// of it a step after the use, at the pace `used` runs it, and run it on at their own (Dota
     /// 7.42a, build 7029: an enemy beside Skypiercer's bearer leaves Heaven's Halberd at 14.68 s of

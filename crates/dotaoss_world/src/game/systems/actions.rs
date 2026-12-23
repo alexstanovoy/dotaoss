@@ -3074,14 +3074,8 @@ impl World {
                 waits_len += 1;
             }
         }
-        if waits_len > 0
-            && let Some(bag) = self.inventory.get_mut(attacker)
-        {
-            for &(at, wait) in &waits_buf[..waits_len] {
-                if let Some(Some(stack)) = bag.slots.get_mut(at) {
-                    stack.cooldown = wait;
-                }
-            }
+        for &(at, wait) in &waits_buf[..waits_len] {
+            self.hold_back_stack(attacker, at, wait);
         }
         laid
     }

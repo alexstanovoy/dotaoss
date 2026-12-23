@@ -2338,18 +2338,18 @@ impl World {
     }
 
     /// Puts what `unit` has at hand that such a blow sets back (Blink Dagger) on cooldown for as
-    /// long as the blow costs it. Each body of a Meepo is set back by its own blows alone, so a
-    /// clone, whose items show their main's cooldowns, owes the wait itself.
+    /// long as the blow costs it: a cooldown as any other, so a blow at one body of a Meepo costs
+    /// them all their Blink (Dota 7.42a, build 7029).
     fn set_back_on_damage(&mut self, unit: Entity) {
         if self.wtf {
             return;
         }
-        let mirrors = self.mirrored_inventory_owner(unit).is_some();
         let holder = self.owner.get(unit).copied();
-        let Some(bag) = self.inventory.get_mut_untracked(unit) else {
+        let keeper = self.mirrored_inventory_owner(unit).unwrap_or(unit);
+        let Some(bag) = self.inventory.get_mut_untracked(keeper) else {
             return;
         };
-        let mut owed: Option<(ItemId, u32)> = None;
+        let mut set_back = None;
         let artifact = bag.neutral.as_mut().map(|slot| &mut slot.artifact);
         for stack in bag
             .slots
@@ -2365,14 +2365,11 @@ impl World {
             {
                 continue;
             }
-            if mirrors {
-                owed = Some((dotaoss_core::item_wait_key(stack.id), wait));
-            } else {
-                stack.cooldown = stack.cooldown.max(wait);
-            }
+            stack.cooldown = stack.cooldown.max(wait);
+            set_back = Some(stack.id);
         }
-        if let Some((item, wait)) = owed {
-            self.owe_wait(unit, item, wait);
+        if let Some(item) = set_back {
+            self.sync_item_cooldown_copies(keeper, item);
         }
     }
 }

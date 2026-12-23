@@ -406,7 +406,8 @@ impl World {
                 .unwrap_or(def.cooldown);
             self.cooldown_after_rate(hero, base)
         };
-        if let Some(bag) = self.inventory.get_mut(hero) {
+        let holder = self.item_cooldown_holder(hero, ItemId::AEON_DISK);
+        if let Some(bag) = self.inventory.get_mut(holder) {
             for stack in bag.every_stack_mut() {
                 if stack.id == ItemId::AEON_DISK {
                     stack.cooldown = stack.cooldown.max(cd_ticks);
@@ -414,6 +415,7 @@ impl World {
                 }
             }
         }
+        self.sync_item_cooldown_copies(holder, ItemId::AEON_DISK);
         self.ensure_stats(hero);
         self.tell_item_proc(ItemId::AEON_DISK, hero, None);
     }

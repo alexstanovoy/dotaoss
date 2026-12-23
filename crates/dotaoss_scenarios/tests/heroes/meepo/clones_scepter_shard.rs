@@ -1,9 +1,14 @@
 //! Divided We Stand (R), Scepter Dig (`MEEPO_PETRIFY`), and Shard Fling tests for Meepo.
 
+use std::time::Duration;
+
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, Team,
+    UnitKind, Vec2,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+};
 
 use super::{MEEPO_CLONE_KEY, fx, meepo_vs};
 
@@ -563,4 +568,118 @@ fn dotaoss_bug_meepo_dig_scepter_flags_and_heal_cadence() {
     obs.rooted.assert_true();
     obs.ethereal.assert_true();
     obs.hp.assert_ge(705);
+}
+
+/// A level 10 Meepo with `item`, its clone 800 units from the foe, and the foe.
+fn clone_and_foe(item: &str) -> (TestServer, SeatHandle, UnitHandle, SeatHandle) {
+    let (mut s, [meepo, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .skills(&[(Ab::DIVIDED_WE_STAND, 1)])
+            .items([item, "item_heart"]),
+        Seat::dire(HeroId::LION)
+            .level(7)
+            .learn(Ab::HEX, 1)
+            .east(600)
+            .items(["item_heart", "item_heart", "item_heart"]),
+    ])
+    .passive()
+    .build();
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+    s.unit(clone).at(arena_east(-200)).hold();
+    s.advance(100.ms());
+    (s, meepo, clone, foe)
+}
+
+/// Every body shows the wait of `item`, and goes on showing it once the clone has taken the bag of
+/// its main over again.
+fn assert_waits_on_every_body(
+    s: &mut TestServer,
+    (meepo, clone): (SeatHandle, UnitHandle),
+    item: &str,
+    wait: Interval<Duration>,
+) {
+    s.advance(100.ms());
+    s.observe(clone).item(item).cooldown.assert_in(wait.clone());
+    s.observe(meepo).item(item).cooldown.assert_in(wait.clone());
+    s.hero(meepo).item("item_branches");
+    s.advance(100.ms());
+    s.observe(clone).item(item).cooldown.assert_in(wait);
+}
+
+#[test]
+fn an_attack_of_a_meepo_clone_has_its_item_wait_on_every_body() {
+    for (item, wait) in [
+        ("item_orb_of_venom", 8.5.s()..=9.0.s()),
+        ("item_witch_blade", 8.5.s()..=9.0.s()),
+        ("item_devastator", 6.5.s()..=7.0.s()),
+        ("item_echo_sabre", 4.4.s()..=5.0.s()),
+    ] {
+        let (mut s, meepo, clone, foe) = clone_and_foe(item);
+        s.unit(clone)
+            .at(arena_east(480))
+            .attack(foe)
+            .until_hit_on(foe);
+        s.unit(clone).at(arena_east(-200)).hold();
+        assert_waits_on_every_body(
+            &mut s,
+            (meepo, clone),
+            item,
+            Interval::data("the item's cooldown", wait),
+        );
+    }
+}
+
+#[test]
+fn a_bash_of_a_meepo_clone_has_its_skull_basher_wait_on_every_body() {
+    let (mut s, meepo, clone, foe) = clone_and_foe("item_basher");
+    s.unit(clone).at(arena_east(480)).attack(foe);
+    s.wait_for_status(foe, StatusFlags::STUNNED, 30.s());
+    s.unit(clone).at(arena_east(-200)).hold();
+    assert_waits_on_every_body(
+        &mut s,
+        (meepo, clone),
+        "item_basher",
+        Interval::data("2.3 s from the bash", 1.9.s()..=2.3.s()),
+    );
+}
+
+#[test]
+fn a_blow_at_one_meepo_costs_every_body_its_item() {
+    // Blink Dagger: 3.0 s from a hero's blow, whichever body it hits; Aeon Disk: from the blow that
+    // takes a body under 70 % of its health.
+    for (item, damage, wait) in [
+        ("item_blink", 50, 2.6.s()..=3.0.s()),
+        ("item_aeon_disk", 700, 104.5.s()..=105.0.s()),
+    ] {
+        for hits_main in [false, true] {
+            let (mut s, meepo, clone, foe) = clone_and_foe(item);
+            // Aeon Disk waits 6 s before its first use.
+            s.advance(6.s());
+            if hits_main {
+                s.hero(foe).hit(meepo, damage, DamageKind::Pure);
+            } else {
+                s.hero(foe).hit(clone, damage, DamageKind::Pure);
+            }
+            assert_waits_on_every_body(
+                &mut s,
+                (meepo, clone),
+                item,
+                Interval::data("the item's cooldown", wait.clone()),
+            );
+        }
+    }
+
+    // The 15.0 s of a use are not cut short by the 3.0 s of a blow.
+    let (mut s, meepo, clone, foe) = clone_and_foe("item_blink");
+    s.hero(meepo)
+        .use_item_on("item_blink", arena_east(-100))
+        .until_cast();
+    s.hero(foe).hit(clone, 50, DamageKind::Pure);
+    assert_waits_on_every_body(
+        &mut s,
+        (meepo, clone),
+        "item_blink",
+        Interval::data("15.0 s from the use", 14.5.s()..=15.0.s()),
+    );
 }
