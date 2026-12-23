@@ -30,9 +30,7 @@ use dotaoss_core::heroes::huskar::data::HUSKAR_LIFE_BREAK_V as LIFE_BREAK_V;
 use dotaoss_core::heroes::monkey_king::data::MONKEY_KING_TREE_DANCE_V;
 use dotaoss_core::heroes::ogre_magi::data::OGRE_MAGI_FIREBLAST_V as FIREBLAST_V;
 use dotaoss_core::heroes::omniknight::data::OMNIKNIGHT_HAMMER_OF_PURITY_V as HAMMER_OF_PURITY_V;
-use dotaoss_core::heroes::techies::data::{
-    TECHIES_LAND_MINES_V, TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V,
-};
+use dotaoss_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V;
 use dotaoss_core::heroes::tinker::data::TINKER_WARP_GRENADE_V;
 use dotaoss_core::heroes::void_spirit::data::VOID_SPIRIT_ASTRAL_STEP_V;
 
@@ -323,17 +321,6 @@ impl World {
             Ab::ASTRAL_STEP => &VOID_SPIRIT_ASTRAL_STEP_V.max_travel_distance,
             Ab::SWASHBUCKLE => &PANGOLIER_SWASHBUCKLE_V.dash_range,
             Ab::PRIMAL_ROAR => &BEASTMASTER_PRIMAL_ROAR_V.ability_cast_range,
-            Ab::PROXIMITY_MINES => {
-                let data = &dotaoss_core::heroes::techies::data::TECHIES_LAND_MINES;
-                let base = data.cast_range.first().copied().unwrap_or(450);
-                return Some(
-                    base + self.lv_int(
-                        caster,
-                        &TECHIES_LAND_MINES_V.cast_range_scepter_bonus,
-                        level,
-                    ),
-                );
-            }
             Ab::MUTUALLY_ASSURED_DESTRUCTION => {
                 return Some(self.lv_int(
                     caster,
