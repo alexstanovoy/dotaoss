@@ -203,11 +203,6 @@ pub fn effective_targeting(
         Ab::GUSH | Ab::SINISTER_GAZE if scepter => def
             .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::UNIT_TARGET),
-        // Scepter Storm Bolt reaches an invulnerable unit.
-        Ab::STORM_BOLT if scepter => AbilityDef {
-            target_flags: def.target_flags.and(TargetFlags::INVULNERABLE),
-            ..*def
-        },
         Ab::TRICKS_OF_THE_TRADE if scepter => def.with_behavior_flags(Behavior::UNIT_TARGET),
         Ab::ECLIPSE if scepter => def
             .with_aim(Aim::Point)
