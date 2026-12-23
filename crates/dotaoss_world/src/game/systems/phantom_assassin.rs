@@ -15,6 +15,7 @@ use crate::game::specialist::AttackPrd;
 use crate::game::{CooldownAdjust, Hit, RemovalReason as Rm, TrackingProjectile, UnitOrder, World};
 
 use super::strike::InstantAttackSpec;
+use dotaoss_core::heroes::phantom_assassin::PHANTOM_STRIKE_GAP;
 use dotaoss_core::heroes::phantom_assassin::data::{
     PHANTOM_ASSASSIN_BLUR_V as BLUR_V, PHANTOM_ASSASSIN_COUP_DE_GRACE_V as COUP_V,
     PHANTOM_ASSASSIN_FAN_OF_KNIVES_V as FAN_V, PHANTOM_ASSASSIN_PHANTOM_STRIKE_V as STRIKE_V,
@@ -127,6 +128,8 @@ impl World {
         let scaled = self.stats.get(owner).map_or(0, |s| s.damage) * factor / 100;
         self.perform_instant_attack(InstantAttackSpec {
             is_dagger: true,
+            true_strike: true,
+            can_miss: false,
             damage_override: Some(scaled),
             bonus_flat_damage: base_dmg,
             reveal_attacker: false,
@@ -154,7 +157,14 @@ impl World {
         }
         let adjust = self.consume_ability_charge(c, Ab::PHANTOM_STRIKE)?;
         let (from, tpos) = (self.pos(c)?, self.pos(on)?);
-        let offset = move_towards(tpos, from, units(50));
+        // She comes out body to body with her target.
+        let collision = |unit| {
+            self.hull
+                .get(unit)
+                .map_or(Fixed::ZERO, |hull| hull.collision)
+        };
+        let gap = collision(c) + collision(on) + units(PHANTOM_STRIKE_GAP);
+        let offset = move_towards(tpos, from, gap);
         let dest = if self.clearance.walkable(offset) {
             offset
         } else {

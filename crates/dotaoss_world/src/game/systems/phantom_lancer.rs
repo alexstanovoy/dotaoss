@@ -107,7 +107,8 @@ impl World {
         };
         let data = &PHANTOM_LANCER_ILLUSORY_ARMAMENTS_V;
         let percent = self.lv_int(source, &data.outgoing_floor, 0);
-        let floor = (i64::from(stats.damage) * i64::from(percent) / 100) as i32;
+        // Of the base damage alone: what items add, no illusion has.
+        let floor = (i64::from(stats.base_attack_damage) * i64::from(percent) / 100) as i32;
         let duration = self.lv_ticks(source, &data.duration, 0);
         self.put_modifier(
             illusion,
@@ -234,6 +235,17 @@ impl World {
         true
     }
 
+    /// The share of its hero's damage a lance of `illusion` deals: an illusion's own, or the floor
+    /// Illusory Armaments holds it to while that is higher.
+    fn illusion_lance_share_bp(&self, illusion: Entity, dealt_bp: i32) -> i32 {
+        if !self.has_effect(illusion, Ef::ILLUSORY_ARMAMENTS_BUFF) {
+            return dealt_bp;
+        }
+        let data = &PHANTOM_LANCER_ILLUSORY_ARMAMENTS_V;
+        let floor = self.lv_int(self.pl_owner(illusion), &data.outgoing_floor, 0);
+        dealt_bp.max(floor * 100)
+    }
+
     fn spawn_illusion_lances(
         &mut self,
         caster: Entity,
@@ -261,7 +273,8 @@ impl World {
             .take(MAX_ILLUSION_LANCES)
             .collect();
         for ill in illusions {
-            let share = self.illusion.get(ill).expect("owned illusion").dealt_bp;
+            let dealt_bp = self.illusion.get(ill).expect("owned illusion").dealt_bp;
+            let share = self.illusion_lance_share_bp(ill, dealt_bp);
             let ill_dmg = (i64::from(base_dmg) * i64::from(ill_pct) * i64::from(share)
                 / (100 * i64::from(r::NOMINAL_BP))) as i32;
             self.spawn_spell_projectile(

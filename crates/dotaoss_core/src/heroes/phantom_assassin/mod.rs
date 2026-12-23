@@ -13,4 +13,7 @@ use crate::{
 };
 use data::NPC_DOTA_HERO_PHANTOM_ASSASSIN as DATA;
 
+/// What Phantom Strike leaves between her body and her target's (Dota 7.42a, build 7029).
+pub const PHANTOM_STRIKE_GAP: i32 = 2;
+
 include!(concat!(env!("OUT_DIR"), "/hero_phantom_assassin.rs"));
