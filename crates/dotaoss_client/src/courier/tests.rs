@@ -117,3 +117,40 @@ fn courier_commands_ignore_unknown_ability_ids() {
     assert_eq!(CourierCommand::Deliver.order(&session), None);
     assert_eq!(CourierCommand::SpeedBurst.order(&session), None);
 }
+
+/// An errand sends a courier somewhere else for good. A burst and a shield let it fly on.
+#[test]
+fn a_courier_called_away_can_be_sent_to_the_same_place_again() {
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    for (id, flies_on) in [
+        (AbilityId::RETURN_ITEMS, false),
+        (AbilityId::TAKE_STASH, false),
+        (AbilityId::DELIVER, false),
+        (AbilityId::BURST, true),
+        (AbilityId::SHIELD, true),
+    ] {
+        let mut courier = unit_row(2, UnitKind::Courier, 100);
+        courier.abilities = vec![ability(id, 1)];
+        let body = courier.id;
+        let mut session = session_with_courier(&statics, courier);
+        let flight = IssuedOrder::courier(
+            body,
+            Order::Move {
+                target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(2000, 2000)),
+            },
+        );
+        let cast = IssuedOrder::courier(
+            body,
+            Order::Cast {
+                slot: AbilitySlot::of::<0>(),
+                target: Target::None,
+            },
+        );
+        for order in [flight.clone(), cast] {
+            let mut seat = session.seated().unwrap();
+            let seen = seat.latest();
+            seat.issue(order, seen, |_| Ok::<_, ()>(())).unwrap();
+        }
+        assert_eq!(session.ledger().repeats(flight), flies_on, "{id:?}");
+    }
+}

@@ -1,7 +1,7 @@
 //! What an order does to the move or attack its unit stands on, so a client's order ledger and
 //! the server keep one rule.
 
-use dotaoss_proto::{AbilityId, Aim, ItemId, Order};
+use dotaoss_proto::{AbilityId, Aim, CourierAbilityRole, ItemId, Order};
 
 use crate::{UseSpec, ability_def, item_def};
 
@@ -10,7 +10,8 @@ use crate::{UseSpec, ability_def, item_def};
 /// asked about. A cast aimed anywhere but at its caster takes the body over; putting an item
 /// down or picking one up leaves the unit standing once done; a scroll's teleport leaves it idle
 /// where it lands. A cast at oneself, any other item use and the orders that do not move the
-/// body (learning, buying, swapping, ...) leave it walking on.
+/// body (learning, buying, swapping, ...) leave it walking on. A courier's errand is a cast at
+/// itself too, but it sends the courier elsewhere for good.
 #[inline]
 pub fn ends_standing_order(
     order: &Order,
@@ -20,12 +21,28 @@ pub fn ends_standing_order(
     match order {
         Order::Cast { .. } => ability
             .and_then(ability_def)
-            .is_some_and(|def| def.aim != Aim::Own),
+            .is_some_and(|def| def.aim != Aim::Own || def.courier_role.is_some_and(is_errand)),
         Order::Use { .. } => item
             .and_then(item_def)
             .is_some_and(|def| matches!(def.effect, UseSpec::Teleport(_))),
         Order::Put { .. } | Order::Take { .. } => true,
         _ => false,
+    }
+}
+
+/// Whether a courier's ability sends it somewhere. The others work while it flies on.
+const fn is_errand(role: CourierAbilityRole) -> bool {
+    match role {
+        CourierAbilityRole::ReturnToBase
+        | CourierAbilityRole::GoToSecretShop
+        | CourierAbilityRole::ReturnStash
+        | CourierAbilityRole::TakeStash
+        | CourierAbilityRole::Deliver
+        | CourierAbilityRole::RetrieveAndDeliver
+        | CourierAbilityRole::TransferToOther => true,
+        CourierAbilityRole::SpeedBurst
+        | CourierAbilityRole::Shield
+        | CourierAbilityRole::AutoDeliver => false,
     }
 }
 
