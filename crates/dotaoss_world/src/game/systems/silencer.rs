@@ -43,8 +43,9 @@ pub(super) fn glaives_transfer_active(
     else {
         return false;
     };
-    let victim = if amount > 0 { partner } else { wearer };
-    !modifiers.get(victim).is_some_and(has_debuff_immunity)
+    // The victim's debuff immunity holds off what he lost, never what Silencer has of him.
+    let held_off = amount < 0 && modifiers.get(wearer).is_some_and(has_debuff_immunity);
+    !held_off
         && modifiers.get(partner).is_some_and(|mods| {
             mods.active().any(|other| {
                 other.kind
@@ -285,6 +286,7 @@ impl World {
             projectile_speed: Some(speed),
             projectile_origin: Some(origin),
             hit_effect: HitEffect::GlaivesOfWisdom { level, bounce_left },
+            inflictor: Some(Inflictor::Ability(AbilityId::GLAIVES_OF_WISDOM)),
             ..InstantAttackSpec::plain(by, target)
         });
     }
@@ -469,7 +471,11 @@ impl World {
         let dur_ticks = self.lv_ticks(caster, &SILENCER_GLOBAL_SILENCE_V.ability_duration, level);
         let applies_curse =
             self.lv_int(caster, &SILENCER_GLOBAL_SILENCE_V.applies_curse, level) > 0;
-        let curse_lvl = usize::from(self.carried_level(caster, AbilityId::ARCANE_CURSE).max(1) - 1);
+        // The curse it lays is his own, which he may not have learned.
+        let curse_lvl = self
+            .carried_level(caster, AbilityId::ARCANE_CURSE)
+            .checked_sub(1)
+            .filter(|_| applies_curse);
 
         let enemies: Vec<(Entity, bool)> = self
             .entities
@@ -490,11 +496,11 @@ impl World {
                 AbilityId::GLOBAL_SILENCE,
                 Some(dur_ticks),
             );
-            if applies_curse && is_hero {
+            if let Some(curse_lvl) = curse_lvl.filter(|_| is_hero) {
                 self.apply_arcane_curse_to(
                     caster,
                     enemy,
-                    curse_lvl,
+                    usize::from(curse_lvl),
                     dur_ticks,
                     AbilityId::GLOBAL_SILENCE,
                 );
@@ -669,6 +675,9 @@ impl World {
         if killer == Some(stealer) {
             return true;
         }
+        if !self.alive(stealer) {
+            return false;
+        }
         let debuffed_by_stealer = self.modifiers.get(victim).is_some_and(|mods| {
             mods.active().any(|held| {
                 let effect = held.kind.effect_id();
@@ -679,9 +688,6 @@ impl World {
         });
         if debuffed_by_stealer {
             return true;
-        }
-        if !self.alive(stealer) {
-            return false;
         }
         let range = self.widened_of(
             stealer,
