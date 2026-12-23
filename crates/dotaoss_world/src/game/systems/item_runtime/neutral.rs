@@ -1090,8 +1090,8 @@ impl World {
             .get(user)
             .map_or(0, |s| s.max_mana.to_int().max(0));
         let flat = self.neutral_value(user, def, "mana_restore");
-        let pct = self.neutral_value(user, def, "mana_restore_pct");
-        let total = flat + max_mana * pct / 100;
+        let share_bp = def.curio_value_bp("mana_restore_pct", self.neutral_potency_mult(user));
+        let total = flat + max_mana * share_bp / rules::NOMINAL_BP;
         let ticks = def.value_ticks("heal_duration").max(1);
         let per_tick = dotaoss_core::mend_per_tick(total, ticks);
         self.put_item_modifier(
