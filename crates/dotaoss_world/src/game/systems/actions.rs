@@ -3230,7 +3230,9 @@ impl World {
         speed: Fixed,
         origin: Option<Vec2>,
     ) {
-        let Some(mut at) = self.transform.get(attacker).copied() else {
+        // From an origin of its own it leaves even for an attacker that has fallen.
+        let stand_in = origin.and_then(|_| self.transform.get(on));
+        let Some(mut at) = self.transform.get(attacker).or(stand_in).copied() else {
             return;
         };
         if let Some(origin) = origin {
