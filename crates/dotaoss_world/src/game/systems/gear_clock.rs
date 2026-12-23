@@ -452,8 +452,11 @@ impl World {
             return 0;
         };
         let acceleration = if let Some(proximity) = def.proximity_cooldown
-            && self.near_cooldown_acceleration_enemy(entity, proximity.radius, entities)
-        {
+            && self.near_cooldown_acceleration_enemy(
+                entity,
+                proximity.radius,
+                entities.iter().copied(),
+            ) {
             proximity.accel_pct
         } else if item == MANA_DRAUGHT && self.pos(entity).is_some_and(|pos| self.in_water(pos)) {
             def.value_int("water_acceleration")
@@ -463,17 +466,31 @@ impl World {
         extra_cooldown_tick(tick, acceleration)
     }
 
+    /// What the enemies now beside `entity` take off the cooldown of `item` over the next `steps`
+    /// ticks, past the ticks themselves.
+    pub(crate) fn hastened_by_enemies(&self, entity: Entity, item: ItemId, steps: u32) -> u32 {
+        let Some(proximity) = item_def(item).and_then(|def| def.proximity_cooldown) else {
+            return 0;
+        };
+        if !self.near_cooldown_acceleration_enemy(entity, proximity.radius, self.entities.iter()) {
+            return 0;
+        }
+        (0..steps)
+            .map(|ahead| extra_cooldown_tick(self.tick + ahead, proximity.accel_pct))
+            .sum()
+    }
+
     fn near_cooldown_acceleration_enemy(
         &self,
         entity: Entity,
         radius: i32,
-        entities: &[Entity],
+        mut entities: impl Iterator<Item = Entity>,
     ) -> bool {
         let Some((at, side)) = self.pos(entity).zip(self.team.get(entity)) else {
             return false;
         };
         let reach = rules::units(radius);
-        entities.iter().copied().any(|other| {
+        entities.any(|other| {
             other != entity
                 && self.alive(other)
                 && self.kind.get(other) == Some(&UnitKind::Hero)

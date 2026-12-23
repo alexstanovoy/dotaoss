@@ -1316,17 +1316,7 @@ impl World {
     /// 15 where it would have 14.9).
     fn shared_cooldown(&self, holder: Entity, used: ItemId, cooldown: u32) -> u32 {
         let step = dotaoss_core::rules::SHARED_COOLDOWN_STEP_TICKS;
-        let hastened: u32 = if item_def(used).is_some_and(|def| def.proximity_cooldown.is_some()) {
-            let entities: Vec<Entity> = self.entities.iter().collect();
-            (0..step)
-                .map(|ahead| {
-                    self.stack_clock_extra_step(holder, used, self.tick + ahead, &entities)
-                })
-                .sum()
-        } else {
-            0
-        };
-        cooldown.saturating_sub(step + hastened)
+        cooldown.saturating_sub(step + self.hastened_by_enemies(holder, used, step))
     }
 
     /// Team-aware shareability check: foreign enemies cannot use ally-only shareable items.
