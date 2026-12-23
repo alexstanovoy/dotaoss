@@ -13,6 +13,7 @@ use crate::game::{
     Transform, World, wire_id,
 };
 
+use super::clinkz::ArmorShred;
 use super::modifiers::resisted_with_amp;
 
 /// Partisan's Brand (`item_partisans_brand`).
@@ -2057,7 +2058,13 @@ impl HitCx<'_> {
             self.illusion.contains(blow.target),
             blocked_off,
         );
-        let shred_source = self.shred_source(blow.source);
+        let shred = ArmorShred::of(
+            &blow,
+            self.timed_summons,
+            self.team,
+            self.abilities,
+            self.modifiers,
+        );
         let wild_axes = super::beastmaster::wild_axes_amp(blow, self.owner, self.modifiers);
         let artifact_potency = self.artifact_potency(blow.target);
         let hostile = blow
@@ -2125,7 +2132,7 @@ impl HitCx<'_> {
             stat,
             self.modifiers,
             Defense {
-                shred_source,
+                shred,
                 guard,
                 blocked_off: blocked_off.saturating_add(mana_shield),
                 reductions,
@@ -2183,15 +2190,6 @@ impl HitCx<'_> {
             return true;
         }
         false
-    }
-
-    fn shred_source(&self, source: Option<Entity>) -> Option<Entity> {
-        source.map(|source| {
-            self.timed_summons
-                .iter()
-                .find(|s| s.entity == source && s.ability == AbilityId::SKELETON_WALK)
-                .map_or(source, |summon| summon.owner)
-        })
     }
 
     fn dispersed_damage(&self, blow: Hit, dealer: Dealer, spell_immune: bool) -> Damage {
@@ -3060,7 +3058,7 @@ fn apply_hit_armor_cut(stat: &mut Stats, stats: &mut Table<Stats>, target: Entit
 fn converged_armor(
     blow: Hit,
     stat: &Stats,
-    shred_source: Option<Entity>,
+    shred: Option<ArmorShred>,
     on_it: Option<&Modifiers>,
 ) -> i64 {
     let mut armor = if blow.kind == DamageKind::Physical
@@ -3079,22 +3077,9 @@ fn converged_armor(
     if blow.attack
         && blow.kind == DamageKind::Physical
         && armor > 0
-        && shred_source.is_some()
-        && let Some(mods) = on_it
+        && let Some(shred) = shred
     {
-        let shred_pct: u16 = mods
-            .active()
-            .filter(|held| held.source == shred_source)
-            .filter_map(|h| match h.kind {
-                ModifierKind::Stacks {
-                    effect: dotaoss_proto::EffectId::CLINKZ_INFERNAL_SHRED,
-                    stacks,
-                    ..
-                } => Some(stacks),
-                _ => None,
-            })
-            .max()
-            .unwrap_or(0);
+        let shred_pct = shred.percent(on_it);
         if shred_pct > 0 {
             let keep = i64::from(100_i32.saturating_sub(i32::from(shred_pct.min(100))));
             armor = armor * keep / 100;
@@ -3142,7 +3127,7 @@ impl Dealer {
 
 /// What the target defends a blow with, gathered before the blow settles.
 struct Defense<'a> {
-    shred_source: Option<Entity>,
+    shred: Option<ArmorShred>,
     guard: MagicGuard<'a>,
     /// The flat blocks before resistance: the attack's damage block, Dispersion and Mana Shield.
     blocked_off: Damage,
@@ -3217,14 +3202,14 @@ fn packet_of(
 fn defender_of(
     blow: Hit,
     stat: &Stats,
-    shred_source: Option<Entity>,
+    shred: Option<ArmorShred>,
     on_it: Option<&Modifiers>,
 ) -> Defender {
     if blow.effect == HitEffect::FlingShare {
         return Defender::BARE;
     }
     Defender {
-        armor: converged_armor(blow, stat, shred_source, on_it),
+        armor: converged_armor(blow, stat, shred, on_it),
         armor_subunits: Stats::ARMOR_SUBUNITS,
         // Dota 7.42: Debuff Immunity's magic resistance applies to all magical damage, including
         // spells whose control or delivery pierces Debuff Immunity.
@@ -3374,7 +3359,7 @@ fn damage_taken(
     let mut effects = Effects::new();
     let on_it = modifiers.get(blow.target);
     let packet = packet_of(blow, dealer, on_it, &defense, &mut effects);
-    let defender = defender_of(blow, stat, defense.shred_source, on_it);
+    let defender = defender_of(blow, stat, defense.shred, on_it);
     if blow.kind == DamageKind::Magical && !blow.removal {
         let dealt = packet.before(Stage::Resist, defender, &effects);
         if let Some((item, block)) = defense.guard.block(dealt) {
