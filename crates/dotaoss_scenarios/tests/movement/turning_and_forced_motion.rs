@@ -221,9 +221,10 @@ fn meat_hook_landing_blink_disjoint_and_scepter_storm_hammer_carry() {
     });
     log.damaged(pudge).by_attack().assert_none();
 
-    // 3. Scepter Storm Hammer carries Sven to target's melee reach.
+    // 3. Scepter Storm Hammer, alt-cast, carries Sven to target's melee reach.
     s.hero(sf).at(arena_east(500));
     s.hero(sven)
+        .toggle_auto(AbilityId::STORM_BOLT)
         .at(ARENA_WEST)
         .face_toward(arena_east(500))
         .cast_on(AbilityId::STORM_BOLT, sf)

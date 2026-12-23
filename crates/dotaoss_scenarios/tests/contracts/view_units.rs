@@ -694,14 +694,18 @@ fn deny_eligibility_hero_dots_bkb_and_piercing_doom() {
         "BKB suppresses Shadow Strike deny"
     );
 
-    s.hero(doom).cast_on(Ab::DOOM, victim).until_cast();
+    // Doom pierces the immunity, but lets nobody deny: on live Dota 7.42a (build 7029) an ally's
+    // attack on a Doomed hero below a quarter of its health does not go through.
+    s.hero(doom)
+        .cast_on(Ab::DOOM, victim)
+        .until_effect(victim, Ef::DOOM);
     s.hero(victim).set_pools(20, 100);
     assert_eq!(
         (
             s.view(victim).deny.clone(),
             s.seen_hero(doom, victim).deny.clone()
         ),
-        (Some(De::AnyAlly), None)
+        (None, None)
     );
 }
 

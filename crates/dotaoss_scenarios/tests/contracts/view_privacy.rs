@@ -1266,7 +1266,8 @@ fn hidden_body_traveling_storm_bolt_and_death_seeker() {
         let mut a = HiddenArena::new(hero, None);
         let (c, f) = (a.seats[0], a.foe);
         if scepter {
-            a.s.hero(c).scepter();
+            // Sven goes along with the hammer only by its alt-cast.
+            a.s.hero(c).scepter().toggle_auto(ab);
         } else {
             a.s.hero(c).shard();
         }
