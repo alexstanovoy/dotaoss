@@ -287,7 +287,6 @@ pub const POLICY: Policy = Policy {
         ("bex_howling_mass.tentacle_min_distance", TOOLTIP),
         ("bex_madness.display_health_bar_fx", TOOLTIP),
         ("bex_madness.display_overhead_numbers", TOOLTIP),
-        ("bex_madness.fake_self_attack_lifetime", TOOLTIP),
         ("bex_shriek.damage_per_second_tooltip", TOOLTIP),
         ("bex_shriek.madness_per_second_tooltip", TOOLTIP),
         ("bex_shriek.permanent_radial_shriek", RETIRED),

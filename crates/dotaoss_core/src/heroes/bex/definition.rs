@@ -40,9 +40,9 @@ pub const BEX_COSMIC_HORROR_LESSER_UNIT: UnitDef =
     horror_unit(crate::unit_data::BEX_COSMIC_HORROR_LESSER_DEF, true);
 
 /// How long a strike a mad unit aims at itself is on its way.
-pub const SELF_STRIKE_TICKS: u32 = data::BEX_MADNESS
-    .value("fake_self_attack_lifetime")
-    .at(0)
+pub const SELF_STRIKE_TICKS: u32 = data::BEX_MADNESS_V
+    .fake_self_attack_lifetime
+    .first()
     .secs()
     .ticks();
 

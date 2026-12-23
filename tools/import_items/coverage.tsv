@@ -233,7 +233,6 @@ ability_value	bex_howling_mass.tentacle_duration	left_out:presentation	1
 ability_value	bex_howling_mass.tentacle_min_distance	left_out:presentation	1
 ability_value	bex_madness.display_health_bar_fx	left_out:presentation	1
 ability_value	bex_madness.display_overhead_numbers	left_out:presentation	1
-ability_value	bex_madness.fake_self_attack_lifetime	left_out:presentation	1
 ability_value	bex_shriek.damage_per_second_tooltip	left_out:presentation	1
 ability_value	bex_shriek.madness_per_second_tooltip	left_out:presentation	1
 ability_value	bex_shriek.permanent_radial_shriek	left_out:retired	1

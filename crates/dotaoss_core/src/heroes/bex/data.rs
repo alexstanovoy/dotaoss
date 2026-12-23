@@ -1120,6 +1120,8 @@ pub struct BexMadnessValues {
     pub tick_interval: Lv,
     /// `magic_resist_debuff_per_stack`.
     pub magic_resist_debuff_per_stack: Lv,
+    /// `fake_self_attack_lifetime`.
+    pub fake_self_attack_lifetime: Lv,
     /// `ability_draft_spell_damage_madness`.
     pub ability_draft_spell_damage_madness: Lv,
 }
@@ -1153,6 +1155,7 @@ pub const BEX_MADNESS_V: BexMadnessValues = BexMadnessValues {
             "special_bonus_unique_bex_madness_magic_resist_debuff_per_stack",
         )],
     ),
+    fake_self_attack_lifetime: Lv::plain(&BEX_MADNESS.values[15]),
     ability_draft_spell_damage_madness: Lv::plain(&BEX_MADNESS.values[16]),
 };
 
