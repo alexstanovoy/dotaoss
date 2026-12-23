@@ -416,14 +416,15 @@ fn meepo_shard_fling_rank_sweep_hold_travel_damage_share_slow_dispel_bkb_kaya_an
 fn meepo_divided_we_stand_r1_halves_item_damage_and_mana_but_not_armor_or_speed() {
     // Divided We Stand R1 `dps_penalty_pct` = 50: flat item damage and mana reach each Meepo at half value
     // (item HP and attributes are covered above), while item armor and movement speed arrive in full.
-    // L4 Meepo + 1 clone on dirt (Geomancy, 2 bodies = +4% MS): mana 351, armor 3 + 23/6, damage 56.5.
+    // L4 Meepo + 1 clone on dirt (Geomancy, 2 bodies = +4% MS): mana 351, armor 3 + 23/6, damage 23 +
+    // floor(0.45 * 75) = 56.
     let (mut s, [meepo, _foe]) = meepo_vs(4, &[(Ab::DIVIDED_WE_STAND, 1)], HeroId::SVEN, 900);
     let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
     s.unit(clone).at(arena_east(-200)).hold();
     s.advance(300.ms());
     s.observe(meepo).max_mana.assert_eq(351);
 
-    // Broadsword +15 damage -> +7.5 on each body (56.5 -> 64 average).
+    // Broadsword +15 damage -> half of it is a penalty of 7 whole points on each body (56 -> 64).
     s.hero(meepo).item("item_broadsword");
     s.advance(100.ms());
     s.observe(meepo).attack_damage.assert_eq(64);
@@ -448,6 +449,29 @@ fn meepo_divided_we_stand_r1_halves_item_damage_and_mana_but_not_armor_or_speed(
     s.hero(meepo).item("item_boots");
     s.advance(100.ms());
     s.observe(meepo).move_speed.assert_eq(fx(364));
+}
+
+/// Divided We Stand takes whole points off the damage of items: of +9 a penalty of 50 / 66 / 75 / 80 %
+/// takes 4 / 5 / 6 / 7, and of the +24 a Broadsword makes it 12 / 15 / 18 / 19.
+#[test]
+fn meepo_divided_we_stand_penalty_counts_whole_points_at_every_rank() {
+    for (level, rank, bare, blades, sword) in [
+        (4, 1, 56, 61, 68),
+        (11, 2, 75, 79, 84),
+        (18, 3, 94, 97, 100),
+        (25, 4, 112, 114, 117),
+    ] {
+        let (mut s, [meepo, _foe]) =
+            meepo_vs(level, &[(Ab::DIVIDED_WE_STAND, rank)], HeroId::SVEN, 900);
+        s.advance(100.ms());
+        s.observe(meepo).attack_damage.assert_eq(bare);
+        s.hero(meepo).item("item_blades_of_attack");
+        s.advance(100.ms());
+        s.observe(meepo).attack_damage.assert_eq(blades);
+        s.hero(meepo).item("item_broadsword");
+        s.advance(100.ms());
+        s.observe(meepo).attack_damage.assert_eq(sword);
+    }
 }
 
 #[test]

@@ -38,8 +38,8 @@ fn juggernaut_base_stats_level_1_growth_and_bladeform_innate_at_l1() {
 fn juggernaut_exact_integer_growth_at_l11_and_l21() {
     // AGI = 32 + 2.8*(L-1): L11 = 60.0 (10.0 armor), L21 = 88.0 (44/3 armor, 111 dmg).
     // Note: at L6 and L11 live Dota 7029's own float32 `5*2.8f`/`10*2.8f` also truncates attack_damage
-    // to 68/82 (excluded here); at L21 live Dota 7029 gives exact 111 dmg & 14.66667 armor (L11 10.0 armor),
-    // whereas dotaoss Q16.16 truncates to 110 dmg and 9.99996 / 14.66662 armor.
+    // to 68/82 (excluded here); at L21 live Dota 7029 gives exact 111 dmg & 14.66667 armor (L11
+    // 10.0 armor).
     let (mut s, [j, _]) = jugg_passive_vs(HeroId::LION, 900, 1, &[]);
     s.observe(j).attack_damage.assert_eq(55);
 
@@ -49,7 +49,7 @@ fn juggernaut_exact_integer_growth_at_l11_and_l21() {
 
     s.hero(j).level(21);
     s.observe(j).max_mana.assert_eq(579);
-    // Exact: the oracle's whole-point slack would also accept dotaoss's 110.
+    // Exact: the oracle's whole-point slack would also accept 110.
     s.observe(j).attack_damage.assert_in(Interval::exact(111));
     s.observe(j)
         .armor

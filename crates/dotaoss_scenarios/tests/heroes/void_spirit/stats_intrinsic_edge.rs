@@ -58,8 +58,6 @@ fn void_spirit_exact_fractional_growth_at_l6_l11_and_l21() {
     //   L6  (STR 35.0, AGI 33.0, INT 39.5->39): 900 HP, 543 mana, 4.50000 armor (27/6), 75 avg dmg.
     //   L11 (STR 48.0, AGI 44.0, INT 55.0):    1160 HP, 735 mana, 6.33333 armor (38/6), 95 avg dmg.
     //   L21 (STR 74.0, AGI 66.0, INT 86.0):    1680 HP, 1107 mana, 10.00000 armor (60/6).
-    // An armor `assert_eq` lowers to a window wider than the one Q16.16 step dotaoss loses here,
-    // so the L6/L21 checks bracket the measured live float32 armor by its two Q16.16 neighbours.
     let (mut s, [vs, _foe]) = TestServer::arena([
         Seat::rad(HeroId::VOID_SPIRIT)
             .level(1)

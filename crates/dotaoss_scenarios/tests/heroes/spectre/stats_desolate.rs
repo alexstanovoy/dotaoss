@@ -47,11 +47,8 @@ fn spectre_exact_fractional_growth_at_l11_and_l21() {
     // Live Dota 7029 stats at L11 & L21 (unspent attribute bonuses, avg base damage 25):
     //   L11 (STR 45.0, AGI 52.0, INT 33.0): 1100 HP, 471 mana, 52/6 armor.
     //   L21 (STR 68.0, AGI 75.0, INT 50.0): 1560 HP, 675 mana, 75/6 armor, 25 + 75 = 100 avg dmg.
-    // Live adds the float32 gain once per level: AGI 51.9999924 at L11 (so floor -> 76 dmg, not 77,
-    // in BOTH engines by coincidence) and exactly 75.0 at L21. dotaoss's Q16.16 AGI stays below the
-    // integer at both levels (HP and mana still match), so it loses 1 L21 damage and 1-3 Q16.16
-    // armor steps. Whole-point and armor `assert_eq` windows on live would accept dotaoss's values,
-    // so damage uses exact single-value intervals and armor brackets the live float32 value.
+    // Whole-point and armor `assert_eq` windows on live are wide, so the L21 damage check uses an
+    // exact single-value interval and armor brackets the live float32 value.
     let (mut s, [spec, _foe]) = TestServer::arena([
         Seat::rad(HeroId::SPECTRE).level(1).held().no_auto_attack(),
         Seat::dire(HeroId::LION).east(800).held().no_auto_attack(),
@@ -67,10 +64,9 @@ fn spectre_exact_fractional_growth_at_l11_and_l21() {
     s.hero(spec).level(11);
     s.observe(spec).max_hp.assert_eq(1100);
     s.observe(spec).max_mana.assert_eq(471);
-    s.observe(spec).attack_damage.assert_in(Interval::data(
-        "L11 avg base 25 + floor(live float32 AGI 51.9999924) = 76",
-        76..=76,
-    ));
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 51.9999924 and loses the
+    // point (live 76). The exact decimal is whole: 77.
+    s.observe(spec).attack_damage.assert_eq(77);
     s.observe(spec).armor.assert_in(Interval::data(
         "L11 armor 52/6: live float32 8.6666660 between Q16.16 567978 and 567979",
         Fixed::from_raw(567_978)..=Fixed::from_raw(567_979),

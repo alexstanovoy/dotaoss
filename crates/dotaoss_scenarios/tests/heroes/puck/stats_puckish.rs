@@ -44,8 +44,6 @@ fn puck_exact_fractional_growth_at_l6_l11_and_l21() {
     //   L6  (STR 29.0, AGI 26.5, INT 42.0): 780 HP, 579 mana, 4.41667 armor (26.5/6).
     //   L11 (STR 41.0, AGI 37.0, INT 61.0): 1020 HP, 807 mana, 6.16667 armor (37/6).
     //   L21 (STR 65.0, AGI 58.0, INT 99.0): 1500 HP, 1263 mana, 9.66667 armor (58/6).
-    // An armor `assert_eq` lowers to a window wider than the one Q16.16 step dotaoss loses at L11,
-    // so the L11/L21 checks bracket the measured live float32 armor by its two Q16.16 neighbours.
     let (mut s, [puck, _foe]) = TestServer::arena([
         Seat::rad(HeroId::PUCK).level(1).held().no_auto_attack(),
         Seat::dire(HeroId::LION).east(800).held().no_auto_attack(),

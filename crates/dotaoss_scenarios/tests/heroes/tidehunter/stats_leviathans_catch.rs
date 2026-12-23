@@ -69,11 +69,8 @@ fn tidehunter_exact_fractional_growth_at_l11_and_l21() {
     // Live Dota 7029 exact stats at L11 & L21 (unspent attribute bonuses):
     //   L11 (5 catches, STR 62.0, AGI 30.0, INT 37.0): 1465 HP, 519 mana, 5.0 armor, 90 avg dmg.
     //   L21 (10 catches, STR 99.0, AGI 45.0, INT 54.0): 2230 HP, 723 mana, 7.5 armor.
-    // Live adds the float32 gain once per level: STR 62.0000076 at L11 (floor 62 -> 90 dmg) but
-    // 98.9999771 at L21 (floor 98 -> 126 dmg, not 127). dotaoss's Q16.16 STR is below the integer
-    // at both levels (HP and mana still match), so L21 damage matches live only because both
-    // engines round down; an exact-growth fix for L11 moves dotaoss to 127 there. Whole-point
-    // `assert_eq` lowers to +-1 on live, so the damage checks use exact single-value intervals.
+    // Whole-point `assert_eq` lowers to +-1 on live, so the L11 damage check, where live's float32
+    // STR of 62.0000076 agrees, uses an exact single-value interval.
     let (mut s, [tide, _foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)
             .level(1)
@@ -103,8 +100,7 @@ fn tidehunter_exact_fractional_growth_at_l11_and_l21() {
     s.advance(100.ms());
     s.observe(tide).max_hp.assert_eq(2230);
     s.observe(tide).max_mana.assert_eq(723);
-    s.observe(tide).attack_damage.assert_in(Interval::data(
-        "L21 avg base 28 + floor(live float32 STR 98.9999771) = 126",
-        126..=126,
-    ));
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 98.9999771 and loses the
+    // point (live 126). The exact decimal is whole: 127.
+    s.observe(tide).attack_damage.assert_eq(127);
 }

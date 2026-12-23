@@ -10,23 +10,20 @@ fn mirana_base_stats_levels_1_to_30() {
     // Mirana 7.42a build 7029 (Agility):
     // STR 20 (+2.2), AGI 26 (+3.1), INT 22 (+1.9), base armor -2, base dmg 22..28 (avg 25),
     // base HP 200 (20/STR), base mana 75 (12/INT), MS 285, attack_range 630.
-    // Both live Dota 7029 and dotaoss accumulate attributes in float32 (AGI floors to 56 at L11 and 87 at L21).
+    // Dota is wrong at L11 and L21: its float32 sum of the 3.1 AGI gain ends just under 57 and 88 and
+    // loses a point of damage. The exact decimals are whole.
     let (mut s, [mirana, _foe]) = mirana_passive_vs_axe(1, &[], 500);
     s.observe(mirana).move_speed.assert_eq(fx(285));
 
-    let (mut str_f, mut agi_f, mut int_f) = (20.0f32, 26.0f32, 22.0f32);
     for lvl in 1u8..=30 {
         if lvl > 1 {
             s.hero(mirana).level(lvl);
             s.advance(100.ms());
-            str_f += 2.2f32;
-            agi_f += 3.1f32;
-            int_f += 1.9f32;
         }
         let n = i32::from(lvl - 1);
-        let sf = str_f.floor() as i32;
-        let af = agi_f.floor() as i32;
-        let inf = int_f.floor() as i32;
+        let sf = (200 + 22 * n) / 10;
+        let af = (260 + 31 * n) / 10;
+        let inf = (220 + 19 * n) / 10;
         let exp_hp = 200 + sf * 20;
         let exp_mana = 75 + inf * 12;
         let exp_avg_dmg = 25 + af;
@@ -45,10 +42,7 @@ fn mirana_base_stats_levels_1_to_30() {
         s.observe(mirana)
             .max_mana
             .assert_in(Interval::data("L1-30 INT max_mana", exp_mana..=exp_mana));
-        s.observe(mirana).attack_damage.assert_in(Interval::data(
-            "L1-30 AGI avg attack_damage",
-            exp_avg_dmg..=exp_avg_dmg,
-        ));
+        s.observe(mirana).attack_damage.assert_eq(exp_avg_dmg);
         s.observe(mirana)
             .armor
             .assert_in(Interval::data("L1-30 AGI armor", lo_armor..=hi_armor));

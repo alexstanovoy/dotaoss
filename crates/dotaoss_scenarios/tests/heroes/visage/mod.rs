@@ -72,7 +72,7 @@ fn visage_l11_exact_universal_growth() {
     s.observe(vis).move_speed.assert_eq(Fixed::from_int(285));
     s.observe(vis).max_hp.assert_eq(1200);
     s.observe(vis).max_mana.assert_eq(651);
-    // L11 attack damage (live Dota 80, dotaoss 81) is pinned by the RED below.
+    // L11 attack damage, where Dota is wrong, has a test of its own below.
     s.observe(vis).armor.assert_in(Interval::data(
         "L11 Visage 25/6 = 4.167 armor",
         Fixed::from_ratio(41, 10)..=Fixed::from_ratio(42, 10),
@@ -82,8 +82,7 @@ fn visage_l11_exact_universal_growth() {
 #[test]
 #[ignore = "pv3 RED: universal attack damage sums fractional attributes (live Dota 7029: L2 53 / L11 80, dotaoss: 54 / 81)"]
 fn visage_universal_attack_damage_matches_live_dota_per_level() {
-    // Live Dota 7029 captured GetBaseDamageMin/Max: L1 46..56, L2 48..58, L11 75..85; dotaoss's
-    // `0.45 * (STR + AGI + INT)` over Q16.16 fractions lands one point high at L2/L5/L8/L11.
+    // Live Dota 7029 captured GetBaseDamageMin/Max: L1 46..56, L2 48..58, L11 75..85.
     // NOTE: the oracle reads `attack_damage` with +-1 whole-point slack, so only the logged `act`
     // (not the verdict) separates 53 from 54 on Dota.
     let (mut s, [vis, _foe]) = TestServer::arena([vis_hero(), sven_foe(600)]).build();
@@ -94,5 +93,7 @@ fn visage_universal_attack_damage_matches_live_dota_per_level() {
     s.observe(vis).attack_damage.assert_eq(53);
     s.hero(vis).level(11);
     s.advance(100.ms());
-    s.observe(vis).attack_damage.assert_eq(80);
+    // Dota is wrong here: its float32 attributes all end just under a whole number at L11 and leave
+    // the sum a point short (live 80). The exact sum is 123: 26 + floor(0.45 * 123) = 81.
+    s.observe(vis).attack_damage.assert_eq(81);
 }

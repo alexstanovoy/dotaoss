@@ -52,8 +52,8 @@ fn robe_bonus_intellect_mana_regen_mr_and_primary_scaling() {
     s.hero(foe).hit(lion, 1000, DamageKind::Magical);
     s.observe_damage_since(m1, lion).assert_eq(719);
 
-    // Mana regen: Lion base 0 + 25*0.05 = 1.25/s -> +12.5 over 10s -> 112 in both engines
-    // (exact long-horizon Q16.16 drift is pinned separately in `robe_intellect_mana_regen_exact_over_80s`).
+    // Mana regen: Lion base 0 + 25*0.05 = 1.25/s -> +12.5 over 10s -> 112
+    // (`robe_intellect_mana_regen_exact_over_80s` looks at a longer time).
     s.set_mana(lion, 100);
     s.advance(10.s());
     s.observe(lion).mana.assert_eq(112);
@@ -63,9 +63,8 @@ fn robe_bonus_intellect_mana_regen_mr_and_primary_scaling() {
 #[ignore = "pv3 RED: MANA_REGEN_PER_INTELLIGENCE truncates 1/600 to 109/65536 in Q16.16 (rules.rs:660), losing 0.2075% of INT mana regen: 25-INT Lion reads 149 at 80.1s from 50 in dotaoss vs exact 50 + 80.1 * 1.25 = 150.125 -> live Dota 7029 act=150"]
 fn robe_intellect_mana_regen_exact_over_80s() {
     // Lion L1 (19 INT) + Robe (+6 INT) = 25 INT -> exact 1.25 mana/s.
-    // dotaoss loses 25 * 30 * (1/600 - 109/65536) = 0.0026 mana/s, i.e. 0.208 mana by 80.1s:
-    // 149.917 (+0.042 for the one tick its `set_mana` cheat costs) stays below 150, while live's
-    // exact 150.125 sits 3 ticks of regen above it, so +-2 ticks of live read jitter cannot flip it.
+    // By 80.1s that makes 150.125, 3 ticks of regen above 150, so +-2 ticks of live read jitter
+    // cannot flip it.
     // Control: 50 + 10s * 1.25 = 62.5 -> 62 in both engines.
     let (mut s, [lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).level(1).item("item_robe"),

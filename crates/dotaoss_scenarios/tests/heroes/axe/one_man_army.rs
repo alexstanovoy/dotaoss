@@ -67,7 +67,6 @@ fn one_man_army_negative_armor_reduces_strength() {
 
     // Corrosive Haze R3 (-20 armor -> -5.5 total armor):
     // Live Dota 7029 grants 50% of -5.5 = -2.75 STR (41.2 - 2.75 = 38.45 -> 38 STR -> 960 HP, 71 dmg).
-    // dotaoss clamps at 0 -> 41 STR -> 1020 HP, 74 dmg.
     s.hero(slardar)
         .cast_on(Ab::CORROSIVE_HAZE, axe)
         .until_cast();

@@ -11,7 +11,7 @@ fn beastmaster_l1_base_stats_and_growth_l10_l11_l20_l21_l30() {
     // STR 24 (+2.9), AGI 19 (+2.3), INT 16 (+1.9), base armor -1, base dmg 23..27 (avg 25),
     // MS 305, attack range 150, BAT 1.7, base AS 90.
     // L1:  HP 680,  Mana 267, Armor 13/6 (2.1667), Dmg 51.
-    // L10: HP 1200, Mana 471, Armor -1 + 39.7/6 (5.6167). (Universal attack_damage pinned in RED below.)
+    // L10: HP 1200, Mana 471, Armor -1 + 39.7/6 (5.6167). Dmg 79.
     // L11: HP 1260, Mana 495, Armor 6.0000, Dmg 83.
     // L20: HP 1780, Mana 699, Armor -1 + 62.7/6 (9.4500).
     // L21: HP 1840, Mana 723, Armor -1 + 65/6 (9.8333), Dmg 115.
@@ -72,8 +72,8 @@ fn beastmaster_l1_base_stats_and_growth_l10_l11_l20_l21_l30() {
 #[ignore = "pv3 RED: universal attack damage sums fractional attributes (live Dota 7029: L10 79 / L20 111 / L30 143, dotaoss: 80 / 112 / 144)"]
 fn beastmaster_universal_attack_damage_matches_live_dota_per_level() {
     // Control: L1 (59 integral attrs) and L11 (130 integral attrs) match identically (51 and 83)
-    // in both engines. At fractional levels L10/L20/L30, live Dota 7029 gives 79 / 111 / 143 while
-    // dotaoss gives 80 / 112 / 144. Tight Interval::data(v..=v) bypasses Lua assert_eq +-1 slack.
+    // in both engines. At fractional levels L10/L20/L30, live Dota 7029 gives 79 / 111 / 143. Tight
+    // Interval::data(v..=v) bypasses Lua assert_eq +-1 slack.
     let (mut s, [bm, _axe]) = bm_passive_vs_axe(1, &[], 500);
     s.advance(100.ms());
     s.observe(bm)
@@ -123,8 +123,8 @@ fn beastmaster_inner_beast_innate_reports_level_one_at_spawn() {
 #[ignore = "pv3 RED: Q16.16 truncated per-level AGI gain (2.3) drifts Beastmaster armor below exact value (live Dota 7029: L11 6.00000, dotaoss: 5.99996)"]
 fn beastmaster_exact_l11_armor_matches_live_dota_without_q16_drift() {
     // Control: L1 armor (-1 + 19/6 = 13/6) matches in both engines.
-    // At L11 (AGI = 19 + 10*2.3 = 42.0 exact), exact armor is 6.00000; dotaoss truncates 2.3/lvl
-    // in Q16.16 yielding 5.99996 (raw 393213 vs 393216). Bracket two Q16.16 neighbours around 6.0.
+    // At L11 (AGI = 19 + 10*2.3 = 42.0 exact), exact armor is 6.00000. Bracket two Q16.16
+    // neighbours around 6.0.
     let (mut s, [bm, _axe]) = bm_passive_vs_axe(1, &[], 500);
     s.advance(100.ms());
     s.observe(bm)
@@ -226,7 +226,7 @@ fn inner_beast_level_scaling_raises_attack_cadence_and_break_slows_it() {
     //   Unbroken: 3 follow-up hits (at ~0.70s, 1.40s, 2.10s; next ~2.80s, >3 ticks clear!).
     //   Broken (4.5s): 2 follow-up hits (at ~1.04s, 2.07s; next ~3.11s, >3 ticks clear!).
     // Target: ranged L1 Lion + 3x Heart (armor 3.0 -> phys mult 100/118 = 0.847458, ZERO melee block!).
-    // L25 BM dmg 125..129 (live 127 avg / dotaoss 128 avg): per hit on 3-armor Lion = 105..=111.
+    // L25 BM dmg 125..129 (127 avg): per hit on 3-armor Lion = 105..=111.
     let (mut s, [bm, lion]) = bm_vs_lion(25, &[], 140);
     s.hero(lion)
         .item(ItemId::HEART)
@@ -285,7 +285,7 @@ fn beastmaster_stat_and_unit_damage_talents_l10r_l15r_l20l_l20r() {
     s.unit(boar).hold();
     s.advance(100.ms());
 
-    // L20 bare baselines (L20 universal attack dmg 111 live / 112 dotaoss pinned in RED above).
+    // L20 bare baselines (Dmg 111).
     // R4 Boar: HP 750, MS 350, Dmg 75. R1 Raptor: HP 200.
     s.observe(bm).max_hp.assert_eq(1780);
     s.observe(bm).move_speed.assert_eq(fx(305));
@@ -294,7 +294,7 @@ fn beastmaster_stat_and_unit_damage_talents_l10r_l15r_l20l_l20r() {
     s.observe_unit(boar).attack_damage.assert_eq(75);
     s.observe_unit(raptor).max_hp.assert_eq(200);
 
-    // L10R (+4 armor): L20 BM armor 9.45 -> 13.45 (span Q16.16 drift pinned in L11 armor RED).
+    // L10R (+4 armor): L20 BM armor 9.45 -> 13.45.
     s.hero(bm).talent(TalentSlot::of::<1>());
     s.advance(100.ms());
     s.observe(bm).armor.assert_in(Interval::data(
@@ -322,10 +322,9 @@ fn beastmaster_stat_and_unit_damage_talents_l10r_l15r_l20l_l20r() {
         .talent(TalentSlot::of::<5>())
         .refresh_hero(true, true);
     s.advance(100.ms());
-    s.observe(bm).attack_damage.assert_in(Interval::data(
-        "L29 BM + L20R +30 dmg (170 live / 171 dotaoss; gap pinned in universal dmg RED)",
-        170..=171,
-    ));
+    s.observe(bm)
+        .attack_damage
+        .assert_in(Interval::data("L29 BM + L20R +30 dmg", 170..=170));
     s.hero(bm).cast(Ab::SUMMON_RAZORBACK).until_cast();
     let fresh_boar = s.summoned(bm, Ab::SUMMON_RAZORBACK, "npc_dota_beastmaster_boar", 1);
     s.unit(fresh_boar).hold();
@@ -336,29 +335,27 @@ fn beastmaster_stat_and_unit_damage_talents_l10r_l15r_l20l_l20r() {
 #[test]
 #[ignore = "pv3 RED: Break does not remove L20R +30 damage from Beastmaster in Dota 7029 (live: L20 BM stays 141 under Break, dotaoss: 112)"]
 fn beastmaster_l20r_damage_talent_survives_break() {
-    // Control: L20R raises L20 BM damage by +30 (111..=112 -> 141..=142; gap pinned in universal dmg RED).
-    // Under Break, live Dota 7029 keeps BM's L20R +30 damage (141), whereas dotaoss binds L20R
-    // +30 to breakable Inner Beast and drops BM back to 112.
+    // Control: L20R raises L20 BM damage by +30 (111 -> 141).
+    // Under Break, live Dota 7029 keeps BM's L20R +30 damage (141).
     let (mut s, [bm, _axe]) = bm_passive_vs_axe(20, &[], 1500);
     s.advance(100.ms());
-    s.observe(bm).attack_damage.assert_in(Interval::data(
-        "control: L20 BM before L20R (111 live / 112 dotaoss; universal dmg RED)",
-        111..=112,
-    ));
+    s.observe(bm)
+        .attack_damage
+        .assert_in(Interval::data("control: L20 BM before L20R", 111..=111));
 
     s.hero(bm).talent(TalentSlot::of::<5>());
     s.advance(100.ms());
     s.observe(bm).attack_damage.assert_in(Interval::data(
-        "control: L20 BM with L20R +30 before Break (141 live / 142 dotaoss)",
-        141..=142,
+        "control: L20 BM with L20R +30 before Break",
+        141..=141,
     ));
 
     s.break_passives(bm, 3.s());
     s.advance(200.ms());
     s.observe(bm).broken.assert_true();
     s.observe(bm).attack_damage.assert_in(Interval::data(
-        "L20 BM keeps L20R +30 under Break in Dota 7029 (live: 141, dotaoss: 112)",
-        140..=142,
+        "L20 BM keeps L20R +30 under Break in Dota 7029 (live: 141)",
+        141..=141,
     ));
 }
 
@@ -398,7 +395,7 @@ fn beastmaster_l20r_damage_talent_manta_illusion_and_newly_summoned_thunderhide(
 fn beastmaster_l20r_does_not_retroactively_buff_existing_summons() {
     // Control: newly summoned Boar (105) and Thunderhide (120) after L20R gain +30 in both engines.
     // Existing Boar (75) and existing Thunderhide (90) summoned BEFORE L20R stay unbuffed in
-    // live Dota 7029, whereas dotaoss retroactively bumps them to 105 and 120.
+    // live Dota 7029.
     let (mut s, [bm, _axe]) = bm_passive_vs_axe(20, &[(Ab::SUMMON_RAZORBACK, 4)], 1500);
     s.hero(bm).scepter();
     s.advance(100.ms());

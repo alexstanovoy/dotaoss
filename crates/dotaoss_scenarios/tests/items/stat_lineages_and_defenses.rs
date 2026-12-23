@@ -800,8 +800,10 @@ fn soul_ring_overflow_mana_survives_max_mana_drop() {
         to: ItemSlot::of::<6>(),
     });
     s.advance(67.ms());
-    assert_eq!(s.view(axe).max_mana, max_m0 - 250);
-    assert_eq!(s.view(axe).mana, s.view(axe).max_mana + 170);
+    // Live Dota 7.42a (build 7029): the 170 that overflowed stay in the maximum (711 -> 461), and
+    // the whole pool scales by the maximum that lasts (711 * 291 / 541 = 382).
+    assert_eq!(s.view(axe).max_mana, max_m0 - 250 + 170);
+    assert_eq!(s.view(axe).mana, (max_m0 + 170) * (max_m0 - 250) / max_m0);
 }
 
 #[test]

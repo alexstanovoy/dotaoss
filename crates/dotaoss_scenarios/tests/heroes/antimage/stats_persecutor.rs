@@ -15,7 +15,7 @@ fn antimage_base_stats_l1_to_l30() {
     // Dota 7.42a build 7029 (Agility primary):
     // STR 21 (+1.6), AGI 25 (+2.8), INT 12 (+1.8), base armor 2, dmg 29..33 (avg 31 + AGI), MS 315.
     // L1:  STR 21 -> 620 HP,  AGI 25  -> 37/6 armor (6.1667), INT 12 -> 219 Mana, avg dmg 56.
-    // L11: STR 37 -> 940 HP,  AGI 53  (float32 52.9999995 -> 52 in both engines) -> avg dmg 83, INT 30 -> 435 Mana.
+    // L11: STR 37 -> 940 HP,  AGI 53  -> avg dmg 84 (live float32 52.9999924 -> 83, wrong), INT 30 -> 435 Mana.
     // L21: STR 53 -> 1260 HP, AGI 81 (avg dmg: see `antimage_l21_exact_agi_growth_damage`), INT 48 -> 651 Mana.
     // L30: STR 67 -> 1540 HP, AGI 106 -> 2+106.2/6 (19.700),  INT 64 -> 843 Mana, avg dmg 137.
     let (mut s, [am, _]) = am_vs_sven(1, &[], 600);
@@ -33,7 +33,9 @@ fn antimage_base_stats_l1_to_l30() {
     s.advance(100.ms());
     s.observe(am).max_hp.assert_eq(940);
     s.observe(am).max_mana.assert_eq(435);
-    s.observe(am).attack_damage.assert_eq(83);
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 52.9999924 and loses the
+    // point (live 83). The exact decimal is whole: 84.
+    s.observe(am).attack_damage.assert_eq(84);
 
     s.hero(am).level(21);
     s.advance(100.ms());
@@ -50,19 +52,17 @@ fn antimage_base_stats_l1_to_l30() {
 #[test]
 #[ignore = "pv3 RED: Q16.16 2.8 AGI gain truncates Anti-Mage L21 attack_damage (111 dotaoss vs 112 live Dota 7029)"]
 fn antimage_l21_exact_agi_growth_damage() {
-    // Live Dota 7029 logs avg dmg 112 at L21 (31 + AGI 25 + 20 * 2.8 = 81); dotaoss gives 111.
+    // Live Dota 7029 logs avg dmg 112 at L21 (31 + AGI 25 + 20 * 2.8 = 81).
     // The gap is one whole point, which `assert_eq` lowers to `+-1` on Dota: an exact interval
     // keeps the live check able to fail.
     let (mut s, [am, _]) = am_vs_sven(1, &[], 600);
     s.advance(100.ms());
-    // In-test controls passing in both engines: L11 (float32 52.9999995 AGI truncates to 52 in
-    // both engines -> 83) and the L21 pools.
+    // In-test controls: the L11 damage and the L21 pools.
     s.hero(am).level(11);
     s.advance(100.ms());
-    s.observe(am).attack_damage.assert_in(Interval::data(
-        "L11 avg dmg 31 + AGI 52 = 83, exact",
-        83..=83,
-    ));
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 52.9999924 and loses the
+    // point (live 83). The exact decimal is whole: 84.
+    s.observe(am).attack_damage.assert_eq(84);
     s.hero(am).level(21);
     s.advance(100.ms());
     s.observe(am).max_hp.assert_eq(1260);

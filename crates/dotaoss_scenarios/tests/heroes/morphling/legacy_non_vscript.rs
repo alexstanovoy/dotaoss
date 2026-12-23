@@ -223,7 +223,7 @@ fn morphling_legacy_special_donors_innate_orbs_kez_companions_shard_range_and_ch
     let without_lance = s.view(sniper).attack_range;
     s.hero(sniper).item(ItemId::DRAGON_LANCE);
     morph_into(&mut s, morph, sniper);
-    let agility = Fixed::from_int(33) + Fixed::from_ratio(42, 10).mul_ratio(17, 1);
+    let agility = Fixed::from_ratio(330 + 42 * 17, 10);
     assert_eq!(
         s.view(morph).attack_range,
         without_lance + agility.mul_ratio(1, 4)

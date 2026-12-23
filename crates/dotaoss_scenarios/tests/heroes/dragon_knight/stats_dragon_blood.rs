@@ -84,13 +84,13 @@ fn dragon_knight_base_stats_growth_l10r_damage_l15l_hp_and_l25r_dragon_blood() {
 fn dragon_knight_exact_integer_growth_at_l6_and_l11() {
     // STR = 21 + 3.2*(L-1): L1 = 21.0 (58 dmg, control), L6 = 37.0 (940 HP, 74 dmg), L11 = 53.0 (1260 HP, 90 dmg).
     // INT = 18 + 1.7*(L-1): L11 = 35.0 (495 mana).
-    // Live Dota 7029 gives exact 74 / 90 attack damage; dotaoss truncates 3.2 in Q16.16 -> 73 / 89.
+    // Live Dota 7029 gives exact 74 / 90 attack damage.
     let (mut s, [dk, _]) = dk_passive_vs(HeroId::LION, 900, 1, &[]);
     s.observe(dk).max_hp.assert_eq(620);
     s.observe(dk).max_mana.assert_eq(291);
     s.observe(dk).attack_damage.assert_eq(58);
 
-    // Exact: the oracle's whole-point slack would also accept dotaoss's 73 / 89.
+    // Exact: the oracle's whole-point slack would also accept 73 / 89.
     s.hero(dk).level(6);
     s.observe(dk).max_hp.assert_eq(940);
     s.observe(dk).attack_damage.assert_in(Interval::exact(74));

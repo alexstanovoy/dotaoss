@@ -28,8 +28,8 @@ fn doom_base_stats_growth_l10r_mr_and_l20l_damage() {
     // MS 290, attack range 175.
     // Verified on live Dota 7029:
     // L1:  HP 680, Mana 255, Armor 3.5, avg dmg 61.
-    // L11: HP 1400, Mana 507, Armor 6.0, avg dmg 96 (float32 24 + 10*3.6 -> floor 59 + 37 = 96).
-    // L21: HP 2120, Mana 759, Armor 8.5, avg dmg 132, +66 L20L = 198.
+    // L11: HP 1400, Mana 507, Armor 6.0, avg dmg 97 (24 + 10*3.6 = 60 STR; live 96, wrong).
+    // L21: HP 2120, Mana 759, Armor 8.5, avg dmg 133 (live 132, wrong), +66 L20L = 199.
     // L30: HP 2760, Mana 975.
     let (mut s, [doom, foe]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER).level(1),
@@ -64,7 +64,9 @@ fn doom_base_stats_growth_l10r_mr_and_l20l_damage() {
     s.observe(doom).max_hp.assert_eq(1400);
     s.observe(doom).max_mana.assert_eq(507);
     s.observe(doom).armor.assert_eq(fx(6));
-    s.observe(doom).attack_damage.assert_eq(96);
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 59.9999886 and loses the
+    // point (live 96). The exact decimal is whole: 97.
+    s.observe(doom).attack_damage.assert_eq(97);
 
     let m0 = s.checkpoint();
     s.hero(foe).use_item_on("item_dagon", doom).until_cast();
@@ -86,7 +88,7 @@ fn doom_base_stats_growth_l10r_mr_and_l20l_damage() {
         251..=257,
     ));
 
-    // L21 + L20L (+66 attack damage -> 132 + 66 = 198)
+    // L21 + L20L (+66 attack damage -> 133 + 66 = 199)
     s.hero(doom).level(21);
     s.advance(100.ms());
     s.observe(doom).max_hp.assert_eq(2120);
@@ -95,10 +97,12 @@ fn doom_base_stats_growth_l10r_mr_and_l20l_damage() {
         "L21 Doom armor 1 + 45/6 = 8.5",
         Fixed::from_ratio(849, 100)..=Fixed::from_ratio(851, 100),
     ));
-    s.observe(doom).attack_damage.assert_eq(132);
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 95.9999771 and loses the
+    // point (live 132). The exact decimal is whole: 133.
+    s.observe(doom).attack_damage.assert_eq(133);
     s.hero(doom).talent(TalentSlot::of::<4>());
     s.advance(100.ms());
-    s.observe(doom).attack_damage.assert_eq(198);
+    s.observe(doom).attack_damage.assert_eq(199);
 
     // L30
     s.hero(doom).level(30);

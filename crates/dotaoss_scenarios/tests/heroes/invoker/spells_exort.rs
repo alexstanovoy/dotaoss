@@ -457,8 +457,6 @@ fn invoker_forged_spirit_melting_strike_scaling_dispel_bkb_and_neutral() {
 fn invoker_forged_spirit_l20l_melting_strike_exact_quarter_armor_per_stack() {
     // Live Dota 7029 PASS: L20L (`TalentSlot::of::<4>()` +50% Forged Spirit armor reduction) at E8 (1.5 base)
     // removes -2.25 armor per hit -> 2 hits = -4.5 armor (Sven 3.0 -> -1.5).
-    // dotaoss FAIL: `invoker/stats.rs:100` computes `armor_tenths: -each / 100`, truncating -2250
-    // to -22 (-2.2/hit), leaving Sven at -1.4 armor after 2 hits (-4.4 instead of -4.5).
     // In-test control (passes both): E8 without L20L removes -1.5/hit -> 2 hits = -3.0 (3.0 -> 0.0).
     let (mut s, [inv, foe_ctrl, foe_tal]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)

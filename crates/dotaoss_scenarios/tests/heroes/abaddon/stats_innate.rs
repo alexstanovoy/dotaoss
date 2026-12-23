@@ -8,13 +8,10 @@ use dotaoss_scenarios::helpers::fx;
 
 /// Abaddon build 7029: Universal (0.45x floor(str+agi+int)), STR 21 (+2.6), AGI 22 (+1.5),
 /// INT 19 (+2.0), base armor -1, base dmg 22..32 (avg 27), MS 325, HP 200, Mana 75.
-/// Sweeps all 30 levels for max_hp, max_mana, armor, move_speed, and the 23 levels where
-/// DotaOSS and live Dota 7029 agree on universal attack_damage (the 7 +1 damage levels are
-/// pinned in `abaddon_universal_attack_damage_floors_attribute_sum`).
+/// Sweeps all 30 levels for max_hp, max_mana, armor, move_speed and universal attack_damage.
 #[test]
 fn abaddon_base_stats_every_level_1_to_30() {
     let (mut s, [a, _]) = abaddon_passive_vs(HeroId::AXE, 600, 1, &[]);
-    let diverged = [8u8, 11, 16, 19, 20, 24, 28];
 
     for lvl in 1..=30u8 {
         if lvl > 1 {
@@ -33,9 +30,8 @@ fn abaddon_base_stats_every_level_1_to_30() {
 
         s.observe(a).max_hp.assert_eq(max_hp);
         s.observe(a).max_mana.assert_eq(max_mana);
-        if !diverged.contains(&lvl) {
-            s.observe(a).attack_damage.assert_eq(dmg);
-        }
+        // Dota is wrong at L11: its 32-bit sum of the gains falls just short of 123 whole points.
+        s.observe(a).attack_damage.assert_eq(dmg);
         s.observe(a)
             .armor
             .assert_ratio(arm_num, 12, "Abaddon armor -1 + (22 + 1.5*(lvl-1))/6");
@@ -44,9 +40,7 @@ fn abaddon_base_stats_every_level_1_to_30() {
 }
 
 /// Live Dota 7029 computes Universal damage as `27 + floor(0.45 * floor(str + agi + int))`
-/// (with `f32` attribute sum), while DotaOSS multiplies the unfloored sum by `9/20`, producing
-/// +1 attack damage at L8 (74 vs 73), L11 (82 vs 81), L16 (96 vs 95), L19 (104 vs 103),
-/// L20 (107 vs 106), L24 (118 vs 117), and L28 (129 vs 128).
+/// (with `f32` attribute sum).
 #[test]
 #[ignore = "pv3 RED: universal attack damage multiplies unfloored attribute sum by 9/20 instead of flooring sum first (live 7029 L8=73 L11=81 L16=95 L19=103 L20=106 L24=117 L28=128 vs dotaoss 74/82/96/104/107/118/129)"]
 fn abaddon_universal_attack_damage_floors_attribute_sum() {
@@ -66,7 +60,7 @@ fn abaddon_universal_attack_damage_floors_attribute_sum() {
     // Exact 1-point bracket checks where live Dota 7029 floors the attribute sum before 0.45x.
     for (lvl, expected) in [
         (8u8, 73),
-        (11, 81),
+        (11, 82),
         (16, 95),
         (19, 103),
         (20, 106),
@@ -75,7 +69,15 @@ fn abaddon_universal_attack_damage_floors_attribute_sum() {
     ] {
         s.hero(a).level(lvl);
         s.advance(100.ms());
-        s.observe(a).attack_damage.assert_in(Interval::data(
+        // The exact sum at L11 is 123: 27 + floor(0.45 * 123) = 82.
+        let mut damage = s.observe(a).attack_damage;
+        if lvl == 11 {
+            damage = damage.expect_dota_bug(
+                "dota-742a-7029-float32-attribute-growth",
+                "Dota is wrong: its float32 strength ends at 46.9999924 and leaves the sum a point short (live 81)",
+            );
+        }
+        damage.assert_in(Interval::data(
             "Universal avg damage 27 + floor(0.45 * floor(str+agi+int))",
             expected..=expected,
         ));

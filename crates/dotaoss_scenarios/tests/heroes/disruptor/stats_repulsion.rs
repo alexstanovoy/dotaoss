@@ -12,8 +12,6 @@ fn disruptor_base_stats_levels_1_to_30_and_l10r_ms_talent() {
     // Disruptor 7.42a build 7029 (Intelligence):
     // STR 21 (+2.4), AGI 15 (+1.4), INT 21 (+2.9), base armor 0, base dmg 26..36 (avg 31),
     // base HP 200 (20/STR), base mana 75 (12/INT), MS 300 (+20 L10R TalentSlot::of::<1>() -> 320).
-    // L11 & L21 exact-integer INT attack_damage gaps (81 vs 80, 110 vs 109) are pinned in
-    // `disruptor_attack_damage_int_exact_integers_at_l11_and_l21`.
     let (mut s, [disr, _foe]) = disruptor_passive_vs_axe(1, &[], 500);
     s.observe(disr).move_speed.assert_eq(fx(300));
     s.observe(disr)
@@ -53,12 +51,10 @@ fn disruptor_base_stats_levels_1_to_30_and_l10r_ms_talent() {
         s.observe(disr)
             .max_mana
             .assert_in(Interval::data("L1-30 INT max_mana", exp_mana..=exp_mana));
-        if lvl != 11 && lvl != 21 {
-            s.observe(disr).attack_damage.assert_in(Interval::data(
-                "L1-30 INT avg attack_damage",
-                exp_avg_dmg..=exp_avg_dmg,
-            ));
-        }
+        s.observe(disr).attack_damage.assert_in(Interval::data(
+            "L1-30 INT avg attack_damage",
+            exp_avg_dmg..=exp_avg_dmg,
+        ));
         s.observe(disr)
             .armor
             .assert_in(Interval::data("L1-30 AGI armor", lo_armor..=hi_armor));
@@ -83,7 +79,7 @@ fn disruptor_attack_damage_int_exact_integers_at_l11_and_l21() {
     s.advance(100.ms());
     s.observe(disr).max_mana.assert_eq(675); // 75 + 50*12 matches in both
     s.observe(disr).attack_damage.assert_in(Interval::data(
-        "L11 INT=50 avg attack_damage (live 81 vs dotaoss 80)",
+        "L11 INT=50 avg attack_damage (live 81)",
         81..=81,
     ));
 
@@ -97,7 +93,7 @@ fn disruptor_attack_damage_int_exact_integers_at_l11_and_l21() {
     s.advance(100.ms());
     s.observe(disr).max_mana.assert_eq(1023); // 75 + 79*12 matches in both
     s.observe(disr).attack_damage.assert_in(Interval::data(
-        "L21 INT=79 avg attack_damage (live 110 vs dotaoss 109)",
+        "L21 INT=79 avg attack_damage (live 110)",
         110..=110,
     ));
 }

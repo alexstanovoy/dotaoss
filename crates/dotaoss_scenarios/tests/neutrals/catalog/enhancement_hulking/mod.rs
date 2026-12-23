@@ -8,7 +8,7 @@ mod legacy_non_vscript;
 #[test]
 fn enhancement_hulking_1_5pct_max_hp_regen_mute_break_and_manta_illusion() {
     // Hulking enchantment (`item_enhancement_hulking`, Tier 4 L1, STR-only in crafting pools):
-    // - +5% max health (live Dota 7029 `floor(hp / 0.95)` vs dotaoss `671`/`1774` pinned in dedicated pv3 RED below)
+    // - +5% max health, which is `floor(hp / 0.95)`
     // - +1.5% max health regeneration (`max_health_regen: 1.5`)
     // - -30% attack speed (`attack_speed: -30`, verified in `legacy_non_vscript.rs`)
     // Paired with 0-passive-stat T4 artifact (`item_flicker`).
@@ -30,10 +30,9 @@ fn enhancement_hulking_1_5pct_max_hp_regen_mute_break_and_manta_illusion() {
 
     // Control ES L1 (640) + 2x Soul Booster (850) + Manta (200) = 1690 HP.
     s.observe(ctrl).max_hp.assert_eq(1690);
-    // Max HP span [dotaoss 1774, live 1778] pinned in pv3 RED `enhancement_hulking_max_hp_matches_live_7029_formula`.
     s.observe(hulk).max_hp.assert_in(Interval::data(
-        "Hulking max_hp (dotaoss 1774 vs live 1778; pinned in pv3 RED enhancement_hulking_max_hp_matches_live_7029_formula)",
-        1774..=1778,
+        "Hulking max_hp: floor(1690 / 0.95)",
+        1778..=1778,
     ));
 
     // +1.5% max HP regen over 10s (100% linear — no Heart!):
@@ -58,8 +57,8 @@ fn enhancement_hulking_1_5pct_max_hp_regen_mute_break_and_manta_illusion() {
     s.hero(hulk).mute(2.s()).break_passives(2.s());
     s.advance(100.ms());
     s.observe(hulk).max_hp.assert_in(Interval::data(
-        "Mute+Break preserve Hulking max_hp (pinned in pv3 RED enhancement_hulking_max_hp_matches_live_7029_formula)",
-        1774..=1778,
+        "Mute+Break preserve Hulking max_hp",
+        1778..=1778,
     ));
     s.advance(2.s());
 
@@ -71,8 +70,8 @@ fn enhancement_hulking_1_5pct_max_hp_regen_mute_break_and_manta_illusion() {
     let ill_hulk = s.illusion(hulk, 0);
     s.observe(ill_ctrl).max_hp.assert_eq(1690);
     s.observe(ill_hulk).max_hp.assert_in(Interval::data(
-        "Manta illusion inherits Hulking max_hp (pinned in pv3 RED enhancement_hulking_max_hp_matches_live_7029_formula)",
-        1774..=1778,
+        "Manta illusion inherits Hulking max_hp",
+        1778..=1778,
     ));
 }
 

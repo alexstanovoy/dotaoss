@@ -78,8 +78,8 @@ fn bane_base_stats_level_1_to_30_growth_and_l20l_move_speed() {
         if lvl == 1 || lvl == 30 {
             s.observe(bane).move_speed.assert_eq(fx(305));
         }
-        // Check exact universal attack damage at odd levels (integral attributes); divergent
-        // even levels L4/L12/L20 are pinned by `bane_universal_attack_damage_matches_live_dota_at_even_levels`.
+        // Even levels leave half a point in each attribute; those are the subject of
+        // `bane_universal_attack_damage_matches_live_dota_at_even_levels`.
         if lvl % 2 == 1 {
             let bonus = (3 * attr_whole * 45) / 100;
             s.observe(bane).attack_damage.assert_eq(27 + bonus);

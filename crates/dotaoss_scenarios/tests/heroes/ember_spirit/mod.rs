@@ -95,7 +95,7 @@ fn ember_spirit_l11_exact_agility_growth_attack_damage() {
     // Control: L10 (21 + 9*3.2 = 49.8 -> 49 AGI -> 81 dmg) matches in both engines.
     // L11 (+10 levels): AGI = 21 + 32.0 = 53.0 exact -> avg dmg = 32 + 53 = 85.
     // Live Dota 7029 accumulates f32(3.2) = 3.2000000477 (above 3.2) per level -> 53.0000005 AGI -> 85
-    // (captured 83..87); dotaoss's truncated Q16.16 gain gives 52.9999 -> 52 AGI -> 84.
+    // (captured 83..87).
     // NOTE: the oracle reads `attack_damage` with +-1 slack, so only the logged `act` separates
     // 85 from 84 on Dota.
     let (mut s, [ember, _sven]) = ember_passive_vs_sven(1, &[], 500);

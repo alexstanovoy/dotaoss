@@ -55,9 +55,8 @@ fn elder_titan_exact_fractional_agi_and_int_growth_at_l6_l11_and_l21() {
     // L11: AGI 34.0 -> armor 34/6;  INT 39.0 -> mana 75 + 468 = 543.
     // L21: AGI 52.0 -> armor 52/6;  INT 55.0 -> mana 75 + 660 = 735.
     // Live 7029 adds the float32 gain once per level (AGI 33.999992 at L11, 51.999985 at L21), so
-    // its armor sits a few float ulps below the rational value. An armor `assert_eq` lowers to a
-    // window wider than the one Q16.16 step dotaoss loses at L11, so each armor check brackets the
-    // measured live float32 value by its two Q16.16 neighbours instead.
+    // its armor sits a few float ulps below the rational value: each armor check brackets the
+    // measured value by its two Q16.16 neighbours.
     let (mut s, [et, _]) = et_passive_vs(HeroId::PUDGE, 900, 1, &[]);
     s.observe(et)
         .armor

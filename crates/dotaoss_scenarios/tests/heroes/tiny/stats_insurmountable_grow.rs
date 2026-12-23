@@ -271,8 +271,8 @@ fn grow_damage_is_base_damage_inherited_by_manta_illusion_and_vladmirs() {
     // Live Dota 7029: Grow's +60/120/180 damage is BASE (white) damage!
     // L18 Tiny + R3 Grow + Manta (+10 STR): 145 + 180 = 325 base damage.
     // Control (passing in both engines): hero attack_damage == 325.
-    // 1. Manta illusion deals 33% of 325 = 107.25 * 0.82645 = 88.6 dmg (~89 live vs ~40 dotaoss).
-    // 2. Vladmir's Offering (+18% base dmg aura): 325 * 1.18 = 383.5 (~383 live vs ~350 dotaoss).
+    // 1. Manta illusion deals 33% of 325 = 107.25 * 0.82645 = 88.6 dmg (89 live).
+    // 2. Vladmir's Offering (+18% base dmg aura): 325 * 1.18 = 383.5 (383 live).
     let (mut s, [hero, lina]) = TestServer::arena([
         tiny().level(18).learn(Ab::TINY_GROW, 3).item("item_manta"),
         lina_at(260).item("item_vitality_booster"),
@@ -311,7 +311,7 @@ fn grow_damage_is_base_damage_inherited_by_manta_illusion_and_vladmirs() {
 fn grow_armor_is_bonus_armor_not_inherited_by_manta_illusion() {
     // Live Dota 7029: Grow's +15 armor is BONUS (green) armor, which illusions do NOT inherit!
     // Control: hero Tiny L18 + R3 Grow + Manta (+26 AGI = 4.33 armor) has 19.33 armor in both engines.
-    // Test: Manta illusion has only 4.33 armor live vs 19.33 in dotaoss!
+    // Test: Manta illusion has only 4.33 armor live!
     let (mut s, [hero, _lina]) = TestServer::arena([
         tiny().level(18).learn(Ab::TINY_GROW, 3).item("item_manta"),
         lina_at(500),

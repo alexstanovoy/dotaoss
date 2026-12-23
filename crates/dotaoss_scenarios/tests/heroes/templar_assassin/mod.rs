@@ -76,11 +76,7 @@ fn templar_assassin_base_stats_level_1_to_30_growth() {
                 },
             ));
         }
-        // L6/L11/L16/L21/L26 attack_damage differs by 1 (live 70/87/104/121/138 vs dotaoss Q16.16 69/86/103/120/137),
-        // pinned by RED `templar_assassin_q16_attack_damage_matches_live_dota`.
-        if !matches!(lvl, 6 | 11 | 16 | 21 | 26) {
-            s.observe(ta).attack_damage.assert_eq(30 + agi_w);
-        }
+        s.observe(ta).attack_damage.assert_eq(30 + agi_w);
         if lvl == 1 || lvl == 30 {
             s.observe(ta).move_speed.assert_eq(fx(315));
         }

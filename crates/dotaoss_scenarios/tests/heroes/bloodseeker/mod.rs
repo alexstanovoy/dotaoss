@@ -96,11 +96,9 @@ fn bloodseeker_base_stats_level_growth_and_stat_talents() {
 }
 
 #[test]
-fn bloodseeker_l11_float_agility_growth_floors_attack_damage_like_live_dota() {
-    // Live Dota 7029 accumulates `AttributeAgilityGain` as float32 per level: f32(3.1) =
-    // 3.0999999 sits below 3.1, so L11 AGI = 24 + 10 * 3.0999999 = 54.99999 floors to 54
-    // (captured damage 89..95). dotaoss's Q16.16 gain also sits below 3.1, so both engines agree.
-    // Guards a "fix" that would round 3.1 up to an exact 55 AGI (93).
+fn bloodseeker_l11_whole_agility_counts_whole_in_attack_damage() {
+    // L11 AGI is 24 + 10 * 3.1 = 55 exactly. Dota is wrong here: it adds f32(3.1) = 3.0999999 level
+    // by level, ends at 54.9999886 and loses the point (live 92).
     let (mut s, [bs, _axe]) = bs_passive_vs_axe(1, &[], 500);
     // L10: 24 + 9 * 3.1 = 51.9 -> 51 AGI -> 38 + 51 = 89 avg dmg.
     s.hero(bs).level(10);
@@ -108,7 +106,7 @@ fn bloodseeker_l11_float_agility_growth_floors_attack_damage_like_live_dota() {
     s.observe(bs).attack_damage.assert_eq(89);
     s.hero(bs).level(11);
     s.advance(100.ms());
-    s.observe(bs).attack_damage.assert_eq(92);
+    s.observe(bs).attack_damage.assert_eq(93);
 }
 
 #[test]

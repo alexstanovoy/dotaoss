@@ -29,11 +29,7 @@ fn gyrocopter_base_stats_every_level_1_to_30_and_l10l_hp_talent() {
 
         s.observe(g).max_hp.assert_eq(max_hp);
         s.observe(g).max_mana.assert_eq(max_mana);
-        // L6, L11, L16, L21, L26 Q16.16 AGI truncation is pinned by
-        // `gyrocopter_agi_gain_attack_damage_l6_to_l26`.
-        if !matches!(lvl, 6 | 11 | 16 | 21 | 26) {
-            s.observe(g).attack_damage.assert_eq(dmg);
-        }
+        s.observe(g).attack_damage.assert_eq(dmg);
         s.observe(g).armor.assert_in(Interval::data(
             "Gyrocopter armor 1 + (25 + 3.4*(lvl-1))/6 (±3 Q16.16 LSBs)",
             Fixed { raw: arm_raw - 3 }..=Fixed { raw: arm_raw + 3 },

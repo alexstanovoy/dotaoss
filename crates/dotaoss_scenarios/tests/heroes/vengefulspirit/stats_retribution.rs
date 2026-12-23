@@ -1,6 +1,6 @@
 //! Vengeful Spirit base stats (every level 1..=30) and Retribution innate:
 //! - Retribution visible at L1 (`ability(Ab::RETRIBUTION).level == 1`),
-//! - L21 & L26 AGI gain 2.8 Q16.16 truncation (`pv3 RED`),
+//! - L21 & L26, where the 2.8 AGI gain adds up to a whole point,
 //! - Counts as both melee AND ranged for items (Power Treads +55 melee MS AND Dragon Lance +150 ranged range),
 //! - Natural killer receives `Ef::RETRIBUTION_TRACKER` and takes +20% bonus damage (unbreakable by Silver Edge),
 //! - Aegis death ALSO marks killer with `Ef::RETRIBUTION_TRACKER` on live 7029 (`pv3 RED`).
@@ -40,19 +40,10 @@ fn vengefulspirit_base_stats_every_level_1_to_30() {
         let arm_raw = (((f64::from(agi_f32) / 6.0) * 65536.0).round()) as i32;
         s.observe(vs).max_hp.assert_eq(exp_hp);
         s.observe(vs).max_mana.assert_eq(exp_mana);
-        // L21 (110 live vs 109 dotaoss) & L26 (124 live vs 123 dotaoss) are pinned by
-        // `vengefulspirit_agi_gain_l21_and_l26_attack_damage`.
-        if lvl == 21 || lvl == 26 {
-            s.observe(vs).attack_damage.assert_in(Interval::data(
-                "L21/L26 VS attack damage (pinned by vengefulspirit_agi_gain_l21_and_l26_attack_damage)",
-                (30 + agi_exact)..=(31 + agi_exact),
-            ));
-        } else {
-            s.observe(vs).attack_damage.assert_in(Interval::data(
-                "Vengeful Spirit avg dmg 31 + AGI (f32 vs decimal floor at L6/11/16)",
-                (31 + agi_live)..=(31 + agi_exact),
-            ));
-        }
+        s.observe(vs).attack_damage.assert_in(Interval::data(
+            "Vengeful Spirit avg dmg 31 + AGI (f32 vs decimal floor at L6/11/16)",
+            (31 + agi_live)..=(31 + agi_exact),
+        ));
         s.observe(vs).armor.assert_in(Interval::data(
             "Vengeful Spirit armor agi/6 (±0.002)",
             Fixed { raw: arm_raw - 130 }..=Fixed { raw: arm_raw + 130 },
@@ -76,14 +67,14 @@ fn vengefulspirit_agi_gain_l21_and_l26_attack_damage() {
         .attack_damage
         .assert_in(Interval::data("L20 VS control avg damage 107", 107..=107));
 
-    // At L21: AGI = 79.0 -> avg damage 110 on live 7029 (dotaoss Q16.16 gets 109).
+    // At L21: AGI = 79.0 -> avg damage 110 on live 7029.
     s.hero(vs).level(21);
     s.advance(100.ms());
     s.observe(vs)
         .attack_damage
         .assert_in(Interval::data("L21 VS exact avg damage 110", 110..=110));
 
-    // At L26: AGI = 93.0 -> avg damage 124 on live 7029 (dotaoss Q16.16 gets 123).
+    // At L26: AGI = 93.0 -> avg damage 124 on live 7029.
     s.hero(vs).level(26);
     s.advance(100.ms());
     s.observe(vs)

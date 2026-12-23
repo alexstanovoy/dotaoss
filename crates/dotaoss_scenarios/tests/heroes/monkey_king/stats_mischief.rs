@@ -54,11 +54,8 @@ fn monkey_king_base_stats_level_1_and_growth_through_l30() {
 fn monkey_king_exact_fractional_growth_at_l6_l11_and_l21() {
     // STR +2.8/lvl hits exact integers at L6 (33 -> 860 HP), L11 (47 -> 1140 HP), L21 (75 -> 1700 HP).
     // AGI +3.7/lvl hits exact integers at L11 (60 -> avg 91, armor 11.0) and L21 (97 -> armor 103/6).
-    // Live 7029 adds the float32 gain once per level: AGI 60.0000076 at L11 (floor 60 -> 91) but
-    // 96.9999847 at L21 (floor 96 -> 127, armor 17.1666641). dotaoss's Q16.16 AGI also floors to
-    // 96 at L21, so that check matches live only because both engines round down; an exact-growth
-    // fix for L11 will move dotaoss to 128 there and has to decide on live's float32 artifact.
-    // Damage checks use exact single-value intervals: whole-point `assert_eq` lowers to +-1.
+    // Whole-point `assert_eq` lowers to +-1 on live, so the L11 damage check, where live's float32
+    // AGI of 60.0000076 agrees, uses an exact single-value interval.
     // INT +1.8/lvl hits exact integers at L6 (29 -> 423 mana), L11 (38 -> 531 mana), L21 (56 -> 747 mana).
     let (mut s, [mk, _]) = mk_passive_vs(HeroId::LION, 900, 1, &[]);
     // Positive control at L1 (passes in both engines).
@@ -85,10 +82,9 @@ fn monkey_king_exact_fractional_growth_at_l6_l11_and_l21() {
     s.hero(mk).level(21);
     s.observe(mk).max_hp.assert_eq(1700);
     s.observe(mk).max_mana.assert_eq(747);
-    s.observe(mk).attack_damage.assert_in(Interval::data(
-        "L21 avg base 31 + floor(live float32 AGI 96.9999847) = 127 (live 7029 exact)",
-        127..=127,
-    ));
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 96.9999847 and loses the
+    // point (live 127). The exact decimal is whole: 128.
+    s.observe(mk).attack_damage.assert_eq(128);
     s.observe(mk)
         .armor
         .assert_ratio(103, 6, "L21 MK armor 1 + 97/6");

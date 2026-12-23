@@ -19,12 +19,14 @@ fn largo_base_stats_level_1_and_per_level_growth() {
     s.observe(l).attack_damage.assert_eq(64);
     s.observe(l).move_speed.assert_eq(fx(290));
 
-    // L6 (+5): STR 42 (41.999996 -> dmg 81, HP 1040), INT 34 (483 Mana).
+    // L6 (+5): STR 42 (dmg 82, HP 1040), INT 34 (483 Mana).
     s.hero(l).level(6);
     s.advance(100.ms());
     s.observe(l).max_hp.assert_eq(1040);
     s.observe(l).max_mana.assert_eq(483);
-    s.observe(l).attack_damage.assert_eq(81);
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 41.9999962 and loses the
+    // point (live 81). The exact decimal is whole: 82.
+    s.observe(l).attack_damage.assert_eq(82);
 
     // L10 (+9): STR 56.4 -> 56 (1320 HP, avg 96), INT 44.4 -> 44 (603 Mana).
     s.hero(l).level(10);

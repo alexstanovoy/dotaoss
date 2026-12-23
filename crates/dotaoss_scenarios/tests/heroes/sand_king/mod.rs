@@ -61,13 +61,9 @@ fn sand_king_base_stats_level_1_to_30_growth() {
         s.observe(sk)
             .armor
             .assert_ratio(6 + agi_w, 6, "Sand King 1 + AGI/6 armor");
-        // Total unfloored attrs = 59 + 6.5*d -> tenths = 590 + 65*d.
-        // L6/L8/L20 differ by 1 (live floors STR before 0.45x: 64/70/105 vs dotaoss 65/71/106),
-        // pinned by RED `sand_king_universal_attack_damage_matches_live_dota`.
-        if !matches!(lvl, 6 | 8 | 20) {
-            let bonus = ((590 + 65 * d) * 45) / 1000;
-            s.observe(sk).attack_damage.assert_eq(24 + bonus);
-        }
+        // The attributes sum to 59 + 6.5*d, of which only the whole points count.
+        let bonus = (590 + 65 * d) / 10 * 45 / 100;
+        s.observe(sk).attack_damage.assert_eq(24 + bonus);
         if lvl == 1 || lvl == 30 {
             s.observe(sk).move_speed.assert_eq(fx(290));
         }

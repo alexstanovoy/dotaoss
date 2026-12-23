@@ -167,10 +167,9 @@ fn force_of_nature_rank_sweep_treant_stats_and_all_four_treant_talents() {
     let t6 = s2.summoned(np2, Ab::FORCE_OF_NATURE, "npc_dota_furion_treant", 6);
     s2.observe(t0).max_hp.assert_eq(1500);
     s2.observe(t0).move_speed.assert_eq(fx(395));
-    s2.observe(t0).attack_damage.assert_in(Interval::data(
-        "L25L 3x Treant avg dmg (live 135 vs dotaoss 136, pinned in RED)",
-        135..=136,
-    ));
+    s2.observe(t0)
+        .attack_damage
+        .assert_in(Interval::data("L25L 3x Treant avg dmg", 135..=135));
     s2.observe(t6).alive.assert_true();
     s2.advance(4.5.s()); // Let unused Sprout trees expire cleanly!
     s2.observe(np2).alive.assert_true();

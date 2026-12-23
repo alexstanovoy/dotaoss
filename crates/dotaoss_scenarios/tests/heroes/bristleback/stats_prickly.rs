@@ -133,7 +133,7 @@ fn bristleback_exact_integer_growth_at_l21() {
     s.hero(b).level(21);
     s.observe(b).max_hp.assert_eq(1760);
     s.observe(b).max_mana.assert_eq(927);
-    // Exact: the oracle's whole-point slack would also accept dotaoss's 114.
+    // Exact: the oracle's whole-point slack would also accept 114.
     s.observe(b).attack_damage.assert_in(Interval::exact(115));
     s.observe(b)
         .armor

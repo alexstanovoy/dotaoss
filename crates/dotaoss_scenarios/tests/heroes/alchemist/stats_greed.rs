@@ -38,7 +38,6 @@ fn alchemist_base_stats_l1_and_l30() {
 #[ignore = "pv3 RED: Q16.16 2.7 STR gain truncates Alchemist attack_damage at L11 (79 vs 80) and L21 (106 vs 107)"]
 fn alchemist_l11_and_l21_exact_str_growth_damage() {
     // Live Dota 7029: STR 23 + 10*2.7 = 50 (avg dmg 80), STR 23 + 20*2.7 = 77 (avg dmg 107).
-    // dotaoss Q16.16 representation of 2.7 underflows 50 -> 49 (avg dmg 79) and 77 -> 76 (avg dmg 106).
     // The gap is one whole point, which `assert_eq` lowers to `+-1` on Dota: an exact interval keeps
     // the live check able to fail (logged `act` 80 and 107).
     let (mut s, [alch, _]) = alch_vs_sven(1, &[], 600);
@@ -221,7 +220,6 @@ fn goblins_greed_scepter_synth_gifts_ally_globally_and_stacks_damage() {
 #[ignore = "pv3 RED: Alchemist Scepter Synth +20/ally bonus damage is NOT suppressed by Break in live Dota 7029 (130), but dotaoss suppresses it (90)"]
 fn goblins_greed_scepter_synth_bonus_damage_persists_through_break() {
     // Live Dota 7029: gifting 2 Scepters gives +40 damage (90 -> 130) that stays 130 under Break.
-    // dotaoss (`stats/fold.rs:581`) checks `!wearer.broken`, wrongly dropping damage to 90.
     let (mut s, [alch, zeus, lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
             .level(15)

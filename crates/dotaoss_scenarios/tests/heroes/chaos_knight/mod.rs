@@ -107,10 +107,10 @@ fn chaos_knight_base_stats_level_growth_and_l15l_strength_talent() {
 }
 
 #[test]
-fn chaos_knight_l11_float_strength_growth_floors_attack_damage_like_live_dota() {
-    // Live Dota 7029 accumulates `AttributeStrengthGain` as float32 per level: f32(3.1) = 3.0999999,
-    // so L11 STR = 24 + 10 * 3.0999999 = 54.99999: max HP rounds to 1300 while attack damage floors
-    // STR to 54 (captured 91..101 -> 96). dotaoss's Q16.16 gain sits below 3.1 too: both agree.
+fn chaos_knight_l11_whole_strength_counts_whole_in_attack_damage() {
+    // L11 STR is 24 + 10 * 3.1 = 55 exactly: 1300 HP and 42 + 55 = 97 damage. Dota is wrong here: it
+    // adds f32(3.1) = 3.0999999 level by level, ends at 54.9999886 and loses the damage point (live
+    // 96), though not the health.
     let (mut s, [ck, _pudge]) = ck_passive_vs_pudge(1, &[], 500);
     // L10: 24 + 9 * 3.1 = 51.9 -> 1220 HP, 42 + 51 = 93 dmg.
     s.hero(ck).level(10);
@@ -120,7 +120,7 @@ fn chaos_knight_l11_float_strength_growth_floors_attack_damage_like_live_dota() 
     s.hero(ck).level(11);
     s.advance(100.ms());
     s.observe(ck).max_hp.assert_eq(1300);
-    s.observe(ck).attack_damage.assert_eq(96);
+    s.observe(ck).attack_damage.assert_eq(97);
 }
 
 // =============================================================================

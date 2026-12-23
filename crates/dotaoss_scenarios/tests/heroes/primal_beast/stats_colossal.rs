@@ -59,9 +59,7 @@ fn primal_beast_exact_fractional_str_and_int_growth_at_l11_and_l21() {
     //   L1 (control): 720 HP, 267 mana, 68 avg dmg.
     //   L11 (STR 26 + 10*4.3 = 69.0, INT 16 + 10*1.7 = 33.0): 1580 HP, 471 mana, 111 avg dmg.
     //   L21 (STR 112.0, INT 50.0, unspent attribute bonuses): 2440 HP, 675 mana, 154 avg dmg.
-    // DotaOSS Q16.16 represents 4.3 as 4.2999878, so floor(STR) for attack damage truncates to 68
-    // at L11 and 111 at L21 (-1 dmg); its max HP and max mana still match live. Whole-point
-    // `assert_eq` lowers to +-1 on live, so the damage checks use exact single-value intervals.
+    // Whole-point `assert_eq` lowers to +-1 on live, so the damage checks use exact single-value intervals.
     let (mut s, [pb, _foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(1)

@@ -53,11 +53,6 @@ fn omniknight_base_stats_level_1_to_30_growth_and_l10l_base_damage_talent() {
         }
         let d = i32::from(lvl - 1);
         let str_w = (220 + 31 * d) / 10;
-        let mut s_f32 = 22.0f32;
-        for _ in 1..lvl {
-            s_f32 += 3.1f32;
-        }
-        let str_dmg = s_f32 as i32; // L11=52 (52.999992), L21=83 (83.999977) in both live f32 & dotaoss!
         let int_w = (180 + 21 * d) / 10;
         s.observe(omni).max_hp.assert_eq(200 + str_w * 20);
         s.observe(omni).max_mana.assert_eq(75 + int_w * 12);
@@ -78,7 +73,9 @@ fn omniknight_base_stats_level_1_to_30_growth_and_l10l_base_damage_talent() {
                 },
             ));
         }
-        s.observe(omni).attack_damage.assert_eq(36 + str_dmg);
+        // Dota is wrong at L11 and L21: its float32 sum of the 3.1 gain ends at 52.9999924 and
+        // 83.9999771 and loses a point of damage. The exact decimals are whole.
+        s.observe(omni).attack_damage.assert_eq(36 + str_w);
         if lvl == 1 || lvl == 30 {
             s.observe(omni).move_speed.assert_eq(fx(310));
         }

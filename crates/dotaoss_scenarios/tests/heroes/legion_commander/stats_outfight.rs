@@ -45,8 +45,8 @@ fn legion_commander_base_stats_level_1_and_per_level_growth() {
 #[test]
 fn legion_commander_exact_l21_and_l26_mana_q16_precision() {
     // At L21 (+20 * 2.2 = 44.0 -> INT 64 -> Mana 843) and L26 (+25 * 2.2 = 55.0 -> INT 75 -> Mana 975),
-    // Q16.16 truncation of 2.2 INT gain may drop INT by 1 (-12 Mana: 831 / 963).
-    // Control at L1: exact 315 Mana in both engines.
+    // so an INT gain that lost a fraction of a point would cost a whole one (-12 Mana: 831 / 963).
+    // Control at L1: 315 Mana.
     let (mut s, [lc, _]) = lc_passive_vs(HeroId::LION, 600, 1, &[]);
     s.observe(lc).max_mana.assert_eq(315);
 

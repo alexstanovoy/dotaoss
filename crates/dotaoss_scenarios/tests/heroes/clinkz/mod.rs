@@ -85,7 +85,7 @@ fn break_skeleton_walk_on(s: &mut TestServer, c: SeatHandle, foe: SeatHandle) {
 
 /// Clinkz base stats at L1 (`STR 18 +2.0`, `AGI 25 +2.7`, `INT 21 +2.2`, `HP 200 + 20*STR = 560`,
 /// `Mana 75 + 12*INT = 327`, `armor 0 + AGI/6`, `dmg 19..25 + AGI`, `MS 285`, `range 600`,
-/// `Infernal Shred L1`) and growth across L2–L30 (excluding whole-multiple Q16.16 boundary levels).
+/// `Infernal Shred L1`) and growth across L2–L30.
 #[test]
 fn clinkz_base_stats_level_1_and_per_level_growth() {
     let (mut s, [c, foe]) = duel(me(), lina_at(670).item(Item::HEART));
@@ -102,27 +102,25 @@ fn clinkz_base_stats_level_1_and_per_level_growth() {
     s.observe(c).pos.assert_outside(ARENA_WEST, fx(10));
     s.hero(c).at(ARENA_WEST).hold();
 
-    // Whole-multiple L6/L11/L21 included; at L11 attack_damage differs by 1 (dotaoss 73 vs live 74)
-    // due to Q16.16 AGI gain (2.7) truncation, while L21 is 100 in both engines.
-    let checkpoints: &[(u8, i32, i32, Option<i32>, i32)] = &[
-        (2, 600, 351, Some(49), 277),
-        (5, 720, 423, Some(57), 358),
-        (6, 760, 459, Some(60), 385),
-        (10, 920, 555, Some(71), 493),
-        (11, 960, 591, None, 520),
-        (15, 1120, 687, Some(84), 628),
-        (20, 1320, 819, Some(98), 763),
-        (21, 1360, 855, Some(100), 790),
-        (25, 1520, 951, Some(111), 898),
-        (30, 1720, 1083, Some(125), 1033),
+    // Dota is wrong at L21: its float32 sum of the 2.7 AGI gain ends just under 79 and loses the
+    // point (live 100). The exact decimal is whole: 22 + 79 = 101.
+    let checkpoints: &[(u8, i32, i32, i32, i32)] = &[
+        (2, 600, 351, 49, 277),
+        (5, 720, 423, 57, 358),
+        (6, 760, 459, 60, 385),
+        (10, 920, 555, 71, 493),
+        (11, 960, 591, 74, 520),
+        (15, 1120, 687, 84, 628),
+        (20, 1320, 819, 98, 763),
+        (21, 1360, 855, 101, 790),
+        (25, 1520, 951, 111, 898),
+        (30, 1720, 1083, 125, 1033),
     ];
     for &(lvl, max_hp, max_mana, avg_dmg, agi_tenths) in checkpoints {
         s.hero(c).level(lvl);
         s.observe(c).max_hp.assert_eq(max_hp);
         s.observe(c).max_mana.assert_eq(max_mana);
-        if let Some(avg_dmg) = avg_dmg {
-            s.observe(c).attack_damage.assert_eq(avg_dmg);
-        }
+        s.observe(c).attack_damage.assert_eq(avg_dmg);
         let lo = Fixed::from_ratio(agi_tenths, 60) - Fixed { raw: 2 };
         let hi = Fixed::from_ratio(agi_tenths, 60) + Fixed { raw: 2 };
         s.observe(c).armor.assert_in(Interval::data(

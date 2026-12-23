@@ -116,7 +116,7 @@ fn razor_unstable_current_innate_reports_level_one_at_spawn() {
 fn razor_l21_l26_attack_damage_matches_live_dota_without_q16_drift() {
     // Control: L20 AGI 77.2 -> attack_damage 103, L21 max_hp 1760 & max_mana 855 match in BOTH.
     // At exact integer thresholds L21 (AGI 24 + 20*2.8 = 80.0 -> 26 + 80 = 106) and
-    // L26 (AGI 24 + 25*2.8 = 94.0 -> 26 + 94 = 120), Q16.16 truncated 2.8 gain drops 1 damage!
+    // L26 (AGI 24 + 25*2.8 = 94.0 -> 26 + 94 = 120), every point counts.
     let (mut s, [r, _axe]) = rz_passive_vs_axe(20, &[], 1200);
     s.advance(100.ms());
     s.observe(r).attack_damage.assert_in(Interval::data(

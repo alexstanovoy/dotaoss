@@ -111,11 +111,9 @@ fn wisp_l1_to_l30_base_stats_l10r_str_and_equilibrium_spell_amp_heal_and_break()
 
 #[test]
 fn wisp_l1_to_l30_stat_growth_sweep() {
-    // Full L1..=L30 base stat sweep (HP, MP, armor, MS, attack_damage on all matching levels).
+    // Full L1..=L30 base stat sweep (HP, MP, armor, MS, attack_damage).
     // KV 7029 `npc_dota_hero_wisp`: Universal, STR 19+3.0, AGI 14+1.6, INT 21+1.7,
     // ArmorPhysical 1, AttackDamage 21..27 (avg 24), MS 320.
-    // Note: levels where dotaoss Universal attack_damage differs by +1 from live Dota 7029
-    // are isolated in `wisp_universal_attack_damage_matches_live_dota_per_level`.
     let (mut s, [io, _pudge]) = TestServer::arena([
         Seat::rad(HeroId::WISP).level(1),
         Seat::dire(HeroId::PUDGE).east(1200),
@@ -149,14 +147,12 @@ fn wisp_l1_to_l30_stat_growth_sweep() {
             arm_lo..=arm_hi,
         ));
         s.observe(io).move_speed.assert_eq(fx(320));
-        let dmg_floor = 24 + ((f64::from((str_v + agi_v + int_v).floor()) * 0.45).floor() as i32);
-        let dmg_frac = 24 + ((f64::from(str_v + agi_v + int_v) * 0.45).floor() as i32);
-        if dmg_floor == dmg_frac && lvl != 21 {
-            s.observe(io).attack_damage.assert_in(Interval::data(
-                "L1..=L30 Universal attack_damage",
-                dmg_floor..=dmg_floor,
-            ));
-        }
+        // The attributes sum to 54 + 6.3 a level, of which only the whole points count.
+        let exp_dmg = 24 + (540 + 63 * i32::from(lvl - 1)) / 10 * 45 / 100;
+        s.observe(io).attack_damage.assert_in(Interval::data(
+            "L1..=L30 Universal attack_damage",
+            exp_dmg..=exp_dmg,
+        ));
     }
 }
 
@@ -187,8 +183,7 @@ fn wisp_equilibrium_innate_reports_level_one_at_spawn() {
 fn wisp_universal_attack_damage_matches_live_dota_per_level() {
     // Control: L1 (48), L10 (73), L15 (87), L21 (105), L25 (116), L30 (130) match in BOTH engines.
     // On levels where fractional sum crosses a 0.45 integer step (L2, L7, L14, L20, L26, L27):
-    // live Dota 7029 floors attributes before scaling (e.g. L20 = 101), whereas dotaoss sums
-    // unfloored attributes and reports +1 higher (L20 = 102)!
+    // live Dota 7029 floors attributes before scaling (e.g. L20 = 101)!
     let (mut s, [io, _pudge]) = TestServer::arena([
         Seat::rad(HeroId::WISP).level(1),
         Seat::dire(HeroId::PUDGE).east(1200),
@@ -202,18 +197,14 @@ fn wisp_universal_attack_damage_matches_live_dota_per_level() {
 
     for (lvl, expected, label) in [
         (2, 51, "control: L2 Io attack_damage 51"),
-        (7, 64, "L7 Universal attack_damage 64 (dotaoss 65)"),
+        (7, 64, "L7 Universal attack_damage 64"),
         (10, 73, "control: L10 Io attack_damage 73"),
-        (14, 84, "L14 Universal attack_damage 84 (dotaoss 85)"),
-        (20, 101, "L20 Universal attack_damage 101 (dotaoss 102)"),
-        (
-            21,
-            105,
-            "L21 Universal attack_damage 105 (dotaoss 104 Q16.16 drift)",
-        ),
+        (14, 84, "L14 Universal attack_damage 84"),
+        (20, 101, "L20 Universal attack_damage 101"),
+        (21, 105, "L21 Universal attack_damage 105"),
         (25, 116, "control: L25 Io attack_damage 116"),
-        (26, 118, "L26 Universal attack_damage 118 (dotaoss 119)"),
-        (27, 121, "L27 Universal attack_damage 121 (dotaoss 122)"),
+        (26, 118, "L26 Universal attack_damage 118"),
+        (27, 121, "L27 Universal attack_damage 121"),
         (30, 130, "control: L30 Io attack_damage 130"),
     ] {
         s.hero(io).level(lvl);

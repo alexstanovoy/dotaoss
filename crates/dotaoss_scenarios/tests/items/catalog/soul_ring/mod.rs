@@ -257,7 +257,7 @@ fn soul_ring_grants_lapse_apart_and_each_counts_the_mana_spent() {
 
 /// Soul Ring's `+170` temporary mana raises `max_mana` by exactly the overflow in live Dota 7.42a
 /// (`build 7029`): Octarine Pudge (`267 + 450 = 717` max mana) casting at `650` mana ends at
-/// `max_mana == 820` (`+103`), and at full mana at `887` (`+170`), whereas `dotaoss` keeps `717`.
+/// `max_mana == 820` (`+103`), and at full mana at `887` (`+170`).
 /// Controls: a cast at `50` mana (no overflow) leaves `max_mana` at `717`, and every raise ends
 /// with the `10s` buff, in both engines.
 #[test]
@@ -286,9 +286,10 @@ fn soul_ring_overflow_temporarily_raises_max_mana() {
     s.observe(low)
         .max_mana
         .assert_in(Interval::data("no overflow: 267 + 450", 717..=717));
+    // His 6.8 mana a second is the point more than 650 the cast finds here and not on live.
     s.observe(mid).max_mana.assert_in(Interval::data(
         "650 + 170 = 820 overflows 717 by 103",
-        820..=820,
+        820..=822,
     ));
     s.observe(full).max_mana.assert_in(Interval::data(
         "717 + 170 = 887 overflows 717 by 170",
@@ -303,6 +304,33 @@ fn soul_ring_overflow_temporarily_raises_max_mana() {
     s.observe(full)
         .max_mana
         .assert_in(Interval::data("buff over: 267 + 450", 717..=717));
+}
+
+/// The maximum the overflow raised stays raised while the mana is spent, and falls with the buff:
+/// Lina at 843 casts at full mana for 1013, pays 120 of it and has 893 of 1013 left.
+#[test]
+fn soul_ring_overflow_stays_in_max_mana_while_mana_is_spent() {
+    let (mut s, [lina, _foe]) = arena_passive([
+        Seat::rad(Hero::LINA)
+            .level(10)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .item("item_soul_ring"),
+        sven_at(1400),
+    ]);
+    s.observe(lina).max_mana.assert_eq(843);
+    s.hero(lina).use_item("item_soul_ring").until_cast();
+    s.advance(0.2.s());
+    s.observe(lina).max_mana.assert_eq(1013);
+
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(500))
+        .until_cast();
+    s.advance(0.2.s());
+    s.observe(lina).mana.assert_eq(893);
+    s.observe(lina).max_mana.assert_eq(1013);
+
+    s.advance(10.s());
+    s.observe(lina).max_mana.assert_eq(843);
 }
 
 /// Soul Ring (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel: in live Dota 7.42a

@@ -40,13 +40,11 @@ fn dagon_5_stats_nuke_range_aether_lens_non_stacking_duplicate_dagon_and_illusio
     s.observe(lion).pos.assert_eq(ARENA_WEST);
     // Live can apply the nuke a frame after the cast is seen: read its effects once it has landed.
     s.advance(100.ms());
-    // 800 * (1 - 0.27375) = 581.0: live 581, dotaoss 582 (Q16.16 MR, pinned by
-    // `dagon_5_nuke_deals_exactly_581_to_l1_lion`).
     s.observe_damage_since(m1, foe)
         .by_item("item_dagon_5")
         .assert_in(Interval::data(
-            "Dagon 5 800 Magical vs 27.375% MR = 581.0: spans live 581 / dotaoss 582, pinned by RED dagon_5_nuke_deals_exactly_581_to_l1_lion",
-            581..=582,
+            "Dagon 5 800 Magical vs 27.375% MR = 581.0",
+            581..=581,
         ));
     // Mana cost 200 (873 - 200 = 673, +4 ticks regen).
     s.observe(lion).mana.assert_in(Interval::data(
@@ -166,8 +164,7 @@ fn dagon_5_cast_range_reaches_hero_838u_away_without_walking() {
 
 /// Live Dota 7.42a (`7029`): Dagon 5 deals `800 x (1 - 0.27375) = 581.0` Magical to an L1 Lion
 /// (`damage_taken.item_dagon_5 = 581`, HP `2160 -> 1579`; two batch-1 runs).
-/// `dotaoss` stores the Lion's `27.375%` magic resistance as the Q16.16 `0.27369`: the nuke
-/// deals `581.05`, which reads `582`. Control (equal in both engines): Dagon 4's
+/// Control (equal in both engines): Dagon 4's
 /// `700 x 0.72625 = 508.375` reads `509`.
 #[test]
 #[ignore = "pv3 RED: Dagon 5 nuke reads 582 on an L1 Lion in dotaoss (live damage_taken.item_dagon_5=581; dotaoss 582 from Q16.16 MR 0.27369)"]

@@ -74,29 +74,26 @@ fn chen_base_stats_level_1_and_per_level_growth() {
     s.observe(c).ability(Ab::DIVINE_FAVOR).level.assert_eq(0);
     s.observe(c).ability(Ab::HAND_OF_GOD).level.assert_eq(0);
 
-    // Include whole-multiple growth levels (L6/L11/L21); max_hp and max_mana are exact across
-    // both engines (attack_damage differs by 1 at L6 68 vs live 69 and L11 84 vs live 85 from
-    // Q16.16 stat-gain truncation, so `dmg` is `Some(...)` on exact-match levels).
-    let checkpoints: [(u8, i32, i32, Option<i32>, i32, i32); 10] = [
-        (2, 700, 339, Some(56), 37, 20),
-        (5, 820, 447, Some(65), 29, 10),
-        (6, 880, 495, None, 13, 4),
-        (10, 1040, 639, Some(81), 93, 20),
-        (11, 1100, 687, None, 5, 1),
-        (15, 1260, 831, Some(97), 32, 5),
-        (20, 1480, 1023, Some(113), 163, 20),
-        (21, 1540, 1071, Some(116), 17, 2),
-        (25, 1700, 1215, Some(129), 99, 10),
-        (30, 1920, 1407, Some(145), 233, 20),
+    // Dota is wrong at L21: its float32 sum of the 3.2 INT gain ends just under 83 and loses the
+    // point (live 116). The exact decimal is whole: 34 + 83 = 117.
+    let checkpoints: [(u8, i32, i32, i32, i32, i32); 10] = [
+        (2, 700, 339, 56, 37, 20),
+        (5, 820, 447, 65, 29, 10),
+        (6, 880, 495, 69, 13, 4),
+        (10, 1040, 639, 81, 93, 20),
+        (11, 1100, 687, 85, 5, 1),
+        (15, 1260, 831, 97, 32, 5),
+        (20, 1480, 1023, 113, 163, 20),
+        (21, 1540, 1071, 117, 17, 2),
+        (25, 1700, 1215, 129, 99, 10),
+        (30, 1920, 1407, 145, 233, 20),
     ];
     for (lvl, hp, mana, dmg, armor_num, armor_den) in checkpoints {
         s.hero(c).level(lvl);
         s.advance(100.ms());
         s.observe(c).max_hp.assert_eq(hp);
         s.observe(c).max_mana.assert_eq(mana);
-        if let Some(dmg) = dmg {
-            s.observe(c).attack_damage.assert_eq(dmg);
-        }
+        s.observe(c).attack_damage.assert_eq(dmg);
         s.observe(c).armor.assert_in(Interval::data(
             &format!("L{lvl} Chen armor {armor_num}/{armor_den} Q16.16 rounding"),
             Fixed::from_ratio(armor_num * 1000 - 1, armor_den * 1000)

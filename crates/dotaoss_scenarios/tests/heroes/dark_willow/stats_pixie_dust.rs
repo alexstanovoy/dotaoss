@@ -46,7 +46,7 @@ fn dark_willow_base_stats_level_1_growth_and_l10l_int_talent() {
 fn dark_willow_exact_integer_agi_growth_at_l6_l11_and_l21() {
     // AGI = 18 + 1.6*(L-1): L1 = 18.0 (3.0 armor, control),
     // L6 = 26.0 (13/3 armor), L11 = 34.0 (17/3), L21 = 50.0 (25/3).
-    // Live Dota 7029 gives 4.33333 / 5.66667 / 8.33333; dotaoss truncates 1.6 in Q16.16 -> 4.33331 / 5.66664 / 8.33329.
+    // Live Dota 7029 gives 4.33333 / 5.66667 / 8.33333.
     let (mut s, [d, _]) = dw_passive_vs(HeroId::LION, 900, 1, &[]);
     s.observe(d).armor.assert_eq(fx(3));
 

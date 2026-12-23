@@ -271,7 +271,7 @@ fn shockwave_ignores_linkens_and_lotus_and_slow_expires_after_1s() {
 fn empower_passive_self_bonus_is_not_breakable() {
     // Empower (`magnataur_empower`) is `always_on` on Magnus with +30% self_multiplier and is NOT
     // breakable in Dota 7.42a: under Silver Edge Break, Magnus keeps his passive Empower bonus damage
-    // (live: 136 before and 136 during Break), whereas dotaoss disables it (drops from 138 to 91).
+    // (live: 136 before and 136 during Break).
     let (mut s, [magnus, _]) = TestServer::arena([
         Seat::rad(HeroId::MAGNATAUR).level(10).learn(Ab::EMPOWER, 4),
         Seat::dire(HeroId::LION).east(600),
@@ -279,10 +279,9 @@ fn empower_passive_self_bonus_is_not_breakable() {
     .passive()
     .build();
 
-    // Control: before Break, passive R4 Empower (+52%) raises L10 Magnus attack_damage to 136..138
-    // (spans [live=136, dotaoss=138] due to L10 Universal damage RED).
+    // Control: before Break, passive R4 Empower (+52%) raises L10 Magnus attack_damage to 136..138.
     s.observe(magnus).attack_damage.assert_in(Interval::data(
-        "L10 Magnus pre-Break passive R4 Empower attack_damage (live 136 / dotaoss 138: RED magnataur_universal_damage_floors_attributes_at_l10)",
+        "L10 Magnus pre-Break passive R4 Empower attack_damage (live 136)",
         136..=138,
     ));
 
@@ -290,7 +289,7 @@ fn empower_passive_self_bonus_is_not_breakable() {
     s.apply_silver_edge_break(magnus);
     s.observe(magnus).broken.assert_true();
     s.observe(magnus).attack_damage.assert_in(Interval::data(
-        "Broken L10 Magnus retains unbreakable passive Empower (live 136 vs dotaoss 91)",
+        "Broken L10 Magnus retains unbreakable passive Empower (live 136)",
         135..=140,
     ));
 }
@@ -385,8 +384,8 @@ fn empower_ranks_passive_self_ally_cleave_gleipnir_and_rejections() {
 #[test]
 #[ignore = "pv3 RED: Manta illusion of Magnus does not inherit passive R4 Empower bonus damage in dotaoss (attack_damage 128 vs 194 on live Dota 7029; real Magnus control=194)"]
 fn empower_manta_illusion_inherits_passive_empower_damage() {
-    // Manta illusion of Magnus inherits passive R4 Empower bonus damage on live Dota 7029 (194),
-    // matching real Magnus (194), whereas dotaoss omits passive Empower on illusions (128).
+    // A Manta illusion of Magnus shows the bonus damage of his passive R4 Empower on live Dota 7029
+    // (194, like Magnus), and deals its base damage.
     let (mut s, [magnus, _]) = TestServer::arena([
         Seat::rad(HeroId::MAGNATAUR)
             .level(15)
@@ -406,7 +405,7 @@ fn empower_manta_illusion_inherits_passive_empower_damage() {
         192..=196,
     ));
     s.observe(illu).attack_damage.assert_in(Interval::data(
-        "Manta illusion inherits passive Empower (live 194 vs dotaoss 128)",
+        "Manta illusion shows passive Empower like Magnus",
         192..=196,
     ));
 }

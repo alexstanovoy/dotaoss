@@ -89,7 +89,6 @@ fn qop_succubus_innate_starts_at_level_1() {
 fn qop_exact_integer_int_growth_at_l11() {
     // Live Dota 7029: at L11, INT = 25 + 10*3.7 = 62.0 -> max_mana = 819 (control: passes in both)
     // and attack_damage = 29 + 62 = 91!
-    // dotaoss: Q16.16 `3.7` truncation gives 90 attack_damage at L11!
     // (Note: at L21 live Dota 7029's own float32 `20*3.7f` also truncates to 127 dmg, so excluded here.)
     let (mut s, [qop, _]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)
@@ -103,7 +102,7 @@ fn qop_exact_integer_int_growth_at_l11() {
     s.observe(qop).attack_damage.assert_eq(54);
     s.hero(qop).level(11);
     s.observe(qop).max_mana.assert_eq(819);
-    // Exact: the oracle's whole-point slack would also accept dotaoss's 90.
+    // Exact: the oracle's whole-point slack would also accept 90.
     s.observe(qop).attack_damage.assert_in(Interval::exact(91));
 }
 

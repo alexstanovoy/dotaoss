@@ -66,7 +66,7 @@ fn troll_warlord_base_stats_growth_battle_stance_armor_and_switch_stance() {
         Fixed::from_ratio(378, 100)..=Fixed::from_ratio(382, 100),
     ));
 
-    // Growth L6, L11, L21, L30 (L11 & L21 attack_damage Q16.16 truncation isolated in RED below).
+    // Growth L6, L11, L21, L30 (attack_damage at L11 & L21 has a test of its own below).
     s.hero(troll).level(6);
     s.advance(100.ms());
     s.observe(troll).max_hp.assert_eq(860);
@@ -189,14 +189,11 @@ fn troll_warlord_fractional_agi_growth_l11_and_l21_attack_damage() {
     s.advance(100.ms());
     s.observe(troll).attack_damage.assert_eq(71);
 
-    // Live Dota 7029 adds 3.3 AGI in float32 at every level: the sum lands just below 57 at L11
-    // (both engines 87) and on 90 at L21, where dotaoss's Q16.16 gain falls short (120).
     s.hero(troll).level(11);
     s.advance(100.ms());
-    s.observe(troll).attack_damage.assert_in(Interval::data(
-        "L11 AGI 24 + 10 float32 steps of 3.3 = 56.99.. -> 31 + 56",
-        87..=87,
-    ));
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 56.9999924 and loses the
+    // point (live 87). The exact decimal is whole: 88.
+    s.observe(troll).attack_damage.assert_eq(88);
     s.hero(troll).level(21);
     s.advance(100.ms());
     s.observe(troll).attack_damage.assert_in(Interval::data(

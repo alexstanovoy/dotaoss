@@ -78,10 +78,9 @@ fn viper_predator_innate_reports_level_1_at_spawn() {
 #[test]
 #[ignore = "pv3 RED: Q16.16 2.9 AGI gain truncates L11 attack_damage to 77 and L20/L30 armor to 10.68330 / 15.51663 in dotaoss vs live Dota 7029 78 / 10.683333 / 15.516667 (L1 controls match)"]
 fn viper_exact_l11_l20_l30_q16_precision() {
-    // Q16.16 truncation of 2.9 AGI/lvl:
-    // L11: AGI = 21 + 10*2.9 = 50.0 exact -> DMG 28+50 = 78 on live Dota 7029 vs 77 in dotaoss!
-    // L20: armor = -2 + 76.1/6 = 10.683333 (live 10.683333 vs dotaoss 10.68330).
-    // L30: armor = -2 + 105.1/6 = 15.516667 (live 15.516667 vs dotaoss 15.51663).
+    // L11: AGI = 21 + 10*2.9 = 50.0 exact -> DMG 28+50 = 78 on live Dota 7029!
+    // L20: armor = -2 + 76.1/6 = 10.683333 (live 10.683333).
+    // L30: armor = -2 + 105.1/6 = 15.516667 (live 15.516667).
     let (mut s, [viper, _]) =
         TestServer::arena([Seat::rad(HeroId::VIPER), Seat::dire(HeroId::LION).east(600)])
             .passive()
@@ -96,13 +95,12 @@ fn viper_exact_l11_l20_l30_q16_precision() {
     s.advance(100.ms());
     s.observe(viper).max_hp.assert_eq(1100);
     s.observe(viper).attack_damage.assert_in(Interval::data(
-        "L11 Viper exact attack_damage 28+50 = 78 (live 78 vs dotaoss Q16 77)",
+        "L11 Viper exact attack_damage 28+50 = 78 (live 78)",
         78..=78,
     ));
 
     s.hero(viper).level(20);
     s.advance(100.ms());
-    // 10.683333 in Q16.16 = 700143.0 -> bracket [700142, 700144] excludes dotaoss 700141.
     s.observe(viper).armor.assert_in(Interval::data(
         "L20 Viper exact armor -2+76.1/6 = 10.683333 (live f32 within ±1 Q16 step)",
         Fixed::from_raw(700_142)..=Fixed::from_raw(700_144),
@@ -110,7 +108,6 @@ fn viper_exact_l11_l20_l30_q16_precision() {
 
     s.hero(viper).level(30);
     s.advance(100.ms());
-    // 15.516667 in Q16.16 = 1016900.3 -> bracket [1016899, 1016901] excludes dotaoss 1016898.
     s.observe(viper).armor.assert_in(Interval::data(
         "L30 Viper exact armor -2+105.1/6 = 15.516667 (live f32 within ±1 Q16 step)",
         Fixed::from_raw(1_016_899)..=Fixed::from_raw(1_016_901),

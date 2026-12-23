@@ -491,8 +491,8 @@ fn duel_aegis_denies_victory_and_enemy_winner_gains_duel_damage() {
 #[ignore = "pv3 RED: Manta illusion copies modifier_legion_commander_duel_damage_boost but attack_damage stays 117 in dotaoss vs 147 on live Dota 7029 (real LC control=147 in both)"]
 fn duel_manta_illusion_inherits_permanent_duel_damage() {
     // On live Dota 7029, `modifier_legion_commander_duel_damage_boost` has AllowIllusionDuplicate=true,
-    // so LC's Manta illusions inherit the +30 Duel bonus damage (117 -> 147)!
-    // Control: real LC's attack_damage increases from 117 to 147 in both engines.
+    // so LC's Manta illusions show the +30 Duel bonus damage (117 -> 147) like LC herself. What they
+    // deal is their base damage, as with every bonus.
     let (mut s, [lc, foe_real]) = TestServer::arena([
         Seat::rad(HeroId::LEGION_COMMANDER)
             .level(18)
@@ -513,7 +513,7 @@ fn duel_manta_illusion_inherits_permanent_duel_damage() {
     s.advance(100.ms());
     s.observe(lc).attack_damage.assert_eq(147);
 
-    // Spawn Manta illusion: inherits DUEL_DAMAGE_BOOST -> attack_damage == 147 on live Dota 7029!
+    // The Manta illusion has DUEL_DAMAGE_BOOST too and shows 147.
     s.hero(lc).use_item("item_manta").until_cast();
     s.advance(300.ms());
     let illu = s.illusion(lc, 0);

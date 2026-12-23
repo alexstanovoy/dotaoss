@@ -122,8 +122,7 @@ fn batrider_base_stats_level_1_and_level_10_growth() {
 fn batrider_universal_attack_damage_matches_live_dota_per_level() {
     // Live Dota 7029 captured GetBaseDamageMin/Max (base 12..16 + universal bonus):
     // L1 38..42, L5 52..56, L10 70..74, L11 75..79. Batrider's whole L1..L30 curve fits
-    // `floor(0.45 * (STR + AGI + floor(INT)))` with float32 per-level gains; dotaoss instead floors
-    // `0.45 * (STR + AGI + INT)` over Q16.16 fractions (one point high at L5/L10, one low at L11).
+    // `floor(0.45 * (STR + AGI + floor(INT)))` with float32 per-level gains.
     // NOTE: the oracle reads `attack_damage` with +-1 whole-point slack, so only the logged
     // `act` (not the verdict) separates 54 from 55 on Dota.
     let (mut s, [bat, _axe]) = bat_passive_vs_axe(1, &[], 500);

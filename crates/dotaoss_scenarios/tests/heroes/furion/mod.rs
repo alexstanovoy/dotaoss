@@ -45,8 +45,6 @@ pub(super) fn furion_passive_vs_pudge(
 fn furion_base_stats_level_1_to_30_growth_and_l15l_hp_talent() {
     // Dota 7.42a build 7029: Universal (+0.45 dmg/attr), STR 19 (+2.6), AGI 14 (+2.6),
     // INT 22 (+3.5), base armor 0, MS 295, base damage 20..26 (avg 23), attack_range 600.
-    // Levels 8, 9, 18, 19, 21 have a 1-point universal attack_damage diff pinned in
-    // `furion_universal_attack_damage_matches_live_dota`.
     let (mut s, [np, _pudge]) = furion_passive_vs_pudge(1, &[], 800);
     s.advance(100.ms());
 
@@ -78,10 +76,9 @@ fn furion_base_stats_level_1_to_30_growth_and_l15l_hp_talent() {
                 },
             ));
         }
-        if !matches!(lvl, 8 | 9 | 18 | 19 | 21) {
-            let bonus = ((550 + 87 * d) * 45) / 1000;
-            s.observe(np).attack_damage.assert_eq(23 + bonus);
-        }
+        // Dota is wrong at L21: its 32-bit sum of the gains falls just short of 229 whole points.
+        let bonus = (550 + 87 * d) / 10 * 45 / 100;
+        s.observe(np).attack_damage.assert_eq(23 + bonus);
         if lvl == 1 || lvl == 30 {
             s.observe(np).move_speed.assert_eq(fx(295));
         }
@@ -103,10 +100,18 @@ fn furion_universal_attack_damage_matches_live_dota() {
         .attack_damage
         .assert_in(Interval::data("L1 Furion avg atk dmg = 47", 47..=47));
 
-    for (lvl, expected) in [(8u8, 74), (9, 78), (18, 113), (19, 117), (21, 125)] {
+    for (lvl, expected) in [(8u8, 74), (9, 78), (18, 113), (19, 117), (21, 126)] {
         s.hero(np).level(lvl);
         s.advance(100.ms());
-        s.observe(np).attack_damage.assert_in(Interval::data(
+        // The exact sum at L21 is 229: 23 + floor(0.45 * 229) = 126.
+        let mut damage = s.observe(np).attack_damage;
+        if lvl == 21 {
+            damage = damage.expect_dota_bug(
+                "dota-742a-7029-float32-attribute-growth",
+                "Dota is wrong: its float32 strength and agility end at 70.9999771 and 65.9999847 and leave the sum a point short (live 125)",
+            );
+        }
+        damage.assert_in(Interval::data(
             "Furion live universal avg atk dmg",
             expected..=expected,
         ));

@@ -233,10 +233,8 @@ fn slardar_seaborn_sentinel_puddle_aura_lingers_0_5s() {
 
 /// Live Dota 7029 RED: Seaborn Sentinel `river_damage_pct` (`11.4 + 0.6 * hero_level`, plus L20L
 /// `+16%`) preserves its fractional percentage and scales average base attack damage cleanly:
-/// at L19 with 6 Hearts (`+240` STR -> dry avg `356`), `22.8%` adds `+81` (`437` live vs `433`
-/// `dotaoss`), and at L20 + L20L (`dry avg 359`, `39.4%`) adds `+141` (`500` live vs `498`
-/// `dotaoss`). `dotaoss` (`slardar/stats.rs:64`) truncates `river_damage_pct` via `.0 / 1000`
-/// AND `stats/mod.rs:3345` applies `%` bonus to `damage_min` + `damage_spread` instead of avg base.
+/// at L19 with 6 Hearts (`+240` STR -> dry avg `356`), `22.8%` adds `+81`, and at L20 + L20L (`dry
+/// avg 359`, `39.4%`) adds `+141`.
 /// Control: dry baseline `attack_damage == 356` matches in both engines.
 #[test]
 #[ignore = "pv3 RED: dotaoss truncates Seaborn Sentinel river_damage_pct to integer and scales min+spread instead of avg base (433 vs live 437 at L19+6 Hearts; 498 vs live 500 at L20+L20L)"]
@@ -251,7 +249,6 @@ fn slardar_seaborn_sentinel_river_damage_pct_preserves_fraction_and_l20l() {
     s.observe(sl).attack_damage.assert_eq(356);
 
     // Wet at L19 (river_damage_pct = 11.4 + 0.6*19 = 22.8%): 356 * 1.228 = 437.17 -> 437!
-    // dotaoss truncates 22.8% -> 22% on min 352 + spread 8 -> 352 + 77 + 4 = 433!
     s.hero(sl).cast(Ab::SLITHEREEN_CRUSH).until_cast();
     s.advance(0.1.s());
     s.observe(sl)
@@ -260,7 +257,7 @@ fn slardar_seaborn_sentinel_river_damage_pct_preserves_fraction_and_l20l() {
     s.observe(sl).attack_damage.assert_eq(437);
 
     // Level to 20 (STR = 85 + 240 = 325 -> dry avg 359) + L20L (+16% -> 39.4%):
-    // 359 * 1.394 = 500.45 -> 500 (dotaoss 355 + 138 + 5 = 498)!
+    // 359 * 1.394 = 500.45 -> 500!
     s.hero(sl).level(20).talent(TalentSlot::of::<4>());
     s.advance(0.15.s());
     s.observe(sl).attack_damage.assert_eq(500);

@@ -11,8 +11,6 @@ fn dazzle_base_stats_levels_1_to_30() {
     // STR 19 (+2.3), AGI 20 (+1.7), INT 23 (+3.5), base armor 0, base dmg 19..25 (avg 22),
     // base HP 200 (20/STR), base mana 75 (12/INT), MS 305, range 575.
     // Live Dota 7029 computes Universal avg attack damage as `22 + floor(floor(STR+AGI+INT) * 0.45)`.
-    // (The 4 levels where dotaoss differs by +1 — L4, L12, L20, L28 — are pinned in the dedicated RED
-    // `dazzle_universal_attack_damage_floors_attribute_sum_at_l4_l12_l20_l28`.)
     let (mut s, [dazzle, _foe]) = dazzle_passive_vs_axe(1, &[], 500);
     s.observe(dazzle).move_speed.assert_eq(fx(305));
     s.observe(dazzle)
@@ -46,12 +44,10 @@ fn dazzle_base_stats_levels_1_to_30() {
         s.observe(dazzle)
             .max_mana
             .assert_in(Interval::data("L1-30 INT max_mana", exp_mana..=exp_mana));
-        if !matches!(lvl, 4 | 12 | 20 | 28) {
-            s.observe(dazzle).attack_damage.assert_in(Interval::data(
-                "L1-30 Universal avg attack_damage",
-                exp_live_dmg..=exp_live_dmg,
-            ));
-        }
+        s.observe(dazzle).attack_damage.assert_in(Interval::data(
+            "L1-30 Universal avg attack_damage",
+            exp_live_dmg..=exp_live_dmg,
+        ));
         s.observe(dazzle)
             .armor
             .assert_in(Interval::data("L1-30 AGI armor", lo_armor..=hi_armor));
@@ -62,7 +58,7 @@ fn dazzle_base_stats_levels_1_to_30() {
 #[ignore = "pv3 RED: Universal hero attack_damage floors unrounded attr sum in dotaoss (L4=60, L12=87, L20=114, L28=141) vs floor(floor(STR+AGI+INT)*0.45) on live Dota 7029 (L4=59, L12=86, L20=113, L28=140)"]
 fn dazzle_universal_attack_damage_floors_attribute_sum_at_l4_l12_l20_l28() {
     // Positive controls (equal in both engines): L3=56, L5=63.
-    // Failing contract: L4=59, L12=86, L20=113, L28=140 on live Dota 7029 vs 60/87/114/141 in dotaoss.
+    // L4=59, L12=86, L20=113, L28=140 on live Dota 7029.
     let (mut s, [dazzle, _foe]) = dazzle_passive_vs_axe(3, &[], 500);
     s.observe(dazzle)
         .attack_damage

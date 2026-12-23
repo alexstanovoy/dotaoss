@@ -81,8 +81,8 @@ fn kotl_base_stats_level_growth_and_bright_speed_break() {
 fn kotl_bright_speed_non_divisible_int_and_spirit_form_rounding_matches_dota() {
     // Live Dota 7029 PASS: Bright Speed rounds up `ceil(INT / 3)` and Spirit Form amplifies it:
     //   - L1 bare (24 INT, control): 24/3 = +8 -> 318 MS (passes both engines).
-    //   - L1 + Staff of Wizardry (+10 INT = 34 INT): ceil(34/3) = +12 -> 322 MS (dotaoss: floor(34/3) = +11 -> 321).
-    //   - L1 + Mystic Staff (+25 INT = 49 INT): ceil(49/3) = +17 -> 327 MS (dotaoss: floor(49/3) = +16 -> 326).
+    //   - L1 + Staff of Wizardry (+10 INT = 34 INT): ceil(34/3) = +12 -> 322 MS.
+    //   - L1 + Mystic Staff (+25 INT = 49 INT): ceil(49/3) = +17 -> 327 MS.
     let (mut s, [kotl, _]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT).level(1),
         Seat::dire(HeroId::SVEN).level(1).east(900),
@@ -93,17 +93,32 @@ fn kotl_bright_speed_non_divisible_int_and_spirit_form_rounding_matches_dota() {
     // Control: 24 INT (divisible by 3) -> 318 MS in both engines.
     s.observe(kotl).move_speed.assert_eq(fx(318));
 
-    // +10 INT = 34 INT -> live Dota 7029 gives 322 MS, dotaoss gives 321 MS.
     s.hero(kotl).item("item_staff_of_wizardry");
     s.advance(100.ms());
     s.observe(kotl).move_speed.assert_eq(fx(322));
 
-    // Swap for Mystic Staff (+25 INT = 49 INT) -> live Dota 7029 gives 327 MS, dotaoss gives 326 MS.
     s.hero(kotl)
         .drop_item("item_staff_of_wizardry", arena_east(0))
         .item("item_mystic_staff");
     s.advance(100.ms());
     s.observe(kotl).move_speed.assert_eq(fx(327));
+}
+
+/// The speed counts the fraction of his intelligence: 27.3 at level 2 give 10, not the 9 of 27.
+#[test]
+fn kotl_bright_speed_counts_the_fraction_of_intelligence() {
+    let (mut s, [kotl, _]) = TestServer::arena([
+        Seat::rad(HeroId::KEEPER_OF_THE_LIGHT).level(1),
+        Seat::dire(HeroId::SVEN).level(1).east(900),
+    ])
+    .passive()
+    .build();
+    // Level, and 310 + ceil((24 + 3.3 * (level - 1)) / 3).
+    for (level, speed) in [(2, 320), (6, 324), (10, 328), (11, 329), (12, 331)] {
+        s.hero(kotl).level(level);
+        s.advance(100.ms());
+        s.observe(kotl).move_speed.assert_eq(fx(speed));
+    }
 }
 
 #[test]

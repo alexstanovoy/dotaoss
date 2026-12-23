@@ -57,8 +57,8 @@ fn lycan_exact_fractional_str_agi_int_growth_at_l6_l11_and_l21() {
     // L21 (+68=96 -> 2120 HP, dmg 122).
     // AGI +1.7/lvl and INT +1.7/lvl hit exact integers at L11 (AGI 35 -> armor 35/6; INT 40 -> 555 mana)
     // and L21 (AGI 52 -> armor 52/6; INT 57 -> 759 mana).
-    // Whole-point `assert_eq` lowers to a +-1 window on live, which would also accept dotaoss's
-    // value one below; the damage checks use exact single-value intervals (live 7029 float32
+    // Whole-point `assert_eq` lowers to a +-1 window on live, which would also accept a point
+    // less; the damage checks use exact single-value intervals (live 7029 float32
     // STR is 45.000004 / 62.000011 / 96.000023, never below the integer).
     let (mut s, [lycan, _]) = lycan_passive_vs(HeroId::LION, 900, 1, &[]);
     // Positive control at L1 (passes in both engines).

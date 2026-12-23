@@ -41,18 +41,10 @@ fn storm_spirit_base_stats_every_level_1_to_30_and_l10_talents() {
         let arm_raw = (((1.0_f64 + agi_f / 6.0) * 65536.0).round()) as i32;
         s.observe(storm).max_hp.assert_eq(exp_hp);
         s.observe(storm).max_mana.assert_eq(exp_mana);
-        // L11 INT = 61 (live 90 vs dotaoss Q16.16 89) is pinned by `storm_spirit_int_gain_l11_attack_damage`.
-        if lvl == 11 {
-            s.observe(storm).attack_damage.assert_in(Interval::data(
-                "L11 attack damage (live 90 vs dotaoss 89, pinned by storm_spirit_int_gain_l11_attack_damage)",
-                89..=90,
-            ));
-        } else {
-            s.observe(storm).attack_damage.assert_in(Interval::data(
-                "Storm Spirit avg damage floor(29.5 + floor(f32_accum(INT)))",
-                exp_dmg..=(exp_dmg + 1),
-            ));
-        }
+        s.observe(storm).attack_damage.assert_in(Interval::data(
+            "Storm Spirit avg damage floor(29.5 + floor(f32_accum(INT)))",
+            exp_dmg..=(exp_dmg + 1),
+        ));
         s.observe(storm).armor.assert_in(Interval::data(
             "Storm Spirit armor 1 + agi/6 (±0.002)",
             Fixed { raw: arm_raw - 130 }..=Fixed { raw: arm_raw + 130 },
@@ -100,7 +92,7 @@ fn storm_spirit_int_gain_l11_attack_damage() {
         86..=86,
     ));
 
-    // At L11: INT = 24 + 10*3.7 = 61.0 -> avg damage 90 on live 7029 (dotaoss gets 89).
+    // At L11: INT = 24 + 10*3.7 = 61.0 -> avg damage 90 on live 7029.
     s.hero(storm).level(11);
     s.advance(100.ms());
     s.observe(storm).attack_damage.assert_in(Interval::data(

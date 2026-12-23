@@ -23,7 +23,7 @@ fn centaur_l1_base_stats_and_growth_l10_l15_l20_l25_l30() {
     s.observe(c).armor.assert_eq(Fixed::from_ratio(1, 2));
     s.observe(c).attack_damage.assert_eq(63);
     s.observe(c).move_speed.assert_in(Interval::data(
-        "L1 MS: 295 + 40% of 28 STR = 306.2 (spans Q16.16 drift 306.1998 pinned in Horsepower RED)",
+        "L1 MS: 295 + 40% of 28 STR = 306.2",
         Fixed::from_ratio(30619, 100)..=Fixed::from_ratio(30621, 100),
     ));
     s.observe(c).ability(Ab::HORSEPOWER).level.assert_eq(1);
@@ -109,8 +109,7 @@ fn centaur_l1_base_stats_and_growth_l10_l15_l20_l25_l30() {
 fn centaur_l11_l21_attack_damage_matches_live_dota_without_q16_drift() {
     // Control: L10 (101) and L20 (144) match in both engines, as do L11/L21 max_hp (1620 / 2480) & L6/L11 max_mana (351 / 447).
     // At exact integer STR milestones L11 (28 + 10*4.3 = 71.0) and L21 (28 + 20*4.3 = 114.0),
-    // live Dota 7029 gives attack_damage 106 and 149, whereas dotaoss's Q16.16 4.3 gain truncates
-    // to 70.999 / 113.999 -> attack_damage 105 and 148.
+    // live Dota 7029 gives attack_damage 106 and 149.
     let (mut s, [c, _axe]) = cw_passive_vs_axe(6, &[], 1200);
     s.advance(100.ms());
     s.observe(c).max_hp.assert_eq(1180);
@@ -144,8 +143,7 @@ fn centaur_l11_l21_attack_damage_matches_live_dota_without_q16_drift() {
 #[ignore = "pv3 RED: Horsepower Q16.16 40/100 ratio truncates L1 move speed below exact 306.20000 (live Dota 7029: 306.20000, dotaoss: 306.19982)"]
 fn centaur_horsepower_exact_l1_move_speed_without_q16_drift() {
     // Control: under Break, L1 Centaur move speed equals exact 295.00000 in both engines.
-    // Unbroken at L1 (STR 28): 295 + 28 * 0.40 = 306.20000 in live Dota 7029, whereas dotaoss's
-    // `Fixed::from_ratio(40, 100)` Q16.16 rounding gives 306.19982.
+    // Unbroken at L1 (STR 28): 295 + 28 * 0.40 = 306.20000 in live Dota 7029.
     let (mut s, [c, _axe]) = cw_passive_vs_axe(1, &[], 1200);
     s.advance(100.ms());
     s.observe(c).move_speed.assert_in(Interval::data(

@@ -321,8 +321,8 @@ fn enchantress_enchant_talents_buff_enchanted_creep_and_not_hero_at_level_zero()
 #[test]
 #[ignore = "pv3 RED: dotaoss (stats apply_enchant_talents) gives Enchantress herself the Enchant talents (+200 HP, +30 dmg, +5 armor); live Dota 7029 gives them only to her units, despite the tooltip"]
 fn enchantress_enchant_talents_do_not_buff_enchantress_at_enchant_level_4() {
-    // The talent tooltips say "for Enchantress and her units", and dotaoss implements that. Live Dota
-    // 7029 keeps Enchantress at 1340 HP / 128 dmg / 11.17 armor after the talents, in the natural order
+    // Live Dota 7029 keeps Enchantress at 1340 HP / 128 dmg / 11.17 armor after her Enchant talents,
+    // which are for her creeps, in the natural order
     // (Enchant R4 learned first) as well as with the talents learned before Enchant.
     let (mut s, [e, _]) = ench_passive_vs(HeroId::LION, 1200, 21, &[(Ab::ENCHANT, 4)]);
     s.advance(100.ms());

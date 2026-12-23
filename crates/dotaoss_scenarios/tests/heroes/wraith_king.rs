@@ -78,7 +78,7 @@ fn wraith_king_base_stats_growth_vampiric_spirit_lifesteal_wraith_delay_and_scep
     s.advance(9.0.s()); // t = 13.6s total (9.35s post-Wraith < 12s normal L1 respawn)
     s.observe(wk).alive.assert_true();
 
-    // 3. Growth L6, L11, L21, L30 (L6/L11/L21 attack_damage Q16.16 truncation isolated in RED below)
+    // 3. Growth L6, L11, L21, L30 (attack_damage at L6/L11/L21 has a test of its own below)
     //    + L15L (+300 HP). Advance 3.5s after leaving fountain so fountain aura linger expires cleanly.
     s.hero(wk).at(ARENA_WEST).hold();
     s.advance(3.5.s());
@@ -150,31 +150,19 @@ fn wraith_king_fractional_str_growth_l6_l11_l21_attack_damage() {
     // Control: L1 (63) agrees in both engines.
     s.observe(wk).attack_damage.assert_eq(63);
 
-    // Live Dota 7029 adds 2.8 STR in float32 at every level: the sum lands just below 36 and 50 at
-    // L6 and L11 (both engines 76 and 90), and on 78 at L21, where dotaoss's Q16.16 gain falls short.
-    for &(lvl, dmg, derivation) in &[
-        (
-            6,
-            76,
-            "L6 STR 22 + 5 float32 steps of 2.8 = 35.99.. -> 41 + 35",
-        ),
-        (
-            11,
-            90,
-            "L11 STR 22 + 10 float32 steps of 2.8 = 49.99.. -> 41 + 49",
-        ),
-        (
-            21,
-            119,
-            "L21 STR 22 + 20 float32 steps of 2.8 = 78.00.. -> 41 + 78",
-        ),
-    ] {
+    // STR is 22 + 2.8 a level: 36 at L6, 50 at L11 and 78 at L21. Dota is wrong at the first two: it
+    // adds the gain in float32 level by level, ends at 35.9999962 and 49.9999924 and loses the point
+    // (live 76 and 90).
+    for (lvl, dmg) in [(6, 41 + 36), (11, 41 + 50)] {
         s.hero(wk).level(lvl);
         s.advance(100.ms());
-        s.observe(wk)
-            .attack_damage
-            .assert_in(Interval::data(derivation, dmg..=dmg));
+        s.observe(wk).attack_damage.assert_eq(dmg);
     }
+    s.hero(wk).level(21);
+    s.advance(100.ms());
+    s.observe(wk)
+        .attack_damage
+        .assert_in(Interval::data("L21 41 + STR 78", 119..=119));
 }
 
 #[test]

@@ -154,7 +154,6 @@ fn breathe_fire_reduces_base_damage_basic_dispel_and_bkb() {
 fn breathe_fire_reduces_base_attack_damage_only_not_bonus_rapier() {
     // Live Dota 7029: Breathe Fire R4 lowers ONLY base attack damage, by floor(32% of 58) = 18:
     //   bare L1 Axe 58 -> 40, Rapier L1 Axe (58 base + 350 bonus) 408 -> 390.
-    // dotaoss scales the whole damage by 0.68 and rounds down: 39 and 277.
     // Controls in both engines: starting damage and the debuff landing on both Axes.
     let (mut s, [dk, bare_axe, rapier_axe]) = TestServer::arena([
         Seat::rad(HeroId::DRAGON_KNIGHT)
@@ -185,7 +184,7 @@ fn breathe_fire_reduces_base_attack_damage_only_not_bonus_rapier() {
     s.observe(bare_axe)
         .has_effect(Ef::BREATHE_FIRE_REDUCTION)
         .assert_true();
-    // Exact: the oracle's whole-point slack would also accept dotaoss's 39.
+    // Exact: the oracle's whole-point slack would also accept 39.
     s.observe(bare_axe)
         .attack_damage
         .assert_in(Interval::exact(40));

@@ -45,10 +45,10 @@ fn staff_of_wizardry_bonus_intellect_mana_regen_mr_and_primary_scaling() {
     s.hero(foe).hit(lion, 1000, DamageKind::Magical);
     s.observe_damage_since(m1, lion).assert_eq(714);
 
-    // Mana regen: Lion INT 29 -> 1.45/s -> +28..29 over 20s (check exact vs live 7029).
+    // Mana regen: Lion INT 29 -> 29/20 = 1.45/s -> 29 over 20s.
     s.set_mana(lion, 100);
     s.advance(20.s());
-    s.observe(lion).mana.assert_eq(128);
+    s.observe(lion).mana.assert_eq(129);
 }
 
 #[test]

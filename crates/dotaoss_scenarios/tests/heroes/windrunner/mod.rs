@@ -881,13 +881,11 @@ fn windrunner_windrun_ranks_evasion_mkb_l10l_dispel_and_shard_gale_force() {
     s.observe(foe).pos.assert_eq(arena_east(400));
 }
 
-/// Powershot's `-15%` pierce decay keeps the fractional slow percent on live Dota 7029; `dotaoss`
-/// (`systems/windrunner.rs:782`) truncates every decayed slow to a whole percent.
+/// Powershot's `-15%` pierce decay keeps the fractional slow percent on live Dota 7029.
 /// - 2nd target (BoT2 Sven, `435` MS) at R1..R3: `22/28/34% * 0.85 = 18.7/23.8/28.9%` ->
-///   `353.655 / 331.47 / 309.285` MS live (`dotaoss`: `18/23/28%` -> `356.7 / 334.95 / 313.2`).
+///   `353.655 / 331.47 / 309.285` MS live.
 /// - Control: at R4 the decay is whole (`40% * 0.85 = 34%`) -> `287.1` MS in both engines.
-/// - 5th target at R4 (after 3 creeps): `40% * 0.85^4 = 20.88025%` -> `344.17` MS live
-///   (`dotaoss`: `20%` -> `348.0`).
+/// - 5th target at R4 (after 3 creeps): `40% * 0.85^4 = 20.88025%` -> `344.17` MS live.
 #[test]
 #[ignore = "pv3 RED: Powershot pierce slow truncates the decayed percent (2nd target R1..R3 356.7/334.95/313.2 vs live 353.655/331.47/309.285 MS; 5th target 348 vs live 344.17)"]
 fn windrunner_powershot_pierce_slow_preserves_fraction() {

@@ -90,21 +90,9 @@ fn axe_base_stats_level_1_to_30_growth_and_l20r_strength() {
         s.observe(axe)
             .armor
             .assert_ratio(arm_num, 12, "Axe AGI/6 armor");
-        // At L21, float32 `25 + 20*f32(2.7)` sits slightly below 79 (78.99999), so BOTH live
-        // Dota 7029 and dotaoss report avg damage 33 + 78 = 111. At L11 (pinned by
-        // `axe_l11_attack_damage_matches_live_dota`), live Dota gives 85 while dotaoss gives 84.
-        let exp_dmg = match lvl {
-            21 => 111,
-            _ => 33 + str_whole,
-        };
-        if lvl == 11 {
-            s.observe(axe).attack_damage.assert_in(Interval::data(
-                "L11 attack damage control (pinned by axe_l11_attack_damage_matches_live_dota)",
-                84..=85,
-            ));
-        } else {
-            s.observe(axe).attack_damage.assert_eq(exp_dmg);
-        }
+        // Dota is wrong at L21: its float32 sum of the 2.7 gain ends just under 79 and loses the
+        // point (live 111). The exact decimal is whole: 33 + 79 = 112.
+        s.observe(axe).attack_damage.assert_eq(33 + str_whole);
         if lvl == 1 || lvl == 30 {
             s.observe(axe).move_speed.assert_eq(fx(315));
         }
@@ -136,8 +124,7 @@ fn axe_l11_attack_damage_matches_live_dota() {
         .attack_damage
         .assert_in(Interval::data("L10 Axe avg damage = 33 + 49", 82..=82));
 
-    // At L11 (25 + 10*2.7 = 52.0): both report 1240 max HP, live Dota 7029 reports 85 avg dmg,
-    // while dotaoss reports 84 because Q16.16 2.7 truncates below 2.7.
+    // At L11 (25 + 10*2.7 = 52.0): both report 1240 max HP, live Dota 7029 reports 85 avg dmg.
     s.hero(axe).level(11);
     s.advance(100.ms());
     s.observe(axe).max_hp.assert_eq(1240);

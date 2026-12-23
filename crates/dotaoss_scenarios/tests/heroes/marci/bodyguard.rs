@@ -192,7 +192,6 @@ fn marci_bodyguard_active_ally_share_l25l_strong_dispel_bkb_pierce_and_shared_ba
 #[ignore = "pv3 RED: Bodyguard passive bonus damage is unbreakable on live Dota 7029 (dotaoss suppresses it under Break)"]
 fn marci_bodyguard_passive_is_unbreakable_on_live_dota() {
     // Live Dota 7029 ground truth: Bodyguard passive (+30% base damage) is NOT breakable.
-    // dotaoss (stats/mod.rs:1261) gates MARCI_BODYGUARD passive behind `!wearer.broken`.
     let (mut s, [marci, _]) = TestServer::arena([
         Seat::rad(HeroId::MARCI)
             .level(20)
@@ -208,11 +207,11 @@ fn marci_bodyguard_passive_is_unbreakable_on_live_dota() {
         157..=161,
     ));
 
-    // Break Marci -> live Dota 7029 keeps 159 dmg (dotaoss drops to 122!).
+    // Break Marci -> live Dota 7029 keeps 159 dmg.
     s.hero(marci).break_passives(3.s());
     s.observe(marci).broken.assert_true();
     s.observe(marci).attack_damage.assert_in(Interval::data(
-        "Live Dota 7029 keeps Bodyguard +30% damage under Break (159 vs dotaoss 122)",
+        "Live Dota 7029 keeps Bodyguard +30% damage under Break",
         157..=161,
     ));
     s.wait_status_end(marci, StatusFlags::BROKEN);

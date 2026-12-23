@@ -84,11 +84,11 @@ fn witch_doctor_gris_gris_innate_reports_level_1_at_spawn() {
 #[test]
 #[ignore = "pv3 RED: Q16.16 1.4 AGI gain truncates L20/L30 armor to 6.59997 / 8.93330 in dotaoss vs live Dota 7029 6.600000 / 8.933333 (L1 control=2.166667 and L11 HP=1020/MP=711 match)"]
 fn witch_doctor_exact_l20_l30_armor_q16_precision() {
-    // Q16.16 truncation of 1.4 AGI/lvl:
+    // Exact armor of 1.4 AGI/lvl:
     // L1 control: HP 600, MP 339, DMG 53, ARM 13/6 = 2.166667.
     // L11 control: HP 1020, MP 711 match in both engines.
-    // L20: armor = 39.6/6 = 6.600000 (live 6.600000 vs dotaoss 6.59997).
-    // L30: armor = 53.6/6 = 8.933333 (live 8.933333 vs dotaoss 8.93330).
+    // L20: armor = 39.6/6 = 6.600000 (live 6.600000).
+    // L30: armor = 53.6/6 = 8.933333 (live 8.933333).
     let (mut s, [wd, _]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR),
         Seat::dire(HeroId::LION).east(600),
@@ -109,7 +109,6 @@ fn witch_doctor_exact_l20_l30_armor_q16_precision() {
 
     s.hero(wd).level(20);
     s.advance(100.ms());
-    // 6.60 in Q16.16 = 432537.6 -> bracket [432537, 432539] excludes dotaoss 432536.
     s.observe(wd).armor.assert_in(Interval::data(
         "L20 Witch Doctor exact armor 39.6/6 = 6.600000 (live f32 within ±1 Q16 step)",
         Fixed::from_raw(432_537)..=Fixed::from_raw(432_539),
@@ -117,7 +116,6 @@ fn witch_doctor_exact_l20_l30_armor_q16_precision() {
 
     s.hero(wd).level(30);
     s.advance(100.ms());
-    // 8.933333 in Q16.16 = 585454.9 -> bracket [585454, 585456] excludes dotaoss 585453.
     s.observe(wd).armor.assert_in(Interval::data(
         "L30 Witch Doctor exact armor 53.6/6 = 8.933333 (live f32 within ±1 Q16 step)",
         Fixed::from_raw(585_454)..=Fixed::from_raw(585_456),

@@ -2413,16 +2413,18 @@ fn giant_wolf_intimidate_reduces_total_attack_damage_including_bonus() {
         Seat::dire(HeroId::PUDGE).east(120).item("item_rapier"),
     ])
     .build();
-    let dmg0 = s.view(pudge).attack_damage;
+    // What a hit deals; the number shown takes the cut of base damage alone.
+    let dealt = |s: &TestServer| s.view(pudge).attack_damage_min;
+    let dmg0 = dealt(&s);
     assert!(dmg0 >= 380);
     let wolf = dominate_demo(&mut s, axe, NeutralKind::GiantWolf, DRY, false);
     s.unit(wolf)
         .cast(NeutralAbility::Intimidate.id())
         .until_cast();
     s.wait_until(1.s(), "Intimidate reduces Pudge attack damage", |s| {
-        s.view(pudge).attack_damage < dmg0
+        dealt(s) < dmg0
     });
-    let dmg1 = s.view(pudge).attack_damage;
+    let dmg1 = dealt(&s);
     let expected = dmg0 * 40 / 100;
     assert!(
         (expected - 1..=expected + 1).contains(&dmg1),

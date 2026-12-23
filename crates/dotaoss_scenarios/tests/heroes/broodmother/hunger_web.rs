@@ -101,13 +101,13 @@ fn broodmother_insatiable_hunger_scales_base_damage_not_bonus_green_damage() {
 
 #[test]
 fn broodmother_insatiable_hunger_lifesteal_hero_creep_and_l10_talent() {
-    // Ranged Lion (0 melee block, armor 2.5 -> 0.87x phys).
-    // L15 Brood base avg = 97 -> R4 Hunger (+70%) = 164..165 -> ~142 dmg on Lion!
+    // Ranged Lion (0 melee block, 18 AGI = 3 armor -> 0.8475x phys).
+    // L15 Brood base 94..100 -> R4 Hunger (+70%) = 159..170 -> 134.7..144.1 dmg on Lion!
     let (mut s, [b, foe]) = brood_vs(HeroId::LION, 130, 15, &[(Ab::INSATIABLE_HUNGER, 4)]);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
     s.hero(b).cast(Ab::INSATIABLE_HUNGER).until_cast();
 
-    // Base R4 (100% hero lifesteal): ~142 dmg -> ~142..145 heal (+ regen).
+    // Base R4 (100% hero lifesteal): ~140 dmg -> ~140 heal (+ regen).
     s.set_hp(b, 400);
     let hp0 = s.observe(b).hp;
     let m1 = s.checkpoint();
@@ -115,15 +115,15 @@ fn broodmother_insatiable_hunger_lifesteal_hero_creep_and_l10_talent() {
     s.observe_damage_since(m1, foe)
         .by_attack()
         .assert_in(Interval::data(
-            "R4 Hunger 1 hit on L1 Lion (160..170 * 0.87)",
-            137..=150,
+            "R4 Hunger 1 hit on L1 Lion (159..170 * 0.8475)",
+            134..=145,
         ));
     (s.observe(b).hp - hp0).assert_in(Interval::data(
-        "100% hero lifesteal on ~142 hit + ~0.4s regen (~2)",
-        139..=153,
+        "100% hero lifesteal on ~140 hit + ~0.4s regen (~2)",
+        135..=149,
     ));
 
-    // L10L (`special_bonus_unique_broodmother_6`, TalentSlot::of::<0>()): +20% -> 120% lifesteal (~170 + ~2 regen)!
+    // L10L (`special_bonus_unique_broodmother_6`, TalentSlot::of::<0>()): +20% -> 120% lifesteal (~168 + ~2 regen)!
     s.hero(b)
         .talent(TalentSlot::of::<0>())
         .refresh_hero(true, true)
@@ -133,8 +133,8 @@ fn broodmother_insatiable_hunger_lifesteal_hero_creep_and_l10_talent() {
     let hp1 = s.observe(b).hp;
     land_hits(&mut s, b, foe, 1);
     (s.observe(b).hp - hp1).assert_in(Interval::data(
-        "120% hero lifesteal on ~142 hit (~170) + ~0.4s regen (~2)",
-        166..=183,
+        "120% hero lifesteal on ~140 hit (~168) + ~0.4s regen (~2)",
+        161..=178,
     ));
 
     // Creep lifesteal (40% creep penalty -> 72% of damage dealt vs melee creep with 2 armor = ~147 dmg * 0.72 = ~106 HP).

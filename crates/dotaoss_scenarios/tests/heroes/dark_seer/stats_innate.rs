@@ -28,11 +28,7 @@ fn dark_seer_base_stats_every_level_1_to_30_and_l10l_armor_talent() {
 
         s.observe(d).max_hp.assert_eq(max_hp);
         s.observe(d).max_mana.assert_eq(max_mana);
-        // L11 (84 vs 83) and L21 (111 vs 110) INT truncation is pinned by
-        // `dark_seer_int_gain_attack_damage_l11_and_l21`.
-        if lvl != 11 && lvl != 21 {
-            s.observe(d).attack_damage.assert_eq(dmg);
-        }
+        s.observe(d).attack_damage.assert_eq(dmg);
         s.observe(d)
             .armor
             .assert_ratio(arm_num, 12, "Dark Seer armor 2 + (19 + 1.5*(lvl-1))/6");

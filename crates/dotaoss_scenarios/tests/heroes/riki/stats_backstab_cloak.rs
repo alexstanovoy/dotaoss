@@ -70,7 +70,7 @@ fn riki_exact_integer_growth_at_l6_l11_and_l21() {
     // L6: STR 28 (760), AGI 26 + 5*2.4 = 38 exact -> dmg 62, armor 38/6 = 19/3.
     s.hero(riki).level(6);
     s.observe(riki).max_hp.assert_eq(760);
-    // Exact: the oracle's whole-point slack would also accept dotaoss's 61.
+    // Exact: the oracle's whole-point slack would also accept 61.
     s.observe(riki).attack_damage.assert_in(Interval::exact(62));
     s.observe(riki)
         .armor

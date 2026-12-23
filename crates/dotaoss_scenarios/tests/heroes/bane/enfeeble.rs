@@ -46,12 +46,10 @@ fn enfeeble_rank_sweep_mana_cd_range_base_damage_reduction_and_pure_dot() {
             ));
         s.observe(pudge).has_effect(Ef::BANE_ENFEEBLE).assert_true();
 
-        let keep = 100 - dmg_red_pct;
-        let exp_dotaoss = 70 * keep / 100 + (6 * keep / 100) / 2;
-        let exp_live = 73 - (73 * dmg_red_pct) / 100;
+        let exp_dmg = 73 - (73 * dmg_red_pct) / 100;
         s.observe(pudge).attack_damage.assert_in(Interval::data(
-            "Enfeeble base dmg reduction (1-pt floor gap pinned by enfeeble_base_damage_reduction_rounds_like_live_dota)",
-            exp_dotaoss..=exp_live,
+            "Enfeeble base dmg reduction",
+            exp_dmg..=exp_dmg,
         ));
 
         // Wait 1.3s -> t=0 + t=1.0s = 2 * tick_dmg Pure damage.
@@ -78,8 +76,7 @@ fn enfeeble_base_damage_reduction_rounds_like_live_dota() {
         .attack_damage
         .assert_in(Interval::data("L1 Pudge base avg dmg = 73", 73..=73));
 
-    // R4 Enfeeble (-70%): live Dota 7029 computes 73 - floor(73 * 0.70) = 22;
-    // dotaoss truncates min (70*0.30=21) and max (76*0.30=22) -> avg 21!
+    // R4 Enfeeble (-70%): live Dota 7029 computes 73 - floor(73 * 0.70) = 22.
     s.hero(bane).cast_on(Ab::ENFEEBLE, pudge).until_cast();
     s.observe(pudge)
         .attack_damage
@@ -108,8 +105,8 @@ fn enfeeble_reduces_only_base_damage_not_bonus_damage() {
         128..=128,
     ));
 
-    // Apply R4 Enfeeble (-70%): live Dota 7029 leaves all +55 Relic damage intact (22 + 55 = 77);
-    // dotaoss multiplies Relic by 0.30 too -> 37!
+    // Apply R4 Enfeeble (-70%): the number live Dota 7029 shows keeps all +55 Relic damage
+    // (22 + 55 = 77).
     s.hero(bane).cast_on(Ab::ENFEEBLE, pudge).until_cast();
     s.observe(pudge).attack_damage.assert_in(Interval::data(
         "Enfeebled Pudge + Relic = 22 + 55 = 77",
@@ -281,4 +278,30 @@ fn enfeeble_dispel_linkens_lotus_and_status_resistance() {
     s.observe(sven).has_effect(Ef::BANE_ENFEEBLE).assert_true();
     s.advance(0.8.s());
     s.observe(sven).has_effect(Ef::BANE_ENFEEBLE).assert_false();
+}
+
+/// Only the number shown keeps the damage of items whole: a hit loses the share of all of it.
+#[test]
+fn enfeeble_cuts_the_item_damage_of_a_hit_too() {
+    let (mut s, [bane, pudge, lina]) = TestServer::arena([
+        Seat::rad(HeroId::BANE)
+            .level(7)
+            .learn(Ab::ENFEEBLE, 4)
+            .east(-300),
+        Seat::dire(HeroId::PUDGE).item("item_relic"),
+        Seat::rad(HeroId::LINA).east(130).item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(bane).cast_on(Ab::ENFEEBLE, pudge).until_cast();
+    s.observe(pudge).attack_damage.assert_eq(77);
+
+    // Pudge 70..=76 and Relic 55, against Lina's 3.5 armor (x0.82645).
+    let before = s.checkpoint();
+    s.hero(pudge).attack(lina).until_hit().stop();
+    s.observe_damage_since(before, lina)
+        .assert_in(Interval::data(
+            "(125..=131) * 0.3 * 0.82645 = 31.0..=32.5; a cut of the base alone leaves 63",
+            30..=33,
+        ));
 }

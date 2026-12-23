@@ -67,7 +67,8 @@ fn dotaoss_bug_galvanized_level_milestones_grant_only_temporary_regen() {
         s.hero(hero).experience(needed as u32);
         let v = s.view(hero);
         assert_eq!(usize::from(v.level), level);
-        let base = v.attributes.intelligence * Fixed::from_ratio(1, 20 * 30);
+        // A twentieth of the intelligence a second, taken of all of it and cut once.
+        let base = v.attributes.intelligence.mul_ratio(1, 20 * 30);
         let charge = Fixed::from_ratio((level / 3) as i32, 4 * 30);
         assert_eq!(v.mana_regen, (base + charge).mul_ratio(30, 1));
     }

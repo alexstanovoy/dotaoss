@@ -916,7 +916,10 @@ fn the_bears_hp_armor_and_resistance_talents_add_to_the_bear_alone() {
         (b1.max_hp, b1.armor),
         (b_hp + 500, b_armor + Fixed::from_int(4))
     );
-    assert_eq!(b1.magic_resist_bp(), 10_000 - (10_000 - b_mr) * 9 / 10);
+    assert_eq!(
+        b1.magic_resist_bp(),
+        10_000 - ((10_000 - b_mr) * 9 + 5) / 10
+    );
     assert_eq!((s.view(druid).max_hp, s.view(druid).armor), (d_hp, d_armor));
     assert_eq!(s.view_of(druid).talents_of(druid), d_talents);
 }

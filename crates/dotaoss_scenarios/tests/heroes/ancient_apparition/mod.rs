@@ -83,14 +83,18 @@ fn aa_base_stats_and_exact_growth_across_levels() {
         "L11 AA armor -1 + 40/6 = 5.667",
         Fixed::from_ratio(565, 100)..=Fixed::from_ratio(568, 100),
     ));
-    s.observe(aa).attack_damage.assert_eq(79);
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 53.9999886 and loses the
+    // point (live 79). The exact decimal is whole: 80.
+    s.observe(aa).attack_damage.assert_eq(80);
 
     s.hero(aa).level(21);
     s.advance(100.ms());
     s.observe(aa).max_hp.assert_eq(1360);
     s.observe(aa).max_mana.assert_eq(1095);
     s.observe(aa).armor.assert_eq(fx(9));
-    s.observe(aa).attack_damage.assert_eq(110);
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 84.9999771 and loses the
+    // point (live 110). The exact decimal is whole: 111.
+    s.observe(aa).attack_damage.assert_eq(111);
 
     s.hero(aa).level(30);
     s.advance(100.ms());

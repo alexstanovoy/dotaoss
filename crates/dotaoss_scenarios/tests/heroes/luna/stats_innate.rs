@@ -76,7 +76,7 @@ fn luna_agi_gain_attack_damage_l6_l11_l16() {
         65..=65,
     ));
 
-    // Q16.16 3.2 AGI truncation levels: L6 (40 vs 39), L11 (56 vs 55), L16 (72 vs 71).
+    // Levels at which 3.2 AGI a level comes to a whole number: L6 (40), L11 (56), L16 (72).
     for (lvl, dmg) in [(6u8, 69), (11, 85), (16, 101)] {
         s.hero(luna).level(lvl);
         s.advance(100.ms());

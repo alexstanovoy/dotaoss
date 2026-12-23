@@ -53,9 +53,9 @@ fn marci_base_stats_level_1_and_growth_through_l30() {
 #[ignore = "pv3 RED: dotaoss computes Universal hero damage from unfloored attributes (L20 122 vs live 121, L30 155 vs live 154)"]
 fn marci_universal_l30_damage_uses_floored_attributes() {
     // Live Dota 7029 sums FLOORED attributes before the 0.45 Universal factor:
-    //   L20: 83 + 63 + 55 = 201 -> 90.45 -> 31 + 90 = 121 (dotaoss: 202.7 * 0.45 = 91.2 -> 122);
-    //   L30: 115 + 85 + 74 = 274 -> 123.3 -> 31 + 123 = 154 (dotaoss: 275.7 * 0.45 = 124.07 -> 155).
-    // Whole-point `assert_eq` lowers to a +-1 window on live that also accepts dotaoss's value, so
+    //   L20: 83 + 63 + 55 = 201 -> 90.45 -> 31 + 90 = 121;
+    //   L30: 115 + 85 + 74 = 274 -> 123.3 -> 31 + 123 = 154.
+    // Whole-point `assert_eq` lowers to a +-1 window on live that also accepts a point more, so
     // the damage checks use exact single-value intervals.
     let (mut s, [marci, _]) = marci_passive_vs(HeroId::LION, 900, 1, &[]);
     // Positive control at L1 (integral attributes, passes in both engines).
@@ -91,8 +91,7 @@ fn marci_exact_fractional_universal_growth_at_l6_l11_and_l21() {
     s.observe(marci).max_hp.assert_eq(980);
     s.observe(marci).max_mana.assert_eq(411);
     s.observe(marci).attack_damage.assert_eq(76);
-    // Live float32 accumulation lands just above the integer AGI; dotaoss lands one Q16.16 step
-    // below it, inside the armor `assert_eq` window, so bracket the live value instead.
+    // Live float32 accumulation lands just above the integer AGI.
     s.observe(marci).armor.assert_in(Interval::data(
         "L6 armor 33/6: live float32 5.5000010 between Q16.16 360448 and 360449",
         Fixed::from_raw(360_448)..=Fixed::from_raw(360_449),

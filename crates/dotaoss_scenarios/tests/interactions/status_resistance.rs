@@ -15,7 +15,6 @@ use dotaoss_testkit::arena_east;
 /// [Track 1 / Undocumented Hunter #15] Venomous Gale under high SR must not compress DoT/slow.
 ///
 /// - Dota `7.42a`: Venomous Gale 3.0s DoT cadence and 15.0s fading slow are NOT compressed by SR.
-/// - `DotaOSS`: compresses interval to ~0.72s and fades slow 4x too fast (~330 MS vs ~293 MS at 1.9s).
 /// - Root cause: `crates/dotaoss_server/src/game/systems/modifiers.rs:91-103` + `effect.rs:608-617`.
 #[test]
 #[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]

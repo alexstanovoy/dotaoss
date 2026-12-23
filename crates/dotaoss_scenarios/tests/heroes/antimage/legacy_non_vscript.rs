@@ -7,8 +7,9 @@
 use dotaoss_proto::{AbilityId as Ab, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{DurationExt, Seat, SeatHandle, TestServer};
 
+/// `pct` more resistance over `bp` of it, to the nearest basis point.
 fn stacked_resistance(bp: i32, pct: i32) -> i32 {
-    10_000 - (10_000 - bp) * (100 - pct) / 100
+    10_000 - ((10_000 - bp) * (100 - pct) + 50) / 100
 }
 
 #[test]

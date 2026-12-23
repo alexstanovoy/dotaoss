@@ -48,7 +48,6 @@ fn broodmother_base_stats_level_1_and_per_level_growth() {
 fn broodmother_exact_integer_agi_growth_at_l11_and_l21() {
     // Live Dota 7029: AGI = 20 + 10 * 3.4 = 54.0 at L11 and 20 + 20 * 3.4 = 88.0 at L21 (float32 rounds
     // 10 * 3.4f to exactly 34), so attack damage is 30 + 54 = 84 and 30 + 88 = 118.
-    // dotaoss: 3.4 in Q16.16 is 3.3999939, AGI reaches 53.9999 / 87.9999, and the damage floors to 83 / 117.
     // The armor gap (7.99998 vs 8.0) is below the oracle's float tolerance; the damage gap is the visible one.
     let (mut s, [b, _]) = brood_passive_vs(HeroId::AXE, 500, 1, &[]);
     // In-test controls passing in both engines: L1 (50 dmg) and L10 (80 dmg, AGI 50.6 is not a whole number).

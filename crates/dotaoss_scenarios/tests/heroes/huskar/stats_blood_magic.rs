@@ -46,7 +46,7 @@ fn huskar_exact_integer_growth_at_l6_l11_and_l21() {
     // STR = 22 + 3.4*(L-1): L6 = 39.0 (980 HP), L11 = 56.0 (1320 HP), L21 = 90.0 (2000 HP).
     // Attack damage 21..=26 + STR, averaged and truncated like the L1 control (45.5 -> 45):
     // L6 62.5 -> 62, L11 79.5 -> 79, L21 113.5 -> 113 (exact: the oracle's whole-point slack would
-    // also accept dotaoss's 61/78/112).
+    // also accept 61/78/112).
     // AGI = 10 + 1.8*(L-1): L6 = 19.0 (19/6 armor), L11 = 28.0 (14/3), L21 = 46.0 (23/3).
     let (mut s, [h, _]) = huskar_passive_vs(HeroId::LION, 900, 1, &[]);
     s.observe(h)

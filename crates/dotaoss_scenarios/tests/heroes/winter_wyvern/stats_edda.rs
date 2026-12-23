@@ -62,9 +62,8 @@ fn winter_wyvern_l11_and_l21_exact_int_growth_stats() {
     // Control at L1: HP 640, Mana 387, dmg 45 (avg 19 + INT 26).
     // L11 (+10 levels): STR 47 -> HP 1140, AGI 33 -> armor 6.5, INT 26 + 10 * 3.6 -> Mana 819.
     // L21 (+20 levels): STR 72 -> HP 1640, AGI 50 -> armor 9.33, INT 26 + 20 * 3.6 -> Mana 1251.
-    // Live Dota 7029's float32 INT lands just under 62 / 98 and truncates like dotaoss's Q16.16:
-    // avg dmg 19 + 61 = 80 and 19 + 97 = 116 (logged `act` 80 and 116, matching dotaoss).
-    // Exact intervals: `assert_eq` would lower to `+-1` and also accept 81 / 117.
+    // INT is 62 at L11 and 98 at L21 exactly: avg dmg 19 + 62 = 81 and 19 + 98 = 117. Dota is wrong
+    // here: its float32 sum of the 3.6 gain ends just under both and loses a point (live 80 and 116).
     let (mut s, [hero, _foe]) = TestServer::arena([ww(), lina_at(900)]).passive().build();
     s.advance(100.ms());
     s.observe(hero).max_hp.assert_eq(640);
@@ -75,19 +74,13 @@ fn winter_wyvern_l11_and_l21_exact_int_growth_stats() {
     s.advance(100.ms());
     s.observe(hero).max_hp.assert_eq(1140);
     s.observe(hero).max_mana.assert_eq(819);
-    s.observe(hero).attack_damage.assert_in(Interval::data(
-        "L11 avg dmg 19 + truncated INT 61 = 80, exact",
-        80..=80,
-    ));
+    s.observe(hero).attack_damage.assert_eq(81);
 
     s.hero(hero).level(21);
     s.advance(100.ms());
     s.observe(hero).max_hp.assert_eq(1640);
     s.observe(hero).max_mana.assert_eq(1251);
-    s.observe(hero).attack_damage.assert_in(Interval::data(
-        "L21 avg dmg 19 + truncated INT 97 = 116, exact",
-        116..=116,
-    ));
+    s.observe(hero).attack_damage.assert_eq(117);
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! Phoenix base stats (every level 1..=30), L21 STR gain Q16.16 truncation RED, L15L +25 HP regen,
+//! Phoenix base stats (every level 1..=30), L21 whole STR gain, L15L +25 HP regen,
 //! and Dying Light innate (missing-HP burn timeline, full-HP debuff RED, L10L +1% DPS, Break, BKB,
 //! Gleipnir radius, and hidden innate wire level 1 at spawn RED).
 
@@ -31,15 +31,13 @@ fn phoenix_base_stats_every_level_1_to_30_and_l15l_hp_regen() {
         let agi_f = 12.0_f64 + 1.5_f64 * f64::from(d);
         let exp_hp = 200 + str_i * 20;
         let exp_mana = 75 + int_i * 12;
-        // L11 f32 STR (23 + 10*3.3 = 55.999996 -> floor 55 -> 81) matches both engines;
-        // L21 attack_damage (live 115 vs dotaoss 114) is pinned by `phoenix_str_gain_l21_attack_damage`.
-        let exp_dmg = if lvl == 11 { 81 } else { 26 + str_i };
+        // Dota is wrong at L11: its float32 sum of the 3.3 gain ends at 55.9999924 and loses the
+        // point (live 81). The exact decimal is whole: 26 + 56 = 82.
+        let exp_dmg = 26 + str_i;
         let arm_raw = (((-1.0_f64 + agi_f / 6.0) * 65536.0).round()) as i32;
         s.observe(phoenix).max_hp.assert_eq(exp_hp);
         s.observe(phoenix).max_mana.assert_eq(exp_mana);
-        if lvl != 21 {
-            s.observe(phoenix).attack_damage.assert_eq(exp_dmg);
-        }
+        s.observe(phoenix).attack_damage.assert_eq(exp_dmg);
         s.observe(phoenix).armor.assert_in(Interval::data(
             "Phoenix armor -1 + agi/6 (±0.002)",
             Fixed { raw: arm_raw - 130 }..=Fixed { raw: arm_raw + 130 },
@@ -76,7 +74,7 @@ fn phoenix_str_gain_l21_attack_damage() {
     // Control at L20: STR = 23 + 19*3.3 = 85.7 -> floor 85 -> avg dmg = 26 + 85 = 111 (matches both).
     s.observe(phoenix).attack_damage.assert_eq(111);
 
-    // L21: STR = 23 + 20*3.3 = 89.0 -> avg dmg = 26 + 89 = 115 on live vs 114 in dotaoss.
+    // L21: STR = 23 + 20*3.3 = 89.0 -> avg dmg = 26 + 89 = 115 on live.
     s.hero(phoenix).level(21);
     s.advance(100.ms());
     s.observe(phoenix)

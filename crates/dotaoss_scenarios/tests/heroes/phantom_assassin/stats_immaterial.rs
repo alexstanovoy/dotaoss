@@ -53,9 +53,9 @@ fn phantom_assassin_exact_fractional_growth_at_l6_l11_and_l21() {
     // AGI +3.4/lvl hits exact integers at L6 (39 -> avg 75, armor 7.5), L11 (56 -> avg 92, armor 62/6),
     // and L21 (90 -> avg 126, armor 16.0).
     // INT +1.7/lvl hits exact integers at L11 (32 -> 459 mana) and L21 (49 -> 663 mana).
-    // Live 7029 float32 AGI never drops below the integer here (39.0000038, 56.0000114, 90.0000229),
-    // while dotaoss lands below it. Whole-point and armor `assert_eq` windows on live would also
-    // accept dotaoss's values, so damage uses exact single-value intervals and armor brackets the
+    // Live 7029 float32 AGI never drops below the integer here (39.0000038, 56.0000114,
+    // 90.0000229). Whole-point and armor `assert_eq` windows on live would also accept a point
+    // less, so damage uses exact single-value intervals and armor brackets the
     // measured live float32 value by its two Q16.16 neighbours.
     let (mut s, [pa, _]) = pa_passive_vs(HeroId::LION, 900, 1, &[]);
     // Positive control at L1 (passes in both engines).

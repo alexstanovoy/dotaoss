@@ -149,17 +149,15 @@ fn divine_regalia_with_aegis_reincarnation_does_not_break() {
         ));
 }
 
-/// On live Dota 7029, Manta illusions inherit Divine Regalia's `+25%` outgoing damage; `dotaoss`
-/// strips `outgoing_damage_pct` from illusions via `kept(illusion, carried.outgoing_damage_pct)`
-/// in `stats/mod.rs:3518`.
+/// On live Dota 7029, Manta illusions inherit Divine Regalia's `+25%` outgoing damage.
 #[test]
 #[ignore = "pv3 RED: live Dota 7029 Manta illusions inherit Divine Regalia +25% outgoing damage (act 37 solo, 36 batch), while dotaoss zeroes outgoing_damage_pct on illusions via kept(illusion, ...) in stats/mod.rs:3518 (SOFT 28)"]
 fn divine_regalia_manta_illusion_inherits_outgoing_damage() {
     // Lina L1 + Manta (+10 INT) + 3x Mystic Staff (+75 INT) -> base dmg 134..142.
     // Ranged Manta illusion deals 25% (`images_do_damage_percent_ranged = -75`) = 33.5..35.5
     // vs Lina L1 (armor 3.5 -> 0.82645):
-    // - Bare (no Regalia, dotaoss): 33.5..35.5 * 0.82645 = 27.7..29.3 (28).
-    // - Live Regalia (+25%):        33.5..35.5 * 1.25 * 0.82645 = 34.6..36.7 (34..=38, live 36).
+    // - Bare: 33.5..35.5 * 0.82645 = 27.7..29.3 (28).
+    // - Regalia (+25%): 33.5..35.5 * 1.25 * 0.82645 = 34.6..36.7 (34..=38, live 36).
     let (mut s, [lina, foe]) = arena_facing([
         Seat::rad(Hero::LINA)
             .items([

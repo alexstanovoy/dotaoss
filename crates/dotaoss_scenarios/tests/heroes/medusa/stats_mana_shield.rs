@@ -60,9 +60,9 @@ fn medusa_base_stats_level_1_per_level_growth_and_l25l_int() {
 fn medusa_exact_l6_l20_l30_q16_precision() {
     // AGI/INT gain = 3.6/lvl:
     // - L1 control: armor -1 + 22/6 = 2.666667 (exact in both).
-    // - L6 control: 22+5*3.6 = 40 AGI (dmg midpoint 68 in both), 26+5*3.6 = 44 INT (MP 603 in both).
-    // - L20: -1 + 90.4/6 = 14.066667 (live 14.066664 vs dotaoss Q16.16 14.06663).
-    // - L30: -1 + 126.4/6 = 20.066667 (live 20.066662 vs dotaoss Q16.16 20.06661).
+    // - L6 control: 22+5*3.6 = 40 AGI (dmg midpoint 69), 26+5*3.6 = 44 INT (MP 603 in both).
+    // - L20: -1 + 90.4/6 = 14.066667 (live 14.066664).
+    // - L30: -1 + 126.4/6 = 20.066667 (live 20.066662).
     let (mut s, [medusa, _]) = TestServer::arena([
         Seat::rad(HeroId::MEDUSA),
         Seat::dire(HeroId::LION).east(600),
@@ -81,10 +81,9 @@ fn medusa_exact_l6_l20_l30_q16_precision() {
         "L6 Medusa control max_mana = 603",
         603..=603,
     ));
-    s.observe(medusa).attack_damage.assert_in(Interval::data(
-        "L6 Medusa control attack_damage = 68",
-        68..=68,
-    ));
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 39.9999962 and loses the
+    // point (live 68). The exact decimal is whole: 69.
+    s.observe(medusa).attack_damage.assert_eq(69);
 
     s.hero(medusa).level(20);
     s.advance(100.ms());

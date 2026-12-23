@@ -70,14 +70,9 @@ fn cm_base_stats_level_1_to_30_growth_and_l10_talents() {
                 Fixed { raw: exact.raw - 6 }..=Fixed { raw: exact.raw + 6 },
             ));
         }
-        // Skip L21 attack_damage where Q16.16 INT truncation diverges from float32 (117 vs 116,
-        // pinned by `cm_l21_attack_damage_matches_live_dota`). At L11, 20 + 10*f32(3.3) = 52.99999
-        // floors to 52 -> 83 in both float32 and Q16.16.
-        if lvl == 11 {
-            s.observe(cm).attack_damage.assert_eq(83);
-        } else if lvl != 21 {
-            s.observe(cm).attack_damage.assert_eq(31 + int_w);
-        }
+        // Dota is wrong at L11: its float32 sum of the 3.3 gain ends just under 53 and loses the
+        // point (live 83). The exact decimal is whole: 31 + 53 = 84.
+        s.observe(cm).attack_damage.assert_eq(31 + int_w);
         if lvl == 1 || lvl == 30 {
             s.observe(cm).move_speed.assert_eq(fx(280));
         }
@@ -105,7 +100,7 @@ fn cm_l21_attack_damage_matches_live_dota() {
         .attack_damage
         .assert_in(Interval::data("L20 CM avg atk dmg = 113", 113..=113));
 
-    // L21 (INT 20 + 20*3.3 = 86.0): live Dota 7029 gives 31 + 86 = 117; dotaoss gives 116!
+    // L21 (INT 20 + 20*3.3 = 86.0): live Dota 7029 gives 31 + 86 = 117!
     s.hero(cm).level(21);
     s.advance(100.ms());
     s.observe(cm)

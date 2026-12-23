@@ -79,7 +79,7 @@ fn sven_wrath_of_god_not_breakable_by_silver_edge() {
         218..=220,
     ));
 
-    // Under Silver Edge Break, live Dota 7029 keeps Wrath of God (act=219); dotaoss strips it (163).
+    // Under Silver Edge Break, live Dota 7029 keeps Wrath of God (act=219).
     s.apply_silver_edge_break(sven);
     s.observe(sven).broken.assert_true();
     s.observe(sven).attack_damage.assert_in(Interval::data(
@@ -120,6 +120,11 @@ fn sven_wrath_of_god_manta_illusion_excludes_wrath_damage() {
     s.unit(illu0).hold();
     s.unit(illu1).hold();
     s.hero(foe).at(arena_east(220)).hold();
+    // It shows the number of its hero all the same, so nothing gives it away.
+    s.observe(illu0).attack_damage.assert_in(Interval::data(
+        "L25 Sven Manta illusion shown damage (203)",
+        202..=204,
+    ));
     s.advance(100.ms());
 
     let m = s.checkpoint();

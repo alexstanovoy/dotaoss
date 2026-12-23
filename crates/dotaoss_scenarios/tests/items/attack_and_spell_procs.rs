@@ -619,12 +619,9 @@ fn parasma_illusions_apply_magic_corruption_debuff() {
     .build();
 
     // Intelligence adds 12.5 basis points per point, including fractional level growth.
-    let mr_before = 2500
-        + s.view(axe)
-            .attributes
-            .intelligence
-            .mul_ratio(25, 2)
-            .to_int();
+    let mr_before = 2500 + 465;
+    let intelligence = s.view(axe).attributes.intelligence;
+    assert_eq!(intelligence, Fixed::from_ratio(372, 10));
     assert_eq!(s.view(axe).magic_resist_bp(), mr_before);
     let ill = s.spawn_manta_illusions(sven)[0];
     s.hero(sven).at(Vec2::from_ints(4000, 4000)).stop();
@@ -636,7 +633,7 @@ fn parasma_illusions_apply_magic_corruption_debuff() {
             .unwrap()
             .value_int("illusion_effectiveness") as u8,
     );
-    let expected = 10000 - (10000 - mr_before) * (100 + potency.scale(15)) / 100;
+    let expected = 10000 - ((10000 - mr_before) * (100 + potency.scale(15)) + 50) / 100;
     assert_eq!(mr_after, expected);
 }
 

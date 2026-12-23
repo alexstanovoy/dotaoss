@@ -159,7 +159,7 @@ fn silencer_base_stats_growth_l1_to_l30_and_brain_drain_suffer_in_silence() {
 #[ignore = "pv3 RED: dotaoss truncates the 2.9 INT gain to Q16.16 (one INT short at L11 and L21, attack_damage 79/108); live Dota 7029 adds the gain in float32 each level and reaches 54/83 INT (80/109)"]
 fn silencer_fractional_int_growth_l11_and_l21_attack_damage() {
     // Silencer INT = 25 + 2.9*(lvl-1): L11 = 54.0 (dmg 80), L21 = 83.0 (dmg 109).
-    // Live Dota 7.42a (`build 7029`): L11 = 80, L21 = 109. dotaoss Q16.16 truncates to 79 and 108!
+    // Live Dota 7.42a (`build 7029`): L11 = 80, L21 = 109.
     let (mut s, [sil, _foe]) = TestServer::arena([
         Seat::rad(HeroId::SILENCER).level(1),
         Seat::dire(HeroId::SVEN).east(400),
@@ -586,8 +586,8 @@ fn last_word_cast_vs_item_expiry_linkens_lotus_dispel_bkb_and_l20l_gleipnir() {
     s.observe_damage_since(m_cast, foe)
         .by_ability(Ab::LAST_WORD)
         .assert_in(Interval::data(
-            "Last Word on the Hook cast (dotaoss 274 / live 272)",
-            272..=274,
+            "Last Word on the Hook cast: 240 + 2.5 * (80.1 - 41 INT) = 337.75, * 1.15 * 0.69875",
+            272..=272,
         ));
 
     // 3. Basic dispel (Manta) removes Last Word BEFORE expiry -> 0 dmg, NOT silenced!

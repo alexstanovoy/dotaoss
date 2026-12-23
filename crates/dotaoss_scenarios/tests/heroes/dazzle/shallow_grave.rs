@@ -326,7 +326,7 @@ fn dazzle_shallow_grave_heal_amp_stacks_with_skadi_antiheal() {
     // Positive controls (equal in both engines):
     // - R4 Shallow Grave alone at 300 HP (+45%): heals 211 (209..=214)
     // - Eye of Skadi alone (-50%): heals 73 (70..=78)
-    // Failing contract: both active together heal 170..=173 on live Dota 7029 vs 139 in dotaoss.
+    // both active together heal 170..=173 on live Dota 7029.
     let (mut s, [dazzle, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::DAZZLE)
             .level(10)
@@ -370,7 +370,7 @@ fn dazzle_shallow_grave_heal_amp_stacks_with_skadi_antiheal() {
     (s.observe(ally).hp - hp_skadi)
         .assert_in(Interval::data("Control: Skadi alone (-50%)", 70..=78));
 
-    // Failing contract: Grave (+45%) + Skadi (-50%) together -> 170..=173 on live Dota 7029 vs 139 in dotaoss.
+    // Grave (+45%) + Skadi (-50%) together -> 170..=173 on live Dota 7029.
     s.hero(dazzle).refresh_hero(true, true);
     s.hero(foe).attack(ally).until_hit_on(ally);
     s.hero(foe).stop();

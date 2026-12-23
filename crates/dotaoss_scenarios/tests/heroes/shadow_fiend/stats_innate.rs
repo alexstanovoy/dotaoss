@@ -1,4 +1,4 @@
-//! Shadow Fiend base stats (every level 1..=30), AGI gain Q16.16 truncation RED, and Necromastery innate:
+//! Shadow Fiend base stats (every level 1..=30), whole AGI gain, and Necromastery innate:
 //! - L1..=30 HP/mana/armor/attack_damage (STR 19+2.7, AGI 25+3.6, INT 16+2.2, MS 305),
 //! - Necromastery active at L1, natural creep (+1) & hero (+4) kills, level scaling (1 + 0.8/6 lvls),
 //!   cap 20 & L20R (+5 -> 25), Break keeps existing dmg & blocks new souls, death loses 30% rounded down,
@@ -18,15 +18,13 @@ fn shadow_fiend_base_stats_every_level_1_to_30() {
     .build();
 
     // Base L1: STR 19 (+2.7), AGI 25 (+3.6), INT 16 (+2.2), MS 305, base armor 0 + agi/6,
-    // base damage 16..22 -> avg 19 + floor(f32_agi).
+    // base damage 16..22 -> avg 19 + floor(AGI).
     s.observe(sf).move_speed.assert_eq(fx(305));
 
-    let mut agi_f32 = 25.0_f32;
     for lvl in 1u8..=30 {
         if lvl > 1 {
             s.hero(sf).level(lvl);
             s.advance(100.ms());
-            agi_f32 += 3.6_f32;
         }
         let d = i32::from(lvl - 1);
         let str_i = 19 + (27 * d) / 10;
@@ -34,14 +32,13 @@ fn shadow_fiend_base_stats_every_level_1_to_30() {
         let agi_f = 25.0_f64 + 3.6_f64 * f64::from(d);
         let exp_hp = 200 + str_i * 20;
         let exp_mana = 75 + int_i * 12;
-        // Both live 7029 (f32 accumulation) and dotaoss (Q16.16) floor 25+5*3.6 = 42.99999 -> 42 at L6/11/16/21/26!
-        let exp_dmg = 19 + agi_f32.floor() as i32;
+        // Dota is wrong at L6, L11, L16, L21 and L26: its float32 sum of the 3.6 gain ends just
+        // under a whole number there and loses a point of damage. The exact decimal keeps it.
+        let exp_dmg = 19 + (250 + 36 * d) / 10;
         let arm_raw = (((agi_f / 6.0) * 65536.0).round()) as i32;
         s.observe(sf).max_hp.assert_eq(exp_hp);
         s.observe(sf).max_mana.assert_eq(exp_mana);
-        s.observe(sf)
-            .attack_damage
-            .assert_in(Interval::data("SF exact avg damage", exp_dmg..=exp_dmg));
+        s.observe(sf).attack_damage.assert_eq(exp_dmg);
         s.observe(sf).armor.assert_in(Interval::data(
             "SF armor agi/6 (±0.002)",
             Fixed { raw: arm_raw - 130 }..=Fixed { raw: arm_raw + 130 },

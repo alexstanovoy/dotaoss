@@ -149,8 +149,7 @@ fn weaver_threads_of_fate_talent_break_distance_and_break() {
 }
 
 /// Live Dota 7029: applying Break to Weaver does NOT remove an already-established Threads of Fate
-/// link or its damage bonus (`98` stays `98` during Break). `dotaoss` immediately destroys the
-/// established thread and drops attack damage to `86`.
+/// link or its damage bonus (`98` stays `98` during Break).
 #[test]
 #[ignore = "pv3 RED: Break destroys established Threads of Fate and drops damage in dotaoss (existing thread persists in Dota 7029)"]
 fn weaver_threads_of_fate_existing_thread_persists_through_break() {
@@ -171,7 +170,7 @@ fn weaver_threads_of_fate_existing_thread_persists_through_break() {
     s.observe(w).attack_damage.assert_eq(98);
 
     // Break on Weaver: live Dota keeps the existing thread's 98 avg damage for the whole 2s Break
-    // (read early, mid and late, so a delayed recompute cannot pass as persistence); dotaoss drops to 86.
+    // (read early, mid and late, so a delayed recompute cannot pass as persistence).
     s.break_passives(w, 2.s());
     s.advance(0.1.s());
     s.observe(w).attack_damage.assert_eq(98);
@@ -211,8 +210,8 @@ fn weaver_threads_of_fate_stacks_across_two_heroes_and_ignores_creeps() {
         .has_effect(Ef::THREADS_OF_FATE_ESTABLISHED)
         .assert_false();
 
-    // Two established threads: +20% of base damage (73*0.2 = 14.6, 79*0.2 = 15.8 -> avg 90..91).
-    s.observe(w).attack_damage.assert_eq(90);
+    // Two established threads: +20% of the average base damage, 76 + 15 = 91.
+    s.observe(w).attack_damage.assert_eq(91);
 }
 
 /// Threads of Fate lingers for `death_linger_duration` (5s) when a threaded enemy dies,
@@ -311,7 +310,6 @@ fn weaver_threads_of_fate_is_basic_dispellable() {
 
 /// Live Dota 7029: learning L10L (`+5%` Threads damage) mid-thread does NOT retroactively increase
 /// an already-established thread's bonus (`94` stays `94` until a new thread establishes for `98`).
-/// `dotaoss` live-updates the active thread to `98`.
 #[test]
 #[ignore = "pv3 RED: Threads of Fate L10L +5% damage live-updates active thread in dotaoss (snapshots on establish in Dota 7029)"]
 fn weaver_threads_of_fate_talent_snapshots_on_establish() {
@@ -326,7 +324,7 @@ fn weaver_threads_of_fate_talent_snapshots_on_establish() {
     s.advance(1.5.s());
     s.observe(w).attack_damage.assert_eq(94);
 
-    // Learning L10L mid-thread keeps 94 in live Dota 7029 for the rest of the thread (dotaoss jumps to 98).
+    // Learning L10L mid-thread keeps 94 in live Dota 7029 for the rest of the thread.
     s.hero(w).talent(TalentSlot::of::<0>());
     s.advance(0.2.s());
     s.observe(w).attack_damage.assert_eq(94);

@@ -62,8 +62,7 @@ fn dagon_all_five_tiers_stats_damage_mana_cd_and_zero_spell_lifesteal() {
         ("item_dagon_2", 910, 762, 364, 364, 140, 24),
         ("item_dagon_3", 940, 799, 436, 436, 160, 21),
         ("item_dagon_4", 970, 836, 509, 509, 180, 18),
-        // [live 581, dotaoss 582]: pinned by `dagon_5_on_a_27_375_mr_hero_deals_exactly_581`.
-        ("item_dagon_5", 1000, 873, 581, 582, 200, 15),
+        ("item_dagon_5", 1000, 873, 581, 581, 200, 15),
     ];
 
     for (idx, &(key, exp_hp, exp_mana, dmg_lo, dmg_hi, mana_cost, cd_secs)) in
@@ -276,14 +275,14 @@ fn dagon_linkens_lotus_bkb_silence_mute_illusion_and_recipe() {
     s.observe_damage_since(m2, lotus_foe)
         .by_item("item_dagon_5")
         .assert_in(Interval::data(
-            "Lotus foe takes Dagon 5: 800 * 0.72625 = 581.0 [live 581, dotaoss 582: see dagon_5_on_a_27_375_mr_hero_deals_exactly_581]",
-            581..=582,
+            "Lotus foe takes Dagon 5: 800 * 0.72625 = 581.0",
+            581..=581,
         ));
     s.observe_damage_since(m2, lion)
         .by_item("item_dagon_5")
         .assert_in(Interval::data(
-            "Reflected Dagon 5 hits Lion: 800 * 0.71375 (28.625% MR) = 571.0 [live 571, dotaoss 572: see dagon_5_on_a_27_375_mr_hero_deals_exactly_581]",
-            571..=572,
+            "Reflected Dagon 5 hits Lion: 800 * 0.71375 (28.625% MR) = 571.0",
+            571..=571,
         ));
 
     // 3. BKB (+60% MR in 7.42a): Dagon 5 still hits BKB'd enemy for reduced magic damage:
@@ -324,8 +323,8 @@ fn dagon_linkens_lotus_bkb_silence_mute_illusion_and_recipe() {
     s.observe_damage_since(m5, lotus_foe)
         .by_item("item_dagon_5")
         .assert_in(Interval::data(
-            "Silenced Lion still casts Dagon 5: 581.0 [live 581, dotaoss 582: see dagon_5_on_a_27_375_mr_hero_deals_exactly_581]",
-            581..=582,
+            "Silenced Lion still casts Dagon 5: 581.0",
+            581..=581,
         ));
 
     s.hero(lion).refresh().mute(2.s());
@@ -400,8 +399,7 @@ fn dagon_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
 #[ignore = "pv3 RED: Dagon 5 on a 27.375% MR hero deals exactly 800 * 0.72625 = 581 on live Dota 7.42a (damage_taken.item_dagon_5 581), while dotaoss deals 582 (Q16.16 MR multiplier 47596/65536 = 0.7262573 -> 581.006, rounded up)"]
 fn dagon_5_on_a_27_375_mr_hero_deals_exactly_581() {
     // Live Dota 7.42a (`7029`): 800 magic on Lion L1 (27.375% MR) is exactly 581.0 and costs
-    // 581 HP. `dotaoss` multiplies by a Q16.16 `1 - 0.27375` that rounds up to 0.7262573, deals
-    // 581.006 and charges 582 HP (each hit's loss is rounded up).
+    // 581 HP.
     // Control (same Dagon 5 hit, non-integer product): through BKB (+60% MR) the hit is
     // 800 * 0.72625 * 0.40 = 232.4 -> 233 in both engines.
     let (mut s, [lion, foe, bkb_foe]) = TestServer::arena([

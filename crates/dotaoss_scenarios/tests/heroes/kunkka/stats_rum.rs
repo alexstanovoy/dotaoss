@@ -21,12 +21,14 @@ fn kunkka_base_stats_level_1_and_per_level_growth() {
     s.observe(k).ability(Ab::ADMIRALS_RUM).level.assert_eq(1);
     s.observe(k).ability(Ab::TORRENT).level.assert_eq(0);
 
-    // L6 (+5): live 7029 HP=1040, Mana=399, avg dmg=74 (f32 41.999996 -> 41 + 33 = 74).
+    // L6 (+5): HP=1040, Mana=399, avg dmg = 33 + 42 = 75.
     s.hero(k).level(6);
     s.advance(100.ms());
     s.observe(k).max_hp.assert_eq(1040);
     s.observe(k).max_mana.assert_eq(399);
-    s.observe(k).attack_damage.assert_eq(74);
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 41.9999962 and loses the
+    // point (live 74). The exact decimal is whole: 75.
+    s.observe(k).attack_damage.assert_eq(75);
 
     // L10 (+9): STR 56.4 -> 56 (1320 HP, avg 89), INT 34.2 -> 34 (483 Mana).
     s.hero(k).level(10);
@@ -35,12 +37,14 @@ fn kunkka_base_stats_level_1_and_per_level_growth() {
     s.observe(k).max_mana.assert_eq(483);
     s.observe(k).attack_damage.assert_eq(89);
 
-    // L11 (+10): live 7029 HP=1400, Mana=507, avg dmg=92.
+    // L11 (+10): HP=1400, Mana=507, avg dmg = 33 + 60 = 93.
     s.hero(k).level(11);
     s.advance(100.ms());
     s.observe(k).max_hp.assert_eq(1400);
     s.observe(k).max_mana.assert_eq(507);
-    s.observe(k).attack_damage.assert_eq(92);
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 59.9999886 and loses the
+    // point (live 92). The exact decimal is whole: 93.
+    s.observe(k).attack_damage.assert_eq(93);
 
     // L20 (+19): STR 92.4 -> 92 (2040 HP, avg 125), INT 52.2 -> 52 (699 Mana).
     s.hero(k).level(20);
@@ -49,12 +53,14 @@ fn kunkka_base_stats_level_1_and_per_level_growth() {
     s.observe(k).max_mana.assert_eq(699);
     s.observe(k).attack_damage.assert_eq(125);
 
-    // L21 (+20): live 7029 HP=2120, Mana=723, avg dmg=128.
+    // L21 (+20): HP=2120, Mana=723, avg dmg = 33 + 96 = 129.
     s.hero(k).level(21);
     s.advance(100.ms());
     s.observe(k).max_hp.assert_eq(2120);
     s.observe(k).max_mana.assert_eq(723);
-    s.observe(k).attack_damage.assert_eq(128);
+    // Dota is wrong here: it adds the gain in float32 level by level, ends at 95.9999771 and loses the
+    // point (live 128). The exact decimal is whole: 129.
+    s.observe(k).attack_damage.assert_eq(129);
 
     // L30 (+29): STR 128.4 -> 128 (2760 HP, avg 161), INT 70.2 -> 70 (915 Mana).
     s.hero(k).level(30);

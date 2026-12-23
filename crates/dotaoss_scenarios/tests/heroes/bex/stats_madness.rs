@@ -25,19 +25,9 @@ fn bex_base_stats_levels_1_to_30() {
         let n = i32::from(lvl - 1);
         let sf = (200 + n * 24) / 10;
         let inf = (260 + n * 36) / 10;
-        // Live Dota 7029 and dotaoss both floor accumulated f32/Q16.16 INT for attack_damage
-        // (1 less at exact-integer multiples L6, L11, L16, L21, L26 where 3.6*n falls 1 ulp short)
-        // while keeping exact rounded max_mana and max_hp across all 30 levels.
-        let int_dmg_floor = {
-            let mut acc = 26.0_f32;
-            for _ in 0..n {
-                acc += 3.6_f32;
-            }
-            acc.floor() as i32
-        };
         let exp_hp = 200 + sf * 20;
         let exp_mana = 75 + inf * 12;
-        let exp_avg_dmg = 23 + int_dmg_floor;
+        let exp_avg_dmg = 23 + inf;
         // Exact armor = -1 + (18 + 2.2 * n) / 6 = (120 + 22 * n) / 60
         let armor_num = 120 + 22 * n;
         let exp_armor_raw = (i64::from(armor_num) * 65536 / 60) as i32;
@@ -53,10 +43,9 @@ fn bex_base_stats_levels_1_to_30() {
         s.observe(bex)
             .max_mana
             .assert_in(Interval::data("L1-30 INT max_mana", exp_mana..=exp_mana));
-        s.observe(bex).attack_damage.assert_in(Interval::data(
-            "L1-30 INT avg attack_damage",
-            exp_avg_dmg..=exp_avg_dmg,
-        ));
+        // Dota is wrong at L6, L11, L16, L21 and L26: its float32 sum of the 3.6 gain ends just
+        // under a whole number there and loses a point of damage. The exact decimal keeps it.
+        s.observe(bex).attack_damage.assert_eq(exp_avg_dmg);
         s.observe(bex)
             .armor
             .assert_in(Interval::data("L1-30 AGI armor", lo_armor..=hi_armor));

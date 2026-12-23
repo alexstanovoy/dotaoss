@@ -11,8 +11,6 @@ fn venomancer_base_stats_levels_1_to_30() {
     // Primary: Universal. STR 19 (+2.1), AGI 25 (+2.8), INT 19 (+1.9),
     // Armor 0, Damage 18..21 (live avg 19 + floor(0.45*(floor(STR)+floor(AGI)+floor(INT)))),
     // MS 280, HP 200 (20/STR), Mana 75 (12/INT).
-    // (The 5 levels where dotaoss differs by +1 avg attack_damage — L12/L13/L14/L17/L29 — are pinned
-    // in `venomancer_universal_attack_damage_floors_attributes_at_l12_l13_l14_l17_l29`.)
     let (mut s, [v, _axe]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER).level(1),
         Seat::dire(HeroId::AXE).east(800).level(1),
@@ -78,7 +76,7 @@ fn venomancer_base_stats_levels_1_to_30() {
 #[ignore = "pv3 RED: Universal hero attack_damage uses unfloored attrs in dotaoss (L12=81, L13=84, L14=87, L17=96, L29=133; live Dota 7029: 80/83/86/95/132)"]
 fn venomancer_universal_attack_damage_floors_attributes_at_l12_l13_l14_l17_l29() {
     // Positive controls (equal in both engines): L11=77, L15=90.
-    // Failing contract: live Dota 7029 L12=80, L13=83, L14=86, L17=95, L29=132 vs dotaoss 81/84/87/96/133.
+    // Live Dota 7029: L12=80, L13=83, L14=86, L17=95, L29=132.
     let (mut s, [v, _axe]) = TestServer::arena([
         Seat::rad(HeroId::VENOMANCER).level(11),
         Seat::dire(HeroId::AXE).east(800).level(1),
