@@ -1,5 +1,9 @@
 unit!(500);
 
+/// How much of its interval, as a ratio, a Turret waits from the moment it has a target to its
+/// first missile (Dota 7.42a, build 7029).
+pub const TURRET_FIRST_MISSILE_WAIT: (u32, u32) = (2, 3);
+
 /// Uncontrollable missile-firing Turret deployed by Deploy Turrets (levels 1..4),
 /// imported from `npc_dota_tinker_turret1..4` with HP from `tinker_deploy_turrets.turret_hp`.
 const fn turret_unit(base: UnitDef, level: usize) -> UnitDef {

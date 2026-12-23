@@ -2,7 +2,7 @@
 //! Deploy Turrets, Warp Flare (Shard), Keen Conveyance (linked to Rearm), Rearm, and Eureka!
 //! (Innate item CDR).
 
-use dotaoss_core::heroes::tinker::TURRET_UNITS;
+use dotaoss_core::heroes::tinker::{TURRET_FIRST_MISSILE_WAIT, TURRET_UNITS};
 use dotaoss_core::{
     Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Scroll, StatDelta, UnitTargets,
     clamp_to_map, point_along, rules,
@@ -89,7 +89,8 @@ pub struct DeployedTurret {
     pub owner: Entity,
     pub level: u8,
     pub scepter: bool,
-    pub fire_cd: u16,
+    /// The ticks to its next missile, while it has a target.
+    pub wait: u16,
     pub activates_at: u32,
     /// The hero it keeps firing at while that hero stays in its range and in sight.
     pub held: Option<Entity>,
@@ -1005,6 +1006,7 @@ impl World {
         );
         let hp = self.lv_int(d.owner, &TINKER_DEPLOY_TURRETS_V.turret_hp, lvl);
         let dur = self.lv_ticks(d.owner, &TINKER_DEPLOY_TURRETS_V.turret_duration, lvl);
+        let interval = self.turret_interval(d.owner, d.scepter, lvl);
         let one = i64::from(Fixed::ONE.raw);
         const OFFSETS: [(i32, i32); 3] = [(1000, 0), (-500, 866), (-500, -866)];
         for i in 0..count as usize {
@@ -1018,12 +1020,15 @@ impl World {
                 },
             });
             let turret_def = &TURRET_UNITS[lvl.min(TURRET_UNITS.len() - 1)];
+            // One after another, the turrets of a drop share out the time between two missiles,
+            // and each lasts from the moment it is up.
+            let stagger = i as u32 * interval / count as u32;
             let turret = self.spawn_timed_summon(
                 d.owner,
                 Ab::DEPLOY_TURRETS,
                 turret_def,
                 tpos,
-                dur,
+                stagger + dur,
                 None,
                 MAX_TURRETS_PER_OWNER,
             );
@@ -1041,26 +1046,26 @@ impl World {
             self.ensure_stats(turret);
             self.fill_pools(turret);
             let activation = self.lv_ticks(d.owner, &TINKER_DEPLOY_TURRETS_V.activation_time, lvl);
-            // 7.41: one turret activates every half-second. The first uses activation_time.
-            let stagger = i as u32 * (rules::TICKS_PER_SECOND / 2);
-            let mut turret = DeployedTurret {
+            self.tinker.turrets.push(DeployedTurret {
                 unit: turret,
                 owner: d.owner,
                 level: d.level,
                 scepter: d.scepter,
-                fire_cd: 0,
+                wait: first_missile_wait(interval),
                 activates_at: self.tick + activation + stagger,
                 held: None,
-            };
-            // The impact phase is after the ongoing turret phase. Integrate
-            // only the new opening missile here, in its own launch tick.
-            if turret.activates_at == self.tick
-                && let Some(mut missile) = self.try_fire_turret(&mut turret)
-                && self.advance_turret_missile(&mut missile)
-            {
-                self.tinker.turret_missiles.push(missile);
-            }
-            self.tinker.turrets.push(turret);
+            });
+        }
+    }
+
+    /// The ticks between two missiles of a turret, which keeps the Scepter it was dropped with.
+    fn turret_interval(&self, owner: Entity, scepter: bool, level: usize) -> u32 {
+        let row = &TINKER_DEPLOY_TURRETS_V.missile_spawn_interval;
+        let interval = self.lv_ticks(owner, row, level);
+        if scepter && !self.has_scepter(owner) {
+            interval.saturating_sub(9).max(1)
+        } else {
+            interval
         }
     }
 
@@ -1074,10 +1079,8 @@ impl World {
             if !self.alive(t.unit) {
                 continue;
             }
-            if t.fire_cd > 0 {
-                t.fire_cd -= 1;
-            } else if self.tick >= t.activates_at
-                && let Some(missile) = self.try_fire_turret(&mut t)
+            if self.tick >= t.activates_at
+                && let Some(missile) = self.tick_turret(&mut t)
             {
                 self.tinker.turret_missiles.push(missile);
             }
@@ -1086,26 +1089,29 @@ impl World {
         self.tinker.turrets = kept;
     }
 
-    fn try_fire_turret(&mut self, t: &mut DeployedTurret) -> Option<TurretMissile> {
+    /// Finds a target for a turret and fires at it once it has waited long enough.
+    fn tick_turret(&mut self, t: &mut DeployedTurret) -> Option<TurretMissile> {
         let tpos = self.pos(t.unit)?;
         let lvl = usize::from(t.level);
         let mut target_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_target_range, lvl);
         let mut missile_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_range, lvl);
         let mut speed = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_speed, lvl);
-        let mut interval = self.lv_ticks(
-            t.owner,
-            &TINKER_DEPLOY_TURRETS_V.missile_spawn_interval,
-            lvl,
-        );
+        let interval = self.turret_interval(t.owner, t.scepter, lvl);
         if t.scepter && !self.has_scepter(t.owner) {
             target_r = target_r * 120 / 100;
             missile_r = missile_r * 120 / 100;
             speed = speed * 120 / 100;
-            interval = interval.saturating_sub(9).max(1);
         }
         let aimed = self.turret_aim(t, tpos, target_r);
         t.held = aimed.map(|(target, _)| target);
-        let (_, aim) = aimed?;
+        let Some((_, aim)) = aimed else {
+            t.wait = t.wait.max(first_missile_wait(interval));
+            return None;
+        };
+        if t.wait > 0 {
+            t.wait -= 1;
+            return None;
+        }
         let owned_m = self
             .tinker
             .turret_missiles
@@ -1126,7 +1132,7 @@ impl World {
         let splash_pct = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.splash_pct, lvl);
         let splash_r = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.radius_explosion, lvl);
         let width = self.lv_int(t.owner, &TINKER_DEPLOY_TURRETS_V.missile_width, lvl);
-        t.fire_cd = interval.clamp(1, u32::from(u16::MAX)) as u16;
+        t.wait = interval.clamp(1, u32::from(u16::MAX)) as u16 - 1;
         Some(TurretMissile {
             owner: t.owner,
             pos: tpos,
@@ -1216,4 +1222,10 @@ impl World {
         }
         m.dist_left > 0
     }
+}
+
+/// The ticks a turret that fires every `interval` waits for its first missile.
+fn first_missile_wait(interval: u32) -> u16 {
+    let (part, whole) = TURRET_FIRST_MISSILE_WAIT;
+    (interval * part / whole).clamp(1, u32::from(u16::MAX)) as u16
 }
