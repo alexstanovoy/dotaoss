@@ -12,7 +12,8 @@ use dotaoss_proto::{
 use crate::engine::Entity;
 use crate::game::{
     BristlebackBarrage, BristlebackCounter, BristlebackHairball, Landed, MAX_BB_BARRAGES,
-    MAX_BB_COUNTERS, MAX_HAIRBALLS, RemovalReason, TrackingProjectile, World,
+    MAX_BB_COUNTERS, MAX_HAIRBALLS, MAX_QUILL_WAVES, Modifier, QuillWave, RemovalReason,
+    TrackingProjectile, WarpathStack, World,
 };
 use dotaoss_core::heroes::bristleback::data::{
     BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V, BRISTLEBACK_HAIRBALL_V as HAIRBALL_V,
@@ -165,72 +166,114 @@ impl World {
         );
     }
 
-    /// W — Quill Spray: immediate AoE Physical damage (pierces BKB) with independent 14s
-    /// stacking debuff boosting subsequent Quill Spray hits up to `max_damage`.
+    /// W — Quill Spray: a ring of quills whose Physical damage pierces BKB, with an independent
+    /// 14s stacking debuff boosting subsequent Quill Spray hits up to `max_damage`.
     pub(crate) fn cast_quill_spray(&mut self, caster: Entity, level: usize) -> bool {
         let Some(pos) = self.alive(caster).then(|| self.pos(caster)).flatten() else {
             return false;
         };
-        self.emit_quill_spray_at(caster, level, pos, None, None, false);
+        self.release_quill_wave(caster, level, pos, None, false);
         true
     }
 
-    /// Emits one Quill Spray wave centered at `center`. When `cone_rear` is
-    /// `Some((rear_facing, half_brads))`, only hits enemies within that directional rear cone
-    /// (Aghanim's Scepter barrage). When `reflected` is `true` (passive threshold release),
-    /// marks hits as reflected and no-lifesteal so they cannot trigger infinite reflection loops.
-    pub(crate) fn emit_quill_spray_at(
+    /// Lets one ring of quills out from `center`. With a `cone` (its middle and half its width)
+    /// it only strikes enemies within that: Aghanim's Scepter barrage. A `reflected` one, let out
+    /// by Bristleback's own passive, neither steals life nor sets off another.
+    fn release_quill_wave(
         &mut self,
         caster: Entity,
         level: usize,
         center: Vec2,
-        radius_override: Option<i32>,
-        cone_rear: Option<(Angle, u16)>,
+        cone: Option<(Angle, u16)>,
         reflected: bool,
     ) {
-        let radius =
-            radius_override.unwrap_or_else(|| self.lv_int(caster, &QUILL_SPRAY_V.radius, level));
+        if self.bristleback.waves.len() >= MAX_QUILL_WAVES {
+            self.bristleback.waves.remove(0);
+        }
+        self.bristleback.waves.push(QuillWave {
+            owner: caster,
+            level: level as u8,
+            center,
+            cone,
+            reflected,
+            elapsed: 0,
+            struck: Vec::new(),
+        });
+    }
+
+    /// Moves every ring of quills out at `projectile_speed` and strikes whoever it has come to,
+    /// each enemy once: one that leaves the full radius before the ring gets there is missed.
+    fn tick_quill_waves(&mut self) {
+        let mut waves = std::mem::take(&mut self.bristleback.waves);
+        waves.retain_mut(|wave| {
+            wave.elapsed += 1;
+            let level = usize::from(wave.level);
+            let radius = self.lv_aoe(wave.owner, &QUILL_SPRAY_V.radius, level);
+            let speed = self.lv_int(wave.owner, &QUILL_SPRAY_V.projectile_speed, level);
+            let reached =
+                speed.saturating_mul(i32::from(wave.elapsed)) / rules::TICKS_PER_SECOND as i32;
+            let mut victims = self.enemy_area_targets(
+                wave.owner,
+                wave.center,
+                crate::game::Radius::fixed(reached.min(radius)),
+                true,
+            );
+            victims.retain(|&victim| {
+                !wave.struck.contains(&victim)
+                    && wave.cone.is_none_or(|(middle, half_width)| {
+                        self.pos(victim).is_some_and(|at| {
+                            at == wave.center
+                                || facing_gap(middle, facing_towards(wave.center, at)) <= half_width
+                        })
+                    })
+            });
+            for victim in victims {
+                wave.struck.push(victim);
+                self.strike_with_quills(wave.owner, level, victim, wave.reflected);
+            }
+            reached < radius
+        });
+        waves.append(&mut self.bristleback.waves);
+        self.bristleback.waves = waves;
+    }
+
+    /// One spray's quills in `victim`: the damage, more by every stack it holds, and then a stack.
+    fn strike_with_quills(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        victim: Entity,
+        reflected: bool,
+    ) {
         let base_dmg = self.lv_int(caster, &QUILL_SPRAY_V.quill_base_damage, level);
         let stack_dmg = self.lv_int(caster, &QUILL_SPRAY_V.quill_stack_damage, level);
         let max_dmg = self.lv_int(caster, &QUILL_SPRAY_V.max_damage, level);
         let stack_ticks = self
             .lv_ticks(caster, &QUILL_SPRAY_V.quill_stack_duration, level)
             .max(1);
-
-        let mut victims =
-            self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true);
-        victims.retain(|&e| {
-            let Some((rear, half_brads)) = cone_rear else {
-                return true;
-            };
-            self.pos(e).is_some_and(|p| {
-                p == center || facing_gap(rear, facing_towards(center, p)) <= half_brads
-            })
+        let existing_stacks = self.modifiers.get(victim).map_or(0i32, |m| {
+            m.active()
+                .filter(|h| h.kind.effect_id() == Ef::BRISTLEBACK_QUILL_SPRAY)
+                .count() as i32
         });
-
-        for victim in victims {
-            let existing_stacks = self.modifiers.get(victim).map_or(0i32, |m| {
-                m.active()
-                    .filter(|h| h.kind.effect_id() == Ef::BRISTLEBACK_QUILL_SPRAY)
-                    .count() as i32
-            });
-            let dmg = base_dmg
-                .saturating_add(existing_stacks.saturating_mul(stack_dmg))
-                .min(max_dmg);
-            let mut hit = crate::game::Hit::spell_damage(
-                Some(caster),
-                Some(Inflictor::Ability(Ab::QUILL_SPRAY)),
-                victim,
-                dmg,
-                Dk::Physical,
-            )
-            .with_pierces_immunity(true);
-            if reflected {
-                hit.reflected = true;
-                hit.no_lifesteal = true;
-            }
-            self.hits.push_back(hit);
-
+        let dmg = base_dmg
+            .saturating_add(existing_stacks.saturating_mul(stack_dmg))
+            .min(max_dmg);
+        let mut hit = crate::game::Hit::spell_damage(
+            Some(caster),
+            Some(Inflictor::Ability(Ab::QUILL_SPRAY)),
+            victim,
+            dmg,
+            Dk::Physical,
+        )
+        .with_pierces_immunity(true);
+        if reflected {
+            hit.reflected = true;
+            hit.no_lifesteal = true;
+        }
+        // At once, for a Hairball's quills to meet the armor its goo has yet to take.
+        self.resolve_single_hit_now(hit);
+        if self.alive(victim) {
             self.add_quill_spray_stack(caster, victim, stack_ticks);
         }
     }
@@ -369,13 +412,18 @@ impl World {
         true
     }
 
-    /// R — Warpath passive: called whenever a hero casts any non-toggle ability. Grants
-    /// stacking attack damage and movement speed (respects Break, ignored on illusions). The
-    /// Scepter's barrage gives nothing as it is cast.
+    /// R — Warpath passive: called whenever a hero casts any non-toggle ability. The Scepter's
+    /// barrage gives nothing as it is cast, and a stack with each of its sprays.
     pub(crate) fn on_ability_cast_warpath(&mut self, caster: Entity, ability: Ab) {
-        if ability == Ab::BRISTLEBACK {
-            return;
+        if ability != Ab::BRISTLEBACK {
+            self.add_warpath_stack(caster);
         }
+    }
+
+    /// Grants a stack of Warpath's attack damage and movement speed (respects Break, ignored on
+    /// illusions) for its own time: it renews none of those held, and at the most the oldest
+    /// makes room for it.
+    fn add_warpath_stack(&mut self, caster: Entity) {
         if !self.alive(caster) || self.broken(caster) || self.wears_illusion(caster) {
             return;
         }
@@ -384,21 +432,76 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let max_stacks = self
-            .lv_int(caster, &WARPATH_V.max_stacks, idx)
-            .clamp(1, 255) as u16;
+        let max_stacks = self.warpath_cap(caster, idx);
         let duration = self.lv_ticks(caster, &WARPATH_V.stack_duration, idx).max(1);
-        self.add_modifier_stacks(
-            caster,
-            Some(caster),
-            Some(Inflictor::Ability(Ab::WARPATH)),
+        let ends_at = self.tick.saturating_add(duration);
+        let warpath = &mut self.bristleback.warpath;
+        let held = warpath.iter().filter(|stack| stack.owner == caster).count();
+        if held >= usize::from(max_stacks)
+            && let Some(oldest) = warpath.iter().position(|stack| stack.owner == caster)
+        {
+            warpath.remove(oldest);
+        }
+        warpath.push(WarpathStack {
+            owner: caster,
+            ends_at,
+        });
+        self.lay_warpath(caster, idx);
+    }
+
+    fn warpath_cap(&self, caster: Entity, level: usize) -> u16 {
+        self.lv_int(caster, &WARPATH_V.max_stacks, level)
+            .clamp(1, 255) as u16
+    }
+
+    /// Shows the stacks `caster` holds in the one buff that bears them, until the last goes.
+    fn lay_warpath(&mut self, caster: Entity, level: usize) {
+        let (mut stacks, mut last) = (0, self.tick);
+        for stack in &self.bristleback.warpath {
+            if stack.owner == caster {
+                stacks += 1;
+                last = last.max(stack.ends_at);
+            }
+        }
+        let buff = Mk::stacks_mod(
             Ef::BRISTLEBACK_WARPATH,
             CoreDispel::No,
-            1,
-            max_stacks,
-            self.laid_stat(Ef::BRISTLEBACK_WARPATH, caster, idx).delta,
-            Some(duration),
+            stacks,
+            self.warpath_cap(caster, level),
+            self.laid_stat(Ef::BRISTLEBACK_WARPATH, caster, level).delta,
         );
+        self.put_stat_modifier(
+            caster,
+            Modifier::from_delta(
+                buff,
+                Some(caster),
+                Some(Inflictor::Ability(Ab::WARPATH)),
+                Some(last - self.tick),
+            ),
+        );
+    }
+
+    /// Takes off the stacks whose time is up. The buff itself ends with the last of them.
+    fn tick_warpath(&mut self) {
+        let now = self.tick;
+        let mut lapsed: Vec<Entity> = Vec::new();
+        self.bristleback.warpath.retain(|stack| {
+            let held = stack.ends_at > now;
+            if !held && !lapsed.contains(&stack.owner) {
+                lapsed.push(stack.owner);
+            }
+            held
+        });
+        for owner in lapsed {
+            let holds_more = self
+                .bristleback
+                .warpath
+                .iter()
+                .any(|stack| stack.owner == owner);
+            if holds_more && let Some(level) = self.learned_rank(owner, Ab::WARPATH) {
+                self.lay_warpath(owner, level);
+            }
+        }
     }
 
     /// Passive Bristleback rear-damage accumulator: tracks post-mitigation rear damage from
@@ -460,8 +563,8 @@ impl World {
     fn release_passive_quill_spray(&mut self, victim: Entity, pos: Vec2) {
         let qs_lvl = self.carried_level(victim, Ab::QUILL_SPRAY);
         if qs_lvl > 0 {
-            self.emit_quill_spray_at(victim, usize::from(qs_lvl - 1), pos, None, None, true);
-            self.on_ability_cast_warpath(victim, Ab::QUILL_SPRAY);
+            self.release_quill_wave(victim, usize::from(qs_lvl - 1), pos, None, true);
+            self.add_warpath_stack(victim);
         }
     }
 
@@ -507,6 +610,8 @@ impl World {
         self.tick_quill_spray_autocast();
         self.tick_bristleback_barrages();
         self.tick_hairballs();
+        self.tick_quill_waves();
+        self.tick_warpath();
     }
 
     fn tick_bristleback_counters(&mut self) {
@@ -585,14 +690,14 @@ impl World {
                 && let Some(t) = self.transform.get(b.owner).copied()
             {
                 let rear = opposite_facing(t.facing);
-                self.emit_quill_spray_at(
+                self.release_quill_wave(
                     b.owner,
                     usize::from(qs_carried - 1),
                     t.pos,
-                    None,
                     Some((rear, b.half_angle_brads)),
                     false,
                 );
+                self.add_warpath_stack(b.owner);
             }
             b.sprays_left -= 1;
             if b.sprays_left > 0 {
@@ -616,36 +721,24 @@ impl World {
                 kept.push(hb);
                 continue;
             }
-            let goo_carried = self.carried_level(hb.owner, Ab::VISCOUS_NASAL_GOO);
-            let qs_carried = self.carried_level(hb.owner, Ab::QUILL_SPRAY);
-            if hb.goo_stacks > 0 && goo_carried > 0 {
-                let goo_lvl = usize::from(goo_carried - 1);
-                let goo_victims = self.enemy_area_targets(
-                    hb.owner,
-                    hb.target,
-                    crate::game::Radius::aoe(hb.radius),
-                    true,
-                );
-                for victim in goo_victims {
-                    self.apply_nasal_goo_stacks(
-                        hb.owner,
-                        victim,
-                        goo_lvl,
-                        u16::from(hb.goo_stacks),
-                    );
+            let victims = self.enemy_area_targets(
+                hb.owner,
+                hb.target,
+                crate::game::Radius::aoe(hb.radius),
+                true,
+            );
+            // The quills strike first, through armor the goo has not cut yet (Dota 7.42a, build
+            // 7029).
+            if let Some(level) = self.learned_rank(hb.owner, Ab::QUILL_SPRAY) {
+                for _ in 0..hb.quill_stacks {
+                    for &victim in &victims {
+                        self.strike_with_quills(hb.owner, level, victim, false);
+                    }
                 }
             }
-            if qs_carried > 0 {
-                let qs_lvl = usize::from(qs_carried - 1);
-                for _ in 0..hb.quill_stacks {
-                    self.emit_quill_spray_at(
-                        hb.owner,
-                        qs_lvl,
-                        hb.target,
-                        Some(hb.radius),
-                        None,
-                        false,
-                    );
+            if let Some(level) = self.learned_rank(hb.owner, Ab::VISCOUS_NASAL_GOO) {
+                for &victim in &victims {
+                    self.apply_nasal_goo_stacks(hb.owner, victim, level, u16::from(hb.goo_stacks));
                 }
             }
         }
@@ -657,6 +750,7 @@ impl World {
     pub(crate) fn teardown_bristleback(&mut self, entity: Entity, full: bool) {
         self.bristleback.counters.retain(|c| c.owner != entity);
         self.bristleback.barrages.retain(|b| b.owner != entity);
+        self.bristleback.warpath.retain(|s| s.owner != entity);
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
             matches!(
                 h.kind.effect_id(),
@@ -665,6 +759,7 @@ impl World {
         });
         if full {
             self.bristleback.hairballs.retain(|h| h.owner != entity);
+            self.bristleback.waves.retain(|w| w.owner != entity);
         }
     }
 }
