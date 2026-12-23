@@ -9,7 +9,7 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{CooldownAdjust, Entity, InstantAttackSpec, Modifier, RemovalReason, World};
@@ -57,9 +57,18 @@ pub struct FireRemnantDash {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+struct FlameGuardAura {
+    caster: Entity,
+    /// The tick it was cast on, which it looks for whom to burn from.
+    since: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 struct FlameBurn {
     caster: Entity,
     victim: Entity,
+    /// The tick the aura took hold of the victim, which its burn beats from.
+    since: u32,
     until: u32,
 }
 
@@ -71,7 +80,7 @@ pub struct EmberSpiritState {
     pub sleights: Vec<SleightOfFistState>,
     pub dashes: Vec<FireRemnantDash>,
     dash_landed_at: Vec<(Entity, u32)>,
-    guards: Vec<Entity>,
+    guards: Vec<FlameGuardAura>,
     burns: Vec<FlameBurn>,
 }
 
@@ -113,10 +122,8 @@ impl World {
 
         let mut candidates =
             self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true);
-        candidates.retain(|&unit| {
-            !self.blocks_instant_effect(unit, false)
-                && !self.stats.get(unit).is_some_and(|stats| stats.hides)
-        });
+        // Debuff immunity holds off the root alone: the burn goes on, weakened.
+        candidates.retain(|&unit| !self.stats.get(unit).is_some_and(|stats| stats.hides));
         // Deterministic Fisher-Yates partial shuffle from the caster's own choices.
         let count = candidates.len().min(max_units);
         let mut choice = self.spell_choice(caster, 0);
@@ -339,8 +346,16 @@ impl World {
                 Some(dur),
             ),
         );
-        if !self.ember_spirit.guards.contains(&caster) {
-            self.ember_spirit.guards.push(caster);
+        if !self
+            .ember_spirit
+            .guards
+            .iter()
+            .any(|guard| guard.caster == caster)
+        {
+            let since = self.tick;
+            self.ember_spirit
+                .guards
+                .push(FlameGuardAura { caster, since });
         }
         self.ensure_stats(caster);
         true
@@ -590,7 +605,9 @@ impl World {
             )
         });
         if full {
-            self.ember_spirit.guards.retain(|&caster| caster != entity);
+            self.ember_spirit
+                .guards
+                .retain(|guard| guard.caster != entity);
             self.ember_spirit
                 .burns
                 .retain(|burn| burn.caster != entity && burn.victim != entity);
@@ -796,36 +813,40 @@ impl World {
             .first()
             .secs()
             .ticks();
+        let period = period_of(interval);
         let mut guards = std::mem::take(&mut self.ember_spirit.guards);
-        guards.retain(|&caster| {
-            if !self.alive(caster) || !self.has_flame_guard(caster) {
+        guards.retain(|guard| {
+            if !self.alive(guard.caster) || !self.has_flame_guard(guard.caster) {
                 return false;
             }
-            self.refresh_flame_burn(caster);
+            let elapsed = self.tick.saturating_sub(guard.since);
+            self.refresh_flame_burn(guard.caster, elapsed > 0 && beats(elapsed, period));
             true
         });
         self.ember_spirit.guards = guards;
         let mut burns = std::mem::take(&mut self.ember_spirit.burns);
         burns.retain(|burn| self.tick < burn.until && self.alive(burn.victim));
-        if self.tick.is_multiple_of(interval) {
-            for burn in &burns {
-                let level = usize::from(
-                    self.carried_level(burn.caster, AbilityId::FLAME_GUARD)
-                        .saturating_sub(1),
-                );
-                let dps = self.lv_int(
-                    burn.caster,
-                    &EMBER_SPIRIT_FLAME_GUARD_V.damage_per_second,
-                    level,
-                );
-                self.push_spirit_burn(
-                    burn.caster,
-                    burn.victim,
-                    AbilityId::FLAME_GUARD,
-                    dps,
-                    interval,
-                );
+        for burn in &burns {
+            let elapsed = self.tick.saturating_sub(burn.since);
+            if elapsed == 0 || !beats(elapsed, period) {
+                continue;
             }
+            let level = usize::from(
+                self.carried_level(burn.caster, AbilityId::FLAME_GUARD)
+                    .saturating_sub(1),
+            );
+            let dps = self.lv_int(
+                burn.caster,
+                &EMBER_SPIRIT_FLAME_GUARD_V.damage_per_second,
+                level,
+            );
+            self.push_spirit_burn(
+                burn.caster,
+                burn.victim,
+                AbilityId::FLAME_GUARD,
+                dps,
+                interval,
+            );
         }
         self.ember_spirit.burns = burns;
     }
@@ -837,7 +858,9 @@ impl World {
         })
     }
 
-    fn refresh_flame_burn(&mut self, caster: Entity) {
+    /// Keeps Flame Guard's burn on whoever stands in it, and lays it on newcomers as the aura
+    /// `takes_hold`.
+    fn refresh_flame_burn(&mut self, caster: Entity, takes_hold: bool) {
         let Some(origin) = self.pos(caster).filter(|_| !self.is_out_of_world(caster)) else {
             return;
         };
@@ -854,10 +877,11 @@ impl World {
                 .find(|burn| burn.caster == caster && burn.victim == victim)
             {
                 burn.until = until;
-            } else {
+            } else if takes_hold {
                 self.ember_spirit.burns.push(FlameBurn {
                     caster,
                     victim,
+                    since: self.tick,
                     until,
                 });
             }
