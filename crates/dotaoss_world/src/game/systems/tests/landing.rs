@@ -703,6 +703,24 @@ fn ink_trail_cuts_what_a_shield_leaves_and_nothing_of_what_the_blow_attempts() {
     assert_eq!(blow.amount(DamageBasis::AfterAmp), Damage::whole(1_000));
 }
 
+/// Dota's behaviour is wrong here: a spell's barrier stops such a blow and is none the less for it.
+#[test]
+fn a_blow_of_less_than_a_point_is_paid_for_by_the_shield_that_stops_it() {
+    let mut f = duel(HeroId::LINA);
+    let (hero, foe) = (f.hero, f.foe);
+    shield(&mut f.world, foe, 10);
+    let blow = spell(hero, foe, 0, DamageKind::Pure);
+    let sliver = Hit {
+        amount: Damage::whole(3).ratio(1, 4),
+        ..blow
+    };
+    for _ in 0..4 {
+        let landed = land(&mut f.world, sliver);
+        assert_eq!(landed.amount(DamageBasis::HealthLost), Damage::ZERO);
+    }
+    assert_eq!(shield_left(&f.world, foe), Some(7));
+}
+
 #[test]
 fn a_shield_absorbs_before_flesh_heaps_block() {
     let mut f = duel(HeroId::LINA);

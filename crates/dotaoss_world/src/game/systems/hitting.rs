@@ -3756,8 +3756,10 @@ fn spend_barrier(
             let effect = *effect;
             // A spell's barrier meets whole points alone: what a blow has over them is lost on it,
             // where an item's barrier lets the fraction through (Dota 7.42a build 7029: 94.9 on a
-            // barrier of 51 leaves 43, 700.2 on a Pipe's 425 leaves 276).
-            let met = if shatter || (*remaining == 0 && held.damage_fraction == 0) {
+            // barrier of 51 leaves 43, 700.2 on a Pipe's 425 leaves 276). One of less than a point
+            // it stops as well and pays for, or any number of them would come to nothing.
+            let spent = *remaining == 0 && held.damage_fraction == 0;
+            let met = if shatter || spent || taken < Damage::whole(1) {
                 taken
             } else {
                 Damage::whole(taken.floor())

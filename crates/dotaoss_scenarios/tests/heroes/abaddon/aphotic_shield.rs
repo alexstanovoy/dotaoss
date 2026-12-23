@@ -553,3 +553,39 @@ fn aphotic_shield_silenced_cast_rejected() {
         .has_effect(Ef::APHOTIC_SHIELD)
         .assert_false();
 }
+
+/// Dota's behaviour is wrong here: Aphotic Shield stops a hit of less than one point and is none
+/// the less for it. In dotaoss it pays for what it stops: `40` hits of `1` magical damage on 28 %
+/// resistance take `29` of its `120`, and of the `400` that follow `309` come through.
+#[test]
+fn aphotic_shield_pays_for_hits_of_less_than_one_point() {
+    let (mut s, [a, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON)
+            .level(10)
+            .learn(Ab::APHOTIC_SHIELD, 1)
+            .items([ItemId::HEART; 3]),
+        Seat::dire(HeroId::PUDGE).east(1000),
+    ])
+    .passive()
+    .build();
+    s.hero(a).refresh_hero(true, true);
+    s.hero(a)
+        .cast_on(Ab::APHOTIC_SHIELD, a)
+        .until_effect(a, Ef::APHOTIC_SHIELD);
+    let slivers = s.checkpoint();
+    for _ in 0..40 {
+        s.hero(foe).damage_on(a, 1, DamageKind::Magical);
+    }
+    s.advance(100.ms());
+    s.observe_damage_since(slivers, a).assert_eq(0);
+
+    let blow = s.checkpoint();
+    s.hero(foe).damage_on(a, 400, DamageKind::Pure);
+    s.advance(100.ms());
+    s.observe_damage_since(blow, a)
+        .expect_dota_bug(
+            "dota-742a-7029-shields-stop-slivers-for-free",
+            "hits of less than one point cost a spell's barrier nothing: 280 come through",
+        )
+        .assert_eq(309);
+}
