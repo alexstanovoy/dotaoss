@@ -561,8 +561,14 @@ impl World {
         }
     }
 
-    /// Takes what the swing of `by` at `target` has from its start, a `plain` one or an orb's.
-    pub(super) fn capture_attack_windup(&mut self, by: Entity, target: Entity, plain: bool) {
+    /// Takes what the swing of `by` at `target` has from its start: a plain one, or the one that
+    /// `orb_ability` was cast for.
+    pub(super) fn capture_attack_windup(
+        &mut self,
+        by: Entity,
+        target: Entity,
+        orb_ability: Option<dotaoss_proto::AbilityId>,
+    ) {
         let petrifies = self.abilities.get(by).is_some_and(|book| {
             book.slots
                 .iter()
@@ -575,7 +581,7 @@ impl World {
             };
             self.below_petrify_threshold(by, below_pct)
         });
-        let crits = self.crits_from_the_start(by, target, plain);
+        let crits = self.crits_from_the_start(by, target, orb_ability);
         if petrify.is_some() || crits.is_some() {
             self.attack_windup.insert(
                 by,
@@ -603,12 +609,12 @@ impl World {
     /// Resolves the critical strikes of a swing that begins with an item's ready that waits once it
     /// has struck, so that the wait runs from here. Dota 7.42a (build 7029): Imp Claw's cooldown
     /// starts with the swing and is gone with one that is broken off, and stays unspent where a
-    /// stronger critical strike wins, the one a Walrus Punch is to give a `plain` attack too.
+    /// stronger critical strike wins, the one a Walrus Punch is to give too.
     fn crits_from_the_start(
         &mut self,
         by: Entity,
         target: Entity,
-        plain: bool,
+        orb_ability: Option<dotaoss_proto::AbilityId>,
     ) -> Option<SwingCrits> {
         let bag = self.inventory.get(by)?;
         let neutral = bag.neutral.iter().map(|slot| &slot.artifact);
@@ -629,11 +635,7 @@ impl World {
         if !due {
             return None;
         }
-        let forced_crit = if plain {
-            self.walrus_punch_due(by, target)
-        } else {
-            0
-        };
+        let forced_crit = self.walrus_punch_due(by, target, orb_ability);
         let mut boost = Boost::PLAIN;
         match self.resolve_crits(by, target, &sources, forced_crit, &mut boost) {
             // The attack brings it as it is let go, if it still can.

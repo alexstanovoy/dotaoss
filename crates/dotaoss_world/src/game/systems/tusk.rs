@@ -445,12 +445,23 @@ impl World {
             .clamp(100, 1000)
     }
 
-    /// The critical strike Walrus PUNCH! is to give a plain attack that begins now, or 0 where it
-    /// would not go off by itself. Pays nothing and rolls nothing.
-    pub(crate) fn walrus_punch_due(&self, attacker: Entity, target: Entity) -> i32 {
+    /// The critical strike Walrus PUNCH! is to give an attack that begins now: the one it was
+    /// cast for, or a plain one it would go off with by itself. 0 if none. Pays nothing and rolls
+    /// nothing.
+    pub(crate) fn walrus_punch_due(
+        &self,
+        attacker: Entity,
+        target: Entity,
+        orb_ability: Option<Ab>,
+    ) -> i32 {
         let Some(level) = self.walrus_punch_level(attacker, target) else {
             return 0;
         };
+        match orb_ability {
+            Some(Ab::WALRUS_PUNCH) => return self.walrus_punch_crit(attacker, level),
+            Some(_) => return 0,
+            None => {}
+        }
         // A shot of Lil' Shredder leaves no room for it.
         if self.has_effect(attacker, Ef::SNAPFIRE_LIL_SHREDDER_BUFF) {
             return 0;

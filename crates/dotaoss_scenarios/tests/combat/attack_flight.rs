@@ -466,6 +466,38 @@ fn imp_claw_is_unspent_where_walrus_punch_is_the_stronger() {
 }
 
 #[test]
+fn imp_claw_is_unspent_by_a_walrus_punch_cast_by_hand() {
+    let (mut s, [tusk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TUSK)
+            .level(18)
+            .learn(Ab::WALRUS_PUNCH, 3)
+            .neutral(2, "item_imp_claw", None),
+        Seat::dire(HeroId::LINA)
+            .east(120)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(tusk)
+        .cast_on(Ab::WALRUS_PUNCH, foe)
+        .until_effect(foe, Ef::TUSK_WALRUS_PUNCH_AIR);
+    s.hero(tusk).stop();
+    s.observe_damage_since(m, foe)
+        .total()
+        .assert_in(Interval::data(
+            "(118..122 + 120) * 3.0 * 0.82645 = 590..601",
+            588..=603,
+        ));
+    s.observe(tusk)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
 fn imp_claw_ready_mid_windup_leaves_a_manual_orb_plain() {
     let (mut s, [drow, foe]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER)
