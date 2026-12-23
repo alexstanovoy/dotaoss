@@ -99,7 +99,8 @@ impl State {
         let index = id.index().checked_sub(BASE_THINKER_FIRST)?;
         self.snapshot.as_ref()?.base_thinkers().nth(index as usize)
     }
-    pub fn new(team: Team, seats: &[BotSeat]) -> Self {
+    pub fn new(team: Team, seats: &[BotSeat], keys: luagee::Keys) -> Self {
+        let hasher = crate::handles::HandleBuildHasher::keyed(keys);
         Self {
             activity_profiles: std::sync::Arc::new(std::collections::BTreeMap::new()),
             team,
@@ -125,15 +126,15 @@ impl State {
             chat_callbacks: None,
             workshop_callbacks: None,
             workshop_paths: None,
-            units: crate::handles::Pinned::new(),
-            unit_identities: crate::handles::Identities::new(),
+            units: crate::handles::Pinned::new(hasher),
+            unit_identities: crate::handles::Identities::new(hasher),
             unit_methods: None,
             vectors: None,
             host_purchase: None,
             ability_methods: None,
             ability_index: None,
-            abilities: crate::handles::Pinned::new(),
-            ability_identities: crate::handles::Identities::new(),
+            abilities: crate::handles::Pinned::new(hasher),
+            ability_identities: crate::handles::Identities::new(hasher),
             bots: (0..seats.len()).map(|_| BotState::default()).collect(),
             selecting: false,
             selection_tick: 0,
@@ -432,7 +433,7 @@ impl State {
     }
 
     pub fn retire_handles(&mut self) -> Vec<TableId> {
-        let mut units = std::mem::replace(&mut self.units, crate::handles::Pinned::new());
+        let mut units = self.units.take();
         let mut retired = units.retire(|id| self.holds_handle(id));
         self.units = units;
         if self.workshop_layout {
@@ -440,7 +441,7 @@ impl State {
                 self.unit_identities.invalidate(table, INVALID_UNIT);
             }
         }
-        let mut abilities = std::mem::replace(&mut self.abilities, crate::handles::Pinned::new());
+        let mut abilities = self.abilities.take();
         let retired_abilities = abilities.retire(|identity| self.keeps_ability(identity));
         self.abilities = abilities;
         if self.workshop_layout {

@@ -3,10 +3,10 @@
     clippy::disallowed_types,
     reason = "point-lookup bijective handle indexes only; iteration order never exposed"
 )]
-use luagee::{LuaError, TableId, Value, Vm};
+use luagee::{Keys, LuaError, TableId, Value, Vm};
 use std::{
     collections::HashMap,
-    hash::{BuildHasherDefault, Hash, Hasher},
+    hash::{BuildHasher, Hash, Hasher},
     sync::{Arc, Mutex, Weak},
 };
 
@@ -15,12 +15,41 @@ use std::{
 const IDENTITY_STORAGE_BYTES: usize = 1024;
 
 /// A lookup by handle. Scripts pass a handle with almost every call.
-type Index<K, V> = HashMap<K, V, BuildHasherDefault<HandleHasher>>;
+type Index<K, V> = HashMap<K, V, HandleBuildHasher>;
 
-/// Multiplies the fields of a handle together. The host and the heap count handles up themselves, so
-/// there is no chosen input to defend against.
-#[derive(Clone, Copy, Default)]
-struct HandleHasher(u64);
+/// A secret odd multiplier. Scripts choose which of their tables become handles by making others in between, so
+/// they must not know which numbers share a bucket. As the multiplier the secret decides which do; mixed into
+/// the numbers instead, it would move a pattern of theirs about and leave it a pattern.
+#[derive(Clone, Copy)]
+pub(crate) struct HandleBuildHasher(u64);
+
+impl HandleBuildHasher {
+    /// The same keys give the same buckets, in this run and in a replay of it.
+    pub fn keyed(keys: Keys) -> Self {
+        // Splitmix64's finalizer: a host may count its keys up, and a small multiplier spreads nothing.
+        let mut mixed = (keys.hash[0] ^ keys.hash[1]).wrapping_add(0x9e37_79b9_7f4a_7c15);
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        Self((mixed ^ (mixed >> 31)) | 1)
+    }
+}
+
+impl BuildHasher for HandleBuildHasher {
+    type Hasher = HandleHasher;
+
+    fn build_hasher(&self) -> HandleHasher {
+        HandleHasher {
+            multiplier: self.0,
+            mixed: 0,
+        }
+    }
+}
+
+/// Multiplies the fields of a handle together, and folds the high half of each product onto the low one.
+pub(crate) struct HandleHasher {
+    multiplier: u64,
+    mixed: u64,
+}
 
 impl Hasher for HandleHasher {
     fn write(&mut self, bytes: &[u8]) {
@@ -29,17 +58,30 @@ impl Hasher for HandleHasher {
         }
     }
 
+    fn write_u8(&mut self, field: u8) {
+        self.write_u64(field.into());
+    }
+
+    fn write_u16(&mut self, field: u16) {
+        self.write_u64(field.into());
+    }
+
     fn write_u32(&mut self, field: u32) {
         self.write_u64(field.into());
     }
 
     fn write_u64(&mut self, field: u64) {
-        self.0 = (self.0 ^ field).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let product = u128::from(self.mixed ^ field) * u128::from(self.multiplier);
+        self.mixed = product as u64 ^ (product >> 64) as u64;
+    }
+
+    fn write_usize(&mut self, field: usize) {
+        self.write_u64(field as u64);
     }
 
     /// A map takes the bucket from the low bits, and a product mixes best in its high ones.
     fn finish(&self) -> u64 {
-        self.0.rotate_left(26)
+        self.mixed.rotate_left(26)
     }
 }
 
@@ -78,11 +120,11 @@ pub(crate) struct Identities<I: Copy + Eq + Hash> {
     registry: Arc<Mutex<Registry<I>>>,
 }
 impl<I: Copy + Eq + Hash + Send + Sync + 'static> Identities<I> {
-    pub fn new() -> Self {
+    pub fn new(hasher: HandleBuildHasher) -> Self {
         Self {
             registry: Arc::new(Mutex::new(Registry {
-                by_value: Index::default(),
-                by_table: Index::default(),
+                by_value: Index::with_hasher(hasher),
+                by_table: Index::with_hasher(hasher),
             })),
         }
     }
@@ -177,12 +219,18 @@ pub(crate) struct Pinned<I: Copy + Eq + Hash> {
     by_table: Index<TableId, I>,
 }
 impl<I: Copy + Eq + Hash> Pinned<I> {
-    pub fn new() -> Self {
+    pub fn new(hasher: HandleBuildHasher) -> Self {
         Self {
             entries: Vec::new(),
-            by_value: Index::default(),
-            by_table: Index::default(),
+            by_value: Index::with_hasher(hasher),
+            by_table: Index::with_hasher(hasher),
         }
+    }
+
+    /// All of them, leaving none behind.
+    pub fn take(&mut self) -> Self {
+        let hasher = *self.by_table.hasher();
+        std::mem::replace(self, Self::new(hasher))
     }
 
     pub fn len(&self) -> usize {
@@ -267,15 +315,13 @@ pub(crate) fn recover_handle<I: Copy + Eq + Hash + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use luagee::{Error, Limit, Limits, Lua};
-    use std::hash::BuildHasher;
-
     use crate::test_support as support;
+    use luagee::{Error, Limit, Limits, Lua};
 
     #[test]
     fn handles_counted_up_spread_over_the_buckets_of_a_map() {
         let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
-        let build = BuildHasherDefault::<HandleHasher>::default();
+        let build = HandleBuildHasher::keyed(support::DEFAULT_KEYS);
         let mut buckets = std::collections::BTreeSet::new();
         for number in 0..512_u32 {
             let table = lua.vm().new_table().expect("table");
@@ -286,13 +332,81 @@ mod tests {
         assert!(buckets.len() > 2 * 380, "{} buckets", buckets.len());
     }
 
+    /// Keys as a host may count them up.
+    fn counted_keys(number: u64) -> Keys {
+        Keys {
+            hash: [number, 0],
+            random: 0,
+        }
+    }
+
+    /// The bucket among 1024 of a script's table by its place in the heap, in the first interpreter of a process.
+    fn bucket(keys: Keys, place: u64) -> u64 {
+        HandleBuildHasher::keyed(keys).hash_one((1_u64 << 32 | place, 1_u64)) % 1024
+    }
+
+    #[test]
+    fn equal_keys_give_every_table_the_same_bucket_and_other_keys_another() {
+        let buckets = |number| -> Vec<u64> {
+            let places = 0..1024;
+            places.map(|at| bucket(counted_keys(number), at)).collect()
+        };
+        let first = buckets(1);
+        assert_eq!(first, buckets(1));
+        let moved = first.iter().zip(buckets(2)).filter(|(a, b)| *a != b);
+        assert!(moved.count() > 1000, "one table in 1024 stays by chance");
+    }
+
+    /// A script that knows the function and not the keys picks 256 of its tables. At random they would meet 227
+    /// buckets, whatever the keys.
+    #[test]
+    fn tables_picked_to_share_buckets_spread_out_under_keys_the_script_does_not_know() {
+        let known = counted_keys(0);
+        let crowd = |wanted: u64| (0..).filter(move |&place| bucket(known, place) == wanted);
+        let one_bucket: Vec<u64> = crowd(0).take(256).collect();
+        // All sums of eight powers of two: a secret XORed into the place gives the same places in another order.
+        let bits = [0, 6, 7, 14, 15, 16, 17, 18];
+        let sums = (0..256_u64).map(|picks| {
+            let chosen = bits.iter().enumerate();
+            chosen.map(|(at, bit)| (picks >> at & 1) << bit).sum()
+        });
+        let evenly = (0..256).map(|step| step * 4096);
+        for (name, picked) in [
+            ("one bucket", one_bucket),
+            ("sums", sums.collect()),
+            ("even steps", evenly.collect()),
+        ] {
+            for number in 1..=16 {
+                let met: std::collections::BTreeSet<u64> = picked
+                    .iter()
+                    .map(|&place| bucket(counted_keys(number), place))
+                    .collect();
+                assert!(met.len() > 200, "{name}, keys {number}: {}", met.len());
+            }
+        }
+    }
+
+    #[test]
+    fn every_width_of_a_field_is_one_multiplication() {
+        let hash = |write: &dyn Fn(&mut HandleHasher)| {
+            let mut hasher = HandleBuildHasher::keyed(support::DEFAULT_KEYS).build_hasher();
+            write(&mut hasher);
+            hasher.finish()
+        };
+        let expected = hash(&|hasher| hasher.write_u64(7));
+        assert_eq!(hash(&|hasher| hasher.write_u8(7)), expected);
+        assert_eq!(hash(&|hasher| hasher.write_u16(7)), expected);
+        assert_eq!(hash(&|hasher| hasher.write_u32(7)), expected);
+        assert_eq!(hash(&|hasher| hasher.write_usize(7)), expected);
+    }
+
     #[test]
     fn pinned_handles_resolve_both_ways_and_retire_in_pinning_order() {
         let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).expect("vm");
         let tables: Vec<TableId> = (0..4)
             .map(|_| lua.vm().new_table().expect("table"))
             .collect();
-        let mut pinned = Pinned::new();
+        let mut pinned = Pinned::new(HandleBuildHasher::keyed(support::DEFAULT_KEYS));
         for (value, &table) in tables.iter().enumerate() {
             pinned.push(value as u32, table);
         }
@@ -327,6 +441,7 @@ mod tests {
                         slot: SlotId::of::<0>(),
                         hero: HeroId::SHADOW_FIEND,
                     }],
+                    support::DEFAULT_KEYS,
                 ));
                 state.borrow_mut().snapshot =
                     Some(Snapshot::capture(&sessions[0]).expect("snapshot"));
@@ -406,7 +521,7 @@ mod tests {
             }
         }
         assert!(exhausted, "the setup allocation headroom was consumed");
-        let mut identities = Identities::new();
+        let mut identities = Identities::new(HandleBuildHasher::keyed(support::DEFAULT_KEYS));
         let error = identities
             .remember(lua.vm(), table, meta, 7u32)
             .expect_err("witness cannot fit");

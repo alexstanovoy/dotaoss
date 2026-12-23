@@ -575,7 +575,7 @@ impl LuaTeam {
         // Platform math would make a script's orders depend on the host's libm, so no embedder may select it.
         let limits = limits.with_math_mode(crate::MathMode::Deterministic);
         let mut lua = Lua::new(limits, keys)?;
-        let state = api::Shared::new(State::new(team, seats));
+        let state = api::Shared::new(State::new(team, seats, keys));
         let storage = lua
             .vm()
             .userdata(state.clone(), None, crate::state::HOST_STORAGE_BYTES)?;

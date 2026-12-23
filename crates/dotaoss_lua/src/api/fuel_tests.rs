@@ -29,6 +29,7 @@ fn run(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
             slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
+        support::DEFAULT_KEYS,
     ));
     state.borrow_mut().activity_profiles =
         std::sync::Arc::new(std::collections::BTreeMap::from([(
@@ -401,6 +402,7 @@ fn environment_queries_pay_exact_native_and_host_prices() {
                 slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
+            support::DEFAULT_KEYS,
         ));
         state.borrow_mut().snapshot = Some(snapshot);
         let mut lua = Lua::new(
@@ -569,6 +571,7 @@ fn nonempty_tree_rows_pay_fuel_above_the_interpreters_table_storage_work() {
                 slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
+            support::DEFAULT_KEYS,
         ));
         state.borrow_mut().snapshot = Some(snapshot);
         let mut lua = Lua::new(
@@ -646,6 +649,7 @@ fn forgotten_tree_receivers_raise_the_unknown_unit_error() {
             slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
+        support::DEFAULT_KEYS,
     ));
     state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
     let mut lua = Lua::new(
@@ -708,6 +712,7 @@ fn courier_count_pins_scan_fuel_in_a_populated_server_world() {
                 slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
+            support::DEFAULT_KEYS,
         ));
         state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
         let mut lua = Lua::new(
@@ -741,6 +746,7 @@ fn game_state_reports_init_selection_strategy_and_abort_from_host_facts() {
             slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
+        support::DEFAULT_KEYS,
     ));
     let mut lua = Lua::new(
         Limits::DEFAULT,
@@ -800,6 +806,7 @@ fn missing_lookup_fixture(
             slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
+        support::DEFAULT_KEYS,
     ));
     let stats = measured.then(crate::statistics::collector);
     state.borrow_mut().statistics = stats.clone();

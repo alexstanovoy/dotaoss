@@ -29,6 +29,7 @@ impl Rig {
                 slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
+            support::DEFAULT_KEYS,
         ));
         state.borrow_mut().statistics = Some(crate::statistics::collector());
         state.borrow_mut().prepare_sight(&snapshot);

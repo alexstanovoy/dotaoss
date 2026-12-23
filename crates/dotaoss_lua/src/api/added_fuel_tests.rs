@@ -17,6 +17,7 @@ fn call(name: &str, fuel: u64) -> Result<Vec<Value>, luagee::Error> {
             slot: SlotId::of::<0>(),
             hero: HeroId::SHADOW_FIEND,
         }],
+        support::DEFAULT_KEYS,
     ));
     let mut snapshot = Snapshot::capture(&sessions[0]).unwrap();
     if full_history {
@@ -917,6 +918,7 @@ fn solo_mid_side_lane_front_does_not_pay_mid_lane_fuel() {
                 slot: SlotId::of::<0>(),
                 hero: HeroId::SHADOW_FIEND,
             }],
+            support::DEFAULT_KEYS,
         ));
         state.borrow_mut().snapshot = Some(Snapshot::capture(&sessions[0]).unwrap());
         let mut lua = Lua::new(Limits::DEFAULT, support::DEFAULT_KEYS).unwrap();
