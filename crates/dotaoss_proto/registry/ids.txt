@@ -2975,3 +2975,4 @@ unit 334 live npc_dota_tinker_turret2
 unit 335 live npc_dota_tinker_turret3
 unit 336 live npc_dota_tinker_turret4
 effect 1108 live modifier_foragers_health_buff
+effect 1109 live modifier_monkey_king_transfiguration_hidden

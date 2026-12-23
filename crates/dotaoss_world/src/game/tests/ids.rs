@@ -1339,6 +1339,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::MISCHIEF_TRANSFORM,
             EffectId::WUKONGS_COMMAND_BUFF,
             EffectId::WUKONGS_COMMAND_SOLDIER,
+            EffectId::TRANSFIGURATION_HIDDEN,
             EffectId::TROLL_MELEE_STANCE,
             EffectId::BERSERKERS_RAGE_ENSNARE,
             EffectId::BERSERKERS_RAGE_MAIM,

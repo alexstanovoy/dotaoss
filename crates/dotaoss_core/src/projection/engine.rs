@@ -279,7 +279,7 @@ fn is_unrevealable_enemy(unit: &UnitView, team: Team, all_vision: bool) -> bool 
 fn is_mischief_enemy(unit: &UnitView, team: Team, raw: &WorldView) -> bool {
     unit.team != team
         && unit.effects.iter().any(|effect| match effect.id {
-            EffectId::WUKONGS_COMMAND_SOLDIER => true,
+            EffectId::WUKONGS_COMMAND_SOLDIER | EffectId::TRANSFIGURATION_HIDDEN => true,
             EffectId::MISCHIEF_TRANSFORM => !mischief_revealed_to(unit.team, team, |radius| {
                 raw.units.iter().any(|enemy| {
                     enemy.team != unit.team

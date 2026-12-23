@@ -73,6 +73,7 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         | Ef::ASTRAL_IMPRISONMENT_PRISON
         | Ef::WILL_O_WISP
         | Ef::WUKONGS_COMMAND_SOLDIER
+        | Ef::TRANSFIGURATION_HIDDEN
         | Ef::RINGMASTER_ESCAPE_ACT
         | Ef::SUPERNOVA_HIDING => ModFlags::MUTED,
         Ef::DUEL | Ef::RINGMASTER_WHEEL_MESMERIZE => ModFlags::TAUNTED.and(ModFlags::MUTED),

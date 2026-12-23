@@ -64,7 +64,21 @@ pub const EFFECTS: &[EffectDef] = &[
             .union(State::MUTED)
             .union(State::ROOTED),
     )),
+    effect!(buff, TRANSFIGURATION_HIDDEN).with_states(StateRow::always(
+        State::INVULNERABLE
+            .union(State::DISARMED)
+            .union(State::SILENCED)
+            .union(State::MUTED)
+            .union(State::ROOTED),
+    )),
 ];
+
+/// Dota 7.42a: a soldier of Wukong's Command that has taken its place starts its first swing about
+/// 11 ticks later.
+pub const SOLDIER_READY_TIME: crate::Ms = crate::Ms(350);
+
+/// Dota 7.42a: the soldiers of the second and the third ring stand this far inside its radius.
+pub const OUTER_RING_INSET: i32 = 25;
 
 pub const HERO_DEF: HeroDef = hero_def!(
     registry,

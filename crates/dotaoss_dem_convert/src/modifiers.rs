@@ -1695,7 +1695,9 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         | EffectId::HOODWINK_SHARPSHOOTER_WINDUP
         | EffectId::BLAST_OFF_LEAP
         | EffectId::ROLLING_BOULDER_CASTER => F::ROOTED | F::DISARMED,
-        EffectId::WUKONGS_COMMAND_SOLDIER => F::ROOTED | F::DISARMED | F::SILENCED | F::MUTED,
+        EffectId::WUKONGS_COMMAND_SOLDIER | EffectId::TRANSFIGURATION_HIDDEN => {
+            F::ROOTED | F::DISARMED | F::SILENCED | F::MUTED
+        }
         EffectId::STARBREAKER_CASTER | EffectId::CRYSTAL_CLONE_STATUE => F::DISARMED | F::SILENCED,
         EffectId::DISARMED
         | EffectId::FOUNTAIN_INVULNERABLE
