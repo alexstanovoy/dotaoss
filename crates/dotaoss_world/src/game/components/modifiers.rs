@@ -1617,7 +1617,8 @@ impl Modifiers {
     }
 
     /// What is laid again on its wearer by the same source goes on beating where it was: laying it
-    /// anew moves no beat and pays none.
+    /// anew moves no beat and pays none. [`ModifierKind::SoulDamage`] begins again instead, though
+    /// not twice in one tick.
     fn keep_periodic_phase(modifier: &mut Modifier, previous: Option<&Modifier>) {
         let Some(previous) = previous.filter(|held| held.identity() == modifier.identity()) else {
             return;
@@ -1639,6 +1640,10 @@ impl Modifiers {
                 },
             ) if *rhythm == old_rhythm && *kind == old_kind && *is_heal == old_heal => since,
             (ModifierKind::BattleHunger { .. }, ModifierKind::BattleHunger { since, .. }) => since,
+            (
+                ModifierKind::SoulDamage { since: now, .. },
+                ModifierKind::SoulDamage { since, .. },
+            ) if *now == since => since,
             _ => return,
         };
         if let ModifierKind::Periodic { since, .. } | ModifierKind::BattleHunger { since, .. } =

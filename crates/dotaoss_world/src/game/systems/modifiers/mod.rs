@@ -546,6 +546,7 @@ impl World {
         if beats_on(modifier.tick_schedule(), elapsed, PERIOD)
             && self.alive(entity)
             && tick_damage > 0
+            && (elapsed > 0 || self.claim_initial_beat(entity, modifier))
         {
             self.push_spell_hit(
                 modifier.source,
@@ -616,7 +617,7 @@ impl World {
             };
             let total = Modifier::damage_amount(dps, modifier.damage_fraction)
                 .saturating_add(Damage::whole(pct_dmg));
-            if total > Damage::ZERO {
+            if total > Damage::ZERO && (elapsed > 0 || self.claim_initial_beat(entity, &modifier)) {
                 if modifier.effect_id() == EffectId::JIDI_POLLEN_BAG {
                     self.hits.push_back(
                         crate::game::Hit::spell_damage(
@@ -642,6 +643,22 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Claims the beat that `modifier`, as it was laid on `entity`, takes in the tick it counts from.
+    /// It has one, however often it is laid in that tick and whoever asks for the beat.
+    fn claim_initial_beat(&mut self, entity: Entity, modifier: &Modifier) -> bool {
+        let Some(held) = self
+            .modifiers
+            .get_mut_untracked(entity)
+            .and_then(|on_it| on_it.iter_mut().rfind(|held| held.is_as_admitted(modifier)))
+        else {
+            return true;
+        };
+        let flag = crate::game::ModifierFlags::INITIAL_BEAT_PAID;
+        let paid = held.flags.has(flag);
+        held.flags.set(flag, true);
+        !paid
     }
 
     pub(super) fn fire_periodic_beat(&mut self, entity: Entity, modifier: &Modifier) {
@@ -701,18 +718,8 @@ impl World {
         {
             return;
         }
-        if elapsed == 0
-            && let Some(held) = self
-                .modifiers
-                .get_mut_untracked(entity)
-                .and_then(|on_it| on_it.iter_mut().rfind(|held| held.is_as_admitted(modifier)))
-        {
-            // A caller requesting the impact beat after admission observes the paid instance.
-            let flag = crate::game::ModifierFlags::INITIAL_BEAT_PAID;
-            if held.flags.has(flag) {
-                return;
-            }
-            held.flags.set(flag, true);
+        if elapsed == 0 && !self.claim_initial_beat(entity, modifier) {
+            return;
         }
         // What the row lets through is up to the blow, which immunity may still weaken or block.
         if modifier.is_held_off_by_its_row() && self.is_debuff_immune(entity) {

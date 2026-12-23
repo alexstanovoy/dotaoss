@@ -100,6 +100,43 @@ fn battle_hunger_laid_again_keeps_its_beats() {
     assert_eq!(beaten[1..], due);
 }
 
+/// How many blows the foe takes in the tick that comes.
+fn beaten_at_once(f: &mut HeroTestFixture, dealt: DamageKind) -> usize {
+    let foe = f.foe;
+    let events = f.world.step();
+    blows_on(&events, foe, dealt).len()
+}
+
+#[test]
+fn battle_hunger_laid_twice_in_a_tick_beats_once_on_impact() {
+    let mut f = HeroTestFixture::new(HeroId::AXE, 200);
+    f.world.cheats = true;
+    f.cheat(0, Cheat::MaxAbilities);
+    let (hero, foe) = (f.hero, f.foe);
+    f.world.apply_battle_hunger(hero, foe, 3);
+    f.world.apply_battle_hunger(hero, foe, 3);
+    assert_eq!(beaten_at_once(&mut f, DamageKind::Pure), 1);
+}
+
+#[test]
+fn pollen_laid_twice_in_a_tick_beats_once_on_impact() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 200);
+    let foe = f.foe;
+    let pollen = ModifierKind::SoulDamage {
+        effect: EffectId::JIDI_POLLEN_BAG,
+        dps: 40,
+        current_hp_pct: 0,
+        restoration_cut_pct: 0,
+        true_sight_and_vision: false,
+        since: f.world.tick,
+    };
+    let item = dotaoss_core::item_by_key("item_jidi_pollen_bag").expect("registered");
+    let laid = Modifier::new(pollen, Some(f.hero), Some(Inflictor::Item(item)), Some(150));
+    f.world.put_modifier(foe, laid);
+    f.world.put_modifier(foe, laid);
+    assert_eq!(beaten_at_once(&mut f, DamageKind::Magical), 1);
+}
+
 #[test]
 fn refraction_cast_again_takes_the_place_of_the_barriers_it_laid() {
     let mut f = HeroTestFixture::new(HeroId::TEMPLAR_ASSASSIN, 200);
