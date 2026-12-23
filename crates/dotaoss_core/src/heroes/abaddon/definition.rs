@@ -43,7 +43,12 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, MIST_COIL_EFFECT).with_stat(stats::mist_coil_effect),
+    // A debuff on an enemy, a buff on an ally.
+    EffectDef {
+        dynamic_allegiance: true,
+        ..effect!(dispellable_debuff, MIST_COIL_EFFECT)
+    }
+    .with_stat(stats::mist_coil_effect),
     effect!(fleeting, MIST_COIL_ALLY_BUFF).with_stat(stats::mist_coil_ally_buff),
     effect!(fleeting, APHOTIC_SHIELD),
     effect!(dispellable_debuff, CURSE_OF_AVERNUS_DEBUFF)

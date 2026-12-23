@@ -21,6 +21,7 @@ use dotaoss_core::heroes::abyssal_underlord::data::{
     ABYSSAL_UNDERLORD_FIRESTORM_V, ABYSSAL_UNDERLORD_PIT_OF_MALICE_V,
     ABYSSAL_UNDERLORD_PORTAL_WARP, ABYSSAL_UNDERLORD_RAID_BOSS_V,
 };
+use dotaoss_core::heroes::abyssal_underlord::numbers::FIENDS_GATE_ROOM;
 
 /// Bounded caps for Underlord runtime state.
 pub const MAX_FIRESTORMS_PER_OWNER: usize = 4;
@@ -28,7 +29,7 @@ pub const MAX_FIRESTORMS: usize = 32;
 pub const MAX_PITS_PER_OWNER: usize = 4;
 pub const MAX_PITS: usize = 32;
 pub const MAX_ATROPHY_STACKS_PER_OWNER: usize = 128;
-pub const MAX_DARK_PORTALS: usize = 8;
+pub const MAX_DARK_PORTALS: usize = FIENDS_GATE_ROOM;
 
 /// Distance within which an allied hero starts channeling a Fiend's Gate portal
 /// (`abyssal_underlord_portal_warp.AbilityCastRange`).
@@ -57,8 +58,8 @@ pub struct ActiveFirestorm {
     pub next_wave_in: u16,
 }
 
-/// Active Pit of Malice ground zone with per-target root cooldowns.
-#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+/// Active Pit of Malice ground zone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ActivePit {
     pub owner: Entity,
     pub team: Team,
@@ -66,7 +67,14 @@ pub struct ActivePit {
     pub center: Vec2,
     pub radius: i32,
     pub remaining_ticks: u32,
-    pub root_ready: Vec<(Entity, u32)>,
+}
+
+/// A unit a Pit of Malice of `owner`'s rooted: none of them roots it again before `until`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct PitRoot {
+    pub owner: Entity,
+    pub target: Entity,
+    pub until: u32,
 }
 
 /// One temporary Atrophy Aura bonus attack damage stack.
@@ -98,6 +106,7 @@ pub struct UnderlordState {
     pub pits: Vec<ActivePit>,
     pub atrophy_stacks: Vec<AtrophyStack>,
     pub portals: Vec<DarkPortalPair>,
+    pub pit_roots: Vec<PitRoot>,
 }
 
 impl UnderlordState {
@@ -111,8 +120,13 @@ impl UnderlordState {
             pits,
             atrophy_stacks,
             portals,
+            pit_roots,
         } = self;
-        firestorms.is_empty() && pits.is_empty() && atrophy_stacks.is_empty() && portals.is_empty()
+        firestorms.is_empty()
+            && pits.is_empty()
+            && atrophy_stacks.is_empty()
+            && portals.is_empty()
+            && pit_roots.is_empty()
     }
 }
 
@@ -134,9 +148,11 @@ impl World {
                 let Some(ally) = self.of_wire(id).filter(|&u| self.alive(u)) else {
                     return false;
                 };
-                if self.team.get(ally) != self.team.get(ul)
-                    || self.kind.get(ally) != Some(&UnitKind::Hero)
-                {
+                let follows = self
+                    .kind
+                    .get(ally)
+                    .is_some_and(|&kind| kind_def(kind).struck_by_area_spells);
+                if self.team.get(ally) != self.team.get(ul) || !follows {
                     return false;
                 }
                 Some(ally)
@@ -295,29 +311,25 @@ impl World {
         if self.underlord.pits.len() >= MAX_PITS {
             self.underlord.pits.remove(0);
         }
-        let mut pit = ActivePit {
+        let pit = ActivePit {
             owner,
             team,
             level: lvl as u8,
             center,
             radius,
             remaining_ticks: duration,
-            root_ready: Vec::new(),
         };
-        self.pulse_pit_of_malice(&mut pit);
+        self.pulse_pit_of_malice(&pit);
         self.underlord.pits.push(pit);
     }
 
-    fn pulse_pit_of_malice(&mut self, pit: &mut ActivePit) {
+    fn pulse_pit_of_malice(&mut self, pit: &ActivePit) {
         let d = &ABYSSAL_UNDERLORD_PIT_OF_MALICE_V;
         let idx = usize::from(pit.level).min(3);
         let interval = self.lv_ticks(pit.owner, &d.pit_interval, idx).max(1);
         let dmg = self.lv_int(pit.owner, &d.pit_damage, idx);
         let root_dur = self.lv_ticks(pit.owner, &d.ensnare_duration, idx);
         let slow = self.laid_stat(Ef::PIT_OF_MALICE_SLOW, pit.owner, idx);
-
-        pit.root_ready
-            .retain(|&(e, until)| self.alive(e) && until > self.tick);
 
         for enemy in self.enemy_area_targets(
             pit.owner,
@@ -334,14 +346,18 @@ impl World {
                     Some(15),
                 );
             }
-            let on_cd = pit
-                .root_ready
-                .iter()
-                .any(|&(e, until)| e == enemy && until > self.tick);
-            if on_cd {
+            // Dota 7.42a (build 7029): a unit one pit rooted waits for the others as well.
+            let waits = self.underlord.pit_roots.iter().any(|root| {
+                root.owner == pit.owner && root.target == enemy && root.until > self.tick
+            });
+            if waits {
                 continue;
             }
-            pit.root_ready.push((enemy, self.tick + interval));
+            self.underlord.pit_roots.push(PitRoot {
+                owner: pit.owner,
+                target: enemy,
+                until: self.tick + interval,
+            });
             let root = Mk::state(Ef::PIT_OF_MALICE_ROOT, ModFlags::ROOTED);
             self.apply_ability_mod(
                 enemy,
@@ -387,9 +403,10 @@ impl World {
             return false;
         }
         self.open_fiends_gate(ul, side, lvl, entry, exit);
-        if self.lv_int(ul, &d.spawn_pit_on_cast, lvl) > 0 {
-            let pit_lvl = usize::from(self.carried_level(ul, Ab::PIT_OF_MALICE).saturating_sub(1));
-            self.spawn_pit_of_malice(ul, side, pit_lvl, exit);
+        if self.lv_int(ul, &d.spawn_pit_on_cast, lvl) > 0
+            && let Some(pit_rank) = self.carried_level(ul, Ab::PIT_OF_MALICE).checked_sub(1)
+        {
+            self.spawn_pit_of_malice(ul, side, usize::from(pit_rank), exit);
         }
         true
     }
@@ -416,7 +433,6 @@ impl World {
         entry: Vec2,
         exit: Vec2,
     ) {
-        self.close_owned_fiends_gates(owner);
         if self.underlord.portals.len() == MAX_DARK_PORTALS {
             let oldest = self.underlord.portals.remove(0);
             self.close_fiends_gate(oldest);
@@ -436,7 +452,8 @@ impl World {
             exit,
             endpoints,
             remaining_ticks,
-            dps_tick: r::TICKS_PER_SECOND as u16,
+            // It burns from the moment it opens.
+            dps_tick: 1,
         });
     }
 
@@ -484,10 +501,14 @@ impl World {
     }
 
     fn close_owned_fiends_gates(&mut self, owner: Entity) {
-        if let Some(at) = self.underlord.portals.iter().position(|p| p.owner == owner) {
-            let pair = self.underlord.portals.remove(at);
-            self.close_fiends_gate(pair);
-        }
+        let mut portals = std::mem::take(&mut self.underlord.portals);
+        portals.retain(|&pair| {
+            if pair.owner == owner {
+                self.close_fiends_gate(pair);
+            }
+            pair.owner != owner
+        });
+        self.underlord.portals = portals;
     }
 
     fn close_fiends_gate(&mut self, pair: DarkPortalPair) {
@@ -506,7 +527,8 @@ impl World {
     }
 
     /// Innate — Invading Force (Raid Boss): grants Physical Damage Barrier + MS buff to an allied
-    /// hero upon completing a teleport (2x when warping through Fiend's Gate).
+    /// hero upon completing a teleport (2x when warping through Fiend's Gate). Underlord need not
+    /// be alive.
     pub(crate) fn on_ally_teleport_raid_boss(&mut self, hero: Entity, from_dark_portal: bool) {
         if !self.alive(hero) || self.kind.get(hero) != Some(&UnitKind::Hero) {
             return;
@@ -516,8 +538,7 @@ impl World {
         };
         let owner = self.kit_carrying_heroes().into_iter().find(|&unit| {
             self.team.get(unit) == Some(&hero_team)
-                && self.alive(unit)
-                && !self.broken(unit)
+                && self.passive_active(unit, Ab::RAID_BOSS)
                 && self.has_ability_or_innate(unit, Ab::RAID_BOSS)
         });
         let Some(owner) = owner else {
@@ -584,7 +605,7 @@ impl World {
                 (lvl > 0
                     && owner != fallen
                     && self.alive(owner)
-                    && !self.broken(owner)
+                    && self.passive_active(owner, Ab::ATROPHY_AURA)
                     && self.team.get(owner) != self.team.get(fallen))
                 .then_some((owner, lvl))
             })
@@ -648,7 +669,7 @@ impl World {
                 max_exp = max_exp.max(s.expires_tick);
             }
         }
-        if total > 0 && self.alive(owner) {
+        if total > 0 {
             let damage = {
                 let values = self.caster_values(owner);
                 let laying =
@@ -690,7 +711,10 @@ impl World {
             .iter()
             .filter_map(|s| {
                 let u = s.unit?;
-                if !self.can_emit_aura(u) || self.wears_illusion(u) || self.broken(u) {
+                if !self.can_emit_aura(u)
+                    || self.wears_illusion(u)
+                    || !self.passive_active(u, Ab::ATROPHY_AURA)
+                {
                     return None;
                 }
                 let lvl = self.carried_level(u, Ab::ATROPHY_AURA);
@@ -721,7 +745,7 @@ impl World {
         let mut expired_owners = Vec::new();
         let mut stacks = std::mem::take(&mut self.underlord.atrophy_stacks);
         stacks.retain(|s| {
-            let keep = s.expires_tick > self.tick && self.alive(s.owner);
+            let keep = s.expires_tick > self.tick;
             if !keep && !expired_owners.contains(&s.owner) {
                 expired_owners.push(s.owner);
             }
@@ -741,10 +765,10 @@ impl World {
                 continue;
             }
             if let Some(target) = storm.follow {
-                if let Some(p) = self.pos(target) {
-                    storm.center = p;
-                } else {
-                    continue;
+                // It goes on where the unit it followed fell.
+                match self.pos(target).filter(|_| self.alive(target)) {
+                    Some(at) => storm.center = at,
+                    None => storm.follow = None,
                 }
             }
             if storm.next_wave_in <= 1 {
@@ -762,13 +786,16 @@ impl World {
     }
 
     fn tick_pits_of_malice(&mut self) {
+        let mut roots = std::mem::take(&mut self.underlord.pit_roots);
+        roots.retain(|root| root.until > self.tick && self.alive(root.target));
+        self.underlord.pit_roots = roots;
         let mut pits = std::mem::take(&mut self.underlord.pits);
         let mut kept_pits = Vec::with_capacity(pits.len());
         for mut pit in pits.drain(..) {
             if pit.remaining_ticks == 0 {
                 continue;
             }
-            self.pulse_pit_of_malice(&mut pit);
+            self.pulse_pit_of_malice(&pit);
             pit.remaining_ticks = pit.remaining_ticks.saturating_sub(1);
             if pit.remaining_ticks > 0 {
                 kept_pits.push(pit);
@@ -828,14 +855,17 @@ impl World {
 
     #[inline(never)]
     pub(crate) fn teardown_underlord(&mut self, entity: Entity, full: bool) {
-        self.underlord.atrophy_stacks.retain(|s| s.owner != entity);
-        self.underlord
-            .firestorms
-            .retain(|f| f.follow != Some(entity) && (!full || f.owner != entity));
-        if full {
-            self.close_owned_fiends_gates(entity);
-            self.underlord.pits.retain(|p| p.owner != entity);
+        if !full {
+            return;
         }
+        self.close_owned_fiends_gates(entity);
+        let state = &mut self.underlord;
+        state.atrophy_stacks.retain(|s| s.owner != entity);
+        state.firestorms.retain(|f| f.owner != entity);
+        state.pits.retain(|p| p.owner != entity);
+        state
+            .pit_roots
+            .retain(|r| r.owner != entity && r.target != entity);
     }
 
     #[inline(never)]
@@ -855,11 +885,11 @@ impl World {
                             | Ef::LITTLE_FRIENDS_ROOT
                             | Ef::UNTOUCHABLE_SLOW
                             | Ef::ATROPHY_AURA_DEBUFF
-                            | Ef::ATROPHY_AURA_DAMAGE
                     ) || (full
                         && matches!(
                             held.kind.effect_id(),
-                            Ef::FIRESTORM_BURN
+                            Ef::ATROPHY_AURA_DAMAGE
+                                | Ef::FIRESTORM_BURN
                                 | Ef::PIT_OF_MALICE_ROOT
                                 | Ef::PIT_OF_MALICE_SLOW
                                 | Ef::RAID_BOSS_BUFF

@@ -13,13 +13,15 @@ use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
     AphoticShieldTrack, CooldownAdjust, Dispel, DispelPower, Hit, HitEffect, InstantAttackSpec,
-    Landed, MAX_APHOTIC_SHIELDS, Modifier, ModifierExtra, RemovalReason, TrackingProjectile, World,
+    Landed, MAX_APHOTIC_SHIELDS, Modifier, ModifierExtra, RemovalReason, TrackingPayload,
+    TrackingProjectile, World,
 };
 use dotaoss_core::heroes::abaddon::data::{
     ABADDON_APHOTIC_SHIELD_V as APHOTIC_SHIELD_V, ABADDON_BORROWED_TIME_V as BORROWED_TIME_V,
     ABADDON_DEATH_COIL_V as MIST_COIL_V, ABADDON_FROSTMOURNE_V as CURSE_OF_AVERNUS_V,
     ABADDON_WITHERING_MIST_V as WITHERING_MIST_V,
 };
+use dotaoss_core::heroes::abaddon::stats::MistCoilForm;
 
 impl World {
     /// Q — Mist Coil (`abaddon_death_coil`): deals Pure self-damage (can deny self, heals during
@@ -42,9 +44,9 @@ impl World {
         let self_damage = (i64::from(damage_heal) * i64::from(self_pct) / 100) as i32;
         if self_damage > 0 {
             // Dota 7.42a: Mist Coil's Pure self-damage is non-lethal (Note0), damages Aphotic
-            // Shield and other barriers before health (Note1), ignores outgoing spell amp and
-            // spell lifesteal, pierces Debuff Immunity, and is amplified by incoming damage
-            // amplification (e.g. Flesh Golem +30%: 128 -> 167).
+            // Shield and other barriers before health (Note1), heals no spell lifesteal, pierces
+            // Debuff Immunity, and is amplified both by Abaddon's spell amplification (Kaya's 6%:
+            // 128 -> 136) and by incoming damage amplification (Flesh Golem's 30%: 128 -> 167).
             let mut self_hit = Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::MIST_COIL)),
@@ -52,19 +54,18 @@ impl World {
                 self_damage,
                 Dk::Pure,
             )
-            .unamplified()
             .with_flags(
                 dotaoss_core::DamageFlags::NON_LETHAL
-                    .union(dotaoss_core::DamageFlags::NO_SPELL_AMPLIFICATION)
                     .union(dotaoss_core::DamageFlags::NO_SPELL_LIFESTEAL),
             );
-            self_hit.spell = false;
             self_hit.pierces_immunity = true;
             self.hits.push_back(self_hit);
         }
         let speed = self
             .lv_int(caster, &MIST_COIL_V.missile_speed, level)
             .max(1);
+        // The Scepter's area is the cast's: a Scepter dropped in flight still coils it.
+        let effect_radius = self.lv_int(caster, &MIST_COIL_V.effect_radius, level);
         self.spawn_spell_projectile(
             caster,
             on,
@@ -76,7 +77,7 @@ impl World {
             0,
             None,
             0,
-            0,
+            effect_radius,
             true,
             !ally,
         );
@@ -86,6 +87,9 @@ impl World {
     /// Impact handler for Mist Coil homing projectile (primary target + Scepter AoE & attack).
     pub(crate) fn mist_coil_impact(&mut self, proj: TrackingProjectile) {
         let (caster, primary) = (proj.owner, proj.target);
+        let TrackingPayload::SpellHit { aoe_radius, .. } = proj.payload else {
+            return;
+        };
         if !self.alive(primary)
             || self.is_out_of_world(primary)
             || self.stats.get(primary).is_some_and(|s| s.invulnerable)
@@ -95,7 +99,6 @@ impl World {
         let level = usize::from(self.carried_level(caster, Ab::MIST_COIL).max(1) - 1);
         let base_val = self.lv_int(caster, &MIST_COIL_V.damage_heal, level);
         let effect_dur = self.lv_ticks(caster, &MIST_COIL_V.duration, level);
-        let aoe_radius = self.lv_int(caster, &MIST_COIL_V.effect_radius, level);
         let perform_attack = self.lv_int(caster, &MIST_COIL_V.perform_attack, level) > 0;
         let potency = self.lv_int(caster, &MIST_COIL_V.potency, level);
         let attack_pct = self
@@ -169,31 +172,13 @@ impl World {
             if amount > 0 {
                 self.heal_from_ability(caster, target, Ab::MIST_COIL, Fixed::from_int(amount));
             }
-            let haste = self.laid_stat(Ef::MIST_COIL_ALLY_BUFF, caster, level);
-            if effect_dur > 0 && haste != EffectStat::ZERO {
-                self.apply_ability_stat_mod(
-                    target,
-                    Mk::stat_mod(Ef::MIST_COIL_ALLY_BUFF, haste.delta, ModFlags::NONE),
-                    Some(caster),
-                    Ab::MIST_COIL,
-                    Some(effect_dur),
-                );
-            }
+            self.lay_mist_coil_effect(caster, target, MistCoilForm::Ally, effect_dur, level);
             return;
         }
         if amount > 0 {
             self.push_spell_hit(Some(caster), Ab::MIST_COIL, target, amount, Dk::Magical);
         }
-        let slow = self.laid_stat(Ef::MIST_COIL_EFFECT, caster, level);
-        if effect_dur > 0 && slow != EffectStat::ZERO {
-            self.apply_ability_stat_mod(
-                target,
-                Mk::stat_mod(Ef::MIST_COIL_EFFECT, slow.delta, ModFlags::NONE),
-                Some(caster),
-                Ab::MIST_COIL,
-                Some(effect_dur),
-            );
-        }
+        self.lay_mist_coil_effect(caster, target, MistCoilForm::Enemy, effect_dur, level);
         if perform_attack && self.alive(caster) && self.alive(target) {
             let scaled = self.stats.get(caster).map_or(0, |s| s.damage) * attack_pct / 100;
             let potency =
@@ -201,11 +186,37 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec {
                 damage_override: Some(scaled),
                 item_potency: Some(potency),
+                inflictor: Some(Inflictor::Ability(Ab::MIST_COIL)),
                 reveal_attacker: false,
                 hit_effect: HitEffect::MistCoilAttack,
                 no_cleave: true,
                 ..InstantAttackSpec::with_procs(caster, target)
             });
+        }
+    }
+
+    /// The one effect of a coil: it slows an enemy and hastes an ally.
+    fn lay_mist_coil_effect(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        form: MistCoilForm,
+        ticks: u32,
+        level: usize,
+    ) {
+        let pace = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(level, &values).with_form(form);
+            Self::effect_stat(Ef::MIST_COIL_EFFECT, &laying)
+        };
+        if ticks > 0 && pace != EffectStat::ZERO {
+            self.apply_ability_stat_mod(
+                target,
+                Mk::stat_mod(Ef::MIST_COIL_EFFECT, pace.delta, ModFlags::NONE),
+                Some(caster),
+                Ab::MIST_COIL,
+                Some(ticks),
+            );
         }
     }
 
@@ -459,6 +470,7 @@ impl World {
         if let Some(Some(owner)) = curse_source
             && self.team.get(by) == self.team.get(owner)
             && self.alive(by)
+            && !self.wears_illusion(by)
         {
             let c_lvl = self.carried_level(owner, Ab::CURSE_OF_AVERNUS).max(1);
             let idx = usize::from(c_lvl - 1);
@@ -505,8 +517,7 @@ impl World {
             };
             if self.carried_level(by, Ab::WITHERING_MIST) == 0
                 || !self.alive(by)
-                || self.broken(by)
-                || self.wears_illusion(by)
+                || !self.passive_active(by, Ab::WITHERING_MIST)
                 || !self.alive(blow.target)
                 || !self.foes(by, blow.target)
                 || self.structure(blow.target)

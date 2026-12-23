@@ -6,22 +6,32 @@ use super::data::{
 };
 use dotaoss_proto::Fixed;
 
+use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
-/// Mist Coil's haste on an ally.
-pub fn mist_coil_ally_buff(laying: &Laying<'_>) -> EffectStat {
+effect_forms! {
+    /// Mist Coil on an enemy, which it slows, or on an ally, whom it hastes.
+    MistCoilForm {
+        Enemy,
+        Ally,
+    }
+}
+
+/// The speed Mist Coil takes from an enemy or gives an ally.
+pub fn mist_coil_effect(laying: &Laying<'_>) -> EffectStat {
+    let speed = mist_coil_speed(laying);
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(mist_coil_speed(laying)),
+        move_speed_bp: percent_to_bp(match laying.form::<MistCoilForm>() {
+            MistCoilForm::Enemy => -speed,
+            MistCoilForm::Ally => speed,
+        }),
         ..StatDelta::ZERO
     })
 }
 
-/// Mist Coil's slow on an enemy.
-pub fn mist_coil_effect(laying: &Laying<'_>) -> EffectStat {
-    EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(-mist_coil_speed(laying)),
-        ..StatDelta::ZERO
-    })
+/// Mist Coil's haste on an ally, under the effect it was laid as before.
+pub fn mist_coil_ally_buff(laying: &Laying<'_>) -> EffectStat {
+    mist_coil_effect(&laying.with_form(MistCoilForm::Ally))
 }
 
 fn mist_coil_speed(laying: &Laying<'_>) -> i16 {
