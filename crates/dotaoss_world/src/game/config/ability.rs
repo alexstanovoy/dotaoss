@@ -1207,7 +1207,14 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::CORROSIVE_HAZE, cast_corrosive_haze),
     cast_targeted!(AbilityId::SPLIT_EARTH, cast_split_earth),
     cast_self!(AbilityId::DIABOLIC_EDICT, cast_diabolic_edict),
-    cast_targeted!(AbilityId::LIGHTNING_STORM, cast_lightning_storm),
+    (
+        AbilityId::LIGHTNING_STORM,
+        AbilityHooks {
+            on_cast: World::on_cast_lightning_storm,
+            on_blocked: World::on_blocked_lightning_storm,
+            ..INERT
+        },
+    ),
     cast_self!(no_level: AbilityId::GREATER_LIGHTNING_STORM, cast_nihilism),
     cast_adjust!(self: AbilityId::PULSE_NOVA, toggle_pulse_nova),
     cast_targeted!(AbilityId::VISCOUS_NASAL_GOO, cast_viscous_nasal_goo),
