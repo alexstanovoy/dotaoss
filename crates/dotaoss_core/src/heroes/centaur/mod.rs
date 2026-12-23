@@ -5,7 +5,7 @@ pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
 
-use crate::effect::{buff, dispellable_debuff};
+use crate::effect::{buff, dispellable_debuff, fleeting};
 use crate::heroes::HeroEntry;
 use crate::{
     AbilityData, AbilityDef, BlockTiming, EffectDef, HeroDef, UnitDef, ability_from_data,

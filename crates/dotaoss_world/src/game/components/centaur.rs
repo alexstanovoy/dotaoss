@@ -21,6 +21,8 @@ pub const MAX_CENTAUR_CARTS: usize = 16;
 pub struct HoofStompWindup {
     pub owner: Entity,
     pub team: Team,
+    /// Where it lands: under its owner, or where its owner fell.
+    pub at: Vec2,
     pub remaining_ticks: u16,
     pub radius: i32,
     pub damage: i32,
@@ -28,7 +30,7 @@ pub struct HoofStompWindup {
     pub mana_cost: i32,
 }
 
-/// Active Stampede (or Work Horse self-Stampede) trample tracker.
+/// Active Stampede trample tracker.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StampedeActive {
     pub owner: Entity,
@@ -38,7 +40,6 @@ pub struct StampedeActive {
     pub damage: i32,
     pub slow_pct: i16,
     pub slow_ticks: u32,
-    pub self_only: bool,
     pub trampled: Vec<Entity>,
 }
 

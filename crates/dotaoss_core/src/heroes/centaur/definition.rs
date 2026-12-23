@@ -42,7 +42,7 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, HOOF_STOMP_WINDUP),
-    effect!(buff, DOUBLE_EDGE_BUFF).with_stat(stats::double_edge_buff),
+    effect!(fleeting, DOUBLE_EDGE_BUFF).with_stat(stats::double_edge_buff),
     effect!(dispellable_debuff, DOUBLE_EDGE_SLOW).with_stat(stats::double_edge_slow),
     effect!(buff, CENTAUR_STAMPEDE)
         .with_states(crate::StateRow::always(crate::State::PHASED)),

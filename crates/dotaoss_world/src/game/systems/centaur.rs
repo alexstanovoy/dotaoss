@@ -14,8 +14,8 @@ use dotaoss_proto::{
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS, MAX_STAMPEDES,
-    RemovalReason, StampedeActive, World,
+    CentaurCart, Hit, HoofStompWindup, MAX_CENTAUR_CARTS, MAX_HOOF_STOMPS, MAX_STAMPEDES, Modifier,
+    ModifierExtra, ModifierRuntime, RemovalReason, StampedeActive, World,
 };
 use dotaoss_core::heroes::centaur::data::{
     CENTAUR_DOUBLE_EDGE_V as DOUBLE_EDGE_V, CENTAUR_HOOF_STOMP_V as HOOF_STOMP_V, CENTAUR_MOUNT_V,
@@ -24,7 +24,12 @@ use dotaoss_core::heroes::centaur::data::{
 };
 
 /// Offset distance behind Centaur where a cart passenger sits.
-const CART_TRAIL_OFFSET: i32 = 80;
+const CART_TRAIL_OFFSET: i32 = 240;
+
+/// What `stacks` of `each` tenths come to.
+fn whole_tenths(stacks: u16, each: i16) -> Fixed {
+    Fixed::from_ratio(i32::from(stacks) * i32::from(each), 10)
+}
 
 impl crate::game::Retaliation {
     /// The blow Retaliate strikes back at `attacker` once its attack hit: reflected damage,
@@ -73,7 +78,7 @@ impl World {
     /// Q — Hoof Stomp: begins a 0.5s wind-up (allowing movement without disarming; Dota 7.42a
     /// build 6997) that pays its mana and detonates at the caster's position when the stomp lands.
     pub(crate) fn cast_hoof_stomp(&mut self, caster: Entity, level: usize) -> bool {
-        let Some(side) = self.team.get(caster).copied() else {
+        let (Some(side), Some(at)) = (self.team.get(caster).copied(), self.pos(caster)) else {
             return false;
         };
         if !self.alive(caster) {
@@ -106,6 +111,7 @@ impl World {
         self.centaur.stomps.push(HoofStompWindup {
             owner: caster,
             team: side,
+            at,
             remaining_ticks: windup_ticks,
             radius,
             damage,
@@ -152,13 +158,8 @@ impl World {
 
         let base_dmg = self.lv_int(caster, &DOUBLE_EDGE_V.edge_damage, level);
         let str_pct = self.lv_int(caster, &DOUBLE_EDGE_V.strength_damage, level);
-        let total_str = self
-            .stats
-            .get(caster)
-            .map_or(Fixed::ZERO, |s| s.attributes.strength.max(Fixed::ZERO));
-        let raw_dmg = base_dmg
-            + ((i64::from(total_str.raw) * i64::from(str_pct)) / (100 * i64::from(Fixed::ONE.raw)))
-                as i32;
+        let raw_dmg = Damage::from(base_dmg)
+            .saturating_add(Damage::from(self.strength_of(caster)).percent(str_pct));
 
         self.hit_with_double_edge(caster, level, &victims, raw_dmg);
         // Non-lethal Magical self-damage (cannot kill Centaur).
@@ -188,7 +189,7 @@ impl World {
             .lv_int(caster, &DOUBLE_EDGE_V.shard_max_stacks, level)
             .clamp(0, 20) as u16;
         if shard_str_pct > 0 && shard_str_ticks > 0 && shard_max_stacks > 0 && heroes_hit > 0 {
-            let (existing_stacks, existing_bonus_tenths) = self
+            let (existing_stacks, existing_bonus) = self
                 .modifiers
                 .get(caster)
                 .and_then(|m| {
@@ -197,40 +198,53 @@ impl World {
                             effect: Ef::DOUBLE_EDGE_BUFF,
                             stacks,
                             ..
-                        } => Some((
-                            stacks,
-                            i32::from(stacks) * i32::from(self.modifiers.delta(h).str_tenths),
-                        )),
+                        } => {
+                            let each = self.modifiers.delta(h).str_tenths;
+                            let rest = match self.modifiers.runtime(h) {
+                                Some(ModifierRuntime::Strength(rest)) => rest,
+                                _ => Fixed::ZERO,
+                            };
+                            Some((stacks, whole_tenths(stacks, each) + rest))
+                        }
                         _ => None,
                     })
                 })
-                .unwrap_or((0, 0));
+                .unwrap_or((0, Fixed::ZERO));
             let new_stacks = existing_stacks
                 .saturating_add(heroes_hit)
                 .min(shard_max_stacks);
-            let total_str_tenths = self.stats.get(caster).map_or(0, |s| {
-                ((i64::from(s.attributes.strength.raw.max(0)) * 10) / i64::from(Fixed::ONE.raw))
-                    as i32
-            });
             // Each stack scales linearly off Strength without Double Edge's own buff stacks.
-            let base_str_tenths = (total_str_tenths - existing_bonus_tenths).max(0);
+            let base_str = (self.strength_of(caster) - existing_bonus).max(Fixed::ZERO);
             let each = {
                 let values = self.caster_values(caster);
-                let laying = Laying::new(level, &values).with_wearer_strength(base_str_tenths);
+                let laying = Laying::new(level, &values)
+                    .with_wearer_strength(base_str.mul_ratio(10, 1).to_int());
                 Self::effect_stat(Ef::DOUBLE_EDGE_BUFF, &laying).delta
             };
-            self.apply_ability_stat_mod(
+            // The stacks hold tenths; what the shares have beyond them stands beside.
+            let rest = base_str
+                .scale_pct(shard_str_pct)
+                .mul_ratio(i32::from(new_stacks), 1)
+                - whole_tenths(new_stacks, each.str_tenths);
+            let buff = Mk::stacks_mod(
+                Ef::DOUBLE_EDGE_BUFF,
+                CoreDispel::Basic,
+                new_stacks,
+                shard_max_stacks,
+                each,
+            );
+            self.put_stat_modifier(
                 caster,
-                Mk::stacks_mod(
-                    Ef::DOUBLE_EDGE_BUFF,
-                    CoreDispel::No,
-                    new_stacks,
-                    shard_max_stacks,
-                    each,
-                ),
-                Some(caster),
-                Ab::DOUBLE_EDGE,
-                Some(shard_str_ticks),
+                Modifier::from_delta(
+                    buff,
+                    Some(caster),
+                    Some(Inflictor::Ability(Ab::DOUBLE_EDGE)),
+                    Some(shard_str_ticks),
+                )
+                .with_extra(ModifierExtra {
+                    runtime: Some(ModifierRuntime::Strength(rest.max(Fixed::ZERO))),
+                    ..ModifierExtra::default()
+                }),
             );
             self.ensure_stats(caster);
         }
@@ -241,32 +255,29 @@ impl World {
         caster: Entity,
         level: usize,
         victims: &[Entity],
-        raw_dmg: i32,
+        raw_dmg: Damage,
     ) {
         let shard_slow = self.laid_stat(Ef::DOUBLE_EDGE_SLOW, caster, level).delta;
         let shard_slow_ticks =
             self.lv_ticks(caster, &DOUBLE_EDGE_V.shard_movement_slow_duration, level);
 
         for &enemy in victims {
-            self.push_spell_hit(Some(caster), Ab::DOUBLE_EDGE, enemy, raw_dmg, Dk::Magical);
-            if self.alive(enemy) {
-                // The Shard slows the enemy heroes struck, not every unit the damage reaches.
-                if shard_slow.move_speed_bp < 0 && shard_slow_ticks > 0 && self.is_hero(enemy) {
-                    self.apply_ability_stat_mod(
-                        enemy,
-                        Mk::stat_mod(Ef::DOUBLE_EDGE_SLOW, shard_slow, ModFlags::NONE),
-                        Some(caster),
-                        Ab::DOUBLE_EDGE,
-                        Some(shard_slow_ticks),
-                    );
-                }
+            self.push_spell_damage(Some(caster), Ab::DOUBLE_EDGE, enemy, raw_dmg, Dk::Magical);
+            if self.alive(enemy) && shard_slow.move_speed_bp < 0 && shard_slow_ticks > 0 {
+                self.apply_ability_stat_mod(
+                    enemy,
+                    Mk::stat_mod(Ef::DOUBLE_EDGE_SLOW, shard_slow, ModFlags::NONE),
+                    Some(caster),
+                    Ab::DOUBLE_EDGE,
+                    Some(shard_slow_ticks),
+                );
             }
         }
     }
 
     /// The first allied L25 Retaliate Aura holder, in slot order, whose aura reaches `defender`.
     fn retaliate_aura_holder(&mut self, defender: Entity) -> Option<Entity> {
-        let (dpos, dteam) = (self.pos(defender)?, *self.team.get(defender)?);
+        let dteam = *self.team.get(defender)?;
         let holders = self.snapshot_carrier(Carrier::Ability(Ab::RETALIATE), false);
         let holder = holders.iter().copied().find(|&e| {
             e != defender
@@ -281,8 +292,8 @@ impl World {
                     usize::from(self.carried_level(e, Ab::RETALIATE) - 1),
                 ) > 0
                 && self.pos(e).is_some_and(|p| {
-                    let r = self.widened_of(e, self.lv_int(e, &RETALIATE_V.aura_radius, 0));
-                    p.within(dpos, r)
+                    let radius = self.lv_int(e, &RETALIATE_V.aura_radius, 0);
+                    self.reaches_hull(p, defender, self.ability_reach(e, Ab::RETALIATE, radius))
                 })
         });
         self.recycle_entity_snapshot(holders);
@@ -343,16 +354,14 @@ impl World {
         let base_dur = self.lv_ticks(caster, &STAMPEDE_V.duration, level).max(1);
         let scepter_bonus = self.lv_ticks(caster, &STAMPEDE_V.scepter_bonus_duration, level);
         let duration = base_dur.saturating_add(scepter_bonus);
-        self.start_stampede(caster, side, level, duration, false);
+        self.start_stampede(caster, side, level, duration);
         true
     }
 
-    /// Scepter — Work Horse: grants Centaur a self-only Stampede buff using Stampede's duration.
-    /// Its cooldown starts when [`Ef::CENTAUR_WORK_HORSE`] ends (Dota 7.42a build 6997).
+    /// Scepter — Work Horse: grants Centaur alone the movement of Stampede for Stampede's duration;
+    /// it tramples nobody (Dota 7.42a build 7029). Its cooldown starts when
+    /// [`Ef::CENTAUR_WORK_HORSE`] ends (Dota 7.42a build 6997).
     pub(crate) fn cast_work_horse(&mut self, caster: Entity) -> bool {
-        let Some(side) = self.team.get(caster).copied() else {
-            return false;
-        };
         if !self.alive(caster) || self.wears_effect(caster, Ef::CENTAUR_WORK_HORSE) {
             return false;
         }
@@ -370,7 +379,7 @@ impl World {
         let stampede_dur = self
             .lv_ticks(caster, &STAMPEDE_V.duration, stampede_lvl)
             .max(1);
-        self.start_stampede(caster, side, stampede_lvl, stampede_dur, true);
+        self.run_with_stampede(caster, caster, stampede_dur);
         true
     }
 
@@ -404,7 +413,6 @@ impl World {
         side: dotaoss_proto::Team,
         level: usize,
         duration: u32,
-        self_only: bool,
     ) {
         let radius = self.lv_int(caster, &STAMPEDE_V.radius, level);
         let base_dmg = self.lv_int(caster, &STAMPEDE_V.base_damage, level);
@@ -422,7 +430,7 @@ impl World {
             .lv_ticks(caster, &STAMPEDE_V.slow_duration, level)
             .max(1);
 
-        self.apply_stampede_movement(caster, side, duration, self_only);
+        self.apply_stampede_movement(caster, side, duration);
         if self.centaur.stampedes.len() >= MAX_STAMPEDES {
             self.centaur.stampedes.remove(0);
         }
@@ -434,7 +442,6 @@ impl World {
             damage: dmg,
             slow_pct,
             slow_ticks,
-            self_only,
             trampled: Vec::new(),
         });
     }
@@ -444,33 +451,33 @@ impl World {
         caster: Entity,
         side: dotaoss_proto::Team,
         duration: u32,
-        self_only: bool,
     ) {
-        let runners: Vec<Entity> = if self_only {
-            vec![caster]
-        } else {
-            self.entities
-                .iter()
-                .filter(|&e| {
-                    self.alive(e)
-                        && self.team.get(e) == Some(&side)
-                        && self.kind.get(e).is_some_and(|&k| {
-                            !matches!(k, UnitKind::Courier | UnitKind::Ward)
-                                && !dotaoss_core::kind_def(k).structure
-                        })
-                        && (self.is_hero(e) || self.owner.contains(e))
-                })
-                .collect()
-        };
+        let runners: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.alive(e)
+                    && self.team.get(e) == Some(&side)
+                    && self.kind.get(e).is_some_and(|&k| {
+                        !matches!(k, UnitKind::Courier | UnitKind::Ward)
+                            && !dotaoss_core::kind_def(k).structure
+                    })
+                    && (self.is_hero(e) || self.owner.contains(e))
+            })
+            .collect();
         for runner in runners {
-            self.apply_ability_stat_mod(
-                runner,
-                Mk::state(Ef::CENTAUR_STAMPEDE, ModFlags::UNSLOWABLE),
-                Some(caster),
-                Ab::STAMPEDE,
-                Some(duration),
-            );
+            self.run_with_stampede(caster, runner, duration);
         }
+    }
+
+    fn run_with_stampede(&mut self, caster: Entity, runner: Entity, duration: u32) {
+        self.apply_ability_stat_mod(
+            runner,
+            Mk::state(Ef::CENTAUR_STAMPEDE, ModFlags::UNSLOWABLE),
+            Some(caster),
+            Ab::STAMPEDE,
+            Some(duration),
+        );
     }
 
     /// Scepter — Hitch a Ride (`centaur_mount`): pulls target allied hero into Centaur's cart
@@ -591,15 +598,16 @@ impl World {
         let stomps = std::mem::take(&mut self.centaur.stomps);
         let mut kept = Vec::with_capacity(stomps.len());
         for mut s in stomps {
-            if !self.alive(s.owner)
-                || self.held(s.owner)
-                || self.silenced(s.owner)
-                || self.feared(s.owner)
-            {
+            // A Centaur who falls in the wind-up still stomps, where he fell.
+            let fallen = !self.alive(s.owner);
+            if !fallen && (self.held(s.owner) || self.silenced(s.owner) || self.feared(s.owner)) {
                 self.remove_stat_modifiers_where(s.owner, RemovalReason::Teardown, |h| {
                     h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
                 });
                 continue;
+            }
+            if let Some(at) = self.pos(s.owner).filter(|_| !fallen) {
+                s.at = at;
             }
             if s.remaining_ticks > 1 {
                 s.remaining_ticks -= 1;
@@ -609,15 +617,11 @@ impl World {
             self.remove_stat_modifiers_where(s.owner, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
             });
-            self.pay_deferred_cast_mana(s.owner, s.mana_cost);
-            if !self.alive(s.owner) {
-                continue;
+            if !fallen {
+                self.pay_deferred_cast_mana(s.owner, s.mana_cost);
             }
-            let Some(pos) = self.pos(s.owner) else {
-                continue;
-            };
             let victims =
-                self.enemy_area_targets(s.owner, pos, crate::game::Radius::aoe(s.radius), true);
+                self.enemy_area_targets(s.owner, s.at, crate::game::Radius::aoe(s.radius), true);
             for enemy in victims {
                 self.push_spell_hit(Some(s.owner), Ab::HOOF_STOMP, enemy, s.damage, Dk::Magical);
                 if self.alive(enemy) {
@@ -645,27 +649,20 @@ impl World {
                 continue;
             }
             st.remaining_ticks -= 1;
-            let runners: Vec<Entity> = if st.self_only {
-                if self.alive(st.owner) {
-                    vec![st.owner]
-                } else {
-                    Vec::new()
-                }
-            } else {
-                self.entities
-                    .iter()
-                    .filter(|&e| {
-                        self.alive(e)
-                            && self.team.get(e) == Some(&st.team)
-                            && self.modifiers.get(e).is_some_and(|m| {
-                                m.active().any(|h| {
-                                    h.kind.effect_id() == Ef::CENTAUR_STAMPEDE
-                                        && h.source == Some(st.owner)
-                                })
+            let runners: Vec<Entity> = self
+                .entities
+                .iter()
+                .filter(|&e| {
+                    self.alive(e)
+                        && self.team.get(e) == Some(&st.team)
+                        && self.modifiers.get(e).is_some_and(|m| {
+                            m.active().any(|h| {
+                                h.kind.effect_id() == Ef::CENTAUR_STAMPEDE
+                                    && h.source == Some(st.owner)
                             })
-                    })
-                    .collect()
-            };
+                        })
+                })
+                .collect();
             self.trample_stampede_targets(&mut st, runners);
             if st.remaining_ticks > 0 {
                 kept.push(st);
@@ -739,7 +736,6 @@ impl World {
     #[inline(never)]
     pub(crate) fn teardown_centaur(&mut self, entity: Entity, full: bool) {
         self.release_cart_for(entity);
-        self.centaur.stomps.retain(|s| s.owner != entity);
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
             matches!(
                 h.kind.effect_id(),
@@ -747,6 +743,7 @@ impl World {
             )
         });
         if full {
+            self.centaur.stomps.retain(|s| s.owner != entity);
             self.centaur.stampedes.retain(|s| s.owner != entity);
             self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
                 matches!(
