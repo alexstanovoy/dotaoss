@@ -2,7 +2,7 @@
 //! Echo Stomp, Astral Spirit / Move Spirit / Return Spirit,
 //! Natural Order, Earth Splitter, and Momentum (innate).
 
-use dotaoss_core::heroes::elder_titan::ELDER_TITAN_ECHO_STOMP_SPIRIT_V;
+use dotaoss_core::heroes::elder_titan::{ELDER_TITAN_ECHO_STOMP_SPIRIT_V, NATURAL_ORDER_LINGER};
 use dotaoss_core::{
     Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, percent_to_bp, rules,
 };
@@ -13,7 +13,8 @@ use dotaoss_proto::{
 
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{EchoStompSleep, Landed, Modifier, UnitOrder, World};
+use crate::game::carriers::Carrier;
+use crate::game::{EchoStompSleep, Landed, Modifier, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::elder_titan::data::{
     ELDER_TITAN_ANCESTRAL_SPIRIT_V, ELDER_TITAN_EARTH_SPLITTER_V, ELDER_TITAN_ECHO_STOMP_V,
     ELDER_TITAN_NATURAL_ORDER_V,
@@ -317,7 +318,8 @@ impl World {
             }) else {
                 continue;
             };
-            if hit.amount <= 0 || !self.foes(source, hit.target) {
+            let stomp = Some(Inflictor::Ability(AbilityId::ECHO_STOMP));
+            if hit.amount <= 0 || hit.inflictor == stomp || !self.foes(source, hit.target) {
                 continue;
             }
             if self.damage_echo_stomp_sleep(hit.target, hit.health_lost) {
@@ -326,15 +328,16 @@ impl World {
         }
     }
 
+    /// Counts `damage` against what a sleeper wakes at. What it takes while the first stun still
+    /// runs counts as well, but wakes it only with the next blow after the stun.
     fn damage_echo_stomp_sleep(&mut self, target: Entity, damage: Fixed) -> bool {
         let tick = self.tick;
         self.modifiers.retain_with_extra(target, |modifier, extra| {
             if let Some(sleep) = &mut extra.echo_stomp_sleep
                 && modifier.ticks_left != Some(0)
-                && tick >= sleep.starts_at
             {
                 sleep.wake_damage_left -= damage;
-                return sleep.wake_damage_left > Fixed::ZERO;
+                return tick < sleep.starts_at || sleep.wake_damage_left > Fixed::ZERO;
             }
             true
         })
@@ -397,6 +400,7 @@ impl World {
                 },
             );
         }
+        self.hand_natural_order_to_spirit(caster);
         self.elder_titan.spirits.push(AstralSpirit {
             caster,
             unit,
@@ -507,9 +511,9 @@ impl World {
                 continue;
             }
             spirit.touched.push(enemy);
-            if self.kind.get(enemy) == Some(&UnitKind::Hero) && !self.wears_illusion(enemy) {
+            if self.is_non_illusion_hero(enemy) {
                 spirit.heroes_hit += 1;
-            } else {
+            } else if !self.wears_illusion(enemy) {
                 spirit.creeps_hit += 1;
             }
             self.push_spell_hit(
@@ -692,16 +696,13 @@ impl World {
     }
 
     fn tick_elder_titan_natural_order(&mut self) {
-        let carriers: Vec<_> = self
-            .kit_carrying_heroes()
-            .into_iter()
-            .filter(|&unit| {
-                self.alive(unit) && self.carried_level(unit, AbilityId::NATURAL_ORDER) > 0
-            })
-            .collect();
-        for caster in carriers {
-            self.pulse_natural_order(caster);
+        let carriers = self.snapshot_carrier(Carrier::Ability(AbilityId::NATURAL_ORDER), false);
+        for &caster in &carriers {
+            if self.alive(caster) && self.carried_level(caster, AbilityId::NATURAL_ORDER) > 0 {
+                self.pulse_natural_order(caster);
+            }
         }
+        self.entity_scratch.recycle(carriers);
     }
 
     fn pulse_natural_order(&mut self, caster: Entity) {
@@ -710,7 +711,8 @@ impl World {
         let radius = self.lv_int(caster, &data.radius, idx);
         let body = self
             .pos(caster)
-            .filter(|_| !self.broken(caster) && !self.is_out_of_world(caster));
+            .filter(|_| self.passive_active(caster, AbilityId::NATURAL_ORDER))
+            .filter(|_| !self.is_out_of_world(caster));
         if let Some(at) = body {
             let armor = self.lv_int(caster, &data.armor_reduction_pct, idx);
             self.pulse_natural_order_aura(caster, at, radius, EffectId::NATURAL_ORDER_ARMOR, armor);
@@ -733,6 +735,18 @@ impl World {
         }
     }
 
+    /// The spirit takes the magic resistance aura along: the hero's own is off its enemies at once.
+    fn hand_natural_order_to_spirit(&mut self, caster: Entity) {
+        let units = self.take_entity_snapshot();
+        for &unit in &units {
+            self.remove_stat_modifiers_where(unit, RemovalReason::Removed, |held| {
+                held.kind.effect_id() == EffectId::NATURAL_ORDER_MAGIC_RESIST
+                    && held.source == Some(caster)
+            });
+        }
+        self.recycle_entity_snapshot(units);
+    }
+
     fn pulse_natural_order_aura(
         &mut self,
         caster: Entity,
@@ -749,7 +763,7 @@ impl World {
                     kind,
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::NATURAL_ORDER)),
-                    Some(rules::AURA_LINGER_TICKS),
+                    Some(NATURAL_ORDER_LINGER.ticks()),
                 )
                 .with_breakable(self.kind.get(caster) == Some(&UnitKind::Hero))
                 .with_cached_radius(Some(pct)),
@@ -801,6 +815,10 @@ impl World {
             if let Some(epos) = self.pos(enemy)
                 && self.stats.get(enemy).is_some_and(|s| !s.forced_move_immune)
             {
+                if self.is_channelling(enemy) {
+                    self.cancel_action(enemy);
+                }
+                self.break_teleport(enemy);
                 let center = closest_point_on_segment(epos, crack.start, crack.end);
                 let landed = self.resolve_landing_for(enemy, center).at;
                 self.place_unit(enemy, landed, RelocationCause::Forced);

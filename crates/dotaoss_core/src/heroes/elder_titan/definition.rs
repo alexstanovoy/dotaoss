@@ -1,5 +1,9 @@
 unit!(970);
 
+/// How long Natural Order stays on an enemy that has left its aura, twice as long as other auras do.
+/// The script has no value for it (Dota 7.42a, build 7029).
+pub const NATURAL_ORDER_LINGER: Ms = Ms::secs("1");
+
 pub const ASTRAL_SPIRIT_UNIT: UnitDef = crate::unit_data::ELDER_TITAN_ANCESTRAL_SPIRIT_DEF
     .with_kind(UnitKind::CreepNeutral)
     .with_creep_hero(true)
