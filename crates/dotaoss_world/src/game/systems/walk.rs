@@ -1198,6 +1198,7 @@ impl World {
             return None;
         }
         let step = per_tick(self.channel_move_speed(entity, stats.move_speed));
+        let step = self.soulbound_step(entity, from, dest, step);
         if step <= Fixed::ZERO {
             self.stand(entity);
             return None;

@@ -1184,21 +1184,6 @@ impl World {
             self.replaced_modifiers_scratch = replaced;
         }
         self.refresh_restoration(on, changes);
-        // A hostile cast can land without damage (for example Soulbind). Aura renewals
-        // use the separate timer-refresh path and do not count as new cast landings.
-        if let (Some(caster), Some(Inflictor::Ability(ability))) =
-            (modifier.source, modifier.inflictor)
-            && self.effective_hostile_modifier(on, &modifier)
-            && self.modifiers.get(on).is_some_and(|mods| {
-                mods.active().any(|held| {
-                    held.effect_id() == modifier.effect_id()
-                        && held.source == modifier.source
-                        && held.inflictor == modifier.inflictor
-                })
-            })
-        {
-            self.on_hostile_ability_modifier_applied(caster, on, ability);
-        }
         if let Some(held) = immediate {
             match held.kind {
                 ModifierKind::Periodic { .. } => self.fire_periodic_beat(on, &held),

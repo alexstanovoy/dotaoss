@@ -795,7 +795,8 @@ impl World {
         let Some(source) = blow.source else {
             return bp;
         };
-        bp.saturating_add(self.spell_amp_bonus_bp(blow))
+        let bp = bp
+            .saturating_add(self.spell_amp_bonus_bp(blow))
             .saturating_add(super::enchantress::rabblerouser_damage_amp(
                 rabblerousers,
                 source,
@@ -803,7 +804,8 @@ impl World {
                 &self.kind,
                 &self.team,
                 &self.owner,
-            ))
+            ));
+        self.raised_by_soulbind(blow, bp)
     }
 
     /// What raises a spell's blow besides the stats of its dealer, in basis points: Partisan's
