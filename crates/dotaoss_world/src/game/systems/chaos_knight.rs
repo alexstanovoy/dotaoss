@@ -4,7 +4,8 @@
 use dotaoss_core::rules::{self, units};
 use dotaoss_core::{
     Control, ItemPotency, ModFlags, ModifierKind as Mk, Odds, StatDelta, clamp_to_map,
-    facing_towards, move_towards, point_ahead,
+    facing_towards, heroes::chaos_knight::REALITY_RIFT_SPACING, move_towards, point_ahead,
+    point_along,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target,
@@ -95,7 +96,7 @@ impl World {
             self.lv_int(owner, &PHANTASM_V.illusion_effectiveness, lvl)
         };
         let item_potency = ItemPotency::from_percent(u8::try_from(potency_pct).unwrap_or(0));
-        let ill = self.spawn_illusion(IllusionSpec {
+        self.spawn_illusion(IllusionSpec {
             owner,
             template_unit: template,
             pos: spot.0,
@@ -107,12 +108,27 @@ impl World {
             lifetime: IllusionLifetime::OnIllusion(dur_ticks),
             bounty_override: None,
             copy_hp_mana: true,
-        })?;
-        // Phantasm and Shard Chaos Bolt spawn Strong Illusions (immune to Hex/Dagon/Mana Drain instant-kill).
-        if let Some(entry) = self.illusion.get_mut(ill) {
-            entry.strong = true;
+        })
+    }
+
+    /// Takes away the illusions an earlier Phantasm of `owner` left.
+    fn remove_phantasm_illusions(&mut self, owner: Entity) {
+        let phantasm = Some(Inflictor::Ability(Ab::PHANTASM));
+        let illusions: Vec<Entity> = self
+            .illusion
+            .iter()
+            .filter(|&(illusion, entry)| {
+                entry.owner() == owner
+                    && self.modifiers.get(illusion).is_some_and(|mods| {
+                        mods.iter()
+                            .any(|held| held.kind == Mk::Illusion && held.inflictor == phantasm)
+                    })
+            })
+            .map(|(illusion, _)| illusion)
+            .collect();
+        for illusion in illusions {
+            self.despawn(illusion);
         }
-        Some(ill)
     }
 
     /// Q — Chaos Bolt: launches a tracking projectile with inverse-proportional random stun and
@@ -218,8 +234,10 @@ impl World {
         }
     }
 
-    /// W — Reality Rift: pulls target towards caster by `pull_distance`, teleports caster and
-    /// nearby owned illusions in front of target, applies armor reduction, and orders attacks.
+    /// W — Reality Rift: teleports the caster onto the rift point, `pull_distance` from the target
+    /// towards the caster, puts the target just beyond it and nearby owned illusions around, applies
+    /// armor reduction, and orders attacks. The pull does not move a debuff-immune target towards
+    /// the caster: the rift opens where it stands.
     pub(crate) fn cast_reality_rift(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
         let Some(uc) = self.validate_unit_cast(caster, Ab::REALITY_RIFT, target, None, false)
         else {
@@ -227,12 +245,18 @@ impl World {
         };
         let on = uc.target;
         let pierces_bkb = self.lv_int(caster, &RIFT_V.pierces_immunity, lvl) > 0;
-        if self.blocks_instant_effect(on, pierces_bkb) {
-            return true;
-        }
-        let pull = units(self.lv_int(caster, &RIFT_V.pull_distance, lvl));
-        let target_dest = clamp_to_map(move_towards(uc.to, uc.from, pull));
-        let caster_dest = clamp_to_map(move_towards(target_dest, uc.from, units(64)));
+        let pull = if self.blocks_instant_effect(on, pierces_bkb) {
+            Fixed::ZERO
+        } else {
+            units(self.lv_int(caster, &RIFT_V.pull_distance, lvl))
+        };
+        let caster_dest = clamp_to_map(move_towards(uc.to, uc.from, pull));
+        let beyond = caster_dest + (uc.to - uc.from);
+        let target_dest = clamp_to_map(point_along(
+            caster_dest,
+            beyond,
+            units(REALITY_RIFT_SPACING),
+        ));
         let facing_target = facing_towards(caster_dest, target_dest);
         self.place_unit(on, target_dest, RelocationCause::Forced);
         if let Some(tf) = self.transform.get_mut(on) {
@@ -593,8 +617,8 @@ impl World {
     }
 
     /// R — Phantasm: Basic Dispel, disjoint, brief invulnerability (`invuln_duration`), then
-    /// spawns `images_count` Strong Illusions (+ Scepter bonus illusion & global allied hero
-    /// illusions).
+    /// spawns `images_count` illusions (+ Scepter bonus illusion & global allied hero illusions) in
+    /// place of those an earlier cast left.
     pub(crate) fn cast_phantasm(&mut self, caster: Entity, lvl: usize) -> bool {
         if !self.alive(caster) {
             return false;
@@ -615,6 +639,7 @@ impl World {
         self.dispel(caster, WorldDispel::Debuffs, DispelPower::Basic);
         self.disjoint(caster);
         self.call_off_aims_at(caster);
+        self.remove_phantasm_illusions(caster);
         let invuln_ticks = self
             .lv_ticks(caster, &PHANTASM_V.invuln_duration, lvl)
             .max(1);

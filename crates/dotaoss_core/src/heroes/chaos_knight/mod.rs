@@ -14,3 +14,7 @@ use crate::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_chaos_knight.rs"));
+
+/// World units beyond Chaos Knight where Reality Rift sets its target down (Dota 7.42a, build
+/// 7029); its script does not say.
+pub const REALITY_RIFT_SPACING: i32 = 62;
