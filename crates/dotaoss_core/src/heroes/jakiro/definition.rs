@@ -50,7 +50,8 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, DUAL_BREATH_SLOW).with_stat(stats::dual_breath_slow),
-    effect!(dispellable_debuff, DUAL_BREATH_BURN),
+    effect!(dispellable_debuff, DUAL_BREATH_BURN)
+        .with_tick_schedule(TickSchedule::ImmediateNoFinal),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, ICE_PATH_STUN)

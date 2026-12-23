@@ -25,6 +25,23 @@ use dotaoss_core::heroes::jakiro::data::{
     JAKIRO_LIQUID_ICE_V as LIQUID_ICE_V, JAKIRO_MACROPYRE_V as MACROPYRE_V,
 };
 
+/// Percent of a two-headed attacker's damage that Double Trouble takes, by the `rank` it is held
+/// at, if any: less with every level of the hero.
+pub(super) fn double_trouble_reduction_pct(
+    rank: impl Fn(Ab) -> Option<usize>,
+    hero_level: i32,
+) -> i32 {
+    let Some(rank) = rank(Ab::DOUBLE_TROUBLE) else {
+        return 0;
+    };
+    let hero_level = hero_level.clamp(1, i32::from(u8::MAX)) as u8;
+    DOUBLE_TROUBLE_V
+        .attack_damage_reduction
+        .held_at_hero_level(rank, hero_level, |_| false)
+        .int()
+        .clamp(0, 99)
+}
+
 impl World {
     /// Q — Dual Breath: launches an immediate Ice wave (slowing move & attack speed) followed
     /// after `fire_delay` by a Fire wave (applying Magical burn DoT).
@@ -99,7 +116,8 @@ impl World {
         let range = self.reach_of(caster, base_range);
         let dir = direction_or_facing(self, caster, from, to);
         let end = clamp_to_map(advance_along(from, dir, rules::units(range.max(1))));
-        let radius = self.lv_int(caster, &ICE_PATH_V.path_radius, level);
+        let path_radius = self.lv_int(caster, &ICE_PATH_V.path_radius, level);
+        let radius = self.widened_units_of(caster, path_radius);
         let delay_ticks = self
             .lv_ticks(caster, &ICE_PATH_V.path_delay, level)
             .min(u32::from(u16::MAX)) as u16;
@@ -198,115 +216,13 @@ impl World {
         })
     }
 
-    /// Whether a manual Liquid Frost cast rides Double Trouble's second (ice) head instead of
-    /// firing on the first head (Dota 7.42a build 6997).
-    pub(super) fn can_delay_jakiro_liquid_ice(
-        &self,
-        caster: Entity,
-        slot: crate::game::BookSlot,
-        on: Entity,
-        stats: &crate::game::Stats,
-    ) -> bool {
-        let Some(ability) = self.ability_state(caster, slot) else {
-            return false;
-        };
-        if ability.id != Ab::LIQUID_ICE
-            || self.carried_level(caster, Ab::DOUBLE_TROUBLE) == 0
-            || self.wears_illusion(caster)
-            || stats.projectile_speed.is_none()
-            || !self.alive(caster)
-            || !self.alive(on)
-            || self.disarmed(caster)
-            || !self.hostile_unseen(caster, on)
-            || !self.can_see_of(caster, on)
-            || !self.valid_jakiro_orb_target(on, false)
-        {
-            return false;
-        }
-        let Some(def) = dotaoss_core::ability_def(ability.id) else {
-            return false;
-        };
-        if self.cast_blocked(caster, ability, def).is_some()
-            || (self.silenced(caster) && !def.cast_while_silenced())
-            || self.short_of_mana_for_cast(caster, ability)
-        {
-            return false;
-        }
-        let cast_range = self.ability_cast_range(caster, Ab::LIQUID_ICE, ability.level, false);
-        let reach = rules::units(
-            self.jakiro_orb_reach(caster, cast_range) + rules::CAST_RANGE_MOTION_BUFFER,
-        );
-        self.within_reach(caster, on, reach)
-    }
-
-    pub(super) fn bind_pending_liquid_ice(
-        &mut self,
-        attacker: Entity,
-        target: Entity,
-        slot: crate::game::BookSlot,
-    ) {
-        if let Some(shot) =
-            self.jakiro.double_troubles.iter_mut().rev().find(|s| {
-                s.attacker == attacker && s.target == target && s.manual_liquid_ice.is_none()
-            })
-        {
-            shot.manual_liquid_ice = Some(slot.index());
-        }
-    }
-
-    fn settle_second_head_liquid_ice(
-        &mut self,
-        caster: Entity,
-        slot: crate::game::BookSlot,
-        target: Entity,
-    ) -> Option<HitEffect> {
-        let at = usize::from(slot.index());
-        let held = self.ability_state(caster, slot)?;
-        let def = dotaoss_core::ability_def(held.id)?;
-        if held.id != Ab::LIQUID_ICE
-            || held.level == 0
-            || self.cast_blocked(caster, held, def).is_some()
-            || (self.silenced(caster) && !def.cast_while_silenced())
-            || self.short_of_mana_for_cast(caster, held)
-            || !self.valid_jakiro_orb_target(target, false)
-        {
-            return None;
-        }
-        let cost = self.ability_mana_cost(caster, held.id, held.level);
-        let cooldown = self.ability_cooldown(caster, held.id, held.level);
-        let committed =
-            self.cast_commit(caster, held.id, Target::Unit(crate::game::wire_id(target)));
-        let bill = super::cast_settle::CastBill {
-            at,
-            held,
-            cost,
-            cooldown,
-            adjust: crate::game::CooldownAdjust::None,
-            pre_paid_mana: None,
-        };
-        _ = self.settle_cast(committed, bill);
-        self.sync_shared_liquid_cooldown(caster, Ab::LIQUID_ICE, held.level);
-        Some(HitEffect::LiquidIce {
-            level: held.level - 1,
-        })
-    }
-
-    /// Consumes autocast Liquid Fire or Liquid Ice on a normal swing if enabled, ready, and legal.
-    /// With Double Trouble active, Liquid Fire rides the first (fire) head and Liquid Frost rides
-    /// the delayed second (ice) head.
+    /// Consumes autocast Liquid Ice or Liquid Fire on a normal swing if enabled, ready, and legal:
+    /// Liquid Ice before Liquid Fire, so that Double Trouble's second head has Liquid Fire left when
+    /// both are ready (measured on build 7029).
     pub(crate) fn maybe_consume_jakiro_orb(&mut self, by: Entity, on: Entity) -> HitEffect {
-        if self.wears_illusion(by) || self.silenced(by) || !self.hostile_unseen(by, on) {
-            return HitEffect::None;
-        }
-        if let Some(fx) = self.maybe_consume_jakiro_orb_for(by, on, Ab::LIQUID_FIRE, true) {
-            return fx;
-        }
-        if self.carried_level(by, Ab::DOUBLE_TROUBLE) == 0
-            && let Some(fx) = self.maybe_consume_jakiro_orb_for(by, on, Ab::LIQUID_ICE, false)
-        {
-            return fx;
-        }
-        HitEffect::None
+        self.maybe_consume_jakiro_orb_for(by, on, Ab::LIQUID_ICE, false)
+            .or_else(|| self.maybe_consume_jakiro_orb_for(by, on, Ab::LIQUID_FIRE, true))
+            .unwrap_or(HitEffect::None)
     }
 
     fn maybe_consume_jakiro_orb_for(
@@ -479,17 +395,21 @@ impl World {
         if !self.alive(target) || !self.valid_jakiro_orb_target(target, false) {
             return;
         }
-        // Build 6997's damage is per instance, including each half-second beat.
-        let base = self.lv_fixed(caster, &LIQUID_ICE_V.damage, level);
+        // Its damage lands once, with it. Only the talent's share of health burns on, and that is
+        // so much a second.
+        let damage = self.lv_int(caster, &LIQUID_ICE_V.damage, level);
+        self.push_spell_hit(Some(caster), Ab::LIQUID_ICE, target, damage, Dk::Magical);
+        let interval = self.lv_ticks(caster, &LIQUID_ICE_V.tick_rate, level).max(1) as u16;
         let pct_hp_milli = self.lv(caster, &LIQUID_ICE_V.pct_health_damage, level).0;
         let max_hp = self
             .stats
             .get(target)
             .map_or(Fixed::ZERO, |stats| stats.max_hp);
-        let instance = base + max_hp.mul_ratio(pct_hp_milli, 100_000);
-        let (amount, fraction) =
-            Modifier::split_damage_amount(dotaoss_core::Damage::fixed(instance));
-        let interval = self.lv_ticks(caster, &LIQUID_ICE_V.tick_rate, level).max(1) as u16;
+        let burn = dotaoss_core::Damage::fixed(max_hp).ratio(
+            i64::from(pct_hp_milli) * i64::from(interval),
+            100_000 * i64::from(rules::TICKS_PER_SECOND),
+        );
+        let (amount, fraction) = Modifier::split_damage_amount(burn);
         let dur_ticks = self.lv_ticks(caster, &LIQUID_ICE_V.duration, level).max(1);
         let kind = Mk::periodic(
             Ef::LIQUID_ICE_DEBUFF,
@@ -558,21 +478,13 @@ impl World {
         }
     }
 
-    /// Innate — Double Trouble: called on normal ranged attack launch (`strike_with_effect`).
-    /// Returns the damage scale percentage (`1..=100`) for the primary shot and queues the
-    /// delayed second attack projectile.
-    pub(crate) fn trigger_double_trouble(
-        &mut self,
-        attacker: Entity,
-        target: Entity,
-    ) -> Option<i32> {
+    /// Innate — Double Trouble: called on normal ranged attack launch (`strike_with_effect`),
+    /// queues the delayed second attack projectile. What the innate takes off the damage of both
+    /// is in his stats.
+    pub(crate) fn trigger_double_trouble(&mut self, attacker: Entity, target: Entity) {
         if self.carried_level(attacker, Ab::DOUBLE_TROUBLE) == 0 || self.wears_illusion(attacker) {
-            return None;
+            return;
         }
-        let red = self
-            .lv_int(attacker, &DOUBLE_TROUBLE_V.attack_damage_reduction, 0)
-            .clamp(0, 99);
-        let pct = 100 - red;
         let delay = self
             .lv_ticks(attacker, &DOUBLE_TROUBLE_V.second_attack_delay, 0)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -583,10 +495,7 @@ impl World {
             attacker,
             target,
             ticks_left: delay,
-            damage_scale_bp: (pct * 100) as u16,
-            manual_liquid_ice: None,
         });
-        Some(pct)
     }
 
     /// R — Macropyre: creates a linear burning ground zone.
@@ -603,7 +512,7 @@ impl World {
         let dir = direction_or_facing(self, caster, from, to);
         let end = clamp_to_map(advance_along(from, dir, rules::units(range.max(1))));
         let path_width = self.lv_int(caster, &MACROPYRE_V.path_width, level);
-        let half_width = (path_width / 2).max(1);
+        let half_width = self.widened_units_of(caster, (path_width / 2).max(1));
 
         let dur_ticks = self
             .lv_ticks(caster, &MACROPYRE_V.duration, level)
@@ -712,25 +621,13 @@ impl World {
                         .get(shot.attacker)
                         .and_then(|s| s.projectile_speed)
                 {
-                    let hit_effect = if let Some(slot) = shot.manual_liquid_ice {
-                        self.settle_second_head_liquid_ice(
-                            shot.attacker,
-                            crate::game::BookSlot::new(slot),
-                            shot.target,
-                        )
-                        .unwrap_or(HitEffect::DoubleTrouble)
-                    } else {
-                        self.maybe_consume_jakiro_orb_for(
-                            shot.attacker,
-                            shot.target,
-                            Ab::LIQUID_ICE,
-                            false,
-                        )
-                        .unwrap_or(HitEffect::DoubleTrouble)
+                    let hit_effect = match self.maybe_consume_jakiro_orb(shot.attacker, shot.target)
+                    {
+                        HitEffect::None => HitEffect::DoubleTrouble,
+                        orb => orb,
                     };
                     self.perform_instant_attack(super::strike::InstantAttackSpec {
                         roll_damage: true,
-                        damage_scale_bp: shot.damage_scale_bp,
                         projectile_speed: Some(speed),
                         hit_effect,
                         ..super::strike::InstantAttackSpec::with_procs(shot.attacker, shot.target)
@@ -759,7 +656,7 @@ impl World {
             if path.remaining_ticks == 0 {
                 continue;
             }
-            let reach = self.widened_of(path.owner, path.radius);
+            let reach = rules::units(path.radius);
             let candidates = self.take_entity_snapshot();
             for enemy in candidates.iter().copied() {
                 if path.hit.len() >= MAX_ICE_PATH_HITS {
@@ -818,7 +715,7 @@ impl World {
     }
 
     fn apply_macropyre_zone(&mut self, zone: &MacropyreZone) {
-        let reach = self.widened_of(zone.owner, zone.half_width);
+        let reach = rules::units(zone.half_width);
         let has_ice_edges = zone.pierces_bkb && zone.ice_edge_slow_pct < 0;
         let ice_outer = reach + rules::units(zone.ice_edge_offset + zone.ice_edge_radius);
         let ice_inner = (reach - rules::units(zone.ice_edge_radius)).max(Fixed::ZERO);

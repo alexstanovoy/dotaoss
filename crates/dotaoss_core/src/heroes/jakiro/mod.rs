@@ -8,7 +8,7 @@ use dotaoss_proto::{AbilityId, EffectId, HeroId};
 use crate::effect::{debuff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
-    AbilityData, AbilityDef, EffectDef, HeroDef, Pierces, UnitDef, ability_from_data,
+    AbilityData, AbilityDef, EffectDef, HeroDef, Pierces, TickSchedule, UnitDef, ability_from_data,
     unit_from_hero_data,
 };
 
