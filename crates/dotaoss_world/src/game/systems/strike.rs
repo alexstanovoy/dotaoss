@@ -2051,7 +2051,7 @@ impl World {
                     let factor = self.attack_lifesteal_factor(by, on, blow.dealt_damage.ceil());
                     self.on_attack_landed_omniknight(blow, factor);
                 }
-                self.on_attack_landed_dawnbreaker(by, on, blow.dealt_damage);
+                self.on_attack_landed_dawnbreaker(by, on, blow.stolen_damage);
                 self.on_attack_landed_dark_seer(by, on);
                 self.on_attack_landed_bloodseeker(by, on);
                 self.on_attack_landed_slardar(by, on);
