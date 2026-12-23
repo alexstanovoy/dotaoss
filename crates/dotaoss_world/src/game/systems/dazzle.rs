@@ -207,9 +207,24 @@ impl World {
         else {
             return false;
         };
-        if !self.foes(caster, primary) {
-            return false;
+        self.foes(caster, primary) && self.release_poison_touch(caster, level, primary, false)
+    }
+
+    /// What is left of a Poison Touch its target blocked: the poison for the rest of the cone.
+    pub(crate) fn poison_touch_past_block(&mut self, caster: Entity, level: usize, target: Target) {
+        if let Some(primary) = self.unit_aimed_at(target) {
+            self.release_poison_touch(caster, level, primary, true);
         }
+    }
+
+    fn release_poison_touch(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        primary: Entity,
+        blocked: bool,
+    ) -> bool {
+        let ab = AbilityId::POISON_TOUCH;
         let (Some(from), Some(to)) = (self.pos(caster), self.pos(primary)) else {
             return false;
         };
@@ -256,9 +271,9 @@ impl World {
             ModFlags::UNDISPELLABLE.when(undispellable),
         );
 
-        // The poison deals its damage on its one-second beats alone; the projectile strikes
-        // with nothing of its own.
-        for victim in targets {
+        // The poison deals its damage on its beats alone, the first as it takes hold; the
+        // projectile strikes with nothing of its own.
+        for victim in targets.into_iter().skip(usize::from(blocked)) {
             self.spawn_spell_projectile(
                 caster,
                 victim,
@@ -283,6 +298,15 @@ impl World {
     pub(crate) fn on_dazzle_poison_touch_impact(&mut self, caster: Entity, victim: Entity) {
         if !self.alive(caster) || !self.alive(victim) {
             return;
+        }
+        // The poison's first beat lands through the armor Weave has yet to cut.
+        if let Some(beat) = self.hits.iter().rposition(|hit| {
+            hit.target == victim
+                && hit.source == Some(caster)
+                && hit.inflictor == Some(Inflictor::Ability(AbilityId::POISON_TOUCH))
+        }) && let Some(hit) = self.hits.remove(beat)
+        {
+            self.resolve_single_hit_now(hit);
         }
         self.apply_dazzle_weave(caster, victim);
         if self.is_in_nothl_projection(caster) {
@@ -320,11 +344,8 @@ impl World {
         }
         let lvl = self.carried_level(atk, AbilityId::POISON_TOUCH);
         let idx = usize::from(lvl.max(1) - 1);
-        let base_slow = self.lv_int(atk, &DAZZLE_POISON_TOUCH_V.slow, idx) as i16;
-        let bonus_slow_milli = self
-            .lv(atk, &DAZZLE_POISON_TOUCH_V.bonus_slow, idx)
-            .0
-            .min(-1000);
+        let base_slow_milli = self.lv(atk, &DAZZLE_POISON_TOUCH_V.slow, idx).0;
+        let bonus_slow_milli = self.lv(atk, &DAZZLE_POISON_TOUCH_V.bonus_slow, idx).0;
         let mut refreshed = false;
         self.modifiers.edit_matching_with_delta(
             def,
@@ -346,9 +367,8 @@ impl World {
                     .unwrap_or(0)
                     .saturating_add(bonus_slow_milli);
                 extra.cached_radius = Some(acc_milli);
-                let total_bonus_pct = (acc_milli / 1000) as i16;
                 delta.move_speed_bp =
-                    percent_to_bp(base_slow.saturating_add(total_bonus_pct).max(-100));
+                    (base_slow_milli.saturating_add(acc_milli) / 10).max(percent_to_bp(-100));
                 refreshed = true;
             },
         );
@@ -465,8 +485,9 @@ impl World {
         if max_hp <= 0 {
             return 0;
         }
-        let missing_pct = ((max_hp - hp).max(0) * 100 / max_hp).clamp(0, 100);
-        missing_pct / 10
+        // Of the whole percent it has, so a unit at its last point misses all ten.
+        let held_pct = (hp.max(0) * 100 / max_hp).min(100);
+        (100 - held_pct) / 10
     }
 
     /// E — Shadow Wave: arcs between allies (and enemies with Aghanim's Scepter), healing allies
@@ -493,7 +514,7 @@ impl World {
             bounce_radius,
             max_other_targets,
         );
-        self.apply_shadow_wave(caster, &chain, damage_radius, amount);
+        self.apply_shadow_wave(caster, level, cast.target, &chain, (damage_radius, amount));
         if self.is_in_nothl_projection(caster) {
             let np_lvl = self
                 .carried_level(caster, AbilityId::NOTHL_PROJECTION)
@@ -571,23 +592,38 @@ impl World {
     fn apply_shadow_wave(
         &mut self,
         caster: Entity,
+        level: usize,
+        aimed: Entity,
         chain: &[Entity],
-        damage_radius: i32,
-        amount: i32,
+        (damage_radius, amount): (i32, i32),
     ) {
-        let mut healed_allies: Vec<Entity> = Vec::new();
+        let Some(side) = self.team.get(caster).copied() else {
+            return;
+        };
         for &unit in chain {
-            let is_ally = self.team.get(unit) == self.team.get(caster);
+            let is_ally = self.team.get(unit) == Some(&side);
             let Some(unit_pos) = self.pos(unit) else {
                 continue;
             };
-            if is_ally {
-                let canonical = self.nothl_soul_of_body(unit).unwrap_or(unit);
-                if !healed_allies.contains(&canonical) {
-                    healed_allies.push(canonical);
-                    self.heal_dazzle_target(caster, canonical, amount);
-                    self.apply_dazzle_weave(caster, canonical);
+            if unit == aimed {
+                // The wave has mended Dazzle by the time it meets the shields of the enemy it was
+                // aimed at (Dota 7.42a, build 7029), and goes no further than a block.
+                if !is_ally
+                    && self.check_ability_spell_shield(
+                        caster,
+                        unit,
+                        AbilityId::SHADOW_WAVE,
+                        (level + 1) as u8,
+                        side,
+                        self.running_reflected_cast(),
+                    )
+                {
+                    return;
                 }
+                self.on_unit_spell_impact(caster, unit, AbilityId::SHADOW_WAVE);
+            }
+            if is_ally {
+                self.mend_with_shadow_wave(caster, unit, amount);
                 let enemies = self.enemy_area_targets(
                     caster,
                     unit_pos,
@@ -595,47 +631,51 @@ impl World {
                     true,
                 );
                 for enemy in enemies {
-                    self.hits.push_back(
-                        Hit::spell_damage(
-                            Some(caster),
-                            Some(Inflictor::Ability(AbilityId::SHADOW_WAVE)),
-                            enemy,
-                            amount,
-                            DamageKind::Physical,
-                        )
-                        .with_pierces_immunity(true),
-                    );
-                    self.apply_dazzle_weave(caster, enemy);
+                    self.strike_with_shadow_wave(caster, enemy, amount);
                 }
             } else {
-                // Scepter enemy bounce: damages the enemy, heals nearby allies not already healed by the chain, and performs an instant attack.
-                self.hits.push_back(
-                    Hit::spell_damage(
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::SHADOW_WAVE)),
-                        unit,
-                        amount,
-                        DamageKind::Physical,
-                    )
-                    .with_pierces_immunity(true),
-                );
-                self.apply_dazzle_weave(caster, unit);
-                let allies = self.allies_in_radius(caster, unit_pos, damage_radius, true);
-                for ally in allies {
-                    let canonical = self.nothl_soul_of_body(ally).unwrap_or(ally);
-                    if !chain.contains(&canonical) && !healed_allies.contains(&canonical) {
-                        healed_allies.push(canonical);
-                        self.heal_dazzle_target(caster, canonical, amount);
-                        self.apply_dazzle_weave(caster, canonical);
-                    }
+                // Scepter enemy bounce: damages the enemy, heals the allies around it, the ones the
+                // chain passes through too, and attacks the one it was aimed at.
+                self.strike_with_shadow_wave(caster, unit, amount);
+                for ally in self.allies_in_radius(caster, unit_pos, damage_radius, true) {
+                    self.mend_with_shadow_wave(caster, ally, amount);
                 }
-                self.perform_instant_attack(InstantAttackSpec {
-                    requires_attack_permission: true,
-                    roll_damage: true,
-                    ..InstantAttackSpec::with_procs(caster, unit)
-                });
+                if unit == aimed {
+                    self.perform_instant_attack(InstantAttackSpec {
+                        requires_attack_permission: true,
+                        roll_damage: true,
+                        inflictor: Some(Inflictor::Ability(AbilityId::SHADOW_WAVE)),
+                        projectile_speed: self
+                            .stats
+                            .get(caster)
+                            .and_then(|stats| stats.projectile_speed),
+                        ..InstantAttackSpec::with_procs(caster, unit)
+                    });
+                }
             }
         }
+    }
+
+    fn mend_with_shadow_wave(&mut self, caster: Entity, ally: Entity, amount: i32) {
+        let ally = self.nothl_soul_of_body(ally).unwrap_or(ally);
+        self.heal_dazzle_target(caster, ally, amount);
+        self.apply_dazzle_weave(caster, ally);
+    }
+
+    /// Lays Weave on `enemy` and damages it through the armor that leaves: each of a wave's hits
+    /// meets one stack more than the last.
+    fn strike_with_shadow_wave(&mut self, caster: Entity, enemy: Entity, amount: i32) {
+        self.apply_dazzle_weave(caster, enemy);
+        self.resolve_single_hit_now(
+            Hit::spell_damage(
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SHADOW_WAVE)),
+                enemy,
+                amount,
+                DamageKind::Physical,
+            )
+            .with_pierces_immunity(true),
+        );
     }
 
     /// R — Nothl Projection: leaves Dazzle's attackable physical body at `body_pos` with a shared

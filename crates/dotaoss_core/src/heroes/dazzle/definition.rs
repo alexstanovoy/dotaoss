@@ -18,6 +18,7 @@ abilities!(
         .with_cast_range(CastRange::EddaLevels(data::DAZZLE_POISON_TOUCH.cast_range)),
     SHALLOW_GRAVE.with_targets(TargetFilter::of(&[UnitKind::Hero], true)),
     SHADOW_WAVE
+        .with_block(BlockTiming::Impact)
         .with_targets(TargetFilter::HEROES_AND_BASIC)
         .with_cast_range(CastRange::Value(
             &data::DAZZLE_SHADOW_WAVE_V.ability_cast_range,
