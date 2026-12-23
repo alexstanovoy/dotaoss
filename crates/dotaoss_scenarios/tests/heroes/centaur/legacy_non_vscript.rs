@@ -21,8 +21,8 @@ fn retaliate_deals_half_its_damage_to_a_tower() {
     s.hero(c).at(east(tpos, -400)).hold();
     let m = s.checkpoint();
     let dealt = wait_ab_hits(&mut s, c, m, tower, Ab::RETALIATE, 3.5.s())[0];
-    let full = 45 + s.view(c).attributes.strength.to_int() * 35 / 100;
-    let exp = Damage::whole(full / 2)
+    let full = 45 + s.view(c).attributes.strength.scale_pct(35).to_int();
+    let exp = Damage::fixed(Fixed::from_ratio(full, 2))
         .mitigate(DamageKind::Physical, s.unit_view(tower).armor, 0)
         .ceil();
     assert_eq!(dealt, exp);

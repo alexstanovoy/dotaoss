@@ -14,7 +14,7 @@ use dotaoss_testkit::{
 };
 
 use dotaoss_scenarios::helpers::{
-    HOME, RIVER, arena, assert_no_dmg_by, dmg_by, fx, home_at, home_dx, pt, solo_mid,
+    HOME, RIVER, arena, dmg_by, fx, home_at, home_dx, pt, solo_mid,
 };
 
 fn pudge() -> Seat {
@@ -667,14 +667,15 @@ fn rot_burns_slows_lingers_half_second_and_never_kills_owner() {
     assert!(pv.has_effect(Ef::ROT) && pv.ability(Ab::ROT).on);
     assert!(fv.has_status(StatusFlags::SLOWED | StatusFlags::DOT) && fv.move_speed < ms0);
 
-    // Stepping out of Rot: slow lingers ~0.5s with ZERO further burn damage.
+    // Stepping out of Rot: it slows and burns on for the half second it lingers.
     s.hero(foe).at(home_dx(600));
-    assert_no_dmg_by(&mut s, p, foe, Ab::ROT, |s| {
+    let lingering = s.measure(p, |s| {
         s.advance(350.ms());
         s.expect_effect(foe, Ef::ROT);
         s.advance(300.ms());
         s.expect_no_effect(foe, Ef::ROT);
     });
+    assert_eq!(lingering.damaged(foe).by(Ab::ROT).count(), 2);
 
     // Toggle off clears self buff; L2 Rot never kills owner (clamps at >= 1 HP).
     let _ = s.hero(p).cast(Ab::ROT);

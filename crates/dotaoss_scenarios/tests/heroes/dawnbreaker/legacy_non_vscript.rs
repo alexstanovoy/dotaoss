@@ -99,7 +99,7 @@ fn dawnbreaker_legacy_clock_decay_ground_zones_self_stun_and_wire_views() {
             s.view_of(d)
                 .ground_zones
                 .iter()
-                .any(|z| z.ability == Ab::CELESTIAL_HAMMER)
+                .any(|z| z.ability == Ab::CONVERGE)
         });
     }
     {
@@ -116,21 +116,16 @@ fn dawnbreaker_legacy_clock_decay_ground_zones_self_stun_and_wire_views() {
         s.advance(0.6.s());
         let m = s.checkpoint();
         s.hero(d).cast(Ab::CONVERGE);
-        s.advance(3.s());
-        let q = s
-            .events_for(axe)
-            .since(m)
-            .damaged(axe)
-            .by(Ab::CELESTIAL_HAMMER);
+        s.advance(2.9.s()); // the seventh burn falls just as the third second ends
+        let q = s.events_for(axe).since(m).damaged(axe).by(Ab::CONVERGE);
         let (total, times) = (q.total(), q.times());
         let ok = times.windows(2).all(|w| {
             let g = w[1].saturating_sub(w[0]);
             g >= 460.ms() && g <= 540.ms()
         });
-        assert!(
-            !times.is_empty() && total <= 45 && ok,
-            "total={total}, times={times:?}"
-        );
+        // 8 every half second, however many flares he stands in.
+        assert_eq!((times.len(), total), (6, 48), "times={times:?}");
+        assert!(ok, "times={times:?}");
     }
 
     // 4. Solar Guardian `is_out_of_game`, `reset_hero` clears `BREAK_OF_DAWN`, and Hammer converge 700u cap.
