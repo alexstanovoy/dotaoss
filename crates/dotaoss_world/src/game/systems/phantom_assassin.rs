@@ -14,7 +14,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{CooldownAdjust, Hit, RemovalReason as Rm, TrackingProjectile, UnitOrder, World};
 
-use super::strike::{Boost, InstantAttackSpec};
+use super::strike::InstantAttackSpec;
 use dotaoss_core::heroes::phantom_assassin::data::{
     PHANTOM_ASSASSIN_BLUR_V as BLUR_V, PHANTOM_ASSASSIN_COUP_DE_GRACE_V as COUP_V,
     PHANTOM_ASSASSIN_FAN_OF_KNIVES_V as FAN_V, PHANTOM_ASSASSIN_PHANTOM_STRIKE_V as STRIKE_V,
@@ -316,16 +316,26 @@ impl World {
         }
     }
 
-    pub(crate) fn apply_coup_de_grace(
+    /// What an attack let go does to the Mark of Death: one whose critical strike it gave (`used`)
+    /// takes it, one that had none may win one, and one beaten by a stronger strike stays. A swing
+    /// broken off gets as far as none of it (Dota 7.42a, build 7029).
+    pub(crate) fn settle_mark_of_death(
         &mut self,
         atk: Entity,
         on: Entity,
         dagger: bool,
-        boost: &mut Boost,
+        used: bool,
     ) {
+        if used {
+            self.remove_modifiers_where(atk, Rm::Consumed, |h| {
+                h.kind.effect_id() == Ef::MARK_OF_DEATH
+            });
+            return;
+        }
         let lvl = self.carried_level(atk, Ab::COUP_DE_GRACE);
         if lvl == 0
             || self.broken(atk)
+            || self.has_effect(atk, Ef::MARK_OF_DEATH)
             || !self.foes(atk, on)
             || self.structure(on)
             || matches!(self.kind.get(on), Some(UnitKind::Ward | UnitKind::Courier))
@@ -334,17 +344,6 @@ impl World {
         }
         let idx = usize::from(lvl - 1);
         let src = self.illusion.get(atk).map_or(atk, |i| i.owner());
-        if self.has_effect(atk, Ef::MARK_OF_DEATH) {
-            let crit_bonus = self.lv_int(src, &COUP_V.crit_bonus, idx);
-            if crit_bonus >= boost.crit_pct {
-                self.remove_modifiers_where(atk, Rm::Consumed, |h| {
-                    h.kind.effect_id() == Ef::MARK_OF_DEATH
-                });
-                boost.crit_pct = crit_bonus;
-                boost.critical = true;
-                return;
-            }
-        }
         let chance = if dagger {
             &COUP_V.dagger_crit_chance
         } else {

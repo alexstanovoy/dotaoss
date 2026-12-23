@@ -362,6 +362,110 @@ fn hurricane_pike_follow_up_waits_out_a_disarm_and_a_stop_calls_it_off() {
 }
 
 #[test]
+fn mark_of_death_is_neither_lost_nor_won_by_a_swing_broken_off() {
+    // Rank 3 marks one swing in six, for 10 s; Imp Claw resolves its critical strike as a swing
+    // begins, and the mark must not go with it.
+    let (mut s, [pa, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PHANTOM_ASSASSIN)
+            .level(18)
+            .learn(Ab::COUP_DE_GRACE, 3)
+            .neutral(2, "item_imp_claw", None),
+        Seat::dire(HeroId::LION).east(130).level(1).items([
+            "item_heart",
+            "item_heart",
+            "item_heart",
+        ]),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    // Phantom Assassin's attack point is 0.3 s at 100 attack speed.
+    let break_off = |s: &mut TestServer| {
+        s.hero(pa).refresh_hero(true, true).attack(foe);
+        s.advance(100.ms());
+        s.hero(pa).stop();
+        s.advance(100.ms());
+    };
+    let m = s.checkpoint();
+    for _ in 0..30 {
+        break_off(&mut s);
+        s.observe(pa).has_effect(Ef::MARK_OF_DEATH).assert_false();
+    }
+    s.observe_damage_since(m, foe).assert_eq(0);
+
+    s.hero(pa).attack(foe);
+    s.wait_effect(pa, Ef::MARK_OF_DEATH);
+    s.hero(pa).stop();
+    s.advance(300.ms());
+    let m = s.checkpoint();
+    for _ in 0..3 {
+        break_off(&mut s);
+        s.observe(pa).has_effect(Ef::MARK_OF_DEATH).assert_true();
+    }
+    s.observe_damage_since(m, foe).assert_eq(0);
+    s.hero(pa)
+        .refresh_hero(true, true)
+        .attack(foe)
+        .until_hit_on(foe);
+    s.hero(pa).stop();
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data("450% of the mark", 380..=460));
+    s.observe(pa)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
+fn imp_claw_is_unspent_where_walrus_punch_is_the_stronger() {
+    let (mut s, [tusk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::TUSK)
+            .level(18)
+            .learn(Ab::WALRUS_PUNCH, 3)
+            .neutral(2, "item_imp_claw", None),
+        Seat::dire(HeroId::LINA)
+            .east(120)
+            .items(["item_heart", "item_heart"]),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.hero(tusk).toggle_auto(Ab::WALRUS_PUNCH);
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(tusk).attack(foe).until_hit_on(foe);
+    s.hero(tusk).stop();
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "(118..122 + 120) * 3.0 * 0.82645 = 590..601",
+            588..=603,
+        ));
+    s.observe(tusk)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_eq(0.s());
+
+    // Walrus Punch waits now, and the next swing is the claw's.
+    s.advance(1.5.s());
+    let m = s.checkpoint();
+    s.hero(tusk).attack(foe).until_hit_on(foe);
+    s.hero(tusk).stop();
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "118..122 * 1.3 * 0.82645 = 126.8..131.1",
+            126..=132,
+        ));
+    s.observe(tusk)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_gt(6.s());
+}
+
+#[test]
 fn ghost_form_returns_meet_a_damage_block() {
     let (mut s, [lion, tide]) = TestServer::arena([
         Seat::rad(HeroId::LION)

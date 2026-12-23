@@ -149,6 +149,8 @@ pub(crate) struct SwingCrits {
     pub crit_item: Option<ItemId>,
     pub chaos_strike: bool,
     pub phantom: Option<(i32, ItemId)>,
+    /// Whether it is the one a Mark of Death gives, which the attack uses up as it is let go.
+    pub of_mark: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -239,13 +241,14 @@ impl Boost {
         ignore_base_armor: false,
     };
 
-    const fn crits(&self) -> SwingCrits {
+    const fn crits(&self, of_mark: bool) -> SwingCrits {
         SwingCrits {
             crit_pct: self.crit_pct,
             critical: self.critical,
             crit_item: self.crit_item,
             chaos_strike: self.chaos_strike,
             phantom: self.phantom,
+            of_mark,
         }
     }
 
@@ -395,10 +398,12 @@ impl SourceList {
 #[derive(Clone, Copy)]
 enum CritOrigin {
     Source(u8, i32, i32, bool),
+    /// One the attack brings itself (Walrus Punch).
+    Forced(i32),
     Guaranteed(i32),
     HeroPrd(usize, u8, i32),
     DrunkenBrawler,
-    CoupDeGrace,
+    MarkOfDeath(i32),
     ChaosStrike,
     Luminosity,
 }
@@ -553,7 +558,8 @@ impl World {
         }
     }
 
-    pub(super) fn capture_attack_windup(&mut self, by: Entity, target: Entity) {
+    /// Takes what the swing of `by` at `target` has from its start, a `plain` one or an orb's.
+    pub(super) fn capture_attack_windup(&mut self, by: Entity, target: Entity, plain: bool) {
         let petrifies = self.abilities.get(by).is_some_and(|book| {
             book.slots
                 .iter()
@@ -566,7 +572,7 @@ impl World {
             };
             self.below_petrify_threshold(by, below_pct)
         });
-        let crits = self.crits_from_the_start(by, target);
+        let crits = self.crits_from_the_start(by, target, plain);
         if petrify.is_some() || crits.is_some() {
             self.attack_windup.insert(
                 by,
@@ -594,8 +600,13 @@ impl World {
     /// Resolves the critical strikes of a swing that begins with an item's ready that waits once it
     /// has struck, so that the wait runs from here. Dota 7.42a (build 7029): Imp Claw's cooldown
     /// starts with the swing and is gone with one that is broken off, and stays unspent where a
-    /// stronger critical strike wins.
-    fn crits_from_the_start(&mut self, by: Entity, target: Entity) -> Option<SwingCrits> {
+    /// stronger critical strike wins, the one a Walrus Punch is to give a `plain` attack too.
+    fn crits_from_the_start(
+        &mut self,
+        by: Entity,
+        target: Entity,
+        plain: bool,
+    ) -> Option<SwingCrits> {
         let bag = self.inventory.get(by)?;
         let neutral = bag.neutral.iter().map(|slot| &slot.artifact);
         if !bag.slots.iter().flatten().chain(neutral).any(|stack| {
@@ -615,9 +626,17 @@ impl World {
         if !due {
             return None;
         }
+        let forced_crit = if plain {
+            self.walrus_punch_due(by, target)
+        } else {
+            0
+        };
         let mut boost = Boost::PLAIN;
-        self.resolve_crits(by, target, &sources, false, 0, &mut boost);
-        Some(boost.crits())
+        match self.resolve_crits(by, target, &sources, forced_crit, &mut boost) {
+            // The attack brings it as it is let go, if it still can.
+            Some(CritOrigin::Forced(_)) => Some(Boost::PLAIN.crits(false)),
+            won => Some(boost.crits(matches!(won, Some(CritOrigin::MarkOfDeath(_))))),
+        }
     }
 
     /// Bonus attack damage against enemy creeps (Quelling Blade / Battle Fury); never applies on
@@ -1327,9 +1346,17 @@ impl World {
                 self.roll_attack_prd(attacker, on, AttackPrd::Accuracy, stats.accuracy);
         }
         let sources = self.sources(attacker);
-        if let Some(forced_crit) = forced_crit.filter(|_| begun.is_none()) {
-            let rolled = sources.without(|source| windup.is_some() && source.waits_to_crit());
-            self.resolve_crits(attacker, on, &rolled, is_dagger, forced_crit, &mut boost);
+        let of_mark = if let Some(crits) = begun {
+            Some(crits.of_mark && boost.crit_pct == crits.crit_pct)
+        } else {
+            forced_crit.map(|forced_crit| {
+                let rolled = sources.without(|source| windup.is_some() && source.waits_to_crit());
+                let won = self.resolve_crits(attacker, on, &rolled, forced_crit, &mut boost);
+                matches!(won, Some(CritOrigin::MarkOfDeath(_)))
+            })
+        };
+        if let Some(of_mark) = of_mark {
+            self.settle_mark_of_death(attacker, on, is_dagger, of_mark);
         }
         self.lose_armageddon_speed(attacker);
         self.apply_marksmanship(attacker, on, &mut boost);
@@ -1345,11 +1372,11 @@ impl World {
         on: Entity,
         sources: &SourceList,
         forced_crit: i32,
-    ) -> (CritPool, bool) {
+    ) -> CritPool {
         use dotaoss_proto::EffectId as Ef;
         let mut pool = CritPool::new();
         if forced_crit > 0 {
-            pool.push(forced_crit, 0, CritOrigin::Guaranteed(forced_crit));
+            pool.push(forced_crit, 0, CritOrigin::Forced(forced_crit));
         }
         for (idx, source) in sources.iter().enumerate() {
             if let Strike::Crit {
@@ -1418,7 +1445,6 @@ impl World {
                 pool.push(mult, 7, CritOrigin::HeroPrd(7, chance, mult));
             }
         }
-        let mut pa_has_mark = false;
         if !self.broken(attacker)
             && foes
             && let Some(book) = self.abilities.get(attacker)
@@ -1467,12 +1493,8 @@ impl World {
                     AbilityId::COUP_DE_GRACE
                         if proc_target && self.has_effect(attacker, Ef::MARK_OF_DEATH) =>
                     {
-                        pa_has_mark = true;
-                        pool.push(
-                            self.lv_int(owner, &COUP_V.crit_bonus, lvl),
-                            3,
-                            CritOrigin::CoupDeGrace,
-                        );
+                        let mult = self.lv_int(owner, &COUP_V.crit_bonus, lvl);
+                        pool.push(mult, 3, CritOrigin::MarkOfDeath(mult));
                     }
                     AbilityId::CHAOS_STRIKE if proc_target => {
                         pool.push(
@@ -1507,20 +1529,19 @@ impl World {
                 }
             }
         }
-        (pool, pa_has_mark)
+        pool
     }
 
+    /// Lets the strongest critical strike that goes off have the attack, and answers which it was.
     fn resolve_crits(
         &mut self,
         attacker: Entity,
         on: Entity,
         sources: &SourceList,
-        is_dagger: bool,
         forced_crit: i32,
         boost: &mut Boost,
-    ) {
-        let (mut pool, pa_has_mark) = self.collect_crits(attacker, on, sources, forced_crit);
-        let mut pa_consumed = false;
+    ) -> Option<CritOrigin> {
+        let mut pool = self.collect_crits(attacker, on, sources, forced_crit);
         for entry in pool.sorted_mut() {
             let (_, _, origin) = entry.expect("filled");
             let won = match origin {
@@ -1549,7 +1570,9 @@ impl World {
                         false
                     }
                 }
-                CritOrigin::Guaranteed(mult) => {
+                CritOrigin::Forced(mult)
+                | CritOrigin::Guaranteed(mult)
+                | CritOrigin::MarkOfDeath(mult) => {
                     boost.crit_pct = mult;
                     boost.critical = true;
                     true
@@ -1577,11 +1600,6 @@ impl World {
                         false
                     }
                 }
-                CritOrigin::CoupDeGrace => {
-                    self.apply_coup_de_grace(attacker, on, is_dagger, boost);
-                    pa_consumed = true;
-                    boost.critical
-                }
                 CritOrigin::ChaosStrike => {
                     self.apply_chaos_strike(attacker, on, boost);
                     boost.critical
@@ -1592,12 +1610,10 @@ impl World {
                 }
             };
             if won {
-                break;
+                return Some(origin);
             }
         }
-        if !pa_consumed && !pa_has_mark {
-            self.apply_coup_de_grace(attacker, on, is_dagger, boost);
-        }
+        None
     }
 
     /// Conditional attack bonuses roll once at the attack point and survive flight: a bash, of a

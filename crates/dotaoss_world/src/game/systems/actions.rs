@@ -1405,7 +1405,7 @@ impl World {
             },
         };
         action.orb = orb;
-        self.capture_attack_windup(entity, target);
+        self.capture_attack_windup(entity, target, orb.is_none());
         action.attack_cooldown = cycle.saturating_sub(carry);
         self.end_mischief(entity);
         self.on_attack_start_neutral(entity, target);

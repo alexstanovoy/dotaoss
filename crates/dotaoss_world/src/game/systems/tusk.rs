@@ -411,6 +411,50 @@ impl World {
         true
     }
 
+    /// The level of the Walrus PUNCH! an attack by `attacker` on `target` can carry.
+    fn walrus_punch_level(&self, attacker: Entity, target: Entity) -> Option<u8> {
+        let level = self.carried_level(attacker, Ab::WALRUS_PUNCH);
+        (level > 0
+            && !self.wears_illusion(attacker)
+            && self.foes(attacker, target)
+            && !self.structure(target)
+            && self.kind.get(target) != Some(&UnitKind::Ward))
+        .then_some(level)
+    }
+
+    /// Whether Walrus PUNCH! is set to go off by itself and its cooldown and silence let it.
+    fn walrus_punch_autocast_ready(&self, attacker: Entity) -> Option<crate::game::AbilityState> {
+        if !self.ability_auto_cast(attacker, Ab::WALRUS_PUNCH) || self.silenced(attacker) {
+            return None;
+        }
+        let book = self.abilities.get(attacker)?;
+        let mut slots = book.slots.iter();
+        slots
+            .find(|slot| slot.id == Ab::WALRUS_PUNCH && slot.level > 0 && slot.cooldown == 0)
+            .copied()
+    }
+
+    fn walrus_punch_crit(&self, attacker: Entity, level: u8) -> i32 {
+        let idx = usize::from(level - 1);
+        self.lv_int(attacker, &WALRUS_PUNCH_V.crit_multiplier, idx)
+            .clamp(100, 1000)
+    }
+
+    /// The critical strike Walrus PUNCH! is to give a plain attack that begins now, or 0 where it
+    /// would not go off by itself. Pays nothing and rolls nothing.
+    pub(crate) fn walrus_punch_due(&self, attacker: Entity, target: Entity) -> i32 {
+        let Some(level) = self.walrus_punch_level(attacker, target) else {
+            return 0;
+        };
+        // A shot of Lil' Shredder leaves no room for it.
+        if self.has_effect(attacker, Ef::SNAPFIRE_LIL_SHREDDER_BUFF) {
+            return 0;
+        }
+        self.walrus_punch_autocast_ready(attacker)
+            .filter(|&ability| !self.short_of_mana_for_cast(attacker, ability))
+            .map_or(0, |_| self.walrus_punch_crit(attacker, level))
+    }
+
     /// Checks whether a normal attack by `attacker` on `target` triggers Walrus PUNCH! via
     /// autocast (consuming mana & cooldown) or the L25 passive proc talent (12% chance, free).
     /// Returns `Some((bonus_flat_damage, min_crit_pct, air_ticks))` when triggered.
@@ -419,34 +463,21 @@ impl World {
         attacker: Entity,
         target: Entity,
     ) -> Option<(i32, i32, u32)> {
-        let lvl = self.carried_level(attacker, Ab::WALRUS_PUNCH);
-        if lvl == 0
-            || self.wears_illusion(attacker)
-            || !self.foes(attacker, target)
-            || self.structure(target)
-            || self.kind.get(target) == Some(&UnitKind::Ward)
-        {
-            return None;
-        }
+        let lvl = self.walrus_punch_level(attacker, target)?;
         let idx = usize::from(lvl - 1);
         let mut triggered = false;
 
         // 1. Autocast path: off cooldown, not silenced, enough mana.
-        if self.ability_auto_cast(attacker, Ab::WALRUS_PUNCH) && !self.silenced(attacker) {
-            let ready = self.abilities.get(attacker).is_some_and(|book| {
-                book.slots
-                    .iter()
-                    .any(|s| s.id == Ab::WALRUS_PUNCH && s.level > 0 && s.cooldown == 0)
-            });
-            if ready && self.pay_attack_modifier_cost(attacker, Ab::WALRUS_PUNCH, lvl) {
-                let cd = self.ability_cooldown(attacker, Ab::WALRUS_PUNCH, lvl);
-                if let Some(book) = self.abilities.get_mut(attacker)
-                    && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::WALRUS_PUNCH)
-                {
-                    slot.cooldown = cd;
-                }
-                triggered = true;
+        if self.walrus_punch_autocast_ready(attacker).is_some()
+            && self.pay_attack_modifier_cost(attacker, Ab::WALRUS_PUNCH, lvl)
+        {
+            let cd = self.ability_cooldown(attacker, Ab::WALRUS_PUNCH, lvl);
+            if let Some(book) = self.abilities.get_mut(attacker)
+                && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::WALRUS_PUNCH)
+            {
+                slot.cooldown = cd;
             }
+            triggered = true;
         }
 
         // 2. L25 passive proc chance (`special_bonus_unique_tusk_4`, 12%, no mana/cooldown).
@@ -463,9 +494,7 @@ impl World {
             return None;
         }
         let bonus_dmg = self.lv_int(attacker, &WALRUS_PUNCH_V.bonus_damage, idx);
-        let crit_mult = self
-            .lv_int(attacker, &WALRUS_PUNCH_V.crit_multiplier, idx)
-            .clamp(100, 1000);
+        let crit_mult = self.walrus_punch_crit(attacker, lvl);
         let air_ticks = self
             .lv_ticks(attacker, &WALRUS_PUNCH_V.air_time, idx)
             .max(1);
