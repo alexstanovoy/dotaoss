@@ -568,7 +568,7 @@ pub struct BackstabBreak {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
 pub struct Retaliation {
     pub holder: Entity,
-    pub damage: i32,
+    pub damage: Damage,
 }
 
 /// A proc an attack carries to impact.

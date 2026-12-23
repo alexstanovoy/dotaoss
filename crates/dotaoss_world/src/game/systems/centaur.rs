@@ -3,7 +3,7 @@
 
 use dotaoss_core::heroes::centaur::stats::CartForm;
 use dotaoss_core::{
-    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    Damage, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     percent_to_bp, point_ahead, rules,
 };
 use dotaoss_proto::RelocationCause;
@@ -174,6 +174,13 @@ impl World {
         true
     }
 
+    fn strength_of(&self, unit: Entity) -> Fixed {
+        self.stats
+            .get(unit)
+            .map_or(Fixed::ZERO, |stats| stats.attributes.strength)
+            .max(Fixed::ZERO)
+    }
+
     fn gain_double_edge_strength(&mut self, caster: Entity, level: usize, heroes_hit: u16) {
         let shard_str_pct = self.lv_int(caster, &DOUBLE_EDGE_V.shard_str_pct, level);
         let shard_str_ticks = self.lv_ticks(caster, &DOUBLE_EDGE_V.shard_str_duration, level);
@@ -312,17 +319,16 @@ impl World {
         let lvl = usize::from(self.carried_level(holder, Ab::RETALIATE).max(1) - 1);
         let base = self.lv_int(holder, &RETALIATE_V.return_damage, lvl);
         let str_pct = self.lv_int(holder, &RETALIATE_V.return_damage_str, lvl);
-        let holder_str = self
-            .stats
-            .get(holder)
-            .map_or(0, |s| s.attributes.strength.to_int().max(0));
-        let full = base + (i64::from(holder_str) * i64::from(str_pct) / 100) as i32;
+        // Under the aura each ally strikes back with its own strength. The share is taken of all of
+        // it, and counts in whole points.
+        let share = self.strength_of(defender).scale_pct(str_pct).to_int();
+        let full = Damage::from(base + share);
         let damage = if self.kind.get(attacker) == Some(&dotaoss_proto::UnitKind::Tower) {
-            full / 2
+            full.percent(50)
         } else {
             full
         };
-        (damage > 0).then_some(crate::game::Retaliation { holder, damage })
+        (damage > Damage::ZERO).then_some(crate::game::Retaliation { holder, damage })
     }
 
     /// R — Stampede: grants all allied heroes max-speed phased movement that tramples each enemy
