@@ -857,7 +857,11 @@ impl World {
             && let Some(pos) = self.pos(hero)
         {
             let radius = self.lv_int(hero, &PRECISION_AURA_V.radius, 0);
-            for ally in self.allies_in_radius(hero, pos, radius, false) {
+            let reach = self
+                .ability_reach(hero, Ab::PRECISION_AURA, radius)
+                .to_int();
+            let reach = crate::game::Radius::fixed(reach);
+            for ally in self.allies_in_area(hero, pos, reach, false) {
                 if ally != hero
                     && self.is_hero(ally)
                     && self

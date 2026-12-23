@@ -2,8 +2,119 @@
 //! script marks `affected_by_aoe_increase`; one not marked (a cast range, a hook's width) is
 //! left as it is.
 
-use crate::ability_data;
+use dotaoss_proto::{AbilityId, Fixed, ItemId};
+
 use crate::heroes::REGISTERED_HEROES;
+use crate::{ability_data, ability_def, rules};
+
+/// When a value an AoE bonus widens takes the bonus of its carrier. Dota honours the mark on
+/// every value that has it; what differs is the moment it reads the bonus (Dota 7.42a, build
+/// 7029).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AoeRead {
+    /// Each time the ability or the item is used.
+    AtCast,
+    /// On every tick: the value follows what its carrier holds.
+    Live,
+    /// Once, as the passive that has the value comes on to its carrier. Nothing its carrier gains
+    /// or loses later changes it, nor does a death or a level.
+    OnAttach,
+    /// Once, as the ability is learned and again at every level of it.
+    OnUpgrade,
+}
+
+/// A value an AoE bonus widens: its world units as the script has them, and when it takes the
+/// bonus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AoeValue {
+    pub units: i32,
+    pub read: AoeRead,
+}
+
+/// The items whose auras follow the bonus tick by tick rather than keep the one they came on with:
+/// of all the items with an aura, the only ones a Chasm Stone widens when it comes after them (Dota
+/// 7.42a build 7029).
+const LIVE_ITEMS: &[ItemId] = &[HEADDRESS, RADIANCE, CRIMSON_GUARD, BLOODSTONE];
+const HEADDRESS: ItemId = ItemId(130);
+const RADIANCE: ItemId = ItemId(149);
+const CRIMSON_GUARD: ItemId = ItemId(246);
+const BLOODSTONE: ItemId = ItemId(240);
+
+/// The abilities whose values are not read as [`AoeRead`] has it for their kind.
+const ABILITY_READS: &[(AbilityId, AoeRead)] = &[
+    (AbilityId::DIVINE_FAVOR, AoeRead::Live),
+    (AbilityId::HEARTSTOPPER_AURA, AoeRead::Live),
+    (AbilityId::PRESENCE, AoeRead::Live),
+    (AbilityId::PRECISION_AURA, AoeRead::OnAttach),
+    (AbilityId::WAVE_OF_TERROR, AoeRead::OnUpgrade),
+    (AbilityId::NYX_IMPALE, AoeRead::OnUpgrade),
+];
+
+/// When the radii of what an item does by being carried (its auras, how near a cast charges it)
+/// take their carrier's AoE bonus.
+pub fn item_passive_read(item: ItemId) -> AoeRead {
+    if LIVE_ITEMS.contains(&item) {
+        AoeRead::Live
+    } else {
+        AoeRead::OnAttach
+    }
+}
+
+/// When an ability's values take their carrier's AoE bonus: as it comes on for one that is an
+/// aura, at the cast for any other, but for those of [`ABILITY_READS`].
+pub fn ability_read(ability: AbilityId) -> AoeRead {
+    if let Some(&(_, read)) = ABILITY_READS.iter().find(|(id, _)| *id == ability) {
+        read
+    } else if ability_def(ability).is_some_and(|def| def.aura.is_some()) {
+        AoeRead::OnAttach
+    } else {
+        AoeRead::AtCast
+    }
+}
+
+/// What widens a carrier's radii: world units added first, then a percentage of the sum.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AoeBonus {
+    pub units: i32,
+    /// The part of a unit an ability's bonus adds beyond `units`.
+    pub fraction: Fixed,
+    pub pct: i32,
+}
+
+impl AoeBonus {
+    /// A radius of `radius` world units, widened.
+    pub fn widen(self, radius: i32) -> Fixed {
+        if self.fraction == Fixed::ZERO {
+            return rules::units(self.widen_units(radius));
+        }
+        (rules::units(widened(radius, self.units)) + self.fraction).scale_pct(100 + self.pct.max(0))
+    }
+
+    /// [`AoeBonus::widen`] in whole world units, rounded down once, after both parts.
+    pub fn widen_units(self, radius: i32) -> i32 {
+        let flat = widened(radius, self.units);
+        if self.pct <= 0 {
+            return flat;
+        }
+        let unit = i64::from(Fixed::ONE.raw);
+        let raw = i64::from(flat) * unit + i64::from(self.fraction.raw);
+        let scaled = i128::from(raw) * (100 + i128::from(self.pct));
+        (scaled / i128::from(100 * unit)).clamp(0, i128::from(i32::MAX)) as i32
+    }
+}
+
+/// The world units a set of items carried together adds to the radii of their carrier: Dota counts
+/// the Chasm Stone and all that is built of it once, at the best of them.
+pub fn item_aoe_units(items: impl Iterator<Item = ItemId>) -> i32 {
+    let carried = items.map(|id| crate::CarriedItem {
+        id,
+        level: 1,
+        charges: 0,
+        passive: true,
+        mode: None,
+    });
+    crate::carried_bonus(carried, false).aoe_bonus
+}
 
 /// A radius of `radius` world units widened by an AoE bonus of `bonus`: Dota adds the bonus
 /// ("Effective radius increased from 350 to 400 due to item's built-in Area of Effect bonus",
@@ -47,5 +158,54 @@ mod tests {
         assert!(!is_aoe_value("sven_storm_bolt", "bolt_speed"));
         assert!(!is_aoe_value("unknown_ability", "radius"));
         assert!(aoe_ability_values().count() >= 30);
+    }
+
+    #[test]
+    fn every_value_with_a_read_of_its_own_is_marked_in_the_scripts() {
+        for &(ability, _) in ABILITY_READS {
+            let key = ability_def(ability).expect("a listed ability").key;
+            assert!(
+                aoe_ability_values().any(|(of, _)| of == key),
+                "{key} has no value an AoE bonus widens"
+            );
+        }
+        for (item, key) in [
+            (HEADDRESS, "item_headdress"),
+            (RADIANCE, "item_radiance"),
+            (CRIMSON_GUARD, "item_crimson_guard"),
+            (BLOODSTONE, "item_bloodstone"),
+        ] {
+            let def = crate::item_def(item).expect("a listed item");
+            assert_eq!(def.key, key);
+            assert!(!def.auras.is_empty(), "{key} has no aura");
+        }
+    }
+
+    #[test]
+    fn passives_keep_the_bonus_they_came_on_with_and_casts_take_the_one_at_the_cast() {
+        assert_eq!(item_passive_read(ItemId::MAGIC_STICK), AoeRead::OnAttach);
+        assert_eq!(item_passive_read(HEADDRESS), AoeRead::Live);
+        assert_eq!(ability_read(AbilityId::PRECISION_AURA), AoeRead::OnAttach);
+        assert_eq!(ability_read(AbilityId::PRESENCE), AoeRead::Live);
+        assert_eq!(ability_read(AbilityId::NYX_IMPALE), AoeRead::OnUpgrade);
+        assert_eq!(ability_read(AbilityId::BERSERKERS_CALL), AoeRead::AtCast);
+    }
+
+    #[test]
+    fn a_bonus_adds_its_units_before_its_percentage() {
+        let bonus = AoeBonus {
+            units: 40,
+            fraction: Fixed::ZERO,
+            pct: 10,
+        };
+        assert_eq!(bonus.widen_units(1200), 1364);
+        assert_eq!(bonus.widen(1200), Fixed::from_int(1364));
+        assert_eq!(AoeBonus::default().widen(1200), Fixed::from_int(1200));
+        let part = AoeBonus {
+            fraction: Fixed::from_ratio(1, 2),
+            ..AoeBonus::default()
+        };
+        assert_eq!(part.widen(100), Fixed::from_ratio(201, 2));
+        assert_eq!(part.widen_units(100), 100);
     }
 }

@@ -477,7 +477,6 @@ LEGACY_NUMERIC_CONST_FNS: frozenset[tuple[str, str]] = frozenset(
 LEGACY_INLINE_LITERAL_CAPS: dict[str, int] = {
     "crates/dotaoss_world/src/game/systems/abyssal_underlord.rs": 1,
     "crates/dotaoss_world/src/game/systems/antimage.rs": 1,
-    "crates/dotaoss_world/src/game/systems/aura.rs": 1,
     "crates/dotaoss_world/src/game/systems/bane.rs": 1,
     "crates/dotaoss_world/src/game/systems/beastmaster.rs": 2,
     "crates/dotaoss_world/src/game/systems/bex.rs": 1,

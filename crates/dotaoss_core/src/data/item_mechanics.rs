@@ -1143,16 +1143,14 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             armor: armor(&ITEM_BUCKLER, "armor"),
             ..NOTHING
         },
-        modifiers: &[ItemModifier {
-            superseded_by: &[ASSAULT_ARMOR_AURA, VLADMIR_AURA, RISTULS_AURA],
-            ..stat_buff(
-                EffectId::BUCKLER_EFFECT,
-                Stat::Armor,
-                int(&ITEM_BUCKLER, "bonus_aoe_armor"),
-            )
-        }],
+        modifiers: &[stat_buff(
+            EffectId::BUCKLER_EFFECT,
+            Stat::Armor,
+            int(&ITEM_BUCKLER, "bonus_aoe_armor"),
+        )],
         auras: &[ItemAura {
             reaches: Reach::PlayerCombatants,
+            yields_to: &[ASSAULT_ARMOR_AURA, VLADMIR_AURA, RISTULS_AURA],
             ..ItemAura::allies(0, int(&ITEM_BUCKLER, "bonus_aoe_radius"))
         }],
         ..from(&ITEM_BUCKLER)
@@ -1408,7 +1406,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                 (Stat::DamagePct, [int(&ITEM_VLADMIR, "damage_aura"); 4]),
             ]),
         )],
-        auras: &[ItemAura::allies(0, int(&ITEM_VLADMIR, "aura_radius"))],
+        auras: &[ItemAura {
+            yields_to: &[RISTULS_AURA],
+            ..ItemAura::allies(0, int(&ITEM_VLADMIR, "aura_radius"))
+        }],
         ..from(&ITEM_VLADMIR)
     },
     ItemDef {
@@ -2284,31 +2285,28 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             mana_regen: regen(&ITEM_RISTULS_DEVOTION, "mana_regen"),
             ..NOTHING
         },
-        modifiers: &[ItemModifier {
-            supersedes: &[EffectId::BUCKLER_EFFECT, VLADMIR_AURA],
-            ..ItemModifier::buff(
-                RISTULS_AURA,
-                Buff::many(&[
-                    (Stat::Armor, [int(&ITEM_RISTULS_DEVOTION, "armor_aura"); 4]),
-                    (
-                        Stat::ManaRegen,
-                        [ITEM_RISTULS_DEVOTION.first("mana_regen_aura").hundredths(); 4],
-                    ),
-                    (
-                        Stat::LifestealPct,
-                        [int(&ITEM_RISTULS_DEVOTION, "lifesteal_aura"); 4],
-                    ),
-                    (
-                        Stat::SpellLifestealPct,
-                        [int(&ITEM_RISTULS_DEVOTION, "spell_lifesteal_aura"); 4],
-                    ),
-                    (
-                        Stat::DamagePct,
-                        [int(&ITEM_RISTULS_DEVOTION, "damage_aura"); 4],
-                    ),
-                ]),
-            )
-        }],
+        modifiers: &[ItemModifier::buff(
+            RISTULS_AURA,
+            Buff::many(&[
+                (Stat::Armor, [int(&ITEM_RISTULS_DEVOTION, "armor_aura"); 4]),
+                (
+                    Stat::ManaRegen,
+                    [ITEM_RISTULS_DEVOTION.first("mana_regen_aura").hundredths(); 4],
+                ),
+                (
+                    Stat::LifestealPct,
+                    [int(&ITEM_RISTULS_DEVOTION, "lifesteal_aura"); 4],
+                ),
+                (
+                    Stat::SpellLifestealPct,
+                    [int(&ITEM_RISTULS_DEVOTION, "spell_lifesteal_aura"); 4],
+                ),
+                (
+                    Stat::DamagePct,
+                    [int(&ITEM_RISTULS_DEVOTION, "damage_aura"); 4],
+                ),
+            ]),
+        )],
         auras: &[ItemAura::allies(
             0,
             int(&ITEM_RISTULS_DEVOTION, "aura_radius"),

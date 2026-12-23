@@ -3,8 +3,8 @@
 use dotaoss_core::passive_policy::autocast_on_learn;
 use dotaoss_core::rank::Rank;
 use dotaoss_core::{
-    AbilityValue, BonusRef, Dec, Lv, Talent, TalentTree, ability_def, attribute_bonus_floor,
-    has_talent_key, learn_group, level_floor, rules,
+    AbilityValue, AoeBonus, BonusRef, Dec, Lv, Talent, TalentTree, ability_def,
+    attribute_bonus_floor, has_talent_key, learn_group, level_floor, rules,
 };
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{AbilityId, Talents};
@@ -167,9 +167,46 @@ pub struct AbilityBook {
     /// Learn group permanently enhanced by Eldwurm's Edda.
     pub edda_skill: Option<AbilityId>,
     pub(crate) layout: AbilityLayout,
+    /// The AoE bonuses its abilities took as they came on or were levelled, for those that read
+    /// them then.
+    pub(crate) aoe_kept: Vec<KeptAoe>,
+}
+
+/// The AoE bonus an ability took and holds on to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(crate) struct KeptAoe {
+    pub ability: AbilityId,
+    /// The level it stood at then.
+    pub level: u8,
+    pub bonus: AoeBonus,
 }
 
 impl AbilityBook {
+    /// Has every learned ability that `keeps` a bonus take `now`, but for those whose own still
+    /// `holds` at their level, and forgets the bonuses of abilities it holds no more.
+    pub(crate) fn keep_aoe(
+        &mut self,
+        now: AoeBonus,
+        keeps: impl Fn(AbilityId) -> bool,
+        holds: impl Fn(&KeptAoe, AbilityId, u8) -> bool,
+    ) {
+        let slots = &self.slots;
+        self.aoe_kept.retain(|kept| {
+            slots
+                .iter()
+                .any(|slot| slot.level > 0 && holds(kept, slot.id, slot.level))
+        });
+        for slot in slots.iter().filter(|slot| slot.level > 0 && keeps(slot.id)) {
+            if !self.aoe_kept.iter().any(|kept| kept.ability == slot.id) {
+                self.aoe_kept.push(KeptAoe {
+                    ability: slot.id,
+                    level: slot.level,
+                    bonus: now,
+                });
+            }
+        }
+    }
+
     pub fn slot(&self, index: usize) -> Option<&AbilityState> {
         self.slots.get(index)
     }
@@ -1039,6 +1076,7 @@ impl StateHash for AbilityBook {
             free_levels,
             edda_skill,
             layout,
+            aoe_kept,
         } = self;
         slots.state_hash(fnv);
         talents.state_hash(fnv);
@@ -1053,6 +1091,10 @@ impl StateHash for AbilityBook {
             skill.state_hash(fnv);
         }
         layout.state_hash(fnv);
+        if !aoe_kept.is_empty() {
+            fnv.u8(0x69);
+            aoe_kept.state_hash(fnv);
+        }
     }
 }
 
@@ -1068,6 +1110,7 @@ impl crate::engine::Specimen for AbilityBook {
             free_levels: 0,
             edda_skill: None,
             layout: Specimen::low(),
+            aoe_kept: Specimen::low(),
         }
     }
 
@@ -1081,6 +1124,7 @@ impl crate::engine::Specimen for AbilityBook {
             free_levels: 1,
             edda_skill: Some(AbilityId::ARCTIC_BURN),
             layout: Specimen::high(),
+            aoe_kept: Specimen::high(),
         }
     }
 }

@@ -127,7 +127,8 @@ impl World {
         let speed = self
             .lv_int(caster, &NYX_ASSASSIN_IMPALE_V.speed, level)
             .max(1);
-        let width = self.lv_aoe(caster, &NYX_ASSASSIN_IMPALE_V.width, level);
+        let width = self.lv_int(caster, &NYX_ASSASSIN_IMPALE_V.width, level);
+        let width = self.ability_reach(caster, Ab::NYX_IMPALE, width).to_int();
         let base_length = self.lv_int(caster, &NYX_ASSASSIN_IMPALE_V.length, level);
         let length =
             (base_length + self.stats.get(caster).map_or(0, |s| s.cast_range_bonus)).max(1);

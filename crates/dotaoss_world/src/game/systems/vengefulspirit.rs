@@ -174,7 +174,9 @@ impl World {
         );
         let mut spell = WaveSpell::magical(Ab::WAVE_OF_TERROR, damage);
         spell.modifier = Some((debuff, dur_ticks));
-        let radius = self.widened_units_of(caster, width);
+        let radius = self
+            .ability_reach(caster, Ab::WAVE_OF_TERROR, width)
+            .to_int();
         self.spawn_spell_wave(
             caster,
             (from, to, side),

@@ -836,6 +836,7 @@ impl World {
             free_levels: 0,
             edda_skill: None,
             layout: Default::default(),
+            aoe_kept: Vec::new(),
         };
         book.slots
             .extend(self.every_units_interactions().map(|id| AbilityState {

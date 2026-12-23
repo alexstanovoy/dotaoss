@@ -75,7 +75,7 @@ impl World {
                 || self.stats.get(target).is_some_and(|stats| {
                     !stats.out_of_world && (affects_invulnerable || !stats.invulnerable)
                 }))
-            && self.pos(target).is_some_and(|pos| pos.within(at, radius))
+            && self.reaches_hull(at, target, radius)
     }
 
     fn support_one(

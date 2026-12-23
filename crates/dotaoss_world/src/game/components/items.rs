@@ -1,6 +1,6 @@
 //! What an entity carries.
 
-use dotaoss_core::{item_def, rules};
+use dotaoss_core::{AoeBonus, item_def, rules};
 use dotaoss_proto::{Attribute, ItemId, SlotId};
 
 use crate::engine::{Specimen, StateHash};
@@ -124,6 +124,11 @@ pub struct ItemStack {
     /// preserve this item's pseudo-random streak (`ECON-15`).
     #[state_hash(ext = 0xB6)]
     pub uid: u32,
+    /// The AoE bonus its carrier had as it began to work for them, for the radii it reads then
+    /// ([`AoeRead::OnAttach`](dotaoss_core::AoeRead::OnAttach)). Absent while it does not work and
+    /// for an item with no such radius.
+    #[state_hash(ext = 0xB8)]
+    pub attached_aoe: Option<AoeBonus>,
 }
 
 impl ItemStack {
@@ -136,6 +141,7 @@ impl ItemStack {
             owner,
             rune: None,
             uid: 0,
+            attached_aoe: None,
             ..self
         }
     }
@@ -219,6 +225,7 @@ impl ItemStack {
             passive_wait: 0,
             recharge_left: 0,
             uid: 0,
+            attached_aoe: None,
         }
     }
 

@@ -6,7 +6,7 @@ use dotaoss_core::{
     Aura, AuraModifier, ModifierKind, NeutralAbility, Reach, Spell, Whom, ability_def, isqrt64,
     kind_def, rules, ticks_of_ms,
 };
-use dotaoss_proto::{DamageKind, Inflictor, Team, UnitKind};
+use dotaoss_proto::{DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind};
 
 use crate::game::{Def, Entity, Modifier, Spots, Upgrades, World, disabled_in};
 
@@ -19,6 +19,11 @@ struct Source {
     inflictor: Option<Inflictor>,
     /// The level the carrier holds that ability at; one for its own.
     level: u8,
+    /// How far it reaches, its carrier's AoE bonus as the aura reads it in it. Whoever it reaches
+    /// adds the hull.
+    reach: Fixed,
+    /// The auras it is not handed out over ([`dotaoss_core::ItemAura::yields_to`]).
+    yields_to: &'static [EffectId],
 }
 
 /// A storm's burn, from [`Spell::Storm`], and the spell it is.
@@ -41,6 +46,9 @@ pub struct AuraScratch {
     sources: Vec<Source>,
     /// What stands within the square about one carrier.
     near: Vec<Entity>,
+    /// The widest hull of all that stands somewhere: how much further than an aura reaches the
+    /// centre of someone it reaches may stand.
+    widest_hull: Fixed,
 }
 
 impl World {
@@ -75,11 +83,14 @@ impl World {
     /// silences it.
     pub fn tick_auras(&mut self) {
         self.tick_summon_specs();
+        self.tick_aoe_reads();
         let mut scratch = std::mem::take(&mut self.aura_scratch);
         scratch.spots.clear();
+        scratch.widest_hull = Fixed::ZERO;
         for entity in self.entities.iter() {
             if let Some(at) = self.transform.get(entity) {
                 scratch.spots.push(at.pos, entity);
+                scratch.widest_hull = scratch.widest_hull.max(self.area_bound(entity));
             }
         }
         scratch.spots.sort();
@@ -90,7 +101,12 @@ impl World {
         self.gather_healing_wards(&mut scratch.sources);
         let inner = &mut *scratch;
         for source in inner.sources.iter().copied() {
-            self.hand_aura_out(source, &inner.spots, &mut inner.near);
+            inner.near.clear();
+            if let Some(from) = self.pos(source.carrier) {
+                let span = i64::from((source.reach + inner.widest_hull).raw);
+                inner.near.extend(inner.spots.around(from, span));
+            }
+            self.hand_aura_out(source, &inner.near);
         }
         self.aura_scratch = scratch;
         self.assimilate_hivemind();
@@ -98,7 +114,7 @@ impl World {
 
     fn gather_healing_wards(&self, sources: &mut Vec<Source>) {
         use dotaoss_core::heroes::juggernaut::data::JUGGERNAUT_HEALING_WARD_V as data;
-        use dotaoss_proto::{AbilityId, EffectId};
+        use dotaoss_proto::AbilityId;
         for summon in self.timed_summons.iter().filter(|summon| {
             summon.ability == AbilityId::HEALING_WARD && self.can_emit_aura(summon.entity)
         }) {
@@ -109,13 +125,16 @@ impl World {
             let regen = self
                 .laid_stat(EffectId::HEALING_WARD_HEAL, summon.owner, rank)
                 .delta;
+            let radius = self.lv_aoe(summon.owner, &data.healing_ward_aura_radius, rank);
             sources.push(Source {
                 carrier: summon.entity,
+                reach: rules::units(radius),
+                yields_to: &[],
                 aura: Aura {
                     growth_clock: None,
                     whom: Whom::Allies,
                     reaches: Reach::Living,
-                    radius: self.lv_aoe(summon.owner, &data.healing_ward_aura_radius, rank),
+                    radius,
                     linger: 75,
                     breakable: false,
                     invulnerable: false,
@@ -219,6 +238,8 @@ impl World {
                 aura: *aura,
                 inflictor: None,
                 level: 1,
+                reach: self.widened_of(carrier, self.own_aura_radius(carrier, aura)),
+                yields_to: &[],
             });
         }
         self.gather_modifier_auras(carrier, into);
@@ -233,12 +254,27 @@ impl World {
             let Some(aura) = ability_def(slot.id).and_then(|def| def.aura.as_ref()) else {
                 continue;
             };
+            let inflictor = Some(Inflictor::Ability(slot.id));
+            let radius = self.own_aura_radius(carrier, aura);
+            let radius = self.devour_ability_radius(carrier, inflictor, radius);
             into.push(Source {
                 carrier,
                 aura: *aura,
-                inflictor: Some(Inflictor::Ability(slot.id)),
+                inflictor,
                 level: slot.level,
+                reach: self.ability_reach(carrier, slot.id, radius),
+                yields_to: &[],
             });
+        }
+    }
+
+    /// The radius of an aura its carrier has of its own or with an ability: a neutral's reaches no
+    /// further than [`rules::NEUTRAL_AURA_RADIUS`].
+    fn own_aura_radius(&self, carrier: Entity, aura: &Aura) -> i32 {
+        if self.team.get(carrier) == Some(&Team::Neutral) {
+            aura.radius.min(rules::NEUTRAL_AURA_RADIUS)
+        } else {
+            aura.radius
         }
     }
 
@@ -260,6 +296,8 @@ impl World {
                             ),
                             inflictor: Some(Inflictor::Item(item)),
                             level: 1,
+                            reach: self.widened_of(carrier, emitter.radius),
+                            yields_to: emitter.yields_to,
                         });
                     }
                 }
@@ -269,11 +307,14 @@ impl World {
                         ..
                     } = *ability.spell()
                 {
+                    let radius = self.own_aura_radius(carrier, &spec.aura);
                     into.push(Source {
                         carrier,
                         aura: spec.aura,
                         inflictor: Some(Inflictor::Ability(ability.id())),
                         level,
+                        reach: self.widened_of(carrier, radius),
+                        yields_to: &[],
                     });
                 }
             }
@@ -335,20 +376,22 @@ impl World {
                     aura: spec.emitter(kind, def.modifiers[usize::from(spec.index)].ticks),
                     inflictor: Some(Inflictor::Item(stack.id)),
                     level: 1,
+                    reach: self.item_passive_reach(carrier, stack, spec.radius),
+                    yields_to: spec.yields_to,
                 });
             }
         }
     }
 
-    /// One aura of one carrier, on every unit it reaches. A neutral's reaches
-    /// no further than [`rules::NEUTRAL_AURA_RADIUS`]; one that works only in
-    /// the river does nothing while its carrier stands out of it.
-    fn hand_aura_out(&mut self, source: Source, spots: &Spots<Entity>, near: &mut Vec<Entity>) {
+    /// One aura of one carrier, on every unit of those `near` it that it reaches any part of the
+    /// hull of. One that works only in the river does nothing while its carrier stands out of it.
+    fn hand_aura_out(&mut self, source: Source, near: &[Entity]) {
         let Source {
             carrier,
             aura,
-            inflictor,
             level,
+            reach,
+            ..
         } = source;
         let (Some(from), Some(side)) = (self.pos(carrier), self.team.get(carrier).copied()) else {
             return;
@@ -356,15 +399,6 @@ impl World {
         if aura.water && !self.in_water(from) {
             return;
         }
-        let radius = if side == Team::Neutral {
-            aura.radius.min(rules::NEUTRAL_AURA_RADIUS)
-        } else {
-            aura.radius
-        };
-        // An AoE bonus widens every aura (Liquipedia, Area of Effect: "AoE Bonuses affect all
-        // Auras"; Presence of the Dark Lord's `presence_radius` is marked).
-        let radius = self.devour_ability_radius(carrier, inflictor, radius);
-        let reach = self.widened_of(carrier, radius);
         let steps = self
             .upgrades
             .get(carrier)
@@ -376,34 +410,16 @@ impl World {
             .modifier
             .modifier(level, |talent| self.has_talent(carrier, talent), steps);
         let storm = storm_of(&aura).filter(|_| !(aura.breakable && self.broken(carrier)));
-        // Live Dota 7.42 (N=24,698): Tower Protection Aura adds target bound radius (900 + 24 = 924u).
-        let edge_inclusive = matches!(
-            aura.modifier,
-            AuraModifier::Kind(dotaoss_core::ModifierKind::Guarded { .. })
-        );
-        let search_extra = if edge_inclusive {
-            i64::from(rules::units(64).raw)
-        } else {
-            0
-        };
-        near.clear();
-        near.extend(spots.around(from, i64::from(reach.raw).abs() + search_extra));
         for target in near.iter().copied() {
-            let bound = if edge_inclusive {
-                self.hull
-                    .get(target)
-                    .map_or(dotaoss_proto::Fixed::ZERO, |hull| hull.bound)
-            } else {
-                dotaoss_proto::Fixed::ZERO
-            };
-            let Some(there) = self.pos(target).filter(|at| at.within(from, reach + bound)) else {
-                continue;
-            };
-            if !self.reaches(&aura, side, carrier, target) {
+            if !self.reaches_hull(from, target, reach)
+                || !self.reaches(&aura, side, carrier, target)
+            {
                 continue;
             }
             self.apply_aura_modifier(source, target, kind);
-            if let Some(storm) = storm {
+            if let Some(storm) = storm
+                && let Some(there) = self.pos(target)
+            {
                 self.rain_on(
                     carrier,
                     target,
@@ -420,6 +436,9 @@ impl World {
         target: Entity,
         kind: dotaoss_core::DeltaModifier,
     ) {
+        if self.stands_in_any(target, source.yields_to) {
+            return;
+        }
         let fresh = Modifier::from_delta(
             kind,
             Some(source.carrier),
@@ -436,6 +455,16 @@ impl World {
                 self.apply_modifier(ctx, fresh);
             }
         }
+    }
+
+    /// Whether a unit wears any of these auras now. A Break that disables one does not count as its
+    /// absence: what gives way to an aura gives way to it broken or not.
+    fn stands_in_any(&self, unit: Entity, auras: &[EffectId]) -> bool {
+        !auras.is_empty()
+            && self.modifiers.get(unit).is_some_and(|mods| {
+                mods.active()
+                    .any(|held| auras.contains(&held.kind.effect_id()))
+            })
     }
 
     /// Whether an aura of a carrier of a side reaches a unit standing within

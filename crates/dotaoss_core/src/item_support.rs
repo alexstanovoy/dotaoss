@@ -282,6 +282,9 @@ pub struct ItemAura {
     pub reaches: Reach,
     pub health_below_pct: Option<i32>,
     pub affects_invulnerable: bool,
+    /// Auras this one gives way to: it is not handed to whoever already stands in one of them.
+    /// What it put on before runs out in its own time, so the two add up until then.
+    pub yields_to: &'static [EffectId],
 }
 
 impl ItemAura {
@@ -293,6 +296,7 @@ impl ItemAura {
             reaches: Reach::Combatants,
             health_below_pct: None,
             affects_invulnerable: false,
+            yields_to: &[],
         }
     }
 

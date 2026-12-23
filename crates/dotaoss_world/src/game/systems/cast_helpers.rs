@@ -350,11 +350,28 @@ impl World {
         radius: i32,
         include_self: bool,
     ) -> Vec<Entity> {
+        self.allies_in_area(
+            caster,
+            center,
+            crate::game::Radius::aoe(radius),
+            include_self,
+        )
+    }
+
+    /// [`World::allies_in_radius`] over a radius that says itself whether the caster's AoE bonus
+    /// is yet to widen it.
+    pub(crate) fn allies_in_area(
+        &self,
+        caster: Entity,
+        center: Vec2,
+        radius: crate::game::Radius,
+        include_self: bool,
+    ) -> Vec<Entity> {
         let Some(query) = self.area_query(
             caster,
             crate::game::Allegiance::Allies,
             center,
-            crate::game::Radius::aoe(radius),
+            radius,
             crate::game::Pierce::NoBkb,
         ) else {
             return Vec::new();

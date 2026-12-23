@@ -378,6 +378,27 @@ impl StateHash for PushPhase {
     }
 }
 
+impl StateHash for dotaoss_core::AoeBonus {
+    fn state_hash(&self, h: &mut Fnv) {
+        self.units.state_hash(h);
+        self.fraction.state_hash(h);
+        self.pct.state_hash(h);
+    }
+}
+#[cfg(test)]
+impl crate::engine::Specimen for dotaoss_core::AoeBonus {
+    fn low() -> Self {
+        Self::default()
+    }
+    fn high() -> Self {
+        Self {
+            units: Specimen::high(),
+            fraction: Specimen::high(),
+            pct: Specimen::high(),
+        }
+    }
+}
+
 state_hash!(EffectId(0));
 #[cfg(test)]
 impl crate::engine::Specimen for dotaoss_core::DamageGrowth {

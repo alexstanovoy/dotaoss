@@ -1122,6 +1122,7 @@ pub fn drafted_hero_kit(hero: HeroId, kit: &DraftedKit) -> AbilityBook {
         free_levels: 0,
         edda_skill: None,
         layout: Default::default(),
+        aoe_kept: Vec::new(),
     }
 }
 
