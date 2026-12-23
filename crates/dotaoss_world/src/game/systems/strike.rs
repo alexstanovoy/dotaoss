@@ -1424,11 +1424,8 @@ impl World {
         if proc_target
             && let Some(ss_lvl) = self.modifiers.get(attacker).and_then(|m| {
                 m.active().find_map(|h| {
-                    matches!(
-                        h.kind.effect_id(),
-                        Ef::SHAPESHIFT | Ef::SHAPESHIFT_SPEED | Ef::WOLF_BITE
-                    )
-                    .then_some(self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize)
+                    matches!(h.kind.effect_id(), Ef::SHAPESHIFT | Ef::SHAPESHIFT_SPEED)
+                        .then_some(self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize)
                 })
             })
         {

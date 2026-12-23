@@ -1531,7 +1531,6 @@ impl World {
                         | dotaoss_proto::EffectId::SONG_OF_THE_SIREN_AURA
                         | dotaoss_proto::EffectId::SHAPESHIFT
                         | dotaoss_proto::EffectId::SHAPESHIFT_TRANSFORM
-                        | dotaoss_proto::EffectId::WOLF_BITE
                 )
             });
             if reset {

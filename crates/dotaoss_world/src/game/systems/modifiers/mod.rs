@@ -2380,9 +2380,7 @@ fn modifies_health_or_temp_mana(
                 ModifierKind::StatMod { effect, .. } | ModifierKind::Periodic { effect, .. }
                     if matches!(
                         effect,
-                        dotaoss_proto::EffectId::FLESH_GOLEM
-                            | dotaoss_proto::EffectId::SHAPESHIFT
-                            | dotaoss_proto::EffectId::WOLF_BITE
+                        dotaoss_proto::EffectId::FLESH_GOLEM | dotaoss_proto::EffectId::SHAPESHIFT
                     )
         )
         || matches!(kind, ModifierKind::Stacks { .. } if delta.str_tenths != 0)
