@@ -357,9 +357,6 @@ impl World {
         let slow_ticks = self
             .lv_ticks(caster, &LIFE_BREAK_V.ability_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let taunt_ticks = self
-            .lv_ticks(caster, &LIFE_BREAK_V.taunt_duration, level)
-            .min(u32::from(u16::MAX)) as u16;
         // Basic dispel on self at cast start.
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.apply_ability_stat_mod(
@@ -389,7 +386,6 @@ impl World {
             dmg_milli,
             cost_milli,
             slow_ticks,
-            taunt_ticks,
         });
         self.forget_walk(caster);
         true
@@ -603,7 +599,9 @@ impl World {
             Ab::LIFE_BREAK,
             Some(u32::from(leap.slow_ticks).max(1)),
         );
-        if leap.taunt_ticks > 0 {
+        // The Scepter that taunts is the one he holds as he lands.
+        let taunt_ticks = self.lv_ticks(leap.caster, &LIFE_BREAK_V.taunt_duration, lvl);
+        if taunt_ticks > 0 {
             self.apply_ability_mod(
                 leap.target,
                 Mk::Taunted {
@@ -611,7 +609,7 @@ impl World {
                 },
                 Some(leap.caster),
                 Ab::LIFE_BREAK,
-                Some(u32::from(leap.taunt_ticks)),
+                Some(taunt_ticks),
             );
         }
         self.ensure_stats(leap.target);

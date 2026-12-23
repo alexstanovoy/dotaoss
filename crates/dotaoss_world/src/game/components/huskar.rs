@@ -48,7 +48,6 @@ pub struct LifeBreakLeap {
     pub dmg_milli: i32,
     pub cost_milli: i32,
     pub slow_ticks: u16,
-    pub taunt_ticks: u16,
 }
 
 /// Match-scoped Huskar runtime state. Emits zero bytes to `StateHash` when empty.
