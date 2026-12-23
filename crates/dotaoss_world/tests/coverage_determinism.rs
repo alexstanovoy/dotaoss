@@ -1966,6 +1966,11 @@ fn forage_three_foods_if_present(d: &mut MatchDriver<'_>, slice_idx: usize) {
         fseat,
         Vec2::from_ints(spot.x.to_int(), spot.y.to_int() + 90),
     );
+    // The kit forages where its carrier stands: he must not walk back to whom he fought before.
+    let stand_still = Order::Move {
+        target: dotaoss_proto::NavTarget::None,
+    };
+    d.submit_order(fseat, None, stand_still);
     d.step_one();
     for cycle in 0..8 {
         if d.stopped {
