@@ -2,8 +2,8 @@
 //!
 //! Covers: passive +8 STR, +65 MS (does not stack with other Boots), +18 HP regen/s (unbreakable
 //! on attack or hero damage unlike Tranquil Boots), 1200-radius Swiftness aura (+15 MS, +2.5 HP
-//! regen/s, non-stacking across two holders, 0.5 s linger, NOT widened by Chasm Stone on live ->
-//! `pv3 RED`), Endurance active (30 s CD shared `"janggo"` with Drum, inherited from a Drum on
+//! regen/s, non-stacking across two holders, 0.5 s linger, NOT widened by Chasm Stone),
+//! Endurance active (30 s CD shared `"janggo"` with Drum, inherited from a Drum on
 //! cooldown when combining, +50 AS, +15% MS for 6 s, radius widened by Chasm Stone, 1.5 s
 //! unslowable window, basic dispellable, `IGNORE_CHANNEL` mid-TP Scroll), Silence allowed vs Mute
 //! blocked, auto-combine from Tranquils + Drum + Ring of Tarrasque, and non-VScript

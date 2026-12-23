@@ -3,7 +3,7 @@
 //!
 //! Covers: passive stats (+6 all stats, +450 HP, +450 mana), 900-radius passive aura
 //! (`modifier_item_crellas_crozier_debuff`, 30% enemy hero heal reduction, creep excluded; NOT
-//! widened by Chasm Stone on live -> `pv3 RED`), active (20 s CD shared `"ethereal"` with Ghost
+//! widened by Chasm Stone), active (20 s CD shared `"ethereal"` with Ghost
 //! Scepter, 4 s ethereal + -30% magic vuln, 90% active heal redirect to bearer, 1.0 s periodic 6% MS
 //! steal timeline stacking for 2 s over a 900 u `active_radius` that Chasm Stone DOES widen,
 //! surviving a backpack swap), basic dispel, auto-combine preserving Ghost Scepter starred

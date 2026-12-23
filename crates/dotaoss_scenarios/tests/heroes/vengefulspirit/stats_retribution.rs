@@ -3,7 +3,7 @@
 //! - L21 & L26, where the 2.8 AGI gain adds up to a whole point,
 //! - Counts as both melee AND ranged for items (Power Treads +55 melee MS AND Dragon Lance +150 ranged range),
 //! - Natural killer receives `Ef::RETRIBUTION_TRACKER` and takes +20% bonus damage (unbreakable by Silver Edge),
-//! - Aegis death ALSO marks killer with `Ef::RETRIBUTION_TRACKER` on live 7029 (`pv3 RED`).
+//! - Aegis death ALSO marks killer with `Ef::RETRIBUTION_TRACKER` on live 7029.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};

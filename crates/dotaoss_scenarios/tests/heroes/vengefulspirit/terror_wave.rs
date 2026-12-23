@@ -2,7 +2,7 @@
 //! - Ranks 1..=4 damage (60/80/100/120 `by_ability(Ab::WAVE_OF_TERROR)`), CD (16/14/12/10s),
 //!   armor reduction (-3/-4/-5/-6), basic dispellable,
 //! - Bare width geometry (`wave_width = 325`: hits at 300u, misses at 370u),
-//! - Gleipnir does NOT widen `wave_width` on live 7029 (`pv3 RED`),
+//! - Gleipnir does NOT widen `wave_width` on live 7029,
 //! - BKB blocks Wave of Terror debuff (60% reduced Magical dmg),
 //! - L15R (-3 armor -> -9 total) + L20R (25% steal -> `Ef::WAVE_OF_TERROR_BUFF` formula `pv3 RED`),
 //! - Kaya drop mid-flight uses current spell amp (`pv3 RED`).

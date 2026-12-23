@@ -1,6 +1,6 @@
-//! Sven base stats (every level 1..=30), Wrath of God innate (hidden innate wire level `pv3 RED`,
-//! level scaling `floor(STR * (15 + lvl) / 100)`, Break does NOT disable Wrath of God `pv3 RED`,
-//! Manta illusion excludes Wrath of God green damage `pv3 RED`).
+//! Sven base stats (every level 1..=30), Wrath of God innate (hidden innate wire level, level
+//! scaling `floor(STR * (15 + lvl) / 100)`, Break does NOT disable Wrath of God, Manta illusion
+//! excludes Wrath of God green damage).
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};

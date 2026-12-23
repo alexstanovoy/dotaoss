@@ -3,7 +3,7 @@
 //!
 //! Covers: +3 all stats, auto-combine preserving starred `item_magic_stick*` charges & cooldown,
 //! 1200 charge gain radius (`affected_by_aoe_increase` in KV, yet NOT widened by Chasm Stone's
-//! +40 AoE on live 7029 -> `pv3 RED`), 20-charge cap, exclusions (enemy items and toggle
+//! +40 AoE on live 7029), 20-charge cap, exclusions (enemy items and toggle
 //! abilities grant 0 charges), 15 HP & 15 mana per charge restore, 15 s CD shared `"magicwand"`
 //! with Magic Stick, 0-charge cast rejection, backpack (no charge gain, loses +3 stats, 0.5x CD
 //! tick rate), Silence & Root allowed vs Mute blocked, standalone recipe, and non-VScript 460 g

@@ -4,8 +4,8 @@
 //! +1.0 mana regen/s, +18% base attack damage ONLY — never green bonus damage, +20% hero lifesteal
 //! / +12% creep lifesteal for BOTH melee and ranged allies), non-stacking across two holders,
 //! 0.5 s linger, auto-combine from Buckler + Basilius + Morbid Mask + Blades of Attack, Break
-//! invariance, `pv3 RED`s for the 1-point +18% base damage truncation and for Chasm Stone
-//! widening the aura in `dotaoss`, and non-VScript `DisassembleRule::Always` checks.
+//! invariance, the exact +18% of base damage, an aura that Chasm Stone does NOT widen, and
+//! non-VScript `DisassembleRule::Always` checks.
 
 mod legacy_non_vscript;
 

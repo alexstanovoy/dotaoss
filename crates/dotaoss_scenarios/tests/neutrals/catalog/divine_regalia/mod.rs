@@ -6,8 +6,7 @@
 //!   Dormant Curio, tested in `legacy_non_vscript.rs`); ignores Break & Mute.
 //! - Breaks permanently on carrier death (reverts outgoing damage to `1.0x`), while Aegis
 //!   reincarnation preserves Divine Regalia intact.
-//! - Manta illusions DO inherit Divine Regalia's `+25%` outgoing damage on live Dota 7029
-//!   (pinned as `pv3 RED` below).
+//! - Manta illusions DO inherit Divine Regalia's `+25%` outgoing damage on live Dota 7029.
 
 mod legacy_non_vscript;
 
