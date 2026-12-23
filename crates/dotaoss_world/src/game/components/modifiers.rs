@@ -840,6 +840,15 @@ impl Modifier {
         }
     }
 
+    /// Whether debuff immunity on its wearer holds it off: it does what hurts its wearer, and what
+    /// the effect's row has held off on friend and foe alike.
+    pub(crate) fn yields_to_immunity(&self) -> bool {
+        !self.pierces_immunity()
+            && (self.is_hostile()
+                || dotaoss_core::effect_def(self.effect_id())
+                    .is_some_and(|row| row.immunity == ImmunityPolicy::HeldOff))
+    }
+
     /// Whether its effect's row has debuff immunity hold it off, though what laid it may pierce.
     pub(crate) fn is_held_off_by_its_row(&self) -> bool {
         self.is_hostile()
@@ -1187,7 +1196,7 @@ fn default_pierces_immunity(
 /// remaining duration takes effect immediately when Debuff Immunity expires.
 #[inline]
 pub fn modifier_suppressed_by_immunity(held: &Modifier, spell_immune: bool) -> bool {
-    spell_immune && held.is_hostile() && !held.pierces_immunity()
+    spell_immune && held.yields_to_immunity()
 }
 
 /// Whether a modifier is disabled: a breakable aura put it on, and a Break
@@ -1532,7 +1541,7 @@ impl Modifiers {
             let non_taunt = states.without(State::TAUNTED);
             let cleared = held.kind.cleared_states_with_effect(effect);
             let wos = dotaoss_core::disclosure::wearer_only_stun(effect);
-            if held.is_hostile() && !held.pierces_immunity() {
+            if held.yields_to_immunity() {
                 dormant_held |= non_taunt;
                 dormant_cleared |= cleared;
                 dormant_taunt |= is_taunt;

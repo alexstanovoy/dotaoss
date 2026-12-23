@@ -38,7 +38,7 @@ impl World {
         if holding.states.contains(State::TAUNTED) && self.taunt_source(held, immune).is_none() {
             holding.states = holding.states.without(State::TAUNTED);
         }
-        holding.dormant = held.is_hostile() && !held.pierces_immunity();
+        holding.dormant = held.yields_to_immunity();
         holding
     }
 

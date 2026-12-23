@@ -44,7 +44,8 @@ pub enum ImmunityPolicy {
     AsInflictor,
     /// It works through debuff immunity, whatever laid it.
     Pierces,
-    /// It is held off, though the ability or item that laid it pierces debuff immunity.
+    /// It is held off, though the ability or item that laid it pierces debuff immunity, and though an
+    /// ally laid it.
     HeldOff,
 }
 
