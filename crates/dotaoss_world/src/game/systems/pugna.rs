@@ -3,11 +3,13 @@
 
 use dotaoss_core::heroes::pugna::NETHER_WARD_UNIT;
 use dotaoss_core::heroes::pugna::data::PUGNA_LIFE_DRAIN;
-use dotaoss_core::{GoldRange, ModFlags, ModifierKind, kind_def, rules};
+use dotaoss_core::{Damage, GoldRange, ModFlags, ModifierKind, kind_def, rules};
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemSlot, Target, Team, UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemSlot, Period, Target, Team, UnitKind,
+    Vec2,
 };
 
+use super::cadence::{beats, period_of_ms};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{CastOrigin, CooldownAdjust, Entity, Event, Hit, Landed, RemovalReason, World};
 use dotaoss_core::heroes::pugna::data::{
@@ -55,8 +57,8 @@ pub struct LifeDrainLink {
     pub channeled: bool,
     pub break_distance: i32,
     pub dps: i32,
-    pub tick_interval: u16,
-    pub next_tick_in: u16,
+    pub period: Period,
+    pub elapsed: u32,
     pub origin: CastOrigin,
 }
 
@@ -481,9 +483,7 @@ impl World {
             .lv_ticks(caster, &PUGNA_LIFE_DRAIN_V.ability_duration, idx)
             .max(1);
         let dps = self.lv_int(caster, &PUGNA_LIFE_DRAIN_V.life_drain, idx);
-        let interval = self
-            .lv_ticks(caster, &PUGNA_LIFE_DRAIN_V.tick_rate, idx)
-            .clamp(1, u32::from(u16::MAX)) as u16;
+        let period = period_of_ms(self.lv(caster, &PUGNA_LIFE_DRAIN_V.tick_rate, idx).secs());
         let cast_range = self.reach_of(
             caster,
             self.ability_cast_range(caster, AbilityId::LIFE_DRAIN, level_1, ally),
@@ -501,8 +501,8 @@ impl World {
                 channeled: !self.item_wave_c.reflecting,
                 break_distance,
                 dps,
-                tick_interval: interval,
-                next_tick_in: interval,
+                period,
+                elapsed: 0,
                 origin: self.running_cast_origin(Some(caster)),
             },
             duration,
@@ -525,7 +525,8 @@ impl World {
                 ModifierKind::state(effect, ModFlags::NONE),
                 Some(link.caster),
                 AbilityId::LIFE_DRAIN,
-                Some(duration),
+                // Upkeep ends the marks before the drain beats, and its last beat is on its last tick.
+                Some(duration + 1),
             );
         }
         self.pugna.drains.push(link);
@@ -575,16 +576,17 @@ impl World {
         {
             return false;
         }
-        link.next_tick_in -= 1;
-        if link.next_tick_in > 0 {
+        link.elapsed += 1;
+        if !beats(link.elapsed, link.period) {
             return true;
         }
-        link.next_tick_in = link.tick_interval;
-        let amount = (i64::from(link.dps) * i64::from(link.tick_interval)
-            / i64::from(rules::TICKS_PER_SECOND)) as i32;
+        let amount = Damage::whole(link.dps).ratio(
+            i64::from(link.period.get()),
+            i64::from(Period::SECOND.get()),
+        );
         if link.ward_refract {
             let radius = PUGNA_LIFE_DRAIN.cast_range[0];
-            let refracted = (i64::from(amount) * i64::from(link.ward_pct) / 100) as i32;
+            let refracted = amount.percent(link.ward_pct);
             if let Some(at) = self.pos(target) {
                 for enemy in
                     self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true)
@@ -616,7 +618,7 @@ impl World {
         true
     }
 
-    fn transfer_life_drain(&mut self, caster: Entity, ally: Entity, amount: i32) -> bool {
+    fn transfer_life_drain(&mut self, caster: Entity, ally: Entity, amount: Damage) -> bool {
         let Some(stats) = self.stats.get(ally) else {
             return false;
         };
@@ -638,7 +640,7 @@ impl World {
                 .saturating_sub(stats.spell_amp_debuff_bp)
                 .max(0)
         });
-        let amount = super::stats::scaled_bp(Fixed::from_int(amount), amp);
+        let amount = super::stats::scaled_bp(amount.health(), amp);
         let transferred = self.heal_life_drain_pugna(caster, ally, amount);
         if transferred > Fixed::ZERO {
             // Damage uses whole points, including for transfers of fractional pools.

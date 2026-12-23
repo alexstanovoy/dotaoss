@@ -813,6 +813,26 @@ impl Modifier {
         self.allegiance() == ModifierAllegiance::Hostile
     }
 
+    /// What tells one instance from another: the effect, who laid it and with what.
+    fn identity(&self) -> (dotaoss_proto::EffectId, Option<Entity>, Option<Inflictor>) {
+        (self.effect_id(), self.source, self.inflictor)
+    }
+
+    /// Whether this is the instance that `other`, admitted this tick, became as it was stored.
+    pub(crate) fn is_as_admitted(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.identity() == other.identity()
+    }
+
+    /// The tick it counts its beats from, if it beats.
+    pub(crate) fn beats_from(&self) -> Option<u32> {
+        match self.kind {
+            ModifierKind::Periodic { since, .. }
+            | ModifierKind::SoulDamage { since, .. }
+            | ModifierKind::BattleHunger { since, .. } => Some(since),
+            _ => None,
+        }
+    }
+
     /// Duration changes that affect stats before the modifier expires.
     pub(crate) fn clock_affects_stats(&self) -> bool {
         crate::game::StatCurve::of(self).changes_this_tick(self)
@@ -1586,36 +1606,38 @@ impl Modifiers {
         count
     }
 
+    /// What is laid again on its wearer by the same source goes on beating where it was: laying it
+    /// anew moves no beat and pays none.
     fn keep_periodic_phase(modifier: &mut Modifier, previous: Option<&Modifier>) {
-        let prev_kind = previous.map(|held| held.kind);
-        if let (
-            ModifierKind::Periodic {
-                effect,
-                rhythm,
-                kind,
-                is_heal,
-                since,
-                ..
-            },
-            Some(ModifierKind::Periodic {
-                effect: old_effect,
-                rhythm: old_rhythm,
-                kind: old_kind,
-                is_heal: old_heal,
-                since: started,
-                ..
-            }),
-        ) = (&mut modifier.kind, prev_kind)
-            && *effect == old_effect
-            && *rhythm == old_rhythm
-            && *kind == old_kind
-            && *is_heal == old_heal
-            && previous.is_some_and(|held| {
-                held.source == modifier.source && held.inflictor == modifier.inflictor
-            })
+        let Some(previous) = previous.filter(|held| held.identity() == modifier.identity()) else {
+            return;
+        };
+        let started = match (&modifier.kind, previous.kind) {
+            (
+                ModifierKind::Periodic {
+                    rhythm,
+                    kind,
+                    is_heal,
+                    ..
+                },
+                ModifierKind::Periodic {
+                    rhythm: old_rhythm,
+                    kind: old_kind,
+                    is_heal: old_heal,
+                    since,
+                    ..
+                },
+            ) if *rhythm == old_rhythm && *kind == old_kind && *is_heal == old_heal => since,
+            (ModifierKind::BattleHunger { .. }, ModifierKind::BattleHunger { since, .. }) => since,
+            _ => return,
+        };
+        if let ModifierKind::Periodic { since, .. } | ModifierKind::BattleHunger { since, .. } =
+            &mut modifier.kind
         {
             *since = started;
         }
+        let paid = ModifierFlags::INITIAL_BEAT_PAID;
+        modifier.flags.set(paid, previous.flags.has(paid));
     }
 
     /// The one held instance a [`put`](Self::put) of `fresh` would replace,

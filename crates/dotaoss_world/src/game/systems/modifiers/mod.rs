@@ -11,7 +11,7 @@ use crate::game::{
     cooldown_after, disabled_in,
 };
 
-use super::cadence::beats;
+use super::cadence::{beats, beats_on};
 use super::grenade::grenade_of;
 
 mod duration;
@@ -485,6 +485,7 @@ impl World {
     fn tick_expired_dot(&mut self, unit: Entity, removed: &Modifier) {
         match removed.kind {
             ModifierKind::ShadowStrike { .. } => self.tick_shadow_strike(unit, *removed),
+            ModifierKind::BattleHunger { .. } => self.tick_battle_hunger(unit, removed),
             ModifierKind::BloodslingerDebuff { .. } => {
                 self.tick_bloodslinger_debuff(unit, *removed);
             }
@@ -510,7 +511,7 @@ impl World {
             return;
         };
         let elapsed = self.tick.saturating_sub(since);
-        if elapsed > 0 && beats(elapsed, period) {
+        if beats_on(modifier.tick_schedule(), elapsed, period) {
             self.deal_periodic_spell_damage(
                 modifier.source,
                 Some(Inflictor::Ability(AbilityId::SHADOW_STRIKE)),
@@ -518,6 +519,29 @@ impl World {
                 tick_damage,
                 DamageKind::Magical,
                 false,
+            );
+        }
+    }
+
+    fn tick_battle_hunger(&mut self, entity: Entity, modifier: &Modifier) {
+        let ModifierKind::BattleHunger {
+            tick_damage, since, ..
+        } = modifier.kind
+        else {
+            return;
+        };
+        const PERIOD: Period = Period::of_ticks::<{ rules::BATTLE_HUNGER_INTERVAL_TICKS }>();
+        let elapsed = self.tick.saturating_sub(since);
+        if beats_on(modifier.tick_schedule(), elapsed, PERIOD)
+            && self.alive(entity)
+            && tick_damage > 0
+        {
+            self.push_spell_hit(
+                modifier.source,
+                AbilityId::BATTLE_HUNGER,
+                entity,
+                tick_damage,
+                DamageKind::Pure,
             );
         }
     }
@@ -572,11 +596,7 @@ impl World {
             return;
         };
         let elapsed = self.tick.saturating_sub(since);
-        let interval = rules::TICKS_PER_SECOND;
-        if elapsed >= u32::from(modifier.tick_schedule().phase().delay(interval as u16))
-            && elapsed.is_multiple_of(interval)
-            && self.alive(entity)
-        {
+        if beats_on(modifier.tick_schedule(), elapsed, Period::SECOND) && self.alive(entity) {
             let pct_dmg = if current_hp_pct > 0 {
                 let cur_hp = self.health.get(entity).map_or(0, |h| h.hp.to_int().max(0));
                 (i64::from(cur_hp) * i64::from(current_hp_pct) / 100) as i32
@@ -671,13 +691,10 @@ impl World {
             return;
         }
         if elapsed == 0
-            && let Some(held) = self.modifiers.get_mut_untracked(entity).and_then(|on_it| {
-                on_it.iter_mut().rfind(|held| {
-                    held.kind == modifier.kind
-                        && held.source == modifier.source
-                        && held.inflictor == modifier.inflictor
-                })
-            })
+            && let Some(held) = self
+                .modifiers
+                .get_mut_untracked(entity)
+                .and_then(|on_it| on_it.iter_mut().rfind(|held| held.is_as_admitted(modifier)))
         {
             // A caller requesting the impact beat after admission observes the paid instance.
             let flag = crate::game::ModifierFlags::INITIAL_BEAT_PAID;
@@ -1139,24 +1156,21 @@ impl World {
         let mut replaced = std::mem::take(&mut self.replaced_modifiers_scratch);
         replaced.clear();
         let displaced = self.modifiers.put_with_replaced(on, input, &mut replaced);
-        // Read the stored instance, whose periodic phase may have survived a refresh.
-        let immediate = if modifier.tick_schedule().phase() == dotaoss_core::TickPhase::Immediate
-            && matches!(
-                modifier.kind,
-                ModifierKind::Periodic { .. } | ModifierKind::SoulDamage { .. }
-            ) {
-            self.modifiers.get(on).and_then(|held| {
-                held.active()
-                    .find(|held| {
-                        held.kind == modifier.kind
-                            && held.source == modifier.source
-                            && held.inflictor == modifier.inflictor
-                    })
-                    .copied()
-            })
-        } else {
-            None
-        };
+        // An impact pays a beat where the clock begins with it. One that goes on by the clock of
+        // what it replaced is paid for by the tick, or it would beat twice on the ticks they share.
+        let begins = modifier
+            .beats_from()
+            .is_some_and(|since| since >= self.tick);
+        let immediate =
+            if begins && modifier.tick_schedule().phase() == dotaoss_core::TickPhase::Immediate {
+                self.modifiers.get(on).and_then(|held| {
+                    held.active()
+                        .find(|held| held.is_as_admitted(&modifier))
+                        .copied()
+                })
+            } else {
+                None
+            };
         for mut old in replaced.drain(..).chain(displaced) {
             self.deduct_temp_mana(on, &old);
             self.remove_glaives_partner(on, &old);
@@ -1197,7 +1211,8 @@ impl World {
             match held.kind {
                 ModifierKind::Periodic { .. } => self.fire_periodic_beat(on, &held),
                 ModifierKind::SoulDamage { .. } => self.tick_soul_damage(on, held),
-                _ => unreachable!("only periodic or soul damage can take this admission beat"),
+                ModifierKind::BattleHunger { .. } => self.tick_battle_hunger(on, &held),
+                _ => unreachable!("only what beats can take this admission beat"),
             }
         }
     }
@@ -1861,23 +1876,8 @@ impl World {
                     ModifierKind::ShadowStrike { .. } => {
                         self.tick_shadow_strike(entity, modifier);
                     }
-                    ModifierKind::BattleHunger {
-                        tick_damage, since, ..
-                    } => {
-                        let elapsed = self.tick.saturating_sub(since);
-                        if elapsed > 0
-                            && elapsed.is_multiple_of(rules::BATTLE_HUNGER_INTERVAL_TICKS)
-                            && self.alive(entity)
-                            && tick_damage > 0
-                        {
-                            self.push_spell_hit(
-                                modifier.source,
-                                AbilityId::BATTLE_HUNGER,
-                                entity,
-                                tick_damage,
-                                DamageKind::Pure,
-                            );
-                        }
+                    ModifierKind::BattleHunger { since, .. } if since != self.tick => {
+                        self.tick_battle_hunger(entity, &modifier);
                     }
                     ModifierKind::VoodooRestorationAura { level, since } => {
                         self.tick_voodoo_restoration(entity, level, since);

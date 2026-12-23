@@ -592,7 +592,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     strong_debuff(1053, "modifier_skypiercer_debuff"),
     buff(1054, "modifier_item_helm_of_the_hivemind"),
     dispellable_debuff(1055, "modifier_item_jidi_pollen_bag")
-        .with_tick_schedule(TickSchedule::ImmediateNoFinal),
+        .with_tick_schedule(TickSchedule::ImmediateAndFinal),
     fleeting(1056, "modifier_idol_of_screeauk"),
     dispellable_debuff(1057, "modifier_black_dragon_fireball_burn"),
     buff(1058, "modifier_stacked_neutral"),

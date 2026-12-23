@@ -1,13 +1,21 @@
 //! When something that repeats beats: told from the ticks since its first instant alone, so nothing
 //! drifts and nothing but that instant is held.
 
-use dotaoss_core::Ms;
+use dotaoss_core::{Ms, TickSchedule};
 use dotaoss_proto::Period;
 
 /// Whether a beat of `period` falls on this tick. Beat `k` lands on the first tick at or after `k`
 /// periods, beat zero on the first instant itself.
 pub fn beats(elapsed_ticks: u32, period: Period) -> bool {
     u64::from(elapsed_ticks) * Period::PER_TICK % u64::from(period.get()) < Period::PER_TICK
+}
+
+/// Whether an effect laid `elapsed_ticks` ago beats now: every `period`, on the first tick of all
+/// only where its schedule says so. The beat on its last tick is asked for as it expires
+/// ([`TickSchedule::fires_final`]).
+pub fn beats_on(schedule: TickSchedule, elapsed_ticks: u32, period: Period) -> bool {
+    elapsed_ticks >= u32::from(schedule.phase().delay(period.ticks_ceil()))
+        && beats(elapsed_ticks, period)
 }
 
 /// The tick of the last beat of `period` at or before this one.
@@ -88,6 +96,19 @@ mod tests {
     #[test]
     fn a_period_under_a_tick_beats_every_tick() {
         assert_eq!(beat_ticks(Period::of_millis::<1>(), 4), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn only_an_immediate_schedule_beats_on_the_first_tick() {
+        let quarter = Period::of_millis::<250>();
+        for (schedule, first) in [
+            (TickSchedule::AfterInterval, 8),
+            (TickSchedule::ImmediateNoFinal, 0),
+            (TickSchedule::ImmediateAndFinal, 0),
+        ] {
+            let beaten = (0..).find(|&tick| beats_on(schedule, tick, quarter));
+            assert_eq!(beaten, Some(first), "{schedule:?}");
+        }
     }
 
     #[test]

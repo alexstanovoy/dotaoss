@@ -388,7 +388,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
 
     // 1. Periodic Pure DoT: 30 ticks (1.0s) interval for 90 ticks (3.0s) -> 3 beats of 100 Pure damage.
     let dot = ModifierKind::periodic(
-        EffectId::BATTLE_HUNGER,
+        EffectId::FIREBALL_BURN,
         Period::SECOND,
         100,
         DamageKind::Pure,
@@ -424,7 +424,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     // 2. Non-lethal Periodic DoT (`lethal: false`) never kills a target at low HP (stops at >= 1 HP).
     low_hp_without_regen(&mut f);
     let non_lethal = ModifierKind::periodic(
-        EffectId::BATTLE_HUNGER,
+        EffectId::FIREBALL_BURN,
         Period::of_ticks::<10>(),
         200,
         DamageKind::Pure,
@@ -506,7 +506,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
 
     low_hp_without_regen(&mut f);
     let piercing_non_lethal = ModifierKind::periodic(
-        EffectId::BATTLE_HUNGER,
+        EffectId::FIREBALL_BURN,
         Period::of_ticks::<10>(),
         200,
         DamageKind::Pure,
@@ -573,7 +573,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     assert_eq!(total_amp_pct, base_amp_pct + 25);
 
     let amp_beat = ModifierKind::periodic(
-        EffectId::BATTLE_HUNGER,
+        EffectId::FIREBALL_BURN,
         Period::of_ticks::<10>(),
         100,
         DamageKind::Pure,

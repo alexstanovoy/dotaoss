@@ -932,9 +932,9 @@ pub(super) fn lina_ticks_drafted_battle_hunger_and_procs_counter_helix() {
         super::support::push_attack_hit(&mut fixture.world, foe, lina, 1);
     }
     fixture.step(1);
-    // At least the helix less one tick of the foe's regeneration; a Battle Hunger tick may land
-    // on top, which is why this is a floor.
-    let regen = fixture.world.stats.get(foe).unwrap().hp_regen;
+    // At least the helix less what the foe regenerates over the five ticks, one for each attack and
+    // the last; a Battle Hunger tick may land on top, which is why this is a floor.
+    let regen = fixture.world.stats.get(foe).unwrap().hp_regen * dotaoss_proto::Fixed::from_int(5);
     assert!(
         before - fixture.hp(foe) >= dotaoss_proto::Fixed::from_int(160) - regen,
         "the helix takes 160: {:?}",

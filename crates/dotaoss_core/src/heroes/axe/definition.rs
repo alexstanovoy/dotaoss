@@ -10,7 +10,7 @@ hero_entry!(
     &[
         debuff(157, "modifier_axe_berserkers_call"),
         buff(158, "modifier_axe_berserkers_call_armor"),
-        dispellable_debuff(159, "modifier_axe_battle_hunger").with_fixed_duration(),
+        dispellable_debuff(159, "modifier_axe_battle_hunger").with_fixed_duration().with_tick_schedule(crate::TickSchedule::ImmediateAndFinal),
         EffectDef {
             kept_through_death: true,
             ..buff(160, "modifier_axe_battle_hunger_self_movespeed")

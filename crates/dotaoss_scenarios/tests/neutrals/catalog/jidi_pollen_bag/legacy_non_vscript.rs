@@ -39,9 +39,10 @@ fn jidi_pollen_bag_dormant_curio_potency_and_unpurchasable() {
     };
     let base = measure_total(false);
     let boosted = measure_total(true);
-    // 9% -> 11.7% on 2160 HP * 0.72625: ~141 vs ~183 (+~42 dmg).
+    // 9% -> 11.7% of 2160 HP * 0.72625 over ten beats, each told of rounded up: ten of 15 (14.1)
+    // against ten of 19 (18.4), or of 18 (17.3) where the boost is cut to a whole 11%.
     assert!(
-        boosted >= base + 35,
+        (30..=40).contains(&(boosted - base)),
         "Dormant Curio boosts Jidi Pollen Bag hp_damage 9% -> 11.7%: base={base}, boosted={boosted}"
     );
 

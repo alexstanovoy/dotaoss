@@ -1107,7 +1107,8 @@ impl World {
         let interval = def.value_ticks("damage_interval").max(1);
         let hp_pct = self.neutral_value(user, def, "hp_damage");
         let enemies = self.enemy_area_targets(user, at, radius, false);
-        let pulses = (duration / interval).max(1);
+        // One as it lands and one after each interval, the last as it ends.
+        let pulses = duration / interval + 1;
         let cut_bp = def.value_int("health_regen_loss") * 100;
         for enemy in enemies {
             let max_hp = self
