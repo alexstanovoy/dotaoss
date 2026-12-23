@@ -8,9 +8,10 @@ use super::data::{
 };
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
-/// The tenths of an attribute `points` whole points lose to `pct` percent.
+/// The tenths of an attribute `points` whole points lose to `pct` percent. What is lost keeps its
+/// fraction, and what is left of the attribute is what is rounded (measured on build 7029).
 fn lost_tenths(points: Fixed, pct: i32) -> i16 {
-    -(((points.to_int() * pct / 100) * 10).clamp(0, i32::from(i16::MAX)) as i16)
+    -((points.to_int() * pct / 10).clamp(0, i32::from(i16::MAX)) as i16)
 }
 
 /// What Whirling Death takes from its wearer: a share of its primary attribute, or a smaller
@@ -63,13 +64,13 @@ pub fn flamethrower_damage(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The slow of a Chakram's pass, a step of it for every few percent of health its wearer has
-/// lost (the laying's stacks); the step and the slow it gives are the numbers the Chakram kept
+/// The slow of a Chakram's pass, one step of it and another for every few percent of health its
+/// wearer has lost (the laying's stacks; measured on build 7029); the step and the slow it gives are the numbers the Chakram kept
 /// (the slow, then the health step).
 pub fn chakram_debuff(laying: &Laying<'_>) -> EffectStat {
     let slow_per_step = laying.kept_or(0, &CHAKRAM.slow);
     let health_step = laying.kept_or(1, &CHAKRAM.slow_health_percentage).max(1);
-    let steps = i32::from(laying.stacks) / health_step;
+    let steps = 1 + i32::from(laying.stacks) / health_step;
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(-((steps * slow_per_step).clamp(0, 100) as i16)),
         ..StatDelta::ZERO

@@ -13,3 +13,9 @@ use crate::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_shredder.rs"));
+
+/// How far short of the tree it holds Timber Chain sets Timbersaw down, in world units (measured
+/// on build 7029).
+pub const TIMBER_CHAIN_STANDOFF: i32 = 112;
+/// How often the barrier of Reactive Armor grows, in milliseconds (measured on build 7029).
+pub const BARRIER_GROWTH_INTERVAL_MS: i32 = 100;

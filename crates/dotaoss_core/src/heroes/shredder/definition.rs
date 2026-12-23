@@ -39,7 +39,9 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, REACTIVE_ARMOR_STACK).with_stat(stats::reactive_armor_stack),
     effect!(buff, REACTIVE_ARMOR_BOMB),
     effect!(buff, FLAMETHROWER),
-    effect!(dispellable_debuff, FLAMETHROWER_DAMAGE).with_stat(stats::flamethrower_damage),
+    effect!(dispellable_debuff, FLAMETHROWER_DAMAGE)
+        .with_stat(stats::flamethrower_damage)
+        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
     effect!(buff, CHAKRAM_DISARM),
     effect!(debuff, CHAKRAM_DEBUFF).with_stat(stats::chakram_debuff),
 ];

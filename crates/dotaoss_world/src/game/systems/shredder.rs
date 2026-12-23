@@ -5,6 +5,7 @@
 use dotaoss_core::{
     BarrierKind, Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
     isqrt64, kind_def, move_towards, percent_to_bp, point_along, rules, segment_distance_squared,
+    ticks_of_ms,
 };
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, Vec2};
 
@@ -15,6 +16,10 @@ use dotaoss_core::heroes::shredder::data::{
     SHREDDER_CHAKRAM_V, SHREDDER_EXPOSURE_THERAPY_V, SHREDDER_FLAMETHROWER_V,
     SHREDDER_REACTIVE_ARMOR_V, SHREDDER_TIMBER_CHAIN_V, SHREDDER_WHIRLING_DEATH_V,
 };
+use dotaoss_core::heroes::shredder::{BARRIER_GROWTH_INTERVAL_MS, TIMBER_CHAIN_STANDOFF};
+
+/// Ticks between one growth of Reactive Armor's barrier and the next.
+const BARRIER_GROWTH_TICKS: u32 = ticks_of_ms(BARRIER_GROWTH_INTERVAL_MS);
 
 /// Bounded DoS caps on concurrent Timbersaw runtime objects.
 pub const MAX_TIMBER_CHAINS: usize = 16;
@@ -310,7 +315,7 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let add = if self.is_non_illusion_hero(attacker) {
+        let add = if self.is_hero(attacker) {
             self.lv_int(
                 target,
                 &SHREDDER_REACTIVE_ARMOR_V.stacks_per_hero_attack,
@@ -344,7 +349,8 @@ impl World {
     }
 
     /// Casts Reactive Armor Scepter active: grants max Reactive Armor stacks and an escalating
-    /// all-damage barrier that explodes for Magical AoE damage when it ends or breaks.
+    /// all-damage barrier that grows back when it is spent, and explodes for Magical AoE damage
+    /// when it ends.
     pub(crate) fn cast_reactive_armor(&mut self, caster: Entity, level: usize) -> bool {
         if !self.alive(caster) || !self.has_scepter(caster) {
             return false;
@@ -422,10 +428,10 @@ impl World {
             Some(dur_ticks),
         );
         self.shredder.flamethrowers.retain(|f| f.caster != caster);
-        self.shredder.flamethrowers.push(FlamethrowerCone {
+        let mut cone = FlamethrowerCone {
             caster,
             ticks_left: dur_ticks,
-            tick_accum: 15, // Apply immediately on the first tick.
+            tick_accum: 0,
             dps,
             width,
             length,
@@ -433,7 +439,9 @@ impl World {
             building_dmg_pct,
             building_damage_remainders: Vec::new(),
             linger_ticks,
-        });
+        };
+        self.pulse_flamethrower(&mut cone);
+        self.shredder.flamethrowers.push(cone);
         true
     }
 
@@ -578,12 +586,19 @@ impl World {
             self.clear_timber_pull(chain.caster, RemovalReason::Teardown);
             return false;
         };
-        let next = move_towards(previous, chain.latched_at, step);
+        // He hangs short of the tree, on his side of it, and never backs away from it.
+        let standoff = rules::units(TIMBER_CHAIN_STANDOFF);
+        let stop = if previous.within(chain.latched_at, standoff) {
+            previous
+        } else {
+            point_along(chain.latched_at, previous, standoff)
+        };
+        let next = move_towards(previous, stop, step);
         if let Some(transform) = self.transform.get_mut(chain.caster) {
             transform.step_to(next);
         }
         self.timber_chain_hits(chain, previous, next);
-        if next != chain.latched_at {
+        if next != stop {
             return true;
         }
         let tree = if chain.latched_kind == 1 {
@@ -594,7 +609,7 @@ impl World {
         if self.trees.spot(tree) == Some(chain.latched_at) {
             self.fell_tree(tree, chain.caster);
         }
-        let landed = self.resolve_landing_for(chain.caster, chain.latched_at);
+        let landed = self.resolve_landing_for(chain.caster, stop);
         if let Some(transform) = self.transform.get_mut(chain.caster) {
             transform.step_to(landed.at);
         }
@@ -678,7 +693,7 @@ impl World {
         for index in 0..self.shredder.bombs.len() {
             let bomb = &mut self.shredder.bombs[index];
             bomb.tick_accum += 1;
-            if bomb.tick_accum < rules::TICKS_PER_SECOND as u16 {
+            if u32::from(bomb.tick_accum) < BARRIER_GROWTH_TICKS {
                 continue;
             }
             bomb.tick_accum = 0;
@@ -696,9 +711,13 @@ impl World {
                 .into_iter()
                 .filter(|&enemy| self.is_non_illusion_hero(enemy))
                 .count() as i32;
-            let gain = bomb
+            let per_second = bomb
                 .shield_per_sec
                 .saturating_add(bomb.shield_per_sec_per_enemy.saturating_mul(nearby_heroes));
+            let gain = dotaoss_core::Damage::whole(per_second).ratio(
+                i64::from(BARRIER_GROWTH_TICKS),
+                i64::from(rules::TICKS_PER_SECOND),
+            );
             if let Some(modifiers) = self.modifiers.get_mut(bomb.caster)
                 && let Some((remaining, fraction)) =
                     modifiers.iter_mut().find_map(|held| match &mut held.kind {
@@ -711,7 +730,7 @@ impl World {
                     })
             {
                 let capacity = Modifier::damage_amount(*remaining, *fraction);
-                let restored = capacity.saturating_add(dotaoss_core::Damage::whole(gain));
+                let restored = capacity.saturating_add(gain);
                 (*remaining, *fraction) = Modifier::split_damage_amount(
                     restored.min(dotaoss_core::Damage::whole(bomb.max_shield)),
                 );
@@ -734,7 +753,7 @@ impl World {
             return;
         };
         let bomb = self.shredder.bombs.remove(index);
-        if matches!(reason, RemovalReason::Expired | RemovalReason::Consumed) {
+        if reason == RemovalReason::Expired {
             self.explode_reactive_bomb(bomb, remaining);
         }
     }
@@ -1078,14 +1097,16 @@ impl World {
         slow_hp_step: i32,
         dur_ticks: u32,
     ) {
+        // Dota takes the health left in whole percent, so a part of one counts as lost (measured on
+        // build 7029).
         let missing_pct =
             self.health
                 .get(enemy)
                 .zip(self.stats.get(enemy))
                 .map_or(0, |(health, stats)| {
                     let max_hp = i64::from(stats.max_hp.raw).max(1);
-                    let missing = (max_hp - i64::from(health.hp.raw)).clamp(0, max_hp);
-                    (missing * 100 / max_hp) as i32
+                    let left = i64::from(health.hp.raw).clamp(0, max_hp);
+                    (100 - left * 100 / max_hp) as i32
                 });
         let slow = {
             let kept = [slow_per_step, slow_hp_step];
