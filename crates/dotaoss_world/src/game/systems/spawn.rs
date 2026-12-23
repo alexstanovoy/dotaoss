@@ -1156,7 +1156,7 @@ impl World {
                 }
             }
             SummonMirror::Pace => SummonOverlay {
-                pace: Some(stats.move_speed),
+                pace: previous.pace.or(Some(stats.move_speed)),
                 ..SummonOverlay::default()
             },
             SummonMirror::AttackRange => SummonOverlay {
