@@ -362,8 +362,8 @@ impl World {
             tick_dark_willow,
             !self.dark_willow.is_idle() || !self.owned_effects.records.terrorizes.is_empty()
         );
-        tick!(self, tick_storm_spirit, !self.storm_spirit.is_idle());
-        tick!(self, tick_doom_bringer, !self.doom_bringer.is_idle(); Ability(Ab::DEVOUR), Effect(Ef::SCORCHED_EARTH));
+        tick!(self, tick_storm_spirit, !self.storm_spirit.is_idle(); Ability(Ab::GALVANIZED));
+        tick!(self, tick_doom_bringer, !self.doom_bringer.is_idle(); Ability(Ab::DEVOUR), Ability(Ab::SCORCHED_EARTH), Effect(Ef::SCORCHED_EARTH));
         tick!(self, tick_mirana, !self.mirana.is_idle());
         tick!(self, tick_enigma, !self.enigma.is_idle(); Ability(Ab::EVENT_HORIZON));
     }
@@ -401,7 +401,7 @@ impl World {
         tick!(self, tick_marci, !self.marci.is_idle());
         tick!(self, tick_grimstroke, !self.grimstroke.is_idle());
         tick!(self, tick_monkey_king, !self.monkey_king.is_idle(); Ability(Ab::WUKONGS_COMMAND));
-        tick!(self, tick_troll_warlord, !self.troll_warlord.is_idle());
+        tick!(self, tick_troll_warlord, !self.troll_warlord.is_idle(); Effect(Ef::FERVOR_STACKS));
         tick!(self, tick_phantom_lancer, !self.phantom_lancer.is_idle(); Ability(Ab::PHANTOM_RUSH));
         tick!(self, tick_terrorblade, !self.terrorblade.is_idle(); Ability(Ab::DARK_UNITY), Effect(Ef::METAMORPHOSIS));
         tick!(self, tick_naga_siren, !self.naga_siren.is_idle(); Ability(Ab::EELSKIN));
