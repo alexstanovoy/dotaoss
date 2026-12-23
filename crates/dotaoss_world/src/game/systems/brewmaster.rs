@@ -394,7 +394,7 @@ impl World {
         let (FIRE_STANCE, brewed) = self.brawler_stance(attacker)? else {
             return None;
         };
-        if self.broken(attacker) || !self.foes(attacker, on) {
+        if !self.passive_active(attacker, AbilityId::DRUNKEN_BRAWLER) || !self.foes(attacker, on) {
             return None;
         }
         let owner = self.brawler_owner(attacker);
