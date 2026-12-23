@@ -7,20 +7,29 @@
 //! - R — Skeleton Walk (`clinkz_wind_walk`)
 //! - Innate — Infernal Shred (`clinkz_infernal_shred`)
 
-use dotaoss_core::heroes::clinkz::SKELETON_ARCHER_UNIT;
 use dotaoss_core::heroes::clinkz::data::CLINKZ_BURNING_BARRAGE;
 use dotaoss_core::heroes::clinkz::stats::StrafeForm;
+use dotaoss_core::heroes::clinkz::{
+    SKELETON_ARCHER_UNIT, SKELETON_OUTER_COUNT, SKELETON_RING_START,
+};
+use dotaoss_core::passive_policy::is_breakable;
+use dotaoss_core::rank::Rank;
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_towards,
     move_towards, per_tick, point_ahead, point_along, rules as r, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, Angle, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
 
+use super::spawn::SummonSpec;
 use super::strike::InstantAttackSpec;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Def, HitEffect, Purpose, RemovalReason, StatBonus, World};
+use crate::game::specialist::SummonMirror;
+use crate::game::{
+    AbilityBook, CooldownAdjust, Def, Hit, HitEffect, ModifierTable, Modifiers, Purpose,
+    RemovalReason, StatBonus, Table, TimedSummons, World,
+};
 use dotaoss_core::heroes::clinkz::data::{
     CLINKZ_BURNING_ARMY_V, CLINKZ_BURNING_BARRAGE_V, CLINKZ_DEATH_PACT_V, CLINKZ_INFERNAL_SHRED_V,
     CLINKZ_SEARING_ARROWS_V, CLINKZ_STRAFE_V, CLINKZ_WIND_WALK_V,
@@ -113,6 +122,71 @@ impl StateHash for ClinkzState {
     }
 }
 
+/// The Infernal Shred an attack pierces armor by: what its target holds of the same Clinkz, and
+/// what the attack adds, which Dota lays before the damage and not after it.
+#[derive(Clone, Copy)]
+pub(super) struct ArmorShred {
+    clinkz: Entity,
+    added: u16,
+}
+
+impl ArmorShred {
+    pub(super) fn of(
+        blow: &Hit,
+        summons: &TimedSummons,
+        teams: &Table<Team>,
+        books: &Table<AbilityBook>,
+        modifiers: &ModifierTable,
+    ) -> Option<Self> {
+        let by = blow.source.filter(|_| blow.attack)?;
+        let owner = summons
+            .iter()
+            .find(|summon| summon.entity == by && summon.ability == Ab::SKELETON_WALK)
+            .map(|summon| summon.owner);
+        let clinkz = owner.unwrap_or(by);
+        let broken = modifiers.get(clinkz).is_some_and(crate::game::has_break);
+        let works = !(broken && is_breakable(Ab::INFERNAL_SHRED))
+            && teams.get(clinkz) != teams.get(blow.target)
+            && books.get(clinkz).is_some_and(|book| {
+                book.active_entries()
+                    .any(|(_, slot)| slot.id == Ab::INFERNAL_SHRED && slot.level > 0)
+            });
+        let stacks = if owner.is_some() {
+            &CLINKZ_INFERNAL_SHRED_V.skeleton_stacks
+        } else {
+            &CLINKZ_INFERNAL_SHRED_V.hero_stacks
+        };
+        Some(Self {
+            clinkz,
+            added: if works {
+                stacks.first().int() as u16
+            } else {
+                0
+            },
+        })
+    }
+
+    /// The percentage of the target's armor the attack ignores.
+    pub(super) fn percent(self, on_target: Option<&Modifiers>) -> u16 {
+        let held = on_target
+            .into_iter()
+            .flat_map(Modifiers::active)
+            .filter(|held| held.source == Some(self.clinkz))
+            .filter_map(|held| match held.kind {
+                Mk::Stacks {
+                    effect: Ef::CLINKZ_INFERNAL_SHRED,
+                    stacks,
+                    ..
+                } => Some(stacks),
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+        let most = CLINKZ_INFERNAL_SHRED_V.max_armor_piercing_pct.first().int() as u16;
+        held.saturating_add(self.added).min(most)
+    }
+}
+
 impl World {
     /// Whether `entity` is a Clinkz Skeleton Archer summon.
     pub(crate) fn is_skeleton_archer(&self, entity: Entity) -> bool {
@@ -136,7 +210,7 @@ impl World {
         hits: u16,
     ) -> Entity {
         let landing = self.resolve_landing_for(owner, pos);
-        let archer = self.spawn_timed_summon(
+        let archer = self.spawn_summon_with(
             owner,
             Ab::SKELETON_WALK,
             &SKELETON_ARCHER_UNIT,
@@ -144,6 +218,10 @@ impl World {
             duration.max(1),
             Some(hits.max(1)),
             MAX_SKELETON_ARCHERS,
+            SummonSpec {
+                mirror: SummonMirror::AttackRange,
+                ..SummonSpec::default()
+            },
         );
         let ww_lvl = usize::from(self.carried_level(owner, Ab::SKELETON_WALK).max(1) - 1).min(2);
         let dmg_pct = self.lv_int(owner, &CLINKZ_WIND_WALK_V.damage_percent, ww_lvl);
@@ -394,16 +472,11 @@ impl World {
         if let Some(tr) = self.transform.get_mut(c) {
             tr.facing = facing_towards(from, from + dir);
         }
-        let searing_lvl = self.carried_level(c, Ab::SEARING_ARROWS);
-        let searing_bonus = if searing_lvl > 0 {
-            self.lv_int(
-                c,
-                &CLINKZ_SEARING_ARROWS_V.damage_bonus,
-                usize::from(searing_lvl - 1).min(3),
-            )
-        } else {
-            0
-        };
+        let searing_bonus = Rank::learned(self.carried_level(c, Ab::SEARING_ARROWS))
+            .filter(|_| self.ability_auto_cast(c, Ab::SEARING_ARROWS))
+            .map_or(0, |rank| {
+                self.lv_int(c, &CLINKZ_SEARING_ARROWS_V.damage_bonus, rank.index())
+            });
         self.clinkz.barrages.retain(|b| b.caster != c);
         self.clinkz.barrages.push(BarrageChannel {
             caster: c,
@@ -479,7 +552,7 @@ impl World {
             .and_then(|stats| stats.projectile_speed)
             .unwrap_or(r::units(900));
         let next = move_towards(wave.position, wave.end, per_tick(speed));
-        let width = self.widened_of(channel.caster, channel.width) / Fixed::from_int(2);
+        let width = self.widened_of(channel.caster, channel.width);
         let targets: Vec<_> = self
             .entities
             .iter()
@@ -606,14 +679,24 @@ impl World {
         };
         let ww_lvl = usize::from(rank).min(2);
         let d = &CLINKZ_WIND_WALK_V;
-        let count = self.lv_int(c, &d.skeleton_count, ww_lvl).clamp(1, 10) as usize;
-        let offset = self.lv_int(c, &d.skeleton_offset, ww_lvl).max(100);
+        let count = self.lv_int(c, &d.skeleton_count, ww_lvl).clamp(1, 10) as u32;
+        let offset = r::units(self.lv_int(c, &d.skeleton_offset, ww_lvl));
+        let inner_offset = r::units(self.lv_int(c, &d.skeleton_offset_min, ww_lvl));
         let dur = self.lv_ticks(c, &d.skeleton_duration, ww_lvl);
         let hits = self.lv_int(c, &d.skeleton_health, ww_lvl).max(1) as u16;
+        // The ring opens due south whichever way Clinkz faces, and past the first pair closes in.
         for i in 0..count {
-            let brad = ((i as u32) * 65536 / (count as u32)) as u16;
-            let pos = point_ahead(origin, Angle { brads: brad }, r::units(offset));
-            self.spawn_skeleton_archer(c, pos, dur, hits);
+            let around = Angle {
+                brads: SKELETON_RING_START
+                    .brads
+                    .wrapping_add((i * (1 << u16::BITS) / count) as u16),
+            };
+            let distance = if i < SKELETON_OUTER_COUNT {
+                offset
+            } else {
+                inner_offset
+            };
+            self.spawn_skeleton_archer(c, point_ahead(origin, around, distance), dur, hits);
         }
     }
 
@@ -678,12 +761,12 @@ impl World {
     }
 
     pub(crate) fn on_attack_landed_clinkz(&mut self, by: Entity, on: Entity) {
-        if self.wears_illusion(by) || !self.alive(on) {
+        if !self.alive(on) {
             return;
         }
         let archer_owner = self.skeleton_archer_owner(by);
         let source = archer_owner.unwrap_or(by);
-        if !self.broken(source)
+        if self.passive_active(source, Ab::INFERNAL_SHRED)
             && self.has_ability_or_innate(source, Ab::INFERNAL_SHRED)
             && !self
                 .kind
