@@ -1,11 +1,11 @@
 //! Wraith King's abilities: Wraithfire Blast, Bone Guard, Mortal Strike, Vampiric Spirit, and Reincarnation.
 
 use dotaoss_core::heroes::wraith_king::{
-    SKELETON_WARRIOR_REINCARNATED_UNIT, SKELETON_WARRIOR_UNIT,
+    MAX_RISING_GUARDS, MAX_SKELETONS_PER_OWNER, SKELETON_WARRIOR_REINCARNATED_UNIT,
+    SKELETON_WARRIOR_UNIT,
 };
 use dotaoss_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Rhythm, StatDelta, kind_def, point_ahead,
-    rules,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, kind_def, point_ahead, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
@@ -14,7 +14,7 @@ use dotaoss_proto::{
 
 use super::cadence::period_of;
 use super::modifiers::ApplyCtx;
-use crate::engine::Entity;
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Dispel, DispelPower, Landed, Level, Modifier, ModifierAllegiance, ModifierExtra, Prefer,
     Radius, RemovalReason, StatBonus, UnitOrder, World, wire_id,
@@ -25,6 +25,32 @@ use dotaoss_core::heroes::wraith_king::data::{
     SKELETON_KING_REINCARNATION_V as REINCARNATION_V,
     SKELETON_KING_VAMPIRIC_SPIRIT_V as VAMPIRIC_SPIRIT_V,
 };
+
+/// A Bone Guard whose skeletons are still rising.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct RisingGuard {
+    pub wk: Entity,
+    pub level: u8,
+    pub center: Vec2,
+    pub count: u16,
+    pub risen: u16,
+    /// Ticks to the next one.
+    pub wait: u16,
+}
+
+/// Match-scoped Wraith King runtime state. Emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0xcb)]
+pub struct WraithKingState {
+    pub rising: Vec<RisingGuard>,
+}
+
+impl WraithKingState {
+    pub fn is_idle(&self) -> bool {
+        let Self { rising } = self;
+        rising.is_empty()
+    }
+}
 
 impl World {
     /// Q — Wraithfire Blast: homing projectile dealing Magical damage, stun, and slow + DoT,
@@ -172,23 +198,60 @@ impl World {
         let min_spawn = self.lv_int(wk, &BONE_GUARD_V.min_skeleton_spawn, lvl);
         // Dota 7.42a build 6997: Bone Guard is castable at 0 charges (spends mana and goes on
         // cooldown even when 0 skeletons spawn).
-        let count = charges.saturating_add(min_spawn).max(0) as usize;
+        let count = charges
+            .saturating_add(min_spawn)
+            .clamp(0, i32::from(MAX_SKELETONS_PER_OWNER)) as u16;
         self.set_bone_guard_state(wk, 0, 0);
-        self.spawn_wk_skeletons(wk, center, lvl, count, None);
+        if self.wraith_king.rising.len() >= MAX_RISING_GUARDS {
+            self.wraith_king.rising.remove(0);
+        }
+        self.wraith_king.rising.push(RisingGuard {
+            wk,
+            level: lvl as u8,
+            center,
+            count,
+            risen: 0,
+            wait: 0,
+        });
+        self.raise_bone_guards();
         true
     }
 
-    pub(crate) fn spawn_wk_skeletons(
+    /// Raises the skeletons whose turn has come: a Bone Guard's rise one after another.
+    fn raise_bone_guards(&mut self) {
+        let mut rising = std::mem::take(&mut self.wraith_king.rising);
+        rising.retain_mut(|guard| {
+            if guard.wait > 0 {
+                guard.wait -= 1;
+            }
+            if guard.wait == 0 && guard.risen < guard.count {
+                let lvl = usize::from(guard.level);
+                self.spawn_wk_skeleton(
+                    guard.wk,
+                    guard.center,
+                    lvl,
+                    (guard.risen, guard.count),
+                    None,
+                );
+                guard.risen += 1;
+                guard.wait = self
+                    .lv_ticks(guard.wk, &BONE_GUARD_V.spawn_interval, lvl)
+                    .clamp(1, u32::from(u16::MAX)) as u16;
+            }
+            guard.risen < guard.count
+        });
+        self.wraith_king.rising = rising;
+    }
+
+    /// Spawns a skeleton of `wk`'s in its place of the ring round `center`: which one, of how many.
+    fn spawn_wk_skeleton(
         &mut self,
         wk: Entity,
         center: Vec2,
         lvl: usize,
-        count: usize,
+        (place, count): (u16, u16),
         attack_target: Option<Entity>,
     ) {
-        if count == 0 {
-            return;
-        }
         let dur = self.lv_ticks(wk, &BONE_GUARD_V.skeleton_duration, lvl);
         let bonus_dmg = self.lv_int(wk, &BONE_GUARD_V.talent_skeleton_damage, lvl);
         let hero_dmg_pct = self
@@ -198,52 +261,50 @@ impl World {
             .transform
             .get(wk)
             .map_or(0, |t| i32::from(t.facing.brads));
-        for i in 0..count {
-            let brads = (base_brads + (i as i32) * 65_536 / (count as i32)) as u16;
-            let spot = point_ahead(center, Angle { brads }, rules::units(100));
-            let skel = self.spawn_timed_summon(
-                wk,
-                Ab::BONE_GUARD,
-                &SKELETON_WARRIOR_UNIT,
-                spot,
-                dur,
-                None,
-                24,
-            );
-            if bonus_dmg != 0 {
-                self.stat_bonus.insert(
-                    skel,
-                    StatBonus {
-                        max_hp: 0,
-                        damage: bonus_dmg,
-                        ..Default::default()
-                    },
-                );
-            }
-            self.apply_ability_stat_mod(
+        let brads = (base_brads + i32::from(place) * 65_536 / i32::from(count.max(1))) as u16;
+        let spot = point_ahead(center, Angle { brads }, rules::units(100));
+        let skel = self.spawn_timed_summon(
+            wk,
+            Ab::BONE_GUARD,
+            &SKELETON_WARRIOR_UNIT,
+            spot,
+            dur,
+            None,
+            usize::from(MAX_SKELETONS_PER_OWNER),
+        );
+        if bonus_dmg != 0 {
+            self.stat_bonus.insert(
                 skel,
-                Mk::BoneGuardSummon {
-                    can_respawn: true,
-                    respawn_ticks: 0,
-                    bonus_hero_dmg_pct: hero_dmg_pct,
+                StatBonus {
+                    max_hp: 0,
+                    damage: bonus_dmg,
+                    ..Default::default()
                 },
-                Some(wk),
-                Ab::BONE_GUARD,
-                None,
             );
-            self.fill_pools(skel);
-            if let Some(target) = attack_target.filter(|&t| self.alive(t))
-                && let Some(to) = self.pos(target)
-            {
-                self.set_target(skel, target);
-                self.set_order(
-                    skel,
-                    UnitOrder::Attack {
-                        target,
-                        last_seen: to,
-                    },
-                );
-            }
+        }
+        self.apply_ability_stat_mod(
+            skel,
+            Mk::BoneGuardSummon {
+                can_respawn: true,
+                respawn_ticks: 0,
+                bonus_hero_dmg_pct: hero_dmg_pct,
+            },
+            Some(wk),
+            Ab::BONE_GUARD,
+            None,
+        );
+        self.fill_pools(skel);
+        if let Some(target) = attack_target.filter(|&t| self.alive(t))
+            && let Some(to) = self.pos(target)
+        {
+            self.set_target(skel, target);
+            self.set_order(
+                skel,
+                UnitOrder::Attack {
+                    target,
+                    last_seen: to,
+                },
+            );
         }
     }
 
@@ -376,9 +437,11 @@ impl World {
         }
     }
 
-    /// Vampiric Spirit lifesteal percentage for `wk` (`0` when Broken or unlearned).
+    /// Vampiric Spirit lifesteal percentage for `wk` (`0` when unlearned). Break leaves it.
     pub(crate) fn vampiric_spirit_lifesteal_pct(&self, wk: Entity) -> i32 {
-        if self.broken(wk) || self.carried_level(wk, Ab::VAMPIRIC_SPIRIT) == 0 {
+        if self.is_passive_broken(wk, Ab::VAMPIRIC_SPIRIT)
+            || self.carried_level(wk, Ab::VAMPIRIC_SPIRIT) == 0
+        {
             return 0;
         }
         let val = VAMPIRIC_SPIRIT_V.vampiric_aura.value;
@@ -388,7 +451,7 @@ impl World {
     }
 
     /// Heals Wraith King via Vampiric Spirit lifesteal when his Mortal Strike Shard curse deals damage,
-    /// and stages Wraithfire Blast's 2.0s DoT so it runs after the stun duration ends.
+    /// and stages Wraithfire Blast's 2.0s DoT so it burns from the moment the stun ends.
     #[inline(never)]
     pub(crate) fn on_damage_wraith_king(&mut self, felt: &[Landed]) {
         for blow in felt {
@@ -406,29 +469,14 @@ impl World {
                         h.kind.effect_id() == Ef::WRAITHFIRE_BLAST_DOT
                             && self.modifiers.extra(h).periodic_first_beat == 0
                     })?;
-                    let Mk::Periodic {
-                        rhythm: Rhythm::Every(period),
-                        ..
-                    } = dot.kind
-                    else {
-                        return None;
-                    };
                     let dot_ticks = dot.ticks_left.get()?;
-                    Some((
-                        *dot,
-                        self.modifiers.delta(dot),
-                        stun_ticks,
-                        dot_ticks,
-                        period,
-                    ))
+                    Some((*dot, self.modifiers.delta(dot), stun_ticks, dot_ticks))
                 });
-                if let Some((dot, dot_delta, stun_ticks, dot_ticks, period)) = staged
+                if let Some((dot, dot_delta, stun_ticks, dot_ticks)) = staged
                     && stun_ticks > 0
                 {
                     let total_ticks = stun_ticks.saturating_add(dot_ticks);
-                    let first_beat = stun_ticks
-                        .saturating_add(u32::from(period.ticks_ceil()))
-                        .min(u32::from(u16::MAX)) as u16;
+                    let first_beat = stun_ticks.min(u32::from(u16::MAX)) as u16;
                     let delayed = Modifier::from_delta(
                         dotaoss_core::DeltaModifier {
                             kind: dot.kind,
@@ -491,6 +539,12 @@ impl World {
         self.modifiers
             .get(unit)
             .is_some_and(|m| m.active().any(|h| matches!(h.kind, Mk::WraithDelay { .. })))
+    }
+
+    /// Whether `ability` is not cast on `unit` for its Wraith Delay: Culling Blade alone (Dota
+    /// 7.42a, build 7029).
+    pub(super) fn wraith_delay_refuses(&self, unit: Entity, ability: Ab) -> bool {
+        ability == Ab::CULLING_BLADE && self.has_wraith_delay(unit)
     }
 
     /// Intercepts fatal damage in `bury` for either a Bone Guard skeleton's 1-time 3.0s
@@ -674,7 +728,7 @@ impl World {
         let slow_ticks = self.lv_ticks(wk, &REINCARNATION_V.slow_duration, lvl);
         let skel_per_hero = self
             .lv_int(wk, &REINCARNATION_V.shard_skeleton_count, lvl)
-            .max(0) as usize;
+            .clamp(0, i32::from(MAX_SKELETONS_PER_OWNER)) as u16;
         let cast_blast = self.lv_int(wk, &REINCARNATION_V.trigger_wraithfire_blast, lvl) > 0;
         let bone_guard = self.learned_rank(wk, Ab::BONE_GUARD);
         let wraithfire = self.learned_rank(wk, Ab::WRAITHFIRE_BLAST);
@@ -695,7 +749,10 @@ impl World {
                 if skel_per_hero > 0
                     && let (Some(bg_lvl), Some(epos)) = (bone_guard, self.pos(enemy))
                 {
-                    self.spawn_wk_skeletons(wk, epos, bg_lvl, skel_per_hero, Some(enemy));
+                    for place in 0..skel_per_hero {
+                        let place = (place, skel_per_hero);
+                        self.spawn_wk_skeleton(wk, epos, bg_lvl, place, Some(enemy));
+                    }
                 }
                 if cast_blast && let Some(rank) = wraithfire {
                     self.fire_wraithfire_blast(wk, enemy, rank);
@@ -711,8 +768,10 @@ impl World {
         self.lay_hero_down(seat, delay);
     }
 
-    /// Per-tick Wraith King update: skeleton 3.0s reincarnation timers and idle target acquisition.
+    /// Per-tick Wraith King update: skeletons still to rise, skeleton 3.0s reincarnation timers and
+    /// idle target acquisition.
     pub(crate) fn tick_wraith_king(&mut self) {
+        self.raise_bone_guards();
         let summons: Vec<Entity> = self
             .timed_summons
             .iter()

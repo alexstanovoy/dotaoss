@@ -255,6 +255,22 @@ fn wraith_delay_cannot_be_killed_by_axe_culling_blade() {
     s.observe(axe).mana.assert_eq(747);
 }
 
+/// Culling Blade is the only one: any other spell is cast on a hero in Wraith Delay.
+#[test]
+fn wraith_delay_leaves_wraith_king_open_to_other_unit_spells() {
+    let (mut s, [axe, wk]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).level(18).learn(Ab::BATTLE_HUNGER, 4),
+        Seat::dire(HeroId::WRAITH_KING).east(150).level(6),
+    ])
+    .passive()
+    .build();
+    s.hero(axe).hit(wk, 50_000, Dk::Pure);
+    s.advance(200.ms());
+    s.observe(wk).has_effect(Ef::WRAITH_DELAY).assert_true();
+    s.hero(axe).cast_on(Ab::BATTLE_HUNGER, wk).until_cast();
+    s.observe(wk).has_effect(Ef::BATTLE_HUNGER).assert_true();
+}
+
 // =============================================================================
 // Section B: Wraithfire Blast — Ranks, Talents, Dispel, Disjoint, Linken's/Lotus, BKB, TP
 // =============================================================================
