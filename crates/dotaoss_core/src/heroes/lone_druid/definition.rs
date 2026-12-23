@@ -151,12 +151,9 @@ pub const LONE_DRUID_SAVAGE_ROAR_BEAR: AbilityData = AbilityData {
     pierces_immunity: Some(false),
     dispel: crate::Dispel::Basic,
     cast_point: &[Ms::secs("0.1")],
-    cooldown: &[
-        Ms::secs("38"),
-        Ms::secs("32"),
-        Ms::secs("26"),
-        Ms::secs("20"),
-    ],
+    // Whichever body roars, both wait the druid's cooldown: what the script gives the bear's roar
+    // (38 / 32 / 26 / 20 s) does nothing in Dota 7.42a (build 7029).
+    cooldown: data::LONE_DRUID_SAVAGE_ROAR.cooldown,
     mana: &[50],
     values: &[
         V::with_aoe(
@@ -288,11 +285,14 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, LONE_DRUID_ENTANGLED)
-        .with_states(crate::StateRow::always(crate::State::ROOTED)),
+        .with_states(crate::StateRow::always(crate::State::ROOTED))
+        .with_tick_schedule(crate::TickSchedule::ImmediateAndFinal),
     effect!(buff, LONE_DRUID_ENTANGLE_BUFF),
     EffectDef {
         dynamic_allegiance: true,
-        ..effect!(dispellable_debuff, LONE_DRUID_SAVAGE_ROAR_FEAR).with_stat(stats::savage_roar)
+        ..effect!(dispellable_debuff, LONE_DRUID_SAVAGE_ROAR_FEAR)
+            .with_immunity(crate::ImmunityPolicy::StatesHeldOff)
+            .with_stat(stats::savage_roar)
     },
     effect!(buff, LONE_DRUID_SPIRIT_LINK_SPEED).with_stat(stats::spirit_link_speed),
     EffectDef {

@@ -26,8 +26,8 @@ use dotaoss_proto::{
 };
 
 use crate::game::{
-    AbilityBook, AbilityState, BAG_SLOTS, BearFetch, BearHurt, BearSlot, EntangleCounter, Entity,
-    Event, EventVisibility, HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level,
+    AbilityBook, AbilityState, BAG_SLOTS, BearFetch, BearSlot, EntangleCounter, Entity, Event,
+    EventVisibility, HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level,
     MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius, RemovalReason, Seat, Stats,
     TrueFormRun, UnitOrder, World,
 };
@@ -101,8 +101,6 @@ const BEAR_ROAR: Roar = Roar {
     fear: SavageRoarForm::BearFear,
 };
 
-/// How long after an enemy hero hurt the bear its Return stays refused.
-const RETURN_LOCKOUT_TICKS: u32 = 3 * rules::TICKS_PER_SECOND;
 /// Entangle's damage per second is paid in this many ticks per beat, which divides every
 /// root duration the script has into whole beats.
 const ROOT_BEAT_TICKS: u32 = 6;
@@ -188,23 +186,6 @@ impl World {
     /// only the upgraded boots carry to it.
     pub(crate) fn bear_accepts_scroll_tier(&self, unit: Entity, tier: u8) -> bool {
         self.bear_druid(unit).is_none() || tier >= 2
-    }
-
-    /// Whether a Spirit Bear stands farther from its druid than it may attack from.
-    pub(crate) fn beyond_attack_leash(&self, unit: Entity) -> bool {
-        let Some(&HeroBodyRole::SpiritBear { main, attack_leash }) = self.hero_body_role.get(unit)
-        else {
-            return false;
-        };
-        let bonus = if self.spirit_bear_scepter(unit).is_some() {
-            SUMMON_DRUID_DATA.value("bonus_attack_leash_range").levels[0].int()
-        } else {
-            0
-        };
-        match (self.pos(unit), self.pos(main)) {
-            (Some(here), Some(there)) => !here.within(there, rules::units(attack_leash + bonus)),
-            _ => false,
-        }
     }
 
     fn spirit_bear_scepter(&self, bear: Entity) -> Option<&ItemStack> {
@@ -515,17 +496,7 @@ impl World {
             None,
             1,
         );
-        let seated = self.set_hero_body_role(
-            bear,
-            HeroBodyRole::SpiritBear {
-                main: druid,
-                attack_leash: self.lv_int(
-                    druid,
-                    &LONE_DRUID_SPIRIT_BEAR_V.bear_attack_leash_range,
-                    0,
-                ),
-            },
-        );
+        let seated = self.set_hero_body_role(bear, HeroBodyRole::SpiritBear { main: druid });
         if !seated {
             self.despawn(bear);
             return false;
@@ -634,7 +605,7 @@ impl World {
         slot.bear = None;
         slot.bag = bag;
         slot.stashed_at = self.tick;
-        self.lone_druid.hurt.retain(|mark| mark.bear != unit);
+
         self.end_bear_fetch_for(unit, false);
         self.backlash(druid);
     }
@@ -660,13 +631,13 @@ impl World {
             .filter_map(|slot| slot.bag.as_ref())
     }
 
-    /// Return: refused while an enemy hero hurt the bear in the last three seconds.
+    /// Return: damage neither refuses it nor breaks its channel, whoever dealt it.
     pub(crate) fn begin_bear_return(&mut self, bear: Entity, _target: Target) -> bool {
-        self.bear_druid(bear).is_some() && !self.bear_recently_hurt(bear)
+        self.bear_druid(bear).is_some()
     }
 
     pub(crate) fn bear_return_holds(&mut self, bear: Entity, _target: Target) -> bool {
-        self.alive(bear) && !self.bear_recently_hurt(bear)
+        self.alive(bear)
     }
 
     pub(crate) fn bear_returns(&mut self, bear: Entity, _target: Target) {
@@ -680,19 +651,11 @@ impl World {
         }
     }
 
-    fn bear_recently_hurt(&self, bear: Entity) -> bool {
-        self.lone_druid
-            .hurt
-            .iter()
-            .any(|mark| mark.bear == bear && mark.until > self.tick)
-    }
-
-    /// Settles what the landed blows mean to a druid and his bear: stacks, shared lifesteal,
-    /// Demolish, and the marks that lock Return.
+    /// Settles what the landed blows mean to a druid and his bear: stacks, shared lifesteal and
+    /// Demolish.
     pub(crate) fn settle_lone_druid_blows(&mut self, felt: &[Landed]) {
         for blow in felt {
             let Some(source) = blow.source else { continue };
-            self.mark_bear_hurt(source, blow);
             if !blow.attack || blow.amount <= 0 {
                 continue;
             }
@@ -712,27 +675,6 @@ impl World {
     fn druid_of_bear(&self, unit: Entity) -> Option<Entity> {
         let has_bear = self.lone_druid.bears.iter().any(|slot| slot.druid == unit);
         (has_bear || self.carried_level(unit, AbilityId::LONE_DRUID_ENTANGLE) > 0).then_some(unit)
-    }
-
-    fn mark_bear_hurt(&mut self, source: Entity, blow: &Landed) {
-        if blow.amount <= 0
-            || self.bear_druid(blow.target).is_none()
-            || !self.is_non_illusion_hero(source)
-            || self.team.get(source) == self.team.get(blow.target)
-        {
-            return;
-        }
-        let until = self.tick + RETURN_LOCKOUT_TICKS;
-        let bear = blow.target;
-        match self
-            .lone_druid
-            .hurt
-            .iter_mut()
-            .find(|mark| mark.bear == bear)
-        {
-            Some(mark) => mark.until = until,
-            None => self.lone_druid.hurt.push(BearHurt { bear, until }),
-        }
     }
 
     /// Spirit Link: the share of an attack's damage the body steals heals the other body.
@@ -1195,9 +1137,7 @@ impl World {
             .collect();
         state.bears.retain(|slot| slot.druid != druid);
         state.counters.retain(|counter| counter.target != druid);
-        state
-            .hurt
-            .retain(|mark| mark.bear != druid && !bears.contains(&mark.bear));
+
         for bear in bears {
             self.end_bear_fetch_for(bear, false);
         }
@@ -1538,9 +1478,7 @@ impl World {
         state
             .counters
             .retain(|c| c.expires_at > now && entities.contains(c.target));
-        state
-            .hurt
-            .retain(|mark| mark.until > now && entities.contains(mark.bear));
+
         // A bear body that vanished without a death settled was torn down with its druid's
         // reset, taking its bag with it; a slot with no body, bag or talent is nothing.
         state.bears.retain_mut(|slot| {
@@ -1557,13 +1495,17 @@ impl World {
             self.sync_bear_neutral(druid, bear);
             self.sync_summon_druid(bear);
         }
-        let level = self.carried_level(druid, AbilityId::LONE_DRUID_SPIRIT_LINK);
-        let linked = bear.is_some() && self.alive(druid) && !self.broken(druid);
-        let at = usize::from(level.max(1) - 1);
-        let link = (linked && level > 0).then_some(at);
-        self.sync_link_speed(druid, druid, SpiritLinkForm::Druid, link);
+        let ability = AbilityId::LONE_DRUID_SPIRIT_LINK;
+        let link = self
+            .carried_level(druid, ability)
+            .checked_sub(1)
+            .map(usize::from)
+            .filter(|_| bear.is_some() && self.alive(druid));
+        // Each body has the link of its own: Break takes it from the one it is on.
+        let link_of = |world: &Self, body| link.filter(|_| !world.is_passive_broken(body, ability));
+        self.sync_link_speed(druid, druid, SpiritLinkForm::Druid, link_of(self, druid));
         if let Some(bear) = bear {
-            self.sync_link_speed(bear, druid, SpiritLinkForm::Bear, link);
+            self.sync_link_speed(bear, druid, SpiritLinkForm::Bear, link_of(self, bear));
         }
     }
 

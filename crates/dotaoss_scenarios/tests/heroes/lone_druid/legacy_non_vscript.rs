@@ -329,10 +329,10 @@ fn a_rooted_hero_gains_no_stacks_and_the_root_burns_ninety_per_second_for_the_ra
     s.unit(bear).at(ARENA_WEST).hold();
     s.wait_effect_end(foe, Ef::LONE_DRUID_ENTANGLED);
 
-    // Rank 1 Entangle burns 90 DPS over 1.2s = 6 beats of 18 Magical.
+    // Rank 1 Entangle burns 90 DPS every 0.2s over 1.2s, from the moment it roots: 7 beats of 18.
     assert_eq!(
         ab_amounts(&s, druid, mark, foe, Ab::SPIRIT_BEAR_ENTANGLE).len(),
-        6
+        7
     );
 
     place_bear_at_foe(&mut s, bear, foe);

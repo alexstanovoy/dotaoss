@@ -1,5 +1,5 @@
 //! World-level deterministic state for Lone Druid: the persistent Spirit Bear's identity and
-//! bag, Entangle stack counters, the bear's recent-damage marks, and True Form runs.
+//! bag, Entangle stack counters, and True Form runs.
 //! Contributes zero bytes to `World`'s state hash while idle.
 
 use dotaoss_proto::{Talents, Vec2};
@@ -61,13 +61,6 @@ pub struct EntangleCounter {
     pub expires_at: u32,
 }
 
-/// The bear took damage from an enemy hero until `until`: Return cannot be channelled.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct BearHurt {
-    pub bear: Entity,
-    pub until: u32,
-}
-
 /// True Form starts with a windup, then grants flat health until its modifier ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TrueFormRun {
@@ -101,7 +94,7 @@ pub struct BearFetch {
 pub struct LoneDruidState {
     pub bears: Vec<BearSlot>,
     pub counters: Vec<EntangleCounter>,
-    pub hurt: Vec<BearHurt>,
+
     pub forms: Vec<TrueFormRun>,
     pub fetches: Vec<BearFetch>,
 }
@@ -111,14 +104,9 @@ impl LoneDruidState {
         let Self {
             bears,
             counters,
-            hurt,
             forms,
             fetches,
         } = self;
-        bears.is_empty()
-            && counters.is_empty()
-            && hurt.is_empty()
-            && forms.is_empty()
-            && fetches.is_empty()
+        bears.is_empty() && counters.is_empty() && forms.is_empty() && fetches.is_empty()
     }
 }
