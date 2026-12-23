@@ -1619,7 +1619,7 @@ impl World {
             max_hp: stats.max_hp.to_int(),
             mana: shown(mana),
             max_mana: stats.max_mana.to_int(),
-            move_speed: self.channel_move_speed(entity, stats.move_speed),
+            move_speed: self.channel_move_speed(entity, stats.shown_move_speed()),
             attack_damage: stats.shown_attack_damage,
             attack_damage_min: stats.damage,
             attack_damage_max: stats.damage + stats.damage_spread,

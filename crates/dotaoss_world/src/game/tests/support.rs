@@ -48,6 +48,7 @@ pub(crate) fn stats() -> Stats {
         mana_cost_rate_bp: rules::NOMINAL_BP,
         mana_loss_rate_bp: rules::NOMINAL_BP,
         move_speed: Fixed::ZERO,
+        speed_outside_cyclone: None,
         hasted: false,
         turn_rate: 0,
         damage_spread: 0,

@@ -110,6 +110,20 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if super::super::phoenix::sun_ray_locks_move_speed(self.modifiers) {
             self.now.move_speed = Fixed::ZERO;
         }
+        self.ride_steered_cyclone();
+    }
+
+    /// Walks a unit that steers its own cyclone (Wind Waker's) at the cyclone's speed. Dota still
+    /// shows the unit's own, and all that grows with a unit's speed grows with that one.
+    fn ride_steered_cyclone(&mut self) {
+        let steered = self.working.iter().find_map(|held| match held.kind {
+            ModifierKind::Cyclone { movable_speed, .. } if movable_speed > 0 => Some(movable_speed),
+            _ => None,
+        });
+        self.now.speed_outside_cyclone = steered.map(|_| self.now.move_speed);
+        if let Some(speed) = steered {
+            self.now.move_speed = Fixed::from_int(speed);
+        }
     }
 
     /// The parts of the unit's speed: the flat pace its sources summed into its stat block, the

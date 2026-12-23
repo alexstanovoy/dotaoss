@@ -177,6 +177,8 @@ pub struct Stats {
     pub accuracy: Odds,
     /// World units per second on the ground.
     pub move_speed: Fixed,
+    /// The speed it would walk at, while a cyclone it steers carries it at `move_speed` instead.
+    pub speed_outside_cyclone: Option<Fixed>,
     /// Whether an unslowable haste rule or haste speed floor holds on this unit.
     pub hasted: bool,
     /// Brads per tick it turns.
@@ -282,6 +284,11 @@ impl Restoration {
 }
 
 impl Stats {
+    /// The speed Dota shows: the unit's own, even while a cyclone it steers carries it.
+    pub(in crate::game) fn shown_move_speed(&self) -> Fixed {
+        self.speed_outside_cyclone.unwrap_or(self.move_speed)
+    }
+
     /// The maximum mana without the room its temporary mana overflows into.
     pub(in crate::game) fn lasting_max_mana(&self) -> Fixed {
         self.max_mana - self.overflow_mana

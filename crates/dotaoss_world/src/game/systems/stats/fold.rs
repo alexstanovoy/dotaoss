@@ -589,8 +589,6 @@ fn fold_modifier(
             sums.pace.change(-move_slow);
             now.attack_speed -= Fixed::from_int(attack_slow);
         }
-        // A cyclone its wearer may steer (Wind Waker's) leaves the wearer's own speed as it is:
-        // Dota 7.42a reports Elder Titan's 330 inside it and keeps his Momentum armor.
         ModifierKind::Cyclone { movable_speed, .. } => {
             now.cyclone = true;
             now.invulnerable = true;

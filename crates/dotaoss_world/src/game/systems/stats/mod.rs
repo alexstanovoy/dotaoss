@@ -2016,8 +2016,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             && self.ranks.learned(AbilityId::MOMENTUM).is_some()
         {
             let data = &ELDER_TITAN_MOMENTUM_V;
-            let bonus_ms =
-                (self.now.move_speed - Fixed::from_int(self.kind.move_speed)).max(Fixed::ZERO);
+            let bonus_ms = (self.now.shown_move_speed() - Fixed::from_int(self.kind.move_speed))
+                .max(Fixed::ZERO);
             if bonus_ms > Fixed::ZERO {
                 let armor_pct_milli = eval_hero_level_milli(
                     data.armor_from_movespeed.value,
@@ -3900,6 +3900,7 @@ const BASE_STATS: Stats = Stats {
     slow_resist_bp: 0,
     accuracy: Odds::NEVER,
     move_speed: Fixed::ZERO,
+    speed_outside_cyclone: None,
     hasted: false,
     turn_rate: 0,
     vision: Fixed::ZERO,
