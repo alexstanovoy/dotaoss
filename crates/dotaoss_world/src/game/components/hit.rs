@@ -538,8 +538,17 @@ pub struct Riders {
     pub retaliation: Option<Retaliation>,
     /// Whether the attacker qualified to Petrify when this attack began.
     pub petrify_at_windup: Option<bool>,
+    /// The Break an attack out of Silver Edge's Shadow Walk puts on whoever it hits.
+    pub backstab_break: Option<BackstabBreak>,
     /// Damage flag bits forwarded onto [`Landed`](crate::game::Landed) for post-hit consumers.
     pub(crate) landed_flags: u16,
+}
+
+/// The Break of an attack out of Silver Edge's Shadow Walk, as long as it was at the launch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct BackstabBreak {
+    pub ticks: u32,
+    pub item: Option<ItemId>,
 }
 
 /// Retaliate's answer to an attack: who strikes back, and for how much.
@@ -577,6 +586,7 @@ impl Riders {
         echo_slow_item: None,
         retaliation: None,
         petrify_at_windup: None,
+        backstab_break: None,
         landed_flags: 0,
     };
 
@@ -617,6 +627,10 @@ impl StateHash for Riders {
         if let Some(eligible) = self.petrify_at_windup {
             fnv.u8(0xC2);
             eligible.state_hash(fnv);
+        }
+        if let Some(broken) = self.backstab_break {
+            fnv.u8(0xC4);
+            broken.state_hash(fnv);
         }
         if self.landed_flags != 0 {
             fnv.u8(0xC3);

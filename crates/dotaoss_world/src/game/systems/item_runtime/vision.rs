@@ -4,7 +4,7 @@ use dotaoss_core::{InvisSpec, ModifierKind, item_def, rules};
 use dotaoss_proto::{EffectId, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Vec2};
 
 use super::push_bounded;
-use crate::game::{Entity, Modifier, World};
+use crate::game::{BackstabBreak, Entity, Modifier, World};
 
 /// Glimmer keeps its wearer visible through the fade deadline. The countdown reaches
 /// zero on the first tick after that deadline, for both the initial and secondary fades.
@@ -118,32 +118,24 @@ impl World {
         self.break_item_invis(unit, false);
     }
 
-    pub(in crate::game::systems) fn apply_item_backstab(
-        &mut self,
-        attacker: Entity,
+    /// What an attack out of an item's Shadow Walk carries to `target`: the damage it adds, and
+    /// the Break it puts on whoever it hits.
+    pub(in crate::game::systems) fn item_backstab(
+        &self,
         target: Entity,
         backstab: Option<(i32, u32, Option<ItemId>)>,
         potency: dotaoss_core::ItemPotency,
-    ) -> i32 {
+    ) -> (i32, Option<BackstabBreak>) {
         let Some((damage, break_ticks, item)) = backstab
             .filter(|_| !self.structure(target) && self.kind.get(target) != Some(&UnitKind::Ward))
         else {
-            return 0;
+            return (0, None);
         };
-        if break_ticks > 0 && self.living_unit(target) {
-            let duration = potency.scale(break_ticks as i32).max(1) as u32;
-            self.put_modifier(
-                target,
-                Modifier::new(
-                    ModifierKind::SilverEdgeBreak,
-                    Some(attacker),
-                    item.map(Inflictor::Item),
-                    Some(duration),
-                ),
-            );
-            self.ensure_stats(target);
-        }
-        damage
+        let broken = (break_ticks > 0).then(|| BackstabBreak {
+            ticks: potency.scale(break_ticks as i32).max(1) as u32,
+            item,
+        });
+        (damage, broken)
     }
 
     /// `(backstab_damage, break_ticks, inflictor_item)` for Shadow Blade / Silver Edge.

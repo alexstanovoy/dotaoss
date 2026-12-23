@@ -1441,6 +1441,7 @@ impl HitCx<'_> {
         };
         let attacker_amp = attacker_debuff_amp(stats, blow.source);
         let cut = lay(*blow, struck, attacker_amp, modifiers, tick);
+        lay_backstab_break(*blow, &stat, attacker_amp, modifiers);
         let (mana_burn_bonus, mana_burn_item) = super::item_runtime::apply_mana_burn(
             blow.source
                 .and_then(|attacker| self.abilities.get(attacker)),
@@ -3529,6 +3530,30 @@ fn lay(
         );
     }
     armor_cut(modifiers) - previous_cut
+}
+
+/// Breaks whoever an attack out of Silver Edge's Shadow Walk hits, before the attack's own damage:
+/// Kraken Shell stops nothing of it (Dota 7.42a, build 7029).
+fn lay_backstab_break(
+    blow: Hit,
+    struck: &Stats,
+    attacker_amp: i32,
+    modifiers: &mut crate::game::ModifierTable,
+) {
+    let Some(broken) = blow.riders.backstab_break else {
+        return;
+    };
+    let kind = ModifierKind::SilverEdgeBreak;
+    let ticks = resisted_with_amp(Some(struck), kind, broken.ticks, attacker_amp);
+    modifiers.put_raw(
+        blow.target,
+        Modifier::new(
+            kind,
+            blow.source,
+            broken.item.map(Inflictor::Item),
+            Some(ticks),
+        ),
+    );
 }
 
 /// Dota 7.42a (build 6997): a weaker-potency on-attack hit preserves the stronger active potency

@@ -2587,7 +2587,7 @@ impl World {
         });
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
         let backstab_true_strike = invis_strike.is_some_and(|(_, break_ticks, _)| break_ticks > 0);
-        let backstab_bonus = self.apply_item_backstab(attacker, on, invis_strike, potency);
+        let (backstab_bonus, backstab_break) = self.item_backstab(on, invis_strike, potency);
         let setup = SwingSetup {
             forced_effect,
             meld_effect,
@@ -2601,6 +2601,7 @@ impl World {
         let damage = self.roll_swing_damage(attacker, on, stats);
         let mut main = self.prepare_main_swing(attacker, on, stats, damage, &setup);
         main.swing.riders.petrify_at_windup = petrify;
+        main.swing.riders.backstab_break = backstab_break;
         self.release_main_swing(attacker, on, stats, main);
     }
 
@@ -2825,9 +2826,11 @@ impl World {
         } = &main;
         let damage = *damage;
         let shredder_extra = *shredder_extra;
+        // The Break of a backstab is for whom it was aimed at.
+        let mut extra_swing = swing.clone();
+        extra_swing.riders.backstab_break = None;
         match stats.projectile_speed {
             None => {
-                let extra_swing = swing.clone();
                 main.swing.echo_slow_item = self.trigger_echo_strike(attacker, on);
                 self.strike_home(attacker, on, main.swing);
                 self.fire_lil_shredder_extra_targets(
@@ -2847,7 +2850,7 @@ impl World {
                     attacker,
                     on,
                     shredder_extra,
-                    swing.clone(),
+                    extra_swing,
                     Some(speed),
                 );
                 self.maybe_trigger_gunslinger(attacker, on);
