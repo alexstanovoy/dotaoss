@@ -3,7 +3,7 @@
 pub mod data;
 pub mod stats;
 
-use dotaoss_proto::{AbilityId, EffectId, HeroId};
+use dotaoss_proto::{AbilityId, Angle, EffectId, HeroId};
 
 use crate::CastRange;
 use crate::effect::buff;

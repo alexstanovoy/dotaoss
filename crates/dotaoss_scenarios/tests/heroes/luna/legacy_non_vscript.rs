@@ -33,7 +33,7 @@ fn luna_eclipse_skips_invisible_bounty_hunter() {
     let mark = s.checkpoint();
     s.hero(luna).cast(Ab::ECLIPSE).until_cast();
     s.advance(2.6.s());
-    assert_eq!(s.ability_damage_since(bh, mark, Ab::ECLIPSE, bh), 0);
+    assert_eq!(s.ability_damage_since(bh, mark, Ab::LUCENT_BEAM, bh), 0);
 }
 
 #[test]
@@ -49,12 +49,12 @@ fn eclipse_reset_hero_cleans_up_ally_targeted_scepter_eclipse() {
     s.hero(luna)
         .cast_on(Ab::ECLIPSE, ally)
         .until_effect(ally, Ef::ECLIPSE);
-    wait_ab_hit(&mut s, luna, mark, foe, Ab::ECLIPSE, 1.s());
+    wait_ab_hit(&mut s, luna, mark, foe, Ab::LUCENT_BEAM, 1.s());
     s.hero(luna).reset_hero();
     s.expect_no_effect(ally, Ef::ECLIPSE);
     s.measure(luna, |s| s.advance(1.5.s()))
         .damaged(foe)
-        .by_ability(Ab::ECLIPSE)
+        .by_ability(Ab::LUCENT_BEAM)
         .assert_none();
 }
 

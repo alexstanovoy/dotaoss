@@ -2,13 +2,20 @@
 //! Lunar Blessing (innate), and Eclipse.
 
 use dotaoss_core::heroes::luna::stats::LunarBlessingForm;
-use dotaoss_core::{Damage, ItemPotency, Laying, ModFlags, ModifierKind, UnitTargets, rules};
+use dotaoss_core::heroes::luna::{
+    LUNAR_ORBIT_EXPANSION_PERCENT, LUNAR_ORBIT_RADIUS_PERCENT, LUNAR_ORBIT_SETTLED_TURN,
+    LUNAR_ORBIT_START, MAX_ECLIPSES,
+};
+use dotaoss_core::{
+    Damage, ItemPotency, Laying, ModFlags, ModifierKind, UnitTargets, degrees_to_brads, per_tick,
+    point_ahead, rules,
+};
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    AreaQuery, Category, ContactClock, GroundZone, Hit, InstantAttackSpec, Landed, Modifier,
-    Pierce, Purpose, World, wire_id,
+    AreaQuery, Category, GroundZone, Hit, InstantAttackSpec, Landed, Modifier, Pierce, Purpose,
+    Radius, World, wire_id,
 };
 use dotaoss_core::heroes::luna::data::{
     LUNA_ECLIPSE_V, LUNA_LUCENT_BEAM_V, LUNA_LUNAR_BLESSING_V, LUNA_LUNAR_ORBIT_V,
@@ -46,13 +53,75 @@ impl MoonGlaiveState {
     }
 }
 
+/// A glaive of a Lunar Orbit that has a foe in its reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
+struct GlaiveTouch {
+    glaive: u8,
+    foe: Entity,
+}
+
+/// The glaives that turn around a Luna.
+#[derive(Clone, Debug, PartialEq, Eq, Specimen, StateHash)]
+struct LunarOrbit {
+    luna: Entity,
+    level: u8,
+    /// Where the first glaive is; the rest are spread evenly behind it.
+    heading: Angle,
+    radius: Fixed,
+    touches: Vec<GlaiveTouch>,
+}
+
+/// How many beams of an Eclipse a foe has taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
+struct BeamCount {
+    foe: Entity,
+    beams: u32,
+}
+
+/// One cast of Eclipse. Each calls its own beams down, whatever another does.
+#[derive(Clone, Debug, PartialEq, Eq, Specimen, StateHash)]
+struct Eclipse {
+    luna: Entity,
+    /// Who wears the effect: the beams end with it.
+    host: Entity,
+    /// Where the beams fall, unless they follow the host.
+    spot: Option<Vec2>,
+    level: u8,
+    interval: u32,
+    wait: u32,
+    beams: u32,
+    called: u32,
+    struck: Vec<BeamCount>,
+}
+
+/// The casts of Luna's that go on. Emits zero bytes to `StateHash` when there are none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0xd1)]
+pub struct LunaState {
+    orbits: Vec<LunarOrbit>,
+    eclipses: Vec<Eclipse>,
+}
+
+impl LunaState {
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        let Self { orbits, eclipses } = self;
+        orbits.is_empty() && eclipses.is_empty()
+    }
+
+    pub(in crate::game) fn forget(&mut self, entity: Entity) {
+        self.orbits.retain(|orbit| orbit.luna != entity);
+        self.eclipses
+            .retain(|eclipse| eclipse.luna != entity && eclipse.host != entity);
+    }
+}
+
 impl World {
     /// Strikes `victim` with a single Lucent Beam from `caster` at 0-based `beam_level`,
     /// dealing Magical `beam_damage` and optionally stunning for `stun_duration`.
     fn strike_lucent_beam(
         &mut self,
         caster: Entity,
-        ability: AbilityId,
         victim: Entity,
         beam_level: usize,
         stun: bool,
@@ -63,7 +132,7 @@ impl World {
             victim,
             dmg,
             DamageKind::Magical,
-            Some(Inflictor::Ability(ability)),
+            Some(Inflictor::Ability(AbilityId::LUCENT_BEAM)),
         );
         if stun {
             let stun_ticks = self.lv_ticks(caster, &LUNA_LUCENT_BEAM_V.stun_duration, beam_level);
@@ -71,7 +140,7 @@ impl World {
                 victim,
                 ModifierKind::Stunned,
                 Some(caster),
-                ability,
+                AbilityId::LUCENT_BEAM,
                 Some(stun_ticks),
             );
         }
@@ -89,7 +158,7 @@ impl World {
         else {
             return false;
         };
-        self.strike_lucent_beam(caster, AbilityId::LUCENT_BEAM, uc.target, level, true);
+        self.strike_lucent_beam(caster, uc.target, level, true);
 
         let extra = self
             .lv_int(
@@ -101,7 +170,7 @@ impl World {
         let bounce_r = self.lv_int(caster, &LUNA_LUCENT_BEAM_V.lucent_beam_bounce_range, level);
         if extra > 0 && bounce_r > 0 {
             let mut candidates: Vec<(i64, Entity)> = self
-                .enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(bounce_r), false)
+                .enemy_area_targets(caster, uc.to, Radius::aoe(bounce_r), false)
                 .into_iter()
                 .filter(|&e| e != uc.target)
                 .filter_map(|e| {
@@ -111,7 +180,7 @@ impl World {
                 .collect();
             candidates.sort_by_key(|&(distance, unit)| (distance, self.tie_key(caster, unit)));
             for (_, extra_victim) in candidates.into_iter().take(extra) {
-                self.strike_lucent_beam(caster, AbilityId::LUCENT_BEAM, extra_victim, level, true);
+                self.strike_lucent_beam(caster, extra_victim, level, true);
             }
         }
         true
@@ -135,50 +204,105 @@ impl World {
             AbilityId::LUNAR_ORBIT,
             Some(duration),
         );
-        self.pulse_lunar_orbit(caster, level);
+        self.luna.orbits.retain(|orbit| orbit.luna != caster);
+        self.luna.orbits.push(LunarOrbit {
+            luna: caster,
+            level: level as u8,
+            heading: LUNAR_ORBIT_START,
+            radius: Fixed::ZERO,
+            touches: Vec::new(),
+        });
         true
     }
 
-    fn pulse_lunar_orbit(&mut self, caster: Entity, level: usize) {
-        let Some(at) = self.pos(caster).filter(|_| self.alive(caster)) else {
-            return;
+    fn tick_lunar_orbits(&mut self) {
+        let mut orbits = std::mem::take(&mut self.luna.orbits);
+        orbits.retain_mut(|orbit| self.step_lunar_orbit(orbit));
+        self.luna.orbits = orbits;
+    }
+
+    /// Turns the glaives; they strike once they have spread out to the whole orbit.
+    fn step_lunar_orbit(&mut self, orbit: &mut LunarOrbit) -> bool {
+        let Some(center) = self
+            .pos(orbit.luna)
+            .filter(|_| self.has_effect(orbit.luna, EffectId::LUNAR_ORBIT))
+        else {
+            return false;
         };
-        let orbit_r = self.lv_int(
-            caster,
-            &LUNA_LUNAR_ORBIT_V.rotating_glaives_movement_radius,
-            level,
-        );
-        let hit_r = self.lv_int(
-            caster,
-            &LUNA_LUNAR_ORBIT_V.rotating_glaives_hit_radius,
-            level,
-        );
-        let dmg_pct = self.lv_int(
-            caster,
-            &LUNA_LUNAR_ORBIT_V.rotating_glaives_collision_damage,
-            level,
-        );
-        let atk_dmg = self
-            .stats
-            .get(caster)
-            .map_or(0, |s| s.damage + s.damage_spread / 2);
-        let damage = (atk_dmg * dmg_pct / 100).max(1);
-        for victim in self.enemy_area_targets(
-            caster,
-            at,
-            crate::game::Radius::fixed(orbit_r + hit_r),
-            true,
-        ) {
-            let mut hit = Hit::spell_damage(
-                Some(caster),
-                Some(Inflictor::Ability(AbilityId::LUNAR_ORBIT)),
-                victim,
-                damage,
-                DamageKind::Physical,
-            );
-            hit.pierces_immunity = true;
-            self.hits.push_back(hit);
+        let values = &LUNA_LUNAR_ORBIT_V;
+        let level = usize::from(orbit.level);
+        let full = self
+            .lv_fixed(orbit.luna, &values.rotating_glaives_movement_radius, level)
+            .scale_pct(LUNAR_ORBIT_RADIUS_PERCENT);
+        let degrees_a_second = self.lv_int(orbit.luna, &values.rotating_glaives_speed, level);
+        let turn = degrees_to_brads(degrees_a_second) / rules::TICKS_PER_SECOND as u16;
+        if orbit.radius < full {
+            let scale = &values.rotating_glaives_movement_radius_expand_speed_scale;
+            let speed = degrees_a_second * self.lv_int(orbit.luna, scale, level);
+            let spread = per_tick(Fixed::from_int(speed)).scale_pct(LUNAR_ORBIT_EXPANSION_PERCENT);
+            orbit.heading.brads = orbit.heading.brads.wrapping_sub(turn);
+            orbit.radius = (orbit.radius + spread).min(full);
+        } else {
+            let (part, whole) = LUNAR_ORBIT_SETTLED_TURN;
+            let settled = (u32::from(turn) * part / whole) as u16;
+            orbit.heading.brads = orbit.heading.brads.wrapping_sub(settled);
         }
+        if orbit.radius == full {
+            self.strike_with_orbit(orbit, center);
+        }
+        true
+    }
+
+    /// Every glaive strikes a foe as it comes into the glaive's reach, and not again until the
+    /// glaive has left it.
+    fn strike_with_orbit(&mut self, orbit: &mut LunarOrbit, center: Vec2) {
+        let values = &LUNA_LUNAR_ORBIT_V;
+        let level = usize::from(orbit.level);
+        let reach = self.lv_int(orbit.luna, &values.rotating_glaives_hit_radius, level);
+        let glaives = self
+            .lv_int(orbit.luna, &values.rotating_glaives, level)
+            .clamp(1, i32::from(u8::MAX)) as u8;
+        let (heading, radius) = (orbit.heading, orbit.radius);
+        let touches = |world: &World, touch: &GlaiveTouch| {
+            let behind = (u32::from(u16::MAX) + 1) * u32::from(touch.glaive) / u32::from(glaives);
+            let ahead = Angle::from_brads(heading.brads.wrapping_sub(behind as u16));
+            let blade = point_ahead(center, ahead, radius);
+            world.pos(touch.foe).is_some_and(|at| {
+                at.within(blade, rules::units(reach) + world.area_bound(touch.foe))
+            })
+        };
+        orbit.touches.retain(|touch| touches(self, touch));
+        let swept = Radius::fixed(radius.to_int() + reach);
+        for foe in self.enemy_area_targets(orbit.luna, center, swept, true) {
+            for glaive in 0..glaives {
+                let touch = GlaiveTouch { glaive, foe };
+                if touches(self, &touch) && !orbit.touches.contains(&touch) {
+                    orbit.touches.push(touch);
+                    self.strike_with_glaive(orbit.luna, foe, level);
+                }
+            }
+        }
+    }
+
+    /// A glaive deals a share of Luna's average attack damage, and a damage block answers to it.
+    fn strike_with_glaive(&mut self, luna: Entity, foe: Entity, level: usize) {
+        let share = &LUNA_LUNAR_ORBIT_V.rotating_glaives_collision_damage;
+        let percent = self.lv_int(luna, share, level);
+        let attack = self
+            .stats
+            .get(luna)
+            .map_or(0, |stats| stats.damage + stats.damage_spread / 2);
+        self.hits.push_back(Hit {
+            category: Category::Glaive,
+            pierces_immunity: true,
+            ..Hit::spell_damage(
+                Some(luna),
+                Some(Inflictor::Ability(AbilityId::LUNAR_ORBIT)),
+                foe,
+                Damage::whole(attack).percent(percent),
+                DamageKind::Physical,
+            )
+        });
     }
 
     /// Moon Glaives starts a chain with the attack's damage and item potency.
@@ -339,8 +463,8 @@ impl World {
     }
 
     /// Casts Eclipse: turns day into temporary night for 10s and
-    /// calls down `beams` Lucent Beams (no stun) on random nearby enemies capped at `hit_count`
-    /// per target. With Scepter, can target an allied unit or ground spot within 2500u.
+    /// calls down `beams` Lucent Beams (no stun) on random nearby enemies, each taking no more
+    /// than `hit_count` of one cast's. With Scepter, can target an allied unit or ground spot within 2500u.
     pub(crate) fn cast_eclipse(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         if !self.alive(caster) {
             return false;
@@ -364,7 +488,6 @@ impl World {
             _ => return false,
         };
 
-        self.clear_previous_eclipse(caster);
         self.start_eclipse(caster, team, host, ground_pos, level);
         true
     }
@@ -377,13 +500,13 @@ impl World {
         ground_pos: Option<Vec2>,
         level: usize,
     ) {
-        let total_beams = self.lv_int(caster, &LUNA_ECLIPSE_V.beams, level).max(1) as u32;
+        let beams = self.lv_int(caster, &LUNA_ECLIPSE_V.beams, level).max(1) as u32;
         let interval = self
             .lv_ticks(caster, &LUNA_ECLIPSE_V.beam_interval, level)
             .max(1);
         let radius = self.lv_int(caster, &LUNA_ECLIPSE_V.radius, level);
         let night_ticks = self.lv_ticks(caster, &LUNA_ECLIPSE_V.night_duration, level);
-        let eclipse_ticks = total_beams.saturating_sub(1) * interval + 1;
+        let eclipse_ticks = (beams - 1) * interval + 1;
 
         self.put_modifier(
             host,
@@ -392,19 +515,12 @@ impl World {
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ECLIPSE)),
                 Some(eclipse_ticks),
-            )
-            .with_cached_radius(Some(level as i32)),
+            ),
         );
+        // The night, and with a spot the sight of it, outlast the beams.
         self.spawn_ground_zone(GroundZone {
             period: None,
-            damage: level as i32,
-            heroes_only: ground_pos.is_some(),
-            modifier_ticks: if ground_pos.is_some() {
-                eclipse_ticks
-            } else {
-                0
-            },
-            vision_radius: if ground_pos.is_some() { radius } else { 0 },
+            vision_radius: ground_pos.map_or(0, |_| radius),
             ..GroundZone::new(
                 caster,
                 team,
@@ -416,27 +532,22 @@ impl World {
         });
         self.refresh_stats();
 
-        let center = ground_pos.or_else(|| self.pos(host));
-        if let Some(at) = center {
-            self.fire_eclipse_beam(caster, level, at, 0);
+        let mut eclipse = Eclipse {
+            luna: caster,
+            host,
+            spot: ground_pos,
+            level: level as u8,
+            interval,
+            wait: interval,
+            beams,
+            called: 0,
+            struck: Vec::new(),
+        };
+        self.call_eclipse_beam(&mut eclipse);
+        if self.luna.eclipses.len() >= MAX_ECLIPSES {
+            self.luna.eclipses.remove(0);
         }
-    }
-
-    fn clear_previous_eclipse(&mut self, caster: Entity) {
-        let entities = self.take_entity_snapshot();
-        for e in entities.iter().copied() {
-            if let Some(c) = self.contacts.get_mut(e) {
-                c.0.retain(|k| !(k.source == caster && k.ability == AbilityId::ECLIPSE));
-            }
-            self.remove_modifiers_where(e, crate::game::RemovalReason::Replaced, |h| {
-                h.kind.effect_id() == EffectId::ECLIPSE && h.source == Some(caster)
-            });
-        }
-        self.recycle_entity_snapshot(entities);
-        self.owned_effects
-            .records
-            .ground_zones
-            .retain(|z| !(z.owner == caster && z.ability == AbilityId::ECLIPSE));
+        self.luna.eclipses.push(eclipse);
     }
 
     pub(in crate::game) fn has_eclipse_night(&self) -> bool {
@@ -447,127 +558,97 @@ impl World {
             .any(|zone| zone.ability == AbilityId::ECLIPSE && zone.remaining_ticks > 0)
     }
 
-    fn fire_eclipse_beam(&mut self, caster: Entity, level: usize, center: Vec2, step_seq: u8) {
-        // Eclipse calls down Lucent Beams: with none learned they take nothing off whom they hit
-        // (Dota 7.42a, build 7029). A drafted Eclipse, which may come without it, has rank 1's.
-        let beam_level = match self.carried_level(caster, AbilityId::LUCENT_BEAM) {
-            0 if !self.drafted_kits.enabled => None,
-            learned => Some(usize::from(learned.max(1) - 1)),
-        };
-        let radius = self.lv_int(caster, &LUNA_ECLIPSE_V.radius, level);
-        let max_hits = self.lv_int(caster, &LUNA_ECLIPSE_V.hit_count, level).max(1) as u32;
-        let Some(query) =
-            self.enemy_area_query(caster, center, crate::game::Radius::aoe(radius), false)
+    fn tick_eclipses(&mut self) {
+        let mut eclipses = std::mem::take(&mut self.luna.eclipses);
+        eclipses.retain_mut(|eclipse| self.step_eclipse(eclipse));
+        self.luna.eclipses = eclipses;
+    }
+
+    fn step_eclipse(&mut self, eclipse: &mut Eclipse) -> bool {
+        let worn = self.modifiers.get(eclipse.host).is_some_and(|mods| {
+            mods.active().any(|held| {
+                held.effect_id() == EffectId::ECLIPSE && held.source == Some(eclipse.luna)
+            })
+        });
+        if !worn || !self.alive(eclipse.host) {
+            return false;
+        }
+        eclipse.wait -= 1;
+        if eclipse.wait == 0 {
+            eclipse.wait = eclipse.interval;
+            self.call_eclipse_beam(eclipse);
+        }
+        eclipse.called < eclipse.beams
+    }
+
+    /// Calls the next beam down on a random foe that has room for it.
+    fn call_eclipse_beam(&mut self, eclipse: &mut Eclipse) {
+        let beam = eclipse.called;
+        eclipse.called += 1;
+        let (luna, level) = (eclipse.luna, usize::from(eclipse.level));
+        let radius = self.lv_int(luna, &LUNA_ECLIPSE_V.radius, level);
+        let most = self.lv_int(luna, &LUNA_ECLIPSE_V.hit_count, level).max(1) as u32;
+        let Some(query) = eclipse
+            .spot
+            .or_else(|| self.pos(eclipse.host))
+            .and_then(|center| self.enemy_area_query(luna, center, Radius::aoe(radius), false))
         else {
             return;
         };
-        let mut candidates = self.area_targets(query.seen_by(query.side));
-        candidates.retain(|&e| {
-            let hits = self
-                .contacts
-                .get(e)
-                .and_then(|c| {
-                    c.0.iter()
-                        .find(|k| k.source == caster && k.ability == AbilityId::ECLIPSE)
-                        .map(|k| k.until)
-                })
-                .unwrap_or(0);
-            hits < max_hits
+        let mut foes = self.area_targets(query.seen_by(query.side));
+        foes.retain(|&foe| {
+            !eclipse
+                .struck
+                .iter()
+                .any(|count| count.foe == foe && count.beams >= most)
         });
-        if candidates.is_empty() {
+        if foes.is_empty() {
             return;
         }
         let pick = self
             .rng
             .for_unit(
                 Purpose::DamageRoll,
-                wire_id(caster),
-                (self.clock() as u8).wrapping_add(step_seq),
+                wire_id(luna),
+                (self.clock() as u8).wrapping_add(beam as u8),
             )
-            .below(candidates.len() as u32) as usize;
-        let victim = candidates[pick];
-        let contacts = self.contacts.get_or_insert_with(victim, Default::default);
-        if let Some(clock) = contacts
-            .0
-            .iter_mut()
-            .find(|k| k.source == caster && k.ability == AbilityId::ECLIPSE)
-        {
-            clock.until += 1;
-        } else {
-            contacts.0.push(ContactClock {
-                source: caster,
-                ability: AbilityId::ECLIPSE,
-                effect: EffectId::ECLIPSE,
-                until: 1,
-            });
+            .below(foes.len() as u32) as usize;
+        let foe = foes[pick];
+        match eclipse.struck.iter_mut().find(|count| count.foe == foe) {
+            Some(count) => count.beams += 1,
+            None => eclipse.struck.push(BeamCount { foe, beams: 1 }),
         }
-        if let Some(beam_level) = beam_level {
-            self.strike_lucent_beam(caster, AbilityId::ECLIPSE, victim, beam_level, false);
-        }
+        // Eclipse calls down Lucent Beams: with none learned they take nothing off whom they hit
+        // (Dota 7.42a, build 7029). A drafted Eclipse, which may come without it, has rank 1's.
+        let beam_level = match self.carried_level(luna, AbilityId::LUCENT_BEAM) {
+            0 if !self.drafted_kits.enabled => return,
+            learned => usize::from(learned.max(1) - 1),
+        };
+        self.strike_lucent_beam(luna, foe, beam_level, false);
     }
 
-    /// Per-tick pass for Luna: Lunar Blessing aura, active Lunar Orbit revolving glaives,
-    /// and active Eclipse beam pulses.
+    /// Per-tick pass for Luna: the Lunar Blessing aura, the glaives of Lunar Orbit and the beams
+    /// of Eclipse.
     #[inline(never)]
     pub(crate) fn tick_luna(&mut self) {
+        self.tick_lunar_blessing();
+        self.tick_lunar_orbits();
+        self.tick_eclipses();
+    }
+
+    fn tick_lunar_blessing(&mut self) {
         let mut lunas: Vec<(Entity, Team, Vec2)> = Vec::new();
-        let mut orbits: Vec<(Entity, usize)> = Vec::new();
-        let mut eclipses: Vec<(Entity, Entity, usize, u32)> = Vec::new();
-
-        for e in self.entities.iter() {
-            if self.carried_level(e, AbilityId::LUNAR_BLESSING) > 0
-                && self.can_emit_aura(e)
-                && !self.broken(e)
-                && !self.wears_illusion(e)
-                && let (Some(&side), Some(pos)) = (self.team.get(e), self.pos(e))
+        for unit in self.entities.iter() {
+            if self.carried_level(unit, AbilityId::LUNAR_BLESSING) > 0
+                && self.can_emit_aura(unit)
+                && !self.broken(unit)
+                && !self.wears_illusion(unit)
+                && let (Some(&side), Some(at)) = (self.team.get(unit), self.pos(unit))
             {
-                lunas.push((e, side, pos));
-            }
-            let Some(mods) = self.modifiers.get(e) else {
-                continue;
-            };
-            for held in mods.active() {
-                if held.kind.effect_id() == EffectId::LUNAR_ORBIT
-                    && let (Some(left), Some(total)) =
-                        (held.ticks_left.get(), held.ticks_total.get())
-                {
-                    let lvl = usize::from(self.carried_level(e, AbilityId::LUNAR_ORBIT).max(1) - 1);
-                    let count = self
-                        .lv_int(e, &LUNA_LUNAR_ORBIT_V.rotating_glaives, lvl)
-                        .max(1);
-                    let speed = self
-                        .lv_int(e, &LUNA_LUNAR_ORBIT_V.rotating_glaives_speed, lvl)
-                        .max(1);
-                    let beat =
-                        ((360 * rules::TICKS_PER_SECOND as i32) / (speed * count)).max(1) as u32;
-                    let elapsed = total.saturating_sub(left);
-                    if elapsed > 0 && elapsed.is_multiple_of(beat) {
-                        orbits.push((e, lvl));
-                    }
-                }
-                if held.kind.effect_id() == EffectId::ECLIPSE
-                    && let (Some(caster), Some(left), Some(total)) =
-                        (held.source, held.ticks_left.get(), held.ticks_total.get())
-                {
-                    let lvl = self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize;
-                    let interval = self
-                        .lv_ticks(caster, &LUNA_ECLIPSE_V.beam_interval, lvl)
-                        .max(1);
-                    let elapsed = total.saturating_sub(left);
-                    if elapsed > 0 && elapsed.is_multiple_of(interval) {
-                        eclipses.push((e, caster, lvl, elapsed / interval));
-                    }
-                }
+                lunas.push((unit, side, at));
             }
         }
-
         self.apply_lunar_blessing(lunas);
-
-        for (caster, lvl) in orbits {
-            self.pulse_lunar_orbit(caster, lvl);
-        }
-
-        self.tick_eclipse_beams(eclipses);
     }
 
     fn apply_lunar_blessing(&mut self, lunas: Vec<(Entity, Team, Vec2)>) {
@@ -601,56 +682,6 @@ impl World {
                 .with_breakable(true);
                 self.apply_modifier(super::modifiers::ApplyCtx::fixed(u), fresh);
             }
-        }
-    }
-
-    fn tick_eclipse_beams(&mut self, eclipses: Vec<(Entity, Entity, usize, u32)>) {
-        let mut ground_eclipse_casters: Vec<Entity> = Vec::new();
-        let mut ground_beams: Vec<(Entity, usize, Vec2, u32)> = Vec::new();
-        let ground_zones = self
-            .owned_effects
-            .records
-            .ground_zones
-            .iter_mut()
-            .filter_map(|zone| {
-                if zone.ability != AbilityId::ECLIPSE
-                    || !zone.heroes_only
-                    || zone.modifier_ticks == 0
-                {
-                    return None;
-                }
-                zone.modifier_ticks -= 1;
-                Some((
-                    zone.owner,
-                    zone.damage.max(0) as usize,
-                    zone.center,
-                    zone.modifier_ticks,
-                ))
-            })
-            .collect::<Vec<_>>();
-        for (caster, lvl, center, left) in ground_zones {
-            ground_eclipse_casters.push(caster);
-            let total_beams = self.lv_int(caster, &LUNA_ECLIPSE_V.beams, lvl).max(1) as u32;
-            let interval = self
-                .lv_ticks(caster, &LUNA_ECLIPSE_V.beam_interval, lvl)
-                .max(1);
-            let total = total_beams.saturating_sub(1) * interval + 1;
-            let elapsed = total.saturating_sub(left);
-            if elapsed > 0 && elapsed.is_multiple_of(interval) {
-                ground_beams.push((caster, lvl, center, elapsed / interval));
-            }
-        }
-
-        for (host, caster, lvl, step) in eclipses {
-            if ground_eclipse_casters.contains(&caster) {
-                continue;
-            }
-            if let Some(at) = self.pos(host).filter(|_| self.alive(host)) {
-                self.fire_eclipse_beam(caster, lvl, at, step as u8);
-            }
-        }
-        for (caster, lvl, at, step) in ground_beams {
-            self.fire_eclipse_beam(caster, lvl, at, step as u8);
         }
     }
 }
