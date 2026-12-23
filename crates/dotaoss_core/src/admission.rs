@@ -1304,6 +1304,14 @@ impl<'a> Facts<'a> {
         if def.id == AbilityId::REACTIVE_TAZER && allied && readiness::spirit_bear(mark) {
             return Some(ready.and(mana));
         }
+        // The Scepter that lets Shackles take an ally lets it take a Serpent Ward as well.
+        if def.id == AbilityId::SHACKLES
+            && allied
+            && def.target_team == Some(crate::TargetTeam::Both)
+            && readiness::has_effect(mark, EffectId::SERPENT_WARD)
+        {
+            return Some(ready.and(mana));
+        }
         if def.id == AbilityId::TELEKINESIS && allied {
             let kind = kind_def(mark.kind);
             if mark.hp <= 0 || kind.structure || !kind.selectable {
