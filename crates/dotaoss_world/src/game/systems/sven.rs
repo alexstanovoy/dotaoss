@@ -96,7 +96,7 @@ impl World {
             return false;
         }
         let scepter = self.has_scepter(caster);
-        if !scepter && self.stats.get(on).is_some_and(|s| s.invulnerable) {
+        if self.stats.get(on).is_some_and(|s| s.invulnerable) {
             return false;
         }
         let range = dotaoss_core::storm_bolt_range(scepter);
@@ -109,7 +109,8 @@ impl World {
         {
             return false;
         }
-        let scepter_charge = scepter && !self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
+        // The alt-cast is what sends Sven along with the hammer.
+        let scepter_charge = scepter && self.ability_auto_cast(caster, AbilityId::STORM_BOLT);
         let carrying_sven = scepter_charge
             && self.cast_origin_for(Some(caster), Some(AbilityId::STORM_BOLT))
                 == crate::game::CastOrigin::Primary;
@@ -370,7 +371,7 @@ impl World {
                     Modifier::new(
                         ModifierKind::Barrier {
                             effect: dotaoss_proto::EffectId::WARCRY_BARRIER,
-                            dispel: dotaoss_core::Dispel::No,
+                            dispel: dotaoss_core::Dispel::Basic,
                             kind: dotaoss_core::BarrierKind::Physical,
                             remaining: rules::WARCRY_SHARD_BARRIER,
                         },

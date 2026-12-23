@@ -9,7 +9,7 @@ hero_entry!(
     ],
     &[
         fleeting(138, "modifier_sven_warcry"),
-        buff(139, "modifier_sven_warcry_barrier"),
+        fleeting(139, "modifier_sven_warcry_barrier"),
         buff(140, "modifier_sven_gods_strength"),
         EffectDef {
             kept_through_death: true,
