@@ -1,6 +1,7 @@
 //! Kunkka's abilities: Torrent, Tidebringer, X Marks the Spot / Return,
 //! Admiral's Rum (innate), Tidal Wave (Aghanim's Shard), and Ghostship.
 
+use dotaoss_core::heroes::kunkka::TIDAL_WAVE_DEPTH;
 use dotaoss_core::heroes::kunkka::data::KUNKKA_TIDAL_WAVE;
 use dotaoss_core::{
     Damage, Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64,
@@ -104,6 +105,8 @@ pub struct ActiveGhostship {
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GhostshipCannonball {
     pub owner: Entity,
+    /// The tick its volley was fired: one volley hits a unit once, with whichever ball gets there.
+    pub fired_at: u32,
     pub team: Team,
     pub pos: Vec2,
     pub dir: Vec2,
@@ -214,7 +217,8 @@ impl World {
         let tick_interval = self
             .lv_ticks(caster, &data.damage_tick_interval, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let total_beats = (stun_ticks / u32::from(tick_interval)).max(1) as u16;
+        // A beat as it erupts and one after every interval of it.
+        let total_beats = (stun_ticks / u32::from(tick_interval) + 1) as u16;
 
         self.add_fow_viewer(
             side,
@@ -702,11 +706,13 @@ impl World {
     }
 
     /// On-damage hook: tracks absorbed damage for units wearing `GHOSTSHIP_RUM_ABSORB` and
-    /// triggers Admiral's Rum innate when a hero drops below `damage_threshold`% HP.
+    /// triggers Admiral's Rum innate when a hero drops below `damage_threshold`% HP to an enemy
+    /// player's unit, to a structure or Roshan, or to another hero, his own side's among them
+    /// (measured on build 7029).
     #[inline(never)]
     pub(crate) fn on_damage_kunkka(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.removal || blow.amount <= 0 {
+            if blow.amount <= 0 && blow.health_lost <= Fixed::ZERO {
                 continue;
             }
             let target = blow.target;
@@ -718,7 +724,7 @@ impl World {
                 .kunkka
                 .rum_pools
                 .iter_mut()
-                .find(|p| p.target == target && !p.delay_active)
+                .find(|p| p.target == target && !p.delay_active && !blow.removal)
             {
                 let pct = i32::from(pool.absorb_pct).clamp(0, 95);
                 if pct > 0 {
@@ -726,7 +732,11 @@ impl World {
                 }
             }
             let source = self.classify_damage_source(blow.source, target);
-            if source.is_hostile_player_controlled_or_roshan()
+            let by_another_hero = blow
+                .source
+                .is_some_and(|by| by != target && self.is_hero(by));
+            if by_another_hero
+                || source.is_hostile_player_controlled_or_roshan()
                 || source == super::hitting::DamageSourceClass::HostileStructure
             {
                 self.try_trigger_admirals_rum(target);
@@ -903,6 +913,9 @@ impl World {
         tor.victims.clear();
         tor.victims.extend_from_slice(&enemies);
         for e in enemies {
+            if self.is_spell_blocked(e, false) {
+                continue;
+            }
             if !self.blocks_instant_effect(e, false) {
                 self.apply_ability_mod(
                     e,
@@ -915,24 +928,25 @@ impl World {
                     AbilityId::TORRENT,
                     Some(tor.stun_ticks),
                 );
-                if tor.slow_pct < 0 && tor.slow_ticks > 0 {
-                    self.apply_ability_mod(
-                        e,
-                        ModifierKind::stat_mod(
-                            EffectId::TORRENT_SLOW,
-                            StatDelta {
-                                move_speed_bp: percent_to_bp(tor.slow_pct),
-                                ..StatDelta::ZERO
-                            },
-                            ModFlags::NONE,
-                        ),
-                        Some(tor.owner),
-                        AbilityId::TORRENT,
-                        Some(tor.stun_ticks.saturating_add(tor.slow_ticks)),
-                    );
-                }
-                self.ensure_stats(e);
             }
+            // Debuff immunity holds the slow back as long as it lasts, but not off.
+            if tor.slow_pct < 0 && tor.slow_ticks > 0 {
+                self.apply_ability_mod(
+                    e,
+                    ModifierKind::stat_mod(
+                        EffectId::TORRENT_SLOW,
+                        StatDelta {
+                            move_speed_bp: percent_to_bp(tor.slow_pct),
+                            ..StatDelta::ZERO
+                        },
+                        ModFlags::NONE,
+                    ),
+                    Some(tor.owner),
+                    AbilityId::TORRENT,
+                    Some(tor.stun_ticks.saturating_add(tor.slow_ticks)),
+                );
+            }
+            self.ensure_stats(e);
         }
     }
 
@@ -952,19 +966,26 @@ impl World {
             w.pos = next;
             w.distance_left = (w.distance_left - step).max(Fixed::ZERO);
 
-            let half_w = self.widened_of(w.owner, w.radius / 2);
+            let half_width = self.widened_of(w.owner, w.radius / 2);
+            let across = Vec2 {
+                x: Fixed { raw: -w.dir.y.raw },
+                y: w.dir.x,
+            };
+            let along = Vec2 {
+                x: w.dir.y,
+                y: Fixed { raw: -w.dir.x.raw },
+            };
+            let front = [across, along].map(|side| step_along(next, side, half_width));
             let candidates: Vec<Entity> = self
                 .entities
                 .iter()
                 .filter(|&e| !w.hit.contains(&e) && self.valid_area_enemy(w.team, e, true))
                 .collect();
+            let depth = rules::units(TIDAL_WAVE_DEPTH).squared_raw();
             for e in candidates {
-                let hull = self.hull.get(e).map_or(Fixed::ZERO, |h| h.bound);
-                let reach = half_w + hull;
-                let reach_sq = i64::from(reach.raw) * i64::from(reach.raw);
                 if self
                     .pos(e)
-                    .is_some_and(|p| segment_distance_squared(p, prev, next) <= reach_sq)
+                    .is_some_and(|at| segment_distance_squared(at, front[0], front[1]) < depth)
                 {
                     w.hit.push(e);
                     self.hit_tidal_wave_target(&w, e);
@@ -1036,6 +1057,7 @@ impl World {
                 }
                 self.kunkka.cannonballs.push(GhostshipCannonball {
                     owner: ship.owner,
+                    fired_at: self.tick,
                     team: ship.team,
                     pos: step_along(ship.pos, ship.dir, rules::units(offset)),
                     dir: point_ahead(Vec2::ZERO, angle, Fixed::ONE),
@@ -1082,6 +1104,7 @@ impl World {
                 }
                 self.kunkka.cannonballs.push(GhostshipCannonball {
                     owner: ship.owner,
+                    fired_at: self.tick,
                     team: ship.team,
                     pos,
                     dir: ship.dir,
@@ -1192,7 +1215,8 @@ impl World {
             return;
         }
         let balls = std::mem::take(&mut self.kunkka.cannonballs);
-        let mut kept = Vec::with_capacity(balls.len());
+        let mut kept: Vec<GhostshipCannonball> = Vec::with_capacity(balls.len());
+        let mut struck: Vec<(Entity, u32, Entity)> = Vec::new();
         for mut b in balls {
             if b.distance_left <= Fixed::ZERO {
                 continue;
@@ -1207,7 +1231,11 @@ impl World {
             let candidates: Vec<Entity> = self
                 .entities
                 .iter()
-                .filter(|&e| !b.hit.contains(&e) && self.valid_area_enemy(b.team, e, true))
+                .filter(|&e| {
+                    !b.hit.contains(&e)
+                        && !struck.contains(&(b.owner, b.fired_at, e))
+                        && self.valid_area_enemy(b.team, e, true)
+                })
                 .collect();
             for e in candidates {
                 let hull = self.hull.get(e).map_or(Fixed::ZERO, |h| h.bound);
@@ -1217,7 +1245,7 @@ impl World {
                     .pos(e)
                     .is_some_and(|p| segment_distance_squared(p, prev, next) <= reach_sq)
                 {
-                    b.hit.push(e);
+                    struck.push((b.owner, b.fired_at, e));
                     if b.damage > 0 {
                         self.hits.push_back(Hit::spell_damage(
                             Some(b.owner),
@@ -1232,6 +1260,12 @@ impl World {
             if b.distance_left > Fixed::ZERO {
                 kept.push(b);
             }
+        }
+        for ball in &mut kept {
+            let own = struck
+                .iter()
+                .filter(|&&(owner, fired_at, _)| (owner, fired_at) == (ball.owner, ball.fired_at));
+            ball.hit.extend(own.map(|&(.., unit)| unit));
         }
         self.kunkka.cannonballs = kept;
     }

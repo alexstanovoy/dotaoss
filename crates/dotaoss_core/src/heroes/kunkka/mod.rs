@@ -14,3 +14,7 @@ use crate::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_kunkka.rs"));
+
+/// How far Tidal Wave catches the middle of a unit before, behind and to the sides of its front,
+/// which is as wide as its `radius` (measured on build 7029).
+pub const TIDAL_WAVE_DEPTH: i32 = 100;
