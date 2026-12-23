@@ -190,16 +190,6 @@ impl World {
         if template.temp_mana > 0
             && let ModifierKind::ItemBuff { ref mut amount, .. } = kind
         {
-            self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |held| {
-                matches!(
-                    held.kind,
-                    ModifierKind::ItemBuff {
-                        item: held_item,
-                        index: held_index,
-                        ..
-                    } if held_item == item && held_index == index
-                )
-            });
             let restored = self.restore_mana_via(
                 target,
                 dotaoss_proto::Fixed::from_int(template.temp_mana),

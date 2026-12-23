@@ -833,11 +833,6 @@ impl Modifier {
         }
     }
 
-    /// Whether a new instance of its effect stays beside it, whoever lays it.
-    pub(crate) fn stands_beside_others(&self) -> bool {
-        stack_policy(self.kind, self.effect_id()) == StackPolicy::Multiple
-    }
-
     /// Whether its effect's row has debuff immunity hold it off, though what laid it may pierce.
     pub(crate) fn is_held_off_by_its_row(&self) -> bool {
         self.is_hostile()

@@ -137,15 +137,8 @@ impl World {
         &mut self,
         unit: Entity,
         reason: RemovalReason,
-        mut pred: impl FnMut(&Modifier, &crate::game::ModifierExtra) -> bool,
+        pred: impl FnMut(&Modifier, &crate::game::ModifierExtra) -> bool,
     ) -> usize {
-        // A new grant of temporary mana takes the place of none: each lapses in its own time.
-        let pred = |held: &Modifier, extra: &crate::game::ModifierExtra| {
-            pred(held, extra)
-                && !(reason == RemovalReason::Replaced
-                    && grants_temp_mana(held)
-                    && held.stands_beside_others())
-        };
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
         let mut removed = std::mem::take(&mut self.removed_modifiers_scratch);
         removed.clear();
