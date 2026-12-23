@@ -7,11 +7,11 @@
 //! - R — Sunder (`terrorblade_sunder`)
 //! - Innate — Dark Unity (`terrorblade_dark_unity`)
 
+use dotaoss_core::heroes::terrorblade::CONJURE_IMAGE_ROOM;
 use dotaoss_core::heroes::terrorblade::stats::DarkUnityForm;
 use dotaoss_core::{ItemPotency, Laying, ModFlags, ModifierKind as Mk, point_ahead, rules as r};
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -25,7 +25,6 @@ use dotaoss_core::heroes::terrorblade::data::{
 
 /// Bounded caps for Terrorblade illusions and rings.
 const MAX_REFLECTION_ILLUSIONS_PER_OWNER: usize = 10;
-const MAX_CONJURE_ILLUSIONS_PER_OWNER: usize = 10;
 const MAX_TERROR_WAVES_PER_OWNER: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq, Specimen, StateHash)]
@@ -130,7 +129,11 @@ impl World {
         );
         let mut enemies =
             self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true);
-        enemies.retain(|&e| self.is_hero_or_creep_hero(e) && !self.wears_illusion(e));
+        enemies.retain(|&e| {
+            self.is_hero_or_creep_hero(e)
+                && !self.wears_illusion(e)
+                && !self.reflection_suppressed(e)
+        });
         for enemy in enemies {
             self.start_reflection(
                 ReflectionLink {
@@ -186,11 +189,9 @@ impl World {
             Ab::REFLECTION,
             Some(duration),
         );
-        if !self.reflection_suppressed(link.victim) {
-            link.illusion = self
-                .reflection_slow_ticks(link)
-                .and_then(|ticks| self.spawn_reflection(link, ticks));
-        }
+        link.illusion = self
+            .reflection_slow_ticks(link)
+            .and_then(|ticks| self.spawn_reflection(link, ticks));
         self.terrorblade.reflections.push(link);
     }
 
@@ -297,7 +298,7 @@ impl World {
         let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
         let dealt_bp = (100 + self.lv_int(caster, &d.illusion_outgoing_damage, lvl)).max(0) * 100;
         let taken_bp = (100 + self.lv_int(caster, &d.illusion_incoming_damage, lvl)).max(0) * 100;
-        self.cap_owned_illusions(caster, Ab::CONJURE_IMAGE, MAX_CONJURE_ILLUSIONS_PER_OWNER);
+        self.cap_owned_illusions(caster, Ab::CONJURE_IMAGE, CONJURE_IMAGE_ROOM);
         let pos = self
             .resolve_landing_for(caster, point_ahead(from.pos, from.facing, r::units(108)))
             .at;
@@ -424,7 +425,14 @@ impl World {
             self.laid_stat(Ef::DEMON_ZEAL, caster, 0).delta,
             ModFlags::NONE,
         );
-        self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
+        // The aura reaches as far as it did when it was cast.
+        let reach = self.widened_of(caster, self.lv_int(caster, &d.radius, 0));
+        let with = Some(Inflictor::Ability(Ab::DEMON_ZEAL));
+        self.put_stat_modifier(
+            caster,
+            Modifier::from_delta(buff, Some(caster), with, Some(dur))
+                .with_cached_radius(Some(reach.raw)),
+        );
         self.pulse_demon_zeal(caster);
         true
     }
@@ -443,10 +451,9 @@ impl World {
             kind: buff.kind,
             delta: self.modifiers.delta(&buff),
         };
-        let reach = self.widened_of(
-            caster,
-            self.lv_int(caster, &TERRORBLADE_DEMON_ZEAL_V.radius, 0),
-        );
+        let reach = Fixed {
+            raw: self.modifiers.cached_radius(&buff).unwrap_or(0),
+        };
         let recipients: Vec<_> = self
             .owned_illusions(caster)
             .filter(|&unit| {
@@ -763,7 +770,7 @@ impl World {
         if damage > 0 {
             self.push_spell_hit(Some(owner), Ab::TERROR_WAVE, victim, damage, Dk::Magical);
         }
-        if fear == 0 || self.kind.get(victim) != Some(&UnitKind::Hero) {
+        if fear == 0 {
             return;
         }
         let fear_mod = Mk::state(Ef::TERROR_WAVE_FEAR, ModFlags::FEARED);

@@ -1,5 +1,18 @@
 unit!(600);
 
+/// Room for the Conjure Images of one Terrorblade: more than can be in play at once.
+pub const CONJURE_IMAGE_ROOM: usize = pool_room(
+    32,
+    &[Supply {
+        per_cast: 1,
+        // 34 s, and 8 more with the talent.
+        lifetime_ms: 42_000,
+        // Half of the 14 s that the talent leaves.
+        recast_ms: 7_000,
+        spare_casts: 4,
+    }],
+);
+
 abilities!(
     imported,
     DEMON_ZEAL.with_shard(true).with_hidden(false),

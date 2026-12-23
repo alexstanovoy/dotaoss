@@ -5,6 +5,7 @@ pub mod stats;
 
 use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
 
+use crate::bounded_pool::{Supply, pool_room};
 use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
