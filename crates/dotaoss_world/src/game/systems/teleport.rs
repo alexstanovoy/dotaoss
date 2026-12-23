@@ -59,7 +59,7 @@ impl World {
     pub(crate) fn open_landing_known(&self, team: Team, unit: Entity, aim: Vec2) -> Option<Vec2> {
         let known = self.known_world(team);
         let body = self.landing_body(unit);
-        self.search_landing(aim, |at| known.landing_clear_known(body, at))
+        search_landing(body.bound, aim, |at| known.landing_clear_known(body, at))
     }
 
     fn scroll_building_and_aim(
@@ -198,27 +198,27 @@ impl World {
         Some(clamp_to_map(aim))
     }
 
-    /// Open ground sought around a spot: the spot itself, else the first open
-    /// candidate on rings of eight around it, [`rules::SCROLL_LANDING_STEP`]
-    /// apart, out to [`rules::SCROLL_LANDING_RINGS`] of them.
+    /// Open ground for a thing without a body, sought around a spot: the spot itself, else the
+    /// first of [`dotaoss_core::clear_space_candidates`] on open ground.
     pub fn open_landing(&self, aim: Vec2) -> Option<Vec2> {
-        self.search_landing(aim, |at| self.clearance.stands_clear(at))
+        search_landing(Fixed::ZERO, aim, |at| self.clearance.stands_clear(at))
     }
 
     pub(crate) fn landing_body(&self, unit: Entity) -> LandingBody {
-        let radius = self
+        let of_def = || {
+            let def = self.def.get(unit)?.0;
+            Some((Fixed::from_int(def.collision), Fixed::from_int(def.bound)))
+        };
+        let (radius, bound) = self
             .hull
             .get(unit)
-            .map(|hull| hull.collision)
-            .or_else(|| {
-                self.def
-                    .get(unit)
-                    .map(|def| Fixed::from_int(def.0.collision))
-            })
-            .unwrap_or(Fixed::ZERO);
+            .map(|hull| (hull.collision, hull.bound))
+            .or_else(of_def)
+            .unwrap_or_default();
         LandingBody {
             team: self.team.get(unit).copied().unwrap_or(Team::Neutral),
             radius,
+            bound,
             pathing_flight: self.pathing_flight(unit),
         }
     }
@@ -251,38 +251,27 @@ impl World {
         self.clearance.stands_clear(at) && self.field_placement_clear(body, at)
     }
 
-    /// Whether a motion may set the body down at `at`: [`World::landing_clear`] and, unless it
-    /// flies over the ground, its whole hull clear of every closed cell, tree and structure.
+    /// Whether a body may be set down at `at`: [`World::landing_clear`] and, unless it flies over
+    /// the ground, its whole hull on open ground.
     fn hull_clear_as(&self, body: LandingBody, at: Vec2) -> bool {
         self.landing_clear_as(body, at)
             && (body.pathing_flight
                 || body.radius <= Fixed::ZERO
-                || self.clearance.point_clear(at, body.radius))
+                || self.clearance.body_fits(at, body.bound, body.radius))
     }
 
-    /// Dota's `FindClearSpaceForUnit`, where a motion sets a body down: `aim` when the hull fits
-    /// there, else the first of [`dotaoss_core::clear_space_candidates`] it fits on, and `None` when
-    /// none is clear.
+    /// Dota's `FindClearSpaceForUnit`, the one search every jump goes through: `aim` when the
+    /// body fits there, else the first of [`dotaoss_core::clear_space_candidates`] it fits on, and
+    /// `None` when none is clear. `clear` is what the landing asks for besides.
     pub(crate) fn find_clear_space(
         &self,
         body: LandingBody,
         aim: Vec2,
         clear: impl Fn(Vec2) -> bool,
     ) -> Option<Vec2> {
-        let fits = |at: Vec2| self.hull_clear_as(body, at) && clear(at);
-        std::iter::once(aim)
-            .chain(dotaoss_core::clear_space_candidates(aim))
-            .map(clamp_to_map)
-            .find(|&at| fits(at))
-    }
-
-    /// Where a motion sets `unit` down when aimed at `aim`: [`World::find_clear_space`], and once
-    /// its candidates are spent, [`World::resolve_landing_for`].
-    pub(crate) fn settle_landing_for(&self, unit: Entity, aim: Vec2) -> LandingResolution {
-        match self.find_clear_space(self.landing_body(unit), aim, |_| true) {
-            Some(at) => LandingResolution { at, cleared: true },
-            None => self.resolve_landing_for(unit, aim),
-        }
+        search_landing(body.bound, aim, |at| {
+            self.hull_clear_as(body, at) && clear(at)
+        })
     }
 
     /// Whether `unit` can stand at `at` while retaining tree-walking (ignoring trees, but still
@@ -303,14 +292,17 @@ impl World {
         tree_walk: bool,
     ) -> Option<Vec2> {
         let body = self.landing_body(unit);
+        if !tree_walk && self.landing_clear_as(body, aim) {
+            return Some(aim);
+        }
         let clear = |at: Vec2| {
             if tree_walk {
                 self.tree_clearance.stands_clear(at) && self.field_placement_clear(body, at)
             } else {
-                self.landing_clear_as(body, at)
+                self.hull_clear_as(body, at)
             }
         };
-        if let Some(at) = self.search_landing(aim, clear) {
+        if let Some(at) = search_landing(body.bound, aim, clear) {
             return Some(at);
         }
         if let Some(at) = search_rings(aim, 3..=32, 128, clear) {
@@ -318,7 +310,7 @@ impl World {
         }
         let side = self.team.get(unit).copied().unwrap_or(Team::Radiant);
         let home = dotaoss_core::fountain_landing_aim(self.map, side);
-        self.search_landing(home, clear)
+        search_landing(body.bound, home, clear)
     }
 
     /// Resolve near the desired point in a bounded deterministic order.
@@ -328,8 +320,7 @@ impl World {
     }
 
     pub(crate) fn open_landing_as(&self, body: LandingBody, aim: Vec2) -> Option<Vec2> {
-        let resolved = self.resolve_landing_as(body, aim);
-        resolved.cleared.then_some(resolved.at)
+        self.find_clear_space(body, aim, |_| true)
     }
 
     /// [`World::open_landing_as`] kept clear of the bodies already standing as well: where a
@@ -342,36 +333,34 @@ impl World {
             .filter_map(|unit| Some((self.pos(unit)?, self.hull.get(unit)?.collision)))
             .filter(|(_, collision)| collision.raw > 0)
             .collect();
-        self.search_landing(aim, |at| {
-            self.landing_clear_as(body, at)
-                && standing
-                    .iter()
-                    .all(|&(centre, theirs)| !at.within(centre, theirs + body.radius))
+        self.find_clear_space(body, aim, |at| {
+            standing
+                .iter()
+                .all(|&(centre, theirs)| !at.within(centre, theirs + body.radius))
         })
+    }
+
+    /// Where a jump aimed at `aim` sets `unit` down: [`World::find_clear_space`].
+    pub(crate) fn settle_landing_for(&self, unit: Entity, aim: Vec2) -> LandingResolution {
+        let body = self.landing_body(unit);
+        LandingResolution::of(self.open_landing_as(body, aim), body, aim)
     }
 
     pub(crate) fn resolve_landing_for(&self, unit: Entity, aim: Vec2) -> LandingResolution {
         self.resolve_landing_as(self.landing_body(unit), aim)
     }
 
-    /// Exhausted clear-space search returns a hull-inset map clamp without
-    /// certifying obstacle clearance.
+    /// Where a motion a spell steers by itself leaves its body: on `aim` as long as the centre is
+    /// on open ground there, whatever the hull hangs over, else [`World::find_clear_space`]. Pushes
+    /// and jumps go by the hull ([`World::settle_landing_for`]); these have yet to be compared
+    /// with Dota one by one.
     pub(crate) fn resolve_landing_as(&self, body: LandingBody, aim: Vec2) -> LandingResolution {
-        if let Some(at) = self.search_landing(aim, |at| self.landing_clear_as(body, at)) {
-            return LandingResolution { at, cleared: true };
-        }
-        let bound = rules::units(rules::MAP_SIZE);
-        let inset = body.radius.raw.clamp(0, bound.raw / 2);
-        let coordinate = |value: Fixed| Fixed {
-            raw: value.raw.clamp(inset, bound.raw - inset),
+        let landing = if self.landing_clear_as(body, aim) {
+            Some(aim)
+        } else {
+            self.open_landing_as(body, aim)
         };
-        LandingResolution {
-            at: Vec2 {
-                x: coordinate(aim.x),
-                y: coordinate(aim.y),
-            },
-            cleared: false,
-        }
+        LandingResolution::of(landing, body, aim)
     }
 
     /// Correct a new field overlap without changing unrelated placement rules.
@@ -382,19 +371,6 @@ impl World {
             self.open_landing_as(body, aim)
         }
     }
-
-    fn search_landing(&self, aim: Vec2, clear: impl Fn(Vec2) -> bool) -> Option<Vec2> {
-        if clear(aim) {
-            return Some(aim);
-        }
-        search_rings(
-            aim,
-            1..=rules::SCROLL_LANDING_RINGS,
-            rules::SCROLL_LANDING_STEP,
-            clear,
-        )
-    }
-
     fn is_outpost_tp_spot(&self, at: Vec2) -> bool {
         let r = rules::units(rules::TELEPORT_MULTI_OUTPOST_RADIUS);
         self.map.outposts.iter().any(|o| at.within(o.at, r))
@@ -776,7 +752,36 @@ impl World {
     }
 }
 
-pub(super) fn search_rings(
+impl LandingResolution {
+    /// The landing a search found, or, for one that found none, `aim` brought a hull inside the
+    /// map without certifying obstacle clearance.
+    fn of(found: Option<Vec2>, body: LandingBody, aim: Vec2) -> Self {
+        if let Some(at) = found {
+            return Self { at, cleared: true };
+        }
+        let bound = rules::units(rules::MAP_SIZE);
+        let inset = body.radius.raw.clamp(0, bound.raw / 2);
+        let coordinate = |value: Fixed| Fixed {
+            raw: value.raw.clamp(inset, bound.raw - inset),
+        };
+        Self {
+            at: Vec2 {
+                x: coordinate(aim.x),
+                y: coordinate(aim.y),
+            },
+            cleared: false,
+        }
+    }
+}
+
+/// The first spot `clear` takes: `aim`, else those a body of hull `bound` is tried on around it.
+fn search_landing(bound: Fixed, aim: Vec2, clear: impl Fn(Vec2) -> bool) -> Option<Vec2> {
+    std::iter::once(aim)
+        .chain(dotaoss_core::clear_space_candidates(aim, bound))
+        .find(|&at| clear(at))
+}
+
+fn search_rings(
     aim: Vec2,
     rings: std::ops::RangeInclusive<i32>,
     step: i32,

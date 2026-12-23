@@ -44,16 +44,7 @@ impl World {
         } else {
             aim
         };
-        // A jump puts its unit where the hull fits. A scroll's teleport keeps its own rings of
-        // open ground, and the last step of a push the point rule until its landings are
-        // verified against Dota (Force Staff and Hurricane end on spots a hull search moves
-        // them off).
-        let landing = if spec.ends_motion || spec.cause == dotaoss_proto::RelocationCause::Teleport
-        {
-            self.resolve_landing_for(unit, aim)
-        } else {
-            self.settle_landing_for(unit, aim)
-        };
+        let landing = self.settle_landing_for(unit, aim);
         if !landing.cleared
             || (spec.clamp_to_walls
                 && !self.forced_path_clear(unit, from, landing.at, spec.skip_fissure))
@@ -1168,6 +1159,11 @@ impl World {
             ..Default::default()
         };
         let source = push.map_or(on, |push| push.source);
+        // A push ends among trees by felling those its unit's hull touches; only then is the unit
+        // set clear of whatever else is there (Dota 7.42a build 7029: knockbacks and Force Staff).
+        if !(displace && self.forced_move_immune(on)) && !self.pathing_flight(on) {
+            self.fell_trees_under(aim, self.area_bound(on), source);
+        }
         if let Some(landed) = self
             .relocate_with_tree_source(on, aim, spec, source)
             .landing()

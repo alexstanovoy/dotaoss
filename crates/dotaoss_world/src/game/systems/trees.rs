@@ -53,7 +53,32 @@ impl World {
                 .max((i64::from(to.y.raw) - i64::from(from.y.raw)).abs())
                 / 2
             + 1;
-        let struck = |at| dotaoss_core::segment_distance_squared(at, from, to) <= pad * pad;
+        self.fell_trees_struck(middle, reach, by, |at| {
+            dotaoss_core::segment_distance_squared(at, from, to) <= pad * pad
+        })
+    }
+
+    /// Fells every tree a body of hull `bound` at `at` touches: a tree fills the four cells about
+    /// it, and the body the square of its hull.
+    pub(super) fn fell_trees_under(&mut self, at: Vec2, bound: dotaoss_proto::Fixed, by: Entity) {
+        let reach = i64::from((bound + rules::units(rules::TREE_RADIUS)).raw);
+        let apart = |one: dotaoss_proto::Fixed, other: dotaoss_proto::Fixed| {
+            (i64::from(one.raw) - i64::from(other.raw)).abs()
+        };
+        self.fell_trees_struck(at, reach, by, |tree| {
+            apart(tree.x, at.x) <= reach && apart(tree.y, at.y) <= reach
+        });
+    }
+
+    /// Fells the trees within `reach` (raw) of `middle` along each axis that are `struck`, in one
+    /// passability/vision update, returning how many fell.
+    fn fell_trees_struck(
+        &mut self,
+        middle: Vec2,
+        reach: i64,
+        by: Entity,
+        struck: impl Fn(Vec2) -> bool,
+    ) -> usize {
         let mut trees: Vec<(Tree, Vec2)> = self
             .trees
             .rooted_near(middle, reach)

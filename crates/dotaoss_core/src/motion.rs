@@ -3,12 +3,12 @@
 //!
 //! Dota moves a unit with a motion controller (`modifier_knockback` and the abilities' own
 //! controllers). Every one of them lets its unit pass through other bodies, and only those that
-//! ask for it (`should_stun`) stun it. Where it ends, `FindClearSpaceForUnit` puts the unit on the
-//! nearest ground its hull fits.
+//! ask for it (`should_stun`) stun it. Where it ends, the unit is put on the nearest ground its
+//! hull fits ([`clear_space_candidates`](crate::clear_space_candidates)).
 
-use dotaoss_proto::{AbilityId, ForcedPhase, Vec2};
+use dotaoss_proto::{AbilityId, ForcedPhase};
 
-use crate::{State, forced_movement_bounds, rules};
+use crate::{State, forced_movement_bounds};
 
 /// What becomes of the moved unit's orders when a motion sets it down.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -37,65 +37,9 @@ pub fn forced_motion_states(view: Option<(AbilityId, ForcedPhase)>) -> State {
     }
 }
 
-/// How many rings of GridNav cells round the aimed one a clear-space search looks through: as far
-/// as a scroll's landing search reaches, so that no landing finds ground a teleport could not.
-pub const CLEAR_SPACE_RINGS: i32 = rules::SCROLL_LANDING_RINGS;
-const _: () = assert!(rules::SCROLL_LANDING_STEP == rules::GRID_CELL_SIZE);
-
-/// The spots a clear-space search tries, in order, when the hull does not fit at `aim`: the
-/// centres of the GridNav cells, ring by ring round the cell `aim` lies in, the cell itself
-/// first (Dota puts a hero aimed at (8000, 5000) beside a cliff on (8032, 5024), the centre of
-/// that cell). Within a ring the nearer centre to `aim` comes first, and a tie goes to the lower
-/// row, then the lower column, so the order never depends on the ground.
-pub fn clear_space_candidates(aim: Vec2) -> impl Iterator<Item = Vec2> {
-    let cell = |v: dotaoss_proto::Fixed| v.to_int().div_euclid(rules::GRID_CELL_SIZE);
-    let (column, row) = (cell(aim.x), cell(aim.y));
-    (0..=CLEAR_SPACE_RINGS).flat_map(move |ring| {
-        let mut centres: Vec<(i64, i32, i32, Vec2)> = (-ring..=ring)
-            .flat_map(|dy| (-ring..=ring).map(move |dx| (dx, dy)))
-            .filter(|&(dx, dy)| dx.abs().max(dy.abs()) == ring)
-            .map(|(dx, dy)| {
-                let centre = Vec2::from_ints(
-                    (column + dx) * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
-                    (row + dy) * rules::GRID_CELL_SIZE + rules::GRID_CELL_SIZE / 2,
-                );
-                (centre.distance_squared(aim), dy, dx, centre)
-            })
-            .collect();
-        centres.sort_unstable_by_key(|&(near, dy, dx, _)| (near, dy, dx));
-        centres.into_iter().map(|(_, _, _, centre)| centre)
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_clear_space_search_starts_at_the_centre_of_the_aimed_cell() {
-        let mut spots = clear_space_candidates(Vec2::from_ints(8000, 5000));
-        assert_eq!(spots.next(), Some(Vec2::from_ints(8032, 5024)));
-        // The first ring: the nearer centres to the aim first, (7968, 5024) before (8096, 5024).
-        assert_eq!(spots.next(), Some(Vec2::from_ints(7968, 5024)));
-    }
-
-    #[test]
-    fn every_ring_of_a_clear_space_search_is_whole_and_in_order() {
-        let aim = Vec2::from_ints(8250, 5000);
-        let spots: Vec<Vec2> = clear_space_candidates(aim).collect();
-        let rings = CLEAR_SPACE_RINGS as usize;
-        assert_eq!(spots.len(), (2 * rings + 1) * (2 * rings + 1));
-        assert_eq!(spots[0], Vec2::from_ints(8224, 5024));
-        for ring in 1..=rings {
-            let (first, last) = ((2 * ring - 1).pow(2), (2 * ring + 1).pow(2));
-            assert!(
-                spots[first..last]
-                    .windows(2)
-                    .all(|pair| pair[0].distance_squared(aim) <= pair[1].distance_squared(aim)),
-                "ring {ring}"
-            );
-        }
-    }
 
     #[test]
     fn a_motion_stuns_only_where_the_client_bounds_pin_a_stun() {

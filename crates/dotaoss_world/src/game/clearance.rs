@@ -486,6 +486,37 @@ impl Clearance {
         self.segment_clear(at, at, radius, false)
     }
 
+    /// Whether a body set down at a point fits there: the square of its hull `bound` on open
+    /// cells alone ([`dotaoss_core::hull_clears_cell`]), and its collision size `radius` clear of
+    /// every structure.
+    pub fn body_fits(&self, at: Vec2, bound: Fixed, radius: Fixed) -> bool {
+        let Some((column, row)) = CellGrid::cell_of(at) else {
+            return false;
+        };
+        let around = whole_units(bound) / rules::GRID_CELL_SIZE + 1;
+        let near = |cell: usize| (-around..=around).map(move |step| cell as i32 + step);
+        let on_open_ground = near(row).all(|row| {
+            near(column).all(|column| {
+                let (Ok(column), Ok(row)) = (usize::try_from(column), usize::try_from(row)) else {
+                    return true;
+                };
+                self.blocked.cell_open(column, row)
+                    || dotaoss_core::hull_clears_cell(at, bound, (column, row))
+            })
+        });
+        if !on_open_ground {
+            return false;
+        }
+        let pad = radius + rules::units(self.widest);
+        let pad = Vec2 { x: pad, y: pad };
+        let mut clear = true;
+        self.each_circle_in(at - pad, at + pad, |index| {
+            let (centre, theirs) = self.circles[index];
+            clear &= !at.within(centre, theirs + radius);
+        });
+        clear
+    }
+
     /// Whether a body of a collision size can walk the straight segment
     /// clear of every obstacle.
     ///
@@ -590,7 +621,10 @@ impl Clearance {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LandingBody {
     pub team: Team,
+    /// How near another body may come to it.
     pub radius: Fixed,
+    /// Its hull: what closed ground must leave room for.
+    pub bound: Fixed,
     pub pathing_flight: bool,
 }
 
@@ -607,6 +641,7 @@ impl LandingBody {
         Self {
             team,
             radius: Fixed::from_int(def.collision),
+            bound: Fixed::from_int(def.bound),
             pathing_flight: def.flies || def.pathing_flight,
         }
     }

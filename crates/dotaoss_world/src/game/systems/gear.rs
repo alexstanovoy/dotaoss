@@ -2333,10 +2333,7 @@ impl World {
     }
 
     pub(super) fn blink_on_line(&mut self, user: Entity, from: Vec2, aim: Vec2) -> Option<Vec2> {
-        let desired = self
-            .find_clear_space_for(user, aim, true)
-            .or_else(|| self.find_clear_space_for(user, aim, false))
-            .or_else(|| self.open_ground_back(user, from, aim))?;
+        let desired = self.clear_landing(user, from, aim)?;
         let landed = self
             .relocate_unit(user, desired, crate::game::RelocateSpec::TELEPORT)
             .landing()?;
@@ -2344,6 +2341,14 @@ impl World {
             self.face_after_leap(user, dotaoss_core::facing_towards(from, landed));
         }
         Some(landed)
+    }
+
+    /// Where a jump from `from` aimed at `aim` sets `user` down: the clear space nearest the aim
+    /// off every other body, else among them, else the open ground back along the line.
+    pub(super) fn clear_landing(&self, user: Entity, from: Vec2, aim: Vec2) -> Option<Vec2> {
+        self.find_clear_space_for(user, aim, true)
+            .or_else(|| self.find_clear_space_for(user, aim, false))
+            .or_else(|| self.open_ground_back(user, from, aim))
     }
 
     /// [`World::find_clear_space`] for `unit`, kept off the other bodies standing when

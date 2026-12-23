@@ -1193,11 +1193,11 @@ impl World {
         self.push_item_spell_hit(user, def.id, on, dmg, DamageKind::Physical);
     }
 
-    /// Puts `user` down on the open ground nearest `aim` back towards `from` through the
-    /// movement system, which drops its route and motion and refreshes what it sees. Where it
+    /// Puts `user`, come from `from`, down on the clear space nearest `aim` through the movement
+    /// system, which drops its route and motion and refreshes what it sees. Where it
     /// landed, if anywhere.
     fn land_neutral_relocation(&mut self, user: Entity, from: Vec2, aim: Vec2) -> Option<Vec2> {
-        let landing = self.open_ground_back(user, from, aim)?;
+        let landing = self.clear_landing(user, from, aim)?;
         self.relocate_unit(user, landing, crate::game::RelocateSpec::TELEPORT)
             .landing()
     }
