@@ -188,11 +188,9 @@ fn undying_bite_lunge_silence_heal_flesh_golem_desolator_manta_strong_dispel_and
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Undying Bite is blocked by Linken's Sphere in dotaoss (SOFT: item_sphere cd=13.6s, 0 dmg, silenced=false) while live Dota 7029 bites straight through it (act: cd=0s, 233/231/233 dmg in 3 runs, silenced=true)"]
 fn undying_bite_ignores_linkens_sphere() {
-    // Control: Soul Rip triggers Linken's Sphere (14s CD, 0 Soul Rip dmg) in both engines.
-    // Shard Undying Bite (UNIT_TARGET | ATTACK): live Dota 7029 goes straight through Linken's Sphere
-    // (item_sphere cd=0s, ~355 Physical dmg, silenced=true), whereas dotaoss blocks it at cast time!
+    // Control: Soul Rip triggers Linken's Sphere (14s CD, 0 Soul Rip dmg).
+    // Shard Undying Bite (UNIT_TARGET | ATTACK) goes straight through it.
     let (mut s, [u, drow]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING)
             .level(12)
@@ -233,38 +231,9 @@ fn undying_bite_ignores_linkens_sphere() {
     s.observe_damage_since(m_bite, drow)
         .total()
         .assert_in(Interval::data(
-            "Undying Bite 250 Physical + instant-attack roll vs Drow armor through Linken's (live act 233/231/233 in 3 runs vs dotaoss 0)",
-            230..=234,
+            "250 and an attack of 81 to 89 through Drow Ranger's armor of 7.6: 227.5 to 233",
+            227..=234,
         ));
-}
-
-#[test]
-fn undying_bite_deals_all_its_damage_through_linkens_sphere() {
-    // An attack of 81 to 89 with the Bite's 250, against the armor of 7.6 that the Sphere's Agility
-    // leaves this Drow Ranger: 227.5 to 233.
-    let (mut s, [u, drow]) = TestServer::arena([
-        Seat::rad(HeroId::UNDYING).level(12).shard(),
-        Seat::dire(HeroId::DROW_RANGER)
-            .east(250)
-            .level(1)
-            .item(ItemId::HEART)
-            .item(ItemId::HEART)
-            .item(ItemId::LINKENS_SPHERE),
-    ])
-    .passive()
-    .build();
-    s.advance(100.ms());
-    let bitten = s.checkpoint();
-    s.hero(u).cast_on(Ab::UNDYING_BITE, drow).until_cast();
-    s.advance(0.4.s());
-    s.observe(drow)
-        .item(ItemId::LINKENS_SPHERE)
-        .cooldown
-        .assert_eq(0.ms());
-    s.observe(drow).silenced.assert_true();
-    s.observe_damage_since(bitten, drow)
-        .total()
-        .assert_in(Interval::data("(250 + 81..=89) x 0.687", 227..=234));
 }
 
 #[test]

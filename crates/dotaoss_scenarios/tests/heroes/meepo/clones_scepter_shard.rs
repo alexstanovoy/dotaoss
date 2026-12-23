@@ -8,6 +8,7 @@ use dotaoss_proto::{
 };
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    neutral_tier_of,
 };
 
 use super::{MEEPO_CLONE_KEY, fx, meepo_vs};
@@ -682,4 +683,31 @@ fn a_blow_at_one_meepo_costs_every_body_its_item() {
         "item_blink",
         Interval::data("15.0 s from the use", 14.5.s()..=15.0.s()),
     );
+}
+
+#[test]
+fn a_blow_at_a_meepo_clone_costs_its_main_the_blink_of_a_neutral_artifact() {
+    for artifact in ["item_pogo_stick", "item_fallen_sky"] {
+        let tier = neutral_tier_of(artifact).expect("a neutral artifact has a tier");
+        let (mut s, [meepo, foe]) = TestServer::arena([
+            Seat::rad(HeroId::MEEPO)
+                .level(10)
+                .skills(&[(Ab::DIVIDED_WE_STAND, 1)])
+                .item("item_heart")
+                .neutral(tier, artifact, None),
+            Seat::dire(HeroId::LION).level(7).east(600),
+        ])
+        .passive()
+        .build();
+        let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, MEEPO_CLONE_KEY, 0);
+        // A neutral artifact waits as it is put on.
+        s.advance(3.s());
+        s.observe(meepo).item(artifact).cooldown.assert_eq(0.s());
+        s.hero(foe).hit(clone, 50, DamageKind::Pure);
+        s.advance(100.ms());
+        s.observe(meepo)
+            .item(artifact)
+            .cooldown
+            .assert_in(Interval::data("3.0 s from the blow", 2.6.s()..=3.0.s()));
+    }
 }
