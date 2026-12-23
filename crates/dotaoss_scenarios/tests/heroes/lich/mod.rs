@@ -1294,15 +1294,11 @@ fn lich_chain_frost_l25l_unlimited_bounces_and_l20l_death_trigger() {
     ));
 }
 
-/// Live Dota 7029 RED: Chain Frost bounces between two targets `120u` apart every `0.3s`: `a` is
-/// hit at `+0.4/1.0/1.6/2.2s` after the cast (`1160` by `+1.7s`, `1604` by `+2.4s`). `dotaoss`
-/// (`systems/lich.rs`: `CHAIN_FROST_BOUNCE_DELAY_TICKS = 6` linger, then a new `850u/s`
-/// projectile) matches the first bounce but then takes `0.37s` per bounce (`a` at
-/// `+0.4/1.1/1.8/2.6s`: `745` and `1160`).
+/// Chain Frost bounces between two targets `120u` apart every `0.3s`, as on live Dota 7029: `a` is
+/// hit at `+0.4/1.0/1.6/2.2s` after the cast (`1160` by `+1.7s`, `1604` by `+2.4s`).
 /// Control: the first impact on `a` (`358`) and the first bounce onto `b` (`372`) land by
-/// `+0.8s` in both engines.
+/// `+0.8s`.
 #[test]
-#[ignore = "pv3 RED: dotaoss Chain Frost bounces every ~0.37s after the first bounce (a: 745 at +1.7s, 1160 at +2.4s); live Dota 7029 bounces every 0.3s (a: 1160, 1604)"]
 fn lich_chain_frost_bounces_every_0_3s_between_adjacent_targets() {
     let (mut s, [lich, a, b]) = TestServer::arena([
         me().level(25)

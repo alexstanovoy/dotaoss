@@ -48,15 +48,15 @@ fn enhancement_titanic_tier2_vs_tier3_base_damage_status_resist_and_ignores_brea
 
     // 1. Exact base_attack_damage scaling (+10% at T2 L1 vs +15% at T3 L2, bonus Claymore unscaled).
     // Mars L1 avg base = 53 + 50 (2x Reaver) = 103:
-    //   - T2 L1 (+10%): ~113 + 20 = 132..=134 (floor/round per engine).
-    //   - T3 L2 (+15%): ~118 + 20 = 137..=139.
+    //   - T2 L1 (+10%): 113.3 + 20 = 133.
+    //   - T3 L2 (+15%): 118.45 + 20 = 138.
     s.observe(mars_t2).attack_damage.assert_in(Interval::data(
-        "Titanic T2 L1: 103 * 1.10 + 20 = 133.3, 132 in dotaoss vs 133 on live (enhancement_titanic_average_attack_damage_scales_the_average_base)",
-        132..=133,
+        "Titanic T2 L1: 103 * 1.10 + 20 = 133.3",
+        133..=133,
     ));
     s.observe(mars_t3).attack_damage.assert_in(Interval::data(
-        "Titanic T3 L2: 103 * 1.15 + 20 = 138.45, 137 in dotaoss vs 138 on live (enhancement_titanic_average_attack_damage_scales_the_average_base)",
-        137..=138,
+        "Titanic T3 L2: 103 * 1.15 + 20 = 138.45",
+        138..=138,
     ));
 
     // Break + Mute do NOT disable Titanic!
@@ -66,8 +66,8 @@ fn enhancement_titanic_tier2_vs_tier3_base_damage_status_resist_and_ignores_brea
     s.advance(100.ms());
     s.observe(mars_t3).broken.assert_true();
     s.observe(mars_t3).attack_damage.assert_in(Interval::data(
-        "Titanic T3 L2 under Break/Mute: 137 in dotaoss vs 138 on live (enhancement_titanic_average_attack_damage_scales_the_average_base)",
-        137..=138,
+        "Titanic T3 L2 under Break/Mute: 103 * 1.15 + 20 = 138.45",
+        138..=138,
     ));
     s.advance(2.1.s());
 
@@ -93,10 +93,9 @@ fn enhancement_titanic_tier2_vs_tier3_base_damage_status_resist_and_ignores_brea
 }
 
 /// On live Dota 7029, Manta illusions do NOT inherit Titanic's `+15%` base damage bonus
-/// (dealing `29..=32` dmg on 3.5-armor Lina with Mars + Manta + 2x Reaver), whereas `dotaoss`
-/// applies `+15%` to illusions (`34..=37` dmg).
+/// (dealing `29..=32` dmg on 3.5-armor Lina with Mars + Manta + 2x Reaver; with it they would deal
+/// `34..=37`).
 #[test]
-#[ignore = "pv3 RED: a Manta illusion of Titanic T3 Mars + 2x Reaver hits 3.5-armor Lina for damage_taken.__attack__ 32 on live 7029 (29..=32 without Titanic); dotaoss lets the illusion inherit Titanic's +15% base damage (36)"]
 fn enhancement_titanic_manta_illusion_does_not_inherit_base_damage_bonus() {
     // L1 Mars + Manta (+10 STR) + 2x Reaver (+50 STR) base roll = 109..=117 (avg 113).
     // Control on real Mars with Titanic T3 (+15%): 113 * 1.15 = 129.95 (129..=131).
@@ -148,7 +147,6 @@ fn enhancement_titanic_manta_illusion_does_not_inherit_base_damage_bonus() {
 /// average) + Claymore (`+20` bonus, unscaled) reads `103 * 1.10 + 20 = 133.3 -> 133` at Tier 2
 /// on live 7029. Without Titanic both engines read `103 + 20 = 123`.
 #[test]
-#[ignore = "pv3 RED: Titanic T2 on L1 Mars + 2x Reaver + Claymore reads attack_damage 133 on live 7029 (103 * 1.10 + 20 = 133.3; T3 reads 138); dotaoss scales the floored base range and reads 132 (T3: 137)"]
 fn enhancement_titanic_average_attack_damage_scales_the_average_base() {
     let (s, [bare, titanic, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)

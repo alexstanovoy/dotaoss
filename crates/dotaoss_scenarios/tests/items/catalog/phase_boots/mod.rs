@@ -11,7 +11,7 @@ fn phase_boots_combine_melee_ranged_passive_and_active_ms_phased_cd_and_duration
     // Phase Boots = Boots of Speed + Chainmail + Blades of Attack (1450g, 0g recipe):
     // - Passive: +55 MS melee / +45 MS ranged, +15 damage, +4 armor (boots MS does NOT stack; dmg & armor stack!).
     // - Active Phase: 0 mana, 8.0s CD, 3.0s duration, +20% MS melee / +10% MS ranged, Phased status
-    //   (`modifier_item_phase_boots_active`, undispellable — see dedicated pv3 RED test).
+    //   (`modifier_item_phase_boots_active`, undispellable, which a test of its own shows).
     let (mut s, [es, lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER).level(1),
         Seat::rad(HeroId::LION).level(1).east(220),
@@ -70,7 +70,7 @@ fn phase_boots_combine_melee_ranged_passive_and_active_ms_phased_cd_and_duration
         .move_speed
         .assert_eq(Fixed::from_ratio(737, 2)); // 368.5
 
-    // Basic dispel on Lion removes a dispellable buff (tested separately in `pv3 RED` dispel test);
+    // A test of its own shows that no dispel takes the buff off;
     // verify full 3.0s Phase duration timeline on both melee ES and ranged Lion!
     s.advance(2500.ms());
     s.observe(es).phased.assert_true();
@@ -93,7 +93,6 @@ fn phase_boots_combine_melee_ranged_passive_and_active_ms_phased_cd_and_duration
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss marks PHASE_BOOTS_ACTIVE basic-dispellable (Modifier::from_delta default) so s.dispel removes phased=false/MS=335, whereas live Dota 7029 leaves modifier_item_phase_boots_active intact (act phased=true, MS=368.5) while dispelling Ghost Scepter control"]
 fn phase_boots_active_buff_is_undispellable_by_basic_and_strong_dispel() {
     // Positive control: Ghost Scepter (`item_ghost`, ethereal) IS removed by Basic Dispel,
     // while Phase Boots active (`modifier_item_phase_boots_active`) survives BOTH Basic and Strong Dispel!

@@ -5,7 +5,7 @@
 //! (`modifier_item_crippling_crossbow`) with `65%` decaying movement slow and constant `40%` heal
 //! reduction (`apply_curio_bonus = 1`), basic dispel, projectile disjoint, BKB block, Linken's &
 //! Lotus interaction, Mute/Stun/Silence/Root controls, enemy lane creep targets, Tier 2 Madstone
-//! crafting, and a RED for the decaying slow's continuous fade.
+//! crafting, and the continuous fade of the decaying slow.
 
 mod legacy_non_vscript;
 
@@ -274,12 +274,9 @@ fn crippling_crossbow_can_target_enemy_lane_creep() {
 /// Dota 7.42a (`build 7029`) lands it `0.33s` after the cast at `560u` (the bolt leaves the
 /// caster's attack point) and fades continuously: `280 * (1 - 0.65 * (1 - t/4))` reads
 /// `105.58` (`t = 5` ticks), `196.58` (`t = 65`) and `255.73` (`t = 104`) at `+0.5s`, `+2.5s` and
-/// `+3.8s` after the cast. `dotaoss` fades it so too, but lands it at `0.4s` (`560 / 1400` from the
-/// caster's origin to the target's) and so reads less of the fade at each. Brackets: `+/-1` tick of
-/// fade (`0.65 * 280 / 120 = 1.52` MS).
+/// `+3.8s` after the cast. Brackets: `+/-1` tick of fade (`0.65 * 280 / 120 = 1.52` MS).
 /// Control: the debuff is on Pudge at every beat and gone with `280` MS after expiry, in both.
 #[test]
-#[ignore = "pv3 RED: Crippling Crossbow's bolt lands at 0.4s in dotaoss instead of the 0.33s of Dota 7029, so its slow reads 101.0 MS and not 105.58 at +0.5s; the fade itself is continuous in both"]
 fn crippling_crossbow_decaying_slow_fades_continuously_from_impact() {
     let (mut s, [caster, foe]) = arena_passive([
         Seat::rad(Hero::LINA).neutral(2, "item_crippling_crossbow", None),

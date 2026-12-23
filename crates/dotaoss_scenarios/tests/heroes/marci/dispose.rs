@@ -319,7 +319,6 @@ fn marci_dispose_fells_the_tree_at_the_thrown_enemy_landing() {
 /// Dispose throws 250 behind Marci. On Dota 7.42a (build 7029) a tree there
 /// is destroyed and the unit lands at the same point as on open ground.
 #[test]
-#[ignore = "pv3 RED: Dispose stops one tree radius short of its landing"]
 fn dispose_lands_at_the_center_of_the_tree_it_fells() {
     let (s, _, axe, tree) = dispose_onto_tree();
     s.observe(axe).pos.assert_eq(tree);
