@@ -3,7 +3,7 @@
 
 use dotaoss_core::heroes::bounty_hunter::WIND_WALK_ALLY_DATA;
 use dotaoss_core::{
-    Control, ModFlags, ModifierKind as Mk, StatDelta, kind_def, percent_to_bp, rules,
+    Control, ModFlags, ModifierKind as Mk, StatDelta, kind_def, percent_to_bp, rank::Rank, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
@@ -11,14 +11,17 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    GoldPool, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_WIND_WALKS, RemovalReason, ShurikenFlight,
-    TrackingPayload, TrackingProjectile, WindWalkState, World,
+    GoldPool, HitEffect, MAX_SHURIKEN_BOUNCES, MAX_WIND_WALKS, Projectile, RemovalReason,
+    ShurikenFlight, TrackingPayload, TrackingProjectile, WindWalkState, World,
 };
 use dotaoss_core::heroes::bounty_hunter::data::{
     BOUNTY_HUNTER_BIG_GAME_HUNTER_V as BIG_GAME_HUNTER_V, BOUNTY_HUNTER_JINADA_V as JINADA_V,
     BOUNTY_HUNTER_SHURIKEN_TOSS_V as SHURIKEN_TOSS_V, BOUNTY_HUNTER_TRACK_V as TRACK_V,
     BOUNTY_HUNTER_WIND_WALK_ALLY_V as WIND_WALK_ALLY_V, BOUNTY_HUNTER_WIND_WALK_V as WIND_WALK_V,
 };
+
+/// What Shadow Walk adds to a walker once it has faded.
+const FADED_FLAGS: ModFlags = ModFlags::INVISIBLE.and(ModFlags::PHASED);
 
 impl World {
     /// Q — Shuriken Toss: launches a homing shuriken that deals Magical damage, applies a brief
@@ -42,7 +45,6 @@ impl World {
             .move_speed_pct();
         let slow_ticks = self.lv_ticks(caster, &SHURIKEN_TOSS_V.slow_duration, level);
         let bounce_aoe = self.lv_int(caster, &SHURIKEN_TOSS_V.bounce_aoe, level);
-        let scepter_jinada = self.has_scepter(caster) && self.carried_level(caster, Ab::JINADA) > 0;
         let reflected = self.item_wave_c.reflecting;
 
         self.spawn_tracking_projectile(
@@ -61,7 +63,6 @@ impl World {
                     slow_pct,
                     slow_ticks,
                     bounce_aoe,
-                    scepter_jinada,
                     blockable: true,
                     reflected,
                     bounces_left: MAX_SHURIKEN_BOUNCES,
@@ -109,8 +110,8 @@ impl World {
         ok
     }
 
-    /// Consumes Jinada cooldown on a normal swing if autocast is enabled (or passive-ready),
-    /// off cooldown, not broken, and targeting a valid enemy.
+    /// Whether a normal swing carries Jinada: autocast is on and it is off cooldown, not broken, and
+    /// aimed at a valid enemy. Its cooldown starts as the swing lands, so a miss keeps it ready.
     pub(crate) fn maybe_consume_jinada(&mut self, by: Entity, on: Entity) -> HitEffect {
         let lvl = self.carried_level(by, Ab::JINADA);
         if lvl == 0
@@ -136,20 +137,34 @@ impl World {
                 .iter()
                 .any(|s| s.id == Ab::JINADA && s.cooldown == 0)
         });
-        if !ready {
+        let in_flight = |missile: &Projectile| {
+            missile.source == Some(by) && matches!(missile.effect, HitEffect::Jinada { .. })
+        };
+        if !ready
+            || self
+                .projectile
+                .iter()
+                .any(|(_, missile)| in_flight(missile))
+        {
             return HitEffect::None;
         }
-        let cd = if self.wtf {
-            0
-        } else {
-            self.ability_cooldown(by, Ab::JINADA, lvl)
-        };
-        if let Some(book) = self.abilities.get_mut(by)
-            && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::JINADA)
-        {
-            slot.cooldown = cd;
-        }
         HitEffect::Jinada { level: lvl - 1 }
+    }
+
+    /// Starts Jinada's cooldown with the swing that landed it. One cast by hand waits already.
+    fn start_jinada_cooldown(&mut self, by: Entity) {
+        if self.wtf {
+            return;
+        }
+        let wait = self.ability_cooldown(by, Ab::JINADA, self.carried_level(by, Ab::JINADA));
+        if let Some(book) = self.abilities.get_mut(by)
+            && let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == Ab::JINADA && slot.cooldown == 0)
+        {
+            slot.cooldown = wait;
+        }
     }
 
     /// Applies Jinada bonus physical damage and unreliable gold steal (used both on attack hit
@@ -203,12 +218,13 @@ impl World {
     /// Hooks into `land_strikes`: applies Jinada on a landed hit.
     pub(crate) fn on_attack_landed_bounty_hunter(&mut self, by: Entity, on: Entity, fx: HitEffect) {
         if let HitEffect::Jinada { level } = fx {
+            self.start_jinada_cooldown(by);
             self.apply_jinada_hit(by, on, usize::from(level));
         }
     }
 
-    /// E — Shadow Walk: enters invisibility after `fade_time` with phased movement, bonus MS,
-    /// L15 damage reduction, and stun when breaking invisibility with an attack.
+    /// E — Shadow Walk: bonus MS and L15 damage reduction from the cast on, invisibility and phased
+    /// movement after `fade_time`, and a stun when an attack breaks the invisibility.
     pub(crate) fn cast_shadow_walk(&mut self, caster: Entity, level: usize) -> bool {
         if !self.alive(caster) {
             return false;
@@ -266,14 +282,9 @@ impl World {
             .delta;
         let stun_ticks = self.lv_ticks(caster, &WIND_WALK_V.stun_duration, ww_level);
         let faded = fade_ticks == 0;
-        let (flags, delta) = if faded {
-            (ModFlags::INVISIBLE.and(ModFlags::PHASED), walk)
-        } else {
-            (ModFlags::NONE, StatDelta::ZERO)
-        };
         self.apply_ability_mod(
             target,
-            Mk::stat_mod(Ef::BOUNTY_HUNTER_WIND_WALK, delta, flags),
+            Mk::stat_mod(Ef::BOUNTY_HUNTER_WIND_WALK, walk, FADED_FLAGS.when(faded)),
             Some(caster),
             ability,
             Some(dur),
@@ -287,8 +298,6 @@ impl World {
             caster,
             fade_left: fade_ticks,
             faded,
-            move_speed_pct: walk.move_speed_pct(),
-            damage_reduction_pct: -walk.incoming_damage_pct(),
             stun_ticks,
         });
         self.ensure_stats(target);
@@ -480,26 +489,13 @@ impl World {
                 if w.fade_left <= 1 {
                     w.fade_left = 0;
                     w.faded = true;
-                    let wind_walk = Mk::stat_mod(
-                        Ef::BOUNTY_HUNTER_WIND_WALK,
-                        StatDelta {
-                            move_speed_bp: percent_to_bp(w.move_speed_pct),
-                            incoming_damage_bp: percent_to_bp(-w.damage_reduction_pct),
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::INVISIBLE.and(ModFlags::PHASED),
-                    );
-                    self.modifiers.edit_matching_with_delta(
+                    self.modifiers.edit_matching(
                         w.unit,
-                        |m| {
-                            matches!(
-                                m.kind,
-                                Mk::StatMod { effect, .. } if effect == Ef::BOUNTY_HUNTER_WIND_WALK
-                            )
-                        },
-                        |m, _extra, delta| {
-                            m.set_kind(wind_walk.kind);
-                            *delta = wind_walk.delta;
+                        |held| held.effect_id() == Ef::BOUNTY_HUNTER_WIND_WALK,
+                        |held, _| {
+                            if let Mk::StatMod { flags, .. } = &mut held.kind {
+                                *flags = FADED_FLAGS;
+                            }
                         },
                     );
                     self.ensure_stats(w.unit);
@@ -563,10 +559,13 @@ impl World {
                     Some(f.slow_ticks),
                 );
             }
-            if f.scepter_jinada && self.alive(target) && self.entities.contains(projectile.owner) {
-                let j_lvl =
-                    usize::from(self.carried_level(projectile.owner, Ab::JINADA).max(1) - 1);
-                self.apply_jinada_hit(projectile.owner, target, j_lvl);
+            // The Scepter counts as the shuriken lands: one put away in its flight adds no Jinada.
+            if self.alive(target)
+                && self.has_scepter(projectile.owner)
+                && let Some(jinada) =
+                    Rank::learned(self.carried_level(projectile.owner, Ab::JINADA))
+            {
+                self.apply_jinada_hit(projectile.owner, target, jinada.index());
             }
         }
         self.emit_projectile_landed(

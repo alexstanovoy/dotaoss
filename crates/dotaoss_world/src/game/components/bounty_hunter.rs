@@ -24,7 +24,6 @@ pub struct ShurikenFlight {
     pub slow_pct: i16,
     pub slow_ticks: u32,
     pub bounce_aoe: i32,
-    pub scepter_jinada: bool,
     pub blockable: bool,
     pub reflected: bool,
     pub bounces_left: u8,
@@ -38,8 +37,6 @@ pub struct WindWalkState {
     pub caster: Entity,
     pub fade_left: u16,
     pub faded: bool,
-    pub move_speed_pct: i16,
-    pub damage_reduction_pct: i16,
     pub stun_ticks: u32,
 }
 
