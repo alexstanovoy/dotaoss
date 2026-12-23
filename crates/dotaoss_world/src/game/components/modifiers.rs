@@ -87,6 +87,8 @@ pub(crate) enum ModifierRuntime {
     AttackTimeCut(u32),
     /// How far past the maximum a grant of temporary mana filled the pool as it came.
     ManaRoom(Fixed),
+    /// Strength it gives beyond the tenths its stat change holds.
+    Strength(Fixed),
 }
 
 impl crate::engine::StateHash for ModifierRuntime {
@@ -133,6 +135,10 @@ impl crate::engine::StateHash for ModifierRuntime {
             Self::ManaRoom(room) => {
                 fnv.u8(10);
                 room.state_hash(fnv);
+            }
+            Self::Strength(points) => {
+                fnv.u8(11);
+                points.state_hash(fnv);
             }
         }
     }

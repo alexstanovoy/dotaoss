@@ -902,12 +902,16 @@ impl<'a, 'data> Derivation<'a, 'data> {
         add_heap(&mut self.now, held(ModifierKind::flesh_heap), self.book);
         let mut own_share = None;
         for m in self.working.iter() {
-            if let Some(crate::game::ModifierRuntime::AttributeShift(points)) =
-                self.cx.modifiers.runtime(m)
-            {
-                self.now.attributes.strength -= points;
-                self.now.attributes.agility += points;
-                self.intermediate.attribute_shift_str -= points;
+            match self.cx.modifiers.runtime(m) {
+                Some(crate::game::ModifierRuntime::AttributeShift(points)) => {
+                    self.now.attributes.strength -= points;
+                    self.now.attributes.agility += points;
+                    self.intermediate.attribute_shift_str -= points;
+                }
+                Some(crate::game::ModifierRuntime::Strength(points)) => {
+                    self.now.attributes.strength += points;
+                }
+                _ => {}
             }
             match m.kind {
                 ModifierKind::SwiftBlink { bonus_agi, .. } => {
