@@ -2,9 +2,9 @@
 //! feed. His presence is an aura ([`World::tick_auras`]).
 
 use dotaoss_core::{
-    Laying, ModFlags, ModifierKind, SHADOW_FIEND_RAZES, Talent, kind_def, move_towards, per_tick,
-    point_ahead, raze_damage, raze_landing, raze_stack_damage, requiem_death_lines,
-    requiem_fear_ticks, requiem_line_damage, requiem_lines, requiem_width, rules, soul_cap,
+    Laying, ModFlags, ModifierKind, SHADOW_FIEND_RAZES, Talent, heading_of, kind_def, move_towards,
+    per_tick, point_ahead, raze_damage, raze_landing, raze_stack_damage, requiem_fear_ticks,
+    requiem_line_damage, requiem_lines, requiem_width, rules, soul_cap,
 };
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor};
 
@@ -145,31 +145,31 @@ impl World {
     /// spent; with nothing gathered the cast still happens and nothing goes
     /// out.
     pub fn cast_requiem(&mut self, caster: Entity, level: usize) -> bool {
-        let souls = self.souls_of(caster);
-        let lines = if souls == 0 && self.drafted_kits.enabled && !self.gathers_souls(caster) {
-            requiem_lines(soul_cap(false))
-        } else {
-            requiem_lines(souls)
-        };
+        let lines = self.requiem_lines_of(caster);
         self.release_lines(caster, level, lines, true)
     }
 
+    /// The lines `caster` has souls for. A drafted requiem without what gathers them has the most
+    /// an unupgraded one can hold.
+    fn requiem_lines_of(&self, caster: Entity) -> u32 {
+        let souls = self.souls_of(caster);
+        if souls == 0 && self.drafted_kits.enabled && !self.gathers_souls(caster) {
+            requiem_lines(soul_cap(false))
+        } else {
+            requiem_lines(souls)
+        }
+    }
+
     /// The requiem a fallen Shadow Fiend lets go where he fell, once his
-    /// death has taken its share of the souls: a line for every
-    /// [`rules::REQUIEM_DEATH_LINES_PCT`] percent of what is left, whatever the cooldown
-    /// and the mana say. Its lines only burn. Nothing goes out while the
-    /// requiem is unlearned.
+    /// death has taken its share of the souls: a line for every one left, though its script
+    /// speaks of half (measured on build 7029), whatever the cooldown and the mana say. Its lines
+    /// only burn. Nothing goes out while the requiem is unlearned.
     pub fn requiem_on_death(&mut self, fallen: Entity) {
         let level = self.carried_level(fallen, AbilityId::REQUIEM);
         if level == 0 {
             return;
         }
-        let souls = self.souls_of(fallen);
-        let lines = if souls == 0 && self.drafted_kits.enabled && !self.gathers_souls(fallen) {
-            requiem_death_lines(soul_cap(false))
-        } else {
-            requiem_death_lines(souls)
-        };
+        let lines = self.requiem_lines_of(fallen);
         let level = usize::from(level - 1).min(rules::REQUIEM_LINE_DAMAGE.len() - 1);
         self.release_lines(fallen, level, lines, false);
     }
@@ -297,6 +297,7 @@ impl World {
                 other != entity
                     && self.burns((entity, AbilityId::REQUIEM), other)
                     && !line.struck.contains(&other)
+                    && !self.behind_requiem_line(entity, &line, other)
             });
             let max_ticks = (MAX_RETURN_UNITS * i64::from(rules::TICKS_PER_SECOND)
                 / i64::from(line.speed.to_int().max(1)))
@@ -366,6 +367,23 @@ impl World {
             }
         }
         self.recycle_entity_snapshot(lines);
+    }
+
+    /// Whether `other` stands no further on than where an outward line set out from: however wide
+    /// the line, it never burns what it flies away from (measured on build 7029).
+    fn behind_requiem_line(&self, line_entity: Entity, line: &RequiemLine, other: Entity) -> bool {
+        if matches!(line.phase, RequiemPhase::Returning { .. }) {
+            return false;
+        }
+        let (Some(flown), Some(at)) = (self.transform.get(line_entity), self.pos(other)) else {
+            return false;
+        };
+        let back = Angle::from_brads(flown.facing.brads().wrapping_add(1 << 15));
+        let from = point_ahead(flown.pos, back, line.travelled);
+        let ahead = heading_of(flown.facing);
+        let along = i64::from((at.x - from.x).raw) * i64::from(ahead.x.to_int())
+            + i64::from((at.y - from.y).raw) * i64::from(ahead.y.to_int());
+        along <= 0
     }
 
     /// What a line of a requiem does to one it crosses: a burn that, from a

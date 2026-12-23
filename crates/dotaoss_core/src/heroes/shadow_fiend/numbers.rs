@@ -234,12 +234,7 @@ pub const REQUIEM_CAST_POINT_MS: u32 = NEVERMORE_REQUIEM.cast_point[0].0;
 /// Milliseconds of the requiem's backswing: the script holds none; Liquipedia's
 /// *Shadow Fiend* gives 0.9 seconds.
 pub const REQUIEM_BACKSWING_MS: u32 = 900;
-/// Percent of the souls kept through a death that the requiem cast on that
-/// death lets fly as lines, rounded down: `soul_death_release`.
-pub const REQUIEM_DEATH_LINES_PCT: u32 = NEVERMORE_REQUIEM
-    .value("soul_death_release")
-    .first()
-    .hundredths() as u32;
+
 /// Mana the requiem costs, by level.
 pub const REQUIEM_MANA: [i32; 3] = ints_of(NEVERMORE_REQUIEM.mana);
 /// Ticks between requiems, by level.
