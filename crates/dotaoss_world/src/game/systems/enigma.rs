@@ -702,17 +702,16 @@ impl World {
         }
     }
 
-    /// Innate — Event Horizon: slows enemies within `radius` who are facing/moving away from the
-    /// aura bearer by `speed_bonus`% (respects Break).
+    /// Innate — Event Horizon: slows enemies within `radius` by `speed_bonus`% unless they face the
+    /// aura bearer, to within the angle `vision_cone` is the cosine of (respects Break).
     fn tick_enigma_event_horizon(&mut self) {
         let bearers: Vec<Entity> = self
             .entities
             .iter()
             .filter(|&e| {
                 self.alive(e)
-                    && !self.wears_illusion(e)
-                    && !self.broken(e)
                     && self.carried_level(e, Ab::EVENT_HORIZON) > 0
+                    && self.passive_active(e, Ab::EVENT_HORIZON)
             })
             .collect();
         for bearer in bearers {
@@ -735,12 +734,13 @@ impl World {
                 let x = i128::from(fwd.x.to_int());
                 let y = i128::from(fwd.y.to_int());
                 let dot = i128::from(away.x.raw) * x + i128::from(away.y.raw) * y;
-                if dot > 0
+                // Only whoever faces the bearer within the cone goes unslowed.
+                let faces_bearer = dot < 0
                     && (dot * 100_000).pow(2)
-                        > i128::from(away.length_squared())
+                        >= i128::from(away.length_squared())
                             * (x * x + y * y)
-                            * EVENT_HORIZON_VISION_CONE.pow(2)
-                {
+                            * EVENT_HORIZON_VISION_CONE.pow(2);
+                if !faces_bearer {
                     self.apply_ability_stat_mod(
                         enemy,
                         Mk::stat_mod(Ef::ENIGMA_EVENT_HORIZON, slow, ModFlags::NONE),
