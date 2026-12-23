@@ -6,9 +6,7 @@ use dotaoss_core::{
     cos_str_to_brads, facing_gap, facing_towards, move_towards, per_tick, percent_to_bp,
     point_ahead, point_along, rules,
 };
-use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target,
-};
+use dotaoss_proto::{AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target};
 
 use super::cadence::period_of;
 use crate::engine::Entity;
@@ -207,11 +205,13 @@ impl World {
         let scale_pct = self.lv_int(caster, &MYSTIC_SNAKE_V.snake_scale, level);
         let mana_steal_pct = self.lv_int(caster, &MYSTIC_SNAKE_V.snake_mana_steal, level);
         // 7.42a: only Cold Blooded (Shard counter-snake) petrifies; normal Mystic Snake does not.
-        let stone_base_ticks = if from_cold_blooded {
-            self.lv_ticks(caster, &MYSTIC_SNAKE_V.stone_form_scepter_base, level)
-        } else {
-            0
-        };
+        // The stone is Stone Gaze's, so it takes a Medusa who has learned it.
+        let stone_base_ticks =
+            if from_cold_blooded && self.carried_level(caster, Ab::STONE_GAZE) > 0 {
+                self.lv_ticks(caster, &MYSTIC_SNAKE_V.stone_form_scepter_base, level)
+            } else {
+                0
+            };
         let stone_inc_ticks = 0;
 
         if self.medusa.snakes.len() >= MAX_MYSTIC_SNAKES {
@@ -739,10 +739,6 @@ impl World {
 
     fn apply_stone_gaze_petrify(&mut self, caster: Entity, target: Entity, stone_ticks: u32) {
         if !self.alive(target) {
-            return;
-        }
-        if self.wears_illusion(target) {
-            self.destroy_illusion_on_spell(caster, target, Inflictor::Ability(Ab::STONE_GAZE));
             return;
         }
         self.apply_ability_mod(

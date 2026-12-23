@@ -363,10 +363,14 @@ impl World {
             let Some(by) = blow.source.filter(|&e| self.entities.contains(e)) else {
                 continue;
             };
-            if !self.alive(by) || self.wears_illusion(by) || !self.foes(by, blow.target) {
+            if self.wears_illusion(by) || !self.foes(by, blow.target) {
                 continue;
             }
-            if !self.broken(by) && self.carried_level(by, AbilityId::FIERY_SOUL) > 0 {
+            // A spell that lands after Lina's death still burns, but fires up nobody.
+            if self.alive(by)
+                && !self.broken(by)
+                && self.carried_level(by, AbilityId::FIERY_SOUL) > 0
+            {
                 self.grant_fiery_soul_stacks(by, 1);
             }
             if self.carried_level(by, AbilityId::SLOW_BURN) > 0 && self.alive(blow.target) {

@@ -25,8 +25,6 @@ const MAX_SKEWERS: usize = 16;
 const MAX_HORN_TOSSES: usize = 32;
 /// Distance in front of Magnus where Reverse Polarity places pulled enemies.
 const RP_PULL_FRONT_OFFSET: i32 = 150;
-/// Distance in front of Magnus where Skewer drags enemy heroes.
-const SKEWER_DRAG_OFFSET: i32 = 100;
 
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Shockwave {
@@ -57,16 +55,12 @@ pub struct ShockwavePull {
     pub ticks_left: u16,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct SkewerPassenger {
-    pub unit: Entity,
-    pub dragged: Fixed,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct Skewer {
     pub owner: Entity,
     pub team: Team,
+    /// Where the dash began: how far from it a victim ends up adds to its damage.
+    pub from: Vec2,
     pub dir: Vec2,
     pub distance_left: Fixed,
     pub speed_per_tick: Fixed,
@@ -81,7 +75,9 @@ pub struct Skewer {
     pub terrain_cd_ticks: u16,
     pub terrain_cd_left: u16,
     pub last_tier: u8,
-    pub passengers: Vec<SkewerPassenger>,
+    pub passengers: Vec<Entity>,
+    /// The debuff immune it ran into: hurt as they were met and left where they stood.
+    pub brushed: Vec<Entity>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -92,8 +88,6 @@ pub struct HornToss {
     pub from: Vec2,
     pub to: Vec2,
     pub stun_ticks: u32,
-    pub slow_pct: i16,
-    pub slow_ticks: u32,
     pub total_ticks: u16,
     pub elapsed: u16,
 }
@@ -311,7 +305,8 @@ impl World {
 
     /// E — Skewer: dashes forward toward target point (clamped to `range`), destroying trees and
     /// dragging enemy heroes in front of Magnus. On arrival (or interrupt), deals base + distance
-    /// Magical damage and slows dragged enemies. With Shard, deals bonus damage on tree/cliff hits.
+    /// Magical damage and slows dragged enemies; the debuff immune take the damage where they
+    /// stand. With Shard, deals bonus damage on tree/cliff hits.
     pub(crate) fn cast_skewer(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         if self.rooted(caster) || self.leashed(caster) {
             return false;
@@ -365,6 +360,7 @@ impl World {
         Skewer {
             owner: caster,
             team,
+            from,
             dir,
             distance_left,
             speed_per_tick: per_tick(rules::units(speed)),
@@ -385,6 +381,7 @@ impl World {
             terrain_cd_left: 0,
             last_tier: self.ground.tier(from),
             passengers: Vec::new(),
+            brushed: Vec::new(),
         }
     }
 
@@ -400,7 +397,8 @@ impl World {
     }
 
     /// D — Horn Toss (Scepter): tosses enemies in front of Magnus to behind him with airborne
-    /// stun, landing Magical damage, stun, and 100% slow. BKB'd enemies still take Magical damage.
+    /// stun, Magical damage, and a stun where they land. BKB'd enemies still take the damage. The
+    /// slow its values name does nothing (Dota 7.42a, build 7029).
     pub(crate) fn cast_horn_toss(&mut self, caster: Entity, level: usize) -> bool {
         if !self.alive(caster) {
             return false;
@@ -418,11 +416,7 @@ impl World {
             .lv_ticks(caster, &data.air_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let stun_ticks = self.lv_ticks(caster, &data.stun_duration, level).max(1);
-        let slow_pct = -self
-            .laid_stat(Ef::MAGNATAUR_HORN_TOSS_SLOW, caster, level)
-            .delta
-            .move_speed_pct();
-        let slow_ticks = self.lv_ticks(caster, &data.slow_duration, level).max(1);
+
         let pull_offset = rules::units(self.lv_int(caster, &data.pull_offset, level));
         let dest_offset = rules::units(self.lv_int(caster, &data.destination_offset, level));
         let pull_angle = self.lv_int(caster, &data.pull_angle, level);
@@ -450,8 +444,6 @@ impl World {
                         from,
                         to: landing,
                         stun_ticks,
-                        slow_pct,
-                        slow_ticks,
                         total_ticks: air_ticks,
                         elapsed: 0,
                     },
@@ -661,7 +653,7 @@ impl World {
             Dk::Magical,
             Some(Inflictor::Ability(Ab::SHOCKWAVE)),
         );
-        if !self.alive(victim) || self.blocks_instant_effect(victim, false) {
+        if !self.alive(victim) {
             return;
         }
         self.apply_ability_stat_mod(
@@ -678,7 +670,9 @@ impl World {
             Ab::SHOCKWAVE,
             Some(wave.slow_ticks),
         );
-        self.start_shockwave_pull(wave, victim);
+        if !self.blocks_instant_effect(victim, false) {
+            self.start_shockwave_pull(wave, victim);
+        }
     }
 
     fn start_shockwave_pull(&mut self, wave: &Shockwave, victim: Entity) {
@@ -792,53 +786,56 @@ impl World {
         let hit_cliff = new_tier != skewer.last_tier;
         skewer.last_tier = new_tier;
 
-        self.move_skewer_passengers(skewer, next, step);
+        self.move_skewer_passengers(skewer, next);
         self.apply_skewer_terrain_damage(skewer, hit_tree, hit_cliff);
         skewer.distance_left > Fixed::ZERO
     }
 
-    fn move_skewer_passengers(&mut self, skewer: &mut Skewer, next: Vec2, step: Fixed) {
-        // Pick up enemy heroes within skewer_radius.
-        let pickup_r = rules::units(skewer.radius);
-        let new_victims: Vec<Entity> = self
+    /// How near its victims Skewer comes: where it reaches one, it holds one.
+    fn skewer_reach(&self, skewer: &Skewer, victim: Entity) -> Fixed {
+        let hull = self.hull.get(victim).map_or(Fixed::ZERO, |h| h.bound);
+        rules::units(skewer.radius) + hull
+    }
+
+    fn move_skewer_passengers(&mut self, skewer: &mut Skewer, next: Vec2) {
+        let met: Vec<Entity> = self
             .entities
             .iter()
             .filter(|&e| {
                 e != skewer.owner
                     && self.is_hero(e)
-                    && self.valid_area_enemy(skewer.team, e, false)
-                    && !skewer.passengers.iter().any(|p| p.unit == e)
+                    && self.valid_area_enemy(skewer.team, e, true)
+                    && !skewer.passengers.contains(&e)
+                    && !skewer.brushed.contains(&e)
                     && !self.stats.get(e).is_some_and(|s| s.forced_move_immune)
-                    && self.pos(e).is_some_and(|p| {
-                        let hull = self.hull.get(e).map_or(Fixed::ZERO, |h| h.bound);
-                        p.within(next, pickup_r + hull)
-                    })
+                    && self
+                        .pos(e)
+                        .is_some_and(|p| p.within(next, self.skewer_reach(skewer, e)))
             })
             .collect();
-        for v in new_victims {
-            skewer.passengers.push(SkewerPassenger {
-                unit: v,
-                dragged: Fixed::ZERO,
-            });
+        for victim in met {
+            if self.blocks_instant_effect(victim, false) {
+                skewer.brushed.push(victim);
+                self.hurt_with_skewer(skewer, victim);
+            } else {
+                skewer.passengers.push(victim);
+            }
         }
 
         // Drag all passengers in front of Magnus.
-        let drag_pos = dotaoss_core::clamp_to_map(step_in_direction(
-            next,
-            skewer.dir,
-            rules::units(SKEWER_DRAG_OFFSET),
-        ));
-        skewer.passengers.retain(|p| self.alive(p.unit));
-        for p in &mut skewer.passengers {
-            p.dragged = Fixed {
-                raw: p.dragged.raw.saturating_add(step.raw),
-            };
-            if let Some(vt) = self.transform.get_mut(p.unit) {
+        skewer.passengers.retain(|&unit| self.alive(unit));
+        for &unit in &skewer.passengers {
+            let drag_pos = dotaoss_core::clamp_to_map(step_in_direction(
+                next,
+                skewer.dir,
+                self.skewer_reach(skewer, unit),
+            ));
+            if let Some(vt) = self.transform.get_mut(unit) {
                 vt.step_to(drag_pos);
             }
-            self.forget_walk(p.unit);
+            self.forget_walk(unit);
             self.apply_ability_mod(
-                p.unit,
+                unit,
                 Mk::Marker {
                     effect: Ef::MAGNATAUR_SKEWER_IMPACT,
                 },
@@ -869,16 +866,34 @@ impl World {
         } else {
             return;
         };
-        for passenger in &skewer.passengers {
+        for &passenger in &skewer.passengers {
             self.push_hit(
                 Some(skewer.owner),
-                passenger.unit,
+                passenger,
                 bonus,
                 Dk::Magical,
                 Some(Inflictor::Ability(Ab::SKEWER)),
             );
         }
         skewer.terrain_cd_left = skewer.terrain_cd_ticks;
+    }
+
+    /// The damage of Skewer to a victim where it stands: the farther from where the dash began, the
+    /// more.
+    fn hurt_with_skewer(&mut self, skewer: &Skewer, victim: Entity) {
+        let Some(at) = self.pos(victim) else {
+            return;
+        };
+        let distance = isqrt64(at.distance_squared(skewer.from)) >> Fixed::FRAC_BITS;
+        let bonus = (distance * i64::from(skewer.damage_distance_pct) / 100)
+            .clamp(0, i64::from(i32::MAX)) as i32;
+        self.push_hit(
+            Some(skewer.owner),
+            victim,
+            skewer.base_damage.saturating_add(bonus),
+            Dk::Magical,
+            Some(Inflictor::Ability(Ab::SKEWER)),
+        );
     }
 
     fn finish_skewer(&mut self, sk: &Skewer, deal_damage: bool) {
@@ -890,33 +905,23 @@ impl World {
                 t.step_to(landed);
             }
         }
-        for p in &sk.passengers {
-            if !self.alive(p.unit) {
+        for &unit in &sk.passengers {
+            if !self.alive(unit) {
                 continue;
             }
-            if let Some(pos) = self.pos(p.unit) {
-                let landed = self.resolve_landing_for(p.unit, pos).at;
-                if let Some(t) = self.transform.get_mut(p.unit) {
+            if let Some(pos) = self.pos(unit) {
+                let landed = self.resolve_landing_for(unit, pos).at;
+                if let Some(t) = self.transform.get_mut(unit) {
                     t.step_to(landed);
                 }
             }
-            self.remove_modifiers_where(p.unit, RemovalReason::Consumed, |h| {
+            self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::MAGNATAUR_SKEWER_IMPACT
             });
             if deal_damage {
-                let dist_bonus = (i64::from(p.dragged.to_int()) * i64::from(sk.damage_distance_pct)
-                    / 100)
-                    .clamp(0, i64::from(i32::MAX)) as i32;
-                let total_dmg = sk.base_damage.saturating_add(dist_bonus);
-                self.push_hit(
-                    Some(sk.owner),
-                    p.unit,
-                    total_dmg,
-                    Dk::Magical,
-                    Some(Inflictor::Ability(Ab::SKEWER)),
-                );
+                self.hurt_with_skewer(sk, unit);
                 self.apply_ability_mod(
-                    p.unit,
+                    unit,
                     Mk::stat_mod(
                         Ef::MAGNATAUR_SKEWER_SLOW,
                         StatDelta {
@@ -930,7 +935,7 @@ impl World {
                     Some(sk.slow_ticks),
                 );
             }
-            self.ensure_stats(p.unit);
+            self.ensure_stats(unit);
         }
     }
 
@@ -982,20 +987,6 @@ impl World {
             Ab::HORN_TOSS,
             Some(ht.stun_ticks),
         );
-        self.apply_ability_stat_mod(
-            ht.target,
-            Mk::stat_mod(
-                Ef::MAGNATAUR_HORN_TOSS_SLOW,
-                StatDelta {
-                    move_speed_bp: percent_to_bp(-ht.slow_pct),
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
-            Some(ht.owner),
-            Ab::HORN_TOSS,
-            Some(ht.slow_ticks),
-        );
     }
 
     #[inline(never)]
@@ -1003,7 +994,7 @@ impl World {
         self.magnataur.pulls.retain(|p| p.target != entity);
         self.magnataur.horn_tosses.retain(|ht| ht.target != entity);
         for sk in &mut self.magnataur.skewers {
-            sk.passengers.retain(|p| p.unit != entity);
+            sk.passengers.retain(|&unit| unit != entity);
         }
         self.finish_owned_skewers(entity, !full);
         if full {

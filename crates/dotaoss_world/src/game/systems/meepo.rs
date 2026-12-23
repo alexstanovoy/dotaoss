@@ -12,7 +12,7 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, U
 
 use crate::engine::Entity;
 use crate::game::{
-    DeathGroup, EarthbindNet, FlingHold, GeomancyStacks, HeroBodyRole, InventoryRole, Level,
+    DeathGroup, EarthbindNet, FlingHold, GeomancyStacks, HeroBodyRole, Hit, InventoryRole, Level,
     MAX_EARTHBIND_NETS, Modifier, RemovalReason, World, level_of,
 };
 
@@ -249,7 +249,9 @@ impl World {
             return;
         }
         let inflictor = Some(Inflictor::Ability(AbilityId::RANSACK));
-        self.push_hit(Some(by), on, steal, DamageKind::Pure, inflictor);
+        let mut theft = Hit::spell_damage(Some(by), inflictor, on, steal, DamageKind::Pure);
+        theft.pierces_immunity = true;
+        self.hits.push_back(theft);
         for body in self.meepo_bodies(by) {
             self.heal_from_ability(by, body, AbilityId::RANSACK, Fixed::from_int(steal));
         }
