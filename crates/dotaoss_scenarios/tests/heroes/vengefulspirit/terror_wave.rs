@@ -235,6 +235,41 @@ fn wave_of_terror_l20r_steal_grants_enemy_armor_and_damage() {
 }
 
 #[test]
+fn wave_of_terror_l20r_steals_from_every_hero_it_hits() {
+    let pudge_at = |east| {
+        Seat::dire(HeroId::PUDGE)
+            .east(east)
+            .level(15)
+            .items([ItemId::HEART; 2])
+            .passive()
+    };
+    let (mut s, [vs, near, far]) = TestServer::arena([
+        Seat::rad(HeroId::VENGEFUL_SPIRIT)
+            .level(20)
+            .learn(Ab::WAVE_OF_TERROR, 4)
+            .talent(TalentSlot::of::<5>()) // L20R: 25% steal
+            .passive(),
+        pudge_at(300),
+        pudge_at(1100),
+    ])
+    .build();
+    s.observe(vs)
+        .attack_damage
+        .assert_in(Interval::data("L20 VS bare", 106..=108));
+    s.hero(vs)
+        .cast_on(Ab::WAVE_OF_TERROR, arena_east(1100))
+        .until_effect(near, Ef::WAVE_OF_TERROR);
+    s.observe(vs).attack_damage.assert_in(Interval::data(
+        "and a quarter of one Pudge's 195",
+        154..=157,
+    ));
+    s.wait_effect(far, Ef::WAVE_OF_TERROR);
+    s.observe(vs)
+        .attack_damage
+        .assert_in(Interval::data("and of another's", 202..=206));
+}
+
+#[test]
 fn wave_of_terror_kaya_drop_mid_flight_uses_current_spell_amp() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)

@@ -19,7 +19,10 @@ use dotaoss_proto::{
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::Entity;
-use crate::game::{Hit, Prefer, TrackingPayload, TrackingProjectile, UnitOrder, WaveSpell, World};
+use crate::game::{
+    Hit, Modifier, ModifierTable, Prefer, TrackingPayload, TrackingProjectile, UnitOrder,
+    WaveSpell, World,
+};
 
 /// Tree destruction radius at Nether Swap destinations (matches Dota 7.42).
 const NETHER_SWAP_TREE_RADIUS: i32 = 300;
@@ -69,13 +72,11 @@ impl World {
     /// Resolves a Magic Missile impact (called from `spell_hit_impact` after Linken's/Lotus):
     /// deals Magical damage (hitting BKB'd enemies), applies non-piercing stun, and bounces once
     /// if the caster owns Aghanim's Shard and this was the primary missile.
-    pub(crate) fn magic_missile_impact(&mut self, mut proj: TrackingProjectile) {
+    pub(crate) fn magic_missile_impact(&mut self, proj: TrackingProjectile) {
         let TrackingPayload::SpellHit {
             damage,
             damage_kind,
             stun_ticks,
-            ref mut blockable,
-            reflected,
             source_team,
             ..
         } = proj.payload
@@ -112,13 +113,24 @@ impl World {
             }
         }
 
-        if *blockable && !reflected && self.has_shard(proj.owner) {
-            *blockable = false;
-            self.bounce_magic_missile(proj, source_team);
-        }
+        self.bounce_magic_missile(proj);
     }
 
-    fn bounce_magic_missile(&mut self, mut proj: TrackingProjectile, side: Team) {
+    /// Has a Shard's first missile leap on from its target, be it hit or shielded by Linken's.
+    pub(crate) fn bounce_magic_missile(&mut self, mut proj: TrackingProjectile) {
+        let TrackingPayload::SpellHit {
+            ref mut blockable,
+            reflected,
+            source_team: side,
+            ..
+        } = proj.payload
+        else {
+            return;
+        };
+        if !*blockable || reflected || !self.has_shard(proj.owner) {
+            return;
+        }
+        *blockable = false;
         let level = usize::from(self.carried_level(proj.owner, Ab::MAGIC_MISSILE).max(1) - 1);
         let range = self.lv_int(proj.owner, &MAGIC_MISSILE_V.ability_cast_range, level);
         let range = self.reach_of(proj.owner, range);
@@ -197,8 +209,9 @@ impl World {
         }
     }
 
-    /// L20 Right talent (`steal_pct`): when Wave of Terror hits an enemy hero, Vengeful Spirit
-    /// steals `steal_pct`% of the reduced armor and attack damage as a self-buff.
+    /// L20 Right talent (`steal_pct`): as Wave of Terror comes to an enemy hero, and before it takes
+    /// anything off him, Vengeful Spirit gains `steal_pct`% of his whole points of armor and of his
+    /// attack damage.
     pub(crate) fn on_wave_of_terror_hit_hero(&mut self, owner: Entity, victim: Entity) {
         if !self.alive(owner) || !self.is_hero(victim) || self.blocks_instant_effect(victim, false)
         {
@@ -209,19 +222,30 @@ impl World {
         if steal_pct <= 0 {
             return;
         }
+        let Some(stats) = self.stats.get(victim) else {
+            return;
+        };
+        let has = [
+            stats.armor.to_int().max(0),
+            stats.damage + stats.damage_spread / 2,
+        ];
+        let stolen = {
+            let values = self.caster_values(owner);
+            let laying = Laying::new(lvl, &values).with_kept(&has);
+            Self::effect_stat(Ef::WAVE_OF_TERROR_BUFF, &laying)
+        };
         let dur_ticks = self
             .lv_ticks(owner, &WAVE_OF_TERROR_V.ability_duration, lvl)
             .max(1);
-        self.apply_ability_stat_mod(
+        self.put_stat_modifier(
             owner,
-            Mk::stat_mod(
-                Ef::WAVE_OF_TERROR_BUFF,
-                self.laid_stat(Ef::WAVE_OF_TERROR_BUFF, owner, lvl).delta,
-                ModFlags::NONE,
-            ),
-            Some(owner),
-            Ab::WAVE_OF_TERROR,
-            Some(dur_ticks),
+            Modifier::from_delta(
+                Mk::stat_mod_stackable(Ef::WAVE_OF_TERROR_BUFF, stolen.delta, ModFlags::NONE),
+                Some(owner),
+                Some(Inflictor::Ability(Ab::WAVE_OF_TERROR)),
+                Some(dur_ticks),
+            )
+            .with_cached_radius(Some(stolen.armor.raw)),
         );
     }
 
@@ -537,4 +561,13 @@ pub(crate) fn counts_as_melee_book(book: Option<&crate::game::AbilityBook>) -> b
             .iter()
             .any(|s| s.id == Ab::RETRIBUTION && s.level > 0)
     })
+}
+
+/// The armor Wave of Terror stole, if `held` is what it gives: a quarter of a hero's is finer than
+/// the tenths a delta holds.
+pub(super) fn stolen_armor(held: &Modifier, modifiers: &ModifierTable) -> Option<Fixed> {
+    if held.effect_id() != Ef::WAVE_OF_TERROR_BUFF {
+        return None;
+    }
+    modifiers.cached_radius(held).map(Fixed::from_raw)
 }

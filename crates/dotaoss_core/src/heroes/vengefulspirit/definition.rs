@@ -52,7 +52,10 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, WAVE_OF_TERROR).with_stat(stats::wave_of_terror),
-    effect!(fleeting, WAVE_OF_TERROR_BUFF).with_stat(stats::wave_of_terror_buff),
+    // What it takes of each hero is a buff of its own.
+    effect!(fleeting, WAVE_OF_TERROR_BUFF)
+        .with_stat(stats::wave_of_terror_buff)
+        .with_stack_policy(crate::StackPolicy::Multiple),
     effect!(buff, VENGEANCE_AURA).with_stat(stats::vengeance_aura),
     effect!(debuff, RETRIBUTION_TRACKER),
     effect!(fleeting, NETHER_SWAP_SHIELD),
