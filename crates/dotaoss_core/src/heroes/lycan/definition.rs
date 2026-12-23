@@ -50,7 +50,7 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, PACK_HUNTER_MARKED),
+    effect!(dispellable_debuff, PACK_HUNTER_MARKED).with_immunity(crate::ImmunityPolicy::Pierces),
     effect!(buff, LYCAN_WOLF),
     effect!(buff, LYCAN_WOLF_INVIS).with_states(crate::StateRow::always(crate::State::INVISIBLE)),
     effect!(dispellable_debuff, HOWL).with_stat(stats::howl),
@@ -67,7 +67,9 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, LYCAN_WOLF_HIGHTAIL)
         .with_stat(stats::wolf_hightail)
         .with_states(crate::StateRow::always(crate::State::PHASED)),
-    effect!(dispellable_debuff, LYCAN_WOLF_CRIPPLE).with_stat(stats::wolf_cripple),
+    effect!(dispellable_debuff, LYCAN_WOLF_CRIPPLE)
+        .with_stack_policy(crate::StackPolicy::Multiple)
+        .with_stat(stats::wolf_cripple),
     effect!(hidden, SHAPESHIFT_TRANSFORM)
         .with_states(crate::StateRow::always(crate::State::STUNNED)),
 ];

@@ -21,9 +21,9 @@ fn lycan_wolf_bite_reset_hero_ends_buff_on_ally() {
 
     s.hero(lycan)
         .cast_on(Ab::WOLF_BITE, ally)
-        .until_effect(ally, Ef::WOLF_BITE);
+        .until_effect(ally, Ef::SHAPESHIFT);
     s.hero(lycan).reset_hero();
-    s.observe(ally).has_effect(Ef::WOLF_BITE).assert_false();
+    s.observe(ally).has_effect(Ef::SHAPESHIFT).assert_false();
 }
 
 #[test]

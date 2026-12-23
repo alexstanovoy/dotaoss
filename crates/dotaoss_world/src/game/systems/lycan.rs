@@ -29,12 +29,8 @@ pub(super) fn apply_lycan_attack_form(
     modifiers: Option<&crate::game::Modifiers>,
 ) {
     if modifiers.is_some_and(|mods| {
-        mods.active().any(|held| {
-            matches!(
-                held.kind.effect_id(),
-                EffectId::WOLF_BITE | EffectId::SHAPESHIFT
-            )
-        })
+        mods.active()
+            .any(|held| held.kind.effect_id() == EffectId::SHAPESHIFT)
     }) {
         stats.attack_range = rules::units(
             dotaoss_core::heroes::lycan::data::LYCAN_WOLF_BITE_V
@@ -61,7 +57,7 @@ pub(super) fn apply_lycan_form<'a>(
                 let speed = LYCAN_WOLF_HIGHTAIL_V.min_movespeed.first().int();
                 stats.move_speed = stats.move_speed.max(rules::units(speed));
             }
-            EffectId::SHAPESHIFT | EffectId::WOLF_BITE => form = Some(held),
+            EffectId::SHAPESHIFT => form = Some(held),
             EffectId::SHAPESHIFT_SPEED if form.is_none() => form = Some(held),
             _ => {}
         }
@@ -83,11 +79,13 @@ pub(super) fn apply_lycan_form<'a>(
 }
 
 impl World {
+    /// The Lycan whose Wolf Bite holds `unit` in Shapeshift: one of his own is no bite.
     fn wolf_bite_owner(&self, unit: Entity) -> Option<Entity> {
         self.modifiers.get(unit)?.active().find_map(|held| {
-            (held.kind.effect_id() == EffectId::WOLF_BITE)
+            (held.kind.effect_id() == EffectId::SHAPESHIFT)
                 .then_some(held.source)
                 .flatten()
+                .filter(|&lycan| lycan != unit)
         })
     }
 
@@ -134,10 +132,13 @@ impl World {
 
     #[inline(never)]
     pub(crate) fn clear_lycan_state(&mut self, caster: Entity, full: bool) {
+        // His wolves outlive a death of his.
+        if !full {
+            return;
+        }
         self.despawn_lycan_wolves(caster);
-        if !full
-            || !(self.has_ability_slot(caster, AbilityId::SHAPESHIFT)
-                || self.has_ability_slot(caster, AbilityId::FERAL_IMPULSE))
+        if !(self.has_ability_slot(caster, AbilityId::SHAPESHIFT)
+            || self.has_ability_slot(caster, AbilityId::FERAL_IMPULSE))
         {
             return;
         }
@@ -147,7 +148,10 @@ impl World {
                 held.source == Some(caster)
                     && matches!(
                         held.kind.effect_id(),
-                        EffectId::WOLF_BITE | EffectId::SHAPESHIFT_SPEED | EffectId::FERAL_IMPULSE
+                        EffectId::SHAPESHIFT
+                            | EffectId::SHAPESHIFT_TRANSFORM
+                            | EffectId::SHAPESHIFT_SPEED
+                            | EffectId::FERAL_IMPULSE
                     )
             }) > 0
             {
@@ -199,7 +203,9 @@ impl World {
             .lv_ticks(caster, &LYCAN_SUMMON_WOLVES_V.wolf_duration, lvl)
             .max(1);
         let target_hp = self.lv_int(caster, &LYCAN_SUMMON_WOLVES_V.wolf_hp, lvl);
-        let target_dmg = self.lv_int(caster, &LYCAN_SUMMON_WOLVES_V.wolf_damage, lvl);
+        // A wolf hits as its unit does: of `wolf_damage` only what a talent adds to it counts.
+        let wolf_damage = &LYCAN_SUMMON_WOLVES_V.wolf_damage;
+        let extra_dmg = self.lv_int(caster, wolf_damage, lvl) - wolf_damage.at(lvl).int();
         let def = &LYCAN_WOLF_UNITS[lvl];
         let wolf = self.spawn_timed_summon(
             caster,
@@ -211,7 +217,7 @@ impl World {
             MAX_LYCAN_WOLVES_PER_OWNER,
         );
         let extra_hp = (target_hp - def.max_hp).max(0);
-        let extra_dmg = (target_dmg - def.damage).max(0);
+
         if extra_hp > 0 || extra_dmg > 0 {
             self.stat_bonus.insert(
                 wolf,
@@ -243,13 +249,16 @@ impl World {
         if level >= 3 {
             book.slots.push(wolf_ability(AbilityId::LYCAN_WOLF_CRIPPLE));
         }
-        if self.has_bonus_key(caster, "special_bonus_shard") {
-            book.slots
-                .push(wolf_ability(AbilityId::LYCAN_WOLF_HIGHTAIL));
-        }
+        // A wolf knows Hightail, or not, for good: a Shard bought later teaches only the next.
+        let taught = self.has_bonus_key(caster, "special_bonus_shard");
+        book.slots.push(AbilityState {
+            level: u8::from(taught),
+            ..wolf_ability(AbilityId::LYCAN_WOLF_HIGHTAIL)
+        });
         book.slots.push(wolf_ability(AbilityId::TWIN_GATE_WARP));
         self.abilities.insert(wolf, book);
-        self.restore_lycan_wolf_invisibility(wolf);
+        // It comes in sight, and fades as after an attack.
+        self.break_lycan_wolf_invisibility(wolf);
     }
 
     pub(crate) fn cast_wolf_hightail(&mut self, wolf: Entity, _level: usize) -> bool {
@@ -313,12 +322,12 @@ impl World {
 
     pub(super) fn lycan_modifier_expired(&mut self, unit: Entity, held: &Modifier) {
         match held.kind.effect_id() {
-            EffectId::SHAPESHIFT_TRANSFORM if self.alive(unit) => {
-                self.finish_shapeshift(
-                    unit,
-                    self.modifiers.cached_radius(held).unwrap_or(0) as usize,
-                );
-            }
+            EffectId::SHAPESHIFT_TRANSFORM if self.alive(unit) => self.finish_shapeshift(
+                unit,
+                held.source.unwrap_or(unit),
+                held.inflictor,
+                self.modifiers.cached_radius(held).unwrap_or(0) as usize,
+            ),
             _ => {}
         }
     }
@@ -383,8 +392,8 @@ impl World {
         victims
     }
 
-    /// D (Scepter) — Wolf Bite: transforms a friendly hero (not self) into a Shapeshift wolf
-    /// with unslowable 550 MS, 40% crit, bonus HP, night vision, melee range, and Pack Hunter ownership.
+    /// D (Scepter) — Wolf Bite: puts a friendly hero (not self) through Shapeshift, transformation
+    /// and all, and has it hunt with Lycan's pack while it lasts.
     pub(crate) fn cast_wolf_bite(
         &mut self,
         caster: Entity,
@@ -400,21 +409,7 @@ impl World {
             // The cast still costs mana and starts Wolf Bite's own cooldown.
             return Some(CooldownAdjust::None);
         };
-        let ss_lvl = usize::from(level);
-        let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, ss_lvl);
-        self.put_stat_modifier(
-            uc.target,
-            Modifier::from_delta(
-                ModifierKind::state(
-                    EffectId::WOLF_BITE,
-                    ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
-                ),
-                Some(caster),
-                Some(Inflictor::Ability(AbilityId::WOLF_BITE)),
-                Some(dur),
-            )
-            .with_cached_radius(Some(ss_lvl as i32)),
-        );
+        self.begin_shapeshift(uc.target, caster, AbilityId::WOLF_BITE, usize::from(level));
         Some(CooldownAdjust::Set(self.ability_cooldown(
             caster,
             AbilityId::SHAPESHIFT,
@@ -428,38 +423,49 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let lvl = level.min(2);
-        let delay = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.transformation_time, lvl);
+        self.begin_shapeshift(caster, caster, AbilityId::SHAPESHIFT, level.min(2));
+        true
+    }
+
+    /// Starts the transformation of `unit` by `lycan`, himself or one he bit.
+    fn begin_shapeshift(&mut self, unit: Entity, lycan: Entity, ability: AbilityId, lvl: usize) {
+        let delay = self.lv_ticks(lycan, &LYCAN_SHAPESHIFT_V.transformation_time, lvl);
         self.put_modifier(
-            caster,
+            unit,
             Modifier::from_delta(
                 ModifierKind::state(EffectId::SHAPESHIFT_TRANSFORM, ModFlags::NONE),
-                Some(caster),
-                Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
+                Some(lycan),
+                Some(Inflictor::Ability(ability)),
                 Some(delay),
             )
             .with_cached_radius(Some(lvl as i32)),
         );
-        true
     }
 
-    fn finish_shapeshift(&mut self, caster: Entity, lvl: usize) {
-        let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, lvl);
-        self.put_modifier(
-            caster,
+    fn finish_shapeshift(
+        &mut self,
+        unit: Entity,
+        lycan: Entity,
+        inflictor: Option<Inflictor>,
+        lvl: usize,
+    ) {
+        let dur = self.lv_ticks(lycan, &LYCAN_SHAPESHIFT_V.duration, lvl);
+        self.put_stat_modifier(
+            unit,
             Modifier::from_delta(
                 ModifierKind::state(
                     EffectId::SHAPESHIFT,
                     ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
                 ),
-                Some(caster),
-                Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
+                Some(lycan),
+                inflictor,
                 Some(dur),
             )
             .with_cached_radius(Some(lvl as i32)),
         );
-        self.pulse_shapeshift_speed(caster, lvl);
-        self.ensure_stats(caster);
+        if unit == lycan {
+            self.pulse_shapeshift_speed(lycan, lvl);
+        }
     }
 
     fn pulse_shapeshift_speed(&mut self, caster: Entity, lvl: usize) {
@@ -515,7 +521,7 @@ impl World {
             EffectId::LYCAN_WOLF_CRIPPLE,
             Period::SECOND,
             data.maim_damage.first().int(),
-            DamageKind::Physical,
+            DamageKind::Magical,
             false,
             true,
             self.tick,
@@ -539,8 +545,8 @@ impl World {
             || !self.alive(owner)
             || !self.alive(by)
             || !self.alive(on)
-            || self.broken(owner)
-            || self.broken(by)
+            || self.is_passive_broken(owner, AbilityId::PACK_HUNTER)
+            || self.is_passive_broken(by, AbilityId::PACK_HUNTER)
             || !self.foes(owner, on)
         {
             return;
@@ -604,7 +610,6 @@ impl World {
     #[inline(never)]
     pub(crate) fn tick_lycan(&mut self) {
         self.restore_faded_lycan_wolves();
-        self.sync_wolf_hightail();
         let mut feral_carriers: Vec<(Entity, usize)> = Vec::new();
         let mut shapeshifted: Vec<(Entity, usize)> = Vec::new();
         for e in self.kit_carrying_heroes() {
@@ -619,7 +624,7 @@ impl World {
             }
             if let Some(lvl) = self.modifiers.get(e).and_then(|m| {
                 m.active().find_map(|h| {
-                    (h.kind.effect_id() == EffectId::SHAPESHIFT)
+                    (h.kind.effect_id() == EffectId::SHAPESHIFT && h.source == Some(e))
                         .then_some(self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize)
                 })
             }) {
@@ -631,25 +636,6 @@ impl World {
         }
         for (caster, lvl) in shapeshifted {
             self.pulse_shapeshift_speed(caster, lvl);
-        }
-    }
-    fn sync_wolf_hightail(&mut self) {
-        let wolves: Vec<_> = self
-            .timed_summons
-            .0
-            .iter()
-            .filter(|wolf| {
-                wolf.ability == AbilityId::SUMMON_WOLVES
-                    && self.has_bonus_key(wolf.owner, "special_bonus_shard")
-                    && !self.has_ability_slot(wolf.entity, AbilityId::LYCAN_WOLF_HIGHTAIL)
-            })
-            .map(|wolf| wolf.entity)
-            .collect();
-        for wolf in wolves {
-            self.abilities
-                .get_or_insert_with(wolf, AbilityBook::default)
-                .slots
-                .push(wolf_ability(AbilityId::LYCAN_WOLF_HIGHTAIL));
         }
     }
 
