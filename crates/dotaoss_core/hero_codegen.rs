@@ -63,10 +63,10 @@ fn body(
             day_vision: DATA.day_vision,
             night_vision: DATA.night_vision,
             per_level: Growth {
-                attributes: Attributes {
-                    strength: fixed(DATA.strength_gain),
-                    agility: fixed(DATA.agility_gain),
-                    intelligence: fixed(DATA.intelligence_gain),
+                attributes: crate::AttributeGain {
+                    strength: DATA.strength_gain,
+                    agility: DATA.agility_gain,
+                    intelligence: DATA.intelligence_gain,
                 },
                 ..NO_GROWTH
             },

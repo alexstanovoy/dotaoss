@@ -68,14 +68,14 @@ mod tests {
         assert_eq!(white_damage_least(&DEATH_PROPHET, 1, plus_int) - base_l1, 9);
         // Non-hero with zero attributes gets 0 damage.
         assert_eq!(primary_damage(Attributes::ZERO, None), 0);
-        // Fractional attributes sum before scaling by 0.45 and truncating (live 7.42):
-        // 21.9 + 17.9 + 24.9 = 64.7 -> floor(64.7 * 0.45) = floor(29.115) = 29.
+        // Attributes sum with their fractions, and the whole points of the sum pay 0.45 each (live
+        // 7.42a): 21.9 + 17.9 + 24.9 = 64.7 -> floor(64 * 0.45) = floor(28.8) = 28.
         let frac = Attributes {
             strength: Fixed::from_ratio(219, 10),
             agility: Fixed::from_ratio(179, 10),
             intelligence: Fixed::from_ratio(249, 10),
         };
-        assert_eq!(primary_damage(frac, None), 29);
+        assert_eq!(primary_damage(frac, None), 28);
     }
 
     #[test]

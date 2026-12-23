@@ -147,9 +147,12 @@ pub fn attribute_regen(attributes: Attributes) -> Regen {
 }
 
 pub fn attribute_regen_at(attributes: Attributes, rate: TickRate) -> Regen {
+    let per_tick = |attribute: Fixed, points_a_second: i32| {
+        attribute.mul_ratio(1, points_a_second * i32::from(rate.per_second()))
+    };
     Regen {
-        hp: rules::hp_regen_per_strength(rate) * attributes.strength,
-        mana: rules::mana_regen_per_intelligence(rate) * attributes.intelligence,
+        hp: per_tick(attributes.strength, rules::STRENGTH_PER_HP_REGEN),
+        mana: per_tick(attributes.intelligence, rules::INTELLIGENCE_PER_MANA_REGEN),
     }
 }
 

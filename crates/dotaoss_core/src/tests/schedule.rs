@@ -71,11 +71,9 @@ fn one_second_of_movement_regen_and_attack_progress_uses_the_same_grid() {
         intelligence: Fixed::from_int(20),
     };
     let paid = crate::attribute_regen_at(attributes, rate);
-    assert_eq!(paid.hp, Fixed::from_ratio(1, 200) * attributes.strength);
-    assert_eq!(
-        paid.mana,
-        Fixed::from_ratio(1, 400) * attributes.intelligence
-    );
+    // 10 strength mend 1 health a second and 20 intelligence 1 mana, each over 20 ticks.
+    assert_eq!(paid.hp, Fixed::from_ratio(1, 20));
+    assert_eq!(paid.mana, Fixed::from_ratio(1, 20));
     let attack = GameSpan::from_millis(1500);
     assert_eq!(
         crate::phase_ticks_left_at(attack, 500, Fixed::from_int(100), rate),

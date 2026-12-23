@@ -83,7 +83,7 @@ pub fn hero_by_key(key: &str) -> Option<HeroId> {
 #[inline]
 pub fn attributes_at_level(unit: &UnitDef, level: u8) -> Attributes {
     let levels = i32::from(level.max(1)) - 1;
-    unit.attributes + unit.per_level.attributes.scaled(Fixed::from_int(levels))
+    unit.attributes + unit.per_level.attributes.over(levels)
 }
 
 /// The least damage a hero's swing deals at a level before items and
@@ -103,42 +103,35 @@ pub fn white_damage_least(unit: &UnitDef, level: u8, has: Attributes) -> i32 {
 
 /// The attack damage a primary attribute pays: for a Strength, Agility or Intelligence hero,
 /// [`rules::DAMAGE_PER_PRIMARY`] per point of that attribute; for a Universal hero
-/// (`primary: None`), `0.45` (`9 / 20`) per point of the three attributes summed (0 for units
-/// without attributes). Dota truncates the result to a whole number.
+/// (`primary: None`), `0.45` (`9 / 20`) per whole point of the three attributes summed (0 for
+/// units without attributes). Dota truncates the result to a whole number.
 pub fn primary_damage(has: Attributes, primary: Option<Attribute>) -> i32 {
     scaled_primary_damage(has, primary, 100)
 }
 
 /// Computes attribute damage with a percentage applied before whole damage is rounded down.
 pub fn scaled_primary_damage(has: Attributes, primary: Option<Attribute>, pct: i32) -> i32 {
-    let (raw, num, denom) = match primary {
-        Some(primary) => (i64::from(has.of(primary).raw), rules::DAMAGE_PER_PRIMARY, 1),
-        None => {
-            let total = i64::from(has.strength.raw)
-                + i64::from(has.agility.raw)
-                + i64::from(has.intelligence.raw);
-            (
-                total,
-                rules::UNIVERSAL_DAMAGE_NUM,
-                rules::UNIVERSAL_DAMAGE_DEN,
-            )
-        }
-    };
-    let dividend = raw * i64::from(num) * i64::from(pct);
-    let divisor = (100 * i64::from(denom)) << Fixed::FRAC_BITS;
-    if primary.is_some() {
-        dividend.div_euclid(divisor) as i32
-    } else {
-        (dividend / divisor) as i32
+    let pct = i64::from(pct);
+    if let Some(primary) = primary {
+        let paid = (i64::from(has.of(primary).raw) + CUT_SHARES)
+            * i64::from(rules::DAMAGE_PER_PRIMARY)
+            * pct;
+        return paid.div_euclid(100 << Fixed::FRAC_BITS) as i32;
     }
+    let sum =
+        i64::from(has.strength.raw) + i64::from(has.agility.raw) + i64::from(has.intelligence.raw);
+    let paid = floored(sum) * i64::from(rules::UNIVERSAL_DAMAGE_NUM) * pct;
+    (paid / (100 * i64::from(rules::UNIVERSAL_DAMAGE_DEN))) as i32
 }
 
-/// The whole points of an attribute that pay for health and mana: Dota's hero stat
-/// recalculation floors strength and intelligence, a hundredth added against rounding, before
-/// it multiplies them (read from the game's server code). Health and mana are the only two
-/// derived stats that floor; the others take the attribute as it is held, or truncate it.
+/// The whole points of an attribute: what health, mana and attack damage count. The other derived
+/// stats take the attribute with its fraction.
 pub const fn whole_points(attribute: Fixed) -> i32 {
-    ((attribute.raw as i64 + WHOLE_POINT_MARGIN.raw as i64) >> Fixed::FRAC_BITS) as i32
+    floored(attribute.raw as i64) as i32
+}
+
+const fn floored(raw: i64) -> i64 {
+    (raw + CUT_SHARES) >> Fixed::FRAC_BITS
 }
 
 /// The health strength pays: [`rules::HP_PER_STRENGTH`] for each of its whole points.
@@ -151,8 +144,11 @@ pub const fn intelligence_mana(intelligence: Fixed) -> i32 {
     rules::MANA_PER_INTELLIGENCE.saturating_mul(whole_points(intelligence))
 }
 
-/// The hundredth a point that [`whole_points`] adds before it floors.
-const WHOLE_POINT_MARGIN: Fixed = Fixed::from_ratio(1, 100);
+/// How many raw units a sum of attributes may be held short of a whole number: each share in it (a
+/// level's, an item's, a buff's) is cut to [`Fixed`] once and loses less than one. Scripts write
+/// thousandths, 65 raw units, so this never makes a point that is not there.
+const CUT_SHARES: i64 = 8;
+const _: () = assert!(CUT_SHARES < Fixed::from_ratio(1, 1000).raw as i64);
 
 /// The magic resistance intelligence is worth, in basis points: every fraction of it pays (the
 /// game's server code multiplies the unfloored attribute).
@@ -162,7 +158,7 @@ pub fn intelligence_magic_resist_bp(has: Attributes) -> i32 {
 
 /// The armor agility is worth: every fraction of it pays (the game's server code).
 pub fn agility_armor(has: Attributes) -> Fixed {
-    has.agility.mul_ratio(1, 6)
+    has.agility.mul_ratio(1, rules::AGILITY_PER_ARMOR)
 }
 
 /// The attack speed agility is worth: every fraction of it pays (the game's server code

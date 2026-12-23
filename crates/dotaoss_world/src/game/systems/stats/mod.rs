@@ -2789,8 +2789,7 @@ fn stacked_attributes(
         && dotaoss_core::effect_def(effect)
             .is_some_and(|row| row.break_policy == dotaoss_core::BreakPolicy::SuppressEffect);
     if super::is_bladeform_effect(effect) && stacks > 0 && !suppress_on_break {
-        let base_agi =
-            kind.attributes.agility + kind.per_level.attributes.agility * Fixed::from_int(levels);
+        let base_agi = kind.attributes.agility + kind.per_level.attributes.over(levels).agility;
         let hero_level = (levels + 1).clamp(1, i32::from(u8::MAX)) as u8;
         let values = |value: &dotaoss_core::Lv, rank: usize| {
             value.held_at_hero_level(rank, hero_level, |_| false)
@@ -3723,22 +3722,6 @@ fn sat_fixed_ratio(num: i64, den: i64) -> Fixed {
     Fixed { raw }
 }
 
-fn sat_scale_attributes(attr: Attributes, factor: i32) -> Attributes {
-    Attributes {
-        strength: sat_fixed_mul_int(attr.strength, factor),
-        agility: sat_fixed_mul_int(attr.agility, factor),
-        intelligence: sat_fixed_mul_int(attr.intelligence, factor),
-    }
-}
-
-fn sat_add_attributes(a: Attributes, b: Attributes) -> Attributes {
-    Attributes {
-        strength: sat_fixed_add(a.strength, b.strength),
-        agility: sat_fixed_add(a.agility, b.agility),
-        intelligence: sat_fixed_add(a.intelligence, b.intelligence),
-    }
-}
-
 /// What the three attributes are worth, added to whatever already stands.
 ///
 /// Read after everything that adds attributes and before anything that reads
@@ -3777,10 +3760,6 @@ fn combine_growth(g: &Growth, per: &Growth, levels: i32, steps: i32) -> Growth {
             .saturating_add(b.saturating_mul(steps))
     };
     Growth {
-        attributes: sat_add_attributes(
-            sat_scale_attributes(g.attributes, levels),
-            sat_scale_attributes(per.attributes, steps),
-        ),
         hp: mix(g.hp, per.hp),
         mana: mix(g.mana, per.mana),
         damage: mix(g.damage, per.damage),
@@ -3791,6 +3770,7 @@ fn combine_growth(g: &Growth, per: &Growth, levels: i32, steps: i32) -> Growth {
         xp: mix(g.xp, per.xp),
         move_speed: mix(g.move_speed, per.move_speed),
         team_gold: mix(g.team_gold, per.team_gold),
+        ..Growth::default()
     }
 }
 
@@ -3805,7 +3785,9 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         2,
     );
     Stats {
-        attributes: sat_add_attributes(kind.attributes, up.attributes),
+        attributes: kind.attributes
+            + kind.per_level.attributes.over(levels)
+            + kind.per_upgrade.attributes.over(steps),
         primary: kind.primary,
         max_hp: sat_fixed_int(kind.max_hp.saturating_add(up.hp)),
         max_mana: sat_fixed_int(kind.max_mana.saturating_add(up.mana)),

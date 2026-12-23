@@ -7,15 +7,51 @@
 use dotaoss_proto::{AbilityId, Attribute, Attributes, CreepTier, Fixed, Team, UnitKind};
 
 use crate::{
-    Aura, AuraModifier, GoldRange, HitCount, ModifierKind, Reach, Whom, percent_to_bp, rules,
+    Aura, AuraModifier, Dec, GoldRange, HitCount, ModifierKind, Reach, Whom, percent_to_bp, rules,
 };
+
+/// The attributes one step gives, in the thousandths Dota's scripts write them in. A [`Fixed`]
+/// holds no tenth exactly, so steps are counted here and only their total becomes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AttributeGain {
+    pub strength: Dec,
+    pub agility: Dec,
+    pub intelligence: Dec,
+}
+
+impl AttributeGain {
+    pub const NONE: Self = Self {
+        strength: Dec(0),
+        agility: Dec(0),
+        intelligence: Dec(0),
+    };
+
+    /// What `steps` steps give in all: the exact total, cut to a [`Fixed`] once.
+    #[must_use]
+    pub const fn over(self, steps: i32) -> Attributes {
+        const fn total(gain: Dec, steps: i32) -> Fixed {
+            Fixed::from_ratio(gain.0.saturating_mul(steps), 1000)
+        }
+        Attributes {
+            strength: total(self.strength, steps),
+            agility: total(self.agility, steps),
+            intelligence: total(self.intelligence, steps),
+        }
+    }
+}
+
+impl Default for AttributeGain {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
 
 /// What an entity gains for each step of whatever raises it: a level past the
 /// first, or an upgrade interval.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Growth {
     /// Attributes added.
-    pub attributes: Attributes,
+    pub attributes: AttributeGain,
     /// Health added.
     pub hp: i32,
     /// Mana added.
@@ -354,7 +390,7 @@ impl UnitDef {
 
 /// No gain at all.
 pub(crate) const NO_GROWTH: Growth = Growth {
-    attributes: Attributes::ZERO,
+    attributes: AttributeGain::NONE,
     hp: 0,
     mana: 0,
     damage: 0,

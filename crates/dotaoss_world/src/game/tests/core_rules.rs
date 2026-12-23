@@ -72,7 +72,8 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
                 expected_attributes.agility += Fixed {
                     raw: (i64::from(old_agi.raw) * pct / 100) as i32,
                 };
-                innate_bonus += expected_attributes.agility.to_int() - old_agi.to_int();
+                innate_bonus += dotaoss_core::whole_points(expected_attributes.agility)
+                    - dotaoss_core::whole_points(old_agi);
             }
             assert_eq!(
                 shown.attributes, expected_attributes,

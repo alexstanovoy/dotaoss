@@ -531,6 +531,19 @@ impl DigestField for Attributes {
     }
 }
 
+impl DigestField for crate::AttributeGain {
+    fn digest(&self, hash: Fnv) -> Fnv {
+        let Self {
+            strength,
+            agility,
+            intelligence,
+        } = self;
+        [strength.0, agility.0, intelligence.0]
+            .as_slice()
+            .digest(hash)
+    }
+}
+
 impl DigestField for Growth {
     fn digest(&self, hash: Fnv) -> Fnv {
         let Self {

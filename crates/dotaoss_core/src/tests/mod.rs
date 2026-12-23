@@ -1,3 +1,4 @@
+mod attribute_growth;
 mod buyback;
 mod jump_visibility;
 mod registry;

@@ -645,22 +645,17 @@ pub const FLAGBEARER_BONUS_RADIUS: i32 = 1500;
 /// Health one point of strength adds (Dota 7.42: "Health gained per point of Strength decreased
 /// from 22 to 20"; the game's attribute constants, STR HP 20).
 pub const HP_PER_STRENGTH: i32 = 20;
-/// Health per tick one point of strength mends.
-pub const HP_REGEN_PER_STRENGTH: Fixed = hp_regen_per_strength(TickRate::DOTA);
-pub const fn hp_regen_per_strength(rate: TickRate) -> Fixed {
-    Fixed::from_ratio(1, 10 * rate.per_second() as i32)
-}
-/// Armor one point of agility adds.
-pub const ARMOR_PER_AGILITY: Fixed = Fixed::from_ratio(1, 6);
+/// Points of strength that mend one health a second. A tick's share is taken of the strength held,
+/// not of one point: a [`Fixed`] cuts so small a share short.
+pub const STRENGTH_PER_HP_REGEN: i32 = 10;
+/// Points of agility that add one armor.
+pub const AGILITY_PER_ARMOR: i32 = 6;
 /// Attack speed one point of agility adds.
 pub const ATTACK_SPEED_PER_AGILITY: i32 = 1;
 /// Mana one point of intelligence adds.
 pub const MANA_PER_INTELLIGENCE: i32 = 12;
-/// Mana per tick one point of intelligence mends.
-pub const MANA_REGEN_PER_INTELLIGENCE: Fixed = mana_regen_per_intelligence(TickRate::DOTA);
-pub const fn mana_regen_per_intelligence(rate: TickRate) -> Fixed {
-    Fixed::from_ratio(1, 20 * rate.per_second() as i32)
-}
+/// Points of intelligence that mend one mana a second.
+pub const INTELLIGENCE_PER_MANA_REGEN: i32 = 20;
 /// Attack damage one whole point of the primary attribute adds (see [`crate::primary_damage`]).
 pub const DAMAGE_PER_PRIMARY: i32 = 1;
 /// Attack damage one point of any attribute adds to a Universal hero, as a rational
@@ -728,10 +723,10 @@ pub const HERO_ATTRIBUTES: Attributes = Attributes {
     intelligence: Fixed::from_int(18),
 };
 /// Attributes a hero gains per level past the first.
-pub const HERO_ATTRIBUTES_PER_LEVEL: Attributes = Attributes {
-    strength: Fixed::from_ratio(20, 10),
-    agility: Fixed::from_ratio(28, 10),
-    intelligence: Fixed::from_ratio(18, 10),
+pub const HERO_ATTRIBUTES_PER_LEVEL: crate::AttributeGain = crate::AttributeGain {
+    strength: crate::Dec::of("2.0"),
+    agility: crate::Dec::of("2.8"),
+    intelligence: crate::Dec::of("1.8"),
 };
 /// Extra health per level past the first, before strength.
 pub const HERO_HP_PER_LEVEL: i32 = 46;

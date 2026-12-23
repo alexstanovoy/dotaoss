@@ -20,10 +20,10 @@ pub const SPIRIT_BEAR_UNIT: UnitDef = crate::unit_data::LONE_DRUID_BEAR_1_DEF
     )
     .with_move_speed(data::LONE_DRUID_SPIRIT_BEAR_V.bear_movespeed.first().int())
     .with_per_level(Growth {
-        attributes: Attributes {
-            strength: Fixed::from_ratio(9, 2),
-            agility: Fixed::from_ratio(9, 2),
-            intelligence: Fixed::from_ratio(1, 2),
+        attributes: crate::AttributeGain {
+            strength: D::of("4.5"),
+            agility: D::of("4.5"),
+            intelligence: D::of("0.5"),
         },
         ..crate::unit::NO_GROWTH
     });

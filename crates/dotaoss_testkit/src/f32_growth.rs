@@ -1,4 +1,4 @@
-//! Live Dota 7.42a float32 attribute-growth deviation helper (`DEC-03` option A).
+//! Live Dota 7.42a float32 attribute-growth deviation helper.
 //!
 //! `DotaOSS` computes hero attributes with exact decimal arithmetic (`base + gain * (level - 1)`),
 //! whereas live Dota 2 accumulates each level-up as a running IEEE-754 `f32` addition. On 502 of
@@ -162,10 +162,32 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::Path;
 
-    use dotaoss_core::{HEROES, hero_by_key};
+    use dotaoss_core::{HEROES, base_damage_least, hero_by_key};
     use dotaoss_proto::Attribute;
 
     use super::compare_hero_level;
+
+    /// Dota is wrong on 170 of these: its running `f32` sum ends just under a whole point and loses
+    /// it. The core keeps the exact decimal of the scripts on all of them.
+    #[test]
+    fn the_core_keeps_the_point_live_loses_on_170_hero_levels() {
+        let mut short_on_live = 0;
+        for hero in HEROES {
+            for level in 1..=30u8 {
+                let growth = compare_hero_level(hero.id, level).expect("hero data");
+                assert_eq!(
+                    base_damage_least(hero.unit, level),
+                    growth.exact_damage_min,
+                    "{} at level {level}",
+                    hero.key
+                );
+                let lost = growth.attack_damage_delta();
+                assert!((0..=1).contains(&lost), "{} at level {level}", hero.key);
+                short_on_live += lost;
+            }
+        }
+        assert_eq!(short_on_live, 170);
+    }
 
     #[test]
     fn computed_f32_deviations_match_committed_tsv_table_exactly() {

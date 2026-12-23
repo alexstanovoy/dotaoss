@@ -217,16 +217,12 @@ impl World {
         let Some(def) = self.def.get(unit).map(|def| def.0) else {
             return Fixed::ZERO;
         };
-        let level = self
-            .level
-            .get(unit)
-            .map_or(0, |level| i32::from(level.0.saturating_sub(1)));
+        let level = self.level.get(unit).map_or(1, |level| level.0);
         let learned = self
             .abilities
             .get(unit)
             .map_or(0, |book| i32::from(book.attribute_bonus));
-        let attributes = def.attributes
-            + def.per_level.attributes.scaled(Fixed::from_int(level))
+        let attributes = dotaoss_core::attributes_at_level(def, level)
             + dotaoss_proto::Attributes::all(learned * rules::ATTRIBUTE_BONUS_POINTS);
         if toward_agility {
             attributes.strength - shifted

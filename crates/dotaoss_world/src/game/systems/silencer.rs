@@ -624,13 +624,11 @@ impl World {
                 0
             };
             let victim = fall.root;
-            let levels = self
-                .level
-                .get(victim)
-                .map_or(0, |level| i32::from(level.0.saturating_sub(1)));
-            let growth = self.def.get(victim).map_or(Fixed::ZERO, |def| {
-                def.0.attributes.intelligence
-                    + def.0.per_level.attributes.intelligence * Fixed::from_int(levels)
+            let level = self.level.get(victim).map_or(1, |level| level.0);
+            let growth = self.def.get(victim).map_or(0, |def| {
+                dotaoss_core::whole_points(
+                    dotaoss_core::attributes_at_level(def.0, level).intelligence,
+                )
             });
             let learned = self.abilities.get(victim).map_or(0, |book| {
                 rules::ATTRIBUTE_BONUS_POINTS * i32::from(book.attribute_bonus)
@@ -646,7 +644,7 @@ impl World {
                     })
                     .sum::<u32>() as i32
             });
-            let victim_int = growth.to_int() + learned - stolen;
+            let victim_int = growth + learned - stolen;
             let amount = (base + bonus).min(victim_int - 1).max(0) as u32;
             if amount == 0 {
                 continue;

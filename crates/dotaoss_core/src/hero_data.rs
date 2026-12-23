@@ -719,10 +719,10 @@ pub const fn unit_from_hero_data(data: &'static HeroData, attack_backswing: u32)
         collision,
         bound,
         per_level: Growth {
-            attributes: Attributes {
-                strength: fixed(data.strength_gain),
-                agility: fixed(data.agility_gain),
-                intelligence: fixed(data.intelligence_gain),
+            attributes: crate::AttributeGain {
+                strength: data.strength_gain,
+                agility: data.agility_gain,
+                intelligence: data.intelligence_gain,
             },
             ..NO_GROWTH
         },

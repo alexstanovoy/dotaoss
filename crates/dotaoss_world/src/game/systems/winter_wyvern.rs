@@ -827,21 +827,13 @@ impl World {
             return;
         };
         self.ensure_stats(hero);
-        let levels = self
-            .level
-            .get(hero)
-            .map_or(0, |lvl| i32::from(lvl.0.max(1) - 1));
+        let level = self.level.get(hero).map_or(1, |level| level.0);
         let attr_bonus = self
             .abilities
             .get(hero)
             .map_or(0, |book| i32::from(book.attribute_bonus));
         let base_int = self.def.get(hero).map_or(Fixed::ZERO, |def| {
-            let gain = Fixed {
-                raw: (i64::from(def.0.per_level.attributes.intelligence.raw) * i64::from(levels))
-                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
-            };
-            def.0.attributes.intelligence
-                + gain
+            dotaoss_core::attributes_at_level(def.0, level).intelligence
                 + Fixed::from_int(dotaoss_core::rules::ATTRIBUTE_BONUS_POINTS * attr_bonus)
         });
         let pct = self.lv_int(hero, &WINTER_WYVERN_ELDWURMS_EDDA_V.tooltip_int_pct, 0);
