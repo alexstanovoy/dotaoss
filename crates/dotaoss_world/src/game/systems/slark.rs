@@ -442,7 +442,9 @@ impl World {
         let stacks = dotaoss_core::ability_rank_value(&rules::POUNCE_ESSENCE_STACKS, level);
         self.apply_essence_shift(slark, target, stacks as u8);
         let ticks = self.tal_ticks(slark, rules::POUNCE_LEASH_DURATION_VALUE, level);
-        let leash = SlarkState::pounce_leash_mod(last_seen);
+        // The leash is tied to where Slark caught his prey, not to where the prey stood.
+        let anchor = self.pos(slark).unwrap_or(last_seen);
+        let leash = SlarkState::pounce_leash_mod(anchor);
         self.put_mod(target, leash, slark, AbilityId::POUNCE, Some(ticks));
         if self.may_attack_on_order(slark, target) {
             self.set_order(slark, UnitOrder::Attack { target, last_seen });
@@ -455,6 +457,10 @@ impl World {
         let kind = ModifierKind::ShadowDance {
             bonus_as: cloud.bonus_as,
         };
+        let barracuda = self
+            .carried_level(cloud.owner, AbilityId::SHADOW_DANCE)
+            .checked_sub(1)
+            .map(|idx| self.barracuda_of(cloud.owner, usize::from(idx)));
         for ally in self.entities_by(|e| {
             self.alive(e)
                 && self.team.get(e) == Some(&cloud.team)
@@ -467,6 +473,13 @@ impl World {
                 .is_some_and(SlarkState::has_longer_shadow_dance);
             if !skip {
                 self.put_mod(ally, kind, cloud.owner, AbilityId::DEPTH_SHROUD, Some(2));
+                // Whoever has a Shadow Dance of its own keeps the passive by it.
+                if self.carried_level(ally, AbilityId::SHADOW_DANCE) == 0
+                    && let Some(passive) = barracuda
+                {
+                    let ability = AbilityId::DEPTH_SHROUD;
+                    self.put_mod(ally, passive, cloud.owner, ability, Some(2));
+                }
                 self.ensure_stats(ally);
             }
         }
@@ -485,8 +498,7 @@ impl World {
             let ok = self.alive(s) && !self.broken(s);
             let unseen = !self.can_see(team.enemy(), s);
             if self.slark.step_barracuda(s, ok, active, unseen, delay) {
-                let regen = self.tal_i32(s, rules::SHADOW_DANCE_REGEN_VALUE, idx);
-                let kind = SlarkState::barracuda_mod(idx, regen);
+                let kind = self.barracuda_of(s, idx);
                 self.put_mod(s, kind, s, AbilityId::SHADOW_DANCE, None);
             } else {
                 self.clear_mod(s, |k| k.effect_id() == EffectId::SHADOW_DANCE_PASSIVE_REGEN);
@@ -495,6 +507,12 @@ impl World {
         self.slark
             .barracudas
             .retain(|b| self.entities.contains(b.unit));
+    }
+
+    /// What the passive of `slark`'s Shadow Dance gives whoever has it.
+    fn barracuda_of(&self, slark: Entity, idx: usize) -> crate::game::StatBuff {
+        let regen = self.tal_i32(slark, rules::SHADOW_DANCE_REGEN_VALUE, idx);
+        SlarkState::barracuda_mod(idx, regen)
     }
 
     fn entities_by(&self, pred: impl Fn(Entity) -> bool) -> Vec<Entity> {
