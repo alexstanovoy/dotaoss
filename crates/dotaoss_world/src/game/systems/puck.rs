@@ -502,9 +502,9 @@ impl World {
         self.ensure_stats(coil.target);
     }
 
-    /// Scepter's forced attacks retain their cadence through disables on Puck.
+    /// Scepter's forced attacks retain their cadence through disables on Puck, and its death.
     fn fire_dream_coil(&mut self, coil: &mut DreamCoilTether) {
-        if coil.attack_rate_pct == 0 || !self.alive(coil.owner) {
+        if coil.attack_rate_pct == 0 {
             return;
         }
         let Some(stats) = self.stats.get(coil.owner) else {
