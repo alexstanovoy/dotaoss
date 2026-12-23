@@ -448,7 +448,7 @@ const_assert!(std::mem::size_of::<Modifier>() <= 56);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ModifierExtra {
     pub cached_radius: Option<i32>,
-    pub move_speed_bp: i16,
+    pub move_speed_bp: i32,
     /// Ticks after its application a periodic modifier first beats, when that is not a whole
     /// interval: the beats then fall at that tick and every interval after it.
     pub periodic_first_beat: u16,

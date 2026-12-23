@@ -40,7 +40,7 @@ pub(super) fn add_modifiers<'a>(
             sums.min_pace_floor = sums.min_pace_floor.max(HASTE_RUNE_SPEED);
         }
         let extra = modifiers.extra(held);
-        sums.pace.change_bp(i32::from(extra.move_speed_bp));
+        sums.pace.change_bp(extra.move_speed_bp);
         if extra.magic_resist_bp != 0 {
             let resist_bp = kept(wearer.illusion, i32::from(extra.magic_resist_bp));
             add_magic_resistance(now, resist_bp, false);

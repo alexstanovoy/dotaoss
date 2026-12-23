@@ -949,7 +949,7 @@ impl World {
         }
         let slow = (i64::from(track.moved.raw) * i64::from(track.slow_per_100)
             / i64::from(Fixed::ONE.raw))
-        .clamp(0, 10_000) as i16;
+        .clamp(0, 10_000) as i32;
         let mut changed = false;
         self.modifiers.edit_extra(track.victim, at_index, |extra| {
             changed = extra.move_speed_bp != -slow;

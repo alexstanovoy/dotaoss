@@ -536,7 +536,7 @@ impl World {
             Self::effect_stat(EffectId::ANCESTRAL_SPIRIT_BUFF, &laying).delta
         };
         // The haste rides on the modifier's extra state, as the stat sums read it there.
-        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp) as i16;
+        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp);
         let buff_mod =
             ModifierKind::stat_mod(EffectId::ANCESTRAL_SPIRIT_BUFF, delta, ModFlags::NONE);
         self.put_modifier(

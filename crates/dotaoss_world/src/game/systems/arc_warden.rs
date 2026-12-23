@@ -770,7 +770,7 @@ impl World {
             Self::effect_stat(EffectId::TEMPEST_DOUBLE_PENALTY, &laying).delta
         };
         // The slow rides on the modifier's extra state, as the stat sums read it there.
-        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp) as i16;
+        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp);
         let penalty = Modifier::from_delta(
             ModifierKind::stat_mod(EffectId::TEMPEST_DOUBLE_PENALTY, delta, ModFlags::NONE),
             None,

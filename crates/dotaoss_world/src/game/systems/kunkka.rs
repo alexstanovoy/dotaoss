@@ -83,7 +83,7 @@ pub struct ActiveGhostship {
     pub stun_ticks: u32,
     pub rum_duration: u32,
     pub rum_absorb_pct: i16,
-    pub rum_ms_bp: i16,
+    pub rum_ms_bp: i32,
     pub rum_granted: Vec<Entity>,
     pub fire_cannons: bool,
     pub cannon_volleys_left: u8,
@@ -605,7 +605,7 @@ impl World {
         }
     }
 
-    fn admirals_rum_values(&self, caster: Entity, rum_factor: i32) -> (u32, i16, i16) {
+    fn admirals_rum_values(&self, caster: Entity, rum_factor: i32) -> (u32, i16, i32) {
         let base_rum_dur = self
             .lv_ticks(caster, &KUNKKA_ADMIRALS_RUM_V.buff_duration, 0)
             .max(1);
@@ -616,11 +616,7 @@ impl World {
             let laying = Laying::new(0, &values).with_stacks(factor);
             Self::effect_stat(EffectId::GHOSTSHIP_RUM_ABSORB, &laying).delta
         };
-        (
-            rum_duration,
-            -rum.incoming_damage_pct(),
-            rum.move_speed_bp as i16,
-        )
+        (rum_duration, -rum.incoming_damage_pct(), rum.move_speed_bp)
     }
 
     /// Applies Admiral's Rum / Ghostship Rum damage-absorb buff to `target`.
@@ -631,7 +627,7 @@ impl World {
         ability: AbilityId,
         duration_ticks: u32,
         absorb_pct: i16,
-        ms_bp: i16,
+        ms_bp: i32,
     ) {
         if !self.alive(target) || duration_ticks == 0 {
             return;
@@ -663,7 +659,7 @@ impl World {
             ModifierKind::stat_mod(
                 EffectId::GHOSTSHIP_RUM_ABSORB,
                 StatDelta {
-                    move_speed_bp: ms_bp.into(),
+                    move_speed_bp: ms_bp,
                     incoming_damage_bp: percent_to_bp(-absorb_pct),
                     ..StatDelta::ZERO
                 },
