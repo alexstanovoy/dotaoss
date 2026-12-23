@@ -21,6 +21,15 @@ pub(super) fn unit_dir_or_facing(from: Vec2, to: Vec2, facing: Angle) -> Vec2 {
     }
 }
 
+/// How a wall aimed by a drag lies to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WallRun {
+    /// On from where the drag began, the way it went (Kinetic Fence).
+    Along,
+    /// At a right angle to it (Wall of Replica).
+    Across,
+}
+
 pub(super) fn wall_endpoints(center: Vec2, normal: Vec2, width: Fixed) -> (Vec2, Vec2) {
     let half_width = i64::from(width.raw / 2);
     let offset = Vec2 {
@@ -189,22 +198,28 @@ impl World {
         }
     }
 
-    /// Resolves the center and normal of a wall, allowing the cast line as its default aim.
+    /// Resolves the center and normal of a wall that lies to its drag as `run` has it. One aimed at
+    /// a point alone lies across the cast line.
     pub(super) fn resolve_wall_cast(
         &self,
         caster: Entity,
         ability: AbilityId,
         target: Target,
+        run: WallRun,
     ) -> Option<(Vec2, Vec2, Team)> {
         let vector = dotaoss_core::resolve_vector_cast(target, |_| None);
         let point = vector.map_or(target, |(start, _)| Target::Pos(start));
         let (from, center, side) = self.validate_point_cast(caster, ability, point, None)?;
         let (start, end) = vector.unwrap_or((from, center));
-        Some((
-            center,
-            unit_dir_or_facing(start, end, self.facing_of(caster)),
-            side,
-        ))
+        let way = unit_dir_or_facing(start, end, self.facing_of(caster));
+        let normal = match run {
+            WallRun::Along if vector.is_some() => Vec2 {
+                x: Fixed::ZERO - way.y,
+                y: way.x,
+            },
+            WallRun::Along | WallRun::Across => way,
+        };
+        Some((center, normal, side))
     }
 
     /// Validates a point-targeted (or point-or-unit) ability cast: accepts `Target::Pos` or

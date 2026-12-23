@@ -11,6 +11,7 @@ use dotaoss_proto::{
 };
 
 use super::cadence::period_of;
+use super::cast_helpers::WallRun;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     CastOrigin, CooldownAdjust, Landed, Modifier, World, segment_segment_distance_squared,
@@ -405,7 +406,8 @@ impl World {
 
     /// D (Shard) — Kinetic Fence: creates a straight energy wall perpendicular to caster->target.
     pub(crate) fn cast_kinetic_fence(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((to, normal, side)) = self.resolve_wall_cast(caster, Ab::KINETIC_FENCE, target)
+        let Some((to, normal, side)) =
+            self.resolve_wall_cast(caster, Ab::KINETIC_FENCE, target, WallRun::Along)
         else {
             return false;
         };

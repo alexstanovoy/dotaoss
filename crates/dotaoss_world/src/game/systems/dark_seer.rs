@@ -11,6 +11,7 @@ use dotaoss_proto::{
 };
 
 use super::cadence::period_of;
+use super::cast_helpers::WallRun;
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, GroundZone, IllusionLifetime, IllusionSpec, MAX_DARK_SEER_ILLUSIONS_PER_OWNER,
@@ -409,7 +410,7 @@ impl World {
         target: Target,
     ) -> bool {
         let Some((center, normal, side)) =
-            self.resolve_wall_cast(caster, Ab::WALL_OF_REPLICA, target)
+            self.resolve_wall_cast(caster, Ab::WALL_OF_REPLICA, target, WallRun::Across)
         else {
             return false;
         };
