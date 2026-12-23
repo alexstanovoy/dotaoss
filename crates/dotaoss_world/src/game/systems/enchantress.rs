@@ -39,12 +39,23 @@ pub struct EnchantedCreep {
     pub bonus_hp: i32,
 }
 
-/// Active Nature's Attendants wisp cloud orbiting its caster.
+/// Active Nature's Attendants wisp cloud orbiting its caster. Each cast has its own, which heals to
+/// its last pulse whatever becomes of the caster.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AttendantsCloud {
     pub owner: Entity,
+    /// Where the caster is, or fell.
+    pub at: Vec2,
     pub level: u8,
     pub next_tick: u32,
+    pub pulses_left: u16,
+}
+
+/// An attack on a bearer of Untouchable that still winds up: broken off, it takes the slow along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct UntouchableWindup {
+    pub attacker: Entity,
+    pub target: Entity,
 }
 
 /// Active Little Friends forced-attack creep order.
@@ -64,6 +75,7 @@ pub struct EnchantressState {
     pub enchanted: Vec<EnchantedCreep>,
     pub attendants: Vec<AttendantsCloud>,
     pub little_friends: Vec<LittleFriendOrder>,
+    pub untouchable_windups: Vec<UntouchableWindup>,
 }
 
 impl EnchantressState {
@@ -76,8 +88,12 @@ impl EnchantressState {
             enchanted,
             attendants,
             little_friends,
+            untouchable_windups,
         } = self;
-        enchanted.is_empty() && attendants.is_empty() && little_friends.is_empty()
+        enchanted.is_empty()
+            && attendants.is_empty()
+            && little_friends.is_empty()
+            && untouchable_windups.is_empty()
     }
 }
 
@@ -234,30 +250,9 @@ impl World {
         }
     }
 
-    /// W — Enchant: Basic Dispel + slow on enemy hero/creep-hero, or dominate enemy/neutral creep
-    /// (and refresh an already-enchanted allied creep).
+    /// W — Enchant: Basic Dispel + slow on enemy hero/creep-hero, or dominate enemy/neutral creep.
     pub(crate) fn cast_enchant(&mut self, c: Entity, lvl: usize, target: Target) -> bool {
         let range = self.ability_cast_range(c, Ab::ENCHANT, (lvl + 1) as u8, false);
-        if let Target::Unit(id) = target
-            && let Some(on) = self.of_wire(id).filter(|&u| self.alive(u))
-            && let Some(&side) = self.team.get(c)
-            && self.team.get(on) == Some(&side)
-        {
-            if !self.alive(c)
-                || !self.enchant_target_eligible(c, on, lvl)
-                || (!self.unrestricted_cast_target()
-                    && (!self.can_see_of(c, on)
-                        || !self.within_reach(
-                            c,
-                            on,
-                            r::units(self.reach_of(c, range) + r::CAST_RANGE_MOTION_BUFFER),
-                        )))
-            {
-                return false;
-            }
-            self.dominate_enchant_creep(c, on, side, lvl);
-            return true;
-        }
         let Some(uc) = self.validate_unit_cast(c, Ab::ENCHANT, target, Some(range), true) else {
             return false;
         };
@@ -281,11 +276,7 @@ impl World {
 
     pub(crate) fn enchant_target_eligible(&self, caster: Entity, on: Entity, level: usize) -> bool {
         if self.team.get(on) == self.team.get(caster) {
-            return self
-                .enchantress
-                .enchanted
-                .iter()
-                .any(|e| e.owner == caster && e.creep == on);
+            return false;
         }
         let Some(&kind) = self.kind.get(on) else {
             return false;
@@ -489,6 +480,9 @@ impl World {
         if !self.alive(c) {
             return false;
         }
+        let Some(at) = self.pos(c) else {
+            return false;
+        };
         let d = &ENCHANTRESS_NATURES_ATTENDANTS_V;
         let dur = self.lv_ticks(c, &d.heal_duration, lvl);
         let interval = self.lv_ticks(c, &d.heal_interval, lvl).max(1);
@@ -497,8 +491,7 @@ impl World {
             self.laid_stat(Ef::NATURES_ATTENDANTS, c, lvl).delta,
             ModFlags::NONE,
         );
-        // Dota 7.42a: the buff lasts `heal_duration + heal_interval` so the final scheduled pulse
-        // fires before the modifier expires.
+        // Dota 7.42a: the buff lasts `heal_duration + heal_interval`, to the last pulse of the cloud.
         self.apply_ability_stat_mod(
             c,
             buff,
@@ -507,14 +500,15 @@ impl World {
             Some(dur.saturating_add(interval)),
         );
 
-        self.enchantress.attendants.retain(|a| a.owner != c);
         if self.enchantress.attendants.len() >= MAX_ATTENDANTS_CLOUDS {
             self.enchantress.attendants.remove(0);
         }
         self.enchantress.attendants.push(AttendantsCloud {
             owner: c,
+            at,
             level: lvl as u8,
             next_tick: self.tick + interval,
+            pulses_left: (dur / interval + 1).min(u32::from(u16::MAX)) as u16,
         });
         true
     }
@@ -739,8 +733,7 @@ impl World {
         if attacker == target
             || !self.alive(attacker)
             || !self.alive(target)
-            || self.wears_illusion(target)
-            || self.broken(target)
+            || !self.passive_active(target, Ab::UNTOUCHABLE)
         {
             return;
         }
@@ -757,6 +750,31 @@ impl World {
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(attacker, debuff, Some(target), Ab::UNTOUCHABLE, Some(dur));
+        let windups = &mut self.enchantress.untouchable_windups;
+        windups.retain(|windup| windup.attacker != attacker);
+        windups.push(UntouchableWindup { attacker, target });
+    }
+
+    /// Takes Untouchable off whoever breaks an attack off before it is let go.
+    fn tick_untouchable_windups(&mut self) {
+        let mut windups = std::mem::take(&mut self.enchantress.untouchable_windups);
+        windups.retain(|&UntouchableWindup { attacker, target }| {
+            let phase = match self.action.get(attacker).map(|action| action.state) {
+                Some(ActionState::Attack { target: on, phase }) if on == target => Some(phase),
+                _ => None,
+            };
+            match phase {
+                Some(ActionPhase::Before { .. }) => true,
+                Some(_) => false,
+                None => {
+                    self.remove_stat_modifiers_where(attacker, RemovalReason::Removed, |held| {
+                        held.effect_id() == Ef::UNTOUCHABLE_SLOW && held.source == Some(target)
+                    });
+                    false
+                }
+            }
+        });
+        self.enchantress.untouchable_windups = windups;
     }
 
     /// Bonus attack range for Enchantress and her enchanted creeps against an Enchant-slowed hero.
@@ -803,9 +821,9 @@ impl World {
         self.seats
             .iter()
             .filter_map(|seat| {
+                // Her death takes it from nobody.
                 let hero = seat.unit?;
-                if !self.alive(hero)
-                    || self.broken(hero)
+                if !self.passive_active(hero, Ab::RABBLEROUSER)
                     || !self.has_ability_or_innate(hero, Ab::RABBLEROUSER)
                 {
                     return None;
@@ -840,24 +858,21 @@ impl World {
         self.enchantress.enchanted = enchanted;
         self.tick_natures_attendants();
         self.tick_little_friends();
+        self.tick_untouchable_windups();
     }
 
     fn tick_natures_attendants(&mut self) {
         let mut clouds = std::mem::take(&mut self.enchantress.attendants);
         let mut kept_clouds = Vec::with_capacity(clouds.len());
         for mut cloud in clouds.drain(..) {
-            let active = self.alive(cloud.owner)
-                && self.modifiers.get(cloud.owner).is_some_and(|m| {
-                    m.active()
-                        .any(|h| h.kind.effect_id() == Ef::NATURES_ATTENDANTS)
-                });
-            if !active {
-                continue;
-            }
+            cloud.at = self.pos(cloud.owner).unwrap_or(cloud.at);
             if self.tick >= cloud.next_tick {
                 self.pulse_natures_attendants(&mut cloud);
+                cloud.pulses_left -= 1;
             }
-            kept_clouds.push(cloud);
+            if cloud.pulses_left > 0 {
+                kept_clouds.push(cloud);
+            }
         }
         self.enchantress.attendants = kept_clouds;
     }
@@ -871,11 +886,8 @@ impl World {
         let wisps = self.lv_int(cloud.owner, &d.wisp_count, idx).max(0) as usize;
         cloud.next_tick = self.tick + interval;
 
-        let Some(center) = self.pos(cloud.owner) else {
-            return;
-        };
         let mut damaged: Vec<Entity> = self
-            .allies_in_radius(cloud.owner, center, radius, true)
+            .allies_in_radius(cloud.owner, cloud.at, radius, true)
             .into_iter()
             .filter(|&u| {
                 self.health
@@ -922,7 +934,12 @@ impl World {
 
     #[inline(never)]
     pub(crate) fn teardown_enchantress(&mut self, entity: Entity, full: bool) {
-        self.enchantress.attendants.retain(|a| a.owner != entity);
+        if full {
+            self.enchantress.attendants.retain(|a| a.owner != entity);
+        }
+        self.enchantress
+            .untouchable_windups
+            .retain(|windup| windup.attacker != entity && windup.target != entity);
         let mut orders = std::mem::take(&mut self.enchantress.little_friends);
         orders.retain(|order| {
             let keep = order.owner != entity && order.creep != entity && order.target != entity;

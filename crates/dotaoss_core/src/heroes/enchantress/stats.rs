@@ -40,7 +40,7 @@ pub fn natures_attendants(laying: &Laying<'_>) -> EffectStat {
 pub fn little_friends(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         attack_speed: laying.int(&LITTLE_FRIENDS.bonus_attack_speed) as i16,
-        move_speed: laying.int(&LITTLE_FRIENDS.bonus_move_speed) as i16,
+        move_speed_bp: percent_to_bp(laying.int(&LITTLE_FRIENDS.bonus_move_speed) as i16),
         ..StatDelta::ZERO
     })
 }
