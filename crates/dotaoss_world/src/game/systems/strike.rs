@@ -59,6 +59,8 @@ pub(crate) struct InstantAttackSpec {
     /// Optional guaranteed minimum critical strike percentage (e.g., God's Rebuke `160..345%`).
     /// Resolved against rolled crits via Dota's highest-crit rule (never double-multiplied).
     pub min_crit_pct: u16,
+    /// Flat bonus damage no critical strike multiplies (e.g. Boundless Strike, God's Rebuke).
+    pub after_crit_bonus_damage: i32,
     /// Optional item potency override (defaults to `backstab_potency(item_potency)`).
     pub item_potency: Option<ItemPotency>,
     /// When `Some(speed)`, launches a ranged projectile at `speed`; when `None`, delivers the hit
@@ -97,6 +99,7 @@ impl InstantAttackSpec {
             post_scale_bonus_damage: 0,
             damage_scale_bp: rules::NOMINAL_BP as u16,
             min_crit_pct: 0,
+            after_crit_bonus_damage: 0,
             item_potency: None,
             projectile_speed: None,
             projectile_origin: None,
@@ -757,11 +760,12 @@ impl World {
         } else {
             None
         };
-        let bonus = if spec.proc_modifiers && !soldier {
+        let fury_swipes = if spec.proc_modifiers && !soldier {
             self.fury_swipes_bonus_damage(attacker, target)
         } else {
             0
         };
+        let bonus = fury_swipes + spec.after_crit_bonus_damage;
         let (damage, effect) = self.class_attack_damage(
             spec.target,
             dotaoss_core::amplify(base_damage, boost.crit_pct.saturating_mul(100))
