@@ -233,7 +233,6 @@ fn boots_of_bearing_shared_janggo_cd_ignores_tp_channel_auto_combines_and_mute_v
 }
 
 #[test]
-#[ignore = "pv3 RED: Chasm Stone (+40 AoE) does NOT widen Boots of Bearing's 1200 u Swiftness aura on live 7029 (ally 1230 u away: no modifier_item_boots_of_bearing_aura, 285 MS), whereas dotaoss widens every aura to 1240 u (aura present, 300 MS)"]
 fn boots_of_bearing_aura_is_not_widened_by_chasm_stone() {
     // 1230 u is outside 1200 under both centre and hull-edge distance (1230 - 24 > 1200) and
     // inside the 1240 u a widened aura would reach. Control: an ally at 1100 u keeps the aura.

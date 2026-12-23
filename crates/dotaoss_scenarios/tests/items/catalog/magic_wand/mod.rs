@@ -175,7 +175,6 @@ fn magic_wand_charge_radius_1200_cap_20_exclusions_restore_and_shared_cd() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Chasm Stone (+40 AoE) does NOT widen Magic Wand's 1200 u charge_radius on live 7029 (holder 1225 u from the caster gains 0 charges while the control holder ~1167 u away gains 1), whereas dotaoss widens it to 1240 u (1 charge at 1225 u)"]
 fn magic_wand_chasm_stone_does_not_widen_charge_radius_beyond_1200() {
     // Both holders carry Chasm Stone; Lina casts once from 1225 u (`es_far`) / ~1167 u (`es_near`).
     // 1225 u is outside 1200 under both centre and hull-edge distance (1225 - 24 > 1200).

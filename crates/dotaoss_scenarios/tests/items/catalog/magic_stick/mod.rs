@@ -258,7 +258,6 @@ fn magic_stick_backpack_half_cd_and_anti_heal_scaling() {
 /// Magic Stick `charge_radius` (`1200u`) is NOT widened by AoE increase (`item_chasm_stone`
 /// `+40` AoE) in live Dota 7.42a (build 7029), even though KV marks `affected_by_aoe_increase`.
 #[test]
-#[ignore = "pv3 RED: Magic Stick charge_radius widens with Chasm Stone AoE bonus in dotaoss (1225u cast grants charge 1->2 in dotaoss vs act=1 in Dota 7029)"]
 fn magic_stick_charge_radius_ignores_aoe_increase() {
     let (mut s, [holder, foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).item("item_magic_stick"),

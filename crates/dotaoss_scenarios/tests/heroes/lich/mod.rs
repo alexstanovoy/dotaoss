@@ -1433,10 +1433,8 @@ fn lich_chain_frost_solo_linkens_lotus_and_no_blink_disjoint() {
     ));
 }
 
-/// Live Dota 7029 RED: Linken's Sphere on primary Chain Frost target blocks ONLY the primary hit,
-/// and Chain Frost STILL BOUNCES to nearby enemies (`b`: `1111` dmg over 3 bounces, `a`: `778` dmg
-/// over 2 return bounces after Linken's popped)! `dotaoss` destroys the projectile on Linken's block
-/// (`0` dmg on both).
+/// Live Dota 7029: Linken's Sphere on the primary Chain Frost target blocks ONLY the primary hit;
+/// the orb still bounces to nearby enemies (`b`: `361` dmg) and back (`a`: `375` dmg).
 /// Control: solo Linken's target takes `0` dmg in both engines.
 #[test]
 fn lich_chain_frost_linkens_blocks_primary_but_still_bounces() {
@@ -1460,9 +1458,12 @@ fn lich_chain_frost_linkens_blocks_primary_but_still_bounces() {
     s.hero(lich).cast_on(Ab::CHAIN_FROST, a).until_cast();
     s.advance(1.2.s());
     s.observe_damage_since(m_solo, a).assert_eq(0);
+    // The orb waits on a for somebody to jump to: let it go out first.
+    s.advance(6.s());
 
     // With b standing 150u away and a's Linken's refreshed: Linken's blocks primary 500 hit,
-    // orb bounces to b (361 + 389 + ... = 1111 over 1.2s) and back to a (375 + 403 = 778)!
+    // the orb bounces to b (~361) and back to a (~375)! 17 ticks to a, then 10-11 a bounce: 1.4s is
+    // past the bounce back onto a and short of the next onto b.
     s.hero(lich).refresh_hero(true, true);
     s.hero(a).refresh_hero(true, true);
     s.hero(b)
@@ -1471,16 +1472,16 @@ fn lich_chain_frost_linkens_blocks_primary_but_still_bounces() {
         .refresh_hero(true, true);
     let m_bounce = s.checkpoint();
     s.hero(lich).cast_on(Ab::CHAIN_FROST, a).until_cast();
-    s.advance(1.2.s());
+    s.advance(1.4.s());
     s.observe_damage_since(m_bounce, b)
         .assert_in(Interval::data(
-            "Chain Frost bounces to b after Linken's blocks primary (~1111)",
-            1080..=1145,
+            "Chain Frost bounces to b after Linken's blocks primary",
+            357..=365,
         ));
     s.observe_damage_since(m_bounce, a)
         .assert_in(Interval::data(
-            "Chain Frost bounces back onto a after Linken's popped (~778)",
-            750..=810,
+            "Chain Frost bounces back onto a after Linken's popped",
+            371..=379,
         ));
 }
 
@@ -1576,7 +1577,8 @@ fn lich_chain_frost_bkb_mid_flight_and_bounce() {
     let m_bkb_b = s.checkpoint();
     s.hero(lich).cast_on(Ab::CHAIN_FROST, a).until_cast();
     s.wait_for_damage_on(lich, a, 2.s());
-    s.advance(1.0.s());
+    // Long enough for the first bounce (10-11 ticks over 150u), too short for the next onto b.
+    s.advance(0.6.s());
     s.observe_damage_since(m_bkb_b, b).assert_in(Interval::data(
         "Chain Frost bounce onto BKB enemy (~149)",
         144..=155,

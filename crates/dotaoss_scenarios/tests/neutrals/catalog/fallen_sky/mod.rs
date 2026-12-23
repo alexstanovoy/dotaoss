@@ -221,12 +221,10 @@ fn fallen_sky_hero_damage_lockout_is_a_visible_3s_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fallen Sky aimed at an enemy hero's spot lands the caster 58.0u away on live Dota 7.42a (FindClearSpaceForUnit offset (-46.9, +-34.1), 57.9998 in 3 runs), while dotaoss stops it 24u short on the cast line (distance 24)"]
 fn fallen_sky_landing_on_an_occupied_spot_finds_clear_space_58_away() {
     // Live Dota 7.42a (`7029`): Fallen Sky aimed exactly at an enemy Lion lands the caster at
     // the clear spot Dota's `FindClearSpaceForUnit` picks, 58.0u from the aimed point (logged
     // 57.9998 and 57.9998 in two runs; Blink Dagger onto the same spot lands there too).
-    // `dotaoss` stops the caster 24u short of the aimed point on the cast line.
     // Control: aimed 100u in front of the same enemy, the caster lands exactly on the point in
     // both engines.
     let (mut s, [caster, _foe]) = TestServer::arena([

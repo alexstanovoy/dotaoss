@@ -1,10 +1,8 @@
 //! Shuriken Toss (`bounty_hunter_shuriken_toss`) and Track (`bounty_hunter_track`) tests
 //! for Bounty Hunter (`npc_dota_hero_bounty_hunter`).
 
-use std::time::Duration;
-
 use dotaoss_proto::{
-    AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team,
+    AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot, Team, Ticks,
 };
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
@@ -706,10 +704,11 @@ fn track_cleared_on_aegis_reincarnation() {
 }
 
 #[test]
-#[ignore = "pv3 RED: tracking projectiles land 3-4 ticks earlier in live Dota 7029 than in dotaoss: R4 Shuriken Toss hits a target 300u/390u away 0.2s/0.3s after the cast (CD 4.8s/4.7s at impact), dotaoss 0.333s/0.4s (4.667s/4.6s) - Dota launches from the caster's attachment and lands at the target's hull"]
 fn shuriken_toss_impact_time_after_cast_at_300_and_390_units() {
     // Shuriken Toss speed 1000, CD 5s. The cooldown starts with the cast, so the CD left on the
-    // impact tick measures the flight: live Dota 7029 logs 4.8s (300u) and 4.7s (390u).
+    // impact tick measures the flight. The missile flies from the tick it is thrown in and hits
+    // at the target's hull (24u), so it takes 8 ticks over 300u and 10 over 390u. Live Dota 7029
+    // logs 4.8s and 4.7s, its cooldown getter stepping every 0.1s.
     let (mut s, [bh, near, far]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER)
             .level(20)
@@ -732,12 +731,12 @@ fn shuriken_toss_impact_time_after_cast_at_300_and_390_units() {
     s.observe(bh)
         .ability(Ab::SHURIKEN_TOSS)
         .cooldown
-        .assert_eq(Duration::from_millis(4800));
+        .assert_eq_10hz(s.ticks_to_dur(Ticks::new(5 * 30 - 8)));
     s.hero(bh).refresh_hero(true, true);
     s.advance(1.0.s());
     s.hero(bh).cast_on(Ab::SHURIKEN_TOSS, far).until_hit_on(far);
     s.observe(bh)
         .ability(Ab::SHURIKEN_TOSS)
         .cooldown
-        .assert_eq(Duration::from_millis(4700));
+        .assert_eq_10hz(s.ticks_to_dur(Ticks::new(5 * 30 - 10)));
 }

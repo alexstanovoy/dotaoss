@@ -140,7 +140,7 @@ fn ball_lightning_zip_distance_damage_uses_pre_step_distance() {
 }
 
 #[test]
-fn ball_lightning_invulnerability_dodges_storm_bolt_on_impact_without_disjoint_on_cast() {
+fn ball_lightning_dodges_storm_bolt_by_a_long_zip_and_not_by_a_short_one() {
     let (mut s, [storm, foe]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)
             .level(18)
@@ -154,26 +154,31 @@ fn ball_lightning_invulnerability_dodges_storm_bolt_on_impact_without_disjoint_o
     ])
     .build();
 
-    // 1. Short zip west finishes before Storm Bolt arrives -> Ball Lightning does NOT disjoint on cast!
+    // 1. A short zip west ends before the Storm Bolt arrives (17 ticks over 600u; the zip takes 9 of
+    //    cast point and 3 of flight, turned already) and does not get Storm Spirit away from it.
+    s.hero(storm).face_toward(arena_east(-200));
     let m_short = s.checkpoint();
     s.hero(foe).cast_on(Ab::STORM_BOLT, storm).until_cast();
-    s.advance(150.ms());
     s.hero(storm)
-        .cast_on(Ab::BALL_LIGHTNING, arena_east(-300))
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(-200))
         .until_effect(storm, Ef::BALL_LIGHTNING);
     s.wait_effect_end(storm, Ef::BALL_LIGHTNING);
     s.advance(1.0.s());
     s.observe_damage_since(m_short, storm)
         .by_ability(Ab::STORM_BOLT)
         .assert_in(Interval::data(
-            "Short zip does not disjoint Storm Bolt (~206)",
+            "Storm Bolt after a short zip (~206)",
             190..=215,
         ));
     s.dispel(storm, true, false);
 
     // 2. Zipping east (1200u, ~520ms zip) starting after 100ms delay: invulnerable from ~400ms..920ms,
     //    so oncoming Storm Bolt (600u / 1000 = 600ms) collides mid-zip during invulnerability -> 0 dmg, not stunned!
-    s.hero(storm).at(ARENA_WEST).hold().refresh_hero(true, true);
+    s.hero(storm)
+        .at(ARENA_WEST)
+        .hold()
+        .refresh_hero(true, true)
+        .face_toward(foe);
     s.hero(foe).refresh_hero(true, true);
     let m_dodge = s.checkpoint();
     s.hero(foe).cast_on(Ab::STORM_BOLT, storm).until_cast();

@@ -291,13 +291,9 @@ fn force_staff_root_leash_bkb_linkens_lotus_and_mute_vs_silence() {
 /// east afterwards, the hero stays where the push left it (`pos_dist = 600` from its spot on every
 /// read from the 15th push tick to 1.6 s after the cast; `pos_dist = 0` from `arena_east(1360)`
 /// 1.1 s after the cast; batch-1).
-/// `dotaoss` keeps the reached move order: from the third push tick on, the hero walks back toward
-/// its old spot against the push (`1234u` east when the push ends instead of `1360u`) and goes on
-/// walking back after it (`1070u` east 1.1 s after the cast).
 /// Control (equal in both engines): the same walk closed by an explicit stop lands and stays
 /// exactly `600u` east of the spot.
 #[test]
-#[ignore = "pv3 RED: a Force Staffed hero walks back to the spot its finished move order reached in dotaoss (live stays pushed, pos_dist=0 from arena_east(1360) 1.1 s after the cast; dotaoss pos=Vec2 { x: 14318.00030, y: 5000.00000 }, arena_east(1070))"]
 fn force_staff_pushed_hero_does_not_walk_back_to_a_reached_move_spot() {
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

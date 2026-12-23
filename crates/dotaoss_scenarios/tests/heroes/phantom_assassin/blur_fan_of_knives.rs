@@ -178,6 +178,8 @@ fn phantom_assassin_blur_shard_kill_cooldown_refund_matrix_and_break() {
     s.hero(pa).cast_on(Ab::STIFLING_DAGGER, foe2).until_cast();
     s.hero(pa).cast(Ab::FAN_OF_KNIVES).until_cast();
     s.break_passives(pa, 4.s());
+    // The Dagger and the knives land before foe2 is brought to where Dagon alone kills it.
+    s.advance(300.ms());
     s.hero(foe2).set_vitals(Some(10), None);
     s.hero(pa).use_item_on("item_dagon_5", foe2).until_cast();
     s.advance(200.ms());

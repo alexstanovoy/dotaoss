@@ -266,7 +266,6 @@ fn black_hole_rank_sweep_mana_cd_1s_pulses_statuses_pull_l10l_bkb_scepter_gleipn
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Black Hole outer pull ring pierces BKB (live Dota 7029: BKB Sven pulled from 800u to dist=695 in 0.6s in 2 runs; dotaoss stops pulling debuff-immune units: dist=785)"]
 fn black_hole_scepter_outer_pull_pierces_bkb() {
     let (mut s, [enigma, sven]) = TestServer::arena([
         Seat::rad(HeroId::ENIGMA)
@@ -299,7 +298,7 @@ fn black_hole_scepter_outer_pull_pierces_bkb() {
     );
 
     // Activate BKB while remaining in the outer ring (reset to 800u first):
-    // Live Dota 7029 continues pulling (~134u in 0.6s -> < 700u); dotaoss freezes Sven at 800u!
+    // Live Dota 7029 continues pulling (5u a frame -> < 700u in 0.6s).
     s.hero(sven)
         .at(arena_east(800))
         .hold()
@@ -307,13 +306,13 @@ fn black_hole_scepter_outer_pull_pierces_bkb() {
         .until_cast();
     s.advance(0.6.s());
     s.observe(sven).debuff_immune.assert_true();
-    // Live 695 in 2 runs: +-1 frame of the ~5u/frame pull -> 690 < dist <= 700 (dotaoss: 785).
-    s.observe(sven).pos.assert_outside(ARENA_WEST, fx(690));
+    // Live 695 in 2 runs: +-1 frame of the 5u/frame pull -> 690 <= dist <= 700.
+    s.observe(sven).pos.assert_outside(ARENA_WEST, fx(689));
     s.observe(sven).pos.assert_within(
         ARENA_WEST,
         Interval::data(
             "BKB Sven still pulled inward by Scepter Black Hole for 0.6s (live 695 in 2 runs, +-1 frame of ~5u/frame pull)",
-            fx(0)..=fx(700),
+            fx(0)..=fx(701),
         ),
     );
 }

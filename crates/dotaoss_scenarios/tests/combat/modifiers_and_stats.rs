@@ -86,16 +86,16 @@ fn tower_protection_aura_tiers_bound_radius_enemy_exclusion_and_banish() {
     let rad_t2_pos = s.unit_view(s.tower(rad, Team::Radiant, 1, 2)).pos;
 
     // 900u + hero bound radius gets +3 near T1; enemy never gets it.
-    s.hero(rad).at(offset(rad_t1_pos, 910, 0));
+    s.hero(rad).at(offset(rad_t1_pos, 0, 910));
     s.hero(dire).at(offset(rad_t1_pos, 200, 0));
-    s.advance(500.ms());
+    s.advance(1.s());
     s.expect_effect(rad, EffectId::GUARDED);
     assert_eq!(s.view(rad).armor - base_arm, Fixed::from_int(3));
     s.expect_no_effect(dire, EffectId::GUARDED);
 
     // Banished hero loses Tower Protection.
     s.hero(ally)
-        .at(offset(rad_t1_pos, 700, 0))
+        .at(offset(rad_t1_pos, 0, 700))
         .cast_on(AbilityId::ASTRAL_IMPRISONMENT, rad)
         .until_cast();
     s.advance(700.ms());

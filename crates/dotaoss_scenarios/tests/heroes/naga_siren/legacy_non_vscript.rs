@@ -58,7 +58,7 @@ fn naga_siren_legacy_ensnare_fog_counterspell_manta_cyclone_channel_and_aegis() 
     .passive()
     .build();
     cast_ensnare_in_flight(&mut s, naga, foe);
-    s.hero(foe).at(Vec2::from_ints(12500, 12500)).hold();
+    s.hero(foe).at(Vec2::from_ints(12500, 12500));
     assert!(s.entity_of(naga, foe).is_none());
     assert!(!has_ensnare_net(&s, naga));
     assert!(has_ensnare_net(&s, foe));

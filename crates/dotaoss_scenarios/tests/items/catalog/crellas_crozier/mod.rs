@@ -246,7 +246,6 @@ fn crellas_crozier_standalone_recipe_is_non_activatable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Chasm Stone (+40 AoE) does NOT widen Crella's Crozier's 900 u heal-reduction aura on live 7029 (enemy 930 u away heals the full 85 HP from Faerie Fire while the control enemy at 800 u heals 59), whereas dotaoss widens every aura to 940 u (the 930 u enemy heals only 60)"]
 fn crellas_crozier_aura_is_not_widened_by_chasm_stone() {
     // 930 u is outside 900 under both centre and hull-edge distance (930 - 24 > 900) and inside
     // the 940 u a widened aura would reach.

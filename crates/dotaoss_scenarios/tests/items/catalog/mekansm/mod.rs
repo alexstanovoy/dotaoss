@@ -272,10 +272,8 @@ fn mekansm_ordered_mid_tp_scroll_is_deferred_until_the_tp_lands() {
 
 /// Mekansm's aura radius (`1200`, `affected_by_aoe_increase`) is snapshotted when Mekansm is
 /// equipped on live Dota 7029: Gleipnir (`+75`) added AFTER Mekansm leaves an ally at `1240u`
-/// outside the aura, while a Mekansm equipped with Gleipnir already held reaches it. `dotaoss`
-/// re-reads the AoE bonus every aura pulse.
+/// outside the aura, while a Mekansm equipped with Gleipnir already held reaches it.
 #[test]
-#[ignore = "pv3 RED: dotaoss re-reads Gleipnir's AoE bonus for the Mekansm aura (SOFT ally at 1240u has modifier_item_mekansm_aura=true) while live 7029 snapshots the 1200u radius when Mekansm is equipped (act false; fresh-Mekansm control true in both)"]
 fn mekansm_gleipnir_added_after_mekansm_does_not_widen_aura() {
     let (mut s, [carrier, ally_far, _foe]) = arena_passive([
         Seat::rad(Hero::LINA).item("item_mekansm"),

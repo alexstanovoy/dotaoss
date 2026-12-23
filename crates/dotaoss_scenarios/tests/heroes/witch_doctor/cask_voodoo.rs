@@ -41,8 +41,10 @@ fn paralyzing_cask_ranks_bounces_non_disjointable_l15r_l25r_linkens_lotus_and_fa
     s.advance(100.ms());
 
     // 1. R1 lone target + Blink Dagger: non-disjointable! 80 mana (L15 WD max mana 855 -> 775), 20s CD,
-    //    hits once for 55 * (1 - 0.3005) = 38..39 Magical damage.
+    //    hits once for 55 * (1 - 0.3005) = 38..39 Magical damage. The Cask takes 12 ticks over 450u,
+    //    long enough for foe1 to turn a quarter and blink.
     s.hero(foe2).at(arena_offset(0, -1200));
+    s.hero(foe1).at(arena_east(450));
     s.advance(100.ms());
     let m_lone = s.checkpoint();
     s.hero(wd).cast_on(Ab::PARALYZING_CASK, foe1).until_cast();
@@ -56,7 +58,7 @@ fn paralyzing_cask_ranks_bounces_non_disjointable_l15r_l25r_linkens_lotus_and_fa
         ));
     s.advance(80.ms());
     s.hero(foe1)
-        .use_item_on("item_blink", arena_east(850))
+        .use_item_on("item_blink", arena_offset(450, 550))
         .until_cast();
     s.advance(1.5.s());
     s.observe_damage_since(m_lone, foe1)

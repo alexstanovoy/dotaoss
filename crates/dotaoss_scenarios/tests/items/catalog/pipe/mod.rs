@@ -214,7 +214,6 @@ fn pipe_stacking_aura_non_stacking_controls_backpack_cd_and_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: aura.rs adds the target hull bound only for tower Guarded auras, so an ally 1215u from the Pipe carrier (outside bare 1200, inside 1200 + 24 hero hull) has no modifier_item_pipe_aura in dotaoss (got false), whereas live Dota 7029 grants it (act true)"]
 fn pipe_aura_reaches_ally_at_bare_radius_plus_hero_hull() {
     // Live Dota 7.42a (`build 7029`): Pipe's 1200u aura reaches a hero whose 24u hull touches it.
     // Controls (equal in both engines): 1190u inside the bare radius has the aura, 1235u
@@ -241,7 +240,6 @@ fn pipe_aura_reaches_ally_at_bare_radius_plus_hero_hull() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pipe Barrier's 1200u area skips an ally 1212u away (outside bare 1200, inside 1200 + 24 hero hull) in dotaoss (modifier_item_pipe_barrier got false), whereas live Dota 7029 shields it (act true)"]
 fn pipe_barrier_reaches_ally_at_bare_radius_plus_hero_hull() {
     // Live Dota 7.42a (`build 7029`): the 1200u Barrier reaches a hero whose 24u hull touches it.
     // Control (equal in both engines): the ally 1190u away inside the bare radius is shielded.

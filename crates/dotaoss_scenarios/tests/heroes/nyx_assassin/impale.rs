@@ -179,11 +179,9 @@ fn impale_talents_kaya_bkb_dormant_wakeup_dispel_sr_gleipnir_line_and_invis() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Impale width (140) is NOT widened by Gleipnir in live Dota 7029 despite KV affected_by_aoe_increase=1 (live Dota 7029: misses at y=-175, dotaoss: hits via lv_aoe)"]
 fn impale_width_not_widened_by_gleipnir() {
     // Live Dota 7.42a build 7029: Impale's 140 width is NOT widened by Gleipnir (+60 AoE) despite KV
     // `affected_by_aoe_increase = 1`: an enemy at perpendicular offset y=-175 still misses even with Gleipnir.
-    // dotaoss widens width via `lv_aoe` (140 -> 200) and stuns Sven at y=-175.
     let (mut s, [nyx, sven]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)
             .level(7)
@@ -205,7 +203,7 @@ fn impale_width_not_widened_by_gleipnir() {
     s.observe(sven).stunned.assert_true();
 
     // Move Sven to perpendicular offset y=-175 (> 140 base + 24 hull, < 200 widened + 24 hull):
-    // even with Gleipnir equipped, live Dota 7029 misses (stunned == false), whereas dotaoss hits!
+    // even with Gleipnir equipped, live Dota 7029 misses (stunned == false).
     s.advance(2.3.s());
     s.hero(sven).at(offset(ARENA_WEST, 350, -175)).hold();
     s.hero(nyx)

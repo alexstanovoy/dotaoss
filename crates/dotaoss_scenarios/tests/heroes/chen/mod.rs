@@ -466,9 +466,8 @@ fn chen_martyrdom_enemy_damage_current_hp_spell_amp_no_xp_and_cloak() {
 }
 
 /// Live Dota 7029: casting `chen_martyrdom` grants 1 Magic Wand charge to a nearby enemy hero.
-/// `dotaoss` disables stick procs (`MARTYRDOM.with_procs_magic_stick(false)` -> 0 charges).
+/// The Zealot dies of the cast, which is judged from where it stood.
 #[test]
-#[ignore = "pv3 RED: Martyrdom sets with_procs_magic_stick(false) in dotaoss (0 Wand charges); live Dota 7029 grants 1 charge"]
 fn chen_martyrdom_procs_enemy_magic_wand() {
     let (mut s, [c, foe]) = duel(
         me().level(7).learn(Ab::HOLY_PERSUASION, 4),
@@ -484,7 +483,7 @@ fn chen_martyrdom_procs_enemy_magic_wand() {
     s.advance(100.ms());
     s.observe(foe).item(Item::MAGIC_WAND).charges.assert_eq(0);
 
-    // Martyrdom cast within 1200u grants 1 Magic Wand charge in live Dota 7029 (0 in dotaoss).
+    // Martyrdom cast within 1200u grants 1 Magic Wand charge in live Dota 7029.
     s.unit(c1).cast_on(Ab::MARTYRDOM, foe);
     s.wait_death(c1);
     s.advance(0.6.s());

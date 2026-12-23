@@ -237,7 +237,6 @@ fn tpscroll_own_recent_tp_to_a_far_tower_adds_no_penalty() {
 /// penalty on live 7029, as an ally's recent TP there does: the second channel lasts `5s` (still
 /// at `ARENA_WEST` at `+3.1s` and `+4.9s`, landed at `+5.1s`).
 #[test]
-#[ignore = "pv3 RED: a hero's own TP Scroll to the tower it teleported to 3.2s earlier channels 3s + 2s on live 7029 (pos_dist from ARENA_WEST = 0 at +3.1s and +4.9s, landed 214u from the tower at +5.1s); dotaoss exempts the caster's own recent TP and lands it at +3.1s (pos_dist from ARENA_WEST = 7321)"]
 fn tpscroll_own_recent_tp_to_the_same_tower_adds_the_2s_multi_tp_penalty() {
     let (mut s, [hero, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).item("item_tpscroll"),

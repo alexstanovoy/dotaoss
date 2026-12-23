@@ -213,12 +213,11 @@ fn disruptor_shard_kinetic_field_touch_repulsion_inward_and_lockout() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Kinetic Fence vector cast builds wall perpendicular to vector drag in dotaoss (foe crosses y=0 to dist 287, 0 dmg) vs along vector drag on live (blocked south at (13518,4878) dist 82, 77 dmg)"]
 fn disruptor_shard_kinetic_fence_vector_orientation_and_touch_damage() {
     // Vector-cast Kinetic Fence along X from (250, 0) toward (550, 0):
     // Positive control: Shard grants KINETIC_FENCE level 1 and enters 12s CD in both engines.
     // On live Dota 7029, the wall runs ALONG (250,0)->(550,0), blocking Axe walking north from (350,-220)
-    // and dealing 77 Magical touch damage (dotaoss builds a vertical wall so Axe crosses freely for 0 dmg).
+    // and dealing 77 Magical touch damage.
     let (mut s, [disr, foe]) = disruptor_passive_vs_axe(18, &[(Ab::KINETIC_FIELD, 4)], 350);
     s.hero(disr).shard().refresh_hero(true, true);
     s.hero(foe)
@@ -251,14 +250,14 @@ fn disruptor_shard_kinetic_fence_vector_orientation_and_touch_damage() {
     s.observe(foe).pos.assert_within(
         offset(ARENA_WEST, 350, -140),
         Interval::data(
-            "Fence blocks foe south of y=0 wall (live blocked vs dotaoss crosses)",
+            "Fence blocks foe south of y=0 wall (live blocked)",
             fx(0)..=fx(160),
         ),
     );
     s.observe_damage_since(m1, foe)
         .total()
         .assert_in(Interval::data(
-            "Shard Fence touch damage (live 77 vs dotaoss 0)",
+            "Shard Fence touch damage (live 77)",
             74..=80,
         ));
 }

@@ -1262,10 +1262,11 @@ fn hurricane_pike_on_bkb_enemy_pushes_caster_only() {
     s.advance(0.8.s());
 
     // Caster spends 150 mana, is pushed enemy_length (425) west, and gains unlimited-range buff; BKB Axe stays put.
+    // The push ends in a tree: the nearest clear space is 58 units back, two rings of the search.
     s.observe(drow).mana.assert_le(mana_before - 120);
     s.observe(drow)
         .pos
-        .assert_eq(origin + Vec2::from_ints(-425, 0));
+        .assert_eq(origin + Vec2::from_ints(-425 + 58, 0));
     s.observe(axe).pos.assert_eq(axe_start);
     s.observe(drow)
         .has_effect(EffectId::HURRICANE_PIKE_RANGE)

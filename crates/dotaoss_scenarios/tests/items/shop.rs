@@ -1701,8 +1701,10 @@ fn flagbearer_player_kill_pays_bounty_and_ally_bonus_and_hides_from_enemy() {
         .find(|a| a.recipient == SlotId::of::<2>() && a.kind == GoldAwardKind::FlagbearerBonus)
         .unwrap();
     assert_eq!(bonus_k.amount, bonus_a.amount);
-    // Melee flagbearer bounty drawn from 34..=39; the bonus is 10 plus the same bounty.
-    assert!((34..=39).contains(&kill_award.amount) && bonus_k.amount == kill_award.amount + 10);
+    // Melee flagbearer bounty drawn from 34..=39; the bonus is 10 plus a draw of its own from the
+    // same range, made as the flagbearer spawned.
+    assert!((34..=39).contains(&kill_award.amount));
+    assert!((44..=49).contains(&bonus_k.amount));
     assert_eq!(*total, kill_award.amount + bonus_k.amount);
     assert_eq!(
         *bonus_a,

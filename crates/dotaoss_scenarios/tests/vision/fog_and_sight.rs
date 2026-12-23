@@ -544,11 +544,9 @@ fn enemy_ground_zone_visible_when_edge_overlaps_vision() {
     });
 }
 
-/// Dota reveals a hero partway up this ramp from its base during daylight.
-/// `crates/dotaoss_server/src/game/systems/visibility.rs:327` treats that part of
-/// the ramp as a higher tier and hides the hero there.
+/// Dota reveals a hero partway up this ramp from its base during daylight: a ramp counts as high
+/// ground only from three quarters of its rise up.
 #[test]
-#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn dotaoss_bug_ascending_ramp_target_is_visible_from_below_by_day() {
     let foot = Vec2::from_ints(11248, 14948);
     let approach = Vec2::from_ints(12038, 14948);

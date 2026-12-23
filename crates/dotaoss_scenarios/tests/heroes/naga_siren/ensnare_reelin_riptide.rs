@@ -1,7 +1,9 @@
 //! Ensnare (W), Reel In (D, incl. Scepter BKB / `unwired.txt`), and Rip Tide (E) tests for Naga Siren.
 
 use dotaoss_proto::{AbilityId as Ab, Fixed, HeroId, ItemId, TalentSlot};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+};
 
 use super::fx;
 
@@ -137,9 +139,8 @@ fn naga_siren_ensnare_rank_sweep_dispel_sr_linkens_lotus_disjoint_and_scepter_bk
         .refresh_hero(true, true);
     s.hero(naga).refresh_hero(true, true);
     s.hero(naga).cast_on(Ab::ENSNARE, kotl).until_cast();
-    s.advance(100.ms());
     s.hero(kotl)
-        .use_item_on(ItemId::BLINK_DAGGER, arena_east(1200))
+        .use_item_on(ItemId::BLINK_DAGGER, arena_offset(600, 600))
         .until_cast();
     s.advance(800.ms());
     s.observe(kotl).rooted.assert_false();

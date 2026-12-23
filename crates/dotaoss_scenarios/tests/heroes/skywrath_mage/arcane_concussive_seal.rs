@@ -133,11 +133,10 @@ fn arcane_bolt_ranks_mana_cd_non_disjointable_linkens_lotus_l10l_bkb_l25r_and_sn
 }
 
 #[test]
-#[ignore = "pv3 RED: Lotus Orb reflected Arcane Bolt uses Skywrath's INT instead of reflector's INT"]
 fn arcane_bolt_lotus_reflection_uses_reflector_int() {
     // Live Dota 7029: Lotus Orb reflects Arcane Bolt using the reflector's (L1 Axe, 18 INT) INT
-    // -> 150 + 1.5*18 = 177 raw * ~0.55 MR = ~97 minus 1 Scion barrier (~51) = ~46 dmg!
-    // dotaoss: clones Skywrath's projectile damage (200 INT -> 450 raw -> ~248 - 51 = ~197 dmg)!
+    // -> 150 + 1.5*18 = 177 raw * 0.532 = 94 minus 1 Scion barrier (51) = 43 dmg.
+    // Skywrath's own bolt sent back whole would deal ~197 (200 INT -> 450 raw -> ~248 - 51).
     let (mut s, [sky, foe]) = TestServer::arena([
         Seat::rad(HeroId::SKYWRATH_MAGE)
             .level(25)
@@ -163,7 +162,7 @@ fn arcane_bolt_lotus_reflection_uses_reflector_int() {
     s.observe_damage_since(m, foe)
         .by(Ab::ARCANE_BOLT)
         .assert_eq(299);
-    // Reflected bolt uses Axe's 18 INT (~46 post-MR & Scion barrier on live Dota, ~195 in dotaoss!).
+    // Reflected bolt uses Axe's 18 INT (177 raw, 94 past magic resistance, 43 past the Scion barrier of 51).
     s.observe_damage_since(m, sky)
         .by(Ab::ARCANE_BOLT)
         .assert_eq(43);

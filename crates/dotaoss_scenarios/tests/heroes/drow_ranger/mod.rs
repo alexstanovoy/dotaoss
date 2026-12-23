@@ -158,11 +158,10 @@ fn drow_ranger_precision_aura_innate_level_is_1() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Precision Aura radius (1200) is widened by Gleipnir in dotaoss but NOT in live Dota 7029 (live Dota 7029: 43 dmg, dotaoss: 52 dmg)"]
 fn drow_ranger_precision_aura_not_widened_by_gleipnir() {
     // Both engines reach ranged ally Sniper at 1215u (1200 + hull) and miss him at 1235u, which pins
     // the base radius. With Gleipnir (+60 AoE) live Dota 7029 still misses at 1235u despite KV
-    // `affected_by_aoe_increase = 1`; dotaoss widens via `allies_in_radius` (52 dmg).
+    // `affected_by_aoe_increase = 1`: the aura keeps the radius it came on with.
     // L17 Drow: the ally share keeps Sniper's damage at 51..52 in both engines (see the control).
     let (mut s, [drow, ally_sniper, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER)

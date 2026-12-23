@@ -180,12 +180,10 @@ fn buckler_aura_illusions_creeps_and_assault_cuirass_supersession() {
     s.observe(ally).armor.assert_eq(Fixed::from_ratio(17, 2));
 }
 
-/// Live Dota 7029: Buckler aura (`+1` armor) STACKS with Vladmir's Offering aura (`+1` armor),
-/// giving an allied L1 Lina (`3.5` base armor) `5.5` armor (`11/2`).
-/// `dotaoss` marks `BUCKLER_EFFECT` as `superseded_by: &[..., VLADMIR_AURA, ...]`, yielding
-/// only `4.5` armor (`9/2`).
+/// Live Dota 7029: Vladmir's Offering takes the place of the Buckler's aura (`+1` armor each), but
+/// an aura it outranks runs out its half second first. The two add up until then: an allied L1 Lina
+/// (`3.5` base armor) has `5.5` armor right after her ally gets a Vladmir's, and `4.5` from then on.
 #[test]
-#[ignore = "pv3 RED: Buckler (+1) and Vladmir's Offering (+1) armor auras stack in live Dota 7029 (ally armor 5.5), but dotaoss suppresses Buckler under Vladmir's (ally armor 4.5)"]
 fn buckler_aura_stacks_with_vladmirs_offering_aura() {
     let (mut s, [holder, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).item("item_buckler"),
@@ -200,10 +198,15 @@ fn buckler_aura_stacks_with_vladmirs_offering_aura() {
     s.observe(ally).has_effect(Ef::BUCKLER_EFFECT).assert_true();
     s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
 
-    // Adding Vladmir's Offering (+1 armor aura): live Dota 7029 stacks both -> 5.5 armor.
+    // Adding Vladmir's Offering (+1 armor aura): both are on until the Buckler's runs out.
     s.hero(holder).item("item_vladmir");
     s.advance(200.ms());
     s.observe(ally).armor.assert_eq(Fixed::from_ratio(11, 2));
+    s.advance(800.ms());
+    s.observe(ally)
+        .has_effect(Ef::BUCKLER_EFFECT)
+        .assert_false();
+    s.observe(ally).armor.assert_eq(Fixed::from_ratio(9, 2));
 }
 
 /// Buckler passive armor and aura ignore Mute and Break, drop on backpack/ground-drop/death

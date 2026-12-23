@@ -1212,15 +1212,13 @@ fn windrunner_windrun_mid_tp_scroll_is_dropped_and_tp_completes() {
     s.observe(wr).pos.assert_outside(ARENA_WEST, fx(500));
 }
 
-/// Live Dota 7029 RED: the multi-TP channel penalty (`+2s` for a teleport landing within `1600u`
+/// Live Dota 7029: the multi-TP channel penalty (`+2s` for a teleport landing within `1600u`
 /// of an allied teleport started in the last `25s`) also counts the hero's own earlier teleport:
 /// a second TP Scroll to the same destination channels `5s` (landed between `+4.95s` and
-/// `+5.1s`). `dotaoss` (`systems/teleport.rs`, `caster_slot != Some(entry.seat)`) skips the
-/// caster's own teleports and lands it after the bare `3s`.
+/// `+5.1s`).
 /// Controls: a first TP lands in `3s`, and an ally's recent TP to the same destination adds the
 /// `+2s` penalty, in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss exempts the caster's own recent TP from the +2s multi-TP penalty (2nd TP Scroll to the same spot lands in 3s, 1758u away at +4.5s); live Dota 7029 channels 5s (still at the start at +4.5s)"]
 fn windrunner_repeat_tp_scroll_to_same_destination_takes_multi_tp_penalty() {
     let (mut s, [wr, ally, _foe]) = arena_passive([
         me().level(10).item("item_tpscroll"),
@@ -1254,7 +1252,7 @@ fn windrunner_repeat_tp_scroll_to_same_destination_takes_multi_tp_penalty() {
     s.advance(3.8.s());
     s.observe(wr).pos.assert_outside(ARENA_WEST, fx(500));
 
-    // RED: WR's own second TP to that destination also channels 3 + 2 s on live.
+    // WR's own second TP to that destination also channels 3 + 2 s.
     s.hero(wr)
         .at(ARENA_WEST)
         .hold()

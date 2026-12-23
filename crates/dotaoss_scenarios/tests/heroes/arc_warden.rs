@@ -13,7 +13,8 @@ use dotaoss_proto::{
     StatusFlags as Sf, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, fixed,
+    ARENA_EAST, ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east,
+    arena_offset, fixed,
 };
 
 fn me() -> Seat {
@@ -484,9 +485,9 @@ fn arc_warden_spark_wraith_rank_sweep_talents_gleipnir_linkens_and_undisjointabl
     s.hero(aw)
         .cast_on(Ab::SPARK_WRAITH, arena_east(250))
         .until_cast();
-    s.advance(1700.ms());
+    s.advance(1500.ms());
     s.hero(foe)
-        .use_item_on("item_blink", arena_east(950))
+        .use_item_on("item_blink", arena_offset(450, 500))
         .until_cast();
     s.wait_effect(foe, Ef::SPARK_WRAITH_SLOW);
     s.observe_damage_since(m_blink, foe)

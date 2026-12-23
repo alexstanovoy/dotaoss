@@ -515,7 +515,6 @@ fn slark_pounce_leash_clamps_walk_and_breaks_on_cross_map_displacement() {
 /// On Dota 7.42a (build 6997), stunning during the slide leaves the same
 /// landing as the unstunned control. Crystal Clone's hop_distance is 275.
 #[test]
-#[ignore = "pv3 RED: stun cancels the Crystal Clone slide in flight"]
 fn crystal_clone_finishes_its_hop_even_when_stunned_in_flight() {
     let (mut s, [cm, pudge]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)

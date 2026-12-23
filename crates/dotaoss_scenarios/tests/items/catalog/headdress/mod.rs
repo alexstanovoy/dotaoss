@@ -243,11 +243,8 @@ fn headdress_backpack_drop_death_break_mute_and_illusion_aura() {
 
 /// Live Dota 7.42a (`build 7029`) measures Headdress's `1200u` aura to the target's hull: an
 /// allied hero `1222u` away (`< 1200 + 24` hero hull) has the aura, as Assault Cuirass's aura
-/// does. `dotaoss` (`aura.rs` `hand_aura_out`) adds the target's bound radius only for the Tower
-/// Protection aura, so Headdress stops at a `1200u` centre distance. Controls: an ally at `1180u`
-/// has the aura and one at `1228u` (`> 1224u`) has none, in both engines.
+/// does. Controls: an ally at `1180u` has the aura and one at `1228u` (`> 1224u`) has none.
 #[test]
-#[ignore = "pv3 RED: Headdress aura ends at a 1200u centre distance in dotaoss (ally at 1222u: has_effect=false) vs reaching the 24u hero hull in Dota 7029 (act=true at 1215u and 1222u, act=false at 1228u); 1180u/1228u controls agree in both"]
 fn headdress_aura_reaches_ally_within_target_hull() {
     let (mut s, [_carrier, ally, _foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).item("item_headdress"),

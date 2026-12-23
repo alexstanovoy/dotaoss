@@ -26,9 +26,11 @@ fn ristuls_devotion_shop_cost_combine_lock_always_disassemble_and_exact_mana_reg
 
     // Unlocking combines into Ristul's Devotion (+1.0 carried + +1.0 aura = +2.0/s mana regen,
     // quantized independently per tick at 30 Hz -> 2 * floor(65536/30) * 30 = 131040 raw = 1.99951).
+    // The aura of the Vladmir's that went into it runs out its half second first.
     s.hero(lion).set_combine_lock("item_splintmail", false);
     s.advance(100.ms());
     assert!(s.view(lion).has_item("item_ristuls_devotion"));
+    s.advance(600.ms());
     Interval::data(
         "two +1.0/s regen components floored at 30 Hz (131040..=131072 raw)",
         Fixed { raw: 131_040 }..=Fixed::from_int(2),

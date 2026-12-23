@@ -98,7 +98,6 @@ fn assault_cuirass_auto_combines_with_paid_recipe_and_recipe_alone_is_inert() {
 }
 
 #[test]
-#[ignore = "pv3 RED: after combining Buckler + Hyperstone + Platemail + Recipe into Assault Cuirass, live Dota 7029 lets Buckler's +1 armor aura linger 0.5 s alongside AC (armor=19 at 0.1 s, dropping to 18 at 0.7 s), while dotaoss strips Buckler's aura immediately (armor=18 at 0.1 s)"]
 fn assault_cuirass_buckler_component_aura_lingers_briefly_after_assembly() {
     let (mut s, [lion, _]) =
         TestServer::arena([Seat::rad(HeroId::LION), Seat::dire(HeroId::SVEN).east(500)])
@@ -205,7 +204,6 @@ fn assault_cuirass_aura_radius_widened_by_shivas_guard_aoe_bonus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Assault Cuirass aura radius includes target 24 u hull bound on live Dota 7029 (ally at 1220 u keeps armor=8, foe at 1220 u keeps armor=-2), while dotaoss omits target hull bound for item auras (both drop to armor=3)"]
 fn assault_cuirass_aura_radius_includes_target_hull_bound_at_1220u() {
     let (mut s, [_carrier, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).east(-300).item("item_assault"),

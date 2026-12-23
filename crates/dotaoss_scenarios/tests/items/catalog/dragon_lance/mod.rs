@@ -243,10 +243,8 @@ fn dragon_lance_illusion_backpack_drop_break_mute_and_passive() {
 /// attacks a target `780u` away without walking; so does a Dragon Lance Pudge at `236u`), but a
 /// hero that must WALK to attack keeps walking until it is within its attack range centre-to-centre:
 /// bare Lina (`670` range, `290` MS = `9.667u` per tick) ordered onto a target `780u` away stops on
-/// the first tick within `670u` (`664u` apart, `116u` walked). `dotaoss` (`walk.rs::attack_reach`)
-/// stops the walk as soon as it is within range plus hulls (`670 + 48 = 718u`), after `67.7u`.
+/// the first tick within `670u` (`664u` apart, `116u` walked), not at range plus hulls (`718u`).
 #[test]
-#[ignore = "pv3 RED: walk.rs::attack_reach stops an attack approach at range + hulls in dotaoss (SOFT bare Lina 48u short of east(116), walked 67.7u) while live 7029 walks in to 670u centre-to-centre (act 0.0005u from east(116), walked 116u)"]
 fn attack_order_walks_in_to_centre_to_centre_range_not_hull_range() {
     let (mut s, [bare, lance, foe]) = arena_facing([
         Seat::rad(Hero::LINA).held().no_auto_attack(),

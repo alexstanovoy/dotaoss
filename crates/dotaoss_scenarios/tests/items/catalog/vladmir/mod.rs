@@ -187,7 +187,6 @@ fn vladmir_auto_combines_from_four_components() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Chasm Stone (+40 AoE) does NOT widen Vladmir's 1200 u aura on live 7029 (ally 1230 u away: no modifier_item_vladmir_aura, armor 4.5), whereas dotaoss widens every aura to 1240 u (aura present, armor 5.5)"]
 fn vladmir_aura_is_not_widened_by_chasm_stone() {
     // 1230 u is outside 1200 under both centre and hull-edge distance (1230 - 24 > 1200) and
     // inside the 1240 u a widened aura would reach. Control: an ally at 1100 u keeps the aura.

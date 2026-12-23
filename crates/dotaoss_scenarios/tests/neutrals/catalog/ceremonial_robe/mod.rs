@@ -214,12 +214,9 @@ fn ceremonial_robe_duplicate_bkb_break_mute_manta_illusion_and_death() {
 
 /// Live Dota 7.42a (`build 7029`) measures Ceremonial Robe's `850u` aura to the target's hull: an
 /// enemy hero `872u` away (`< 850 + 24` hero hull) has the aura and its `-10%` magic resistance
-/// (`400` magic hit `292 -> 321..=322`). `dotaoss` (`aura.rs` `hand_aura_out`) adds the target's
-/// bound radius only for the Tower Protection aura, so the Robe stops at an `850u` centre
-/// distance. Controls: an enemy at `830u` has the aura and one at `878u` (`> 874u`) has none, in
-/// both engines.
+/// (`400` magic hit `292 -> 321..=322`). Controls: an enemy at `830u` has the aura and one at
+/// `878u` (`> 874u`) has none.
 #[test]
-#[ignore = "pv3 RED: Ceremonial Robe aura ends at an 850u centre distance in dotaoss (enemy at 872u: has_effect=false, 400 magic hit=292) vs reaching the 24u hero hull in Dota 7029 (act has_effect=true and hit=322 at 872u; true at 865u, false at 878u); 830u/878u controls agree in both"]
 fn ceremonial_robe_aura_reaches_enemy_within_target_hull() {
     let (mut s, [bearer, foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).neutral(3, "item_ceremonial_robe", None),
@@ -255,9 +252,9 @@ fn ceremonial_robe_aura_reaches_enemy_within_target_hull() {
 /// live Dota 7.42a (`build 7029`): an enemy `882u` away stays outside (`850 + 24 < 882`), although
 /// a Chasm Stone carried at spawn widens the same aura (`ceremonial_robe_aura_radius_widened_by_
 /// chasm_stone`) and one added mid-game widens Headdress's (`headdress_aura_radius_linger_and_aoe_
-/// widening`). `dotaoss` widens it at once (`850 + 40 = 890u`), the intended rule.
+/// widening`).
 #[test]
-fn ceremonial_robe_aura_widens_when_chasm_stone_added_mid_game() {
+fn ceremonial_robe_aura_keeps_its_radius_when_chasm_stone_added_mid_game() {
     let (mut s, [bearer, foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).neutral(3, "item_ceremonial_robe", None),
         Seat::dire(Hero::PUDGE).east(882),
@@ -271,12 +268,7 @@ fn ceremonial_robe_aura_widens_when_chasm_stone_added_mid_game() {
     s.advance(0.7.s());
     s.observe(foe)
         .has_effect(Ef::CEREMONIAL_ROBE)
-        .expect_dota_bug(
-            "ceremonial_robe_mid_game_aoe_bonus",
-            "live 7029 caches the Robe aura radius: Chasm Stone added mid-game never widens it, \
-             unlike Chasm at spawn or Headdress mid-game",
-        )
-        .assert_true();
+        .assert_false();
 }
 
 /// Ceremonial Robe's aura also reaches enemy lane creeps (`0%` MR -> `-10%`): a `200` magic hit on

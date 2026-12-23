@@ -170,7 +170,6 @@ fn helm_of_the_hivemind_tempest_double_does_not_count_as_a_second_holder() {
 /// The Tempest Double of a Helm of the Hivemind holder wears the Helm itself: it has the modifier
 /// and loses `8%` of its own max HP, as one holder.
 #[test]
-#[ignore = "pv3 RED: the Tempest Double of an L6 Arc Warden holding item_helm_of_the_hivemind has modifier_item_helm_of_the_hivemind and max_hp 754 on live 7029; dotaoss gives the double no Helm modifier (false) and max_hp 820"]
 fn helm_of_the_hivemind_is_worn_by_the_tempest_double() {
     let (mut s, arc) = arc_warden_holding_the_helm();
     s.observe(arc)

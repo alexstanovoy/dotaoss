@@ -223,13 +223,10 @@ fn invis_sword_ignore_channel_tp_shared_cd_dust_mute_silence_and_backpack() {
 
 /// Live Dota 7.42a (`7029`): a TP Scroll aimed at the Radiant fountain spot `(1760, 2278)` lands
 /// its hero at exactly `(1952, 2336)` (`pos_dist = 200.569u` from the fountain spot), the landing of
-/// every mid-TP test in this catalog (Lion, Lina, Axe, Sniper and Anti-Mage alike).
-/// `dotaoss` lands at `(1968.23, 2327.34)` (`213.0u`, `18.4u` off). TP Scroll itself belongs to
-/// item-wave-8; this RED is pinned here because the landing is the shared control of this
-/// catalog's mid-TP tests, whose landing windows span both landings (within `10u` of `(1960, 2332)`)
-/// citing it.
+/// every mid-TP test in this catalog (Lion, Lina, Axe, Sniper and Anti-Mage alike). It is pinned
+/// here as the shared control of those tests, whose landing windows (within `10u` of
+/// `(1960, 2332)`) cite it.
 #[test]
-#[ignore = "pv3 RED: TP Scroll to the Radiant fountain lands 18.4u off in dotaoss (live lands exactly at (1952, 2336), pos_dist=0, 200.569u from the fountain spot; dotaoss got Vec2 { x: 1968.23446, y: 2327.33967 }, 213.0u)"]
 fn tp_scroll_to_radiant_fountain_lands_at_live_spot() {
     let (mut s, [am, _]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE)

@@ -120,7 +120,6 @@ fn ristuls_devotion_auto_combines_from_vladmir_splintmail_and_voodoo_mask() {
 }
 
 #[test]
-#[ignore = "pv3 RED: after combining Vladmir's + Splintmail + Voodoo Mask into Ristul's Devotion, live Dota 7029 lets Vladmir's +1 armor aura linger 0.5 s alongside Ristul's (+14 armor at 0.1 s, dropping to 13 at 0.7 s), while dotaoss immediately strips Vladmir's aura (armor=13 at 0.1 s)"]
 fn ristuls_devotion_vladmir_component_aura_lingers_briefly_after_assembly() {
     let (mut s, [lion, _]) =
         TestServer::arena([Seat::rad(HeroId::LION), Seat::dire(HeroId::SVEN).east(500)])
@@ -277,26 +276,17 @@ fn ristuls_devotion_aura_radius_1200_and_linger() {
         .armor
         .assert_ratio(5, 2, "Tidehunter base 2.5 armor");
 
-    // Valve 7.42a bug: live Dota caches item aura radius on attach, so equipping Shiva's Guard
-    // (+60 AoE) AFTER Ristul's Devotion fails to expand the aura at 1240 u, contradicting the
-    // reverse equip order (`ristuls_devotion_aura_widened_by_shivas_guard_aoe_bonus`).
-    // DotaOSS cleanly evaluates AoE bonus dynamically on every tick.
+    // Live Dota reads the aura's radius as the item comes on, so a Shiva's Guard (+60 AoE)
+    // equipped AFTER Ristul's Devotion does not widen the aura to 1240 u, though the reverse
+    // order does (`ristuls_devotion_aura_widened_by_shivas_guard_aoe_bonus`).
     s.hero(carrier).item("item_shivas_guard");
     s.advance(0.8.s());
     s.observe(ally)
         .has_effect(Ef::RISTULS_DEVOTION_AURA)
-        .expect_dota_bug(
-            "dota-742a-cached-item-aura-aoe",
-            "live Dota 7029 caches Ristul's Devotion aura radius at attach; equipping Shiva's after Ristul's fails to widen aura (whereas Shiva's before Ristul's widens to 1260 u)",
-        )
-        .assert_true();
+        .assert_false();
     s.observe(ally)
         .armor
-        .expect_dota_bug(
-            "dota-742a-cached-item-aura-aoe",
-            "live Dota 7029 caches Ristul's Devotion aura radius at attach",
-        )
-        .assert_ratio(9, 2, "Tidehunter 2.5 + 2 with Shiva +60 AoE");
+        .assert_ratio(5, 2, "Tidehunter base 2.5 armor");
 }
 
 #[test]
@@ -330,7 +320,6 @@ fn ristuls_devotion_aura_widened_by_shivas_guard_aoe_bonus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: item aura radius includes target 24 u hull bound on live Dota 7029 (ally at 1220 u keeps Ristul's aura=true and armor=4.5), while dotaoss only adds target hull bound for Tower Protection Aura (aura=false, armor=2.5)"]
 fn ristuls_devotion_aura_radius_includes_target_hull_bound_at_1220u() {
     let (mut s, [_carrier, ally]) = TestServer::arena([
         Seat::rad(HeroId::LION).item("item_ristuls_devotion"),
@@ -552,18 +541,14 @@ fn ristuls_devotion_cached_aura_radius_refreshes_when_reattached() {
         .has_effect(Ef::RISTULS_DEVOTION_AURA)
         .assert_false();
 
-    // Shiva's (+60 AoE) equipped after Ristul's: live still uses the cached 1200 u radius 6.5 s on.
+    // Shiva's (+60 AoE) equipped after Ristul's: still the 1200 u it came on with, 6.5 s later.
     s.hero(carrier).item("item_shivas_guard");
     s.advance(6.5.s());
     s.observe(ally)
         .has_effect(Ef::RISTULS_DEVOTION_AURA)
-        .expect_dota_bug(
-            "dota-742a-cached-item-aura-aoe",
-            "live Dota 7029 keeps Ristul's Devotion's attach-time radius 6.5 s after Shiva's Guard is equipped",
-        )
-        .assert_true();
+        .assert_false();
 
-    // Re-attaching Ristul's (backpack, back to slot 0 past the 6 s mute) picks the bonus up in both.
+    // Re-attaching Ristul's (backpack, back to slot 0 past the 6 s mute) picks the bonus up.
     s.hero(carrier).backpack("item_ristuls_devotion", 0);
     s.advance(200.ms());
     s.hero(carrier).unbackpack("item_ristuls_devotion", 0);

@@ -132,7 +132,6 @@ fn supernova_ranks_1_to_3_mana_restore_status_burn_timeline_dying_light_rebirth_
 }
 
 #[test]
-#[ignore = "pv3 RED: Supernova burn inflictor is redacted to None on enemy view while Phoenix is hidden inside visible Egg in dotaoss (got 0) vs live 7029 phoenix_supernova"]
 fn supernova_burn_inflictor_visible_during_egg() {
     let (mut s, [phoenix, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)
@@ -157,7 +156,8 @@ fn supernova_burn_inflictor_visible_during_egg() {
             "R3 Supernova 1.5s total damage (~115)",
             95..=140,
         ));
-    // Live attributes damage to `phoenix_supernova` (~115); dotaoss perspective.rs redacts inflictor to None (0).
+    // Live attributes damage to `phoenix_supernova` (~115): whoever sees the Egg may name the
+    // Phoenix hidden in it.
     s.observe_damage_since(m, foe)
         .by_ability(Ab::SUPERNOVA)
         .assert_in(Interval::data(

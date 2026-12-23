@@ -135,7 +135,6 @@ fn wave_of_terror_ranks_1_to_4_l15r_width_dispel_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gleipnir widens Wave of Terror width in dotaoss (hits at 370u for 84) vs live 7029 leaving width at 325 (act=0 at 370u)"]
 fn wave_of_terror_width_not_widened_by_gleipnir() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)
@@ -165,8 +164,8 @@ fn wave_of_terror_width_not_widened_by_gleipnir() {
         ));
     s.dispel(foe, false, false);
 
-    // At (370, 200) (outside bare 325+24=349, inside 400+24=424): live 7029 deals 0 (not widened by Gleipnir),
-    // whereas dotaoss widens wave_width to 400 and deals 84!
+    // At (370, 200) (outside bare 325+24=349, inside 400+24=424): live 7029 deals 0: the width keeps
+    // the bonus there was when the spell was last levelled.
     s.hero(foe).at(arena_offset(370, 200)).hold();
     s.hero(vs).refresh_hero(true, true);
     let m_gl = s.checkpoint();

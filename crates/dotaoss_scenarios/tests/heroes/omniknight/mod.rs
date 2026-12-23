@@ -160,7 +160,6 @@ fn degen_aura_slow_level_scaling_radius_l20r_gleipnir_linger_bkb_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions of Omniknight project Degen Aura in live Dota 7029 (ms=210 with real Omni 1400u away), dotaoss excludes illusions (ms=280)"]
 fn degen_aura_manta_illusion_projects_aura() {
     let (mut s, [omni, pudge]) = omni_passive_vs_pudge(14, &[], 220);
     s.hero(omni).item("item_manta");
@@ -171,7 +170,7 @@ fn degen_aura_manta_illusion_projects_aura() {
     s.hero(omni).use_item("item_manta").until_cast();
     s.advance(0.3.s());
     // Move real Omniknight 1400u east, leaving Manta illusions near ARENA_WEST (220u from Pudge):
-    // Live Dota 7029: illusions continue projecting Degen Aura (210); dotaoss drops to 280!
+    // Live Dota 7029: illusions continue projecting Degen Aura (210).
     s.hero(omni).at(arena_east(1400)).hold();
     s.advance(1.4.s());
     s.observe(pudge).move_speed.assert_eq(fx(210));

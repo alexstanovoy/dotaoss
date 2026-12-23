@@ -269,12 +269,10 @@ fn blink_hero_damage_lockout_is_a_visible_3s_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Blink Dagger aimed at an enemy hero's spot lands the caster 58.0u away on live Dota 7.42a (FindClearSpaceForUnit: distance 57.9998 in 2 runs, 58.00004 in a probe), while dotaoss lands it 66u away (distance 66)"]
 fn blink_onto_an_occupied_spot_finds_clear_space_58_away() {
     // Live Dota 7.42a (`7029`): Blink Dagger aimed exactly at an enemy Lion lands the caster on
     // the clear spot `FindClearSpaceForUnit` picks, 58.0u from the aimed point (the spot Fallen
     // Sky picks too, see `fallen_sky_landing_on_an_occupied_spot_finds_clear_space_58_away`).
-    // `dotaoss` resolves the occupied landing 66u away.
     // Control: aimed 100u in front of the same enemy, the caster lands exactly on the point in
     // both engines.
     let (mut s, [lion, _foe]) = TestServer::arena([
