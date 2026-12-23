@@ -32,10 +32,13 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, BERSERKERS_RAGE_MAIM).with_stat(stats::berserkers_rage_maim),
     effect!(dispellable_debuff, WHIRLING_AXES_SLOW).with_stat(stats::whirling_axes_slow),
     effect!(dispellable_debuff, WHIRLING_AXES_BLIND).with_stat(stats::whirling_axes_blind),
-    effect!(buff, FERVOR_STACKS).with_stat(stats::fervor),
+    effect!(buff, FERVOR_STACKS)
+        .with_break_policy(crate::BreakPolicy::SuppressEffect)
+        .with_stat(stats::fervor),
     effect!(buff, BATTLE_TRANCE).with_stat(stats::battle_trance),
     EffectDef {
         per_source: true,
+        dispellable: true,
         ..effect!(buff, BATTLE_TRANCE_ALLY).with_stat(stats::battle_trance_ally)
     },
 ];

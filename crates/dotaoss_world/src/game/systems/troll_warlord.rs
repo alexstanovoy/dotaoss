@@ -11,6 +11,7 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
+use crate::game::carriers::Carrier;
 use crate::game::{
     Candidates, Hit, HitEffect, InstantAttackSpec, Modifier, Purpose, RemovalReason, UnitOrder,
     World,
@@ -104,6 +105,8 @@ pub struct TrollWarlordState {
     pub fervor_targets: Vec<FervorTarget>,
     pub axes: Vec<WhirlingAxes>,
     pub trance_units: Vec<BattleTranceLock>,
+    /// Who fell in melee stance and is to rise in it.
+    pub fallen_in_melee: Vec<Entity>,
 }
 
 impl TrollWarlordState {
@@ -112,8 +115,12 @@ impl TrollWarlordState {
             fervor_targets,
             axes,
             trance_units,
+            fallen_in_melee,
         } = self;
-        fervor_targets.is_empty() && axes.is_empty() && trance_units.is_empty()
+        fervor_targets.is_empty()
+            && axes.is_empty()
+            && trance_units.is_empty()
+            && fallen_in_melee.is_empty()
     }
 }
 impl World {
@@ -182,12 +189,19 @@ impl World {
             }
             lock.unit != entity
         });
+        let in_melee = self.is_troll_melee(entity) && self.is_non_illusion_hero(entity);
         self.remove_modifiers_where(entity, RemovalReason::Consumed, |h| {
             matches!(
                 h.kind.effect_id(),
                 EffectId::TROLL_MELEE_STANCE | EffectId::FERVOR_STACKS | EffectId::BATTLE_TRANCE
             )
         });
+        self.troll_warlord
+            .fallen_in_melee
+            .retain(|&unit| unit != entity);
+        if in_melee && !full {
+            self.troll_warlord.fallen_in_melee.push(entity);
+        }
     }
 
     /// Innate — Switch Stance: toggles between Ranged (default) and Melee stance.
@@ -199,19 +213,36 @@ impl World {
             self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == EffectId::TROLL_MELEE_STANCE
             });
+            self.ensure_stats(caster);
         } else {
-            self.apply_ability_mod(
-                caster,
-                ModifierKind::Marker {
-                    effect: EffectId::TROLL_MELEE_STANCE,
-                },
-                Some(caster),
-                AbilityId::SWITCH_STANCE,
-                None,
-            );
+            self.take_melee_stance(caster);
         }
-        self.ensure_stats(caster);
         true
+    }
+
+    fn take_melee_stance(&mut self, unit: Entity) {
+        self.apply_ability_stat_mod(
+            unit,
+            ModifierKind::Marker {
+                effect: EffectId::TROLL_MELEE_STANCE,
+            },
+            Some(unit),
+            AbilityId::SWITCH_STANCE,
+            None,
+        );
+    }
+
+    /// Whoever fell in melee stance is in it again as soon as it is up.
+    fn tick_fallen_in_melee(&mut self) {
+        let mut fallen = std::mem::take(&mut self.troll_warlord.fallen_in_melee);
+        fallen.retain(|&unit| {
+            let up = self.alive(unit);
+            if up {
+                self.take_melee_stance(unit);
+            }
+            !up
+        });
+        self.troll_warlord.fallen_in_melee = fallen;
     }
 
     pub(crate) fn cast_whirling_axes_ranged(
@@ -281,6 +312,7 @@ impl World {
         let data = &TROLL_WARLORD_WHIRLING_AXES_MELEE_V;
         let index = level.min(3);
         let ability = AbilityId::WHIRLING_AXES_MELEE;
+        let width = self.lv_aoe(caster, &data.hit_radius, index);
         let debuff = self.whirling_axes_debuff(
             caster,
             ability,
@@ -297,8 +329,9 @@ impl World {
             spread: 0,
             heading: self.transform.get(caster).map_or(0, |at| at.facing.brads),
             duration: self.lv_ticks(caster, &data.whirl_duration, index) as u16,
-            distance: rules::units(self.lv_aoe(caster, &data.max_range, index)),
-            width: self.lv_aoe(caster, &data.hit_radius, index),
+            // The outer edge of the axes, not their middle, is what comes as far as `max_range`.
+            distance: rules::units(self.lv_aoe(caster, &data.max_range, index) - width),
+            width,
             speed: per_tick(rules::units(self.lv_int(
                 caster,
                 &data.axe_movement_speed,
@@ -456,8 +489,6 @@ impl World {
     }
 
     fn proc_fervor(&mut self, by: Entity, on: Entity, idx: usize) {
-        let data = &TROLL_WARLORD_FERVOR_V;
-        let max_stacks = self.lv_int(by, &data.max_stacks, idx).clamp(1, 100) as u16;
         let same_target = self
             .troll_warlord
             .fervor_targets
@@ -482,22 +513,51 @@ impl World {
             }
             return;
         }
+        let stacks = self.add_fervor_stacks(by, idx, 1);
+
+        if self.has_shard(by) {
+            self.fire_fervor_shard(by, on, idx, stacks);
+        }
+    }
+
+    /// Puts `added` more stacks of Fervor on `by`, all of them worth what one is now.
+    fn add_fervor_stacks(&mut self, by: Entity, rank: usize, added: u16) -> u16 {
+        let max_stacks = self.lv_int(by, &TROLL_WARLORD_FERVOR_V.max_stacks, rank);
         let stacks = self.add_modifier_stacks(
             by,
             Some(by),
             Some(Inflictor::Ability(AbilityId::FERVOR)),
             EffectId::FERVOR_STACKS,
             Dispel::No,
-            1,
-            max_stacks,
-            self.laid_stat(EffectId::FERVOR_STACKS, by, idx).delta,
+            added,
+            max_stacks.clamp(1, 100) as u16,
+            self.laid_stat(EffectId::FERVOR_STACKS, by, rank).delta,
             None,
         );
         self.ensure_stats(by);
+        stacks
+    }
 
-        if self.has_shard(by) {
-            self.fire_fervor_shard(by, on, idx, stacks);
+    /// A talent or a level learned raises the stacks already there.
+    fn refresh_fervor_stacks(&mut self) {
+        let wearers = self.snapshot_carrier(Carrier::Effect(EffectId::FERVOR_STACKS), false);
+        for &unit in &wearers {
+            let Some(rank) = self.carried_level(unit, AbilityId::FERVOR).checked_sub(1) else {
+                continue;
+            };
+            let rank = usize::from(rank).min(3);
+            let worth = self.laid_stat(EffectId::FERVOR_STACKS, unit, rank).delta;
+            let stale = self.modifiers.get(unit).is_some_and(|on_it| {
+                on_it.active().any(|held| {
+                    held.kind.effect_id() == EffectId::FERVOR_STACKS
+                        && self.modifiers.delta(held) != worth
+                })
+            });
+            if stale {
+                self.add_fervor_stacks(unit, rank, 0);
+            }
         }
+        self.recycle_entity_snapshot(wearers);
     }
 
     fn fire_fervor_shard(&mut self, by: Entity, on: Entity, index: usize, stacks: u16) {
@@ -682,7 +742,7 @@ impl World {
     fn trance_target(&self, lock: BattleTranceLock, candidates: &Candidates) -> Option<Entity> {
         let origin = self.pos(lock.unit)?;
         let side = *self.team.get(lock.unit)?;
-        let range = rules::units(self.lv_int(lock.unit, &TROLL_WARLORD_BATTLE_TRANCE_V.range, 0));
+        let range = rules::units(self.lv_aoe(lock.unit, &TROLL_WARLORD_BATTLE_TRANCE_V.range, 0));
         let eligible = |enemy| {
             self.valid_area_enemy(side, enemy, true)
                 && self.pos(enemy).is_some_and(|at| at.within(origin, range))
@@ -755,6 +815,8 @@ impl World {
 
     #[inline(never)]
     pub(crate) fn tick_troll_warlord(&mut self) {
+        self.tick_fallen_in_melee();
+        self.refresh_fervor_stacks();
         if self.troll_warlord.axes.is_empty() && self.troll_warlord.trance_units.is_empty() {
             return;
         }
