@@ -6,8 +6,7 @@ use dotaoss_core::{
     percent_to_bp, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target,
-    Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
 };
 
 use super::cadence::period_of;
@@ -17,19 +16,17 @@ use crate::game::{
     CooldownAdjust, GroundZone, IllusionLifetime, IllusionSpec, MAX_DARK_SEER_ILLUSIONS_PER_OWNER,
     MAX_PENDING_PUNCH_ILLUSIONS, MAX_PUNCH_SAMPLES, MAX_PUNCH_TRAILS, MAX_SURGE_TRAILS,
     MAX_VACUUM_PULLS, MAX_WALLS, MAX_WALLS_PER_OWNER, PendingPunchIllusion, PunchSample,
-    PunchTrail, RemovalReason, ReplicaWall, SurgeTrail, VacuumPull, World,
+    PunchTrail, RemovalReason, ReplicaWall, SurgeTrail, VacuumPull, World, ZoneDef,
 };
 use dotaoss_core::heroes::dark_seer::data::{
     DARK_SEER_AGGRANDIZE_V as AGGRANDIZE_V, DARK_SEER_ION_SHELL_V as ION_SHELL_V,
     DARK_SEER_NORMAL_PUNCH_V as NORMAL_PUNCH_V, DARK_SEER_SURGE_V as SURGE_V,
     DARK_SEER_VACUUM_V as VACUUM_V, DARK_SEER_WALL_OF_REPLICA_V as WALL_OF_REPLICA_V,
 };
+use dotaoss_core::heroes::dark_seer::{SURGE_TRAIL_LINGER, SURGE_TRAIL_STEP};
 
 /// Half-thickness of Wall of Replica collision band in world units.
 const WALL_HALF_THICKNESS: i32 = 50;
-
-/// Distance traveled between Aghanim's Shard Surge trail puddles.
-const SURGE_TRAIL_STEP: i32 = 120;
 
 impl World {
     /// Innate — Aggrandize: restores `heal_pct`% (`8.5% + 1.5% * hero_level`) of max HP and max
@@ -236,7 +233,8 @@ impl World {
                     team: side,
                     unit: ally,
                     last_pos: pos,
-                    dist_accum: Fixed::ZERO,
+                    // The first puddle comes half a step out.
+                    dist_accum: rules::units(SURGE_TRAIL_STEP) / Fixed::from_int(2),
                     trail_radius: trail_r,
                     trail_duration: trail_dur,
                     trail_slow_pct: trail_slow,
@@ -287,7 +285,7 @@ impl World {
     /// A ready Normal Punch grants True Strike even at zero distance travelled.
     pub(crate) fn normal_punch_ready(&self, by: Entity, on: Entity) -> bool {
         if self.carried_level(by, Ab::NORMAL_PUNCH) == 0
-            || self.broken(by)
+            || self.is_passive_broken(by, Ab::NORMAL_PUNCH)
             || self.wears_illusion(by)
             || !self.alive(by)
             || !self.alive(on)
@@ -557,7 +555,7 @@ impl World {
                 tr.last_pos = cur;
                 tr.dist_accum += moved;
                 if tr.dist_accum >= step_thresh {
-                    tr.dist_accum = Fixed::ZERO;
+                    tr.dist_accum -= step_thresh;
                     let trail_debuff = Mk::periodic(
                         Ef::DARK_SEER_SURGE_TRAIL,
                         period_of(tr.trail_interval),
@@ -572,12 +570,8 @@ impl World {
                         },
                         ModFlags::NONE,
                     );
-                    self.spawn_ground_zone(GroundZone {
-                        period: Some(Period::of_ticks::<3>()),
-                        damage: 0,
+                    let puddle = GroundZone {
                         affect_enemies: true,
-                        modifier: Some(trail_debuff),
-                        modifier_ticks: 5,
                         ..GroundZone::new(
                             tr.owner,
                             tr.team,
@@ -586,7 +580,11 @@ impl World {
                             tr.trail_radius,
                             tr.trail_duration,
                         )
-                    });
+                    };
+                    self.spawn_ground_zone(puddle.keeping(ZoneDef {
+                        debuff: trail_debuff,
+                        linger: SURGE_TRAIL_LINGER,
+                    }));
                 }
             }
             tr.remaining_ticks -= 1;

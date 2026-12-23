@@ -46,7 +46,9 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(dispellable_debuff, DARK_SEER_ION_SHELL)
     },
     effect!(fleeting, DARK_SEER_SURGE),
-    effect!(dispellable_debuff, DARK_SEER_SURGE_TRAIL).with_stat(stats::surge_trail),
+    effect!(dispellable_debuff, DARK_SEER_SURGE_TRAIL)
+        .with_stat(stats::surge_trail)
+        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, DARK_SEER_NORMAL_PUNCH_STUN)
