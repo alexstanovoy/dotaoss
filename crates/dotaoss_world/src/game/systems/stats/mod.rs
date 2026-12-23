@@ -2156,15 +2156,15 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.max_mana += Fixed::from_int(bonus_mana);
         }
         if !self.cx.od_mana_steals.is_empty() {
-            let mut delta_mp = 0i32;
-            for steal in self.cx.od_mana_steals {
-                if steal.caster == self.entity {
-                    delta_mp = delta_mp.saturating_add(steal.amount);
-                }
-                if steal.victim == self.entity {
-                    delta_mp = delta_mp.saturating_sub(steal.amount);
-                }
-            }
+            let debuff_immune = self.modifiers.is_some_and(has_debuff_immunity);
+            let delta_mp: i32 = self
+                .cx
+                .od_mana_steals
+                .iter()
+                .filter(|steal| steal.wearer == self.entity)
+                .filter(|steal| steal.amount > 0 || !debuff_immune)
+                .map(|steal| steal.amount)
+                .sum();
             if delta_mp != 0 {
                 self.now.astral_mana_delta = delta_mp;
                 self.now.max_mana =

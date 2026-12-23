@@ -29,11 +29,8 @@ pub const EFFECTS: &[EffectDef] = &[
                 crate::State::OUT_OF_GAME.union(crate::State::INVULNERABLE),
             ))
     },
-    EffectDef {
-        harmful: true,
-        ..effect!(gathered, ASTRAL_MANA_STEAL_DEBUFF)
-    },
-    effect!(gathered, ASTRAL_MANA_STEAL_BUFF),
+    effect!(debuff, ASTRAL_MANA_STEAL_DEBUFF),
+    effect!(buff, ASTRAL_MANA_STEAL_BUFF),
     effect!(fleeting, OBJURGATION_BARRIER).with_stack_policy(crate::StackPolicy::Multiple),
 ];
 

@@ -18,11 +18,12 @@ pub const MAX_OD_SCEPTER_CDS: usize = 32;
 pub const MAX_ASTRAL_STEALS: usize = 64;
 pub const MAX_ASTRAL_PRISONS: usize = 32;
 
-/// Active max-mana capacity steal from Astral Imprisonment.
+/// One side of Astral Imprisonment's steal of max mana: what its caster gained, or what its victim
+/// lost. Each goes with the death of the one who has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct AstralManaSteal {
+    pub wearer: Entity,
     pub caster: Entity,
-    pub victim: Entity,
     pub amount: i32,
     pub expires_tick: u32,
 }
@@ -66,20 +67,16 @@ impl World {
             .is_some_and(|&k| kind_def(k).struck_by_area_spells)
     }
 
-    fn compute_arcane_orb_spend(&mut self, caster: Entity, lvl: usize) -> i32 {
-        let data = &OBSIDIAN_DESTROYER_ARCANE_ORB_V;
+    fn spend_arcane_orb_mana(&mut self, caster: Entity, lvl: usize) {
         let cost_pct = self
-            .lv_int(caster, &data.mana_cost_percentage, lvl)
+            .lv_int(
+                caster,
+                &OBSIDIAN_DESTROYER_ARCANE_ORB_V.mana_cost_percentage,
+                lvl,
+            )
             .clamp(0, 100);
-        let cur_mana = self.mana.get(caster).map_or(Fixed::ZERO, |m| m.mana);
-        let spend = Fixed {
-            raw: (i64::from(cur_mana.raw) * i64::from(cost_pct) / 100) as i32,
-        };
-        let remaining = cur_mana - self.spend_mana(caster, spend);
-        let dmg_pct_milli = self.lv(caster, &data.mana_pool_damage_pct, lvl).0;
-        let bonus = (i64::from(remaining.raw) * i64::from(dmg_pct_milli)
-            / (100_000 * i64::from(Fixed::ONE.raw))) as i32;
-        bonus.max(0)
+        let mana = self.mana.get(caster).map_or(Fixed::ZERO, |m| m.mana);
+        self.spend_mana(caster, mana.scale_pct(cost_pct));
     }
 
     /// Q — Arcane Orb (manual cast): obeys attack cooldown, attack immunity, and pit rules;
@@ -114,14 +111,14 @@ impl World {
         if !self.within_reach(caster, on, reach) {
             return false;
         }
-        let bonus_damage = self.compute_arcane_orb_spend(caster, lvl);
+        self.spend_arcane_orb_mana(caster, lvl);
         if let Some(stats) = self.stats.get(caster).copied()
             && let Some(action) = self.action.get_mut(caster)
         {
             action.attack_cooldown = dotaoss_core::beats(stats.attack_time);
         }
         self.on_spell_cast_equilibrium(caster, AbilityId::ARCANE_ORB);
-        self.launch_orb_attack(caster, on, HitEffect::ArcaneOrb { bonus_damage });
+        self.launch_orb_attack(caster, on, HitEffect::ArcaneOrb);
         true
     }
 
@@ -147,8 +144,7 @@ impl World {
         if !cd_ready {
             return HitEffect::None;
         }
-        let idx = usize::from(lvl - 1);
-        let bonus_damage = self.compute_arcane_orb_spend(by, idx);
+        self.spend_arcane_orb_mana(by, usize::from(lvl - 1));
         let cd = self.ability_cooldown(by, ab, lvl);
         if let Some(book) = self.abilities.get_mut(by)
             && let Some(slot) = book.slots.iter_mut().find(|s| s.id == ab)
@@ -156,7 +152,7 @@ impl World {
             slot.cooldown = cd;
         }
         self.on_spell_cast_equilibrium(by, ab);
-        HitEffect::ArcaneOrb { bonus_damage }
+        HitEffect::ArcaneOrb
     }
 
     /// Deals Arcane Orb's bonus Pure damage only when the attack actually lands (never on miss).
@@ -166,10 +162,23 @@ impl World {
         on: Entity,
         fx: HitEffect,
     ) {
-        let HitEffect::ArcaneOrb { bonus_damage } = fx else {
+        if fx != HitEffect::ArcaneOrb || !self.alive(on) || !self.foes(by, on) {
             return;
-        };
-        if bonus_damage <= 0 || !self.alive(on) || !self.foes(by, on) {
+        }
+        let level = usize::from(
+            self.carried_level(by, AbilityId::ARCANE_ORB)
+                .saturating_sub(1),
+        );
+        let share_milli = self
+            .lv(
+                by,
+                &OBSIDIAN_DESTROYER_ARCANE_ORB_V.mana_pool_damage_pct,
+                level,
+            )
+            .0;
+        let mana = self.mana.get(by).map_or(Fixed::ZERO, |m| m.mana);
+        let bonus_damage = mana.mul_ratio(share_milli, 100_000).to_int();
+        if bonus_damage <= 0 {
             return;
         }
         self.hits.push_back(Hit::spell_damage(
@@ -196,13 +205,14 @@ impl World {
         };
         let on = uc.target;
         let same_team = self.team.get(on) == Some(&uc.side);
-        if self.blocks_instant_effect(on, false) {
-            return false;
-        }
         if !same_team
             && self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, on, AbilityId::ASTRAL_IMPRISONMENT, true)
         {
+            return true;
+        }
+        // Cast on a debuff-immune unit it is spent, and imprisons nobody.
+        if self.blocks_instant_effect(on, false) {
             return true;
         }
 
@@ -220,24 +230,24 @@ impl World {
         let steal_pct = self.lv_int(caster, &data.mana_capacity_steal, level);
         let duration = self.lv_ticks(caster, &data.mana_capacity_duration, level);
         let capacity = self.stats.get(victim).map_or(0, |s| s.max_mana.to_int());
-        let amount = (capacity * steal_pct / 100).max(0);
+        let amount = ((capacity * steal_pct + 50) / 100).max(0);
         if amount == 0 || duration == 0 {
             return;
         }
-        let steals = &mut self.obsidian_destroyer.mana_steals;
-        let evicted = (steals.len() >= MAX_ASTRAL_STEALS).then(|| steals.remove(0));
-        steals.push(AstralManaSteal {
-            caster,
-            victim,
-            amount,
-            expires_tick: self.tick.saturating_add(duration),
-        });
-        if let Some(evicted) = evicted {
-            self.sync_astral_mana_steal(evicted.caster, true);
-            self.sync_astral_mana_steal(evicted.victim, false);
+        for (wearer, amount) in [(caster, amount), (victim, -amount)] {
+            let steals = &mut self.obsidian_destroyer.mana_steals;
+            let evicted = (steals.len() >= MAX_ASTRAL_STEALS).then(|| steals.remove(0));
+            steals.push(AstralManaSteal {
+                wearer,
+                caster,
+                amount,
+                expires_tick: self.tick.saturating_add(duration),
+            });
+            if let Some(evicted) = evicted {
+                self.sync_astral_mana_steal(evicted.wearer, evicted.amount > 0);
+            }
+            self.sync_astral_mana_steal(wearer, amount > 0);
         }
-        self.sync_astral_mana_steal(caster, true);
-        self.sync_astral_mana_steal(victim, false);
     }
 
     fn imprison_astral_target(
@@ -504,11 +514,13 @@ impl World {
         true
     }
 
-    fn sync_astral_mana_steal(&mut self, unit: Entity, caster: bool) {
+    /// Has `unit` wear the effect of what it gained, or of what it lost, for as long as any of it
+    /// lasts.
+    fn sync_astral_mana_steal(&mut self, unit: Entity, gained: bool) {
         if !self.entities.contains(unit) {
             return;
         }
-        let effect = if caster {
+        let effect = if gained {
             EffectId::ASTRAL_MANA_STEAL_BUFF
         } else {
             EffectId::ASTRAL_MANA_STEAL_DEBUFF
@@ -517,7 +529,7 @@ impl World {
             .obsidian_destroyer
             .mana_steals
             .iter()
-            .filter(|steal| (if caster { steal.caster } else { steal.victim }) == unit)
+            .filter(|steal| steal.wearer == unit && (steal.amount > 0) == gained)
             .max_by_key(|steal| steal.expires_tick);
         if let Some(steal) = latest {
             self.apply_modifier(
@@ -552,15 +564,14 @@ impl World {
         let mut expired = Vec::new();
         self.obsidian_destroyer.mana_steals.retain(|steal| {
             if remove(steal) {
-                expired.push((steal.caster, steal.victim));
+                expired.push((steal.wearer, steal.amount > 0));
                 false
             } else {
                 true
             }
         });
-        for (caster, victim) in expired {
-            self.sync_astral_mana_steal(caster, true);
-            self.sync_astral_mana_steal(victim, false);
+        for (wearer, gained) in expired {
+            self.sync_astral_mana_steal(wearer, gained);
         }
     }
 
@@ -580,9 +591,9 @@ impl World {
             self.obsidian_destroyer
                 .scepter_cd
                 .retain(|&(e, _)| e != entity);
-            self.remove_astral_mana_steals(|steal| {
-                steal.caster == entity || steal.victim == entity
-            });
         }
+        self.remove_astral_mana_steals(|steal| {
+            steal.wearer == entity || (full && steal.caster == entity)
+        });
     }
 }

@@ -808,10 +808,9 @@ pub enum HitEffect {
         level: u8,
         bounce_left: u8,
     },
-    /// Outworld Destroyer's Arcane Orb bonus Pure damage riding on an attack projectile.
-    ArcaneOrb {
-        bonus_damage: i32,
-    },
+    /// Outworld Destroyer's Arcane Orb riding on an attack projectile: its bonus Pure damage is
+    /// told from the mana he has as it lands.
+    ArcaneOrb,
     /// Carries the Time Lock chain depth through delayed attack resolution.
     TimeLockFollowUp {
         depth: u8,
@@ -1026,10 +1025,7 @@ impl StateHash for HitEffect {
                 level.state_hash(fnv);
                 bounce_left.state_hash(fnv);
             }
-            HitEffect::ArcaneOrb { bonus_damage } => {
-                fnv.u8(0x69);
-                bonus_damage.state_hash(fnv);
-            }
+            HitEffect::ArcaneOrb => fnv.u8(0x69),
             HitEffect::TimeLockFollowUp { depth } => {
                 fnv.u8(0x73);
                 depth.state_hash(fnv);

@@ -70,15 +70,17 @@ fn obsidian_destroyer_astral_mana_steal_expires_without_a_prison() {
         )
     };
     let original = max_mana(&f);
-    f.world
-        .obsidian_destroyer
-        .mana_steals
-        .push(AstralManaSteal {
-            caster: f.hero,
-            victim: f.foe,
-            amount: 50,
-            expires_tick: 2,
-        });
+    for (wearer, amount) in [(f.hero, 50), (f.foe, -50)] {
+        f.world
+            .obsidian_destroyer
+            .mana_steals
+            .push(AstralManaSteal {
+                wearer,
+                caster: f.hero,
+                amount,
+                expires_tick: 2,
+            });
+    }
     f.world.refresh_stats();
     let stolen = max_mana(&f);
     assert!(stolen.0 > original.0 && stolen.1 < original.1);

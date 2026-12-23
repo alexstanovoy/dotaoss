@@ -493,7 +493,7 @@ impl World {
                 self.obsidian_destroyer
                     .mana_steals
                     .iter()
-                    .flat_map(|steal| [steal.caster, steal.victim]),
+                    .map(|steal| steal.wearer),
             )
             .chain(self.death_prophet.charges.iter().map(|charge| charge.owner))
             .chain(self.neutral_items_rt.broken_regalia.iter().copied())

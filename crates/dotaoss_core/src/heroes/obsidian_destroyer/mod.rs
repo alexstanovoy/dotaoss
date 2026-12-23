@@ -6,7 +6,7 @@ pub mod stats;
 use dotaoss_proto::{AbilityId, EffectId, HeroId};
 
 use crate::CastRange;
-use crate::effect::{debuff, fleeting, gathered};
+use crate::effect::{buff, debuff, fleeting};
 use crate::{
     AbilityDef, BlockTiming, EffectDef, HeroDef, HeroEntry, UnitDef, ability_from_data,
     unit_from_hero_data,
