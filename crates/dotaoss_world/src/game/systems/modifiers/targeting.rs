@@ -36,7 +36,8 @@ impl World {
         );
         let ally = t_side == side;
         let redirected = self.planar_redirect == Some((caster, ability));
-        if (!redirected && ally && on != caster && self.blocks_ally_targeting(on))
+        if self.wraith_delay_refuses(on, ability)
+            || (!redirected && ally && on != caster && self.blocks_ally_targeting(on))
             || (!self.unrestricted_cast_target() && !self.can_see_of(caster, on))
             || (!redirected && !def.targets.takes(kind, ally))
             || self.is_spell_blocked(on, pierces_immunity || ally)

@@ -322,6 +322,7 @@ pub use weaver::WeaverState;
 pub use windrunner::WindrunnerState;
 pub use winter_wyvern::*;
 pub use wisp::*;
+pub use wraith_king::WraithKingState;
 
 #[cfg(test)]
 mod tests;

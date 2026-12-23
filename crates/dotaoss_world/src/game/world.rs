@@ -493,6 +493,9 @@ world_tables! {
         /// Active Aether Remnants, pulls, Dissimilate portals, pulses, and mark targets.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub void_spirit: @lazy crate::game::VoidSpiritState;
+        /// Bone Guards whose skeletons are still rising.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub wraith_king: @lazy crate::game::WraithKingState;
         /// Active Phoenix dives, Fire Spirits, Sun Ray beams, and Supernova Suns.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub phoenix: @lazy crate::game::PhoenixState;
@@ -1233,6 +1236,9 @@ impl World {
                 .may_have(dotaoss_core::heroes::void_spirit::HERO.kit_mask())
         {
             self.teardown_void_spirit(entity, full);
+        }
+        if !self.wraith_king.is_idle() {
+            self.wraith_king.rising.retain(|guard| guard.wk != entity);
         }
         if full && !self.death_prophet.charges.is_empty() {
             self.clear_ability_charges(entity);

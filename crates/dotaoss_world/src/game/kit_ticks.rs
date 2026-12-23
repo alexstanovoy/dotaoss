@@ -271,6 +271,7 @@ impl World {
         tick!(
             self,
             tick_wraith_king,
+            !self.wraith_king.is_idle(),
             self.has_timed_summon(Ab::BONE_GUARD)
         );
         tick!(self, tick_juggernaut, ; Ability(Ab::BLADEFORM), Effect(Ef::BLADE_FURY), Effect(Ef::OMNISLASH));
