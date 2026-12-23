@@ -1,6 +1,6 @@
 //! Noxious Plague (R) scenarios for Venomancer.
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
 
 use super::fx;
@@ -430,4 +430,42 @@ fn venomancer_noxious_plague_reinfection_preserves_remaining_duration() {
     s.observe(axe)
         .has_effect(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
         .assert_false();
+}
+
+#[test]
+fn venomancer_noxious_plague_takes_the_debuffs_of_a_host_that_dies() {
+    let (mut s, [v, axe, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(6)
+            .skills(&[(Ab::VENOMOUS_GALE, 1), (Ab::NOXIOUS_PLAGUE, 1)]),
+        Seat::dire(HeroId::AXE)
+            .east(300)
+            .level(1)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE)
+            .offset(300, 260)
+            .level(1)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(v).cast_on(Ab::NOXIOUS_PLAGUE, axe).until_cast();
+    s.wait_for_effect(axe, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, 1.5.s());
+    s.hero(v)
+        .cast_on(Ab::VENOMOUS_GALE, arena_east(300))
+        .until_cast();
+    s.wait_for_effect(axe, Ef::VENOMANCER_VENOMOUS_GALE, 1.0.s());
+    s.observe(pudge)
+        .has_effect(Ef::VENOMANCER_VENOMOUS_GALE)
+        .assert_false();
+
+    s.hero(v).hit(axe, 50_000, DamageKind::Pure);
+    s.advance(500.ms());
+    s.observe(axe).alive.assert_false();
+    s.observe(pudge)
+        .has_effect(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
+        .assert_true();
+    s.observe(pudge)
+        .has_effect(Ef::VENOMANCER_VENOMOUS_GALE)
+        .assert_true();
 }

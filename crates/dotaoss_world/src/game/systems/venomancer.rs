@@ -228,7 +228,7 @@ impl World {
 
     /// Innate — Poison Sting: attacks by a carrier of `POISON_STING` (100% potency) or its
     /// Plague Wards (`poison_sting_potency`%, 50%) apply slow, Magical DoT, and
-    /// L10 HP regen reduction. Respects Break.
+    /// L10 HP regen reduction. Break on Venomancer stops it, his wards' too.
     pub(crate) fn on_attack_landed_venomancer(&mut self, by: Entity, on: Entity) {
         if self.alive(by) && !self.is_spell_blocked(by, false) {
             let snakebite_caster = self.modifiers.get(by).and_then(|mods| {
@@ -264,9 +264,8 @@ impl World {
             (by, false)
         };
         if !self.entities.contains(owner)
-            || self.wears_illusion(by)
             || self.carried_level(owner, Ab::POISON_STING) == 0
-            || (!from_ward && self.broken(owner))
+            || self.is_passive_broken(owner, Ab::POISON_STING)
         {
             return;
         }
@@ -728,6 +727,11 @@ impl World {
             },
         );
     }
+}
+
+/// Whether `held` is what has a Noxious Plague go on from its host as it leaves.
+pub(super) fn spreads_a_plague(held: &Modifier) -> bool {
+    held.effect_id() == Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS
 }
 
 fn advance_dir(pos: Vec2, dir: Vec2, step: Fixed) -> Vec2 {
