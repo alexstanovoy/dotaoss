@@ -821,7 +821,8 @@ fn sonic_wave_knockback_and_damage_scale_cleanly_under_status_resist() {
         dotaoss_proto::Fixed::from_int(350),
         "Sonic Wave knockback must cover its full 350u even under 50% SR"
     );
-    // Rank 1's 325 Pure damage (7.42 `damage` 325 455 585), whole.
+    // Rank 1's 325 Pure damage (7.42 `damage` 325 455 585), whole, in 14 beats of 23.21 that each
+    // read as 24.
     let pure: i32 = wave
         .iter()
         .filter_map(|event| match event.kind() {
@@ -835,7 +836,8 @@ fn sonic_wave_knockback_and_damage_scale_cleanly_under_status_resist() {
         })
         .sum();
     assert_eq!(
-        pure, 325,
+        pure,
+        14 * 24,
         "Sonic Wave must deal full damage over SR-scaled duration"
     );
 }

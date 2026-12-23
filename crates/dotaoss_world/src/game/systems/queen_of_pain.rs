@@ -192,6 +192,12 @@ impl World {
         if !self.is_non_illusion_hero(origin_hero) || !self.alive(origin_hero) {
             return;
         }
+        // The Scepter that promised the scream at the cast must still be there to give it.
+        let strike = self.carried_level(caster, AbilityId::SHADOW_STRIKE).max(1) - 1;
+        let screams = rules::SHADOW_STRIKE_GENERATE_SCREAM_VALUE;
+        if self.talented(caster, screams, usize::from(strike)).trunc() <= 0 {
+            return;
+        }
         let lvl = self.carried_level(caster, AbilityId::SCREAM_OF_PAIN);
         if lvl > 0
             && let Some(center) = self.pos(origin_hero)
@@ -440,7 +446,7 @@ impl World {
             return;
         };
         let dur = Some(u32::from(knockback_ticks));
-        let total_beats = ((knockback_ticks / tick_rate_ticks.max(1)).saturating_sub(1)).max(1);
+        let total_beats = (knockback_ticks / tick_rate_ticks.max(1)).max(1);
         let dmg = ModifierKind::SonicWaveDamage {
             total_damage,
             tick_rate_ticks,
