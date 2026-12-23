@@ -664,6 +664,8 @@ impl World {
         let (Some(seat), Some(at)) = (self.seat_of(wk), self.pos(wk)) else {
             return;
         };
+        // He falls without being killed, so nothing that feeds on a kill hears of it.
+        self.end_effects_anchored_on(wk);
         self.trigger_wk_reincarnation_at(wk, seat, lvl, at);
     }
 

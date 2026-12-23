@@ -7,8 +7,8 @@ use dotaoss_proto::{
 use crate::engine::{OwnerBoundedVec, Specimen, StateHash, TeardownPolicy};
 use crate::game::owned_effect::MAX_CONTACTS;
 use crate::game::{
-    Command, Entity, Fnv, Hit, Modifier, OwnedEffect, OwnedEffectRuntime, OwnedLifetime,
-    OwnedMover, OwnedMoverKind, OwnedZone, TeardownReason, World,
+    Command, DeathGroup, Entity, Fnv, HeroBodyRole, Hit, Modifier, OwnedEffect, OwnedEffectRuntime,
+    OwnedLifetime, OwnedMover, OwnedMoverKind, OwnedZone, TeardownReason, World,
 };
 
 use super::support::{HeroTestFixture, hand_item};
@@ -377,8 +377,8 @@ fn aegis_obeys_the_reincarnation_policy() {
     assert_reincarnation_policy(fixture);
 }
 
-#[test]
-fn wraith_king_reincarnation_obeys_the_same_policy() {
+/// Wraith King at level 25, his Reincarnation learned.
+fn wraith_king() -> HeroTestFixture {
     let mut fixture = HeroTestFixture::new(HeroId::WRAITH_KING, 40);
     let skills: Vec<_> = fixture
         .world
@@ -402,7 +402,12 @@ fn wraith_king_reincarnation_obeys_the_same_policy() {
             .carried_level(fixture.hero, AbilityId::REINCARNATION),
         1
     );
-    assert_reincarnation_policy(fixture);
+    fixture
+}
+
+#[test]
+fn wraith_king_reincarnation_obeys_the_same_policy() {
+    assert_reincarnation_policy(wraith_king());
 }
 
 fn assert_reincarnation_policy(mut fixture: HeroTestFixture) {
@@ -653,9 +658,13 @@ fn linear_curved_and_homing_movers_step_in_fixed_point_and_expire() {
 
 /// Two movers of the hero's that chase the foe: the second ends with whom it chases.
 fn chase(fixture: &mut HeroTestFixture) -> [Entity; 2] {
+    let foe = fixture.foe;
+    chase_unit(fixture, foe)
+}
+
+fn chase_unit(fixture: &mut HeroTestFixture, target: Entity) -> [Entity; 2] {
     [POLICY, POLICY.or_anchor_death()].map(|policy| {
         let entity = fixture.world.spawn();
-        let target = fixture.foe;
         let at = fixture.mid - Vec2::from_ints(5_000, 0);
         let chasing = mover(entity, at, OwnedMoverKind::Homing { target });
         let owner = fixture.hero;
@@ -699,6 +708,54 @@ fn an_effect_ends_with_whom_it_hangs_on_though_an_aegis_raises_it() {
     assert!(fixture.world.seats.iter().any(rising));
     assert!(fixture.world.entities.contains(follows));
     assert!(!fixture.world.entities.contains(ends));
+}
+
+#[test]
+fn an_effect_ends_with_whom_it_hangs_on_when_wraith_king_lays_himself_down() {
+    let mut fixture = wraith_king();
+    let king = fixture.hero;
+    let [follows, ends] = chase_unit(&mut fixture, king);
+    fixture.world.finish_wk_reincarnation_cast(king, 0);
+    assert!(fixture.world.seats[0].reincarnating_at.is_some());
+    assert!(fixture.world.entities.contains(follows));
+    assert!(!fixture.world.entities.contains(ends));
+}
+
+/// Two clones of the foe's: the three live and die together.
+fn link_clones(fixture: &mut HeroTestFixture) -> [Entity; 2] {
+    let main = fixture.foe;
+    let at = fixture.pos(main);
+    let clones = [0, 1].map(|clone_index| {
+        let clone = fixture
+            .world
+            .spawn_hero(Team::Dire, at, SlotId::of::<1>(), HeroId::PUDGE);
+        let role = HeroBodyRole::MeepoClone { main, clone_index };
+        assert!(fixture.world.set_hero_body_role(clone, role));
+        clone
+    });
+    fixture.world.settle();
+    let members = clones.to_vec();
+    assert!(
+        fixture
+            .world
+            .register_linked_death(4, DeathGroup { main, members })
+    );
+    clones
+}
+
+#[test]
+fn an_effect_ends_with_every_body_that_falls_with_the_one_struck_down() {
+    let mut fixture = HeroTestFixture::new(HeroId::LION, 20);
+    let [struck, other] = link_clones(&mut fixture);
+    let bodies = [struck, fixture.foe, other];
+    let hung = bodies.map(|body| chase_unit(&mut fixture, body)[1]);
+    let hero = Some(fixture.hero);
+    fixture.world.health.get_mut(struck).expect("alive").hp = Fixed::ZERO;
+    let mut events = Vec::new();
+    fixture.world.bury(vec![(struck, hero)], &mut events);
+    for (body, effect) in ["struck", "main", "other"].iter().zip(hung) {
+        assert!(!fixture.world.entities.contains(effect), "{body}");
+    }
 }
 
 #[test]

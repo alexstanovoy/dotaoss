@@ -24,7 +24,9 @@ impl World {
             killer,
             reincarnating,
         } = died;
-        self.end_effects_anchored_on(victim.body);
+        for body in victim.bodies() {
+            self.end_effects_anchored_on(body);
+        }
         self.on_unit_death_windrunner(victim.body);
         self.on_hero_death_phantom_assassin(victim, killer);
         self.mark_retribution_on_fall(victim, killer);

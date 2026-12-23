@@ -919,6 +919,37 @@ fn reincarnation_ranks_scepter_gleipnir_self_cast_aegis_l25l_break_and_magic_sti
         .assert_false();
 }
 
+/// Wraith King who lays himself down has not been killed: Windrunner's level 25 talent takes 16 s off
+/// Focus Fire when its target dies, and takes none off here (live Dota 7.42a, `build 7029`).
+#[test]
+fn reincarnation_self_cast_is_no_kill_to_focus_fire() {
+    let (mut s, [wr, wk]) = TestServer::arena([
+        Seat::rad(HeroId::WINDRUNNER)
+            .level(25)
+            .learn(Ab::FOCUSFIRE, 3)
+            .talent(TalentSlot::of::<6>()),
+        Seat::dire(HeroId::WRAITH_KING)
+            .east(450)
+            .level(25)
+            .learn(Ab::REINCARNATION, 3)
+            .items([ItemId::HEART; 5]),
+    ])
+    .passive()
+    .build();
+    s.hero(wk).refresh_hero(true, true);
+    s.hero(wr).cast_on(Ab::FOCUSFIRE, wk).until_cast();
+    s.advance(500.ms());
+    s.hero(wk).cast(Ab::REINCARNATION);
+    s.advance(1.s());
+    s.observe(wr)
+        .ability(Ab::FOCUSFIRE)
+        .cooldown
+        .assert_in(Interval::data(
+            "30 s less the 1.5 s since",
+            28.2.s()..=28.8.s(),
+        ));
+}
+
 #[test]
 fn reincarnation_low_mana_skips_to_wraith_delay_and_unlearned_q_bg_skip_riders() {
     let (mut s, [wk, foe]) = TestServer::arena([

@@ -292,8 +292,14 @@ impl World {
         let fallen = self.hold_linked_wraiths(fallen);
         let prepared = self.prepare_specialist_deaths(fallen);
         self.bury_reported(prepared.reports, slugger_ineligible, events);
-        // Keep the retired bodies available as credited damage sources until settlement ends.
-        for body in prepared.retired {
+        self.retire(prepared.retired);
+    }
+
+    /// Takes the bodies that fell with another off the map, once the settlement that may credit
+    /// them with damage is over.
+    fn retire(&mut self, bodies: Vec<Entity>) {
+        for body in bodies {
+            self.end_effects_anchored_on(body);
             self.despawn(body);
         }
     }
@@ -1041,9 +1047,7 @@ impl World {
             self.refresh_glyph_for(fallen.root);
             self.bury_entity(&fallen, killer, told, &[], &mut events);
         }
-        for body in prepared.retired {
-            self.despawn(body);
-        }
+        self.retire(prepared.retired);
         self.finish_falls([false; 2], [false; 2], false, &mut events);
         self.events.extend(events);
     }
