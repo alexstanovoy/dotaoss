@@ -7,20 +7,60 @@
 pub mod data;
 pub mod stats;
 
-use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
+use dotaoss_proto::{AbilityId, EffectId, Fixed, HeroId, UnitKind};
 
 use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;
 use crate::{
-    AbilityDef, BlockTiming, EffectDef, HeroDef, LevelKey, UnitDef, ability_from_data,
+    AbilityDef, BlockTiming, EffectDef, HeroDef, LevelKey, UnitDef, ability_from_data, rules,
     unit_from_hero_data,
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_invoker.rs"));
 
+/// World units a second a Deafening Blast first knocks a unit back at (measured on build 7029).
+pub const BLAST_PUSH_SPEED: i32 = 200;
+
+/// How many of a Deafening Blast's `ticks` of knockback pass before it begins to slow down: a
+/// third of them (measured on build 7029).
+pub const fn blast_steady_ticks(ticks: u32) -> u32 {
+    ticks / 3
+}
+
+/// The speed of a Deafening Blast's knockback a tick on, once it slows down: two thirds of it go
+/// in a second (measured on build 7029).
+pub fn slowed_blast_push(speed: Fixed) -> Fixed {
+    speed - speed.mul_ratio(2, 3 * rules::TICKS_PER_SECOND as i32)
+}
+
+/// World units a Deafening Blast knocks a unit back over `ticks`.
+pub fn blast_push_distance(ticks: u32) -> i32 {
+    let steady = blast_steady_ticks(ticks);
+    let full = crate::per_tick(rules::units(BLAST_PUSH_SPEED));
+    let mut step = full;
+    let mut distance = full.mul_ratio(steady as i32, 1);
+    for _ in steady..ticks.min(MAX_BLAST_PUSH_TICKS) {
+        step = slowed_blast_push(step);
+        distance += step;
+    }
+    distance.to_int()
+}
+
+/// More ticks than any Deafening Blast knocks back for.
+const MAX_BLAST_PUSH_TICKS: u32 = 10 * rules::TICKS_PER_SECOND;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deafening_blast_knocks_back_as_far_as_live() {
+        // Quas 1, 4, 6 and 8: 1.1, 1.4, 1.6 and 1.8 seconds.
+        assert_eq!(
+            [33, 42, 48, 54].map(blast_push_distance),
+            [187, 230, 257, 282]
+        );
+    }
 
     #[test]
     fn every_orb_triple_makes_exactly_one_spell() {

@@ -11,9 +11,6 @@ use crate::game::{
     MAX_INVOKER_BLASTS, MAX_INVOKER_FRONTS, World,
 };
 
-/// Deafening Blast's push has no script number: its targets slide this fast while knocked back.
-pub(crate) const DEAFENING_BLAST_KNOCKBACK_SPEED: i32 = 100;
-
 /// Forged Spirits a cast keeps at most (`extra_spirit_count_*` tops out at three).
 pub(crate) const MAX_FORGED_SPIRITS: usize = 3;
 

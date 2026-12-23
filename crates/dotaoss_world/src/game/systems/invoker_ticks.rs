@@ -1,16 +1,18 @@
 //! What Invoker's spells do after their cast: blasts landing, fronts moving, walls pulsing,
 //! Tornado landings, Cold Snap freezes, the Ghost Walk aura and Melting Strike.
 
-use dotaoss_core::heroes::invoker::data as d;
 use dotaoss_core::heroes::invoker::stats::melting_strike_milli;
+use dotaoss_core::heroes::invoker::{
+    BLAST_PUSH_SPEED, blast_push_distance, blast_steady_ticks, data as d, slowed_blast_push,
+};
 use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind, rules, segment_distance_squared};
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Period, Vec2};
 
 use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
-    BlastKind, DelayedBlast, Front, FrontKind, GroundZone, IceWall, Landed, MAX_FRONT_HITS,
-    Modifier, Radius, World,
+    BlastKind, BlastKnockback, DelayedBlast, Front, FrontKind, GroundZone, IceWall, Landed,
+    MAX_BLAST_KNOCKBACKS, MAX_FRONT_HITS, MAX_WALL_CHILLS, Modifier, Radius, WallChill, World,
 };
 
 /// Ticks between Ghost Walk aura refreshes; its slow lingers `aura_fade_time` after each.
@@ -452,8 +454,7 @@ impl World {
         let reached = self.newly_reached(front, false);
         let origin = self.pos(front.owner).unwrap_or(front.pos);
         let ticks = front.effect_ticks.max(1);
-        let distance = DEAFENING_PUSH_PER_SECOND_SCALE * i32::try_from(ticks).unwrap_or(0)
-            / i32::try_from(rules::TICKS_PER_SECOND).unwrap_or(30);
+        let distance = blast_push_distance(ticks);
         for &victim in reached.iter() {
             let (owner, damage) = (Some(front.owner), front.damage);
             self.push_spell_hit(
@@ -472,6 +473,7 @@ impl World {
                     distance,
                     ticks,
                 );
+                self.begin_blast_knockback(victim, ticks);
             }
             let disarm = ModifierKind::Marker {
                 effect: Ef::DEAFENING_BLAST_DISARM,
@@ -532,10 +534,31 @@ impl World {
     }
 }
 
-/// Deafening Blast's push distance a second of knockback.
-const DEAFENING_PUSH_PER_SECOND_SCALE: i32 = super::invoker_spells::DEAFENING_BLAST_KNOCKBACK_SPEED;
-
 impl World {
+    /// Sets a unit the blast has just begun to knock back going at the blast's own pace.
+    fn begin_blast_knockback(&mut self, victim: Entity, ticks: u32) {
+        let blast = Inflictor::Ability(Ab::DEAFENING_BLAST);
+        let Some(push) = self
+            .push
+            .get_mut(victim)
+            .filter(|push| push.inflictor == blast)
+        else {
+            return;
+        };
+        push.speed = rules::units(BLAST_PUSH_SPEED);
+        let knockbacks = &mut self.invoker.knockbacks;
+        knockbacks.retain(|knock| knock.target != victim);
+        if knockbacks.len() >= MAX_BLAST_KNOCKBACKS {
+            knockbacks.remove(0);
+        }
+        knockbacks.push(BlastKnockback {
+            target: victim,
+            // The push has its first step before the next tick counts.
+            steady_ticks: blast_steady_ticks(ticks).saturating_sub(1),
+            ticks_left: ticks,
+        });
+    }
+
     pub(super) fn tick_ice_walls(&mut self) {
         let mut walls = std::mem::take(&mut self.invoker.walls);
         walls.retain_mut(|wall| {
@@ -594,18 +617,97 @@ impl World {
                 Ab::ICE_WALL,
                 Some(wall.slow_ticks),
             );
-            self.push_spell_hit(
-                Some(wall.owner),
-                Ab::ICE_WALL,
-                victim,
-                wall.damage,
-                DamageKind::Magical,
-            );
+            self.chill_in_ice_wall(wall, victim, interval);
             self.ensure_stats(victim);
             if wall.root_delay > 0 {
                 self.root_in_ice_wall(wall, victim, interval);
             }
         }
+    }
+
+    /// Has the wall hurt a unit it slows at once and, in the wall or out, every `interval` anew
+    /// until the slow is off it.
+    fn chill_in_ice_wall(&mut self, wall: &IceWall, victim: Entity, interval: u32) {
+        let chills = &mut self.invoker.chills;
+        if chills
+            .iter()
+            .any(|chill| chill.owner == wall.owner && chill.target == victim)
+        {
+            return;
+        }
+        if chills.len() >= MAX_WALL_CHILLS {
+            chills.remove(0);
+        }
+        chills.push(WallChill {
+            owner: wall.owner,
+            target: victim,
+            damage: wall.damage,
+            interval,
+            next_in: interval,
+        });
+        self.push_spell_hit(
+            Some(wall.owner),
+            Ab::ICE_WALL,
+            victim,
+            wall.damage,
+            DamageKind::Magical,
+        );
+    }
+
+    pub(super) fn tick_wall_chills(&mut self) {
+        let mut chills = std::mem::take(&mut self.invoker.chills);
+        chills.retain_mut(|chill| {
+            let slowed = self.alive(chill.target)
+                && self.modifiers.get(chill.target).is_some_and(|mods| {
+                    mods.active().any(|held| {
+                        held.kind.effect_id() == Ef::ICE_WALL_SLOW
+                            && held.source == Some(chill.owner)
+                    })
+                });
+            if !slowed {
+                return false;
+            }
+            chill.next_in = chill.next_in.saturating_sub(1);
+            if chill.next_in == 0 {
+                chill.next_in = chill.interval;
+                self.push_spell_hit(
+                    Some(chill.owner),
+                    Ab::ICE_WALL,
+                    chill.target,
+                    chill.damage,
+                    DamageKind::Magical,
+                );
+            }
+            true
+        });
+        chills.append(&mut self.invoker.chills);
+        self.invoker.chills = chills;
+    }
+
+    /// A Deafening Blast's knockback slows down once its steady part is over.
+    pub(super) fn tick_blast_knockbacks(&mut self) {
+        let mut knockbacks = std::mem::take(&mut self.invoker.knockbacks);
+        knockbacks.retain_mut(|knock| {
+            let Some(push) = self
+                .push
+                .get_mut(knock.target)
+                .filter(|push| push.inflictor == Inflictor::Ability(Ab::DEAFENING_BLAST))
+            else {
+                return false;
+            };
+            if knock.ticks_left == 0 {
+                self.cancel_displaced_motion(knock.target);
+                return false;
+            }
+            knock.ticks_left -= 1;
+            if knock.steady_ticks > 0 {
+                knock.steady_ticks -= 1;
+            } else {
+                push.speed = slowed_blast_push(push.speed);
+            }
+            true
+        });
+        self.invoker.knockbacks = knockbacks;
     }
 
     /// Aghanim's Scepter: a unit that stays in the wall long enough is rooted and hurt once.

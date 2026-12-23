@@ -440,7 +440,9 @@ impl World {
         self.tick_invoker_blasts();
         self.tick_invoker_fronts();
         self.tick_invoker_twisters();
+        self.tick_wall_chills();
         self.tick_ice_walls();
+        self.tick_blast_knockbacks();
         self.tick_invoker_landings();
         self.tick_cold_snaps();
         self.tick_ghost_walk_auras();
@@ -460,6 +462,10 @@ impl World {
         state.blasts.retain(|blast| blast.owner != entity);
         state.fronts.retain(|front| front.owner != entity);
         state.walls.retain(|wall| wall.owner != entity);
+        state
+            .chills
+            .retain(|chill| chill.target != entity && chill.owner != entity);
+        state.knockbacks.retain(|knock| knock.target != entity);
         state.choices.retain(|choice| choice.owner != entity);
     }
 

@@ -21,6 +21,10 @@ pub const MAX_INVOKER_FRONTS: usize = 48;
 
 /// Ice Walls standing at once across a match.
 pub const MAX_ICE_WALLS: usize = 16;
+/// Units chilled by Ice Walls at once across a match.
+pub const MAX_WALL_CHILLS: usize = 128;
+/// Units a Deafening Blast is knocking back at once across a match.
+pub const MAX_BLAST_KNOCKBACKS: usize = 128;
 
 /// Cold Snapped units tracked at once across a match.
 pub const MAX_COLD_SNAPS: usize = 32;
@@ -142,6 +146,25 @@ pub struct Front {
     pub cast_group: Option<u32>,
 }
 
+/// What an Ice Wall goes on dealing a unit for as long as its slow is on it, in the wall or out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct WallChill {
+    pub owner: Entity,
+    pub target: Entity,
+    pub damage: i32,
+    pub interval: u32,
+    pub next_in: u32,
+}
+
+/// A unit a Deafening Blast is knocking back, the ticks before it begins to slow down, and those
+/// before it is let go wherever it has come to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct BlastKnockback {
+    pub target: Entity,
+    pub steady_ticks: u32,
+    pub ticks_left: u32,
+}
+
 /// An Ice Wall standing as a segment across the caster's facing.
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IceWall {
@@ -192,6 +215,8 @@ pub struct InvokerState {
     pub blasts: Vec<DelayedBlast>,
     pub fronts: Vec<Front>,
     pub walls: Vec<IceWall>,
+    pub chills: Vec<WallChill>,
+    pub knockbacks: Vec<BlastKnockback>,
     pub cold_snaps: Vec<ColdSnap>,
     pub landings: Vec<TornadoLanding>,
     pub choices: Vec<UpgradeChoice>,
@@ -206,6 +231,8 @@ impl InvokerState {
             blasts,
             fronts,
             walls,
+            chills,
+            knockbacks,
             cold_snaps,
             landings,
             choices: _,
@@ -213,6 +240,8 @@ impl InvokerState {
         blasts.is_empty()
             && fronts.is_empty()
             && walls.is_empty()
+            && chills.is_empty()
+            && knockbacks.is_empty()
             && cold_snaps.is_empty()
             && landings.is_empty()
     }
