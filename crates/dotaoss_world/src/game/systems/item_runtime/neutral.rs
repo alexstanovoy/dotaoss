@@ -2128,7 +2128,6 @@ impl World {
         let Some(def) = item_def(CONJURERS_CATALYST) else {
             return;
         };
-        const MAX_BLASTS_PER_HIT: i32 = 64;
         let reset_at = self.tick + def.value_ticks("duration").max(1);
         let threshold = DamageAccum::threshold(def);
         let entries = &mut self.neutral_items_rt.catalysts;
@@ -2136,7 +2135,8 @@ impl World {
         if gathered.accum < threshold || self.tick < gathered.ready_at {
             return;
         }
-        let blasts = (gathered.accum.raw / threshold.raw).min(MAX_BLASTS_PER_HIT);
+        // One hit's work stays bounded, however far past the threshold it is.
+        let blasts = (gathered.accum.raw / threshold.raw).min(64);
         gathered.accum.raw %= threshold.raw;
         gathered.ready_at = self.tick + def.value_ticks("cooldown").max(1);
         let Some(at) = self.pos(target) else {
