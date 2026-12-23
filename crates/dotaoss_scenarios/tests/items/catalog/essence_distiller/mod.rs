@@ -256,7 +256,6 @@ fn essence_distiller_is_copied_by_tempest_double() {
 /// Spirit Vessel: one death in range fills the empty Distiller (`+2`) and still adds `+1` to the
 /// charged Urn.
 #[test]
-#[ignore = "pv3 RED: one death in range of Mars holding a 2-charge item_urn_of_shadows and an empty item_essence_distiller charges both on live 7029 (urn 3, distiller 2); dotaoss charges only the Distiller (urn 2, distiller 2)"]
 fn essence_distiller_leaves_a_held_urn_charging_from_the_same_death() {
     let (mut s, [mars, sac]) = TestServer::arena([
         Seat::rad(HeroId::MARS).item("item_urn_of_shadows"),

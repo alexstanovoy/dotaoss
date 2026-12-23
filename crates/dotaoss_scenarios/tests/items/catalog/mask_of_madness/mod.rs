@@ -154,11 +154,8 @@ fn mask_of_madness_combine_lifesteal_berserk_melee_vs_ranged_and_self_silence() 
 /// Ranged Berserk grants `berserk_slow_resist = 15%` (NOT melee `30%`): against Orb of Frost's
 /// `-13%` ranged slow, Lina (`290` base MS, `+6%` ranged Berserk MS) moves at
 /// `290 * (1 + 0.06 - 0.13 * 0.85) = 275.355` MS on live Dota 7029.
-///
-/// In `dotaoss`, ranged Berserk mistakenly applies melee `+30%` slow resist, giving `281.01` MS
-/// (`290 * (1 + 0.06 - 0.13 * 0.70)`).
+/// The melee `30%` would give `281.01`.
 #[test]
-#[ignore = "pv3 RED: ranged Mask of Madness Berserk applies melee +30% slow resist in dotaoss (SOFT MS 281.00999) instead of ranged berserk_slow_resist=15% as in live Dota 7029 (act MS 275.35498046875)"]
 fn mask_of_madness_ranged_berserk_slow_resist_is_fifteen_percent() {
     let (mut s, [lina, foe]) = arena_facing([
         Seat::rad(Hero::LINA)

@@ -418,11 +418,9 @@ fn enchantress_hotd_and_overlord_creep_hero_siege_lock_and_drop() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dropping Helm of the Dominator kills the dominated creep in DotaOSS, whereas live Dota 7029 keeps it alive"]
 fn enchantress_hotd_drop_keeps_dominated_creep_alive() {
     // Control: HotD dominates Dire melee creep (alive == true, HotD dropped -> has == false).
-    // Live Dota 7029 keeps the dominated creep alive when HotD is dropped on the ground;
-    // DotaOSS kills the dominated creep immediately upon dropping HotD.
+    // Live Dota 7029 keeps the dominated creep alive when HotD is dropped on the ground.
     let (mut s, [e, _]) = ench_passive_vs(HeroId::LION, 1200, 1, &[]);
     s.hero(e).item(ItemId::HELM_OF_THE_DOMINATOR);
     let creep = s.spawn_demo_melee_creep(e, Team::Dire, arena_east(200));

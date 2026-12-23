@@ -8,7 +8,7 @@
 //! disarm — NOT basic-dispellable, YES strong-dispellable, blocked by Linken's & BKB), Riposte
 //! proximity cooldown acceleration (`close_radius = 500`, `+125%` = `2.25x` rate when an enemy hero
 //! or enemy hero illusion is inside 500 u vs `1.0x` outside 500 u or near an ally; it never speeds
-//! up the shared Heaven's Halberd cooldown on live -> `pv3 RED`), Silence vs Mute, standalone
+//! up the shared Heaven's Halberd cooldown), Silence vs Mute, standalone
 //! recipe, and non-VScript 6000 g cost / invisible-enemy fog Riposte / lock / disassemble /
 //! sellback checks.
 
@@ -267,7 +267,6 @@ fn skypiercer_and_heavens_halberd_share_the_halberd_cooldown_both_ways() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Riposte speeds up only Skypiercer's own cooldown on live 7029 (enemy hero at 350 u: Skypiercer 12.40 s / 5.65 s at +1.1 s / +4.1 s while the shared Heaven's Halberd keeps ticking at 1.0x: 13.56..13.69 s / 10.56..10.69 s across runs), whereas dotaoss accelerates the Halberd too (12.53 s / 5.77 s)"]
 fn skypiercer_riposte_does_not_accelerate_the_shared_heavens_halberd_cooldown() {
     let (mut s, [es, foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)

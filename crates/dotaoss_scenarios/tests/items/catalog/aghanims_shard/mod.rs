@@ -69,7 +69,6 @@ fn aghanims_shard_grants_no_stats_unlocks_abilities_and_persists_through_death()
 }
 
 #[test]
-#[ignore = "pv3 RED: Cheat::Item(item_aghanims_shard) leaves item_aghanims_shard unconsumed in inventory (live Dota 7029 consumes immediately -> has_item=false; dotaoss has_item=true)"]
 fn aghanims_shard_grant_item_auto_consumes_immediately_out_of_inventory() {
     let (mut s, [cm, _]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN),
@@ -81,7 +80,7 @@ fn aghanims_shard_grant_item_auto_consumes_immediately_out_of_inventory() {
     s.observe(cm).ability(Ab::CRYSTAL_CLONE).level.assert_eq(0);
 
     // Granting item_aghanims_shard unlocks Crystal Clone (control passes in both engines) AND
-    // must immediately consume the item out of inventory (live Dota 7029: false; dotaoss: true).
+    // must immediately consume the item out of inventory.
     s.hero(cm).item("item_aghanims_shard");
     s.advance(100.ms());
     s.observe(cm).ability(Ab::CRYSTAL_CLONE).level.assert_eq(1);
@@ -89,7 +88,6 @@ fn aghanims_shard_grant_item_auto_consumes_immediately_out_of_inventory() {
 }
 
 #[test]
-#[ignore = "pv3 RED: granting item_aghanims_shard with 6 full slots overflows to backpack without consuming or unlocking shard ability (live Dota 7029: has_item=false, voodoo_switcheroo=1; dotaoss: has_item=true, level=0)"]
 fn aghanims_shard_grant_item_consumes_cleanly_with_six_full_active_slots() {
     let (mut s, [wd, tide]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR).items([

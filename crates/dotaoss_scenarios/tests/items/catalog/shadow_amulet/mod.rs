@@ -201,13 +201,11 @@ fn shadow_amulet_rejects_enemy_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: upgrading Shadow Amulet on cooldown into Shadow Blade starts ready on live Dota 7.42a (item_cd.item_invis_sword 0), while dotaoss copies the star-marked component's cooldown (item_cd.item_invis_sword 17.733s)"]
 fn shadow_amulet_upgrade_into_shadow_blade_on_cd_starts_ready() {
     // Live Dota 7.42a (`7029`): Shadow Blade (`item_invis_sword`: Claymore + Blitz Knuckles +
     // `item_shadow_amulet*`) shares no `AbilitySharedCooldown` group with Shadow Amulet, so an
     // amulet on its 18s cooldown upgrades into a ready Shadow Blade; live passes a cooldown on
-    // only within a shared group (Meteor Hammer -> Starforge, no star, keeps 23.41s). `dotaoss`
-    // copies the star-marked component's cooldown (17.733s), as for Glimmer Cape.
+    // only within a shared group (Meteor Hammer -> Starforge, no star, keeps 23.41s).
     // Control (same trigger, shared group "blink"): Blink Dagger on cooldown upgrades into a Swift
     // Blink that keeps it in both engines.
     let (mut s, [lion, _foe]) = TestServer::arena([

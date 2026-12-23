@@ -73,13 +73,11 @@ fn enchanters_bauble_amplifies_quickened_brawny_and_tough_enchantments() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion inherits Enchanter's Bauble +10% enchantment amp on live Dota 7.42a (Quickened T3 max_mana=643), while dotaoss gear.rs excludes illusions from ENCHANTERS_BAUBLE (max_mana=623)"]
 fn enchanters_bauble_manta_illusion_inherits_amplified_enchantment_stats() {
     // Live Dota 7.42a (`7029`): Manta illusion of Lion carrying Enchanter's Bauble + Quickened T3
     // (+200 mana * 1.10 = +220) inherits the full amplified mana bonus:
     //   Lion (303) + Manta (+10 INT = 120) + Quickened*1.10 (220) = 643 max_mana!
-    // Control: real hero has 643 max_mana in both engines; `dotaoss` (`gear.rs` `!illusion`) gives
-    // the illusion only unamplified +200 -> 623 max_mana!
+    // Control: real hero has 643 max_mana; unamplified, the illusion would have 623.
     let (mut s, [lion, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(1)

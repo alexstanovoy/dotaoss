@@ -5,7 +5,7 @@
 //! (`restore_tickrate = 2`) with >=3 mid-beat timeline reads at t=1.0 s, 2.5 s, 4.5 s, 6.5 s,
 //! 8.5 s, and post-expiry t=10.5 s vs a control hero, stacking across multiple ability casts,
 //! restoring 20% of the Kaya & Sange-reduced cost, Break invariance, ignoring active-item mana
-//! (`pv3 RED`: `item_dagon`), and non-VScript Tier 2 Madstone + Dormant Curio (26% restore) checks.
+//! (`item_dagon`), and non-VScript Tier 2 Madstone + Dormant Curio (26% restore) checks.
 
 mod legacy_non_vscript;
 
@@ -96,7 +96,6 @@ fn spellslinger_restores_20pct_ability_mana_over_8s_in_2s_pulses_and_stacks_cast
 }
 
 #[test]
-#[ignore = "pv3 RED: Spellslinger ignores active-item mana on live 7029 (Dagon 1 caster ends at 728 mana after 8.5 s, identical to the no-Spellslinger control, while the Dragon Slave control caster gets its 18-mana restore: 351), whereas dotaoss also restores 20% of Dagon's 120 mana (751)"]
 fn spellslinger_ignores_active_item_mana_spent() {
     // `slinger_ab` proves Spellslinger works in this scenario: Dragon Slave (90 mana) restores
     // 18 over 8 s. `ctrl` and `slinger` cast Dagon 1 (120 mana) from 833 max mana at 1.7/s regen:

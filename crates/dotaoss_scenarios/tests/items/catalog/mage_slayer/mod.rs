@@ -316,7 +316,6 @@ fn mage_slayer_dispel_bkb_miss_stacking_mute_break_backpack_and_manta_mr() {
 }
 
 #[test]
-#[ignore = "pv3 RED: item_mechanics.rs sets by_illusions: false on ITEM_MAGE_SLAYER so Manta illusions fail to apply modifier_item_mage_slayer_debuff in dotaoss (got false), whereas live Dota 7029 applies modifier_item_mage_slayer_debuff from Manta illusion attacks (act true)"]
 fn mage_slayer_manta_illusion_applies_debuff_and_spell_amp_cut() {
     // Live Dota 7.42a: Manta illusions DO apply `modifier_item_mage_slayer_debuff`, with
     // `spell_amp_debuff` scaled by Manta's `illusion_effectiveness = 35%` (40% * 35% = 14% ->

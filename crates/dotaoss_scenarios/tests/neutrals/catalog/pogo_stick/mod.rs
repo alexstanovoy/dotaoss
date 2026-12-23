@@ -169,11 +169,9 @@ fn pogo_stick_hero_damage_blocks_casting_for_three_seconds_and_self_hp_removal_i
 }
 
 /// Taking hostile hero damage puts Tumbler's Toy on a visible `3.0s` cooldown in live Dota 7.42a
-/// (`build 7029`: `act = 3.0s` read `0.1s` after the hit), whereas `dotaoss` hides the lockout in
-/// the internal `damage_mute` and reports `item_cd.item_pogo_stick == 0ns`. Control: Soul Ring's
-/// self HP removal leaves the cooldown at `0` in both engines.
+/// (`build 7029`: `act = 3.0s` read `0.1s` after the hit). Control: Soul Ring's self HP
+/// removal leaves the cooldown at `0`.
 #[test]
-#[ignore = "pv3 RED: hostile hero damage hides Tumbler's Toy 3.0s lockout in internal damage_mute (item_cd=0ns in dotaoss) vs a visible 3.0s cooldown in Dota 7029 (act item_cd=3.0s 0.1s after the hit); Soul Ring HP-removal control reads 0 in both"]
 fn pogo_stick_hero_damage_exposes_three_second_cooldown() {
     let (mut s, [pudge, foe]) = arena_passive([
         Seat::rad(Hero::PUDGE)

@@ -113,10 +113,8 @@ fn foragers_health_passive_damage_active_regen_timeline_and_ally_cast() {
 }
 
 /// Live Dota 7029: Forager's Health passive `bonus_damage = 2` scales per stacked charge
-/// (1 charge -> `53 + 2 = 55`, 3 charges -> `53 + 6 = 59`). `dotaoss` applies `bonus_damage`
-/// flat once per slot regardless of charge count (`55`).
+/// (1 charge -> `53 + 2 = 55`, 3 charges -> `53 + 6 = 59`).
 #[test]
-#[ignore = "pv3 RED: item_foragers_health passive bonus_damage does not scale per charge (live 7029 attack_damage=59, dotaoss SOFT=55)"]
 fn foragers_health_multi_charge_passive_damage_scales_per_charge() {
     let (mut s, [lina, _foe]) = duel(
         Seat::rad(Hero::LINA).item("item_foragers_health"),
@@ -143,10 +141,8 @@ fn foragers_health_multi_charge_passive_damage_scales_per_charge() {
 
 /// Live Dota 7029: Forager's Health uses its own modifier (`modifier_foragers_health_buff`) and
 /// stacks simultaneously with Healing Salve (`modifier_flask_healing`): over 5s Lina heals from
-/// 200 -> `461` (`+30/s + 18.95/s + 2.35/s`). `dotaoss` assigns `EffectId::MENDING` to
-/// `item_foragers_health`, overwriting Healing Salve so Lina reaches only `308`.
+/// 200 -> `461` (`+30/s + 18.95/s + 2.35/s`).
 #[test]
-#[ignore = "pv3 RED: item_foragers_health reuses EffectId::MENDING and overwrites Healing Salve (live 7029 act hp=459..461 over 3 runs, dotaoss SOFT=308)"]
 fn foragers_health_stacks_with_healing_salve() {
     let (mut s, [lina, _foe]) = duel(
         Seat::rad(Hero::LINA)
@@ -167,7 +163,7 @@ fn foragers_health_stacks_with_healing_salve() {
     s.hero(lina)
         .use_item_on("item_foragers_health", lina)
         .until_cast();
-    // Over 5s: 200 + 5 * (30.0 + 18.95 + 2.35) = 456.5 (live 7029 act=461; dotaoss=308).
+    // Over 5s: 200 + 5 * (30.0 + 18.95 + 2.35) = 456.5 (live 7029 act=461).
     s.advance(5.s());
     s.observe(lina).hp.assert_in(Interval::data(
         "Salve (+30/s) + Forager's Health (+18.95/s) + base (2.35/s) over 5s = 456.5",

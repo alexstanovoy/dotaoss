@@ -1006,10 +1006,8 @@ fn chen_holy_persuasion_targets_lane_creeps_heroes_and_illusions() {
 }
 
 /// Live Dota 7029: enemy Hand of Midas CAN kill a regular (non-Anointed) persuaded creep,
-/// whereas an Anointed Zealot (creep-hero) is immune. `dotaoss` wrongly refuses Hand of Midas
-/// on regular persuaded creeps (`regular` stays alive).
+/// whereas an Anointed Zealot (creep-hero) is immune.
 #[test]
-#[ignore = "pv3 RED: dotaoss refuses enemy Hand of Midas on regular persuaded creeps; live Dota 7029 kills them (only Anointed Zealot is immune)"]
 fn chen_enemy_midas_kills_regular_persuaded_creep() {
     let (mut s, [c, foe, foe2]) = TestServer::arena([
         me().level(7).learn(Ab::HOLY_PERSUASION, 4).passive(),

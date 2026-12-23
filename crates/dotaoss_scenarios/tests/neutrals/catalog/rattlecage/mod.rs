@@ -201,7 +201,6 @@ fn rattlecage_aoe_increase_with_chasm_stone_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rattlecage fires 2 bursts from one >=440 dmg hit in dotaoss (neutral.rs:2117 DamageAccum::add -> 150 dmg), whereas live Dota 7029 fires only 1 burst per hit (act=75); a single 300 Pure hit fires 1 burst (75) in both"]
 fn rattlecage_single_large_hit_fires_only_one_burst() {
     // Verified on live Dota 7.42a (`build 7029`): a single L3 Finger of Death (~494 post-MR >= 2*220)
     // fires only 1 Rattlecage bolt (~75 Physical on L18 Lion), NOT 2 bursts (~150)!
@@ -247,7 +246,6 @@ fn rattlecage_single_large_hit_fires_only_one_burst() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rattlecage ignores self-damage in dotaoss (neutral.rs:2096 excludes blow.source == target -> 0), whereas live Dota 7029 counts Abaddon Mist Coil self-damage toward the 220 threshold (act=75); the same 160 + 76 top-up from an enemy fires 75 in both"]
 fn rattlecage_self_damage_accumulates_toward_threshold() {
     // Verified on live Dota 7.42a (`build 7029`): 160 Pure (Bane Brain Sap L2) + 2x 38 Pure self-damage
     // (Abaddon Mist Coil L1) = 236 >= 220 triggers Rattlecage (firing 1 bolt = ~75 Physical on L18 Lion)!

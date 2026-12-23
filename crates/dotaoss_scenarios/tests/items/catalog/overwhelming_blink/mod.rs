@@ -262,11 +262,7 @@ fn overwhelming_blink_damage_lockout_bkb_dispel_root_mute_and_illusion() {
 
 /// Taking hero damage puts Overwhelming Blink on a `3.0s` item cooldown (`GetCooldownTimeRemaining`
 /// == `~2.9s`) on live Dota 7029.
-///
-/// In `dotaoss`, Blink's 3s damage lockout is stored only in `ItemStack::damage_mute` and NOT
-/// exposed in `item_cooldown` (`got 0ns`).
 #[test]
-#[ignore = "pv3 RED: hero damage puts Overwhelming Blink on its 3.0s item cooldown on live Dota 7029 (act item_cd=2.9000000953674), whereas dotaoss reports item_cd=0ns (tracks the lockout only in ItemStack::damage_mute)"]
 fn overwhelming_blink_hero_damage_sets_three_second_item_cooldown() {
     let (mut s, [pudge, zeus]) = arena_passive([
         Seat::rad(Hero::PUDGE).item("item_overwhelming_blink"),

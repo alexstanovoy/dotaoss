@@ -187,13 +187,11 @@ fn glimmer_cape_tp_ignore_channel_and_recipe_non_activatable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: upgrading Shadow Amulet on cooldown into Glimmer Cape starts ready on live Dota 7.42a (item_cd.item_glimmer_cape 0; control Swift Blink keeps 14.743s), while dotaoss copies the star-marked component's cooldown (item_cd.item_glimmer_cape 17.733s)"]
 fn glimmer_cape_upgrade_from_shadow_amulet_on_cd_starts_ready() {
     // Live Dota 7.42a (`7029`): Shadow Amulet and Glimmer Cape do NOT share an
     // `AbilitySharedCooldown` group, so upgrading Shadow Amulet while on 18s CD into Glimmer Cape
     // yields a ready Glimmer Cape (`item_cd.item_glimmer_cape == 0s`); live passes a cooldown on
     // only within a shared group (Meteor Hammer -> Starforge has no star yet keeps 23.41s).
-    // `dotaoss` copies the `*`-marked component's cooldown unconditionally (17.733s).
     // Control: upgrading Blink Dagger on CD into Swift Blink (shared cooldown `"blink"`) DOES inherit
     // Blink's cooldown (~14.8s) in both engines.
     let (mut s, [lion, _foe]) = TestServer::arena([

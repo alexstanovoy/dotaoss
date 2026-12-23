@@ -6,8 +6,8 @@
 //!   `90 + 3% CASTER max_mana` over `6.0s` (Dormant Curio boosts `mana_restore_pct` `3% -> 3.9%`,
 //!   pinned as `pv3 RED` in `legacy_non_vscript.rs`).
 //! - Cancelled early by enemy hero damage; allowed under Silence, blocked by Mute.
-//! - Standing in river water accelerates cooldown by `water_acceleration = 30%` (`1.3x` tick rate);
-//!   live 7029 starts the acceleration `0.3s` after the cast (pinned by a `pv3 RED`).
+//! - Standing in river water accelerates cooldown by `water_acceleration = 30%` (`1.3x` tick rate)
+//!   from the cast itself.
 //! - Note: `dotaoss_core::effect` uses `"modifier_item_mana_draught_regeneration"` while live Dota
 //!   7029 uses `"modifier_mana_draught_regeneration"`; tests assert mana regen timelines directly.
 
@@ -139,18 +139,17 @@ fn mana_draught_water_acceleration_thirty_percent_in_river() {
         .item("item_mana_draught")
         .cooldown
         .assert_in_10hz(Interval::data(
-            "River-water Mana Draught CD after 10.033s (dotaoss 46.957s; live 47.12s because \
-             acceleration starts 0.3s after cast, pinned by mana_draught_river_acceleration_skips_the_first_300ms_after_cast)",
+            "River-water Mana Draught CD after 10.033s (dotaoss 46.957s; live 47.12s, the artifact \
+             put on as it is cast losing the first 0.3s)",
             46.95.s()..=47.05.s(),
         ));
 }
 
-/// Live Dota 7029 starts the `30%` river-water cooldown acceleration `0.3s` after the cast and then
-/// adds `0.03s` per `0.1s` (probe: extra = `0.3 * (t - 0.3)`), so the river CD still reads `59.7`
-/// at `+0.3s` and `47.09` at `+10s`; `dotaoss` accelerates from the first tick.
+/// A Mana Draught worn in the river for a second runs its cooldown at `1.3x` from the cast itself:
+/// live Dota 7029 reads `56.1s` three seconds after it, `60 - 3 * 1.3`. Only an artifact put on in
+/// the same instant as the cast loses the first `0.3s` of it, to how the harness equips one.
 #[test]
-#[ignore = "pv3 RED: dotaoss applies the 30% river-water acceleration from the first tick (gear_clock.rs item_clock_extra_step; SOFT item_cd=59.633s at +0.3s, 47.0s at +10s) while live 7029 starts it 0.3s after the cast (act 59.7000046 at +0.3s, 47.0899010 at +10s; dry control act 59.7 / SOFT 59.667)"]
-fn mana_draught_river_acceleration_skips_the_first_300ms_after_cast() {
+fn mana_draught_river_acceleration_starts_with_the_cast() {
     let (mut s, [dry, wet, _foe]) = arena_passive([
         Seat::rad(Hero::ANTIMAGE).neutral(2, "item_mana_draught", None),
         Seat::rad(Hero::ANTIMAGE)
@@ -158,33 +157,26 @@ fn mana_draught_river_acceleration_skips_the_first_300ms_after_cast() {
             .neutral(2, "item_mana_draught", None),
         Seat::dire(Hero::LINA).east(600),
     ]);
+    s.advance(1.s());
     s.hero(dry).use_neutral().until_cast();
     s.hero(wet).use_neutral().until_cast();
-    s.advance(300.ms());
+    s.advance(3_033.ms());
 
-    // Control (equal in both engines): dry-land CD 0.3s after the cast (dotaoss casts it one tick
-    // earlier than the river copy).
+    // Control (equal in both engines): the dry-land copy runs down second by second.
     s.observe(dry)
         .item("item_mana_draught")
         .cooldown
-        .assert_in(Interval::data(
-            "Dry-land Mana Draught CD 0.3s after the cast (60 - 0.3 = 59.7, +-1 tick)",
-            59.66.s()..=59.71.s(),
+        .assert_in_10hz(Interval::data(
+            "Dry-land Mana Draught CD 3.033s after the cast (60 - 3.0 on live's 10 Hz clock)",
+            56.93.s()..=57.0.s(),
         ));
     s.observe(wet)
         .item("item_mana_draught")
         .cooldown
-        .assert_in(Interval::data(
-            "River Mana Draught CD 0.3s after the cast: no acceleration yet (live 0.1s steps in float32, +-0.01)",
-            59.69.s()..=59.71.s(),
-        ));
-    s.advance(9.7.s());
-    s.observe(wet)
-        .item("item_mana_draught")
-        .cooldown
-        .assert_in(Interval::data(
-            "River Mana Draught CD 10s after the cast: 60 - 10 - 0.3 * (10 - 0.3) = 47.09 (float32, +-0.01)",
-            47.08.s()..=47.1.s(),
+        .assert_in_10hz(Interval::data(
+            "River Mana Draught CD 3.033s after the cast (60 - 3.0 * 1.3 on live's 10 Hz clock; \
+             56.19 had the first 0.3s run at 1.0x)",
+            56.05.s()..=56.11.s(),
         ));
 }
 

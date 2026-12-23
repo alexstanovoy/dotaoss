@@ -151,10 +151,7 @@ fn nullifier_linkens_lotus_disjoint_bkb_silence_and_mute() {
 
 /// Blink Dagger disjoints Nullifier's in-flight projectile (`1800` speed) on live Dota 7029
 /// (`effect.modifier_item_nullifier_mute == false`).
-///
-/// In `dotaoss`, Blink Dagger fails to disjoint Nullifier's projectile (`got true`).
 #[test]
-#[ignore = "pv3 RED: Blink Dagger fails to disjoint Nullifier's projectile in dotaoss (SOFT modifier_item_nullifier_mute=true) while live Dota 7029 disjoints it (act false); same-cast control on a still target is muted in both"]
 fn nullifier_projectile_disjointed_by_blink_dagger() {
     let (mut s, [caster, foe]) = arena_passive([
         Seat::rad(Hero::LINA).item("item_nullifier"),
@@ -224,11 +221,8 @@ fn nullifier_reduces_force_staff_push_by_sixty_percent() {
 
 /// A hero that walks east for `0.25s` (turning `180` deg from the arena's west-facing start), stops,
 /// and is set back on its mark faces exactly east on live Dota 7029: its self Force Staff push lands
-/// on `east(900)` (`0u` off). `dotaoss` is still `~9.1` deg short of east when the walk stops, so
-/// the `600u` push lands `95u` off its line (`(14140.4, 5094.9)`). The Nullifier push test above
-/// used to hide this behind a `40u` margin.
+/// on `east(900)` (`0u` off): the stop ends the walk and not the turn, `~9.1` deg short of east by then.
 #[test]
-#[ignore = "pv3 RED: dotaoss leaves a hero ~9.1 deg short of east after a 0.25s east walk from a west-facing start (SOFT Force Staff lands 95u off east(900)) while live 7029 faces exactly east (act 0u); SetFacing control 0u in both"]
 fn force_staff_after_a_short_east_walk_pushes_exactly_east() {
     let (mut s, [_caster, walked, faced]) = arena_facing([
         Seat::rad(Hero::LINA).held().no_auto_attack(),

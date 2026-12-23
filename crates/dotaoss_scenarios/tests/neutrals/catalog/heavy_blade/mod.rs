@@ -284,7 +284,6 @@ fn heavy_blade_active_cleanse_dispels_ally_debuff_and_enemy_buff_aoe_octarine_bk
 }
 
 #[test]
-#[ignore = "pv3 RED: Witchbane Cleanse (item_heavy_blade) skips BKB enemies in dotaoss (neutral.rs:1303 uses Pierce::NoBkb + blocks_instant_effect), leaving the debuff-immune Windrunner's Windrun (got true) while the same Cleanse strips the non-BKB Windrunner's in both engines; live Dota 7029 dispels both (act false)"]
 fn heavy_blade_active_cleanse_dispels_enemy_buffs_through_bkb() {
     // Verified on live Dota 7.42a (`build 7029`): Witchbane Cleanse dispels a BKB'd enemy's
     // Windrun buff (`modifier_windrunner_windrun` transitions true -> false while debuff_immune).

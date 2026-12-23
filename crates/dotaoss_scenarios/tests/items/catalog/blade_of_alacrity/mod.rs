@@ -104,10 +104,8 @@ fn blade_of_alacrity_backpack_loss_and_six_second_mute() {
 
 /// Live Dota 7029: moving an item that was already active in inventory into the backpack and back
 /// out 0.1s later (outside any shop) triggers the 6s backpack mute immediately (no 5s first-entry
-/// grace for active->backpack swaps). `dotaoss` wrongly grants 5s first-entry grace on active->
-/// backpack swaps (`BackpackHistory::enter`), leaving the item unmuted immediately (`66` vs `56`).
+/// grace for active->backpack swaps): `56`, not `66`.
 #[test]
-#[ignore = "pv3 RED: active->backpack->active swap within 5s skips 6s mute in dotaoss (live 7029 attack_damage=56, dotaoss SOFT=66)"]
 fn blade_of_alacrity_active_to_backpack_quick_return_applies_six_second_mute() {
     let (mut s, [am, _foe]) = duel(
         Seat::rad(Hero::ANTIMAGE).item("item_blade_of_alacrity"),

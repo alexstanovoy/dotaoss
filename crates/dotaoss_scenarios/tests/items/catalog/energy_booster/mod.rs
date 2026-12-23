@@ -120,10 +120,7 @@ fn energy_booster_illusion_inheritance_and_foreign_owner_mute() {
 /// in backpack slot 6 and, swapped in `0.1 s` later, grants `+250` max mana at once (`553`, both
 /// engines). An Energy Booster moved by hand from an inventory slot into the backpack and back
 /// `0.1 s` later is muted for the full 6 s (live `553` at +3 s, `803` at +6.2 s).
-/// `dotaoss` (`gear.rs::track_backpack` -> `BackpackHistory::enter`) starts the grace on ANY first
-/// entry, so the manual round trip stays unmuted (`803` at +3 s).
 #[test]
-#[ignore = "pv3 RED: inventory->backpack->inventory round trip within 0.1s keeps a 5s grace in dotaoss (live max_mana=553 muted 3 s later; dotaoss max_mana expected == 553, got 803)"]
 fn energy_booster_manual_active_to_backpack_swap_incurs_six_second_mute() {
     let (mut s, [lion, _]) = TestServer::arena([
         Seat::rad(HeroId::LION)

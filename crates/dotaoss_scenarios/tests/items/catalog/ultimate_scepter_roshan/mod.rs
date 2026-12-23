@@ -59,7 +59,6 @@ fn ultimate_scepter_roshan_consume_zero_stats_and_persists_death() {
 /// keeps it in inventory, and handing it (`put_item` / `DOTA_UNIT_ORDER_GIVE_ITEM`) to an
 /// unblessed ally places it in the ally's inventory on live Dota 7029 instead of consuming it.
 #[test]
-#[ignore = "pv3 RED: put_item(item_ultimate_scepter_roshan) to an unblessed ally Zeus leaves it in Zeus's inventory on live 7029 (has_item=true, zuus_cloud level 0); dotaoss consumes it at once (has_item=false, zuus_cloud level 1)"]
 fn ultimate_scepter_roshan_already_blessed_holds_and_shares_to_ally() {
     let (mut s, [carrier, zeus, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).scepter(),
@@ -79,7 +78,7 @@ fn ultimate_scepter_roshan_already_blessed_holds_and_shares_to_ally() {
         .assert_true();
 
     // Handing to unblessed ally Zeus via GiveItem leaves it in Zeus's inventory until activated
-    // on live Dota 7029 (dotaoss auto-consumes immediately on put_item).
+    // on live Dota 7029.
     s.hero(carrier)
         .put_item("item_ultimate_scepter_roshan", zeus);
     s.advance(400.ms());

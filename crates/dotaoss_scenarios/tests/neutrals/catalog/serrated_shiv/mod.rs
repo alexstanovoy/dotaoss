@@ -4,12 +4,11 @@
 //! - Tier 3 Neutral Artifact (unpurchasable, unsellable, 10 Madstone at 30:00+).
 //! - Passive `30%` proc (`apply_effectiveness = 1`), `1.5s` cooldown: grants True Strike (pierces
 //!   100% Windrun evasion) and deals `10%` of target's current HP as physical damage (`13%` with
-//!   Dormant Curio and `by_item("item_serrated_shiv")` inflictor, tested in
-//!   `legacy_non_vscript.rs`; `200`/`260` fixed vs Roshan).
+//!   Dormant Curio, tested in `legacy_non_vscript.rs`; `200`/`260` fixed vs Roshan), as part of the
+//!   attack itself.
 //! - Ignores Break & Mute; purely passive.
 //! - On live Dota 7029, Manta illusions DO proc Serrated Shiv at effectiveness-scaled `10.5%`
-//!   chance (`30% * 35%`), piercing 100% Windrun evasion and dealing `10%` current HP (pinned as
-//!   `pv3 RED` below).
+//!   chance (`30% * 35%`), piercing 100% Windrun evasion and dealing `10%` current HP.
 
 mod legacy_non_vscript;
 
@@ -58,25 +57,22 @@ fn serrated_shiv_true_strike_current_hp_damage_cooldown_and_break_mute() {
     s.observe_damage_since(m1, wr)
         .total()
         .assert_in(Interval::data(
-            "Shiv proc hit: attack (49..57 * 0.754 = 37..43) + 10% current HP phys (live 0.1 * 3260 * 0.754 \
-             = 246, read before the attack lands; dotaoss 243, read after it) = 280..289, +-1 fractional HP",
-            279..=290,
+            "Shiv proc hit: attack (49..57 * 0.754 = 37..43) + 10% current HP phys (0.1 * 3260 * 0.754 \
+             = 246, read before the attack lands) = 283..289, +-1 fractional HP",
+            282..=290,
         ));
 }
 
 /// On live Dota 7029, Manta illusions DO proc Serrated Shiv (`proc_chance` has
 /// `apply_effectiveness = 1` -> `30% * 35% = 10.5%`), piercing 100% Windrun evasion and dealing
-/// `10%` current HP physical damage (`~77` vs L7 Windranger). In `dotaoss`, `ITEM_SERRATED_SHIV`
-/// (`item_mechanics.rs:1951`) leaves `works_on_illusions = false`, so `equipped_neutral_artifact`
-/// returns `None` for illusions and deals `0` damage.
+/// `10%` current HP physical damage (`~77` vs L7 Windranger).
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 Manta illusions proc Serrated Shiv (apply_effectiveness=1 -> 10.5% chance) through 100% Windrun (act 74 solo, 230 batch), while dotaoss leaves works_on_illusions=false on ITEM_SERRATED_SHIV in item_mechanics.rs:1951 (SOFT 0)"]
 fn serrated_shiv_manta_illusion_procs_true_strike_and_bleed() {
     // Juggernaut L1 (BAT 1.4, no L1 crit) + Manta + 5x Hyperstone (~3.5 attacks/s per illusion;
     // 2 illusions = ~35 swings in 5.0s of 6.0s Windrun -> >=1 proc guaranteed by PRD, <=6 procs
     // bounded by 1.5s CD per illusion). Each proc vs L7 Windranger (860 HP, armor 5.43 -> 0.754):
     //   melee illusion attack (~25 * 0.754 = 19) + 10% current HP (86 * 0.754 = 65) = ~84 dmg.
-    //   1..=6 procs -> 70..=460 total damage (vs 0 in dotaoss).
+    //   1..=6 procs -> 70..=460 total damage (0 without one).
     let (mut s, [jugg, wr]) = arena_facing([
         Seat::rad(Hero::JUGGERNAUT)
             .items([
@@ -119,16 +115,15 @@ fn serrated_shiv_manta_illusion_procs_true_strike_and_bleed() {
     s.observe_damage_since(m, wr)
         .total()
         .assert_in(Interval::data(
-            "Manta illusions proc Serrated Shiv through 100% Windrun (1..=6 procs: 84..~430; dotaoss=0)",
+            "Manta illusions proc Serrated Shiv through 100% Windrun (1..=6 procs: 84..~430)",
             70..=460,
         ));
 }
 
 /// Live Dota 7029 reports Serrated Shiv's `10%` current-HP proc as part of the attack itself
 /// (`OnEntityHurt` has no inflictor, so `by_item("item_serrated_shiv") = 0` and `by_attack()`
-/// equals the whole hit); `dotaoss` credits the proc to the item (`243`).
+/// equals the whole hit).
 #[test]
-#[ignore = "pv3 RED: dotaoss credits Serrated Shiv's 10% current-HP proc to item_serrated_shiv (SOFT by_item=243) while live 7029 reports it as attack damage with no inflictor (act by_item=0; total 284 solo, 288 batch vs dotaoss 280: live reads the 10% current HP before the attack lands, dotaoss after it)"]
 fn serrated_shiv_proc_damage_is_reported_as_attack_damage() {
     let (mut s, [lina, wr]) = arena_facing([
         Seat::rad(Hero::LINA)
@@ -154,9 +149,9 @@ fn serrated_shiv_proc_damage_is_reported_as_attack_damage() {
     s.observe_damage_since(m, wr)
         .total()
         .assert_in(Interval::data(
-            "Shiv proc hit: attack (49..57 * 0.754 = 37..43) + 10% current HP phys (live 0.1 * 3260 * 0.754 \
-             = 246, read before the attack lands; dotaoss 243, read after it) = 280..289, +-1 fractional HP",
-            279..=290,
+            "Shiv proc hit: attack (49..57 * 0.754 = 37..43) + 10% current HP phys (0.1 * 3260 * 0.754 \
+             = 246, read before the attack lands) = 283..289, +-1 fractional HP",
+            282..=290,
         ));
     s.observe_damage_since(m, wr)
         .by_item("item_serrated_shiv")

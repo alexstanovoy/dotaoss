@@ -222,7 +222,6 @@ fn greater_famango_shared_cooldown_mute_silence_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: IsTempestDoubleClonable=0 is not enforced for item_greater_famango (live Dota 7029 Tempest Double has_item=false; dotaoss has_item=true)"]
 fn greater_famango_not_cloned_by_arc_warden_tempest_double() {
     let (mut s, [arc, _]) = TestServer::arena([
         Seat::rad(HeroId::ARC_WARDEN)

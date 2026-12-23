@@ -112,7 +112,6 @@ fn kobold_cup_silence_break_mute_and_no_mana() {
 }
 
 #[test]
-#[ignore = "pv3 RED: item_kobold_cup omits basic_dispel in dotaoss (MS stays 319 after enemy Oracle Fortune's End), whereas live Dota 7029 dispels Kobold Cup cleanly (act MS=290)"]
 fn kobold_cup_buff_dispelled_by_enemy_basic_dispel() {
     let (mut s, [lion, oracle]) = TestServer::arena([
         Seat::rad(HeroId::LION).neutral(

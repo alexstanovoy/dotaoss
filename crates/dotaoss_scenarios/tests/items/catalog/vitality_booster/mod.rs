@@ -87,7 +87,6 @@ fn vitality_booster_backpack_six_second_mute_and_drop_lifecycle() {
 }
 
 #[test]
-#[ignore = "pv3 RED: moving active-slot item to backpack and back after 100 ms still triggers 6 s backpack mute on live Dota 7029 (max_hp act=560 at 5.5 s), while dotaoss grants 5 s first-entry grace and unmutes immediately (max_hp=810)"]
 fn vitality_booster_active_to_backpack_and_back_after_100ms_still_mutes_6s() {
     let (mut s, [lion, _]) = TestServer::arena([
         Seat::rad(HeroId::LION).item("item_vitality_booster"),

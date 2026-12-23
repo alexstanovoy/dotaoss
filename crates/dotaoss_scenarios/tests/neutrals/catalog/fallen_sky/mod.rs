@@ -185,13 +185,10 @@ fn fallen_sky_disjoint_root_disable_silence_and_bkb_reduced_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: attributed enemy hero damage puts Fallen Sky on a real 3.0s cooldown on live Dota 7.42a (item_cd.item_fallen_sky 2.6s 15 ticks after the hit), while dotaoss keeps blink_damage_cooldown in the internal stack.damage_mute (item_cd 0ns)"]
 fn fallen_sky_hero_damage_lockout_is_a_visible_3s_cooldown() {
     // Live Dota 7.42a (`7029`): attributed enemy hero damage starts Fallen Sky's
     // `blink_damage_cooldown = 3.0` as a real item cooldown one tick after the hit
     // (`GetCooldownTimeRemaining()` reads 3.0 at +1 tick, 2.0 at +31 ticks, 0 at +94 ticks).
-    // `dotaoss` (`modifiers/mod.rs` `break_on_blows`) keeps the lockout in the internal
-    // `stack.damage_mute`, so the item cooldown reads 0 while casts are refused.
     // Control (same hit, same lockout): the cast attempt is refused in both engines (last, as it
     // stops the test).
     let (mut s, [caster, foe]) = TestServer::arena([

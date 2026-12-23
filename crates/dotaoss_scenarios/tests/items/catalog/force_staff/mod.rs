@@ -333,12 +333,10 @@ fn force_staff_pushed_hero_does_not_walk_back_to_a_reached_move_spot() {
 /// east when pushed moves exactly `40u` per tick for the 15 push ticks and walks on at `9.67u` per
 /// tick only after the push (per-tick reads from `arena_east(760)`: `17.4u` on the cast tick,
 /// `617.4u` 15 ticks later, `675.4u` 21 ticks later; triangulated 700 ms after the cast at
-/// `1435.1u` east, `18.9u` north; two identical batch-1 runs). `dotaoss` adds the hero's own
-/// `9.67u` walking step to every push tick (`49.67u` per tick): `1580.3u` east 700 ms after the
-/// cast, `145u` (15 walking steps) further.
+/// `1435.1u` east, `18.9u` north; two identical batch-1 runs). A walk
+/// going on through the push would end `145u` (15 walking steps) further.
 /// Control (equal in both engines): a hero standing after the same walk is pushed exactly `600u`.
 #[test]
-#[ignore = "pv3 RED: a walking hero keeps walking while Force Staff pushes it in dotaoss (live moves 40u per push tick only, pos_dist=18.9 from arena_east(1435) 700 ms after the cast; dotaoss got Vec2 { x: 14828.30039, y: 4992.45202 } (distance 145))"]
 fn force_staff_push_suspends_the_targets_walk() {
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

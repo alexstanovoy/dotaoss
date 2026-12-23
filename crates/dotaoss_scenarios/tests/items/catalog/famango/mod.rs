@@ -155,7 +155,6 @@ fn famango_ordered_mid_tp_scroll_waits_for_the_channel() {
 /// Moving a Healing Lotus on its `5s` cooldown into the backpack halves its cooldown tick rate
 /// (`0.5×`, leaving `~3.0s` remaining after `4s`) on live Dota 7029.
 #[test]
-#[ignore = "pv3 RED: a backpacked Healing Lotus on its 5s cooldown reads item_cd.item_famango 2.9s after 4s on live 7029 (0.5x rate); dotaoss ticks it at 1.0x (966.67ms)"]
 fn famango_backpacked_cooldown_ticks_at_half_rate() {
     let (mut s, [hero, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).item("item_famango"),

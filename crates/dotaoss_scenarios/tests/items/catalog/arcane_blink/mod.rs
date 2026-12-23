@@ -320,7 +320,6 @@ fn arcane_blink_controls_silence_root_mute_cancels_channel_and_manta_illusion() 
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss keeps Arcane Blink's 3.0s hero-damage lockout in a separate ItemStack::damage_mute, so item_cd reads 0ns at +0.5s/+1.5s after Sven's 100 Pure hit, whereas live Dota 7029 starts a visible 3.0s item cooldown (act item_cd 2.6s at +0.5s, 1.6s at +1.5s)"]
 fn arcane_blink_hero_damage_lockout_shows_as_three_second_item_cooldown() {
     // Live Dota 7.42a (`build 7029`): enemy hero damage puts Arcane Blink on a real 3.0s cooldown
     // (`GetCooldownTimeRemaining()` counts it down); live reads cooldowns in 0.1s steps.

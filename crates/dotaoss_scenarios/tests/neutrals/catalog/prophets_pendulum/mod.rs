@@ -153,7 +153,6 @@ fn prophets_pendulum_delays_soul_ring_self_hp_cost_by_30pct() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Break disables item_prophets_pendulum in live Dota 7029 (400 Pure deals act=400 immediate, 0 delayed), whereas dotaoss still delays 30% (280 immediate)"]
 fn prophets_pendulum_disabled_by_break() {
     let (mut s, [tide, foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)
@@ -181,7 +180,7 @@ fn prophets_pendulum_disabled_by_break() {
     let hp0 = s.observe(tide).hp;
     s.hero(foe).damage_on(tide, 400, DamageKind::Pure);
     s.advance(150.ms());
-    // Live Dota 7029 takes 100% (400) immediately under Break; dotaoss delays 30% (280).
+    // Live Dota 7029 takes 100% (400) immediately under Break.
     s.observe_damage_since(m, tide).assert_in(Interval::data(
         "Break disables Pendulum -> 400 immediate",
         398..=402,

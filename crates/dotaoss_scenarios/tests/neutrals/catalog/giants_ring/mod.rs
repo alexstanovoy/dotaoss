@@ -101,12 +101,10 @@ fn giants_ring_trample_scales_with_str_and_aoe_bonus_ignores_break_and_skips_ill
 }
 
 #[test]
-#[ignore = "pv3 RED: Giant's Ring keeps the half point of odd strength per 0.5s tick on live Dota 7.42a (25 STR: 12.5 raw -> 10 per tick, 40 after 4 ticks), while dotaoss truncates str * pct / 100 / 2 to 12 raw (9 per tick, 36 after 4 ticks)"]
 fn giants_ring_trample_tick_keeps_the_half_point_of_odd_strength() {
     // Live Dota 7.42a (`7029`): a 0.5s Giant's Ring tick deals half of `100%` of STR per second
     // without rounding, so a 25 STR Pudge deals 12.5 raw -> 12.5 * 0.72625 = 9.08 -> 10 per tick
-    // (each hit reports its HP loss rounded up). `dotaoss` (`neutral.rs` `tick_giants_ring`)
-    // computes `str * pct / 100 / 2` in integers: 12 raw -> 8.72 -> 9 per tick.
+    // (each hit reports its HP loss rounded up). A whole 12 raw would be 8.72 -> 9.
     // Control: a 26 STR Pudge (+ Iron Branch) deals 13 raw -> 9.44 -> 10 per tick in both engines.
     let (mut s, [_odd, _even, odd_foe, even_foe]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).level(1).at(ARENA_WEST).neutral(

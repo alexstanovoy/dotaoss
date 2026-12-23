@@ -120,7 +120,6 @@ fn gauntlets_stacking_backpack_drop_mute_break_and_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss grants 5s first-entry backpack grace to items moved from active slots into backpack (max_hp 700 at +3s); live Dota 7029 applies 6s mute (max_hp 640 at +3s, 700 at +6.5s)"]
 fn gauntlets_active_to_backpack_first_visit_still_incurs_six_second_mute() {
     // Moving an item carried in an active slot into backpack and immediately back out outside
     // shop still triggers the 6s backpack mute on live Dota 7029 (max_hp stays 640 at +3.0s,
@@ -150,7 +149,7 @@ fn gauntlets_active_to_backpack_first_visit_still_incurs_six_second_mute() {
     s.observe(ctrl).max_hp.assert_eq(700);
 
     // Subject: move from active slot 0 -> backpack slot 6 and immediately back to slot 0.
-    // Live Dota 7029: 6s mute applies (640 at +3.0s, 700 at +6.5s). dotaoss: 0s mute (700 immediately).
+    // Live Dota 7029: 6s mute applies (640 at +3.0s, 700 at +6.5s).
     s.hero(es).backpack("item_gauntlets", 0);
     s.observe(es).max_hp.assert_eq(640);
     s.hero(es)

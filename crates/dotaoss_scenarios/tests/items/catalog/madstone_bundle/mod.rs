@@ -12,10 +12,8 @@ mod legacy_non_vscript;
 use dotaoss_scenarios::helpers::prelude::*;
 
 /// Live Dota 7029: `ItemCastOnPickup = 1` consumes `item_madstone_bundle` immediately when
-/// received into inventory (`has_item == false`). `dotaoss` leaves the bundle sitting in an
-/// active inventory slot (`has_item == true`) when received directly.
+/// received into inventory (`has_item == false`).
 #[test]
-#[ignore = "pv3 RED: item_madstone_bundle lacks ItemCastOnPickup on inventory receive (live 7029 has_item=false, dotaoss SOFT=true)"]
 fn madstone_bundle_cast_on_pickup_does_not_occupy_inventory() {
     let (mut s, [axe, _foe]) = duel(Seat::rad(Hero::AXE), Seat::dire(Hero::LINA).east(600));
     // Control (passes in both engines): hero is alive and starts without the bundle.

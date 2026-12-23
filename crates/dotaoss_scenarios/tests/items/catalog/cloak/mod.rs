@@ -132,10 +132,7 @@ fn cloak_ignores_mute_and_break_and_loses_mr_in_backpack_and_on_drop() {
 
 /// Live Dota 7029: moving an already-carried active item into the backpack and back out within
 /// 5 seconds outside fountain STILL triggers the 6s backpack mute (`730` magical damage at 2s).
-/// `dotaoss` grants a 5s first-entry `BackpackHistory` grace when manually dragging an active
-/// item into the backpack, leaving Cloak unmuted (`599` damage at 2s).
 #[test]
-#[ignore = "pv3 RED: manual active->backpack->active swap within 5s skips 6s mute in dotaoss (live Dota 7029: 730 dmg muted, dotaoss: 599 dmg unmuted)"]
 fn cloak_manual_backpack_roundtrip_within_5s_still_incurs_6s_mute() {
     let (mut s, [hero, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -159,7 +156,7 @@ fn cloak_manual_backpack_roundtrip_within_5s_still_incurs_6s_mute() {
     s.hero(hero).unbackpack("item_cloak", 1);
     s.advance(2.s());
 
-    // Live Dota 7029: Cloak is muted (730 damage). dotaoss: unmuted via first-entry grace (599).
+    // Live Dota 7029: Cloak is muted (730 damage; 599 unmuted).
     let m_muted = s.checkpoint();
     s.hero(foe).hit(hero, 1000, DamageKind::Magical);
     s.observe_damage_since(m_muted, hero).assert_eq(730);

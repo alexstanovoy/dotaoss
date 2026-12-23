@@ -133,13 +133,11 @@ fn ring_of_protection_backpack_drop_break_mute_and_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: moving an active item to the backpack and back within 0.1s still mutes it 6s on live Dota 7.42a (armor 3.833 at +3s, 5.833 at +6.5s), while dotaoss grants it the 5s first-entry backpack grace (armor 5.833 at +3s)"]
 fn ring_of_protection_first_entry_backpack_return_within_5s_still_mutes_6s() {
     // Live Dota 7.42a (`7029`): the 5s backpack grace covers only an item that lands in the
     // backpack when it is acquired (full inventory). An item the player moves from the active
     // slots into the backpack and straight back is muted for the full 6s (armor 3.833 at +3s,
-    // 5.833 at +6.5s). `dotaoss` (`BackpackHistory::enter`) grants the first-entry grace to any
-    // first move into the backpack, so the ring keeps working (armor 5.833 at +3s).
+    // 5.833 at +6.5s).
     // Controls (same move out of the backpack, both sides of the grace boundary):
     //   1. A ring that lands in the backpack from a full inventory and is moved out at once
     //      works at once (armor 4.0 -> 5.833 at +1s) in both engines.

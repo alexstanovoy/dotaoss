@@ -153,7 +153,6 @@ fn boots_of_elves_backpack_mute_drop_ally_mute_and_break_mute_invariance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Band moved active->backpack->active after 0.1 s is muted for 6 s on live 7029 (armor 4.5 at +2 s while the acquired-into-backpack control Band swapped in at the same tick is unmuted at 5.5), whereas dotaoss grants the 5 s first-backpack-entry grace to the bounced Band too (armor 5.5)"]
 fn boots_of_elves_manual_active_to_backpack_bounce_still_triggers_six_second_mute() {
     // `arrival` fills its 6 active slots first, so its Band is acquired straight into backpack
     // slot 6: swapping that Band in within the acquisition grace is NOT muted in either engine.

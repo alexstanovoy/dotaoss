@@ -343,7 +343,6 @@ fn infused_raindrop_duplicate_shares_cooldown() {
 /// (`400 * 0.73 = 292`, `6` charges), and it blocks again `6.6s` after leaving the backpack. Dota
 /// 7.42a (build 7029) gives an ordered move no grace, so a `1.0s` ordered stay is muted as well.
 #[test]
-#[ignore = "pv3 RED: dotaoss opens its 5s first-entry backpack grace on an ordered inventory-to-backpack move (1.0s stay, hit 4.0s after unbackpacking: blocked to 205, 5 charges) vs muted act=292, 6 charges in Dota 7029, which grants it only to an item arriving in the backpack (control: 205, 5 in both)"]
 fn infused_raindrop_ordered_into_backpack_gets_no_first_entry_grace() {
     let (mut s, [arrival, ordered, long, foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).items(FULL_INVENTORY),

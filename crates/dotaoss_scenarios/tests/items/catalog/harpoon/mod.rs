@@ -181,7 +181,6 @@ fn harpoon_draw_forth_pull_slow_linkens_bkb_silence_break_and_mute() {
 }
 
 #[test]
-#[ignore = "pv3 RED: with Lotus Orb active on Lina, live Dota 7029 applies Harpoon Draw Forth to Lina and reflects it onto Tidehunter (move_speed 100 and 100 at +0.6 s), whereas dotaoss applies it to neither (Lina 290, Tidehunter 300)"]
 fn harpoon_draw_forth_reflected_by_lotus_orb_slows_caster() {
     let (mut s, [tide, foe_lotus]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER).item("item_harpoon"),

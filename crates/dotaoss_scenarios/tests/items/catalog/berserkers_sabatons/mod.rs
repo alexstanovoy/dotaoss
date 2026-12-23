@@ -358,7 +358,6 @@ fn berserkers_sabatons_manta_illusion_lacks_active_move_speed_bonus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: unbackpacking an active item_berserkers_sabatons stays OFF in dotaoss (max_hp=700), whereas live Dota 7029 preserves toggle state and resumes active (max_hp=1300) when 6 s backpack mute ends"]
 fn berserkers_sabatons_unbackpack_resumes_active_toggle_after_mute() {
     let (mut s, [tide, _]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER).item("item_berserkers_sabatons"),

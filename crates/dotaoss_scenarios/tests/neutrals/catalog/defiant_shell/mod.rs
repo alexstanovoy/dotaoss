@@ -93,11 +93,10 @@ fn defiant_shell_counterattack_damage_cooldown_octarine_range_and_spells() {
 
 /// Defiant Shell cooldown timing: in live Dota 7.42a (`build 7029`), a ranged attack from Lina at
 /// `120u` triggers Defiant Shell `~0.65s` earlier (on attack start/windup: CD remaining at
-/// `+0.15s` post-impact is `3.20s` bare and `2.40s` with Octarine), whereas `dotaoss` triggers on
-/// attack impact (`3.8s` bare / `3s` with Octarine). Control: by then the counter-attack has hit
-/// Lina for `80%` of Pudge's attack (`46..=51`) in both engines.
+/// `+0.15s` post-impact is `3.20s` bare and `2.40s` with Octarine; one
+/// started on impact would read `3.8s` and `3s`). Control: by then the counter-attack has hit Lina
+/// for `80%` of Pudge's attack (`46..=51`).
 #[test]
-#[ignore = "pv3 RED: Defiant Shell triggers on attack impact in dotaoss (CD=3.8s bare / 3s Octarine at +0.15s post-impact) vs ~0.6s earlier on attack start in Dota 7029 (act=3.20s bare / 2.40s Octarine); counter-attack damage control 46..=51 in both"]
 fn defiant_shell_triggers_on_attack_start_not_impact() {
     let (mut s, [defender, near_lina]) = arena_passive([
         Seat::rad(Hero::PUDGE)
@@ -164,18 +163,16 @@ fn defiant_shell_evasion_miss_spends_cooldown() {
         .item("item_defiant_shell")
         .cooldown
         .assert_in(Interval::data(
-            "missed counter still spends the 4s CD: live starts it on Windrunner's attack start \
-             (3.4s at +0.15s post-impact), dotaoss on impact (3.8s); gap pinned by RED \
-             defiant_shell_triggers_on_attack_start_not_impact",
-            3.35.s()..=3.85.s(),
+            "missed counter still spends the 4s CD, from Windrunner's attack start (3.4s at \
+             +0.15s post-impact)",
+            3.35.s()..=3.55.s(),
         ));
 }
 
 /// A free defender's Defiant Shell counter-attack deals `46..=51` in both engines. In live Dota
 /// 7.42a (`build 7029`) it STILL counter-attacks while the defender is Disarmed and while Stunned
-/// (same damage, `4s` CD started), whereas `dotaoss` blocks it under both (`0` dmg, no CD).
+/// (same damage, `4s` CD started).
 #[test]
-#[ignore = "pv3 RED: Defiant Shell counter-attack is blocked by Disarm and Stun in dotaoss (0 dmg, CD 0ns) vs still firing under both Disarm (act=49..=50 dmg over 9 runs, CD=3.2s) and Stun (act=47..=51 dmg, CD=3.2s) in Dota 7029 (control, free defender: act=47..=51 live, 47 in dotaoss)"]
 fn defiant_shell_procs_while_disarmed_and_stunned() {
     let (mut s, [defender, lina]) = arena_passive([
         Seat::rad(Hero::PUDGE)
@@ -240,10 +237,8 @@ fn defiant_shell_procs_while_disarmed_and_stunned() {
 }
 
 /// In live Dota 7.42a (`build 7029`), Break alone does NOT disable Defiant Shell (`45..=52` dmg),
-/// whereas Mute alone DISABLES Defiant Shell (`act = 0` dmg); `dotaoss` still counter-attacks
-/// under Mute (`47` dmg).
+/// whereas Mute alone DISABLES Defiant Shell (`act = 0` dmg).
 #[test]
-#[ignore = "pv3 RED: Mute disables Defiant Shell counter-attack in Dota 7029 (act=0 dmg; Break alone still procs), whereas dotaoss still counter-attacks under Mute (47 dmg)"]
 fn defiant_shell_disabled_by_mute_not_break() {
     let (mut s, [defender, lina]) = arena_passive([
         Seat::rad(Hero::PUDGE)
