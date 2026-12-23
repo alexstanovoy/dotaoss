@@ -1,12 +1,15 @@
 //! Beastmaster (`npc_dota_hero_beastmaster`) abilities: Wild Axes, Call of the Wild
 //! (Razorback, Raptor, Scepter Thunderhide), Inner Beast (innate), and Primal Roar.
 
+use dotaoss_core::bounded_pool::SUMMON_BUDGET;
 use dotaoss_core::heroes::beastmaster::data::{
     BEASTMASTER_INNER_BEAST_V, BEASTMASTER_PRIMAL_ROAR_V, BEASTMASTER_SUMMON_RAPTOR_V,
     BEASTMASTER_SUMMON_RAZORBACK_V, BEASTMASTER_SUMMON_THUNDERHIDE_V,
     BEASTMASTER_THUNDERHIDE_DRUM_V, BEASTMASTER_WILD_AXES_V,
 };
-use dotaoss_core::heroes::beastmaster::{RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_UNIT};
+use dotaoss_core::heroes::beastmaster::{
+    HAWK_DIVE, RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_UNIT,
+};
 use dotaoss_core::{
     Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64, move_towards,
     per_tick, rules,
@@ -15,12 +18,6 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, T
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Hit, HitEffect, Landed, Modifier, Prefer, UnitCast, World};
-
-/// Hard per-owner cap on active Razorback Boars.
-pub(crate) const MAX_RAZORBACKS_PER_OWNER: usize = 2;
-
-/// Hard per-owner cap on active Raptors.
-pub(crate) const MAX_RAPTORS_PER_OWNER: usize = 4;
 
 /// Hard per-owner cap on active Scepter Thunderhides.
 pub(crate) const MAX_THUNDERHIDES_PER_OWNER: usize = 1;
@@ -242,7 +239,8 @@ impl World {
             pos,
             dur,
             None,
-            MAX_RAZORBACKS_PER_OWNER,
+            // No cap on one caster's: the budget of all summons bounds them.
+            0,
         );
         let damage = self.lv_int(
             caster,
@@ -273,9 +271,8 @@ impl World {
         let level = level.min(RAPTOR_UNITS.len() - 1);
         let count = self
             .lv_int(caster, &data.hawk_count, level)
-            .clamp(1, MAX_RAPTORS_PER_OWNER as i32) as u16;
+            .clamp(1, SUMMON_BUDGET.total() as i32) as u16;
         let interval = self.lv_ticks(caster, &data.hawk_spawn_interval, level);
-        self.beastmaster.eggs.retain(|egg| egg.owner != caster);
         for index in 0..count {
             let egg = RaptorEgg {
                 owner: caster,
@@ -306,12 +303,11 @@ impl World {
             pos,
             duration,
             None,
-            MAX_RAPTORS_PER_OWNER,
+            // No cap on one caster's: the budget of all summons bounds them.
+            0,
             super::spawn::SummonSpec {
-                mirror: crate::game::specialist::SummonMirror::Concealment {
-                    // beastmaster_hawk_invisibility.fade_time
-                    fade_ticks: dotaoss_core::Ms::secs("1.0").ticks(),
-                },
+                // It hides with Beastmaster and has no fade of its own on top of his.
+                mirror: crate::game::specialist::SummonMirror::Concealment { fade_ticks: 0 },
                 ..Default::default()
             },
         );
@@ -446,8 +442,12 @@ impl World {
         let push_dist = self.lv_aoe(caster, &data.push_distance, level);
         let slow_ticks = self.lv_ticks(caster, &data.slow_duration, level);
         let push_ticks = self.lv_ticks(caster, &data.push_duration, level);
+        // Nobody farther away than the one he roars at.
+        let distance = Fixed {
+            raw: isqrt64(cast.from.distance_squared(cast.to)) as i32,
+        };
         for enemy in self.enemies_in_line(caster, cast.from, cast.to, radius, true) {
-            if enemy == cast.target {
+            if enemy == cast.target || !self.reaches_hull(cast.from, enemy, distance) {
                 continue;
             }
             self.push_spell_hit(
@@ -665,9 +665,13 @@ impl World {
         }
     }
 
+    /// Whether `owner` still has the ability its beast came from.
     fn owns_beast_summon(&self, owner: Entity, ability: AbilityId) -> bool {
+        // Without the Scepter its ability is at level zero, and the Thunderhide it called stays.
+        if ability == AbilityId::SUMMON_THUNDERHIDE {
+            return self.has_ability_slot(owner, ability);
+        }
         self.carried_level(owner, ability) > 0
-            && (ability != AbilityId::SUMMON_THUNDERHIDE || self.has_scepter(owner))
     }
 
     fn retire_thunderhide_drums(&mut self, hide: Entity) {
@@ -1015,7 +1019,7 @@ impl World {
         let root = self.lv_ticks(raptor.owner, &data.dive_root_duration, level);
         self.push_spell_hit(
             Some(raptor.entity),
-            AbilityId::SUMMON_RAPTOR,
+            HAWK_DIVE,
             victim,
             damage,
             DamageKind::Magical,

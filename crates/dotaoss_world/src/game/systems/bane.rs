@@ -89,7 +89,7 @@ impl World {
                 .get(source)
                 .is_some_and(|team| Some(team) != self.team.get(victim))
                 && self.carried_level(source, Ab::ICHOR_OF_NYCTASHA) > 0
-                && !self.broken(source)
+                && self.passive_active(source, Ab::ICHOR_OF_NYCTASHA)
             {
                 let cap = self.lv_int(source, &BANE_ICHOR_OF_NYCTASHA_V.max_terrors, 0);
                 self.add_modifier_stacks(
@@ -699,15 +699,8 @@ impl World {
                 && self.nightmare_can_transfer_to(attacker)
             {
                 self.remove_nightmare(attacker);
-                let base_ticks = self
-                    .learned_rank(caster, Ab::NIGHTMARE)
-                    .map(|lvl| {
-                        self.lv_ticks(caster, &BANE_NIGHTMARE_V.ability_duration, lvl)
-                            .max(1)
-                    })
-                    .or_else(|| held.ticks_total.get());
-                transferred.modifier.ticks_left = crate::game::OptTicks::from_option(base_ticks);
-                transferred.modifier.ticks_total = crate::game::OptTicks::from_option(base_ticks);
+                // It begins anew for as long as it was to hold the one it leaves.
+                transferred.modifier.ticks_left = held.ticks_total;
                 transferred.modifier = transferred
                     .modifier
                     .with_allegiance(self.spell_target_allegiance(caster, attacker));

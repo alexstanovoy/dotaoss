@@ -21,7 +21,9 @@ use dotaoss_proto::{
 use super::cadence::period_of;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
-use crate::game::{AreaQuery, CastOrigin, HitEffect, Landed, Pierce, RemovalReason, World};
+use crate::game::{
+    AreaQuery, CastOrigin, HitEffect, Landed, Modifier, Pierce, RemovalReason, World,
+};
 
 const MAX_FIREFLY_CASTS: usize = 512;
 /// Dota's Firefly burns for the first time the third tick after it is cast, a whole beat before
@@ -45,6 +47,16 @@ pub struct FireflyTrail {
     pub drawing: bool,
 }
 
+impl FireflyTrail {
+    /// Lengthens the path to `at`, giving up its oldest point once it is as long as any one flight.
+    fn draw_to(&mut self, at: Vec2) {
+        if self.path.len() + 1 >= MAX_FIREFLY_PATH {
+            self.path.remove(0);
+        }
+        self.path.push(at);
+    }
+}
+
 /// One active Flaming Lasso drag (plus optional Scepter secondary tether).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FlamingLasso {
@@ -60,6 +72,25 @@ pub struct FlamingLasso {
     pub next_tick_in: u16,
     pub remaining_ticks: u32,
     pub origin: CastOrigin,
+}
+
+impl FlamingLasso {
+    fn holds(&self, victim: Entity) -> bool {
+        self.primary == victim || self.secondary == Some(victim)
+    }
+
+    /// Lets go of `victim`: the lasso goes on with whoever else it holds. Whether there is anybody.
+    fn let_go(&mut self, victim: Entity) -> bool {
+        if self.secondary == Some(victim) {
+            self.secondary = None;
+        } else if self.primary == victim {
+            let Some(other) = self.secondary.take() else {
+                return false;
+            };
+            self.primary = other;
+        }
+        true
+    }
 }
 
 /// Match-scoped runtime state for Batrider's abilities; emits zero bytes to `StateHash` when empty.
@@ -93,38 +124,92 @@ impl StateHash for BatriderState {
 }
 
 impl World {
-    /// Applies `add_stacks` of Sticky Napalm from `caster` to `victim` at ability level index `lvl`.
-    pub(crate) fn apply_sticky_napalm_stacks(
+    /// Coats `victim` in `stacks` more stacks of `caster`'s Sticky Napalm at ability level index
+    /// `lvl`, and burns it for the damage of an application. The stacks come one by one and the
+    /// burn with the last of them, which adds nothing to it yet.
+    pub(crate) fn coat_in_sticky_napalm(
         &mut self,
         caster: Entity,
         victim: Entity,
         lvl: usize,
-        add_stacks: u16,
+        stacks: u16,
     ) {
-        if !self.alive(victim) || add_stacks == 0 {
+        let Some(before_the_last) = stacks.checked_sub(1) else {
+            return;
+        };
+        self.add_sticky_napalm(caster, victim, lvl, before_the_last);
+        let applied = self.lv_int(caster, &BATRIDER_STICKY_NAPALM_V.application_damage, lvl);
+        let damage = self.scale_napalm_damage(caster, victim, lvl, applied);
+        if damage > 0 {
+            let bonus = self.sticky_napalm_bonus(caster, victim);
+            self.push_hit_with_effect(
+                Some(caster),
+                victim,
+                damage,
+                Dk::Magical,
+                HitEffect::StickyNapalmApplication { bonus },
+                Some(Inflictor::Ability(Ab::STICKY_NAPALM_APPLICATION_DAMAGE)),
+            );
+        }
+        self.add_sticky_napalm(caster, victim, lvl, 1);
+    }
+
+    /// Dota 7.42a (build 7029): a unit wears one Sticky Napalm. It stays its first caster's, whoever
+    /// adds to it, and keeps the damage it had as a stack was added last.
+    fn add_sticky_napalm(&mut self, caster: Entity, victim: Entity, lvl: usize, add: u16) {
+        if !self.alive(victim) || add == 0 {
             return;
         }
+        let worn = self
+            .sticky_napalm_on(victim)
+            .and_then(|(stacks, held)| Some((stacks, held.source?)))
+            .filter(|&(_, source)| self.entities.contains(source));
+        let (held_stacks, owner) = worn.unwrap_or((0, caster));
+        let lvl = if owner == caster {
+            lvl
+        } else {
+            self.sticky_napalm_rank(owner)
+        };
         let d = &BATRIDER_STICKY_NAPALM_V;
-        let dur = self.lv_ticks(caster, &d.duration, lvl);
-        let max_s = self.lv_int(caster, &d.max_stacks, lvl).max(1);
-        let unlimited = self.lv_int(caster, &d.unlimited_stacks, lvl) > 0;
-        let cap = if unlimited {
+        let cap = if self.lv_int(owner, &d.unlimited_stacks, lvl) > 0 {
             u16::MAX
         } else {
-            max_s.clamp(1, i32::from(u16::MAX)) as u16
+            let most = self.lv_int(owner, &d.max_stacks, lvl);
+            most.clamp(1, i32::from(u16::MAX)) as u16
         };
-        let duration = dur;
-        self.add_modifier_stacks(
-            victim,
-            Some(caster),
-            Some(Inflictor::Ability(Ab::STICKY_NAPALM)),
+        let coat = Mk::stacks_mod(
             Ef::STICKY_NAPALM,
             CoreDispel::Basic,
-            add_stacks,
+            held_stacks.saturating_add(add).min(cap),
             cap,
-            self.laid_stat(Ef::STICKY_NAPALM, caster, lvl).delta,
-            Some(duration),
+            self.laid_stat(Ef::STICKY_NAPALM, owner, lvl).delta,
         );
+        let coat = Modifier::from_delta(
+            coat,
+            Some(owner),
+            Some(Inflictor::Ability(Ab::STICKY_NAPALM)),
+            Some(self.lv_ticks(owner, &d.duration, lvl)),
+        )
+        .with_cached_radius(Some(self.lv_int(owner, &d.damage, lvl)));
+        self.put_stat_modifier(victim, coat);
+    }
+
+    fn sticky_napalm_on(&self, victim: Entity) -> Option<(u16, &Modifier)> {
+        self.modifiers
+            .get(victim)?
+            .active()
+            .find_map(|held| match held.kind {
+                Mk::Stacks {
+                    effect: Ef::STICKY_NAPALM,
+                    stacks,
+                    ..
+                } => Some((stacks, held)),
+                _ => None,
+            })
+    }
+
+    fn sticky_napalm_rank(&self, caster: Entity) -> usize {
+        usize::from(self.carried_level(caster, Ab::STICKY_NAPALM).clamp(1, 4) - 1)
     }
 
     fn scale_napalm_damage(
@@ -163,7 +248,6 @@ impl World {
         let d = &BATRIDER_STICKY_NAPALM_V;
         let radius = self.lv_int(caster, &d.radius, lvl);
         let stacks_per_cast = self.lv_int(caster, &d.stacks_per_cast, lvl).max(1) as u16;
-        let app_dmg = self.lv_int(caster, &d.application_damage, lvl);
         let bldg_pct = self.lv_int(caster, &d.building_damage_pct, lvl);
         let mut victims =
             self.enemy_area_targets(caster, to, crate::game::Radius::aoe(radius), true);
@@ -171,19 +255,7 @@ impl World {
             self.append_enemy_structures_in_radius(caster, side, to, radius, &mut victims);
         }
         for v in victims {
-            let dmg = self.scale_napalm_damage(caster, v, lvl, app_dmg);
-            if dmg > 0 {
-                let bonus = self.sticky_napalm_bonus(caster, v);
-                self.push_hit_with_effect(
-                    Some(caster),
-                    v,
-                    dmg,
-                    Dk::Magical,
-                    HitEffect::StickyNapalmApplication { bonus },
-                    Some(Inflictor::Ability(Ab::STICKY_NAPALM_APPLICATION_DAMAGE)),
-                );
-            }
-            self.apply_sticky_napalm_stacks(caster, v, lvl, stacks_per_cast);
+            self.coat_in_sticky_napalm(caster, v, lvl, stacks_per_cast);
         }
         true
     }
@@ -272,6 +344,11 @@ impl World {
                 )
                 .in_arc(self.tick, duration, height, 0, None)
         };
+        // Whoever it throws back goes on channelling.
+        let push = crate::game::Push {
+            kind: crate::game::PushKind::Displace,
+            ..push
+        };
         self.start_forced_motion(victim, push);
     }
 
@@ -283,7 +360,7 @@ impl World {
         let burn_dur = self.lv_ticks(caster, &d.damage_duration, lvl);
         let slow = self.laid_stat(Ef::FLAMEBREAK_BURN, caster, lvl).delta;
         let napalm_stacks = self.lv_int(caster, &d.napalm_stacks, lvl).max(0) as u16;
-        let napalm_lvl = usize::from(self.carried_level(caster, Ab::STICKY_NAPALM).clamp(1, 4) - 1);
+        let napalm_lvl = self.sticky_napalm_rank(caster);
 
         for v in self.walking_area_targets(AreaQuery::enemies(
             side,
@@ -310,7 +387,7 @@ impl World {
             }
             self.apply_flamebreak_knockback(caster, side, at, lvl, v);
             if napalm_stacks > 0 && self.carried_level(caster, Ab::STICKY_NAPALM) > 0 {
-                self.apply_sticky_napalm_stacks(caster, v, napalm_lvl, napalm_stacks);
+                self.coat_in_sticky_napalm(caster, v, napalm_lvl, napalm_stacks);
             }
             self.ensure_stats(v);
         }
@@ -328,10 +405,20 @@ impl World {
         assert!((duration as usize) < MAX_FIREFLY_PATH);
         let interval = self.lv_ticks(caster, &data.tick_interval, lvl).max(1);
         let tree_radius = self.lv_aoe(caster, &data.tree_radius, lvl);
-        let trail = FireflyTrail {
+        // Flown again, he goes on with the trail he draws, all of it as the new flight burns.
+        let drawn = self
+            .batrider
+            .firefly_trails
+            .iter_mut()
+            .find(|trail| trail.owner == caster && trail.drawing)
+            .map(|trail| std::mem::take(&mut trail.path));
+        self.batrider
+            .firefly_trails
+            .retain(|trail| !trail.path.is_empty());
+        let mut trail = FireflyTrail {
             owner: caster,
             team,
-            path: vec![at],
+            path: drawn.unwrap_or_default(),
             radius: self.widened_of(caster, self.lv_int(caster, &data.radius, lvl)),
             tree_radius,
             damage: self.lv_int(caster, &data.damage_per_second, lvl) * interval as i32
@@ -341,11 +428,7 @@ impl World {
             duration,
             drawing: true,
         };
-        for other in &mut self.batrider.firefly_trails {
-            if other.owner == caster {
-                other.drawing = false;
-            }
-        }
+        trail.draw_to(at);
         self.batrider.firefly_trails.push(trail);
         self.fell_trees_along(at, at, tree_radius, caster);
         let buff = Mk::stat_mod(
@@ -393,10 +476,14 @@ impl World {
         if !self.batrider_can_lasso(uc.target) || self.is_out_of_world(caster) {
             return false;
         }
-        if self.grimstroke.soulbound_copy.is_none() || self.item_wave_c.reflecting {
-            self.end_lassos_where(|lasso| lasso.caster == caster);
-        } else if self.lasso_already_holds(caster, uc.target) {
-            return true;
+        if self.lasso_already_holds(caster, uc.target) {
+            if self.grimstroke.soulbound_copy.is_some() && !self.item_wave_c.reflecting {
+                return true;
+            }
+            // Another cast leaves everybody but its own target in the lasso that holds them.
+            self.batrider
+                .lassos
+                .retain_mut(|lasso| lasso.caster != caster || lasso.let_go(uc.target));
         }
         if self.batrider.lassos.len() >= MAX_LASSOS {
             let oldest = self.batrider.lassos.remove(0);
@@ -490,9 +577,10 @@ impl World {
     }
 
     fn lasso_already_holds(&self, caster: Entity, victim: Entity) -> bool {
-        self.batrider.lassos.iter().any(|lasso| {
-            lasso.caster == caster && (lasso.primary == victim || lasso.secondary == Some(victim))
-        })
+        self.batrider
+            .lassos
+            .iter()
+            .any(|lasso| lasso.caster == caster && lasso.holds(victim))
     }
 
     fn release_lasso(&mut self, lasso: FlamingLasso) {
@@ -542,7 +630,7 @@ impl World {
     /// Hooks into `land_strikes`: applies Smoldering Resin innate Physical DoT and
     /// L20R talent attack Sticky Napalm stacks.
     pub(crate) fn on_attack_landed_batrider(&mut self, by: Entity, on: Entity, blow: &Landed) {
-        if self.wears_illusion(by) || !self.alive(on) {
+        if !self.alive(on) {
             return;
         }
         let on_kind = self.kind.get(on).copied();
@@ -550,7 +638,10 @@ impl World {
             return;
         }
         let is_structure = on_kind.is_some_and(|k| kind_def(k).structure);
-        if !is_structure && self.carried_level(by, Ab::SMOLDERING_RESIN) > 0 && !self.broken(by) {
+        if !is_structure
+            && self.carried_level(by, Ab::SMOLDERING_RESIN) > 0
+            && self.passive_active(by, Ab::SMOLDERING_RESIN)
+        {
             let d = &BATRIDER_SMOLDERING_RESIN_V;
             let total_ticks = self.lv_int(by, &d.total_ticks, 0).max(1) as u32;
             let tick_rate = self.lv_ticks(by, &d.tick_rate, 0).max(1);
@@ -583,13 +674,13 @@ impl World {
             }
         }
         let napalm_lvl = self.carried_level(by, Ab::STICKY_NAPALM);
-        if napalm_lvl > 0 {
+        if napalm_lvl > 0 && !self.wears_illusion(by) {
             let idx = usize::from(napalm_lvl - 1).min(3);
             let d = &BATRIDER_STICKY_NAPALM_V;
             let on_atk = self.lv_int(by, &d.napalm_stacks_on_attack, idx);
             let bldg_pct = self.lv_int(by, &d.building_damage_pct, idx);
             if on_atk > 0 && (!is_structure || bldg_pct > 0) {
-                self.apply_sticky_napalm_stacks(by, on, idx, on_atk as u16);
+                self.coat_in_sticky_napalm(by, on, idx, on_atk as u16);
             }
         }
     }
@@ -620,20 +711,14 @@ impl World {
     }
 
     fn sticky_napalm_bonus(&self, by: Entity, on: Entity) -> i32 {
-        let Some(stacks) = self.modifiers.get(on).and_then(|mods| {
-            mods.active().find_map(|held| match held.kind {
-                Mk::Stacks {
-                    effect: Ef::STICKY_NAPALM,
-                    stacks,
-                    ..
-                } if held.source == Some(by) => Some(stacks),
-                _ => None,
-            })
-        }) else {
+        let Some((stacks, held)) = self
+            .sticky_napalm_on(on)
+            .filter(|(_, held)| held.source == Some(by))
+        else {
             return 0;
         };
-        let lvl = usize::from(self.carried_level(by, Ab::STICKY_NAPALM).clamp(1, 4) - 1);
-        let per_stack = self.lv_int(by, &BATRIDER_STICKY_NAPALM_V.damage, lvl);
+        let per_stack = self.modifiers.cached_radius(held).unwrap_or(0);
+        let lvl = self.sticky_napalm_rank(by);
         self.scale_napalm_damage(by, on, lvl, i32::from(stacks) * per_stack)
     }
 
@@ -652,8 +737,7 @@ impl World {
                 let previous = *trail.path.last().expect("Firefly starts with a point");
                 if at != previous {
                     self.fell_trees_along(at, at, trail.tree_radius, trail.owner);
-                    assert!(trail.path.len() < MAX_FIREFLY_PATH);
-                    trail.path.push(at);
+                    trail.draw_to(at);
                 }
             }
             if age
@@ -737,17 +821,19 @@ impl World {
         };
         if !self.alive(lasso.caster)
             || self.is_out_of_world(lasso.caster)
-            || !self.lasso_holds(lasso, lasso.primary)
             || !at.within(lasso.caster_prev, r::units(lasso.break_distance))
         {
             return false;
         }
         lasso.caster_prev = at;
-        if let Some(secondary) = lasso.secondary
-            && !self.lasso_holds(lasso, secondary)
-        {
-            self.release_lasso_victim(lasso.caster, secondary);
-            lasso.secondary = None;
+        for victim in [lasso.secondary, Some(lasso.primary)].into_iter().flatten() {
+            if self.lasso_holds(lasso, victim) {
+                continue;
+            }
+            if !lasso.let_go(victim) {
+                return false;
+            }
+            self.release_lasso_victim(lasso.caster, victim);
         }
         lasso.remaining_ticks -= 1;
         lasso.next_tick_in -= 1;

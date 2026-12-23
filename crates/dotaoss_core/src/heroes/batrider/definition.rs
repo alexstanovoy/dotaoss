@@ -25,12 +25,9 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    EffectDef {
-        per_source: true,
-        ..effect!(dispellable_debuff, STICKY_NAPALM)
-    }
-    .with_stat(stats::sticky_napalm)
-    .with_fixed_duration(),
+    effect!(dispellable_debuff, STICKY_NAPALM)
+        .with_stat(stats::sticky_napalm)
+        .with_fixed_duration(),
     effect!(crate::effect::debuff, SMOLDERING_RESIN)
         .with_stack_policy(crate::StackPolicy::Multiple),
     effect!(dispellable_debuff, FLAMEBREAK_BURN).with_stat(stats::flamebreak_burn),

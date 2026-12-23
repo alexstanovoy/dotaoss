@@ -21,6 +21,7 @@ use crate::game::{
     CastOrigin, Entity, Event, Fear, Hit, HitEffect, ItemStack, Landed, Modifier, NeutralSlot,
     World, wire_id,
 };
+use dotaoss_core::heroes::beastmaster::HAWK_DIVE;
 
 /// What an Aphotic Shield of rank 4 takes.
 const SHIELD: i32 = 210;
@@ -588,7 +589,7 @@ fn a_raptors_dive_takes_no_amplification_of_its_masters() {
         assert!(f.world.cast_summon_raptor(f.hero, 3));
         for _ in 0..240 {
             let events = f.world.step();
-            if let Some(&dive) = told(&events, f.foe, AbilityId::SUMMON_RAPTOR).first() {
+            if let Some(&dive) = told(&events, f.foe, HAWK_DIVE).first() {
                 return dive;
             }
         }

@@ -12,4 +12,7 @@ use crate::{
     unit_from_hero_data,
 };
 
+/// `beastmaster_hawk_dive`, the raptor's own ability: what its dive's damage is told as.
+pub const HAWK_DIVE: AbilityId = AbilityId(914);
+
 include!(concat!(env!("OUT_DIR"), "/hero_beastmaster.rs"));
