@@ -697,6 +697,35 @@ fn mana_drain_shard_extra_targets_search_around_lion_not_primary() {
 }
 
 #[test]
+fn mana_drain_shard_takes_further_targets_from_all_of_its_cast_range() {
+    let pudge_at = |east, north| {
+        Seat::dire(HeroId::PUDGE)
+            .offset(east, north)
+            .item(ItemId::HEART)
+    };
+    let (mut s, [lion, target, inside, outside]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(18)
+            .skills(&[(Ab::MANA_DRAIN, 4)])
+            .shard(),
+        pudge_at(500, 0),
+        pudge_at(500, 680),  // 844u from Lion
+        pudge_at(500, -780), // 926u from Lion
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(lion).cast_on(Ab::MANA_DRAIN, target).until_cast();
+    s.advance(500.ms());
+    s.observe(inside)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_true();
+    s.observe(outside)
+        .has_effect(Ef::LION_MANA_DRAIN)
+        .assert_false();
+}
+
+#[test]
 fn lion_mana_drain_rejects_zero_mana_melee_creeps() {
     let (mut s, [lion, _]) = TestServer::arena([
         Seat::rad(HeroId::LION).learn(Ab::MANA_DRAIN, 1),

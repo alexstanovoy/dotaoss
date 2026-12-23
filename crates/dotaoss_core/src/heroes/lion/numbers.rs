@@ -83,8 +83,6 @@ pub const MANA_DRAIN_SHARD_TARGETS_VALUE: &AbilityValue =
 pub const MANA_DRAIN_MAGIC_RESIST_VALUE: &AbilityValue = LION_MANA_DRAIN.value("magic_resist");
 /// Percent of drain rate / MS bonus transferred when targeting an ally.
 pub const MANA_DRAIN_ALLY_PCT: i32 = LION_MANA_DRAIN.value("ally_pct").first().int();
-/// Search radius around the primary target for Aghanim's Shard extra tethers.
-pub const MANA_DRAIN_SHARD_SEARCH_RADIUS: i32 = 400;
 
 /// Mana Finger of Death costs, by level.
 pub const FINGER_MANA: [i32; 3] = ints_of(LION_FINGER_OF_DEATH.mana);

@@ -208,7 +208,7 @@ impl World {
         {
             return false;
         }
-        let (Some(side), Some(center)) = (self.team.get(caster).copied(), self.pos(on)) else {
+        let Some(side) = self.team.get(caster).copied() else {
             return false;
         };
 
@@ -223,7 +223,11 @@ impl World {
 
         let mut targets = vec![on];
         if !ally && extra > 0 {
-            let search = rules::units(rules::MANA_DRAIN_SHARD_SEARCH_RADIUS);
+            // Dota 7.42a (build 7029): the Shard's further targets come from all of the cast range.
+            let search = rules::units(self.reach_of(caster, rules::MANA_DRAIN_RANGE));
+            let Some(center) = self.pos(caster) else {
+                return false;
+            };
             let mut extras: Vec<_> = self
                 .area_targets(AreaQuery::enemies(side, center, search, Pierce::NoBkb).seen_by(side))
                 .into_iter()
@@ -635,7 +639,7 @@ impl World {
                 undispellable: false,
             };
             self.take_modifier(lion, respawn.kind(), Some(lion));
-            if !self.broken(lion)
+            if self.passive_active(lion, AbilityId::TO_HELL_AND_BACK)
                 && let Some(vslot) = fallen_slot
             {
                 let mut victims = self.to_hell_victims.remove(lion).unwrap_or_default();
