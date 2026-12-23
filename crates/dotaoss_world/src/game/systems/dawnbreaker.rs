@@ -1,6 +1,7 @@
 //! Dawnbreaker (`npc_dota_hero_dawnbreaker`) abilities: Break of Dawn (innate),
 //! Starbreaker, Celestial Hammer & Converge, Luminosity, and Solar Guardian & Land.
 
+use dotaoss_core::heroes::dawnbreaker::FLARE_LINGER;
 use dotaoss_core::heroes::dawnbreaker::stats::StarbreakerForm;
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
@@ -18,7 +19,7 @@ use crate::game::carriers::Carrier;
 use crate::game::{
     CelestialHammerFlight, CooldownAdjust, GroundZone, HammerPhase, InstantAttackSpec,
     MAX_CELESTIAL_HAMMERS, MAX_SOLAR_GUARDIANS, MAX_STARBREAKERS, Modifier, RemovalReason,
-    SolarDay, SolarGuardianFlight, StarbreakerCombo, World, level_of, plain,
+    SolarDay, SolarGuardianFlight, StarbreakerCombo, World, ZoneDef, level_of, plain,
 };
 use dotaoss_core::heroes::dawnbreaker::data::{
     DAWNBREAKER_CELESTIAL_HAMMER_V as CELESTIAL_HAMMER_V,
@@ -41,6 +42,18 @@ fn unit_dir(from: Vec2, to: Vec2, facing: dotaoss_proto::Angle) -> Vec2 {
             raw: (i64::from(delta.y.raw) * i64::from(Fixed::ONE.raw) / len) as i32,
         },
     }
+}
+
+/// Whether what moved `from` one spot `to` another leaves a flare there: half a flare's radius
+/// from the last one, and the first at once.
+fn flare_due(travelled: &mut Fixed, flare_radius: i32, from: Vec2, to: Vec2) -> bool {
+    let step = isqrt64((to - from).length_squared());
+    *travelled += Fixed { raw: step as i32 };
+    let due = step > 0 && *travelled >= rules::units(flare_radius) / Fixed::from_int(2);
+    if due {
+        *travelled = Fixed::ZERO;
+    }
+    due
 }
 
 impl World {
@@ -234,6 +247,7 @@ impl World {
         }
         self.dawnbreaker.hammers.push(CelestialHammerFlight {
             owner: caster,
+            thrown_at: self.tick,
             team: side,
             level: level as u8,
             phase: HammerPhase::Outbound,
@@ -252,7 +266,8 @@ impl World {
             targets_allies,
             hit_out: Vec::new(),
             hit_back: Vec::new(),
-            trail_accum: Fixed::ZERO,
+            hammer_trail: rules::units(flare_radius),
+            pull_trail: rules::units(flare_radius),
         });
         true
     }
@@ -323,7 +338,6 @@ impl World {
         let h = &mut self.dawnbreaker.hammers[idx];
         h.midpoint = capped_mid;
         h.phase = HammerPhase::Converging;
-        h.trail_accum = Fixed::ZERO;
         self.forget_walk(caster);
         true
     }
@@ -373,7 +387,7 @@ impl World {
     }
 
     /// E — Luminosity on-attack-landed: accumulates stacks or consumes empowered crit buff to heal
-    /// Dawnbreaker and nearby allied heroes via `restoration::heal`.
+    /// Dawnbreaker and nearby allied heroes by what the attack took past armor and barriers.
     pub(crate) fn on_attack_landed_dawnbreaker(
         &mut self,
         attacker: Entity,
@@ -439,7 +453,8 @@ impl World {
 
             let mut self_heal = dealt.percent(heal_pct);
             if !self.is_hero(target) {
-                self_heal = self_heal.percent(creep_pct);
+                // `heal_from_creeps` is what a creep takes off the heal.
+                self_heal = self_heal.percent(100 - creep_pct);
             }
             if self_heal > dotaoss_core::Damage::ZERO {
                 self.heal_from_ability(attacker, attacker, Ab::LUMINOSITY, self_heal.health());
@@ -483,35 +498,20 @@ impl World {
         let pulse_interval = self
             .lv_ticks(caster, &SOLAR_GUARDIAN_V.pulse_interval, level)
             .max(1) as u16;
-        let base_air = self
+        // The script still holds a longer airtime for the Scepter, and a pace to steer it by, that
+        // the ability no longer reads (Dota 7.42a, build 7029).
+        let airtime_left = self
             .lv_ticks(caster, &SOLAR_GUARDIAN_V.airtime_duration, level)
-            .max(1);
-        let scepter = self.has_scepter(caster);
-        let scepter_air = if scepter {
-            self.lv_ticks(caster, &SOLAR_GUARDIAN_V.airtime_scepter_bonus, level)
-        } else {
-            0
-        };
-        let airtime_left = base_air
-            .saturating_add(scepter_air)
-            .min(u32::from(u16::MAX)) as u16;
-        let scepter_speed = self.lv_int(
-            caster,
-            &SOLAR_GUARDIAN_V.airtime_scepter_movement_speed,
-            level,
-        );
-        let scepter_aura_ticks = if scepter {
-            self.lv_ticks(caster, &SOLAR_GUARDIAN_V.scepter_aura_duration, level)
-        } else {
-            0
-        };
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let scepter_aura_ticks =
+            self.lv_ticks(caster, &SOLAR_GUARDIAN_V.scepter_aura_duration, level);
         self.extend_solar_day(caster, level);
 
         self.dawnbreaker.guardians.retain(|g| g.owner != caster);
         if self.dawnbreaker.guardians.len() >= MAX_SOLAR_GUARDIANS {
             self.dawnbreaker.guardians.remove(0);
         }
-        self.dawnbreaker.guardians.push(SolarGuardianFlight {
+        let flight = SolarGuardianFlight {
             owner: caster,
             team: side,
             level: level as u8,
@@ -522,13 +522,14 @@ impl World {
             land_damage,
             land_stun_ticks,
             pulse_interval,
-            next_pulse_in: 1,
+            next_pulse_in: pulse_interval,
             airborne: false,
             airtime_left,
-            scepter,
-            scepter_move_speed: per_tick(rules::units(scepter_speed)),
             scepter_aura_ticks,
-        });
+        };
+        // The first pulse comes with the cast, so that the last one comes with the landing.
+        self.pulse_solar_guardian(&flight);
+        self.dawnbreaker.guardians.push(flight);
         plain(true)
     }
 
@@ -656,7 +657,7 @@ impl World {
         };
         let mut flight = self.dawnbreaker.guardians.remove(idx);
         self.finish_solar_guardian_landing(&flight);
-        if flight.scepter && flight.scepter_aura_ticks > 0 {
+        if flight.scepter_aura_ticks > 0 {
             flight.airborne = false;
             flight.airtime_left = 0;
             flight.next_pulse_in = flight.pulse_interval;
@@ -748,12 +749,14 @@ impl World {
                 self.end_starbreaker_mod(sb.caster);
                 continue;
             }
-            if !sb.shard && (self.held(sb.caster) || self.rooted(sb.caster)) {
+            if !sb.shard && self.held(sb.caster) {
                 self.end_starbreaker_mod(sb.caster);
                 continue;
             }
             sb.elapsed_ticks += 1;
+            // A root holds her where she stands and lets the combo go on.
             if !sb.shard
+                && !self.rooted(sb.caster)
                 && let Some(pos) = self.pos(sb.caster)
             {
                 let next = clamp_to_map(Vec2 {
@@ -900,6 +903,7 @@ impl World {
                 continue;
             }
             match h.phase {
+                HammerPhase::Outbound if h.thrown_at == self.tick => kept.push(h),
                 HammerPhase::Outbound => {
                     let prev = h.pos;
                     let next = move_towards(prev, h.target, h.speed_per_tick);
@@ -927,7 +931,9 @@ impl World {
                     let next = move_towards(prev, cpos, h.speed_per_tick);
                     h.pos = next;
                     self.hammer_hit_along(&mut h, prev, next, false);
-                    self.spawn_hammer_trail(&mut h, prev, next);
+                    if flare_due(&mut h.hammer_trail, h.flare_radius, prev, next) {
+                        self.lay_flare(&h, next);
+                    }
                     if !h.pos.within(cpos, h.speed_per_tick) {
                         kept.push(h);
                     }
@@ -956,7 +962,12 @@ impl World {
             t.step_to(next_c);
         }
         self.moved(h.owner, cpos, next_c);
-        self.spawn_hammer_trail(h, cpos, next_c);
+        if flare_due(&mut h.pull_trail, h.flare_radius, cpos, next_c) {
+            self.lay_flare(h, next_c);
+        }
+        if flare_due(&mut h.hammer_trail, h.flare_radius, prev_h, next_h) {
+            self.lay_flare(h, next_h);
+        }
 
         let arrived = next_c == h.midpoint && next_h == h.midpoint;
         if arrived {
@@ -1005,17 +1016,9 @@ impl World {
         self.recycle_entity_snapshot(candidates);
     }
 
-    fn spawn_hammer_trail(&mut self, h: &mut CelestialHammerFlight, from: Vec2, to: Vec2) {
-        let moved_sq = (to - from).length_squared();
-        let moved = Fixed {
-            raw: isqrt64(moved_sq) as i32,
-        };
-        h.trail_accum += moved;
-        let spacing = rules::units(h.flare_radius).max(Fixed::ONE);
-        if h.trail_accum < spacing && to != h.midpoint {
-            return;
-        }
-        h.trail_accum = Fixed::ZERO;
+    /// Leaves a flare of the fire trail at `at`. It is Converge's, whichever way the hammer comes
+    /// back, and however many lie over one another a unit burns by one clock.
+    fn lay_flare(&mut self, h: &CelestialHammerFlight, at: Vec2) {
         let pulse_dmg = (i64::from(h.burn_dps) * i64::from(h.burn_interval)
             / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
@@ -1033,22 +1036,25 @@ impl World {
             },
             ModFlags::NONE,
         );
-        self.spawn_ground_zone(GroundZone {
-            period: Some(Period::of_ticks::<3>()),
-            damage: 0,
-            affect_enemies: true,
-            pierces_bkb: true,
-            modifier: Some(burn_debuff),
-            modifier_ticks: 5,
-            ..GroundZone::new(
+        let flare = || {
+            GroundZone::new(
                 h.owner,
                 h.team,
-                Ab::CELESTIAL_HAMMER,
-                to,
+                Ab::CONVERGE,
+                at,
                 h.flare_radius,
                 h.burn_ticks,
             )
-        });
+        };
+        let burning = GroundZone {
+            affect_enemies: true,
+            pierces_bkb: true,
+            ..flare()
+        };
+        self.spawn_ground_zone(burning.keeping(ZoneDef {
+            debuff: burn_debuff,
+            linger: FLARE_LINGER,
+        }));
         if h.targets_allies {
             let ally_speed = Mk::stat_mod(
                 Ef::CELESTIAL_HAMMER_BURN,
@@ -1067,14 +1073,7 @@ impl World {
                 heroes_only: false,
                 modifier: Some(ally_speed),
                 modifier_ticks: 5,
-                ..GroundZone::new(
-                    h.owner,
-                    h.team,
-                    Ab::CELESTIAL_HAMMER,
-                    to,
-                    h.flare_radius,
-                    h.burn_ticks,
-                )
+                ..flare()
             });
         }
     }
@@ -1112,13 +1111,7 @@ impl World {
                 }
                 continue;
             }
-            if g.scepter
-                && g.scepter_move_speed > Fixed::ZERO
-                && let Some(crate::game::UnitOrder::Move { pos: dest }) =
-                    self.orders.get(g.owner).map(|o| o.current)
-            {
-                g.center = clamp_to_map(move_towards(g.center, dest, g.scepter_move_speed));
-            }
+
             if g.next_pulse_in <= 1 {
                 g.next_pulse_in = g.pulse_interval;
                 self.pulse_solar_guardian(&g);
@@ -1127,7 +1120,7 @@ impl World {
             }
             if g.airtime_left <= 1 {
                 self.finish_solar_guardian_landing(&g);
-                if g.scepter && g.scepter_aura_ticks > 0 {
+                if g.scepter_aura_ticks > 0 {
                     g.airborne = false;
                     g.airtime_left = 0;
                     g.next_pulse_in = g.pulse_interval;

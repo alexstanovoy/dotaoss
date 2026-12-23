@@ -69,8 +69,8 @@ pub fn celestial_hammer_burn(laying: &Laying<'_>) -> EffectStat {
 }
 
 /// Break of Dawn's damage, from its most at dawn to nothing at dusk: the laying's age is how
-/// far the half-day has gone, of its length. The Scepter turns it into healing amplification of
-/// the same size as well.
+/// far the half-day has gone, of its length. The Scepter turns it into amplification of the same
+/// size for the healing she gives as well.
 pub fn break_of_dawn(laying: &Laying<'_>) -> EffectStat {
     let most = i64::from(laying.int(&BREAK_OF_DAWN.max_dmg_pct).clamp(0, 500));
     let (elapsed, length) = laying.age;
@@ -84,7 +84,7 @@ pub fn break_of_dawn(laying: &Laying<'_>) -> EffectStat {
     };
     EffectStat::of(StatDelta {
         damage_bp: percent_to_bp(damage_pct),
-        heal_amp_pct,
+        outgoing_heal_amp_pct: heal_amp_pct,
         ..StatDelta::ZERO
     })
 }

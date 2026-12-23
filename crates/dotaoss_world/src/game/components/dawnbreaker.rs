@@ -55,6 +55,8 @@ impl StateHash for HammerPhase {
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CelestialHammerFlight {
     pub owner: Entity,
+    /// The tick it left the hand on; it moves from the next one.
+    pub thrown_at: u32,
     pub team: Team,
     pub level: u8,
     pub phase: HammerPhase,
@@ -73,7 +75,9 @@ pub struct CelestialHammerFlight {
     pub targets_allies: bool,
     pub hit_out: Vec<Entity>,
     pub hit_back: Vec<Entity>,
-    pub trail_accum: Fixed,
+    /// How far the hammer has flown, and Dawnbreaker been pulled, since each last left a flare.
+    pub hammer_trail: Fixed,
+    pub pull_trail: Fixed,
 }
 
 /// Active Solar Guardian channel / airtime flight.
@@ -92,8 +96,6 @@ pub struct SolarGuardianFlight {
     pub next_pulse_in: u16,
     pub airborne: bool,
     pub airtime_left: u16,
-    pub scepter: bool,
-    pub scepter_move_speed: Fixed,
     pub scepter_aura_ticks: u32,
 }
 

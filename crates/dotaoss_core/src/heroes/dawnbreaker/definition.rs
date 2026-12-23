@@ -71,7 +71,8 @@ const EFFECTS: &[EffectDef] = &[
         dynamic_allegiance: true,
         ..effect!(dispellable_debuff, CELESTIAL_HAMMER_BURN)
     }
-    .with_stat(stats::celestial_hammer_burn),
+    .with_stat(stats::celestial_hammer_burn)
+    .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
     effect!(buff, LUMINOSITY_BUFF),
     effect!(buff, BREAK_OF_DAWN).with_stat(stats::break_of_dawn),
     effect!(buff, SOLAR_GUARDIAN_AIR).with_states(StateRow::always(
