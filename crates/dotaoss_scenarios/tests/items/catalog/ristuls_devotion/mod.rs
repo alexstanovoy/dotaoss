@@ -72,7 +72,6 @@ fn ristuls_devotion_carrier_stats_and_ally_aura_armor_mana_regen_and_base_damage
 }
 
 #[test]
-#[ignore = "pv3 RED: Ristul's Devotion +18% base damage aura on L1 Sven yields attack_damage=76 on live Dota 7029 (Sven Wrath of God included in base damage), while dotaoss computes 75"]
 fn ristuls_devotion_base_damage_aura_includes_sven_wrath_of_god_innate() {
     let (mut s, [carrier, sven]) =
         TestServer::arena([Seat::rad(HeroId::LION), Seat::rad(HeroId::SVEN).east(200)])

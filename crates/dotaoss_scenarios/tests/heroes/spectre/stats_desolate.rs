@@ -42,7 +42,6 @@ fn spectre_base_stats_level_1_and_growth_through_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 2.3 AGI gain as 2.29999, so L21 floor(AGI) and L11/L21 armor land low (99 dmg vs live 100; armor 8.6666412/12.4999542 vs live 8.6666660/12.5)"]
 fn spectre_exact_fractional_growth_at_l11_and_l21() {
     // Live Dota 7029 stats at L11 & L21 (unspent attribute bonuses, avg base damage 25):
     //   L11 (STR 45.0, AGI 52.0, INT 33.0): 1100 HP, 471 mana, 52/6 armor.

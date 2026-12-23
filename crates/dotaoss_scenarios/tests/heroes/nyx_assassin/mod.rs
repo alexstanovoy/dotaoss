@@ -186,7 +186,6 @@ fn scarab_metabolism_dynamic_ms_combat_break_creep_hit_break_l25r_and_burrow_3x(
 }
 
 #[test]
-#[ignore = "pv3 RED: universal attack damage sums fractional attributes (live Dota 7029: L8 78 / L14 100, dotaoss: 79 / 101)"]
 fn nyx_universal_attack_damage_matches_live_dota_per_level() {
     // Live Dota 7029 captured GetBaseDamageMin/Max: L1 51..55, L8 76..80, L14 98..102. NOTE: the
     // oracle reads `attack_damage` with +-1 whole-point slack, so only

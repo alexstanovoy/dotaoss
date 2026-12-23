@@ -53,7 +53,6 @@ fn primal_beast_base_stats_level_1_and_growth_through_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 4.3 STR gain as 4.29998, so floor(STR) and avg damage land 1 low at L11/L21 (110/153 vs live 111/154); HP and mana match"]
 fn primal_beast_exact_fractional_str_and_int_growth_at_l11_and_l21() {
     // Live Dota 7029 exact stats:
     //   L1 (control): 720 HP, 267 mana, 68 avg dmg.

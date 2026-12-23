@@ -65,7 +65,6 @@ fn sven_wrath_of_god_innate_level_1_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Silver Edge Break disables Wrath of God in dotaoss (163) vs live 7029 keeping full damage (act=219)"]
 fn sven_wrath_of_god_not_breakable_by_silver_edge() {
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).level(30).passive(),

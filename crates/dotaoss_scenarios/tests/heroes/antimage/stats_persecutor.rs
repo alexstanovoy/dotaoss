@@ -50,7 +50,6 @@ fn antimage_base_stats_l1_to_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 2.8 AGI gain truncates Anti-Mage L21 attack_damage (111 dotaoss vs 112 live Dota 7029)"]
 fn antimage_l21_exact_agi_growth_damage() {
     // Live Dota 7029 logs avg dmg 112 at L21 (31 + AGI 25 + 20 * 2.8 = 81).
     // The gap is one whole point, which `assert_eq` lowers to `+-1` on Dota: an exact interval

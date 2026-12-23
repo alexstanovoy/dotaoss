@@ -44,7 +44,6 @@ fn dark_seer_base_stats_every_level_1_to_30_and_l10l_armor_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 2.7 INT gain truncates L11/L21 INT (49.99997->49, 76.99994->76); live 7029 attack_damage L11=84 L21=111 vs dotaoss 83/110"]
 fn dark_seer_int_gain_attack_damage_l11_and_l21() {
     let (mut s, [d, _]) = ds_passive_vs(HeroId::AXE, 600, 10, &[]);
     // In-test controls at L10 (23+9*2.7=47.3 -> 34+47=81) and L12 (23+11*2.7=52.7 -> 34+52=86).

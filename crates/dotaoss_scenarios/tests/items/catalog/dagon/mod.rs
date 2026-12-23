@@ -396,7 +396,6 @@ fn dagon_ordered_mid_tp_scroll_waits_for_the_teleport_to_land() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dagon 5 on a 27.375% MR hero deals exactly 800 * 0.72625 = 581 on live Dota 7.42a (damage_taken.item_dagon_5 581), while dotaoss deals 582 (Q16.16 MR multiplier 47596/65536 = 0.7262573 -> 581.006, rounded up)"]
 fn dagon_5_on_a_27_375_mr_hero_deals_exactly_581() {
     // Live Dota 7.42a (`7029`): 800 magic on Lion L1 (27.375% MR) is exactly 581.0 and costs
     // 581 HP.

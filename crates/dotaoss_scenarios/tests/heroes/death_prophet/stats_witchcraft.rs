@@ -53,7 +53,6 @@ fn death_prophet_base_stats_level_1_and_per_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: universal attack damage sums fractional attributes before 0.45 scaling (dotaoss L10=84, L20=121; live 7029 floors attributes first: L10=83, L20=120)"]
 fn death_prophet_universal_damage_floors_attributes_before_scaling_at_l10_and_l20() {
     // Control passing in both engines: L1 (21+17+24 = 62 -> 50).
     let (mut s, [d, _]) = dp_passive_vs(HeroId::AXE, 600, 1, &[]);
@@ -81,7 +80,6 @@ fn death_prophet_universal_damage_floors_attributes_before_scaling_at_l10_and_l2
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores 2.3 AGI gain as 2.2999878, leaving DP armor low at L10/L20/L30 (dotaoss 7.28330/11.11662/14.94993 vs live 7029 7.283332/11.116665/14.950003)"]
 fn death_prophet_exact_agi_growth_armor_at_l10_l20_l30() {
     // Control: L1 armor = 1 + 17/6 = 23/6 (exact in both engines).
     let (mut s, [d, _]) = dp_passive_vs(HeroId::AXE, 600, 1, &[]);

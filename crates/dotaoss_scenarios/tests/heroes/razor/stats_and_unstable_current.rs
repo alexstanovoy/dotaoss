@@ -112,7 +112,6 @@ fn razor_unstable_current_innate_reports_level_one_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 truncated 2.8 AGI gain drops L21/L26 attack_damage to 105/119 in dotaoss (live Dota 7029: 106/120)"]
 fn razor_l21_l26_attack_damage_matches_live_dota_without_q16_drift() {
     // Control: L20 AGI 77.2 -> attack_damage 103, L21 max_hp 1760 & max_mana 855 match in BOTH.
     // At exact integer thresholds L21 (AGI 24 + 20*2.8 = 80.0 -> 26 + 80 = 106) and

@@ -150,7 +150,6 @@ fn breathe_fire_reduces_base_damage_basic_dispel_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Breathe Fire reduces total attack damage (Rapier Axe 408 -> 277) and rounds the reduced base down (bare Axe 58 -> 39), whereas live Dota 7029 subtracts floor(32% of base) = 18 from base only (390, 40)"]
 fn breathe_fire_reduces_base_attack_damage_only_not_bonus_rapier() {
     // Live Dota 7029: Breathe Fire R4 lowers ONLY base attack damage, by floor(32% of 58) = 18:
     //   bare L1 Axe 58 -> 40, Rapier L1 Axe (58 base + 350 bonus) 408 -> 390.

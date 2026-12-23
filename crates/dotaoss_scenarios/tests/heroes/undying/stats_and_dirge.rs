@@ -40,7 +40,6 @@ fn undying_base_stats_levels_1_to_30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 STR growth (2.4) truncates avg attack_damage at L6/L11/L16/L21/L26 in dotaoss (70/82/94/106/118; live Dota 7029: 71/83/95/107/119)"]
 fn undying_stats_exact_integers_at_l6_l11_l16_l21_l26() {
     // Probe exact-integer f32 STR (2.4) levels:
     // L6: STR=34 (max_hp 880, avg dmg 71)

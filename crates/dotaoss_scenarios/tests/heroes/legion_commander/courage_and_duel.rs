@@ -488,7 +488,6 @@ fn duel_aegis_denies_victory_and_enemy_winner_gains_duel_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion copies modifier_legion_commander_duel_damage_boost but attack_damage stays 117 in dotaoss vs 147 on live Dota 7029 (real LC control=147 in both)"]
 fn duel_manta_illusion_inherits_permanent_duel_damage() {
     // On live Dota 7029, `modifier_legion_commander_duel_damage_boost` has AllowIllusionDuplicate=true,
     // so LC's Manta illusions show the +30 Duel bonus damage (117 -> 147) like LC herself. What they

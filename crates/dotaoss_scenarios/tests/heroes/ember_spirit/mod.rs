@@ -90,7 +90,6 @@ fn ember_spirit_immolation_innate_level_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 truncates the 3.2 AGI gain below float32 3.2000000477 (live Dota 7029 L11: 85, dotaoss: 84)"]
 fn ember_spirit_l11_exact_agility_growth_attack_damage() {
     // Control: L10 (21 + 9*3.2 = 49.8 -> 49 AGI -> 81 dmg) matches in both engines.
     // L11 (+10 levels): AGI = 21 + 32.0 = 53.0 exact -> avg dmg = 32 + 53 = 85.

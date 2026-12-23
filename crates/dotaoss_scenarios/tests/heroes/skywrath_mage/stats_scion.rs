@@ -62,7 +62,6 @@ fn skywrath_shield_of_the_scion_innate_starts_at_level_1() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 AGI growth truncation gives 0.83331/1.49996/2.83328 armor at L6/L11/L21"]
 fn skywrath_exact_integer_agi_growth_at_l6_l11_and_l21() {
     // Live Dota 7029: AGI 13 + 0.8/lvl hits exact integers 17/21/29 at L6/L11/L21 -> armor 5/6, 3/2, 17/6.
     // (Note: L11/L21 INT 4.1f also truncates to 86/127 dmg on live Dota 7029, so excluded here.)

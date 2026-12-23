@@ -44,7 +44,6 @@ fn gyrocopter_base_stats_every_level_1_to_30_and_l10l_hp_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 3.4 AGI gain truncates AGI at L6/L11/L16/L21/L26; live 7029 attack_damage 63/80/97/114/131 vs dotaoss 62/79/96/113/130"]
 fn gyrocopter_agi_gain_attack_damage_l6_to_l26() {
     let (mut s, [g, _]) = gyro_passive_vs(HeroId::AXE, 600, 5, &[]);
     // In-test control at L5: 25 + 4*3.4 = 38.6 -> 21 + 38 = 59.

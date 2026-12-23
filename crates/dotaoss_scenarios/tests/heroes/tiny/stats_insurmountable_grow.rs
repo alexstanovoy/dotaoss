@@ -53,7 +53,6 @@ fn tiny_base_stats_l1_l15_l30_and_l15r_strength_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 4.2 STR gain truncates Tiny L11 attack_damage (105 dotaoss vs 106 live Dota 7029)"]
 fn tiny_l11_exact_str_and_int_growth_stats() {
     // Control at L1: HP 800, Mana 303, dmg 64.
     // At L11 (+10 levels): STR = 30 + 10*4.2 = 72.0 -> HP 1640, dmg 34+72 = 106;
@@ -266,7 +265,6 @@ fn grow_toss_bonus_damage_persists_under_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Grow +180 damage is bonus dmg in dotaoss instead of base dmg (Manta illusion 40 vs 89 live; Vladmir's 350 vs 383 live)"]
 fn grow_damage_is_base_damage_inherited_by_manta_illusion_and_vladmirs() {
     // Live Dota 7029: Grow's +60/120/180 damage is BASE (white) damage!
     // L18 Tiny + R3 Grow + Manta (+10 STR): 145 + 180 = 325 base damage.
@@ -307,7 +305,6 @@ fn grow_damage_is_base_damage_inherited_by_manta_illusion_and_vladmirs() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion inherits Grow +15 bonus armor in dotaoss (19.33 vs 4.33 live Dota 7029)"]
 fn grow_armor_is_bonus_armor_not_inherited_by_manta_illusion() {
     // Live Dota 7029: Grow's +15 armor is BONUS (green) armor, which illusions do NOT inherit!
     // Control: hero Tiny L18 + R3 Grow + Manta (+26 AGI = 4.33 armor) has 19.33 armor in both engines.

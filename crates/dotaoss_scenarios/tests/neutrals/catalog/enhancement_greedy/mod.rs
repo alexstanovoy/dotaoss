@@ -66,7 +66,6 @@ fn enhancement_greedy_plus_200_mana_minus_70_damage_negative_zero_hit_break_and_
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion ignores item_enhancement_greedy -70 green damage penalty in live Dota 7029 (Tidehunter illusion deals act=17 = 63*0.33*0.826), whereas dotaoss applies kept(illusion, carried.damage) = -30 and only deals 10"]
 fn enhancement_greedy_manta_illusion_ignores_minus_70_damage_penalty() {
     let (mut s, [tide, foe]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)

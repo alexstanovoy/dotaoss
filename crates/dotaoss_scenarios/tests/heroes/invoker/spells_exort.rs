@@ -453,7 +453,6 @@ fn invoker_forged_spirit_melting_strike_scaling_dispel_bkb_and_neutral() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Melting Strike L20L armor_tenths truncates -2.25 to -2.2 per stack"]
 fn invoker_forged_spirit_l20l_melting_strike_exact_quarter_armor_per_stack() {
     // Live Dota 7029 PASS: L20L (`TalentSlot::of::<4>()` +50% Forged Spirit armor reduction) at E8 (1.5 base)
     // removes -2.25 armor per hit -> 2 hits = -4.5 armor (Sven 3.0 -> -1.5).

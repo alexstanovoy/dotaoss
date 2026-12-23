@@ -84,7 +84,6 @@ fn templar_assassin_base_stats_level_1_to_30_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: TA attack_damage at L6/L11/L16/L21/L26 is 70/87/104/121/138 on live Dota 7029 vs 69/86/103/120/137 in dotaoss (Q16.16 truncated AGI +3.4)"]
 fn templar_assassin_q16_attack_damage_matches_live_dota() {
     let (mut s, [ta, _lion]) = ta_passive_vs_lion(1, &[], 800);
     s.advance(100.ms());

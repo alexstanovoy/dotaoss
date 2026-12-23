@@ -137,7 +137,6 @@ fn wraith_king_base_stats_growth_vampiric_spirit_lifesteal_wraith_delay_and_scep
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss truncates the 2.8 STR gain to Q16.16 (77.99.. STR at L21, attack_damage 118); live Dota 7029 adds the gain in float32 each level and reaches 78 STR (119)"]
 fn wraith_king_fractional_str_growth_l6_l11_l21_attack_damage() {
     let (mut s, [wk, _foe]) = TestServer::arena([
         me().level(1).no_auto_attack(),

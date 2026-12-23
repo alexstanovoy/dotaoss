@@ -267,7 +267,6 @@ fn shockwave_ignores_linkens_and_lotus_and_slow_expires_after_1s() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Break wrongly disables unbreakable passive self Empower in dotaoss (attack_damage drops to 91 vs 136 unchanged on live Dota 7029; pre-Break control=136..138)"]
 fn empower_passive_self_bonus_is_not_breakable() {
     // Empower (`magnataur_empower`) is `always_on` on Magnus with +30% self_multiplier and is NOT
     // breakable in Dota 7.42a: under Silver Edge Break, Magnus keeps his passive Empower bonus damage
@@ -382,7 +381,6 @@ fn empower_ranks_passive_self_ally_cleave_gleipnir_and_rejections() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion of Magnus does not inherit passive R4 Empower bonus damage in dotaoss (attack_damage 128 vs 194 on live Dota 7029; real Magnus control=194)"]
 fn empower_manta_illusion_inherits_passive_empower_damage() {
     // A Manta illusion of Magnus shows the bonus damage of his passive R4 Empower on live Dota 7029
     // (194, like Magnus), and deals its base damage.

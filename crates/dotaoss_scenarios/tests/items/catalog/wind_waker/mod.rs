@@ -219,7 +219,6 @@ fn wind_waker_linkens_bkb_mute_and_standalone_recipe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a self-cycloned hero moves at the fixed tornado_speed 300 u/s on live 7029 (L1 Lina + Wind Waker + BoT2 = 425 MS ends 4 u from the 460 u mark after 1.5 s), whereas dotaoss moves it at the hero's 425 MS (637.5 u, 177 u past the mark)"]
 fn wind_waker_self_cyclone_moves_at_300_tornado_speed_not_hero_ms() {
     let (mut s, [lina, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LINA)

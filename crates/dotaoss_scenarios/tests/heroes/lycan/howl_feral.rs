@@ -293,7 +293,6 @@ fn lycan_feral_impulse_all_ranks_global_owned_units_regen_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss truncates Feral Impulse's base damage bonus separately on the minimum damage and the spread, so a 46-damage dominated creep reads 54/63 at R2/R4 instead of live floor(46 * 1.2/1.4) = 55/64"]
 fn lycan_feral_impulse_bonus_scales_average_base_damage() {
     // Live Dota 7029 scales the creep's average base damage in float32:
     //   floor(46 * 1.1 / 1.2 / 1.3 / 1.4) = 50 / 55 / 59 / 64.

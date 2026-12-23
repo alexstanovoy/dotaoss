@@ -91,7 +91,6 @@ fn ursa_maul_innate_starts_at_level_1() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 AGI growth truncation gives 6.33331/8.66664/13.33328 armor at L6/L11/L21"]
 fn ursa_exact_integer_growth_at_l6_l11_and_l21() {
     // STR 25 + 2.4/lvl -> exact 37/49/73 (HP 940/1180/1660) at L6/L11/L21.
     // AGI 18 + 2.8/lvl -> exact 32/46/74 (armor 19/3, 26/3, 40/3) at L6/L11/L21.

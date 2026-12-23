@@ -102,7 +102,6 @@ fn lone_druid_base_stats_level_1_to_30_growth_and_stat_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lone Druid attack_damage at L21/L26 is 102/116 in live Dota 7029 (f32 AGI=78/92), dotaoss Q16.16 truncates AGI to 77/91 (got 101/115)"]
 fn lone_druid_l21_l26_attack_damage_matches_live_dota() {
     let (mut s, [ld, _pudge]) = ld_passive_vs_pudge(1, &[], 800);
     s.advance(100.ms());

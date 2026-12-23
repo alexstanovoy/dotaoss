@@ -71,7 +71,6 @@ fn sand_king_base_stats_level_1_to_30_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sand King universal attack_damage at L6/L8/L20 is 64/70/105 on live Dota 7029 vs 65/71/106 in dotaoss (live floors STR before 0.45x)"]
 fn sand_king_universal_attack_damage_matches_live_dota() {
     let (mut s, [sk, _pudge]) = sk_passive_vs_pudge(1, &[], 800);
     s.advance(100.ms());

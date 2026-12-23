@@ -80,7 +80,6 @@ fn visage_l11_exact_universal_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: universal attack damage sums fractional attributes (live Dota 7029: L2 53 / L11 80, dotaoss: 54 / 81)"]
 fn visage_universal_attack_damage_matches_live_dota_per_level() {
     // Live Dota 7029 captured GetBaseDamageMin/Max: L1 46..56, L2 48..58, L11 75..85.
     // NOTE: the oracle reads `attack_damage` with +-1 whole-point slack, so only the logged `act`

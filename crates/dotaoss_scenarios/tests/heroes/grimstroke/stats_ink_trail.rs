@@ -61,7 +61,6 @@ fn grimstroke_base_stats_level_1_and_per_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 INT growth (3.8) truncates L21 attack_damage to 126 (live 7029 = 127; L1 control = 51)"]
 fn grimstroke_exact_l21_attack_damage_q16_truncation() {
     // Control at L1: INT 25 -> avg damage 26 + 25 = 51 in both engines.
     // L21 (+20): INT = 25 + 20 * 3.8 = 101.0 -> live 7029 avg attack_damage = 127.

@@ -321,7 +321,6 @@ fn dazzle_shallow_grave_heal_amp_mid_hp_dynamic_and_skadi_antiheal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shallow Grave (+45% at 300 HP, 5 missing-HP brackets) + Eye of Skadi (-50%) heals a 145 Shadow Wave for 172 on live Dota 7029 (act 172 in 3 runs) vs 139 in dotaoss (SOFT); controls Grave alone 211 live / 212 SOFT and Skadi alone 72..73 live / 73 SOFT agree within regen jitter"]
 fn dazzle_shallow_grave_heal_amp_stacks_with_skadi_antiheal() {
     // Positive controls (equal in both engines):
     // - R4 Shallow Grave alone at 300 HP (+45%): heals 211 (209..=214)

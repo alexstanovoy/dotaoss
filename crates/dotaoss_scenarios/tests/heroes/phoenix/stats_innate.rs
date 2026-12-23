@@ -63,7 +63,6 @@ fn phoenix_base_stats_every_level_1_to_30_and_l15l_hp_regen() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Phoenix L21 STR gain 3.3 Q16.16 truncation gives attack_damage=114 in dotaoss vs live 7029 act=115"]
 fn phoenix_str_gain_l21_attack_damage() {
     let (mut s, [phoenix, _]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX).level(20).passive(),

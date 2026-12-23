@@ -331,7 +331,6 @@ fn berserkers_sabatons_manta_illusion_ramps_active_strength_from_zero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions of Tidehunter with active item_berserkers_sabatons lack the active +20% move speed in live Dota 7029 (illusion 376.3 = (300 + 55) * 1.06; hero 447.3), whereas dotaoss copies it onto the illusion (447.3)"]
 fn berserkers_sabatons_manta_illusion_lacks_active_move_speed_bonus() {
     let (mut s, [tide, _]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER).items(["item_berserkers_sabatons", "item_manta"]),

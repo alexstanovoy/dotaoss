@@ -47,7 +47,6 @@ fn phantom_assassin_base_stats_level_1_and_growth_through_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 3.4 AGI gain as 3.39999, so floor(AGI) and armor land low at L6/L11/L21 (74/91/125 dmg vs live 75/92/126; armor 7.4999847/10.333313/15.999969 vs live 7.5000010/10.333336/16.000004)"]
 fn phantom_assassin_exact_fractional_growth_at_l6_l11_and_l21() {
     // STR +2.2/lvl hits exact integers at L6 (30 -> 800 HP), L11 (41 -> 1020 HP), L21 (63 -> 1460 HP).
     // AGI +3.4/lvl hits exact integers at L6 (39 -> avg 75, armor 7.5), L11 (56 -> avg 92, armor 62/6),

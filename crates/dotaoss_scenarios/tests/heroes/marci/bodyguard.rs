@@ -189,7 +189,6 @@ fn marci_bodyguard_active_ally_share_l25l_strong_dispel_bkb_pierce_and_shared_ba
 }
 
 #[test]
-#[ignore = "pv3 RED: Bodyguard passive bonus damage is unbreakable on live Dota 7029 (dotaoss suppresses it under Break)"]
 fn marci_bodyguard_passive_is_unbreakable_on_live_dota() {
     // Live Dota 7029 ground truth: Bodyguard passive (+30% base damage) is NOT breakable.
     let (mut s, [marci, _]) = TestServer::arena([

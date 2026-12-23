@@ -80,7 +80,6 @@ fn dragon_knight_base_stats_growth_l10r_damage_l15l_hp_and_l25r_dragon_blood() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 STR growth truncation gives 73/89 attack damage at L6/L11 vs 74/90"]
 fn dragon_knight_exact_integer_growth_at_l6_and_l11() {
     // STR = 21 + 3.2*(L-1): L1 = 21.0 (58 dmg, control), L6 = 37.0 (940 HP, 74 dmg), L11 = 53.0 (1260 HP, 90 dmg).
     // INT = 18 + 1.7*(L-1): L11 = 35.0 (495 mana).

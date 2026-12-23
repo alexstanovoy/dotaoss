@@ -76,7 +76,6 @@ fn faceless_void_l11_whole_agility_counts_whole_in_attack_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 AGI gain truncates below Dota's float32 accumulation (live Dota 7029 L21: 127, dotaoss: 126)"]
 fn faceless_void_l21_float_agility_accumulation_reaches_90_agi() {
     // Live Dota 7029 adds f32(3.3) twenty times in float32 and lands on exactly 90.0 AGI at L21
     // (captured damage 124..130 -> 127).

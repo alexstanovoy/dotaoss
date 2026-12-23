@@ -77,7 +77,6 @@ fn kotl_base_stats_level_growth_and_bright_speed_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bright Speed floors INT/3 instead of rounding up as in Dota 7029"]
 fn kotl_bright_speed_non_divisible_int_and_spirit_form_rounding_matches_dota() {
     // Live Dota 7029 PASS: Bright Speed rounds up `ceil(INT / 3)` and Spirit Form amplifies it:
     //   - L1 bare (24 INT, control): 24/3 = +8 -> 318 MS (passes both engines).

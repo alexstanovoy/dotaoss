@@ -134,7 +134,6 @@ fn underlord_raid_boss_innate_level_is_1() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss truncates the 3.2 STR gain to Q16.16 (one STR short whenever 3.2*(L-1) is whole), live 7029 adds the gain in float32 each level and reaches 41/57 STR at L6/L11 (attack_damage 81/97 vs dotaoss 80/96)"]
 fn underlord_fractional_str_growth_l6_and_l11_attack_damage() {
     // Live 7029 grows an attribute by adding the float32 gain once per level; its floor decides
     // the attack damage. For Underlord's 3.2 that lands exactly on 41 (L6) and 57 (L11) STR, but

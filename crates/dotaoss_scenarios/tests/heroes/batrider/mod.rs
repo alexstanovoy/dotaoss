@@ -118,7 +118,6 @@ fn batrider_base_stats_level_1_and_level_10_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: universal attack damage sums fractional attributes (live Dota 7029: L5 54 / L10 72 / L11 77, dotaoss: 55 / 73 / 76)"]
 fn batrider_universal_attack_damage_matches_live_dota_per_level() {
     // Live Dota 7029 captured GetBaseDamageMin/Max (base 12..16 + universal bonus):
     // L1 38..42, L5 52..56, L10 70..74, L11 75..79. Batrider's whole L1..L30 curve fits

@@ -55,7 +55,6 @@ fn luna_base_stats_every_level_1_to_30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 3.2 AGI gain truncates Luna AGI by 1 at L6/L11/L16 (live broken avg attack_damage 69/85/101 vs dotaoss 68/84/100)"]
 fn luna_agi_gain_attack_damage_l6_l11_l16() {
     let (mut s, [luna, _]) = TestServer::arena([
         Seat::rad(HeroId::LUNA).passive(),

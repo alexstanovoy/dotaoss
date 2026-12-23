@@ -56,7 +56,6 @@ fn medusa_base_stats_level_1_per_level_growth_and_l25l_int() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 3.6 AGI gain truncates L20 armor to 14.06663 and L30 to 20.06661 in dotaoss vs live Dota 7029 14.066664 / 20.066662 (controls L1=2.666667, L6 MP=603/DMG=68 match)"]
 fn medusa_exact_l6_l20_l30_q16_precision() {
     // AGI/INT gain = 3.6/lvl:
     // - L1 control: armor -1 + 22/6 = 2.666667 (exact in both).

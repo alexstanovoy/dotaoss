@@ -47,7 +47,6 @@ fn one_man_army_solo_armor_scaling_platemail_and_call_feed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: One Man Army clamps negative armor to 0 instead of reducing Strength (live Dota 7029: 960 HP / 71 dmg at -5.5 armor, dotaoss: 1020 HP / 74 dmg)"]
 fn one_man_army_negative_armor_reduces_strength() {
     let (mut s, [axe, slardar]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(7).item("item_platemail"),
@@ -81,7 +80,6 @@ fn one_man_army_negative_armor_reduces_strength() {
 }
 
 #[test]
-#[ignore = "pv3 RED: One Man Army fades linearly during 3.0s ally linger instead of holding full Strength until linger expires (live Dota 7029: 920 HP at 0.6s/1.5s/2.4s, dotaoss: 860/800/740 HP)"]
 fn one_man_army_ally_linger_holds_full_strength_for_3s_then_drops() {
     // L1 Axe + 2x Platemail (23.0 armor -> OMA +11.5 STR -> 36.5 STR -> 920 HP vs base 700 HP).
     let (mut s, [axe, ally, _foe]) = TestServer::arena([

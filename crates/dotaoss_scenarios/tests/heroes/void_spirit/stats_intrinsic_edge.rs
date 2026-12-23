@@ -52,7 +52,6 @@ fn void_spirit_base_stats_intrinsic_edge_break_and_l30_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 2.2 AGI gain as 2.19999, so L6/L21 armor lands one Q16.16 step below live (4.4999847 vs live 4.5000010, 9.9999847 vs live 10.0000029)"]
 fn void_spirit_exact_fractional_growth_at_l6_l11_and_l21() {
     // Live Dota 7029 exact stats at L6, L11, L21 (unspent attribute bonuses):
     //   L6  (STR 35.0, AGI 33.0, INT 39.5->39): 900 HP, 543 mana, 4.50000 armor (27/6), 75 avg dmg.

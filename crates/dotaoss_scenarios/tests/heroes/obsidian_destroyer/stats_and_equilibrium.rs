@@ -76,7 +76,6 @@ fn od_base_stats_levels_1_to_30_and_l10l_l15l_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L15L (+0.8% current mana as bonus MS) keeps the fraction on live Dota 7029 (act 331.696 = 315 + 0.008 x 2087 at full mana) while dotaoss truncates the bonus to a whole number (SOFT 331.0)"]
 fn od_l15l_current_mana_move_speed_bonus_keeps_fraction() {
     // Positive controls (both engines): L30 + L10L max_mana 2087 and bare 315 MS before L15L.
     // 315 + 0.008 x 2087 = 331.696 (Q16.16 neighbours) on live.
@@ -95,7 +94,6 @@ fn od_l15l_current_mana_move_speed_bonus_keeps_fraction() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 INT growth (4.2) truncates avg attack_damage at L6/L11 in dotaoss (77/98; live Dota 7029: 78/99)"]
 fn od_attack_damage_int_exact_integers_at_l6_and_l11() {
     // INT = 30 + 4.2*n hits exact integers at L6 (51.0 -> 27+51=78) and L11 (72.0 -> 27+72=99).
     // Control: L1 (INT 30 -> 57..58) and L2 (INT 34.2 -> 61..62) match in both engines.

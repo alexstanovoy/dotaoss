@@ -38,7 +38,6 @@ fn puck_base_stats_level_1_and_growth_through_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 2.1 AGI gain as 2.09999, so L11/L21 armor lands 1-2 Q16.16 steps below live (6.1666412 vs live 6.1666670, 9.6666260 vs live 9.6666641)"]
 fn puck_exact_fractional_growth_at_l6_l11_and_l21() {
     // Live Dota 7029 exact HP, mana, armor at L6, L11, L21 (unspent attribute bonuses):
     //   L6  (STR 29.0, AGI 26.5, INT 42.0): 780 HP, 579 mana, 4.41667 armor (26.5/6).

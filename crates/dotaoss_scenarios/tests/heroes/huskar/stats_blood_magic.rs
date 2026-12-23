@@ -41,7 +41,6 @@ fn huskar_base_stats_level_1_growth_and_blood_magic_zero_mana() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 3.4 STR / 1.8 AGI gains slightly low, so L6/L11/L21 Huskar gets 61/78/112 attack damage (and 7.66662 L21 armor) instead of live Dota 7029's 62/79/113 (46/6)"]
 fn huskar_exact_integer_growth_at_l6_l11_and_l21() {
     // STR = 22 + 3.4*(L-1): L6 = 39.0 (980 HP), L11 = 56.0 (1320 HP), L21 = 90.0 (2000 HP).
     // Attack damage 21..=26 + STR, averaged and truncated like the L1 control (45.5 -> 45):

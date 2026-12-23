@@ -261,7 +261,6 @@ fn soul_ring_grants_lapse_apart_and_each_counts_the_mana_spent() {
 /// Controls: a cast at `50` mana (no overflow) leaves `max_mana` at `717`, and every raise ends
 /// with the `10s` buff, in both engines.
 #[test]
-#[ignore = "pv3 RED: Soul Ring's overflow leaves max_mana at 717 in dotaoss (cast at 650 mana: 717; at full mana: 717) vs raised by the overflow for the buff in Dota 7029 (act 820 and 887); no-overflow and expiry controls read 717 in both"]
 fn soul_ring_overflow_temporarily_raises_max_mana() {
     let (mut s, [low, mid, full, _foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).items(["item_soul_ring", "item_octarine_core"]),

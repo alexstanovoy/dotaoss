@@ -173,7 +173,6 @@ fn troll_warlord_base_stats_growth_battle_stance_armor_and_switch_stance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss truncates the 3.3 AGI gain to Q16.16 (89.99.. AGI at L21, attack_damage 120); live Dota 7029 adds the gain in float32 each level and reaches 90 AGI (121)"]
 fn troll_warlord_fractional_agi_growth_l11_and_l21_attack_damage() {
     let (mut s, [troll, _foe]) = TestServer::arena([
         me().level(1).no_auto_attack(),

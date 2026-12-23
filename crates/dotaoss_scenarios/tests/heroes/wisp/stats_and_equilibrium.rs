@@ -179,7 +179,6 @@ fn wisp_equilibrium_innate_reports_level_one_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wisp Universal attack_damage differs at L7/L14/L20/L21/L26/L27 (dotaoss 65/85/102/104/119/122 vs live Dota 7029 64/84/101/105/118/121)"]
 fn wisp_universal_attack_damage_matches_live_dota_per_level() {
     // Control: L1 (48), L10 (73), L15 (87), L21 (105), L25 (116), L30 (130) match in BOTH engines.
     // On levels where fractional sum crosses a 0.45 integer step (L2, L7, L14, L20, L26, L27):

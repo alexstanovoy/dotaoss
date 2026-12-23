@@ -85,7 +85,6 @@ fn qop_succubus_innate_starts_at_level_1() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 INT growth truncation gives 90 attack_damage instead of 91 at L11"]
 fn qop_exact_integer_int_growth_at_l11() {
     // Live Dota 7029: at L11, INT = 25 + 10*3.7 = 62.0 -> max_mana = 819 (control: passes in both)
     // and attack_damage = 29 + 62 = 91!

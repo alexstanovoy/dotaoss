@@ -95,7 +95,6 @@ fn foragers_stats_primary_vs_universal_consume_death_persist_mute_silence_and_br
 /// On live Dota 7029, carrying a 2-charge stack of `item_foragers_stats` grants `+6` passive move
 /// speed (`310 -> 316`, `+3` per charge).
 #[test]
-#[ignore = "pv3 RED: 2-charge item_foragers_stats stack grants +3 MS once in dotaoss (313), live 7029 grants +3 MS per charge (316)"]
 fn foragers_stats_passive_move_speed_scales_with_stack_charges() {
     let (mut s, [mars, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).item("item_foragers_stats"),

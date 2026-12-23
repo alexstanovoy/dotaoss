@@ -51,7 +51,6 @@ fn magnataur_base_stats_level_1_and_per_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Universal attack_damage uses unfloored attribute sum at L10 (dotaoss 91 vs live Dota 7029 90; controls L1=61, L20=124, L30=157 match)"]
 fn magnataur_universal_damage_floors_attributes_at_l10() {
     // Universal damage scaling: live Dota 7029 computes L10 Magnus midpoint attack_damage = 90
     // (35 + floor(floor(124.6)*0.45) = 35 + 55 = 90). L1 (61), L20 (124), and L30 (157) match
@@ -92,7 +91,6 @@ fn magnataur_universal_damage_floors_attributes_at_l10() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 2.2 AGI gain truncates L20 armor to 10.299988 and L30 to 13.966644 in dotaoss vs live Dota 7029 10.300003 / 13.966666 (L1 control=3.333333)"]
 fn magnataur_exact_l20_and_l30_armor_q16_precision() {
     // AGI 14 + 2.2/lvl:
     // - L1 control: 1 + 14/6 = 3.333333 (exact in both engines).

@@ -60,7 +60,6 @@ fn robe_bonus_intellect_mana_regen_mr_and_primary_scaling() {
 }
 
 #[test]
-#[ignore = "pv3 RED: MANA_REGEN_PER_INTELLIGENCE truncates 1/600 to 109/65536 in Q16.16 (rules.rs:660), losing 0.2075% of INT mana regen: 25-INT Lion reads 149 at 80.1s from 50 in dotaoss vs exact 50 + 80.1 * 1.25 = 150.125 -> live Dota 7029 act=150"]
 fn robe_intellect_mana_regen_exact_over_80s() {
     // Lion L1 (19 INT) + Robe (+6 INT) = 25 INT -> exact 1.25 mana/s.
     // By 80.1s that makes 150.125, 3 ticks of regen above 150, so +-2 ticks of live read jitter

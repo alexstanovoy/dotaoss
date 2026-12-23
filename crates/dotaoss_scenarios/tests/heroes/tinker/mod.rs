@@ -176,7 +176,6 @@ fn tinker_l11_whole_intelligence_counts_whole_in_attack_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 INT gain truncates below Dota's float32 accumulation (live Dota 7029 L21: 121, dotaoss: 120)"]
 fn tinker_l21_float_int_accumulation_reaches_96_int() {
     // Live Dota 7029 adds f32(3.3) twenty times in float32 and lands on exactly 96.0 INT at L21
     // (captured damage 118..124 -> 121).

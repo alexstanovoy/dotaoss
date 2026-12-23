@@ -67,7 +67,6 @@ fn disruptor_base_stats_levels_1_to_30_and_l10r_ms_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Disruptor INT avg attack_damage undercounts by 1 at exact-integer INT levels L11 (live 81 vs dotaoss 80) and L21 (live 110 vs dotaoss 109) due to Q16.16 2.9 gain truncation"]
 fn disruptor_attack_damage_int_exact_integers_at_l11_and_l21() {
     let (mut s, [disr, _foe]) = disruptor_passive_vs_axe(10, &[], 500);
     // Positive controls at L10 (INT 47.1 -> 78) and L12 (INT 52.9 -> 83) pass in both engines.

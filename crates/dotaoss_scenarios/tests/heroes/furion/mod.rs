@@ -91,7 +91,6 @@ fn furion_base_stats_level_1_to_30_growth_and_l15l_hp_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Furion universal attack_damage at L8/L9/L18/L19/L21 is 74/78/113/117/125 in live Dota 7029, dotaoss gives 75/79/114/118/126"]
 fn furion_universal_attack_damage_matches_live_dota() {
     let (mut s, [np, _pudge]) = furion_passive_vs_pudge(1, &[], 800);
     s.advance(100.ms());

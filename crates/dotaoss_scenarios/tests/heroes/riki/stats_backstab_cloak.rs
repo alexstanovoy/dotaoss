@@ -56,7 +56,6 @@ fn riki_innate_backstab_starts_at_level_1() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 AGI growth truncation gives 61/73/97 dmg and 8.33331/12.33331 armor at L6/L11/L21"]
 fn riki_exact_integer_growth_at_l6_l11_and_l21() {
     let (mut s, [riki, _]) = TestServer::arena([
         Seat::rad(HeroId::RIKI).level(1).held().no_auto_attack(),

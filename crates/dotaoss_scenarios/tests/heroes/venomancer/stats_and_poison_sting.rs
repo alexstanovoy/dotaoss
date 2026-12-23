@@ -73,7 +73,6 @@ fn venomancer_base_stats_levels_1_to_30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Universal hero attack_damage uses unfloored attrs in dotaoss (L12=81, L13=84, L14=87, L17=96, L29=133; live Dota 7029: 80/83/86/95/132)"]
 fn venomancer_universal_attack_damage_floors_attributes_at_l12_l13_l14_l17_l29() {
     // Positive controls (equal in both engines): L11=77, L15=90.
     // Live Dota 7029: L12=80, L13=83, L14=86, L17=95, L29=132.

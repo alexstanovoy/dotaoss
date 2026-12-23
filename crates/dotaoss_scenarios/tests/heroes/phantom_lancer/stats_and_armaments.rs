@@ -41,7 +41,6 @@ fn pl_base_stats_levels_1_to_30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 AGI growth (3.2) truncates avg attack_damage at L6/L11/L16 in dotaoss (72/88/104; live Dota 7029: 73/89/105)"]
 fn pl_stats_exact_integers_at_l6_l11_l16_l21_l26() {
     // Probe exact-integer f32 STR (2.2), AGI (3.2), INT (1.8) boundary levels:
     // L6: STR=32 (max_hp 840), AGI=42 (dmg 73), INT f32=29.999998 (29 -> 423 vs exact 30 -> 435)

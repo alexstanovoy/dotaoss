@@ -91,7 +91,6 @@ fn cm_base_stats_level_1_to_30_growth_and_l10_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L21 Crystal Maiden attack_damage truncates Q16.16 INT below 86.0 in dotaoss (live Dota 7029: 117, dotaoss: 116)"]
 fn cm_l21_attack_damage_matches_live_dota() {
     let (mut s, [cm, _sven]) = cm_passive_vs_sven(20, &[], 600);
     s.advance(100.ms());

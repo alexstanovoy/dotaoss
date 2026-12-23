@@ -82,7 +82,6 @@ fn witch_doctor_gris_gris_innate_reports_level_1_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 1.4 AGI gain truncates L20/L30 armor to 6.59997 / 8.93330 in dotaoss vs live Dota 7029 6.600000 / 8.933333 (L1 control=2.166667 and L11 HP=1020/MP=711 match)"]
 fn witch_doctor_exact_l20_l30_armor_q16_precision() {
     // Exact armor of 1.4 AGI/lvl:
     // L1 control: HP 600, MP 339, DMG 53, ARM 13/6 = 2.166667.

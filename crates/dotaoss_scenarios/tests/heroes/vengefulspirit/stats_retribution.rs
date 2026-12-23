@@ -52,7 +52,6 @@ fn vengefulspirit_base_stats_every_level_1_to_30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L21/L26 Vengeful Spirit AGI gain 2.8 Q16.16 truncates 79->78 and 93->92 so attack_damage=109/123 vs live 110/124"]
 fn vengefulspirit_agi_gain_l21_and_l26_attack_damage() {
     let (mut s, [vs, _]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT).passive(),

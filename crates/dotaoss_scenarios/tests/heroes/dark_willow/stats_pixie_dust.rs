@@ -42,7 +42,6 @@ fn dark_willow_base_stats_level_1_growth_and_l10l_int_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 AGI growth truncation at L6/L11/L21"]
 fn dark_willow_exact_integer_agi_growth_at_l6_l11_and_l21() {
     // AGI = 18 + 1.6*(L-1): L1 = 18.0 (3.0 armor, control),
     // L6 = 26.0 (13/3 armor), L11 = 34.0 (17/3), L21 = 50.0 (25/3).

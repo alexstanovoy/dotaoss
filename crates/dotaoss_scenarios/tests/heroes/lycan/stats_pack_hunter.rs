@@ -51,7 +51,6 @@ fn lycan_base_stats_level_1_and_growth_through_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 3.4 STR gain as 3.39999, so floor(STR) and avg damage land 1 low at L6/L11/L21 (70/87/121 vs live 71/88/122)"]
 fn lycan_exact_fractional_str_agi_int_growth_at_l6_l11_and_l21() {
     // STR +3.4/lvl hits exact integers at L6 (+17=45 -> 1100 HP, dmg 71), L11 (+34=62 -> 1440 HP, dmg 88),
     // L21 (+68=96 -> 2120 HP, dmg 122).

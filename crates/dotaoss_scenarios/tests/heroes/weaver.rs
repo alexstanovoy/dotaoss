@@ -151,7 +151,6 @@ fn weaver_threads_of_fate_talent_break_distance_and_break() {
 /// Live Dota 7029: applying Break to Weaver does NOT remove an already-established Threads of Fate
 /// link or its damage bonus (`98` stays `98` during Break).
 #[test]
-#[ignore = "pv3 RED: Break destroys established Threads of Fate and drops damage in dotaoss (existing thread persists in Dota 7029)"]
 fn weaver_threads_of_fate_existing_thread_persists_through_break() {
     let (mut s, [w, foe]) = arena_facing([
         me().level(10)
@@ -311,7 +310,6 @@ fn weaver_threads_of_fate_is_basic_dispellable() {
 /// Live Dota 7029: learning L10L (`+5%` Threads damage) mid-thread does NOT retroactively increase
 /// an already-established thread's bonus (`94` stays `94` until a new thread establishes for `98`).
 #[test]
-#[ignore = "pv3 RED: Threads of Fate L10L +5% damage live-updates active thread in dotaoss (snapshots on establish in Dota 7029)"]
 fn weaver_threads_of_fate_talent_snapshots_on_establish() {
     let (mut s, [w, foe]) = arena_facing([
         me().level(10).held().no_auto_attack(),

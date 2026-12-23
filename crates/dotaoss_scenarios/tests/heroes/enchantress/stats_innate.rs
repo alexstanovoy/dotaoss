@@ -27,7 +27,6 @@ fn enchantress_base_stats_level_1_and_per_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 2.1 AGI gain as 2.09999, so L11/L21 armor lands one raw unit low (7.66664 vs 7.66667, 11.16662 vs 11.16667); HP, mana and damage are exact"]
 fn enchantress_exact_integer_agi_growth_at_l11_and_l21() {
     // 19 + 10*2.1 = 40.0 AGI at L11 -> armor 1 + 40/6 = 46/6 = 7.66667. 19 + 20*2.1 = 61.0 AGI at
     // L21 -> armor 1 + 61/6 = 67/6 = 11.16667.

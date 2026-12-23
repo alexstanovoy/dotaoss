@@ -237,7 +237,6 @@ fn slardar_seaborn_sentinel_puddle_aura_lingers_0_5s() {
 /// avg 359`, `39.4%`) adds `+141`.
 /// Control: dry baseline `attack_damage == 356` matches in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss truncates Seaborn Sentinel river_damage_pct to integer and scales min+spread instead of avg base (433 vs live 437 at L19+6 Hearts; 498 vs live 500 at L20+L20L)"]
 fn slardar_seaborn_sentinel_river_damage_pct_preserves_fraction_and_l20l() {
     let (mut s, [sl, _foe]) = duel(
         me().level(19)

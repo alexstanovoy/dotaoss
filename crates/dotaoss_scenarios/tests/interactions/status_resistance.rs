@@ -17,7 +17,6 @@ use dotaoss_testkit::arena_east;
 /// - Dota `7.42a`: Venomous Gale 3.0s DoT cadence and 15.0s fading slow are NOT compressed by SR.
 /// - Root cause: `crates/dotaoss_server/src/game/systems/modifiers.rs:91-103` + `effect.rs:608-617`.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn dotaoss_bug_venomous_gale_status_resist_compresses_dot_and_slow() {
     let (mut s, [sb, veno]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_spirit_breaker"))

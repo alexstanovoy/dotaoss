@@ -48,7 +48,6 @@ fn elder_titan_base_stats_level_1_and_growth_through_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 1.8 AGI gain as 1.79998, so L11/L21 armor lands 1-2 Q16.16 steps below live (5.666641 vs live 5.6666656, 8.666626 vs live 8.6666641)"]
 fn elder_titan_exact_fractional_agi_and_int_growth_at_l6_l11_and_l21() {
     // 1.8 AGI/lvl and 1.6 INT/lvl hit exact integers every 5 levels:
     // L6:  AGI 25.0 -> armor 25/6;  INT 31.0 -> mana 75 + 372 = 447.
@@ -176,7 +175,6 @@ fn elder_titan_momentum_armor_mitigates_physical_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Momentum armor multiplies bonus_ms by Q16.16 ratio(pct, 100_000), losing 0.00016-0.00041 armor vs live Dota 7029 (6.04151 vs 6.04167 at L1, 18.64125 vs 18.64166 at L25)"]
 fn elder_titan_momentum_exact_armor_precision_at_l1_and_l25() {
     // Control: L1 bare armor is exact 16/6 in both engines.
     // With Boots (+45 MS): L1 = 16/6 + 7.5%*45 = 145/24 (6.04167); L25 = 59.2/6 + 19.5%*45 = 2237/120 (18.64167).

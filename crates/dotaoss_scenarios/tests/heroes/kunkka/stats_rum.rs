@@ -71,7 +71,6 @@ fn kunkka_base_stats_level_1_and_per_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 AGI growth (1.6) drifts Kunkka armor at L10 (dotaoss=6.73330 vs live 7029=6.73333) and L20 (dotaoss=9.39996 vs live 7029=9.40000; L1 control=4.33333)"]
 fn kunkka_exact_l10_and_l20_armor_q16_precision() {
     let (mut s, [k, _]) = kk_passive_vs(HeroId::LION, 600, 1, &[]);
     s.observe(k)

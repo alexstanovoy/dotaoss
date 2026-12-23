@@ -55,7 +55,6 @@ fn dazzle_base_stats_levels_1_to_30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Universal hero attack_damage floors unrounded attr sum in dotaoss (L4=60, L12=87, L20=114, L28=141) vs floor(floor(STR+AGI+INT)*0.45) on live Dota 7029 (L4=59, L12=86, L20=113, L28=140)"]
 fn dazzle_universal_attack_damage_floors_attribute_sum_at_l4_l12_l20_l28() {
     // Positive controls (equal in both engines): L3=56, L5=63.
     // L4=59, L12=86, L20=113, L28=140 on live Dota 7029.

@@ -161,7 +161,6 @@ fn bloodslinger_hp_cost_shared_cd_dot_and_decaying_slow_timeline() {
 /// at `+1.5s`, `19.5%` -> `225.4` MS at `+3.5s`). Impact (`-30%`, `196` MS), the debuff at each
 /// beat, and expiry (`280` MS) agree in both engines.
 #[test]
-#[ignore = "pv3 RED: Bloodslinger's decaying slow fades in whole percents in dotaoss (MS 210 at +1.5s and 226.8 at +3.5s: faded() truncates 25.5% to 25% and 19.5% to 19%) vs continuously in Dota 7029 (act 208.6 and 225.4); impact 196 MS, has_effect and 280 MS expiry controls agree in both"]
 fn bloodslinger_decaying_slow_fades_continuously() {
     let (mut s, [caster, foe]) = arena_passive([
         Seat::rad(Hero::PUDGE).item("item_bloodslinger"),

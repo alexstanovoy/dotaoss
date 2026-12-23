@@ -119,7 +119,6 @@ fn bristleback_l10r_attack_speed_talent_increases_attack_cadence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores 2.8 STR / 1.8 AGI gains slightly low, so L21 Bristleback gets 114 attack damage and 9.83328 armor instead of live Dota 7029's 115 damage and 9.83333 armor"]
 fn bristleback_exact_integer_growth_at_l21() {
     // Controls at L1 (59 dmg) and L10 (84 dmg) pass in both engines.
     // At L21: STR = 22 + 20*2.8 = 78.0 -> 1760 HP, 115 dmg; AGI = 53.0 -> 59/6 (9.83333) armor.

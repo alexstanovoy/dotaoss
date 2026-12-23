@@ -887,7 +887,6 @@ fn windrunner_windrun_ranks_evasion_mkb_l10l_dispel_and_shard_gale_force() {
 /// - Control: at R4 the decay is whole (`40% * 0.85 = 34%`) -> `287.1` MS in both engines.
 /// - 5th target at R4 (after 3 creeps): `40% * 0.85^4 = 20.88025%` -> `344.17` MS live.
 #[test]
-#[ignore = "pv3 RED: Powershot pierce slow truncates the decayed percent (2nd target R1..R3 356.7/334.95/313.2 vs live 353.655/331.47/309.285 MS; 5th target 348 vs live 344.17)"]
 fn windrunner_powershot_pierce_slow_preserves_fraction() {
     let (mut s, [wr, f1, f2]) = arena_passive([
         me().level(10),

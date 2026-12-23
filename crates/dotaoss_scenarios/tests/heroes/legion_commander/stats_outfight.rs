@@ -64,7 +64,6 @@ fn legion_commander_exact_l21_and_l26_mana_q16_precision() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 1.7 AGI gain truncates L20 armor to 7.38331 and L30 to 10.21664 in dotaoss vs live Dota 7029 7.383333 / 10.216667 (L1 control=2.0 in both)"]
 fn legion_commander_exact_l20_and_l30_armor_q16_precision() {
     // AGI 18 + 1.7/lvl:
     // - L1 control: -1 + 18/6 = 2.0 (exact in both engines).

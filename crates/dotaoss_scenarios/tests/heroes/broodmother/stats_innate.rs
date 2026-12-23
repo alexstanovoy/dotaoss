@@ -44,7 +44,6 @@ fn broodmother_base_stats_level_1_and_per_level_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 3.4 AGI gain as 3.39999, so whole-AGI levels floor one point short (L11 84 -> 83 damage, L21 118 -> 117; armor 8.0 -> 7.99998)"]
 fn broodmother_exact_integer_agi_growth_at_l11_and_l21() {
     // Live Dota 7029: AGI = 20 + 10 * 3.4 = 54.0 at L11 and 20 + 20 * 3.4 = 88.0 at L21 (float32 rounds
     // 10 * 3.4f to exactly 34), so attack damage is 30 + 54 = 84 and 30 + 88 = 118.

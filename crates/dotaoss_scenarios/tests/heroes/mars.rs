@@ -131,7 +131,6 @@ fn mars_dauntless_innate_level_is_1() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss truncates the 3.7 STR gain to Q16.16 (59.99.. STR at L11, attack_damage 89); live Dota 7029 adds the gain in float32 each level and reaches 60 STR (90)"]
 fn mars_fractional_str_growth_l11_attack_damage() {
     // Mars STR = 23 + 3.7*(lvl-1): at L11 = 23 + 37 = 60.0 -> base avg dmg 30 + 60 = 90.
     // Live Dota 7.42a (`build 7029`): attack_damage = 90.

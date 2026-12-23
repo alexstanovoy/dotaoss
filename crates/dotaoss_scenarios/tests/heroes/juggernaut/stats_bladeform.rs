@@ -34,7 +34,6 @@ fn juggernaut_base_stats_level_1_growth_and_bladeform_innate_at_l1() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 AGI growth truncation gives 110 dmg and 9.99996/14.66662 armor at L11/L21"]
 fn juggernaut_exact_integer_growth_at_l11_and_l21() {
     // AGI = 32 + 2.8*(L-1): L11 = 60.0 (10.0 armor), L21 = 88.0 (44/3 armor, 111 dmg).
     // Note: at L6 and L11 live Dota 7029's own float32 `5*2.8f`/`10*2.8f` also truncates attack_damage

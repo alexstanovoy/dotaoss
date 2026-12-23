@@ -64,7 +64,6 @@ fn tidehunter_base_stats_even_level_leviathans_catch_and_l30_growth() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 3.7 STR gain as 3.69999, so L11 floor(STR) and avg damage land 1 low (89 vs live 90); HP and mana match"]
 fn tidehunter_exact_fractional_growth_at_l11_and_l21() {
     // Live Dota 7029 exact stats at L11 & L21 (unspent attribute bonuses):
     //   L11 (5 catches, STR 62.0, AGI 30.0, INT 37.0): 1465 HP, 519 mana, 5.0 armor, 90 avg dmg.

@@ -167,7 +167,6 @@ fn dagon_5_cast_range_reaches_hero_838u_away_without_walking() {
 /// Control (equal in both engines): Dagon 4's
 /// `700 x 0.72625 = 508.375` reads `509`.
 #[test]
-#[ignore = "pv3 RED: Dagon 5 nuke reads 582 on an L1 Lion in dotaoss (live damage_taken.item_dagon_5=581; dotaoss 582 from Q16.16 MR 0.27369)"]
 fn dagon_5_nuke_deals_exactly_581_to_l1_lion() {
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)

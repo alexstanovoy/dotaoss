@@ -42,7 +42,6 @@ fn abaddon_base_stats_every_level_1_to_30() {
 /// Live Dota 7029 computes Universal damage as `27 + floor(0.45 * floor(str + agi + int))`
 /// (with `f32` attribute sum).
 #[test]
-#[ignore = "pv3 RED: universal attack damage multiplies unfloored attribute sum by 9/20 instead of flooring sum first (live 7029 L8=73 L11=81 L16=95 L19=103 L20=106 L24=117 L28=128 vs dotaoss 74/82/96/104/107/118/129)"]
 fn abaddon_universal_attack_damage_floors_attribute_sum() {
     let (mut s, [a, _]) = abaddon_passive_vs(HeroId::AXE, 600, 1, &[]);
     // In-test controls passing identically in both engines (L1 = 54, L7 = 71).

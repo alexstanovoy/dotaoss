@@ -76,7 +76,6 @@ fn storm_spirit_base_stats_every_level_1_to_30_and_l10_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L11 Storm Spirit INT gain 3.7 Q16.16 truncates 61->60 so attack_damage=89 vs live 90"]
 fn storm_spirit_int_gain_l11_attack_damage() {
     let (mut s, [storm, _]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT).passive(),

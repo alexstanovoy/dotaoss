@@ -76,7 +76,6 @@ fn enhancement_hulking_1_5pct_max_hp_regen_mute_break_and_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: stats/mod.rs:3229 computes Hulking max_hp via Q16.16 Fixed::from_ratio(5, 100) giving 671 on 640 HP and 1774 on 1690 HP in dotaoss (even 1 HP below 640*1.05=672), whereas live Dota 7029 gives 673 and 1778 (exact floor(hp / 0.95))"]
 fn enhancement_hulking_max_hp_matches_live_7029_formula() {
     // Positive control: ctrl without Hulking has exact 1690 HP in both dotaoss and live Dota 7029.
     // With Hulking: live Dota 7029 gives floor(640 / 0.95) = 673 and floor(1690 / 0.95) = 1778!

@@ -69,7 +69,6 @@ fn beastmaster_l1_base_stats_and_growth_l10_l11_l20_l21_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: universal attack damage sums fractional attributes (live Dota 7029: L10 79 / L20 111 / L30 143, dotaoss: 80 / 112 / 144)"]
 fn beastmaster_universal_attack_damage_matches_live_dota_per_level() {
     // Control: L1 (59 integral attrs) and L11 (130 integral attrs) match identically (51 and 83)
     // in both engines. At fractional levels L10/L20/L30, live Dota 7029 gives 79 / 111 / 143. Tight
@@ -120,7 +119,6 @@ fn beastmaster_inner_beast_innate_reports_level_one_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 truncated per-level AGI gain (2.3) drifts Beastmaster armor below exact value (live Dota 7029: L11 6.00000, dotaoss: 5.99996)"]
 fn beastmaster_exact_l11_armor_matches_live_dota_without_q16_drift() {
     // Control: L1 armor (-1 + 19/6 = 13/6) matches in both engines.
     // At L11 (AGI = 19 + 10*2.3 = 42.0 exact), exact armor is 6.00000. Bracket two Q16.16
@@ -333,7 +331,6 @@ fn beastmaster_stat_and_unit_damage_talents_l10r_l15r_l20l_l20r() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Break does not remove L20R +30 damage from Beastmaster in Dota 7029 (live: L20 BM stays 141 under Break, dotaoss: 112)"]
 fn beastmaster_l20r_damage_talent_survives_break() {
     // Control: L20R raises L20 BM damage by +30 (111 -> 141).
     // Under Break, live Dota 7029 keeps BM's L20R +30 damage (141).
@@ -391,7 +388,6 @@ fn beastmaster_l20r_damage_talent_manta_illusion_and_newly_summoned_thunderhide(
 }
 
 #[test]
-#[ignore = "pv3 RED: existing Boar and Thunderhide do not retroactively gain L20R +30 damage in Dota 7029 (live: Boar 75 & Thunderhide 90, dotaoss: 105 & 120)"]
 fn beastmaster_l20r_does_not_retroactively_buff_existing_summons() {
     // Control: newly summoned Boar (105) and Thunderhide (120) after L20R gain +30 in both engines.
     // Existing Boar (75) and existing Thunderhide (90) summoned BEFORE L20R stay unbuffed in

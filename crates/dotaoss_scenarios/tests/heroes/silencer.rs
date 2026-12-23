@@ -156,7 +156,6 @@ fn silencer_base_stats_growth_l1_to_l30_and_brain_drain_suffer_in_silence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss truncates the 2.9 INT gain to Q16.16 (one INT short at L11 and L21, attack_damage 79/108); live Dota 7029 adds the gain in float32 each level and reaches 54/83 INT (80/109)"]
 fn silencer_fractional_int_growth_l11_and_l21_attack_damage() {
     // Silencer INT = 25 + 2.9*(lvl-1): L11 = 54.0 (dmg 80), L21 = 83.0 (dmg 109).
     // Live Dota 7.42a (`build 7029`): L11 = 80, L21 = 109.

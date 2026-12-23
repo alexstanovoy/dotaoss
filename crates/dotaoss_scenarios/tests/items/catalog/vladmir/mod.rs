@@ -84,7 +84,6 @@ fn vladmir_self_and_aura_armor_mana_regen_linger_and_no_double_stack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Vladmir +18% base damage aura yields attack_damage 66 (61..71) on L1 Earthshaker and 92 (88..96) on L1 Lina + 3x Quarterstaff on live 7029, whereas dotaoss truncates the bonus on min damage and spread separately and reports 1 point lower (65 and 91)"]
 fn vladmir_aura_18pct_base_damage_only_exact_bonus() {
     // Controls: Vladmir armor (+3 on carrier -> 7.0, +1 on ally -> 4.5) matches in both engines.
     // Property: +18% applies ONLY to base damage (ES 56*1.18 = 66.08 -> 66; Lina 53*1.18 + 30 green = 92.54 -> 92).

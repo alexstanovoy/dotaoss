@@ -61,7 +61,6 @@ fn enfeeble_rank_sweep_mana_cd_range_base_damage_reduction_and_pure_dot() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Enfeeble base-damage reduction floors min/max separately instead of subtracting floor(base*pct) (live Dota 7029: 22 on L1 Pudge at R4 -70%, dotaoss: 21)"]
 fn enfeeble_base_damage_reduction_rounds_like_live_dota() {
     // L1 Pudge: base damage 70..76 (avg 73).
     let (mut s, [bane, pudge]) = TestServer::arena([
@@ -84,7 +83,6 @@ fn enfeeble_base_damage_reduction_rounds_like_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Enfeeble reduces green bonus attack damage (Sacred Relic +55) in dotaoss instead of base damage only (live Dota 7029: 77 with Relic, dotaoss: 37)"]
 fn enfeeble_reduces_only_base_damage_not_bonus_damage() {
     // L1 Pudge: base damage 70..76 (avg 73); Sacred Relic = +55 green bonus damage in 7.42a.
     let (mut s, [bane, pudge]) = TestServer::arena([

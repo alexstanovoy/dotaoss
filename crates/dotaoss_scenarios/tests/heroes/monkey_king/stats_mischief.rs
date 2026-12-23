@@ -50,7 +50,6 @@ fn monkey_king_base_stats_level_1_and_growth_through_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 3.7 AGI gain as 3.69999, so L11 floor(AGI) and armor land low (90 dmg vs live 91, armor 10.9999847 vs live 11.0000019)"]
 fn monkey_king_exact_fractional_growth_at_l6_l11_and_l21() {
     // STR +2.8/lvl hits exact integers at L6 (33 -> 860 HP), L11 (47 -> 1140 HP), L21 (75 -> 1700 HP).
     // AGI +3.7/lvl hits exact integers at L11 (60 -> avg 91, armor 11.0) and L21 (97 -> armor 103/6).

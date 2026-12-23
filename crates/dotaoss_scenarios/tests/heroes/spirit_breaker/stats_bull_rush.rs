@@ -83,7 +83,6 @@ fn spirit_breaker_base_stats_level_1_per_level_growth_l10l_armor_and_manta_illus
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 1.7 AGI gain truncates L20/L30 armor to 9.21664 / 12.04997 in dotaoss vs live Dota 7029 9.216667 / 12.050000 (L1 control=3.833333 matches)"]
 fn spirit_breaker_exact_l10_l20_l30_armor_q16_precision() {
     // L10: exact 1 + 32.3/6 = 6.383333 (live 6.383333).
     // L20: exact 1 + 49.3/6 = 9.216667 (live 9.216667).

@@ -93,7 +93,6 @@ fn bane_base_stats_level_1_to_30_growth_and_l20l_move_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bane universal attack damage sums fractional attributes instead of flooring INT (live Dota 7029: L4 67 / L12 94 / L20 121, dotaoss: 68 / 95 / 122)"]
 fn bane_universal_attack_damage_matches_live_dota_at_even_levels() {
     let (mut s, [bane, _sven]) = bane_passive_vs_sven(1, &[], 600);
     s.advance(100.ms());

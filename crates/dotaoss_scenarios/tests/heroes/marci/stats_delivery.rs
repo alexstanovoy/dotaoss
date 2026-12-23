@@ -50,7 +50,6 @@ fn marci_base_stats_level_1_and_growth_through_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss computes Universal hero damage from unfloored attributes (L20 122 vs live 121, L30 155 vs live 154)"]
 fn marci_universal_l30_damage_uses_floored_attributes() {
     // Live Dota 7029 sums FLOORED attributes before the 0.45 Universal factor:
     //   L20: 83 + 63 + 55 = 201 -> 90.45 -> 31 + 90 = 121;
@@ -76,7 +75,6 @@ fn marci_universal_l30_damage_uses_floored_attributes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 stores the 2.2 AGI gain as 2.19999, so L6/L21 armor lands one Q16.16 step low (5.4999847 vs live 5.5000010, 10.9999847 vs live 11.0000029)"]
 fn marci_exact_fractional_universal_growth_at_l6_l11_and_l21() {
     // STR +3.2/lvl, AGI +2.2/lvl, INT +1.9/lvl hit exact integers at:
     //   L6:  STR 39 (980 HP), AGI 33 (armor 33/6 = 5.5), INT 28.5 (floor 28 -> 411 mana), dmg 76

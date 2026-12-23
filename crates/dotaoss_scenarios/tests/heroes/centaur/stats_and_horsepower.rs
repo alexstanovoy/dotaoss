@@ -105,7 +105,6 @@ fn centaur_l1_base_stats_and_growth_l10_l15_l20_l25_l30() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 truncated per-level STR gain (4.3) drops Centaur attack damage by 1 at L11 & L21 (live Dota 7029: L11 106 / L21 149, dotaoss: L11 105 / L21 148)"]
 fn centaur_l11_l21_attack_damage_matches_live_dota_without_q16_drift() {
     // Control: L10 (101) and L20 (144) match in both engines, as do L11/L21 max_hp (1620 / 2480) & L6/L11 max_mana (351 / 447).
     // At exact integer STR milestones L11 (28 + 10*4.3 = 71.0) and L21 (28 + 20*4.3 = 114.0),
@@ -140,7 +139,6 @@ fn centaur_l11_l21_attack_damage_matches_live_dota_without_q16_drift() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Horsepower Q16.16 40/100 ratio truncates L1 move speed below exact 306.20000 (live Dota 7029: 306.20000, dotaoss: 306.19982)"]
 fn centaur_horsepower_exact_l1_move_speed_without_q16_drift() {
     // Control: under Break, L1 Centaur move speed equals exact 295.00000 in both engines.
     // Unbroken at L1 (STR 28): 295 + 28 * 0.40 = 306.20000 in live Dota 7029.

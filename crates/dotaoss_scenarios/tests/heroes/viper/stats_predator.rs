@@ -76,7 +76,6 @@ fn viper_predator_innate_reports_level_1_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Q16.16 2.9 AGI gain truncates L11 attack_damage to 77 and L20/L30 armor to 10.68330 / 15.51663 in dotaoss vs live Dota 7029 78 / 10.683333 / 15.516667 (L1 controls match)"]
 fn viper_exact_l11_l20_l30_q16_precision() {
     // L11: AGI = 21 + 10*2.9 = 50.0 exact -> DMG 28+50 = 78 on live Dota 7029!
     // L20: armor = -2 + 76.1/6 = 10.683333 (live 10.683333).

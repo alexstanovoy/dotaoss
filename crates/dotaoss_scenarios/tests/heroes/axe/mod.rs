@@ -106,7 +106,6 @@ fn axe_base_stats_level_1_to_30_growth_and_l20r_strength() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L11 Axe attack_damage is 84 instead of 85 due to Q16.16 STR truncation below 52.0 (live Dota 7029: 85, dotaoss: 84)"]
 fn axe_l11_attack_damage_matches_live_dota() {
     let (mut s, [axe, _ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE),
