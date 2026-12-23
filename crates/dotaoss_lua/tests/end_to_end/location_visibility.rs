@@ -11,7 +11,7 @@ use dotaoss_proto::{Cheat, HeroId, ItemId, SlotId, Team, UnitKind, Vec2};
 use dotaoss_world::local::LocalMatch;
 
 /// A tick on which scripts ask about more cells than this has the host light the whole map at the next question.
-const SINGLE_CELLS: usize = 128;
+const SINGLE_CELLS: usize = 1_024;
 const EVERY_CELL: usize = GRID_CELLS * GRID_CELLS;
 
 const TURNS: usize = 500;
@@ -85,10 +85,12 @@ fn ranger(side: Team, slot: SlotId, path: [Vec2; 2], answers: &Answers) -> LuaTe
 fn path_cells([from, to]: [Vec2; 2]) -> Vec<usize> {
     let (from, to) = (CellGrid::cell_of(from), CellGrid::cell_of(to));
     let ((x0, y0), (x1, y1)) = from.zip(to).expect("a path on the map");
-    let (west, south) = ((x0 + x1) / 2 - 30, (y0 + y1) / 2 - 30);
-    let spread = (0..SINGLE_CELLS + 1).map(|at| at * 89 % 144);
+    const SIDE: usize = 33;
+    const SPAN: usize = SIDE * SIDE; // 1,089 > SINGLE_CELLS + 1
+    let (west, south) = ((x0 + x1) / 2 - SIDE, (y0 + y1) / 2 - SIDE);
+    let spread = (0..SINGLE_CELLS + 1).map(|at| at * 499 % SPAN);
     spread
-        .map(|at| (south + at / 12 * 5) * GRID_CELLS + west + at % 12 * 5)
+        .map(|at| (south + at / SIDE * 2) * GRID_CELLS + west + at % SIDE * 2)
         .collect()
 }
 

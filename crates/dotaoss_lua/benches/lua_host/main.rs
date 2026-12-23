@@ -61,16 +61,20 @@ const TURNS: usize = 120;
 /// The cells a team of ordinary scripts asks about in a tick.
 const SPARSE_CELLS: usize = 16;
 
-/// Sweeps of the map. The first asks one question more than the host answers cell by cell, so it pays for both ways
-/// of answering; the second asks about every cell.
-const SWEPT_CELLS: [usize; 2] = [129, rules::GRID_CELLS * rules::GRID_CELLS];
+/// Sweeps of the map: a medium scan that stays below the per-tick threshold, one question past the threshold (paying
+/// for both modes), and every cell on the map.
+const SWEPT_CELLS: [usize; 3] = [129, 1_025, rules::GRID_CELLS * rules::GRID_CELLS];
 
 /// The turns of a sweep: one over the whole map is mostly the interpreter's own work.
 const SWEEP_TURNS: usize = 30;
 
 /// What the scripts reported over all turns of each workload.
 const SPARSE_DIGEST: u64 = 0x9a20_0243_5b78_b6a8;
-const SWEEP_DIGESTS: [u64; SWEPT_CELLS.len()] = [0xe0a1_e7c2_895c_edbd, 0xd1b2_01c7_f46c_bee7];
+const SWEEP_DIGESTS: [u64; SWEPT_CELLS.len()] = [
+    0xe0a1_e7c2_895c_edbd,
+    0x9341_f1a8_c84b_a278,
+    0xd1b2_01c7_f46c_bee7,
+];
 const HANDLES_DIGEST: u64 = 0x61eb_5f9d_835f_830e;
 
 /// The world at the end of the match window, and all orders sent in it.

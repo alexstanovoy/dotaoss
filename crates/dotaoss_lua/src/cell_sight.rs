@@ -7,7 +7,7 @@ const WORDS: usize = (GRID_CELLS * GRID_CELLS).div_ceil(64);
 
 /// The most cells worked out one at a time on a tick. A script that asks about more is sweeping the map: the
 /// next question lights all of it at once, so that no number of questions costs more than that.
-pub(crate) const SINGLE_CELLS: u16 = 128;
+pub(crate) const SINGLE_CELLS: u16 = 1_024;
 
 /// The cells asked about on one tick. Each is worked out at the first question about it: a few questions
 /// then cost a few rays, not a ray to every cell in reach of the team's eyes.
