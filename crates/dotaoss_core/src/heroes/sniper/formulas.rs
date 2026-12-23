@@ -1,6 +1,11 @@
 //! Pure functions of Sniper's abilities, shared between server and clients.
 
-use super::numbers::{KEEN_SCOPE_BASE_MILLI, KEEN_SCOPE_DISTANCE, KEEN_SCOPE_STEP_MILLI};
+use dotaoss_proto::Fixed;
+
+use super::numbers::{
+    HEADSHOT_KNOCKBACK_FALLOFF_PCT, KEEN_SCOPE_BASE_MILLI, KEEN_SCOPE_DISTANCE,
+    KEEN_SCOPE_STEP_MILLI,
+};
 
 /// Keen Scope's bonus attack damage per 100 world units at `hero_level` (1-based), in thousandths.
 pub const fn keen_scope_per_100_milli(hero_level: u8) -> i32 {
@@ -17,26 +22,22 @@ pub const fn keen_scope_damage(distance: i32, hero_level: u8) -> i32 {
     ((distance as i64) * (per_100 as i64) / ((KEEN_SCOPE_DISTANCE as i64) * 1000)) as i32
 }
 
-/// Headshot knockback distance, scaling higher at closer range up to `max_knockback`.
-pub const fn headshot_knockback_distance(
-    distance: i32,
-    attack_range: i32,
+/// Headshot knockback distance: `max_knockback` at point-blank, less by
+/// [`HEADSHOT_KNOCKBACK_FALLOFF_PCT`] of it at `attack_range` and evenly between.
+pub fn headshot_knockback_distance(
+    distance: Fixed,
+    attack_range: Fixed,
     max_knockback: i32,
-) -> i32 {
-    if max_knockback <= 0 {
-        return 0;
+) -> Fixed {
+    let most = Fixed::from_int(max_knockback.max(0));
+    if attack_range <= Fixed::ZERO {
+        return most;
     }
-    let range = if attack_range > 0 { attack_range } else { 550 };
-    let clamped = if distance < 0 {
-        0
-    } else if distance > range {
-        range
-    } else {
-        distance
-    };
-    let min_kb = max_knockback / 2;
-    let extra = (max_knockback - min_kb) * (range - clamped) / range;
-    min_kb + extra
+    let away = distance.max(Fixed::ZERO).min(attack_range);
+    let whole = 100 * i64::from(attack_range.raw);
+    let kept = whole - i64::from(HEADSHOT_KNOCKBACK_FALLOFF_PCT) * i64::from(away.raw);
+    // At most `most`, as `kept` is at most the whole.
+    Fixed::from_raw((i64::from(most.raw) * kept / whole) as i32)
 }
 
 #[cfg(test)]
@@ -75,11 +76,12 @@ mod tests {
         assert_eq!(keen_scope_per_100_milli(20), 2500);
         assert_eq!(keen_scope_damage(1000, 20), 25);
         // Closer range knocks back further than max range.
-        assert_eq!(headshot_knockback_distance(0, 550, 50), 50);
-        assert_eq!(headshot_knockback_distance(550, 550, 50), 25);
-        assert!(
-            headshot_knockback_distance(150, 550, 50) > headshot_knockback_distance(500, 550, 50)
-        );
+        let units = Fixed::from_int;
+        let pushed = |away| headshot_knockback_distance(units(away), units(550), 50);
+        assert_eq!(pushed(0), units(50));
+        assert_eq!(pushed(275), Fixed::from_ratio(55, 2));
+        assert_eq!(pushed(550), units(5));
+        assert_eq!(pushed(900), units(5));
 
         assert_eq!(SNIPER_TALENTS[0], Talent::HeadshotDamage);
         assert_eq!(SNIPER_TALENTS[7], Talent::ShrapnelChargeRestore);

@@ -14,7 +14,7 @@ pub fn sniper_push(
     team: Team,
     pos: Vec2,
     aim: Vec2,
-    dist: i32,
+    dist: Fixed,
     tick: u32,
     arc: Option<(u32, i32)>,
 ) -> Push {
@@ -31,7 +31,7 @@ pub fn sniper_push(
             },
         ),
         None => (
-            Fixed::from_int(dist.saturating_mul(10).max(1)),
+            (dist * Fixed::from_int(10)).max(Fixed::ONE),
             PushPhase::Ground,
         ),
     };

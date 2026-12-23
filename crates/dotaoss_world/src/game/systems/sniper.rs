@@ -62,8 +62,10 @@ impl World {
         self.apply_ability_mod(to, k, Some(src.0), src.1, dur);
     }
 
-    fn sniper_kb(&mut self, src: (Entity, A), u: Entity, orig: Vec2, dist: i32, arc: bool) {
-        if dist <= 0 {
+    /// Knocks `u` back, unless debuff immunity keeps him where he stands: Sniper's own recoil is
+    /// no debuff.
+    fn sniper_kb(&mut self, src: (Entity, A), u: Entity, orig: Vec2, dist: Fixed, arc: bool) {
+        if dist <= Fixed::ZERO || (u != src.0 && self.is_debuff_immune(u)) {
             return;
         }
         let Some(pos) = self.pos(u) else { return };
@@ -78,7 +80,7 @@ impl World {
         } else {
             facing_towards(orig, pos)
         };
-        let aim = clamp_to_map(point_ahead(pos, dir, r::units(dist)));
+        let aim = clamp_to_map(point_ahead(pos, dir, dist));
         let team = self.team.get(src.0).copied().unwrap_or(Team::Neutral);
         let arc_spec = arc.then_some((
             r::CONCUSSIVE_GRENADE_KNOCKBACK_TICKS,
@@ -169,9 +171,12 @@ impl World {
             let range = self
                 .stats
                 .get(atk)
-                .map_or(550, |st| st.attack_range.to_int());
+                .map_or(Fixed::ZERO, |stats| stats.attack_range);
+            let away = Fixed {
+                raw: dotaoss_core::isqrt64(from.distance_squared(to)) as i32,
+            };
             let max_kb = self.tv(atk, r::HEADSHOT_KNOCKBACK_VALUE, 0).int();
-            let kb = headshot_knockback_distance(dist_units(from, to), range, max_kb);
+            let kb = headshot_knockback_distance(away, range, max_kb);
             self.sniper_kb((atk, A::HEADSHOT), def, from, kb, false);
         }
         self.ensure_stats(def);
@@ -242,6 +247,7 @@ impl World {
             Some(r::CONCUSSIVE_GRENADE_DEBUFF_TICKS),
             (p.owner, A::CONCUSSIVE_GRENADE),
         );
+        let kb_dist = r::units(kb_dist);
         let slow = [(S::MovePct, -r::CONCUSSIVE_GRENADE_SLOW_PCT)];
         let disarm = MK::Control {
             control: Control::Disarm,
@@ -259,13 +265,8 @@ impl World {
             self.sniper_kb(src, v, at, kb_dist, true);
             self.ensure_stats(v);
         }
-        if self.alive(src.0)
-            && !self.rooted(src.0)
-            && !self.leashed(src.0)
-            && self
-                .pos(src.0)
-                .is_some_and(|pos| dist_units(pos, at) <= radius)
-        {
+        // The recoil is Sniper's however far from him it goes off.
+        if self.alive(src.0) && !self.rooted(src.0) && !self.leashed(src.0) {
             self.sniper_kb(src, src.0, at, kb_dist, true);
         }
     }

@@ -5,8 +5,8 @@ use super::data::{
     NPC_DOTA_HERO_SNIPER, SNIPER_ASSASSINATE, SNIPER_CONCUSSIVE_GRENADE, SNIPER_HEADSHOT,
     SNIPER_KEEN_SCOPE, SNIPER_SHRAPNEL, SNIPER_TAKE_AIM,
 };
-use crate::AbilityValue;
 use crate::hero_data::{ints_of, ticks_of, turn_rate_brads};
+use crate::{AbilityValue, Ms};
 
 /// Sniper's turn rate in brads per tick (`MovementTurnRate = 0.7`).
 pub const SNIPER_TURN_RATE_BRADS: u16 = turn_rate_brads(NPC_DOTA_HERO_SNIPER.turn_rate);
@@ -22,16 +22,17 @@ pub const SHRAPNEL_DAMAGE_VALUE: &AbilityValue = SNIPER_SHRAPNEL.value("shrapnel
 pub const SHRAPNEL_SLOW_PCT: [i32; 4] = SNIPER_SHRAPNEL.value("slow_movement_speed").ints();
 pub const SHRAPNEL_DELAY_TICKS: u32 = SNIPER_SHRAPNEL.value("damage_delay").first().secs().ticks();
 pub const SHRAPNEL_DURATION_TICKS: u32 = SNIPER_SHRAPNEL.value("duration").first().secs().ticks();
-pub const SHRAPNEL_SLOW_LINGER_TICKS: u32 = SNIPER_SHRAPNEL
-    .value("slow_duration")
-    .first()
-    .secs()
-    .ticks();
+/// How long Shrapnel slows whoever has left it: the zone lays the slow anew every tick, and the
+/// `slow_duration` of the script goes unread (measured on build 7029).
+pub const SHRAPNEL_SLOW_LINGER_TICKS: u32 = Ms::secs("0.05").ticks();
 
 // --- W: Headshot ---
 pub const HEADSHOT_DAMAGE_VALUE: &AbilityValue = SNIPER_HEADSHOT.value("damage");
 pub const HEADSHOT_PROC_CHANCE_PCT: i32 = SNIPER_HEADSHOT.value("proc_chance").first().int();
 pub const HEADSHOT_KNOCKBACK_VALUE: &AbilityValue = SNIPER_HEADSHOT.value("knockback_distance");
+/// The share of its knockback, in percent, that Headshot loses from point-blank out to Sniper's
+/// attack range (measured on build 7029).
+pub const HEADSHOT_KNOCKBACK_FALLOFF_PCT: i32 = 90;
 pub const HEADSHOT_SLOW_PCT: i32 = -SNIPER_HEADSHOT.value("slow").first().int();
 pub const HEADSHOT_SLOW_TICKS: [u32; 4] = [
     SNIPER_HEADSHOT.value("slow_duration").levels[0]
