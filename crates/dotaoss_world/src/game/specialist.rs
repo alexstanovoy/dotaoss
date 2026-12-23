@@ -264,6 +264,8 @@ pub(crate) enum SummonMirror {
     Concealment { fade_ticks: u32 },
     #[state_hash(tag = 2)]
     Pace,
+    #[state_hash(tag = 3)]
+    AttackRange,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
@@ -272,6 +274,8 @@ pub(crate) struct SummonOverlay {
     pub concealment_ready_at: Option<u32>,
     pub true_sight_immune: bool,
     pub pace: Option<Fixed>,
+    #[state_hash(ext = 0x01)]
+    pub attack_range: Option<Fixed>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -338,6 +342,9 @@ impl SpecialistState {
                 stats.true_sight_immune |= summon.overlay.true_sight_immune;
                 if let Some(pace) = summon.overlay.pace {
                     stats.move_speed = pace;
+                }
+                if let Some(range) = summon.overlay.attack_range {
+                    stats.attack_range = range;
                 }
             }
         }

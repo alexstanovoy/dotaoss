@@ -1152,11 +1152,15 @@ impl World {
                     hides,
                     concealment_ready_at: Some(ready_at),
                     true_sight_immune: hides && stats.true_sight_immune,
-                    pace: None,
+                    ..SummonOverlay::default()
                 }
             }
             SummonMirror::Pace => SummonOverlay {
                 pace: Some(stats.move_speed),
+                ..SummonOverlay::default()
+            },
+            SummonMirror::AttackRange => SummonOverlay {
+                attack_range: Some(stats.attack_range),
                 ..SummonOverlay::default()
             },
             _ => SummonOverlay::default(),
