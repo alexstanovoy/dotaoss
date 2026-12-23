@@ -30,6 +30,7 @@ heatel_dota = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
+criterion.workspace = true
 dotaoss_dev_features.workspace = true
 dotaoss_server = { workspace = true, features = ["websocket", "test-support"] }   # its tests build the server as its other test builds do
 dotaoss_world.workspace = true
@@ -48,3 +49,8 @@ workspace = true
 name = "dotaoss_botscript"
 path = "src/bin/dotaoss_botscript.rs"
 required-features = ["native"]
+
+[[bench]]
+name = "lua_host"
+path = "benches/lua_host/main.rs"
+harness = false

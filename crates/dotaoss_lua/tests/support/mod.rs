@@ -2,7 +2,7 @@ use dotaoss_bot_sdk::BotSession;
 use dotaoss_client::{AckPolicy, Ingested, MatchStatic, SessionOptions};
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, MapId, Pick, RulePreset, ServerMsg, SlotId, Team, TickMode, Vec2};
-use dotaoss_world::local::LocalMatch;
+use dotaoss_world::local::{LocalMatch, LocalMessage};
 use dotaoss_world::{MatchConfig, OrderDelay, SpawnModifier};
 
 /// Dry, open mid lane ground on the Radiant side of the river: the map's centre is river water on
@@ -696,6 +696,50 @@ pub fn step_issued(
     let mut batches: Vec<&[_]> = vec![&[]; sessions.len()];
     batches[seat] = &sent;
     step_accepted(local, sessions, &batches);
+}
+
+/// One tick of a match as a host of bots runs it: every team thinks, what its bots order passes the host's delivery
+/// filter into the ledger of their seat, the world takes what was sent, and every seat is told of the tick. Answers
+/// with what each seat sent.
+#[allow(
+    dead_code,
+    reason = "shared by the whole-match tests and the benchmark"
+)]
+pub fn play_tick(
+    local: &mut LocalMatch,
+    sessions: &mut [BotSession],
+    teams: &mut [dotaoss_lua::LuaTeam],
+) -> Vec<Vec<dotaoss_proto::OutgoingOrder>> {
+    use dotaoss_bot_sdk::orders::{Delivery, delivery};
+    let mut sent = vec![Vec::new(); sessions.len()];
+    for lua in teams {
+        let first = usize::from(dotaoss_bot_sdk::Bot::seats(lua)[0].index());
+        let turn = lua.think(&sessions[first]).expect("a turn");
+        assert_ran_clean(&turn);
+        for bot in turn.bots {
+            let seat = usize::from(bot.slot.index());
+            for order in bot.orders {
+                if delivery(&sessions[seat], order.clone()) == Delivery::Send {
+                    sent[seat].push(issue(&mut sessions[seat], order));
+                }
+            }
+        }
+    }
+    let orders: Vec<_> = sent.iter().map(Vec::as_slice).collect();
+    let step = local.step_shared(&orders, &[]).expect("a tick");
+    for (session, stream) in sessions.iter_mut().zip(&step.streams) {
+        for message in stream {
+            match message {
+                LocalMessage::Tick(record) => {
+                    session.ingest_shared_tick(std::sync::Arc::clone(record), &mut ())
+                }
+                LocalMessage::Wire(message) => session.ingest((**message).clone(), &mut ()),
+            }
+            .expect("stream");
+        }
+    }
+    local.recycle_streams(step.streams);
+    sent
 }
 
 /// Turns the hero of `seat` to face a spot at once via `Cheat::SetFacing`.

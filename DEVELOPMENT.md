@@ -351,7 +351,8 @@ What the main suites cover:
   never changes the simulation. A deliberate rule change re-records them with the ignored `print_pins` and
   `print_blind_pins` tests; `cargo test --profile test-release -p dotaoss_world --features bench --bench dummy -- --test`
   checks the bench digests in the standard gate (and `tools/gate extended` also verifies them under `[profile.bench]`
-  via `cargo bench -p dotaoss_world --features bench --bench dummy -- --test`).
+  via `cargo bench -p dotaoss_world --features bench --bench dummy -- --test`). The bench of the Lua host
+  (`cargo bench -p dotaoss_lua --bench lua_host`) pins what its scripts see and order in the same way.
   Rule identities never enter these state/output digests. Keep the golden expectations: a changed source hash
   must not automatically approve changed output. A merge needs new pins only when its actual output changes;
   hashes of two changed matches cannot predict the output of their combined rules.

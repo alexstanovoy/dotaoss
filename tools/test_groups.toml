@@ -462,7 +462,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
 
 [[group]]
 name = "game_determinism"
-about = "the pins (whole matches replay their fingerprints) and the dummy bench's digests: any change of the simulation"
+about = "the pins (whole matches replay their fingerprints) and the benches' digests: any change of the simulation or the Lua host"
 paths = [
     "crates/dotaoss_world/src/game/tests/determinism.rs",
     "crates/dotaoss_world/tests/coverage_determinism.rs",
@@ -474,13 +474,21 @@ also_paths = [
     "crates/dotaoss_world/src/game/**",
     "crates/dotaoss_world/src/engine/**",
     "crates/dotaoss_world/src/profile/**",
+    # what the Lua host's bench runs; whatever that builds on runs this group already, for dotaoss_world builds on it too
+    "crates/dotaoss_bot/src/**",
+    "crates/dotaoss_lua/src/**",
+    "crates/dotaoss_lua/benches/**",
+    "crates/dotaoss_lua/tests/support/**",
 ]
 tests = [
     { crate = "dotaoss_world", target = "lib", filters = ["game::tests::determinism::"] },
     { crate = "dotaoss_world", target = "test:coverage_determinism", env = { DOTAOSS_COVERAGE_VERIFY = "1" } },
 ]
-# the bench's digest checks (criterion's --test mode), sharing the test-release dotaoss_world build
-commands = [["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"]]
+# the benches' digest checks (criterion's --test mode), sharing the test-release builds of their crates
+commands = [
+    ["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"],
+    ["cargo", "test", "--profile", "test-release", "-q", "-p", "dotaoss_lua", "--features", "native", "--bench", "lua_host", "--", "--test"],
+]
 
 [[group]]
 name = "game_movement"

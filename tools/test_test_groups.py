@@ -1076,7 +1076,8 @@ class Guards(unittest.TestCase):
     def test_a_bench_no_group_runs_is_refused(self):
         without_commands = [test_groups.Group(g.name, g.paths, g.also_paths, g.selectors, []) for g in GROUPS]
         problems = test_groups.check_harnesses(CRATES, without_commands, [])
-        self.assertEqual(problems, ["dotaoss_world: bench dummy is run by no group's command (tools/test_groups.toml)"])
+        self.assertEqual(problems, ["dotaoss_lua: bench lua_host is run by no group's command (tools/test_groups.toml)",
+                                    "dotaoss_world: bench dummy is run by no group's command (tools/test_groups.toml)"])
 
     def test_a_test_where_no_group_runs_is_refused(self):
         self.in_scratch({"fuzz/src/lib.rs": "#[cfg(test)]\nmod tests {}\n", "fuzz/test_seeds.py": "def test_seeds():\n    pass\n"})
