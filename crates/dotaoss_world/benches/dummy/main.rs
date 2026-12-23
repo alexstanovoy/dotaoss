@@ -33,8 +33,9 @@ const SKIRMISH_TICKS: u32 = 9_000;
 
 /// The world and handed-out fingerprints at the end of the skirmish.
 /// Exact attribute growth, attack damage whose percentages scale each roll, and the flight of
-/// missiles and walk of attackers moved both.
-const SKIRMISH_DIGEST: (u64, u64) = (0x5315_6cf6_81d6_d761, 0xa366_4f62_eb80_934c);
+/// missiles and walk of attackers moved both. What an item remembers of who has held it and the turn
+/// a body has left to make moved the world alone.
+const SKIRMISH_DIGEST: (u64, u64) = (0xf346_94fa_dda3_34bf, 0xa366_4f62_eb80_934c);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;
