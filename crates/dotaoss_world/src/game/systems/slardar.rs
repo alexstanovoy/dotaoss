@@ -13,6 +13,7 @@ use crate::game::{
     GroundWater, GroundZone, HazeTrail, MAX_HAZE_TRAILS, MAX_SLARDAR_PUDDLES, Modifier,
     ModifierExtra, RemovalReason, World,
 };
+use dotaoss_core::heroes::slardar::PUDDLE_LINGER;
 use dotaoss_core::heroes::slardar::data::{
     SLARDAR_AMPLIFY_DAMAGE_V as CORROSIVE_HAZE_V, SLARDAR_BASH_V as BASH_OF_THE_DEEP_V,
     SLARDAR_SLITHEREEN_CRUSH_V as SLITHEREEN_CRUSH_V, SLARDAR_SPRINT_V as GUARDIAN_SPRINT_V,
@@ -281,22 +282,41 @@ impl World {
             })
             .unwrap_or(0);
         if current < required {
-            let next = current.saturating_add(1);
-            let counter = Mk::stacks_mod(
-                Ef::SLARDAR_BASH_COUNTER,
-                CoreDispel::No,
-                next,
-                required,
-                StatDelta::ZERO,
-            );
-            self.apply_ability_mod(by, counter, Some(by), Ab::BASH_OF_THE_DEEP, None);
+            self.count_toward_bash(by, current.saturating_add(1), required);
             return;
         }
         // 4th hit: reset counter, deal bonus Physical damage, apply BKB-piercing Bash stun!
-        self.remove_modifiers_where(by, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::SLARDAR_BASH_COUNTER
-        });
+        self.count_toward_bash(by, 0, required);
         self.hit_with_bash(by, on, idx);
+    }
+
+    fn count_toward_bash(&mut self, by: Entity, hits: u16, required: u16) {
+        let counter = Mk::stacks_mod(
+            Ef::SLARDAR_BASH_COUNTER,
+            CoreDispel::No,
+            hits,
+            required,
+            StatDelta::ZERO,
+        );
+        self.apply_ability_mod(by, counter, Some(by), Ab::BASH_OF_THE_DEEP, None);
+    }
+
+    /// Shows the counter of Bash of the Deep from the moment it is learned, before any hit counts.
+    fn tick_bash_counters(&mut self) {
+        let carriers =
+            self.snapshot_carrier(Carrier::Ability(Ab::BASH_OF_THE_DEEP), self.backwards);
+        for by in carriers.iter().copied() {
+            if self.alive(by)
+                && !self.wears_illusion(by)
+                && let Some(idx) = self.carried_level(by, Ab::BASH_OF_THE_DEEP).checked_sub(1)
+                && !self.has_effect(by, Ef::SLARDAR_BASH_COUNTER)
+            {
+                let count = &BASH_OF_THE_DEEP_V.attack_count;
+                let required = self.lv_int(by, count, usize::from(idx)).clamp(1, 255) as u16;
+                self.count_toward_bash(by, 0, required);
+            }
+        }
+        self.recycle_entity_snapshot(carriers);
     }
 
     fn hit_with_bash(&mut self, by: Entity, on: Entity, idx: usize) {
@@ -343,6 +363,7 @@ impl World {
             self.slardar.haze_trails = kept;
         }
 
+        self.tick_bash_counters();
         self.tick_seaborn_sentinel();
     }
 
@@ -357,8 +378,14 @@ impl World {
             {
                 continue;
             }
-            let active = !self.broken(u) && self.pos(u).is_some_and(|pos| self.in_water(pos));
-            if active {
+            let broken = self.broken(u);
+            if let Some(pos) = self.pos(u).filter(|&pos| !broken && self.in_water(pos)) {
+                // The river holds it while he stands there, and a puddle for a while longer.
+                let ticks = if self.ground.water(pos) {
+                    2
+                } else {
+                    PUDDLE_LINGER.ticks()
+                };
                 let river = self.laid_stat(Ef::SLARDAR_SEABORN_SENTINEL_RIVER, u, 0);
                 let buff = Mk::stat_mod(
                     Ef::SLARDAR_SEABORN_SENTINEL_RIVER,
@@ -369,14 +396,14 @@ impl World {
                     buff,
                     Some(u),
                     Some(Inflictor::Ability(Ab::SEABORN_SENTINEL)),
-                    Some(2),
+                    Some(ticks),
                 )
                 .with_extra(ModifierExtra {
                     hp_regen: river.hp_regen,
                     ..ModifierExtra::default()
                 });
                 self.put_modifier(u, modifier);
-            } else if self.has_effect(u, Ef::SLARDAR_SEABORN_SENTINEL_RIVER) {
+            } else if broken && self.has_effect(u, Ef::SLARDAR_SEABORN_SENTINEL_RIVER) {
                 self.remove_modifiers_where(u, RemovalReason::Teardown, |h| {
                     h.kind.effect_id() == Ef::SLARDAR_SEABORN_SENTINEL_RIVER
                 });
