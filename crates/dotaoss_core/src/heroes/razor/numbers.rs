@@ -18,10 +18,14 @@ pub const PLASMA_FIELD_COOLDOWN: [u32; 4] = ticks_of(RAZOR_PLASMA_FIELD.cooldown
 pub const PLASMA_FIELD_CAST_POINT_MS: u32 = RAZOR_PLASMA_FIELD.cast_point[0].0;
 /// Base maximum radius of Plasma Field, in world units (`700`, widened by AoE).
 pub const PLASMA_FIELD_RADIUS: i32 = RAZOR_PLASMA_FIELD.value("radius").first().int();
-/// Ring search width beyond centerline radius, in world units (`200` -> `900` outer reach + hull).
+/// How wide the ring is, in world units: it strikes half of this ahead of its line, and runs on
+/// half of it past its full radius before it turns (`900` outer reach + hull).
 pub const PLASMA_FIELD_RING_WIDTH: i32 = 200;
-/// Total round-trip duration of Plasma Field, in ticks (`~2.53s` = 76 ticks: 38 out + 38 back,
-/// matching live Dota 7.42 replay timing vs KV `total_ability_time` 2.2s / 66 ticks).
+/// Ticks the ring takes to its full radius: half of `total_ability_time`.
+pub const PLASMA_FIELD_GROWTH_TICKS: i32 =
+    RAZOR_PLASMA_FIELD.value("total_ability_time").ticks::<1>()[0] as i32 / 2;
+/// Total round-trip duration of Plasma Field, in ticks (`~2.53s` = 76 ticks: 38 out + 38 back):
+/// the way past its full radius takes the ring longer than KV `total_ability_time` (2.2s) says.
 pub const PLASMA_FIELD_TOTAL_TICKS: u16 = 76;
 /// Minimum Magical damage per pass at distance 0, by level.
 pub const PLASMA_FIELD_DAMAGE_MIN: [i32; 4] = RAZOR_PLASMA_FIELD.value("damage_min").ints();

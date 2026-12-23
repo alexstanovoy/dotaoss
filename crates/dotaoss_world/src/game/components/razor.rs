@@ -38,7 +38,7 @@ pub struct DelayedPlasmaField {
     pub wait_ticks: u16,
 }
 
-/// An active Static Link leash draining attack damage (and L25 attack speed) every second.
+/// An active Static Link leash draining attack damage (and L25 attack speed) on every tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct StaticLink {
     pub owner: Entity,
@@ -121,18 +121,17 @@ impl StaticLink {
         }
     }
 
+    /// Drains one tick on; whether that took another whole point of anything.
     pub fn step_drain(&mut self) -> bool {
         self.elapsed_ticks = self.elapsed_ticks.saturating_add(1);
-        if self
-            .elapsed_ticks
-            .is_multiple_of(dotaoss_core::rules::TICKS_PER_SECOND)
-        {
-            self.stolen_damage = self.stolen_damage.saturating_add(self.drain_rate);
-            self.stolen_as = self.stolen_as.saturating_add(self.as_rate);
-            true
-        } else {
-            false
-        }
+        let drained = |per_second: i32| {
+            let taken = i64::from(per_second) * i64::from(self.elapsed_ticks);
+            (taken / i64::from(dotaoss_core::rules::TICKS_PER_SECOND)) as i32
+        };
+        let stolen = (drained(self.drain_rate), drained(self.as_rate));
+        let more = stolen != (self.stolen_damage, self.stolen_as);
+        (self.stolen_damage, self.stolen_as) = stolen;
+        more
     }
 }
 
@@ -164,12 +163,12 @@ impl PlasmaFieldRing {
     ) -> bool {
         let edge_dist = (dist - hull).max(0);
         let seen = if outward {
-            if edge_dist > cur + ring_width {
+            if edge_dist > cur + ring_width / 2 {
                 return false;
             }
             &mut self.hit_outward
         } else {
-            if edge_dist > self.max_radius + ring_width || dist + hull < cur {
+            if edge_dist > self.max_radius + ring_width || dist < cur {
                 return false;
             }
             &mut self.hit_inward

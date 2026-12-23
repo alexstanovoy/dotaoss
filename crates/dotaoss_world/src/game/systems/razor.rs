@@ -182,13 +182,15 @@ impl World {
         let cd = r::STORM_SURGE_INTERNAL_CD_TICKS.saturating_sub(cut);
         self.razor
             .set_storm_surge_ready(rz, self.tick.saturating_add(cd));
-        let (Some(at), Some(side)) = (self.pos(rz), self.team.get(rz).copied()) else {
+        let (Some(at), Some(around), Some(side)) =
+            (self.pos(rz), self.pos(src), self.team.get(rz).copied())
+        else {
             return;
         };
         let mut foes = self.area_targets(
             AreaQuery::enemies(
                 side,
-                at,
+                around,
                 self.widened_of(rz, r::STORM_SURGE_RADIUS),
                 Pierce::NoBkb,
             )
@@ -258,10 +260,13 @@ impl World {
         let half = r::PLASMA_FIELD_TOTAL_TICKS / 2;
         self.advance_owned_records(|world, ring: &mut PlasmaFieldRing| {
             ring.last_pos = world.pos(ring.owner).unwrap_or(ring.last_pos);
-            ring.elapsed_ticks = ring.elapsed_ticks.saturating_add(1);
             let cur = dotaoss_core::plasma_field_radius_at(ring.elapsed_ticks, ring.max_radius);
             let out = ring.elapsed_ticks <= half;
-            let outer = (if out { cur } else { ring.max_radius }) + r::PLASMA_FIELD_RING_WIDTH;
+            let outer = if out {
+                cur + r::PLASMA_FIELD_RING_WIDTH / 2
+            } else {
+                ring.max_radius + r::PLASMA_FIELD_RING_WIDTH
+            };
             let sr = r::units(outer + 64);
             for foe in world.area_targets(AreaQuery::enemies(
                 ring.team,
@@ -275,14 +280,15 @@ impl World {
                 if !ring.try_mark_hit(out, dist, hull, cur, r::PLASMA_FIELD_RING_WIDTH, foe) {
                     continue;
                 }
+                // How far the ring has come decides what it does, not how far off its victim is.
                 let lvl = usize::from(ring.level);
                 let dmg = dotaoss_core::plasma_field_damage(
                     lvl,
-                    dist,
+                    cur,
                     ring.max_radius,
                     ring.damage_scale_pct,
                 );
-                let pct = dotaoss_core::plasma_field_slow_pct(lvl, dist, ring.max_radius);
+                let pct = dotaoss_core::plasma_field_slow_pct(lvl, cur, ring.max_radius);
                 let ab = AbilityId::PLASMA_FIELD;
                 world.push_spell_hit(Some(ring.owner), ab, foe, dmg, DamageKind::Magical);
                 world.slow(
@@ -294,7 +300,8 @@ impl World {
                     u32::from(ring.slow_ticks),
                 );
             }
-            ring.elapsed_ticks < r::PLASMA_FIELD_TOTAL_TICKS
+            ring.elapsed_ticks += 1;
+            ring.elapsed_ticks <= r::PLASMA_FIELD_TOTAL_TICKS
         });
     }
 

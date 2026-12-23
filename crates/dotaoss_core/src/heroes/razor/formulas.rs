@@ -1,7 +1,8 @@
 //! Pure functions of Razor's abilities, shared between server and clients.
 
 use super::numbers::{
-    PLASMA_FIELD_DAMAGE_MAX, PLASMA_FIELD_DAMAGE_MIN, PLASMA_FIELD_SLOW_MAX, PLASMA_FIELD_SLOW_MIN,
+    PLASMA_FIELD_DAMAGE_MAX, PLASMA_FIELD_DAMAGE_MIN, PLASMA_FIELD_GROWTH_TICKS,
+    PLASMA_FIELD_RING_WIDTH, PLASMA_FIELD_SLOW_MAX, PLASMA_FIELD_SLOW_MIN,
     PLASMA_FIELD_TOTAL_TICKS, UNSTABLE_CURRENT_MOVE_PCT_PER_LEVEL,
 };
 
@@ -11,10 +12,10 @@ pub const fn unstable_current_move_pct(hero_level: u8) -> i32 {
 }
 
 /// Plasma Field current ring radius at `elapsed_ticks` (`0..=PLASMA_FIELD_TOTAL_TICKS`)
-/// for a ring expanding to `max_radius` and contracting back to 0.
+/// for a ring expanding half its width past `max_radius` and contracting back to 0.
 pub const fn plasma_field_radius_at(elapsed_ticks: u16, max_radius: i32) -> i32 {
     let half = PLASMA_FIELD_TOTAL_TICKS / 2;
-    if half == 0 || max_radius <= 0 {
+    if max_radius <= 0 {
         return 0;
     }
     let step = if elapsed_ticks <= half {
@@ -22,10 +23,12 @@ pub const fn plasma_field_radius_at(elapsed_ticks: u16, max_radius: i32) -> i32 
     } else {
         PLASMA_FIELD_TOTAL_TICKS.saturating_sub(elapsed_ticks)
     };
-    ((max_radius as i64) * (step as i64) / (half as i64)) as i32
+    let radius = ((max_radius as i64) * (step as i64) / (PLASMA_FIELD_GROWTH_TICKS as i64)) as i32;
+    let furthest = max_radius + PLASMA_FIELD_RING_WIDTH / 2;
+    if radius < furthest { radius } else { furthest }
 }
 
-/// Distance-scaled Plasma Field Magical damage for `level` (0-based) at `distance` out of
+/// Plasma Field Magical damage for `level` (0-based) with the ring `distance` out of
 /// `max_radius`, scaled by `scale_pct` (`100` for primary ring, `70` for L25 second ring).
 pub fn plasma_field_damage(level: usize, distance: i32, max_radius: i32, scale_pct: u8) -> i32 {
     let min = crate::ability_rank_value(&PLASMA_FIELD_DAMAGE_MIN, level);
@@ -45,8 +48,8 @@ pub fn plasma_field_damage(level: usize, distance: i32, max_radius: i32, scale_p
     (base * (scale_pct as i32)) / 100
 }
 
-/// Distance-scaled Plasma Field movement speed slow percent for `level` (0-based) at `distance`
-/// out of `max_radius`.
+/// Plasma Field movement speed slow percent for `level` (0-based) with the ring `distance` out
+/// of `max_radius`.
 pub fn plasma_field_slow_pct(level: usize, distance: i32, max_radius: i32) -> i32 {
     let min = PLASMA_FIELD_SLOW_MIN;
     let max = crate::ability_rank_value(&PLASMA_FIELD_SLOW_MAX, level);
@@ -101,7 +104,8 @@ mod tests {
         assert_eq!(unstable_current_move_pct(30), 30);
 
         assert_eq!(plasma_field_radius_at(0, 700), 0);
-        assert_eq!(plasma_field_radius_at(38, 700), 700);
+        assert_eq!(plasma_field_radius_at(33, 700), 700);
+        assert_eq!(plasma_field_radius_at(38, 700), 800);
         assert_eq!(plasma_field_radius_at(76, 700), 0);
 
         assert_eq!(plasma_field_damage(0, 0, 700, 100), 35);
