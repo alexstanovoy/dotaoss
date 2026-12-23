@@ -753,7 +753,12 @@ fn collect_attack_outcome(
     } else {
         own.remove(swing)
     };
-    let pierces = own.into_iter().map(|(_, amount, _)| amount).collect();
+    // Another blow of the attack's own need not be a pierce: Serrated Shiv's share is physical.
+    let pierces = own
+        .into_iter()
+        .filter(|&(kind, _, _)| kind == DamageKind::Magical)
+        .map(|(_, amount, _)| amount)
+        .collect();
     AttackOutcome {
         hit,
         damage,

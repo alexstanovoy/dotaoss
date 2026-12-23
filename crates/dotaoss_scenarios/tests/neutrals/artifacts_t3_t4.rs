@@ -668,6 +668,38 @@ fn serrated_shiv_procs_with_true_strike_through_tinker_laser_blind() {
 }
 
 #[test]
+fn sampled_swings_tell_a_serrated_shivs_share_from_a_pierce() {
+    // Both are the attack's own and name no item; only the pierce is magical.
+    for (extra, pierces) in [(None, false), (Some("item_monkey_king_bar"), true)] {
+        let mut attacker = Seat::rad(HeroId::AXE).neutral(3, "item_serrated_shiv", None);
+        if let Some(item) = extra {
+            attacker = attacker.item(item);
+        }
+        let (mut s, [axe, foe]) = TestServer::arena([
+            attacker,
+            Seat::dire(HeroId::AXE)
+                .east(120)
+                .items(["item_heart", "item_heart"]),
+        ])
+        .passive()
+        .seed(7)
+        .build();
+        let mark = s.checkpoint();
+        let swings = s.sample_hero_swings(axe, foe, 20);
+        s.events_for(axe)
+            .since(mark)
+            .item_procs()
+            .item("item_serrated_shiv")
+            .assert_any();
+        assert_eq!(
+            swings.iter().any(|swing| !swing.pierces.is_empty()),
+            pierces,
+            "{swings:?}"
+        );
+    }
+}
+
+#[test]
 fn vile_phial_four_hits_from_two_allies_trigger_poison_on_the_shared_target() {
     let (mut s, [sven, luna, axe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).neutral(3, "item_vile_phial", None),
