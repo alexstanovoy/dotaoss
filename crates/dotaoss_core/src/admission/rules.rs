@@ -321,10 +321,9 @@ pub const fn admit_target(spec: TargetSpec, facts: TargetFacts) -> Verdict {
     if wrong_side || (facts.self_target && matches!(spec.native.self_target, Native::Refuse)) {
         return Verdict::Illegal(WRONG);
     }
-    // Dota refuses an invulnerable unit unless the data flags the spell as reaching one; a
-    // caster may always name itself (Dazzle casts on himself through Nothl Projection).
-    let mut verdict = if facts.self_target
-        || spec.flags.has(TargetFlags::INVULNERABLE)
+    // Dota refuses an invulnerable unit unless the data flags the spell as reaching one, and so it
+    // does the caster itself (7.42a, build 7029: Purification, Mjollnir, a soul's Shadow Wave).
+    let mut verdict = if spec.flags.has(TargetFlags::INVULNERABLE)
         || matches!(spec.native.invulnerable, Native::Allow)
     {
         Verdict::Legal
