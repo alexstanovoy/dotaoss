@@ -13,7 +13,7 @@ use dotaoss_core::heroes::arc_warden::data::{
 use dotaoss_core::{
     GoldRange, Laying, ModFlags, ModifierKind, StatDelta, UnitTargets, percent_to_bp, rules,
 };
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Target};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Target, Vec2};
 
 use super::fight::other_side;
 use crate::engine::Entity;
@@ -616,19 +616,17 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((_, at, team)) =
+        let Some((_, at, _)) =
             self.validate_point_cast(caster, AbilityId::TEMPEST_DOUBLE, target, None)
         else {
-            return false;
-        };
-        let (Some(seat), Some(&hero)) = (self.seat_of(caster), self.hero.get(caster)) else {
             return false;
         };
         if let Some(old) = self.double_of(caster) {
             self.despawn(old);
         }
-        let slot = self.seats[seat].slot;
-        let body = self.spawn_hero(team, at, slot, hero);
+        let Some(body) = self.field_double(caster, at) else {
+            return false;
+        };
         if !self.dress_double(caster, body, level) {
             self.despawn(body);
             return false;
@@ -641,24 +639,26 @@ impl World {
         true
     }
 
-    /// Makes `body` a copy of `main`: role, book, level, items, bounty, penalty and shard runes.
-    fn dress_double(&mut self, main: Entity, body: Entity, level: usize) -> bool {
-        let tick = self.tick;
+    /// Fields a second body of `main`'s hero at `at`, under its player's command: its level, its
+    /// abilities as they stand and a copy of its bag.
+    pub(super) fn field_double(&mut self, main: Entity, at: Vec2) -> Option<Entity> {
+        let slot = self.seats[self.seat_of(main)?].slot;
+        let hero = *self.hero.get(main)?;
+        let team = *self.team.get(main)?;
+        let body = self.spawn_hero(team, at, slot, hero);
         self.inventory.remove(body);
-        if !self.set_hero_body_role(
-            body,
-            HeroBodyRole::TempestDouble {
-                main,
-                spawned_at: tick,
-            },
-        ) || !self.set_inventory_role(body, InventoryRole::DoubleClonedCDs)
-            || self.arc_warden.doubles.len() >= MAX_TEMPEST_DOUBLES
+        let role = HeroBodyRole::TempestDouble {
+            main,
+            spawned_at: self.tick,
+        };
+        if !self.set_hero_body_role(body, role)
+            || !self.set_inventory_role(body, InventoryRole::DoubleClonedCDs)
         {
-            return false;
+            self.despawn(body);
+            return None;
         }
         if let (Some(book), Some(&hero_level)) = (self.abilities.get(main), self.level.get(main)) {
             let mut book = book.clone();
-            book.slots.iter_mut().for_each(|slot| slot.cooldown = 0);
             // Dota 7.42a: leveling the newly created Tempest Double up to the caster's level
             // auto-levels `special_bonus_attributes` on the empty levels (15..=17, 19..=22).
             book.attribute_bonus = book
@@ -666,6 +666,17 @@ impl World {
                 .max(rules::auto_attribute_bonus_ranks(hero_level.0));
             self.abilities.insert(body, book);
             self.level.insert(body, hero_level);
+        }
+        Some(body)
+    }
+
+    /// Makes `body` the Tempest Double of `main`: fresh abilities, bounty, penalty and shard runes.
+    fn dress_double(&mut self, main: Entity, body: Entity, level: usize) -> bool {
+        if self.arc_warden.doubles.len() >= MAX_TEMPEST_DOUBLES {
+            return false;
+        }
+        if let Some(book) = self.abilities.get_mut(body) {
+            book.slots.iter_mut().for_each(|slot| slot.cooldown = 0);
         }
         let data = &ARC_WARDEN_TEMPEST_DOUBLE_V;
         let lifetime = self.lv_ticks(main, &data.duration, level);
@@ -697,7 +708,7 @@ impl World {
         true
     }
 
-    fn copy_current_pools(&mut self, main: Entity, body: Entity) {
+    pub(super) fn copy_current_pools(&mut self, main: Entity, body: Entity) {
         let Some(stats) = self.stats.get(body).copied() else {
             return;
         };
