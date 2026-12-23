@@ -63,6 +63,8 @@ fn wisp_crowded_ability_draft_keeps_sub_abilities_castable_and_resets() {
         .build();
     s.hero(io).cast_on(Ab::WISP_TETHER, ally).until_cast();
     assert!(s.view(io).ability_bar().contains(&Ab::WISP_TETHER_BREAK));
+    // Break Tether is locked for a moment after the cast.
+    s.advance(1.s());
     s.hero(io).cast(Ab::WISP_TETHER_BREAK).until_cast();
     assert!(s.view(io).ability_bar().contains(&Ab::WISP_TETHER));
     s.hero(io)

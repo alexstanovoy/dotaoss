@@ -1,5 +1,25 @@
 unit!(400);
 
+/// Where the first of Io's Spirits starts, due north. The rest follow it clockwise.
+pub const SPIRITS_START: Angle = Angle::from_brads(1 << 14);
+/// How far a Spirit is behind the one before it: a fifth of a turn, however many there are.
+pub const SPIRIT_SPACING_BRADS: u16 = u16::MAX / 5;
+
+/// How far `alive` Spirits turn in a tick. Dota 7.42a (build 7029): the first makes its turn in
+/// 1.85 s, and with others along every one of them adds 0.17 s; the script's `revolution_time` is
+/// read nowhere.
+#[must_use]
+#[expect(
+    clippy::integer_division,
+    clippy::cast_possible_truncation,
+    reason = "a turn takes over a second, so a tick's part of it is far under `u16::MAX`"
+)]
+pub const fn spirit_turn_brads(alive: u8) -> u16 {
+    let further = if alive > 1 { alive as u32 * 170 } else { 0 };
+    let turn_ms = 1_850 + further;
+    ((1_u32 << 16) * 1_000 / (turn_ms * crate::rules::TICKS_PER_SECOND)) as u16
+}
+
 abilities!(
     imported,
     WISP_TETHER.with_targets(TargetFilter::HEROES_AND_BASIC),

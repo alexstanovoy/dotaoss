@@ -2,8 +2,11 @@
 //! Spirits Out, Overcharge, Relocate, and Equilibrium (Innate).
 
 use dotaoss_core::heroes::wisp::data::WISP_TETHER;
-use dotaoss_core::{ModFlags, ModifierKind, StatDelta, isqrt64, per_tick, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_core::heroes::wisp::{SPIRIT_SPACING_BRADS, SPIRITS_START, spirit_turn_brads};
+use dotaoss_core::{ModFlags, ModifierKind, StatDelta, isqrt64, per_tick, point_ahead, rules};
+use dotaoss_proto::{
+    AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
+};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
@@ -21,34 +24,6 @@ pub const MAX_WISP_RELOCATES: usize = dotaoss_proto::game_limits::MAX_RELOCATE_W
 const TETHER_LATCH_STOP_DIST: i32 = 300;
 const SPIRIT_CREEP_TOUCH_COOLDOWN: u32 = 15;
 const MAX_SPIRIT_CREEP_TOUCHES: usize = 64;
-
-/// Quarter-wave sine table in basis points (`0..=90` degrees -> `0..=10_000`).
-const SIN_DEG_BP: [i32; 91] = [
-    0, 175, 349, 523, 698, 872, 1045, 1219, 1392, 1564, 1736, 1908, 2079, 2250, 2419, 2588, 2756,
-    2924, 3090, 3256, 3420, 3584, 3746, 3907, 4067, 4226, 4384, 4540, 4695, 4848, 5000, 5150, 5299,
-    5446, 5592, 5736, 5878, 6018, 6157, 6293, 6428, 6561, 6691, 6820, 6947, 7071, 7193, 7314, 7431,
-    7547, 7660, 7771, 7880, 7986, 8090, 8192, 8290, 8387, 8480, 8572, 8660, 8746, 8829, 8910, 8988,
-    9063, 9135, 9205, 9272, 9336, 9397, 9455, 9511, 9563, 9613, 9659, 9703, 9744, 9781, 9816, 9848,
-    9877, 9903, 9925, 9945, 9962, 9976, 9986, 9994, 9998, 10000,
-];
-
-fn cos_sin_bp(deg: i32) -> (i32, i32) {
-    let d = deg.rem_euclid(360) as usize;
-    let sin = match d {
-        0..=90 => SIN_DEG_BP[d],
-        91..=180 => SIN_DEG_BP[180 - d],
-        181..=270 => -SIN_DEG_BP[d - 180],
-        _ => -SIN_DEG_BP[360 - d],
-    };
-    let c = (d + 90) % 360;
-    let cos = match c {
-        0..=90 => SIN_DEG_BP[c],
-        91..=180 => SIN_DEG_BP[180 - c],
-        181..=270 => -SIN_DEG_BP[c - 180],
-        _ => -SIN_DEG_BP[360 - c],
-    };
-    (cos, sin)
-}
 
 #[inline]
 fn dist_units(a: Vec2, b: Vec2) -> i32 {
@@ -89,9 +64,8 @@ pub struct TetherLink {
 }
 
 /// Single orbiting Spirit particle.
-#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct SpiritParticle {
-    pub offset_mdeg: i32,
     pub creep_touches: Vec<SpiritTouch>,
 }
 
@@ -108,12 +82,61 @@ pub struct SpiritOrbit {
     pub level: u8,
     pub radius: Fixed,
     pub direction: i8,
-    pub angle_mdeg: i32,
+    /// Where the first Spirit is, there or gone; each of the rest has its place behind it.
+    pub heading: Angle,
     pub remaining_ticks: u32,
     pub scepter_passive: bool,
     pub spawn_accum: u32,
     pub pending_spawns: u8,
     pub wisps: [Option<SpiritParticle>; 5],
+}
+
+impl SpiritOrbit {
+    /// A new orbit with its first Spirit in it, a step along its way already.
+    fn starting(caster: Entity, level: u8, radius: Fixed) -> Self {
+        let mut orbit = Self {
+            caster,
+            level,
+            radius,
+            direction: 0,
+            heading: SPIRITS_START,
+            remaining_ticks: 0,
+            scepter_passive: false,
+            spawn_accum: 0,
+            pending_spawns: 0,
+            wisps: [Some(SpiritParticle::default()), None, None, None, None],
+        };
+        orbit.turn();
+        orbit
+    }
+
+    fn turn(&mut self) {
+        let alive = self.wisps.iter().flatten().count() as u8;
+        let turned = spirit_turn_brads(alive);
+        self.heading.brads = self.heading.brads.wrapping_sub(turned);
+    }
+
+    /// Where the Spirit at `place` is around `center`, whether one is there or not.
+    fn place_of(&self, place: u16, center: Vec2) -> Vec2 {
+        let behind = SPIRIT_SPACING_BRADS.wrapping_mul(place);
+        let at = Angle::from_brads(self.heading.brads.wrapping_add(behind));
+        point_ahead(center, at, self.radius)
+    }
+
+    /// Puts the next Spirit in the first free place once `spawn_ticks` have passed since the last
+    /// one, if any is due: with a Scepter they keep coming back, and a cast has only so many.
+    fn spawn_next(&mut self, spawn_ticks: u32) {
+        let due = self.scepter_passive || self.pending_spawns > 0;
+        let Some(free) = self.wisps.iter_mut().find(|held| held.is_none() && due) else {
+            return;
+        };
+        self.spawn_accum += 1;
+        if self.spawn_accum > spawn_ticks {
+            self.spawn_accum = 0;
+            self.pending_spawns = self.pending_spawns.saturating_sub(1);
+            *free = Some(SpiritParticle::default());
+        }
+    }
 }
 
 /// Active Relocate state (`phase = 0`: cast delay, `phase = 1`: awaiting automatic return).
@@ -319,9 +342,23 @@ impl World {
         if let Some(pool) = self.mana.get_mut(caster) {
             pool.tether_restoration = Some(Fixed::ZERO);
         }
+        self.lock_tether_break(caster);
         self.mirror_overcharge_to_ally(caster, ally);
         self.ensure_stats(caster);
         self.ensure_stats(ally);
+    }
+
+    /// A new tether cannot be broken at once: Break Tether comes with its own cooldown running.
+    fn lock_tether_break(&mut self, caster: Entity) {
+        let lockout = self.ability_cooldown(caster, AbilityId::WISP_TETHER_BREAK, 1);
+        if let Some(book) = self.abilities.get_mut(caster)
+            && let Some(slot) = book
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == AbilityId::WISP_TETHER_BREAK)
+        {
+            slot.cooldown = lockout;
+        }
     }
 
     /// Break Tether sub-ability.
@@ -402,11 +439,6 @@ impl World {
         let radius = self.selected_spirits_radius(caster, index);
         let duration = self.lv_ticks(caster, &data.spirit_duration, index).max(1);
         let count = self.lv_int(caster, &data.spirit_amount, index).clamp(1, 5) as u8;
-        let first = SpiritParticle {
-            offset_mdeg: 0,
-            creep_touches: Vec::new(),
-        };
-        let wisps = [Some(first), None, None, None, None];
         if self.wisp.spirits.len() >= MAX_WISP_SPIRITS {
             let old = self.wisp.spirits.remove(0);
             self.remove_modifiers_where(old.caster, RemovalReason::Teardown, |held| {
@@ -414,16 +446,9 @@ impl World {
             });
         }
         self.wisp.spirits.push(SpiritOrbit {
-            caster,
-            level: (index + 1) as u8,
-            radius,
-            direction: 0,
-            angle_mdeg: 0,
-            remaining_ticks: duration,
-            scepter_passive: false,
-            spawn_accum: 0,
             pending_spawns: count - 1,
-            wisps,
+            remaining_ticks: duration,
+            ..SpiritOrbit::starting(caster, (index + 1) as u8, radius)
         });
         self.apply_ability_mod(
             caster,
@@ -448,21 +473,6 @@ impl World {
         };
         orbit.direction = if orbit.direction == 1 { 0 } else { 1 };
         true
-    }
-
-    fn spirit_world_pos(center: Vec2, radius: Fixed, angle_mdeg: i32, offset_mdeg: i32) -> Vec2 {
-        let (cos_bp, sin_bp) = cos_sin_bp((angle_mdeg + offset_mdeg) / 1000);
-        let r_raw = i64::from(radius.raw);
-        Vec2 {
-            x: center.x
-                + Fixed {
-                    raw: (r_raw * i64::from(cos_bp) / 10_000) as i32,
-                },
-            y: center.y
-                + Fixed {
-                    raw: (r_raw * i64::from(sin_bp) / 10_000) as i32,
-                },
-        }
     }
 
     fn explode_spirit_at(
@@ -515,9 +525,8 @@ impl World {
         };
         let candidates = self.candidates();
         let level = usize::from(orbit.level.saturating_sub(1)).min(3);
-        for spirit in wisps.iter().flatten() {
-            let pos =
-                Self::spirit_world_pos(center, orbit.radius, orbit.angle_mdeg, spirit.offset_mdeg);
+        for (place, _) in (0..).zip(wisps).filter(|(_, held)| held.is_some()) {
+            let pos = orbit.place_of(place, center);
             self.explode_spirit_at(orbit.caster, level, pos, &candidates);
         }
     }
@@ -678,12 +687,12 @@ impl World {
 
     #[inline(never)]
     pub(crate) fn tick_wisp(&mut self) {
-        self.ensure_scepter_spirits();
         if !self.wisp.tethers.is_empty() || !self.wisp.spirits.is_empty() {
             let candidates = self.candidates();
             self.tick_wisp_tethers(&candidates);
             self.tick_wisp_spirits(&candidates);
         }
+        self.ensure_scepter_spirits();
         self.tick_wisp_relocates();
     }
 
@@ -869,16 +878,8 @@ impl World {
         }
         let radius = self.selected_spirits_radius(caster, usize::from(level - 1).min(3));
         self.wisp.spirits.push(SpiritOrbit {
-            caster,
-            level,
-            radius,
-            direction: 0,
-            angle_mdeg: 0,
-            remaining_ticks: 0,
             scepter_passive: true,
-            spawn_accum: 0,
-            pending_spawns: 0,
-            wisps: Default::default(),
+            ..SpiritOrbit::starting(caster, level, radius)
         });
     }
 
@@ -937,19 +938,14 @@ impl World {
         }
         orbit.remaining_ticks = orbit.remaining_ticks.saturating_sub(1);
         let expired = !passive && orbit.remaining_ticks == 0;
-        for spirit in &mut orbit.wisps {
-            let Some(particle) = spirit.as_mut() else {
+        for place in 0..orbit.wisps.len() {
+            let pos = orbit.place_of(place as u16, center);
+            let Some(particle) = orbit.wisps[place].as_mut() else {
                 continue;
             };
-            let pos = Self::spirit_world_pos(
-                center,
-                orbit.radius,
-                orbit.angle_mdeg,
-                particle.offset_mdeg,
-            );
             if expired || self.spirit_touches_hero(orbit.caster, index, pos, candidates) {
                 self.explode_spirit_at(orbit.caster, index, pos, candidates);
-                *spirit = None;
+                orbit.wisps[place] = None;
             } else {
                 self.spirit_hits_creeps(orbit.caster, index, pos, particle, candidates);
             }
@@ -1016,38 +1012,9 @@ impl World {
 
     fn advance_spirit_spawns_and_radius(&self, orbit: &mut SpiritOrbit, idx: usize) {
         let data = &WISP_SPIRITS_V;
-        if orbit.pending_spawns > 0 {
-            orbit.spawn_accum += 1;
-            if orbit.spawn_accum >= 6 {
-                orbit.spawn_accum = 0;
-                if let Some(i) = orbit.wisps.iter().position(|w| w.is_none()) {
-                    orbit.wisps[i] = Some(SpiritParticle {
-                        offset_mdeg: (i as i32) * 72_000,
-                        creep_touches: Vec::new(),
-                    });
-                    orbit.pending_spawns -= 1;
-                }
-            }
-        } else if orbit.scepter_passive && orbit.wisps.iter().any(|w| w.is_none()) {
-            let spawn_ticks = self
-                .lv_ticks(orbit.caster, &data.spirit_spawn_time, idx)
-                .max(1);
-            orbit.spawn_accum += 1;
-            if orbit.spawn_accum >= spawn_ticks {
-                orbit.spawn_accum = 0;
-                if let Some(i) = orbit.wisps.iter().position(|w| w.is_none()) {
-                    orbit.wisps[i] = Some(SpiritParticle {
-                        offset_mdeg: (i as i32) * 72_000,
-                        creep_touches: Vec::new(),
-                    });
-                }
-            }
-        }
-        let rev = self
-            .lv_ticks(orbit.caster, &data.revolution_time, idx)
-            .max(1);
-        orbit.angle_mdeg =
-            (orbit.angle_mdeg + (360_000i64 / i64::from(rev)) as i32).rem_euclid(360_000);
+        let spawn_ticks = self.lv_ticks(orbit.caster, &data.spirit_spawn_time, idx);
+        orbit.spawn_next(spawn_ticks);
+        orbit.turn();
         if orbit.direction != 0 {
             let min_r = self.lv_fixed(orbit.caster, &data.min_range, idx);
             let max_r = Fixed::from_int(self.lv_aoe(orbit.caster, &data.max_range, idx));
@@ -1088,16 +1055,16 @@ impl World {
             return true;
         }
         if relocate.phase != 0 {
-            self.wisp_teleport_pair(caster, relocate.origin, true);
+            self.wisp_teleport_pair(caster, relocate.origin);
             return false;
         }
-        if self.silenced(caster) {
+        if self.silenced(caster) || self.rooted(caster) {
             return false;
         }
         let Some(origin) = self.pos(caster) else {
             return false;
         };
-        if !self.wisp_teleport_pair(caster, relocate.dest, false) {
+        if !self.wisp_teleport_pair(caster, relocate.dest) {
             return false;
         }
         relocate.origin = origin;
@@ -1117,24 +1084,23 @@ impl World {
         true
     }
 
-    fn wisp_teleport_pair(&mut self, caster: Entity, destination: Vec2, is_return: bool) -> bool {
+    /// Takes Io and whom he is tethered to away. No leash holds either, nor a Duel his ally.
+    fn wisp_teleport_pair(&mut self, caster: Entity, destination: Vec2) -> bool {
         if self.in_duel(caster) {
             return false;
         }
         use super::teleport::TeleportKind;
-        let kind = if is_return {
-            TeleportKind::Unleashed
-        } else {
-            TeleportKind::Spell
-        };
-        if self.land_teleport(caster, destination, kind).is_none() {
+        if self
+            .land_teleport(caster, destination, TeleportKind::Unleashed)
+            .is_none()
+        {
             return false;
         }
         self.target.remove(caster);
         self.forget_walk(caster);
         if let Some(ally) = self.wisp_tether_ally(caster)
             && self.is_hero_or_creep_hero(ally)
-            && self.can_carry_ally(caster, ally)
+            && self.can_carry_dueling_ally(caster, ally)
             && self
                 .land_teleport(ally, destination, TeleportKind::Unleashed)
                 .is_some()

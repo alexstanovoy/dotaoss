@@ -238,11 +238,11 @@ fn spirits_scepter_passive_spawn_50pct_cdr_detonation_spirit_bear_vs_manta_illus
     let bear = s.summoned_by_template(ld, "npc_dota_lone_druid_bear1", 0);
     s.unit(bear).at(arena_east(425)).hold();
     let m_bear = s.checkpoint();
-    s.advance(5.5.s());
+    s.advance(5.0.s());
     s.observe_damage_since(m_bear, bear)
         .by_ability(Ab::WISP_SPIRITS)
         .assert_in(Interval::data(
-            "Scepter passive Spirits detonate on Spirit Bear over 5.5s (365 in both engines)",
+            "Scepter passive Spirits detonate on Spirit Bear over 5.0s (365 in both engines)",
             364..=366,
         ));
 
