@@ -974,7 +974,7 @@ fn aeon_disk_starts_six_second_initial_cooldown_on_assembly() {
 }
 
 #[test]
-fn tranquil_boots_ignore_sub_20_damage_and_mage_slayer_cuts_eblade() {
+fn tranquil_boots_break_on_an_attack_of_under_20_damage_and_mage_slayer_cuts_eblade() {
     let (mut s, [hero, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).items([
             "item_tranquil_boots",
@@ -985,11 +985,11 @@ fn tranquil_boots_ignore_sub_20_damage_and_mage_slayer_cuts_eblade() {
         Seat::dire(HeroId::CRYSTAL_MAIDEN).at(ARENA_EAST),
     ])
     .build();
+    let before = s.view(hero).hp;
     s.hero(foe).attack(hero).until_hit();
-    assert_eq!(
-        s.view(hero).item_cooldown("item_tranquil_boots"),
-        Duration::ZERO
-    );
+    // The script's `break_threshold` of 20 gates nothing in Dota: whatever lands breaks them.
+    assert!(before - s.view(hero).hp < 20);
+    assert!(s.view(hero).item_cooldown("item_tranquil_boots") > Duration::ZERO);
 
     // Mage Slayer (-40% spell amp) weakens Ethereal Blade blast.
     let (mut s2, [caster, victim]) = TestServer::arena([

@@ -2269,8 +2269,9 @@ impl World {
             .is_some_and(|health| health.hp.to_int() > 1)
     }
 
-    /// A landed attack breaks only passives in the working inventory (respecting `threshold` on incoming hits).
-    fn break_attack_passives(&mut self, unit: Entity, incoming_damage: Option<Fixed>) {
+    /// An attack that landed on `unit`, or that it landed on a hero, breaks the passives of its
+    /// working inventory that attacks break, whatever damage it dealt.
+    fn break_attack_passives(&mut self, unit: Entity) {
         let rate = self
             .stats
             .get(unit)
@@ -2283,9 +2284,7 @@ impl World {
                 .flatten()
                 .filter(|stack| stack.mute == 0)
             {
-                if let Some(passive) = item_def(stack.id).and_then(|def| def.attack_break)
-                    && incoming_damage.is_none_or(|dmg| dmg >= Fixed::from_int(passive.threshold))
-                {
+                if let Some(passive) = item_def(stack.id).and_then(|def| def.attack_break) {
                     let recovery = cooldown_after(passive.ticks, rate);
                     stack.passive_wait = stack.passive_wait.max(recovery);
                     stack.cooldown = stack.cooldown.max(recovery);
@@ -2300,11 +2299,11 @@ impl World {
     pub fn break_on_blows(&mut self, felt: &[Landed]) {
         for blow in felt.iter().filter(|blow| !blow.removal) {
             if blow.attack && !blow.reflected {
-                self.break_attack_passives(blow.target, Some(blow.health_lost));
+                self.break_attack_passives(blow.target);
                 if self.kind.get(blow.target) == Some(&dotaoss_proto::UnitKind::Hero)
                     && let Some(source) = blow.source
                 {
-                    self.break_attack_passives(source, None);
+                    self.break_attack_passives(source);
                 }
             }
             if blow.reported_damage() > 0

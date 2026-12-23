@@ -1473,7 +1473,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         carried: bonuses(&ITEM_TRANQUIL_BOOTS, &[HealthRegen, MoveSpeed]),
         attack_break: Some(crate::AttackBreak {
             ticks: ticks(&ITEM_TRANQUIL_BOOTS, "break_time"),
-            threshold: int(&ITEM_TRANQUIL_BOOTS, "break_threshold"),
+            // The script's `break_threshold` of 20 damage gates nothing in build 7029.
             // 7.42's Respite "now provides 2 Health Regen while on cooldown instead of 0".
             broken: Carried {
                 move_speed: int(&ITEM_TRANQUIL_BOOTS, "broken_movement_speed"),
