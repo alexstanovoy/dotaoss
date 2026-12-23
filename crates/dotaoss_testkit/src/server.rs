@@ -1373,13 +1373,15 @@ impl TestServer {
         unit_key: &str,
         ordinal: u8,
     ) -> UnitHandle {
-        let slot = self
+        let player = self
             .own_player_view(owner.index())
-            .expect("dotaoss_testkit: own PlayerView")
-            .slot;
+            .expect("dotaoss_testkit: own PlayerView");
+        let (slot, hero) = (player.slot, player.unit);
         let index = usize::from(ordinal);
+        // A copy of the hero shares its template, and the hero itself is no summon of its own.
         let pred = |u: &UnitView| {
             u.owner == Some(slot)
+                && Some(u.id) != hero
                 && u.hp > 0
                 && u.template.and_then(dotaoss_proto::UnitTemplateId::key) == Some(unit_key)
         };
