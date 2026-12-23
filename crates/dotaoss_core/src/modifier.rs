@@ -1114,7 +1114,6 @@ macro_rules! with_modifier_kinds {
                 level: u8,
                 period: Period,
                 next_strike_tick: u32,
-                scepter: bool,
             },
             166 =>
             /// Crystal Maiden's Frostbite (`modifier_crystal_maiden_frostbite`): root, disarm, True Sight, DoT.

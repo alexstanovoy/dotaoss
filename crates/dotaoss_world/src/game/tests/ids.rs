@@ -460,7 +460,6 @@ fn every_modifier() -> Vec<ModifierKind> {
             level: 0,
             period: Period::of_ticks::<21>(),
             next_strike_tick: 21,
-            scepter: false,
         },
         ModifierKind::UnstableCurrent,
         ModifierKind::Frostbite {

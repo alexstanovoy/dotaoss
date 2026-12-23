@@ -15,11 +15,14 @@ impl World {
         self.razor.active_link_target(caster)
     }
 
-    pub(crate) fn has_active_eye_of_the_storm(&self, razor: Entity) -> bool {
-        self.modifiers.get(razor).is_some_and(|m| {
-            m.active()
-                .any(|h| matches!(h.kind, ModifierKind::EyeOfTheStorm { .. }))
-        })
+    /// How far a Razor's storm reaches while one is up: the radius it was cast with.
+    fn eye_of_the_storm_radius(&self, razor: Entity) -> Option<Fixed> {
+        let storm = self
+            .modifiers
+            .get(razor)?
+            .active()
+            .find(|held| matches!(held.kind, ModifierKind::EyeOfTheStorm { .. }))?;
+        self.modifiers.cached_radius(storm).map(r::units)
     }
 
     fn rz_ticks(&self, u: Entity, v: &AbilityValue, lvl: usize) -> u32 {
@@ -106,19 +109,21 @@ impl World {
         let step = self
             .rz_ticks(caster, r::EYE_OF_THE_STORM_INTERVAL_VALUE, lvl)
             .clamp(1, 255) as u8;
-        let (scepter, dur) = (self.has_scepter(caster), r::EYE_OF_THE_STORM_DURATION_TICKS);
         let kind = ModifierKind::EyeOfTheStorm {
             level: lvl as u8,
             period: period_of(step),
             next_strike_tick: self.tick.saturating_add(u32::from(step)),
-            scepter,
         };
-        self.apply_ability_mod(
+        let radius = self.widened_units_of(caster, r::EYE_OF_THE_STORM_RADIUS);
+        self.put_modifier(
             caster,
-            kind,
-            Some(caster),
-            AbilityId::EYE_OF_THE_STORM,
-            Some(dur),
+            Modifier::new(
+                kind,
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::EYE_OF_THE_STORM)),
+                Some(r::EYE_OF_THE_STORM_DURATION_TICKS),
+            )
+            .with_cached_radius(Some(radius)),
         );
         true
     }
@@ -155,7 +160,8 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let shard = self.has_shard(rz) && self.has_active_eye_of_the_storm(rz);
+        let storm_radius = self.eye_of_the_storm_radius(rz);
+        let shard = self.has_shard(rz) && storm_radius.is_some();
         if !guaranteed {
             let m = if shard {
                 self.rz_int(rz, r::STORM_SURGE_SHARD_CHANCE_MULT_VALUE, idx)
@@ -193,9 +199,11 @@ impl World {
             foes[..=primary].rotate_right(1);
         }
         foes.truncate(r::STORM_SURGE_TARGET_COUNT);
-        if shard && self.rz_int(rz, r::STORM_SURGE_SHARD_HIT_STORM_VALUE, idx) > 0 {
-            let sr = self.widened_of(rz, r::EYE_OF_THE_STORM_RADIUS);
-            for e in self.area_targets(AreaQuery::enemies(side, at, sr, Pierce::NoBkb)) {
+        if let Some(reach) = storm_radius
+            && shard
+            && self.rz_int(rz, r::STORM_SURGE_SHARD_HIT_STORM_VALUE, idx) > 0
+        {
+            for e in self.area_targets(AreaQuery::enemies(side, at, reach, Pierce::NoBkb)) {
                 if !foes.contains(&e) {
                     foes.push(e);
                 }
@@ -455,26 +463,29 @@ impl World {
                     level,
                     period,
                     next_strike_tick,
-                    scepter,
                 } = &mut held.kind
                     && now >= *next_strike_tick
                 {
                     *next_strike_tick = now.saturating_add(u32::from(period.nearest_ticks()));
                     let left = held.ticks_left.unwrap_or(1);
-                    due.push((entity, usize::from(*level), *scepter, left));
+                    due.push((entity, usize::from(*level), left));
                 }
             }
         }
-        for (caster, lvl, scepter, dt) in due {
-            self.eye_of_the_storm_strike(caster, lvl, scepter, dt);
+        for (caster, lvl, dt) in due {
+            self.eye_of_the_storm_strike(caster, lvl, dt);
         }
     }
 
-    fn eye_of_the_storm_strike(&mut self, caster: Entity, lvl: usize, scepter: bool, dt: u32) {
-        let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
+    fn eye_of_the_storm_strike(&mut self, caster: Entity, lvl: usize, dt: u32) {
+        let (Some(at), Some(side), Some(rad)) = (
+            self.pos(caster),
+            self.team.get(caster).copied(),
+            self.eye_of_the_storm_radius(caster),
+        ) else {
             return;
         };
-        let rad = self.widened_of(caster, r::EYE_OF_THE_STORM_RADIUS);
+        let scepter = self.has_scepter(caster);
         let linked = self.static_link_target(caster);
         let query = AreaQuery::enemies(side, at, rad, Pierce::Bkb);
         let mut foes = self.area_targets(if scepter {

@@ -780,12 +780,10 @@ macro_rules! impl_modifier_state_hash {
                         level,
                         period,
                         next_strike_tick,
-                        scepter,
                     } => {
                         fnv.u8(level);
                         period.state_hash(fnv);
                         fnv.u32(next_strike_tick);
-                        scepter.state_hash(fnv);
                         return;
                     }
                     ModifierKind::Shadowraze { stacks, slow_pct } => {
@@ -1074,7 +1072,6 @@ mod modifier_hash_layout_tests {
             level: 2,
             period,
             next_strike_tick: 77,
-            scepter: true,
         };
         assert_ne!(
             hash_value(&storm(Period::of_ticks::<1>())),
