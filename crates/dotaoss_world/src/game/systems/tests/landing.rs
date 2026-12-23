@@ -602,15 +602,17 @@ fn a_raptors_dive_takes_no_amplification_of_its_masters() {
 fn witchcrafts_spirits_take_their_mistress_amplification() {
     let taken = |brand: bool| {
         let mut f = HeroTestFixture::new(HeroId::DEATH_PROPHET, 300);
-        f.set_level_and_skills(f.hero, 25, []);
+        // Of the 120 that her attack averages at this level a spirit deals 42 exactly.
+        f.set_level_and_skills(f.hero, 20, []);
         if brand {
             wear(&mut f.world, f.hero, PARTISANS_BRAND);
         }
         push_attack_hit(&mut f.world, f.hero, f.foe, 1);
         for _ in 0..90 {
-            let events = f.world.step();
-            if let Some(&spirit) = told(&events, f.foe, AbilityId::WITCHCRAFT).first() {
-                return spirit;
+            f.world.tick_death_prophet();
+            toughen(&mut f.world, f.foe);
+            if let Some(spirit) = land_waiting(&mut f.world).first() {
+                return spirit.amount;
             }
         }
         panic!("no spirit came to the foe");
