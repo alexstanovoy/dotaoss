@@ -1107,7 +1107,12 @@ fn nearby_elevations(
                     );
                     match ground.tier(target).cmp(&source_tier) {
                         std::cmp::Ordering::Equal => level = Some(target),
-                        std::cmp::Ordering::Greater => uphill = Some(target),
+                        std::cmp::Ordering::Greater
+                            if !dotaoss_core::in_near_field(source, target) =>
+                        {
+                            uphill = Some(target);
+                        }
+                        std::cmp::Ordering::Greater => {}
                         std::cmp::Ordering::Less => {}
                     }
                     if let (Some(level), Some(uphill)) = (level, uphill) {

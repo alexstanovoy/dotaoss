@@ -147,6 +147,30 @@ pub struct SightBlock {
 /// The floor of a cell a fog blocker wall crosses: no viewer looks past it.
 const WALL_FLOOR: u8 = u8::MAX;
 
+/// Whether `to` lies in the near field of a viewer at `from`: in one of the cells within
+/// [`rules::NEAR_SIGHT_CELLS_SQUARED`] of the viewer's cell, which it sees whatever their height.
+/// The cells alone decide it, not where in them either stands.
+#[inline]
+pub fn in_near_field(from: Vec2, to: Vec2) -> bool {
+    CellGrid::cell_of(from)
+        .zip(CellGrid::cell_of(to))
+        .is_some_and(|(from, to)| cells_apart_squared(from, to) <= rules::NEAR_SIGHT_CELLS_SQUARED)
+}
+
+#[inline]
+fn cells_apart_squared(one: (usize, usize), other: (usize, usize)) -> i64 {
+    let across = one.0.abs_diff(other.0) as i64;
+    let along = one.1.abs_diff(other.1) as i64;
+    across * across + along * along
+}
+
+/// Whether a viewer standing on `viewer_tier` may see ground of `target_tier` at `to`, the line
+/// between them aside: ground no higher than its own, or any in its near field ([`in_near_field`]).
+#[inline]
+pub fn height_permits_sight(from: Vec2, viewer_tier: u8, to: Vec2, target_tier: u8) -> bool {
+    target_tier <= viewer_tier || in_near_field(from, to)
+}
+
 impl SightBlock {
     /// Whether terrain and pit boundaries permit sight to reach the spot itself.
     #[inline]
@@ -159,7 +183,7 @@ impl SightBlock {
         target_tier: u8,
         pits: &[PitZone],
     ) -> bool {
-        (flying || target_tier <= viewer_tier)
+        (flying || height_permits_sight(from, viewer_tier, to, target_tier))
             && crate::pit_sight_clear(pits, from, to)
             && (flying || self.clear(from, viewer_tier, to))
     }
@@ -300,7 +324,7 @@ impl SightBlock {
             return true;
         }
         // Near-sight pierces trees and terrain elevation, but never hard FoW blocker walls.
-        let limit = if cells_x * cells_x + cells_y * cells_y <= rules::NEAR_SIGHT_CELLS_SQUARED {
+        let limit = if cells_apart_squared(start, end) <= rules::NEAR_SIGHT_CELLS_SQUARED {
             WALL_FLOOR - 1
         } else {
             viewer_tier
@@ -595,6 +619,29 @@ mod tests {
         block.relay_trees(&terrain, &tier_at, (&[at], &[]), [], []);
         assert!(!held.same_layout(&block), "a holder must see a new layout");
         assert_eq!(held, terrain.with_trees(&tier_at, [at], []));
+    }
+
+    #[test]
+    fn the_near_field_shows_higher_ground_by_cells_and_no_further() {
+        // One step up from column 100 on.
+        let tier = |at: Vec2| u8::from(at.x >= Fixed::from_int(100 * rules::GRID_CELL_SIZE));
+        let sight = SightBlock::of_ground(&tier);
+        let sees = |from: (usize, usize), to: (usize, usize)| {
+            let (from, to) = (CellGrid::cell_center(from), CellGrid::cell_center(to));
+            sight.spot_clear(from, tier(from), false, to, tier(to), &[])
+        };
+        for lit in [(100, 50), (100, 52), (101, 50), (101, 51), (101, 49)] {
+            assert!(sees((99, 50), lit), "{lit:?} is within the near field");
+        }
+        for dark in [(101, 52), (102, 50), (100, 53)] {
+            assert!(!sees((99, 50), dark), "{dark:?} is beyond the near field");
+        }
+        // Where in its cell the viewer stands changes nothing.
+        let corner = Vec2::from_ints(99 * 64, 50 * 64);
+        assert!(in_near_field(corner, CellGrid::cell_center((101, 51))));
+        assert!(!in_near_field(corner, CellGrid::cell_center((102, 50))));
+        // Down from the high ground the whole slope is seen.
+        assert!(sees((102, 50), (97, 50)));
     }
 
     #[test]

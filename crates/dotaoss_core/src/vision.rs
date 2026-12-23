@@ -981,8 +981,8 @@ impl Sight {
 
     #[inline]
     fn clear_from(&self, from: Vec2, tier: u8, flying: bool, at: Vec2) -> bool {
-        crate::pit_sight_clear(self.pits, from, at)
-            && (flying || (self.tier(at) <= tier && self.block.clear(from, tier, at)))
+        self.block
+            .spot_clear(from, tier, flying, at, self.tier(at), self.pits)
     }
 }
 
@@ -1418,7 +1418,8 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
     }
 
     /// The server's rule for one viewer and one point: inside its vision,
-    /// on ground no higher than its own (unless flying vision), along a line nothing stops.
+    /// on ground no higher than its own or in its near field (unless flying vision), along a line
+    /// nothing stops.
     fn sees_from(&self, viewer: Viewer, tier: u8, at: Vec2) -> bool {
         viewer.circle_probe(at, 0).is_some()
             && self.clear_from(viewer.from, tier, viewer.flying, at)
@@ -1426,8 +1427,9 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
 
     fn clear_from(&self, from: Vec2, tier: u8, flying: bool, at: Vec2) -> bool {
         let geometry = self.geometry();
-        crate::pit_sight_clear(crate::map_of(geometry.map()).boss_zones, from, at)
-            && (flying || (geometry.ground_tier(at) <= tier && self.block.clear(from, tier, at)))
+        let pits = crate::map_of(geometry.map()).boss_zones;
+        self.block
+            .spot_clear(from, tier, flying, at, geometry.ground_tier(at), pits)
     }
 
     /// The static match metadata backing this sight ground.

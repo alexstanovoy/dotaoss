@@ -296,7 +296,7 @@ impl SightViewer {
     }
 
     fn reaches_tier(self, at: Vec2, tier: u8, pits: &[dotaoss_core::PitZone]) -> bool {
-        (self.flying || self.tier >= tier)
+        (self.flying || dotaoss_core::height_permits_sight(self.from, self.tier, at, tier))
             && self.reaches(at)
             && dotaoss_core::pit_sight_clear(pits, self.from, at)
     }

@@ -21,6 +21,19 @@ pub const TIER: u8 = 0x1f;
 /// centre on a shared edge would otherwise fall between the triangles on either side.
 const ON_TRIANGLE: f64 = 0.01;
 
+/// How much of a height step a cell's centre rises before the cell counts as the higher ground.
+/// Dota's fog cuts a ramp there: on one from 128 to 256 a viewer at the foot sees the cells whose
+/// centre stands at 208 and none of those at 224 (Dota 7.42a, build 7029).
+const HIGH_GROUND_FROM: f64 = 0.75;
+
+/// How many whole height steps `z` stands above the map's `lowest` ground. Ground below that (pits
+/// at the map's edges) counts as step 0.
+fn steps_up(z: f64, lowest: f64, step: f64) -> f64 {
+    ((z - lowest) / step + (1.0 - HIGH_GROUND_FROM))
+        .floor()
+        .max(0.0)
+}
+
 /// Every cell of the ground, row-major from the map's south-west corner: [`WALKABLE`],
 /// [`WATER`] and the height step ([`TIER`]).
 pub fn cells(map: &Map) -> Result<Vec<u8>, String> {
@@ -57,9 +70,8 @@ pub fn cells(map: &Map) -> Result<Vec<u8>, String> {
         let flags = nav.flags(x, y);
         let walkable = flags.is_some_and(|f| f & 0x01 != 0);
         let flight_blocked = flags.is_none_or(|f| (f & 0x04 != 0) && (f & 0x01 == 0));
-        // Ground below the map's lowest step (pits at its edges) counts as step 0, as the first
-        // table had it; no ground at all under the centre (the void past the edge) too.
-        let steps = top[index].map_or(0.0, |z| ((z - lowest) / step + 0.5).floor().max(0.0));
+        // No ground at all under the centre (the void past the edge) counts as step 0 too.
+        let steps = top[index].map_or(0.0, |z| steps_up(z, lowest, step));
         if steps > f64::from(TIER) {
             return Err(format!(
                 "cell ({column}, {row}) stands {steps} steps up, more than a cell's {TIER}"
@@ -195,5 +207,21 @@ impl Triangle {
         let low = a[2].min(b[2]).min(c[2]);
         let high = a[2].max(b[2]).max(c[2]);
         Some(z.clamp(low, high))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ramp_cell_is_high_ground_from_three_quarters_of_a_step_up() {
+        for low in [128.0, 144.0, 176.0, 208.0, 223.0] {
+            assert_eq!(steps_up(low, 0.0, 128.0), 1.0, "{low}");
+        }
+        for high in [224.0, 232.0, 255.0, 256.0] {
+            assert_eq!(steps_up(high, 0.0, 128.0), 2.0, "{high}");
+        }
+        assert_eq!(steps_up(-500.0, 0.0, 128.0), 0.0);
     }
 }
