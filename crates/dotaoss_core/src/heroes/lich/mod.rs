@@ -3,7 +3,7 @@
 pub mod data;
 pub mod stats;
 
-use dotaoss_proto::{AbilityId, EffectId, HeroId, UnitKind};
+use dotaoss_proto::{AbilityId, EffectId, HeroId, Period, UnitKind};
 
 use crate::effect::{buff, dispellable_debuff};
 use crate::heroes::HeroEntry;

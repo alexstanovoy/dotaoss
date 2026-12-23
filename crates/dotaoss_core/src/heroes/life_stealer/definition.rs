@@ -1,5 +1,9 @@
 unit!(440);
 
+/// How often the health of an infested creep drains, from the moment it is infested; the script
+/// gives the share of a second alone.
+pub const INFEST_DRAIN_PERIOD: Period = Period::of_millis::<100>();
+
 abilities!(
     imported,
     OPEN_WOUNDS

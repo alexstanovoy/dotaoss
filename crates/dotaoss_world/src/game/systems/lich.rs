@@ -8,13 +8,14 @@ use dotaoss_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, Target, UnitKind, Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use crate::engine::Entity;
 use crate::game::owned_effect_records::ChainFrostLinger;
 use crate::game::{
     ActionPhase, ActionState, AreaQuery, CooldownAdjust, Def, Event, Modifier, ModifierExtra,
     Pierce, TrackingPayload, TrackingProjectile, World, wire_id,
 };
+use dotaoss_core::heroes::lich::SINISTER_GAZE_DRAIN_PERIOD;
 use dotaoss_core::heroes::lich::data::{
     LICH_CHAIN_FROST_V, LICH_DEATH_CHARGE_V, LICH_FROST_NOVA_V, LICH_FROST_SHIELD_V,
     LICH_ICE_SPIRE_V, LICH_SINISTER_GAZE_V,
@@ -57,11 +58,14 @@ impl World {
         }
         match ability {
             AbilityId::FROST_SHIELD => {
+                // It goes on an invulnerable building, but on no unit that nothing reaches.
                 self.can_target_own_ice_spire(caster, ability, on)
                     || self.kind.get(on).is_some_and(|&k| {
                         dotaoss_core::heroes::lich::FROST_SHIELD
                             .targets
                             .takes(k, true)
+                            && (dotaoss_core::kind_def(k).structure
+                                || !self.stats.get(on).is_some_and(|stats| stats.invulnerable))
                     })
             }
             AbilityId::DEATH_CHARGE => {
@@ -284,6 +288,10 @@ impl World {
             .lv_ticks(caster, &LICH_SINISTER_GAZE_V.channel_duration, lvl)
             .max(1);
         let dest_pct = self.lv_int(caster, &LICH_SINISTER_GAZE_V.destination, lvl);
+        // A gaze sent back holds Lich before his own takes hold of anyone, and he lets go at once.
+        if self.gazed_by_sinister_gaze(caster) {
+            return Some(CooldownAdjust::None);
+        }
         for v in victims {
             if !self.alive(v) || self.is_spell_blocked(v, false) {
                 continue;
@@ -311,9 +319,28 @@ impl World {
             if !self.blocks_instant_effect(v, false) {
                 self.cancel_action(v);
                 self.forget_walk(v);
+                self.drain_mana_of_gazed(caster, lvl, v);
             }
         }
         Some(CooldownAdjust::None)
+    }
+
+    /// One beat of the mana that `caster` drains from a unit his Sinister Gaze holds.
+    fn drain_mana_of_gazed(&mut self, caster: Entity, lvl: usize, gazed: Entity) {
+        let drain_pct = self.lv_int(caster, &LICH_SINISTER_GAZE_V.mana_drain, lvl);
+        let Some(mana) = self.mana.get(gazed).map(|pool| pool.mana) else {
+            return;
+        };
+        if drain_pct <= 0 || mana <= Fixed::ZERO {
+            return;
+        }
+        // The script gives the drain of a second: percent of the mana left, a point at least.
+        let beat = i32::from(SINISTER_GAZE_DRAIN_PERIOD.get());
+        let second = i32::from(Period::SECOND.get());
+        let share = (mana * Fixed::from_ratio(drain_pct * beat, 100 * second))
+            .max(Fixed::from_ratio(beat, second));
+        let taken = self.drain_mana(gazed, share);
+        self.restore_mana_from_ability(caster, caster, AbilityId::SINISTER_GAZE, taken);
     }
 
     pub(crate) fn sinister_gaze_holds(&mut self, caster: Entity, _target: Target) -> bool {
@@ -321,15 +348,19 @@ impl World {
             return false;
         };
         let lvl = usize::from(self.carried_level(caster, AbilityId::SINISTER_GAZE).max(1) - 1);
-        let drain_pct = self.lv_int(caster, &LICH_SINISTER_GAZE_V.mana_drain, lvl);
-        let tps = rules::TICKS_PER_SECOND as i32;
         let mut active_any = false;
         let entities: Vec<Entity> = self.entities.iter().collect();
         for v in entities {
-            let Some((pull_speed, total)) = self.modifiers.get(v).and_then(|m| {
+            let Some((pull_speed, total, left)) = self.modifiers.get(v).and_then(|m| {
                 m.active().find_map(|h| {
                     (h.kind.effect_id() == EffectId::LICH_SINISTER_GAZE && h.source == Some(caster))
-                        .then(|| Some((self.modifiers.cached_radius(h)?, h.ticks_total.get()?)))
+                        .then(|| {
+                            Some((
+                                self.modifiers.cached_radius(h)?,
+                                h.ticks_total.get()?,
+                                h.ticks_left.get()?,
+                            ))
+                        })
                         .flatten()
                 })
             }) else {
@@ -355,16 +386,9 @@ impl World {
                     tr.step_to(next);
                 }
             }
-            let rate = self.mana_loss_rate(v);
-            if drain_pct > 0
-                && let Some(mp) = self.mana.get_mut(v)
-                && mp.mana > Fixed::ZERO
-            {
-                let take = (mp.mana * Fixed::from_ratio(drain_pct, 100 * tps))
-                    .max(Fixed::from_ratio(1, tps));
-                let take = super::applied::mana_loss_after(take, rate).min(mp.mana);
-                mp.mana -= take;
-                self.restore_mana_from_ability(caster, caster, AbilityId::SINISTER_GAZE, take);
+            let held_for = total.saturating_sub(left);
+            if held_for > 0 && left > 0 && beats(held_for, SINISTER_GAZE_DRAIN_PERIOD) {
+                self.drain_mana_of_gazed(caster, lvl, v);
             }
         }
         active_any || self.has_scepter(caster)
@@ -617,7 +641,8 @@ impl World {
             }
         }
         proj.last_pos = at;
-        if bounces_left == 0 {
+        let detached = !self.alive(proj.target);
+        if bounces_left == 0 || (detached && self.chain_frost_jump(&proj, None).is_none()) {
             return;
         }
         let ticks = self.lv_ticks(proj.owner, &LICH_CHAIN_FROST_V.frostbound_duration, lvl);
@@ -630,14 +655,25 @@ impl World {
             team: source_team,
             ready_at,
             until,
-            detached: !self.alive(proj.target),
+            detached,
         });
     }
 
+    /// Lets the orbs that linger on a unit jump on as it falls. One with nobody to jump to just
+    /// then goes with it.
     pub(crate) fn detach_chain_frost_lingers_on(&mut self, entity: Entity) {
-        for linger in self.owned_effects.records.chain_frost_lingers.iter_mut() {
-            if linger.projectile.target == entity {
+        let orbs = self
+            .owned_effects
+            .records
+            .chain_frost_lingers
+            .extract(|linger| linger.projectile.target == entity && !linger.detached);
+        for mut linger in orbs {
+            if self
+                .chain_frost_jump(&linger.projectile, Some(entity))
+                .is_some()
+            {
                 linger.detached = true;
+                self.register_owned_record(linger);
             }
         }
     }
@@ -648,37 +684,33 @@ impl World {
                 return false;
             }
             let proj = &mut linger.projectile;
-            if !linger.detached {
-                if !world.alive(proj.target) {
-                    linger.detached = true;
-                } else if world.shows(linger.team, proj.target)
-                    && let Some(at) = world.pos(proj.target)
-                {
-                    proj.last_pos = at;
-                }
+            if !linger.detached
+                && world.shows(linger.team, proj.target)
+                && let Some(at) = world.pos(proj.target)
+            {
+                proj.last_pos = at;
             }
             if world.tick < linger.ready_at {
                 return true;
             }
-            !world.bounce_chain_frost(*proj, (!linger.detached).then_some(proj.target))
+            let on = (!linger.detached).then_some(proj.target);
+            !world.bounce_chain_frost(*proj, on) && !linger.detached
         });
     }
 
-    fn bounce_chain_frost(
-        &mut self,
-        mut proj: TrackingProjectile,
+    /// Whom Chain Frost jumps to from where it was last, other than `exclude`, and where they are.
+    fn chain_frost_jump(
+        &self,
+        proj: &TrackingProjectile,
         exclude: Option<Entity>,
-    ) -> bool {
+    ) -> Option<(Entity, Vec2)> {
         let TrackingPayload::SpellHit {
-            ref mut damage,
-            stun_ticks: ref mut bounces_left,
             aoe_radius: jump_range,
-            ref mut blockable,
             source_team,
             ..
         } = proj.payload
         else {
-            return false;
+            return None;
         };
         let at = proj.last_pos;
         let reach = self.widened_of(proj.owner, jump_range);
@@ -688,10 +720,7 @@ impl World {
         if let Some(excluded) = exclude {
             enemies.retain(|&e| e != excluded);
         }
-        let next_target = if !enemies.is_empty() {
-            let pick = self.spell_choice(proj.owner, 0).below(enemies.len() as u32) as usize;
-            Some(enemies[pick])
-        } else {
+        let next = if enemies.is_empty() {
             self.entities
                 .iter()
                 .filter(|&e| {
@@ -699,12 +728,32 @@ impl World {
                         && self.is_own_ice_spire(proj.owner, e)
                         && self.pos(e).is_some_and(|p| p.within(at, reach))
                 })
-                .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| at.distance_squared(p)))
+                .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| at.distance_squared(p)))?
+        } else {
+            enemies[self.spell_choice(proj.owner, 0).below(enemies.len() as u32) as usize]
         };
-        let Some((next, next_pos)) = next_target.and_then(|next| Some((next, self.pos(next)?)))
+        Some((next, self.pos(next)?))
+    }
+
+    fn bounce_chain_frost(
+        &mut self,
+        mut proj: TrackingProjectile,
+        exclude: Option<Entity>,
+    ) -> bool {
+        let Some((next, next_pos)) = self.chain_frost_jump(&proj, exclude) else {
+            return false;
+        };
+        let TrackingPayload::SpellHit {
+            ref mut damage,
+            stun_ticks: ref mut bounces_left,
+            ref mut blockable,
+            source_team,
+            ..
+        } = proj.payload
         else {
             return false;
         };
+        let at = proj.last_pos;
         let lvl = usize::from(
             self.carried_level(proj.owner, AbilityId::CHAIN_FROST)
                 .saturating_sub(1),

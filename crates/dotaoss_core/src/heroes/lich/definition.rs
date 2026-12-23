@@ -19,6 +19,9 @@ pub const ICE_SPIRE_UNIT: UnitDef = crate::unit_data::LICH_ICE_SPIRE_DEF
     .with_max_hp(data::LICH_ICE_SPIRE_V.max_hero_attacks.first().int() * QUARTERS_A_PIP)
     .with_hit_count(Some(HitCount::pips(false)));
 
+/// How often Sinister Gaze drains mana, from the moment it takes hold; no value of it says so.
+pub const SINISTER_GAZE_DRAIN_PERIOD: Period = Period::of_millis::<100>();
+
 abilities!(
     imported,
     FROST_BLAST.with_block(BlockTiming::Cast),

@@ -3,17 +3,18 @@
 
 use dotaoss_core::{Damage, ModFlags, ModifierKind as Mk, percent_to_bp, rules};
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, RelocationCause, SlotId, Target,
-    Team, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, RelocationCause,
+    SlotId, Target, Team, UnitKind, Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
     AbilityState, ActionState, Dispel, DispelPower, Errand, HudSlots, InstantAttackSpec, Landed,
-    LaneAi, March, NeutralAi, RemovalReason, SlotProvenance, UnitOrder, World,
+    LaneAi, March, Modifier, NeutralAi, RemovalReason, SlotProvenance, UnitOrder, World,
 };
+use dotaoss_core::heroes::life_stealer::INFEST_DRAIN_PERIOD;
 use dotaoss_core::heroes::life_stealer::data::{
     LIFE_STEALER_FEAST_V, LIFE_STEALER_INFEST_V, LIFE_STEALER_OPEN_WOUNDS_V, LIFE_STEALER_RAGE_V,
 };
@@ -52,7 +53,8 @@ pub struct InfestLink {
     pub is_enemy_hero: bool,
     pub remaining_ticks: u16,
     pub attack_timer: u8,
-    pub drain_timer: u8,
+    /// The tick Lifestealer went in, which the drain of a creep counts its beats from.
+    pub since: u32,
     #[state_hash(ext = 0xD8)]
     control: Option<InfestHostControl>,
 }
@@ -246,33 +248,27 @@ impl World {
         else {
             return;
         };
-        let heal_scale_pct = if self.feast_attack_target(attacker, target) {
-            100
-        } else if self
-            .team
-            .get(attacker)
-            .is_some_and(|team| self.team.get(target) == Some(team))
-            && self
-                .kind
-                .get(target)
-                .is_some_and(|&kind| dotaoss_core::kind_def(kind).lane_creep)
-        {
+        if !self.feast_attack_target(attacker, target) {
+            let denies = self
+                .team
+                .get(attacker)
+                .is_some_and(|team| self.team.get(target) == Some(team))
+                && self
+                    .kind
+                    .get(target)
+                    .is_some_and(|&kind| dotaoss_core::kind_def(kind).lane_creep);
             let percent = self.lv_int(attacker, &LIFE_STEALER_FEAST_V.creep_deny_percent, level);
-            if i64::from(target_hp_before.raw) * 100
-                >= i64::from(stats.max_hp.raw) * i64::from(percent)
+            if !denies
+                || i64::from(target_hp_before.raw) * 100
+                    >= i64::from(stats.max_hp.raw) * i64::from(percent)
             {
                 return;
             }
-            percent
-        } else {
-            return;
-        };
+        }
         let leech_milli = self
             .lv(attacker, &LIFE_STEALER_FEAST_V.hp_leech_percent, level)
             .0;
-        let heal =
-            i64::from(stats.max_hp.to_int()) * i64::from(leech_milli) * i64::from(heal_scale_pct)
-                / 10_000_000;
+        let heal = i64::from(stats.max_hp.to_int()) * i64::from(leech_milli) / 100_000;
         if heal > 0 {
             self.mend_part(attacker, attacker, Fixed::from_int(heal as i32));
         }
@@ -335,12 +331,9 @@ impl World {
             } else {
                 0
             },
-            attack_timer: if is_enemy_hero {
-                self.infest_attack_interval(caster, lvl)
-            } else {
-                0
-            },
-            drain_timer: rules::TICKS_PER_SECOND as u8,
+            // The first attack from inside lands as he goes in.
+            attack_timer: 0,
+            since: self.tick,
             control,
         };
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
@@ -348,6 +341,10 @@ impl World {
         self.apply_infest_modifiers(link, same_team);
         self.life_stealer.infests.push(link);
         self.ensure_stats(caster);
+        if link.control.is_some() {
+            self.ensure_stats(host);
+            self.drain_infested_creep(&link);
+        }
         true
     }
 
@@ -564,12 +561,9 @@ impl World {
             explode && self.alive(caster) && self.alive(link.host) && link.control.is_some();
         // Dota 7.42a build 6997: Shard Infest DoT uses the host's HP before removing Infest's
         // bonus health modifier.
-        let consumed_hp = consume.then(|| {
-            self.health
-                .get(link.host)
-                .map_or(Fixed::ZERO, |h| h.hp)
-                .to_int()
-        });
+        let consumed_hp = consume
+            .then(|| self.health.get(link.host).map(|h| h.hp))
+            .flatten();
 
         self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::INFEST
@@ -616,7 +610,7 @@ impl World {
         caster: Entity,
         at: Vec2,
         level: usize,
-        consumed_hp: Option<i32>,
+        consumed_hp: Option<Fixed>,
     ) {
         let radius = self.lv_int(caster, &LIFE_STEALER_INFEST_V.radius, level);
         let damage = self.lv_int(caster, &LIFE_STEALER_INFEST_V.damage, level);
@@ -630,8 +624,9 @@ impl World {
             .lv_ticks(caster, &LIFE_STEALER_INFEST_V.dot_tick_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let beats = (dot_duration / u32::from(dot_interval)).max(1);
-        let dot_damage = (i64::from(consumed_hp.unwrap_or(0)) * i64::from(dot_pct)
-            / (100 * i64::from(beats))) as i32;
+        let blood = Damage::fixed(consumed_hp.unwrap_or_default())
+            .ratio(i64::from(dot_pct), 100 * i64::from(beats));
+        let (dot_damage, fraction) = Modifier::split_damage_amount(blood);
         let burn = Mk::periodic(
             Ef::INFEST_DOT,
             period_of(dot_interval),
@@ -650,7 +645,16 @@ impl World {
                 self.apply_open_wounds(caster, enemy, dot_duration);
             }
             if dot_damage > 0 {
-                self.apply_ability_mod(enemy, burn, Some(caster), Ab::INFEST, Some(dot_duration));
+                self.put_modifier(
+                    enemy,
+                    Modifier::from_delta(
+                        burn,
+                        Some(caster),
+                        Some(Inflictor::Ability(Ab::INFEST)),
+                        Some(dot_duration),
+                    )
+                    .with_damage_fraction(fraction),
+                );
             }
         }
     }
@@ -818,7 +822,10 @@ impl World {
         }
         if link.control.is_some() {
             self.update_infest_host_speed(link);
-            self.tick_infest_creep_drain(link);
+            let elapsed = self.tick.saturating_sub(link.since);
+            if elapsed > 0 && beats(elapsed, INFEST_DRAIN_PERIOD) {
+                self.drain_infested_creep(link);
+            }
         }
         false
     }
@@ -846,12 +853,8 @@ impl World {
         }
     }
 
-    fn tick_infest_creep_drain(&mut self, link: &mut InfestLink) {
-        link.drain_timer = link.drain_timer.saturating_sub(1);
-        if link.drain_timer > 0 {
-            return;
-        }
-        link.drain_timer = rules::TICKS_PER_SECOND as u8;
+    /// One beat of the health an infested creep loses. It is no damage, and nothing answers to it.
+    fn drain_infested_creep(&mut self, link: &InfestLink) {
         let drain_milli = self
             .lv(
                 link.caster,
@@ -862,8 +865,11 @@ impl World {
         if drain_milli > 0
             && let Some(stats) = self.stats.get(link.host)
         {
-            let drain = Damage::fixed(stats.max_hp).ratio(i64::from(drain_milli), 100_000);
-            self.push_spell_damage(Some(link.caster), Ab::INFEST, link.host, drain, Dk::Pure);
+            let drain = Damage::fixed(stats.max_hp).ratio(
+                i64::from(drain_milli) * i64::from(INFEST_DRAIN_PERIOD.get()),
+                100_000 * i64::from(Period::SECOND.get()),
+            );
+            self.spend_health(link.host, drain.health());
         }
     }
 
