@@ -511,14 +511,20 @@ pub enum Category {
     DamageBonus,
     /// What an item sends back of a blow at its wearer.
     Returned,
+    /// What a glaive in orbit deals of its owner's attack damage.
+    Glaive,
 }
 
 impl Category {
     /// Whether a damage block answers to such a blow of no attack's own. Dota 7.42a (build 7029):
     /// Kraken Shell stops what Blade Mail and Chipped Vest send back, and nothing of Retaliate,
-    /// Slithereen Crush, Quill Spray, Wild Axes or Shadow Wave.
+    /// Slithereen Crush, Quill Spray, Wild Axes or Shadow Wave. A melee hero's own block stops
+    /// part of what Lunar Orbit deals.
     pub(crate) const fn meets_damage_block(self) -> bool {
-        matches!(self, Category::Cleave | Category::Returned)
+        matches!(
+            self,
+            Category::Cleave | Category::Returned | Category::Glaive
+        )
     }
 }
 
@@ -531,6 +537,7 @@ impl StateHash for Category {
             Category::Critical => fnv.u8(2),
             Category::DamageBonus => fnv.u8(3),
             Category::Returned => fnv.u8(4),
+            Category::Glaive => fnv.u8(5),
         }
     }
 }

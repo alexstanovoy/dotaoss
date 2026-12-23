@@ -267,7 +267,7 @@ impl World {
         tick!(self, tick_gyrocopter, !self.gyrocopter.is_idle(), !self.owned_effects.records.call_downs.is_empty(); Ability(Ab::SIDE_GUNNER), Ability(Ab::FLAK_CANNON));
         tick!(self, tick_razor, !self.razor.is_idle(), !self.owned_effects.records.plasma_rings.is_empty(), !self.owned_effects.records.delayed_plasma_rings.is_empty(); Effect(Ef::EYE_OF_THE_STORM));
         tick!(self, tick_crystal_maiden, !self.crystal_maiden.is_idle(); Ability(Ab::BRILLIANCE_AURA));
-        tick!(self, tick_luna, self.has_ground_zone(Ab::ECLIPSE); Ability(Ab::LUNAR_BLESSING), Effect(Ef::LUNAR_ORBIT), Effect(Ef::ECLIPSE));
+        tick!(self, tick_luna, !self.luna.is_idle(); Ability(Ab::LUNAR_BLESSING));
         tick!(
             self,
             tick_wraith_king,

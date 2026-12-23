@@ -109,6 +109,8 @@ world_tables! {
     state {
         pub specialist: @lazy crate::game::SpecialistState;
         pub moon_glaives: @lazy crate::game::MoonGlaiveState;
+        /// Active Lunar Orbits and Eclipses.
+        pub luna: @lazy crate::game::LunaState;
         /// Ticks since the match began.
         pub tick: u32 = 0;
         /// Active effect entities, contributing no bytes to the fingerprint when idle.
@@ -2060,6 +2062,9 @@ impl World {
         if !self.venomancer.is_idle() {
             self.venomancer.forget(entity);
         }
+        if !self.luna.is_idle() {
+            self.luna.forget(entity);
+        }
         if reset || self.kind.get(entity) == Some(&UnitKind::Hero) {
             let live: Vec<Entity> = self.entities.iter().collect();
             for other in live {
@@ -2086,11 +2091,6 @@ impl World {
                     });
                 if removed > 0 {
                     self.ensure_stats(other);
-                }
-                if reset && let Some(c) = self.contacts.get_mut(other) {
-                    c.0.retain(|k| {
-                        !(k.source == entity && k.ability == dotaoss_proto::AbilityId::ECLIPSE)
-                    });
                 }
             }
         }

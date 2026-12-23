@@ -102,7 +102,7 @@ mod lion;
 mod lone_druid;
 mod lotus;
 mod luna;
-pub use luna::MoonGlaiveState;
+pub use luna::{LunaState, MoonGlaiveState};
 mod lycan;
 mod magnataur;
 mod marci;
