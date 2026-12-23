@@ -98,12 +98,20 @@ groups = ["lua", "tooling"]
 paths = ["tools/coverage_determinism_pins.json"]
 groups = ["game_determinism", "tooling"]
 
-# dotaoss_proto, dotaoss_core, dotaoss_replay and dotaoss_client: each crate is one group, and a change to any of them runs
-# everything above it.
+# dotaoss_proto, dotaoss_wire, dotaoss_core, dotaoss_replay and dotaoss_client: each crate is one group, and a change to any
+# of them runs everything above it.
 [[group]]
 name = "proto"
 about = "the wire: messages, codecs, the registry, fixed-point math"
 tests = [{ crate = "dotaoss_proto" }]
+
+[[group]]
+name = "wire"
+about = "framing, compression and the state of a connection, for both of its ends"
+tests = [
+    { crate = "dotaoss_wire" },
+    { crate = "dotaoss_wire", profile = "release", target = "lib", filters = ["server::ws::ws_hang_up_flushes_match_over_before_returning"] },
+]
 
 [[group]]
 name = "core"
@@ -1044,6 +1052,7 @@ also_paths = ["crates/dotaoss_world/src/game/systems/forced.rs"]
 name = "game_match"
 about = "a match as a whole: its flow, the maps, gold and bounties, economic events, cheats, a side's view, local matches"
 paths = [
+    "crates/dotaoss_world/src/chat.rs",
     "crates/dotaoss_world/src/draft.rs",
     "crates/dotaoss_world/src/lobby.rs",
     "crates/dotaoss_world/src/pause.rs",
@@ -1069,6 +1078,7 @@ paths = [
     "crates/dotaoss_scenarios/tests/modes/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
+    "chat::spot_ping_grid",
     "draft::tests::",
     "pause::tests::",
     "game::tests::match_flow::",
@@ -1107,10 +1117,7 @@ paths = [
     "crates/dotaoss_server/tests/tls/**",
     "crates/dotaoss_server/src/outside.rs",
 ]
-tests = [
-    { crate = "dotaoss_server", target = "lib", filters = ["net::", "game_loop::tests::", "game_loop::chat::", "game_loop::participants::", "outside::", "replay::"], args = ["--include-ignored"] },
-    { crate = "dotaoss_world", target = "lib", filters = ["chat::spot_ping_grid"] },
-]
+tests = [{ crate = "dotaoss_server", target = "lib", filters = ["net::", "game_loop::tests::", "game_loop::chat::", "game_loop::participants::", "outside::", "replay::"], args = ["--include-ignored"] }]
 
 [[route]]
 paths = ["crates/dotaoss_scenarios/Cargo.toml", "crates/dotaoss_scenarios/src/**"]
@@ -1171,8 +1178,6 @@ tests = [
         "game_loop::transport_tests::lockstep_never_waits",
     ] },
     { crate = "dotaoss_server", target = "test:network_transport", filters = ["bad_links::"] },
-    { crate = "dotaoss_wire" },
-    { crate = "dotaoss_wire", profile = "release", target = "lib", filters = ["server::ws::ws_hang_up_flushes_match_over_before_returning"] },
 ]
 
 [[group]]

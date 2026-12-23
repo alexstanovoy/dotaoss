@@ -1181,6 +1181,7 @@ class FastIterationTest(unittest.TestCase):
         self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["game_combat"]))
         self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["server_matches"]))
         self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["server_transport"]))
+        self.assertFalse(test_groups.is_heavy_group(CRATES, by_name["wire"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["radovid"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["server_profile"]))
         self.assertTrue(test_groups.is_heavy_group(CRATES, by_name["game_determinism"]))

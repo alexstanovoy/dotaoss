@@ -22,7 +22,7 @@ import time
 
 import test_groups
 
-NETWORK_GROUPS = ("client", "server_net", "server_launch", "server_transport", "server_matches", "server_practice")
+NETWORK_GROUPS = ("client", "wire", "server_net", "server_launch", "server_transport", "server_matches", "server_practice")
 HANG_SECONDS = 1800
 FAILED_TEST = re.compile(r"^test (\S+)(?: - should panic)? \.\.\. FAILED$", re.MULTILINE)
 PASSED_COUNT = re.compile(r"^test result: ok\. (\d+) passed;", re.MULTILINE)
