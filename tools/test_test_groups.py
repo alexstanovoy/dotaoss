@@ -122,6 +122,13 @@ class Routing(unittest.TestCase):
         for path in ("crates/dotaoss_lua/fuzz/fuzz_targets/lua_binding.rs", "crates/dotaoss_lua/src/lib.rs", "fuzz/fuzz_targets/x.rs"):
             self.assertTrue(test_groups.plan(ROUTER, [path])[2], path)
 
+    def test_a_fuzz_crate_beside_a_crate_runs_no_group_like_the_repositorys_own(self):
+        for path in ("fuzz/fuzz_targets/server_orders.rs", "crates/dotaoss_lua/fuzz/Cargo.toml", "crates/dotaoss_lua/fuzz/.gitignore",
+                     "crates/dotaoss_lua/fuzz/fuzz_targets/lua_binding.rs", "crates/dotaoss_lua/fuzz/seeds/lua_binding/seed"):
+            for reach in (False, True):
+                with self.subTest(path=path, direct=reach):
+                    self.assertEqual(test_groups.plan(ROUTER, [path], direct=reach), (set(), set(), True))
+
     def test_a_change_the_fuzz_targets_do_not_build_on_leaves_them_alone(self):
         for path in ("DEVELOPMENT.md", "crates/dotaoss_radovid/src/lib.rs"):
             self.assertFalse(test_groups.plan(ROUTER, [path])[2], path)
@@ -175,6 +182,10 @@ class DirectRouting(unittest.TestCase):
 
     def test_a_file_that_a_group_of_another_crate_names_runs_that_group(self):
         self.assertEqual(direct("crates/dotaoss_server/examples/local_match.rs"), ({"game_match"}, {"dotaoss_server"}, False))
+
+    def test_a_bench_runs_the_group_whose_command_runs_it(self):
+        self.assertEqual(direct("crates/dotaoss_lua/benches/lua_host/main.rs"), ({"lua", "game_determinism"}, {"dotaoss_lua"}, False))
+        self.assertIn("game_determinism", direct("crates/dotaoss_world/benches/dummy/main.rs")[0])
 
     def test_a_file_outside_the_crates_runs_the_groups_its_route_names(self):
         self.assertEqual(direct("tools/workshop_determinism_pin.json"), ({"lua", "tooling"}, set(), False))
@@ -260,6 +271,12 @@ class DirectCheck(unittest.TestCase):
                 with self.subTest(paths=paths, reach=reach):
                     self.assertEqual(test_groups.plan_report(ROUTER, "a" * 40, paths, **reach)[-1], "scope full")
                     self.assertEqual(listed(paths, **reach), everything)
+
+    def test_a_file_that_runs_no_group_lists_no_crate(self):
+        for path in ("crates/dotaoss_lua/fuzz/seeds/lua_binding/seed", "crates/dotaoss_lua/README.md", "fuzz/Cargo.toml"):
+            for reach in ({"direct": True}, {}):
+                with self.subTest(path=path, reach=reach):
+                    self.assertEqual(self.scope(path, **reach), set())
 
     def test_only_the_builds_of_the_changed_crate_are_made(self):
         builds = test_groups.builds_to_list(CRATES, GROUPS, ROUTER, {"dotaoss_core"}, ["crates/dotaoss_core/src/lib.rs"], direct=True)

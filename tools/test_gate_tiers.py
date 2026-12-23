@@ -129,6 +129,12 @@ class Standard(unittest.TestCase):
         self.assertIn("web", tree("--edges", "normal,build", *called(chosen["wasm-web"])[2:])["dotaoss_wire"])
         self.assertIn("wasm-web", needed(chosen))
 
+    def test_the_bench_of_the_lua_host_runs_when_it_changes(self):
+        bench = steps("standard", "crates/dotaoss_lua/benches/lua_host/main.rs")
+        self.assertEqual(bench["test"].units, ("lua", "game_determinism"))
+        commands = next(group.commands for group in GROUPS if group.name == "game_determinism")
+        self.assertTrue(any("lua_host" in command for command in commands))
+
     def test_the_browser_is_left_to_the_other_tiers(self):
         for path in (CORE, LUA, "crates/dotaoss_client/src/lib.rs", "Cargo.toml"):
             with self.subTest(path=path):
@@ -140,7 +146,7 @@ class Standard(unittest.TestCase):
                 self.assertNotIn("fuzz-smoke", needed(steps("standard", path)))
         for path in ("fuzz/fuzz_targets/server_orders.rs", "fuzz/Cargo.toml", "crates/dotaoss_lua/fuzz/fuzz_targets/lua_binding.rs"):
             with self.subTest(path=path):
-                self.assertIn("fuzz-smoke", needed(steps("standard", path)))
+                self.assertEqual(needed(steps("standard", path)), {"fuzz-smoke", "test-groups-built"})
 
     def test_the_proofs_are_those_of_the_changed_crates_or_all_for_their_runner(self):
         def proved(*paths):

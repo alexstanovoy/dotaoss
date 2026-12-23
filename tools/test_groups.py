@@ -392,12 +392,12 @@ class Router:
         return groups, everything
 
     def direct(self, path: str, routed: set[str]) -> set[str]:
-        """Those of the groups `routed` for a change to `path` that test the crate it is in. Where none does, the groups that
-        name the file, and where none does that, all of them: no change of a crate goes untested."""
+        """Those of the groups `routed` for a change to `path` that test the crate it is in or name the file, and where none
+        does, all of them: no change of a crate goes untested."""
         crate = self.crate_of(path)
         if crate is None:
             return routed
-        return routed & self.testing({crate.name}) or routed & self.owners(path) or routed
+        return routed & (self.testing({crate.name}) | self.owners(path)) or routed
 
 
 def files() -> list[str]:
@@ -1582,7 +1582,8 @@ def check(crates: dict[str, Crate], groups: list[Group], router: Router, paths: 
     if paths is None or forces_everything(router, paths) is not None:
         scope, paths = set(crates), None  # stamped as a check of everything, so it is one
     else:
-        changed_crates = {crate.name for crate in map(router.crate_of, paths) if crate is not None}
+        # A file that runs no group (a document, a fuzz target) holds no test: check_markers.
+        changed_crates = {crate.name for path in paths if router.route(path)[0] and (crate := router.crate_of(path)) is not None}
         scope = changed_crates if direct else {above for crate in changed_crates for above in router.above(crate)}
     return problems + check_tests(crates, groups, router, scope, paths, direct)
 

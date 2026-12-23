@@ -11,9 +11,9 @@
 #     to "@<crate>";
 #   - a file of a routed crate (dotaoss_server) must be named by a group or a route: `check` fails on one that is not;
 #   - a file outside the crates must be named too: "*" runs every group, an empty list none (documents in a crate too).
-# `plan --direct` (tools/gate standard) keeps of these groups those that hold tests of the file's own crate, and falls back on
-# the ones whose `paths` name the file. So a crate's tests belong in a group without tests of what builds on it: otherwise a
-# change of the crate builds that as well.
+# `plan --direct` (tools/gate standard) keeps of these groups those that hold tests of the file's own crate and those whose
+# `paths` name the file. So a crate's tests belong in a group without tests of what builds on it: otherwise a change of the
+# crate builds that as well.
 # Group names in a route may end in "*" (every group of that prefix). `check` fails on a pattern that names no file, a
 # filter that selects no test, a test in no group or in two, a group with no test, more than 36 groups, a test target with
 # a harness of its own and a bench no group's command runs.
@@ -87,7 +87,7 @@ groups = ["import_items", "import_map"]
 [[route]]
 # Documents, the licence, and the fuzz targets (the gate's fuzz-smoke step builds and exercises them); deny.toml is the gate's
 # deny step, which always runs.
-paths = ["**.md", "LICENSE", ".gitignore", "deny.toml", "fuzz/**"]
+paths = ["**.md", "LICENSE", ".gitignore", "deny.toml", "fuzz/**", "crates/*/fuzz/**"]
 groups = []
 
 [[route]]
@@ -480,6 +480,7 @@ paths = [
     "crates/dotaoss_world/tests/coverage_determinism.rs",
     "crates/dotaoss_world/src/bench_support.rs",
     "crates/dotaoss_world/benches/**",
+    "crates/dotaoss_lua/benches/**",
 ]
 # a change there runs this group as well, but does not count as naming the file: each still needs a group of its own
 also_paths = [
@@ -489,7 +490,6 @@ also_paths = [
     # what the Lua host's bench runs; whatever that builds on runs this group already, for dotaoss_world builds on it too
     "crates/dotaoss_bot/src/**",
     "crates/dotaoss_lua/src/**",
-    "crates/dotaoss_lua/benches/**",
     "crates/dotaoss_lua/tests/support/**",
 ]
 tests = [
