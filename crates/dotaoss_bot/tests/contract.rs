@@ -312,7 +312,7 @@ fn stock_bot_solo_mid_and_5v5_digests_are_pinned() {
     );
     assert_eq!(
         (five.digest, five.world_hash),
-        (0xb182_565f_e747_ae72, 0xc1db_a389_a178_2b6f),
+        (0x15c2_e1b6_0c8d_a96c, 0x3936_81eb_9d09_5b31),
         "5v5 digest=0x{:016x} world_hash=0x{:016x}",
         five.digest,
         five.world_hash

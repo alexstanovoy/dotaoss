@@ -490,8 +490,9 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
-            // Macropyre publishes its active ground zones in WorldView.ground_zones.
-            0xd7d9_7a00_137a_e447,
+            // Macropyre publishes its active ground zones in WorldView.ground_zones. Jakiro's own
+            // attack damage is shown as the share that Double Trouble leaves each of his heads.
+            0x1b38_9e3a_b9fa_d053,
         ),
         (
             HeroId::BLOODSEEKER,
@@ -508,8 +509,9 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
-            // Ice Vortex no longer drags enemies and pulses every 1.0s (30 ticks) in Dota 7.42a.
-            0x7f5a_9a7d_69b5_68cf,
+            // Ice Vortex no longer drags enemies in Dota 7.42a. Its burn beats every 1.0s (30 ticks),
+            // counted from when its debuff was first worn.
+            0x7728_d209_4d35_d7e2,
         ),
         (
             HeroId::SVEN,
