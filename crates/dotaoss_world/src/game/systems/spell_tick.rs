@@ -96,7 +96,7 @@ impl World {
         if chain.inflictor
             == dotaoss_proto::Inflictor::Ability(dotaoss_proto::AbilityId::ARC_LIGHTNING)
         {
-            self.apply_static_field(chain.source, next);
+            self.apply_static_field_share(chain.source, next, chain.static_field_pct);
         }
         if is_glaive {
             self.push_splash_fixed(
@@ -179,6 +179,7 @@ impl World {
                     life,
                     damage_kind,
                     origin: self.running_cast_origin(Some(source)),
+                    static_field_pct: 100,
                 },
             );
         }

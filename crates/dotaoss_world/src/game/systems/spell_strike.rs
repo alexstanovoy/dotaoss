@@ -107,6 +107,7 @@ impl World {
                     life: bolt.life,
                     damage_kind: DamageKind::Magical,
                     origin: self.running_cast_origin(Some(source)),
+                    static_field_pct: 100,
                 },
             );
         }

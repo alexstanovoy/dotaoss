@@ -2014,7 +2014,7 @@ impl World {
                 self.on_attack_landed_slark(by, on);
                 self.on_attack_landed_storm_surge(by, on);
                 self.on_attack_landed_moon_glaives(blow);
-                self.on_attack_landed_lightning_hands(by, on);
+                self.on_attack_landed_zeus(by, on, blow.target_hp_before);
                 self.on_attack_landed_antimage(by, on);
                 self.on_attack_landed_greater_bash(by, on);
                 self.on_attack_landed_poison_touch(by, on);

@@ -928,6 +928,7 @@ fn spawn_chain_cast_bounce_ordering_damage_decay_and_source_death_lifecycle() {
         life: ChainLife::Outlives,
         damage_kind: DamageKind::Magical,
         origin: crate::game::CastOrigin::Primary,
+        static_field_pct: 100,
     };
     let mut fnv_default = Fnv::new();
     default_chain.state_hash(&mut fnv_default);

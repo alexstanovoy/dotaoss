@@ -971,6 +971,7 @@ fn despawn_paths_clear_every_world_table_across_chain_and_remnant_reset() {
             life: crate::game::ChainLife::default(),
             damage_kind: dotaoss_proto::DamageKind::Magical,
             origin: crate::game::CastOrigin::Primary,
+            static_field_pct: 100,
         },
     );
     issue_cheat(&mut fx, 0, Cheat::ResetHero);

@@ -3507,6 +3507,16 @@ impl World {
         {
             self.on_attack_missed_ursa(&missed);
         }
+        if self
+            .active_heroes
+            .may_have(dotaoss_core::heroes::zeus::HERO.kit_mask())
+        {
+            for miss in &missed {
+                if let Some(attacker) = miss.source {
+                    self.on_attack_missed_zeus(attacker, miss.target);
+                }
+            }
+        }
         let check_shredder = self
             .active_heroes
             .may_have(dotaoss_core::heroes::shredder::HERO.kit_mask());

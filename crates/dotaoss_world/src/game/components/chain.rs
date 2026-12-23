@@ -39,6 +39,9 @@ pub struct Chain {
     /// What the copied cast that let it loose bound into every leap.
     #[state_hash(ext = 0xC8)]
     pub origin: crate::game::CastOrigin,
+    /// Percent of Zeus's Static Field each leap of an Arc Lightning has.
+    #[state_hash(ext = 0xC9, default = 100)]
+    pub static_field_pct: i32,
 }
 
 /// How long a chain leaps with regard to its source.

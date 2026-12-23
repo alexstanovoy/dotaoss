@@ -717,13 +717,12 @@ impl World {
         if modifier.is_held_off_by_its_row() && self.is_debuff_immune(entity) {
             return;
         }
+        if self.pulse_zeus(entity, modifier, amount) {
+            return;
+        }
         match modifier.effect_id() {
             EffectId::SHADOW_WORD => {
                 self.pulse_shadow_word(entity, modifier, elapsed);
-                return;
-            }
-            dotaoss_proto::EffectId::ZEUS_CLOUD => {
-                self.pulse_nimbus(entity, modifier.source, amount);
                 return;
             }
             dotaoss_proto::EffectId::LICH_FROST_SHIELD => {
