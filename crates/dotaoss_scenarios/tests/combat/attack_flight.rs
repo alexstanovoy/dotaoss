@@ -362,6 +362,45 @@ fn hurricane_pike_follow_up_waits_out_a_disarm_and_a_stop_calls_it_off() {
 }
 
 #[test]
+fn ghost_form_returns_meet_a_damage_block() {
+    let (mut s, [lion, tide]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(10)
+            .items(["item_blade_mail", "item_ghost"]),
+        Seat::dire(HeroId::TIDEHUNTER)
+            .east(120)
+            .level(7)
+            .learn(Ab::KRAKEN_SHELL, 4),
+    ])
+    .passive()
+    .build();
+    let mut returned = |shell: bool| {
+        s.hero(lion).refresh_hero(true, true);
+        s.hero(tide).refresh_hero(true, true);
+        if !shell {
+            s.hero(tide).break_passives(3.s());
+        }
+        s.hero(lion).use_item("item_blade_mail").until_cast();
+        s.hero(lion).use_item("item_ghost").until_cast();
+        s.advance(100.ms());
+        let m = s.checkpoint();
+        s.hero(tide)
+            .hit(lion, 100, dotaoss_proto::DamageKind::Physical);
+        s.advance(200.ms());
+        s.observe_damage_since(m, lion).assert_eq(0);
+        let damage = s.observe_damage_since(m, tide).by_item("item_blade_mail");
+        damage.assert_in(if shell {
+            Interval::data("what the shell leaves", 0..=30)
+        } else {
+            Interval::data("no shell", 40..=100)
+        });
+        s.advance(6.s());
+    };
+    returned(false);
+    returned(true);
+}
+
+#[test]
 fn silver_edge_break_takes_passive_armor_off_before_the_damage_of_its_attack() {
     // Dragon Blood is worth 2 + 0.5 a level of armor.
     let (mut s, [am, dk]) = TestServer::arena([

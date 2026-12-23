@@ -11,8 +11,8 @@ use dotaoss_proto::{
     ModifierSpec, Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, dist_units,
-    east, item, neutral_tier_of, offset,
+    ARENA_EAST, ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, arena_offset,
+    dist_units, east, item, neutral_tier_of, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -1236,7 +1236,10 @@ fn blade_mail_ethereal_reflects_physical_spell_damage() {
     // Ethereal Axe takes 0 Physical damage from Quill Spray while Blade Mail reflects 85% pre-reduction.
     s.observe(axe).ethereal.assert_true();
     (axe_hp0 - s.observe(axe).hp).assert_eq(0);
-    (bb_hp0 - s.observe(bb).hp).assert_eq(47);
+    (bb_hp0 - s.observe(bb).hp).assert_in(Interval::data(
+        "85% sent back, less 10 where Bristleback's innate block of 16 answers",
+        37..=47,
+    ));
 }
 
 #[test]

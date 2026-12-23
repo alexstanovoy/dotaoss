@@ -1148,12 +1148,8 @@ impl HitCx<'_> {
                 _ => None,
             })
         });
-        self.hits.push_back(Hit::reflection(
-            Some(victim),
-            attacker,
-            amount,
-            blow.kind,
-            inflictor,
+        self.hits.push_back(Hit::returned(
+            victim, attacker, amount, blow.kind, inflictor,
         ));
     }
 
