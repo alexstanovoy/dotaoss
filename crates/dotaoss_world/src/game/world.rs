@@ -3642,6 +3642,8 @@ impl World {
                 } => {
                     self.tell_item_proc(item, carrier, attacker);
                 }
+                // The wait began as the blow landed, before the next one met the item.
+                HitTrigger::ImpactWait { .. } => {}
             }
         }
     }

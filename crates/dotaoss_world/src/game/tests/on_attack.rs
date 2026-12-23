@@ -44,7 +44,7 @@ fn swing_laying(by: Entity, on: Entity, item: ItemId) -> Hit {
 }
 
 fn corruption_sources() -> (World, Entity, Entity, Entity) {
-    let (mut world, hero) = out_of_fountain_after_buying(&[]);
+    let (mut world, hero) = out_of_fountain_after_buying(&[ItemId::BLIGHT_STONE]);
     let at = world.transform.get(hero).expect("standing").pos;
     let other = world.spawn_hero(
         Team::Radiant,

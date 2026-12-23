@@ -215,8 +215,14 @@ pub(crate) enum HitTrigger {
         carrier: Entity,
         target: Option<Entity>,
     },
+    /// An item gave a blow that landed what it waits for from the impact (`World::start_item_waits`).
+    ImpactWait {
+        item: dotaoss_proto::ItemId,
+        carrier: Entity,
+        target: Entity,
+    },
     /// A carried magic block has spent itself on a blow, and waits with its other copies
-    /// (`World::wait_for_magic_blocks`).
+    /// (`World::start_item_waits`).
     MagicBlock {
         item: dotaoss_proto::ItemId,
         carrier: Entity,
@@ -654,7 +660,10 @@ impl World {
         }
         let rabblerousers = self.rabblerousers();
         let mut confirmed_attack = false;
-        while let Some(blow) = hits.pop_front() {
+        while let Some(mut blow) = hits.pop_front() {
+            if !self.read_items_at_impact(&mut blow) {
+                continue;
+            }
             let dealer = self.dealer_of(&blow, &rabblerousers);
             let answered = triggers.len();
             self.hit_cx(hits, &mut orphans, &mut triggers).settle_hit(
@@ -662,19 +671,28 @@ impl World {
                 dealer,
                 &mut confirmed_attack,
             );
-            self.wait_for_magic_blocks(&triggers[answered..]);
+            self.start_item_waits(&triggers[answered..]);
         }
         (orphans, triggers)
     }
 
-    /// Has every copy of a magic block that answered a blow wait its cooldown before the next blow
-    /// meets one. Dota 7.42a (build 7029): of two Infused Raindrops one blocks one blow of a tick,
-    /// and for 7 s neither the other nor one bought meanwhile blocks any.
-    fn wait_for_magic_blocks(&mut self, answers: &[HitTrigger]) {
+    /// Has the items a blow set off wait before the next blow meets them: what an attack took from
+    /// one at its impact, and every copy of a magic block that answered. Dota 7.42a (build 7029): of
+    /// two Infused Raindrops one blocks one blow of a tick, and for 7 s neither the other nor one
+    /// bought meanwhile blocks any.
+    fn start_item_waits(&mut self, answers: &[HitTrigger]) {
         for answer in answers {
-            if let HitTrigger::MagicBlock { item, carrier, .. } = *answer {
-                let cooldown = self.item_cooldown(carrier, item);
-                self.start_item_cooldown(carrier, item, cooldown);
+            match *answer {
+                HitTrigger::MagicBlock { item, carrier, .. } => {
+                    let cooldown = self.item_cooldown(carrier, item);
+                    self.start_item_cooldown(carrier, item, cooldown);
+                }
+                HitTrigger::ImpactWait {
+                    item,
+                    carrier,
+                    target,
+                } => self.wait_from_impact(carrier, target, item),
+                _ => {}
             }
         }
     }
@@ -1441,6 +1459,20 @@ impl HitCx<'_> {
         };
         let attacker_amp = attacker_debuff_amp(stats, blow.source);
         let cut = lay(*blow, struck, attacker_amp, modifiers, tick);
+        if let Some(carrier) = blow.source {
+            triggers.extend(
+                blow.laid
+                    .items()
+                    .filter(|&item| {
+                        dotaoss_core::laid_wait_from(item) == dotaoss_core::AttackMoment::Impact
+                    })
+                    .map(|item| HitTrigger::ImpactWait {
+                        item,
+                        carrier,
+                        target: blow.target,
+                    }),
+            );
+        }
         lay_backstab_break(*blow, &stat, attacker_amp, modifiers);
         let (mana_burn_bonus, mana_burn_item) = super::item_runtime::apply_mana_burn(
             blow.source
@@ -1653,6 +1685,11 @@ impl HitCx<'_> {
             let applied = apply_attack_proc(blow, proc, stat, kind, stats, modifiers);
             if applied && let (Inflictor::Item(item), Some(carrier)) = (proc.inflictor, blow.source)
             {
+                triggers.push(HitTrigger::ImpactWait {
+                    item,
+                    carrier,
+                    target: blow.target,
+                });
                 triggers.push(HitTrigger::ItemProc {
                     item,
                     carrier,
@@ -4122,7 +4159,7 @@ impl MagicGuard<'_> {
     /// The magic block of the first carried block that answers to a magical blow that brings
     /// `dealt` to the target's resistance: in the inventory proper, not muted, with no wait of its
     /// own or its kind left, whose least damage the blow reaches. It spends a charge, and is gone
-    /// with its last; [`World::wait_for_magic_blocks`] starts the wait. The block comes off before
+    /// with its last; [`World::start_item_waits`] starts the wait. The block comes off before
     /// magic resistance (Dota 7.42a, build 6997: 400 magical against Infused Raindrops and 30.65 %
     /// resistance takes (400 - 120) × 0.6935 = 194.18).
     fn block(&mut self, dealt: Damage) -> Option<(dotaoss_proto::ItemId, Damage)> {

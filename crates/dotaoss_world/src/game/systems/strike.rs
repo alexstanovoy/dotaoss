@@ -2,9 +2,9 @@
 //! attack point, and what a blow that landed leaves on its target.
 
 use dotaoss_core::{
-    AttackClass, ItemPotency, MAX_ITEM_STRIKES, ModifierKind, NeutralAbility, Odds, ProcTargets,
-    Spell, Strike, ability_cooldown, at_level, carried_strikes, class_pct_between, item_def,
-    kind_def, rules, ticks_of_ms,
+    AttackClass, AttackMoment, ItemPotency, MAX_ITEM_STRIKES, ModifierKind, NeutralAbility, Odds,
+    ProcTargets, Spell, Strike, ability_cooldown, at_level, carried_strikes, class_pct_between,
+    item_def, kind_def, laid_wait_from, rules, ticks_of_ms,
 };
 use dotaoss_proto::{AbilityId, DamageKind, Fixed, Inflictor, ItemId, UnitKind, Vec2};
 
@@ -1603,7 +1603,8 @@ impl World {
     /// Conditional attack bonuses roll once at the attack point and survive flight: a bash, of a
     /// unit's bashes the one that deals most, rolled while it is off its wait on what its
     /// `rolls_at` allows, and landing only on what its `lands_on` does (an item's: rolled on every
-    /// swing, landing on a hero or a creep of either side). No illusion bashes.
+    /// swing, landing on a hero or a creep of either side). No illusion bashes. An ability waits from
+    /// the roll, an item from the blow that lands ([`World::read_items_at_impact`]).
     fn conditional_proc(
         &mut self,
         attacker: Entity,
@@ -1645,9 +1646,9 @@ impl World {
         if !self.aimed_at(attacker, on, lands_on) {
             return None;
         }
-        self.start_wait(attacker, on, source);
         let pierces = match source.origin {
             Origin::Ability { ability, .. } => {
+                self.start_wait(attacker, on, source);
                 self.tell_ability_triggered(attacker, ability.id());
                 ability.entry().def.pierces
             }
@@ -2228,13 +2229,97 @@ impl World {
         }
     }
 
+    /// Takes off a blow what its attacker's items do not give it any more as it lands. An attack is
+    /// as sure and as critical as it was let go, but what an item adds to it (what it lays, a bash,
+    /// a pierce, chain lightning, a critical strike landed as magic) is gone with an item put away
+    /// in its flight; its attacker's death takes nothing off. A bash, and what
+    /// [`laid_wait_from`] has wait from the impact, comes to nothing too where the item waits by
+    /// then (Dota 7.42a, build 7029). Answers whether anything is left of the blow.
+    pub(super) fn read_items_at_impact(&self, blow: &mut Hit) -> bool {
+        let Some(by) = blow.source else {
+            return true;
+        };
+        if let Some(item) = blow.pierced_by() {
+            return self.holds_working(by, item);
+        }
+        if !blow.attack {
+            return true;
+        }
+        blow.laid.retain(|item| {
+            self.holds_working(by, item)
+                && (laid_wait_from(item) == AttackMoment::Launch || self.item_rested(by, item))
+        });
+        blow.laid.mr_item = blow
+            .laid
+            .mr_item
+            .filter(|&item| self.holds_working(by, item));
+        blow.riders.retain(|rider| match rider.inflictor {
+            Inflictor::Item(item) => self.holds_working(by, item),
+            Inflictor::Ability(_) | Inflictor::MapRule(_) => true,
+        });
+        blow.proc = blow.proc.filter(|proc| match proc.inflictor {
+            Inflictor::Item(item) => self
+                .item_bash(by, item)
+                .is_some_and(|bash| self.strike_ready(by, blow.target, bash)),
+            Inflictor::Ability(_) | Inflictor::MapRule(_) => true,
+        });
+        true
+    }
+
+    /// Has an item wait from the blow that just landed with what it gave it.
+    pub(super) fn wait_from_impact(&mut self, by: Entity, on: Entity, item: ItemId) {
+        if let Some(bash) = self.item_bash(by, item) {
+            self.start_wait(by, on, bash);
+        } else {
+            let cooldown = self.item_cooldown(by, item);
+            let slot = self
+                .active_item_stacks(by)
+                .find_map(|(slot, stack)| (stack.id == item).then_some(slot));
+            if let Some(stack) = slot
+                .zip(self.inventory.get_mut(by))
+                .and_then(|(slot, bag)| bag.carried_stack_mut(slot))
+            {
+                stack.cooldown = cooldown;
+            }
+        }
+    }
+
+    /// Whether a unit carries an item whose passives work. One that has left the match, as an
+    /// illusion does when it falls, put nothing away.
+    fn holds_working(&self, by: Entity, item: ItemId) -> bool {
+        self.inventory.get(by).is_none_or(|bag| {
+            bag.neutral
+                .as_ref()
+                .is_some_and(|slot| slot.artifact.id == item)
+                || self
+                    .active_item_stacks(by)
+                    .any(|(_, stack)| stack.id == item)
+        })
+    }
+
+    /// Whether no working copy of an item waits.
+    fn item_rested(&self, by: Entity, item: ItemId) -> bool {
+        self.active_item_stacks(by)
+            .all(|(_, stack)| stack.id != item || stack.cooldown == 0)
+    }
+
+    /// The bash a unit has of an item it carries.
+    fn item_bash(&self, by: Entity, item: ItemId) -> Option<Source> {
+        self.sources(by).iter().find(|source| {
+            matches!(source.strike, Strike::Bash { .. })
+                && matches!(source.origin, Origin::Item { item: had, .. } if had == item)
+        })
+    }
+
     /// Lets loose the chain lightning of attacks whose target was dead before they reached it:
     /// Chain Lightning procs "On already dead enemies (i.e. target died before projectile
     /// impact)" (Liquipedia, Maelstrom), from where the target fell.
     pub(crate) fn let_loose_orphans(&mut self, orphans: impl IntoIterator<Item = Orphan>) {
         for orphan in orphans {
             for rider in orphan.riders.iter() {
-                if let (RiderKind::Chain, Inflictor::Item(item)) = (rider.kind, rider.inflictor) {
+                if let (RiderKind::Chain, Inflictor::Item(item)) = (rider.kind, rider.inflictor)
+                    && self.holds_working(orphan.source, item)
+                {
                     self.let_loose_chain(orphan.source, item, orphan.target, orphan.at);
                 }
             }

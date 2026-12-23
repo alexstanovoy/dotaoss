@@ -27,6 +27,7 @@ pub use ability_draft::{
 mod aggro;
 mod aoe;
 mod attack_class;
+mod attack_wait;
 mod aura;
 mod buyback;
 mod camp;
@@ -156,6 +157,7 @@ pub use ability_queries::*;
 pub use aggro::*;
 pub use aoe::*;
 pub use attack_class::*;
+pub use attack_wait::*;
 pub use aura::*;
 pub use buyback::*;
 pub use camp::*;

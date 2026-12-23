@@ -235,6 +235,15 @@ impl Hit {
         .unamplified()
     }
 
+    /// The item whose pierce this blow is ([`Hit::pierce`]).
+    pub(crate) const fn pierced_by(&self) -> Option<ItemId> {
+        if self.attack || self.inflictor.is_some() {
+            None
+        } else {
+            self.proc_item
+        }
+    }
+
     pub const fn structure_class_pct(self) -> Option<i32> {
         match self.effect {
             HitEffect::CreepBuildingAttack { class_pct } => Some(class_pct),
@@ -443,6 +452,15 @@ impl Laid {
             *free = item.0;
         }
     }
+
+    /// Takes out every item `keep` turns down; the rest stay in their order.
+    pub(crate) fn retain(&mut self, keep: impl Fn(ItemId) -> bool) {
+        let kept = *self;
+        self.items = [EMPTY_LAID_ITEM; rules::INVENTORY_SLOTS];
+        for item in kept.items().filter(|&item| keep(item)) {
+            self.add(item);
+        }
+    }
 }
 
 impl Default for Laid {
@@ -588,6 +606,13 @@ impl Riders {
     /// The procs, in the order they went off.
     pub fn iter(&self) -> impl Iterator<Item = Rider> + '_ {
         self.items.iter().flatten().copied()
+    }
+
+    /// Takes out every proc `keep` turns down; the rest stay in their order.
+    pub(crate) fn retain(&mut self, keep: impl Fn(Rider) -> bool) {
+        for slot in &mut self.items {
+            *slot = slot.filter(|&rider| keep(rider));
+        }
     }
 
     /// Adds a proc; an attack holds at most one of each kind, so there is always room.

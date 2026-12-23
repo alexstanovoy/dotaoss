@@ -2988,7 +2988,8 @@ impl World {
     /// An item with a cooldown lays its passive only while no stack of it
     /// waits, and the swing that does starts the wait of the stack it came
     /// from (Dota 7.38: "Poison Attack now has a 9s cooldown"; decided "upon
-    /// reaching the attack point, not upon landing").
+    /// reaching the attack point, not upon landing"), but for one that waits
+    /// from the impact ([`dotaoss_core::laid_wait_from`]).
     pub(super) fn striker_of(&self, attacker: Entity, on: Entity, ranged: bool) -> Striker {
         match self.kind.get(attacker) {
             // An illusion's attack counts as a creep's.
@@ -3064,7 +3065,7 @@ impl World {
                 continue;
             }
             laid.add(id);
-            if has_cd {
+            if has_cd && dotaoss_core::laid_wait_from(id) == dotaoss_core::AttackMoment::Launch {
                 waits_buf[waits_len] = (at, self.item_cooldown(attacker, id));
                 waits_len += 1;
             }
