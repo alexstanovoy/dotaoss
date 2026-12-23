@@ -147,7 +147,7 @@ impl World {
             self.finish_successful_slot_cast(entity, ability.id, target);
         }
         if counts_as_cast {
-            self.on_ability_cast_warpath(entity);
+            self.on_ability_cast_warpath(entity, ability.id);
             if !blocked
                 && def.block != dotaoss_core::BlockTiming::Impact
                 && let Some(on) = committed.unit

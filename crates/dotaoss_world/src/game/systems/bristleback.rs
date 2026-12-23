@@ -370,8 +370,12 @@ impl World {
     }
 
     /// R — Warpath passive: called whenever a hero casts any non-toggle ability. Grants
-    /// stacking attack damage and movement speed (respects Break, ignored on illusions).
-    pub(crate) fn on_ability_cast_warpath(&mut self, caster: Entity) {
+    /// stacking attack damage and movement speed (respects Break, ignored on illusions). The
+    /// Scepter's barrage gives nothing as it is cast.
+    pub(crate) fn on_ability_cast_warpath(&mut self, caster: Entity, ability: Ab) {
+        if ability == Ab::BRISTLEBACK {
+            return;
+        }
         if !self.alive(caster) || self.broken(caster) || self.wears_illusion(caster) {
             return;
         }
@@ -457,7 +461,7 @@ impl World {
         let qs_lvl = self.carried_level(victim, Ab::QUILL_SPRAY);
         if qs_lvl > 0 {
             self.emit_quill_spray_at(victim, usize::from(qs_lvl - 1), pos, None, None, true);
-            self.on_ability_cast_warpath(victim);
+            self.on_ability_cast_warpath(victim, Ab::QUILL_SPRAY);
         }
     }
 
