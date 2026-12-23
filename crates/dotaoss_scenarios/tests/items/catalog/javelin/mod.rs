@@ -8,7 +8,7 @@
 //! Note: live Dota 7029 reports Javelin's `+60` magical proc damage in `entity_hurt` without an
 //! `item_javelin` inflictor (`entindex_inflictor == nil`), so oracle-runnable scenarios measure
 //! total `observe_damage_since` against matched bare evasion controls (while `legacy_non_vscript`
-//! additionally pins exact `by_item("item_javelin")` attribution in `dotaoss`).
+//! additionally pins the exact magical share of the attack in `dotaoss`).
 
 mod legacy_non_vscript;
 

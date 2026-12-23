@@ -5,11 +5,9 @@
 //! - Passive guaranteed `130%` critical strike on attack (`7.0s` cooldown; Dormant Curio scales
 //!   `crit_multiplier` by `+30%` to `169%`, tested in `legacy_non_vscript.rs`).
 //! - A missed attack against 100% Windrun evasion DOES consume Imp Claw's `7.0s` cooldown on both
-//!   live Dota 7029 and `dotaoss`; Break & Mute do not disable it. Live starts the cooldown when the
-//!   critical attack STARTS (one attack point before the hit), `dotaoss` on the hit (pinned as
-//!   `pv3 RED` below).
-//! - On live Dota 7029, Manta illusions do NOT proc Imp Claw's `130%` crit (pinned as `pv3 RED`
-//!   below).
+//!   live Dota 7029 and `dotaoss`; Break & Mute do not disable it. The cooldown starts when the
+//!   critical attack STARTS (one attack point before the hit) and is spent with one broken off.
+//! - Manta illusions do NOT proc Imp Claw's `130%` crit.
 
 mod legacy_non_vscript;
 
@@ -55,9 +53,8 @@ fn imp_claw_crit_cooldown_miss_and_break_mute() {
         .item("item_imp_claw")
         .cooldown
         .assert_in(Interval::data(
-            "Imp Claw 7.0s CD 0.1s after the crit: live 6.4 (starts at attack start), dotaoss 6.867 \
-             (starts on the hit), pinned by imp_claw_cooldown_starts_when_the_critical_attack_starts",
-            6.39.s()..=6.9.s(),
+            "Imp Claw 7.0s CD 0.1s after the crit, started one attack point (0.4425s) before it",
+            6.39.s()..=6.51.s(),
         ));
 
     // 2. Hit 2 during CD: normal 100% hit (56..=65).
@@ -115,15 +112,13 @@ fn imp_claw_crit_cooldown_miss_and_break_mute() {
 }
 
 /// On live Dota 7029, Manta illusions do NOT proc Imp Claw's `130%` crit (`35..38` non-crit
-/// damage), whereas `dotaoss` exposes `IMP_CLAW_CRIT` via `Strike::Crit::by_illusions() == true`
-/// in `strike.rs:897` so Manta illusions crit for `130%` (`46..49`).
+/// damage, not `46..49`).
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 Manta illusions do not proc Imp Claw's 130% crit (act 37, solo and batch), while dotaoss lets illusions crit via Strike::Crit::by_illusions() in strike.rs:897 (SOFT 48)"]
 fn imp_claw_manta_illusion_does_not_proc_crit() {
     // Pudge L1 (70..76 base dmg) + Manta (+10 STR) + 2x Reaver (+50 STR) -> 130..136 base dmg.
     // Melee Manta illusion (33%) = 42.9..44.9 vs Lina L1 (armor 3.5 -> 0.82645):
-    // - Live Dota 7029 (no Imp Claw crit): 42.9..44.9 * 0.82645 = 35.5..37.1 (34..=39).
-    // - Buggy dotaoss (130% Imp Claw crit): 42.9..44.9 * 1.30 * 0.82645 = 46.1..48.2 (46..49).
+    // - Without Imp Claw's crit: 42.9..44.9 * 0.82645 = 35.5..37.1 (34..=39).
+    // - With it: 42.9..44.9 * 1.30 * 0.82645 = 46.1..48.2 (46..49).
     let (mut s, [pudge, foe]) = arena_facing([
         Seat::rad(Hero::PUDGE)
             .items(["item_manta", "item_reaver", "item_reaver"])
@@ -162,9 +157,8 @@ fn imp_claw_manta_illusion_does_not_proc_crit() {
 /// Live Dota 7029 rolls Imp Claw's critical strike when the attack STARTS and starts its `7.0s`
 /// cooldown there, one attack point (`0.5 / 1.13 = 0.4425s` for Pudge L1) before the hit lands:
 /// read `0.1s` after the crit lands the cooldown shows `6.4` (`7.0 - 0.4425 - 0.1..0.133 =
-/// 6.42..6.46`, reported in `0.1s` steps). `dotaoss` starts the cooldown on the hit (`6.867`).
+/// 6.42..6.46`, reported in `0.1s` steps).
 #[test]
-#[ignore = "pv3 RED: dotaoss starts Imp Claw's 7s cooldown on the critical hit (SOFT item_cd=6.866666667s 0.1s after it) while live 7029 starts it when the attack starts, one attack point earlier (act 6.4000005722046)"]
 fn imp_claw_cooldown_starts_when_the_critical_attack_starts() {
     let (mut s, [pudge, foe]) = arena_facing([
         Seat::rad(Hero::PUDGE)
@@ -177,7 +171,7 @@ fn imp_claw_cooldown_starts_when_the_critical_attack_starts() {
     s.hero(pudge).attack(foe).until_hit_on(foe);
     s.hero(pudge).stop();
     s.advance(100.ms());
-    // Control (equal in both engines): the first hit is the guaranteed 130% crit.
+    // Control: the first hit is the guaranteed 130% crit.
     s.observe_damage_since(m, foe)
         .by_attack()
         .assert_in(Interval::data(

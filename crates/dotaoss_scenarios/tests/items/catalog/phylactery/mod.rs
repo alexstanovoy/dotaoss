@@ -220,10 +220,7 @@ fn phylactery_slow_magnitude_and_negative_controls() {
 /// (Ogre Ignite), the reflector's own Phylactery PROCS on the reflected spell — dealing 130 raw
 /// Magical damage (`live act = 98` on L1 Ogre, MR 25% + 0*0.125% -> 97.5 -> 98) and starting
 /// Phylactery's 8.0s CD (`live act = 7.7s` after 0.3s flight/settle).
-/// `dotaoss` (`attacks.rs::trigger_spell_impact_proc`) early-returns `if self.item_wave_c.reflecting`,
-/// producing 0 damage and 0.0s cooldown.
 #[test]
-#[ignore = "pv3 RED: Lotus Orb reflected spell procs reflector's Phylactery in Dota 7029 (live damage_taken.item_phylactery=98, item_cd=7.7s; dotaoss damage_taken.item_phylactery got 0, item_cd.item_phylactery got 0ns)"]
 fn phylactery_lotus_orb_reflected_spell_procs_reflector_phylactery() {
     let (mut s, [ogre, foe]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI)
@@ -242,7 +239,7 @@ fn phylactery_lotus_orb_reflected_spell_procs_reflector_phylactery() {
     .passive()
     .build();
 
-    // Control (passes identically in both engines): direct Ignite from Ogre procs Ogre's Phylactery
+    // Control: direct Ignite from Ogre procs Ogre's Phylactery
     // on Lion (130 * 0.72625 = 94.4 -> 94..95).
     let m0 = s.checkpoint();
     s.hero(ogre).cast_on(Ab::IGNITE, foe).until_hit();
@@ -254,8 +251,8 @@ fn phylactery_lotus_orb_reflected_spell_procs_reflector_phylactery() {
             94..=95,
         ));
 
-    // Bug probe: Lion activates Lotus Orb Echo Shell, Ogre casts Ignite -> reflected Ignite hits
-    // Ogre and procs Lion's Phylactery in Dota 7029 (Ogre base INT 0 -> MR 25% -> 130*0.75 = 97.5 -> 98)!
+    // Lion activates Lotus Orb Echo Shell, Ogre casts Ignite -> reflected Ignite hits
+    // Ogre and procs Lion's Phylactery (Ogre base INT 0 -> MR 25% -> 130*0.75 = 97.5 -> 98)!
     s.hero(ogre).refresh_hero(true, true);
     s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
     s.advance(100.ms());

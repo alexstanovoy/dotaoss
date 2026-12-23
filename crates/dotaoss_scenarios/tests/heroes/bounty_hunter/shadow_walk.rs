@@ -384,7 +384,6 @@ fn shadow_walk_applies_ms_and_l15r_reduction_during_fade() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a missed attack (Tinker Laser blind) does not consume Shadow Walk in live Dota 7029 (BH stays invisible and the next landed hit stuns), whereas dotaoss consumes it at attack launch (actions.rs consume_wind_walk_on_attack: visible, no stun)"]
 fn shadow_walk_survives_blinded_missed_attack_and_next_hit_stuns() {
     // R4 Shadow Walk (0.25s fade, 1.5s stun on the attack that breaks it) under R4 Tinker Laser
     // (4.5s 100% blind): the blinded swing misses; once the blind ends, the next swing lands.
@@ -405,14 +404,14 @@ fn shadow_walk_survives_blinded_missed_attack_and_next_hit_stuns() {
     s.advance(100.ms());
     s.hero(bh).cast(Ab::SHADOW_WALK).until_cast();
     s.advance(400.ms());
-    // In-test control passing in both engines: faded into Shadow Walk.
+    // Control: faded into Shadow Walk.
     s.observe(bh).invisible.assert_true();
 
     let m_miss = s.checkpoint();
     s.hero(bh).attack(tinker);
     s.advance(1.0.s());
     s.hero(bh).stop();
-    // In-test control passing in both engines: the blinded swing misses.
+    // Control: the blinded swing misses.
     s.observe_damage_since(m_miss, tinker).assert_eq(0);
     s.observe(tinker).stunned.assert_false();
     // Live Dota 7029: the miss leaves Shadow Walk in place.

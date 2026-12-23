@@ -760,12 +760,10 @@ fn thunderhide_creep_hero_immunity_to_persuasion_midas_overlord_and_hero_damage(
 }
 
 #[test]
-#[ignore = "pv3 RED: Thunderhide deals Basic-class 70% damage to Siege creeps in Dota 7029 (live: 63, dotaoss: 45 Hero-class 50%)"]
 fn thunderhide_deals_basic_class_seventy_percent_damage_to_siege_creep() {
     // Control: Hero Beastmaster (L1 avg 51 dmg, range 49..53) deals 50% to 0-armor Siege creep (25..27).
     // Keep Thunderhide disarmed during BM's control attack and far enough / wait Drum decay so Drum=0.
-    // Live Dota 7029 Thunderhide (90 dmg, Basic attack class) deals 70% = 63;
-    // dotaoss gives Thunderhide Hero attack class (50% = 45).
+    // Thunderhide (90 dmg, Basic attack class) deals 70% = 63, not a hero's 50% = 45.
     let (mut s, [bm, _axe]) = TestServer::arena([
         Seat::rad(HeroId::BEASTMASTER)
             .level(1)
@@ -811,7 +809,6 @@ fn thunderhide_deals_basic_class_seventy_percent_damage_to_siege_creep() {
     // Wait 3.2s so Thunderhide disarm and BM's 1 Drum stack both expire cleanly (Thunderhide HP = 2100).
     s.advance(3.2.s());
     s.observe_unit(hide).max_hp.assert_eq(2100);
-    // Thunderhide: live Dota 7029 deals 63 (70% Basic); dotaoss deals 45 (50% Hero).
     s.unit(hide).at(arena_east(400)).hold();
     s.advance(100.ms());
     let m_hide = s.checkpoint();

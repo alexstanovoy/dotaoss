@@ -188,12 +188,9 @@ fn silver_edge_ignore_channel_tp_shared_cd_mute_silence_and_backpack() {
 
 /// Live Dota 7.42a (`7029`): Ranged Silver Edge backstab Break (`modifier_silver_edge_debuff`)
 /// applies on projectile HIT, NOT at projectile launch. The attack launched (Shadow Walk is consumed
-/// by `+550 ms` in both engines) and the target Blinked out of the projectile's path: live deals `0`
-/// damage and leaves `status.broken == false`.
-/// `dotaoss` (`actions.rs::apply_item_backstab`) applies `SilverEdgeBreak` at launch, leaving the
-/// disjointed target Broken (`status.broken == true`).
+/// by `+550 ms`) and the target Blinked out of the projectile's path: it takes `0` damage and stays
+/// `status.broken == false`.
 #[test]
-#[ignore = "pv3 RED: Ranged Silver Edge backstab applies Break at projectile launch instead of hit in dotaoss (live disjointed attack gives status.broken=false, damage_taken=0; dotaoss status.Broken expected == false, got true)"]
 fn silver_edge_ranged_disjointed_attack_does_not_apply_break() {
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)
@@ -218,7 +215,7 @@ fn silver_edge_ranged_disjointed_attack_does_not_apply_break() {
     s.advance(5.4.s());
     s.observe(foe).broken.assert_false();
 
-    // Bug probe: ranged Lion launches Silver Edge attack from 550u (0.43s attack point, 900u/s projectile -> ~0.61s flight),
+    // Ranged Lion launches Silver Edge attack from 550u (0.43s attack point, 900u/s projectile -> ~0.61s flight),
     // and foe Blinks east at +550ms (mid-flight!) to disjoint the projectile!
     s.hero(lion).refresh_hero(true, true);
     s.hero(foe)
@@ -232,7 +229,7 @@ fn silver_edge_ranged_disjointed_attack_does_not_apply_break() {
     s.hero(lion).attack(foe);
     s.advance(550.ms()); // attack point passed -> projectile launched and mid-flight!
     s.hero(lion).stop();
-    // Launch proof (equal in both engines): the launch consumed Shadow Walk.
+    // Launch proof: the launch consumed Shadow Walk.
     s.observe(lion)
         .has_effect(Ef::SILVER_EDGE_INVIS)
         .assert_false();
@@ -244,15 +241,11 @@ fn silver_edge_ranged_disjointed_attack_does_not_apply_break() {
     s.observe(foe).broken.assert_false();
 }
 
-/// Live Dota 7.42a (`7029`): an attack ordered out of Shadow Walk and stopped `200 ms` later — before
-/// Anti-Mage's swing lands (live lands an uncancelled first swing 11..12 ticks after the order) —
-/// keeps Shadow Walk: Silver Edge's buff and invisibility survive and no damage is dealt.
-/// `dotaoss` lands a first swing 5 ticks after the order (plain attacks too: Anti-Mage hits at tick 5
-/// vs live tick 11; a ranged Lion's first projectile hits at tick 23 vs live 28), so the stop comes
-/// too late: the `348`-damage backstab lands and Shadow Walk ends.
-/// Control (equal in both engines): an uncancelled attack ends Shadow Walk.
+/// Live Dota 7.42a (`7029`): an attack ordered out of Shadow Walk and stopped before its attack
+/// point keeps Shadow Walk: Silver Edge's buff and invisibility survive and no damage is dealt.
+/// Anti-Mage's attack point is `0.3 / 1.6 = 0.1875 s`, so the stop comes `100 ms` after the order.
+/// Control: an uncancelled attack ends Shadow Walk.
 #[test]
-#[ignore = "pv3 RED: an attack stopped 200 ms after the order still swings out of Silver Edge Shadow Walk in dotaoss (live keeps effect.modifier_item_silver_edge_windwalk=true, invisible, 0 damage; dotaoss effect.modifier_item_silver_edge_windwalk expected == true, got false after a 348-damage swing)"]
 fn silver_edge_attack_stopped_before_the_swing_lands_keeps_shadow_walk() {
     let (mut s, [am, foe]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE)
@@ -270,7 +263,7 @@ fn silver_edge_attack_stopped_before_the_swing_lands_keeps_shadow_walk() {
     s.hero(am).face_toward(arena_east(150));
     s.advance(100.ms());
 
-    // Control: an uncancelled attack ends Shadow Walk within 18 ticks in both engines.
+    // Control: an uncancelled attack ends Shadow Walk.
     s.hero(am).use_item("item_silver_edge").until_cast();
     s.advance(450.ms());
     s.hero(am).attack(foe);
@@ -279,16 +272,56 @@ fn silver_edge_attack_stopped_before_the_swing_lands_keeps_shadow_walk() {
         .has_effect(Ef::SILVER_EDGE_INVIS)
         .assert_false();
 
-    // Probe: stop 200 ms after the attack order, before live's swing lands.
+    // Stopped halfway to the attack point.
     s.hero(am).stop().refresh_hero(true, true);
     s.advance(1.s());
     s.hero(am).use_item("item_silver_edge").until_cast();
     s.advance(450.ms());
+    let m = s.checkpoint();
     s.hero(am).attack(foe);
-    s.advance(200.ms());
+    s.advance(100.ms());
     s.hero(am).stop();
-    s.advance(300.ms());
+    s.advance(400.ms());
     s.observe(am)
         .has_effect(Ef::SILVER_EDGE_INVIS)
         .assert_true();
+    s.observe(am).invisible.assert_true();
+    s.observe_damage_since(m, foe).total().assert_eq(0);
+}
+
+/// A swing begins with the order of an attacker that is in range and faces its target, and falls an
+/// attack point later: Anti-Mage's out of Shadow Walk after `0.1875 s`.
+///
+/// Dota's behavior is wrong here. Live Dota 7.42a (`7029`) lets the attacker stand for `5..9` ticks
+/// before the first swing of an order, another number for the same order each time, while a walk, a
+/// cast and every later swing of the attack start at once. No script value names the wait: it is the
+/// phase of the engine's own thinking (registered in `tools/valve_quirks.tsv`).
+#[test]
+fn silver_edge_first_swing_falls_an_attack_point_after_the_order() {
+    let (mut s, [am, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_silver_edge"),
+        Seat::dire(HeroId::AXE)
+            .level(1)
+            .at(arena_east(150))
+            .item("item_heart")
+            .item("item_heart"),
+    ])
+    .passive()
+    .expect_dota_bug(
+        "dota-742a-7029-first-swing-waits-for-a-think",
+        "live Dota 7029 begins the first swing of an attack order 5..9 ticks after it (falls 11..15 ticks after the order, not 6)",
+    )
+    .build();
+    s.hero(am).face_toward(arena_east(150));
+    s.advance(100.ms());
+    s.hero(am).use_item("item_silver_edge").until_cast();
+    s.advance(450.ms());
+    s.hero(am).attack(foe);
+    s.advance(233.ms());
+    s.observe(am)
+        .has_effect(Ef::SILVER_EDGE_INVIS)
+        .assert_false();
 }

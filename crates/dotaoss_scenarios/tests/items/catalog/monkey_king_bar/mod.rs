@@ -9,9 +9,8 @@
 //!   Immunity taking BKB's `+60%` magic resistance.
 //! - Unique pierce (`pierce_unique`): 2x MKB rolls once (single `70` magic proc, not double).
 //! - Break & Mute do not disable stats or pierce; purely passive (non-activatable).
-//! - Live 7029 reports the `70` magic pierce as part of the attack (`inflictor = nil`, so
-//!   `by_item("item_monkey_king_bar") = 0`); `dotaoss` credits it to the item (pinned as
-//!   `pv3 RED` below).
+//! - The `70` magic pierce is reported as part of the attack (`inflictor = nil`, so
+//!   `by_item("item_monkey_king_bar") = 0`).
 
 mod legacy_non_vscript;
 
@@ -234,9 +233,8 @@ fn monkey_king_bar_illusion_30_magic_duplicate_unique_break_mute_and_passive() {
 
 /// Live Dota 7029 reports Monkey King Bar's `70` magic pierce as part of the attack itself
 /// (`OnEntityHurt` has no inflictor, so `by_item("item_monkey_king_bar") = 0` and `by_attack()`
-/// equals the whole hit); `dotaoss` credits the magic pierce to the item (`~51`).
+/// equals the whole hit).
 #[test]
-#[ignore = "pv3 RED: dotaoss credits MKB's 70 magic pierce to item_monkey_king_bar (SOFT by_item=51) while live 7029 reports it as attack damage with no inflictor (act by_item=0, total 139 vs dotaoss 138)"]
 fn monkey_king_bar_pierce_damage_is_reported_as_attack_damage() {
     // Lina L1 (49..57 + 55 MKB = 104..112) vs Windranger L1 (20 AGI -> 3.33 armor, phys factor
     // 1 / 1.2 = 0.8333; MR 27.25% -> 0.7275): phys 86.7..93.3 + magic 70 * 0.7275 = 50.9.

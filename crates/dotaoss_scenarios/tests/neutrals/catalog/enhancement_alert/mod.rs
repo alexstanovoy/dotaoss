@@ -62,7 +62,7 @@ fn enhancement_alert_t1_vs_t3_attack_speed_and_melee_attack_range() {
     s.observe(am_t1).pos.assert_within(
         arena_east(58),
         Interval::data(
-            "Walk-in before the first swing: dotaoss 3 x 10.5u = 31.5u, live 8 x 10.5u = 84u; spans both, first-swing latency pinned by RED silver_edge::silver_edge_attack_stopped_before_the_swing_lands_keeps_shadow_walk",
+            "Walk-in before the first swing: dotaoss 3 x 10.5u = 31.5u, live 8 x 10.5u = 84u; spans both, first-swing wait is dota-742a-7029-first-swing-waits-for-a-think",
             Fixed::ZERO..=Fixed::from_int(27),
         ),
     );
@@ -118,7 +118,7 @@ fn enhancement_alert_t2_vs_t3_ranged_attack_range() {
     s.observe(lion_t2).pos.assert_within(
         arena_east(82),
         Interval::data(
-            "Walk-in before the first swing: dotaoss 6 x 9.67u = 58.0u, live 11 x 9.67u = 106.3u; spans both, first-swing latency pinned by RED silver_edge::silver_edge_attack_stopped_before_the_swing_lands_keeps_shadow_walk",
+            "Walk-in before the first swing: dotaoss 6 x 9.67u = 58.0u, live 11 x 9.67u = 106.3u; spans both, first-swing wait is dota-742a-7029-first-swing-waits-for-a-think",
             Fixed::ZERO..=Fixed::from_int(25),
         ),
     );

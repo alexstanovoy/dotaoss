@@ -174,9 +174,8 @@ fn basher_octarine_cdr_and_ranged_proc() {
 }
 
 /// Ranged Skull Basher starts its `2.3s` cooldown on projectile IMPACT (`act=2.3s` in live
-/// Dota 7029 at `390u`), not on projectile launch (`dotaoss` shows `1.9s` remaining on impact).
+/// Dota 7029 at `390u`), not on projectile launch (`1.9s` would remain on impact).
 #[test]
-#[ignore = "pv3 RED: ranged Skull Basher starts 2.3s CD on attack launch in dotaoss (1.9s on impact at 390u) vs projectile impact in Dota 7029 (act=2.3s)"]
 fn basher_ranged_cooldown_starts_on_impact_not_launch() {
     let (mut s, [lina, tgt]) = arena_facing([
         Seat::rad(Hero::LINA)

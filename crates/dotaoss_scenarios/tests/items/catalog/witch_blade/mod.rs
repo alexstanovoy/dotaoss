@@ -275,14 +275,12 @@ fn witch_blade_slow_scales_with_evolved_item_potency() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Witch Blade moved to the backpack while its attack flies applies neither slow nor poison on impact on live Dota 7.42a (foe move_speed 290, damage 54 = the attack alone), while dotaoss keeps the proc rolled at launch (move_speed 217.5, damage 75 with the poison)"]
 fn witch_blade_backpacked_mid_flight_procs_nothing_on_impact() {
     // Live Dota 7.42a (`7029`): Witch Blade's slow and poison come from its own modifier when the
     // attack lands; moved to the backpack while the projectile flies (no damage yet 0.5s after
     // the order in both engines), the hit lands as a plain attack (56 and 54 in two runs) with no
-    // slow (290 MS) and no poison. `dotaoss` applies the proc recorded at launch (217.5 MS, 75
-    // damage with the poison by +2.2s).
-    // Control (same attack, no swap): the hit slows the foe to 290 * 0.75 = 217.5 in both engines.
+    // slow (290 MS) and no poison (217.5 MS and 75 damage by +2.2s with them).
+    // Control (same attack, no swap): the hit slows the foe to 290 * 0.75 = 217.5.
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(1)

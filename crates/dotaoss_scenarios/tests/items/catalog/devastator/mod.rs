@@ -111,10 +111,8 @@ fn devastator_proc_dot_timeline_slow_mr_cut_and_lethality() {
         .item("item_devastator")
         .cooldown
         .assert_in(Interval::data(
-            "Parasma 7s CD read on the hit at 300u: live starts it on impact (7.0s), dotaoss on \
-             launch (7.0 - 7 ticks of flight = 6.77s); gap pinned by RED \
-             devastator_ranged_cooldown_starts_on_impact_not_launch",
-            6.75.s()..=7.0.s(),
+            "Parasma 7s CD read on the hit at 300u, where it starts",
+            6.9.s()..=7.0.s(),
         ));
 
     let m_shred = s.checkpoint();
@@ -173,10 +171,9 @@ fn devastator_proc_dot_timeline_slow_mr_cut_and_lethality() {
 }
 
 /// Parasma starts its `7.0s` cooldown on projectile IMPACT (`act=7.0s` in live Dota 7029 at
-/// `550u`), whereas `dotaoss` starts the cooldown on attack launch (`6.57s` remaining on impact).
-/// Control: the proc itself lands on impact in both engines (`-25%` slow, `280 -> 210` MS).
+/// `550u`), not on the launch (`6.57s` would remain on impact).
+/// Control: the proc itself lands on impact (`-25%` slow, `280 -> 210` MS).
 #[test]
-#[ignore = "pv3 RED: Parasma starts its 7s CD on attack launch in dotaoss (item_cd=6.566666667s read on impact at 550u) vs on projectile impact in Dota 7029 (act=7.0s); on-impact slow control 210 MS in both"]
 fn devastator_ranged_cooldown_starts_on_impact_not_launch() {
     let (mut s, [lina, pudge]) = arena_facing([
         Seat::rad(Hero::LINA)
@@ -233,10 +230,8 @@ fn devastator_true_strike_mr_cut_on_cd_and_octarine_cdr() {
         .item("item_devastator")
         .cooldown
         .assert_in(Interval::data(
-            "Octarine 20% CDR: 7.0s * 0.8 = 5.6s read on the hit at 300u: live starts it on \
-             impact (5.6s), dotaoss on launch (5.6 - 7 ticks of flight = 5.37s); gap pinned by RED \
-             devastator_ranged_cooldown_starts_on_impact_not_launch",
-            5.35.s()..=5.6.s(),
+            "Octarine 20% CDR: 7.0s * 0.8 = 5.6s read on the hit at 300u, where it starts",
+            5.5.s()..=5.6.s(),
         ));
 
     // 2. While Parasma is still on CD: attacking pudge applies ONLY Magic Corruption (-15% MR), NOT slow/DoT.

@@ -413,7 +413,6 @@ fn hurricane_pike_standalone_recipe_is_non_activatable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting Hurricane Pike on an enemy makes the caster attack the pushed target without any attack order on live 7029 (183..184 attack damage on the foe by 2.6 s across runs, all 5 buffed attacks spent so modifier_item_hurricane_pike_range is gone at 3.8 s and 4.2 s), whereas dotaoss issues no attack (0 damage, buff still active at 4.2 s)"]
 fn hurricane_pike_enemy_cast_attacks_the_pushed_target_without_an_attack_order() {
     // `.passive()` disables idle acquisition and `dota_player_units_auto_attack_after_spell` on
     // live, so only Hurricane Pike itself can start these attacks.
@@ -429,7 +428,7 @@ fn hurricane_pike_enemy_cast_attacks_the_pushed_target_without_an_attack_order()
         .use_item_on(ItemId::HURRICANE_PIKE, foe)
         .until_cast();
     s.advance(600.ms());
-    // Control: both engines push the pair 425 u apart and grant the 5-attack buff.
+    // The pair is pushed 425 u apart and the caster has the 5-attack buff.
     s.observe(sniper).pos.assert_within(
         arena_east(-425),
         Interval::data("caster pushed 425 u west", Fixed::ZERO..=fx(25)),
@@ -438,16 +437,18 @@ fn hurricane_pike_enemy_cast_attacks_the_pushed_target_without_an_attack_order()
         .has_effect(Ef::HURRICANE_PIKE_RANGE)
         .assert_true();
 
-    // 3 hits by 2.6 s: 3 * (60..66 base + 0..17.25 Keen Scope at 1150 u) * 0.82645 (3.5 armor).
-    s.advance(2.0.s());
+    // 3 hits by 2.4 s: 3 * (60..66 base + 0..17.25 Keen Scope at 1150 u) * 0.82645 (3.5 armor). Live
+    // hits at 0.8, 1.5 and 2.2 s and next at 2.9 s; with no wait before the first swing
+    // (dota-742a-7029-first-swing-waits-for-a-think) it is 0.5, 1.2, 1.9 and 2.6 s.
+    s.advance(1.8.s());
     s.observe_damage_since(m, foe)
         .by_attack()
         .assert_in(Interval::data(
-            "3 auto-started Pike attacks by 2.6 s (live 183..184)",
+            "3 auto-started Pike attacks by 2.4 s (live 183..184)",
             148..=207,
         ));
     // All 5 buffed attacks are spent by 3.8 s (live), well before the 5 s buff duration.
-    s.advance(1.2.s());
+    s.advance(1.4.s());
     s.observe(sniper)
         .has_effect(Ef::HURRICANE_PIKE_RANGE)
         .assert_false();

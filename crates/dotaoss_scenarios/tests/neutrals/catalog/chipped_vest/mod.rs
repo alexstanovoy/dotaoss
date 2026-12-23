@@ -45,14 +45,14 @@ fn chipped_vest_returns_40_to_ranged_and_melee_heroes_20_to_creeps_and_zero_on_m
         ));
 
     // 2) Melee hero (L1 Sven, armor 3.0 -> 34 unblocked vs 21 if 50% innate 16-block procs in live;
-    //    see RED chipped_vest_return_blocked_by_damage_block for the exact Damage Block check!).
+    //    see chipped_vest_return_damage_blocked_by_damage_block for the exact Damage Block check!).
     let m_melee = s.checkpoint();
     s.hero(melee_foe).attack(wr).until_hit().stop();
     s.advance(200.ms());
     s.observe_damage_since(m_melee, melee_foe)
         .by_item("item_chipped_vest")
         .assert_in(Interval::data(
-            "40 phys return to L1 Sven (21 blocked .. 35 unblocked; see damage block RED)",
+            "40 phys return to L1 Sven (21 blocked .. 35 unblocked)",
             20..=36,
         ));
 
@@ -136,7 +136,6 @@ fn chipped_vest_break_and_mute_do_not_disable_return() {
 }
 
 #[test]
-#[ignore = "pv3 RED: item_chipped_vest 40 physical return is fully blocked by Tidehunter L4 Kraken Shell in live Dota 7029 (act=0; broken-shell control 33 in both engines), whereas dotaoss skips damage block on the reflected hit (got 33)"]
 fn chipped_vest_return_damage_blocked_by_damage_block() {
     // Tidehunter with L4 Kraken Shell (100% physical damage block >= 60) attacks the Chipped Vest
     // wearer: live 7029 blocks the vest's 40 physical return to 0.

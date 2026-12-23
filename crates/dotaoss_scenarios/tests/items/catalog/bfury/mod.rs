@@ -8,7 +8,7 @@
 //!   width `150`, ending width `360`, distance `650`; stacks additively across copies (`2x` = 120%);
 //!   excluded for ranged carriers and illusions. Both widths are `affected_by_aoe_increase`, but
 //!   live 7029 snapshots them when Battle Fury is equipped: Gleipnir equipped BEFORE Battle Fury
-//!   widens the cone, Gleipnir added AFTER it does not (pinned as `pv3 RED` below).
+//!   widens the cone, Gleipnir added AFTER it does not.
 //! - Quelling bonus vs non-hero creeps: `+10` melee / `+5` ranged (not on illusions).
 //! - Active Chop Tree (`350` range, `3.0s` CD, `0` mana): fells trees (not enemy wards); allowed
 //!   under Silence, blocked by Mute (in `legacy_non_vscript.rs` because `dotaoss_testkit` exports
@@ -225,13 +225,8 @@ fn bfury_ranged_and_illusion_no_cleave_quelling_bonus_and_break_mute() {
 
 /// Battle Fury `cleave_damage_percent` (`60%`) vs `cleave_damage_percent_creep` (`40%`) keys off
 /// the PRIMARY attack target (hero -> `60%` to all cleaved targets including creeps; creep -> `40%`
-/// to all cleaved targets including heroes) on live Dota 7029!
-///
-/// In `dotaoss` (`crates/dotaoss_world/src/game/systems/strike.rs:2158`), `cleave_cone` keys off
-/// the CLEAVED secondary unit (`other`) instead of `blow.target`, dealing only `40%` (`~49`) to a
-/// creep behind a hero (live: `74..75`) and `60%` (`~66`) to a hero behind a creep (live: `44`)!
+/// to all cleaved targets including heroes) on live Dota 7029.
 #[test]
-#[ignore = "pv3 RED: Battle Fury cleave_damage_percent (60%) vs cleave_damage_percent_creep (40%) keys off the cleaved unit in dotaoss (SOFT 47 on 1-armor boar behind hero, 66 on hero behind boar) instead of the primary target as in live Dota 7029 (act 70..71 on boar, 44..45 on hero over 3 runs)"]
 fn bfury_cleave_percent_keys_off_primary_target_hero_vs_creep() {
     let (mut s, [pudge, front_hero, back_hero, bm]) = arena_facing([
         Seat::rad(Hero::PUDGE)
@@ -255,7 +250,7 @@ fn bfury_cleave_percent_keys_off_primary_target_hero_vs_creep() {
     s.advance(100.ms());
 
     // 1. Primary = HERO (`front_hero`), cleaved = CREEP (`boar`, 1 armor -> 0.9434):
-    //    Live Dota 7029 deals 60% of 120..126 * 0.9434 = 67.9..71.3 -> 70 (dotaoss deals 40% = 47)!
+    //    60% of 120..126 * 0.9434 = 67.9..71.3 (40% would be 47).
     let m1 = s.checkpoint();
     s.hero(pudge).attack(front_hero).until_hit_on(front_hero);
     s.hero(pudge).stop();
@@ -269,7 +264,7 @@ fn bfury_cleave_percent_keys_off_primary_target_hero_vs_creep() {
 
     // 2. Primary = CREEP (`boar` with Quelling +10 -> 130..136 raw), cleaved = HERO (`back_hero`,
     //    armor 3.5 -> 0.82645):
-    //    Live Dota 7029 deals 40% of 130..136 * 0.82645 = 43..45 (dotaoss deals 60% = 64..67)!
+    //    40% of 130..136 * 0.82645 = 43..45 (60% would be 64..67).
     s.hero(front_hero).at(offset(ARENA_WEST, -300, 0));
     s.advance(100.ms());
     s.unit(boar).at(arena_east(120)).stop();
@@ -289,10 +284,8 @@ fn bfury_cleave_percent_keys_off_primary_target_hero_vs_creep() {
 /// Battle Fury's cleave widths are `affected_by_aoe_increase`, and live Dota 7029 snapshots them
 /// when Battle Fury is equipped: a carrier that already holds Gleipnir (`+75` AoE) when Battle Fury
 /// arrives cleaves a hero at `y = 280` (`d = 300`, outside the bare `246.9u` half-width), while a
-/// carrier that adds Gleipnir AFTER Battle Fury keeps the bare cone (`0` cleave there). `dotaoss`
-/// re-reads the AoE bonus on every swing, widening both carriers' cones.
+/// carrier that adds Gleipnir AFTER Battle Fury keeps the bare cone (`0` cleave there).
 #[test]
-#[ignore = "pv3 RED: dotaoss re-reads Gleipnir's AoE bonus for Battle Fury cleave widths on every swing (SOFT 61 cleave at y=280 when Gleipnir is added after Battle Fury) while live 7029 snapshots the widths on equip (act 0; Gleipnir-first control 62 in both)"]
 fn bfury_gleipnir_added_after_battle_fury_does_not_widen_cleave() {
     let (mut s, [first, second, front, wide]) = arena_facing([
         Seat::rad(Hero::PUDGE)
@@ -314,7 +307,7 @@ fn bfury_gleipnir_added_after_battle_fury_does_not_widen_cleave() {
     s.hero(second).item("item_gungir");
     s.advance(100.ms());
 
-    // Control (equal in both engines): Gleipnir held before Battle Fury widens the cone to y = 280
+    // Control: Gleipnir held before Battle Fury widens the cone to y = 280
     // (60% of 120..126 vs 3.5 armor = 59.5..62.5).
     let m_first = s.checkpoint();
     s.hero(first).attack(front).until_hit_on(front);
