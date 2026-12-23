@@ -360,3 +360,80 @@ fn hurricane_pike_follow_up_waits_out_a_disarm_and_a_stop_calls_it_off() {
         .has_effect(Ef::HURRICANE_PIKE_RANGE)
         .assert_true();
 }
+
+#[test]
+fn silver_edge_break_takes_passive_armor_off_before_the_damage_of_its_attack() {
+    // Dragon Blood is worth 2 + 0.5 a level of armor.
+    let (mut s, [am, dk]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_silver_edge"),
+        Seat::dire(HeroId::DRAGON_KNIGHT)
+            .east(120)
+            .level(20)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let mut backstab = |broken: bool| {
+        s.hero(am).refresh_hero(true, true);
+        s.hero(dk).refresh_hero(true, true);
+        s.hero(am).use_item("item_silver_edge").until_cast();
+        s.advance(450.ms());
+        if broken {
+            s.hero(dk).break_passives(3.s());
+            s.advance(100.ms());
+        }
+        let m = s.checkpoint();
+        s.hero(am).attack(dk).until_hit_on(dk);
+        s.hero(am).stop();
+        s.observe_damage_since(m, dk)
+            .by_attack()
+            .assert_in(Interval::data(
+                "(53..57 + 70 + 300, 16 less on a block) * 0.6579 of 52 agility's armor",
+                267..=282,
+            ));
+        s.advance(6.s());
+    };
+    backstab(true);
+    backstab(false);
+}
+
+#[test]
+fn silver_edge_breaks_an_ally_it_denies() {
+    // The Break and the damage of its Shadow Walk ask for no enemy.
+    let (mut s, [am, ally, veno]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_silver_edge"),
+        Seat::rad(HeroId::TIDEHUNTER)
+            .offset(120, 0)
+            .level(7)
+            .learn(Ab::KRAKEN_SHELL, 4)
+            .items(["item_heart", "item_heart", "item_heart"]),
+        Seat::dire(HeroId::VENOMANCER)
+            .offset(120, 500)
+            .level(7)
+            .learn(Ab::VENOMOUS_GALE, 1),
+    ])
+    .passive()
+    .build();
+    s.hero(am).use_item("item_silver_edge").until_cast();
+    s.hero(veno)
+        .cast_on(Ab::VENOMOUS_GALE, arena_offset(120, 0))
+        .until_effect(ally, Ef::VENOMANCER_VENOMOUS_GALE);
+    s.hero(ally).set_vitals(Some(700), None);
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(am).attack(ally).until_hit_on(ally);
+    s.hero(am).stop();
+    s.observe(ally).broken.assert_true();
+    s.observe_damage_since(m, ally)
+        .by_attack()
+        .assert_in(Interval::data(
+            "as an enemy's: (53..57 + 70 + 300, 16 less on a block) * 0.82",
+            325..=355,
+        ));
+}

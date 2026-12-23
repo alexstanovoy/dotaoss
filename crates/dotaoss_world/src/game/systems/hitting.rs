@@ -671,6 +671,10 @@ impl World {
                 dealer,
                 &mut confirmed_attack,
             );
+            // One it broke meets the blow again without the armor and resistance of its passives.
+            if confirmed_attack && blow.riders.backstab_break.is_some() {
+                self.ensure_stats(blow.target);
+            }
             self.start_item_waits(&triggers[answered..]);
         }
         (orphans, triggers)
@@ -904,6 +908,10 @@ impl HitCx<'_> {
             return;
         }
         if !confirmed && self.precede_with_desolate(blow, side, at) {
+            *confirmed_attack = true;
+            return;
+        }
+        if self.precede_with_break(blow, &stat) {
             *confirmed_attack = true;
             return;
         }
@@ -1437,6 +1445,29 @@ impl HitCx<'_> {
         false
     }
 
+    /// Breaks whoever an attack out of Silver Edge's Shadow Walk hits and has the attack come again,
+    /// for its damage to meet them broken: neither Kraken Shell nor the armor of Dragon Blood stops
+    /// any of it, and an ally it denies is broken too (Dota 7.42a, build 7029).
+    fn precede_with_break(&mut self, mut blow: Hit, struck: &Stats) -> bool {
+        let Some(broken) = blow.riders.backstab_break.take().filter(|_| blow.attack) else {
+            return false;
+        };
+        let kind = ModifierKind::SilverEdgeBreak;
+        let attacker_amp = attacker_debuff_amp(self.stats, blow.source);
+        let ticks = resisted_with_amp(Some(struck), kind, broken.ticks, attacker_amp);
+        self.modifiers.put_raw(
+            blow.target,
+            Modifier::new(
+                kind,
+                blow.source,
+                broken.item.map(Inflictor::Item),
+                Some(ticks),
+            ),
+        );
+        self.hits.push_front(blow);
+        true
+    }
+
     fn prepare_strike(&mut self, blow: &mut Hit, stat: Stats, side: Team) -> (Stats, i32, bool) {
         let Self {
             kind,
@@ -1473,7 +1504,6 @@ impl HitCx<'_> {
                     }),
             );
         }
-        lay_backstab_break(*blow, &stat, attacker_amp, modifiers);
         let (mana_burn_bonus, mana_burn_item) = super::item_runtime::apply_mana_burn(
             blow.source
                 .and_then(|attacker| self.abilities.get(attacker)),
@@ -3567,30 +3597,6 @@ fn lay(
         );
     }
     armor_cut(modifiers) - previous_cut
-}
-
-/// Breaks whoever an attack out of Silver Edge's Shadow Walk hits, before the attack's own damage:
-/// Kraken Shell stops nothing of it (Dota 7.42a, build 7029).
-fn lay_backstab_break(
-    blow: Hit,
-    struck: &Stats,
-    attacker_amp: i32,
-    modifiers: &mut crate::game::ModifierTable,
-) {
-    let Some(broken) = blow.riders.backstab_break else {
-        return;
-    };
-    let kind = ModifierKind::SilverEdgeBreak;
-    let ticks = resisted_with_amp(Some(struck), kind, broken.ticks, attacker_amp);
-    modifiers.put_raw(
-        blow.target,
-        Modifier::new(
-            kind,
-            blow.source,
-            broken.item.map(Inflictor::Item),
-            Some(ticks),
-        ),
-    );
 }
 
 /// Dota 7.42a (build 6997): a weaker-potency on-attack hit preserves the stronger active potency
