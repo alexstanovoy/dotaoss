@@ -49,7 +49,7 @@ pub fn decay_buff(laying: &Laying<'_>) -> EffectStat {
 pub fn undying_bite(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(-(laying.int(&BITE.zombie_slow) as i16)),
-        damage_pct: -(laying.int(&BITE.zombie_damage_reduction) as i16),
+        damage_bp: -percent_to_bp(laying.int(&BITE.zombie_damage_reduction) as i16),
         ..StatDelta::ZERO
     })
 }

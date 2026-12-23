@@ -35,7 +35,7 @@ pub fn spectral_slug_ethereal(laying: &Laying<'_>) -> EffectStat {
 /// The damage Pierce the Veil adds.
 pub fn pierce_the_veil(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        damage_pct: laying.int(&PIERCE_THE_VEIL.base_damage_percent) as i16,
+        damage_bp: percent_to_bp(laying.int(&PIERCE_THE_VEIL.base_damage_percent) as i16),
         ..StatDelta::ZERO
     })
 }

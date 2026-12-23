@@ -785,7 +785,8 @@ pub(crate) fn apportion_carried_items(
             v.levels[at].int()
         });
     let share_pct = (100 - penalty_pct).clamp(0, 100);
-    carried.damage = carried.damage * share_pct / 100;
+    // Dota 7.42a (build 7029) counts whole points of the penalty: +15 at half penalty is +8.
+    carried.damage -= carried.damage * penalty_pct / 100;
     carried.attack_speed = carried.attack_speed * share_pct / 100;
     carried.hp = carried.hp * share_pct / 100;
     carried.mana = carried.mana * share_pct / 100;

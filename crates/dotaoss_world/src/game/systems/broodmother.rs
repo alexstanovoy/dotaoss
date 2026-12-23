@@ -107,16 +107,16 @@ pub struct BroodmotherState {
 impl World {
     pub(crate) fn cast_insatiable_hunger(&mut self, caster: Entity, level: usize) -> bool {
         let data = &BROODMOTHER_INSATIABLE_HUNGER_V;
-        let damage_pct = self
+        let damage_bp = self
             .laid_stat(EffectId::INSATIABLE_HUNGER, caster, level)
             .delta
-            .damage_pct;
+            .damage_bp;
         let lifesteal = self.lv_int(caster, &data.lifesteal_pct, level);
         let bat_cut_ms = self.lv(caster, &data.bat_bonus, level).0.max(0) as u32;
         let duration = self.lv_ticks(caster, &data.duration, level);
         self.put_modifier(
             caster,
-            hunger_modifier(caster, damage_pct, lifesteal, bat_cut_ms, duration),
+            hunger_modifier(caster, damage_bp, lifesteal, bat_cut_ms, duration),
         );
         self.broodmother
             .active_hungers
@@ -783,8 +783,7 @@ impl World {
             && self.tick > clock.started
             && (self.tick - clock.started).is_multiple_of(interval)
         {
-            let damage_pct = delta.damage_pct.saturating_add(step);
-            let next = hunger_kind(damage_pct);
+            let next = hunger_kind(delta.damage_bp.saturating_add(percent_to_bp(step)));
             let mut carried = self.modifiers.input_from(held).with_delta(next.delta);
             carried.modifier.set_kind(next.kind);
             self.modifiers.put_raw(caster, carried);
@@ -989,11 +988,11 @@ fn brood_debuff(effect: EffectId, delta: StatDelta) -> dotaoss_core::DeltaModifi
     ModifierKind::stat_mod(effect, delta, ModFlags::NONE)
 }
 
-fn hunger_kind(damage_pct: i16) -> dotaoss_core::DeltaModifier {
+fn hunger_kind(damage_bp: i32) -> dotaoss_core::DeltaModifier {
     ModifierKind::stat_mod(
         EffectId::INSATIABLE_HUNGER,
         StatDelta {
-            damage_pct,
+            damage_bp,
             ..StatDelta::ZERO
         },
         ModFlags::NONE,
@@ -1002,13 +1001,13 @@ fn hunger_kind(damage_pct: i16) -> dotaoss_core::DeltaModifier {
 
 fn hunger_modifier(
     owner: Entity,
-    damage_pct: i16,
+    damage_bp: i32,
     lifesteal: i32,
     bat_cut_ms: u32,
     duration: u32,
 ) -> crate::game::ModifierWithExtra {
     Modifier::from_delta(
-        hunger_kind(damage_pct),
+        hunger_kind(damage_bp),
         Some(owner),
         Some(Inflictor::Ability(AbilityId::INSATIABLE_HUNGER)),
         Some(duration),

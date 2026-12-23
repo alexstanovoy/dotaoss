@@ -409,13 +409,10 @@ fn fold_modifier(
             let extra = i32::try_from(wearer.finger_kills)
                 .unwrap_or(i32::MAX)
                 .saturating_mul(wearer.finger_per_kill);
-            sums.bonus_damage += kept(
-                wearer.illusion,
-                rules::FINGER_PUNCH_BONUS_DAMAGE[idx].saturating_add(extra),
-            );
+            sums.bonus_damage += rules::FINGER_PUNCH_BONUS_DAMAGE[idx].saturating_add(extra);
         }
         ModifierKind::EnchantTotem { damage_pct, .. } => {
-            sums.damage_pct += damage_pct;
+            sums.damage_bp += damage_pct * 100;
             now.attack_range += Fixed::from_int(rules::ENCHANT_TOTEM_BONUS_RANGE);
         }
         ModifierKind::BloodGrenade { .. } => {
@@ -511,7 +508,7 @@ fn fold_modifier(
         }
         ModifierKind::Fortified => now.glyph = true,
         ModifierKind::RuneAmplifyDamage => {
-            sums.damage_pct += kept(wearer.illusion, AMPLIFY_DAMAGE_PCT);
+            sums.damage_bp += AMPLIFY_DAMAGE_PCT * 100;
             now.physical_amp_bp += AMPLIFY_SPELL_AMP_BP;
             now.magic_amp_bp += AMPLIFY_SPELL_AMP_BP;
             now.pure_amp_bp += AMPLIFY_SPELL_AMP_BP;
@@ -662,7 +659,7 @@ fn fold_modifier(
             item, ramp_ticks, ..
         } => {
             if let Some(def) = item_def(item) {
-                sums.bonus_damage += kept(wearer.illusion, def.value_int("unholy_bonus_damage"));
+                sums.bonus_damage += def.value_int("unholy_bonus_damage");
                 now.armor += kept(
                     wearer.illusion,
                     dotaoss_core::unholy_strength_bonus_armor(item, ramp_ticks),
@@ -797,7 +794,7 @@ fn fold_modifier(
             bonus_as,
             ..
         } => {
-            sums.bonus_damage += kept(wearer.illusion, i32::from(bonus_damage));
+            sums.bonus_damage += i32::from(bonus_damage);
             now.attack_speed += Fixed::from_int(i32::from(bonus_as));
         }
         ModifierKind::BoneChill {
@@ -1052,8 +1049,8 @@ fn add_buff(
         }
     };
     add_magic_resist_pct(now, kept(wearer.illusion, raw_resist), immunity);
-    sums.damage_pct += of(Stat::DamagePct);
-    sums.bonus_damage += kept(wearer.illusion, of(Stat::Damage));
+    sums.damage_bp += of(Stat::DamagePct) * 100;
+    sums.bonus_damage += of(Stat::Damage);
     let outgoing = of(Stat::OutgoingPct) * rules::NOMINAL_BP / 100;
     now.physical_amp_bp += outgoing;
     now.magic_amp_bp += outgoing;
@@ -1125,11 +1122,9 @@ fn add_stat_delta(
         now.attack_speed += Fixed::from_int(i32::from(delta.attack_speed));
     }
     if delta.damage != 0 {
-        sums.bonus_damage += kept(wearer.illusion, i32::from(delta.damage));
+        sums.bonus_damage += i32::from(delta.damage);
     }
-    if delta.damage_pct != 0 {
-        sums.damage_pct += i32::from(delta.damage_pct);
-    }
+    sums.damage_bp += delta.damage_bp;
     if delta.armor_tenths != 0 {
         now.armor += kept(
             wearer.illusion,

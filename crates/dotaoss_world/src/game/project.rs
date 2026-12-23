@@ -1620,7 +1620,7 @@ impl World {
             mana: shown(mana),
             max_mana: stats.max_mana.to_int(),
             move_speed: self.channel_move_speed(entity, stats.move_speed),
-            attack_damage: stats.damage + stats.damage_spread / 2,
+            attack_damage: stats.shown_attack_damage,
             attack_damage_min: stats.damage,
             attack_damage_max: stats.damage + stats.damage_spread,
             hp_regen: per_second_view(stats.hp_regen) - self.unholy_strength_drain(entity),

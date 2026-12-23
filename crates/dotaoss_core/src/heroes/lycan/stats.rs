@@ -21,7 +21,7 @@ pub fn howl(laying: &Laying<'_>) -> EffectStat {
     } else {
         StatDelta {
             armor_tenths,
-            damage_pct: damage_cut,
+            damage_bp: percent_to_bp(damage_cut),
             ..StatDelta::ZERO
         }
     })
@@ -30,7 +30,7 @@ pub fn howl(laying: &Laying<'_>) -> EffectStat {
 /// The damage and the health regeneration Feral Impulse gives his units.
 pub fn feral_impulse(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        damage_pct: laying.int(&FERAL_IMPULSE.bonus_damage) as i16,
+        damage_bp: percent_to_bp(laying.int(&FERAL_IMPULSE.bonus_damage) as i16),
         hp_regen_hundredths: tenths_to_hundredths(
             (laying.int(&FERAL_IMPULSE.bonus_hp_regen) * 10) as i16,
         ),

@@ -83,7 +83,7 @@ pub fn break_of_dawn(laying: &Laying<'_>) -> EffectStat {
         0
     };
     EffectStat::of(StatDelta {
-        damage_pct,
+        damage_bp: percent_to_bp(damage_pct),
         heal_amp_pct,
         ..StatDelta::ZERO
     })

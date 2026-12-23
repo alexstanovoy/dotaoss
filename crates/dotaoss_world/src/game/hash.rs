@@ -258,7 +258,7 @@ fn hash_stat_delta(effect: Option<EffectId>, delta: &StatDelta, fnv: &mut Fnv) {
         move_speed_bp,
         attack_speed,
         damage,
-        damage_pct,
+        damage_bp,
         armor_tenths,
         magic_resist_pct,
         status_resist_pct,
@@ -292,6 +292,7 @@ fn hash_stat_delta(effect: Option<EffectId>, delta: &StatDelta, fnv: &mut Fnv) {
     let damage_all_rest = effect == Some(EffectId::SHADOW_DEMON_MENACE);
     let (speed_pct, speed_rest) = whole_and_rest(move_speed_bp, 100, speed_all_rest);
     let (incoming_pct, incoming_rest) = whole_and_rest(incoming_damage_bp, 100, damage_all_rest);
+    let (damage_pct, damage_rest) = whole_and_rest(damage_bp, 100, false);
     let (regen_tenths, regen_rest) = whole_and_rest(hp_regen_hundredths, 10, false);
     for part in [
         move_speed,
@@ -327,6 +328,7 @@ fn hash_stat_delta(effect: Option<EffectId>, delta: &StatDelta, fnv: &mut Fnv) {
     hash_rest(0x71, outgoing_heal_amp_pct.into(), fnv);
     hash_rest(0x72, total_armor_pct.into(), fnv);
     hash_rest(0x73, hp_regen_pct.into(), fnv);
+    hash_rest(0x74, damage_rest, fnv);
 }
 
 /// `fine` as wholes of `each` and the rest; all of it as the rest if `all_rest` says so or its
@@ -1024,7 +1026,7 @@ mod modifier_hash_layout_tests {
             move_speed_bp: 1, 100, -100, 101, i32::from(i16::MAX) * 100, i32::MAX, i32::MIN;
             attack_speed: 1;
             damage: 1;
-            damage_pct: 1;
+            damage_bp: 1, 100, 101, i32::MAX;
             armor_tenths: 1;
             magic_resist_pct: 1;
             status_resist_pct: 1;

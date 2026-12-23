@@ -60,9 +60,11 @@ pub fn arena_regen(laying: &Laying<'_>) -> EffectStat {
 /// The attack damage a death inside the Scepter's Arena of Blood gives, for every one.
 pub fn arena_kill_buff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        damage_pct: laying
-            .int(&ARENA_OF_BLOOD.arena_kill_buff_damage_pct)
-            .clamp(0, 500) as i16,
+        damage_bp: percent_to_bp(
+            laying
+                .int(&ARENA_OF_BLOOD.arena_kill_buff_damage_pct)
+                .clamp(0, 500) as i16,
+        ),
         ..StatDelta::ZERO
     })
 }

@@ -38,7 +38,7 @@ pub fn silent_as_the_grave(laying: &Laying<'_>) -> EffectStat {
 /// The damage the first attack out of Silent as the Grave's flight adds.
 pub fn silent_as_the_grave_bonus(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        damage_pct: laying.int(&SILENT_AS_THE_GRAVE.bonus_damage) as i16,
+        damage_bp: percent_to_bp(laying.int(&SILENT_AS_THE_GRAVE.bonus_damage) as i16),
         ..StatDelta::ZERO
     })
 }

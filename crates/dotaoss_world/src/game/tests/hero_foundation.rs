@@ -187,7 +187,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
             move_speed_bp: percent_to_bp(10),
             attack_speed: 40,
             damage: 30,
-            damage_pct: 20,
+            damage_bp: 2_000,
             armor_tenths: 35, // +3.5 armor
             magic_resist_pct: 20,
             status_resist_pct: 25,

@@ -77,6 +77,8 @@ use super::ancient_apparition::{chilling_touch_autocast_ready, chilling_touch_bo
 mod flags;
 mod fold;
 mod speed;
+#[cfg(test)]
+mod tests;
 
 use flags::banish_out_of_world;
 use fold::{
@@ -812,7 +814,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             StatTalent::AllStats(v) => now.attributes += Attributes::all(v),
             StatTalent::Armor(v) => now.armor += kept(illusion, Fixed::from_int(v)),
             StatTalent::MovementSpeed(v) => now.move_speed += Fixed::from_int(v),
-            StatTalent::AttackDamage(v) => sums.bonus_damage += kept(illusion, v),
+            StatTalent::AttackDamage(v) => sums.bonus_damage += v,
             StatTalent::AttackBaseDamage(v) => now.damage += kept(illusion, v),
             StatTalent::AttackSpeed(v) => now.attack_speed += Fixed::from_int(v),
             StatTalent::AttackRange(v) => now.attack_range += Fixed::from_int(v),
@@ -1086,10 +1088,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.kind.attack_speed,
             );
         }
-        self.sums.bonus_damage += kept(
-            self.illusion,
-            soul_damage(held(ModifierKind::souls), self.levels + 1),
-        );
+        self.sums.bonus_damage += soul_damage(held(ModifierKind::souls), self.levels + 1);
         if wears(ModifierKind::SpellImmunity) && !self.has_item_debuff_immunity && !self.illusion {
             add_magic_resist_pct(&mut self.now, 60, true);
         }
@@ -1281,8 +1280,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.now.lifesteal_pct += book
                     .lv_talented(&MARCI_BODYGUARD_V.lifesteal_pct, idx)
                     .int();
-                self.sums.damage_pct +=
-                    book.lv_talented(&MARCI_BODYGUARD_V.bonus_damage, idx).int();
+                self.sums.damage_bp +=
+                    book.lv_talented(&MARCI_BODYGUARD_V.bonus_damage, idx).0 / 10;
             }
             if let Some(slot) = self.ranks.learned(AbilityId::COUNTERSPELL) {
                 let mr_pct = book
@@ -1469,7 +1468,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         self.now.damage +=
             visage_damage_bonus(self.entity, self.cx.abilities, self.cx.timed_summons);
         if !wearer.broken {
-            self.sums.fractional_damage_bp = stone_caller_damage_bp(
+            self.sums.damage_bp += stone_caller_damage_bp(
                 self.entity,
                 self.book,
                 wearer.hero_level,
@@ -1990,7 +1989,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.sums.pace.change(-slow_pct);
             }
             if dmg_cut > 0 {
-                self.sums.damage_pct -= dmg_cut;
+                self.sums.damage_bp -= dmg_cut * 100;
             }
         }
     }
@@ -2030,7 +2029,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let lvl = usize::from(slot.level - 1);
             let base_pct = MAGNATAUR_EMPOWER_V.bonus_damage_pct.at(lvl).int();
             let self_mult = MAGNATAUR_EMPOWER_V.self_multiplier.at(lvl).int();
-            self.sums.damage_pct += base_pct * (100 + self_mult) / 100;
+            self.sums.damage_bp += base_pct * (100 + self_mult);
         }
         if !self.broken
             && !self.illusion
@@ -2052,7 +2051,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                         stat_talent_learned(self.cx.seats, self.entity, self.book, key)
                     })
                     .int();
-                self.sums.damage_pct += count.saturating_mul(per_thread);
+                self.sums.damage_bp += count.saturating_mul(per_thread) * 100;
             }
         }
         if let Some(stacks) = self
@@ -2065,7 +2064,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
         {
             self.now.max_hp = scaled(self.now.max_hp, 100 + i32::from(stacks));
         }
-        attack_damage(&mut self.now, &self.sums);
         // Ursa's Maul innate: bonus attack damage equal to a percentage of current HP.
         if !self.broken
             && !self.illusion
@@ -2084,8 +2082,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .map_or(self.now.max_hp, |h| h.hp)
                 .to_int()
                 .max(0);
-            self.now.damage += ((i64::from(cur_hp) * i64::from(pct_milli)) / 100_000) as i32;
+            self.sums.bonus_damage += ((i64::from(cur_hp) * i64::from(pct_milli)) / 100_000) as i32;
         }
+        attack_damage(&mut self.now, &self.sums, self.illusion);
     }
 
     fn apply_chemical_rage_and_night_vision(&mut self) {
@@ -3227,9 +3226,8 @@ struct Sums {
     move_rule: dotaoss_core::MoveRule,
     /// Base movement speed override set by Hex (`MODIFIER_PROPERTY_MOVESPEED_BASE_OVERRIDE`).
     hex_base_speed: Option<i32>,
-    /// Percent added to the main attack damage.
-    damage_pct: i32,
-    fractional_damage_bp: i32,
+    /// Added to the base attack damage, in basis points of it.
+    damage_bp: i32,
     /// Percent added to total outgoing attack damage (e.g. Counter Helix Scepter, Breathe Fire).
     outgoing_attack_pct: i32,
     /// Flat bonus attack damage: the items', the souls', the buffs'.
@@ -3282,8 +3280,7 @@ impl Sums {
             min_pace_floor: 0,
             move_rule: dotaoss_core::MoveRule::NONE,
             hex_base_speed: None,
-            damage_pct: 0,
-            fractional_damage_bp: 0,
+            damage_bp: 0,
             outgoing_attack_pct: 0,
             bonus_damage: 0,
             bonus_spread: 0,
@@ -3405,27 +3402,39 @@ pub(super) fn effective_blight_armor_cut<'a>(mods: impl Iterator<Item = &'a Modi
     .max(Fixed::ZERO)
 }
 
-/// The attack damage as Dota adds it up (Liquipedia, *Attack Damage*: the
-/// base and main value times the percent bonus multiplier, plus the flat
-/// bonuses): the main damage, its base and what the primary attribute pays,
-/// is taken once by the sum of every percent bonus, its spread with it, and
-/// every flat bonus comes after.
-fn attack_damage(now: &mut Stats, sums: &Sums) {
-    let main = now.damage;
-    now.base_attack_damage = main;
-    now.base_attack_spread = now.damage_spread;
-    let damage_bp = sums.damage_pct * (rules::NOMINAL_BP / 100) + sums.fractional_damage_bp;
-    let bonus =
-        |base| (i64::from(base) * i64::from(damage_bp) / i64::from(rules::NOMINAL_BP)) as i32;
-    now.damage = main + bonus(main) + sums.bonus_damage;
-    now.damage_spread += bonus(now.damage_spread) + sums.bonus_spread;
-    if sums.outgoing_attack_pct != 0 {
-        let keep = (100 + sums.outgoing_attack_pct).max(0);
-        now.damage = now.damage * keep / 100;
-        now.damage_spread = now.damage_spread * keep / 100;
-        now.base_attack_damage = now.base_attack_damage * keep / 100;
-        now.base_attack_spread = now.base_attack_spread * keep / 100;
-    }
+/// The attack damage as Dota 7.42a (build 7029) works it out. A percentage of base damage (Empower,
+/// Howl) scales each roll of the base and no bonus; one of outgoing damage (Breathe Fire, Enfeeble)
+/// scales the roll with every bonus. An illusion deals its base damage and only the latter changes
+/// it.
+///
+/// The number shown is none of these: it is the average base damage with the whole points either
+/// percentage makes of it and every bonus as it is, an illusion's like its hero's. With a Rapier on
+/// 83 to 283, Breathe Fire shows 502 for 560 and takes 32 % off every hit.
+fn attack_damage(now: &mut Stats, sums: &Sums, illusion: bool) {
+    let share = |base: i32, bp: i32| {
+        (i64::from(base) * i64::from(bp) / i64::from(rules::NOMINAL_BP)) as i32
+    };
+    let least = now.damage;
+    let most = least + now.damage_spread;
+    let average = least + now.damage_spread / 2;
+    now.shown_attack_damage = average
+        + share(average, sums.damage_bp)
+        + share(average, sums.outgoing_attack_pct * 100)
+        + sums.bonus_damage
+        + sums.bonus_spread / 2;
+    let (base_bp, bonus_least, bonus_most) = if illusion {
+        (0, 0, 0)
+    } else {
+        let most = sums.bonus_damage + sums.bonus_spread;
+        (sums.damage_bp, sums.bonus_damage, most)
+    };
+    let keep = (100 + sums.outgoing_attack_pct).max(0);
+    let outgoing = |damage: i32| damage * keep / 100;
+    let hit = |roll: i32, bonus: i32| outgoing(roll + share(roll, base_bp) + bonus);
+    now.base_attack_damage = outgoing(least);
+    now.base_attack_spread = outgoing(now.damage_spread);
+    now.damage = hit(least, bonus_least);
+    now.damage_spread = hit(most, bonus_most) - now.damage;
 }
 
 /// Who wears what is on a unit, as its modifiers read it: `base_armor`, what
@@ -3530,8 +3539,8 @@ fn add_carried_combat(
     }
     now.max_hp = sat_fixed_add(now.max_hp, sat_fixed_int(carried.hp));
     now.max_mana = sat_fixed_add(now.max_mana, sat_fixed_int(carried.mana));
-    sums.bonus_damage += kept(illusion, carried.damage);
-    sums.damage_pct += carried.base_damage_pct;
+    sums.bonus_damage += carried.damage;
+    sums.damage_bp += carried.base_damage_pct * 100;
     now.damage_to_creeps += kept(illusion, carried.damage_to_creeps);
     now.attack_speed += Fixed::from_int(carried.attack_speed);
     sums.attack_speed_pct += carried.attack_speed_pct;
@@ -3549,7 +3558,7 @@ fn add_carried_combat(
     now.lifesteal_pct += carried.lifesteal_pct;
     now.attack_heal += kept(illusion, carried.attack_heal);
     now.roll_count = now.roll_count.max(kept(illusion, carried.roll_count));
-    sums.bonus_spread += kept(illusion, carried.max_damage);
+    sums.bonus_spread += carried.max_damage;
     now.spell_lifesteal_pct += carried.spell_lifesteal_pct;
     now.spell_amp_pct += carried.spell_amp_pct;
     now.cast_speed_pct += carried.cast_speed_pct;
@@ -3833,6 +3842,7 @@ const BASE_STATS: Stats = Stats {
     damage_spread: 0,
     base_attack_damage: 0,
     base_attack_spread: 0,
+    shown_attack_damage: 0,
     damage_to_creeps: 0,
     attack_range: Fixed::ZERO,
     chilling_touch_range: Fixed::ZERO,
@@ -4073,6 +4083,7 @@ fn apply_armaments_floor(now: &mut Stats, floor: i32, dealt_bp: i32) {
         let previous_max = now.damage.saturating_add(now.damage_spread);
         now.damage = now.damage.max(minimum as i32);
         now.damage_spread = previous_max.saturating_sub(now.damage).max(0);
+        now.shown_attack_damage = now.shown_attack_damage.max(now.damage);
     }
 }
 

@@ -11,7 +11,7 @@ use crate::{EffectStat, Laying, StatDelta, percent_to_bp, tenths_to_hundredths};
 /// Insatiable Hunger's damage as it is cast; the Shard grows it as it lasts.
 pub fn insatiable_hunger(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        damage_pct: laying.int(&INSATIABLE_HUNGER.bonus_damage) as i16,
+        damage_bp: percent_to_bp(laying.int(&INSATIABLE_HUNGER.bonus_damage) as i16),
         ..StatDelta::ZERO
     })
 }

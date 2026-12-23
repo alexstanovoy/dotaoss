@@ -27,7 +27,7 @@ pub fn bodyguarded(laying: &Laying<'_>) -> EffectStat {
     let bonus_damage = laying.int(&BODYGUARD.bonus_damage);
     let share_pct = laying.int(&BODYGUARD.max_partner_penalty);
     EffectStat::of(StatDelta {
-        damage_pct: (bonus_damage * share_pct / 100) as i16,
+        damage_bp: bonus_damage.saturating_mul(share_pct),
         ..StatDelta::ZERO
     })
 }

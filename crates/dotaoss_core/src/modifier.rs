@@ -139,8 +139,9 @@ pub struct StatDelta {
     pub attack_speed: i16,
     /// Flat bonus (green) attack damage delta.
     pub damage: i16,
-    /// Percentage of base (white) attack damage added to bonus damage.
-    pub damage_pct: i16,
+    /// Share of the average base (white) attack damage added to bonus damage, in basis points:
+    /// `+2280` = `+22.8%`, what a level 19 Slardar has in the river.
+    pub damage_bp: i32,
     /// Armor delta in tenths (e.g., `+50` = `+5.0` armor, `-35` = `-3.5` armor).
     pub armor_tenths: i16,
     /// Magic resistance delta in percentage points (e.g., `+20` = `+20%`, `-25` = `-25%`).
@@ -192,7 +193,7 @@ impl StatDelta {
         move_speed_bp: 0,
         attack_speed: 0,
         damage: 0,
-        damage_pct: 0,
+        damage_bp: 0,
         armor_tenths: 0,
         magic_resist_pct: 0,
         status_resist_pct: 0,
@@ -253,7 +254,7 @@ impl StatDelta {
             move_speed_bp: self.move_speed_bp.saturating_mul(stacks as i32),
             attack_speed: scale_i16(self.attack_speed, stacks),
             damage: scale_i16(self.damage, stacks),
-            damage_pct: scale_i16(self.damage_pct, stacks),
+            damage_bp: self.damage_bp.saturating_mul(stacks as i32),
             armor_tenths: scale_i16(self.armor_tenths, stacks),
             magic_resist_pct: scale_i16(self.magic_resist_pct, stacks),
             status_resist_pct: scale_i16(self.status_resist_pct, stacks),
@@ -282,9 +283,10 @@ impl StatDelta {
 pub struct PeriodicStats {
     pub move_speed_bp: i32,
     pub attack_speed: i16,
-    pub damage_pct: i16,
+    pub damage_bp: i32,
     pub incoming_damage_bp: i32,
     pub hp_regen_hundredths: i32,
+    pub outgoing_damage_pct: i16,
     pub heal_amp_pct: i16,
     pub magic_resist_pct: i16,
 }
@@ -293,9 +295,10 @@ impl PeriodicStats {
     pub const ZERO: Self = Self {
         move_speed_bp: 0,
         attack_speed: 0,
-        damage_pct: 0,
+        damage_bp: 0,
         incoming_damage_bp: 0,
         hp_regen_hundredths: 0,
+        outgoing_damage_pct: 0,
         heal_amp_pct: 0,
         magic_resist_pct: 0,
     };
@@ -306,9 +309,10 @@ impl PeriodicStats {
         let stats = Self {
             move_speed_bp: delta.move_speed_bp,
             attack_speed: delta.attack_speed,
-            damage_pct: delta.damage_pct,
+            damage_bp: delta.damage_bp,
             incoming_damage_bp: delta.incoming_damage_bp,
             hp_regen_hundredths: delta.hp_regen_hundredths,
+            outgoing_damage_pct: delta.outgoing_damage_pct,
             heal_amp_pct: delta.heal_amp_pct,
             magic_resist_pct: delta.magic_resist_pct,
         };
@@ -330,9 +334,10 @@ impl PeriodicStats {
         StatDelta {
             move_speed_bp: self.move_speed_bp,
             attack_speed: self.attack_speed,
-            damage_pct: self.damage_pct,
+            damage_bp: self.damage_bp,
             incoming_damage_bp: self.incoming_damage_bp,
             hp_regen_hundredths: self.hp_regen_hundredths,
+            outgoing_damage_pct: self.outgoing_damage_pct,
             heal_amp_pct: self.heal_amp_pct,
             magic_resist_pct: self.magic_resist_pct,
             ..StatDelta::ZERO

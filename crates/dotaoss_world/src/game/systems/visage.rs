@@ -372,7 +372,7 @@ impl World {
             .laid_stat(EffectId::SILENT_AS_THE_GRAVE_BONUS, caster, 0)
             .delta;
         let bonus_dur = self.lv_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.bonus_duration, 0);
-        if bonus.damage_pct <= 0 || bonus_dur == 0 {
+        if bonus.damage_bp <= 0 || bonus_dur == 0 {
             return;
         }
         let bonus_mod =

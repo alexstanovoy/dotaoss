@@ -56,7 +56,7 @@ pub fn splinter_blast_slow(laying: &Laying<'_>) -> EffectStat {
 /// The damage Cold Embrace's Shard gives once the embrace ends.
 pub fn cold_embrace_damage_buff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        damage_pct: laying.int(&COLD_EMBRACE.damage_buff_pct) as i16,
+        damage_bp: percent_to_bp(laying.int(&COLD_EMBRACE.damage_buff_pct) as i16),
         ..StatDelta::ZERO
     })
 }

@@ -4,7 +4,7 @@ use super::data::{
     VENGEFULSPIRIT_COMMAND_AURA_V as VENGEANCE_AURA,
     VENGEFULSPIRIT_WAVE_OF_TERROR_V as WAVE_OF_TERROR,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The armor and damage Wave of Terror takes from the enemies it crosses.
 pub fn wave_of_terror(laying: &Laying<'_>) -> EffectStat {
@@ -38,7 +38,7 @@ pub fn vengeance_aura(laying: &Laying<'_>) -> EffectStat {
         bonus
     };
     EffectStat::of(StatDelta {
-        damage_pct: damage as i16,
+        damage_bp: percent_to_bp(damage as i16),
         ..StatDelta::ZERO
     })
 }

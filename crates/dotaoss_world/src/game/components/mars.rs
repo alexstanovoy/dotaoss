@@ -67,7 +67,7 @@ pub struct ArenaOfBlood {
     pub health_regen_tenths: i16,
     pub scepter: bool,
     pub kill_buff_ticks: u32,
-    pub kill_buff_dmg_pct: i16,
+    pub kill_buff_damage_bp: i32,
     pub kill_buff_heal_pct: i16,
     pub trapped: Vec<Entity>,
     pub spear_cooldowns: Vec<ArenaSpearCooldown>,

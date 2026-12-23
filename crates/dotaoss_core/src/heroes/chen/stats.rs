@@ -72,7 +72,7 @@ pub fn holy_persuasion(laying: &Laying<'_>) -> EffectStat {
     };
     EffectStat::of(StatDelta {
         move_speed: laying.int(&ZEALOT.movement_speed_bonus) as i16,
-        damage_pct: amp,
+        damage_bp: percent_to_bp(amp),
         spell_amp_pct: amp,
         damage: flat,
         ..StatDelta::ZERO

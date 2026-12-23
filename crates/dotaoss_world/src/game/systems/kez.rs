@@ -94,6 +94,7 @@ pub(crate) fn discipline_stats(now: &mut Stats, sai: bool) {
         let bonus = now.attributes.agility.scale_pct(pct).to_int().max(0);
         now.damage += bonus;
         now.base_attack_damage += bonus;
+        now.shown_attack_damage += bonus;
     }
 }
 

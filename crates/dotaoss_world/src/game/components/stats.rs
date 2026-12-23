@@ -32,6 +32,8 @@ pub struct Stats {
     /// Base attack damage and spread after outgoing damage reductions.
     pub base_attack_damage: i32,
     pub base_attack_spread: i32,
+    /// The attack damage Dota shows, which takes a cut of outgoing damage of the base alone.
+    pub shown_attack_damage: i32,
     /// Attack damage added against a creep and nothing else.
     pub damage_to_creeps: i32,
     /// How far it reaches, edge to edge.

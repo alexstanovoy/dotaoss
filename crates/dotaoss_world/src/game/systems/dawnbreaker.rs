@@ -1150,17 +1150,17 @@ impl World {
             {
                 continue;
             }
-            let held_pct = self.modifiers.get(unit).and_then(|m| {
+            let held_bp = self.modifiers.get(unit).and_then(|m| {
                 m.active().find_map(|h| match h.kind {
                     Mk::StatMod {
                         effect: Ef::BREAK_OF_DAWN,
                         ..
-                    } => Some(self.modifiers.delta(h).damage_pct),
+                    } => Some(self.modifiers.delta(h).damage_bp),
                     _ => None,
                 })
             });
             let Some(day_share) = self.break_of_dawn_day_share(unit) else {
-                if held_pct.is_some() {
+                if held_bp.is_some() {
                     self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
                         h.kind.effect_id() == Ef::BREAK_OF_DAWN
                     });
@@ -1173,7 +1173,7 @@ impl World {
                 let laying = Laying::new(0, &values).with_age(length.saturating_sub(left), length);
                 Self::effect_stat(Ef::BREAK_OF_DAWN, &laying).delta
             };
-            let dmg_pct = dawn.damage_pct;
+            let damage_bp = dawn.damage_bp;
             self.apply_ability_mod(
                 unit,
                 Mk::stat_mod(Ef::BREAK_OF_DAWN, dawn, ModFlags::NONE),
@@ -1181,7 +1181,7 @@ impl World {
                 Ab::BREAK_OF_DAWN,
                 Some(2),
             );
-            if held_pct != Some(dmg_pct) {
+            if held_bp != Some(damage_bp) {
                 self.ensure_stats(unit);
             }
         }

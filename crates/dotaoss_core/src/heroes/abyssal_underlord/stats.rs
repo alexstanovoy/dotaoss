@@ -17,7 +17,7 @@ pub fn pit_of_malice_slow(laying: &Laying<'_>) -> EffectStat {
 /// Atrophy Aura's cut of its victims' attack damage.
 pub fn atrophy_aura_debuff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        damage_pct: -(laying.int(&ATROPHY_AURA.damage_reduction_pct).abs() as i16),
+        damage_bp: -percent_to_bp(laying.int(&ATROPHY_AURA.damage_reduction_pct).abs() as i16),
         ..StatDelta::ZERO
     })
 }

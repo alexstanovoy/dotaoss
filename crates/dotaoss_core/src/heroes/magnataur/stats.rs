@@ -32,9 +32,7 @@ fn slow(percent: i32) -> EffectStat {
 /// Empower's bonus damage.
 pub fn empower(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        damage_pct: laying
-            .int(&EMPOWER.bonus_damage_pct)
-            .clamp(0, i32::from(i16::MAX)) as i16,
+        damage_bp: laying.int(&EMPOWER.bonus_damage_pct).clamp(0, 1_000) * 100,
         ..StatDelta::ZERO
     })
 }

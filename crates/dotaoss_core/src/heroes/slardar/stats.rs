@@ -68,7 +68,7 @@ pub fn seaborn_sentinel_river(laying: &Laying<'_>) -> EffectStat {
             status_resist_pct: laying
                 .int(&SEABORN_SENTINEL.puddle_status_resistance)
                 .clamp(0, 100) as i16,
-            damage_pct: at_most(laying.value(&SEABORN_SENTINEL.river_damage_pct).0 / 1000),
+            damage_bp: laying.value(&SEABORN_SENTINEL.river_damage_pct).0.max(0) / 10,
             ..StatDelta::ZERO
         },
         hp_regen: laying.fixed(&SEABORN_SENTINEL.puddle_regen),

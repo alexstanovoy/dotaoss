@@ -56,7 +56,7 @@ pub fn thunderhide_slam(_: &Laying<'_>) -> EffectStat {
 pub fn thunderhide_drum(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(
         StatDelta {
-            damage_pct: laying.int(&THUNDERHIDE_DRUM.bonus_pct_per_stack) as i16,
+            damage_bp: percent_to_bp(laying.int(&THUNDERHIDE_DRUM.bonus_pct_per_stack) as i16),
             ..StatDelta::ZERO
         }
         .scaled(laying.stacks),

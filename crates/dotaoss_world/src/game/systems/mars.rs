@@ -401,10 +401,10 @@ impl World {
         let scepter = self.has_scepter(caster);
         let kill_buff_ticks =
             self.lv_ticks(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_duration, level);
-        let kill_buff_dmg_pct = self
+        let kill_buff_damage_bp = self
             .laid_stat(Ef::MARS_ARENA_KILL_BUFF, caster, level)
             .delta
-            .damage_pct;
+            .damage_bp;
         let kill_buff_heal_pct = self
             .lv_int(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_heal_pct, level)
             .clamp(0, 500) as i16;
@@ -436,7 +436,7 @@ impl World {
             health_regen_tenths,
             scepter,
             kill_buff_ticks,
-            kill_buff_dmg_pct,
+            kill_buff_damage_bp,
             kill_buff_heal_pct,
             trapped: Vec::new(),
             spear_cooldowns: Vec::new(),
@@ -916,7 +916,7 @@ impl World {
         let (Some(fpos), Some(fteam)) = (self.pos(fallen), self.team.get(fallen).copied()) else {
             return;
         };
-        let mut grants: Vec<(Entity, Entity, u32, i16, i16)> = Vec::new();
+        let mut grants: Vec<(Entity, Entity, u32, i32, i16)> = Vec::new();
         for arena in &self.mars.arenas {
             if arena.formation_left == 0
                 && arena.scepter
@@ -937,26 +937,26 @@ impl World {
                             ally,
                             arena.owner,
                             arena.kill_buff_ticks,
-                            arena.kill_buff_dmg_pct,
+                            arena.kill_buff_damage_bp,
                             arena.kill_buff_heal_pct,
                         ));
                     }
                 }
             }
         }
-        for (ally, owner, ticks, dmg_pct, heal_pct) in grants {
-            self.grant_arena_kill_buff(ally, owner, ticks, (dmg_pct, heal_pct));
+        for (ally, owner, ticks, damage_bp, heal_pct) in grants {
+            self.grant_arena_kill_buff(ally, owner, ticks, (damage_bp, heal_pct));
         }
     }
 
     /// Scepter Arena of Blood's reward for an enemy hero dying inside: `heal_pct` of `ally`'s
-    /// health and mana, and the stacking `dmg_pct` attack damage buff.
+    /// health and mana, and the stacking attack damage buff.
     fn grant_arena_kill_buff(
         &mut self,
         ally: Entity,
         owner: Entity,
         ticks: u32,
-        (dmg_pct, heal_pct): (i16, i16),
+        (damage_bp, heal_pct): (i32, i16),
     ) {
         if heal_pct > 0
             && let Some(st) = self.stats.get(ally).copied()
@@ -971,7 +971,7 @@ impl World {
             Mk::stat_mod_stackable(
                 Ef::MARS_ARENA_KILL_BUFF,
                 StatDelta {
-                    damage_pct: dmg_pct,
+                    damage_bp,
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,
