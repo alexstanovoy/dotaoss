@@ -246,8 +246,8 @@ pub use ringmaster::RINGMASTER;
 pub use shadow_fiend::{
     RequiemHold, SHADOW_FIEND, SHADOW_FIEND_RAZES, SHADOW_FIEND_TALENTS, cast_point_ms,
     feast_quickened, presence_armor, presence_magic_pct, raze_burn, raze_damage, raze_landing,
-    raze_stack_damage, requiem_death_lines, requiem_fear_ticks, requiem_line_damage, requiem_lines,
-    requiem_width, soul_cap, soul_damage,
+    raze_stack_damage, requiem_fear_ticks, requiem_line_damage, requiem_lines, requiem_width,
+    soul_cap, soul_damage,
 };
 pub use slark::{
     SLARK, SLARK_TALENTS, dark_pact_pulse_damage, essence_shift_duration_ticks,
