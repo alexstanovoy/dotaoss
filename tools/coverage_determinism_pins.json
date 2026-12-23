@@ -705,7 +705,7 @@
       "checkpoints": [
         {
           "tick": 100,
-          "world_hash": "0xeb4dc70833db9c1e",
+          "world_hash": "0x0c753fa9a89ae6af",
           "orders_hash": "0x609252fb60c5c2ba"
         },
         {
