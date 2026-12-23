@@ -103,7 +103,8 @@ impl World {
         }
     }
 
-    /// Q — Mirror Image: Basic Dispel + disjoint + brief invulnerable split spawning Naga illusions.
+    /// Q — Mirror Image: disjoint + brief invulnerable split, which ends in a Basic Dispel and Naga
+    /// illusions.
     pub(crate) fn cast_mirror_image(&mut self, caster: Entity, level: usize) -> bool {
         if !self.alive(caster) || self.hero.get(caster).is_none() {
             return false;
@@ -111,11 +112,6 @@ impl World {
         let invuln_ticks = self
             .lv_ticks(caster, &NAGA_SIREN_MIRROR_IMAGE_V.invuln_duration, level)
             .max(1);
-        self.dispel(
-            caster,
-            crate::game::Dispel::Debuffs,
-            crate::game::DispelPower::Basic,
-        );
         self.disjoint(caster);
         self.call_off_aims_at(caster);
         self.set_order(caster, UnitOrder::Stand);
@@ -148,6 +144,11 @@ impl World {
         else {
             return;
         };
+        self.dispel(
+            caster,
+            crate::game::Dispel::Debuffs,
+            crate::game::DispelPower::Basic,
+        );
         let count = self
             .lv_int(caster, &NAGA_SIREN_MIRROR_IMAGE_V.images_count, level)
             .clamp(1, MAX_MIRROR_IMAGE_ILLUSIONS_PER_OWNER as i32) as usize;

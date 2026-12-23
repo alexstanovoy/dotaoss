@@ -315,7 +315,13 @@ impl World {
                     undispellable: false,
                 };
                 for foe in self.enemy_area_targets(unit, at, Radius::aoe(rad), false) {
-                    self.apply_ability_mod(foe, kind, Some(unit), Ab::GHOST_SHROUD, Some(2));
+                    self.apply_ability_mod(
+                        foe,
+                        kind,
+                        Some(unit),
+                        Ab::GHOST_SHROUD,
+                        Some(r::AURA_LINGER_TICKS),
+                    );
                 }
             }
             let hs = self.carried_level(unit, Ab::HEARTSTOPPER_AURA);

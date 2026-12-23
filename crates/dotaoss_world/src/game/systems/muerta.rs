@@ -2,19 +2,20 @@
 //! Spectral Slug (Shard), Pierce the Veil, and Supernatural (innate).
 
 use dotaoss_core::{
-    Buff, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Stat, StatDelta, kind_def,
-    percent_to_bp, point_ahead, rules, segment_distance_squared,
+    Buff, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Stat, StatDelta, facing_towards,
+    kind_def, percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
-use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Team, UnitKind, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
+    UnitKind, Vec2,
 };
 
 use super::ground_wave::unit_dir_milli;
 use super::strike::InstantAttackSpec;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Purpose, RemovalReason, TrackingProjectile, World, wire_id,
+    CooldownAdjust, Dispel, DispelPower, Purpose, Push, PushKind, RemovalReason,
+    TrackingProjectile, World, wire_id,
 };
 use dotaoss_core::heroes::muerta::data::{
     MUERTA_DEAD_SHOT_V, MUERTA_GUNSLINGER_V, MUERTA_PIERCE_THE_VEIL_V, MUERTA_SPECTRAL_SLUG_V,
@@ -93,6 +94,8 @@ pub struct DeadShotCastLevel {
 pub struct VeilLifesteal {
     pub caster: Entity,
     pub pct: i32,
+    /// When she is done changing form, which stuns her until then.
+    pub formed_at: u32,
 }
 
 /// Match-scoped Muerta runtime state; emits zero bytes to `StateHash` when empty.
@@ -141,6 +144,9 @@ impl StateHash for MuertaState {
     }
 }
 
+/// What Pierce the Veil makes of its bearer once she has changed form.
+const VEIL_STATES: ModFlags = ModFlags::ETHEREAL.and(ModFlags::PHASED);
+
 impl World {
     pub(crate) fn blocked_from_attacking_structures(&self, attacker: Entity) -> bool {
         self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
@@ -155,7 +161,7 @@ impl World {
     pub(crate) fn can_attack_ethereal(&self, attacker: Entity) -> bool {
         self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
             || (self.carried_level(attacker, Ab::PIERCE_THE_VEIL) > 0
-                && !self.broken(attacker)
+                && self.passive_active(attacker, Ab::PIERCE_THE_VEIL)
                 && !self.wears_illusion(attacker))
     }
 
@@ -459,7 +465,7 @@ impl World {
     pub(crate) fn maybe_trigger_gunslinger(&mut self, attacker: Entity, primary: Entity) {
         if self.muerta.in_gunslinger
             || !self.alive(attacker)
-            || self.broken(attacker)
+            || !self.passive_active(attacker, Ab::GUNSLINGER)
             || self.wears_illusion(attacker)
             || !self.gunslinger_enabled(attacker)
         {
@@ -619,7 +625,6 @@ impl World {
             return false;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
-        self.disjoint(caster);
         let dur = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.duration, lvl);
         let transform = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.transform_duration, lvl);
         let total_dur = dur.saturating_add(transform);
@@ -628,7 +633,7 @@ impl World {
             Mk::stat_mod(
                 Ef::PIERCE_THE_VEIL,
                 self.laid_stat(Ef::PIERCE_THE_VEIL, caster, lvl).delta,
-                ModFlags::ETHEREAL.and(ModFlags::PHASED),
+                VEIL_STATES.and(ModFlags::STUNNED),
             ),
             Some(caster),
             Ab::PIERCE_THE_VEIL,
@@ -638,7 +643,11 @@ impl World {
         self.muerta
             .veil_casters
             .retain(|entry| entry.caster != caster);
-        self.muerta.veil_casters.push(VeilLifesteal { caster, pct });
+        self.muerta.veil_casters.push(VeilLifesteal {
+            caster,
+            pct,
+            formed_at: self.tick + transform,
+        });
         true
     }
 
@@ -680,7 +689,7 @@ impl World {
             .filter(|&u| {
                 self.alive(u)
                     && self.carried_level(u, Ab::SUPERNATURAL) > 0
-                    && !self.broken(u)
+                    && self.passive_active(u, Ab::SUPERNATURAL)
                     && self.team.get(u).is_some_and(|&t| t != fallen_team)
             })
             .collect();
@@ -762,8 +771,11 @@ impl World {
                 })
             });
             if self.alive(caster) && remaining.is_some() {
+                if self.tick == entry.formed_at {
+                    self.finish_veil_transform(caster);
+                }
                 let pct = self.sync_pierce_the_veil_lifesteal(caster, remaining, entry.pct);
-                kept.push(VeilLifesteal { caster, pct });
+                kept.push(VeilLifesteal { pct, ..entry });
             } else {
                 self.remove_stat_modifiers_where(caster, RemovalReason::Expired, |held| {
                     matches!(
@@ -777,6 +789,19 @@ impl World {
             }
         }
         self.muerta.veil_casters = kept;
+    }
+
+    fn finish_veil_transform(&mut self, caster: Entity) {
+        self.modifiers.edit_matching(
+            caster,
+            |held| held.kind.effect_id() == Ef::PIERCE_THE_VEIL,
+            |held, _| {
+                if let Mk::StatMod { flags, .. } = &mut held.kind {
+                    *flags = VEIL_STATES;
+                }
+            },
+        );
+        self.ensure_stats(caster);
     }
 
     fn sync_pierce_the_veil_lifesteal(
@@ -811,54 +836,43 @@ impl World {
     }
 
     fn spectral_slug_knockback(&mut self, proj: TrackingProjectile) {
-        let forced_immune = self
-            .stats
-            .get(proj.target)
-            .is_some_and(|s| s.forced_move_immune);
-        if !self.blocks_instant_effect(proj.target, false) && !forced_immune {
-            let raw_kb = self.lv_int(proj.owner, &MUERTA_SPECTRAL_SLUG_V.knockback_distance, 0);
-            let kb_dist = self.scale_knockback_distance(proj.owner, proj.target, raw_kb);
-            if kb_dist > 0
-                && let (Some(from), Some(at)) = (self.pos(proj.owner), self.pos(proj.target))
-            {
-                let atk_range = self
-                    .stats
-                    .get(proj.owner)
-                    .map_or(Fixed::ZERO, |s| s.attack_range);
-                let bound_sum = self.hull.get(proj.owner).map_or(Fixed::ZERO, |h| h.bound)
-                    + self.hull.get(proj.target).map_or(Fixed::ZERO, |h| h.bound);
-                let max_center_dist = atk_range + bound_sum;
-                let cur_dist = Fixed {
-                    raw: dotaoss_core::isqrt64(from.distance_squared(at)) as i32,
-                };
-                let push_dist =
-                    rules::units(kb_dist).min((max_center_dist - cur_dist).max(Fixed::ZERO));
-                if push_dist <= Fixed::ZERO {
-                    return;
-                }
-                let fallback = self
-                    .transform
-                    .get(proj.owner)
-                    .map_or(Angle::default(), |t| t.facing);
-                let (dx, dy, _) = unit_dir_milli(from, at, fallback);
-                let dest = Vec2 {
-                    x: Fixed {
-                        raw: at.x.raw.saturating_add(
-                            (i64::from(push_dist.raw) * i64::from(dx) / 1000) as i32,
-                        ),
-                    },
-                    y: Fixed {
-                        raw: at.y.raw.saturating_add(
-                            (i64::from(push_dist.raw) * i64::from(dy) / 1000) as i32,
-                        ),
-                    },
-                };
-                let landing =
-                    self.resolve_landing_for(proj.target, dotaoss_core::clamp_to_map(dest));
-                self.place_unit(proj.target, landing.at, RelocationCause::Forced);
-                self.forget_walk(proj.target);
-            }
+        if self.blocks_instant_effect(proj.target, false) {
+            return;
         }
+        let (Some(from), Some(at), Some(stats)) = (
+            self.pos(proj.owner),
+            self.pos(proj.target),
+            self.stats.get(proj.owner),
+        ) else {
+            return;
+        };
+        // It drives nobody out of her attack range, told from centre to centre.
+        let gap = Fixed {
+            raw: dotaoss_core::isqrt64(from.distance_squared(at)) as i32,
+        };
+        let data = &MUERTA_SPECTRAL_SLUG_V;
+        let distance = self
+            .lv_fixed(proj.owner, &data.knockback_distance, 0)
+            .min(stats.attack_range - gap);
+        if distance <= Fixed::ZERO {
+            return;
+        }
+        let duration = self
+            .lv_ticks(proj.owner, &data.knockback_duration, 0)
+            .max(1);
+        let facing = if from == at {
+            self.facing_of(proj.owner)
+        } else {
+            facing_towards(from, at)
+        };
+        let aim = dotaoss_core::clamp_to_map(point_ahead(at, facing, distance));
+        let speed = distance.mul_ratio(rules::TICKS_PER_SECOND as i32, duration as i32);
+        let slug = Inflictor::Ability(Ab::SPECTRAL_SLUG);
+        let push = Push {
+            kind: PushKind::Displace,
+            ..self.push_from(proj.owner, slug, [at, aim], speed)
+        };
+        self.start_forced_motion(proj.target, push);
     }
 
     fn tick_dead_shot_ricochets(&mut self) {
@@ -966,11 +980,11 @@ impl World {
             if z.remaining_ticks == 0 {
                 continue;
             }
-            // Advance angular speed & orbit angle (counter-clockwise).
+            // The revenants speed up as they circle counter-clockwise.
             z.omega_milli_brads =
                 (z.omega_milli_brads + z.accel_milli_brads).min(z.omega_max_milli_brads);
             let delta_brads = (z.omega_milli_brads / 1000).clamp(0, i32::from(u16::MAX)) as u16;
-            z.angle_brads = z.angle_brads.wrapping_sub(delta_brads);
+            z.angle_brads = z.angle_brads.wrapping_add(delta_brads);
             for cd in &mut z.hit_cd {
                 cd.ticks = cd.ticks.saturating_sub(1);
             }
