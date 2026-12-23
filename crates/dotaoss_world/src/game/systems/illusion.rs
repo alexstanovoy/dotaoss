@@ -195,7 +195,7 @@ impl World {
         );
         self.set_illusion_lifetime(illusion, spec);
         if spec.owner == spec.template_unit {
-            self.snapshot_illusory_armaments(illusion, spec.owner, spec.dealt_bp);
+            self.snapshot_illusory_armaments(illusion, spec.owner);
         }
         if spec.copy_hp_mana {
             self.copy_illusion_vitals(illusion, spec.template_unit);

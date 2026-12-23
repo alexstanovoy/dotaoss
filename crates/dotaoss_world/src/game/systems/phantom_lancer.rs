@@ -96,13 +96,10 @@ impl World {
         self.illusion.get(unit).map_or(unit, |ill| ill.owner())
     }
 
-    pub(super) fn snapshot_illusory_armaments(
-        &mut self,
-        illusion: Entity,
-        source: Entity,
-        dealt_bp: i32,
-    ) {
-        if dealt_bp <= 0 || self.carried_level(source, Ab::ILLUSORY_ARMAMENTS) == 0 {
+    /// Holds a new illusion to a share of its hero's damage for a while, one that is to deal none
+    /// (the first of a Doppelganger) as well.
+    pub(super) fn snapshot_illusory_armaments(&mut self, illusion: Entity, source: Entity) {
+        if self.carried_level(source, Ab::ILLUSORY_ARMAMENTS) == 0 {
             return;
         }
         let Some(stats) = self.stats.get(source) else {
