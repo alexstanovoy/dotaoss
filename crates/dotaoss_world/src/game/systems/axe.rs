@@ -263,7 +263,7 @@ impl World {
     }
 
     fn increment_counter_helix(&mut self, axe: Entity) {
-        if !self.alive(axe) || self.broken(axe) {
+        if !self.alive(axe) || !self.passive_active(axe, AbilityId::COUNTER_HELIX) {
             return;
         }
         let level = self.carried_level(axe, AbilityId::COUNTER_HELIX);
@@ -322,8 +322,7 @@ impl World {
                     damage,
                     DamageKind::Pure,
                 )
-                .with_pierces_immunity(true)
-                .with_flags(dotaoss_core::DamageFlags::REFLECTION),
+                .with_pierces_immunity(true),
             );
             if scepter {
                 let prev_stacks = self
@@ -355,8 +354,9 @@ impl World {
     }
 
     /// Casts Culling Blade: executes target at or below threshold (bypassing death prevention),
-    /// or deals normal Pure damage above threshold. Real enemy hero kills reset CD, boost allies,
-    /// and grant Axe a permanent armor stack.
+    /// or deals normal Pure damage above threshold. Every kill boosts allies, that of any hero's
+    /// body resets the cooldown, and that of a hero, though it rises again, grants Axe armor for
+    /// good.
     pub(crate) fn cast_culling_blade(
         &mut self,
         caster: Entity,
@@ -389,22 +389,53 @@ impl World {
             return Some(CooldownAdjust::None);
         }
         let root = self.linked_root(on).unwrap_or(on);
-        let hero_kill = self.is_primary_hero(root) || self.is_spirit_bear(on);
+        let bear = self.is_spirit_bear(on);
+        let hero_body = self.is_hero(on) || bear;
+        let hero_kill = self.is_primary_hero(root) || bear;
         self.kill_by_hp_removal(caster, on);
-        let reincarnating = self
-            .seat_of(root)
-            .is_some_and(|seat| self.seats[seat].reincarnating_at.is_some());
-        if !hero_kill || self.alive(on) || self.alive(root) || reincarnating {
+        if self.alive(on) {
             return Some(CooldownAdjust::None);
         }
         self.share_culling_blade_boost(caster, level);
-        let prev = self
+        if hero_kill && !self.alive(root) {
+            self.gain_culling_blade_armor(caster, level);
+        }
+        Some(if hero_body {
+            CooldownAdjust::Reduce(u32::MAX)
+        } else {
+            CooldownAdjust::None
+        })
+    }
+
+    /// Counts one more hero culled at `level`, for the armor it is worth at that rank.
+    fn gain_culling_blade_armor(&mut self, caster: Entity, level: usize) {
+        let (kills, held_tenths) = self
             .modifiers
             .get(caster)
-            .map_or(0, |m| m.count_of(ModifierKind::culling_blade_kills));
-        let stack = ModifierKind::culling_blade_kills(prev.saturating_add(1));
-        self.apply_ability_stat_mod(caster, stack, Some(caster), AbilityId::CULLING_BLADE, None);
-        Some(CooldownAdjust::Reduce(u32::MAX))
+            .and_then(|on_it| {
+                on_it.active().find_map(|held| match held.kind {
+                    ModifierKind::Counter {
+                        effect: EffectId::CULLING_BLADE_PERMANENT,
+                        count,
+                    } => Some((count, self.modifiers.delta(held).armor_tenths)),
+                    _ => None,
+                })
+            })
+            .unwrap_or((0, 0));
+        let mut armor = self
+            .laid_stat(EffectId::CULLING_BLADE_PERMANENT, caster, level)
+            .delta;
+        armor.armor_tenths = armor.armor_tenths.saturating_add(held_tenths);
+        let kills = crate::game::Modifier::new(
+            ModifierKind::culling_blade_kills(kills.saturating_add(1)),
+            Some(caster),
+            Some(Inflictor::Ability(AbilityId::CULLING_BLADE)),
+            None,
+        );
+        self.put_stat_modifier(
+            caster,
+            crate::game::ModifierWithExtra::from(kills).with_delta(armor),
+        );
     }
 
     fn share_culling_blade_boost(&mut self, caster: Entity, level: usize) {
@@ -468,7 +499,7 @@ impl World {
             }) {
                 carriers.push(entity);
             }
-            if self.is_non_illusion_hero(entity)
+            if self.is_real_hero(entity)
                 && let (Some(side), Some(pos)) = (self.team.get(entity).copied(), self.pos(entity))
             {
                 non_illusion_heroes.push((entity, side, pos));
@@ -513,7 +544,7 @@ impl World {
                     let mut list = HeroPositions::new();
                     for &other in entities.iter() {
                         if self.alive(other)
-                            && self.is_non_illusion_hero(other)
+                            && self.is_real_hero(other)
                             && let (Some(side), Some(pos)) =
                                 (self.team.get(other).copied(), self.pos(other))
                         {

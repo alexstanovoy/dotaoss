@@ -12,23 +12,12 @@ pub const fn one_man_army_strength(total_armor: Fixed) -> Fixed {
     }
 }
 
-/// Permanent bonus armor from `stacks` Culling Blade hero kills at 0-based `ult_level`.
-pub const fn culling_blade_armor_bonus(stacks: u32, ult_level: usize) -> Fixed {
-    if stacks == 0 {
-        return Fixed::ZERO;
-    }
+/// The armor, in tenths, one Culling Blade hero kill at 0-based `ult_level` adds for good.
+pub const fn culling_blade_armor_bonus(ult_level: usize) -> i16 {
     let idx = if ult_level < CULLING_BLADE_ARMOR_PER_STACK_MILLI.len() {
         ult_level
     } else {
         CULLING_BLADE_ARMOR_PER_STACK_MILLI.len() - 1
     };
-    let milli = CULLING_BLADE_ARMOR_PER_STACK_MILLI[idx] as i64;
-    let raw = stacks as i64 * milli * (Fixed::ONE.raw as i64) / 1000;
-    Fixed {
-        raw: if raw > i32::MAX as i64 {
-            i32::MAX
-        } else {
-            raw as i32
-        },
-    }
+    (CULLING_BLADE_ARMOR_PER_STACK_MILLI[idx] / 100) as i16
 }

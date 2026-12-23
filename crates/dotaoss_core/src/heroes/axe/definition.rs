@@ -21,7 +21,7 @@ hero_entry!(
         },
         dispellable_debuff(162, "modifier_axe_counter_helix_damage_reduction").with_immunity(crate::ImmunityPolicy::Pierces),
         fleeting(163, "modifier_axe_culling_blade_boost"),
-        gathered(164, "modifier_axe_culling_blade_permanent"),
+        gathered(164, "modifier_axe_culling_blade_permanent").with_stat(stats::culling_blade_permanent),
         buff(165, "modifier_axe_one_man_army").with_stat(stats::one_man_army),
     ],
 );

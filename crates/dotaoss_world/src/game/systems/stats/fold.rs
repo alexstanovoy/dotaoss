@@ -559,10 +559,9 @@ fn fold_modifier(
         } => sums.pace.change(-i32::from(slow_pct)),
         ModifierKind::Counter { effect, count } => match effect {
             EffectId::CULLING_BLADE_PERMANENT => {
-                now.armor += kept(
-                    wearer.illusion,
-                    dotaoss_core::culling_blade_armor_bonus(count, wearer.culling_level),
-                );
+                // Each kill keeps the armor it was worth, whatever rank the blade has now.
+                let tenths = i32::from(modifiers.delta(held).armor_tenths);
+                now.armor += kept(wearer.illusion, Fixed::from_ratio(tenths, 10));
             }
             EffectId::DUEL_DAMAGE_BOOST => {
                 sums.bonus_damage += count.min(i32::MAX as u32) as i32;

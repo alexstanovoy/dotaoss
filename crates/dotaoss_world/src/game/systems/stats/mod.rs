@@ -1157,10 +1157,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
             finger_per_kill: self.book.map_or(rules::FINGER_DAMAGE_PER_KILL, |b| {
                 b.talented(rules::FINGER_DAMAGE_PER_KILL_VALUE, 0).int()
             }),
-            culling_level: self
-                .ranks
-                .slot(AbilityId::CULLING_BLADE)
-                .map_or(0, |s| usize::from(s.level.max(1) - 1)),
         };
     }
 
@@ -3501,7 +3497,6 @@ struct Wearer {
     melee_range_bonus: i32,
     finger_kills: u32,
     finger_per_kill: i32,
-    culling_level: usize,
 }
 
 /// A bonus as a unit keeps it: an illusion keeps none of a bonus of attack
