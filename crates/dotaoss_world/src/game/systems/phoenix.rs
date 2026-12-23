@@ -616,6 +616,16 @@ impl World {
             .any(|nova| nova.caster == unit || nova.ally == Some(unit))
     }
 
+    /// The body seen in the place of a unit hidden inside it: the egg of a Supernova, for the
+    /// Phoenix and the ally it holds.
+    pub(super) fn stands_in_for(&self, unit: Entity) -> Option<Entity> {
+        self.phoenix
+            .novas
+            .iter()
+            .find(|nova| nova.caster == unit || nova.ally == Some(unit))
+            .map(|nova| nova.sun)
+    }
+
     pub(crate) fn supernova_allows_cast(&self, unit: Entity, ability: Ab) -> bool {
         self.can_cast_sun_ray_in_supernova(unit)
             && matches!(
