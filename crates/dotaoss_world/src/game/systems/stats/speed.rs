@@ -2,14 +2,13 @@
 
 use dotaoss_core::heroes::dark_seer::data::DARK_SEER_SURGE_V as SURGE_V;
 use dotaoss_core::heroes::treant::data::TREANT_OVERGROWTH_V as OVERGROWTH_V;
-use dotaoss_core::heroes::weaver::data::WEAVER_SHUKUCHI_V;
 use dotaoss_core::heroes::windrunner::data::WINDRUNNER_TAILWIND_V;
 use dotaoss_core::{HASTE_RUNE_SPEED, ModifierKind, MoveFold, MoveRule, item_def, rules};
 use dotaoss_proto::{AbilityId, EffectId, Fixed};
 
 use crate::game::AbilityBook;
 
-use super::{Derivation, scaled_bp, stat_talent_learned, super_bloom_value};
+use super::{Derivation, scaled_bp, super_bloom_value};
 
 /// A speed taken to a percent of itself, worked out in `i64` and clamped
 /// to what a [`Fixed`] holds.
@@ -187,16 +186,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .map_or(550, |d| d.int());
             floor = floor.max(surge);
         }
-        if self.working.has(EffectId::WEAVER_SHUKUCHI) {
-            let shukuchi = WEAVER_SHUKUCHI_V
-                .min_movespeed_override
-                .value
-                .talented(0, |key| {
-                    stat_talent_learned(self.cx.seats, self.entity, self.book, key)
-                })
-                .int();
-            floor = floor.max(shukuchi);
-        }
+        let shukuchi = self
+            .working
+            .effect(EffectId::WEAVER_SHUKUCHI)
+            .filter_map(|held| self.cx.modifiers.cached_radius(held));
+        floor = shukuchi.fold(floor, i32::max);
         self.sums.min_pace_floor = floor;
         parts.add_rule(
             MoveRule {

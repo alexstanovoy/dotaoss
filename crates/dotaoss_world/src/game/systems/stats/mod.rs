@@ -1169,9 +1169,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             ),
             melee_range_bonus: self.carried.as_ref().map_or(0, |c| c.melee_range),
             finger_kills: held(ModifierKind::finger_kills),
-            finger_per_kill: self.book.map_or(rules::FINGER_DAMAGE_PER_KILL, |b| {
-                b.talented(rules::FINGER_DAMAGE_PER_KILL_VALUE, 0).int()
-            }),
+            // The talent that has a kill add more counts for the spell alone, not for the fist.
+            finger_per_kill: rules::FINGER_DAMAGE_PER_KILL,
         };
     }
 
@@ -1291,10 +1290,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
             apply_warp_flare_range_cut(&mut self.now);
         }
         // Wraith King's Vampiric Spirit innate lifesteal (inherited by skeletons).
-        if !wearer.broken
-            && !wearer.illusion
+        if !wearer.illusion
             && let Some(book) = self.book
-            && self.ranks.learned(AbilityId::VAMPIRIC_SPIRIT).is_some()
+            && self.active_rank(AbilityId::VAMPIRIC_SPIRIT).is_some()
         {
             let base = book.talented(VAMPIRIC_SPIRIT_V.vampiric_aura.value, 0);
             self.now.lifesteal_pct += (base.0 + 500 * i32::from(wearer.hero_level)) / 1000;
@@ -1307,11 +1305,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .slots
                 .iter()
                 .any(|s| s.id == AbilityId::VAMPIRIC_SPIRIT && s.level > 0)
-            && !self
-                .cx
-                .modifiers
-                .get(wk)
-                .is_some_and(crate::game::has_break)
         {
             let wk_lvl = i32::from(self.cx.level.get(wk).map_or(1, |l| l.0.max(1)));
             let base = wk_book.talented(VAMPIRIC_SPIRIT_V.vampiric_aura.value, 0);
@@ -1340,7 +1333,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
         }
         if let Some(marci) = self.working.iter().find_map(|h| {
-            (h.effect_id() == EffectId::MARCI_BODYGUARDED)
+            (h.effect_id() == EffectId::MARCI_BODYGUARDED && h.source != Some(self.entity))
                 .then_some(h.source)
                 .flatten()
         }) && let Some(m_book) = self.cx.abilities.get(marci)
