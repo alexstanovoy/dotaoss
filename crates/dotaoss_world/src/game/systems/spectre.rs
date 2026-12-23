@@ -1,6 +1,7 @@
 //! Spectre (`npc_dota_hero_spectre`): Spectral Dagger, Shadow Step, Dispersion,
 //! Reality, Desolate (innate), and Haunt.
 
+use dotaoss_core::heroes::spectre::SHADOW_STEP_START;
 use dotaoss_core::heroes::spectre::data::SPECTRE_SPECTRAL_DAGGER;
 use dotaoss_core::{
     ItemPotency, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
@@ -79,6 +80,9 @@ pub(crate) struct SpectreIllusionEntry {
     pub owner: Entity,
     pub illusion: Entity,
     pub target: Entity,
+    /// World units a second it still runs at to get to its target: Shadow Step's, which sets out
+    /// from its caster. Zero once there.
+    pub run_speed: i32,
     pub haunt: Option<HauntCast>,
 }
 
@@ -172,6 +176,8 @@ pub(crate) fn dispersion_pct_of(
 }
 
 struct SpectreIllusionSpawn {
+    at: Vec2,
+    run_speed: i32,
     owner: Entity,
     target: Entity,
     dealt_bp: i32,
@@ -289,13 +295,7 @@ impl World {
 
     fn spawn_spectre_illusion(&mut self, cfg: SpectreIllusionSpawn) -> Option<Entity> {
         let target_tf = self.transform.get(cfg.target).copied()?;
-        let pos = clamp_to_map(point_ahead(
-            target_tf.pos,
-            Angle {
-                brads: target_tf.facing.brads.wrapping_add(32_768),
-            },
-            rules::units(72),
-        ));
+        let pos = clamp_to_map(cfg.at);
         let facing = facing_towards(pos, target_tf.pos);
         if self.spectre.illusions.len() >= MAX_SPECTRE_ILLUSIONS {
             let old = self.spectre.illusions.remove(0);
@@ -326,6 +326,7 @@ impl World {
             owner: cfg.owner,
             illusion: ill,
             target: cfg.target,
+            run_speed: cfg.run_speed,
             haunt: cfg.haunt,
         });
         Some(ill)
@@ -368,7 +369,21 @@ impl World {
         };
         let duration = self.lv_ticks(owner, duration, lvl).max(1);
         let potency = self.lv_int(owner, effectiveness, lvl).clamp(0, 100) as u8;
+        let (Some(from), Some(to)) = (self.pos(owner), self.transform.get(target).copied()) else {
+            return;
+        };
+        let (at, run_speed) = if haunt.is_some() {
+            let back = Angle::from_brads(to.facing.brads().wrapping_add(1 << 15));
+            (point_ahead(to.pos, back, rules::units(72)), 0)
+        } else {
+            (
+                move_towards(from, to.pos, rules::units(SHADOW_STEP_START)),
+                self.lv_int(owner, &SPECTRE_SHADOW_STEP_V.move_speed, lvl),
+            )
+        };
         let Some(illusion) = self.spawn_spectre_illusion(SpectreIllusionSpawn {
+            at,
+            run_speed,
             owner,
             target,
             haunt,
@@ -929,22 +944,59 @@ impl World {
     pub(crate) fn tend_spectre_illusions(&mut self) {
         for index in 0..self.spectre.illusions.len() {
             let entry = self.spectre.illusions[index];
-            if self.can_see_of(entry.illusion, entry.target)
-                && let Some(at) = self.pos(entry.target)
-            {
-                self.set_order(
-                    entry.illusion,
-                    UnitOrder::Attack {
-                        target: entry.target,
-                        last_seen: at,
-                    },
-                );
-                self.set_target(entry.illusion, entry.target);
-            } else {
+            let sight = self
+                .can_see_of(entry.illusion, entry.target)
+                .then(|| self.pos(entry.target))
+                .flatten();
+            let Some(at) = sight else {
                 self.set_order(entry.illusion, UnitOrder::Stand);
                 self.target.remove(entry.illusion);
+                continue;
+            };
+            if entry.run_speed > 0 && self.run_to_target(entry, at) {
+                continue;
             }
+            self.spectre.illusions[index].run_speed = 0;
+            // An order given anew has the illusion set out anew.
+            if matches!(
+                self.orders.get(entry.illusion).map(|orders| orders.current),
+                Some(UnitOrder::Attack { target, .. }) if target == entry.target
+            ) {
+                continue;
+            }
+            self.set_order(
+                entry.illusion,
+                UnitOrder::Attack {
+                    target: entry.target,
+                    last_seen: at,
+                },
+            );
+            self.set_target(entry.illusion, entry.target);
         }
+    }
+
+    /// Runs a Shadow Step illusion on to its target at `at`, straight through everything. Answers
+    /// whether it was still further from him than it reaches.
+    fn run_to_target(&mut self, entry: SpectreIllusionEntry, at: Vec2) -> bool {
+        let runner = entry.illusion;
+        let reach = self
+            .stats
+            .get(runner)
+            .map_or(Fixed::ZERO, |stats| stats.attack_range);
+        let Some(from) = self.pos(runner).filter(|from| !from.within(at, reach)) else {
+            return false;
+        };
+        self.set_order(runner, UnitOrder::Stand);
+        if self.held(runner) || self.rooted(runner) {
+            return true;
+        }
+        let step = dotaoss_core::per_tick(rules::units(entry.run_speed));
+        if let Some(transform) = self.transform.get_mut(runner) {
+            transform.facing = facing_towards(from, at);
+            transform.step_to(clamp_to_map(move_towards(from, at, step)));
+        }
+        self.forget_walk(runner);
+        true
     }
 
     #[inline(never)]
@@ -1146,7 +1198,7 @@ fn desolate_isolated(cx: &DesolateContext<'_>, target: Entity, side: Team, at: V
             && stats.get(unit).is_some_and(|stat| !stat.out_of_world)
             && transform
                 .get(unit)
-                .is_some_and(|transform| transform.pos.within(at, radius))
+                .is_some_and(|transform| transform.pos.within(at, radius + body.bound))
         {
             isolated = false;
         }

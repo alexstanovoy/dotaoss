@@ -12,3 +12,7 @@ use crate::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_spectre.rs"));
+
+/// How far from Spectre, towards its target, a Shadow Step illusion sets out (measured on build
+/// 7029).
+pub const SHADOW_STEP_START: i32 = 50;
