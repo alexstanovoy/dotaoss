@@ -20,6 +20,9 @@ pub const NIMBUS_UNIT: UnitDef = crate::unit_data::ZEUS_CLOUD_DEF
     .with_blocks_camp(false)
     .with_hit_count(Some(HitCount::pips(true)));
 
+/// Ticks into the hop that Heavenly Jump shocks: 0.1 s, which no value of the ability says.
+pub const HEAVENLY_JUMP_SHOCK_TICKS: u16 = 3;
+
 abilities!(
     imported,
     ARC_LIGHTNING.with_block(BlockTiming::Cast),
@@ -51,7 +54,7 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, ZEUS_HEAVENLY_JUMP),
+    effect!(buff, ZEUS_HEAVENLY_JUMP).with_states(crate::StateRow::always(crate::State::PHASED)),
     effect!(dispellable_debuff, ZEUS_STATIC_FIELD_SLOW).with_stat(stats::static_field_slow),
     effect!(gathered, ZEUS_LIGHTNING_HANDS).with_stat(stats::lightning_hands),
     effect!(buff, ZEUS_CLOUD),

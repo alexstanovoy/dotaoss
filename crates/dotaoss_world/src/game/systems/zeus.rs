@@ -2,11 +2,17 @@
 //! Lightning Hands (Shard), Thundergod's Wrath, and Static Field innate.
 
 use dotaoss_core::{ModFlags, ModifierKind, UnitTargets, kind_def, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Target, Team, UnitKind, Vec2};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
+};
 
 use super::cadence::period_of;
 use crate::engine::Entity;
-use crate::game::{AreaQuery, ChainLife, CooldownAdjust, CrystalCloneHop, Pierce, World};
+use crate::game::{
+    AreaQuery, ChainLife, CooldownAdjust, CrystalCloneHop, Hit, Modifier, ModifierExtra, Pierce,
+    UnitFilter, World,
+};
+use dotaoss_core::heroes::zeus::HEAVENLY_JUMP_SHOCK_TICKS;
 use dotaoss_core::heroes::zeus::data::{
     ZUUS_ARC_LIGHTNING_V, ZUUS_CLOUD_V, ZUUS_HEAVENLY_JUMP_V, ZUUS_LIGHTNING_BOLT_V,
     ZUUS_LIGHTNING_HANDS_V, ZUUS_STATIC_FIELD_V, ZUUS_THUNDERGODS_WRATH_V,
@@ -21,8 +27,30 @@ impl World {
 
     /// Static Field innate: deals `damage_health_pct`% of target's current HP as Magical damage.
     pub(crate) fn apply_static_field(&mut self, caster: Entity, target: Entity) {
-        if !self.alive(caster)
-            || self.wears_illusion(caster)
+        self.apply_static_field_share(caster, target, 100);
+    }
+
+    /// Static Field at `share_pct` percent of its strength.
+    pub(crate) fn apply_static_field_share(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        share_pct: i32,
+    ) {
+        let health = self.health.get(target).map_or(Fixed::ZERO, |h| h.hp);
+        self.apply_static_field_to_health(caster, target, health, share_pct);
+    }
+
+    /// Static Field off a `health` that `target` has or had. What a Zeus who died left behind him
+    /// still has it.
+    fn apply_static_field_to_health(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        health: Fixed,
+        share_pct: i32,
+    ) {
+        if self.wears_illusion(caster)
             || self.is_passive_broken(caster, AbilityId::STATIC_FIELD)
             || !self.has_ability_or_innate(caster, AbilityId::STATIC_FIELD)
             || !self.alive(target)
@@ -34,8 +62,8 @@ impl World {
             return;
         }
         let pct_milli = self.lv(caster, &ZUUS_STATIC_FIELD_V.damage_health_pct, 0).0;
-        let cur_hp = self.health.get(target).map_or(0, |h| h.hp.to_int().max(0));
-        let dmg = (i64::from(cur_hp) * i64::from(pct_milli) / 100_000) as i32;
+        let shared_hp = i64::from(health.to_int().max(0)) * i64::from(share_pct) / 100;
+        let dmg = (shared_hp * i64::from(pct_milli) / 100_000) as i32;
         if dmg > 0 {
             self.push_spell_hit(
                 Some(caster),
@@ -45,30 +73,6 @@ impl World {
                 DamageKind::Magical,
             );
         }
-    }
-
-    pub(crate) fn launch_arc_chain(
-        &mut self,
-        caster: Entity,
-        first: Entity,
-        damage: i32,
-        max_leaps: u8,
-        radius: i32,
-        delay_ticks: u32,
-    ) {
-        self.apply_static_field(caster, first);
-        self.spawn_chain_cast(
-            caster,
-            AbilityId::ARC_LIGHTNING,
-            first,
-            damage,
-            DamageKind::Magical,
-            100,
-            max_leaps,
-            radius,
-            delay_ticks.max(1),
-            ChainLife::Outlives,
-        );
     }
 
     /// Q — Arc Lightning: unit-targeted chain lightning with L15 `-20%` cd/mana and L20 `+60` dmg.
@@ -84,7 +88,19 @@ impl World {
             return false;
         };
         let (dmg, leaps, rad, delay) = self.arc_lightning_params(caster, lvl);
-        self.launch_arc_chain(caster, uc.target, dmg, leaps, rad, delay);
+        self.apply_static_field(caster, uc.target);
+        self.spawn_chain_cast(
+            caster,
+            AbilityId::ARC_LIGHTNING,
+            uc.target,
+            dmg,
+            DamageKind::Magical,
+            100,
+            leaps,
+            rad,
+            delay,
+            ChainLife::EndsWithSource,
+        );
         true
     }
 
@@ -99,10 +115,22 @@ impl World {
         let Some(first) = self.unit_aimed_at(target).filter(|&u| self.alive(u)) else {
             return;
         };
+        let arc = self.arc_lightning_params(caster, lvl);
+        self.leap_arc_on(caster, first, arc, 100);
+    }
+
+    /// Has an Arc Lightning leap on from `first`, which it does not strike: each leap with
+    /// `static_field_pct` percent of Static Field.
+    fn leap_arc_on(
+        &mut self,
+        caster: Entity,
+        first: Entity,
+        (dmg, leaps, rad, delay): (i32, u8, i32, u32),
+        static_field_pct: i32,
+    ) {
         let (Some(side), Some(at)) = (self.team.get(caster).copied(), self.pos(first)) else {
             return;
         };
-        let (dmg, leaps, rad, delay) = self.arc_lightning_params(caster, lvl);
         if leaps == 0 {
             return;
         }
@@ -121,9 +149,10 @@ impl World {
                 radius: reach,
                 delay,
                 wait: delay,
-                life: ChainLife::Outlives,
+                life: ChainLife::EndsWithSource,
                 damage_kind: DamageKind::Magical,
                 origin: self.running_cast_origin(Some(caster)),
+                static_field_pct,
             },
         );
     }
@@ -146,13 +175,7 @@ impl World {
         spot: Vec2,
         primary: Option<Entity>,
     ) {
-        let Some(side) = self.team.get(caster).copied() else {
-            return;
-        };
-        let sight_rad = self.lv_aoe(caster, &ZUUS_LIGHTNING_BOLT_V.sight_radius_day, lvl);
-        let ts_rad = self.lv_aoe(caster, &ZUUS_LIGHTNING_BOLT_V.true_sight_radius, lvl);
-        let sight_dur = self.lv_ticks(caster, &ZUUS_LIGHTNING_BOLT_V.sight_duration, lvl);
-        self.add_fow_viewer_with_truesight(side, spot, sight_rad, rules::units(ts_rad), sight_dur);
+        self.light_up_bolt(caster, lvl, spot);
         let aoe = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.aoe_radius, lvl);
         let victims = if aoe > 0 {
             let mut list =
@@ -166,27 +189,45 @@ impl World {
         } else {
             self.area_targets_from(primary)
         };
-        let dmg = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.damage, lvl);
-        let stun = self.lv_ticks(caster, &ZUUS_LIGHTNING_BOLT_V.ministun_duration, lvl);
         for v in victims {
             if self.alive(v) && !self.is_spell_blocked(v, false) {
                 self.apply_static_field(caster, v);
-                self.push_spell_hit(
-                    Some(caster),
-                    AbilityId::LIGHTNING_BOLT,
-                    v,
-                    dmg,
-                    DamageKind::Magical,
-                );
-                self.apply_ability_mod(
-                    v,
-                    ModifierKind::Stunned,
-                    Some(caster),
-                    AbilityId::LIGHTNING_BOLT,
-                    Some(stun),
-                );
+                let blow = self.stun_with_bolt(caster, lvl, v);
+                self.hits.push_back(blow);
             }
         }
+    }
+
+    /// Lets the side of `caster` see where a bolt strikes.
+    fn light_up_bolt(&mut self, caster: Entity, lvl: usize, spot: Vec2) {
+        let Some(side) = self.team.get(caster).copied() else {
+            return;
+        };
+        let bolt = &ZUUS_LIGHTNING_BOLT_V;
+        let sight_rad = self.lv_aoe(caster, &bolt.sight_radius_day, lvl);
+        let ts_rad = self.lv_aoe(caster, &bolt.true_sight_radius, lvl);
+        let sight_dur = self.lv_ticks(caster, &bolt.sight_duration, lvl);
+        self.add_fow_viewer_with_truesight(side, spot, sight_rad, rules::units(ts_rad), sight_dur);
+    }
+
+    /// Stuns the victim of a bolt and answers the blow it is still to feel.
+    fn stun_with_bolt(&mut self, caster: Entity, lvl: usize, victim: Entity) -> Hit {
+        let bolt = &ZUUS_LIGHTNING_BOLT_V;
+        let stun = self.lv_ticks(caster, &bolt.ministun_duration, lvl);
+        self.apply_ability_mod(
+            victim,
+            ModifierKind::Stunned,
+            Some(caster),
+            AbilityId::LIGHTNING_BOLT,
+            Some(stun),
+        );
+        Hit::spell_damage(
+            Some(caster),
+            Some(Inflictor::Ability(AbilityId::LIGHTNING_BOLT)),
+            victim,
+            self.lv_int(caster, &bolt.damage, lvl),
+            DamageKind::Magical,
+        )
     }
 
     /// W — Lightning Bolt: unit or ground-point target (`325` spread_aoe search), ministun, True Sight.
@@ -229,6 +270,17 @@ impl World {
                         let d2 = self.pos(e).map_or(i64::MAX, |p| spot.distance_squared(p));
                         (!is_hero, d2)
                     });
+                // Whom the bolt finds near the spot meets it as one it was aimed at.
+                if let Some(on) = chosen
+                    && !self.resolve_unit_spell_target(
+                        caster,
+                        on,
+                        AbilityId::LIGHTNING_BOLT,
+                        self.item_wave_c.reflecting,
+                    )
+                {
+                    return true;
+                }
                 let strike_pos = chosen.and_then(|e| self.pos(e)).unwrap_or(spot);
                 self.strike_lightning_bolt(caster, lvl, strike_pos, chosen);
                 true
@@ -237,7 +289,8 @@ impl World {
         }
     }
 
-    /// E — Heavenly Jump: leaps forward over `0.5s`, grants flying vision, shocks nearest enemies.
+    /// E — Heavenly Jump: leaps forward over `0.5s`, grants flying vision, and early in the hop
+    /// shocks the enemies nearest to where it has taken him.
     pub(crate) fn cast_heavenly_jump(
         &mut self,
         caster: Entity,
@@ -252,14 +305,27 @@ impl World {
 
         let hop_dist = self.lv_int(caster, &jump.hop_distance, lvl);
         let hop_ticks = self.lv_ticks(caster, &jump.hop_duration, lvl).max(1);
-        let hop_mod = ModifierKind::state(EffectId::ZEUS_HEAVENLY_JUMP, ModFlags::NONE);
-        self.apply_ability_mod(
-            caster,
-            hop_mod,
+        let hop = Modifier::from_delta(
+            ModifierKind::periodic(
+                EffectId::ZEUS_HEAVENLY_JUMP,
+                period_of(hop_ticks),
+                lvl as i32 + 1,
+                DamageKind::Magical,
+                false,
+                true,
+                self.tick,
+                dotaoss_core::PeriodicStats::ZERO,
+                ModFlags::NONE,
+            ),
             Some(caster),
-            AbilityId::HEAVENLY_JUMP,
+            Some(Inflictor::Ability(AbilityId::HEAVENLY_JUMP)),
             Some(hop_ticks),
-        );
+        )
+        .with_extra(ModifierExtra {
+            periodic_first_beat: HEAVENLY_JUMP_SHOCK_TICKS,
+            ..ModifierExtra::default()
+        });
+        self.put_modifier(caster, hop);
         let brads = self.transform.get(caster).map_or(0, |t| t.facing.brads);
         if self.crystal_maiden.clone_hops.len() >= crate::game::MAX_CLONE_HOPS {
             self.crystal_maiden.clone_hops.remove(0);
@@ -273,12 +339,14 @@ impl World {
         let vis_rad = self.lv_aoe(caster, &jump.vision_radius, lvl);
         let vis_dur = self.lv_ticks(caster, &jump.vision_duration, lvl);
         self.add_fow_viewer(side, pos, vis_rad, vis_dur);
-
-        self.shock_heavenly_jump_targets(caster, lvl, pos);
         Some(cd)
     }
 
-    fn shock_heavenly_jump_targets(&mut self, caster: Entity, lvl: usize, pos: Vec2) {
+    /// The shock of a hop that was cast at `rank`.
+    fn shock_heavenly_jump_targets(&mut self, caster: Entity, rank: i32) {
+        let (Some(pos), Ok(lvl)) = (self.pos(caster), usize::try_from(rank - 1)) else {
+            return;
+        };
         let jump = &ZUUS_HEAVENLY_JUMP_V;
         let range = self.lv_int(caster, &jump.range, lvl);
         let max_targets = self.lv_int(caster, &jump.targets, lvl).max(1) as usize;
@@ -354,12 +422,32 @@ impl World {
             ModFlags::NONE,
         );
         self.apply_ability_mod(cloud, kind, Some(caster), AbilityId::NIMBUS, None);
-        self.pulse_nimbus(cloud, Some(caster), rad);
+        self.strike_from_nimbus(cloud, caster, rad, true);
         true
     }
 
-    pub(crate) fn pulse_nimbus(&mut self, cloud: Entity, owner: Option<Entity>, rad: i32) {
-        let (Some(zeus), Some(cpos)) = (owner, self.pos(cloud)) else {
+    /// A beat of what Zeus lays on his cloud or himself, or `false` if `held` is none of it.
+    pub(crate) fn pulse_zeus(&mut self, wearer: Entity, held: &Modifier, amount: i32) -> bool {
+        match held.effect_id() {
+            EffectId::ZEUS_CLOUD => {
+                if let Some(zeus) = held.source {
+                    self.strike_from_nimbus(wearer, zeus, amount, false);
+                }
+                true
+            }
+            EffectId::ZEUS_HEAVENLY_JUMP => {
+                self.shock_heavenly_jump_targets(wearer, amount);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A bolt of the cloud's on the enemy nearest to it. Static Field takes its share of the health
+    /// left after the bolt, save for the bolt that comes with the cast: that share is taken of the
+    /// health before it, as for any spell Zeus casts.
+    fn strike_from_nimbus(&mut self, cloud: Entity, zeus: Entity, rad: i32, with_cast: bool) {
+        let Some(cpos) = self.pos(cloud) else {
             return;
         };
         if !self.alive(cloud) {
@@ -379,7 +467,16 @@ impl World {
         if let Some(on) = self.area_targets(query.nearest()).into_iter().next()
             && let Some(tpos) = self.pos(on)
         {
-            self.strike_lightning_bolt(zeus, bolt_lvl, tpos, Some(on));
+            // The cloud's bolt strikes one unit whatever a talent makes of Zeus's own.
+            self.light_up_bolt(zeus, bolt_lvl, tpos);
+            if with_cast {
+                self.apply_static_field(zeus, on);
+            }
+            let blow = self.stun_with_bolt(zeus, bolt_lvl, on);
+            self.resolve_single_hit_now(blow);
+            if !with_cast {
+                self.apply_static_field(zeus, on);
+            }
         }
     }
 
@@ -425,8 +522,26 @@ impl World {
         true
     }
 
-    pub(crate) fn on_attack_landed_lightning_hands(&mut self, attacker: Entity, target: Entity) {
-        self.apply_static_field(attacker, target);
+    /// An attack that lands has Static Field take its share of the health `target` had before it,
+    /// and Lightning Hands let an Arc Lightning go.
+    pub(crate) fn on_attack_landed_zeus(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        health_before: Fixed,
+    ) {
+        if self.alive(attacker) {
+            self.apply_static_field_to_health(attacker, target, health_before, 100);
+        }
+        self.let_loose_lightning_hands(attacker, target);
+    }
+
+    /// Lightning Hands lets its Arc Lightning go whether or not the attack hits.
+    pub(crate) fn on_attack_missed_zeus(&mut self, attacker: Entity, target: Entity) {
+        self.let_loose_lightning_hands(attacker, target);
+    }
+
+    fn let_loose_lightning_hands(&mut self, attacker: Entity, target: Entity) {
         if !self.alive(attacker)
             || self.wears_illusion(attacker)
             || self.is_passive_broken(attacker, AbilityId::LIGHTNING_HANDS)
@@ -459,7 +574,14 @@ impl World {
         );
         let dmg = base_dmg * pct / 100;
         if dmg > 0 {
-            self.launch_arc_chain(attacker, target, dmg, leaps, rad, delay);
+            self.push_spell_hit(
+                Some(attacker),
+                AbilityId::ARC_LIGHTNING,
+                target,
+                dmg,
+                DamageKind::Magical,
+            );
+            self.leap_arc_on(attacker, target, (dmg, leaps, rad, delay), pct);
         }
     }
 
@@ -476,11 +598,10 @@ impl World {
         let sight_dur = self.lv_ticks(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_duration, lvl);
         let query = AreaQuery::enemies(side, Vec2::ZERO, Fixed::MAX, Pierce::NoBkb)
             .of_kinds(UnitTargets::HERO)
+            .with_filter(UnitFilter::EXCLUDE_ILLUSIONS.and(UnitFilter::INCLUDE_CREEP_HEROES))
             .including_invulnerable();
         let mut enemies = self.area_targets(query);
-        enemies.retain(|&unit| {
-            self.is_non_illusion_hero(unit) && self.team.get(unit) != Some(&Team::Neutral)
-        });
+        enemies.retain(|&unit| self.team.get(unit) != Some(&Team::Neutral));
         for &v in &enemies {
             if let Some(vpos) = self.pos(v) {
                 self.add_fow_viewer_with_truesight(
