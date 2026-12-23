@@ -2,8 +2,8 @@
 
 use dotaoss_core::heroes::juggernaut::HEALING_WARD_UNIT;
 use dotaoss_core::{
-    Dispel as CoreDispel, ItemPotency, ModifierKind as Mk, attack_gain, beats, facing_towards,
-    point_ahead, rules,
+    Dispel as CoreDispel, ModifierKind as Mk, attack_gain, beats, facing_towards, point_ahead,
+    rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RejectReason,
@@ -26,6 +26,10 @@ const OMNISLASH_GRACE_TICKS: u32 = (150 * rules::TICKS_PER_SECOND).div_ceil(1000
 pub struct BladeformClock {
     pub unit: Entity,
     pub elapsed: u16,
+    /// His level and his AoE bonus as it runs: with either changed it starts over (measured on
+    /// build 7029).
+    pub level: u8,
+    pub aoe_bonus: i32,
 }
 
 /// Match-scoped Juggernaut runtime state. Emits zero bytes to `StateHash` when empty.
@@ -73,7 +77,7 @@ impl World {
 
     /// Q — Blade Fury: applies a Basic Dispel, grants Debuff Immunity + 80% magic resistance,
     /// deals Magical damage every 0.2s in a 260 radius, and applies a Basic Dispel when it ends.
-    /// With Scepter, attacks nearby enemies during the spin at 75% damage and Item Potency.
+    /// With Scepter he may attack during the spin, at 75% damage and Item Potency.
     pub(crate) fn cast_blade_fury(&mut self, jugg: Entity, lvl: usize) -> bool {
         if !self.alive(jugg) || self.has_omnislash(jugg) {
             return false;
@@ -97,10 +101,7 @@ impl World {
         let scepter_pct = self
             .lv_int(jugg, &BLADE_FURY_V.scepter_attack_damage_pct, lvl)
             .clamp(0, 100) as u8;
-        if scepter_pct > 0 {
-            // The spin's first Scepter attack comes one attack period in.
-            self.reset_attack_cooldown(jugg);
-        }
+
         self.apply_ability_stat_mod(
             jugg,
             Mk::BladeFury {
@@ -279,10 +280,15 @@ impl World {
         if self.has_blade_fury(jugg) {
             return false;
         }
-        let Some(uc) = self.validate_unit_cast(jugg, Ab::OMNISLASH, target, None, false) else {
+        // A Lotus Orb sends its copy off first, and neither he nor its wearer can be hurt by then.
+        let answered = matches!(target, Target::Unit(id) if self
+            .of_wire(id)
+            .is_some_and(|on| self.has_omnislash(on)));
+        let Some(uc) = self.validate_unit_cast(jugg, Ab::OMNISLASH, target, None, answered) else {
             return false;
         };
-        self.enter_omnislash(jugg, lvl, uc.target, true);
+        let slashes = !answered && !self.item_wave_c.reflecting;
+        self.enter_omnislash(jugg, lvl, uc.target, slashes);
         true
     }
 
@@ -363,6 +369,14 @@ impl World {
 
     fn perform_omnislash_step(&mut self, jugg: Entity, victim: Entity) {
         self.position_omnislash_on(jugg, victim);
+        if self.attack_immune(victim)
+            || self
+                .stats
+                .get(victim)
+                .is_some_and(|stats| stats.invulnerable)
+        {
+            return;
+        }
         self.perform_instant_attack(InstantAttackSpec {
             roll_damage: true,
             reveal_attacker: true,
@@ -370,6 +384,8 @@ impl World {
         });
     }
 
+    /// Whom Omnislash goes on to: also one no attack can hurt right now, ethereal or invulnerable,
+    /// so that it does not end on him (measured on build 7029).
     fn eligible_slash_targets(&self, jugg: Entity, reach: Fixed) -> Vec<Entity> {
         let Some(at) = self.pos(jugg) else {
             return Vec::new();
@@ -382,8 +398,6 @@ impl World {
                     && self.foes(jugg, other)
                     && self.can_see_of(jugg, other)
                     && !self.is_out_of_world(other)
-                    && !self.stats.get(other).is_some_and(|s| s.invulnerable)
-                    && !self.attack_immune(other)
                     && self.pos(other).is_some_and(|p| p.within(at, reach + hull))
             })
             .collect()
@@ -415,12 +429,9 @@ impl World {
                     Mk::BladeFury {
                         tick_damage,
                         radius,
-                        scepter_attack_pct,
                         since,
                         ..
-                    } => {
-                        self.tick_blade_fury(unit, tick_damage, radius, scepter_attack_pct, since);
-                    }
+                    } => self.tick_blade_fury(unit, tick_damage, radius, since),
                     Mk::Omnislash {
                         radius,
                         next_slash_tick,
@@ -454,14 +465,7 @@ impl World {
         }
     }
 
-    fn tick_blade_fury(
-        &mut self,
-        unit: Entity,
-        tick_damage: u16,
-        radius: u16,
-        scepter_attack_pct: u8,
-        since: u32,
-    ) {
+    fn tick_blade_fury(&mut self, unit: Entity, tick_damage: u16, radius: u16, since: u32) {
         let elapsed = self.tick.saturating_sub(since);
         let level = usize::from(self.carried_level(unit, Ab::BLADE_FURY).max(1) - 1);
         let beat = self
@@ -469,37 +473,6 @@ impl World {
             .max(1);
         if elapsed > 0 && elapsed.is_multiple_of(beat) {
             self.blade_fury_blow(unit, tick_damage, radius);
-        }
-        // The Scepter's attacks keep Juggernaut's own attack rhythm: each waits out his attack
-        // cooldown, which drains at whatever attack speed he has meanwhile.
-        if scepter_attack_pct > 0 && elapsed > 0 {
-            let ready = self
-                .action
-                .get(unit)
-                .is_some_and(|action| action.attack_cooldown == 0);
-            if ready {
-                self.reset_attack_cooldown(unit);
-                let candidates =
-                    self.eligible_slash_targets(unit, self.widened_of(unit, i32::from(radius)));
-                let victim = self
-                    .target_of(unit)
-                    .filter(|t| candidates.contains(t))
-                    .or_else(|| {
-                        let at = self.pos(unit)?;
-                        candidates.into_iter().min_by_key(|&e| {
-                            let dist_sq = self.pos(e).map_or(i64::MAX, |p| p.distance_squared(at));
-                            (dist_sq, e.index().0)
-                        })
-                    });
-                if let Some(victim) = victim {
-                    self.perform_instant_attack(InstantAttackSpec {
-                        roll_damage: true,
-                        damage_scale_bp: u16::from(scepter_attack_pct) * 100,
-                        item_potency: Some(ItemPotency::from_percent(scepter_attack_pct)),
-                        ..InstantAttackSpec::with_procs(unit, victim)
-                    });
-                }
-            }
         }
     }
 
@@ -545,26 +518,32 @@ impl World {
             return;
         }
         let max_stacks = self.lv_int(unit, &BLADEFORM_V.max_stacks, 0).clamp(1, 100) as u16;
-        if self.broken(unit)
-            || self.has_effect(unit, Ef::BLADEFORM_LINGER)
-            || self.bladeform_stacks(unit) >= max_stacks
-        {
+        if self.broken(unit) || self.bladeform_stacks(unit) >= max_stacks {
             self.reset_bladeform_clock(unit);
             return;
         }
         let gain_ticks = self.lv_ticks(unit, &BLADEFORM_V.stack_gain_time, 0).max(1);
+        let level = self.level.get(unit).map_or(1, |level| level.0);
+        let aoe_bonus = self.aoe_bonus_of(unit);
         let elapsed = if let Some(clock) = self
             .juggernaut
             .bladeform
             .iter_mut()
             .find(|clock| clock.unit == unit)
         {
+            if (clock.level, clock.aoe_bonus) != (level, aoe_bonus) {
+                (clock.level, clock.aoe_bonus) = (level, aoe_bonus);
+                clock.elapsed = 0;
+            }
             clock.elapsed = clock.elapsed.saturating_add(1);
             u32::from(clock.elapsed)
         } else {
-            self.juggernaut
-                .bladeform
-                .push(BladeformClock { unit, elapsed: 1 });
+            self.juggernaut.bladeform.push(BladeformClock {
+                unit,
+                elapsed: 1,
+                level,
+                aoe_bonus,
+            });
             1
         };
         if elapsed >= gain_ticks {
