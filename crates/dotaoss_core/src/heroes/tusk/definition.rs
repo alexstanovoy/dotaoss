@@ -11,6 +11,11 @@ data_refs!(
 
 unit!(640);
 
+/// How far apart Drinking Buddies leaves the two it pulls together (Dota 7.42a, build 7029).
+pub const DRINKING_BUDDIES_GAP: i32 = 96;
+/// How often the pocket of Ice Shards damages whoever stands in it (Dota 7.42a, build 7029).
+pub const ICE_SHARDS_POCKET_INTERVAL: crate::Ms = crate::Ms(1_000);
+
 abilities!(
     imported,
     ICE_SHARDS.with_range(0),

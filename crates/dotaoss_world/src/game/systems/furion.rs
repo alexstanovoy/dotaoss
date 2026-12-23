@@ -495,7 +495,13 @@ impl World {
         }
     }
 
+    /// What an attack deals more to this very target, before a critical strike.
     pub(super) fn bonus_attack_damage_against(&self, attacker: Entity, target: Entity) -> i32 {
+        self.treant_bonus_hero_damage(attacker, target)
+            + self.tag_team_bonus_damage(attacker, target)
+    }
+
+    fn treant_bonus_hero_damage(&self, attacker: Entity, target: Entity) -> i32 {
         if self.kind.get(target) != Some(&UnitKind::Hero) || !self.foes(attacker, target) {
             return 0;
         }

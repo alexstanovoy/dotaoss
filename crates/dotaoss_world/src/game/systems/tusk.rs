@@ -1,22 +1,26 @@
 //! Tusk (`npc_dota_hero_tusk`) abilities: Ice Shards, Snowball (+ Launch Snowball), Tag Team,
 //! Drinking Buddies (Shard), Walrus Kick (Scepter), Walrus PUNCH!, and Bitter Chill (innate).
 
-use dotaoss_core::heroes::tusk::ICE_SHARDS_DATA;
+use std::num::NonZeroU32;
+
+use dotaoss_core::heroes::tusk::{
+    DRINKING_BUDDIES_GAP, ICE_SHARDS_DATA, ICE_SHARDS_POCKET_INTERVAL,
+};
 use dotaoss_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards, isqrt64, move_towards,
-    per_tick, percent_to_bp, point_ahead, rules, segment_distance_squared,
+    ModFlags, ModifierKind as Mk, PeriodicStats, StatDelta, clamp_to_map, facing_towards, isqrt64,
+    move_towards, per_tick, percent_to_bp, point_ahead, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
     Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::period_of_ms;
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, Fissure, GroundZone, Hit, HitEffect, IceShardsFlight, InstantAttackSpec,
     Landed, Landing, MAX_ACTIVE_FISSURES, MAX_ICE_SHARDS, MAX_SNOWBALL_PASSENGERS, MAX_SNOWBALLS,
-    MAX_TAG_TEAMS, Purpose, RemovalReason, SnowballFlight, TagTeamAura, World,
+    MAX_TAG_TEAMS, Purpose, RemovalReason, SnowballFlight, TagTeamAura, World, ZoneDef,
 };
 use dotaoss_core::heroes::tusk::data::{
     TUSK_BITTER_CHILL_V as BITTER_CHILL_V, TUSK_DRINKING_BUDDIES_V as DRINKING_BUDDIES_V,
@@ -224,7 +228,8 @@ impl World {
     }
 
     /// D — Drinking Buddies (Shard-granted): friendly-only cast pulling caster and target ally
-    /// toward each other (stopping `min_distance` apart) and granting bonus MS + armor for 7s.
+    /// together, unless they are within `min_distance` already, and granting bonus MS + armor for
+    /// 7s.
     pub(crate) fn cast_drinking_buddies(&mut self, caster: Entity, target: Target) -> bool {
         let Some(uc) = self.validate_unit_cast(caster, Ab::DRINKING_BUDDIES, target, None, false)
         else {
@@ -271,12 +276,13 @@ impl World {
         min_dist: i32,
         pull_ticks: u32,
     ) {
-        // Pull both units symmetrically toward their midpoint, stopping at `min_distance` apart.
+        // Pull both units symmetrically to their midpoint, where their hulls stop them.
         let delta = to - from;
         let dist_raw = isqrt64(delta.length_squared());
         let min_raw = i64::from(rules::units(min_dist).raw);
         if dist_raw > min_raw {
-            let each_pull = ((dist_raw - min_raw) / 2) as i32;
+            let gap_raw = i64::from(rules::units(DRINKING_BUDDIES_GAP).raw);
+            let each_pull = ((dist_raw - gap_raw) / 2) as i32;
             let pull_units = Fixed { raw: each_pull }.to_int();
             if pull_units > 0 {
                 self.push_unit_away(
@@ -321,9 +327,8 @@ impl World {
 
         let from = dotaoss_core::resolve_vector_cast(target, |_| Some(uc.to))
             .map_or(uc.from, |(start, end)| uc.to - (end - start));
-        let slow_ticks = self
-            .lv_ticks(caster, &WALRUS_KICK_V.slow_duration, 0)
-            .max(1);
+        // The slow outlasts the flight by its whole duration.
+        let slow_ticks = air_ticks + self.lv_ticks(caster, &WALRUS_KICK_V.slow_duration, 0);
         self.apply_ability_mod(
             on,
             Mk::Marker {
@@ -481,7 +486,7 @@ impl World {
         }
 
         // 2. L25 passive proc chance (`special_bonus_unique_tusk_4`, 12%, no mana/cooldown).
-        if !triggered && !self.broken(attacker) {
+        if !triggered {
             let proc_chance = self
                 .lv_int(attacker, &WALRUS_PUNCH_V.proc_chance, idx)
                 .clamp(0, 100) as u32;
@@ -529,22 +534,15 @@ impl World {
         }
     }
 
-    /// Tag Team helps allied heroes and units controlled by the applying Tusk.
-    pub(crate) fn on_attack_landed_tag_team(&mut self, blow: &Landed) {
-        let Some(by) = blow.source else {
-            return;
-        };
-        let on = blow.target;
-        if self.blocks_instant_effect(on, false) {
-            return;
+    /// The Tag Team that helps `by` against `on`: that of an ally of heroes, and of the Tusk who
+    /// controls any other unit.
+    fn tag_team_against(&self, by: Entity, on: Entity) -> Option<TagTeamAura> {
+        if self.tusk.tag_teams.is_empty() {
+            return None;
         }
-        let Some(tags) = self.modifiers.get(on) else {
-            return;
-        };
-        let Some(aura) = self
-            .tusk
-            .tag_teams
-            .iter()
+        let tags = self.modifiers.get(on)?;
+        let mut auras = self.tusk.tag_teams.iter();
+        auras
             .find(|aura| {
                 aura.remaining_ticks > 0
                     && self.team.get(by) == Some(&aura.team)
@@ -555,14 +553,27 @@ impl World {
                     })
             })
             .copied()
-        else {
+    }
+
+    /// What Tag Team adds to the damage of an attack by `by` on `on`, before a critical strike.
+    pub(super) fn tag_team_bonus_damage(&self, by: Entity, on: Entity) -> i32 {
+        if self.wears_illusion(by) {
+            return 0;
+        }
+        self.tag_team_against(by, on)
+            .map_or(0, |aura| aura.bonus_damage)
+    }
+
+    /// Lays the slow of the Tag Team that helped an attack.
+    pub(crate) fn on_attack_landed_tag_team(&mut self, blow: &Landed) {
+        let Some(by) = blow.source else {
             return;
         };
-        if aura.bonus_damage > 0 {
-            let hit = self.attack_bonus(by, Ab::TAG_TEAM, on, aura.bonus_damage, Dk::Physical);
-            self.hits.push_back(hit);
-        }
-        if !self.is_spell_blocked(on, false) {
+        let on = blow.target;
+        let Some(aura) = self.tag_team_against(by, on) else {
+            return;
+        };
+        if !self.blocks_instant_effect(on, false) {
             self.apply_ability_stat_mod(
                 on,
                 Mk::stat_mod(
@@ -664,25 +675,25 @@ impl World {
             });
         }
 
-        if sh.dps_damage > 0 || sh.dps_slow_pct > 0 {
-            let interval: u16 = 15; // 0.5s
-            let pulse_dmg = (i64::from(sh.dps_damage) * i64::from(interval)
-                / i64::from(rules::TICKS_PER_SECOND))
-            .max(0) as i32;
-            let slow_mod = (sh.dps_slow_pct > 0).then_some(Mk::stat_mod(
+        if sh.dps_damage > 0 {
+            // Inside the shards one debuff slows and burns by the clock of whoever wears it.
+            let debuff = Mk::periodic(
                 Ef::TUSK_ICE_SHARDS_SLOW,
-                StatDelta {
+                period_of_ms(ICE_SHARDS_POCKET_INTERVAL),
+                sh.dps_damage,
+                Dk::Magical,
+                false,
+                true,
+                self.tick,
+                PeriodicStats {
                     move_speed_bp: percent_to_bp(-sh.dps_slow_pct),
-                    ..StatDelta::ZERO
+                    ..PeriodicStats::ZERO
                 },
                 ModFlags::NONE,
-            ));
-            self.spawn_ground_zone(GroundZone {
-                period: Some(period_of(interval)),
-                damage: pulse_dmg,
+            );
+            let linger = const { NonZeroU32::new(rules::AURA_LINGER_TICKS).unwrap() };
+            let zone = GroundZone {
                 affect_enemies: true,
-                modifier: slow_mod,
-                modifier_ticks: u32::from(interval) + 2,
                 ..GroundZone::new(
                     sh.owner,
                     sh.team,
@@ -691,7 +702,8 @@ impl World {
                     sh.shard_distance,
                     sh.wall_duration,
                 )
-            });
+            };
+            self.spawn_ground_zone(zone.keeping(ZoneDef { debuff, linger }));
         }
     }
 
@@ -942,12 +954,9 @@ impl World {
                     aura.owner,
                     pos,
                     crate::game::Radius::aoe(aura.radius),
-                    false,
+                    true,
                 );
                 for v in victims {
-                    if self.blocks_instant_effect(v, false) {
-                        continue;
-                    }
                     self.apply_ability_mod(
                         v,
                         Mk::Marker {
