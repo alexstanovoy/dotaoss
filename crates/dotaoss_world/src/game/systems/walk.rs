@@ -521,11 +521,16 @@ impl World {
             || self.blocks_normal_walk_dawnbreaker(entity)
             || self.is_onslaught_active(entity)
             || self.gazed_by_sinister_gaze(entity)
-            || self.is_cart_passenger(entity)
             || self.is_timber_chaining(entity)
             || self.is_hoodwink_sharpshooting(entity)
         {
             return Goal::Stand;
+        }
+        if self.is_cart_passenger(entity) {
+            // It rides, and only comes round to what it attacks or casts at.
+            return self
+                .walk_before_standing_order(entity)
+                .unwrap_or(Goal::Stand);
         }
         if self.feared(entity) {
             if let Some(fountain) = self.terrorize_flee_pos(entity) {
