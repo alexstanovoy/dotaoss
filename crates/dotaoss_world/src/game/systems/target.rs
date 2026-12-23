@@ -432,7 +432,8 @@ impl World {
     }
 
     /// The share of its health (%) below which allies may deny a hero: the largest an active,
-    /// unsuppressed effect on it allows (Shadow Strike's, Doom's `deniable_pct`), if any does.
+    /// unsuppressed effect on it allows, if any does. Doom allows none: its script still has a
+    /// `deniable_pct`, which the game no longer reads (Dota 7.42a, build 7029).
     fn hero_deny_pct(&self, hero: Entity) -> Option<i32> {
         let mods = self.modifiers.get(hero)?;
         let debuff_immune = crate::game::has_debuff_immunity(mods);
@@ -442,10 +443,6 @@ impl World {
                 dotaoss_core::ModifierKind::ShadowStrike { .. } => {
                     Some(dotaoss_core::rules::SHADOW_STRIKE_DENY_HP_PCT)
                 }
-                dotaoss_core::ModifierKind::Periodic {
-                    effect: dotaoss_proto::EffectId::DOOM,
-                    ..
-                } => Some(self.doom_deny_pct(held.source)),
                 dotaoss_core::ModifierKind::Periodic {
                     effect: dotaoss_proto::EffectId::VENOMANCER_VENOMOUS_GALE,
                     ..

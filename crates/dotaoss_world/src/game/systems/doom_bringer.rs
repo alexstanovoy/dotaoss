@@ -629,19 +629,6 @@ impl World {
         true
     }
 
-    /// Doom's `deniable_pct` at the rank its caster holds Doom, the first rank's once the caster
-    /// is gone.
-    pub(crate) fn doom_deny_pct(&self, caster: Option<Entity>) -> i32 {
-        let value = &DOOM_BRINGER_DOOM_V.deniable_pct;
-        caster.map_or_else(
-            || value.first().int(),
-            |caster| {
-                let rank = self.carried_level(caster, AbilityId::DOOM).max(1);
-                self.lv_int(caster, value, usize::from(rank - 1))
-            },
-        )
-    }
-
     fn apply_doom_debuff(
         &mut self,
         caster: Entity,
