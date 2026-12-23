@@ -5,7 +5,8 @@ use dotaoss_core::heroes::earth_spirit::data::{
     EARTH_SPIRIT_BOULDER_SMASH, EARTH_SPIRIT_GEOMAGNETIC_GRIP, EARTH_SPIRIT_PETRIFY,
 };
 use dotaoss_core::{
-    ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, per_tick, percent_to_bp, rules,
+    Damage, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, per_tick, percent_to_bp,
+    point_along, rules,
 };
 use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
@@ -20,6 +21,9 @@ use crate::game::{
 use dotaoss_core::heroes::earth_spirit::data::{
     EARTH_SPIRIT_BOULDER_SMASH_V, EARTH_SPIRIT_GEOMAGNETIC_GRIP_V, EARTH_SPIRIT_MAGNETIZE_V,
     EARTH_SPIRIT_PETRIFY_V, EARTH_SPIRIT_ROLLING_BOULDER_V, EARTH_SPIRIT_STONE_CALLER_V,
+};
+use dotaoss_core::heroes::earth_spirit::{
+    GEOMAGNETIC_GRIP_HERO_STOP, MAGNETIZE_BEATS_PER_INTERVAL, ROLLING_BOULDER_PAST_HERO,
 };
 
 const PETRIFY_EFFECTS: [EffectId; 2] = [
@@ -148,6 +152,7 @@ impl World {
             || (!self.item_wave_c.reflecting && !self.can_see_of(caster, unit))
             || (allied && caster != unit && self.blocks_ally_targeting(unit))
             || !self.spell_reaches(ability, unit)
+            || (!allied && self.blocks_instant_effect(unit, false))
             || self
                 .stats
                 .get(unit)
@@ -519,9 +524,6 @@ impl World {
                 DamageKind::Magical,
             );
             hit.push(unit.entity);
-            if self.blocks_instant_effect(unit.entity, false) {
-                return;
-            }
         }
         let distance = if unit.petrified {
             p.rock_dist
@@ -559,7 +561,7 @@ impl World {
             .earth_spirit
             .magnetize
             .iter()
-            .filter(|m| m.source == caster && !m.aura)
+            .filter(|m| m.source == caster && m.unit != caster)
             .map(|m| m.unit)
             .filter(|&e| e != victim && self.alive(e) && self.is_magnetized_by(e, caster))
             .collect();
@@ -625,7 +627,7 @@ impl World {
         })
     }
 
-    /// W — Rolling Boulder: brief windup then invulnerable roll stopping on first enemy hero
+    /// W — Rolling Boulder: brief windup then invulnerable roll stopping behind the first enemy hero
     /// for Stun + Magical damage; consuming a Stone Remnant doubles distance/speed & extends Stun.
     pub(crate) fn cast_rolling_boulder(
         &mut self,
@@ -658,12 +660,14 @@ impl World {
             let evicted = self.earth_spirit.rolls.remove(0);
             self.finish_earth_spirit_roll(evicted.caster);
         }
+        let distance = rules::units(self.lv_int(caster, &d.distance, level));
         let roll = RollingBoulderState {
             caster,
             dir_x,
             dir_y,
             delay_left: self.lv_ticks(caster, &d.delay, level) as u16,
-            distance_left: rules::units(self.lv_int(caster, &d.distance, level)),
+            distance,
+            distance_left: distance,
             speed_per_tick: per_tick(rules::units(speed)),
             rock_speed_per_tick: per_tick(rules::units(rock_speed)),
             rock_dist_mult: self
@@ -677,6 +681,7 @@ impl World {
             hit: Vec::new(),
         };
         self.earth_spirit.rolls.push(roll);
+        self.hold_rolling_boulder(caster, ModFlags::NONE);
         true
     }
 
@@ -897,6 +902,9 @@ impl World {
         for enemy in
             self.enemy_area_targets(caster, at, crate::game::Radius::aoe(petrify.aoe), true)
         {
+            if enemy == petrify.target {
+                continue;
+            }
             self.push_spell_hit(
                 Some(caster),
                 AbilityId::PETRIFY,
@@ -914,31 +922,25 @@ impl World {
         let data = &EARTH_SPIRIT_MAGNETIZE_V;
         let radius = self.lv_int(caster, &data.cast_radius, level);
         for enemy in self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), true) {
-            self.apply_magnetize(caster, enemy, level, false, None);
+            self.apply_magnetize(caster, enemy, level);
         }
         if self.lv_int(caster, &data.magnetize_self, level) > 0 {
-            self.apply_magnetize(caster, caster, level, true, None);
+            self.apply_magnetize(caster, caster, level);
         }
         true
     }
 
-    fn apply_magnetize(
-        &mut self,
-        source: Entity,
-        unit: Entity,
-        level: usize,
-        aura: bool,
-        duration_override: Option<u32>,
-    ) {
+    /// The ticks between two beats of Magnetize, each of which deals its share of the interval's
+    /// damage.
+    fn magnetize_beat(&self, source: Entity, level: usize) -> u32 {
+        let interval = self.lv_ticks(source, &EARTH_SPIRIT_MAGNETIZE_V.damage_interval, level);
+        (interval / MAGNETIZE_BEATS_PER_INTERVAL).max(1)
+    }
+
+    fn apply_magnetize(&mut self, source: Entity, unit: Entity, level: usize) {
         let data = &EARTH_SPIRIT_MAGNETIZE_V;
-        let effect = if aura {
-            EffectId::EARTH_SPIRIT_MAGNETIZE_SELF
-        } else {
-            EffectId::EARTH_SPIRIT_MAGNETIZE
-        };
-        let duration = duration_override
-            .unwrap_or_else(|| self.lv_ticks(source, &data.damage_duration, level));
-        let interval = self.lv_ticks(source, &data.damage_interval, level).max(1);
+        let duration = self.lv_ticks(source, &data.damage_duration, level);
+        let interval = self.magnetize_beat(source, level);
         let dps = self.lv_int(source, &data.damage_per_second, level);
         let prior = self
             .earth_spirit
@@ -955,7 +957,6 @@ impl World {
                 level: level as u8,
                 dps,
                 next_beat: self.tick.saturating_add(interval),
-                aura,
             });
         }
         // Status resistance applies to Magnetize's propagated disables, while its damage runs
@@ -963,7 +964,7 @@ impl World {
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),
             Modifier::from_delta(
-                ModifierKind::state(effect, ModFlags::NONE),
+                ModifierKind::state(EffectId::EARTH_SPIRIT_MAGNETIZE, ModFlags::NONE),
                 Some(source),
                 Some(Inflictor::Ability(AbilityId::MAGNETIZE)),
                 Some(duration),
@@ -1032,7 +1033,8 @@ impl World {
         for clock in clocks {
             if clock.unit == entity || (full && clock.source == entity) {
                 self.remove_modifiers_where(clock.unit, RemovalReason::Teardown, |h| {
-                    h.source == Some(clock.source) && magnetize_effect(h.kind.effect_id())
+                    h.source == Some(clock.source)
+                        && h.effect_id() == EffectId::EARTH_SPIRIT_MAGNETIZE
                 });
             } else {
                 self.earth_spirit.magnetize.push(clock);
@@ -1189,7 +1191,7 @@ impl World {
         if roll.delay_left > 0 {
             roll.delay_left -= 1;
             if roll.delay_left == 0 {
-                self.start_rolling_boulder_travel(roll.caster);
+                self.hold_rolling_boulder(roll.caster, ModFlags::INVULNERABLE);
             }
             return true;
         }
@@ -1202,7 +1204,8 @@ impl World {
             self.remove_stone(index);
             self.grant_stone_used_buff(roll.caster);
             roll.boosted = true;
-            roll.distance_left.raw = roll.distance_left.raw.saturating_mul(roll.rock_dist_mult);
+            let longer = roll.distance.raw.saturating_mul(roll.rock_dist_mult - 1);
+            roll.distance_left.raw = roll.distance_left.raw.saturating_add(longer);
             roll.speed_per_tick = roll.rock_speed_per_tick;
             roll.stun_ticks = roll.stun_ticks.saturating_add(roll.rock_bonus_stun_ticks);
         }
@@ -1212,20 +1215,43 @@ impl World {
         if let Some(transform) = self.transform.get_mut(roll.caster) {
             transform.step_to(next);
         }
-        !self.hit_rolling_boulder_enemies(roll, next) && roll.distance_left.raw > 0
+        if let Some(hero) = self.hit_rolling_boulder_enemies(roll, next) {
+            self.roll_past(roll, hero);
+            return false;
+        }
+        roll.distance_left.raw > 0
     }
 
-    fn start_rolling_boulder_travel(&mut self, caster: Entity) {
+    /// Ends a roll on the far side of the enemy hero it struck.
+    fn roll_past(&mut self, roll: &RollingBoulderState, hero: Entity) {
+        let Some(at) = self.pos(hero) else {
+            return;
+        };
+        let past = rules::units(ROLLING_BOULDER_PAST_HERO);
+        let landing = step_in_dir(at, roll.dir_x, roll.dir_y, past);
+        if let Some(transform) = self.transform.get_mut(roll.caster) {
+            transform.step_to(landing);
+        }
+    }
+
+    /// Holds the caster in its roll: rooted and phased from the windup on, and invulnerable once it
+    /// travels.
+    fn hold_rolling_boulder(&mut self, caster: Entity, travel: ModFlags) {
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::state(EffectId::ROLLING_BOULDER_CASTER, ModFlags::NONE),
+            ModifierKind::state(EffectId::ROLLING_BOULDER_CASTER, travel),
             Some(caster),
             AbilityId::ROLLING_BOULDER,
             None,
         );
     }
 
-    fn hit_rolling_boulder_enemies(&mut self, roll: &mut RollingBoulderState, at: Vec2) -> bool {
+    /// Strikes every enemy the roll touches, and names the hero that stops it.
+    fn hit_rolling_boulder_enemies(
+        &mut self,
+        roll: &mut RollingBoulderState,
+        at: Vec2,
+    ) -> Option<Entity> {
         for enemy in
             self.enemy_area_targets(roll.caster, at, crate::game::Radius::aoe(roll.radius), true)
         {
@@ -1248,10 +1274,10 @@ impl World {
                 Some(roll.stun_ticks),
             );
             if self.is_hero(enemy) {
-                return true;
+                return Some(enemy);
             }
         }
-        false
+        None
     }
 
     fn tick_earth_spirit_pulls(&mut self) {
@@ -1262,12 +1288,26 @@ impl World {
                 continue;
             }
             pull.target_pos = self.pos(pull.owner).unwrap_or(pull.target_pos);
+            let from = pull.pos;
             let step = pull.speed_per_tick.min(pull.distance_left);
-            pull.pos = move_towards(pull.pos, pull.target_pos, step);
+            let next = move_towards(from, pull.target_pos, step);
             pull.distance_left -= step;
+            let apart = if pull.remnant {
+                Fixed::ZERO
+            } else {
+                rules::units(GEOMAGNETIC_GRIP_HERO_STOP)
+            };
+            let arrived = next.within(pull.target_pos, apart);
+            pull.pos = if !arrived {
+                next
+            } else if from.within(pull.target_pos, apart) {
+                from
+            } else {
+                point_along(pull.target_pos, from, apart)
+            };
             if self.move_earth_spirit_subject(pull.stone_id, pull.unit, pull.pos, pull.remnant) {
                 self.hit_geomagnetic_grip_enemies(&mut pull);
-                if pull.pos != pull.target_pos && pull.distance_left.raw > 0 {
+                if !arrived && pull.distance_left.raw > 0 {
                     self.earth_spirit.pulls.push(pull);
                     continue;
                 }
@@ -1323,18 +1363,12 @@ impl World {
     fn tick_earth_spirit_magnetize(&mut self) {
         let clocks = std::mem::take(&mut self.earth_spirit.magnetize);
         for mut clock in clocks {
-            if !self.alive(clock.unit) || !self.magnetize_active(clock) {
+            if !self.alive(clock.unit) || !self.is_magnetized_by(clock.unit, clock.source) {
                 continue;
             }
-            if !clock.aura && self.tick >= clock.next_beat {
+            if self.tick >= clock.next_beat {
                 self.hit_magnetize(clock);
-                let interval = self
-                    .lv_ticks(
-                        clock.source,
-                        &EARTH_SPIRIT_MAGNETIZE_V.damage_interval,
-                        usize::from(clock.level),
-                    )
-                    .max(1);
+                let interval = self.magnetize_beat(clock.source, usize::from(clock.level));
                 clock.next_beat = self.tick.saturating_add(interval);
             }
             self.earth_spirit.magnetize.push(clock);
@@ -1342,9 +1376,6 @@ impl World {
         let clocks = self.earth_spirit.magnetize.clone();
         for clock in clocks {
             if let Some(at) = self.pos(clock.unit) {
-                if clock.aura {
-                    self.spread_magnetize_aura(clock, at);
-                }
                 self.trigger_magnetized_stones(clock, at);
             }
         }
@@ -1358,77 +1389,28 @@ impl World {
             .position(|m| m.unit == unit && m.source == source)
         {
             let clock = self.earth_spirit.magnetize.remove(index);
-            if expired && !clock.aura && self.alive(unit) && self.tick >= clock.next_beat {
+            if expired && self.alive(unit) && self.tick >= clock.next_beat {
                 self.hit_magnetize(clock);
             }
         }
     }
 
-    fn magnetize_active(&self, clock: MagnetizeClock) -> bool {
-        if clock.aura {
-            self.has_effect(clock.unit, EffectId::EARTH_SPIRIT_MAGNETIZE_SELF)
-        } else {
-            self.is_magnetized_by(clock.unit, clock.source)
-        }
-    }
-
+    /// One beat of Magnetize. The Earth Spirit that magnetized itself takes no damage of it.
     fn hit_magnetize(&mut self, clock: MagnetizeClock) {
+        if clock.unit == clock.source {
+            return;
+        }
+        let share = Damage::whole(clock.dps).ratio(1, i64::from(MAGNETIZE_BEATS_PER_INTERVAL));
         self.hits.push_back(
             Hit::spell_damage(
                 Some(clock.source),
                 Some(Inflictor::Ability(AbilityId::MAGNETIZE)),
                 clock.unit,
-                clock.dps,
+                share,
                 DamageKind::Magical,
             )
             .with_pierces_immunity(true),
         );
-    }
-
-    fn magnetize_ticks_left(&self, unit: Entity, source: Entity, effect: EffectId) -> Option<u32> {
-        self.modifiers.get(unit)?.active().find_map(|held| {
-            (held.kind.effect_id() == effect && held.source == Some(source))
-                .then_some(held.ticks_left.get())
-                .flatten()
-        })
-    }
-
-    fn spread_magnetize_aura(&mut self, clock: MagnetizeClock, at: Vec2) {
-        let Some(self_left) = self
-            .magnetize_ticks_left(
-                clock.unit,
-                clock.source,
-                EffectId::EARTH_SPIRIT_MAGNETIZE_SELF,
-            )
-            .filter(|&left| left > 0)
-        else {
-            return;
-        };
-        let radius = self.lv_int(
-            clock.source,
-            &EARTH_SPIRIT_MAGNETIZE_V.cast_radius,
-            usize::from(clock.level),
-        );
-        for enemy in
-            self.enemy_area_targets(clock.source, at, crate::game::Radius::aoe(radius), true)
-        {
-            if self.is_hero(enemy) {
-                let existing = self.magnetize_ticks_left(
-                    enemy,
-                    clock.source,
-                    EffectId::EARTH_SPIRIT_MAGNETIZE,
-                );
-                if existing.is_none_or(|left| left < self_left) {
-                    self.apply_magnetize(
-                        clock.source,
-                        enemy,
-                        usize::from(clock.level),
-                        false,
-                        Some(self_left),
-                    );
-                }
-            }
-        }
     }
 
     fn trigger_magnetized_stones(&mut self, clock: MagnetizeClock, at: Vec2) {
@@ -1454,15 +1436,15 @@ impl World {
             for enemy in
                 self.enemy_area_targets(clock.source, at, crate::game::Radius::aoe(radius), true)
             {
-                self.apply_magnetize(clock.source, enemy, level, false, None);
+                self.apply_magnetize(clock.source, enemy, level);
             }
             if self.alive(clock.source)
-                && self.has_effect(clock.source, EffectId::EARTH_SPIRIT_MAGNETIZE_SELF)
+                && self.is_magnetized_by(clock.source, clock.source)
                 && self
                     .pos(clock.source)
                     .is_some_and(|pos| pos.within(at, reach + self_hull))
             {
-                self.apply_magnetize(clock.source, clock.source, level, true, None);
+                self.apply_magnetize(clock.source, clock.source, level);
             }
         }
     }
@@ -1480,11 +1462,4 @@ impl World {
             }
         }
     }
-}
-
-fn magnetize_effect(effect: EffectId) -> bool {
-    matches!(
-        effect,
-        EffectId::EARTH_SPIRIT_MAGNETIZE | EffectId::EARTH_SPIRIT_MAGNETIZE_SELF
-    )
 }

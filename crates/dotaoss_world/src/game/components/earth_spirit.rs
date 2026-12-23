@@ -62,6 +62,8 @@ pub struct RollingBoulderState {
     pub dir_x: i32,
     pub dir_y: i32,
     pub delay_left: u16,
+    /// The whole length of the roll, before a Stone Remnant made it longer.
+    pub distance: Fixed,
     pub distance_left: Fixed,
     pub speed_per_tick: Fixed,
     pub rock_speed_per_tick: Fixed,
@@ -101,7 +103,7 @@ pub struct PetrifyState {
     pub aoe: i32,
 }
 
-/// Damage cadence for a single source and victim or self aura.
+/// Damage cadence for a single source and whoever it magnetized, itself with a talent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct MagnetizeClock {
     pub source: Entity,
@@ -109,7 +111,6 @@ pub struct MagnetizeClock {
     pub level: u8,
     pub dps: i32,
     pub next_beat: u32,
-    pub aura: bool,
 }
 
 /// Match-scoped Earth Spirit runtime state. Emits zero bytes to `StateHash` when empty.
