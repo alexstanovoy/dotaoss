@@ -256,6 +256,7 @@ paths = [
     "crates/dotaoss_world/src/game/systems/spawn.rs",
     "crates/dotaoss_world/src/game/systems/actions.rs",
     "crates/dotaoss_world/src/game/systems/modifiers/**",
+    "crates/dotaoss_world/src/game/systems/reach.rs",
     "crates/dotaoss_world/src/game/systems/stats/**",
     "crates/dotaoss_world/src/game/components/mod.rs",
     "crates/dotaoss_world/src/game/components/action.rs",

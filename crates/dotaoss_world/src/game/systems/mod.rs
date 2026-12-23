@@ -150,6 +150,7 @@ mod queen_of_pain;
 mod queue;
 mod rattletrap;
 mod razor;
+mod reach;
 mod regen;
 mod reincarnation;
 pub(super) mod restoration;
