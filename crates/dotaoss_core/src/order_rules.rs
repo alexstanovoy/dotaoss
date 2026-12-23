@@ -308,7 +308,7 @@ pub const fn cast_unit_refusal(
     allied: bool,
     status: StatusFlags,
 ) -> Option<RejectReason> {
-    if (matches!(ability, AbilityId::EMPOWER) && self_target)
+    if (matches!(ability, AbilityId::EMPOWER | AbilityId::DRINKING_BUDDIES) && self_target)
         || (matches!(ability, AbilityId::GEOMAGNETIC_GRIP)
             && allied
             && status.bits & (StatusFlags::ROOTED | StatusFlags::LEASHED) != 0)
