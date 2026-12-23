@@ -401,6 +401,8 @@ impl World {
         {
             return;
         }
+        // The leash holds back whoever is about to teleport.
+        self.break_teleport(v);
         for old in self.tidehunter.take_victim_anchors(v) {
             self.discard(old);
         }
