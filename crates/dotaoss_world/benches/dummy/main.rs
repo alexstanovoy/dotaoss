@@ -19,12 +19,12 @@ use dotaoss_world::bench_support::{
 /// The windows the tick loop is measured over, in ticks.
 const TICK_WINDOWS: [u32; 2] = [600, 3_000];
 
-/// The world and view fingerprints of each measured tick window (updated after removing the 13
-/// legacy `DEMO_CELLS` pins from `demo_map.bin`, `MapId(1)`, and attaching runtime
-/// `Hull { collision: 0, bound: 8 }` to Observer/Sentry wards).
+/// The world and view fingerprints of each measured tick window. Missiles that arrive at the edge of
+/// their target and attackers that walk in to their range moved both. Exact attribute growth and
+/// magic resistance finer than a basis point moved the world of the first window besides.
 const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
-    (600, 0xc4e7_5ba0_1f62_1f98, 0x2bd4_ed00_f13e_69ef),
-    (3000, 0xa834_4509_31d6_a2ab, 0x45f5_6743_0954_c68a),
+    (600, 0x0994_fc72_5821_6f17, 0x664a_5962_7542_af13),
+    (3000, 0x1589_f732_a5fe_473b, 0x68f4_7bf0_9a51_1e5c),
 ];
 
 /// Ticks of the skirmish measured: the pregame and the lane
@@ -32,9 +32,9 @@ const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
 const SKIRMISH_TICKS: u32 = 9_000;
 
 /// The world and handed-out fingerprints at the end of the skirmish.
-/// Build 7029's 2,405 `dota` map trees and courier's hidden `courier_transfer_items_to_other_player`
-/// book slot move the world fingerprint while the handed-out digest stays bit-for-bit identical.
-const SKIRMISH_DIGEST: (u64, u64) = (0x0389_2b02_5621_340c, 0x9001_c8a4_267e_f4c7);
+/// Exact attribute growth, attack damage whose percentages scale each roll, and the flight of
+/// missiles and walk of attackers moved both.
+const SKIRMISH_DIGEST: (u64, u64) = (0x5315_6cf6_81d6_d761, 0xa366_4f62_eb80_934c);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;
@@ -43,7 +43,8 @@ const CAPSULE_DIGEST: u64 = 0xea2c_1020_34cd_5ce5;
 /// The fingerprint of the fixed plan-search answers.
 const PLAN_DIGEST: u64 = 0x4347_ce7b_f84a_c270;
 /// The fingerprint of the fixed targeting answers (reflects wards carrying their runtime 8u bound).
-const TARGETING_DIGEST: u64 = 0x4eb9_b8c8_bde5_f731;
+/// They ask about the bodies as the warmup leaves them, which the same motion set down elsewhere.
+const TARGETING_DIGEST: u64 = 0xfe6c_f4bb_8872_98cc;
 
 criterion_group!(benches, tick_loop, map2, micro);
 criterion_main!(benches);

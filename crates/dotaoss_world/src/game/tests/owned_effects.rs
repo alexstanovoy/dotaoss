@@ -486,27 +486,27 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
             HeroId::JAKIRO,
             Some(AbilityId::MACROPYRE),
             // Macropyre publishes its active ground zones in WorldView.ground_zones.
-            0x7b1a_a667_7d1a_af3e,
+            0xd7d9_7a00_137a_e447,
         ),
         (
             HeroId::BLOODSEEKER,
             Some(AbilityId::BLOOD_RITE),
             // Blood Rite publishes its active ground zone in WorldView.ground_zones.
-            0xd54c_d158_657f_217e,
+            0x03c5_dcdd_ca14_35f6,
         ),
         (
             HeroId::LESHRAC,
             Some(AbilityId::SPLIT_EARTH),
             // Split Earth stun duration is 1.7s (51 ticks) in Dota 7.42a.
-            0x4a1b_0f86_f1c3_93ec,
+            0x55e9_6b73_ef71_c177,
         ),
         (
             HeroId::ANCIENT_APPARITION,
             Some(AbilityId::ICE_VORTEX),
             // Ice Vortex no longer drags enemies and pulses every 1.0s (30 ticks) in Dota 7.42a.
-            0xf6cf_76c7_e8c8_8b21,
+            0x7f5a_9a7d_69b5_68cf,
         ),
-        (HeroId::SVEN, None, 0x8cf7_ba04_ff75_65d0),
+        (HeroId::SVEN, None, 0xa90a_0476_4003_b4f3),
     ];
     let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));
     assert_eq!(
