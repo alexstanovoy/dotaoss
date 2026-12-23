@@ -2,7 +2,9 @@
 //! Glacier (Shard), Precision Aura (innate), and Marksmanship.
 
 use dotaoss_core::heroes::drow_ranger::MULTISHOT_DATA;
-use dotaoss_core::heroes::drow_ranger::stats::PrecisionAuraForm;
+use dotaoss_core::heroes::drow_ranger::stats::{
+    PrecisionAuraForm, precision_aura_ally_share, precision_aura_share,
+};
 use dotaoss_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Odds, StatDelta, facing_towards,
     isqrt64, kind_def, point_ahead, point_along, rules,
@@ -15,8 +17,8 @@ use dotaoss_proto::{
 use crate::engine::Entity;
 use crate::game::{
     CooldownAdjust, DrowGlacier, GroundWave, GustImpact, HitEffect, MAX_DROW_GLACIERS,
-    MAX_DROW_GLACIERS_PER_OWNER, MAX_MULTISHOT_CHANNELS, MultishotChannel, PseudoRandom, Purpose,
-    RemovalReason, WavePayload, WaveShape, WaveSpell, World, wire_id,
+    MAX_DROW_GLACIERS_PER_OWNER, MAX_MULTISHOT_CHANNELS, Modifier, MultishotChannel, PseudoRandom,
+    Purpose, RemovalReason, WavePayload, WaveShape, WaveSpell, World, wire_id,
 };
 
 use super::strike::Boost;
@@ -25,6 +27,14 @@ use dotaoss_core::heroes::drow_ranger::data::{
     DROW_RANGER_MARKSMANSHIP_V as MARKSMANSHIP_V, DROW_RANGER_MULTISHOT_V as MULTISHOT_V,
     DROW_RANGER_TRUESHOT_V as PRECISION_AURA_V, DROW_RANGER_WAVE_OF_SILENCE_V as GUST_V,
 };
+
+/// The agility Precision Aura of `owner` gives `target` this tick: in whole points, and exactly.
+struct AgilityGrant {
+    target: Entity,
+    owner: Entity,
+    delta: StatDelta,
+    exact: Fixed,
+}
 
 impl World {
     fn valid_frost_arrow_target(&self, on: Entity) -> bool {
@@ -108,6 +118,13 @@ impl World {
         self.apply_frost_arrows_debuffs(by, on, lvl, scepter);
     }
 
+    /// The physical damage Frost Arrows at rank `level` (none at 0) adds to an arrow.
+    fn frost_arrows_damage(&self, caster: Entity, level: u8) -> i32 {
+        level.checked_sub(1).map_or(0, |rank| {
+            self.lv_int(caster, &FROST_ARROWS_V.damage, usize::from(rank))
+        })
+    }
+
     fn hypothermia_stacks_of(&self, unit: Entity) -> i32 {
         self.modifiers
             .get(unit)
@@ -131,20 +148,20 @@ impl World {
         lvl: usize,
         scepter: bool,
     ) {
-        if !self.alive(on) {
-            return;
+        if self.alive(on) {
+            let slow = self.laid_stat(Ef::FROST_ARROWS_SLOW, caster, lvl).delta;
+            let dur = self
+                .lv_ticks(caster, &FROST_ARROWS_V.ability_duration, lvl)
+                .max(1);
+            self.apply_ability_mod(
+                on,
+                Mk::stat_mod(Ef::FROST_ARROWS_SLOW, slow, ModFlags::NONE),
+                Some(caster),
+                Ab::FROST_ARROWS,
+                Some(dur),
+            );
         }
-        let slow = self.laid_stat(Ef::FROST_ARROWS_SLOW, caster, lvl).delta;
-        let dur = self
-            .lv_ticks(caster, &FROST_ARROWS_V.ability_duration, lvl)
-            .max(1);
-        self.apply_ability_mod(
-            on,
-            Mk::stat_mod(Ef::FROST_ARROWS_SLOW, slow, ModFlags::NONE),
-            Some(caster),
-            Ab::FROST_ARROWS,
-            Some(dur),
-        );
+        // The arrow that kills leaves its stack too, before the body bursts.
         if scepter {
             let max_stacks = self
                 .lv_int(caster, &FROST_ARROWS_V.shard_max_stacks, lvl)
@@ -434,7 +451,8 @@ impl World {
             .stats
             .get(ch.caster)
             .map_or(0, |s| s.base_attack_damage);
-        let dmg = (i64::from(atk_dmg) * i64::from(ch.arrow_damage_pct) / 100).max(1) as i32;
+        let arrow_dmg = atk_dmg.saturating_add(self.frost_arrows_damage(ch.caster, ch.frost_level));
+        let dmg = (i64::from(arrow_dmg) * i64::from(ch.arrow_damage_pct) / 100).max(1) as i32;
         let count = i32::from(ch.arrows_per_wave).max(1);
         let total_brads = i32::from(ch.arrow_angle_deg) * 65_536 / 360;
         let step_brads = if count > 1 {
@@ -816,37 +834,32 @@ impl World {
         self.recycle_entity_snapshot(candidates);
     }
 
-    fn precision_aura_grants(
-        &self,
-        hero: Entity,
-        agi_grants: &mut Vec<(Entity, Entity, StatDelta)>,
-    ) {
+    fn precision_aura_grants(&self, hero: Entity, agi_grants: &mut Vec<AgilityGrant>) {
         if self.carried_level(hero, Ab::PRECISION_AURA) == 0 || self.broken(hero) {
             return;
         }
-        let cur_agi = self
+        let values = self.caster_values(hero);
+        let laying = Laying::new(0, &values);
+        let held = self
             .stats
             .get(hero)
-            .map_or(0, |s| s.attributes.agility.to_int());
-        let prev_aura_agi = self
-            .modifiers
-            .get(hero)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::StatMod {
-                        effect: Ef::PRECISION_AURA_BUFF,
-                        ..
-                    } => Some(i32::from(self.modifiers.delta(h).agi_tenths) / 10),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
-        let agi_without_aura = (cur_agi - prev_aura_agi).max(0);
-        let values = self.caster_values(hero);
-        let laying = Laying::new(0, &values).with_caster_agility(agi_without_aura);
+            .map_or(Fixed::ZERO, |s| s.attributes.agility.max(Fixed::ZERO));
+        // What she holds has her own share in it already.
+        let without_aura = if self.has_effect(hero, Ef::PRECISION_AURA_BUFF) {
+            let own_pct = laying.int(&PRECISION_AURA_V.trueshot_agi_bonus).max(0);
+            held.mul_ratio(100, 100 + own_pct)
+        } else {
+            held
+        };
+        let laying = laying.with_caster_agility(without_aura.to_int());
         let own = Self::effect_stat(Ef::PRECISION_AURA_BUFF, &laying).delta;
         if own.agi_tenths > 0 {
-            agi_grants.push((hero, hero, own));
+            agi_grants.push(AgilityGrant {
+                target: hero,
+                owner: hero,
+                delta: own,
+                exact: precision_aura_share(&laying, without_aura),
+            });
         }
         let ally_delta = Self::effect_stat(
             Ef::PRECISION_AURA_BUFF,
@@ -869,7 +882,12 @@ impl World {
                         .get(ally)
                         .is_some_and(|d| d.0.projectile_speed.is_some())
                 {
-                    agi_grants.push((ally, hero, ally_delta));
+                    agi_grants.push(AgilityGrant {
+                        target: ally,
+                        owner: hero,
+                        delta: ally_delta,
+                        exact: precision_aura_ally_share(&laying, without_aura),
+                    });
                 }
             }
         }
@@ -877,7 +895,7 @@ impl World {
 
     /// Refreshes Precision Aura (innate) and Marksmanship active indicator every tick.
     fn tick_drow_passives(&mut self) {
-        let mut agi_grants: Vec<(Entity, Entity, StatDelta)> = Vec::new();
+        let mut agi_grants: Vec<AgilityGrant> = Vec::new();
         let mut marks_active: Vec<Entity> = Vec::new();
         for hero in self.kit_carrying_heroes() {
             if !self.alive(hero) || self.wears_illusion(hero) {
@@ -888,13 +906,16 @@ impl World {
                 marks_active.push(hero);
             }
         }
-        for (target, owner, delta) in agi_grants {
-            self.apply_ability_mod(
-                target,
-                Mk::stat_mod(Ef::PRECISION_AURA_BUFF, delta, ModFlags::NONE),
-                Some(owner),
-                Ab::PRECISION_AURA,
-                Some(2),
+        for grant in agi_grants {
+            self.put_modifier(
+                grant.target,
+                Modifier::from_delta(
+                    Mk::stat_mod(Ef::PRECISION_AURA_BUFF, grant.delta, ModFlags::NONE),
+                    Some(grant.owner),
+                    Some(Inflictor::Ability(Ab::PRECISION_AURA)),
+                    Some(2),
+                )
+                .with_cached_radius(Some(grant.exact.raw)),
             );
         }
         for hero in marks_active {

@@ -96,6 +96,13 @@ pub fn precision_aura_buff(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
+/// The agility Precision Aura gives an ally of Drow's: its `trueshot_agi_bonus_allies_pct` percent of
+/// what it gives herself, kept to the last fixed-point bit as well.
+pub fn precision_aura_ally_share(laying: &Laying<'_>, agility: Fixed) -> Fixed {
+    let pct = laying.int(&PRECISION_AURA.trueshot_agi_bonus_allies_pct);
+    precision_aura_share(laying, agility).mul_ratio(pct.max(0), 100)
+}
+
 /// The agility Precision Aura gives Drow herself: its `trueshot_agi_bonus` percent of the
 /// `agility` she has without it, kept to the last fixed-point bit. Dota 7.42a: 11% of 24 is 2.64,
 /// so she has 26.64 agility (`GetAgility`) and 4.44 armor from it, not 26 and 4.333.
