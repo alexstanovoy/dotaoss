@@ -24,6 +24,7 @@ impl World {
             || self.duel_opponent(unit).is_some()
             || self.mesmerized_destination(unit).is_some()
             || self.gazed_by_sinister_gaze(unit)
+            || self.pulled_by_aether_remnant(unit)
             || self.has_effect(unit, dotaoss_proto::EffectId::BEX_MADNESS_DEBUFF)
             || self.has_effect(unit, dotaoss_proto::EffectId::BEX_COSMIC_HORROR_BEHAVIOR)
             || self.has_effect(unit, dotaoss_proto::EffectId::BEX_TENDRIL_BEHAVIOR)

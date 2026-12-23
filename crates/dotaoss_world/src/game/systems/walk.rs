@@ -521,6 +521,7 @@ impl World {
             || self.blocks_normal_walk_dawnbreaker(entity)
             || self.is_onslaught_active(entity)
             || self.gazed_by_sinister_gaze(entity)
+            || self.pulled_by_aether_remnant(entity)
             || self.is_timber_chaining(entity)
             || self.is_hoodwink_sharpshooting(entity)
         {
