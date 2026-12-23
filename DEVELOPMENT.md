@@ -280,9 +280,9 @@ Use the smallest loop that covers your edit, `tools/gate` when it is done, and `
    - `python3 tools/test_groups.py run <group...>` runs specific groups; `run --affected --fast-only` runs the affected ones
      that need no setup.
 3. **`tools/gate`** (or `tools/gate standard`), while working: the static checks, and for the crates the change touches, not
-   for what builds on them, clippy (plain, then the features a plain build leaves out), the groups that test them in
-   `test-release` with their pending parity contracts, and, when one of those crates has any, its proofs (`tools/kani.sh --lane
-   gate`) and the panic audit (below). A changed fuzz target or manifest runs the fuzz smoke budget.
+   for what builds on them, clippy (as their tests are built, then the features which that leaves out), the groups that test
+   them in `test-release` with their pending parity contracts, and, when one of those crates has any, its proofs
+   (`tools/kani.sh --lane gate`) and the panic audit (below). A changed fuzz target or manifest runs the fuzz smoke budget.
 4. **`tools/gate extended`**, before a merge: the same for every crate that builds on a changed one as well, the fuzz smoke
    budget for whatever the fuzz targets build on, the coverage pins, the first 9,000 ticks of the Workshop pin, the bench
    digests under `[profile.bench]`, AddressSanitizer runs, each fuzz package built alone, allocation budgets, `tools/kani.sh

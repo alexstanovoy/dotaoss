@@ -19,6 +19,16 @@ LANES = ("test", "lint", "release", "proofs", "fuzz", "wasm", "panic")
 PROVED = ("dotaoss_proto", "dotaoss_wire", "dotaoss_core")
 AUDITED = ("dotaoss_proto", "dotaoss_wire")  # the crates with the entrypoints that tools/panic_audit follows
 SERVER_CLIENTS = ("dotaoss_radovid", "dotaoss_lua")  # linted with their own features below
+# The features clippy names for a crate, those its tests are built with (tools/test_groups.toml). Cargo turns some of them on
+# by itself, but only for a crate that is linted beside the ones that use them: a crate that passed alone would stand for code
+# that nothing linted.
+CLIPPY_FEATURES = {
+    "dotaoss_client": ("replay", "tokio", "websocket", "test-support"),
+    "dotaoss_replay": ("reader", "writer"),
+    "dotaoss_server": ("test-support",),
+    "dotaoss_testkit": ("parity", "host"),
+    "dotaoss_wire": ("server", "websocket", "test-support", "panic-audit"),
+}
 FUZZ_MANIFESTS = ("fuzz/Cargo.toml", "crates/dotaoss_lua/fuzz/Cargo.toml")
 WORKSHOP_PREFIX_TICKS = 9_000
 
@@ -117,11 +127,12 @@ def static_steps(plan: Plan) -> list[Step]:
 
 
 def lint_steps(plan: Plan) -> list[Step]:
-    """Clippy: the workspace crates with their default features, then what those leave out."""
+    """Clippy: the workspace crates as their tests are built, then the features which that leaves out."""
 
     def packages(units: tuple[str, ...]) -> list[str]:
         named = [argument for unit in units for argument in ("-p", unit)]
-        return ["cargo", "clippy", *named, "--all-targets", "--", "-D", "warnings"]
+        features = ",".join(f"{unit}/{feature}" for unit in units for feature in CLIPPY_FEATURES.get(unit, ()))
+        return ["cargo", "clippy", *named, *(["--features", features] if features else []), "--all-targets", "--", "-D", "warnings"]
 
     def variant(name: str, crate: str, *features: str) -> Step:
         return Step(name, "lint", fixed("cargo", "clippy", "-p", crate, *features, "--all-targets", "--", "-D", "warnings"),

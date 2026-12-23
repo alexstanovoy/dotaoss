@@ -2,7 +2,10 @@
 steps and its own memory of what passed. Nothing is run; tools/test_gate_flow.py tells how steps run."""
 
 import contextlib
+import functools
 from pathlib import Path
+import re
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -13,7 +16,8 @@ import gate_flow  # noqa: E402
 import gate_steps  # noqa: E402
 import test_groups  # noqa: E402
 
-ROUTER = test_groups.Router(*test_groups.load())
+CRATES, GROUPS, ROUTES = test_groups.load()
+ROUTER = test_groups.Router(CRATES, GROUPS, ROUTES)
 CORE = "crates/dotaoss_core/src/lib.rs"
 LUA = "crates/dotaoss_lua/src/lib.rs"
 WORLD = "crates/dotaoss_world/src/game/world.rs"
@@ -38,6 +42,33 @@ def called(step):
     return step.command(tuple(step.parts()))
 
 
+def packages(command):
+    """The packages a cargo command names."""
+    return {name for option, name in zip(command, command[1:]) if option == "-p"}
+
+
+@functools.cache
+def tree(*arguments):
+    """What cargo itself resolves for the packages and features of `arguments`: a line `NAME FEATURE,...` for each crate."""
+    listed = subprocess.run(["cargo", "tree", "--offline", "--locked", "--prefix", "none", "--format", "{p}|{f}", *arguments],
+                            cwd=gate_flow.ROOT, check=True, capture_output=True, text=True, timeout=600).stdout
+    crates = {}
+    for line in filter(None, listed.splitlines()):
+        package, features = line.split("|")
+        crates.setdefault(package.split()[0], set()).update(filter(None, features.removesuffix(" (*)").split(",")))
+    return crates
+
+
+def linted(command):
+    """The features each package of a clippy command is linted with."""
+    assert command[:2] == ["cargo", "clippy"], command
+    return tree("--edges", "normal,build,dev", "--depth", "0", *command[2:command.index("--all-targets")])
+
+
+def source_of(crate):
+    return f"{CRATES[crate].directory}/src/lib.rs"
+
+
 class Standard(unittest.TestCase):
     """The changed crates alone."""
 
@@ -55,7 +86,24 @@ class Standard(unittest.TestCase):
                 self.assertEqual(called(chosen["pending-contracts"]), ["python3", "tools/test_groups.py", "pending", group])
                 self.assertEqual(called(chosen["test-groups-built"]), ["python3", "tools/test_groups.py", "check", "--direct", "--base", "origin/main"])
                 for name in more & {"clippy", "clippy-lua"}:
-                    self.assertEqual([word for word in called(chosen[name]) if word.startswith("dotaoss_")], [crate])
+                    self.assertEqual(packages(called(chosen[name])), {crate})
+
+    def test_a_crate_alone_is_linted_with_every_feature_that_it_has_beside_the_others(self):
+        """A pass of a crate stands for it in every tier, so none of its features may come from the crates linted beside it."""
+        together = linted(called(steps("full")["clippy"]))
+        self.assertEqual(set(together), ROUTER.linted() - set(gate_steps.SERVER_CLIENTS))
+        for crate, features in together.items():
+            with self.subTest(crate=crate):
+                alone = [linted(called(step)).get(crate, set()) for name, step in steps("standard", source_of(crate)).items() if name.startswith("clippy") and step.needed]
+                self.assertTrue(any(features <= each for each in alone), f"together {sorted(features)}, alone {list(map(sorted, alone))}")
+
+    def test_the_crates_with_features_of_their_own_are_linted_as_their_tests_are_built(self):
+        self.assertEqual(set(gate_steps.CLIPPY_FEATURES), {"dotaoss_wire", "dotaoss_replay", "dotaoss_client", "dotaoss_server", "dotaoss_testkit"})
+        for crate, features in gate_steps.CLIPPY_FEATURES.items():
+            with self.subTest(crate=crate):
+                self.assertEqual(set(features), set(CRATES[crate].features))
+                self.assertEqual(called(steps("standard", source_of(crate))["clippy"]), [
+                    "cargo", "clippy", "-p", crate, "--features", ",".join(f"{crate}/{feature}" for feature in features), "--all-targets", "--", "-D", "warnings"])
 
     def test_the_browser_is_left_to_the_other_tiers(self):
         for path in (CORE, LUA, "crates/dotaoss_client/src/lib.rs", "Cargo.toml"):
@@ -108,8 +156,7 @@ class Extended(unittest.TestCase):
             with self.subTest(crate=crate):
                 chosen = steps("extended", path)
                 above = ROUTER.above(crate, launched=False) & ROUTER.workspace()
-                linted = {word for name, step in chosen.items() if name.startswith("clippy") and step.needed for word in called(step) if word.startswith("dotaoss_")}
-                self.assertEqual(linted, above)
+                self.assertEqual(set().union(*(packages(called(step)) for name, step in chosen.items() if name.startswith("clippy") and step.needed)), above)
                 self.assertLessEqual(ROUTER.crate_wide(crate), set(chosen["test"].units))
                 self.assertEqual(called(chosen["test-groups-built"]), ["python3", "tools/test_groups.py", "check", "--consumers", "--base", "origin/main"])
                 self.assertLessEqual({"fuzz-smoke", "fuzz-apart", "fuzz-asan", "network-stress", "bench-digests", "workshop-pin-prefix"}, needed(chosen))

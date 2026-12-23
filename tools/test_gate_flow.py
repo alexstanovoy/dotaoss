@@ -199,7 +199,8 @@ class GateFlow(unittest.TestCase):
     def test_the_features_a_plain_build_leaves_out_are_linted_and_tested_for_the_crates_that_changed(self):
         calls = self.passes(FLOW_CRATES="dotaoss_client dotaoss_dem_convert dotaoss_lua")
         for call in (
-            "cargo clippy -p dotaoss_client -p dotaoss_dem_convert --all-targets -- -D warnings",
+            "cargo clippy -p dotaoss_client -p dotaoss_dem_convert --features "
+            "dotaoss_client/replay,dotaoss_client/tokio,dotaoss_client/websocket,dotaoss_client/test-support --all-targets -- -D warnings",
             "cargo clippy -p dotaoss_client --no-default-features --all-targets -- -D warnings",
             "cargo clippy -p dotaoss_client --features tokio --all-targets -- -D warnings",
             "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings",
