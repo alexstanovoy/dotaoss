@@ -821,7 +821,7 @@ impl World {
             && dotaoss_core::ability_def(ability)
                 .is_some_and(|def| def.block == dotaoss_core::BlockTiming::Impact)
         {
-            self.on_unit_spell_impact(proj.owner, proj.target, ability, reflected);
+            self.on_unit_spell_impact(proj.owner, proj.target, ability);
         }
 
         match ability {

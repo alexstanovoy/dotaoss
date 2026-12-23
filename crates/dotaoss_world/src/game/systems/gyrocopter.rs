@@ -362,7 +362,7 @@ impl World {
                     m.reflected,
                 );
             if !blocked && !self.is_spell_blocked(m.target, false) {
-                self.on_unit_spell_impact(m.owner, m.target, ab, m.reflected);
+                self.on_unit_spell_impact(m.owner, m.target, ab);
                 self.ghit(m.owner, ab, m.target, m.damage);
                 self.gmod(
                     m.target,

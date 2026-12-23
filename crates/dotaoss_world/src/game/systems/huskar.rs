@@ -586,7 +586,7 @@ impl World {
         ) {
             return;
         }
-        self.on_unit_spell_impact(leap.caster, leap.target, Ab::LIFE_BREAK, leap.reflected);
+        self.on_unit_spell_impact(leap.caster, leap.target, Ab::LIFE_BREAK);
         let lvl = usize::from(leap.level);
 
         self.deal_life_break_damage(&leap);

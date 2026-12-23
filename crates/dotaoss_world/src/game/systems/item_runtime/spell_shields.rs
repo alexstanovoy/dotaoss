@@ -237,7 +237,7 @@ impl World {
             && ability_def(ability_id)
                 .is_some_and(|def| def.block == dotaoss_core::BlockTiming::Impact)
         {
-            self.on_unit_spell_impact(caster, target, ability_id, reflected);
+            self.on_unit_spell_impact(caster, target, ability_id);
         }
         blocked
     }
@@ -324,6 +324,12 @@ impl World {
         self.run_cast_instance(id, CastMoment::Cast, |world| {
             if !blocked {
                 world.apply_reflected_ability(id, caster, on, ability_id, level, back);
+                // One that flies back is felt as it lands.
+                if ability_def(ability_id)
+                    .is_some_and(|def| def.block != dotaoss_core::BlockTiming::Impact)
+                {
+                    world.on_unit_spell_impact(on, caster, ability_id);
+                }
             } else if let Some(hooks) = crate::game::ability_hooks(ability_id) {
                 (hooks.on_blocked)(world, on, back);
             }

@@ -152,7 +152,7 @@ impl World {
                 && def.block != dotaoss_core::BlockTiming::Impact
                 && let Some(on) = committed.unit
             {
-                self.on_unit_spell_impact(entity, on, ability.id, false);
+                self.on_unit_spell_impact(entity, on, ability.id);
             }
             self.maybe_duplicate_soulbind_ability(entity, ability.id, ability.level, target);
         }
@@ -172,15 +172,12 @@ impl World {
         caster: Entity,
         target: Entity,
         ability: AbilityId,
-        reflected: bool,
     ) {
         if self.alive(target)
             && dotaoss_core::ability_def(ability)
                 .is_some_and(dotaoss_core::AbilityDef::unit_targeted)
         {
-            if !reflected {
-                self.trigger_spell_impact_proc(caster, target, ability);
-            }
+            self.trigger_spell_impact_proc(caster, target, ability);
             self.trigger_hoodwink_decoy(caster, target);
         }
     }

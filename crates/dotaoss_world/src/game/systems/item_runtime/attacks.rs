@@ -523,14 +523,15 @@ impl World {
         }
     }
 
-    /// Passive Phylactery / Caduceus proc after a unit-targeted ability reaches its target.
+    /// Passive Phylactery / Caduceus proc after a unit-targeted ability reaches its target. The
+    /// copy a shield sends back is its wearer's own spell here (Dota 7.42a, build 7029).
     pub(in crate::game::systems) fn trigger_spell_impact_proc(
         &mut self,
         caster: Entity,
         on: Entity,
         ability: dotaoss_proto::AbilityId,
     ) {
-        if self.item_wave_c.reflecting || !self.is_non_illusion_hero(caster) {
+        if !self.is_non_illusion_hero(caster) {
             return;
         }
         if !dotaoss_core::ability_def(ability)

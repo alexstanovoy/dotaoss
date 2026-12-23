@@ -767,7 +767,7 @@ impl World {
                 let shield =
                     self.resolve_spell_shield(ball.owner, other, ball.team, policy, ball.reflected);
                 if !shield.blocked {
-                    self.on_unit_spell_impact(ball.owner, other, Ab::SNOWBALL, ball.reflected);
+                    self.on_unit_spell_impact(ball.owner, other, Ab::SNOWBALL);
                     // Resolve the impact hit before Echo Shell's reflected Snowball turns
                     // `other` invulnerable inside their own Snowball (Dota 7.42a build 6997).
                     let hit = Hit::spell_damage(
