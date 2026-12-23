@@ -108,9 +108,6 @@ pub struct GyrocopterState {
     pub afterburner: Vec<AfterburnerStack>,
     #[state_hash(ext = 0xe2)]
     pub side_gunners: Vec<SideGunnerClock>,
-    /// Intra-tick `(owner, target)` Shard Homing Missile rocket hits excluded from Afterburner.
-    #[state_hash(ext = 0xe3)]
-    pub shard_rocket_skips: Vec<(Entity, Entity)>,
 }
 
 impl GyrocopterState {
@@ -119,12 +116,8 @@ impl GyrocopterState {
             missiles,
             afterburner,
             side_gunners,
-            shard_rocket_skips,
         } = self;
-        missiles.is_empty()
-            && afterburner.is_empty()
-            && side_gunners.is_empty()
-            && shard_rocket_skips.is_empty()
+        missiles.is_empty() && afterburner.is_empty() && side_gunners.is_empty()
     }
 
     pub fn push_afterburner(

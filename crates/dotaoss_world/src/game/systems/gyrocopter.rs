@@ -2,17 +2,15 @@
 //! Call Down, Side Gunner (Scepter), and innate Afterburner.
 
 use dotaoss_core::{
-    Buff, ItemPotency, ModifierKind as Mk, Stat, kind_def, move_towards, per_tick, rules as r,
+    Buff, ItemPotency, ModifierKind as Mk, Stat, kind_def, move_towards, per_tick, point_along,
+    rules as r,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
-use crate::game::{
-    AreaQuery, CallDownStrike, HomingMissile, Landed, Pierce, Stats, TrackingPayload,
-    TrackingProjectile, World,
-};
+use crate::game::{AreaQuery, CallDownStrike, HomingMissile, Landed, Pierce, Stats, World};
 
 const MAX_AFTERBURNER: usize = 256;
 const MISSILE_HIT_RAD: i32 = 32;
@@ -70,12 +68,12 @@ impl World {
             && self.alive(src)
             && let Some(pos) = self.pos(src)
         {
-            let rad = self.widened_units_of(src, r::ROCKET_BARRAGE_RADIUS);
-            self.fire_rocket(src, pos, rad, dmg, None);
+            self.fire_rocket(src, pos, r::ROCKET_BARRAGE_RADIUS, dmg, None);
         }
     }
 
-    /// Fires one Rocket Barrage missile; `pref` is `Some(target)` for Aghanim's Shard missile.
+    /// Fires one Rocket Barrage rocket, which hits at once; `pref` is `Some(target)` for Aghanim's
+    /// Shard missile.
     fn fire_rocket(&mut self, src: Entity, at: Vec2, rad: i32, dmg: i32, pref: Option<Entity>) {
         let Some(side) = (dmg > 0).then(|| self.team.get(src).copied()).flatten() else {
             return;
@@ -89,49 +87,7 @@ impl World {
             let mut choice = self.spell_choice(src, u16::from(pref.is_some()));
             vis[choice.below(vis.len() as u32) as usize]
         });
-        let Some(last_pos) = self.pos(chosen) else {
-            return;
-        };
-        let proj = TrackingProjectile {
-            owner: src,
-            target: chosen,
-            last_pos,
-            speed: r::ROCKET_BARRAGE_PROJECTILE_SPEED,
-            disjointable: true,
-            payload: TrackingPayload::RocketBarrage {
-                damage: dmg,
-                shard_missile: pref.is_some(),
-            },
-        };
-        self.spawn_tracking_projectile(at, side, proj);
-    }
-
-    /// Resolves a Rocket Barrage homing projectile landing on its target.
-    pub(crate) fn rocket_barrage_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
-        let TrackingPayload::RocketBarrage {
-            damage,
-            shard_missile,
-        } = proj.payload
-        else {
-            return;
-        };
-        let ab = Ab::ROCKET_BARRAGE;
-        self.emit_projectile_landed(
-            missile,
-            Inflictor::Ability(ab),
-            proj.owner,
-            proj.target,
-            proj.last_pos,
-        );
-        if !self.alive(proj.target) || self.is_spell_blocked(proj.target, false) {
-            return;
-        }
-        if shard_missile {
-            self.gyrocopter
-                .shard_rocket_skips
-                .push((proj.owner, proj.target));
-        }
-        self.ghit(proj.owner, ab, proj.target, damage);
+        self.ghit(src, Ab::ROCKET_BARRAGE, chosen, dmg);
     }
 
     /// Casts Homing Missile: spawns a destroyable tracking missile unit (`3` hero hits).
@@ -157,7 +113,10 @@ impl World {
         if shard {
             srad = self.widened_units_of(src, r::HOMING_MISSILE_SHARD_RADIUS);
         }
-        let entity = self.spawn_body(&dotaoss_core::HOMING_MISSILE_UNIT, side, from);
+        let at = self.pos(on).map_or(from, |to| {
+            point_along(from, to, r::units(r::HOMING_MISSILE_START))
+        });
+        let entity = self.spawn_body(&dotaoss_core::HOMING_MISSILE_UNIT, side, at);
         self.give_hull(entity, &dotaoss_core::HOMING_MISSILE_UNIT);
         if let Some(slot) = self.owner.get(src).copied() {
             self.owner.insert(entity, slot);
@@ -334,7 +293,7 @@ impl World {
                 tr.step_to(next);
                 tr.facing = dotaoss_core::facing_towards(pos, tpos);
             }
-            if !next.within(tpos, r::units(MISSILE_HIT_RAD)) {
+            if !next.within(tpos, r::units(MISSILE_HIT_RAD) + self.area_bound(m.target)) {
                 kept.push(m);
                 continue;
             }
@@ -412,27 +371,20 @@ impl World {
     /// Grants Afterburner stacks when Gyrocopter deals attack or ability damage to an enemy.
     #[inline(never)]
     pub(crate) fn on_damage_gyrocopter(&mut self, felt: &[Landed]) {
-        let mut skips = std::mem::take(&mut self.gyrocopter.shard_rocket_skips);
         let mut touched = Vec::new();
         for b in felt {
             let ok = b.amount > 0 && !b.removal && (b.attack || b.spell);
             let Some(src) = ok.then_some(b.source).flatten() else {
                 continue;
             };
-            if !self.has_ability_or_innate(src, Ab::AFTERBURNER)
-                || self.wears_illusion(src)
+            // An illusion of his gains it as well (measured on build 7029).
+            let carries = self.has_ability_or_innate(src, Ab::AFTERBURNER)
+                || self.hero_innate(src) == Some(Ab::AFTERBURNER);
+            if !carries
                 || !self.alive(src)
                 || self.team.get(src) == Some(&b.side)
+                || self.broken(src)
             {
-                continue;
-            }
-            if b.inflictor == Some(Inflictor::Ability(Ab::ROCKET_BARRAGE))
-                && let Some(i) = skips.iter().position(|&(o, t)| o == src && t == b.target)
-            {
-                skips.remove(i);
-                continue;
-            }
-            if self.broken(src) {
                 continue;
             }
             let val = if self.kind.get(b.target) == Some(&UnitKind::Hero) {

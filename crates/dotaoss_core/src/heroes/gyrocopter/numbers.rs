@@ -16,10 +16,8 @@ pub const GYROCOPTER_TURN_RATE_BRADS: u16 = turn_rate_brads(NPC_DOTA_HERO_GYROCO
 pub const ROCKET_BARRAGE_MANA: [i32; 1] = ints_of(GYROCOPTER_ROCKET_BARRAGE.mana);
 /// Ticks between Rocket Barrages, by level (`7/6.5/6/5.5s`).
 pub const ROCKET_BARRAGE_COOLDOWN: [u32; 4] = ticks_of(GYROCOPTER_ROCKET_BARRAGE.cooldown);
-/// Radius of Rocket Barrage (`400`, widened by AoE).
+/// Radius of Rocket Barrage (`400`, which no AoE bonus widens).
 pub const ROCKET_BARRAGE_RADIUS: i32 = GYROCOPTER_ROCKET_BARRAGE.value("radius").first().int();
-/// Homing projectile speed of Rocket Barrage rockets (`1000` u/s, disjointable).
-pub const ROCKET_BARRAGE_PROJECTILE_SPEED: i32 = 1000;
 /// Ticks between consecutive Rocket Barrage rockets (`0.1s` = 3 ticks).
 pub const ROCKET_BARRAGE_INTERVAL_TICKS: u32 = GYROCOPTER_ROCKET_BARRAGE
     .value("rocket_interval")
@@ -49,6 +47,8 @@ pub const HOMING_MISSILE_STUN_VALUE: &AbilityValue =
 /// Imported Homing Missile impact Magical damage (`90/180/270/360`, `+25%` L10R talent).
 pub const HOMING_MISSILE_DAMAGE_VALUE: &AbilityValue =
     GYROCOPTER_HOMING_MISSILE.value("hit_damage");
+/// How far from Gyrocopter, towards its target, a Homing Missile appears (measured on build 7029).
+pub const HOMING_MISSILE_START: i32 = 150;
 /// Homing Missile pre-flight arming delay, in ticks (`2.5s` = 75 ticks).
 pub const HOMING_MISSILE_PRE_FLIGHT_TICKS: u16 = GYROCOPTER_HOMING_MISSILE
     .value("pre_flight_time")
