@@ -1341,7 +1341,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             let share = MARCI_BODYGUARD_V.max_partner_penalty.at(0).int().max(0);
             self.now.lifesteal_pct += (ls * share) / 100;
         }
-        if !wearer.broken && !wearer.illusion && self.ranks.slot(AbilityId::AGGRANDIZE).is_some() {
+        let aggrandize = self.ranks.slot(AbilityId::AGGRANDIZE);
+        if aggrandize.is_some_and(|slot| self.passive_active(slot.id)) {
             let ratio_milli = AGGRANDIZE_V
                 .int_to_atkspd
                 .value

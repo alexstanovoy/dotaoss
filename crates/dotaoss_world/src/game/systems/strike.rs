@@ -1442,13 +1442,13 @@ impl World {
                 pool.push(mult, 7, CritOrigin::HeroPrd(7, chance, mult));
             }
         }
-        if !self.broken(attacker)
-            && foes
-            && let Some(book) = self.abilities.get(attacker)
-        {
+        if foes && let Some(book) = self.abilities.get(attacker) {
             let illusion = self.wears_illusion(attacker);
             let owner = self.illusion.get(attacker).map_or(attacker, |i| i.owner());
-            for (slot, s) in book.active_entries().filter(|(_, s)| s.level > 0) {
+            let working = book
+                .active_entries()
+                .filter(|(_, s)| s.level > 0 && !self.is_passive_broken(attacker, s.id));
+            for (slot, s) in working {
                 let lvl = usize::from(s.level - 1);
                 match s.id {
                     AbilityId::MORTAL_STRIKE if !illusion && s.cooldown == 0 => {
