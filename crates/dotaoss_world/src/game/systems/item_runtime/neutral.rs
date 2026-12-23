@@ -2176,10 +2176,6 @@ impl World {
         }
     }
 
-    /// Shared cast-committed neutral hook for both abilities (`pay_for_ability`) and active
-    /// items (`pay_for_use`): Spellslinger recovers none when Blood Magic paid in health, while
-    /// Dezun Bloodrite always charges a share of the mana cost (`A21`) and Balmhook triggers on
-    /// friendly-targeted casts (`A07`).
     /// An item use sets off the artifacts a spell does, but its mana restores nothing: Spellslinger
     /// counts the mana of abilities alone.
     pub(crate) fn on_item_mana_paid_neutral(&mut self, user: Entity, cost: i32, target: Target) {
@@ -2188,6 +2184,8 @@ impl World {
         }
     }
 
+    /// An ability cast sets off the artifacts with its mana cost. Spellslinger recovers none of what
+    /// Blood Magic paid in health, while Dezun Bloodrite charges its share of the cost either way.
     pub(crate) fn on_cast_committed_neutral_to(
         &mut self,
         caster: Entity,
