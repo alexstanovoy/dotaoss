@@ -4,9 +4,9 @@
 //! (`dota_all_vision 1`, fixed hero kits) cannot replay, so they run in dotaoss only.
 
 use dotaoss_proto::{
-    AbilityId as Ab, EffectId as Ef, EventKind, HeroId, ItemId, StatusFlags, Team,
+    AbilityId as Ab, EffectId as Ef, EventKind, Fixed, HeroId, ItemId, StatusFlags, Team,
 };
-use dotaoss_scenarios::helpers::{HOME, PUDGE_DRAFT, draft_arena, fx, home_dx, passive_arena, pt};
+use dotaoss_scenarios::helpers::{HOME, PUDGE_DRAFT, draft_arena, home_dx, passive_arena, pt};
 use dotaoss_testkit::{DurationExt, Seat, TestServer};
 
 fn ts() -> Seat {
@@ -76,7 +76,7 @@ fn flamethrower_cone_buildings_and_chakram_disarm_slow_reset() {
     s.expect_no_effect(behind, Ef::FLAMETHROWER_DAMAGE);
     assert!(s.unit_view(tower).hp < tower_hp0);
 
-    // Chakram disarms Timbersaw, skips full-HP slow, Return Chakram clears disarm, ResetHero tears down.
+    // Chakram disarms Timbersaw, slows by one step at full HP, Return Chakram clears disarm, ResetHero tears down.
     s.wait_effect_end(foe, Ef::FLAMETHROWER_DAMAGE);
     let foe_pos = s.view(foe).pos;
     s.hero(ts).cast_on(Ab::CHAKRAM, foe_pos).until_cast();
@@ -86,7 +86,8 @@ fn flamethrower_cone_buildings_and_chakram_disarm_slow_reset() {
     s.expect_effect(foe, Ef::CHAKRAM_DEBUFF);
     s.hero(foe).set_pools(100, 100);
     s.advance(150.ms());
-    assert_eq!(s.view(foe).move_speed, fx(280));
+    // 280 less 5%, of which Sange resists a quarter (live slows at full HP too, build 7029).
+    assert_eq!(s.view(foe).move_speed, Fixed::from_ratio(539, 2));
 
     s.hero(ts).cast(Ab::RETURN_CHAKRAM).until_cast();
     s.wait_effect_end(ts, Ef::CHAKRAM_DISARM);

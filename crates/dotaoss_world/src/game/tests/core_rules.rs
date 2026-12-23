@@ -11,6 +11,7 @@ use crate::game::{Level, UnitOrder, World};
 
 use super::support::*;
 use dotaoss_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER_V;
+use dotaoss_core::heroes::jakiro::data::JAKIRO_DOUBLE_TROUBLE_V;
 use dotaoss_core::heroes::kez::data::KEZ_SWITCH_WEAPONS_V;
 use dotaoss_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE_V;
 
@@ -45,7 +46,8 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
                 dotaoss_proto::HeroId::LUNA => 2 * i32::from(level),
                 dotaoss_proto::HeroId::URSA => shown.hp * 175 / 10_000,
                 dotaoss_proto::HeroId::EARTH_SPIRIT => stone_caller_bonus(level, least_damage),
-                dotaoss_proto::HeroId::KEZ => katana_base_damage(shown.attributes.agility),
+                dotaoss_proto::HeroId::KEZ => katana_damage(shown.attributes.agility, least_damage),
+                dotaoss_proto::HeroId::JAKIRO => -double_trouble_cut(level, least_damage),
                 dotaoss_proto::HeroId::RUBICK => curiosity_damage(&world, hero),
                 dotaoss_proto::HeroId::VOID_SPIRIT => {
                     let data = &VOID_SPIRIT_INTRINSIC_EDGE_V;
@@ -96,13 +98,29 @@ fn curiosity_damage(world: &World, hero: crate::engine::Entity) -> i32 {
     crate::game::systems::curiosity_bonuses(stacks, world.abilities.get(hero)).0
 }
 
-/// A Kez spawns in the Katana discipline, whose 12% Agility base damage bonus shows.
-fn katana_base_damage(agility: Fixed) -> i32 {
-    let pct = KEZ_SWITCH_WEAPONS_V
-        .katana_agility_bonus_base_damage
-        .first()
+/// A Kez spawns in the Katana discipline: a share of his Agility is base damage, and until he
+/// attacks he has the bonus of a swap to it on all his damage. Both shares round up (measured on
+/// build 7029).
+fn katana_damage(agility: Fixed, least_damage: i32) -> i32 {
+    let data = &KEZ_SWITCH_WEAPONS_V;
+    let share = |of: Fixed, pct: i32| {
+        let whole = 100 * i64::from(Fixed::ONE.raw);
+        ((i64::from(of.raw) * i64::from(pct) + whole - 1) / whole) as i32
+    };
+    let base = share(agility, data.katana_agility_bonus_base_damage.first().int());
+    let part = agility - Fixed::from_int(agility.to_int());
+    let armed = Fixed::from_int(least_damage + base) + part;
+    base + share(armed, data.katana_swap_bonus_damage.first().int())
+}
+
+/// Jakiro's two heads share his attack: Double Trouble takes so much of what each of them deals,
+/// less with every level.
+fn double_trouble_cut(level: u8, least_damage: i32) -> i32 {
+    let reduction = JAKIRO_DOUBLE_TROUBLE_V
+        .attack_damage_reduction
+        .held_at_hero_level(0, level, |_| false)
         .int();
-    agility.scale_pct(pct).to_int().max(0)
+    least_damage - least_damage * (100 - reduction) / 100
 }
 
 fn stone_caller_bonus(level: u8, least_damage: i32) -> i32 {

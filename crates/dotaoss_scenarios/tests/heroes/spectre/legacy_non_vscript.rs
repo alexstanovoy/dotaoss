@@ -66,6 +66,8 @@ fn spectre_haunt_fog_400u_vision_scripted_orders_reality_travel_and_reset_teardo
     s2.wait_until(1.s(), "Shadow Step illusion spawns", |s| {
         !s.illusions_of(spec).is_empty()
     });
+    // It starts beside Spectre and runs to Axe (measured on build 7029).
+    s2.advance(600.ms());
     s2.hero(spec).cast_on(Ab::REALITY, far);
     s2.wait_status(spec, Sf::INVULNERABLE);
     assert!(dist_units(s2.view(spec).pos, far) > 200);

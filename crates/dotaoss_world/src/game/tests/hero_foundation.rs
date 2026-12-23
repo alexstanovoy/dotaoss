@@ -1020,7 +1020,16 @@ fn assert_spawn_stats(fx: &mut HeroTestFixture, def: &dotaoss_core::HeroDef) {
             def.key
         );
     }
-    assert_eq!(s.damage_spread, def.unit.damage_spread, "{}", def.key);
+    let whole_spread = def.unit.damage_spread;
+    let spread = if def.id == HeroId::JAKIRO {
+        // Double Trouble leaves each of his heads a share of his attack.
+        let reduction = &dotaoss_core::heroes::jakiro::data::JAKIRO_DOUBLE_TROUBLE_V;
+        let cut = (reduction.attack_damage_reduction).held_at_hero_level(0, 1, |_| false);
+        whole_spread * (100 - cut.int()) / 100
+    } else {
+        whole_spread
+    };
+    assert_eq!(s.damage_spread, spread, "{}", def.key);
     assert_eq!(
         s.attack_range,
         Fixed::from_int(def.unit.attack_range) + innate_attack_range(def),

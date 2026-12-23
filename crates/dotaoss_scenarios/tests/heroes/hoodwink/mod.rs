@@ -732,8 +732,8 @@ fn hoodwink_bushwhack_rank_sweep_tree_fell_and_dispel() {
 }
 
 /// Bushwhack tethers each enemy inside `trap_radius` to its own nearest tree. Axe and Sven start
-/// `100u` from their trees, inside live Dota 7029's `124u` pull standoff, so live leaves them in
-/// place (`100u`) while `dotaoss` moves them to `64u`; the standoff itself is pinned by
+/// `100u` from their trees, inside the `124u` they come to hang at (live Dota 7029 pushes them out
+/// that far from the next tick on); the standoff itself is pinned by
 /// `hoodwink_bushwhack_pull_stops_124u_short_of_the_tree`.
 #[test]
 fn hoodwink_bushwhack_pulls_each_enemy_to_nearest_tree() {

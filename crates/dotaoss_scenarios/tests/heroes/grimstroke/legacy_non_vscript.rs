@@ -41,7 +41,7 @@ fn stroke_of_fate_curved_hits_off_axis_and_leaves_path_vision() {
 fn ink_trail_tracks_invisible_hero_for_source_team_and_phantom_grants_200_vision() {
     // 1. Ink Trail reveals an invisible enemy 2300u away until expiry.
     let (mut s, [grim, nyx]) = TestServer::arena([
-        Seat::rad(HeroId::GRIMSTROKE),
+        Seat::rad(HeroId::GRIMSTROKE).learn(Ab::STROKE_OF_FATE, 1),
         Seat::dire(HeroId::NYX_ASSASSIN)
             .east(300)
             .level(6)
@@ -50,8 +50,8 @@ fn ink_trail_tracks_invisible_hero_for_source_team_and_phantom_grants_200_vision
     ])
     .with_fog()
     .build();
-    s.hero(grim).attack(nyx).until_hit();
-    s.hero(grim).stop();
+    // An attack of his leaves no trail (measured on build 7029); what his abilities deal does.
+    s.hero(grim).cast_on(Ab::STROKE_OF_FATE, arena_east(600));
     s.wait_effect(nyx, Ef::INK_TRAIL_DEBUFF);
     s.hero(nyx)
         .cast(Ab::VENDETTA)

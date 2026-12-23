@@ -16,11 +16,7 @@ const LINGER: NonZeroU32 = NonZeroU32::new(20).unwrap();
 
 /// Two heroes who stand still 200 apart.
 fn standing() -> HeroTestFixture {
-    standing_as(HeroId::LION)
-}
-
-fn standing_as(hero: HeroId) -> HeroTestFixture {
-    let mut f = HeroTestFixture::new(hero, 200);
+    let mut f = HeroTestFixture::new(HeroId::LION, 200);
     for unit in [f.hero, f.foe] {
         let still = Modifier::new(ModifierKind::Stunned, None, None, Some(1_000));
         f.world.put_modifier(unit, still);
@@ -159,39 +155,53 @@ fn left_of(f: &HeroTestFixture, effect: EffectId) -> Option<u32> {
         .get()
 }
 
-/// Ink Trail goes on whoever a debuff of Grimstroke's lands on, so its timer tells when one did.
+/// Lays another debuff on the foe: what lands on it from then on is worn after that one, and what
+/// is only renewed keeps its place before it.
+fn lay_a_later_debuff(f: &mut HeroTestFixture) {
+    let later = Modifier::new(ModifierKind::Disarmed, None, None, Some(1_000));
+    f.world.put_modifier(f.foe, later);
+}
+
+/// What the foe wears, in the order it landed.
+fn worn(f: &HeroTestFixture) -> Vec<(EffectId, Option<Entity>)> {
+    let held = f.world.modifiers.get(f.foe).expect("it stands");
+    held.active()
+        .map(|held| (held.effect_id(), held.source))
+        .collect()
+}
+
 #[test]
 fn a_kept_burn_lands_once_on_who_steps_in_and_is_only_renewed_from_then_on() {
     for effect in [AFTER_INTERVAL, AT_ONCE] {
-        let mut f = standing_as(HeroId::GRIMSTROKE);
+        let mut f = standing();
         let hero = f.hero;
         keep_burn(&mut f, hero, Team::Radiant, effect, 90);
-        // The blow of an impact beat lays the trail as well.
         f.step(2);
-        let burning = left_of(&f, effect);
-        let trail = left_of(&f, EffectId::INK_TRAIL_DEBUFF).expect("the burn landed");
-        for passed in 1..=10 {
+        let burning = left_of(&f, effect).expect("the burn landed");
+        lay_a_later_debuff(&mut f);
+        let landed = worn(&f);
+        for _ in 1..=10 {
             f.step(1);
-            let left = left_of(&f, EffectId::INK_TRAIL_DEBUFF);
-            assert_eq!(left, Some(trail - passed), "{effect:?}");
-            assert_eq!(left_of(&f, effect), burning, "{effect:?}");
+            assert_eq!(worn(&f), landed, "{effect:?}");
+            assert_eq!(left_of(&f, effect), Some(burning), "{effect:?}");
         }
     }
 }
 
 #[test]
 fn zones_of_two_casters_that_overlap_land_no_burn_on_top_of_each_others() {
-    let mut f = standing_as(HeroId::GRIMSTROKE);
+    let mut f = standing();
     let (hero, at) = (f.hero, (0, 400));
-    let ally = f.spawn_seated(2, Team::Radiant, HeroId::GRIMSTROKE, at);
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::SVEN, at);
     keep_burn(&mut f, ally, Team::Radiant, AFTER_INTERVAL, 40);
     keep_burn(&mut f, hero, Team::Radiant, AFTER_INTERVAL, 90);
     f.step(1);
-    let trail = left_of(&f, EffectId::INK_TRAIL_DEBUFF).expect("the burn landed");
-    for passed in 1..=10 {
+    left_of(&f, AFTER_INTERVAL).expect("the burn landed");
+    lay_a_later_debuff(&mut f);
+    let landed = worn(&f);
+    for _ in 1..=10 {
         f.step(1);
-        let left = left_of(&f, EffectId::INK_TRAIL_DEBUFF);
-        assert_eq!(left, Some(trail - passed));
+        assert_eq!(worn(&f), landed);
     }
     // The hero's takes over when the ally's is gone, and holds past its linger.
     f.step(60);

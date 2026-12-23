@@ -787,11 +787,21 @@ fn dotaoss_bug_liquid_ice_waits_for_attack_windup_before_cooldown() {
     .build();
     s.observe(jakiro).ability(Ab::LIQUID_ICE).level.assert_eq(4);
     s.hero(jakiro).cast_on(Ab::LIQUID_ICE, sven);
-    s.advance(366.ms());
+    // Both sides are still winding up here; live lets the attack go around 500 ms after the order,
+    // the wait before its first swing included.
+    s.advance(300.ms());
     s.observe(jakiro)
         .ability(Ab::LIQUID_ICE)
         .cooldown
         .assert_eq(0.ms());
+    s.advance(300.ms());
+    s.observe(jakiro)
+        .ability(Ab::LIQUID_ICE)
+        .cooldown
+        .assert_in(Interval::data(
+            "The cooldown runs once the attack is released",
+            1.ms()..=20.s(),
+        ));
 }
 
 #[test]

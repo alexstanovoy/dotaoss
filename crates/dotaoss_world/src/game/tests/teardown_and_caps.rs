@@ -575,14 +575,14 @@ fn assert_dust_and_fow_viewer_caps() {
 }
 
 #[test]
-fn gyrocopter_specimen_high_hashes_shard_rocket_skips() {
+fn gyrocopter_specimen_high_hashes_side_gunners() {
     let high = GyrocopterState::high();
     assert!(
-        !high.shard_rocket_skips.is_empty(),
-        "GyrocopterState::high() must populate shard_rocket_skips"
+        !high.side_gunners.is_empty(),
+        "GyrocopterState::high() must populate side_gunners"
     );
     let mut cleared = high.clone();
-    cleared.shard_rocket_skips.clear();
+    cleared.side_gunners.clear();
     let hash_of = |s: &GyrocopterState| {
         let mut fnv = Fnv::new();
         s.state_hash(&mut fnv);
@@ -591,7 +591,7 @@ fn gyrocopter_specimen_high_hashes_shard_rocket_skips() {
     assert_ne!(
         hash_of(&high),
         hash_of(&cleared),
-        "shard_rocket_skips must affect GyrocopterState StateHash"
+        "side_gunners must affect GyrocopterState StateHash"
     );
 }
 

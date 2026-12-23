@@ -4,7 +4,7 @@
 //! All standard Dota 7.42a gameplay coverage lives in the sibling oracle-verified modules.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Team, UnitKind, Vec2};
-use dotaoss_testkit::{ARENA_EAST, DurationExt, Seat, TestServer, arena_east};
+use dotaoss_testkit::{ARENA_EAST, DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 use dotaoss_scenarios::helpers::rad;
 
@@ -48,7 +48,7 @@ fn kunkka_scepter_ghostship_fires_two_forward_cannonballs() {
         .until_cast()
         .root_self(15.s())
         .disarm_self(15.s())
-        .at(arena_east(1300));
+        .at(arena_offset(1300, 40));
     let hits = s
         .measure(axe, |s| {
             s.hero(kk)
@@ -59,5 +59,10 @@ fn kunkka_scepter_ghostship_fires_two_forward_cannonballs() {
         .damaged(axe)
         .by_ability(Ab::GHOSTSHIP)
         .count();
-    assert_eq!(hits, 4, "2 fleet ships x 2 forward cannonballs = 4 hits");
+    // Live (build 7029) hits a unit there twice a cast: a volley's two balls part around the line
+    // the ship sails, and no unit takes two of one volley.
+    assert_eq!(
+        hits, 2,
+        "2 fleet ships x 1 forward cannonball that meets him"
+    );
 }

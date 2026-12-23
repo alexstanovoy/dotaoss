@@ -52,7 +52,9 @@ fn ability_draft_mortimer_kisses_scepter_grants_gobble_up_and_spit_creep_within_
 fn snapfire_boomstick_amplifies_abilities_and_ignores_buildings() {
     let scatter = |dist: i32| -> i32 {
         let (mut s, [snap, axe]) = arena_of([
-            me().level(25).learn(Ab::SCATTERBLAST, 4),
+            // She stays where she casts: the blast takes time to arrive, and Boomstick reads how
+            // far she is as it hits.
+            me().level(25).learn(Ab::SCATTERBLAST, 4).passive(),
             axe_at(dist).passive(),
         ]);
         s.hero(axe).root_self(10.s());
