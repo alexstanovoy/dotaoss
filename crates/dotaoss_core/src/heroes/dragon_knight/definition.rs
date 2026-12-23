@@ -1,5 +1,9 @@
 unit!(500);
 
+/// How many beats of Fireball's burn whoever steps into it takes at once, before the first interval
+/// has run. The script has no value for it (Dota 7.42a, build 7029).
+pub const FIREBALL_ENTRY_BEATS: i32 = 2;
+
 abilities!(
     imported,
     DRAGON_TAIL.with_block(BlockTiming::Impact),

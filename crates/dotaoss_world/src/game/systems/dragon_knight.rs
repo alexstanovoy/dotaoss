@@ -6,6 +6,9 @@
 //! - Innate — Dragon Blood (`dragon_knight_dragon_blood`)
 //! - R — Elder Dragon Form (`dragon_knight_elder_dragon_form`)
 
+use std::num::NonZeroU32;
+
+use dotaoss_core::heroes::dragon_knight::FIREBALL_ENTRY_BEATS;
 use dotaoss_core::{ModFlags, ModifierKind as Mk, rules as r};
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, UnitKind,
@@ -13,7 +16,7 @@ use dotaoss_proto::{
 
 use super::cadence::period_of;
 use crate::engine::Entity;
-use crate::game::{Category, GroundZone, Landed, WaveSpell, World};
+use crate::game::{Category, GroundZone, Landed, Modifier, WaveSpell, World, ZoneDef};
 use dotaoss_core::heroes::dragon_knight::data::{
     DRAGON_KNIGHT_BREATHE_FIRE_V, DRAGON_KNIGHT_DRAGON_TAIL_V, DRAGON_KNIGHT_ELDER_DRAGON_FORM_V,
     DRAGON_KNIGHT_FIREBALL_V, DRAGON_KNIGHT_WYRMS_WRATH_V,
@@ -29,10 +32,20 @@ impl World {
     }
 
     /// Effective 0-based Elder Dragon Form level index (`0` = Green, `1` = Red, `2` = Blue,
-    /// `3` = Black Dragon with Aghanim's Scepter).
+    /// `3` = Black Dragon with Aghanim's Scepter): the one `u` took the form with for as long as it
+    /// holds, whatever becomes of the Scepter, and the one a cast would take now otherwise.
     pub(crate) fn elder_dragon_form_level(&self, u: Entity) -> usize {
-        let base = usize::from(self.carried_level(u, Ab::ELDER_DRAGON_FORM).max(1) - 1);
-        base.min(3)
+        let taken = self.modifiers.get(u).and_then(|worn| {
+            let form = worn
+                .active()
+                .find(|held| held.effect_id() == Ef::ELDER_DRAGON_FORM)?;
+            usize::try_from(self.modifiers.cached_radius(form)?).ok()
+        });
+        taken.unwrap_or_else(|| self.elder_dragon_form_rank(u))
+    }
+
+    fn elder_dragon_form_rank(&self, u: Entity) -> usize {
+        usize::from(self.carried_level(u, Ab::ELDER_DRAGON_FORM).max(1) - 1).min(3)
     }
 
     /// Q — Breathe Fire: expanding cone Magical wave that reduces enemy total attack damage.
@@ -139,11 +152,9 @@ impl World {
         let duration = self.lv_ticks(dk, &d.duration, 0);
         let interval = self.lv_ticks(dk, &d.burn_interval, 0).max(1);
         let linger = self.lv_ticks(dk, &d.linger_duration, 0).max(interval);
+        // Counted from the tick after the last one the fire stands.
+        let linger = NonZeroU32::MIN.saturating_add(linger);
         let tick_dmg = (dps * interval as i32) / r::TICKS_PER_SECOND as i32;
-        self.owned_effects
-            .records
-            .ground_zones
-            .trim_matches(3, |zone| zone.owner == dk && zone.ability == Ab::FIREBALL);
         let burn = Mk::periodic(
             Ef::FIREBALL_BURN,
             period_of(interval),
@@ -155,14 +166,16 @@ impl World {
             dotaoss_core::PeriodicStats::ZERO,
             ModFlags::NONE,
         );
-        self.spawn_ground_zone(GroundZone {
-            period: Some(period_of(interval)),
+        let zone = GroundZone {
+            damage: tick_dmg * FIREBALL_ENTRY_BEATS,
             affect_enemies: true,
             pierces_bkb: true,
-            modifier: Some(burn),
-            modifier_ticks: linger,
             ..GroundZone::new(dk, side, Ab::FIREBALL, to, radius, duration)
-        });
+        };
+        self.spawn_ground_zone(zone.keeping(ZoneDef {
+            debuff: burn,
+            linger,
+        }));
         true
     }
 
@@ -172,7 +185,7 @@ impl World {
             return false;
         }
         let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
-        let eff_lvl = self.elder_dragon_form_level(dk);
+        let eff_lvl = self.elder_dragon_form_rank(dk);
         let dur = self.lv_ticks(dk, &d.duration, eff_lvl);
         let flying = self.lv_int(dk, &d.flying_movement, eff_lvl) > 0;
         let flags = if flying {
@@ -185,22 +198,32 @@ impl World {
             self.laid_stat(Ef::ELDER_DRAGON_FORM, dk, eff_lvl).delta,
             flags,
         );
-        self.apply_ability_stat_mod(dk, form, Some(dk), Ab::ELDER_DRAGON_FORM, Some(dur));
+        self.put_stat_modifier(
+            dk,
+            Modifier::from_delta(
+                form,
+                Some(dk),
+                Some(Inflictor::Ability(Ab::ELDER_DRAGON_FORM)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(eff_lvl as i32)),
+        );
         true
     }
 
     /// Applies Wyrm's Wrath bonus Magical attack damage and Elder Dragon Form Corrosive Breath,
-    /// Ranged Splash, and Frost Breath on landed attacks.
+    /// Ranged Splash, and Frost Breath on landed attacks. An illusion's attack does none of it.
     pub(crate) fn on_attack_landed_dragon_knight(&mut self, by: Entity, on: Entity, blow: &Landed) {
-        let illusion = self.wears_illusion(by);
+        if self.wears_illusion(by) {
+            return;
+        }
         let on_kind = self.kind.get(on).copied();
         let is_ward_or_courier =
             on_kind.is_some_and(|k| k == UnitKind::Ward || k == UnitKind::Courier);
         let is_structure = on_kind.is_some_and(|k| dotaoss_core::kind_def(k).structure);
         let wyrm_lvl = self.carried_level(by, Ab::WYRMS_WRATH);
-        let wyrm_dmg = if !illusion
-            && wyrm_lvl > 0
-            && !self.broken(by)
+        let wyrm_dmg = if wyrm_lvl > 0
+            && self.passive_active(by, Ab::WYRMS_WRATH)
             && !is_structure
             && !is_ward_or_courier
         {
@@ -216,11 +239,7 @@ impl World {
         if !self.has_elder_dragon_form(by) || is_ward_or_courier {
             return;
         }
-        let affected = if illusion {
-            self.area_targets_from([on])
-        } else {
-            self.elder_dragon_splash(by, on, blow, is_structure)
-        };
+        let affected = self.elder_dragon_splash(by, on, blow, is_structure);
         self.apply_elder_dragon_breath(by, &affected);
     }
 
