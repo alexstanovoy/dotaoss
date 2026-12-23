@@ -1977,6 +1977,7 @@ impl World {
             || self.can_frostbite_own_clone(unit, ability.id, mark)
             || self.can_target_own_ice_spire(unit, ability.id, mark)
             || self.can_target_nether_ward(unit, ability.id, mark)
+            || self.can_shackle_ward(unit, ability.id, mark)
             || (ability.id == dotaoss_proto::AbilityId::DEATH_PACT && self.is_skeleton_archer(mark))
             || (ability.id == dotaoss_proto::AbilityId::ENCHANT
                 && self.team.get(mark) == self.team.get(unit)

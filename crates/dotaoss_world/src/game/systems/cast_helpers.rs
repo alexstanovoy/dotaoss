@@ -112,6 +112,7 @@ impl World {
         let special_own = self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on)
             || self.can_target_nether_ward(caster, ability, on)
+            || self.can_shackle_ward(caster, ability, on)
             || (ability == AbilityId::DEATH_PACT && own && self.is_skeleton_archer(on))
             || (ability == AbilityId::REACTIVE_TAZER && own && self.is_creep_hero(on));
         if !special_own

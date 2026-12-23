@@ -109,6 +109,7 @@ impl World {
             || self.can_frostbite_own_clone(caster, ability, on)
             || self.can_target_own_ice_spire(caster, ability, on)
             || self.can_target_nether_ward(caster, ability, on)
+            || self.can_shackle_ward(caster, ability, on)
             || (own
                 && ability == AbilityId::ENCHANT
                 && self.enchant_target_eligible(
