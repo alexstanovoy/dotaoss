@@ -389,11 +389,10 @@ fn dazzle_shallow_grave_heal_amp_stacks_with_skadi_antiheal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shallow Grave at 1 HP counts 10 missing-HP brackets on live Dota 7029 (+30/+50/+70/+90%: act 189/219/247..248/277..278 on a 145 Shadow Wave heal, 3 runs) vs 9 in dotaoss (+27/+45/+63/+81%: SOFT 186/212/238/264)"]
 fn dazzle_shallow_grave_1hp_heal_amp_uses_10_brackets_all_ranks() {
-    // Positive control (equal in both engines): at 300/660 HP (54.5% missing), R4 gives 5 brackets (+45% -> 210..214).
-    // Failing contract: at 1/660 HP (99.85% missing), live Dota 7029 gives 10 brackets (+30/+50/+70/+90% -> 189/219/247/277)
-    // while dotaoss floors `(max_hp-hp)*100/max_hp = 99 -> 9` brackets (+27/+45/+63/+81% -> 185/211/237/264).
+    // Positive control: at 300/660 HP (54.5% missing), R4 gives 5 brackets (+45% -> 210..214).
+    // At 1/660 HP (99.85% missing) it gives 10 brackets (+30/+50/+70/+90% -> 189/219/247/277),
+    // not the 9 of a floored 99% (185/211/237/264).
     let (mut s, [dazzle, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DAZZLE)
             .level(10)
@@ -430,7 +429,7 @@ fn dazzle_shallow_grave_1hp_heal_amp_uses_10_brackets_all_ranks() {
         s.wait_effect_end(ally, Ef::SHALLOW_GRAVE);
     }
 
-    // In-test positive control at 300/660 HP (5 brackets = +45% -> 210..214, equal in both engines).
+    // In-test positive control at 300/660 HP (5 brackets = +45% -> 210..214).
     s.hero(dazzle).refresh_hero(true, true);
     s.set_hp(ally, 300);
     s.advance(100.ms());

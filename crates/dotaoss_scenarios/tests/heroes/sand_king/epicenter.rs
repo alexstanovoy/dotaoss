@@ -194,7 +194,6 @@ fn epicenter_shard_passive_pulse_still_fires_while_broken() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Epicenter keeps pulsing around Sand King's corpse after he dies (live Dota 7029: all 17 remaining pulses at 56 each, act=952; the old 2.0s window logged 392/336 = 7/6 pulses; dotaoss: 0)"]
 fn epicenter_continues_pulsing_after_sand_king_dies() {
     // R3 Epicenter (KV: 20 pulses of 80 Magical over 6.0s, one every 0.3s from t=0.3s) on L1 Lion.
     // Every window boundary sits mid-way between pulses, so frame jitter cannot move a pulse across it.
@@ -228,7 +227,7 @@ fn epicenter_continues_pulsing_after_sand_king_dies() {
     s.observe(sk).alive.assert_false();
 
     // From t~1.1s to t~6.6s (past the t=6.0s last pulse): live Dota 7029 keeps pulsing around the corpse
-    // for all 17 remaining pulses at 56 each (vs 58 while alive) = 952; dotaoss stops at death (0)!
+    // for all 17 remaining pulses at 56 each (vs 58 while alive) = 952.
     let m_dead = s.checkpoint();
     s.advance(5.5.s());
     s.observe_damage_since(m_dead, lion)

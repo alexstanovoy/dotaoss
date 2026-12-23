@@ -405,7 +405,6 @@ fn toss_shard_radius_20pct_bonus_excludes_tossed_and_slow_is_basic_dispellable()
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Toss applies -35% MS slow at Grow rank 0 in dotaoss (188.5 MS vs 290 MS live Dota 7029)"]
 fn toss_shard_slow_requires_grow_learned() {
     // Live Dota 7029: Shard Toss bonus damage (+20% on splash at 350u) works at Grow rank 0
     // (in-test controls passing in both engines: tossed 65, splash 78),
@@ -437,7 +436,6 @@ fn toss_shard_slow_requires_grow_learned() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Toss grabs a BKB'd ally in dotaoss (tiny.rs:291), whereas live Dota 7029 grabs neither BKB enemy nor BKB ally"]
 fn toss_cannot_grab_debuff_immune_ally_or_enemy() {
     // In-test control passing in both engines: non-BKB ally at 180u IS grabbed when BKB enemy is at 100u.
     // Test: once the ally ALSO activates BKB, Toss grabs neither unit in live Dota 7029 (dotaoss grabs bkb_ally).
@@ -577,7 +575,6 @@ fn toss_linkens_blocks_and_tp_cancel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lotus Orb reflects Toss in dotaoss (tossing dest_neighbor onto Tiny), whereas live Dota 7029 does not reflect Toss"]
 fn toss_lotus_orb_does_not_reflect_toss() {
     // Live Dota 7029: Toss onto an enemy with Lotus Orb Echo Shell still tosses Tiny's grabbed
     // unit (in-test control passing in both engines), and does NOT reflect Toss from dest onto Tiny!

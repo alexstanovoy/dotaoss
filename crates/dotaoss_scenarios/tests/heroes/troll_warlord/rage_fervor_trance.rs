@@ -184,7 +184,6 @@ fn fervor_stacking_cap_target_switch_reset_l15r_and_shard_extra_attacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fervor L15R (+4 AS/stack) updates existing stacks immediately on learn in live Dota 7029 (35.64 armor vs dotaoss stale 34.31 until next attack)"]
 fn fervor_l15r_talent_updates_existing_stacks_immediately() {
     let (mut s, [troll, foe]) = TestServer::arena([
         me().level(25)
@@ -227,7 +226,6 @@ fn fervor_l15r_talent_updates_existing_stacks_immediately() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Break disables existing Fervor stacks in live Dota 7029 (armor drops 34.31 -> 24.31 vs dotaoss keeping 34.31)"]
 fn fervor_existing_stacks_are_disabled_by_break() {
     let (mut s, [troll, foe]) = TestServer::arena([
         me().level(25)
@@ -494,7 +492,6 @@ fn battle_trance_invulnerable_no_phase_switch_stance_bkb_and_post_expiry_death()
 }
 
 #[test]
-#[ignore = "pv3 RED: Gleipnir (+75 AoE) scales Battle Trance target lock range 900 -> 975 in live Dota 7029 (phased=true at 940u vs dotaoss lv_int phased=false)"]
 fn battle_trance_gleipnir_scales_target_lock_range_900_to_975() {
     let (mut s, [troll, _foe]) = TestServer::arena([
         me().level(25).learn(Ab::BATTLE_TRANCE, 3).no_auto_attack(),
@@ -527,7 +524,6 @@ fn battle_trance_gleipnir_scales_target_lock_range_900_to_975() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Battle Trance L20R ally buff (modifier_troll_warlord_battle_trance_ally) is Basic-dispellable by enemies in live Dota 7029 (dotaoss marks it undispellable)"]
 fn battle_trance_l20r_ally_buff_is_basic_dispellable_by_enemies() {
     let (mut s, [troll, ally, _foe]) = TestServer::arena([
         me().level(25).learn(Ab::BATTLE_TRANCE, 3).no_auto_attack(),

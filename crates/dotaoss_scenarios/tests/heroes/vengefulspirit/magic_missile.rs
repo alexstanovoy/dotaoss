@@ -209,7 +209,6 @@ fn magic_missile_shard_bounce_hero_priority_and_aether_lens_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Linken's blocking primary Magic Missile suppresses Shard bounce in dotaoss (foe2=0) vs live 7029 bouncing to foe2 (act=238)"]
 fn magic_missile_shard_bounces_even_when_linkens_blocks_primary() {
     let (mut s, [vs, foe, foe2]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)

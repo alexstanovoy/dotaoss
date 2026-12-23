@@ -14,17 +14,16 @@ use super::{DIRE_FOUNTAIN, fx};
 // =============================================================================
 
 #[test]
-#[ignore = "pv3 RED: Firestorm burn misses t=0 first tick in dotaoss (live Dota 7029 deals wave+burn immediately at t=0: R4 92 dmg vs dotaoss 77, and 8 total burn ticks: 582 vs 567)"]
 fn firestorm_rank_sweep_mana_cd_wave_and_burn_timeline() {
     // Ranks 1..4 (Dota 7.42a build 7029):
     // Mana: 110 / 125 / 140 / 155, CD: 16 / 15 / 14 / 13s, cast_point = 0.5s, 6 waves every 1.0s.
     // wave_damage: 30 / 55 / 80 / 105 Magical; burn_damage: 1.5 / 2.0 / 2.5 / 3.0% max HP every 1.0s for 2.0s.
     // Live Dota 7029 ticks burn immediately at t=0 on wave 1 impact (and on every subsequent second for 8 ticks total):
     // On L1 Sven (680 HP, 27% MR):
-    // R1: +0.2s = 30 (21.9 + 7.4), +1.3s = 60, total = 196 (dotaoss: 22 / 51 / 188)
-    // R2: +0.2s = 51 (40.2 + 9.9), +1.3s = 102, total = 326 (dotaoss: 41 / 91 / 316)
-    // R3: +0.2s = 72 (58.4 + 12.4), +1.3s = 144, total = 458 (dotaoss: 59 / 131 / 445)
-    // R4: +0.2s = 92 (76.7 + 14.9), +1.3s = 184, total = 582 (dotaoss: 77 / 168 / 567)
+    // R1: +0.2s = 30 (21.9 + 7.4), +1.3s = 60, total = 196
+    // R2: +0.2s = 51 (40.2 + 9.9), +1.3s = 102, total = 326
+    // R3: +0.2s = 72 (58.4 + 12.4), +1.3s = 144, total = 458
+    // R4: +0.2s = 92 (76.7 + 14.9), +1.3s = 184, total = 582
     let (mut s, [ul, sven]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)
             .level(7)
@@ -52,7 +51,7 @@ fn firestorm_rank_sweep_mana_cd_wave_and_burn_timeline() {
             .cast_on(Ab::FIRESTORM, arena_east(250))
             .until_cast();
 
-        // Control (passes in both engines): mana cost, CD, and burn debuff presence!
+        // Control: mana cost, CD, and burn debuff presence!
         s.observe(ul).mana.assert_in(Interval::data(
             "Firestorm mana cost + regen over 0.5s cast point",
             (300 - mana_cost)..=(300 - mana_cost + 5),
@@ -243,11 +242,9 @@ fn firestorm_shard_waves_burn_clock_ally_follow_and_enemy_target_rejected() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Firestorm can target and follow allied creeps in live Dota 7029 (220 dmg on nearby foe), but dotaoss rejects non-hero allies (0 dmg)"]
 fn firestorm_shard_targets_and_follows_allied_creep() {
-    // Control (passes in both engines): Shard Firestorm cast on allied hero Lion follows Lion and hits Sven.
-    // Live Dota 7029: Shard Firestorm ALSO targets & follows allied melee creep (2 waves+burns = 220 dmg on Sven).
-    // dotaoss (`abyssal_underlord.rs:138`) checks `kind != UnitKind::Hero`, rejecting allied creeps (0 dmg).
+    // Control: Shard Firestorm cast on allied hero Lion follows Lion and hits Sven. Live Dota 7029:
+    // Shard Firestorm ALSO targets & follows allied melee creep (2 waves+burns = 220 dmg on Sven).
     let (mut s, [ul, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)
             .level(7)
@@ -267,13 +264,12 @@ fn firestorm_shard_targets_and_follows_allied_creep() {
     s.advance(0.1.s());
     s.hero(ally).at(arena_east(980));
     s.advance(1.6.s());
-    // 2 waves at t=0.75s & t=1.5s (153) + Shard burns on 1480 HP Sven: live ticks on landing too
-    // (2 burns, 220), dotaoss misses that t=0 tick (1 burn, 187) — the rank-sweep RED's root cause.
+    // 2 waves at t=0.75s & t=1.5s (153) + Shard burns on 1480 HP Sven, the first on landing (2 burns).
     s.observe_damage_since(m0, foe)
         .by_ability(Ab::FIRESTORM)
         .assert_in(Interval::data(
-            "Control: Shard Firestorm follows allied hero: dotaoss 187 / live 220",
-            187..=220,
+            "Control: Shard Firestorm follows allied hero: 2 waves + 2 burns (live 220)",
+            217..=220,
         ));
 
     // Wait out first storm, then cast Shard Firestorm on allied melee creep and move creep to east(980)!
@@ -287,22 +283,20 @@ fn firestorm_shard_targets_and_follows_allied_creep() {
     s.advance(0.6.s());
     s.unit(creep).at(arena_east(980));
     s.advance(1.6.s());
-    // The storm followed the creep onto Sven: burning (live) or never there (dotaoss).
+    // The storm followed the creep onto Sven.
     s.observe(foe).has_effect(Ef::FIRESTORM_BURN).assert_true();
     s.observe_damage_since(m1, foe)
         .by_ability(Ab::FIRESTORM)
         .assert_in(Interval::data(
-            "Shard Firestorm follows allied creep: 2 waves + burns as on the hero (live 220, dotaoss 0)",
-            187..=220,
+            "Shard Firestorm follows allied creep: 2 waves + burns as on the hero (live 220)",
+            217..=220,
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: When Shard Firestorm's followed allied hero dies mid-storm, remaining waves keep falling in live Dota 7029 (330 dmg) whereas dotaoss deletes the storm (33 burn-only)"]
 fn firestorm_shard_followed_ally_death_continues_remaining_waves() {
-    // Control (passes in both engines): Shard Firestorm cast on allied Lion lands wave 1 on nearby Sven.
-    // Live Dota 7029: killing Lion mid-storm leaves remaining waves falling at Lion's death spot (330 dmg in 2.5s).
-    // dotaoss (`teardown_underlord`) removes `f.follow == Some(entity)`, dealing only 33 burn-only damage.
+    // Control: Shard Firestorm cast on allied Lion lands wave 1 on nearby Sven. Live Dota 7029:
+    // killing Lion mid-storm leaves remaining waves falling at Lion's death spot (330 dmg in 2.5s).
     let (mut s, [ul, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)
             .level(7)
@@ -322,8 +316,8 @@ fn firestorm_shard_followed_ally_death_continues_remaining_waves() {
     s.observe_damage_since(m1, foe)
         .by_ability(Ab::FIRESTORM)
         .assert_in(Interval::data(
-            "Control: wave 1 (105 * 0.73 = 77) + Sven's landing burn tick, live only (33): dotaoss 77 / live 110",
-            77..=110,
+            "Control: wave 1 (105 * 0.73 = 77) + Sven's landing burn tick (33)",
+            108..=110,
         ));
 
     s.hero(ally).suicide();
@@ -332,7 +326,7 @@ fn firestorm_shard_followed_ally_death_continues_remaining_waves() {
     s.observe_damage_since(m2, foe)
         .by_ability(Ab::FIRESTORM)
         .assert_in(Interval::data(
-            "waves 2..4 (3 * 105 * 0.73 = 230) + burns at 0.75/1.5/2.25s (3 * 3% * 1480 * 0.73 = 97) after Lion died (live 330, dotaoss 33)",
+            "waves 2..4 (3 * 105 * 0.73 = 230) + burns at 0.75/1.5/2.25s (3 * 3% * 1480 * 0.73 = 97) after Lion died (live 330)",
             324..=336,
         ));
 }
@@ -544,11 +538,9 @@ fn pit_of_malice_rank_sweep_mana_cd_damage_root_and_reroot_timeline() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pit of Malice 3.6s root-immunity cooldown is shared per-target across multiple pits in live Dota 7029 (2nd Refresher pit deals 0 dmg & does not root), whereas dotaoss tracks root_ready per-pit (roots immediately + 37 dmg)"]
 fn pit_of_malice_refresher_shares_root_cooldown_per_target() {
-    // Control (passes in both engines): 1st Pit roots Sven (+37 dmg), Basic Dispel clears root.
-    // Live Dota 7029: Refresher + 2nd Pit immediately at t=0.5s does NOT root or damage Sven (shared 3.6s target CD).
-    // dotaoss (`ActivePit.root_ready`) tracks per-pit, immediately rooting Sven for +37 dmg.
+    // Control: 1st Pit roots Sven (+37 dmg), Basic Dispel clears root. Live Dota 7029: Refresher +
+    // 2nd Pit immediately at t=0.5s does NOT root or damage Sven (shared 3.6s target CD).
     let (mut s, [ul, sven]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)
             .level(15)

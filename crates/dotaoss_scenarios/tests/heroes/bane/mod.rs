@@ -223,7 +223,6 @@ fn ichor_of_nyctasha_terror_award_stacking_duration_extension_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ichor of Nyctasha is disabled by Break in dotaoss despite lacking IsBreakable (live Dota 7029: modifier_bane_ichor_of_nyctasha_debuff == true, dotaoss: false)"]
 fn ichor_of_nyctasha_is_not_breakable() {
     let (mut s, [bane, foe, ally]) = TestServer::arena([
         Seat::rad(HeroId::BANE).level(7).learn(Ab::ENFEEBLE, 4),
@@ -235,15 +234,14 @@ fn ichor_of_nyctasha_is_not_breakable() {
     .passive()
     .build();
     s.hero(bane).cast_on(Ab::ENFEEBLE, foe).until_cast();
-    // In-test control: Break applies on Bane and Enfeeble is active on Sven in both engines.
+    // In-test control: Break applies on Bane and Enfeeble is active on Sven.
     s.hero(bane).break_passives(3.s());
     s.hero(foe).set_vitals(Some(100), None);
     s.advance(100.ms());
     s.observe(bane).broken.assert_true();
     s.observe(foe).has_effect(Ef::BANE_ENFEEBLE).assert_true();
 
-    // Ally kills Enfeebled Sven while Bane is Broken: live Dota 7029 still awards Terror stack;
-    // dotaoss suppresses award when Bane is Broken.
+    // Ally kills Enfeebled Sven while Bane is Broken: live Dota 7029 still awards Terror stack.
     s.hero(ally).use_item_on(ItemId::DAGON, foe).until_cast();
     s.wait_death(foe);
     s.advance(100.ms());

@@ -1,6 +1,6 @@
 //! Phoenix base stats (every level 1..=30), L21 whole STR gain, L15L +25 HP regen,
-//! and Dying Light innate (missing-HP burn timeline, full-HP debuff RED, L10L +1% DPS, Break, BKB,
-//! Gleipnir radius, and hidden innate wire level 1 at spawn RED).
+//! and Dying Light innate (missing-HP burn timeline, no debuff at full HP, L10L +1% DPS, Break, BKB,
+//! Gleipnir radius, and hidden innate wire level 1 at spawn).
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east};
@@ -179,7 +179,6 @@ fn dying_light_missing_hp_timeline_l10l_break_bkb_and_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dying Light applies modifier_phoenix_dying_light_debuff at 100% HP in dotaoss (true) vs live 7029 (false)"]
 fn dying_light_no_debuff_at_full_hp() {
     let (mut s, [phoenix, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX).level(15).passive(),
@@ -193,7 +192,7 @@ fn dying_light_no_debuff_at_full_hp() {
         .has_effect(Ef::DYING_LIGHT_DEBUFF)
         .assert_false();
 
-    // Control: once Phoenix is missing HP (580/1580), both engines apply modifier_phoenix_dying_light_debuff.
+    // Control: once Phoenix is missing HP (580/1580), it applies modifier_phoenix_dying_light_debuff.
     s.hero(phoenix).set_vitals(Some(580), None);
     s.advance(500.ms());
     s.observe(foe)

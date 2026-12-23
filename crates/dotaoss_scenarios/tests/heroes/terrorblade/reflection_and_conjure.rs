@@ -164,7 +164,6 @@ fn reflection_spirit_bear_and_multi_caster_stacking() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reflection applies dormant slow through BKB in dotaoss (after BKB expires: slow=true, ms=196 vs live Dota 7029 false, 280)"]
 fn reflection_is_blocked_by_bkb_without_activating_after_bkb_expires() {
     // Control: casting Reflection on non-BKB Pudge applies `modifier_terrorblade_reflection_slow`
     // and slows Pudge 280 -> 196 in BOTH engines.
@@ -267,7 +266,6 @@ fn conjure_image_ranks_1_to_4_incoming_250pct_cd_duration_and_l10r_l20r_talents(
 }
 
 #[test]
-#[ignore = "pv3 RED: Conjure Image has no 10-illusion cap in Dota 7029 (live: parked illusion #0 stays in play after the 11th cast with alive=true, hp 800, 0u from its spot; dotaoss: MAX_CONJURE_ILLUSIONS_PER_OWNER = 10 evicts it, alive=false, hp 0)"]
 fn conjure_image_has_no_ten_illusion_cap_on_eleventh_cast() {
     // Control: with 10 Conjure Images in play, parked illusion #0 is alive at full 800 HP in both engines.
     // The 11th cast keeps illusion #0 in play in live Dota 7029 (alive, full HP, on its parked spot,

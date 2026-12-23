@@ -80,7 +80,6 @@ fn normal_punch_stationary_vs_charged_true_strike_break_and_illusion_delay() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Normal Punch is NOT breakable in 7.42a (KV omits IsBreakable); systems/dark_seer.rs checks self.broken(by) -> live 7029 deals 7 dmg & 10s CD while Broken vs dotaoss 0 dmg & 0s CD"]
 fn normal_punch_not_breakable_by_silver_edge() {
     let (mut s, [d, wr]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER)

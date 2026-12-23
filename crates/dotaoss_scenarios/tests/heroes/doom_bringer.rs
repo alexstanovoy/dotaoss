@@ -217,7 +217,6 @@ fn lvl_pain_magical_mr_scaling_l6_66pct_boost_no_refresh_and_ally_damage_exclude
 }
 
 #[test]
-#[ignore = "pv3 RED: Lvl? Pain L6 multiple-of-6 does not multiply spread_radius by 1.66 in live Dota 7029 (0 splash at 105u vs ~131 in dotaoss)"]
 fn lvl_pain_l6_does_not_scale_spread_radius() {
     // Live Dota 7029: L6 multiple-of-6 multiplies Lvl? Pain DAMAGE by +66% (10% -> 16.6%),
     // but keeps `spread_radius` at 66u (+24 hull = 90u): `near_close` at 72u takes ~131 splash,
@@ -602,7 +601,6 @@ fn scorched_earth_ranks_ms_l15r_duration_and_undispellable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Permanent Scorched Earth auto-activates immediately on learn in live Dota 7029 (dotaoss stays off until cast)"]
 fn scorched_earth_l25l_talent_activates_permanently_on_learn() {
     // Live Dota 7029: learning L25L (`TalentSlot::of::<6>()` = `special_bonus_unique_doom_11`) immediately
     // activates `modifier_doom_bringer_scorched_earth_effect` permanently without needing a cast!
@@ -674,7 +672,6 @@ fn dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius() {
 // =============================================================================
 
 #[test]
-#[ignore = "pv3 RED: dotaoss (doom_bringer.rs pct_dps) truncates Infernal Blade's 4.25% max-HP burn to whole damage (1480 HP: 62 instead of 62.9 per second), live Dota 7029 burns 380 over 4s vs dotaoss 376"]
 fn infernal_blade_max_hp_burn_is_not_truncated_to_whole_damage() {
     let (mut s, [doom, sven]) = TestServer::arena([
         Seat::rad(HeroId::DOOM_BRINGER)
@@ -975,7 +972,6 @@ fn doom_ult_rank_sweep_mana_cd_dps_and_does_not_interrupt_tp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Doomed allies below 25% HP cannot be denied in live Dota 7029 (dotaoss allows ally deny via stale deniable_pct)"]
 fn doom_ult_target_is_not_deniable_below_25pct_hp() {
     // Live Dota 7029 (`7.42a`):
     // - Positive control: an ally afflicted by Venomous Gale at 16% HP IS deniable by allied attacks (~75+ dmg).

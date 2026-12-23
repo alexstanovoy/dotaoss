@@ -129,12 +129,9 @@ fn pugna_oblivion_savant_innate_reports_level_1_at_spawn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Break wrongly disables unbreakable Oblivion Savant"]
 fn pugna_oblivion_savant_break_interaction_probe() {
-    // Confirmed pv3 RED against live Dota 7029 (3/3 PASS in /tmp/pugna_v1_report.json):
     // KV `pugna_oblivion_savant` does NOT declare `IsBreakable = 1`, and live Dota 7029 keeps
     // Life Drain channeling when Pugna casts Nether Blast while Broken by Nyx Vendetta.
-    // dotaoss (`is_channelling_oblivion_drain`) wrongly gates on `!self.broken(unit)`, cancelling Life Drain.
     // Control: unbroken Pugna casts Nether Blast during Life Drain and keeps Life Drain active.
     let (mut s, [pugna, foe, nyx]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA)

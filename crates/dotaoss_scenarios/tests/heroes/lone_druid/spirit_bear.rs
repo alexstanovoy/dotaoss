@@ -97,7 +97,6 @@ fn spirit_bear_return_root_interrupts_channel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spirit Bear Return channels immediately after taking enemy hero damage in live Dota 7029 (lands beside Druid), dotaoss enforces stale 3s damage lockout (stays at 1200u)"]
 fn spirit_bear_return_channels_immediately_after_hero_damage() {
     let (mut s, [ld, axe]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID),
@@ -134,7 +133,6 @@ fn spirit_bear_return_channels_immediately_after_hero_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spirit Bear at 1200u from Lone Druid is NOT disarmed and attacks normally in live Dota 7029 (disarmed=false, dmg=24), dotaoss disarms Bear beyond 1100u (disarmed=true, dmg=0)"]
 fn spirit_bear_can_attack_at_1200u_without_disarm() {
     let (mut s, [ld, lion]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID),

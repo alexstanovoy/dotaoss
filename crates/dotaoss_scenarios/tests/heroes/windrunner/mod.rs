@@ -232,7 +232,6 @@ fn windrunner_tailwind_decay_powershot_timing_scepter_and_break() {
 /// (`systems/windrunner.rs:581`) stores stacks in one `Mk::Stacks` modifier whose duration resets
 /// for ALL stacks (`600 MS` at `t=2.7s`).
 #[test]
-#[ignore = "pv3 RED: Tailwind stacks share one refreshed timer instead of expiring independently"]
 fn windrunner_tailwind_multiple_stacks_expire_independently() {
     let (mut s, [wr, foe]) = duel(
         me().level(10)
@@ -1093,7 +1092,6 @@ fn windrunner_focusfire_ranks_damage_l20l_move_desolator_bkb_linkens_lotus_and_l
 /// stops all Focus Fire damage (`0`).
 /// Control: Focus Fire deals damage over `0.7s` and applies `Ef::FOCUSFIRE` in both engines.
 #[test]
-#[ignore = "pv3 RED: hidden FOCUSFIRE_CANCEL accepted during Focus Fire instead of remaining uncastable"]
 fn windrunner_focusfire_cancel_stays_hidden_and_does_not_stop_focusfire() {
     let (mut s, [wr, foe]) = duel(
         me().level(18).learn(Ab::FOCUSFIRE, 3),
@@ -1112,9 +1110,13 @@ fn windrunner_focusfire_cancel_stays_hidden_and_does_not_stop_focusfire() {
         74..=168,
     ));
 
-    // Probe: attempting FOCUSFIRE_CANCEL at +0.7s does nothing on live Dota 7029 (stays hidden):
-    // Ef::FOCUSFIRE stays true AND Focus Fire keeps firing over [1.2s..2.2s] (~300..450 vs dotaoss 0)!
-    s.hero(wr).try_cast(Ab::FOCUSFIRE_CANCEL).allow_rejected();
+    // Attempting FOCUSFIRE_CANCEL at +0.7s does nothing on live Dota 7029. It is held off the bar
+    // there and here, so no order can even name it (its bar: `legacy_non_vscript`), and Focus Fire
+    // keeps firing over [1.2s..2.2s].
+    s.observe(wr)
+        .ability(Ab::FOCUSFIRE_CANCEL)
+        .on
+        .assert_false();
     s.advance(0.5.s());
     let m_after = s.checkpoint();
     s.advance(1.0.s());
@@ -1273,7 +1275,6 @@ fn windrunner_repeat_tp_scroll_to_same_destination_takes_multi_tp_penalty() {
 /// `310..340` (live `328..335`), so 9 or 11 hits fall outside the 10-hit range.
 /// Control: the first Focus Fire hit lands for the same damage range in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss floors Focus Fire's attack interval to 6 ticks (0.2 s, 12 hits in 2.4 s); live Dota 7029 keeps the exact 0.2288 s interval (10 hits in 2.4 s)"]
 fn windrunner_focusfire_attack_interval_keeps_fractional_ticks() {
     let (mut s, [wr, foe]) = duel(
         me().level(18).learn(Ab::FOCUSFIRE, 3).item("item_rapier"),

@@ -271,10 +271,9 @@ fn flaming_lasso_scepter_secondary_hero_radius_gleipnir_aoe_and_creep_exclusion(
 }
 
 #[test]
-#[ignore = "pv3 RED: strong-dispelling primary Flaming Lasso releases Scepter secondary"]
 fn flaming_lasso_scepter_secondary_survives_primary_strong_dispel() {
-    // Live Dota 7029: strong-dispelling the primary Lasso target keeps the Scepter secondary tethered.
-    // dotaoss: step_one_lasso ends the whole FlamingLasso struct when primary loses FLAMING_LASSO.
+    // Live Dota 7029: strong-dispelling the primary Lasso target keeps the Scepter secondary
+    // tethered.
     let (mut s, [bat, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER)
             .level(18)
@@ -442,11 +441,9 @@ fn flaming_lasso_edge_cases_creep_death_recast_force_override_banish_and_napalm(
 }
 
 #[test]
-#[ignore = "pv3 RED: recasting Flaming Lasso cancels the previous Lasso target"]
 fn flaming_lasso_recast_keeps_first_target_tethered() {
-    // Live Dota 7029: recasting Flaming Lasso (e.g. via Refresher) on a second target keeps
-    // the first target lassoed simultaneously!
-    // dotaoss: cast_flaming_lasso calls end_lassos_where(caster) releasing the first target.
+    // Live Dota 7029: recasting Flaming Lasso (e.g. via Refresher) on a second target keeps the
+    // first target lassoed simultaneously!
     let (mut s, [bat, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER)
             .level(18)

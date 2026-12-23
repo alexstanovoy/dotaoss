@@ -209,7 +209,6 @@ fn culling_blade_boost_aoe_gleipnir_l10r_duration_dispel_and_break_persistence()
 }
 
 #[test]
-#[ignore = "pv3 RED: Culling Blade permanent armor scales old stacks retroactively when leveling ult instead of keeping kill-time value (live Dota 7029: 8.25 at R1/R2/R3 after 1 R1 kill, dotaoss: 8.25 -> 8.75 -> 9.25)"]
 fn culling_blade_permanent_armor_does_not_retroactively_scale_old_stacks() {
     let (mut s, [axe, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(18).learn(Ab::CULLING_BLADE, 1),
@@ -221,13 +220,12 @@ fn culling_blade_permanent_armor_does_not_retroactively_scale_old_stacks() {
     s.hero(axe).cast_on(Ab::CULLING_BLADE, foe).until_cast();
     s.hero(axe).dispel(false, true);
     s.advance(100.ms());
-    // In-test control: L18 base armor 7.25 + 1.0 (R1 kill) = 8.25 in both engines.
+    // In-test control: L18 base armor 7.25 + 1.0 (R1 kill) = 8.25.
     s.observe(axe)
         .armor
         .assert_ratio(33, 4, "L18 Axe + 1 R1 perm armor stack = 8.25");
 
-    // Level Culling Blade to R2 and R3: live Dota 7029 keeps the R1 kill at +1.0 (8.25 total);
-    // dotaoss retroactively rescales it to +1.5 (8.75) and +2.0 (9.25).
+    // Level Culling Blade to R2 and R3: live Dota 7029 keeps the R1 kill at +1.0 (8.25 total).
     s.hero(axe).learn(Ab::CULLING_BLADE, 1);
     s.advance(100.ms());
     s.observe(axe)
@@ -261,14 +259,13 @@ fn culling_blade_creep_kill_puts_on_cd_and_grants_no_permanent_armor() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Culling Blade creep kill does not grant speed/armor boost buff (live Dota 7029: modifier_axe_culling_blade_boost == true, dotaoss: false)"]
 fn culling_blade_creep_kill_grants_boost_buff() {
     let (mut s, [axe, _foe]) = axe_passive_vs_sven(6, &[(Ab::CULLING_BLADE, 1)], 800);
     let creep = s.spawn_demo_melee_creep(axe, Team::Dire, arena_east(120));
     s.unit(creep).set_vitals(Some(100), None);
     s.advance(100.ms());
     s.hero(axe).cast_on(Ab::CULLING_BLADE, creep).until_cast();
-    // In-test control: creep dies and Culling Blade goes on 80s CD in both engines.
+    // In-test control: creep dies and Culling Blade goes on 80s CD.
     s.observe(creep).alive.assert_false();
     s.observe(axe)
         .ability(Ab::CULLING_BLADE)
@@ -283,7 +280,6 @@ fn culling_blade_creep_kill_grants_boost_buff() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Culling Blade enemy illusion kill does not reset CD or grant boost (live Dota 7029: cd == 0s & boost == true, dotaoss: cd == 80s & boost == false)"]
 fn culling_blade_illusion_kill_resets_cd_and_grants_boost_without_perm_armor() {
     let (mut s, [axe, tb]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(6).learn(Ab::CULLING_BLADE, 1),
@@ -300,13 +296,14 @@ fn culling_blade_illusion_kill_resets_cd_and_grants_boost_without_perm_armor() {
     s.unit(ill).set_vitals(Some(100), None);
     s.advance(100.ms());
     s.hero(axe).cast_on(Ab::CULLING_BLADE, ill).until_cast();
-    // In-test controls: illusion dies, real TB stays alive, and NO permanent armor stack is granted in both engines.
+    // In-test controls: illusion dies, real TB stays alive, and NO permanent armor stack is
+    // granted.
     s.observe(ill).alive.assert_false();
     s.observe(tb).alive.assert_true();
     s.observe(axe)
         .has_effect(Ef::CULLING_BLADE_PERMANENT)
         .assert_false();
-    // Live Dota 7029 resets Culling Blade CD to 0s and grants boost on illusion execute; dotaoss puts it on 80s CD.
+    // Live Dota 7029 resets Culling Blade CD to 0s and grants boost on illusion execute.
     s.observe(axe)
         .ability(Ab::CULLING_BLADE)
         .cooldown
@@ -317,7 +314,6 @@ fn culling_blade_illusion_kill_resets_cd_and_grants_boost_without_perm_armor() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Culling Blade execute on Aegis holder does not reset CD or grant boost/permanent armor (live Dota 7029: cd == 0s, boost == true, permanent == true while target reincarnates; dotaoss: cd == 80s, boost == false, permanent == false)"]
 fn culling_blade_aegis_reincarnation_resets_cd_and_grants_boost_and_perm_armor() {
     let (mut s, [axe, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE).level(6).learn(Ab::CULLING_BLADE, 1),
@@ -328,10 +324,9 @@ fn culling_blade_aegis_reincarnation_resets_cd_and_grants_boost_and_perm_armor()
     s.hero(foe).set_vitals(Some(200), None);
     s.hero(axe).cast_on(Ab::CULLING_BLADE, foe).until_cast();
     s.advance(0.5.s());
-    // In-test control: victim dies into Aegis reincarnation in both engines.
+    // In-test control: victim dies into Aegis reincarnation.
     s.observe(foe).alive.assert_false();
-    // Live Dota 7029 resets Culling Blade CD to 0s and grants both boost and permanent armor stack;
-    // dotaoss puts Culling Blade on 80s CD and grants neither buff.
+    // Live Dota 7029 resets Culling Blade CD to 0s and grants both boost and permanent armor stack.
     s.observe(axe)
         .ability(Ab::CULLING_BLADE)
         .cooldown
@@ -342,7 +337,7 @@ fn culling_blade_aegis_reincarnation_resets_cd_and_grants_boost_and_perm_armor()
     s.observe(axe)
         .has_effect(Ef::CULLING_BLADE_PERMANENT)
         .assert_true();
-    // Positive control: Aegis actually reincarnates Pudge within 5.0s -> alive at +5.5s in both engines!
+    // Positive control: Aegis actually reincarnates Pudge within 5.0s -> alive at +5.5s!
     s.advance(5.5.s());
     s.observe(foe).alive.assert_true();
 }

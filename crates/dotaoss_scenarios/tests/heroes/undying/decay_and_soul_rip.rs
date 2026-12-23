@@ -109,7 +109,6 @@ fn undying_decay_all_ranks_dmg_cd_str_steal_scepter_bkb_gleipnir_and_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Decay fails to drain victim Strength to 0 in dotaoss (max_hp 240; live Dota 7029 drains victim to 0 Strength, max_hp 200)"]
 fn undying_decay_scepter_drains_victim_to_zero_str_200_max_hp() {
     // Control: 1st Scepter Decay steals 8 STR from bare L1 Axe (26 STR -> 18 STR; max_hp 720 -> 560) in both engines.
     // After 4 Scepter Decays (32 STR stolen > 26 STR), live Dota 7029 drains Axe to 0 STR (max_hp 200),
@@ -244,7 +243,6 @@ fn undying_soul_rip_linkens_rank_cds_self_heal_and_spares_1hp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Soul Rip excludes caster Undying as a source unit in dotaoss (3 sources -> R1..R4+L15R 31/57/83/110/136 dmg, 0 self-drain; live Dota 7029 counts & drains Undying -> 4 sources -> 41/76/111/146/181 dmg)"]
 fn undying_soul_rip_counts_and_drains_caster_undying() {
     // Control: self-cast R4 Soul Rip on Undying (with 3 nearby heroes) heals 3 * 50 = 150 HP in both engines.
     // Casting Soul Rip on enemy Axe (4 units other than Axe: Undying + ally + src1 + src2):

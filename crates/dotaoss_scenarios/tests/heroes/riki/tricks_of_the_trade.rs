@@ -86,18 +86,8 @@ fn tricks_of_the_trade_ranks_mana_cd_l15r_l25r_gleipnir_interval_targets_and_smo
     s.observe(riki).invulnerable.assert_false();
 
     // foe1 & foe2 both hit (interval_targets = 2), foe3 untouched (470u > 425u).
-    s.observe_damage_since(m_bare, foe1)
-        .total()
-        .assert_in(Interval::data(
-            "R4 Tricks 4 waves on foe1: live Dota 7029 1568, dotaoss 1564 until RED riki_backstab_bonus_keeps_its_fraction",
-            1564..=1568,
-        ));
-    s.observe_damage_since(m_bare, foe2)
-        .total()
-        .assert_in(Interval::data(
-            "R4 Tricks 4 waves on foe2: live Dota 7029 1568, dotaoss 1564 until RED riki_backstab_bonus_keeps_its_fraction",
-            1564..=1568,
-        ));
+    s.observe_damage_since(m_bare, foe1).total().assert_eq(1568);
+    s.observe_damage_since(m_bare, foe2).total().assert_eq(1568);
     s.observe_damage_since(m_bare, foe3).total().assert_eq(0);
     s.observe(foe1).mana.assert_in(Interval::data(
         "Tricks Diffusal burn on foe1 (300 - 4*48 = 108)",
@@ -296,10 +286,7 @@ fn tricks_of_the_trade_scepter_ground_vs_ally_pocket_no_scepter_and_ally_death_p
     s.advance(0.9.s()); // t=2.4s: bare 2.0s Tricks finished
     s.observe(riki).invulnerable.assert_false();
     let dmg_bare = s.observe_damage_since(m_bare, foe).total();
-    dmg_bare.assert_in(Interval::data(
-        "Bare Tricks 4 strikes x 137 on live Dota 7029, x 136 in dotaoss until RED riki_backstab_bonus_keeps_its_fraction",
-        544..=548,
-    ));
+    dmg_bare.assert_eq(548);
 
     // Part 3: WITH Scepter, GROUND cast stays 2.0s / 4 attacks (same as bare ~548)!
     s.hero(riki).scepter().refresh_hero(true, true);
@@ -311,12 +298,7 @@ fn tricks_of_the_trade_scepter_ground_vs_ally_pocket_no_scepter_and_ally_death_p
         .until_cast();
     s.advance(2.4.s()); // past 2.0s: Scepter ground-cast is already finished!
     s.observe(riki).invulnerable.assert_false();
-    s.observe_damage_since(m_sg, foe)
-        .total()
-        .assert_in(Interval::data(
-            "Scepter ground Tricks stays 4 strikes: live Dota 7029 548, dotaoss 544 until RED riki_backstab_bonus_keeps_its_fraction",
-            544..=548,
-        ));
+    s.observe_damage_since(m_sg, foe).total().assert_eq(548);
 
     // Part 4: WITH Scepter, ALLY cast at 850u (400 + 500 = 900 range): +15% MS (373.75), 3.0s / 6 attacks (~822)!
     s.hero(ally).at(arena_east(850)).hold();
@@ -337,20 +319,13 @@ fn tricks_of_the_trade_scepter_ground_vs_ally_pocket_no_scepter_and_ally_death_p
     s.observe(riki).invulnerable.assert_true();
     s.advance(1.0.s()); // t=3.4s: finished!
     s.observe(riki).invulnerable.assert_false();
-    s.observe_damage_since(m_ally, foe)
-        .total()
-        .assert_in(Interval::data(
-            "Scepter ally Tricks 6 strikes: live Dota 7029 822, dotaoss 816 until RED riki_backstab_bonus_keeps_its_fraction",
-            816..=822,
-        ));
+    s.observe_damage_since(m_ally, foe).total().assert_eq(822);
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter pocket Tricks cancels on allied host death instead of continuing channel"]
 fn tricks_of_the_trade_scepter_continues_when_ally_host_dies() {
     // Live Dota 7029: when the allied host dies mid-Scepter-Tricks, Riki stays invulnerable
     // and keeps channeling Tricks at the ally's death spot (control: Tricks starts on ally +15% MS).
-    // dotaoss: teardown_tricks cancels Tricks immediately when host dies!
     let (mut s, [riki, ally, foe, killer]) = TestServer::arena([
         Seat::rad(HeroId::RIKI)
             .level(12)
@@ -401,7 +376,7 @@ fn tricks_of_the_trade_scepter_continues_when_ally_host_dies() {
     s.observe_damage_since(m_after, foe)
         .total()
         .assert_in(Interval::data(
-            "Pocket Tricks keeps attacking after host dies: 3 strikes of 137 (live 411; 136 each in dotaoss until RED riki_backstab_bonus_keeps_its_fraction)",
+            "Pocket Tricks keeps attacking after host dies: 3 strikes of 137 (live 411)",
             408..=411,
         ));
     s.advance(1.6.s());
@@ -433,10 +408,7 @@ fn tricks_of_the_trade_attack_speed_scaling_probe() {
         .until_cast();
     s.advance(2.4.s());
     let dmg_bare = s.observe_damage_since(m_bare, foe).total();
-    dmg_bare.assert_in(Interval::data(
-        "Bare Tricks 4 strikes x 137 on live Dota 7029, x 136 in dotaoss until RED riki_backstab_bonus_keeps_its_fraction",
-        544..=548,
-    ));
+    dmg_bare.assert_eq(548);
 
     // With 4x Moon Shard (+560 pure AS, 0 AGI / 0 damage): if speed_per_attack=180 works, fires 7 attacks!
     s.hero(riki)
@@ -453,8 +425,5 @@ fn tricks_of_the_trade_attack_speed_scaling_probe() {
         .until_cast();
     s.advance(2.4.s());
     let dmg_as = s.observe_damage_since(m_as, foe).total();
-    dmg_as.assert_in(Interval::data(
-        "4x Moon Shard Tricks still 4 strikes x 137 on live Dota 7029 (x 136 until RED riki_backstab_bonus_keeps_its_fraction)",
-        544..=548,
-    ));
+    dmg_as.assert_eq(548);
 }

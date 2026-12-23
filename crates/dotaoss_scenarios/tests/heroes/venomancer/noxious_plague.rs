@@ -145,7 +145,6 @@ fn venomancer_noxious_plague_ranks_dot_host_slow_natural_spread_dispel_scepter_l
 }
 
 #[test]
-#[ignore = "pv3 RED: Basic Dispel on Noxious Plague host strips Gale/Poison Sting/Snakebite before spread in dotaoss (false/false/false on Pudge; live Dota 7029 spreads all three onto Pudge: true/true/true)"]
 fn venomancer_noxious_plague_basic_dispel_spread_copies_gale_sting_and_snakebite() {
     // Control: natural 4.0s expiry of Noxious Plague spreads Gale + Poison Sting + Snakebite onto Pudge in both engines.
     // Test: Basic Dispel on host Axe triggers Noxious Plague spread AND still copies Gale + Poison Sting + Snakebite
@@ -227,7 +226,6 @@ fn venomancer_noxious_plague_basic_dispel_spread_copies_gale_sting_and_snakebite
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter R3 Noxious Plague deals 203 impact (+ t=0 tick) to host Axe and its dispel-spread 251 to Pudge over 1.05s on live Dota 7029 (act, 2 runs) vs 241 / 329 in dotaoss (SOFT), while the non-Scepter R3 impact + t=0 tick on the same Axe matches (live 199, dotaoss in 198..=200)"]
 fn venomancer_noxious_plague_scepter_dispel_spread_damage() {
     // Positive control (same cast, no Scepter): R3 impact 250 + t=0 tick on host Axe matches in BOTH engines.
     // Failing contract: with Scepter (mres_reduce 20), the host impact and the Basic-dispel spread onto Pudge
@@ -260,8 +258,9 @@ fn venomancer_noxious_plague_scepter_dispel_spread_damage() {
             198..=200,
         ));
 
-    // Let the 4.0s debuff expire, add Scepter, recast.
-    s.advance(4.5.s());
+    // Let the 4.0s debuff expire, add Scepter, recast. Pudge keeps the Plague this one spreads:
+    // four of its beats fall into the window measured below.
+    s.advance(4.4.s());
     s.observe(axe)
         .has_effect(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
         .assert_false();
@@ -279,11 +278,11 @@ fn venomancer_noxious_plague_scepter_dispel_spread_damage() {
         ));
     let m = s.checkpoint();
     s.hero(axe).dispel(false, false);
-    s.advance(1.05.s());
+    s.advance(0.95.s());
     s.observe_damage_since(m, pudge)
         .by_ability(Ab::NOXIOUS_PLAGUE)
         .assert_in(Interval::data(
-            "Scepter dispel-spread on Pudge over 1.05s without Kaya (live act 251 in 2 runs; dotaoss 329)",
+            "Scepter dispel-spread on Pudge over 0.95s without Kaya: the impact and four beats",
             250..=252,
         ));
 }

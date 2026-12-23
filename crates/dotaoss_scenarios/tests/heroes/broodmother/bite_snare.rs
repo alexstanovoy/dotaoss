@@ -186,7 +186,6 @@ fn broodmother_incapacitating_bite_dispel_bkb_break_refresh_and_status_resist() 
 fn broodmother_sticky_snare_charges_arm_delay_root_and_total_damage() {
     // Scepter grants Sticky Snare: mana 70, charges 2, cast_range 600, formation_delay 2.0s,
     // root_duration 3.0s, dps 100 magical (3 ticks * 73 on L1 Pudge = 219 total).
-    // (The 1.0s first-tick phase shift in DotaOSS is isolated in the RED test below.)
     let (mut s, [b, foe]) = brood_passive_vs(HeroId::PUDGE, 300, 10, &[(Ab::SPIN_WEB, 1)]);
     s.hero(b).scepter();
     s.advance(100.ms());
@@ -232,7 +231,6 @@ fn broodmother_sticky_snare_charges_arm_delay_root_and_total_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sticky Snare delays first DoT tick by 1s instead of ticking on root apply (0s, 1s, 2s)"]
 fn broodmother_sticky_snare_first_dot_tick_lands_on_root_apply() {
     let (mut s, [b, foe]) = brood_passive_vs(HeroId::PUDGE, 300, 10, &[(Ab::SPIN_WEB, 1)]);
     s.hero(b).scepter();
@@ -242,7 +240,7 @@ fn broodmother_sticky_snare_first_dot_tick_lands_on_root_apply() {
     let m = s.checkpoint();
     s.hero(b).cast_vector(Ab::STICKY_SNARE, st, en).until_cast();
 
-    // In-test control passing in both engines: 0 damage before arming, rooted on arm.
+    // Control: 0 damage before arming, rooted on arm.
     s.advance(1.5.s());
     s.observe_damage_since(m, foe)
         .by_ability(Ab::STICKY_SNARE)
@@ -250,8 +248,7 @@ fn broodmother_sticky_snare_first_dot_tick_lands_on_root_apply() {
     s.wait_for_status(foe, StatusFlags::ROOTED, 2.s());
     s.observe(foe).rooted.assert_true();
 
-    // Live Dota 7029 ticks at t=0s, 1s, 2s -> 146 by +1.2s and 219 by +2.2s.
-    // DotaOSS ticks at t=1s, 2s, 3s -> only 73 by +1.2s and 146 by +2.2s.
+    // Ticks at t=0s, 1s, 2s -> 146 by +1.2s and 219 by +2.2s.
     s.advance(1.2.s());
     s.observe_damage_since(m, foe)
         .by_ability(Ab::STICKY_SNARE)
@@ -262,7 +259,7 @@ fn broodmother_sticky_snare_first_dot_tick_lands_on_root_apply() {
         .by_ability(Ab::STICKY_SNARE)
         .assert_eq(219);
 
-    // Control: total after root ends is 219 in both engines.
+    // Control: total after root ends is 219.
     s.advance(1.2.s());
     s.observe(foe).rooted.assert_false();
     s.observe_damage_since(m, foe)

@@ -127,7 +127,6 @@ fn escape_act_rank_sweep_mana_cd_duration_ms_mr_leash_enemy_dispel_l25l_and_scep
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Escape Act leaves 0s cooldown after 1st charge so 2nd charge casts immediately on live Dota 7029 (act cd=0s, ally2 boxed=true vs dotaoss cd=0.5s, ally2 boxed=false)"]
 fn escape_act_scepter_grants_two_immediate_charges() {
     // Scepter grants Escape Act 2 charges with 0s inter-charge cooldown (spawn with Scepter so both charges start full!).
     let (mut s, [rm, ally1, ally2, _pudge]) = TestServer::arena([
@@ -143,12 +142,12 @@ fn escape_act_scepter_grants_two_immediate_charges() {
     .build();
     s.advance(100.ms());
 
-    // Control: 1st Scepter charge boxes ally1 cleanly in both engines.
+    // Control: 1st Scepter charge boxes ally1 cleanly.
     s.hero(rm).cast_on(Ab::ESCAPE_ACT, ally1).until_cast();
     s.observe(ally1)
         .has_effect(Ef::RINGMASTER_ESCAPE_ACT)
         .assert_true();
-    // 2nd charge is available immediately (0s CD on live Dota 7029 vs 0.5s in dotaoss)!
+    // The 2nd charge is available immediately (0s CD).
     s.observe(rm)
         .ability(Ab::ESCAPE_ACT)
         .cooldown

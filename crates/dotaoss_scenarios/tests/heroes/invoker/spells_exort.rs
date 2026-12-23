@@ -563,12 +563,10 @@ fn invoker_ice_wall_scaling_l10r_slow_and_linger_duration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Wall debuff stops dealing DPS during 2s linger after leaving wall"]
 fn invoker_ice_wall_continues_damaging_during_two_second_linger_and_hits_bkb() {
-    // Live Dota 7029 PASS: `modifier_invoker_ice_wall_slow_debuff` continues ticking DPS every 0.5s
+    // Live Dota 7029: `modifier_invoker_ice_wall_slow_debuff` continues ticking DPS every 0.5s
     // during its 2.0s linger after the target leaves the wall (3 ticks * 36 * 0.73 = 78.8 over 1.5s),
     // and Ice Wall deals 60%-MR Magical damage through BKB (2 ticks * 36 * 0.292 = 21.0).
-    // dotaoss FAIL: `pulse_ice_wall` only damages units standing inside the wall geometry -> 0 damage during linger.
     // In-test control (passes both): foe_linger inside wall takes 2 ticks (~52.6) and BKB takes ~21.0.
     let (mut s, [inv, foe_linger, foe_bkb]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)
@@ -777,12 +775,9 @@ fn invoker_deafening_blast_scaling_disarm_dispel_bkb_and_l25r_radial() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Deafening Blast pushes 180u at Q8 vs 283u in live Dota 7029"]
 fn invoker_deafening_blast_knockback_distance_matches_dota() {
-    // Live Dota 7029 PASS: Q8 Deafening Blast (1.8s knockback) pushes target from east(300) to
+    // Live Dota 7029: Q8 Deafening Blast (1.8s knockback) pushes target from east(300) to
     // east(582.8) (~283u pushed via decelerating knockback curve).
-    // dotaoss FAIL: `invoker_spells.rs:15` hardcodes flat `DEAFENING_BLAST_KNOCKBACK_SPEED = 100`,
-    // pushing only 180u to east(480) (103u short!).
     // In-test control (passes both): damage is 255..=256 and BKB target stays at east(300, 120).
     let (mut s, [inv, foe, foe_bkb]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)

@@ -207,11 +207,10 @@ fn leshrac_diabolic_edict_death_persistence_undispellable_and_refresher_stack() 
 }
 
 #[test]
-#[ignore = "pv3 RED: Diabolic Edict fires its first 30 Pure explosion at the cast instant on live Dota 7029 (act at +0.1s: 30 in 2 runs) while dotaoss waits one 0.2s interval (SOFT 0); all 40 explosions land in both"]
 fn leshrac_diabolic_edict_first_explosion_at_cast() {
     // R4 Edict: 40 explosions x 30 Pure over 8.0s (0.2s apart), single target in 450u.
     // Positive control (same cast): the full 8.5s window holds all 40 explosions = 1200 Pure in BOTH engines.
-    // Failing contract: the mid-beat +0.1s read already holds the t=0 explosion on live, none in dotaoss.
+    // The mid-beat +0.1s read already holds the t=0 explosion on live.
     let (mut s, [lesh, foe]) = leshrac_passive_vs_axe(10, &[(Ab::DIABOLIC_EDICT, 4)], 200);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());

@@ -284,7 +284,6 @@ fn elder_titan_echo_stomp_l10l_damage_l15l_wake_threshold_and_lane_creep_no_wake
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss ignores damage dealt during Echo Stomp's 0.2s initial stun for wake_damage_limit, while live Dota 7029 counts it and wakes after initial stun"]
 fn elder_titan_echo_stomp_initial_stun_damage_counts_toward_wake_threshold() {
     // Positive control: 600 Pure during initial 0.2s stun does NOT wake during the 0.2s stun itself
     // (both engines keep sleep at t+110ms).

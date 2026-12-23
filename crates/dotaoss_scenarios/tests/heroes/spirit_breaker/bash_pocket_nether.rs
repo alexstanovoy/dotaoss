@@ -112,12 +112,11 @@ fn greater_bash_bkb_pierce_damage_reduced_by_bkb_magic_resistance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Greater Bash still grants legacy +17% GREATER_BASH_SPEED in dotaoss (has_effect=true, MS=368.75) vs live Dota 7029 granting only Empowering Haste +8% (has_effect=false, MS=318.6; BULL_RUSH=true control matches)"]
 fn greater_bash_does_not_grant_legacy_17_pct_speed_buff() {
     // In Dota 7.42a build 7029, Empowering Haste (`bull_rush`, +8% MS on hero stun) replaced
     // the legacy +17% `modifier_spirit_breaker_greater_bash_speed` buff. After Nether Strike
     // bashes a single enemy hero, live Dota 7029 grants ONLY +8% MS (295 * 1.08 = 318.6) and
-    // NO `modifier_spirit_breaker_greater_bash_speed`, whereas dotaoss grants BOTH (+25% = 368.75).
+    // NO `modifier_spirit_breaker_greater_bash_speed`.
     let (mut s, [sb, foe]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER)
             .level(18)

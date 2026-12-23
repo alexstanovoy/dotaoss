@@ -172,9 +172,7 @@ fn sniper_shrapnel_rank_sweep_mana_charges_delay_slow_and_dot() {
 /// Live Dota 7029: `modifier_sniper_shrapnel_slow` is refreshed every tick inside the Shrapnel
 /// aura (`0.05s` sticky) and clears immediately upon leaving the zone (already gone by `0.5s`,
 /// MS back to `290`), despite legacy KV key `slow_duration = 2`.
-/// `dotaoss` keeps `SHRAPNEL_SLOW` lingering for `2.0s` after leaving the zone.
 #[test]
-#[ignore = "pv3 RED: Shrapnel slow lingers 2.0s after leaving zone in dotaoss (clears immediately in Dota 7029)"]
 fn sniper_shrapnel_slow_clears_immediately_on_leaving_zone() {
     let (mut s, [hero, foe]) = duel(me().level(7).learn(Ab::SHRAPNEL, 4), lina_at(500));
 
@@ -189,7 +187,6 @@ fn sniper_shrapnel_slow_clears_immediately_on_leaving_zone() {
         .assert_eq(Fixed::from_ratio(290 * 75, 100));
 
     // Move Lina outside the 475u radius to east(1400); live Dota 7029 clears slow within 0.1s.
-    // dotaoss keeps SHRAPNEL_SLOW active and MS at 217.5 at 0.5s.
     // Read at 0.2s too: a default 0.5s aura linger would still slow there, so "gone at 0.5s" alone
     // could not tell a 0.05s stickiness from Dota's default aura duration.
     s.hero(foe).at(arena_east(1400));
@@ -508,9 +505,7 @@ fn sniper_headshot_break_dispel_and_manta_illusions() {
 
 /// Live Dota 7029: Under BKB (Debuff Immunity), Headshot's physical bonus damage still lands and
 /// BKB suppresses the slow (MS stays 290) AND blocks the Headshot knockback (`pos` stays at 300u).
-/// `dotaoss` skips debuff-immunity checks on `sniper_kb` and knocks the BKB hero back (~39u).
 #[test]
-#[ignore = "pv3 RED: Headshot knocks back BKB targets in dotaoss (blocked by BKB in Dota 7029)"]
 fn sniper_headshot_bkb_blocks_knockback_while_dealing_bonus_damage() {
     let (mut s, [hero, foe]) = arena_facing([
         me().level(10)
@@ -535,7 +530,6 @@ fn sniper_headshot_bkb_blocks_knockback_while_dealing_bonus_damage() {
     ));
 
     // Live Dota 7029: BKB blocks Headshot knockback (foe stays at east(300)).
-    // dotaoss knocks foe east to ~339u.
     s.observe(foe).pos.assert_eq(arena_east(300));
 }
 
@@ -810,10 +804,7 @@ fn sniper_concussive_grenade_gleipnir_aether_dispel_and_root() {
 /// Live Dota 7029: Concussive Grenade's `self_push = 1` recoils Sniper backward by
 /// `knockback_distance` (475u) on cast EVEN WHEN Sniper casts outside the 375u blast radius
 /// (e.g., 550u away).
-/// `dotaoss` gates self-push on `dist_units(pos, at) <= radius` inside `concussive_grenade_impact`,
-/// leaving Sniper unmoved at east(300).
 #[test]
-#[ignore = "pv3 RED: Concussive Grenade does not self-push Sniper outside 375u blast radius in dotaoss (recoils 475u on cast in Dota 7029)"]
 fn sniper_concussive_grenade_self_push_recoils_even_outside_blast_radius() {
     let (mut s, [hero, foe]) =
         arena_passive([me().at(arena_east(300)).level(10).shard(), lina_at(850)]);
@@ -831,7 +822,6 @@ fn sniper_concussive_grenade_self_push_recoils_even_outside_blast_radius() {
         .assert_eq(143);
 
     // Live Dota 7029: Sniper is recoiled -475u west (300 -> -175) even though cast point is 550u away.
-    // dotaoss leaves Sniper at east(300).
     s.observe(hero).pos.assert_within(
         arena_east(-175),
         Interval::data(
@@ -843,10 +833,7 @@ fn sniper_concussive_grenade_self_push_recoils_even_outside_blast_radius() {
 
 /// Live Dota 7029: BKB blocks Concussive Grenade's slow, disarm, AND knockback while letting 40%
 /// of the magical damage (56..58) pass through.
-/// `dotaoss` calls `sniper_kb` unconditionally inside `concussive_grenade_impact`, knocking BKB
-/// enemies back by 475u.
 #[test]
-#[ignore = "pv3 RED: Concussive Grenade knocks back BKB targets in dotaoss (blocked by BKB in Dota 7029)"]
 fn sniper_concussive_grenade_bkb_blocks_knockback_and_disarm() {
     let (mut s, [hero, foe]) = arena_passive([
         me().at(arena_east(300)).level(10).shard(),
@@ -870,7 +857,6 @@ fn sniper_concussive_grenade_bkb_blocks_knockback_and_disarm() {
         ));
 
     // Live Dota 7029: BKB blocks knockback (foe stays at east(500)).
-    // dotaoss knocks foe east to east(975).
     s.observe(foe).pos.assert_eq(arena_east(500));
 }
 
@@ -1168,9 +1154,7 @@ fn sniper_assassinate_bkb_and_caster_death_during_windup() {
 /// Headshot knockback falls off with distance ("knockback distance increases based on how close
 /// the enemy is to Sniper"). With R4 Take Aim active (attack range 550 + 400 + 300 = 1250), live
 /// Dota 7029 pushes 42.8u from 200u and 21.2u from 800u, which fits `50 * (1 - 0.9 * d / 1250)`.
-/// `dotaoss` never pushes less than half (`25 + 25 * (1 - d / 1250)`): 46u and 34u.
 #[test]
-#[ignore = "pv3 RED: Headshot knockback falloff floors at 50% of max in dotaoss (Dota 7029: 50 * (1 - 0.9 * dist / attack range))"]
 fn sniper_headshot_knockback_distance_falls_off_with_range() {
     let pushed_to = |tenths: i32| Vec2 {
         x: ARENA_WEST.x + Fixed::from_ratio(tenths, 10),

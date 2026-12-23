@@ -140,7 +140,6 @@ fn monkey_king_mischief_haste_boots_untransform_and_cooldown_scaling() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mischief erroneously disjoints incoming projectiles (live Dota 7029 does not disjoint)"]
 fn monkey_king_mischief_does_not_disjoint_magic_missile() {
     // Live Dota 7029: Mischief grants 0.1s damage immunity only and does NOT disjoint incoming
     // projectiles. Magic Missile launched from 850u away (~0.63s flight) still hits MK after the

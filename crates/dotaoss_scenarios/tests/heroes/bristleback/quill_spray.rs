@@ -40,10 +40,9 @@ fn quill_spray_rank_sweep_mana_cd_and_base_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: BRISTLEBACK_QUILL_SPRAY_V.projectile_speed (2400) is unwired in dotaoss (instant AoE at t=0), whereas live Dota 7029 expands a 2400 u/s wave reaching 650u at ~271ms (0 dmg at 70ms, Force Staff dodges it)"]
 fn quill_spray_wave_travel_speed_2400_and_force_staff_dodge() {
     // Build 7029: projectile_speed = 2400, radius = 700 -> wave reaches 650u at ~271ms.
-    // Control: close_foe (100u -> 42ms) is already hit at 70ms (73 dmg) in both engines.
+    // Control: close_foe (100u -> 42ms) is already hit at 70ms (73 dmg).
     // far_foe (650u) has 0 dmg at 70ms and 73 dmg at 420ms on live Dota 7029;
     // dodge_foe (670u, facing east) uses Force Staff at 70ms to push out past 700u and takes 0 dmg!
     let (mut s, [b, close_foe, far_foe, dodge_foe]) = TestServer::arena([
@@ -67,11 +66,11 @@ fn quill_spray_wave_travel_speed_2400_and_force_staff_dodge() {
     let m0 = s.checkpoint();
     s.hero(b).cast(Ab::QUILL_SPRAY).until_cast();
     s.advance(70.ms());
-    // In-test control passing in both engines: close_foe (100u) already hit.
+    // Control: close_foe (100u) already hit.
     s.observe_damage_since(m0, close_foe)
         .by(Ab::QUILL_SPRAY)
         .assert_eq(73);
-    // Live Dota 7029: 2400 u/s wave has not reached 650u yet (0 dmg); dotaoss hits instantly (73).
+    // The 2400 u/s wave has not reached 650u yet (0 dmg).
     s.observe_damage_since(m0, far_foe)
         .by(Ab::QUILL_SPRAY)
         .assert_eq(0);

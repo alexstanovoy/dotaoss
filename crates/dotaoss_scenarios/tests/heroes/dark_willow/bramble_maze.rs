@@ -128,11 +128,10 @@ fn bramble_maze_arm_delay_and_bush_consumption() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bramble Maze ignores latch_creation_delay (0.1s) and latch_creation_interval (0.075s)"]
 fn bramble_maze_latch_creation_delay_and_stagger_timeline() {
-    // Unwired KV check: initial_creation_delay = 0.3s, latch_creation_delay = 0.1s,
+    // Script values: initial_creation_delay = 0.3s, latch_creation_delay = 0.1s,
     // latch_creation_interval = 0.075s.
-    // Check live Dota 7029 vs dotaoss at t=0.35s (after 0.30s initial delay, before 0.40s arm)
+    // Checked at t=0.35s (after 0.30s initial delay, before 0.40s arm)
     // and t=1.2s (all bushes armed, control).
     let (mut s, [d, foe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_WILLOW)
@@ -261,11 +260,10 @@ fn bramble_maze_cast_range_scales_with_rank() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Gleipnir wrongly widens Bramble Maze placement and latch radius"]
 fn bramble_maze_gleipnir_does_not_widen_bushes() {
     // Build 7029 KV has NO affected_by_aoe_increase on Bramble Maze placement_range or latch_range.
     // Live Dota 7029: with Gleipnir (+75 AoE), foe at 370u from center (east 570 when cast at 200)
-    // is NOT rooted; dotaoss wrongly calls widened_of + Radius::aoe so foe IS rooted.
+    // is NOT rooted.
     let (mut s, [d, near_foe, far_foe, cc_edge]) = TestServer::arena([
         Seat::rad(HeroId::DARK_WILLOW)
             .level(10)
@@ -298,7 +296,7 @@ fn bramble_maze_gleipnir_does_not_widen_bushes() {
     s.advance(2.s());
     s.hero(cc_edge).at(arena_east(1200)).hold();
 
-    // Control 1 + RED: Bramble Maze at east(200) roots near_foe (200u) but NOT far_foe (370u)!
+    // Bramble Maze at east(200) roots near_foe (200u, control 1) but NOT far_foe (370u).
     s.hero(d)
         .cast_on(Ab::BRAMBLE_MAZE, arena_east(200))
         .until_cast();

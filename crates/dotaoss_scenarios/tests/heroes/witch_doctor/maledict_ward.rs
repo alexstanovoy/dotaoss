@@ -147,7 +147,6 @@ fn maledict_l20r_spread_projectile_is_disjointable_by_blink() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L20R Maledict spread deals 75% of pre-burst damage in dotaoss (80 on L15 Lion) vs live Dota 7029 dealing 100% of post-burst lost_hp*40% (142 on Lion; live self-consistent: 120/121 in the ranks and blink tests; Axe primary burst+DoT control=150 live / 145 dotaoss)"]
 fn maledict_l20r_spread_burst_damage_matches_live_7029() {
     // R4 Maledict (30 DPS, 40% burst) + L20R spread on L15 Axe (1440 HP, 30.05% MR) hit by Dagon 2
     // at t=3.5s, with stationary L15 Lion (33.5% MR) at 650u:
@@ -247,7 +246,6 @@ fn maledict_kaya_and_sange_backpack_mid_dot_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Death Ward waits 0.22s before its first shot in dotaoss (4 shots = 240 Pure dmg in 1.5s) vs live Dota 7029 firing immediately at spawn (5 shots = 300 Pure dmg in 1.5s; steady-state +1.1s control = 300 in both)"]
 fn death_ward_initial_shot_cadence_fires_immediately_on_spawn() {
     // R1 Death Ward (60 Pure dmg, 0.35s cast point, 0.22s BAT, 1000 proj speed) placed 175u from L15 CM:
     // On live Dota 7029, the ward fires immediately upon spawn at t=0.35s -> 5 shots land by 1.5s (300 Pure dmg),

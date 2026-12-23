@@ -249,7 +249,6 @@ fn exorcism_amplified_by_kaya_and_sange_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Exorcism spirits re-attack far faster than live (systems/death_prophet.rs straight 525 u/s out-and-back loop): R1 vs lone L1 Axe at 250u deals 3s=1214 / 6s=3493 in dotaoss vs 617 / 1510..=1516 on live 7029 (6 runs: 446..=617 / 1219..=1516; 145s CD control)"]
 fn exorcism_r1_spirits_hit_a_lone_hero_at_live_cadence() {
     // Live Dota 7029 R1 Exorcism (8 spirits, ghost_spawn_rate 0.25s) vs one L1 Axe 250u away; live spirits wander
     // randomly, so the cadence depends on the server's RNG history:

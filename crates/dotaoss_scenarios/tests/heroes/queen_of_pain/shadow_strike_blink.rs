@@ -471,13 +471,10 @@ fn qop_aether_blink_and_midflight_bkb_shadow_strike() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Shadow Strike snapshots Scream pop at cast instead of checking Scepter on dispel"]
 fn shadow_strike_scepter_backpack_before_dispel_cancels_scream_pop() {
     // Live Dota 7029: Scepter Shadow Strike checks HasScepter() dynamically when the debuff is dispelled:
     //   - Control (Scepter kept in inventory): dispelling foe pops Scream of Pain onto foe2 (~252 dmg)!
-    //   - RED (Scepter backpacked before dispel): dispelling foe emits NO Scream of Pain (0 dmg on foe2)!
-    // dotaoss: qop_dagger_impact snapshots `scepter_scream: true` at cast time, so backpacking Scepter
-    // before dispel STILL deals 252 Scream damage to foe2!
+    //   - Scepter backpacked before dispel: dispelling foe emits NO Scream of Pain (0 dmg on foe2).
     let (mut s, [qop, foe, foe2]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)
             .level(18)
@@ -513,7 +510,7 @@ fn shadow_strike_scepter_backpack_before_dispel_cancels_scream_pop() {
         .assert_eq(251);
     s.advance(6.2.s()); // wait Lotus Orb off
 
-    // RED: backpack Scepter AFTER Shadow Strike lands, BEFORE foe dispels -> 0 Scream damage on live Dota!
+    // Backpack Scepter AFTER Shadow Strike lands, BEFORE foe dispels -> 0 Scream damage.
     s.hero(qop).refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     s.hero(foe2).set_pools(100, 100);

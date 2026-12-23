@@ -142,12 +142,11 @@ fn kotl_illuminate_cooldown_visible_immediately_while_channeling() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an early Illuminate release pays total * t/3 in dotaoss; live Dota 7029 pays about total * (t + 0.32s)/3 (102/~222/341 vs 61/183/304 at 0.5/1.5/2.5s)"]
 fn kotl_illuminate_partial_channel_early_release_matches_dota() {
     // R4 Illuminate (500 total, 3.0s channel) on L1 Sven (0.73 magic multiplier), released via ILLUMINATE_END.
     // Live Dota 7029 (four runs, target at 450u and at 1300u alike): 0.5s -> 102, 1.0s -> 159,
     // 1.5s -> 219..224, 2.5s -> 341, full -> 365, i.e. about a 0.32s head start on a linear charge.
-    // dotaoss: 61 / 183 / 304. One 30 Hz frame of channel is 500 * 0.73 / 90 = 4.1 damage, and the
+    // One 30 Hz frame of channel is 500 * 0.73 / 90 = 4.1 damage, and the
     // release lands within a frame of the order, so each window is the Dota value +- 5.
     let (mut s, [kotl, foe]) = kotl_vs(HeroId::SVEN, 450, 10, &[(Ab::ILLUMINATE, 4)]);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
@@ -277,11 +276,9 @@ fn kotl_spirit_form_ghost_illuminate_heal_shard_l25l_locket_and_skadi() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spirit Form Ghost Illuminate charges to 3s after KotL death instead of releasing at death"]
 fn kotl_spirit_form_ghost_releases_immediately_on_owner_death() {
-    // Live Dota 7029 PASS: when KotL dies 1.5s into a Spirit Form Ghost Illuminate (675 max),
+    // Live Dota 7029: when KotL dies 1.5s into a Spirit Form Ghost Illuminate (675 max),
     // the ghost releases immediately for partial charge (~284 dmg on Skadi Lion, ~61% of full).
-    // dotaoss FAIL: `on_unit_death_kotl` retains ghost charges until full 3.0s (464 dmg, 100% of full).
     // In-test control (passes both): when KotL survives the full 3.0s, Lion takes full 464..=472 dmg.
     let (mut s, [kotl, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
@@ -314,7 +311,7 @@ fn kotl_spirit_form_ghost_releases_immediately_on_owner_death() {
             460..=476,
         ));
 
-    // Die at 1.5s into ghost charge: live Dota 7029 releases immediately (~284 dmg), dotaoss deals full ~465!
+    // Die at 1.5s into ghost charge: live Dota 7029 releases immediately (~284 dmg).
     s.hero(kotl).refresh_hero(true, true);
     let m_dead = s.checkpoint();
     s.hero(kotl)

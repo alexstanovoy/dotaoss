@@ -240,7 +240,6 @@ fn tether_latch_pull_stops_on_stun_and_rooted_tether_does_not_latch() {
 }
 
 #[test]
-#[ignore = "pv3 RED: wisp_tether_break lacks 1.0s lockout CD after Tether cast (dotaoss breaks at +150ms -> false vs live Dota 7029 keeps Tether -> true)"]
 fn tether_break_has_one_second_lockout_cooldown_after_tether_cast() {
     // KV 7029 `wisp_tether_break` has `AbilityCooldown = 1.0`.
     // Control: after waiting 1.15s, `wisp_tether_break` cleanly breaks Tether in BOTH engines.

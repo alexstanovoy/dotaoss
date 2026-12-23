@@ -49,11 +49,9 @@ fn stroke_of_fate_all_four_ranks_damage_slow_cd_and_cast_cancel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: default curved Stroke of Fate bends 171u sideways at 400u and misses on-line target (dotaoss=0, live 7029=260; control at 150u=260)"]
 fn stroke_of_fate_default_curve_hits_on_line_target_at_400u() {
     // Control: creep at 150u on the aim line is hit for 260 in both engines.
-    // On-line creep at 400u: live Dota 7029 hits for 260, whereas dotaoss curves 171u off-axis
-    // (radius 131 + 16 hull = 147) and misses completely (0).
+    // On-line creep at 400u: live Dota 7029 hits for 260.
     let (mut s, [grim, _]) = grim_passive_vs(HeroId::LION, 1200, 7, &[(Ab::STROKE_OF_FATE, 4)]);
 
     let near = s.spawn_demo_melee_creep(grim, Team::Dire, arena_east(150));
@@ -193,12 +191,10 @@ fn stroke_of_fate_l20_damage_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25 +70% Stroke range scales curve parabola to 357u sideways and misses target at 1600u (dotaoss=0, live 7029=371; creep control=442)"]
 fn stroke_of_fate_l25_range_speed_talent_hits_1600u_target() {
     // Control 1: without L25 range talent, target 1600u away is out of bare 1400u reach (0 in both).
     // Control 2: with L20+L25, near creep at 150u takes 442 in both.
-    // Target 1600u away: live Dota 7029 hits for 371, whereas dotaoss scales curve proportionally to
-    // range (357u sideways at midpoint, 315u at 1600u) and misses completely (0).
+    // Target 1600u away: live Dota 7029 hits for 371.
     let (mut s, [grim, far_foe]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
             .offset(-200, 0)
@@ -331,12 +327,10 @@ fn phantoms_embrace_timeline_silences_rends_and_refreshes_on_return() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Phantom's Embrace flies the full distance before latching (latched_unit_offset 130 unwired): R4 CD at latch on Lion 350u away reads 17.67s in dotaoss vs 17.9s on live 7029 (b15 + b1 + probe; 18s CD control at cast)"]
 fn phantoms_embrace_latches_short_of_its_target() {
     // R4 Phantom's Embrace CD (18s) starts at cast, so the CD left when the debuff lands is 18s minus the flight.
-    // Live Dota 7029 latches 0.1s after cast at 350u (17.9s in every run; at 850u it silences 0.2s before dotaoss),
+    // Live Dota 7029 latches 0.1s after cast at 350u (17.9s in every run),
     // consistent with the phantom stopping latched_unit_offset 130u short of its target.
-    // dotaoss flies the full 350u at 1150 u/s (0.30s + 1 frame -> 17.67s), outside the <=0.2s flight window.
     let (mut s, [grim, foe]) = grim_passive_vs(HeroId::LION, 350, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
     s.hero(foe).item(ItemId::HEART);
     s.hero(grim).cast_on(Ab::PHANTOMS_EMBRACE, foe).until_cast();
@@ -358,11 +352,10 @@ fn phantoms_embrace_latches_short_of_its_target() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Phantom's Embrace first DoT tick lands 0.5s after latch in dotaoss (latch+0.25s = 0, +1.25s = 30) vs on latch on live 7029 (15 and 45; full latch + rend control = 412 in both)"]
 fn phantoms_embrace_ticks_on_latch_then_every_half_second() {
     // R4 40 DPS in 0.5s ticks: 20 raw * 0.75 Lion MR = 15 per tick.
     // Live Dota 7029 ticks on latch, then every 0.5s (probe reads every 0.25s: 0, 15, 15, 30, 45, 45, 60, 60, 75),
-    // so mid-beat reads at latch + 0.25s and + 1.25s see 1 and 3 ticks; dotaoss's first tick lands at latch + 0.5s (0 and 30).
+    // so mid-beat reads at latch + 0.25s and + 1.25s see 1 and 3 ticks.
     // Both engines deal the same 10 ticks + rend over the full latch (412), so only the phase differs.
     let (mut s, [grim, foe]) = grim_passive_vs(HeroId::LION, 350, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
     s.hero(foe).item(ItemId::HEART);
@@ -546,12 +539,11 @@ fn phantoms_embrace_linkens_and_lotus_reflect() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss detaches latched Phantom on BKB (post-BKB dmg=0), whereas live 7029 keeps Phantom ticking through BKB while suppressing silence (post-BKB dmg=12; pre-BKB control=30)"]
 fn phantoms_embrace_bkb_suppresses_silence_but_keeps_ticking_through_bkb() {
     // Control: before BKB, latched R4 Phantom silences foe and deals DoT (~15/tick on Lion).
     // After activating BKB (60% MR -> 70.95% total MR, 20 raw * 0.2905 = 5.8 -> 6/tick):
     // live Dota 7029 suppresses silence (silenced = false) yet Phantom stays latched and keeps
-    // ticking Magical damage (~12 over 1.1s), whereas dotaoss detaches immediately (0).
+    // ticking Magical damage (~12 over 1.1s).
     let (mut s, [grim, foe]) = grim_passive_vs(HeroId::LION, 350, 10, &[(Ab::PHANTOMS_EMBRACE, 4)]);
     s.hero(foe).item("item_black_king_bar").item(ItemId::HEART);
 
@@ -564,7 +556,7 @@ fn phantoms_embrace_bkb_suppresses_silence_but_keeps_ticking_through_bkb() {
     s.observe_damage_since(m_pre, foe)
         .by_ability(Ab::PHANTOMS_EMBRACE)
         .assert_in(Interval::data(
-            "Control: pre-BKB Phantom DoT ticks at latch + 0.6s (live 2 ticks = 30, dotaoss 1 tick = 15: RED phantoms_embrace_ticks_on_latch_then_every_half_second)",
+            "Control: pre-BKB Phantom DoT ticks at latch + 0.6s (live 2 ticks = 30)",
             15..=30,
         ));
 
@@ -576,7 +568,7 @@ fn phantoms_embrace_bkb_suppresses_silence_but_keeps_ticking_through_bkb() {
     s.observe_damage_since(m_bkb, foe)
         .by_ability(Ab::PHANTOMS_EMBRACE)
         .assert_in(Interval::data(
-            "Latched Phantom continues ticking Magical damage through BKB (2 ticks * 6 = 12; dotaoss = 0)",
+            "Latched Phantom continues ticking Magical damage through BKB (2 ticks * 6 = 12)",
             8..=18,
         ));
 }

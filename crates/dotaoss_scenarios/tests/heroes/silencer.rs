@@ -187,12 +187,10 @@ fn silencer_fractional_int_growth_l11_and_l21_attack_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dead Silencer still steals permanent INT from cursed victim on allied kill (53 vs live 52)"]
 fn brain_drain_does_not_steal_int_from_debuffed_victim_while_silencer_is_dead() {
     // Live Dota 7.42a (`build 7029`): Alive Silencer in 925u steals +1 INT (51 -> 52) when ally
     // kills foe1 (positive control), but when Silencer is dead and ally kills Arcane-Cursed foe2,
     // Silencer steals 0 INT (stays 52 after respawn).
-    // dotaoss (`systems/silencer.rs:709`) checks debuffed_by_stealer before alive(stealer) -> 53!
     let (mut s, [sil, ally, foe1, foe2]) = TestServer::arena([
         Seat::rad(HeroId::SILENCER)
             .level(1)
@@ -228,8 +226,7 @@ fn brain_drain_does_not_steal_int_from_debuffed_victim_while_silencer_is_dead() 
     s.hero(ally).use_item_on(ItemId::DAGON_5, foe2).until_cast();
     s.advance(13.0.s());
     s.observe(sil).alive.assert_true();
-    // Live Dota: stays 52 (+0). dotaoss: jumps to 53 (+1 INT), which the Lua oracle's +-1
-    // attack_damage window would hide behind assert_eq.
+    // Live Dota: stays 52 (+0).
     s.observe(sil).attack_damage.assert_in(Interval::data(
         "dead Silencer steals nothing: still 52",
         52..=52,
@@ -431,7 +428,6 @@ fn glaives_of_wisdom_int_steal_l25r_bkb_victim_debuff_undispellable_and_shard_bo
 }
 
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 Shard Glaives bounce lands as one Glaives-attributed instance (189..193 on Sven); dotaoss splits it into a plain attack plus an 88 Glaives bonus"]
 fn glaives_shard_bounce_deals_its_damage_as_one_glaives_instance() {
     let (mut s, [sil, foe, bounce_foe]) = TestServer::arena([
         Seat::rad(HeroId::SILENCER)
@@ -469,11 +465,9 @@ fn glaives_shard_bounce_deals_its_damage_as_one_glaives_instance() {
 }
 
 #[test]
-#[ignore = "pv3 RED: victim activating BKB suppresses Silencer's own stolen Glaives INT buff in dotaoss (1203 vs live 1287)"]
 fn glaives_int_steal_buff_on_silencer_is_not_suppressed_by_victim_bkb() {
     // Live Dota 7.42a (`build 7029`): When a Glaives victim activates BKB, ONLY the victim's
     // INT-loss debuff is suppressed (303 -> 387); Silencer KEEPS his stolen INT buff (1287 -> 1287)!
-    // dotaoss (`systems/silencer.rs:43`) suppresses BOTH sides of the pair (drops Silencer 1287 -> 1203)!
     let (mut s, [sil, foe]) = TestServer::arena([
         Seat::rad(HeroId::SILENCER)
             .level(25)
@@ -500,7 +494,7 @@ fn glaives_int_steal_buff_on_silencer_is_not_suppressed_by_victim_bkb() {
     s.observe(foe).max_mana.assert_eq(303);
 
     // Victim activates BKB: control proves victim's debuff IS suppressed (303 -> 387) in both engines,
-    // while Silencer's own INT buff MUST stay 1287 (live) vs 1203 (dotaoss)!
+    // while Silencer's own INT buff MUST stay 1287 (live)!
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     s.advance(200.ms());
     s.observe(foe).max_mana.assert_eq(387);
@@ -725,11 +719,9 @@ fn global_silence_bkb_cyclone_phase_shift_dispel_l15r_l25l_and_scepter_overlap()
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Global Silence forces L1 Arcane Curse damage (99) when Arcane Curse is unlearned (live 0)"]
 fn scepter_global_silence_with_unlearned_arcane_curse_deals_zero_damage() {
     // Live Dota 7.42a (`build 7029`): Casting Scepter Global Silence when Arcane Curse is level 0
     // deals ZERO (0) Arcane Curse damage over the full 6s duration.
-    // dotaoss (`systems/silencer.rs:483`) clamps level with `.max(1) - 1`, forcing Level 1 damage (99)!
     let (mut s, [sil, foe]) = TestServer::arena([
         Seat::rad(HeroId::SILENCER)
             .level(18)

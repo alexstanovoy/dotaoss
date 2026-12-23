@@ -576,11 +576,9 @@ fn track_linkens_lotus_and_spirit_bear_interaction() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Backpacking Scepter mid-flight disables Scepter Shuriken Jinada bonus in live Dota 7029 (222 dmg), whereas dotaoss snapshots at cast (367 dmg)"]
 fn shuriken_toss_backpack_scepter_mid_flight_checks_scepter_on_impact() {
     // Live Dota 7029: Shuriken checks Aghanim's Scepter dynamically on impact — backpacking Scepter
     // mid-flight deals only Shuriken Magical damage (222 on L1 Lina), NO Jinada bonus damage.
-    // dotaoss (`bounty_hunter.rs:36`) snapshots `scepter_jinada` at cast -> deals 367!
     let (mut s, [bh, foe]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER)
             .level(18)
@@ -595,7 +593,7 @@ fn shuriken_toss_backpack_scepter_mid_flight_checks_scepter_on_impact() {
     .build();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: with Scepter equipped at impact, deals 367 (Shuriken 222 + Jinada 145).
+    // Control: with Scepter equipped at impact, deals 367 (Shuriken 222 + Jinada 145).
     let m_ctrl = s.checkpoint();
     s.hero(bh).cast_on(Ab::SHURIKEN_TOSS, foe).until_hit_on(foe);
     s.advance(100.ms());
@@ -605,7 +603,7 @@ fn shuriken_toss_backpack_scepter_mid_flight_checks_scepter_on_impact() {
             367..=367,
         ));
 
-    // Backpacking Scepter mid-flight: live Dota 7029 deals 222 (no Jinada); dotaoss deals 367!
+    // Backpacking Scepter mid-flight: 222 and no Jinada.
     s.hero(bh).refresh_hero(true, true);
     s.hero(foe).refresh_hero(false, true);
     s.advance(100.ms());

@@ -209,7 +209,6 @@ fn venomancer_poison_sting_slow_no_cancel_dispel_break_talents_and_lethal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Venomancer Manta illusions do not apply Poison Sting in dotaoss (effect=false, ms=315; live Dota 7029 applies Poison Sting from Manta illusions: effect=true, ms=289.8)"]
 fn venomancer_manta_illusion_applies_poison_sting() {
     // Control: real Venomancer attack applies VENOMANCER_POISON_STING and slows Axe 315 -> 289.8 in both engines.
     // Dispel Axe back to 315 MS, spawn Manta illusions, and have ill0 attack Axe:

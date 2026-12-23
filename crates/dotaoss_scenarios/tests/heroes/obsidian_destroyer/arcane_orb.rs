@@ -190,12 +190,10 @@ fn od_arcane_orb_dragon_lance_range_blind_miss_and_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Arcane Orb snapshots current-mana bonus damage at launch in dotaoss (151; live Dota 7029: 134 dynamic at impact after dropping Kaya mid-flight)"]
 fn od_arcane_orb_recomputes_current_mana_and_amp_at_impact() {
-    // Control: launching Arcane Orb R4 with Kaya (1575 max_mana -> 1260 rem -> 12% * 1.06 = ~160..161 Pure) matches in both engines!
-    // Dropping Kaya mid-flight drops max_mana 1575 -> 1383 (current mana ~1106):
-    // live Dota 7029 evaluates 12% of current mana dynamically at impact (134 Pure),
-    // while dotaoss snapshots bonus_damage at launch (151 Pure)!
+    // Control: launching Arcane Orb R4 with Kaya (1575 max_mana -> 1260 rem -> 12% * 1.06 =
+    // ~160..161 Pure) matches! Dropping Kaya mid-flight drops max_mana 1575 -> 1383 (current mana
+    // ~1106): live Dota 7029 evaluates 12% of current mana dynamically at impact (134 Pure)!
     let (mut s, [od, foe]) = od_passive_vs_axe(20, &[(Ab::ARCANE_ORB, 4)], 140);
     s.hero(od).item(ItemId::DRAGON_LANCE).item(ItemId::KAYA);
     s.hero(foe)
@@ -222,7 +220,8 @@ fn od_arcane_orb_recomputes_current_mana_and_amp_at_impact() {
             157..=164,
         ));
 
-    // Refresh, re-launch at 520u, drop Kaya mid-flight -> live evaluates post-drop mana at impact (134), dotaoss uses launch snapshot (151)!
+    // Refresh, re-launch at 520u, drop Kaya mid-flight -> live evaluates post-drop mana at impact
+    // (134)!
     s.hero(od).refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.advance(100.ms());
@@ -236,7 +235,7 @@ fn od_arcane_orb_recomputes_current_mana_and_amp_at_impact() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::ARCANE_ORB)
         .assert_in(Interval::data(
-            "Arcane Orb after dropping Kaya mid-flight (live 134 vs dotaoss 151)",
+            "Arcane Orb after dropping Kaya mid-flight (live 134)",
             131..=138,
         ));
 }

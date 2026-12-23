@@ -116,7 +116,6 @@ fn scorpion_strike_rank_sweep_mana_cd_outer_dmg_slow_caustic_true_strike_and_tal
 }
 
 #[test]
-#[ignore = "pv3 RED: Stinger inner +40% bonus multiplies only base attack damage, not the flat Stinger bonus (live Dota 7029: R4 inner act=199 in 2 runs, window 193..=206; dotaoss: 250)"]
 fn scorpion_strike_inner_bonus_scales_only_base_attack_not_flat_bonus() {
     let (mut s, [sk, inner_lion, outer_lion]) = TestServer::arena([
         Seat::rad(HeroId::SAND_KING)
@@ -144,8 +143,7 @@ fn scorpion_strike_inner_bonus_scales_only_base_attack_not_flat_bonus() {
             "Control: outer R4 Stinger dmg = (203..=213) * 50/59 full roll range",
             172..=181,
         ));
-    // Inner target on live Dota 7029 takes ((63..=73) * 1.4 + 140) * 50/59 = 193.4..=205.3 (act=199 in 2 runs);
-    // dotaoss scales the flat +140 bonus too: (68 + 140) * 1.4 * 50/59 = 247..=253 (got 250)!
+    // Inner target on live Dota 7029 takes ((63..=73) * 1.4 + 140) * 50/59 = 193.4..=205.3 (act=199 in 2 runs).
     s.observe_damage_since(m, inner_lion)
         .total()
         .assert_in(Interval::data(
@@ -155,7 +153,6 @@ fn scorpion_strike_inner_bonus_scales_only_base_attack_not_flat_bonus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Stinger's 5.0s slow ignores status resistance (live Dota 7029: still slowed at 4.6s on a 16% SR Sange and Yasha Lion; dotaoss shortens it to 4.2s: false)"]
 fn scorpion_strike_slow_duration_ignores_status_resistance() {
     // Stinger debuff_duration 5.0s; Sange and Yasha 16% status resistance would shorten it to 4.2s.
     let (mut s, [sk, lion]) = TestServer::arena([
@@ -178,7 +175,7 @@ fn scorpion_strike_slow_duration_ignores_status_resistance() {
     s.observe(lion)
         .has_effect(Ef::SCORPION_STRIKE_SLOW)
         .assert_true();
-    // At 4.6s (> 4.2s, < 5.0s): live Dota 7029 keeps the slow; dotaoss already expired it.
+    // At 4.6s (> 4.2s, < 5.0s): live Dota 7029 keeps the slow.
     s.advance(0.7.s());
     s.observe(lion)
         .has_effect(Ef::SCORPION_STRIKE_SLOW)

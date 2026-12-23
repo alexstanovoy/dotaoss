@@ -243,7 +243,6 @@ fn relocate_ranks_talents_carries_ally_leaves_lane_creep_and_returns() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Relocate leaves Duel-locked tethered ally behind in dotaoss (dist=907u) vs carries ally to dest (dist=199u) on live Dota 7029"]
 fn relocate_carries_duel_locked_tethered_ally() {
     // Control: tethered Sven is carried by Relocate to `dest` when not dueling (and Io arrives at `dest`
     // in BOTH engines). When Legion Commander casts Duel on tethered Sven during Relocate delay:
@@ -291,7 +290,6 @@ fn relocate_carries_duel_locked_tethered_ally() {
 }
 
 #[test]
-#[ignore = "pv3 RED: 1.5s Root expiring before 3.0s Relocate delay cancels Relocate in dotaoss (dist=808u) vs completes to dest (dist=0u) on live Dota 7029"]
 fn relocate_completes_when_root_expires_before_cast_delay_ends() {
     // Control: when Root (4.0s) is STILL active at the 3.0s Relocate completion moment, Relocate
     // is canceled (`pos` stays at ARENA_WEST) in BOTH engines.
@@ -340,7 +338,6 @@ fn relocate_completes_when_root_expires_before_cast_delay_ends() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Slark Pounce Leash during Relocate delay cancels outbound Relocate in dotaoss (dist=808u) vs completes to dest (dist=0u) on live Dota 7029"]
 fn relocate_outbound_completes_while_leashed_by_slark_pounce() {
     // Control: Stun during Relocate delay cancels outbound Relocate (`pos` stays at ARENA_WEST) in BOTH.
     // When Slark lands R4 Pounce (`3.25s` leash, active past the `3.0s` delay) after Io starts Relocate:

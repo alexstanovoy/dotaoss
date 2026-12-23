@@ -178,7 +178,6 @@ fn lion_to_hell_and_back_innate_level_is_1() {
 }
 
 #[test]
-#[ignore = "pv3 RED: To Hell and Back is disabled by Silver Edge Break in dotaoss (live Dota grants buff while Broken)"]
 fn to_hell_and_back_is_not_breakable() {
     // Live Dota 7.42a (`build 7029`): killing an enemy hero while Lion is Broken by Silver Edge
     // STILL grants `modifier_lion_to_hell_and_back_buff = true`.
@@ -662,7 +661,6 @@ fn mana_drain_enemy_empty_slow_ally_transfer_talents_shard_and_linkens_lotus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Mana Drain searches bonus targets around primary target instead of around Lion"]
 fn mana_drain_shard_extra_targets_search_around_lion_not_primary() {
     // Live Dota 7.42a (`build 7029`): Shard Mana Drain searches for +2 bonus enemy targets around
     // LION (tethering foe_near_lion at -300u, NOT foe_near_pri at +900u).
@@ -1017,7 +1015,6 @@ fn finger_of_death_kaya_spell_amp_is_dynamic_not_snapshotted() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L20R +20 Finger dmg/kill adds +40/stack to Finger Punch attack_damage in dotaoss (197 vs live 177)"]
 fn finger_punch_l20r_talent_does_not_scale_punch_bonus_damage() {
     // Live Dota 7.42a (`build 7029`): L20R (+20 Finger of Death Damage Per Kill) increases Finger
     // SPELL damage to +40/stack (positive control: 940*0.73 = 686..687) while Finger Punch attack

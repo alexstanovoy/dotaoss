@@ -206,11 +206,10 @@ fn admirals_rum_ignores_lane_creeps_and_triggers_on_enemy_hero() {
 }
 
 #[test]
-#[ignore = "pv3 RED: enemy hero HP-removal (Necrophos Heartstopper Aura) triggers Admiral's Rum on live 7029 (true), whereas dotaoss rejects HP-removal (false; lane creep control = false)"]
 fn admirals_rum_triggers_on_hero_hp_removal_heartstopper_aura() {
     // Control: enemy lane creep hit at 50% HP does NOT trigger Admiral's Rum in either engine.
     // Necrophos Heartstopper Aura (hero-sourced HP removal) below 65% HP triggers Admiral's Rum
-    // on live Dota 7029 (true), whereas dotaoss skips `!blow.removal` (false).
+    // on live Dota 7029 (true).
     let (mut s, [kunkka, necro]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).level(10),
         Seat::dire(HeroId::NECROPHOS)
@@ -241,11 +240,10 @@ fn admirals_rum_triggers_on_hero_hp_removal_heartstopper_aura() {
 }
 
 #[test]
-#[ignore = "pv3 RED: allied hero spell damage (Oracle Purifying Flames) triggers Admiral's Rum on live 7029 (true), whereas dotaoss ignores ally damage (false; creep control = false)"]
 fn admirals_rum_triggers_on_allied_hero_spell_damage() {
     // Control: enemy lane creep hit at 50% HP does NOT trigger Admiral's Rum in either engine.
     // Allied hero non-HP-removal spell damage (Oracle Purifying Flames): triggers Admiral's Rum
-    // on live Dota 7029 (true, absorbing 18% of the hit), whereas dotaoss ignores allied damage (false).
+    // on live Dota 7029 (true, absorbing 18% of the hit).
     let (mut s, [kunkka, ally, _]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).level(10),
         Seat::rad(HeroId::ORACLE)

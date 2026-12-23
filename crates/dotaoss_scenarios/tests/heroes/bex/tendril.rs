@@ -206,11 +206,10 @@ fn bex_tendril_strike_range_800_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Tendril Strike is NOT amplified by owner Bex's Kaya on live Dota 7029 (act 255 in 3/3 runs, = bare control 255) while dotaoss applies the owner's +6% spell amp (SOFT 270)"]
 fn bex_tendril_strike_not_amplified_by_bex_kaya() {
-    // Positive control: without Kaya, Tendril Strike deals 255..256 magical to L1 Axe in BOTH engines.
-    // Failing contract: with Kaya (+6% spell amp) on Bex, live Dota 7029 ward still deals 255 (252..=260),
-    // while dotaoss applies owner spell amp (`outgoing_spell_amp_bp(Some(owner))`) -> 270!
+    // Positive control: without Kaya, Tendril Strike deals 255..256 magical to L1 Axe.
+    // Contract: with Kaya (+6% spell amp) on Bex, live Dota 7029 ward still deals
+    // 255 (252..=260)!
     let (mut s, [bex, axe]) = bex_passive_vs_axe(12, &[], 700);
     s.hero(bex).scepter();
     s.hero(axe).item(ItemId::HEART).item(ItemId::HEART);

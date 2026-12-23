@@ -256,7 +256,6 @@ fn storm_bolt_kaya_drop_mid_flight_uses_current_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Storm Hammer default flies with +180 bonus in dotaoss (lands at 13846, invulnerable=true, dmg 335) vs live 7029 default staying put without flight (pos_dist=740, invulnerable=false, dmg 215)"]
 fn storm_bolt_scepter_default_stays_put_dispels_and_base_damage() {
     let (mut s, [sven, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -363,7 +362,6 @@ fn storm_bolt_scepter_aoe_dispels_and_damages_cycloned_bystander() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Storm Hammer directly targeting Cycloned invulnerable enemy is accepted in dotaoss vs live 7029 order_rejected=true"]
 fn storm_bolt_scepter_cannot_directly_target_cycloned_enemy() {
     let (mut s, [sven, foe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)

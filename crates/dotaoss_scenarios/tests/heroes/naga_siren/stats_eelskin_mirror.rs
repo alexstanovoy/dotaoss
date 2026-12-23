@@ -269,13 +269,12 @@ fn naga_siren_mirror_image_rank_sweep_dispel_invuln_disjoint_l15r_l20l_l25r_and_
 }
 
 #[test]
-#[ignore = "pv3 RED: Mirror Image dispels on cast start instead of split end"]
 fn naga_siren_mirror_image_basic_dispel_fires_at_split_end_not_cast_start() {
-    // Confirmed pv3 RED against live Dota 7029 (5/5 PASS in /tmp/naga_v5_b1_report.json):
+    // Measured on live Dota 7029, 5 runs of 5:
     // Diffusal Blade slow lasts 4.0s. Cast Mirror Image (0.5s invuln split):
     //   - Control 1: Diffusal slow is present before Mirror Image.
     //   - Target property (+0.2s mid-invuln split): live Dota 7029 STILL has Diffusal slow active
-    //     (`true`), whereas dotaoss (`cast_mirror_image`) dispels immediately on cast start (`false`).
+    //     (`true`).
     //   - Control 2 (+0.7s after split ends, well before 4.0s): slow IS dispelled (`false`, 330 MS).
     let (mut s, [naga, foe]) = TestServer::arena([
         Seat::rad(HeroId::NAGA_SIREN)

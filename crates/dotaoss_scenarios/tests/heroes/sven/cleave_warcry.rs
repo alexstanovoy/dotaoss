@@ -250,7 +250,6 @@ fn warcry_ranks_1_to_4_heroes_only_talents_dispel_and_shard_barrier_check() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Warcry barrier (modifier_sven_warcry_barrier) is basic-dispellable on live 7029 (act=false) while dotaoss hardcodes Dispel::No (got true)"]
 fn warcry_shard_barrier_is_basic_dispellable() {
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)

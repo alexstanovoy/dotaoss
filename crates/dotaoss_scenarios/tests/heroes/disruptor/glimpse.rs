@@ -370,7 +370,6 @@ fn disruptor_glimpse_kaya_drop_mid_travel_is_dynamic() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Glimpse preserves 4s position history across death & immediate respawn on live (returns to pre-death arena_east(350) (13598,5000)) vs clears pos_history on death in dotaoss (sends to Dire fountain)"]
 fn disruptor_glimpse_preserves_pre_death_history_after_immediate_respawn() {
     // Positive control: before death, Glimpse returns foe from east(700) to east(350) in both engines.
     // After dying at east(350) and respawning immediately (<4s), 4s-old position is still east(350):

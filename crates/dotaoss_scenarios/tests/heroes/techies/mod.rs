@@ -273,7 +273,6 @@ fn techies_shard_mad_barrel_cooldown_exposed_on_cast() {
 /// `dotaoss` (`systems/techies.rs:480`) snapshots `max_mana_snapshot` at plant time (`533` -> `533`).
 /// Control: Soul Boosters kept (`533`) matches in both engines!
 #[test]
-#[ignore = "pv3 RED: dotaoss snapshots Techies max_mana at Shard M.A.D. plant time (533 after backpacking 2 Soul Boosters); live Dota 7029 evaluates max_mana dynamically on detonation (254, 279 dmg gap)"]
 fn techies_shard_mad_barrel_reads_max_mana_dynamically_on_detonation() {
     let (mut s, [tech, foe]) = duel(
         me().level(10)
@@ -581,7 +580,6 @@ fn techies_reactive_tazer_cooldown_exposed_while_active() {
 /// (`REACTIVE_TAZER == false`, `154` damage)!
 /// Control: at `+0.65s` total, `REACTIVE_TAZER_STOP` detonates for `154` in live Dota 7029.
 #[test]
-#[ignore = "pv3 RED: dotaoss allows instant REACTIVE_TAZER_STOP detonation at +0.1s (154 dmg); live Dota 7029 enforces 0.5s initial cooldown (0 dmg at +0.1s, detonates at +0.65s)"]
 fn techies_reactive_tazer_stop_has_0_5s_initial_cooldown() {
     let (mut s, [tech, foe]) = duel(
         me().level(10).learn(Ab::REACTIVE_TAZER, 4),
@@ -996,7 +994,6 @@ fn techies_l10r_mine_charges_bkb_and_blast_off_kaya_swap() {
 /// Positive control: Scepter IS active — Minefield Sign plants and boosts mine damage by `+15%`
 /// (`705` dmg) in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss applies stale cast_range_scepter_bonus=+300 to Proximity Mines (casts at 700u from ARENA_WEST); live Dota 7029 keeps 450u range and walks ~258u east"]
 fn techies_proximity_mines_scepter_does_not_increase_cast_range() {
     let (mut s, [tech, foe]) = duel(
         me().level(18).learn(Ab::PROXIMITY_MINES, 3).scepter(),

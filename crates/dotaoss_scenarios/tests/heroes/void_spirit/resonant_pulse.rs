@@ -110,7 +110,6 @@ fn void_spirit_resonant_pulse_barrier_vs_attack_and_spell_dispel_l10l_scepter_ba
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Resonant Pulse wrongly applies dormant silence modifier through BKB (live Dota 7029 skips it)"]
 fn void_spirit_resonant_pulse_scepter_vs_bkb_reduced_magic_and_no_silence() {
     // Live Dota 7029: Scepter Resonant Pulse hitting a BKB'd enemy deals reduced Magical damage
     // (~62 = 210 * 0.728 * 0.4), does NOT silence, and does NOT apply dormant silence modifier!

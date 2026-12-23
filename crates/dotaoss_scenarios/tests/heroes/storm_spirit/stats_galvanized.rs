@@ -101,7 +101,6 @@ fn storm_spirit_int_gain_l11_attack_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Galvanized passive modifier missing at L1 spawn (dotaoss false vs live modifier_storm_spirit_galvanized=true)"]
 fn galvanized_modifier_present_at_l1_spawn() {
     let (mut s, [storm, _]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT).level(1).passive(),

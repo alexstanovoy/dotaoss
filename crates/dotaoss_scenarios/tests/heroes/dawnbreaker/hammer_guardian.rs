@@ -372,11 +372,9 @@ fn solar_guardian_land_stun_pierces_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: In Dota 7.42a build 7029, Aghanim's Scepter upgrades Break of Dawn (not Solar Guardian airtime), so Scepter DB lands at 2.5s (SOLAR_GUARDIAN_AIR=false at t=2.8s), whereas dotaoss keeps pre-7.40 +3.5s airtime (SOLAR_GUARDIAN_AIR=true)"]
 fn solar_guardian_scepter_does_not_extend_airtime_in_742a() {
     // Live Dota 7029: with Aghanim's Scepter, Solar Guardian still completes in 2.5s (1.7s channel
     // + 0.8s airtime) and lands at east(400) by t=2.8s, stunning bkb_foe!
-    // dotaoss (`dawnbreaker.rs:575`) adds +3.5s airtime -> at t=2.8s DB is still airborne at ARENA_WEST!
     let (mut s, [db, _ally, bkb_foe]) = TestServer::arena([
         Seat::rad(HeroId::DAWNBREAKER)
             .level(18)
@@ -396,7 +394,7 @@ fn solar_guardian_scepter_does_not_extend_airtime_in_742a() {
     .build();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: Solar Guardian enters airborne state at t=2.0s.
+    // Control: Solar Guardian enters airborne state at t=2.0s.
     s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
     s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(400));
     s.advance(2.0.s());
@@ -404,7 +402,7 @@ fn solar_guardian_scepter_does_not_extend_airtime_in_742a() {
         .has_effect(Ef::SOLAR_GUARDIAN_AIR)
         .assert_true();
 
-    // At t=2.8s: live Dota 7029 has landed at east(400) and stunned bkb_foe; dotaoss is still airborne!
+    // At t=2.8s she has landed at east(400) and stunned bkb_foe.
     s.advance(800.ms());
     s.observe(db)
         .has_effect(Ef::SOLAR_GUARDIAN_AIR)
@@ -449,12 +447,10 @@ fn solar_guardian_solo_cast_without_ally() {
 }
 
 #[test]
-#[ignore = "pv3 RED: solo R3 Solar Guardian hits a nearby foe with 6 pulses (one more on landing) plus the landing damage in live Dota 7029 (6 * 52 + 139 = 451 by 3.0s), dotaoss with 4 pulses (4 * 52 + 139 = 347)"]
 fn solar_guardian_solo_cast_lands_six_pulses_and_landing_damage() {
     // R3: base_damage 70 per 0.5s pulse, land_damage 190, on L1 Sven (MR 27%): 52 per pulse
     // (70 * 0.73 = 51.1, rounded up per hit) and 139 on landing (190 * 0.73 = 138.7).
-    // Live Dota 7029 logs 52 / 104 / 104 / 156 / 156 / 208 / 260 / 260 / 451 every 0.3s; dotaoss
-    // 52 / 52 / 104 / 156 / 156 / 208 / 208 / 208 / 347.
+    // Live Dota 7029 logs 52 / 104 / 104 / 156 / 156 / 208 / 260 / 260 / 451 every 0.3s.
     let (mut s, [db, foe]) = TestServer::arena([
         Seat::rad(HeroId::DAWNBREAKER)
             .level(18)
@@ -472,7 +468,7 @@ fn solar_guardian_solo_cast_lands_six_pulses_and_landing_damage() {
     let m = s.checkpoint();
     s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(100));
     s.advance(300.ms());
-    // In-test control passing in both engines: the first pulse lands as the channel starts.
+    // Control: the first pulse lands as the channel starts.
     s.observe_damage_since(m, foe)
         .by_ability(Ab::SOLAR_GUARDIAN)
         .assert_eq(52);
@@ -488,12 +484,11 @@ fn solar_guardian_solo_cast_lands_six_pulses_and_landing_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Celestial Hammer's fire trail burn is dealt by `dawnbreaker_converge` in live Dota 7029 (52 on the trail, 0 by `dawnbreaker_celestial_hammer`), dotaoss attributes the same 52 to `dawnbreaker_celestial_hammer`"]
 fn celestial_hammer_fire_trail_burn_is_dealt_by_converge() {
     // R4 + L15R burn (50 * 1.4 = 70 DPS, 0.5s interval) on L1 Sven (MR 27%).
     let (mut s, [db, _ally, foe]) = converge_trail_arena();
     let m_burn = converge_onto_trail(&mut s, db, foe);
-    // In-test control passing in both engines: the trail burns Sven for 52 over 1.3s.
+    // Control: the trail burns Sven for 52 over 1.3s.
     s.observe_damage_since(m_burn, foe).assert_eq(52);
     s.observe_damage_since(m_burn, foe)
         .by_ability(Ab::CONVERGE)
@@ -504,7 +499,6 @@ fn celestial_hammer_fire_trail_burn_is_dealt_by_converge() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Converge's fire trail burns an enemy already standing on the hammer's path while Dawnbreaker converges in live Dota 7029 (+52 burn in the first 0.5s: 196 total with the 144 return hit), dotaoss starts no burn there (144)"]
 fn converge_trail_burns_enemy_on_hammer_path_during_return() {
     let (mut s, [db, _ally, foe]) = converge_trail_arena();
     let m_out = s.checkpoint();
@@ -512,18 +506,19 @@ fn converge_trail_burns_enemy_on_hammer_path_during_return() {
         .cast_on(Ab::CELESTIAL_HAMMER, arena_east(700))
         .until_cast();
     s.advance(400.ms());
-    // In-test control passing in both engines: R4 + L15R outbound hit (196 * 0.73 = 143.1 -> 144).
+    // Control: R4 + L15R outbound hit (196 * 0.73 = 143.1 -> 144).
     s.observe_damage_since(m_out, foe)
         .by_ability(Ab::CELESTIAL_HAMMER)
         .assert_eq(144);
     let m_ret = s.checkpoint();
     s.hero(db).cast(Ab::CONVERGE).until_cast();
-    s.advance(500.ms());
-    // In-test control passing in both engines: the returning hammer hits Sven again for 144.
+    // The first burn comes a tick after the cast, and the second half a second after that.
+    s.advance(550.ms());
+    // Control: the returning hammer hits Sven again for 144.
     s.observe_damage_since(m_ret, foe)
         .by_ability(Ab::CELESTIAL_HAMMER)
         .assert_eq(144);
-    // Live Dota 7029: 2 burn ticks (26 + 26) on top of the return hit.
+    // 2 burn ticks (26 + 26) on top of the return hit.
     s.observe_damage_since(m_ret, foe).assert_eq(196);
 }
 

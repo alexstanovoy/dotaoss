@@ -88,11 +88,9 @@ fn phantom_assassin_blur_ms_scaling_disjoint_vanish_buffer_and_break_triggers() 
 }
 
 #[test]
-#[ignore = "pv3 RED: attacking an enemy hero breaks Blur immediately instead of waiting out the 0.8s vanish buffer"]
 fn phantom_assassin_blur_persists_through_vanish_buffer_when_attacking_enemy_hero() {
     // Live Dota 7029: attacking an enemy hero does NOT immediately strip `modifier_phantom_assassin_blur_active`;
     // Blur persists for the full 0.8s vanish buffer after enemy hero proximity triggers fade.
-    // DotaOSS (`fight.rs` -> `break_blur`) immediately removes `BLUR_ACTIVE` on the attack hit.
     let (mut s, [pa, vs]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_ASSASSIN)
             .level(12)

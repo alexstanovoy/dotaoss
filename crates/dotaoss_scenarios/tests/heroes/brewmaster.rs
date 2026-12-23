@@ -484,7 +484,6 @@ fn brewmaster_drunken_brawler_stances_brewed_up_hangover_talents_silence_and_bre
 }
 
 #[test]
-#[ignore = "pv3 RED: Drunken Brawler Fire Stance crits still proc while Broken in Dota 7029 (2094 dmg), disabled in dotaoss (1650 dmg)"]
 fn brewmaster_drunken_brawler_fire_stance_crits_persist_through_break() {
     let (mut s, [brew, foe]) = arena_passive([
         me().level(25).skills(&[(Ab::DRUNKEN_BRAWLER, 4)]),
@@ -524,7 +523,7 @@ fn brewmaster_drunken_brawler_fire_stance_crits_persist_through_break() {
         ));
 
     // Apply Silver Edge Break (4.0s duration): Drunken Brawler is NOT breakable in Dota 7029,
-    // so Fire stance still procs 270% crits (>1750 dmg); dotaoss (systems/brewmaster.rs:415) returns None (~1450 dmg).
+    // so Fire stance still procs 270% crits (>1750 dmg; ~1450 without one).
     s.hero(foe).set_pools(100, 100);
     s.hero(foe)
         .use_item("item_silver_edge")

@@ -132,7 +132,6 @@ fn shockwave_ranks_pull_slow_dispel_bkb_gleipnir_l20r_and_l25r_return() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shockwave skips dormant modifier_magnataur_shockwave during BKB in dotaoss (false) vs live Dota 7029 (true, MS stays 280; non-BKB control=true)"]
 fn shockwave_applies_dormant_slow_debuff_during_bkb() {
     // Control: without BKB, Shockwave applies modifier_magnataur_shockwave (true in both engines).
     // During BKB: live Dota 7029 places dormant modifier_magnataur_shockwave (true, MS stays 280),

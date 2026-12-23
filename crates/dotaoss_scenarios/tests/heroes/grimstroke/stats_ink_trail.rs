@@ -140,11 +140,9 @@ fn grimstroke_ink_trail_triggers_on_spells_expires_dispels_and_respects_break() 
 }
 
 #[test]
-#[ignore = "pv3 RED: Ink Trail applies on basic attack in dotaoss (true) vs spells-only on live Dota 7029 (false; Stroke of Fate control = true)"]
 fn grimstroke_ink_trail_does_not_apply_on_basic_attack() {
     // Control: Stroke of Fate applies Ink Trail (true in both engines) and expires after 4.0s.
-    // Basic attack: live Dota 7029 does NOT apply Ink Trail on Grimstroke's basic attacks (false),
-    // whereas dotaoss applies it via `blow.attack` in `on_damage_grimstroke` (true).
+    // Basic attack: live Dota 7029 does NOT apply Ink Trail on Grimstroke's basic attacks (false).
     let (mut s, [grim, lion]) = grim_vs(HeroId::LION, 200, 10, &[(Ab::STROKE_OF_FATE, 1)]);
     s.hero(lion).item(ItemId::HEART);
 
@@ -171,10 +169,9 @@ fn grimstroke_ink_trail_does_not_apply_on_basic_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Grimstroke's own Dagon damage applies Ink Trail in dotaoss (true; Hit.spell is set for items) vs live Dota 7029 (false; Dagon damage control = 291 in both, Stroke of Fate control = true)"]
 fn grimstroke_ink_trail_does_not_apply_on_item_damage() {
     // Live Dota 7029 applies Ink Trail only from Grimstroke's damaging abilities: his basic attacks
-    // (RED above), Dark Portrait attacks and Soulbind never apply it, and neither does his own Dagon.
+    // (above), Dark Portrait attacks and Soulbind never apply it, and neither does his own Dagon.
     let (mut s, [grim, lion]) = grim_vs(HeroId::LION, 200, 10, &[(Ab::STROKE_OF_FATE, 1)]);
     s.hero(grim).item(ItemId::DAGON);
     s.hero(lion).item(ItemId::HEART);

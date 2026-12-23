@@ -261,7 +261,6 @@ fn curse_of_avernus_break_dispel_bkb_evasion_and_cancel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Curse of Avernus grants modifier_abaddon_frostmourne_buff to attacking Manta illusions (live 7029 false vs dotaoss true)"]
 fn curse_of_avernus_manta_illusion_does_not_gain_as_buff() {
     let (mut s, [a, ally, wr]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)
@@ -283,7 +282,7 @@ fn curse_of_avernus_manta_illusion_does_not_gain_as_buff() {
     ])
     .build();
 
-    // In-test control passing in both engines: real Abaddon and real ally Lion gain Curse AS buff.
+    // Control: real Abaddon and real ally Lion gain Curse AS buff.
     s.hero(a)
         .attack(wr)
         .until_effect(wr, Ef::CURSE_OF_AVERNUS_DEBUFF)

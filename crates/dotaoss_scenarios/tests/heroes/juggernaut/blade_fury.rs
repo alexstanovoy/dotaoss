@@ -250,14 +250,11 @@ fn blade_fury_cast_mid_tp_scroll_completes_teleport() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Blade Fury auto-fires instant attacks out of melee range while held instead of only allowing manual attacks"]
 fn blade_fury_scepter_does_not_auto_attack_out_of_melee_range_when_held() {
     // Live Dota 7029: Scepter Blade Fury removes disarm so Juggernaut can manually attack at 75% damage
     // (control: disarmed == false and manual attack on near_foe at 120u deals ~350+ total dmg over 2.5s),
     // but does NOT auto-fire instant attacks at enemies inside 260u when Juggernaut is held at 200u (> 198u melee):
     // BKB mid_foe at 200u takes ONLY spin Magical damage (~130..143 over 2.5s, 0 physical attacks).
-    // dotaoss: tick_blade_fury auto-fires perform_instant_attack at enemies within blade_fury_radius even when
-    // Juggernaut is held at 200u without an attack order, dealing 348 total dmg!
     let (mut s, [j, mid_foe, near_foe]) = TestServer::arena([
         Seat::rad(HeroId::JUGGERNAUT)
             .level(18)
@@ -280,7 +277,7 @@ fn blade_fury_scepter_does_not_auto_attack_out_of_melee_range_when_held() {
     ])
     .build();
 
-    // Part 1 (RED): Juggernaut held with no attack order -> mid_foe at 200u takes ONLY spin Magical dmg (~130..143)!
+    // Part 1: Juggernaut held with no attack order -> mid_foe at 200u takes ONLY spin Magical dmg (~130..143)!
     s.hero(near_foe).at(arena_offset(0, 600)).hold(); // keep away during Part 1
     s.hero(mid_foe).use_item("item_black_king_bar").until_cast();
     let m1 = s.checkpoint();
@@ -310,13 +307,12 @@ fn blade_fury_scepter_does_not_auto_attack_out_of_melee_range_when_held() {
     s.observe_damage_since(m2, near_foe)
         .total()
         .assert_in(Interval::data(
-            "Control: Scepter manual attack on BKB foe at 120u: dotaoss 379 (3 attacks) until RED blade_fury_scepter_manual_attack_starts_without_an_attack_period_delay; live Dota 7029 452, 454 (4 attacks, each 111..=113 roll moves it by 1)",
+            "Control: Scepter manual attack on BKB foe at 120u: 3 or 4 attacks (live Dota 7029 452, 454: 4 attacks, each 111..=113 roll moves it by 1)",
             379..=458,
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Blade Fury resets Juggernaut's attack cooldown at cast (cast_blade_fury), so a manual attack order lands 3 attacks in the first 2.5s instead of live Dota 7029's 4"]
 fn blade_fury_scepter_manual_attack_starts_without_an_attack_period_delay() {
     let (mut s, [j, foe]) = TestServer::arena([
         Seat::rad(HeroId::JUGGERNAUT)

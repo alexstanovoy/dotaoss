@@ -292,13 +292,10 @@ fn armageddon_active_phantasm_gate_windup_charge_cancel_trees_root_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Armageddon's charge stops dead at ~2.0s instead of running full speed to ~2.65s and gliding through charge_decel_time (live Dota 7029: rests past the 1200u target point at east(1271..1311), dotaoss: east(623))"]
 fn armageddon_charge_decel_time_continues_moving_after_max_charge_time() {
     // Live Dota 7029 position timeline after the cast: still through the 1.0s windup, ~714 u/s from
     // ~1.5s to ~2.65s, then a `charge_decel_time = 0.5s` glide to rest past the 1200u target point
     // (east(1271) and east(1311) in two runs: live charge distance itself jitters by ~40u).
-    // dotaoss stops dead at ~2.0s on east(623) (`charge_decel_time` is unwired in
-    // `tools/import_items/unwired.txt`).
     let (mut s, [ck, _pudge]) = ck_passive_vs_pudge(6, &[(Ab::PHANTASM, 1)], 1500);
     s.hero(ck).cast(Ab::PHANTASM).until_cast();
     s.advance(0.7.s());
@@ -314,10 +311,10 @@ fn armageddon_charge_decel_time_continues_moving_after_max_charge_time() {
     s.hero(ck)
         .cast_on(Ab::ARMAGEDDON, arena_east(1200))
         .until_cast();
-    // Control: the 1.0s windup holds CK on its spot in both engines.
+    // Control: the 1.0s windup holds CK on its spot.
     s.advance(500.ms());
     s.observe(ck).pos.assert_eq(ARENA_WEST);
-    // Every phase is over by 4.0s after the cast in both engines.
+    // Every phase is over by 4.0s after the cast.
     s.advance(3.5.s());
     s.observe(ck).pos.assert_outside(ARENA_WEST, fx(1200));
 }

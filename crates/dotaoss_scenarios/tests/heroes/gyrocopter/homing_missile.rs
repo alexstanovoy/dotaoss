@@ -294,7 +294,6 @@ fn homing_missile_shard_barrage_delay_and_gleipnir_radius() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Homing Missile Rocket Barrage triggers Afterburner on live 7029 (act=327 MS) vs dotaoss skipping via shard_rocket_skips (got=315 MS)"]
 fn homing_missile_shard_barrage_triggers_afterburner() {
     let (mut s, [g, foe]) = gyro_passive_vs(
         HeroId::PUDGE,
@@ -312,10 +311,10 @@ fn homing_missile_shard_barrage_triggers_afterburner() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::ROCKET_BARRAGE)
         .assert_in(Interval::data(
-            "Control: Shard missile rockets hit (live 228; dotaoss 133)",
+            "Control: Shard missile rockets hit (live 228)",
             133..=247,
         ));
-    // Live 7029 grants Afterburner MS from Shard missile's Rocket Barrage hits (~327 MS vs dotaoss 315).
+    // Live 7029 grants Afterburner MS from Shard missile's Rocket Barrage hits (~327 MS).
     s.observe(g).move_speed.assert_in(Interval::data(
         "Afterburner MS boosted by Shard missile barrage (live 7029 = 327)",
         fx(322)..=fx(335),
@@ -323,7 +322,6 @@ fn homing_missile_shard_barrage_triggers_afterburner() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Homing Missile spawns 150u in front of Gyrocopter on live 7029 (150u east at the cast, so it reaches Pudge at 400u by 2.9s: act=252 at 3.1s; at 650u 3.4s) vs dotaoss spawning it on Gyrocopter (0u) and landing 0.4s later (3.3s and 3.8s; got=0 at 3.1s)"]
 fn homing_missile_spawns_150u_ahead_and_lands_earlier() {
     let (mut s, [g, foe]) = gyro_passive_vs(HeroId::PUDGE, 400, 10, &[(Ab::HOMING_MISSILE, 4)]);
     s.hero(foe).level(15).item(ItemId::HEART);
@@ -337,7 +335,7 @@ fn homing_missile_spawns_150u_ahead_and_lands_earlier() {
     );
     // Control: the missile is out in both engines.
     s.observe(missile).alive.assert_true();
-    // Live spawns it 150u toward the target; dotaoss spawns it on Gyrocopter.
+    // Live spawns it 150u toward the target.
     s.observe(missile).pos.assert_within(
         arena_east(150),
         Interval::data("Missile spawns 150u toward the target", fx(0)..=fx(1)),
@@ -354,7 +352,6 @@ fn homing_missile_spawns_150u_ahead_and_lands_earlier() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Homing Missile's Rocket Barrage rockets hit as they fire on live 7029 (L15 Pudge at 650u: first rocket at 1.1s, act=76-95 by 1.5s and 228-247 by 2.3s) vs dotaoss flying 1000 u/s rockets out of the missile (first lands at 1.8s; got=0 and 114)"]
 fn homing_missile_shard_rockets_land_without_travel_time() {
     let (mut s, [g, foe]) = gyro_passive_vs(
         HeroId::PUDGE,

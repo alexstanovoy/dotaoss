@@ -236,7 +236,6 @@ fn lycan_wolf_bite_scepter_transforms_ranged_ally_bkb_aether_range_backpack_and_
 }
 
 #[test]
-#[ignore = "pv3 RED: Wolf Bite lacks 1.1s SHAPESHIFT_TRANSFORM stun delay and uses modifier_lycan_wolf_bite instead of modifier_lycan_shapeshift"]
 fn lycan_wolf_bite_scepter_has_1_1s_transform_stun_and_applies_shapeshift_modifier() {
     // Live Dota 7029 ground truth:
     //   1. Wolf Bite puts the target ally into a 1.1s stunned `modifier_lycan_shapeshift_transform`

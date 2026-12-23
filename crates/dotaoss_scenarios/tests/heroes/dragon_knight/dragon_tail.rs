@@ -165,7 +165,6 @@ fn dragon_tail_base_splash_wyrms_wrath_and_l25l_aoe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Break wrongly disables Wyrm's Wrath bonus_aoe while live Dota 7029 only disables magic_damage"]
 fn wyrms_wrath_bonus_aoe_persists_through_break() {
     // Live Dota 7029: Break disables Wyrm's Wrath on-hit magic_damage (control 2: 0 dmg),
     // but does NOT disable Wyrm's Wrath bonus_aoe (Dragon Tail still splashes 215u for 109 dmg)!

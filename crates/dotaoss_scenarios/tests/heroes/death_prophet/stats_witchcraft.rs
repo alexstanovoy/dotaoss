@@ -248,7 +248,6 @@ fn death_prophet_witchcraft_l25_talent_launches_two_spirits_per_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Witchcraft spirit damage scales from minimum attack damage (systems/death_prophet.rs uses Stats.damage): L25 DP + Rapier 2 spirits vs 3-armor Lion deal 328 in dotaoss vs 332 on live 7029 (40% of average 489; attack_damage control 489)"]
 fn death_prophet_witchcraft_spirit_scales_from_average_attack_damage() {
     // L25 DP + Rapier: 18..=28 base roll -> 484..=494 per attack, average 489 (the attack_damage control).
     // Live Dota 7029 Witchcraft spirit = 40% of the average: 195.6 raw * 0.8475 (3 armor) = 165.8 -> 166 per spirit,
@@ -275,7 +274,6 @@ fn death_prophet_witchcraft_spirit_scales_from_average_attack_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Witchcraft spirit flies at hardcoded 1300 u/s and heals post-armor (0.5s dmg: dotaoss 91 vs live 7029 0; 1.5s hp_delta: dotaoss 57 vs live 7029 12; 3.0s hp_delta: dotaoss 64 vs live 7029 74)"]
 fn death_prophet_witchcraft_spirit_travel_timeline_and_raw_return_heal() {
     // Control: by 3.0s both engines have landed exactly 92 post-armor Witchcraft damage on L1 Lion.
     // Timeline on live Dota 7029 (KV spirit_speed=650, orbiting flight):
@@ -317,7 +315,6 @@ fn death_prophet_witchcraft_spirit_travel_timeline_and_raw_return_heal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Witchcraft return heal is zeroed by Pavise barrier in dotaoss (hp_delta=22 regen-only), whereas live 7029 heals 50% of pre-barrier spirit damage (hp_delta=90 = ~68 heal + ~22 regen)"]
 fn death_prophet_witchcraft_return_heal_ignores_pavise_barrier() {
     // Control: Pavise absorbs 100% of Witchcraft Physical damage (damage_taken == 0 in both engines).
     // L15 DP + Rapier (avg 452 -> 30% = 135.6 raw -> 50% = 67.8 heal + 3.5s L15 regen 22.2 = 90).
@@ -495,7 +492,6 @@ fn death_prophet_manta_illusion_inherits_witchcraft_ms_and_ignores_rapier_on_att
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion Witchcraft spirit deals 40 vs live 7029 37 (dotaoss ignores Manta illusion_effectiveness 35% on item attributes when computing illusion spirit damage)"]
 fn death_prophet_manta_illusion_witchcraft_spirit_damage() {
     // Control: Manta illusion inherits exact 342.2 MS and deals 28..=36 ranged attack damage (ignoring Rapier).
     // Live Dota 7029 deals 37 Witchcraft spirit damage (base 120 + Manta attrs * 35% effectiveness -> ~126 * 35% * 0.8475 = 37);

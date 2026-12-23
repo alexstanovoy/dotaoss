@@ -96,7 +96,6 @@ fn break_of_dawn_solar_guardian_forced_day_damage_amp_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Break of Dawn heal_amp (= its +18% L10 day damage bonus) amplifies Solar Guardian ally healing in live Dota 7029 (2 R1 day pulses 93 -> 110), whereas dotaoss never applies it (93)"]
 fn break_of_dawn_scepter_heal_amp_boosts_solar_guardian_ally_heal() {
     // Both casts happen in daylight, so only the Scepter differs: 2 R1 pulses (45 + 45) plus Sven's
     // ~3 HP of regen heal 93; Scepter Break of Dawn turns its day damage bonus (17-18% at L10, as
@@ -116,7 +115,7 @@ fn break_of_dawn_scepter_heal_amp_boosts_solar_guardian_ally_heal() {
     .build();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: without Scepter, 2 R1 day pulses heal 93.
+    // Control: without Scepter, 2 R1 day pulses heal 93.
     s.set_hp(ally, 300);
     s.advance(100.ms());
     let hp_no_scep = s.observe(ally).hp;
@@ -128,7 +127,7 @@ fn break_of_dawn_scepter_heal_amp_boosts_solar_guardian_ally_heal() {
         91..=95,
     ));
 
-    // With Scepter in daylight: live Dota 7029 amplifies the 2 pulses by 18% (110); dotaoss 93.
+    // With Scepter in daylight the 2 pulses gain 18% (110).
     s.advance(8.5.s());
     s.hero(db)
         .scepter()

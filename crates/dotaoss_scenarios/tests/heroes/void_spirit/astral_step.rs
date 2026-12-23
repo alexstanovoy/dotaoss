@@ -123,7 +123,6 @@ fn void_spirit_astral_step_dash_bkb_slow_pop_dispel_l25r_crit_no_cleave_and_root
 }
 
 #[test]
-#[ignore = "pv3 RED: Astral Step instant attack lacks True Strike and misses Windrun 100% evasion (live Dota 7029 hits)"]
 fn void_spirit_astral_step_has_true_strike_against_100pct_evasion() {
     // Live Dota 7029: Astral Step's instant attack cannot miss — dashing through Windrun (100% evasion)
     // lands the full physical attack (~88 dmg at L18) BEFORE the 1.25s delayed Magical pop.

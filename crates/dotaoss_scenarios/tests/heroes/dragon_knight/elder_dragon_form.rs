@@ -268,7 +268,6 @@ fn elder_dragon_form_splash_uses_attack_damage_not_primary_post_armor_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Backpacking Scepter mid-EDF downgrades Frost slow from -45% (159 MS) to -30% (203 MS)"]
 fn elder_dragon_form_scepter_backpack_keeps_black_dragon_frost_slow() {
     // Live Dota 7029: casting EDF R3 WITH Scepter transforms into Black Dragon; backpacking Scepter
     // mid-EDF keeps Black Dragon stats (+40 MS = 350, control) AND Black Dragon Frost slow (-45% = 159 MS).
@@ -308,7 +307,6 @@ fn elder_dragon_form_scepter_backpack_keeps_black_dragon_frost_slow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions in EDF wrongly apply Frost Breath and Corrosive Breath"]
 fn elder_dragon_form_manta_illusions_do_not_apply_breath_or_splash() {
     // Live Dota 7029: Manta Style illusions created in EDF attack normally (control: > 0 attack damage),
     // but do NOT apply Frost Breath slow, Corrosive Breath DoT, or Splash!

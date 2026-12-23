@@ -244,11 +244,9 @@ fn charge_of_darkness_ranks_ramp_timeline_path_bash_retarget_banish_talents_and_
 }
 
 #[test]
-#[ignore = "pv3 RED: Charge of Darkness CD ticks down during charge in dotaoss (10.6s after 1600u arrival) vs live Dota 7029 holding full 13.0s CD until charge ends (12.9s at arrival; cast-time 13.0s control passes)"]
 fn charge_of_darkness_cooldown_freezes_until_charge_ends() {
     // In Dota 7.42a build 7029, Charge of Darkness shows full 13.0s CD while charging and only
-    // starts ticking down when the charge ends (12.9s right after arrival over a ~2.7s charge),
-    // whereas dotaoss ticks CD down during the charge (~10.3s at arrival).
+    // starts ticking down when the charge ends (12.9s right after arrival over a ~2.7s charge).
     let (mut s, [sb, foe]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER)
             .level(18)
@@ -271,8 +269,7 @@ fn charge_of_darkness_cooldown_freezes_until_charge_ends() {
             12.7.s()..=13.s(),
         ));
 
-    // Wait for full ~2.7s charge arrival: live Dota 7029 CD is still ~12.9s (frozen during charge),
-    // whereas dotaoss ticked it down to ~10.3s.
+    // Wait for full ~2.7s charge arrival: live Dota 7029 CD is still ~12.9s (frozen during charge).
     s.wait_effect_end(sb, Ef::CHARGE_OF_DARKNESS);
     s.hero(sb).stop();
     s.observe(sb)
@@ -285,7 +282,6 @@ fn charge_of_darkness_cooldown_freezes_until_charge_ends() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R4 Charge arrival Greater Bash uses 720 MS in dotaoss (208 with Kaya & Sange, 189 backpacked) vs live Dota 7029 applying +8% Empowering Haste first (225 carried, 204 backpacked; Linken's control passes)"]
 fn charge_of_darkness_arrival_applies_bull_rush_and_dynamic_kaya_sange() {
     // Verify Kaya & Sange (+10% spell amp) backpacked mid-charge reads spell amp dynamically
     // and Linken's Sphere blocks Charge of Darkness on cast.

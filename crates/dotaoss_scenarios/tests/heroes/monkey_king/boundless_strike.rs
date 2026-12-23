@@ -9,7 +9,6 @@ use dotaoss_testkit::{
 use super::{DIRE_FOUNTAIN_POS, fx, mk_passive_vs};
 
 #[test]
-#[ignore = "pv3 RED: Boundless Strike multiplies strike_flat_damage by strike_crit_mult instead of adding after crit (R2-R4 115/156/197, L20L 397 vs live 103-105/128-129/153-154, 304-309)"]
 fn monkey_king_boundless_strike_rank_sweep_exact_formula_mana_cd_and_l20l() {
     // Build 7029 Boundless Strike:
     //   mana = 85 / 90 / 95 / 100 (L1 max_mana = 315), CD = 24 / 20 / 16 / 12s, cast point = 0.4s.
@@ -24,7 +23,6 @@ fn monkey_king_boundless_strike_rank_sweep_exact_formula_mana_cd_and_l20l() {
     //   R3: (52..56)*1.40 + 75 = 147.8..153.4 -> *0.84746 = 125.25..130.00 -> 125..=131
     //   R4: (52..56)*1.50 + 100 = 178..184 -> *0.84746 = 150.85..155.93 -> 150..=156
     //   L20 + R4 + L20L (210%): (122..126)*2.10 + 100 = 356.2..364.6 -> *0.84746 = 301.86..308.98 -> 301..=309
-    // dotaoss rolls (52..56 + flat)*crit_mult instead: R1 78..83 can land inside, R2+ always miss.
     let (mut s, [mk, lion]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)
             .level(1)
@@ -175,7 +173,6 @@ fn monkey_king_boundless_strike_stun_duration_l10l_dispel_status_resist_and_tp_i
 }
 
 #[test]
-#[ignore = "pv3 RED: Boundless Strike width check omits target hull radius (misses 168u bare and 225u with Gleipnir)"]
 fn monkey_king_boundless_strike_width_includes_target_hull_and_gleipnir_aoe() {
     // Build 7029 Boundless Strike strike_radius = 150 (affected_by_aoe_increase = 1).
     // Target Lion hull = 24 -> effective perpendicular reach = 174u bare, 234u with Gleipnir (+60).
@@ -301,7 +298,6 @@ fn monkey_king_boundless_strike_true_strike_bkb_and_ethereal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Boundless Strike clamps unlearned Primal Spring to rank 1 instead of 0"]
 fn monkey_king_boundless_strike_shard_requires_learned_tree_dance_and_deals_35pct_spring() {
     // Build 7029 Shard Boundless Strike (default mode):
     //   Triggers a 35% Primal Spring wave along the staff line and endpoint.

@@ -163,12 +163,9 @@ fn spectre_shadow_step_haunt_reality_root_disjoint_linkens_scepter_fear_and_back
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss's Shadow Step illusion idles ~0.6s at its spawn point instead of chasing its Force-Staffed target at once (still at its spawn spot vs live >= 249u along the chase), so it never lands a hit (0 vs live 87 dmg)"]
 fn spectre_shadow_step_illusion_chases_displaced_target_immediately() {
-    // Both engines move the Shadow Step illusion at 295 * 1.35 = 398.25 MS. On live Dota 7029 it
-    // starts running after a Force-Staffed Lion right away, reaches him as he stops at east(720)
-    // and lands a hit; the dotaoss illusion stays at the cast-time spot for ~0.6s, so it is still
-    // ~400u behind when the 2.1s window ends.
+    // On live Dota 7029 the Shadow Step illusion starts running after a Force-Staffed Lion right
+    // away, reaches him as he stops at east(720) and lands a hit.
     let (mut s, [spec, foe]) = TestServer::arena([
         Seat::rad(HeroId::SPECTRE)
             .level(18)
@@ -223,8 +220,7 @@ fn spectre_shadow_step_illusion_chases_displaced_target_immediately() {
     s.observe(illusion)
         .move_speed
         .assert_eq(Fixed::from_ratio(1593, 4));
-    // Live Dota 7029 illusion has already run >= 249u after Lion; dotaoss still idles at its
-    // -299u spawn spot.
+    // Live Dota 7029 illusion has already run >= 249u after Lion.
     s.observe(illusion)
         .pos
         .assert_outside(arena_east(-299), fx(150));
@@ -232,7 +228,7 @@ fn spectre_shadow_step_illusion_chases_displaced_target_immediately() {
     s.hero(foe).stop();
     s.observe_damage_since(m_chase, foe)
         .assert_in(Interval::data(
-            "Shadow Step illusion catches Force-Staffed Lion when he stops (live 87 dmg, dotaoss 0)",
+            "Shadow Step illusion catches Force-Staffed Lion when he stops (live 87 dmg)",
             35..=700,
         ));
 }

@@ -77,18 +77,13 @@ fn bedlam_rank_sweep_mana_cd_duration_l10r_l15r_and_bkb_damage() {
         .assert_false();
     s.observe_damage_since(m_bkb, foe)
         .by(Ab::BEDLAM)
-        .assert_in(Interval::data(
-            "Bedlam R3+L15R+L10R BKB-reduced Magical damage over 6.5s: live Dota 7029 1325, dotaoss 1272 until RED bedlam_full_duration_hit_count_at_0_25s_interval",
-            1272..=1325,
-        ));
+        .assert_eq(1325);
 }
 
 #[test]
-#[ignore = "pv3 RED: Bedlam rounds 0.25s attack_interval up to 8 ticks (0.267s), losing hits over 1s and full duration"]
 fn bedlam_full_duration_hit_count_at_0_25s_interval() {
-    // Unwired / off-grid 0.25s interval with target at east(80) (always inside 300u of 200u orbit).
-    // Live Dota 7029: R1 1.0s = 204 (4 hits), R1 full 5.5s = 1071 (21 hits), R3+L15R+L10R full 6.5s = 3275 (25 hits).
-    // dotaoss (8-tick 0.267s interval): R1 1.0s = 153 (3 hits), R1 5.5s = 1020 (20 hits), R3+L15R+L10R 6.5s = 3144 (24 hits).
+    // The 0.25s interval lies between ticks; the target at east(80) is always inside 300u of the 200u orbit.
+    // R1 1.0s = 204 (4 hits), R1 full 5.5s = 1071 (21 hits), R3+L15R+L10R full 6.5s = 3275 (25 hits).
     let (mut s, [d, foe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_WILLOW)
             .level(18)
@@ -113,7 +108,7 @@ fn bedlam_full_duration_hit_count_at_0_25s_interval() {
             "Bedlam R1 1.0s damage: 4 hits x 51",
             204..=204,
         ));
-    // Control: Bedlam duration is 5.5s (active at 5.2s, ended at 6.0s) in both engines.
+    // Control: Bedlam duration is 5.5s (active at 5.2s, ended at 6.0s).
     s.advance(4.2.s());
     s.observe(d)
         .has_effect(Ef::DARK_WILLOW_BEDLAM)
@@ -211,11 +206,9 @@ fn bedlam_l25r_three_targets_dispel_stun_and_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bedlam hits invisible enemies without True Sight"]
 fn bedlam_ignores_invisible_enemies() {
     // Live Dota 7029: Bedlam does not target invisible enemies (0 damage to Shadow Blade Lion),
     // while visible control at matching distance takes heavy Bedlam damage.
-    // dotaoss: enemy_area_targets includes invisible enemies (deals 436 damage to invis Lion).
     let (mut s, [d, vis_foe, invis_foe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_WILLOW)
             .level(25)
@@ -249,10 +242,10 @@ fn bedlam_ignores_invisible_enemies() {
     s.observe_damage_since(m0, vis_foe)
         .by(Ab::BEDLAM)
         .assert_in(Interval::data(
-            "Bedlam visible enemy control: live Dota 7029 545, dotaoss 436 until RED bedlam_full_duration_hit_count_at_0_25s_interval",
+            "Bedlam visible enemy control: 545",
             436..=545,
         ));
-    // RED: invisible enemy takes 0 Bedlam damage!
+    // The invisible enemy takes 0 Bedlam damage.
     s.observe_damage_since(m0, invis_foe)
         .by(Ab::BEDLAM)
         .assert_eq(0);
@@ -439,7 +432,6 @@ fn terrorize_cast_cancel_dispel_bkb_caster_death_and_bedlam_exclusivity() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Terrorize is accepted while Bedlam is active and fails only inside the cast, whereas live Dota 7029 rejects the order upfront"]
 fn terrorize_order_is_rejected_upfront_while_bedlam_is_active() {
     let (mut s, [d, foe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_WILLOW)
@@ -475,7 +467,6 @@ fn terrorize_order_is_rejected_upfront_while_bedlam_is_active() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bedlam is accepted while the Terrorize wisp is in flight and fails only inside the cast, whereas live Dota 7029 rejects the order upfront"]
 fn bedlam_order_is_rejected_upfront_while_terrorize_wisp_flies() {
     let (mut s, [d, _foe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_WILLOW)

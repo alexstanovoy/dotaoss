@@ -178,14 +178,13 @@ fn dark_seer_aggrandize_int_to_attack_speed_cadence_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion receives Aggrandize +INT attack speed on live 7029 (5 hits in 3.6s, act=162) vs dotaoss skipping illusion (3 hits, got=97)"]
 fn dark_seer_aggrandize_manta_illusion_int_attack_speed() {
     // L10 Dark Seer + Manta (+10 INT, +26 AGI) + 2x Mystic Staff (+50 INT -> 107 INT, 58 AGI):
     // Control: real Dark Seer has 100 + 58 + 107 = 265 AS (BAT 1.7 -> 0.642s/hit -> 5 hits in 3.6s,
     // 138..144 * 0.6924 = 95..100/hit -> 475..500).
     // Manta illusion (melee 33% outgoing -> 31..33/hit):
     //   With Aggrandize (265 AS -> 0.642s/hit): 5 hits in 3.6s -> 150..172 (live 7029 act=162).
-    //   Without Aggrandize (158 AS -> 1.076s/hit): 3 hits in 3.6s -> ~97 (dotaoss bug).
+    //   Without Aggrandize (158 AS -> 1.076s/hit): 3 hits in 3.6s -> ~97.
     let (mut s, [d, foe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER)
             .level(10)

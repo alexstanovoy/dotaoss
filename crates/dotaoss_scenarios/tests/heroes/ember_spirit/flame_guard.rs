@@ -213,7 +213,6 @@ fn flame_guard_recast_refreshes_barrier_and_mid_buff_level_up_scales_dps() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Flame Guard burns from the cast instead of after Dota's ~0.4s aura pickup (live Dota 7029: 0 at 0.3s, 8 at 0.5s, 728 total; dotaoss: 16, 24, 736)"]
 fn flame_guard_first_burn_tick_waits_for_aura_pickup() {
     // Live Dota 7029 applies the burn through an aura (KV `linger_duration` 0.5): the first 0.2s tick
     // on a target already inside lands ~0.4s after the cast, so an 18s R4 Flame Guard plus the 0.5s

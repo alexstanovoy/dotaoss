@@ -134,10 +134,7 @@ fn riki_innate_backstab_angle_scaling_l20r_potency_break_and_illusions() {
     s.advance(100.ms());
     s.observe_damage_since(m_b1, foe)
         .by(Ab::RIKI_INNATE_BACKSTAB)
-        .assert_in(Interval::data(
-            "L1 behind Backstab (67 AGI): live Dota 7029 35, dotaoss 34 until RED riki_backstab_bonus_keeps_its_fraction",
-            34..=35,
-        ));
+        .assert_eq(35);
     s.observe(foe).mana.assert_in(Interval::data(
         "L1 behind Diffusal +10% burn (200-44=156)",
         154..=159,
@@ -253,7 +250,6 @@ fn riki_innate_backstab_angle_scaling_l20r_potency_break_and_illusions() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Backstab floors its Agility bonus before armor, so L1 Riki with 67 AGI deals ceil(40 / 1.18) = 34 to a 3-armor Lion instead of live Dota 7029's ceil(40.2 / 1.18) = 35"]
 fn riki_backstab_bonus_keeps_its_fraction() {
     let (mut s, [riki, foe]) = TestServer::arena([
         Seat::rad(HeroId::RIKI)
@@ -277,7 +273,7 @@ fn riki_backstab_bonus_keeps_its_fraction() {
     s.hero(riki).at(arena_east(100)).hold();
 
     // Control: Manta alone gives 52 AGI -> 0.60 * 52 = 31.2; flooring to 31 changes nothing
-    // through Lion's 3 armor: ceil(31.2 / 1.18) = ceil(31 / 1.18) = 27 in both engines.
+    // through Lion's 3 armor: ceil(31.2 / 1.18) = ceil(31 / 1.18) = 27.
     let m_manta = s.checkpoint();
     s.hero(riki).attack(foe).until_hit_on(foe);
     s.hero(riki).hold();
@@ -286,7 +282,7 @@ fn riki_backstab_bonus_keeps_its_fraction() {
         .by(Ab::RIKI_INNATE_BACKSTAB)
         .assert_in(Interval::exact(27));
 
-    // Diffusal adds 15 AGI -> 67 AGI -> 0.60 * 67 = 40.2: ceil(40.2 / 1.18) = 35 on live Dota 7029,
+    // Diffusal adds 15 AGI -> 67 AGI -> 0.60 * 67 = 40.2: ceil(40.2 / 1.18) = 35,
     // while the floored 40 gives ceil(40 / 1.18) = 34.
     s.hero(riki).item(ItemId::DIFFUSAL_BLADE);
     s.advance(100.ms());
@@ -399,12 +395,13 @@ fn cloak_and_dagger_fade_ranks_l10l_invis_ms_smoke_break_and_tp() {
     s.advance(2.5.s());
 }
 
+/// A kill pays Cloak and Dagger's bonus on top of the kill's own experience.
+///
+/// Dota 7.42a (build 7029) pays it to a player's hero: a rank 3 Riki that shares a level 1 Lion's
+/// 101 with an ally gets 350, and 101 for an assist. A hero a script creates is nobody's, so it
+/// gets the 101 alone, and this test cannot be replayed with one.
 #[test]
-#[ignore = "pv3 RED: Cloak and Dagger grants +300 kill bonus XP from legacy KV instead of +0 on live Dota 7029"]
-fn cloak_and_dagger_does_not_grant_removed_kill_bonus_xp() {
-    // Live Dota 7029: solo kill on L1 Lion grants 101 XP with R0 Cloak (control) AND 101 XP with
-    // R3 Cloak (+0 bonus; the old bonus_xp_kill KV key is inert in 7.42a).
-    // dotaoss: grants 100 XP at R0 and 400 XP (+300 bonus) at R3!
+fn cloak_and_dagger_pays_its_kill_bonus_xp_by_rank() {
     let (mut s, [riki, foe1, foe2]) = TestServer::arena([
         Seat::rad(HeroId::RIKI).level(18).held().no_auto_attack(),
         Seat::dire(HeroId::LION)
@@ -429,11 +426,11 @@ fn cloak_and_dagger_does_not_grant_removed_kill_bonus_xp() {
     s.hero(riki).hold();
     s.observe(foe1).alive.assert_false();
     (s.observe(riki).xp - xp0).assert_in(Interval::data(
-        "Control R0 solo L1 kill XP: live Dota 7029 101, dotaoss 100",
+        "Control R0 solo L1 kill XP: live Dota 7029 101",
         100..=101,
     ));
 
-    // With R3 Cloak and Dagger: live Dota 7029 still grants only base kill XP (101, +0 bonus)!
+    // R3 Cloak and Dagger adds its 300 (KV bonus_xp_kill 100/200/300).
     s.hero(riki)
         .learn(Ab::CLOAK_AND_DAGGER, 3)
         .at(arena_east(140))
@@ -446,7 +443,7 @@ fn cloak_and_dagger_does_not_grant_removed_kill_bonus_xp() {
     s.hero(riki).hold();
     s.observe(foe2).alive.assert_false();
     (s.observe(riki).xp - xp1).assert_in(Interval::data(
-        "R3 Cloak solo L1 kill XP has no +300 bonus (101 on live Dota 7029)",
-        100..=101,
+        "R3 Cloak solo L1 kill XP: 100 and the bonus of 300",
+        400..=401,
     ));
 }

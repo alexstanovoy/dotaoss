@@ -344,7 +344,6 @@ fn enchant_remnant_scepter_states_ally_range_shatter_gleipnir_bkb_linkens_and_lo
 }
 
 #[test]
-#[ignore = "pv3 RED: Enchant Remnant cannot be cast on a BKB enemy in live Dota 7029 (0 CD spent vs 45s CD spent in dotaoss)"]
 fn enchant_remnant_does_not_spend_cooldown_on_bkb_enemy() {
     // Control: casting Petrify on a non-BKB enemy spends 45s CD and petrifies them in both engines.
     // Bug: attempting to cast Petrify on an active BKB enemy is rejected (0 CD spent) in live Dota
@@ -386,7 +385,6 @@ fn enchant_remnant_does_not_spend_cooldown_on_bkb_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Enchant Remnant shatter deals 0 damage to the petrified enemy hero itself in live Dota 7029 (dotaoss damages both target and nearby foes)"]
 fn enchant_remnant_shatter_damages_nearby_enemies_not_petrified_target() {
     // Control: nearby enemy (near_foe at 170u) takes 329 Magical shatter damage in BOTH engines.
     // Bug: the petrified enemy hero itself (foe) takes 0 damage in live Dota 7029, whereas dotaoss
@@ -570,7 +568,6 @@ fn magnetize_ranks_stone_refresh_spread_propagation_bkb_dispel_and_death_persist
 }
 
 #[test]
-#[ignore = "pv3 RED: Magnetize ticks every 0.5s for half DPS in live Dota 7029 (14..15 at +0.7s vs 0 in dotaoss 1.0s interval)"]
 fn magnetize_ticks_every_half_second_not_full_second() {
     let (mut s, [es, foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)
@@ -627,7 +624,6 @@ fn l25r_self_magnetize_arena() -> (TestServer, [dotaoss_testkit::SeatHandle; 2])
 }
 
 #[test]
-#[ignore = "pv3 RED: L25R Self-Magnetize puts modifier_earth_spirit_magnetize on Earth Spirit in live Dota 7029; dotaoss uses a separate self modifier"]
 fn magnetize_l25r_self_magnetize_puts_the_magnetize_modifier_on_earth_spirit() {
     let (s, [es, _foe]) = l25r_self_magnetize_arena();
     s.observe(es)
@@ -636,7 +632,6 @@ fn magnetize_l25r_self_magnetize_puts_the_magnetize_modifier_on_earth_spirit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Manta-dispelled enemy inside 350u stays free of Magnetize under L25R Self-Magnetize in live Dota 7029; dotaoss's self-Magnetize aura re-applies it at once"]
 fn magnetize_l25r_self_magnetize_does_not_reapply_to_a_dispelled_enemy() {
     let (mut s, [_es, foe]) = l25r_self_magnetize_arena();
     s.hero(foe).use_item(ItemId::MANTA).until_cast();
@@ -647,7 +642,6 @@ fn magnetize_l25r_self_magnetize_does_not_reapply_to_a_dispelled_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 Shard Geomagnetic Grip stops a pulled allied hero 120u from Earth Spirit; dotaoss pulls it in to 19u"]
 fn shard_grip_stops_a_pulled_ally_120_units_from_earth_spirit() {
     let (mut s, [es, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)

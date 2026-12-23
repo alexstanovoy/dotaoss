@@ -101,11 +101,10 @@ fn work_horse_stampede_grants_550_ms_phased_undispellable_and_scales_duration_by
 }
 
 #[test]
-#[ignore = "pv3 RED: Work Horse self-Stampede does not trample enemies in Dota 7029 (live: 0 dmg & no slow when walking through Axe, dotaoss: 159 dmg & -100% slow to 100 MS)"]
 fn work_horse_stampede_does_not_trample_enemies() {
-    // Control: Work Horse grants Centaur `modifier_centaur_stampede`, 550 MS, and phased in both engines.
+    // Control: Work Horse grants Centaur `modifier_centaur_stampede`, 550 MS, and phased.
     // Walking straight through Dire Axe at east(220) to east(360) deals 0 damage and applies NO slow
-    // (Axe stays 315 MS) in live Dota 7029, whereas dotaoss tramples Axe for 159 damage and slows to 100 MS!
+    // (Axe stays 315 MS): only Stampede itself tramples.
     let (mut s, [c, axe]) = cw_passive_vs_axe(20, &[(Ab::STAMPEDE, 1)], 220);
     s.hero(c).scepter();
     s.hero(axe).item(ItemId::HEART).item(ItemId::HEART);
@@ -113,14 +112,14 @@ fn work_horse_stampede_does_not_trample_enemies() {
 
     let m = s.checkpoint();
     s.hero(c).cast(Ab::WORK_HORSE).until_cast();
-    // Control: 550 MS + phased active in both engines.
+    // Control: 550 MS + phased active.
     s.observe(c).has_effect(Ef::CENTAUR_STAMPEDE).assert_true();
     s.observe(c).move_speed.assert_eq(fx(550));
     s.observe(c).phased.assert_true();
 
     s.hero(c).move_to(arena_east(360));
     s.advance(1.0.s());
-    // Control: Centaur actually walked past Axe to east(360) in both engines.
+    // Control: Centaur actually walked past Axe to east(360).
     s.observe(c).pos.assert_within(
         arena_east(360),
         Interval::data(
@@ -324,11 +323,9 @@ fn work_horse_mounted_melee_ally_gains_bonus_attack_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hitch a Ride cart passenger trails 240u behind Centaur in Dota 7029 (live: east(-40) = -240u behind east(200), dotaoss: east(120) = -80u / CART_TRAIL_OFFSET=80)"]
 fn work_horse_cart_passenger_trails_240u_behind_centaur() {
-    // Control: passenger enters cart (invulnerable & rooted) in both engines.
-    // With Centaur at east(200) facing east, live Dota 7029 places the cart passenger 240u behind
-    // Centaur (~east(-40)), whereas dotaoss hardcodes CART_TRAIL_OFFSET = 80 (~east(120), 161u off).
+    // Control: passenger enters cart (invulnerable & rooted).
+    // With Centaur at east(200) facing east, the cart passenger stands 240u behind (~east(-40)).
     let (mut s, [c, sven, _axe]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)
             .east(200)
@@ -346,10 +343,10 @@ fn work_horse_cart_passenger_trails_240u_behind_centaur() {
     s.hero(c).cast(Ab::WORK_HORSE).until_cast();
     s.hero(c).cast_on(Ab::CENTAUR_MOUNT, sven).until_cast();
     s.advance(0.7.s());
-    // Control: mounted in cart in both engines.
+    // Control: mounted in cart.
     s.observe(sven).invulnerable.assert_true();
     s.observe(sven).rooted.assert_true();
-    // Exact cart trail offset behind Centaur: 240u in live Dota 7029 (dotaoss: 80u).
+    // Exact cart trail offset behind Centaur: 240u.
     s.observe(sven).pos.assert_within(
         arena_east(-40),
         Interval::data(

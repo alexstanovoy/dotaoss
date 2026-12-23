@@ -147,11 +147,9 @@ fn jakiro_double_trouble_not_breakable_and_second_head_skips_vanguard() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Double Trouble does not reduce Jakiro attack_damage stat (57 vs live 30 at L1)"]
 fn double_trouble_reduces_attack_damage_stat() {
     // Live Dota 7.42a (`build 7029`): Double Trouble applies base damage reduction directly to
     // Jakiro's attack_damage stat: L1 bare = 30 (57 - floor(57*0.49)), L1 + Sacred Relic = 85 (30+55).
-    // dotaoss leaves attack_damage unreduced (57 bare, 112 with Relic).
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO).level(1),
         Seat::dire(HeroId::SVEN).east(350).item(ItemId::HEART),
@@ -373,11 +371,9 @@ fn dual_breath_bkb_dormant_slow_kaya_dynamic_and_ignores_linkens_lotus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dual Breath burn misses t=0 tick on fire wave impact (0 vs live 58 at +0.65s)"]
 fn dual_breath_burn_ticks_immediately_on_fire_wave_impact() {
     // Live Dota 7.42a (`build 7029`): Dual Breath fire wave deals its 1st burn beat immediately
     // on impact (L25R R4 80 raw * 0.73 = 58 dmg by +0.65s post-cast).
-    // dotaoss (`systems/jakiro.rs:711`) waits 0.5s for the 1st beat (0 dmg at +0.65s).
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
             .level(25)
@@ -403,7 +399,7 @@ fn dual_breath_burn_ticks_immediately_on_fire_wave_impact() {
     s.observe(foe)
         .has_effect(Ef::DUAL_BREATH_SLOW)
         .assert_true();
-    // RED assertion: beat 0 (80 * 0.73 = 58) ALREADY landed at t=0 in live Dota vs 0 in dotaoss!
+    // Beat 0 (80 * 0.73 = 58) ALREADY landed at t=0 in live Dota.
     s.observe_damage_since(m, foe)
         .by_ability(Ab::DUAL_BREATH)
         .assert_in(Interval::data(
@@ -554,11 +550,9 @@ fn ice_path_ranks_delay_late_arrival_talents_gleipnir_bkb_dispel_and_tp_interrup
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Path dynamically widens with post-cast Gleipnir instead of snapshotting radius on cast"]
 fn ice_path_snapshots_radius_on_cast_not_retroactively_widened_by_gleipnir() {
     // Live Dota 7.42a (`build 7029`): Ice Path snapshots path_radius (150u) on cast. Equipping
     // Gleipnir (+60 AoE) while Ice Path is already active does NOT retroactively stun off_foe (195u).
-    // dotaoss (`systems/jakiro.rs:781`) calls widened_of() every tick -> stuns off_foe.
     let (mut s, [jak, foe, off_foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
             .level(10)
@@ -805,11 +799,9 @@ fn dotaoss_bug_liquid_ice_waits_for_attack_windup_before_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: bare Liquid Ice ticks 32 dmg every 0.5s (~230 total) instead of 0 periodic dmg after hit (live 72 total)"]
 fn liquid_ice_does_not_deal_periodic_base_damage_without_l25l() {
     // Live Dota 7.42a (`build 7029`): Without L25L (+3.5% max HP), R4 Liquid Ice deals 72 dmg on
     // impact/proc and ZERO (0) periodic damage over the remaining 5s duration.
-    // dotaoss (`systems/jakiro.rs:472`) deals 32 Magical every 0.5s beat (~230+ total).
     let (mut s, [jak, foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
             .level(20)
@@ -853,11 +845,9 @@ fn liquid_ice_does_not_deal_periodic_base_damage_without_l25l() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Liquid Ice deals 3.5% max HP + 32 every 0.5s (644 dmg) instead of 3.5% max HP/s (live 272)"]
 fn liquid_ice_l25l_pct_health_damage_is_per_second_not_per_tick() {
     // Live Dota 7.42a (`build 7029`): L25L (+3.5% max HP) on R4 Liquid Ice ticks 1.75% max HP per
     // 0.5s beat (= 3.5% max HP/s = 10 beats * 20 = 200 on 1500-HP Pudge + 72 on hit = 272 total).
-    // dotaoss (`systems/jakiro.rs:476`) forgets tick_rate (0.5) AND adds 32/beat -> 644 total!
     let (mut s, [jak, foe, ctrl_foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
             .level(25)
@@ -890,7 +880,7 @@ fn liquid_ice_l25l_pct_health_damage_is_per_second_not_per_tick() {
     s.observe_damage_since(m_ctrl, ctrl_foe)
         .by_ability(Ab::LIQUID_FIRE)
         .assert_in(Interval::data(
-            "Positive control: L25L R4 Liquid Fire 5s burn on 1460-HP Sven (dotaoss 360 / live 370, unpinned)",
+            "Positive control: L25L R4 Liquid Fire 5s burn on 1460-HP Sven (unpinned)",
             360..=370,
         ));
     s.observe_damage_since(m_ice, foe)
@@ -1047,11 +1037,9 @@ fn macropyre_ranks_linger_l20l_scepter_pure_bkb_ice_edges_refresher_kaya_and_dea
 }
 
 #[test]
-#[ignore = "pv3 RED: Macropyre dynamically widens with post-cast Gleipnir instead of snapshotting width on cast"]
 fn macropyre_snapshots_width_on_cast_not_retroactively_widened_by_gleipnir() {
     // Live Dota 7.42a (`build 7029`): Macropyre snapshots path_width on cast. Equipping Gleipnir
     // (+60 AoE) while Macropyre is active does NOT retroactively burn wid_foe (295u laterally).
-    // dotaoss (`systems/jakiro.rs:829`) calls widened_of() every tick -> burns wid_foe.
     let (mut s, [jak, foe, wid_foe]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)
             .offset(400, -150)

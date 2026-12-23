@@ -194,10 +194,9 @@ fn leshrac_lightning_storm_lotus_bkb_and_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere blocks Lightning Storm primary target (0 dmg) while bounces still hit nearby bystander on live (176 dmg) vs aborts entire cast in dotaoss (0 dmg)"]
 fn leshrac_lightning_storm_linkens_blocks_primary_but_bounces_continue() {
     // Positive control: without Linken's, primary and bystander both take ~176 in both engines.
-    // With Linken's on primary: primary takes 0 in both, but bystander STILL takes 176 on live vs 0 in dotaoss!
+    // With Linken's on primary: primary takes 0 in both, but bystander STILL takes 176 on live.
     let (mut s, [lesh, primary, bystander]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC)
             .level(10)
@@ -230,7 +229,7 @@ fn leshrac_lightning_storm_linkens_blocks_primary_but_bounces_continue() {
             172..=179,
         ));
 
-    // Grant Linken's Sphere to primary: primary blocked (0), bystander STILL struck on live (176 vs dotaoss 0)!
+    // Grant Linken's Sphere to primary: primary blocked (0), bystander STILL struck on live (176)!
     s.hero(lesh).refresh_hero(true, true);
     s.hero(primary)
         .item(ItemId::LINKENS_SPHERE)
@@ -248,7 +247,7 @@ fn leshrac_lightning_storm_linkens_blocks_primary_but_bounces_continue() {
     s.observe_damage_since(m_link, bystander)
         .by_ability(Ab::LIGHTNING_STORM)
         .assert_in(Interval::data(
-            "Lightning Storm bounces to bystander even when Linken's blocks primary (live 176 vs dotaoss 0)",
+            "Lightning Storm bounces to bystander even when Linken's blocks primary (live 176)",
             172..=179,
         ));
 }

@@ -328,11 +328,9 @@ fn sanguivore_anti_heal_skadi_reduces_kill_heal() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sanguivore heals creep-reduced amount on enemy illusion kill (live Dota 7029: 0, dotaoss: 120)"]
 fn sanguivore_enemy_illusion_kill_grants_no_heal() {
-    // Killing a single enemy illusion (Terrorblade Conjure Image spawns exactly 1 illusion)
-    // with Dagon: live Dota 7029 grants 0 Sanguivore heal; dotaoss treats illusions as creeps
-    // and heals 60% of (30 + 30% * max_hp) = 120 HP.
+    // Killing a single enemy illusion (Terrorblade Conjure Image spawns exactly 1 illusion) with
+    // Dagon: live Dota 7029 grants 0 Sanguivore heal.
     let (mut s, [bs, tb]) = TestServer::arena([
         Seat::rad(HeroId::BLOODSEEKER).level(20).item(ItemId::DAGON),
         Seat::dire(HeroId::TERRORBLADE)
@@ -341,7 +339,7 @@ fn sanguivore_enemy_illusion_kill_grants_no_heal() {
     ])
     .passive()
     .build();
-    // In-test control: L20 BS (1700) + Dagon 1 (+16 STR = 320) = 2020 max HP; TB alive in both engines.
+    // In-test control: L20 BS (1700) + Dagon 1 (+16 STR = 320) = 2020 max HP; TB alive.
     s.observe(bs).max_hp.assert_eq(2020);
     s.hero(bs).set_vitals(Some(300), None);
     s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();

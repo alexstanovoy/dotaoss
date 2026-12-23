@@ -230,7 +230,6 @@ fn warlock_l25r_golem_on_death_stuns_nearby_enemies_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Upheaval's slow starts at slow_per_second / 2 (core warlock/stats.rs upheaval: grown.max(per_second / 2)); live Dota 7029 ramps it from 0"]
 fn warlock_upheaval_slow_ramps_from_zero_without_a_half_rate_floor() {
     // R1 Upheaval slows floor(11% * channel seconds) with no floor: live Dota 7029 shows 1% (321.75) 0.15s
     // into the channel (2%, 318.5, if the read lands a frame later), 6% (305.5) at +0.6s, 13% at +1.2s.

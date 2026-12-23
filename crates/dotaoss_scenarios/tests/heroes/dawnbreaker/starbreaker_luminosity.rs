@@ -172,10 +172,8 @@ fn starbreaker_shard_debuff_immunity_50pct_mr_215_ms_floor_and_mutual_exclusion(
 }
 
 #[test]
-#[ignore = "pv3 RED: Root does not interrupt non-Shard Starbreaker in live Dota 7029 (modifier stays active), whereas dotaoss aborts Starbreaker on Root"]
 fn starbreaker_non_shard_is_not_interrupted_by_root() {
     // Live Dota 7029: rooting Dawnbreaker mid-Starbreaker does NOT cancel `modifier_dawnbreaker_fire_wreath_caster`.
-    // dotaoss (`dawnbreaker.rs:759`) cancels Starbreaker when `self.rooted(sb.caster)` -> `false`!
     let (mut s, [db, foe]) = TestServer::arena([
         Seat::rad(HeroId::DAWNBREAKER)
             .level(10)
@@ -187,14 +185,14 @@ fn starbreaker_non_shard_is_not_interrupted_by_root() {
     .build();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: Starbreaker starts `STARBREAKER_CASTER`.
+    // Control: Starbreaker starts `STARBREAKER_CASTER`.
     s.hero(db).cast_on(Ab::STARBREAKER, arena_east(250));
     s.advance(250.ms());
     s.observe(db)
         .has_effect(Ef::STARBREAKER_CASTER)
         .assert_true();
 
-    // Apply Root mid-combo: live Dota 7029 keeps Starbreaker running; dotaoss aborts it!
+    // Apply Root mid-combo: Starbreaker keeps running.
     s.hero(foe).control(db, ControlKind::Root, 2.s());
     s.advance(200.ms());
     s.observe(db).rooted.assert_true();
@@ -202,7 +200,7 @@ fn starbreaker_non_shard_is_not_interrupted_by_root() {
         .has_effect(Ef::STARBREAKER_CASTER)
         .assert_true();
     // The rooted combo still ends in its smash: live Dota 7029 lands it 1.1-1.4s after the cast
-    // and Sven is still stunned at 1.55s (dotaoss already aborted, no stun).
+    // and Sven is still stunned at 1.55s.
     s.advance(1.1.s());
     s.observe(foe).stunned.assert_true();
 }
@@ -369,12 +367,11 @@ fn luminosity_ranks_crit_self_ally_heal_l10r_l20l_bkb_break_and_starbreaker_syne
 }
 
 #[test]
-#[ignore = "pv3 RED: Luminosity heals from post-armor damage in live Dota 7029 (~21 ally HP on 33.5 armor), whereas dotaoss heals from pre-armor damage (63 ally HP)"]
 fn luminosity_heals_from_post_armor_damage_not_pre_armor() {
     // Live Dota 7029: Luminosity lifesteal/heal scales from POST-armor physical damage dealt.
     // On a 33.5-armor L1 Lina (3x Platemail -> 0.332 phys mult), L20 DB at Night (121 avg dmg)
     // lands a 200% R4 crit for ~80 post-armor damage -> heals nearby ally for ~21 HP (25% of 80).
-    // dotaoss (`dawnbreaker.rs:429`) computes heal from pre-armor damage (242 * 0.25) -> heals 63 HP!
+    // 25% of the 242 before armor would be 63.
     let (mut s, [db, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::DAWNBREAKER)
             .level(20)
@@ -406,13 +403,12 @@ fn luminosity_heals_from_post_armor_damage_not_pre_armor() {
     let mk = s.checkpoint();
     s.hero(db).attack(foe).until_hit_on(foe);
     s.hero(db).stop();
-    // In-test control passing in both engines: post-armor crit damage on 33.5-armor Lina is ~80.
+    // Control: post-armor crit damage on 33.5-armor Lina is ~80.
     s.observe_damage_since(mk, foe).assert_in(Interval::data(
         "Control: 200% crit on 33.5 armor = ~80 post-armor",
         72..=88,
     ));
-    // Live Dota 7029 heals ally 21-22 HP (25% of the 80-81 post-armor crit + ~1 regen); dotaoss
-    // heals 63 HP (25% of the 242 pre-armor crit).
+    // The ally heals 21-22 HP (25% of the 80-81 post-armor crit + ~1 regen).
     (s.observe(ally).hp - ally_hp0).assert_in(Interval::data(
         "Luminosity ally heal = 25% of post-armor crit (72..=88 -> 18..=22) + 0..=2 regen",
         18..=24,
@@ -420,13 +416,11 @@ fn luminosity_heals_from_post_armor_damage_not_pre_armor() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Luminosity creep heal is 60% (40% reduction) in live Dota 7029 (100 self / 48 ally HP), whereas dotaoss applies 40% (77 self / 37 ally HP)"]
 fn luminosity_creep_heal_is_60pct_not_40pct() {
     // Live Dota 7029: KV `heal_from_creeps: 40` is a 40% reduction (= 60% heal on creeps).
     // L20 DB at Night + Sacred Relic (+55 dmg -> 174..178 avg 176 dmg) builds 3 stacks on Lina, then
     // lands 4th R4 200% crit on a 2-armor (0.8929) Dire melee creep (~314 post-armor, 352 pre-armor):
     //   - Live Dota 7029: 311 * 50% * 60% = 93 + ~7 regen = 100 self HP, 48 ally HP.
-    //   - dotaoss (`dawnbreaker.rs:439`): 352 * 50% * 40% = 70 + ~7 regen = 77 self HP, 37 ally HP.
     let (mut s, [db, ally, foe]) = TestServer::arena([
         Seat::rad(HeroId::DAWNBREAKER)
             .level(20)
@@ -461,13 +455,13 @@ fn luminosity_creep_heal_is_60pct_not_40pct() {
     s.hero(db).attack(creep).until_hit_on(creep);
     s.hero(db).stop();
 
-    // In-test control passing in both engines: 200% crit on 2-armor melee creep = ~314 damage.
+    // Control: 200% crit on 2-armor melee creep = ~314 damage.
     s.observe_damage_since(mk, creep).assert_in(Interval::data(
         "Control: R4 200% crit on 2-armor melee creep = ~314",
         306..=324,
     ));
     // Live Dota 7029 heals self 100 HP (50% * 60% of the 311 post-armor crit + ~7 regen) and the
-    // ally 48 HP (25% * 60% + ~1 regen); dotaoss heals 77 / 37 (40%). The bounds also exclude
+    // ally 48 HP (25% * 60% + ~1 regen). The bounds also exclude
     // 60% of the 352 pre-armor crit (105.6 + regen), so only the creep factor is asserted here.
     (s.observe(db).hp - db_hp0).assert_in(Interval::data(
         "Luminosity creep self-heal 30% of post-armor crit (306..=324 -> 92..=98) + 5..=8 regen",

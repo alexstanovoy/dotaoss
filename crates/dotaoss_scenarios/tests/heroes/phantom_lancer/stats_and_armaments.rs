@@ -191,12 +191,11 @@ fn pl_illusory_armaments_outgoing_floor_duration_l25l_and_unbreakable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Illusory Armaments outgoing_floor includes Divine Rapier's +350 bonus damage in dotaoss (SOFT illusion hit 59) while live Dota 7029 applies it to base damage only (act 10/10/9 in 3 runs, = bare control 10/10/9)"]
 fn pl_illusory_armaments_does_not_grant_rapier_bonus_damage() {
     // Positive control: L3 PL WITHOUT Rapier (base avg dmg 63, L3 outgoing_floor 17% -> ~10.7 raw -> ~9 on L1 Lion).
     // With Divine Rapier (+350 green bonus dmg), live Dota 7029 STILL deals ~9 dmg (Illusory Armaments
-    // raises outgoing damage % floor on base damage only, NOT bonus damage!), whereas dotaoss computes
-    // floor = (63 + 350) * 17% = 70 raw (~59 post-armor)!
+    // raises outgoing damage % floor on base damage only, NOT bonus damage:
+    // 17% of (63 + 350) would be 70 raw, ~59 post-armor).
     let (mut s, [pl, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_LANCER)
             .level(3)
@@ -239,7 +238,7 @@ fn pl_illusory_armaments_does_not_grant_rapier_bonus_damage() {
     s.observe_damage_since(m_rapier, foe)
         .total()
         .assert_in(Interval::data(
-            "L3 PL with Rapier illusion hit (live ~9 base-only vs dotaoss ~59)",
+            "L3 PL with Rapier illusion hit (live ~9, base damage only)",
             6..=14,
         ));
 }

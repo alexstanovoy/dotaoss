@@ -76,7 +76,6 @@ fn drinking_buddies_skips_pull_when_within_min_distance_250() {
 /// `min_distance = 250` is only the no-pull threshold. `dotaoss` subtracts it from the pull
 /// (`systems/tusk.rs:280`), stopping them 250u apart (-75/-325; 525/275 from 800u).
 #[test]
-#[ignore = "pv3 RED: Drinking Buddies stops pull at 250u gap instead of pulling units together to 96u"]
 fn drinking_buddies_pulls_both_together_to_midpoint_when_beyond_250() {
     let (mut s, [t, ally, _foe]) = arena_passive([
         me().level(11).shard(),
@@ -192,7 +191,6 @@ fn drinking_buddies_cast_range_and_bkb_ally() {
 /// `dotaoss` accepts the self-target cast order and only returns `false` inside `cast_drinking_buddies`
 /// (`systems/tusk.rs:235`).
 #[test]
-#[ignore = "pv3 RED: Drinking Buddies accepts self-cast at order validation instead of rejecting"]
 fn drinking_buddies_rejects_self_cast() {
     let (mut s, [t, _foe]) = duel(me().level(11).shard(), target_pudge(500));
     s.hero(t)

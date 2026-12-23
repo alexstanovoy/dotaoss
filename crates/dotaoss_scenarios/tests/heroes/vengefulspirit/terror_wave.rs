@@ -179,7 +179,6 @@ fn wave_of_terror_width_not_widened_by_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L20R Wave of Terror steal grants static armor/pct from own ability values in dotaoss (armor 14.90, dmg 113) vs live 7029 stealing actual enemy stats (armor 13.95, dmg 164)"]
 fn wave_of_terror_l20r_steal_grants_enemy_armor_and_damage() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)

@@ -15,8 +15,8 @@ fn static_link_ranks_1_to_4_full_second_drain_linger_bkb_undispellable_and_l15l(
     //   drain_length: 10s, drain_duration (linger): 12 / 14 / 16 / 18s
     //   mana: 45 / 50 / 55 / 60, CD: 44 / 36 / 28 / 20s, cast range: 550, break range: 800 (+Aether)
     //   Pierces BKB, undispellable by Strong Dispel!
-    // Samples after full drain (10.3s) or right past integer seconds (2.05s) so green test is
-    // decoupled from the 0.1s-vs-1.0s sub-second tick RED!
+    // Samples after full drain (10.3s) or right past integer seconds (2.05s): what is drained
+    // between two of them has a test of its own.
     // Give Axe 4x Heart + 2x Platemail (+20 armor, ~4000 HP) so Razor's forced auto-attacks
     // during 10s Static Link never kill Axe!
     let (mut s, [r, axe]) = rz_passive_vs_axe(15, &[(Ab::STATIC_LINK, 1)], 350);
@@ -92,12 +92,10 @@ fn static_link_ranks_1_to_4_full_second_drain_linger_bkb_undispellable_and_l15l(
 }
 
 #[test]
-#[ignore = "pv3 RED: Static Link ticks once per 1.0s instead of every 0.1s (dotaoss t=0.55s 89, t=3.30s 161 vs live Dota 7029 102, 169)"]
 fn static_link_drains_continuously_every_tenth_second_instead_of_once_per_second() {
-    // Control: at full 10.3s drain of R4 (24/s), BOTH live Dota 7029 and dotaoss reach +240 (89 -> 329).
-    // Mid-drain at t=0.55s and t=3.30s: live Dota 7029 drains continuously every 0.1s
-    // (t=0.55s -> +12..13 dmg -> 102; t=3.30s -> +79..80 dmg -> 169), whereas dotaoss (`step_drain`)
-    // only ticks once every 1.0s (t=0.55s -> +0 dmg -> 89; t=3.30s -> +72 dmg -> 161)!
+    // Control: at full 10.3s drain of R4 (24/s), it reaches +240 (89 -> 329).
+    // Mid-drain at t=0.55s and t=3.30s: it drains continuously
+    // (t=0.55s -> +12..13 dmg -> 102; t=3.30s -> +79..80 dmg -> 169).
     let (mut s, [r, axe]) = rz_passive_vs_axe(15, &[(Ab::STATIC_LINK, 4)], 350);
     s.hero(axe)
         .item(ItemId::HEART)
@@ -111,16 +109,16 @@ fn static_link_drains_continuously_every_tenth_second_instead_of_once_per_second
     ));
 
     s.hero(r).cast_on(Ab::STATIC_LINK, axe).until_cast();
-    // At t=0.55s: live Dota has already drained ~0.5s * 24 = +12 (101), dotaoss is still 89 (+0)!
+    // At t=0.55s it has already drained ~0.5s * 24 = +12 (101).
     s.advance(0.55.s());
     s.observe(r).attack_damage.assert_in(Interval::data(
-        "At t=0.55s of R4 Static Link (24/s): live drains +12..14 (101..103) vs dotaoss 89",
+        "At t=0.55s of R4 Static Link (24/s): drains +12..14 (101..103)",
         100..=104,
     ));
-    // At t=3.30s: live Dota has drained 3.3s * 24 = +79 (168), dotaoss only 3 * 24 = +72 (161)!
+    // At t=3.30s it has drained 3.3s * 24 = +79 (168).
     s.advance(2.75.s());
     s.observe(r).attack_damage.assert_in(Interval::data(
-        "At t=3.30s of R4 Static Link (24/s): live drains +79 (168) vs dotaoss +72 (161)",
+        "At t=3.30s of R4 Static Link (24/s): drains +79 (168)",
         166..=170,
     ));
     // Control: after full 10s drain completes (t=10.3s), BOTH reach +240 (329)!

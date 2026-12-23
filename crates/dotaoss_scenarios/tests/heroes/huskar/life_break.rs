@@ -382,11 +382,9 @@ fn life_break_euls_abort_and_scepter_taunt_dispel_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Backpacking Scepter mid-Life Break leap still applies Taunt instead of checking Scepter on landing"]
 fn life_break_scepter_backpack_mid_leap_cancels_taunt() {
     // Live Dota 7029: Life Break checks HasScepter() ON LANDING — backpacking Scepter mid-leap
     // still deals damage & slow (control) but applies NO Taunt (taunted == false).
-    // dotaoss: snapshots taunt_ticks at cast start inside LifeBreakLeap, so it still taunts (true)!
     let (mut s, [h, foe]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)
             .level(18)
@@ -411,7 +409,7 @@ fn life_break_scepter_backpack_mid_leap_cancels_taunt() {
     s.observe(foe).taunted.assert_true();
     s.advance(5.2.s());
 
-    // RED: cast Life Break WITH Scepter, backpack Scepter mid-leap -> slow lands, NO Taunt!
+    // Cast Life Break WITH Scepter, backpack Scepter mid-leap -> slow lands, NO Taunt!
     s.hero(h).at(ARENA_WEST).hold().refresh_hero(true, true);
     s.hero(h)
         .cast_on(Ab::LIFE_BREAK, foe)

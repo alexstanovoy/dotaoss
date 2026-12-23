@@ -258,13 +258,11 @@ fn shredder_whirling_death_ranks_trees_l25r_dispel_and_guards() {
         .assert_eq(0.s());
 }
 
-/// Live Dota 7029 RED: Whirling Death subtracts fractional primary stat before flooring remaining
+/// Live Dota 7029: Whirling Death subtracts fractional primary stat before flooring remaining
 /// STR (`132 - 17.16 = 114.84 -> 114 STR -> 2480 max_hp` at `-13%`, and `132 - 19.8 = 112.2 -> 112
-/// STR -> 2440 max_hp` with L15R `-15%`); `dotaoss` (`shredder/stats.rs:12`) floors the delta
-/// first (`132 - 17 = 115 -> 2500`, `132 - 19 = 113 -> 2460`), leaving `+20` max HP too high.
+/// STR -> 2440 max_hp` with L15R `-15%`).
 /// Control: baseline Pudge has `2840` max HP in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss floors Whirling Death stat loss delta before subtracting (2500 / 2460 max_hp); live Dota 7029 subtracts fractional stat before flooring (2480 / 2440 max_hp)"]
 fn shredder_whirling_death_fractional_stat_loss_rounding_and_l15r() {
     let (mut s, [ts, str_foe]) = duel(
         me().level(15).learn(Ab::WHIRLING_DEATH, 4),
@@ -274,12 +272,12 @@ fn shredder_whirling_death_fractional_stat_loss_rounding_and_l15r() {
     // Control: baseline L10 Pudge + 2 Hearts = 132 STR -> 2840 max_hp in both engines.
     s.observe(str_foe).max_hp.assert_eq(2840);
 
-    // Base -13% STR: 132 - 17.16 = 114.84 -> 114 STR -> 2480 max_hp (dotaoss = 2500).
+    // Base -13% STR: 132 - 17.16 = 114.84 -> 114 STR -> 2480 max_hp.
     s.hero(ts).cast(Ab::WHIRLING_DEATH).until_cast();
     s.advance(0.1.s());
     s.observe(str_foe).max_hp.assert_eq(2480);
 
-    // L15R (-15% STR): 132 - 19.8 = 112.2 -> 112 STR -> 2440 max_hp (dotaoss = 2460).
+    // L15R (-15% STR): 132 - 19.8 = 112.2 -> 112 STR -> 2440 max_hp.
     s.dispel(str_foe, false, false);
     s.hero(ts)
         .talent(TalentSlot::of::<3>())
@@ -401,12 +399,10 @@ fn shredder_timber_chain_ranks_l25l_root_and_stun_interrupt() {
         .assert_eq(0.s());
 }
 
-/// Live Dota 7029 RED: Timber Chain stops `112u` in front of the latched tree center
-/// (`east(700 - 112) = east(588)` live); `dotaoss` pulls all the way to the exact tree center
-/// (`east(700)`, `112u` too far).
+/// Live Dota 7029: Timber Chain stops `112u` in front of the latched tree center
+/// (`east(700 - 112) = east(588)` live).
 /// Control: pull deals exact `225` Pure damage to `foe` at `east(350)` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss pulls Timber Chain to the exact tree center (east(700)); live Dota 7029 stops 112u short of the tree center (east(588))"]
 fn shredder_timber_chain_landing_standoff_112u_before_tree() {
     let (mut s, [ts, foe]) = duel(
         me().level(7).learn(Ab::TIMBER_CHAIN, 4),
@@ -423,11 +419,11 @@ fn shredder_timber_chain_landing_standoff_112u_before_tree() {
         "Control Timber Chain R4 Pure damage (225)",
         223..=227,
     ));
-    // RED: live Dota 7029 stops at east(588) (112u short of tree); dotaoss lands at east(700)!
+    // Live Dota 7029 stops at east(588) (112u short of tree).
     s.observe(ts).pos.assert_within(
         arena_east(588),
         Interval::data(
-            "Timber Chain stops 112u short of tree in live Dota 7029 (dotaoss=east(700))",
+            "Timber Chain stops 112u short of tree in live Dota 7029",
             fx(0)..=fx(20),
         ),
     );
@@ -574,12 +570,10 @@ fn shredder_reactive_armor_stacks_creeps_dispel_l15l_and_break() {
     ));
 }
 
-/// Live Dota 7029 RED: A single isolated Manta illusion hit grants hero stacks (`4` stacks =
-/// `+2.8` armor -> `9.17`) in live Dota 7029; `dotaoss` (`systems/shredder.rs:422`) explicitly
-/// excludes illusions via `is_non_illusion_hero` and grants only `1` stack (`+0.7` -> `7.07`).
+/// Live Dota 7029: A single isolated Manta illusion hit grants hero stacks (`4` stacks =
+/// `+2.8` armor -> `9.17`) in live Dota 7029.
 /// Control: baseline L15 Timbersaw armor is `~6.37` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss grants 1 Reactive Armor stack (+0.7 armor -> 7.07) from a Manta illusion hit; live Dota 7029 grants 4 hero stacks (+2.8 armor -> 9.17)"]
 fn shredder_reactive_armor_manta_illusion_grants_hero_stacks() {
     let (mut s, [ts, axe]) = duel(
         me().level(15)
@@ -606,7 +600,7 @@ fn shredder_reactive_armor_manta_illusion_grants_hero_stacks() {
     s.advance(0.1.s());
     let after_4 = base_armor + Fixed::from_ratio(28, 10);
     s.observe(ts).armor.assert_in(Interval::data(
-        "Single isolated Manta illusion hit grants 4 stacks (+2.8 -> ~9.17 live; dotaoss=7.07)",
+        "Single isolated Manta illusion hit grants 4 stacks (+2.8 -> ~9.17 live)",
         (after_4 - Fixed::from_ratio(1, 5))..=(after_4 + Fixed::from_ratio(1, 5)),
     ));
 }
@@ -669,13 +663,11 @@ fn shredder_reactive_armor_scepter_bomb_full_expiry_heroes_only_and_bkb() {
     ));
 }
 
-/// Live Dota 7029 RED: Depleting the Scepter Reactive Armor barrier early (`Dagon 5` overflowing
+/// Live Dota 7029: Depleting the Scepter Reactive Armor barrier early (`Dagon 5` overflowing
 /// `373` HP past the `150` initial barrier) does NOT end `modifier_shredder_reactive_armor_bomb`
-/// or trigger an early explosion (`has_effect == true`, `0` dmg to `foe` at `+0.5s` live);
-/// `dotaoss` removes the bomb on barrier break and explodes early for `143` Magical.
+/// or trigger an early explosion (`has_effect == true`, `0` dmg to `foe` at `+0.5s` live).
 /// Control: `Dagon 5` overflows damage onto Timbersaw in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss ends and explodes Scepter Reactive Armor Bomb early when the barrier breaks (143 dmg); live Dota 7029 keeps the bomb active for its full 8s duration (0 dmg on barrier break)"]
 fn shredder_reactive_armor_scepter_bomb_does_not_explode_early_on_barrier_break() {
     let (mut s, [ts, foe, killer]) = TestServer::arena([
         me().level(12)
@@ -697,12 +689,12 @@ fn shredder_reactive_armor_scepter_bomb_does_not_explode_early_on_barrier_break(
     s.hero(killer).use_item_on(Item::DAGON_5, ts).until_cast();
     s.advance(0.5.s());
     // Control: Dagon 5 overflowed the 150 barrier and damaged Timbersaw in both engines.
-    // Barrier-size agnostic: live absorbs ~167 here (379 overflow) where dotaoss absorbs 150 (397).
+    // Barrier-size agnostic: live absorbs ~167 here (379 overflow).
     s.observe_damage_since(m, ts).assert_in(Interval::data(
         "Control: Dagon 5 overflows the barrier, 1..=546.3 (800 * (1 - 0.3171 MR) with no barrier)",
         1..=546,
     ));
-    // RED: live Dota 7029 keeps REACTIVE_ARMOR_BOMB active with 0 early explosion damage; dotaoss explodes (143)!
+    // Live Dota 7029 keeps REACTIVE_ARMOR_BOMB active with 0 early explosion damage.
     s.observe(ts)
         .has_effect(Ef::REACTIVE_ARMOR_BOMB)
         .assert_true();
@@ -885,13 +877,10 @@ fn shredder_flamethrower_kaya_backpack_mid_channel() {
     ));
 }
 
-/// Live Dota 7029 RED: Flamethrower's burn ticks on the cast tick and then every `0.5s` (`26`
+/// Live Dota 7029: Flamethrower's burn ticks on the cast tick and then every `0.5s` (`26`
 /// per tick on an L1 Lina): `26` right after the cast and `130` at `+2.1s` (5 ticks).
-/// `dotaoss` (`systems/shredder.rs`, a `Period` of 15 ticks without a first tick)
-/// starts at `+0.5s`: `0` at the cast and `104` at `+2.1s`.
 /// Control: the 2 ticks between `+0.25s` and `+1.25s` deal `52` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss Flamethrower burn skips the cast-tick damage (0 at cast, 104 at +2.1s); live Dota 7029 burns on the cast tick (26 at cast, 130 at +2.1s)"]
 fn shredder_flamethrower_burn_ticks_on_cast() {
     let (mut s, [ts, foe]) = duel(me().level(15).shard(), lina_at(200).items([Item::HEART; 2]));
     s.hero(ts).face_toward(foe);
@@ -1015,14 +1004,13 @@ fn shredder_chakram_cooldown_starts_on_cast() {
         ));
 }
 
-/// Live Dota 7029 RED: Chakram missing-HP slow includes a base step (`1 + floor(missing_pct / 5)`):
-/// - Full HP (`100%`): `-5%` -> `275.5` MS live (`dotaoss`: `290` MS, `0%` slow).
-/// - `50%` HP: `-55%` -> `130.5` MS live (`dotaoss`: `145` MS, `-50%` slow).
-/// - L20L (`+6%` -> `11%`/step) at `75%` HP: `-66%` -> `100` MS floor live (`dotaoss`: `162.4` MS, `-44%`).
+/// Live Dota 7029: Chakram missing-HP slow includes a base step (`1 + floor(missing_pct / 5)`):
+/// - Full HP (`100%`): `-5%` -> `275.5` MS live.
+/// - `50%` HP: `-55%` -> `130.5` MS live.
+/// - L20L (`+6%` -> `11%`/step) at `75%` HP: `-66%` -> `100` MS floor live.
 ///
 /// Control: `CHAKRAM_DEBUFF` attaches and outbound pass deals `210` Pure in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss Chakram slow is floor(missing/5)*step (290 at 100% HP, 145 at 50% HP, 162.4 L20L at 75% HP); live Dota 7029 includes the base step 1+floor(missing/5) (275.5 / 130.5 / 100 MS)"]
 fn shredder_chakram_missing_hp_slow_includes_base_step_and_l20l() {
     let (mut s, [ts, foe]) = duel(
         me().level(20).learn(Ab::CHAKRAM, 3),
@@ -1049,7 +1037,7 @@ fn shredder_chakram_missing_hp_slow_includes_base_step_and_l20l() {
     s.hero(foe).set_pools(50, 100);
     s.advance(0.2.s());
     s.observe(foe).move_speed.assert_in(Interval::data(
-        "Chakram -55% slow at 50% HP (~130.5 MS live; dotaoss=145)",
+        "Chakram -55% slow at 50% HP (~130.5 MS live)",
         fx(128)..=fx(134),
     ));
 

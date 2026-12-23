@@ -491,12 +491,10 @@ fn cold_feet_beats_deal_half_second_share_without_whole_number_carry() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Vortex snapshots radius on cast in live Dota 7029 (dotaoss retroactively expands an existing vortex when Gleipnir is equipped)"]
 fn ice_vortex_snapshots_radius_on_cast_not_retroactively_widened_by_gleipnir() {
     // Live Dota 7029: equipping Gleipnir (+60 AoE) AFTER casting Ice Vortex does NOT retroactively
     // expand the existing vortex's radius (`outside_foe` at 325u stays unaffected until a NEW
-    // vortex is cast with Gleipnir). dotaoss (`ancient_apparition.rs:733`) calls `enemy_area_targets`
-    // dynamically every tick, expanding the existing vortex immediately!
+    // vortex is cast with Gleipnir).
     let (mut s, [aa, inside_foe, outside_foe]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)
             .level(7)
@@ -512,7 +510,7 @@ fn ice_vortex_snapshots_radius_on_cast_not_retroactively_widened_by_gleipnir() {
     .build();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: bare vortex hits inside_foe, misses outside_foe!
+    // Control: bare vortex hits inside_foe, misses outside_foe!
     s.hero(aa)
         .cast_on(Ab::ICE_VORTEX, arena_east(240))
         .until_cast();
@@ -525,7 +523,7 @@ fn ice_vortex_snapshots_radius_on_cast_not_retroactively_widened_by_gleipnir() {
         .assert_false();
 
     // Equip Gleipnir WITHOUT recasting Ice Vortex: live Dota 7029 keeps existing vortex at 275u
-    // (`outside_foe` unaffected = false); dotaoss retroactively expands it (`true`)!
+    // (`outside_foe` unaffected = false)!
     s.hero(aa).item("item_gungir");
     s.advance(0.4.s());
     s.observe(outside_foe)
@@ -544,11 +542,9 @@ fn ice_vortex_snapshots_radius_on_cast_not_retroactively_widened_by_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: overlapping Ice Vortices do not stack DPS in live Dota 7029 (36/s vs 70/s in dotaoss)"]
 fn ice_vortex_overlapping_vortices_do_not_stack_dps() {
     // Live Dota 7029: two overlapping R4 Ice Vortices do NOT stack their 40 DPS (a single
     // `modifier_ice_vortex` aura debuff ticks once/s = 36 dmg on 27% MR Sven).
-    // dotaoss (`ancient_apparition.rs:733`) pushes a damage hit from every `IceVortexZone` (70 dmg/s)!
     let (mut s, [aa, sven]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)
             .level(7)
@@ -559,7 +555,7 @@ fn ice_vortex_overlapping_vortices_do_not_stack_dps() {
     .build();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: single R4 Ice Vortex deals 1 pulse (34..37) in 1.2s!
+    // Control: single R4 Ice Vortex deals 1 pulse (34..37) in 1.2s!
     let m1 = s.checkpoint();
     s.hero(aa)
         .cast_on(Ab::ICE_VORTEX, arena_east(350))
@@ -572,8 +568,8 @@ fn ice_vortex_overlapping_vortices_do_not_stack_dps() {
             33..=38,
         ));
 
-    // Cast a second overlapping R4 Ice Vortex at the exact same spot; over the next 1.0s,
-    // live Dota 7029 deals 1 pulse (36), whereas dotaoss deals 2 pulses (70)!
+    // Cast a second overlapping R4 Ice Vortex at the exact same spot; over the next 1.0s, live Dota
+    // 7029 deals 1 pulse (36)!
     s.hero(aa).refresh_hero(true, true);
     s.hero(aa)
         .cast_on(Ab::ICE_VORTEX, arena_east(350))

@@ -205,7 +205,6 @@ fn spirit_siphon_victim_cyclone_pauses_and_resumes_drain() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spirit Siphon stops draining while caster is invulnerable in self-Cyclone (dotaoss deals 0 over 1.6s, live 7029 keeps draining 90..=135)"]
 fn spirit_siphon_continues_draining_during_caster_self_cyclone() {
     // Control: while DP is on the ground, R4 Siphon drains Axe over 1.0s (~73..=95).
     // While DP self-Cyclones (Eul's): live Dota 7029 keeps draining Axe (~110 over 1.6s);

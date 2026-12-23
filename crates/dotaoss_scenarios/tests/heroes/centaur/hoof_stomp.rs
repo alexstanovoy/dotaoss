@@ -1,7 +1,7 @@
 //! Hoof Stomp (`centaur_hoof_stomp`): ranks 1–4 damage/stun/mana/CD, 0.5s movable non-disarmed
 //! windup & deferred mana payment, radius & Gleipnir widening, Stop/Stun/death cancels,
-//! Silence non-cancel RED, Root castability, BKB dormant stun, Strong vs Basic dispel,
-//! status resist, L25R +1.0s talent, and dynamic Kaya drop mid-windup RED.
+//! Silence non-cancel, Root castability, BKB dormant stun, Strong vs Basic dispel,
+//! status resist, L25R +1.0s talent, and dynamic Kaya drop mid-windup.
 
 use dotaoss_proto::{AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, ItemId};
 use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
@@ -240,16 +240,15 @@ fn hoof_stomp_cancel_by_stop_stun_silence_and_root_castable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hoof Stomp still detonates when Centaur dies mid-windup in Dota 7029 (live: 204 dmg & stuns Axe, dotaoss: 0 dmg / cancels on death)"]
 fn hoof_stomp_windup_still_detonates_when_centaur_dies_mid_windup() {
-    // Control: Stun during 0.5s windup cancels Hoof Stomp (0 damage) in both engines.
-    // Killing Centaur 150ms into the 0.5s windup does NOT prevent detonation in live Dota 7029
-    // (Axe takes 204 damage and is stunned), whereas dotaoss cancels on `!self.alive(s.owner)` (0 dmg).
+    // Control: Stun during 0.5s windup cancels Hoof Stomp (0 damage).
+    // Killing Centaur 150ms into the 0.5s windup does NOT prevent detonation
+    // (Axe takes 204 damage and is stunned).
     let (mut s, [c, axe]) = cw_passive_vs_axe(7, &[(Ab::HOOF_STOMP, 4)], 200);
     s.hero(axe).item(ItemId::HEART);
     s.advance(100.ms());
 
-    // Control: Stun cancels windup in both engines.
+    // Control: Stun cancels windup.
     let m_ctrl = s.checkpoint();
     s.hero(c)
         .cast(Ab::HOOF_STOMP)

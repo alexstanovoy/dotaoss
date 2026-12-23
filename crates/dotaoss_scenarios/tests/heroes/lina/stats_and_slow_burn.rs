@@ -238,7 +238,6 @@ fn lina_slow_burn_independent_stacking_pipe_barrier_and_l25_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Slow Burn does not apply when Lina dies before Light Strike Array detonates (dotaoss: false; live Dota 7029: true)"]
 fn lina_slow_burn_applies_when_lina_dies_before_lsa_detonates() {
     // Probes whether Slow Burn still applies if Lina dies during LSA's 0.5s delay!
     // In dotaoss (`systems/lina.rs:379`), `if !self.alive(by) { continue; }` skips Slow Burn!

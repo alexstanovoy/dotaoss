@@ -179,16 +179,14 @@ fn firefly_trail_persists_after_death_until_expiry() {
 }
 
 #[test]
-#[ignore = "pv3 RED: recasting Firefly stacks separate trails at old rank instead of upgrading active Firefly"]
 fn firefly_recast_upgrades_active_trail_instead_of_stacking_separate_trails() {
-    // Live Dota 7029: recasting Firefly at R4 upgrades the existing Firefly modifier to R4,
-    // so the earlier trail segment at east(150) now deals R4 damage (30/tick, not R1 8/tick)
-    // and the new segment deals single R4 damage (30/tick, not 8+30 = 38/tick).
-    // dotaoss: spawns an independent second FireflyTrail -> old spot stays 8, new spot sums 38.
+    // Live Dota 7029: recasting Firefly at R4 upgrades the existing Firefly modifier to R4, so the
+    // earlier trail segment at east(150) now deals R4 damage (30/tick, not R1 8/tick) and the new
+    // segment deals single R4 damage (30/tick, not 8+30 = 38/tick).
     let (mut s, [bat, axe]) = bat_passive_vs_axe(7, &[(Ab::FIREFLY, 1)], 150);
     s.hero(axe).item(ItemId::HEART);
 
-    // Control: initial R1 Firefly deals 10 raw/tick (8 post-MR) in both engines.
+    // Control: initial R1 Firefly deals 10 raw/tick (8 post-MR).
     let m_r1 = s.checkpoint();
     s.hero(bat).cast(Ab::FIREFLY).until_cast();
     s.advance(0.5.s());

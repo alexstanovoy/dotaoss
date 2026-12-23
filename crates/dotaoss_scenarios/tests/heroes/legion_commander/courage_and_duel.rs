@@ -206,7 +206,6 @@ fn moment_of_courage_l20l_three_hit_and_l25r_crit_counterattack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Moment of Courage counterattack targets third-party attacker instead of current Duel target (sniper2 dmg 870 vs live 0; sniper1 dmg 486 vs live 918)"]
 fn moment_of_courage_counterattacks_duel_target_not_third_party_attacker() {
     // In Dota 7.42a, Moment of Courage grants LC a +1000 AS lifesteal buff for her next strike on
     // HER CURRENT TARGET (Duel opponent sniper1); a third-party enemy (sniper2 at (120, 120)) hitting

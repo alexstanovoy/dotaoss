@@ -172,12 +172,11 @@ fn bex_howling_mass_chew_aura_ranks_mid_beat_timeline_radius_and_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Howling Mass chew aura deals its first 0.25s tick immediately when the transform ends on live Dota 7029 (act R1 at +0.87s: 76 = 4 ticks of 19) while dotaoss waits a full interval (SOFT 57 = 3 ticks); per-tick damage and cadence match (0.37s -> 0.87s window = 38 in both)"]
 fn bex_howling_mass_chew_aura_ticks_at_transform_end() {
-    // KV: damage_tick_rate = 0.25s, R1 100 DPS -> 25/tick x (1 - 0.2725 Axe MR) = 18.2 -> 19 per tick (live & dotaoss).
-    // Positive control (same aura): the mid-beat window 0.37s -> 0.87s holds exactly 2 ticks = 38 in BOTH engines.
-    // Failing contract: by +0.87s after the transform ends, live dealt 4 ticks (t=0/0.25/0.5/0.75s) = 76,
-    // dotaoss only 3 (t=0.25/0.5/0.75s) = 57.
+    // KV: damage_tick_rate = 0.25s, R1 100 DPS -> 25/tick x (1 - 0.2725 Axe MR) = 18.2 -> 19 per
+    // tick. Positive control (same aura): the mid-beat window 0.37s -> 0.87s holds exactly 2 ticks
+    // = 38. By +0.87s after the transform ends, live Dota 7029 dealt 4 ticks (t=0/0.25/0.5/0.75s)
+    // = 76.
     let (mut s, [bex, axe]) = TestServer::arena([
         Seat::rad(HeroId::BEX)
             .level(18)
@@ -192,8 +191,9 @@ fn bex_howling_mass_chew_aura_ticks_at_transform_end() {
 
     s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
     s.wait_for_effect_end(bex, Ef::BEX_HOWLING_MASS_TRANSFORM, 1.5.s());
-    s.hero(bex).root_self(3.s());
+    // The window opens before the root, which takes a tick of its own.
     let m0 = s.checkpoint();
+    s.hero(bex).root_self(3.s());
     s.advance(0.37.s());
     let m1 = s.checkpoint();
     s.advance(0.50.s());
@@ -402,13 +402,12 @@ fn bex_howling_mass_shard_retaliation_on_barrier_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Howling Mass Shard retaliation carries the 5 excess barrier damage of a 305 hit into the next 300 in dotaoss (305 + 295 spawns a 2nd Horror: SOFT Axe takes 27 more) while live Dota 7029 discards it (act: 0 extra Horror damage in 2 runs)"]
 fn bex_howling_mass_shard_retaliation_does_not_carry_over_excess_damage() {
     // KV (Shard): horror_release_threshold = 300 barrier damage, horror_release_interval = 0.05s.
-    // Positive controls (both engines): 305 Pure on the R1 600 barrier spawns Horror #0 (260 HP), and a spawned
-    // Horror reaches and damages Axe at 700u within 3.0s (validates the Axe-damage proxy below).
-    // Failing contract: the next 295 Pure (exactly the remaining barrier, < 300) spawns NO Horror on live Dota 7029,
-    // while dotaoss keeps the 5 excess (5 + 295 = 300) and spawns a 2nd Horror that hits Axe.
+    // Positive controls: 305 Pure on the R1 600 barrier spawns Horror #0 (260 HP),
+    // and a spawned Horror reaches and damages Axe at 700u within 3.0s (validates the Axe-damage
+    // proxy below). The next 295 Pure (exactly the remaining barrier, < 300)
+    // spawns NO Horror on live Dota 7029.
     let (mut s, [bex, axe]) = bex_passive_vs_axe(
         18,
         &[(Ab::BEX_COSMIC_HORRORS, 4), (Ab::BEX_HOWLING_MASS, 1)],
@@ -426,7 +425,7 @@ fn bex_howling_mass_shard_retaliation_does_not_carry_over_excess_damage() {
     let m0 = s.checkpoint();
     s.advance(3.s());
     s.observe_damage_since(m0, axe).assert_in(Interval::data(
-        "Control (proxy validity): Horror #0 reaches and hits Axe within 3.0s in both engines, 1..=2 hits x 26..27 (SOFT 26 = 1 hit, live act 54 = 2 hits in 2 runs)",
+        "Control (proxy validity): Horror #0 reaches and hits Axe within 3.0s, 1..=2 hits x 26..27 (live 54 = 2 hits in 2 runs)",
         26..=54,
     ));
     s.hero(bex).stun(h0, 10.s());

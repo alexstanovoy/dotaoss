@@ -119,7 +119,6 @@ fn skewer_ranks_cd_slow_shard_range_talents_and_root() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Skewer skips BKB'd enemy heroes completely in dotaoss (0 dmg) vs live Dota 7029 dealing 99 Magical damage without dragging (non-BKB control passes)"]
 fn skewer_bkb_target_takes_magical_damage_without_being_dragged() {
     // In Dota 7.42a, Skewering through a BKB'd enemy hero does NOT drag them (pos unchanged),
     // yet STILL deals Magical damage (~99 dmg vs L1 Pudge at R4), whereas dotaoss deals 0!
@@ -173,7 +172,6 @@ fn skewer_bkb_target_takes_magical_damage_without_being_dragged() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Skewer drops victim 100u ahead (+300, 55u from the live drop window centre) and deals 300 dmg in dotaoss vs live Dota 7029 +340..=+370 and 315..=318 dmg on 600u R4 Skewer (b15/b1; Magnus pos control passes)"]
 fn skewer_drag_drops_victim_170u_ahead_and_scales_distance_damage() {
     // On live Dota 7029, Skewer drops dragged enemies ~170u in front of Magnus (at +340 at b15 and +370 at b1:
     // one 30u Skewer frame of jitter, vs dotaoss +300) and deals 315..=318 dmg on a 600u R4 Skewer vs L1 Pudge
@@ -221,7 +219,6 @@ fn skewer_drag_drops_victim_170u_ahead_and_scales_distance_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Skewer snapshots Kaya & Sange spell amp at cast (backpacked mid-dash deals 354 in dotaoss vs 338 on live Dota 7029; carried control=376 live / 354 dotaoss)"]
 fn skewer_kaya_backpack_mid_dash_spell_amp() {
     // Skewer deals damage at landing and reads spell amp dynamically on live Dota 7029:
     // - Control: carrying Kaya & Sange (+12% spell amp) through 800u R4 Skewer -> 354 dotaoss / 376 live.
@@ -337,7 +334,6 @@ fn horn_toss_scepter_airborne_damage_landing_behind_stun_slow_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Horn Toss applies 2.0s 100% post-landing slow in dotaoss (ms=100, modifier_magnataur_horn_toss_slow=true) vs live Dota 7029 (ms=280, modifier=false after landing stun; airborne dmg/stun/landing controls match)"]
 fn horn_toss_does_not_apply_post_landing_slow() {
     // On live Dota 7029, Horn Toss deals 325 dmg while airborne and applies 0.75s stun after
     // landing at -175u, with NO post-landing slow (ms=280, modifier_magnataur_horn_toss_slow=false),

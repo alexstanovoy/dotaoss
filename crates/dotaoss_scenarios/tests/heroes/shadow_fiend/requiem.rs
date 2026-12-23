@@ -271,7 +271,6 @@ fn requiem_scepter_cd_return_heal_and_death_release_without_fear() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shadow Fiend killed holding 6 souls releases 3 death Requiem lines on live 7029 (point-blank Lion act=312 = 3 x 104; 5 souls -> 312, 4 souls -> 104) vs dotaoss floor(5 souls kept after Necromastery's 30% loss / 2) = 2 lines (got=208)"]
 fn requiem_death_release_with_six_souls_fires_three_lines() {
     let (mut s, [sf, foe]) = sf_with_souls_vs_lion(6);
     s.hero(foe)

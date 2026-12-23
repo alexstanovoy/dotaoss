@@ -168,7 +168,6 @@ fn elder_titan_natural_order_radius_boundary_l20l_gleipnir_and_linger() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss sets Natural Order aura linger to 0.5s (15 ticks), while live Dota 7029 lingers 1.0s (still active at 0.75s after leaving range or owner death)"]
 fn elder_titan_natural_order_aura_lingers_one_full_second() {
     // Control: Natural Order active at 0.3s after leaving range, and expired by 1.5s (both engines).
     // At 0.75s after leaving range: live Dota 7029 STILL keeps Natural Order active (armor == 0);
@@ -231,7 +230,6 @@ fn elder_titan_natural_order_bkb_dormancy_and_death_cleanup() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ET Manta illusions do not emit Natural Order armor aura in dotaoss (kit_carrying_heroes skips illusions), while live Dota 7029 illusions strip base armor"]
 fn elder_titan_natural_order_manta_illusion_aura_behavior() {
     // Live Dota 7029 Manta illusions of ET carry Natural Order: with ET 1200u away (outside the
     // 375u aura) the illusion parked next to Pudge keeps stripping base armor for its whole life,

@@ -244,7 +244,6 @@ fn elder_titan_astral_spirit_spawn_speed_auto_return_and_disabled_commands() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss mirrors ET's move speed live onto an already-deployed Astral Spirit (320), while live Dota 7029 snapshots spawn MS (305)"]
 fn elder_titan_astral_spirit_snapshots_owner_move_speed_at_spawn() {
     // Control: ET gains Wind Lace (+15 MS -> 320) after deploying Spirit at 305 MS.
     // Live Dota 7029: ET is 320 MS, already-deployed Spirit remains 305 MS!
@@ -418,7 +417,6 @@ fn elder_titan_astral_spirit_bkb_pierce_grants_full_hero_buff_and_immunity() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss counts enemy illusions as creeps (+15 dmg each) on Astral Spirit return, while live Dota 7029 ignores enemy illusions (0 buff)"]
 fn elder_titan_astral_spirit_ignores_enemy_illusions() {
     // Positive control: hitting a real enemy hero grants +80 dmg and ANCESTRAL_SPIRIT_BUFF in both engines.
     // Hitting ONLY 2 enemy Manta illusions:

@@ -158,12 +158,10 @@ fn omnislash_linkens_invis_early_end_and_radius_ignores_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Omnislash ends early on Ethereal (Ghost Scepter) target instead of continuing"]
 fn omnislash_continues_on_ethereal_target_instead_of_ending_early() {
     // Live Dota 7029: Ghost Scepter (Ethereal) does NOT end Omnislash early (at 1.0s into a 3.5s R3
     // Omnislash, Juggernaut STILL has modifier_juggernaut_omnislash == true), whereas Shadow Blade
     // (Invis) DOES end Omnislash early (in-test boundary control: false in both engines).
-    // dotaoss: eligible_slash_targets excludes attack_immune units, ending Omnislash early on Ghost Scepter!
     let (mut s, [j, foe]) = TestServer::arena([
         Seat::rad(HeroId::JUGGERNAUT)
             .level(18)
@@ -193,7 +191,7 @@ fn omnislash_continues_on_ethereal_target_instead_of_ending_early() {
     s.observe(j).has_effect(Ef::OMNISLASH).assert_false();
     s.advance(16.5.s()); // wait Shadow Blade 17s invis off cleanly
 
-    // RED: Ghost Scepter (Ethereal) does NOT end Omnislash early!
+    // Ghost Scepter (Ethereal) does NOT end Omnislash early!
     s.hero(j).at(ARENA_WEST).hold().refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.hero(j)
@@ -205,11 +203,9 @@ fn omnislash_continues_on_ethereal_target_instead_of_ending_early() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lotus Orb reflected Omnislash cancels Juggernaut's own Omnislash instead of both slashing"]
 fn omnislash_lotus_orb_both_heroes_enter_omnislash() {
     // Live Dota 7029: when foe has Lotus Orb active, casting Omnislash reflects Omnislash back AND
     // BOTH foe AND Juggernaut enter modifier_juggernaut_omnislash simultaneously!
-    // dotaoss: reflected Omnislash makes foe invulnerable first and cancels Juggernaut's Omnislash (false)!
     let (mut s, [j, foe]) = TestServer::arena([
         Seat::rad(HeroId::JUGGERNAUT)
             .level(18)
@@ -232,7 +228,7 @@ fn omnislash_lotus_orb_both_heroes_enter_omnislash() {
     s.observe(j).has_effect(Ef::OMNISLASH).assert_true();
     s.wait_effect_end(j, Ef::OMNISLASH);
 
-    // RED: with Lotus Orb active on foe, BOTH foe and Juggernaut enter Omnislash!
+    // With Lotus Orb active on foe, BOTH foe and Juggernaut enter Omnislash!
     s.hero(j).at(ARENA_WEST).hold().refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();

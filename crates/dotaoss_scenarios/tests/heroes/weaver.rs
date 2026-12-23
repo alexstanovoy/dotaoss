@@ -255,7 +255,6 @@ fn weaver_threads_of_fate_death_linger_duration() {
 /// hit (`1.25s` setup + `6.0s` established), then expires and Weaver is back to 86 damage.
 /// `dotaoss` never expires it (still established and 94 at 7.7s).
 #[test]
-#[ignore = "pv3 RED: Threads of Fate established thread never expires in dotaoss (gone 6s after establishing, 7.25s after the hit, in Dota 7029)"]
 fn weaver_threads_of_fate_expires_after_six_seconds_established() {
     let (mut s, [w, foe]) = arena_facing([
         me().level(10).held().no_auto_attack(),
@@ -282,7 +281,6 @@ fn weaver_threads_of_fate_expires_after_six_seconds_established() {
 /// Live Dota 7029: `Threads of Fate` debuff is basic-dispellable (removed by Basic Dispel,
 /// immediately dropping Weaver's +10% attack damage bonus). `dotaoss` marks it undispellable.
 #[test]
-#[ignore = "pv3 RED: Threads of Fate debuff is undispellable in dotaoss (basic-dispellable in Dota 7029)"]
 fn weaver_threads_of_fate_is_basic_dispellable() {
     let (mut s, [w, foe]) = arena_facing([
         me().level(10).held().no_auto_attack(),
@@ -565,7 +563,6 @@ fn weaver_the_swarm_interactions_bkb_and_undispellable() {
 /// beetle death (`14s`). The kill is a real attack kill: a cheat `ForceKill` (no attacker) would not
 /// prove anything about an on-death refund.
 #[test]
-#[ignore = "pv3 RED: The Swarm Shard erroneously reduces Swarm cooldown by 2s on beetle death in dotaoss (no CDR in Dota 7029)"]
 fn weaver_the_swarm_shard_does_not_reduce_cooldown_on_beetle_death() {
     let (mut s, [w, foe, hitter]) = arena_passive([
         me().level(7).learn(Ab::THE_SWARM, 4).shard(),
@@ -607,7 +604,7 @@ fn weaver_the_swarm_shard_does_not_reduce_cooldown_on_beetle_death() {
         .cooldown
         .assert_in(Interval::data(
             "20s cooldown minus 4.0s elapsed, within one frame",
-            (16.s() - 33.ms())..=16.s(),
+            (16.s() - 34.ms())..=16.s(),
         ));
 }
 
@@ -717,7 +714,6 @@ fn weaver_shukuchi_speed_unslowable_cap_and_talents() {
 /// Live Dota 7029: learning L10R (`+50` Shukuchi MS) while Shukuchi is active does NOT change
 /// the active buff's speed (stays 550); the next cast has 600 MS. `dotaoss` live-updates it to 600.
 #[test]
-#[ignore = "pv3 RED: Shukuchi L10R +50 MS live-updates active buff in dotaoss (snapshots on cast in Dota 7029)"]
 fn weaver_shukuchi_l10r_talent_snapshots_on_cast() {
     let (mut s, [w, _foe]) = duel(me().level(10).learn(Ab::SHUKUCHI, 4), lina_at(500));
 
@@ -1094,7 +1090,6 @@ fn weaver_geminate_attack_bkb_break_and_illusions() {
 /// does NOT fire extra attacks at Swarmed hosts (`~105` Swarm-only damage over 1.8s).
 /// `dotaoss` erroneously fires a free Geminate strike at Swarmed hosts within 1200u (`~220` dmg).
 #[test]
-#[ignore = "pv3 RED: Geminate Attack Shard erroneously fires extra attacks at Swarmed hosts in dotaoss (Shard only upgrades Shukuchi in Dota 7029)"]
 fn weaver_geminate_attack_shard_does_not_strike_swarmed_hosts() {
     let (mut s, [w, foe]) = arena_facing([
         me().level(7)

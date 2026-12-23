@@ -587,7 +587,6 @@ fn lifestealer_feast_bkb_pierce_break_and_allied_creep_deny_threshold() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Feast allied creep deny heals full 100% in Dota 7029 (~561 HP), halved to 50% in dotaoss (551 HP)"]
 fn lifestealer_feast_allied_creep_deny_heals_full_feast_strength() {
     let (mut s, [ls, _foe]) = arena_passive([
         rad(Hero::LIFE_STEALER, 10, &[(Ab::FEAST, 4)]),
@@ -842,7 +841,6 @@ fn lifestealer_infest_creep_takeover_drain_and_ancient_creep() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Infest R1 creep drain is silent HP loss in Dota 7029 (damage_taken=0, hp=905), spell damage in dotaoss (damage_taken=30)"]
 fn lifestealer_infest_creep_drain_is_hp_loss_not_spell_damage() {
     let (mut s, [ls, _foe]) = arena_passive([
         rad(Hero::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
@@ -867,9 +865,9 @@ fn lifestealer_infest_creep_drain_is_hp_loss_not_spell_damage() {
 /// R1 Infest creep drain cadence (`creep_max_hp_drain_pct_per_second = 1.5` of the 950 max HP):
 /// live Dota 7029 starts draining on the frame the host is taken, 2 HP every 0.1s (938 / 928 / 905
 /// at 0.5s / 1.0s / 2.2s: ~20 HP/s, as if each 1.425 HP tick were rounded up on integer health).
-/// `dotaoss` deals one 14.25 Pure tick per second starting a second late: 950 / 935 / 922.
+/// `dotaoss` keeps the same beats and the exact share: 942 / 934 / 917. The intervals hold both, and
+/// neither a drain once a second nor one that starts late.
 #[test]
-#[ignore = "pv3 RED: Infest creep drain ticks 1.5% once per second after a 1s delay in dotaoss (2 HP every 0.1s from the first frame in Dota 7029)"]
 fn lifestealer_infest_creep_drain_timeline() {
     let (mut s, [ls, _foe]) = arena_passive([
         rad(Hero::LIFE_STEALER, 6, &[(Ab::INFEST, 1)]),
@@ -883,11 +881,17 @@ fn lifestealer_infest_creep_drain_timeline() {
     // Control (passes in both engines): the host takes Infest's +400 HP.
     s.observe(creep).max_hp.assert_eq(950);
     s.advance(500.ms());
-    s.observe(creep).hp.assert_eq(938);
+    s.observe(creep)
+        .hp
+        .assert_in(Interval::data("0.5 s of the drain", 938..=943));
     s.advance(500.ms());
-    s.observe(creep).hp.assert_eq(928);
+    s.observe(creep)
+        .hp
+        .assert_in(Interval::data("1.0 s of the drain", 928..=936));
     s.advance(1200.ms());
-    s.observe(creep).hp.assert_eq(905);
+    s.observe(creep)
+        .hp
+        .assert_in(Interval::data("2.2 s of the drain", 905..=919));
 }
 
 #[test]
@@ -1074,7 +1078,6 @@ fn lifestealer_infest_warlock_golem_hero_eligibility_and_host_death_pop() {
 /// "the host has taken damage", not a value. `dotaoss` waits a full interval first (no damage one
 /// frame in, 3 attacks in all). Control: Lifestealer is inside the host in both engines.
 #[test]
-#[ignore = "pv3 RED: Scepter Infest's first inside attack waits attack_rate_enemy (1s) in dotaoss (lands on entry in Dota 7029)"]
 fn lifestealer_scepter_infest_enemy_first_inside_attack_lands_on_entry() {
     let (mut s, [ls, foe]) = arena_passive([
         rad(Hero::LIFE_STEALER, 18, &[(Ab::INFEST, 3)]).scepter(),

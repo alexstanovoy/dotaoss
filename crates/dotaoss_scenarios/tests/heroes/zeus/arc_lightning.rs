@@ -264,7 +264,6 @@ fn arc_lightning_lotus_reflects_back_and_bounces_to_zeus_ally() {
 /// a fog-of-war effect. `dotaoss` uses `ChainLife::Outlives` (`systems/zeus.rs:72`) and deals
 /// `180` to `c1` and `c2` after Zeus's death.
 #[test]
-#[ignore = "pv3 RED: Arc Lightning continues bouncing after Zeus dies (ChainLife::Outlives)"]
 fn arc_lightning_stops_bouncing_when_zeus_dies() {
     let (mut s, [z, _ally_eyes, _foe]) = arena_passive([
         me().level(7).learn(Ab::ARC_LIGHTNING, 4),

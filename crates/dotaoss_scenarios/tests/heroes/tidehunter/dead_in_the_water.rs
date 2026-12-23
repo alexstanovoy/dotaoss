@@ -85,7 +85,6 @@ fn tidehunter_dead_in_the_water_shard_leash_speed_cap_disjoint_lotus_and_undispe
 }
 
 #[test]
-#[ignore = "pv3 RED: Dead in the Water Leash fails to interrupt an active enemy TP Scroll channel"]
 fn tidehunter_dead_in_the_water_interrupts_enemy_tp_scroll() {
     // Live Dota 7029: Dead in the Water (Leash) interrupts an active enemy TP Scroll channel,
     // keeping Lion at east(260). DotaOSS lets the TP Scroll finish to Dire fountain (14992, 14976)!

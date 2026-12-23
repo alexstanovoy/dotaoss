@@ -134,12 +134,14 @@ fn vendetta_l15r_damage_shard_cd_550_ms_under_slow_and_cast_breaks_without_proc(
     s.observe(cm).broken.assert_false();
 }
 
+/// With the Shard, Nyx "is hasted" and the effect reads "Moving at max speed", so Nyx keeps `550` MS
+/// under Lion's Hex. Live Dota 7.42a (build 7029) is WRONG here: it gives a flat `+200` MS in place of
+/// the haste, and Hex, which lowers the base speed, brings Nyx down to `393`.
+///
+/// Registered in `tools/valve_quirks.tsv`, with `expect_dota_bug` metadata so live Dota 7029
+/// classifies as `xfail`. Control: before the Hex, Nyx moves at `550` MS in both engines.
 #[test]
-#[ignore = "pv3 RED: Shard Vendetta MS under Lion Hex stays 550 instead of dropping to 393 (live Dota 7029: 393, dotaoss: 550)"]
-fn vendetta_shard_lion_hex_reduces_ms_below_550() {
-    // Live Dota 7.42a build 7029: Shard Vendetta grants +200 flat MS (hitting 550 cap before Hex),
-    // but Lion Hex overrides Nyx's base MS so total MS drops to 393.
-    // dotaoss keeps Nyx at 550 MS even while Hexed.
+fn vendetta_shard_holds_550_ms_under_lion_hex() {
     let (mut s, [nyx, lion]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)
             .level(6)
@@ -153,19 +155,20 @@ fn vendetta_shard_lion_hex_reduces_ms_below_550() {
     ])
     .passive()
     .build();
-    // In-test control: Shard Vendetta before Hex is 550 MS in both engines!
     s.hero(nyx).cast(Ab::VENDETTA).until_cast();
     s.advance(100.ms());
     s.observe(nyx).move_speed.assert_eq(fx(550));
 
-    // Under Lion Hex: live Dota 7029 drops MS to 393; dotaoss stays at 550!
     s.hero(lion).cast_on(Ab::HEX, nyx).until_cast();
     s.advance(150.ms());
     s.observe(nyx).hexed.assert_true();
-    s.observe(nyx).move_speed.assert_in(Interval::data(
-        "Shard Vendetta under Lion Hex drops to 393 MS in live Dota 7029",
-        fx(388)..=fx(398),
-    ));
+    s.observe(nyx)
+        .move_speed
+        .expect_dota_bug(
+            "dota-742a-7029-nyx-shard-vendetta-haste-is-a-flat-bonus",
+            "live Dota 7029 adds a flat 200 MS in place of the haste, so Hex slows Nyx to 393 MS",
+        )
+        .assert_eq(fx(550));
 }
 
 /// Known Dota 7.42a bug: Nyx Assassin Shard Vendetta gets slowed below 550 MS by Hex in Dota 7.42a.

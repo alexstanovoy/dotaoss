@@ -217,7 +217,6 @@ fn marci_bodyguard_passive_is_unbreakable_on_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bodyguard applies modifier_marci_bodyguarded to Marci too on live Dota 7029 (dotaoss only puts it on ally)"]
 fn marci_bodyguard_applies_bodyguarded_modifier_to_marci_too() {
     // Live Dota 7029 ground truth: casting Bodyguard places `modifier_marci_bodyguarded` on BOTH
     // Marci and her ally (and Basic-dispelling the ally leaves `modifier_marci_bodyguarded` on Marci!).

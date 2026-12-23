@@ -147,7 +147,6 @@ fn psionic_trap_rank_sweep_mana_cd_undercharged_vs_charged_dot_dispel_l10l_and_s
 }
 
 #[test]
-#[ignore = "pv3 RED: completing Scepter Psionic Projection keeps Meld active on live Dota 7029 (act=true vs dotaoss=false)"]
 fn psionic_projection_completion_keeps_meld() {
     // Control: Meld stays active mid-channel & TA lands at trap in both engines;
     // after teleport completes, live Dota 7029 preserves Meld while dotaoss breaks it on pos change!

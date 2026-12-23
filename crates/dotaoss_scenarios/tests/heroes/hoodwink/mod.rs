@@ -198,14 +198,12 @@ fn hoodwink_mistwoods_wayfarer_redirects_and_break() {
         ));
 }
 
-/// Live Dota 7029 RED: Mistwoods Wayfarer also redirects attacks onto an Acorn Shot tree (`40%`
+/// Live Dota 7029: Mistwoods Wayfarer also redirects attacks onto an Acorn Shot tree (`40%`
 /// chance at L30, random): with an Acorn tree `140u` away, live Hoodwink took `24` of `~41` Lina
-/// hits in `18s` (`1297`). `dotaoss` (`systems/hoodwink.rs` `filter_mistwoods_wayfarer_hits`)
-/// skips Acorn trees and takes every hit (`2225`). At most `34` landing hits (`3.1` sigma above
+/// hits in `18s` (`1297`). At most `34` landing hits (`3.1` sigma above
 /// the live mean) separates the two.
 /// Control: on open ground `41..43` hits of `51.7..55.2` land in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss excludes Acorn Shot trees from Mistwoods Wayfarer redirects (2225 dmg in 18s, every hit lands); live Dota 7029 redirects onto them (1297, 24 of ~41 hits)"]
 fn hoodwink_mistwoods_wayfarer_redirects_onto_acorn_trees() {
     let (mut s, [hw, foe]) = TestServer::arena([
         me().level(30)
@@ -230,7 +228,7 @@ fn hoodwink_mistwoods_wayfarer_redirects_onto_acorn_trees() {
         2120..=2374,
     ));
 
-    // RED: an Acorn tree 140u away takes a random 40% of the hits on live (dotaoss: none).
+    // An Acorn tree 140u away takes a random 40% of the hits on live.
     s.hero(hw).refresh_hero(true, true);
     s.hero(hw)
         .cast_on(Ab::HOODWINK_ACORN_SHOT, arena_east(-140))
@@ -242,7 +240,7 @@ fn hoodwink_mistwoods_wayfarer_redirects_onto_acorn_trees() {
     s.hero(foe).stop().hold();
     s.observe_damage_since(m_acorn, hw)
         .assert_in(Interval::data(
-            "Acorn tree redirects: at most 34 of ~41 hits land (live 24; dotaoss all 41 = 2225)",
+            "Acorn tree redirects: at most 34 of ~41 hits land (live 24)",
             0..=1877,
         ));
 }
@@ -335,11 +333,10 @@ fn hoodwink_acorn_shot_rank_sweep_formula_procs_and_guards() {
         .assert_eq(0.s());
 }
 
-/// Live Dota 7029 RED: Acorn Shot does NOT have True Strike and misses against 100% evasion
-/// (Windrun -> 0 dmg on live Dota 7029). `dotaoss` hard-codes `true_strike = true` and deals ~440.
+/// Live Dota 7029: Acorn Shot does NOT have True Strike and misses against 100% evasion
+/// (Windrun -> 0 dmg on live Dota 7029).
 /// Control: without Windrun, Acorn Shot hits Windrunner for ~440 in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss hard-codes true_strike=true on Acorn Shot (~440 dmg through Windrun); live Dota 7029 Acorn Shot misses 100% evasion (0 dmg)"]
 fn hoodwink_acorn_shot_misses_windrun_evasion() {
     let (mut s, [hw, wr]) = duel(
         me().level(15)
@@ -766,14 +763,11 @@ fn hoodwink_bushwhack_pulls_each_enemy_to_nearest_tree() {
     );
 }
 
-/// Live Dota 7029 RED: Bushwhack drags a trapped enemy toward its tree at `800u/s` (`26.67u` per
+/// Live Dota 7029: Bushwhack drags a trapped enemy toward its tree at `800u/s` (`26.67u` per
 /// tick) and stops `124u` short of the tree on the near side: Pudge from `east(300)` ends at
-/// `east(426)` (tree at `east(550)`). `dotaoss` (`systems/hoodwink.rs` `trap_bushwhack_enemy`)
-/// teleports the unit onto the tree on the trap tick and resolves it to the far side
-/// (`east(614)`).
+/// `east(426)` (tree at `east(550)`).
 /// Control: Pudge is trapped in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss teleports a Bushwhacked enemy onto the tree and out to its far side (east(614)); live Dota 7029 drags it at 800u/s and stops 124u short of the tree (east(426))"]
 fn hoodwink_bushwhack_pull_stops_124u_short_of_the_tree() {
     let (mut s, [hw, foe]) = duel(
         me().level(10).learn(Ab::HOODWINK_BUSHWHACK, 4),
@@ -787,7 +781,7 @@ fn hoodwink_bushwhack_pull_stops_124u_short_of_the_tree() {
     s.observe(foe)
         .has_effect(Ef::HOODWINK_BUSHWHACK_TRAP)
         .assert_true();
-    // RED: on the trap tick Pudge is at most 1 tick into the drag (dotaoss: already at east(614)).
+    // On the trap tick Pudge is at most 1 tick into the drag.
     s.observe(foe).pos.assert_within(
         arena_east(300),
         Interval::data(
@@ -795,13 +789,13 @@ fn hoodwink_bushwhack_pull_stops_124u_short_of_the_tree() {
             fx(0)..=fx(27),
         ),
     );
-    // RED: 3 ticks later it is mid-drag at east(380).
+    // 3 ticks later it is mid-drag at east(380).
     s.advance(0.1.s());
     s.observe(foe).pos.assert_within(
         arena_east(380),
         Interval::data("3 ticks of 26.67u: east(380) (+-1 tick)", fx(0)..=fx(27)),
     );
-    // RED: the drag ends 124u short of the tree.
+    // The drag ends 124u short of the tree.
     s.advance(0.5.s());
     s.observe(foe).pos.assert_within(
         arena_east(426),
@@ -885,12 +879,10 @@ fn hoodwink_bushwhack_timeline_l10r_and_status_resist() {
     ));
 }
 
-/// Live Dota 7029 RED: Bushwhack deals `0` damage (and does not trap) against a BKB enemy
-/// because Bushwhack's damage comes strictly from the trap debuff. `dotaoss` deals an instant
-/// burst of `total_damage` mitigated by BKB MR (`~121` dmg).
+/// Live Dota 7029: Bushwhack deals `0` damage (and does not trap) against a BKB enemy
+/// because Bushwhack's damage comes strictly from the trap debuff.
 /// Control: without BKB, Bushwhack traps and deals ~263 dmg in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss deals instant mitigated total_damage (~121 dmg) when Bushwhack hits a BKB enemy; live Dota 7029 deals 0 damage to BKB enemies"]
 fn hoodwink_bushwhack_deals_zero_damage_to_bkb_enemy() {
     let (mut s, [hw, foe]) = duel(
         me().level(10).learn(Ab::HOODWINK_BUSHWHACK, 4),
@@ -912,7 +904,7 @@ fn hoodwink_bushwhack_deals_zero_damage_to_bkb_enemy() {
             255..=273,
         ));
 
-    // With BKB active: live Dota 7029 deals 0 damage and no trap; dotaoss deals ~106..121 instant!
+    // With BKB active: live Dota 7029 deals 0 damage and no trap.
     s.hero(foe)
         .at(arena_east(360))
         .hold()
@@ -1148,11 +1140,10 @@ fn hoodwink_decoy_bolt_60pct_spell_amp_and_despawn_persistence() {
     ));
 }
 
-/// Live Dota 7029 RED: even when Hoodwink has NOT learned Sharpshooter (level 5, R=0),
+/// Live Dota 7029: even when Hoodwink has NOT learned Sharpshooter (level 5, R=0),
 /// Decoy still fires a Level-1 Sharpshooter bolt (60% of 550 = 330 raw -> ~241 on L1 Pudge).
-/// `dotaoss` refuses to fire (`0` damage). Control: once R1 is learned at L6, Decoy deals ~241 in both.
+/// Control: once R1 is learned at L6, Decoy deals ~241 in both.
 #[test]
-#[ignore = "pv3 RED: dotaoss skips Decoy Sharpshooter bolt when Sharpshooter is unlearned (0 dmg); live Dota 7029 fires a level-1 bolt (241 dmg)"]
 fn hoodwink_decoy_fires_level_1_bolt_when_sharpshooter_unlearned() {
     let (mut s, [hw, foe]) = duel(
         me().level(5).scepter(),
@@ -1224,12 +1215,11 @@ fn hoodwink_decoy_counter_trigger_melee_and_shivas_aoe_exclusion() {
     s.observe(decoy).alive.assert_false();
 }
 
-/// Live Dota 7029 RED (`unwired.txt`: `HOODWINK_DECOY_V.projectile_speed = 1200`):
+/// Live Dota 7029:
 /// - Control: melee attacker at `140u` (inside `250u`) triggers Decoy and gets trapped in both engines.
-/// - RED: ranged attacker at `450u` (`> 250u`) attacking Decoy is trapped via the `1200`-speed
-///   projectile in live Dota 7029, whereas `dotaoss` only detonates locally around the decoy (`false`).
+/// - Ranged attacker at `450u` (`> 250u`) attacking Decoy is trapped via the `1200`-speed
+///   projectile in live Dota 7029.
 #[test]
-#[ignore = "pv3 RED: unwired HOODWINK_DECOY_V.projectile_speed — dotaoss detonates Decoy locally (250u) missing 450u ranged attacker; live Dota 7029 fires projectile trapping attacker"]
 fn hoodwink_decoy_ranged_attacker_trapped_via_projectile() {
     let (mut s, [hw, melee, ranged]) = TestServer::arena([
         me().level(18)
@@ -1455,12 +1445,10 @@ fn hoodwink_sharpshooter_rank_sweep_misfire_creep_pierce_l25r_and_recoil() {
     );
 }
 
-/// Live Dota 7029 RED: Sharpshooter charge power ramps as `min(1.0, 0.2 + elapsed / 3.0)` and is
+/// Live Dota 7029: Sharpshooter charge power ramps as `min(1.0, 0.2 + elapsed / 3.0)` and is
 /// full from `2.4s`: `0.70 * 1200 * 0.73 = 614` on L1 Pudge at `1.5s`, `876` at `2.7s`.
-/// `dotaoss` computes `0.2 + 0.8 * elapsed / 3.0` (`533` at `1.5s`, `813` at `2.7s`).
 /// Control: full charge (`3.1s`) deals `876` in both engines.
 #[test]
-#[ignore = "pv3 RED: Sharpshooter partial-charge ramp uses 0.2+0.8*t/3 in dotaoss (533 at 1.5s, 813 at 2.7s); live Dota 7029 ramps as min(1.0, 0.2+t/3) (614 at 1.5s, full 876 at 2.7s)"]
 fn hoodwink_sharpshooter_partial_charge_linear_ramp_rate() {
     let (mut s, [hw, foe]) = duel(
         me().level(18).learn(Ab::HOODWINK_SHARPSHOOTER, 3),
@@ -1481,7 +1469,7 @@ fn hoodwink_sharpshooter_partial_charge_linear_ramp_rate() {
             875..=877,
         ));
 
-    // Mid-charge 1.5s: live Dota 7029 = 0.70 * 876 = 614; dotaoss = 0.60 * 876 = 526!
+    // Mid-charge 1.5s: live Dota 7029 = 0.70 * 876 = 614.
     s.hero(hw).at(ARENA_WEST).hold().refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     let m_mid = s.checkpoint();
@@ -1492,11 +1480,11 @@ fn hoodwink_sharpshooter_partial_charge_linear_ramp_rate() {
     s.hero(hw).cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE);
     s.wait_for_damage_on(hw, foe, 2.s());
     s.observe_damage_since(m_mid, foe).assert_in(Interval::data(
-        "1.5 s (+-1 frame) charge = 0.689..0.711 power * 1200 * 0.73 = 603.5..623.0 (dotaoss: 533)",
+        "1.5 s (+-1 frame) charge = 0.689..0.711 power * 1200 * 0.73 = 603.5..623.0",
         603..=624,
     ));
 
-    // 2.7 s: past the 2.4 s full-power point (dotaoss: 0.2 + 0.8 * 0.9 = 0.92 -> 813).
+    // 2.7 s: past the 2.4 s full-power point.
     s.hero(hw).at(ARENA_WEST).hold().refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
     let m_late = s.checkpoint();
@@ -1508,7 +1496,7 @@ fn hoodwink_sharpshooter_partial_charge_linear_ramp_rate() {
     s.wait_for_damage_on(hw, foe, 2.s());
     s.observe_damage_since(m_late, foe)
         .assert_in(Interval::data(
-            "2.7 s charge is already full power: 876 (dotaoss: 813)",
+            "2.7 s charge is already full power: 876",
             875..=877,
         ));
 }
@@ -1630,12 +1618,11 @@ fn hoodwink_sharpshooter_scepter_bkb_and_dispel() {
     ));
 }
 
-/// Live Dota 7029 RED: Stun during Sharpshooter windup does NOT interrupt or early-fire the bolt —
+/// Live Dota 7029: Stun during Sharpshooter windup does NOT interrupt or early-fire the bolt —
 /// Sharpshooter keeps charging through the stun (`0` dmg during stun) and fires at full power on
-/// misfire/release! `dotaoss` immediately cancels windup on stun and fires early (~526 dmg).
+/// misfire/release!
 /// Control: manual Release at 3.1s fires and deals ~876 in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss interrupts and early-fires Sharpshooter on stun (~526 dmg); live Dota 7029 continues charging through stun (0 dmg during stun, fires full 876 on misfire)"]
 fn hoodwink_sharpshooter_continues_charging_through_stun() {
     let (mut s, [hw, foe]) = duel(
         me().level(18).learn(Ab::HOODWINK_SHARPSHOOTER, 3),
@@ -1680,13 +1667,12 @@ fn hoodwink_sharpshooter_continues_charging_through_stun() {
         ));
 }
 
-/// Live Dota 7029 RED (`unwired.txt`: `HOODWINK_SHARPSHOOTER_V.turn_rate = 60`):
+/// Live Dota 7029:
 /// - Control: aiming straight East without turning hits East target (~876).
-/// - RED: aiming East then issuing MoveTo South rotates Hoodwink at 60 deg/s and hits South
-///   target (`1200 * 0.715 = 858` on Lina) while missing East target (`dotaoss` stays locked East).
+/// - Aiming East then issuing MoveTo South rotates Hoodwink at 60 deg/s and hits South
+///   target (`1200 * 0.715 = 858` on Lina) while missing East target.
 ///   The rotated shot charges `3.1s` so it is full power in both engines' ramps.
 #[test]
-#[ignore = "pv3 RED: unwired HOODWINK_SHARPSHOOTER_V.turn_rate — dotaoss locks Sharpshooter aim on cast (hits East 798, misses South 0); live Dota 7029 rotates aim to hit South"]
 fn hoodwink_sharpshooter_turn_rate_rotates_aim_while_charging() {
     let (mut s, [hw, east_foe, south_foe]) = TestServer::arena([
         me().level(18).learn(Ab::HOODWINK_SHARPSHOOTER, 3).passive(),

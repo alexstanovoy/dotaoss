@@ -162,11 +162,9 @@ fn pounce_leash_clamp_blocks_blink_and_force_bkb_suppresses_l10l_root_and_scepte
 }
 
 #[test]
-#[ignore = "pv3 RED: Pounce Leash anchors at target position instead of Slark's latch position, letting leashed enemy walk ~118u too far (live Dota 7029: stops at east(582), dotaoss: east(700))"]
 fn pounce_leash_anchors_at_slarks_latch_position_not_targets() {
     // Live Dota 7.42a build 7029: Pounce Leash is anchored at Slark's latch position (~east(187)),
     // so an enemy at east(300) walking east stops at ~east(582) (187 + 395).
-    // dotaoss anchors Pounce Leash at `self.pos(target)` (east(300)), letting Sven walk to east(700).
     let (mut s, [slark, sven]) = TestServer::arena([
         Seat::rad(HeroId::SLARK)
             .level(10)

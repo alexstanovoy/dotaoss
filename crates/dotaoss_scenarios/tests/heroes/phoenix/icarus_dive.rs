@@ -2,7 +2,7 @@
 //! - Ranks 1..=4 CD (40/35/30/25s), 15% current HP cost & 2 HP non-lethal floor,
 //!   burn timeline (`t=1.05s`, `2.55s`, `4.55s`, 20/40/60/80 DPS), MS slow (10/15/20/25% + L10R +25%),
 //!   L25L (+1000 dash length), Stop preserves remaining CD, Kaya drop check,
-//!   basic dispel, BKB blocks slow & reduces burn, Root disables cast, Stun cancels mid-dive, silenced RED.
+//!   basic dispel, BKB blocks slow & reduces burn, Root disables cast, Stun cancels mid-dive, silence.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
 use dotaoss_testkit::{
@@ -262,7 +262,6 @@ fn icarus_dive_dispel_bkb_root_and_stun_cancel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Icarus Dive aimed beyond 1400u walks into range before diving in dotaoss (hits foe at 1850u: true) vs live 7029 global directional cast (false)"]
 fn icarus_dive_far_point_casts_immediately_without_walking() {
     let (mut s, [phoenix, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)
@@ -282,8 +281,8 @@ fn icarus_dive_far_point_casts_immediately_without_walking() {
         .has_effect(Ef::ICARUS_DIVE_BURN)
         .assert_false();
 
-    // Aiming at 1850u casts immediately from ARENA_WEST on live (misses 1850u -> false),
-    // whereas dotaoss walks ~450u east first and burns foe (true).
+    // Aiming at 1850u casts immediately from ARENA_WEST and misses 1850u (false): Phoenix does not
+    // walk ~450u east first.
     s.hero(phoenix)
         .at(ARENA_WEST)
         .hold()

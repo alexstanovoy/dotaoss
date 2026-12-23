@@ -88,7 +88,6 @@ fn lightning_hands_unlearned_arc_and_l20_arc_damage_talent_scaling() {
 /// `apply_static_field` once in `on_attack_landed_lightning_hands` and a second time inside
 /// `launch_arc_chain` (`systems/zeus.rs:437, 470`), dealing double Static Field (`~111`).
 #[test]
-#[ignore = "pv3 RED: Lightning Hands double-procs Static Field on primary target"]
 fn lightning_hands_triggers_single_static_field_not_double() {
     let (mut s, [z, foe]) = duel(
         me().level(11).learn(Ab::ARC_LIGHTNING, 4).shard(),
@@ -119,7 +118,6 @@ fn lightning_hands_triggers_single_static_field_not_double() {
 /// full `56.94` (`arc_lightning_bounce_applies_full_static_field_to_secondary_hero`). `dotaoss`
 /// applies a full Static Field on every Arc leap (`systems/spell_tick.rs:90`): `57`.
 #[test]
-#[ignore = "pv3 RED: Lightning Hands Arc bounce applies full Static Field instead of 50%"]
 fn lightning_hands_arc_bounce_applies_half_static_field() {
     let (mut s, [z, foe, second]) = arena_passive([
         me().level(11).learn(Ab::ARC_LIGHTNING, 4).shard(),
@@ -209,7 +207,6 @@ fn lightning_hands_does_not_trigger_linkens_or_lotus() {
 /// `by_ability(ARC_LIGHTNING) == 64`). `dotaoss` only fires Lightning Hands inside
 /// `on_attack_landed` (`systems/strike.rs:1856`), dealing `0` Arc Lightning on a missed attack.
 #[test]
-#[ignore = "pv3 RED: Lightning Hands does not proc on missed attacks (evasion)"]
 fn lightning_hands_procs_arc_lightning_even_when_attack_misses_evasion() {
     let (mut s, [z, wr]) = duel(
         me().level(12).learn(Ab::ARC_LIGHTNING, 4).shard(),

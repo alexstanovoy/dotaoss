@@ -312,11 +312,9 @@ fn raid_boss_ally_np_teleport_triggers_buff() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Invading Force innate still triggers for teleporting allies while Underlord is dead in live Dota 7029 (dotaoss on_ally_teleport_raid_boss requires alive(owner))"]
 fn raid_boss_ally_teleport_triggers_while_underlord_is_dead() {
-    // Control (passes in both engines): with Underlord alive, the ally's TP Scroll grants
-    // `modifier_underlord_portal_buff`. The same TP Scroll after Underlord died still grants it in
-    // live Dota 7029; dotaoss (`abyssal_underlord.rs:530`) finds no living owner.
+    // Control: with Underlord alive, the ally's TP Scroll grants `modifier_underlord_portal_buff`.
+    // The same TP Scroll after Underlord died still grants it in live Dota 7029.
     let (mut s, [ul, np, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD).level(1),
         Seat::rad(HeroId::FURION).east(200).level(18),

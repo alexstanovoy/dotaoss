@@ -197,7 +197,6 @@ fn broodmother_spiderling_kill_spawns_new_spiderling() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spawn Spiderlings hardcodes MAX_SPIDERS_PER_OWNER = 18 and evicts sp0 on 4th wave (24 spiders) while live Dota 7029 keeps sp0 alive"]
 fn broodmother_spawn_spiderlings_no_18_spider_cap_probe() {
     // Spawn 4 waves of R3 Spawn Spiderlings (4 * 6 = 24 spiderlings). Creeps have 200 HP so R3
     // Spawn Spiderlings (380 magical vs 0% MR creeps) kills each creep on impact without earlier
@@ -211,7 +210,7 @@ fn broodmother_spawn_spiderlings_no_18_spider_cap_probe() {
     let sp0 = s.summoned(b, Ab::SPAWN_SPIDERLINGS, SPIDERLING_KEY, 0);
     s.unit(sp0).at(arena_east(-300)).hold();
 
-    // Control: after 3 waves (18 spiderlings), sp0 is still alive in both engines.
+    // Control: after 3 waves (18 spiderlings), sp0 is still alive.
     for dx in [450, 700] {
         let c = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(dx));
         s.set_hp(c, 200);
@@ -225,8 +224,7 @@ fn broodmother_spawn_spiderlings_no_18_spider_cap_probe() {
     s.advance(100.ms());
     s.observe(sp0).alive.assert_true();
 
-    // Wave 4 (spiderlings 19..24): live Dota 7029 keeps sp0 alive (no 18-spider cap);
-    // DotaOSS caps at MAX_SPIDERS_PER_OWNER = 18 and evicts sp0 FIFO.
+    // Wave 4 (spiderlings 19..24) keeps sp0 alive: spiderlings have no cap of 18.
     let c3 = s.spawn_demo_melee_creep(b, Team::Dire, arena_east(-150));
     s.set_hp(c3, 200);
     s.unit(c3).hold();

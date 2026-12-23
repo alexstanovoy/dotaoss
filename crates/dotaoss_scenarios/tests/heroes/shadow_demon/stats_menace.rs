@@ -136,10 +136,9 @@ fn menace_innate_stacking_damage_amp_duration_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Menace debuff is Basic-dispellable in live Dota 7029 (modifier cleared, Dagon reverts 320 -> 286), whereas dotaoss marks Menace undispellable"]
 fn menace_debuff_is_basic_dispellable() {
     // Live Dota 7029: Basic dispel removes `modifier_shadow_demon_menace_crushed` completely so
-    // Dagon 1 reverts from 320 back to 286. dotaoss marks Menace `Dispel::No` -> stays true / 320!
+    // Dagon 1 reverts from 320 back to 286.
     let (mut s, [sd, foe]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_DEMON).level(21).items([
             "item_dagon",
@@ -165,7 +164,7 @@ fn menace_debuff_is_basic_dispellable() {
         .has_effect(Ef::SHADOW_DEMON_MENACE)
         .assert_true();
 
-    // Basic dispel removes Menace in live Dota 7029; dotaoss leaves it active!
+    // Basic dispel removes Menace in live Dota 7029.
     s.dispel(foe, false, false);
     s.advance(100.ms());
     s.observe(foe)
@@ -174,7 +173,7 @@ fn menace_debuff_is_basic_dispellable() {
     let mk = s.checkpoint();
     s.hero(sd).use_item_on("item_dagon", foe).until_hit();
     s.observe_damage_since(mk, foe).assert_in(Interval::data(
-        "After Basic dispel removes Menace, Dagon 1 reverts to 286 (vs dotaoss 320)",
+        "After Basic dispel removes Menace, Dagon 1 reverts to 286",
         286..=286,
     ));
 }

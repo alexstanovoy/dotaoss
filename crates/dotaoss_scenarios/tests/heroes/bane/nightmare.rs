@@ -170,12 +170,10 @@ fn nightmare_bane_attack_does_not_wake_and_ally_attack_transfers_duration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nightmare transferred from a Status-Resistance victim resets to full base 4.0s in dotaoss instead of keeping victim's resisted 2.0s duration (live Dota 7029: false at +2.5s, dotaoss: true)"]
 fn nightmare_transfer_from_status_resist_victim_keeps_resisted_duration() {
-    // R2 Nightmare (4.0s base) on Enraged Ursa (50% SR -> 2.0s duration):
-    // In-test control: transfer happens cleanly to ally Sven and holds at +1.4s in both engines.
-    // At +2.5s (> 2.0s resisted duration, < 4.0s base): live Dota 7029 wakes Sven (`false`),
-    // while dotaoss resets transferred Nightmare to full base 4.0s (`true`)!
+    // R2 Nightmare (4.0s base) on Enraged Ursa (50% SR -> 2.0s duration): In-test control: transfer
+    // happens cleanly to ally Sven and holds at +1.4s. At +2.5s (> 2.0s resisted duration, < 4.0s
+    // base): live Dota 7029 wakes Sven (`false`)!
     let (mut s, [bane, ursa, ally]) = TestServer::arena([
         Seat::rad(HeroId::BANE)
             .level(7)
@@ -207,10 +205,10 @@ fn nightmare_transfer_from_status_resist_victim_keeps_resisted_duration() {
         .has_effect(Ef::BANE_NIGHTMARE)
         .assert_false();
     s.observe(ally).has_effect(Ef::BANE_NIGHTMARE).assert_true();
-    // Control at +1.4s: Sven is still sleeping in both engines.
+    // Control at +1.4s: Sven is still sleeping.
     s.advance(1.4.s());
     s.observe(ally).has_effect(Ef::BANE_NIGHTMARE).assert_true();
-    // At +2.5s: live Dota 7029 woke Sven at 2.0s; dotaoss still sleeps until 4.0s!
+    // At +2.5s: live Dota 7029 woke Sven at 2.0s!
     s.advance(1.1.s());
     s.observe(ally)
         .has_effect(Ef::BANE_NIGHTMARE)

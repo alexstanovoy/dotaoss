@@ -91,13 +91,11 @@ fn acid_spray_ranks_1_to_4_mana_cd_armor_and_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Acid Spray fires 15 pulses (375) in dotaoss vs 16 pulses (397, t=0..15 with pre-armor pulse 0 = 22) in live Dota 7029"]
 fn acid_spray_full_15s_timeline_first_tick_and_16_pulses() {
     // Live Dota 7029 R1 Acid Spray on L1 Sven (3.0 armor -> 0 armor):
     // - t=0.0s pulse 0 hits BEFORE aura armor debuff (25 * 0.8475 = 21.18 -> 22)
     // - t=1.0s..15.0s pulses 1..15 hit on 0 armor (15 * 25 = 375)
     // - Total over 15s = 16 pulses = 397 damage!
-    // dotaoss applies armor before pulse 0 (25) and fires only 15 pulses (375 total).
     let (mut s, [alch, foe]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
             .level(1)
@@ -110,7 +108,7 @@ fn acid_spray_full_15s_timeline_first_tick_and_16_pulses() {
     .passive()
     .build();
     s.advance(100.ms());
-    // In-test control passing in both engines: Sven base armor is 3.0.
+    // Control: Sven base armor is 3.0.
     s.observe(foe).armor.assert_eq(fx(3));
 
     let mk = s.checkpoint();
@@ -118,7 +116,7 @@ fn acid_spray_full_15s_timeline_first_tick_and_16_pulses() {
         .cast_on(Ab::ACID_SPRAY, arena_east(300))
         .until_cast();
 
-    // t = 0.3s: pulse 0 has landed (22 in live Dota, 25 in dotaoss), armor now 0 in both.
+    // t = 0.3s: pulse 0 has landed (22), armor now 0.
     s.advance(300.ms());
     s.observe(foe).has_effect(Ef::ACID_SPRAY).assert_true();
     s.observe(foe).armor.assert_eq(fx(0));
@@ -126,13 +124,13 @@ fn acid_spray_full_15s_timeline_first_tick_and_16_pulses() {
         .by_ability(Ab::ACID_SPRAY)
         .assert_eq(22);
 
-    // t = 5.3s: 6 pulses (22 + 5 * 25 = 147 in live Dota).
+    // t = 5.3s: 6 pulses (22 + 5 * 25 = 147).
     s.advance(5.0.s());
     s.observe_damage_since(mk, foe)
         .by_ability(Ab::ACID_SPRAY)
         .assert_in(Interval::data("6 pulses (22 + 5*25 = 147)", 145..=149));
 
-    // t = 16.3s: spray ended; all 16 pulses total 22 + 15 * 25 = 397 (dotaoss: 375).
+    // t = 16.3s: spray ended; all 16 pulses total 22 + 15 * 25 = 397.
     s.advance(11.0.s());
     s.observe(foe).has_effect(Ef::ACID_SPRAY).assert_false();
     s.observe(foe).armor.assert_eq(fx(3));
@@ -213,11 +211,9 @@ fn acid_spray_l15r_armor_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Acid Spray armor debuff lingers 1.17s in dotaoss vs 0.5s aura linger in live Dota 7029"]
 fn acid_spray_aura_linger_expires_after_half_second() {
     // Live Dota 7029: Acid Spray is a standard aura with 0.5s linger; 0.75s after leaving the zone,
     // `modifier_alchemist_acid_spray` is gone and Sven's armor is back to 3.0.
-    // dotaoss applies a timed 35-tick (1.17s) stat mod per pulse, so at 0.75s armor is still -3.0.
     let (mut s, [alch, foe]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
             .level(10)
@@ -235,7 +231,7 @@ fn acid_spray_aura_linger_expires_after_half_second() {
         .cast_on(Ab::ACID_SPRAY, arena_east(300))
         .until_cast();
     s.advance(200.ms());
-    // In-test control passing in both engines: debuff applied and lingers at 0.25s after leaving.
+    // Control: debuff applied and lingers at 0.25s after leaving.
     s.observe(foe).has_effect(Ef::ACID_SPRAY).assert_true();
     s.observe(foe).armor.assert_eq(fx(-3));
 
@@ -244,7 +240,7 @@ fn acid_spray_aura_linger_expires_after_half_second() {
     s.observe(foe).has_effect(Ef::ACID_SPRAY).assert_true();
 
     s.advance(500.ms());
-    // 0.75s after leaving: aura linger (0.5s) expired in live Dota 7029; still active in dotaoss.
+    // 0.75s after leaving: aura linger (0.5s) expired in live Dota 7029.
     s.observe(foe).has_effect(Ef::ACID_SPRAY).assert_false();
     s.observe(foe).armor.assert_eq(fx(3));
 }
@@ -405,10 +401,8 @@ fn acid_spray_applies_corrosive_weaponry_and_persists_after_alchemist_dies() {
 
 /// Acid Spray's armor reduction never reaches a Manta illusion in live Dota 7029, although the
 /// illusion carries `modifier_alchemist_acid_spray` and takes its damage; the real hero beside it
-/// loses the armor. The stat fold at `crates/dotaoss_world/src/game/systems/stats/fold.rs`
-/// keeps negative flat armor changes on illusions.
+/// loses the armor.
 #[test]
-#[ignore = "pv3 RED: Acid Spray armor reduction does not apply to Manta illusions in live Dota 7029 (illusion keeps 44/6 armor and takes 84 per R4 pulse while the hero drops to 8/6), dotaoss reduces the illusion to 8/6"]
 fn dotaoss_bug_acid_spray_leaves_illusion_armor_intact() {
     let origin = ARENA_WEST;
     let spray_at = origin + dotaoss_proto::Vec2::from_ints(145, 0);
@@ -442,8 +436,8 @@ fn dotaoss_bug_acid_spray_leaves_illusion_armor_intact() {
         .cast_on(Ab::ACID_SPRAY, spray_at)
         .until_hit_on(illusion);
     s.advance(100.ms());
-    // In-test controls passing in both engines: both bodies carry the spray, and the real hero
-    // loses the R4 6 armor (44/6 - 6 = 8/6).
+    // Controls: both bodies carry the spray, and the real hero loses the R4 6 armor (44/6 - 6 =
+    // 8/6).
     s.observe(illusion).has_effect(Ef::ACID_SPRAY).assert_true();
     s.observe(sven)
         .armor

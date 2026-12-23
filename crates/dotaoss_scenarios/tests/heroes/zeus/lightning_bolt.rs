@@ -120,7 +120,6 @@ fn lightning_bolt_unit_cast_triggers_linkens_and_lotus() {
 /// (reflected back onto Zeus). `dotaoss` skips `resolve_unit_spell_target` on `Target::Pos`
 /// (`systems/zeus.rs:223-240`), dealing `270` to foe with `0s` Linken's CD and `0` reflected dmg.
 #[test]
-#[ignore = "pv3 RED: ground-cast Lightning Bolt bypasses Linken's and Lotus when snapping to a hero"]
 fn lightning_bolt_ground_cast_snapping_to_hero_triggers_linkens_and_lotus() {
     let (mut s, [z, foe]) = duel(
         me().level(10).learn(Ab::LIGHTNING_BOLT, 4),

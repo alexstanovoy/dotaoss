@@ -237,12 +237,10 @@ fn chaos_bolt_shard_illusion_full_damage_25pct_potency_and_duration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Chaos Bolt Shard illusion is instant-killed by Lion Hex (not Strong Illusion in 7.42a; live Dota 7029: dead, dotaoss: alive + hexed)"]
 fn chaos_bolt_shard_illusion_instant_killed_by_hex() {
     // Control: Shard illusion spawns alive and survives normal physical attack from Lion.
     // Live Dota 7029: Chaos Knight's deprecated Phantasmagoria facet was removed; Shard illusions are
     // regular illusions and Lion Hex instant-kills them (alive == false).
-    // dotaoss: `spawn_phantasm_illusion` sets `entry.strong = true`, so it survives Hex (alive == true).
     let (mut s, [ck, lion]) = TestServer::arena([
         Seat::rad(HeroId::CHAOS_KNIGHT)
             .level(18)
@@ -277,11 +275,9 @@ fn chaos_bolt_shard_illusion_instant_killed_by_hex() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Chaos Bolt Shard illusion is instant-killed by Dagon 1 (not Strong Illusion in 7.42a; live Dota 7029: dead, dotaoss: alive)"]
 fn chaos_bolt_shard_illusion_instant_killed_by_dagon() {
     // Control: Shard illusion spawns alive and survives normal physical attack from Pudge.
     // Live Dota 7029: Dagon 1 instant-kills the regular Shard illusion (alive == false).
-    // dotaoss: `spawn_phantasm_illusion` sets `entry.strong = true`, so it survives Dagon 1 (alive == true).
     let (mut s, [ck, pudge]) = TestServer::arena([
         Seat::rad(HeroId::CHAOS_KNIGHT)
             .level(18)

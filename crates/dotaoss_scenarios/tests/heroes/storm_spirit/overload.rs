@@ -290,7 +290,6 @@ fn overload_shard_electric_rave_during_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: with L25R the second Overload bounce returns to the attacked Pudge on live 7029 (its Overload damage act=166 = 70 splash + 96 bounce by 1.0s; foe2's 96 bounce lands 0.15-0.45s after the hit) vs dotaoss never re-hitting the primary (got=70) and bouncing to foe2 at once for 123"]
 fn overload_l25r_second_bounce_returns_to_primary() {
     let (mut s, [storm, foe, foe2]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)

@@ -204,10 +204,8 @@ fn clinkz_infernal_shred_stacking_cap_duration_dispel_and_break() {
 }
 
 /// Live Dota 7029 applies Infernal Shred's +3 stacks BEFORE calculating the first attack's
-/// physical damage (piercing 3% of 53.5 armor -> `351..353`), whereas `dotaoss` applies it
-/// post-hit in `on_attack_landed_clinkz` (`344`).
+/// physical damage (piercing 3% of 53.5 armor -> `351..353`; `344` if it came after the hit).
 #[test]
-#[ignore = "pv3 RED: dotaoss applies Infernal Shred post-hit (344 dmg on 1st hit vs 53.5 armor); live Dota 7029 applies 3 stacks pre-damage (351..353)"]
 fn clinkz_infernal_shred_applies_before_first_hit_damage() {
     let (mut s, [c, ally, foe]) = TestServer::arena([
         me().items([Item::RAPIER; 4]).passive(),
@@ -222,14 +220,14 @@ fn clinkz_infernal_shred_applies_before_first_hit_damage() {
     ])
     .build();
 
-    // Control (passes in both engines): Sven (1464..1466 raw) vs 53.5 armor deals 347..349.
+    // Control: Sven (1464..1466 raw) vs 53.5 armor deals 347..349.
     s.observe(foe).armor.assert_eq(Fixed::from_ratio(107, 2));
     let m_s = s.checkpoint();
     land_one_attack(&mut s, ally, foe);
     s.observe_damage_since(m_s, foe)
         .assert_in(Interval::data("Control Sven vs 53.5 armor", 345..=351));
 
-    // Live Dota 7029 Clinkz 1st hit pierces 3% of 53.5 armor (51.895 eff -> 351..353); dotaoss deals 344.
+    // Clinkz 1st hit pierces 3% of 53.5 armor (51.895 eff -> 351..353).
     let m_c = s.checkpoint();
     land_one_attack(&mut s, c, foe);
     s.observe_damage_since(m_c, foe).assert_in(Interval::data(
@@ -239,10 +237,8 @@ fn clinkz_infernal_shred_applies_before_first_hit_damage() {
 }
 
 /// Live Dota 7029 Clinkz Manta illusions apply `modifier_clinkz_infernal_shred_armor_piercing`;
-/// `dotaoss` explicitly suppresses Infernal Shred on illusions (`wears_illusion(by)`).
-/// Controls: the main Clinkz applies the debuff, and the illusion's hit lands in both engines.
+/// Controls: the main Clinkz applies the debuff, and the illusion's hit lands.
 #[test]
-#[ignore = "pv3 RED: dotaoss blocks Clinkz Manta illusions from applying Infernal Shred; live Dota 7029 illusions apply it"]
 fn clinkz_infernal_shred_manta_illusion_applies_debuff() {
     let (mut s, [c, foe_ctl, foe_ill]) = TestServer::arena([
         me().level(7).item(Item::MANTA).passive(),
@@ -254,7 +250,7 @@ fn clinkz_infernal_shred_manta_illusion_applies_debuff() {
     ])
     .build();
 
-    // Control (passes in both engines): main Clinkz applies Infernal Shred to foe_ctl.
+    // Control: main Clinkz applies Infernal Shred to foe_ctl.
     land_one_attack(&mut s, c, foe_ctl);
     s.observe(foe_ctl)
         .has_effect(Ef::CLINKZ_INFERNAL_SHRED)
@@ -596,12 +592,10 @@ fn clinkz_strafe_skeleton_archer_radius_and_inheritance() {
     ));
 }
 
-/// Live Dota 7029 RED: both Skeleton archers spawned when Skeleton Walk ends during Strafe (with
+/// Both Skeleton archers spawned when Skeleton Walk ends during Strafe (with
 /// Dragon Lance) attack an enemy at `east(850)`: `2` hits of `19` every `0.8s` (`38` by `+1.4s`,
-/// `76` by `+2.2s`). In `dotaoss` only one archer attacks (`19` at `+0.8s`, `38` at `+1.6s`).
-/// Control: both archers carry `CLINKZ_STRAFE` and stand `250u` from Clinkz in both engines.
+/// `76` by `+2.2s`). Control: both archers carry `CLINKZ_STRAFE` and stand `250u` from Clinkz.
 #[test]
-#[ignore = "pv3 RED: only one of the two archers spawned under inherited Strafe attacks in dotaoss (19 by +1.4s, 38 by +2.2s); live Dota 7029 fires both (38, 76)"]
 fn clinkz_both_spawned_archers_attack_under_inherited_strafe() {
     let (mut s, [c, foe]) = duel(
         me().level(20)
@@ -619,21 +613,22 @@ fn clinkz_both_spawned_archers_attack_under_inherited_strafe() {
     s.observe(a0).has_effect(Ef::CLINKZ_STRAFE).assert_true();
     s.observe(a1).has_effect(Ef::CLINKZ_STRAFE).assert_true();
     for a in [a0, a1] {
+        s.observe(a).pos.assert_outside(ARENA_WEST, fx(249));
         s.observe(a).pos.assert_within(
             ARENA_WEST,
-            Interval::data("Archer spawned 250u from Clinkz", fx(249)..=fx(251)),
+            Interval::data("Archer spawned 250u from Clinkz", fx(0)..=fx(251)),
         );
     }
     s.hero(foe).at(arena_east(850)).hold();
     let m = s.checkpoint();
     s.advance(1.4.s());
     s.observe_damage_since(m, foe).assert_in(Interval::data(
-        "+1.4 s: both archers hit once at +1.2 s, 2 * 19 = 38 (dotaoss: 19)",
+        "+1.4 s: both archers hit once at +1.2 s, 2 * 19 = 38",
         38..=38,
     ));
     s.advance(0.8.s());
     s.observe_damage_since(m, foe).assert_in(Interval::data(
-        "+2.2 s: both archers hit again at +2.0 s, 4 * 19 = 76 (dotaoss: 38)",
+        "+2.2 s: both archers hit again at +2.0 s, 4 * 19 = 76",
         76..=76,
     ));
 }
@@ -1316,12 +1311,10 @@ fn clinkz_burning_barrage_disarm_procs_range_and_interrupt() {
     ));
 }
 
-/// Live Dota 7029 Burning Barrage with Searing Arrows learned (autocast OFF) deals ONLY 75% of
-/// Clinkz's attack damage (`669` over 6 waves); `dotaoss` unconditionally adds unscaled `+65`
-/// Searing Arrows bonus to every wave (`997`).
-/// Control: a manual Searing Arrows hit (`219..223`) matches in both engines.
+/// Burning Barrage with Searing Arrows learned (autocast OFF) deals ONLY 75% of
+/// Clinkz's attack damage (`669` over 6 waves), without the `+65` of Searing Arrows.
+/// Control: a manual Searing Arrows hit (`219..223`) has them.
 #[test]
-#[ignore = "pv3 RED: dotaoss adds free +65 Searing Arrows to every Burning Barrage wave with autocast OFF (997 dmg); live Dota 7029 deals 75% attack dmg only (669)"]
 fn clinkz_burning_barrage_no_free_searing_arrows_when_autocast_off() {
     let (mut s, [c, foe]) = duel(
         me().level(12)
@@ -1332,7 +1325,7 @@ fn clinkz_burning_barrage_no_free_searing_arrows_when_autocast_off() {
         lina_at(450).items([Item::HEART; 2]),
     );
 
-    // Control (passes in both engines): manual R4 Searing Arrows adds +65 bonus (~195..205 vs -2.5 armor).
+    // Control: manual R4 Searing Arrows adds +65 bonus (~195..205 vs -2.5 armor).
     let m_ctl = s.checkpoint();
     s.hero(c)
         .cast_on(Ab::SEARING_ARROWS, foe)
@@ -1343,8 +1336,7 @@ fn clinkz_burning_barrage_no_free_searing_arrows_when_autocast_off() {
         218..=225,
     ));
 
-    // Burning Barrage with Searing Arrows autocast OFF: live Dota 7029 deals 676 (75% atk only);
-    // dotaoss deals ~1117 (adds free +65 Searing bonus to every wave!).
+    // Burning Barrage with Searing Arrows autocast OFF deals 676 (75% atk only).
     s.advance(5.5.s());
     let m1 = s.checkpoint();
     s.hero(c)
@@ -1352,16 +1344,14 @@ fn clinkz_burning_barrage_no_free_searing_arrows_when_autocast_off() {
         .until_cast();
     s.advance(2.8.s());
     s.observe_damage_since(m1, foe).assert_in(Interval::data(
-        "6 Barrage waves of 75% * (128..134) through -2.5 armor = 651.2..681.7 (dotaoss: 997)",
+        "6 Barrage waves of 75% * (128..134) through -2.5 armor = 651.2..681.7",
         651..=682,
     ));
 }
 
 /// Live Dota 7029 Burning Barrage uses `projectile_width = 200` as its collision radius
-/// (hits perpendicular `dy = -160` for `~318` dmg while missing `dy = -290`); `dotaoss`
-/// divides `projectile_width` by `2` to `100` radius and deals `0` dmg at `dy = -160`.
+/// (hits perpendicular `dy = -160` for `~318` dmg while missing `dy = -290`).
 #[test]
-#[ignore = "pv3 RED: dotaoss halves Burning Barrage projectile_width (200 -> 100 radius) and misses dy=-160 (0 dmg); live Dota 7029 hits dy=-160 (~318 dmg)"]
 fn clinkz_burning_barrage_width_uses_200_radius() {
     let (mut s, [c, f_in, f_mid, f_out]) = TestServer::arena([
         me().level(15).shard().item("item_mystic_staff").passive(),
@@ -1385,7 +1375,7 @@ fn clinkz_burning_barrage_width_uses_200_radius() {
         .cast_on(Ab::BURNING_BARRAGE, arena_east(350))
         .until_cast();
     s.advance(2.6.s());
-    // Controls passing in both engines: dy=+80 hits, dy=-290 misses.
+    // Control: dy=+80 hits, dy=-290 misses.
     // 6 waves of 75% * (81..87) through 3.5 armor that Infernal Shred pierces by 3% per wave
     // (0..18%, either side of each wave's damage): 5.024..5.051x armor sum = 305..330.
     s.observe_damage_since(m1, f_in).assert_in(Interval::data(
@@ -1393,9 +1383,9 @@ fn clinkz_burning_barrage_width_uses_200_radius() {
         305..=330,
     ));
     s.observe_damage_since(m1, f_out).assert_eq(0);
-    // Live Dota 7029 hits dy=-160 (~318 dmg); dotaoss misses (0 dmg)!
+    // dy=-160 is inside the 200 radius (~318 dmg).
     s.observe_damage_since(m1, f_mid).assert_in(Interval::data(
-        "6 waves hit dy=-160 within the 200 radius: 305..330 (dotaoss: 0)",
+        "6 waves hit dy=-160 within the 200 radius: 305..330",
         305..=330,
     ));
 }

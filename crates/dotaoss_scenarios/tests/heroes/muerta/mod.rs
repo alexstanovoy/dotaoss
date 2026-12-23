@@ -220,14 +220,11 @@ fn muerta_supernatural_innate_spell_amp_range_death_halving_and_aegis() {
         ));
 }
 
-/// Live Dota 7029 RED: Supernatural stack collection is NOT disabled by Silver Edge Break
+/// Live Dota 7029: Supernatural stack collection is NOT disabled by Silver Edge Break
 /// (`MUERTA_SUPERNATURAL` is unbreakable): 3 nearby enemy deaths while Broken add `+3%` spell amp
-/// on live (Dagon 5 `800 * 1.04 * 0.73 = 607` with the control stack); `dotaoss` checks
-/// `!self.broken(u)` and collects none (`800 * 1.01 * 0.73 = 590`).
-/// Controls: a 0-stack Dagon 5 deals `584`, and one `suicide()` death collected while NOT Broken
-/// raises it to `590`, in both engines.
+/// on live (Dagon 5 `800 * 1.04 * 0.73 = 607` with the control stack). Controls: a 0-stack Dagon 5
+/// deals `584`, and one `suicide()` death collected while NOT Broken raises it to `590`.
 #[test]
-#[ignore = "pv3 RED: dotaoss suppresses Supernatural stack gain while Broken (Dagon 5 stays at 590 with 1 stack); live Dota 7029 still collects the 3 stacks (607 with 4 stacks)"]
 fn muerta_supernatural_collects_stacks_while_broken() {
     let (mut s, [muerta, dummy, victim]) = TestServer::arena([
         me().level(10).item(Item::DAGON_5).passive(),
@@ -250,7 +247,7 @@ fn muerta_supernatural_collects_stacks_while_broken() {
         583..=585,
     ));
 
-    // Control: one nearby suicide() death while NOT Broken grants 1 stack in both engines.
+    // Control: one nearby suicide() death while NOT Broken grants 1 stack.
     s.hero(victim).suicide();
     s.wait_for_death(victim, 1.s());
     s.hero(victim).respawn();
@@ -293,7 +290,7 @@ fn muerta_supernatural_collects_stacks_while_broken() {
     s.advance(0.1.s());
     s.observe_damage_since(m_after, dummy)
         .assert_in(Interval::data(
-            "3 Supernatural stacks collected while Broken: 800 * 1.04 * 0.73 = 607.4 (dotaoss: 590)",
+            "3 Supernatural stacks collected while Broken: 800 * 1.04 * 0.73 = 607.4",
             606..=608,
         ));
 }
@@ -688,14 +685,10 @@ fn muerta_the_calling_kaya_backpack_mid_zone() {
     ));
 }
 
-/// Live Dota 7029 RED (`unwired.txt`: `MUERTA_THE_CALLING_V.rotation_direction = -1`):
-/// With 4 revenants at 0°/90°/180°/270°, targets at +25° (`(308, 144)`) and +65° (`(144, 308)`)
-/// break 90° symmetry. In live Dota 7029 The Calling rotates counter-clockwise (+25° hit first at
-/// `t=0.75s` for `129`, +65° still `0`); `dotaoss` rotates clockwise (`wrapping_sub`, hitting +65°
-/// first for `129` while +25° is `0`).
-/// Control: by `t=1.4s`, both targets have been hit (`129` each) in both engines.
+/// The Calling turns by its `rotation_direction = -1`: with 4 revenants at 0°/90°/180°/270°, targets at +25° (`(308, 144)`) and +65° (`(144, 308)`) break 90°
+/// symmetry. In live Dota 7029 The Calling rotates counter-clockwise (+25° hit first at `t=0.75s`
+/// for `129`, +65° still `0`). Control: by `t=1.4s`, both targets have been hit (`129` each).
 #[test]
-#[ignore = "pv3 RED: dotaoss rotates The Calling clockwise (hits +65 deg first via wrapping_sub); live Dota 7029 rotates counter-clockwise (hits +25 deg first)"]
 fn muerta_the_calling_rotation_direction() {
     let (mut s, [muerta, deg25, deg65]) = TestServer::arena([
         me().level(12).learn(Ab::THE_CALLING, 4).passive(),
@@ -717,12 +710,12 @@ fn muerta_the_calling_rotation_direction() {
     s.advance(0.75.s());
     // Live Dota 7029 rotates CCW: 0° revenant sweeps up to +25° first (129 dmg); +65° still 0!
     s.observe_damage_since(m, deg25).assert_in(Interval::data(
-        "+25 deg target hit first at 0.75s by CCW Calling in live Dota 7029 (dotaoss=0)",
+        "+25 deg target hit first at 0.75s by CCW Calling in live Dota 7029",
         126..=132,
     ));
     s.observe_damage_since(m, deg65).assert_eq(0);
 
-    // Control: by 1.4s both targets are struck in both engines.
+    // Control: by 1.4s both targets are struck.
     s.advance(0.65.s());
     s.observe_damage_since(m, deg25).assert_in(Interval::data(
         "+25 deg target hit by 1.4s (control)",
@@ -884,13 +877,9 @@ fn muerta_spectral_slug_shard_charges_ethereal_dispel_bkb_linkens_and_lotus() {
     s.observe(foe).pos.assert_eq(arena_east(300));
 }
 
-/// Live Dota 7029 RED (`unwired.txt`: `MUERTA_SPECTRAL_SLUG_V.knockback_duration = 0.2s`):
-/// `dotaoss` teleports the target instantaneously in 1 tick (`east(450)` immediately on impact);
-/// live Dota 7029 pushes smoothly over `0.2s` at `41.67u` per tick (`east(200)` on the impact
-/// tick, `east(325)` 3 ticks later, `east(450)` after 6).
-/// Control: final position after `0.35s` matches `east(450)` in both engines.
+/// Spectral Slug pushes its target over its `knockback_duration = 0.2s` and not at once.
+/// Control: final position after `0.35s` matches `east(450)`.
 #[test]
-#[ignore = "pv3 RED: unwired MUERTA_SPECTRAL_SLUG_V.knockback_duration — dotaoss teleports target full 250u on impact tick (13698); live Dota 7029 smoothly knocks back over 0.2s (13448 on impact tick)"]
 fn muerta_spectral_slug_knockback_duration_smooth_motion() {
     let (mut s, [muerta, foe]) = duel(me().level(12).shard(), lina_at(200).items([Item::HEART; 2]));
     s.hero(muerta).cast_on(Ab::SPECTRAL_SLUG, foe).until_cast();
@@ -903,7 +892,7 @@ fn muerta_spectral_slug_knockback_duration_smooth_motion() {
             fx(0)..=fx(70),
         ),
     );
-    // 3 ticks later the target is mid-push at east(325) (dotaoss: already at east(450)).
+    // 3 ticks later the target is mid-push at east(325).
     s.advance(0.1.s());
     s.observe(foe).pos.assert_within(
         arena_east(325),
@@ -923,15 +912,14 @@ fn muerta_spectral_slug_knockback_duration_smooth_motion() {
     );
 }
 
-/// Live Dota 7029 RED: Spectral Slug knockback clamp stops at exact `attack_range` (`575u` center
-/// distance -> `east(575)` live); `dotaoss` adds `bound_sum` (`+48u` -> `east(623)`).
-/// Control: from close range (`east(200)`), full `250u` knockback lands at `east(450)` in both engines.
+/// Live Dota 7029: Spectral Slug knockback clamp stops at exact `attack_range` (`575u` center
+/// distance -> `east(575)` live). Control: from close range (`east(200)`), full `250u` knockback
+/// lands at `east(450)`.
 #[test]
-#[ignore = "pv3 RED: dotaoss adds hull bound_sum (+48u) to Spectral Slug knockback clamp (lands at 623u); live Dota 7029 clamps to exact 575u attack range (lands at 575u)"]
 fn muerta_spectral_slug_knockback_clamp_excludes_hull_sum() {
     let (mut s, [muerta, foe]) = duel(me().level(12).shard(), lina_at(200).items([Item::HEART; 2]));
 
-    // Control: from 200u, un-clamped 250u knockback lands at 450u in both engines.
+    // Control: from 200u, un-clamped 250u knockback lands at 450u.
     s.hero(muerta).cast_on(Ab::SPECTRAL_SLUG, foe).until_cast();
     s.wait_for_effect(foe, Ef::SPECTRAL_SLUG_ETHEREAL, 1.s());
     s.advance(0.35.s());
@@ -944,17 +932,14 @@ fn muerta_spectral_slug_knockback_clamp_excludes_hull_sum() {
     );
     s.dispel(foe, false, false);
 
-    // From 555u (20u inside 575u attack range): live clamps to 575u (east(575)); dotaoss pushes to 623u!
+    // From 555u (20u inside 575u attack range): live clamps to 575u (east(575))!
     s.hero(foe).at(arena_east(555)).hold();
     s.hero(muerta).cast_on(Ab::SPECTRAL_SLUG, foe).until_cast();
     s.wait_for_effect(foe, Ef::SPECTRAL_SLUG_ETHEREAL, 1.s());
     s.advance(0.35.s());
     s.observe(foe).pos.assert_within(
         arena_east(575),
-        Interval::data(
-            "Clamped Spectral Slug lands at exact 575u (dotaoss=623u)",
-            fx(0)..=fx(15),
-        ),
+        Interval::data("Clamped Spectral Slug lands at exact 575u", fx(0)..=fx(15)),
     );
 }
 
@@ -1115,11 +1100,9 @@ fn muerta_pierce_the_veil_dispel_magical_lifesteal_and_l20r() {
         .assert_false();
 }
 
-/// Live Dota 7029 RED: Pierce the Veil does NOT disjoint incoming Sven Storm Bolt (`51` dmg,
-/// `stunned = true` live); `dotaoss` calls `self.disjoint(caster)` (`0` dmg, `stunned = false`).
-/// Control: Pierce the Veil still applies its Basic dispel + ethereal buff in both engines.
+/// Live Dota 7029: Pierce the Veil does NOT disjoint incoming Sven Storm Bolt (`51` dmg, `stunned =
+/// true` live). Control: Pierce the Veil still applies its Basic dispel + ethereal buff.
 #[test]
-#[ignore = "pv3 RED: dotaoss disjoints Sven Storm Bolt on Pierce the Veil cast (0 dmg, stunned=false); live Dota 7029 does NOT disjoint Storm Bolt (51 dmg, stunned=true)"]
 fn muerta_pierce_the_veil_does_not_disjoint_storm_bolt() {
     let (mut s, [muerta, foe]) = duel(
         me().level(20).learn(Ab::PIERCE_THE_VEIL, 3),
@@ -1136,7 +1119,7 @@ fn muerta_pierce_the_veil_does_not_disjoint_storm_bolt() {
         .cast(Ab::PIERCE_THE_VEIL)
         .until_effect(muerta, Ef::PIERCE_THE_VEIL);
     s.advance(0.6.s());
-    // Control: Pierce the Veil buff is active in both engines.
+    // Control: Pierce the Veil buff is active.
     s.observe(muerta).ethereal.assert_true();
     // Live Dota 7029: Storm Bolt lands (51 dmg, stunned = true)!
     s.observe_damage_since(m_bolt, muerta)
@@ -1147,12 +1130,10 @@ fn muerta_pierce_the_veil_does_not_disjoint_storm_bolt() {
     s.observe(muerta).stunned.assert_true();
 }
 
-/// Live Dota 7029 RED: During Pierce the Veil's `0.35s` `transform_duration`, live Dota 7029
-/// self-stuns Muerta (`stunned = true` at `+0.15s`, then `stunned = false` at `+0.55s`);
-/// `dotaoss` applies the active buff immediately with `stunned = false` at `+0.15s`.
-/// Control: after `0.55s`, both engines have `stunned = false, ethereal = true, phased = true`.
+/// Live Dota 7029: During Pierce the Veil's `0.35s` `transform_duration`, live Dota 7029 self-stuns
+/// Muerta (`stunned = true` at `+0.15s`, then `stunned = false` at `+0.55s`). Control: after
+/// `0.55s`, she has `stunned = false, ethereal = true, phased = true`.
 #[test]
-#[ignore = "pv3 RED: dotaoss omits Pierce the Veil 0.35s transform self-stun (stunned=false at +0.15s); live Dota 7029 sets stunned=true during the 0.35s transform"]
 fn muerta_pierce_the_veil_transform_duration_self_stuns() {
     let (mut s, [muerta, _foe]) = duel(me().level(6).learn(Ab::PIERCE_THE_VEIL, 1), pudge_at(500));
     s.hero(muerta).cast(Ab::PIERCE_THE_VEIL).until_cast();
@@ -1209,29 +1190,29 @@ fn muerta_passive_ethereal_attack_requires_pierce_the_veil_and_works_while_ether
         ));
 }
 
-/// Live Dota 7029 RED: Passive ethereal-attack (from learned Pierce the Veil) is NOT disabled by
-/// Silver Edge Break (`65` dmg on Ghost Sceptered Lina live); `dotaoss` checks `!self.broken(attacker)`
-/// and blocks attacks (`0` dmg).
-/// Control: un-broken L6 Muerta hits Ghost Sceptered Lina in both engines.
+/// Live Dota 7029: Passive ethereal-attack (from learned Pierce the Veil) is NOT disabled by Silver
+/// Edge Break (`65` dmg on Ghost Sceptered Lina live). Control: un-broken L7 Muerta hits Ghost
+/// Sceptered Lina. She is L7 and not L6 because Dota is wrong at L6: its float32 sum of the 3.6
+/// gain ends at 40.9999962 and loses the point of Intelligence, and of attack damage, that 23 + 5 *
+/// 3.6 = 41 gives.
 #[test]
-#[ignore = "pv3 RED: dotaoss disables Muerta's passive ethereal attack under Break (0 dmg); live Dota 7029 still attacks Ghost Sceptered enemy while Broken (65 dmg)"]
 fn muerta_passive_ethereal_attack_not_disabled_by_break() {
     let (mut s, [muerta, foe]) = duel(
-        me().level(6).learn(Ab::PIERCE_THE_VEIL, 1),
+        me().level(7).learn(Ab::PIERCE_THE_VEIL, 1),
         lina_at(350)
             .item(Item::GHOST_SCEPTER)
             .item("item_silver_edge")
             .items([Item::HEART; 2]),
     );
 
-    // Control: un-broken L6 Muerta hits Ghost Sceptered Lina (~68 dmg).
+    // Control: un-broken L7 Muerta hits Ghost Sceptered Lina (~68 dmg).
     s.hero(foe).use_item(Item::GHOST_SCEPTER).until_cast();
     let m_ctrl = s.checkpoint();
     land_one_attack(&mut s, muerta, foe);
     s.observe_damage_since(m_ctrl, foe)
         .assert_in(Interval::data(
-            "Control: one 68..70 Magical hit on ethereal Lina (7.86% MR): 62.7..64.5",
-            62..=66,
+            "Control: one 72..75 Magical hit on ethereal Lina (7.86% MR): 66.3..69.1",
+            66..=70,
         ));
     s.dispel(foe, false, true);
 
@@ -1247,8 +1228,8 @@ fn muerta_passive_ethereal_attack_not_disabled_by_break() {
     s.advance(1.2.s());
     s.hero(muerta).at(ARENA_WEST).hold();
     s.observe_damage_since(m_brk, foe).assert_in(Interval::data(
-        "Broken L6 Muerta still lands one 62.7..64.5 hit on ethereal Lina (dotaoss: 0)",
-        62..=66,
+        "Broken L7 Muerta still lands one 66.3..69.1 hit on ethereal Lina",
+        66..=70,
     ));
 }
 

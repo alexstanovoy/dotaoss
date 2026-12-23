@@ -125,7 +125,6 @@ fn savage_roar_rank_sweep_mana_cd_fear_speed_creeps_l15r_l20r_gleipnir_bkb_and_s
 }
 
 #[test]
-#[ignore = "pv3 RED: Savage Roar debuff under BKB blocks fear movement (pos unchanged) yet still grants +20% MS in live Dota 7029 (act=360), dotaoss suppresses +20% MS under BKB (got 300)"]
 fn savage_roar_under_bkb_still_grants_20pct_ms_without_fleeing() {
     let (mut s, [ld, slardar]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID)
@@ -148,7 +147,6 @@ fn savage_roar_under_bkb_still_grants_20pct_ms_without_fleeing() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bear R1 Savage Roar uses Druid's 29s CD in live Dota 7029 (act=29s on both Bear and Druid), dotaoss uses 38s"]
 fn bear_savage_roar_uses_druids_29s_cd_and_shares_it() {
     let (mut s, [ld, pudge]) = ld_passive_vs_pudge(7, &[(Ab::LONE_DRUID_SAVAGE_ROAR, 1)], 800);
     let bear = summon_bear_bound(&mut s, ld);

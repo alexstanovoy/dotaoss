@@ -183,10 +183,9 @@ fn puck_dream_coil_scepter_continues_attacking_during_break_stun_then_stops() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Dream Coil stops rapid-fire attacks when Puck dies (live Dota 7029 keeps attacking)"]
 fn puck_dream_coil_scepter_continues_attacking_after_puck_dies() {
     // Live Dota 7029: Scepter Dream Coil continues firing rapid-fire attacks at coiled enemies even
-    // after Puck dies! DotaOSS (`systems/puck.rs:495`) guards `if !self.alive(coil.owner) { return; }`.
+    // after Puck dies.
     let (mut s, [puck, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUCK)
             .level(18)
@@ -217,7 +216,7 @@ fn puck_dream_coil_scepter_continues_attacking_after_puck_dies() {
     s.advance(600.ms());
     let m_dead = s.checkpoint();
     s.advance(2.4.s());
-    // Live Dota 7029: coil keeps attacking (~2..4 hits = 150..500 dmg); DotaOSS deals 0!
+    // The coil keeps attacking (~2..4 hits = 150..500 dmg).
     s.observe_damage_since(m_dead, foe)
         .assert_in(Interval::data(
             "Scepter Dream Coil keeps firing attacks after Puck dies (~150..=500 dmg)",

@@ -296,7 +296,6 @@ fn undying_bite_meets_no_block_of_the_melee_form_it_forces() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Undying Bite during R2 Flesh Golem deals 352..358 to L1 Drow on live Dota 7029 (act, 6 runs) vs 274 in dotaoss (SOFT), while the bare Bite before it matches within its attack roll (live 264/265, dotaoss in range)"]
 fn undying_bite_amplified_by_flesh_golem() {
     // Split from the GREEN `undying_bite_lunge_..._bkb` gap (live 561 vs dotaoss 446 with Desolator + R2 Flesh Golem).
     // Positive control (same Bite): bare Shard Bite = 250 + L12 attack roll (Physical) on L1 Drow, equal within the roll.

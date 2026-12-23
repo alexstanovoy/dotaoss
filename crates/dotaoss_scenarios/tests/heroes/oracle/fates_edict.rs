@@ -97,10 +97,8 @@ fn fates_edict_disarms_and_grants_100_mr_to_enemy_and_ally() {
 }
 
 /// Live Dota 7.42a (build 7029): casting Fate's Edict on an ally applies
-/// `modifier_oracle_fates_edict` (same modifier name as enemy). `dotaoss` applies
-/// `EffectId::ORACLE_FATES_EDICT_RESISTANCE` (`systems/oracle.rs:316`).
+/// `modifier_oracle_fates_edict` (same modifier name as enemy).
 #[test]
-#[ignore = "pv3 RED: Fate's Edict on ally uses ORACLE_FATES_EDICT_RESISTANCE instead of ORACLE_FATES_EDICT"]
 fn fates_edict_ally_applies_same_modifier_as_enemy() {
     let (mut s, [oracle, ally, _]) = trio(
         oracle_base(10).learn(Ab::FATES_EDICT, 4),
@@ -113,14 +111,10 @@ fn fates_edict_ally_applies_same_modifier_as_enemy() {
         .assert_true();
 }
 
-/// Live Dota 7.42a (build 7029): Oracle CAN cast Fate's Edict directly on an already-BKB'd
-/// allied hero (casts normally, goes on 8s CD, applies `modifier_oracle_fates_edict` dormantly
-/// while BKB is active so the ally is not disarmed and takes normal BKB-reduced magic damage).
-/// `dotaoss` rejects the cast with `WrongTargetKind`: the KV's `NOT_MAGIC_IMMUNE_ALLIES` reads
-/// debuff immunity by default (`cast_helpers.rs:116-130`), and `admission::native_filter`
-/// (`dotaoss_core/src/admission.rs:135-141`) exempts only Aphotic Shield and Purifying Flames.
+/// Live Dota 7.42a (build 7029): Oracle CAN cast Fate's Edict directly on an already-BKB'd allied
+/// hero (casts normally, goes on 8s CD, applies `modifier_oracle_fates_edict` dormantly while BKB
+/// is active so the ally is not disarmed and takes normal BKB-reduced magic damage).
 #[test]
-#[ignore = "pv3 RED: Fate's Edict rejects already-BKB'd allied hero with WrongTargetKind"]
 fn fates_edict_bkb_ally_succeeds() {
     let (mut s, [oracle, ally, _]) = trio(
         oracle_base(10).skills(&[(Ab::FATES_EDICT, 4), (Ab::PURIFYING_FLAMES, 4)]),

@@ -330,11 +330,9 @@ fn shadow_walk_shard_charges_and_ally_l15r_reduction_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shadow Walk grants +9% MS (354.25) and L15R -20% damage reduction (222 Dagon) immediately during fade in live Dota 7029, whereas dotaoss delays both until fade finishes (325 MS, 277 Dagon)"]
 fn shadow_walk_applies_ms_and_l15r_reduction_during_fade() {
     // Live Dota 7029: during R1 Shadow Walk's 1.0s fade time (at t=0.5s, while `invisible == false`),
     // BH already has +9% move speed (354.25) and L15R -20% damage reduction (222 Dagon vs 277).
-    // dotaoss (`bounty_hunter.rs:331-336`) applies StatDelta::ZERO during fade (325 MS, 277 Dagon).
     let (mut s, [bh, foe]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER)
             .level(15)
@@ -353,7 +351,7 @@ fn shadow_walk_applies_ms_and_l15r_reduction_during_fade() {
         .refresh_hero(true, true);
     s.advance(100.ms());
 
-    // In-test control passing in both engines: before Shadow Walk, MS=325 and Dagon=277.
+    // Control: before Shadow Walk, MS=325 and Dagon=277.
     s.observe(bh).move_speed.assert_eq(fx(325));
     let m_ctrl = s.checkpoint();
     s.hero(foe).use_item_on("item_dagon", bh).until_cast();

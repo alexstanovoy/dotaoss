@@ -16,11 +16,9 @@ fn wheel_of_wonder_rank_sweep_mana_cd_sideways_knockback_mesmerize_phased_aura_e
     // explosion = 275 / 425 / 575 Magical!
     // (Note: Ef::RINGMASTER_WHEEL_MESMERIZE maps to wrong modifier name in dotaoss_core vs live 7029,
     // so assert mesmerize via its exact observable states: silenced, muted, disarmed, phased!)
-    for (rank, mana_cost, cd_s, lo_dmg, hi_dmg) in [
-        (1u8, 150, 90u64, 294, 317),
-        (2, 225, 80, 440, 469),
-        (3, 300, 70, 610, 653),
-    ] {
+    for (rank, mana_cost, cd_s, dmg) in
+        [(1u8, 150, 90u64, 315), (2, 225, 80, 467), (3, 300, 70, 651)]
+    {
         let (mut s, [rm, pudge]) = TestServer::arena([
             Seat::rad(HeroId::RINGMASTER)
                 .level(18)
@@ -59,16 +57,13 @@ fn wheel_of_wonder_rank_sweep_mana_cd_sideways_knockback_mesmerize_phased_aura_e
         s.observe(pudge).disarmed.assert_true();
         s.observe(pudge).phased.assert_true();
 
-        // Wait past detonation (wheel_stun 2.5/2.75/3.0s): [dotaoss, live] span pinned by RED
-        // `wheel_of_wonder_full_aura_and_explosion_damage_matches_live_dota`!
+        // Wait past detonation (wheel_stun 2.5/2.75/3.0s): 6, 6 and 7 beats of the aura and the
+        // explosion.
         s.advance(3.6.s());
         s.observe(pudge).silenced.assert_false();
         s.observe_damage_since(m, pudge)
             .by_ability(Ab::WHEEL_OF_WONDER)
-            .assert_in(Interval::data(
-                "Wheel aura+explosion [dotaoss, live] (pinned by RED wheel_of_wonder_full_aura_and_explosion_damage_matches_live_dota)",
-                lo_dmg..=hi_dmg,
-            ));
+            .assert_in(Interval::data("Wheel aura+explosion", dmg..=dmg + 2));
     }
 
     // Sideways knockback on roll-through (perpendicular +Y 100u, NOT forward along +X)!
@@ -130,7 +125,6 @@ fn wheel_of_wonder_rank_sweep_mana_cd_sideways_knockback_mesmerize_phased_aura_e
 }
 
 #[test]
-#[ignore = "pv3 RED: R1 Wheel of Wonder aura + explosion deals 315 post-MR damage on live Dota 7029 (act=315 vs dotaoss=296, missing ~0.5s of aura ticks)"]
 fn wheel_of_wonder_full_aura_and_explosion_damage_matches_live_dota() {
     let (mut s, [rm, pudge]) = TestServer::arena([
         Seat::rad(HeroId::RINGMASTER)
@@ -149,12 +143,12 @@ fn wheel_of_wonder_full_aura_and_explosion_damage_matches_live_dota() {
     s.hero(rm)
         .cast_on(Ab::WHEEL_OF_WONDER, arena_east(800))
         .until_cast();
-    // Control: mesmerize + 50% slow apply identically in both engines.
+    // Control: mesmerize + 50% slow apply.
     s.advance(1.5.s());
     s.observe(pudge).silenced.assert_true();
     s.observe(pudge).move_speed.assert_eq(fx(140));
 
-    // Full R1 Wheel aura + explosion deals 315 post-27% MR on live Dota 7029 (vs 296 in dotaoss)!
+    // Full R1 Wheel aura + explosion deals 315 post-27% MR.
     s.advance(3.6.s());
     s.observe_damage_since(m, pudge)
         .by_ability(Ab::WHEEL_OF_WONDER)

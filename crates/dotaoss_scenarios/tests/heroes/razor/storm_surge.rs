@@ -1,7 +1,7 @@
 //! Storm Surge (`razor_storm_surge`): ranks 1–4 damage & slow on targeted spell, 3-target cap
 //! with hero priority, internal CD (2.5s / Shard 0.5s during Eye), targeted item (Dagon) negative,
 //! BKB negative, Linken's probe, Break, L20L (+35% dmg / +35 slow), search radius hull reach
-//! (740u RED + 760u Gleipnir widening), Shard hitting all enemies inside Eye of the Storm,
+//! (740u + 760u Gleipnir widening), Shard hitting all enemies inside Eye of the Storm,
 //! and 20% attack proc check.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, Team};
@@ -101,16 +101,13 @@ fn storm_surge_ranks_1_to_4_spell_target_hero_priority_l20l_break_and_gleipnir()
 }
 
 #[test]
-#[ignore = "pv3 RED: Storm Surge searches 700u around Razor instead of triggering enemy (dotaoss east850=0, west320=125 vs live Dota 7029 125, 0)"]
 fn storm_surge_search_radius_centers_on_triggering_enemy_not_razor() {
     // Live Dota 7029 centers Storm Surge's 700u (+75 Gleipnir) search radius on the TRIGGERING
-    // enemy (`lion` at east(450)), whereas dotaoss (`razor.rs:178`) searches 700u around Razor!
-    //   - Control: Sven at east(650) (200u from Lion, 650u from Razor) -> hit (125) in BOTH!
-    //   - Test 1: Sven at east(850) (400u from Lion <= 700u, 850u from Razor > 700u) ->
-    //     live Dota hits (125), dotaoss misses (0)!
+    // enemy (`lion` at east(450)), not on Razor:
+    //   - Control: Sven at east(650) (200u from Lion, 650u from Razor) -> hit (125).
+    //   - Test 1: Sven at east(850) (400u from Lion <= 700u, 850u from Razor > 700u) -> hit (125).
     //   - Test 2: Sven at offset(-320, 0) (320u from Razor <= 700u, 770u from Lion > 700u) ->
-    //     live Dota misses bare (0) and hits with Gleipnir (+75 -> 775u from Lion: 125!),
-    //     whereas dotaoss hits bare (125)!
+    //     missed bare (0) and hit with Gleipnir (+75 -> 775u from Lion: 125).
     let (mut s, [r, lion, sven]) = TestServer::arena([
         Seat::rad(HeroId::RAZOR)
             .level(10)
@@ -138,7 +135,7 @@ fn storm_surge_search_radius_centers_on_triggering_enemy_not_razor() {
         .by_ability(Ab::STORM_SURGE)
         .assert_eq(pudge_l1_magic(170));
 
-    // Test 1: Sven at east(850) (400u from Lion, 850u from Razor) -> live hits (125), dotaoss misses (0)!
+    // Test 1: Sven at east(850) (400u from Lion, 850u from Razor) -> hit (125).
     s.advance(3.2.s());
     s.hero(sven).at(arena_east(850)).hold();
     s.hero(lion).refresh_hero(true, true);
@@ -149,7 +146,7 @@ fn storm_surge_search_radius_centers_on_triggering_enemy_not_razor() {
         .by_ability(Ab::STORM_SURGE)
         .assert_eq(pudge_l1_magic(170));
 
-    // Test 2: Sven at east(-320) (320u from Razor, 770u from Lion) -> live misses bare (0), dotaoss hits (125)!
+    // Test 2: Sven at east(-320) (320u from Razor, 770u from Lion) -> missed bare (0).
     s.advance(3.2.s());
     s.hero(sven).at(arena_east(-320)).hold();
     s.hero(lion).refresh_hero(true, true);
@@ -161,7 +158,7 @@ fn storm_surge_search_radius_centers_on_triggering_enemy_not_razor() {
         .assert_eq(0);
 
     // Control 2 / Gleipnir on Lion-centered search: equip Gleipnir (+75 -> 775u from Lion):
-    // Sven at east(-320) (770u from Lion) is now HIT (125) in live Dota too!
+    // Sven at east(-320) (770u from Lion) is now HIT (125).
     s.advance(3.2.s());
     s.hero(r).item("item_gungir");
     s.hero(lion).refresh_hero(true, true);

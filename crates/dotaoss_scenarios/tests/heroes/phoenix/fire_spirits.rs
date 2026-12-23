@@ -2,7 +2,7 @@
 //! - Ranks 1..=4 CD (50/40/30/20s), 100 mana, 20% current HP cost & 2 HP non-lethal floor,
 //!   5 spirit charges, Launch sub-ability (0 mana, 0 CD), burn timeline (20/40/60/80 DPS + L15R +20),
 //!   refresh without stacking DPS, attack speed slow (-140 via cadence), basic dispel, BKB,
-//!   Gleipnir radius check, Kaya drop mid-flight, IMMEDIATE mid-TP Scroll, and silenced RED.
+//!   Gleipnir radius check, Kaya drop mid-flight, IMMEDIATE mid-TP Scroll, and silence.
 
 use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot, Vec2};
 use dotaoss_testkit::{
@@ -210,7 +210,6 @@ fn fire_spirits_ranks_1_to_4_hp_cost_charges_burn_timeline_refresh_as_slow_l15r_
 }
 
 #[test]
-#[ignore = "pv3 RED: Fire Spirit burn damage attributed to phoenix_fire_spirits in dotaoss (phoenix_launch_fire_spirit=0) vs live 7029 phoenix_launch_fire_spirit (act=228 or 240 = 19-20 ticks of 12)"]
 fn fire_spirits_burn_attributed_to_launch_fire_spirit() {
     let (mut s, [phoenix, foe]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)
@@ -234,14 +233,14 @@ fn fire_spirits_burn_attributed_to_launch_fire_spirit() {
         .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(500))
         .until_effect(foe, Ef::FIRE_SPIRIT_BURN);
     s.advance(4.2.s());
-    // Control: 19-20 burn ticks of 12 in total in both engines (live lands 19 or 20 by float timing).
+    // Control: 19-20 burn ticks of 12 in total (live lands 19 or 20 by float timing).
     s.observe_damage_since(m, foe)
         .total()
         .assert_in(Interval::data(
             "R4 Fire Spirit 4s total: 19-20 ticks of 12",
             228..=240,
         ));
-    // Live attributes Fire Spirit burn to `phoenix_launch_fire_spirit`, dotaoss to `phoenix_fire_spirits` (0).
+    // The burn belongs to `phoenix_launch_fire_spirit`, not to `phoenix_fire_spirits`.
     s.observe_damage_since(m, foe)
         .by_ability(Ab::LAUNCH_FIRE_SPIRIT)
         .assert_in(Interval::data(

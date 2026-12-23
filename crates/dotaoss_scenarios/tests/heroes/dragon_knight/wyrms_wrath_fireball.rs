@@ -171,7 +171,6 @@ fn fireball_shard_unlock_cost_edf_cast_range_timeline_linger_dispel_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Fireball burns on a 0.5s Periodic that first fires 0.5s after the zone applies it (0 ticks at 0.1s, 2 by 1.2s, 15 over zone + linger), whereas live Dota 7029 lands 2 ticks on entry, 4 by 1.2s and 18 over the 6s zone + 2s linger (62 / 124 / 558 vs dotaoss 0 / 62 / 465)"]
 fn fireball_full_6s_plus_linger_and_entry_tick_timeline() {
     // Live Dota 7029 on L1 Lion with 2 Hearts (26.8% MR): every burn tick deals 31 in both engines
     // (85 dps * 0.5s = 42.5, dotaoss 42, both -> 31 after MR), so only the tick count differs.
@@ -229,7 +228,6 @@ fn fireball_full_6s_plus_linger_and_entry_tick_timeline() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss caps Fireball to 4 ground zones, evicting zone 1 on 5th cast"]
 fn fireball_has_no_four_zone_cap() {
     // Live Dota 7029: casting 5 Fireballs keeps ALL 5 zones active (f1 at zone 1 and f2 at zone 5 both burn at 2.5s).
     // dotaoss: dragon_knight.rs trims ground zones to 4, extinguishing zone 1 (f1.FIREBALL_BURN == false).

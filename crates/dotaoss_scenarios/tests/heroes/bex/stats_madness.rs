@@ -979,11 +979,10 @@ fn bex_madness_status_resistance_and_l25l_duration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mad Axe still attacks Ghost-Scepter-Ethereal ally Lina in dotaoss (SOFT: Lina 372 Madness dmg, Axe self 0) while live Dota 7029 skips her and self-attacks (act: Lina 0 in 3/3 runs, Axe self 228/342/342 = 2..3 hits x 114)"]
 fn bex_madness_ethereal_ally_is_skipped_for_self_attack() {
-    // Positive control (non-Ethereal ally): Mad Axe attacks Lina (0 self damage) in BOTH engines.
-    // Failing contract (Ghost Scepter Ethereal Lina): live Dota 7029 skips Ethereal Lina (0 dmg on Lina)
-    // and self-attacks Axe (228..=342), while dotaoss hits Ethereal Lina (372 dmg, 0 self)!
+    // Positive control (non-Ethereal ally): Mad Axe attacks Lina (0 self damage).
+    // Contract (Ghost Scepter Ethereal Lina): live Dota 7029 skips Ethereal Lina (0 dmg on
+    // Lina) and self-attacks Axe (228..=342)!
     let (mut s, [bex, axe, lina]) = TestServer::arena([
         Seat::rad(HeroId::BEX)
             .level(10)
@@ -1010,7 +1009,7 @@ fn bex_madness_ethereal_ally_is_skipped_for_self_attack() {
     land_hits(&mut s, bex, axe, 13);
     let m_ctrl = s.checkpoint();
     s.wait_for_effect(lina, Ef::BEX_MADNESS_TRACKER, 2.5.s());
-    // Control: exactly 1 Mad hit on non-Ethereal Lina = 110 (SOFT 110, live act 110 in 3/3 runs).
+    // Control: exactly 1 Mad hit on non-Ethereal Lina = 110 (live 110 in 3/3 runs).
     s.observe_damage_since(m_ctrl, lina)
         .by_ability(Ab::BEX_MADNESS)
         .assert_eq(110);

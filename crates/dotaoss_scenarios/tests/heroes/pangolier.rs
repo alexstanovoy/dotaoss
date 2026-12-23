@@ -240,16 +240,14 @@ fn pangolier_swashbuckle_rank_sweep_potency_talents_bkb_and_root() {
         .expect_any_rejected();
 }
 
-/// Swashbuckle dash-through strike (`pv3 RED`): an enemy Pangolier dashes through takes a 100-raw
+/// Swashbuckle dash-through strike: an enemy Pangolier dashes through takes a 100-raw
 /// contact strike during the dash itself, before any slash.
 /// - Live Dota 7029: 150ms into the 0.25s dash (Pangolier ~333u along, past Lina at 250u), the
 ///   dashed-through Lina has already taken `100 / 1.21 = 83` physical damage.
-/// - `dotaoss`: the dash deals nothing; only the later slashes can hurt (0 at that read).
 ///
 /// The read happens before the slashes start, so it does not depend on the slash direction: the
 /// exported vector order does not reproduce the drawn slash direction on live Dota (testkit gap).
 #[test]
-#[ignore = "pv3 RED: Swashbuckle dash-through does not deal an extra contact strike"]
 fn pangolier_swashbuckle_dash_through_deals_extra_strike() {
     let (mut s, [pango, foe_dash]) = arena_passive([
         me().level(10).skills(&[(Ab::SWASHBUCKLE, 4)]),
@@ -260,13 +258,13 @@ fn pangolier_swashbuckle_dash_through_deals_extra_strike() {
     s.hero(pango)
         .cast_vector(Ab::SWASHBUCKLE, arena_east(500), arena_offset(500, 600))
         .until_cast();
-    // Control (both engines): Pangolier has not left the cast spot yet.
+    // Control: Pangolier has not left the cast spot yet.
     s.observe(pango).pos.assert_eq(ARENA_WEST);
     s.advance(150.ms());
-    // RED: the dashed-through Lina already took the contact strike mid-dash.
+    // The dashed-through Lina already took the contact strike mid-dash.
     s.observe_damage_since(mark, foe_dash).assert_eq(83);
     s.advance(900.ms());
-    // Control (both engines): the dash ends at the vector start.
+    // Control: the dash ends at the vector start.
     s.observe(pango).pos.assert_eq(arena_east(500));
 }
 
@@ -485,18 +483,15 @@ fn pangolier_lucky_shot_armor_reduction_l10r_dispel_bkb_and_break() {
     s.observe(foe).has_effect(Ef::LUCKY_SHOT).assert_false();
 }
 
-/// Lucky Shot dormant application through BKB (`pv3 RED`):
+/// Lucky Shot dormant application through BKB:
 /// - Live Dota 7029: a Lucky Shot proc on a BKB (debuff immune) target still applies
 ///   `modifier_pangolier_luckyshot_disarm`, dormant while BKB holds (armor stays 3.5), and the
 ///   `-8` armor takes effect the moment BKB (9s) ends (`3.5 - 8 = -4.5`).
-/// - `dotaoss`: `try_lucky_shot` early-returns when `is_debuff_immune(on)`, so nothing is applied
-///   and the armor stays 3.5 after BKB.
 ///
 /// Pangolier attacks only between 4.4s and 8.5s of the BKB: ~17 attacks at 700 AS make a 17% PRD
 /// proc all but certain (under 0.02% odds of none), and any proc is still inside the 5s R4
 /// duration at the 9.4s read.
 #[test]
-#[ignore = "pv3 RED: Lucky Shot refuses to apply dormantly on Debuff Immune targets"]
 fn pangolier_lucky_shot_applies_dormantly_through_bkb() {
     let (mut s, [pango, foe]) = duel(
         me().level(18).skills(&[(Ab::LUCKY_SHOT, 4)]).items([
@@ -517,10 +512,10 @@ fn pangolier_lucky_shot_applies_dormantly_through_bkb() {
     s.hero(pango).attack(foe);
     s.advance(4.1.s());
     s.hero(pango).hold();
-    // Control (PASS in both engines): BKB still holds and suppresses the armor reduction at 8.5s.
+    // Control: BKB still holds and suppresses the armor reduction at 8.5s.
     s.observe(foe).debuff_immune.assert_true();
     s.observe(foe).armor.assert_eq(Fixed::from_ratio(7, 2));
-    // RED: the dormant modifier sits on the BKB target and bites once BKB ends.
+    // The dormant modifier sits on the BKB target and bites once BKB ends.
     s.observe(foe).has_effect(Ef::LUCKY_SHOT).assert_true();
     s.advance(0.9.s());
     s.observe(foe).debuff_immune.assert_false();
@@ -696,14 +691,11 @@ fn pangolier_shard_rollup_pauses_gyroshell_shield_crash_in_place_and_reactive_ro
     s.hero(pango).try_cast(Ab::GYROSHELL_STOP).expect_accepted();
 }
 
-/// Shard Roll Up collision damage type (`pv3 RED`):
+/// Shard Roll Up collision damage type:
 /// - Live Dota 7029: `pangolier_rollup` has `AbilityUnitDamageType = DAMAGE_TYPE_MAGICAL`, so its
 ///   300 R3 collision damage is reduced by Magic Resistance (against Lina with 3 Cloaks -> ~59% MR,
 ///   deals `300 * 0.41 = ~123` magical damage).
-/// - `dotaoss`: `apply_roll_hits` hardcodes `Dk::Physical` for both `GYROSHELL` and `ROLLUP`,
-///   dealing `300 / 1.21 = ~248` physical damage regardless of Magic Resistance!
 #[test]
-#[ignore = "pv3 RED: Shard Roll Up deals Physical damage instead of Magical damage"]
 fn pangolier_shard_rollup_collision_damage_is_magical() {
     let (mut s, [pango, sven, foe_behind]) = arena_facing([
         me().level(18)
@@ -726,7 +718,7 @@ fn pangolier_shard_rollup_collision_damage_is_magical() {
             .passive(),
     ]);
 
-    // Control (PASS in both engines): Roll Up reactive roll-away stuns foe_behind and moves Pangolier west.
+    // Control: Roll Up reactive roll-away stuns foe_behind and moves Pangolier west.
     s.hero(pango)
         .cast(Ab::ROLLUP)
         .until_effect(pango, Ef::ROLLUP);
@@ -737,8 +729,8 @@ fn pangolier_shard_rollup_collision_damage_is_magical() {
     s.advance(600.ms()); // let the 0.75s reactive roll complete
     s.observe(pango).pos.assert_outside(ARENA_WEST, fixed!(150));
 
-    // RED: Magical damage on 3-Cloak Lina (~59% MR: 1 - 0.715 * 0.8^3 = 0.634 -> 300 * 0.366 = ~110..130),
-    // NOT Physical damage (300 / 1.21 = 248)!
+    // Magical damage on 3-Cloak Lina (~59% MR: 1 - 0.715 * 0.8^3 = 0.634 -> 300 * 0.366 =
+    // ~110..130), NOT Physical damage (300 / 1.21 = 248)!
     s.observe_damage_since(mark, foe_behind)
         .assert_in(Interval::data(
             "Roll Up R3 deals 300 Magical damage (~110..135 through 3 Cloaks), not 248 Physical",

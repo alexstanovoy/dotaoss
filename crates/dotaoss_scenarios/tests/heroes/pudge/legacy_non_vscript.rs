@@ -13,9 +13,7 @@ use dotaoss_testkit::{
     arena_east, dist_units,
 };
 
-use dotaoss_scenarios::helpers::{
-    HOME, RIVER, arena, dmg_by, fx, home_at, home_dx, pt, solo_mid,
-};
+use dotaoss_scenarios::helpers::{HOME, RIVER, arena, dmg_by, fx, home_at, home_dx, pt, solo_mid};
 
 fn pudge() -> Seat {
     Seat::rad(HeroId::PUDGE).at(HOME)

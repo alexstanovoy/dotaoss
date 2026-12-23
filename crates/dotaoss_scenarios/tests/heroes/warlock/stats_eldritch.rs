@@ -100,7 +100,6 @@ fn warlock_exact_fractional_growth_at_l11_and_l21() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eldritch Summoning is unbreakable in Dota 7.42a (KV lacks IsBreakable=1), but dotaoss suppresses imp spawn when Warlock is Broken"]
 fn warlock_eldritch_summoning_not_suppressed_by_break() {
     // Live Dota 7.42a (`7029`): `warlock_eldritch_summoning` has NO `IsBreakable=1`; when Warlock is Broken
     // by Nyx Vendetta (4s), killing a Shadow-Worded enemy STILL spawns a Minor Imp that explodes on `bystander`

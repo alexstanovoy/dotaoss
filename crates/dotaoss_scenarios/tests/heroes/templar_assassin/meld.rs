@@ -137,7 +137,6 @@ fn meld_rank_sweep_mana_cd_invis_phased_armor_before_dmg_stacking_true_strike_an
 }
 
 #[test]
-#[ignore = "pv3 RED: Meld strike does NOT have True Strike and misses on Windrun 100% evasion on live Dota 7029 (act dmg=0, meld_armor=false vs dotaoss dmg=324, meld_armor=true)"]
 fn meld_strike_misses_on_windrun_evasion() {
     let (mut s, [ta, wr]) = TestServer::arena([
         Seat::rad(HeroId::TEMPLAR_ASSASSIN)

@@ -220,11 +220,9 @@ fn flamebreak_l20l_cooldown_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Flamebreak Napalm stacks skip application_damage trigger before impact"]
 fn flamebreak_l25l_napalm_stacks_applies_before_impact() {
-    // Live Dota 7029: L25L (+3 Sticky Napalm stacks) triggers application_damage + 2-stack bonus (35)
-    // AND 3-stack bonus on impact (53) = 88 total Napalm damage on impact!
-    // dotaoss: skips application_damage trigger -> deals only 53 Napalm damage on impact.
+    // Live Dota 7029: L25L (+3 Sticky Napalm stacks) triggers application_damage + 2-stack bonus
+    // (35) AND 3-stack bonus on impact (53) = 88 total Napalm damage on impact!
     let (mut s, [bat, axe]) =
         bat_passive_vs_axe(25, &[(Ab::STICKY_NAPALM, 4), (Ab::FLAMEBREAK, 4)], 340);
     s.hero(bat).talent(TalentSlot::of::<6>());
@@ -236,7 +234,7 @@ fn flamebreak_l25l_napalm_stacks_applies_before_impact() {
         .until_cast();
     s.wait_for_effect(axe, Ef::FLAMEBREAK_BURN, 1.s());
 
-    // Control: both engines apply 3 Napalm stacks + Flamebreak burn -> 48% slow = 163.8 MS.
+    // Control: 3 Napalm stacks + Flamebreak burn -> 48% slow = 163.8 MS.
     s.observe(axe).has_effect(Ef::STICKY_NAPALM).assert_true();
     s.observe(axe).move_speed.assert_ratio(
         315 * 52,
@@ -308,10 +306,8 @@ fn flamebreak_bkb_basic_dispel_and_caster_death_mid_flight() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Flamebreak knockback interrupts enemy channeling in dotaoss"]
 fn flamebreak_knockback_does_not_interrupt_channeling() {
     // Live Dota 7029: Flamebreak knocks Bane back 250u WITHOUT interrupting Fiend's Grip channel!
-    // dotaoss: forced motion push cancels enemy channeling (modifier_bane_fiends_grip ends).
     let (mut s, [bat, ally, bane]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER)
             .level(7)
@@ -334,7 +330,7 @@ fn flamebreak_knockback_does_not_interrupt_channeling() {
         .until_cast();
     s.wait_for_effect(bane, Ef::FLAMEBREAK_BURN, 1.5.s());
     s.advance(0.5.s());
-    // Control: Flamebreak hit & knocked Bane back to east(650) in both engines.
+    // Control: Flamebreak hit & knocked Bane back to east(650).
     s.observe(bane).pos.assert_eq(arena_east(650));
     // Live Dota 7029: Bane's Fiend's Grip continues channeling uninterrupted!
     s.observe(ally)

@@ -229,13 +229,10 @@ fn demonic_purge_ranks_slow_ramp_bkb_scepter_break_charges_l20l_and_cleanse_shar
 }
 
 #[test]
-#[ignore = "pv3 RED: L25R Demonic Purge applying Shadow Poison also deals Shadow Poison hit_damage per stack in live Dota 7029 (36 dmg by t=1.3s, 248 total on BKB), whereas dotaoss deals 0 hit_damage (0 by t=1.3s, 157 total)"]
 fn demonic_purge_l25r_shadow_poison_deals_hit_damage_each_second() {
     // Live Dota 7029: L25R (`special_bonus_unique_shadow_demon_purge_poison`) applies Shadow Poison
     // each second of Demonic Purge WITH Shadow Poison's `hit_damage` (60 Magical at R4 -> 18 per
     // stack through BKB: 36 dmg by t=1.3s, and 5*18 + 158 Purge end dmg = 248 total!).
-    // dotaoss (`shadow_demon.rs:703`) only adds the stack counter without `hit_damage` -> 0 dmg at
-    // t=1.3s and 157 total!
     let (mut s, [sd, foe]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_DEMON)
             .level(25)
@@ -264,15 +261,15 @@ fn demonic_purge_l25r_shadow_poison_deals_hit_damage_each_second() {
     s.observe(foe)
         .has_effect(Ef::SHADOW_DEMON_SHADOW_POISON)
         .assert_true();
-    // Live Dota 7029 already dealt 2x Shadow Poison hit_damage (36 dmg) by t=1.3s; dotaoss dealt 0!
+    // Live Dota 7029 already dealt 2x Shadow Poison hit_damage (36 dmg) by t=1.3s.
     s.observe_damage_since(mk, foe).assert_in(Interval::data(
-        "L25R Purge deals Shadow Poison hit_damage mid-Purge (36 vs dotaoss 0)",
+        "L25R Purge deals Shadow Poison hit_damage mid-Purge (36)",
         36..=36,
     ));
     s.advance(4.1.s());
-    // Total through BKB = 5x hit_damage (90) + Purge end dmg (158) = 248 live vs 157 dotaoss!
+    // Total through BKB = 5x hit_damage (90) + Purge end dmg (158) = 248 live.
     s.observe_damage_since(mk, foe).assert_in(Interval::data(
-        "L25R Purge total on BKB = 90 hit_damage + 158 end dmg (248 vs dotaoss 157)",
+        "L25R Purge total on BKB = 90 hit_damage + 158 end dmg (248)",
         248..=248,
     ));
 }

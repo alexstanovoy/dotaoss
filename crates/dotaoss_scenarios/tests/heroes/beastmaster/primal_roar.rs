@@ -441,13 +441,11 @@ fn primal_roar_cast_range_l15l_and_gleipnir_aoe_push() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Primal Roar secondary search does not hit units farther from BM than the primary target on short casts in Dota 7029 (live: 250u lateral at 200u cast takes 0 dmg / no slow, dotaoss: 165 dmg & slowed)"]
 fn primal_roar_secondary_does_not_hit_beyond_primary_target_distance() {
     // Control: on a 200u cast (BM (200, -100) -> Axe (200, +100)), `near` at (230, 0) (30u lateral,
-    // 104u from BM) is hit for 165 and slowed in both engines.
-    // `far` at (450, 0) (250u lateral, 269u from BM — inside 300u damage_radius, but farther from BM
-    // than the 200u primary target) is untouched in live Dota 7029 (0 damage, no slow), whereas
-    // dotaoss's line capsule hits it for 165 damage and slows it.
+    // 104u from BM) is hit for 165 and slowed. `far` at (450, 0) (250u lateral, 269u from BM —
+    // inside 300u damage_radius, but farther from BM than the 200u primary target) is untouched in
+    // live Dota 7029 (0 damage, no slow).
     let (mut s, [bm, foe, near, far]) = TestServer::arena([
         Seat::rad(HeroId::BEASTMASTER)
             .offset(200, -100)
@@ -463,7 +461,7 @@ fn primal_roar_secondary_does_not_hit_beyond_primary_target_distance() {
 
     let m = s.checkpoint();
     s.hero(bm).cast_on(Ab::PRIMAL_ROAR, foe).until_cast();
-    // Control: `near` (104u from BM) is hit & slowed in both engines.
+    // Control: `near` (104u from BM) is hit & slowed.
     s.observe(near)
         .has_effect(Ef::PRIMAL_ROAR_SLOW)
         .assert_true();

@@ -15,7 +15,7 @@ fn plasma_field_ranks_1_to_4_dispel_bkb_l10l_l25l_and_death_completion() {
     //   slow_min: 5%, slow_max: 25/30/35/40%, slow_duration: 1.5s (+0.75s L10L -> 2.25s)
     //   radius: 700 (+75 Gleipnir -> 775), mana: 125, CD: 13/12/11/10s
     //   L25L (`special_bonus_unique_razor_plasmafield_second_ring`): +0.8s 2nd ring at -30% dmg!
-    // Uses 890u (full max damage, unaffected by mid-range distance scaling RED!) for clean green checks.
+    // Uses 890u (full max damage, which no distance scales down).
     let (mut s, [r, far]) = TestServer::arena([
         Seat::rad(HeroId::RAZOR)
             .level(25)
@@ -185,12 +185,10 @@ fn plasma_field_gleipnir_radius_and_ring_width_boundary() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Plasma Field interpolates damage by center dist/700 (dotaoss 120u=108, 500u=214, 650u=256 vs live Dota 7029 88, 195, 237)"]
 fn plasma_field_mid_range_distance_scaling_matches_live_dota() {
-    // Control: at 890u (max damage), BOTH live Dota 7029 and dotaoss deal ~270 on L1 Sven.
-    // At close/mid-range (120u, 500u, 650u), dotaoss interpolates by exact center distance `dist/700`
-    // (107 at 120u, 214 at 500u, 256 at 650u), while live Dota 7029 deals ~74 at 120u, 195 at 500u,
-    // and 237 at 650u!
+    // Control: at 890u (max damage), ~270 on L1 Sven.
+    // At close/mid-range the damage follows the radius of the ring that strikes, not the distance of
+    // the victim: ~74 at 120u, 195 at 500u, and 237 at 650u.
     let (mut s, [r, near_120, mid_500, mid_650, max_890]) = TestServer::arena([
         Seat::rad(HeroId::RAZOR).level(7).learn(Ab::PLASMA_FIELD, 4),
         Seat::dire(HeroId::LION)
@@ -217,7 +215,7 @@ fn plasma_field_mid_range_distance_scaling_matches_live_dota() {
     let m = s.checkpoint();
     s.hero(r).cast(Ab::PLASMA_FIELD).until_cast();
     s.advance(2.9.s());
-    // Control: 890u takes full max damage (~270) in BOTH engines.
+    // Control: 890u takes full max damage (~270).
     s.observe_damage_since(m, max_890)
         .by_ability(Ab::PLASMA_FIELD)
         .assert_in(Interval::data(
@@ -228,19 +226,19 @@ fn plasma_field_mid_range_distance_scaling_matches_live_dota() {
     s.observe_damage_since(m, near_120)
         .by_ability(Ab::PLASMA_FIELD)
         .assert_in(Interval::data(
-            "R4 Plasma Field 2 passes at 120u on L1 Lion (live 88 vs dotaoss 108)",
+            "R4 Plasma Field 2 passes at 120u on L1 Lion (live 88)",
             85..=91,
         ));
     s.observe_damage_since(m, mid_500)
         .by_ability(Ab::PLASMA_FIELD)
         .assert_in(Interval::data(
-            "R4 Plasma Field 2 passes at 500u on L1 Axe (live 195 vs dotaoss 214)",
+            "R4 Plasma Field 2 passes at 500u on L1 Axe (live 195)",
             192..=198,
         ));
     s.observe_damage_since(m, mid_650)
         .by_ability(Ab::PLASMA_FIELD)
         .assert_in(Interval::data(
-            "R4 Plasma Field 2 passes at 650u on L1 Pudge (live 237 vs dotaoss 256)",
+            "R4 Plasma Field 2 passes at 650u on L1 Pudge (live 237)",
             234..=240,
         ));
 }

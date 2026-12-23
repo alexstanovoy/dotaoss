@@ -93,7 +93,6 @@ fn enchantress_natures_attendants_rank_sweep_timeline_and_duration() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R1 Nature's Attendants stops at 14 pulses (0.5s..7.0s); live Dota 7029 keeps the buff past 7.0s and pulses a 15th time near 7.5s"]
 fn enchantress_natures_attendants_r1_fires_15_pulses_total() {
     // R1: 9 wisps * 4 HP/s * 0.5s = 18 HP a pulse, heal_duration 7s, first pulse 0.5s after the cast.
     // Live Dota 7029: +268 at 7.25s (14 pulses = 252 + regen) with the buff still on, then +287 at 7.75s
@@ -192,7 +191,6 @@ fn enchantress_natures_attendants_talents_ms_heal_and_wisps() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a Refresher re-cast of Nature's Attendants replaces the running cloud in dotaoss; live Dota 7029 keeps both clouds pulsing independently"]
 fn enchantress_natures_attendants_refresher_stacks_independent_clouds() {
     // R4: 9 wisps * 16 HP/s * 0.5s = 72 HP a pulse, first pulse 0.5s after each cast.
     // Cloud 1 starts at T0, cloud 2 at T1 = T0 + 0.3s cast point + Refresher frames. Reading at
@@ -247,7 +245,6 @@ fn enchantress_natures_attendants_refresher_stacks_independent_clouds() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Nature's Attendants stops healing when Enchantress dies instead of persisting on live Dota 7029"]
 fn enchantress_natures_attendants_persists_after_owner_death() {
     let (mut s, [e, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ENCHANTRESS)
@@ -594,7 +591,6 @@ fn enchantress_little_friends_scepter_root_scaling_cap_and_self_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Little Friends frenzy gives flat +100 MS (Satyr 370, creep 425) instead of +100% MS (Satyr 540, creep 550)"]
 fn enchantress_little_friends_frenzy_grants_100pct_move_speed() {
     let (mut s, [e, foe]) = ench_passive_vs(HeroId::LION, 500, 12, &[(Ab::ENCHANT, 4)]);
     s.hero(e).scepter();
@@ -722,7 +718,6 @@ fn enchantress_untouchable_rank_sweep_l25_talent_and_applied_on_attack_start() {
 }
 
 #[test]
-#[ignore = "pv3 RED: cancelling an attack mid-windup keeps Untouchable slow in DotaOSS instead of removing it immediately like live Dota 7029"]
 fn enchantress_untouchable_removed_when_attacker_cancels_windup() {
     // Control: while attacker is actively winding up (300ms into R3 slow), UNTOUCHABLE_SLOW == true.
     // After cancelling with stop() before projectile launches: live Dota 7029 removes UNTOUCHABLE_SLOW
@@ -779,7 +774,6 @@ fn enchantress_untouchable_pierces_bkb_basic_dispel_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Enchantress Manta illusions apply Untouchable on live Dota 7029, skipped by wears_illusion check in DotaOSS"]
 fn enchantress_untouchable_applies_from_manta_illusion() {
     let (mut s, [e, foe]) = ench_vs(HeroId::LION, 400, 18, &[(Ab::UNTOUCHABLE, 3)]);
     s.hero(e).item(ItemId::HEART).item(ItemId::MANTA);

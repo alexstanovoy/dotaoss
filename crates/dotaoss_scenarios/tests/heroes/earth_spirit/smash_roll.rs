@@ -338,7 +338,6 @@ fn boulder_smash_unit_kick_distances_ally_kick_bkb_stone_linkens_lotus_and_count
 }
 
 #[test]
-#[ignore = "pv3 RED: unit-target Boulder Smash deals 0 damage to a BKB enemy in live Dota 7029 (dotaoss deals 93 Magical dmg)"]
 fn boulder_smash_unit_target_does_not_damage_bkb_enemy() {
     // Control: kicking a Stone Remnant through BKB Sven deals 94 Magical damage in both engines.
     // Bug: directly unit-targeting BKB Sven with Boulder Smash is blocked (0 damage) in live Dota
@@ -588,7 +587,6 @@ fn rolling_boulder_root_disables_strong_dispel_and_tp_interrupt() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rolling Boulder applies modifier_earth_spirit_rolling_boulder_caster (rooted+phased) immediately during 0.6s windup in live Dota 7029 (dotaoss delays until travel)"]
 fn rolling_boulder_caster_modifier_and_states_active_during_windup() {
     let (mut s, [es, _]) = TestServer::arena([
         Seat::rad(HeroId::EARTH_SPIRIT)
@@ -624,7 +622,6 @@ fn rolling_boulder_caster_modifier_and_states_active_during_windup() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rolling Boulder lands +80u past the enemy hero on the far side in live Dota 7029 (dotaoss stops ~168u short on outer-radius contact)"]
 fn rolling_boulder_lands_past_enemy_hero_on_far_side() {
     // Control: bare roll with no hero in path travels 800u in both engines.
     // Bug: rolling into an enemy hero at east(300) lands ES at east(380) (+80u past hero) in live
@@ -670,7 +667,6 @@ fn rolling_boulder_lands_past_enemy_hero_on_far_side() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rolling Boulder mid-roll stone doubles FULL roll distance (1600u) in live Dota 7029 (dotaoss doubles only remaining distance -> ~1167u)"]
 fn rolling_boulder_mid_roll_stone_doubles_full_distance_not_remaining() {
     // Control: bare 800u roll without stone stops at 800u in both engines.
     // Bug: placing a Stone Remnant mid-roll at +550u doubles FULL roll distance to ~1567u in live

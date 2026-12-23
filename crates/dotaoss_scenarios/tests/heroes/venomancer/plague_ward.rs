@@ -106,7 +106,6 @@ fn venomancer_plague_ward_uses_piercing_50_pct_hero_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Plague Ward still applies its Poison Sting while owner Venomancer is Broken in dotaoss (SOFT: modifier_venomancer_poison_sting_ward=true) while live Dota 7029 suppresses it (act: false) as the ward keeps attacking (2 ward hits = 35 attack damage in both)"]
 fn venomancer_plague_ward_poison_sting_suppressed_by_owner_break() {
     // Control: Plague Ward attacks Lion while Venomancer is unbroken -> applies VENOMANCER_POISON_STING_WARD (true) in both engines.
     // Silver Edge Breaks Venomancer (broken=true) and Lion dispels -> Plague Ward keeps attacking Lion

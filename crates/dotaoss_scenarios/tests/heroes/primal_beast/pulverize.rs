@@ -172,12 +172,9 @@ fn primal_beast_pulverize_bkb_primary_linkens_lotus_and_strong_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pulverize channel duration is shortened by Status Resistance (SnY), dropping the 3rd slam"]
 fn primal_beast_pulverize_channel_not_shortened_by_status_resistance() {
     // Live Dota 7029: Pulverize channel runs the full 2.3s even against a target with SnY (20% SR),
-    // dealing all 3 slams (250 + 310 + 370 = 930 raw -> ~677 dmg vs L1 Lion).
-    // DotaOSS (`definition.rs:34` `resisted_channel: true`) cuts channel time to 1.84s and drops
-    // the 3rd slam (~408 dmg total)!
+    // dealing all 3 slams (250 + 310 + 370 = 930 raw -> ~677 dmg vs L1 Lion; ~408 without the 3rd).
     let (mut s, [pb, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(18)
@@ -204,7 +201,7 @@ fn primal_beast_pulverize_channel_not_shortened_by_status_resistance() {
             390..=430,
         ));
     s.advance(1.2.s());
-    // Live Dota 7029: full 3rd slam ALSO lands (~677 total vs DotaOSS ~408)!
+    // The full 3rd slam ALSO lands (~677 total).
     s.observe_damage_since(m, foe)
         .by_ability(Ab::PULVERIZE)
         .assert_in(Interval::data(

@@ -167,7 +167,6 @@ fn lycan_pack_hunter_mark_damage_lifesteal_scaling_l20l_duration_and_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pack Hunter is unbreakable on live Dota 7029 (dotaoss suppresses it under Break)"]
 fn lycan_pack_hunter_is_unbreakable_on_live_dota() {
     // Live Dota 7029 ground truth: Break does NOT suppress Pack Hunter (marks, deals 5% dmg, heals).
     // dotaoss suppresses Pack Hunter when Lycan is Broken (effect=false, dmg=0).
@@ -287,7 +286,6 @@ fn lycan_pack_hunter_multi_unit_stacking_and_1200u_mark_range() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Pack Hunter procs through BKB on live Dota 7029 (dotaoss blocks it)"]
 fn lycan_pack_hunter_procs_through_bkb_on_live_dota() {
     // Live Dota 7029 ground truth: Pack Hunter physical bonus damage STILL procs on a BKB'd enemy (~9..=10 dmg).
     // dotaoss suppresses Pack Hunter marks under Debuff Immunity (0 Pack Hunter damage).

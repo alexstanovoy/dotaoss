@@ -120,7 +120,6 @@ fn gravekeepers_cloak_rank_sweep_recovery_and_familiar_aura() {
 /// of existing Gravekeeper's Cloak layers (4 layers still reduce R4 Brain Sap 300 Pure to 60).
 /// dotaoss: `sync_gravekeepers_cloak` sets `layers = 0` while Broken -> R4 Brain Sap deals 300.
 #[test]
-#[ignore = "pv3 RED: Break zeroes existing Gravekeeper's Cloak layer DR instead of preserving it (60 vs 300)"]
 fn gravekeepers_cloak_break_preserves_existing_layer_dr() {
     let (mut s, [vis, bane, sd]) = TestServer::arena([
         vis_hero()
@@ -172,7 +171,6 @@ fn gravekeepers_cloak_break_preserves_existing_layer_dr() {
 /// dotaoss: `try_shed_cloak_layer` checks `blow.health_lost >= 40` AFTER Cloak DR -> 18 < 40 does
 /// not shed a layer, so 2nd R1 Brain Sap still deals 18.
 #[test]
-#[ignore = "pv3 RED: Cloak minimum_damage=40 checked after Cloak DR instead of before (90 Pure fails to shed)"]
 fn gravekeepers_cloak_minimum_damage_checked_before_cloak_reduction() {
     let (mut s, [vis, bane, cm]) = TestServer::arena([
         vis_hero()

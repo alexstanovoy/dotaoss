@@ -202,7 +202,6 @@ fn troll_warlord_fractional_agi_growth_l11_and_l21_attack_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Switch Stance melee stance persists through death and respawn in live Dota 7029 (dotaoss strips TROLL_MELEE_STANCE on death)"]
 fn switch_stance_melee_persists_through_death_and_respawn() {
     let (mut s, [troll, foe]) = TestServer::arena([
         me().level(7).learn(Ab::BERSERKERS_RAGE, 4).no_auto_attack(),

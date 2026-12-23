@@ -191,7 +191,6 @@ fn drow_ranger_precision_aura_not_widened_by_gleipnir() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Precision Aura ally share drops Drow's fractional AGI (live Dota 7029: Sniper +10.024 AGI, armor 37.024/6; dotaoss: +9)"]
 fn precision_aura_ally_share_uses_fractional_drow_agility() {
     // L18 Drow AGI accumulates to 24 + 17 * 2.8 = 71.6; the ally share is 50% * (10 + 18)% * 71.6
     // = 10.024 AGI on live Dota 7029 (captured Sniper armor 6.1707 = (27 + 10.024) / 6, damage 50..56).

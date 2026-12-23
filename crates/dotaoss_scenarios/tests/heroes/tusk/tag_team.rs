@@ -200,7 +200,6 @@ fn tag_team_procs_for_allied_heroes_and_not_allied_lycan_wolves() {
 /// (`~79` total). Same root cause as `tag_team_aura_debuff_reaches_bkb_enemy`: the aura must mark
 /// debuff-immune enemies.
 #[test]
-#[ignore = "pv3 RED: Tag Team fails to deal bonus physical damage through BKB"]
 fn tag_team_bonus_physical_damage_pierces_bkb_while_slow_is_blocked() {
     let (mut s, [t, lina]) = duel(
         me().level(12).learn(Ab::TAG_TEAM, 4),
@@ -223,7 +222,6 @@ fn tag_team_bonus_physical_damage_pierces_bkb_while_slow_is_blocked() {
 /// inside its radius (only the 75% slow is blocked). `dotaoss` skips debuff-immune enemies when
 /// laying the aura (`systems/tusk.rs:938`, `blocks_instant_effect`).
 #[test]
-#[ignore = "pv3 RED: Tag Team aura skips debuff-immune enemies"]
 fn tag_team_aura_debuff_reaches_bkb_enemy() {
     let (mut s, [t, lina]) = duel(
         me().level(12).learn(Ab::TAG_TEAM, 4),
@@ -241,7 +239,6 @@ fn tag_team_aura_debuff_reaches_bkb_enemy() {
 /// as a separate uncritted hit (`systems/tusk.rs:536`, `on_attack_landed_tag_team`):
 /// `((118..122 + 120) * 3 + 100) * 0.82645 = 673..683`.
 #[test]
-#[ignore = "pv3 RED: Tag Team bonus damage is a separate hit instead of pre-crit attack damage"]
 fn tag_team_bonus_damage_is_multiplied_by_walrus_punch_crit() {
     let (mut s, [t, foe]) = duel(
         me().level(18)

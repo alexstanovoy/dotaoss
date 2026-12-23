@@ -193,11 +193,9 @@ fn atrophy_aura_bkb_illusion_aegis_and_break_suppression() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Atrophy Aura bonus attack damage stacks persist through Underlord's death and respawn in live Dota 7029 (101 dmg), whereas dotaoss wipes stacks on death (93 dmg)"]
 fn atrophy_aura_stacks_persist_through_underlord_death_and_respawn() {
-    // Control (passes in both engines): L10 Underlord kills Dire creep under R4 Atrophy Aura -> +8 dmg (93 -> 101).
-    // Live Dota 7029: after Underlord dies and respawns, Atrophy Aura damage buff persists (101 dmg).
-    // dotaoss (`teardown_underlord` & `tick_atrophy_stacks`) clears all stacks on death (93 dmg).
+    // Control: L10 Underlord kills Dire creep under R4 Atrophy Aura -> +8 dmg (93 -> 101). Live
+    // Dota 7029: after Underlord dies and respawns, Atrophy Aura damage buff persists (101 dmg).
     let (mut s, [ul, _foe]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)
             .level(10)
@@ -317,12 +315,9 @@ fn dark_portal_rank_sweep_mana_cd_min_distance_scepter_and_l25l_dps() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Fiend's Gate 160 DPS aura ticks immediately at t=0 on cast in live Dota 7029 (117 dmg at +0.2s, 234 at +1.3s), whereas dotaoss waits 1.0s (0 at +0.2s, 117 at +1.3s)"]
 fn dark_portal_l25l_dps_ticks_immediately_on_cast() {
-    // Control (passes in both engines): R3 Fiend's Gate puts ability on 95s CD and deals 117 dmg
-    // during [+0.2s..+1.3s].
-    // Live Dota 7029: L25L 160 DPS ticks immediately at t=0 (117 dmg by +0.2s, 234 by +1.3s).
-    // dotaoss (`dps_tick = 30`) deals 0 dmg by +0.2s and 117 by +1.3s.
+    // Control: R3 Fiend's Gate puts ability on 95s CD and deals 117 dmg during [+0.2s..+1.3s]. Live
+    // Dota 7029: L25L 160 DPS ticks immediately at t=0 (117 dmg by +0.2s, 234 by +1.3s).
     let (mut s, [ul, near_foe]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)
             .at(arena_east(-300))
@@ -351,14 +346,14 @@ fn dark_portal_l25l_dps_ticks_immediately_on_cast() {
     s.observe_damage_since(m0, near_foe)
         .by_ability(Ab::DARK_PORTAL)
         .assert_in(Interval::data(
-            "Immediate t=0 L25L DPS tick (live Dota: 117, dotaoss: 0)",
+            "Immediate t=0 L25L DPS tick (live Dota: 117)",
             115..=119,
         ));
     s.advance(1.1.s());
     s.observe_damage_since(m0, near_foe)
         .by_ability(Ab::DARK_PORTAL)
         .assert_in(Interval::data(
-            "2 L25L DPS ticks by +1.3s (live Dota: 234, dotaoss: 117)",
+            "2 L25L DPS ticks by +1.3s (live Dota: 234)",
             231..=237,
         ));
 }
@@ -397,12 +392,10 @@ fn dark_portal_persists_after_underlord_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Refresher recasting Fiend's Gate does NOT close the previous portal pair in live Dota 7029 (old exit keeps dealing L25L DPS), whereas dotaoss calls close_owned_fiends_gates (0 dmg)"]
 fn dark_portal_refresher_coexists_with_previous_portals() {
-    // Control (passes in both engines): casting Fiend's Gate #1 hits exit1_foe, Refresher + casting
-    // Fiend's Gate #2 at mid river (9216, 9216) hits exit2_foe.
-    // Live Dota 7029: portal pair #1 stays open and keeps dealing L25L DPS to exit1_foe (117+ dmg).
-    // dotaoss (`open_fiends_gate`) calls `close_owned_fiends_gates(owner)`, dropping exit1_foe dmg to 0!
+    // Control: casting Fiend's Gate #1 hits exit1_foe, Refresher + casting Fiend's Gate #2 at mid
+    // river (9216, 9216) hits exit2_foe. Live Dota 7029: portal pair #1 stays open and keeps
+    // dealing L25L DPS to exit1_foe (117+ dmg).
     let exit2_pos = Vec2::from_ints(9216, 9216);
     let (mut s, [ul, exit1_foe, exit2_foe]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)
@@ -454,18 +447,16 @@ fn dark_portal_refresher_coexists_with_previous_portals() {
     s.observe_damage_since(m2, exit1_foe)
         .by_ability(Ab::DARK_PORTAL)
         .assert_in(Interval::data(
-            "Portal #1 stays open and keeps dealing L25L DPS (live Dota: 117, dotaoss: 0)",
+            "Portal #1 stays open and keeps dealing L25L DPS (live Dota: 117)",
             115..=119,
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Fiend's Gate spawns a Level 1 Pit of Malice even when Pit of Malice is unlearned (level 0) in dotaoss (live Dota 7029: rooted=false, dotaoss: rooted=true)"]
 fn dark_portal_scepter_unlearned_pit_does_not_spawn_and_no_slow_shots() {
-    // Control (passes in both engines): Scepter R1 Dark Portal cooldown reduced by -20s (115 -> 95s) and
-    // shot_foe 700u from exit keeps untouched 280 MS (no Scepter slow shots).
-    // Live Dota 7029: with Pit of Malice unlearned (level 0), Scepter Dark Portal spawns NO Pit (`rooted == false`).
-    // dotaoss (`abyssal_underlord.rs:404`) does `0.saturating_sub(1) == 0`, spawning a Level 1 Pit (`rooted == true`)!
+    // Control: Scepter R1 Dark Portal cooldown reduced by -20s (115 -> 95s) and shot_foe 700u from
+    // exit keeps untouched 280 MS (no Scepter slow shots). Live Dota 7029: with Pit of Malice
+    // unlearned (level 0), Scepter Dark Portal spawns NO Pit (`rooted == false`).
     let (mut s, [ul, pit_foe, shot_foe]) = TestServer::arena([
         Seat::rad(HeroId::ABYSSAL_UNDERLORD)
             .at(arena_east(-300))
@@ -487,7 +478,7 @@ fn dark_portal_scepter_unlearned_pit_does_not_spawn_and_no_slow_shots() {
     s.hero(ul)
         .cast_on(Ab::DARK_PORTAL, arena_east(1450))
         .until_cast();
-    // Positive control that Scepter is live in both engines: R1 CD 115 - 20 = 95s!
+    // Positive control that Scepter is live: R1 CD 115 - 20 = 95s!
     s.observe(ul)
         .ability(Ab::DARK_PORTAL)
         .cooldown

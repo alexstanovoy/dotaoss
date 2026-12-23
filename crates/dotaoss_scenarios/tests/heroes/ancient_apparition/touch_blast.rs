@@ -476,12 +476,10 @@ fn ice_blast_shatter_spares_shallow_grave_and_battle_trance_triggers_aegis() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ice Blast does not apply modifier_ice_blast (Frostbitten) to illusions in live Dota 7029 (dotaoss applies it with kill_pct=0)"]
 fn ice_blast_does_not_apply_frostbite_to_illusions() {
     // Live Dota 7029: Ice Blast deals explosion impact damage to illusions, but NEVER applies
-    // `modifier_ice_blast` (Frostbitten) to illusions on either flight path or explosion
-    // (illusions keep regenerating HP and take 0 Frostbitten DoT).
-    // dotaoss (`ancient_apparition.rs:648`) applies `Mk::IceBlast { kill_pct: 0 }` to illusions!
+    // `modifier_ice_blast` (Frostbitten) to illusions on either flight path or explosion (illusions
+    // keep regenerating HP and take 0 Frostbitten DoT).
     let (mut s, [aa, naga]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)
             .level(18)
@@ -509,9 +507,9 @@ fn ice_blast_does_not_apply_frostbite_to_illusions() {
     s.hero(aa).cast(Ab::ICE_BLAST_RELEASE).until_cast();
     s.advance(1.3.s());
 
-    // In-test control passing in both engines: real Naga hero gets Frostbitten!
+    // Control: real Naga hero gets Frostbitten!
     s.observe(naga).has_effect(Ef::ICE_BLAST).assert_true();
-    // Live Dota 7029: illusion along flight path does NOT get `modifier_ice_blast` (`false`); dotaoss gives `true`.
+    // Live Dota 7029: illusion along flight path does NOT get `modifier_ice_blast` (`false`).
     s.observe_unit(path_illu)
         .has_effect(Ef::ICE_BLAST)
         .assert_false();

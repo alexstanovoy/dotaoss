@@ -171,10 +171,9 @@ fn leshrac_pulse_nova_l15l_damage_resistance_and_live_upgrade_while_on() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Learning L15L (+10% Pulse Nova damage resistance) while Pulse Nova is already ON does not apply until re-toggled on live (200 Pure) vs applies on next pulse in dotaoss (180 Pure)"]
 fn leshrac_pulse_nova_l15l_learned_while_on_does_not_apply_until_retoggle() {
     // Positive control: re-toggling Pulse Nova OFF and ON after learning L15L reduces 200 Pure -> 180 in both engines.
-    // Before re-toggling, live still takes 200 Pure while dotaoss refreshes resistance mid-toggle to 180!
+    // Before re-toggling, live still takes 200 Pure.
     let (mut s, [lesh, foe]) = leshrac_passive_vs_axe(15, &[(Ab::PULSE_NOVA, 2)], 300);
     s.advance(100.ms());
 
@@ -188,7 +187,7 @@ fn leshrac_pulse_nova_l15l_learned_while_on_does_not_apply_until_retoggle() {
     s.observe_damage_since(m_before, lesh)
         .total()
         .assert_in(Interval::data(
-            "L15L learned while Pulse Nova ON not active until re-toggle (live 200 vs dotaoss 180)",
+            "L15L learned while Pulse Nova ON not active until re-toggle (live 200)",
             199..=201,
         ));
 

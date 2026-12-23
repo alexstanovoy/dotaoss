@@ -72,10 +72,9 @@ fn mist_coil_ranks_1_to_4_damage_self_damage_mana_cd_and_slow_timeline() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mist Coil self-cast order is accepted at admission instead of rejected (live 7029 order_rejected=true vs dotaoss accepted)"]
 fn mist_coil_cannot_target_self_rejects_order() {
     let (mut s, [a, foe]) = abaddon_passive_vs(HeroId::PUDGE, 400, 7, &[(Ab::MIST_COIL, 4)]);
-    // In-test control passing in both engines: casting Mist Coil on enemy succeeds.
+    // Control: casting Mist Coil on enemy succeeds.
     s.hero(a)
         .cast_on(Ab::MIST_COIL, foe)
         .until_effect(foe, Ef::MIST_COIL_EFFECT);
@@ -181,7 +180,6 @@ fn mist_coil_ally_heal_haste_bkb_ally_and_allied_summon() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mist Coil ally haste uses non-existent modifier_abaddon_mist_coil_ally_buff instead of live modifier_abaddon_mist_coil_effect (live 7029 true vs dotaoss false)"]
 fn mist_coil_ally_haste_uses_mist_coil_effect_modifier() {
     let (mut s, [a, ally, _]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)
@@ -192,7 +190,7 @@ fn mist_coil_ally_haste_uses_mist_coil_effect_modifier() {
         Seat::dire(HeroId::PUDGE).east(1200).passive(),
     ])
     .build();
-    // In-test control passing in both engines: ally Lion gets +60% MS (290 -> 464).
+    // Control: ally Lion gets +60% MS (290 -> 464).
     s.observe(ally).move_speed.assert_eq(fx(290));
     s.hero(a).cast_on(Ab::MIST_COIL, ally).until_cast();
     s.advance(350.ms());
@@ -327,13 +325,12 @@ fn mist_coil_self_damage_floor_barrier_borrowed_time_and_incoming_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Mist Coil self-damage sets NO_SPELL_AMPLIFICATION instead of scaling with Kaya +6% spell amp (live 7029 act=136 vs dotaoss 128)"]
 fn mist_coil_self_damage_amplified_by_kaya_spell_amp() {
     let (mut s, [a, _]) = abaddon_passive_vs(HeroId::PUDGE, 1200, 18, &[(Ab::MIST_COIL, 4)]);
     let creep = s.spawn_demo_melee_creep(a, Team::Dire, arena_east(250));
     s.unit(creep).hold();
 
-    // In-test control passing in both engines: without Kaya, self-damage is 128 and creep damage is 320.
+    // Control: without Kaya, self-damage is 128 and creep damage is 320.
     let m0 = s.checkpoint();
     s.hero(a).cast_on(Ab::MIST_COIL, creep).until_hit_on(creep);
     s.observe_damage_since(m0, a)
@@ -577,7 +574,6 @@ fn mist_coil_scepter_aoe_gleipnir_and_instant_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Mist Coil instant attack leaves inflictor None instead of abaddon_death_coil (live 7029 by_ability=410..430 vs dotaoss 320)"]
 fn mist_coil_scepter_instant_attack_attributed_to_mist_coil() {
     let origin = arena_east(-350);
     let (mut s, [a, foe]) = TestServer::arena([
@@ -596,7 +592,7 @@ fn mist_coil_scepter_instant_attack_attributed_to_mist_coil() {
     let creep = s.spawn_demo_melee_creep(a, Team::Dire, arena_offset(100, 120));
     s.unit(creep).hold();
 
-    // In-test control passing in both engines: total damage on 2-armor creep is 320 spell + ~100 instant attack.
+    // Control: total damage on 2-armor creep is 320 spell + ~100 instant attack.
     let m = s.checkpoint();
     s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(foe);
     s.advance(500.ms());
@@ -604,8 +600,8 @@ fn mist_coil_scepter_instant_attack_attributed_to_mist_coil() {
         "320 Mist Coil + L18 Scepter instant attack (102..112 vs 2 armor -> 91..101)",
         405..=430,
     ));
-    // Live Dota 7029 attributes Scepter Mist Coil instant attack damage to `abaddon_death_coil` (~410..430);
-    // DotaOSS leaves `inflictor: None` on the instant attack so `by_ability(MIST_COIL)` sees only 320.
+    // Live Dota 7029 attributes Scepter Mist Coil instant attack damage to `abaddon_death_coil`
+    // (~410..430).
     s.observe_damage_since(m, creep)
         .by_ability(Ab::MIST_COIL)
         .assert_in(Interval::data(
@@ -615,9 +611,8 @@ fn mist_coil_scepter_instant_attack_attributed_to_mist_coil() {
 }
 
 /// Live Dota 7029: Scepter Mist Coil launches secondary projectiles on cast, so dropping Scepter
-/// mid-flight still hits secondary units in 400u AoE (DotaOSS checks Scepter at impact -> 0 dmg).
+/// mid-flight still hits secondary units in 400u AoE.
 #[test]
-#[ignore = "pv3 RED: Scepter Mist Coil checks Scepter at impact instead of launching AoE projectiles on cast (live 7029 c_drop=320 vs dotaoss 0)"]
 fn mist_coil_scepter_drop_mid_flight_still_hits_aoe() {
     let origin = arena_east(-350);
     let (mut s, [a, foe]) = TestServer::arena([
@@ -636,8 +631,8 @@ fn mist_coil_scepter_drop_mid_flight_still_hits_aoe() {
     let c_drop = s.spawn_demo_melee_creep(a, Team::Dire, arena_offset(350, 100));
     s.unit(c_drop).hold();
 
-    // In-test control passing in both engines: Scepter grants +295 max_mana (711 -> 1006),
-    // and dropping it adjacent immediately drops max_mana back to 711 before projectile impact.
+    // Control: Scepter grants +295 max_mana (711 -> 1006), and dropping it adjacent immediately
+    // drops max_mana back to 711 before projectile impact.
     s.observe(a).max_mana.assert_eq(1006);
     let m = s.checkpoint();
     s.hero(a).cast_on(Ab::MIST_COIL, foe).until_cast();
@@ -645,7 +640,7 @@ fn mist_coil_scepter_drop_mid_flight_still_hits_aoe() {
     s.advance(100.ms());
     s.observe(a).max_mana.assert_eq(711);
     s.advance(800.ms());
-    // Primary still lands in both engines; secondary c_drop takes 320 on live Dota 7029 (0 in DotaOSS).
+    // Primary still lands; secondary c_drop takes 320 on live Dota 7029.
     s.observe_damage_since(m, c_drop)
         .by_ability(Ab::MIST_COIL)
         .assert_eq(320);

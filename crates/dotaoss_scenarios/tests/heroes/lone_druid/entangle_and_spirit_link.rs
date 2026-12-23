@@ -133,7 +133,6 @@ fn entangle_is_removed_by_basic_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R1 Entangle deals an immediate t=0 tick (7 ticks = 98 dmg total) in live Dota 7029 (act=98), dotaoss skips t=0 (6 ticks = 84 dmg)"]
 fn entangle_deals_immediate_t0_tick_and_7_ticks_at_r1() {
     let (mut s, [ld, pudge]) = ld_passive_vs_pudge(7, &[(Ab::LONE_DRUID_ENTANGLE, 1)], 400);
     s.hero(ld).scepter();
@@ -264,7 +263,6 @@ fn spirit_link_rank_sweep_ms_shared_lifesteal_both_ways_creep_penalty_and_break(
 }
 
 #[test]
-#[ignore = "pv3 RED: Breaking Lone Druid removes Druid Spirit Link MS (300) but leaves Spirit Bear's own Spirit Link MS intact in live Dota 7029 (act=390), dotaoss strips Bear MS to 310"]
 fn spirit_link_breaking_druid_leaves_bears_ms_intact() {
     let (mut s, [ld, _pudge]) = ld_passive_vs_pudge(7, &[(Ab::LONE_DRUID_SPIRIT_LINK, 4)], 500);
     let bear = summon_bear_bound(&mut s, ld);

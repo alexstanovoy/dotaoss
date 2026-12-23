@@ -129,7 +129,6 @@ fn marci_unleash_all_ranks_mana_cd_ms_flurry_5_hits_recovery_pulse_gleipnir_and_
 }
 
 #[test]
-#[ignore = "pv3 RED: Unleash AoE pulse does NOT slow bystanders on live Dota 7029 (dotaoss applies pulse slow debuff)"]
 fn marci_unleash_aoe_pulse_does_not_slow_non_attack_targets() {
     // Live Dota 7029 ground truth:
     //   - Enemies struck directly by Marci's Unleash attacks receive `modifier_marci_unleash_flurry_pulse_debuff`
@@ -319,7 +318,6 @@ fn marci_unleash_l25r_extends_on_real_hero_kill_not_illusion_and_aegis_clears_un
 }
 
 #[test]
-#[ignore = "pv3 RED: L25R Unleash duration extension does NOT trigger on untouched Dagon kill on live Dota 7029 (dotaoss extends on any kill)"]
 fn marci_unleash_l25r_does_not_extend_on_untouched_dagon_kill() {
     // Live Dota 7029 ground truth:
     //   - Killing a hero with an Unleash attack extends Unleash by +6s (16s -> 22s).

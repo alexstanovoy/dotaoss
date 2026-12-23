@@ -200,12 +200,10 @@ fn slardar_seaborn_sentinel_puddle_l20l_scepter_and_break() {
     s.observe(sl).attack_damage.assert_eq(119);
 }
 
-/// Live Dota 7029 RED: Leaving a Slardar Water Puddle lingers `modifier_slardar_seaborn_sentinel_river`
-/// for `0.5s` (`true`, `MS = 354` at `+0.25s`, then `false` by `+0.7s` live); `dotaoss`
-/// (`systems/slardar.rs:365`) strips the buff in `1–2` ticks (`0.067s`, so `false` at `+0.25s`).
+/// Live Dota 7029: Leaving a Slardar Water Puddle lingers `modifier_slardar_seaborn_sentinel_river`
+/// for `0.5s` (`true`, `MS = 354` at `+0.25s`, then `false` by `+0.7s` live).
 /// Control: buff is `true` inside the puddle and `false` at `+0.7s` outside in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss removes Seaborn Sentinel puddle buff in 2 ticks (0.067s) on exit; live Dota 7029 lingers the puddle aura for 0.5s (still active at +0.25s)"]
 fn slardar_seaborn_sentinel_puddle_aura_lingers_0_5s() {
     let (mut s, [sl, _foe]) = duel(me().level(10).learn(Ab::SLITHEREEN_CRUSH, 4), lina_at(700));
     s.hero(sl).cast(Ab::SLITHEREEN_CRUSH).until_cast();
@@ -590,18 +588,16 @@ fn slardar_bash_of_the_deep_4th_hit_bkb_l25r_and_break() {
     s.observe(foe).stunned.assert_true();
 }
 
-/// Live Dota 7029 RED: `modifier_slardar_bash_active` is an intrinsic passive modifier that stays
-/// present at 0 stacks (immediately on learning Bash of the Deep and after the 4th-hit proc);
-/// `dotaoss` removes `SLARDAR_BASH_COUNTER` completely whenever stacks == 0 (`false`).
+/// Live Dota 7029: `modifier_slardar_bash_active` is an intrinsic passive modifier that stays
+/// present at 0 stacks (immediately on learning Bash of the Deep and after the 4th-hit proc).
 /// Control: after 1 attack, `has_effect(SLARDAR_BASH_COUNTER) == true` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss removes modifier_slardar_bash_active when counter is 0; live Dota 7029 keeps the intrinsic passive modifier active at 0 stacks"]
 fn slardar_bash_passive_modifier_present_at_zero_stacks() {
     let (mut s, [sl, foe]) = duel(
         me().level(7).learn(Ab::BASH_OF_THE_DEEP, 4),
         lina_at(130).items([Item::HEART; 4]),
     );
-    // RED: intrinsic modifier present at 0 stacks right after learning E (live=true, dotaoss=false).
+    // Intrinsic modifier present at 0 stacks right after learning E (live=true).
     s.observe(sl)
         .has_effect(Ef::SLARDAR_BASH_COUNTER)
         .assert_true();
@@ -610,7 +606,7 @@ fn slardar_bash_passive_modifier_present_at_zero_stacks() {
     s.observe(sl)
         .has_effect(Ef::SLARDAR_BASH_COUNTER)
         .assert_true();
-    // Hits 2..4 reset counter to 0 -> still present in live Dota 7029, removed in dotaoss!
+    // Hits 2..4 reset counter to 0 -> still present in live Dota 7029.
     for _ in 0..3 {
         land_one_attack(&mut s, sl, foe);
     }

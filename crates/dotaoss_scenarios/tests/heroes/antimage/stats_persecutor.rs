@@ -212,11 +212,9 @@ fn persecutor_manta_illusion_and_bkb_interactions() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Persecutor slow modifier is applied dormant during BKB in live Dota 7029 (has_effect=true, MS=325), whereas dotaoss drops the modifier (has_effect=false)"]
 fn persecutor_slow_applies_dormant_modifier_during_bkb() {
     // Live Dota 7029 (7.33+ Debuff Immunity): attacking a BKB-active 0-mana enemy still applies
     // `modifier_antimage_persectur_slow` dormant (move_speed stays 325 while Debuff Immune).
-    // dotaoss blocks modifier application outright (`has_effect == false`).
     let (mut s, [am, foe]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE).level(10),
         Seat::dire(HeroId::SVEN)
@@ -228,7 +226,7 @@ fn persecutor_slow_applies_dormant_modifier_during_bkb() {
     .build();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: without BKB, Persecutor applies and slows Sven.
+    // Control: without BKB, Persecutor applies and slows Sven.
     s.hero(foe).set_pools(100, 0);
     s.hero(am).attack(foe).until_hit_on(foe);
     s.hero(am).stop();

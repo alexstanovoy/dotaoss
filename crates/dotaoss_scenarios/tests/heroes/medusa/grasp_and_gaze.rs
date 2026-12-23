@@ -279,7 +279,6 @@ fn stone_gaze_facing_cone_slow_bkb_petrify_phys_amp_and_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Stone Gaze instant-kills illusions on petrification in dotaoss (alive=false) vs live Dota 7029 petrifying illusions without destroying them (alive=true, stunned=true; real hero control passes)"]
 fn stone_gaze_petrifies_illusions_without_destroying_them() {
     // In Dota 7.42a build 7029, Stone Gaze petrifies facing illusions (stunned=true, alive=true)
     // instead of instant-killing them, whereas dotaoss destroys illusions on petrification!

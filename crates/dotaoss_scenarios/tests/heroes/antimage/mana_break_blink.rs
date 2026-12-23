@@ -166,13 +166,12 @@ fn mana_break_partial_mana_zero_mana_bkb_break_and_manta_illusion_burn() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion Mana Break damage is double-penalized by 33% illusion outgoing dmg in dotaoss (~33 total vs live Dota 7029 ~42)"]
 fn mana_break_manta_illusion_damage_not_double_penalized() {
-    // Ranged L1 Lina target (3.5 armor -> 0.82645 phys mult, 0 innate block) with 2x Soul Booster + Heart:
-    // max_mana = 411 + 850 = 1261 -> R4 illusion burn = (40 + 56.75) * 0.25 = 24.19 mana.
-    // L10 AM + Manta (105..109, avg 107) melee illusion 33% attack dmg on 3.5 armor = 29.2 (27..=32).
-    // Live Dota 7029 deals full 65% of burned mana as Physical dmg (+13.0) -> total ~42.2 (39..=45).
-    // dotaoss scales Mana Break hit by illusion outgoing_damage (33% -> +4.3) -> total ~33.5!
+    // Ranged L1 Lina target (3.5 armor -> 0.82645 phys mult, 0 innate block) with 2x Soul Booster +
+    // Heart: max_mana = 411 + 850 = 1261 -> R4 illusion burn = (40 + 56.75) * 0.25 = 24.19 mana.
+    // L10 AM + Manta (105..109, avg 107) melee illusion 33% attack dmg on 3.5 armor = 29.2
+    // (27..=32). Live Dota 7029 deals full 65% of burned mana as Physical dmg (+13.0) -> total
+    // ~42.2 (39..=45).
     let (mut s, [am, foe]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE)
             .level(10)
@@ -197,7 +196,7 @@ fn mana_break_manta_illusion_damage_not_double_penalized() {
     s.unit(ill0).at(arena_east(180)).hold();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: 0-mana Lina hit by Manta illusion = ~29.2 attack dmg.
+    // Control: 0-mana Lina hit by Manta illusion = ~29.2 attack dmg.
     s.set_mana(foe, 0);
     let m0 = s.checkpoint();
     s.unit(ill0).attack(foe).until_hit_on(foe);

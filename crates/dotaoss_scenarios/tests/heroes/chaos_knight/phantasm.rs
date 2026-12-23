@@ -242,13 +242,11 @@ fn phantasm_basic_dispel_clears_debuff_and_scepter_spawns_allied_hero_illusion()
 }
 
 #[test]
-#[ignore = "pv3 RED: Phantasm illusions are regular illusions instant-killed by Lion Hex in 7.42a (live Dota 7029: dead, dotaoss: alive + hexed)"]
 fn phantasm_illusions_instant_killed_by_hex() {
     // Control: Phantasm spawns 3 alive illusions; keep Lion >600u away during split so illusions stay still,
     // then move Lion into Hex range and Hex all 3 illusions (order-independent).
     // Live Dota 7029: Phantasmagoria facet was deprecated; Phantasm illusions are regular illusions
     // instant-killed by Lion Hex (alive == false).
-    // dotaoss: `spawn_phantasm_illusion` sets `entry.strong = true`, so all 3 survive Hex (alive == true).
     let (mut s, [ck, lion]) = TestServer::arena([
         Seat::rad(HeroId::CHAOS_KNIGHT)
             .level(18)
@@ -294,11 +292,9 @@ fn phantasm_illusions_instant_killed_by_hex() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Recasting Phantasm stacks illusions instead of replacing previous Phantasm illusions (live Dota 7029: replaced, dotaoss: alive)"]
 fn phantasm_recast_replaces_previous_illusions() {
-    // Control: after 1st Phantasm cast, ill0 is alive in both engines.
-    // Recasting Phantasm via refresh: live Dota 7029 kills previous Phantasm illusions (alive == false);
-    // dotaoss stacks up to MAX_PHANTASM_ILLUSIONS (alive == true).
+    // Control: after 1st Phantasm cast, ill0 is alive.
+    // Recasting Phantasm via refresh kills the previous Phantasm illusions (alive == false).
     let (mut s, [ck, _pudge]) = ck_passive_vs_pudge(18, &[(Ab::PHANTASM, 3)], 800);
     s.hero(ck).cast(Ab::PHANTASM).until_cast();
     s.advance(0.7.s());

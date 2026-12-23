@@ -213,11 +213,9 @@ fn ink_swell_shard_basic_dispel_and_bonus_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Ink Swell heals 40% of post-MR health_lost (dotaoss hp_delta=233) instead of pre-MR raw damage (live 7029 hp_delta=338; dmg control=525)"]
 fn ink_swell_shard_heals_pre_mitigation_damage() {
     // Control: Shard R4 Ink Swell deals ~525..=555 post-MR damage to L15 Grimstroke (MR 34.78%, raw = 819).
-    // Live Dota 7029 heals 40% of PRE-MITIGATION damage (819 * 0.40 = 328 + ~19 regen -> 338..=347 HP!),
-    // whereas dotaoss heals 40% of post-mitigation health_lost (539 * 0.40 = 216 + ~19 regen -> 233 HP).
+    // Live Dota 7029 heals 40% of PRE-MITIGATION damage (819 * 0.40 = 328 + ~19 regen -> 338..=347 HP!).
     let (mut s, [grim, foe]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
             .level(15)
@@ -246,7 +244,7 @@ fn ink_swell_shard_heals_pre_mitigation_damage() {
             520..=560,
         ));
     (s.observe(grim).hp - hp0).assert_in(Interval::data(
-        "Shard Ink Swell heals 40% of raw 819 (~328) + 3.3s regen (~19) = 335..=365 HP (dotaoss=233)",
+        "Shard Ink Swell heals 40% of raw 819 (~328) + 3.3s regen (~19) = 335..=365 HP",
         335..=365,
     ));
 }
@@ -358,11 +356,10 @@ fn dark_portrait_scepter_illusion_stats_diffusal_linkens_and_lotus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Dark Portrait attack applies Ink Trail in dotaoss (true) vs live Dota 7029 (false; consistent with Grimstroke basic attack)"]
 fn dark_portrait_attack_does_not_apply_ink_trail() {
     // Control: Dark Portrait spawns alive & debuff immune, and its attack damages victim.
     // On live Dota 7029, Dark Portrait's basic attack does NOT apply Ink Trail (false),
-    // consistent with Grimstroke's own basic attack; dotaoss applies Ink Trail (true).
+    // consistent with Grimstroke's own basic attack.
     let (mut s, [grim, foe, victim]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
             .level(18)
@@ -471,12 +468,11 @@ fn soulbind_bkb_pierce_linkens_undispellable_lotus_and_dagon_duplication() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L15R +25% Soulbind Spell Damage only amplifies duplicated target in dotaoss (primary=291, secondary=364) vs BOTH on live 7029 (primary=364, secondary=364; unbound control=291)"]
 fn soulbind_l15_talent_amplifies_both_primary_and_duplicated_spell_damage() {
     // Grimstroke starts with L15R (TalentSlot::of::<3>(): +25% Soulbind Spell Damage).
     // Control 1 (same trigger, unbound): Dagon 1 on unbound foe_a deals 291 in both engines.
     // Control 2 (positive talent proof): after Soulbind, duplicated Dagon 1 on foe_b deals 364 (+25%) in both engines.
-    // Bug: live Dota 7029 ALSO deals 364 (+25%) to primary foe_a, whereas dotaoss deals 291!
+    // Live Dota 7029 ALSO deals 364 (+25%) to primary foe_a.
     let (mut s, [grim, foe_a, foe_b]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
             .level(18)
@@ -523,17 +519,16 @@ fn soulbind_l15_talent_amplifies_both_primary_and_duplicated_spell_damage() {
     s.observe_damage_since(m1, foe_a)
         .by_item(ItemId::DAGON)
         .assert_in(Interval::data(
-            "L15R +25% also amplifies primary Dagon on Soulbound target (~364 vs dotaoss 291)",
+            "L15R +25% also amplifies primary Dagon on Soulbound target (~364)",
             358..=369,
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: Soulbind on solo enemy hero without partner skips modifier_grimstroke_soul_chain in dotaoss (false) vs live 7029 (true; paired control = true)"]
 fn soulbind_applies_modifier_to_solo_enemy_hero_without_partner() {
     // Control: when foe_near is within 600u of foe_a, both receive modifier_grimstroke_soul_chain.
     // Solo cast: when foe_far is 650u away (> 600u bare latch), live Dota 7029 STILL applies
-    // modifier_grimstroke_soul_chain to foe_solo (waiting to bind), whereas dotaoss does not (false)!
+    // modifier_grimstroke_soul_chain to foe_solo (waiting to bind).
     let (mut s, [grim, foe_a, foe_near, foe_solo]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
             .level(6)
@@ -732,12 +727,10 @@ fn soulbind_leash_prevents_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Soulbind leash drags stationary partner along instead of stopping walking hero at 600u (dotaoss v2=14445 dist=296, live 7029 v2=14153 dist=5)"]
 fn soulbind_leash_clamps_walking_without_dragging_stationary_partner() {
     // Control: both heroes start at 300u and 600u and gain modifier_grimstroke_soul_chain.
     // Walking v2 east for 2.5s while v1 stays stationary at 300u:
-    // live Dota 7029 stops v2 at ~905u (dist 5u from arena_east(900)) and leaves v1 at 300u;
-    // dotaoss splits excess/2 each tick, dragging stationary v1 to ~597u and letting v2 reach ~1197u (dist 296u)!
+    // live Dota 7029 stops v2 at ~905u (dist 5u from arena_east(900)) and leaves v1 at 300u.
     let (mut s, [grim, v1, v2]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
             .level(18)
@@ -769,14 +762,13 @@ fn soulbind_leash_clamps_walking_without_dragging_stationary_partner() {
     s.observe(v2).pos.assert_within(
         arena_east(900),
         Interval::data(
-            "Soulbind leash stops walking v2 at ~600u of v1 (live dist=5u, dotaoss dist=296u)",
+            "Soulbind leash stops walking v2 at ~600u of v1 (live dist=5u)",
             fx(0)..=fx(80),
         ),
     );
 }
 
 #[test]
-#[ignore = "pv3 RED: Soulbind applies Ink Trail to both bound heroes in dotaoss (true, on_hostile_ability_modifier_applied) vs live Dota 7029 (false on both; Phantom's Embrace control = true)"]
 fn soulbind_does_not_apply_ink_trail() {
     // Formerly an expect_dota_bug against the tooltip ("attacks and spells"). Live Dota 7029 is self-consistent:
     // Ink Trail comes only from Grimstroke's damaging abilities, never from his basic attacks, Dark Portrait

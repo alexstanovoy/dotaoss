@@ -170,7 +170,6 @@ fn spectre_desolate_scaling_l10l_isolation_bkb_windrun_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Desolate isolation check ignores target hull (350u vs live 350+24=374u)"]
 fn spectre_desolate_isolation_radius_includes_unit_hull() {
     // Live Dota 7029: Desolate uses FindUnitsInRadius(350) which includes the ally's 24u collision
     // hull (effective boundary 374u): ally at 390u is isolated (~39 Pure), ally at 370u cancels

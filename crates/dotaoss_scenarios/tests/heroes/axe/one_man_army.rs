@@ -226,7 +226,6 @@ fn one_man_army_allied_illusions_dead_ally_enemy_break_and_axe_manta_illusions()
 }
 
 #[test]
-#[ignore = "pv3 RED: an allied Spirit Bear within 700 counts as an allied hero for One Man Army (live Dota 7029: Axe max_hp 920 -> 700 after the 3.0s linger; dotaoss ignores the bear: 920)"]
 fn one_man_army_ends_near_allied_spirit_bear() {
     // L1 Axe + 2x Platemail: solo One Man Army = 920 HP, without it = 700 HP.
     let (mut s, [axe, ld, _foe]) = TestServer::arena([
@@ -242,12 +241,12 @@ fn one_man_army_ends_near_allied_spirit_bear() {
     let bear = s.summoned(ld, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
     s.unit(bear).hold();
     s.advance(3.5.s());
-    // Control: the bear spawned beside Lone Druid, 1200u from Axe, so One Man Army holds 920 in both engines.
+    // Control: the bear spawned beside Lone Druid, 1200u from Axe, so One Man Army holds 920.
     s.observe(bear).alive.assert_true();
     s.observe(axe).max_hp.assert_eq(920);
 
-    // Bring the allied bear within 250u of Axe: live Dota 7029 drops One Man Army after the 3.0s linger
-    // (700 HP); dotaoss only counts real heroes and keeps 920.
+    // Bring the allied bear within 250u of Axe: live Dota 7029 drops One Man Army after the 3.0s
+    // linger (700 HP).
     s.unit(bear).at(offset(ARENA_WEST, 0, 250)).hold();
     s.advance(3.5.s());
     s.observe(bear).alive.assert_true();

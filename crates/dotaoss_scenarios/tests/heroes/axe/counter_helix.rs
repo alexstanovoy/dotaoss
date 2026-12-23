@@ -103,7 +103,6 @@ fn counter_helix_radius_boundary_gleipnir_l20l_and_kaya() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Counter Helix sets DamageFlags::REFLECTION blocking Blade Mail reflection (live Dota 7029: 181 Pure reflected by 85% Blade Mail, dotaoss: 0)"]
 fn counter_helix_is_reflected_by_blade_mail() {
     let (mut s, [axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
@@ -132,12 +131,12 @@ fn counter_helix_is_reflected_by_blade_mail() {
     let m_spin = s.checkpoint();
     land_one_hit(&mut s, sven, axe);
     s.advance(150.ms());
-    // In-test control: Counter Helix deals 212 Pure (200 * 1.06 Kaya) to Sven in both engines.
+    // In-test control: Counter Helix deals 212 Pure (200 * 1.06 Kaya) to Sven.
     s.observe_damage_since(m_spin, sven)
         .by_ability(Ab::COUNTER_HELIX)
         .assert_eq(212);
-    // Active Blade Mail reflects 85% of 212 = 180.2 Pure back to Axe: live Dota 7029 logs exactly 181
-    // in batch-15 and batch-1 runs; dotaoss reflects 0.
+    // Active Blade Mail reflects 85% of 212 = 180.2 Pure back to Axe: live Dota 7029 logs exactly
+    // 181 in batch-15 and batch-1 runs.
     s.observe_damage_since(m_spin, axe)
         .by_item("item_blade_mail")
         .assert_in(Interval::data(

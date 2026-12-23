@@ -159,11 +159,9 @@ fn primal_beast_uproar_scepter_waves_damage_break_bkb_and_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Uproar Break maps to non-existent modifier_primal_beast_uproar_break instead of modifier_break"]
 fn primal_beast_uproar_scepter_break_uses_generic_modifier_break() {
     // Live Dota 7029: Scepter Uproar waves apply the generic `modifier_break` (NOT
     // `modifier_primal_beast_uproar_break`, which does not exist in live Dota).
-    // DotaOSS `ids.txt:1381` maps `Ef::UPROAR_BREAK` to `modifier_primal_beast_uproar_break`.
     let (mut s, [pb, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(15)
@@ -190,7 +188,7 @@ fn primal_beast_uproar_scepter_break_uses_generic_modifier_break() {
     s.hero(pb).cast(Ab::UPROAR).until_cast();
     s.wait_status(foe, StatusFlags::BROKEN);
     s.advance(100.ms());
-    // Positive control: foe IS Broken in both engines.
+    // Positive control: foe IS Broken.
     s.observe(foe).broken.assert_true();
     // Live Dota 7029 uses `modifier_break`, so `modifier_primal_beast_uproar_break` is false!
     s.observe(foe).has_effect(Ef::UPROAR_BREAK).assert_false();

@@ -335,11 +335,9 @@ fn fortunes_end_bkb_enemy_reduced_damage_and_dormant_root() {
 }
 
 /// Live Dota 7.42a (build 7029): Fortune's End channels normally on a Linken's target (Linken's
-/// stays ready during channel), then pops Linken's ON PROJECTILE IMPACT blocking both primary
-/// and AoE splash. `dotaoss` sets `BlockTiming::Cast` (`oracle/definition.rs:6`), popping Linken's
-/// immediately at cast start.
+/// stays ready during channel), then pops Linken's ON PROJECTILE IMPACT blocking both primary and
+/// AoE splash.
 #[test]
-#[ignore = "pv3 RED: Fortune's End pops Linken's on cast instead of projectile impact"]
 fn fortunes_end_linkens_blocks_on_impact_not_cast() {
     let (mut s, [oracle, foe, near]) = TestServer::arena([
         oracle_base(10).learn(Ab::FORTUNES_END, 4),
@@ -380,14 +378,11 @@ fn fortunes_end_linkens_blocks_on_impact_not_cast() {
         .assert_eq(0);
 }
 
-/// Live Dota 7.42a (build 7029): Lotus Orb does NOT reflect Fortune's End during Oracle's
-/// channel; it reflects on projectile impact (~0.55s), the reflected copy channels its full 2.5s on
-/// the Lotus holder, and its bolt pops Oracle's Linken's at ~3.3s. Oracle's Linken's is still ready
-/// at 1.5s and at 3.0s, which rules out both a reflection at cast and an instant reflected bolt.
-/// `dotaoss` sets `BlockTiming::Cast` (`oracle/definition.rs:6`) and fires the reflected bolt at
-/// once: Oracle's Linken's is on cooldown from the cast.
+/// Live Dota 7.42a (build 7029): Lotus Orb does NOT reflect Fortune's End during Oracle's channel;
+/// it reflects on projectile impact (~0.55s), the reflected copy channels its full 2.5s on the
+/// Lotus holder, and its bolt pops Oracle's Linken's at ~3.3s. Oracle's Linken's is still ready at
+/// 1.5s and at 3.0s, which rules out both a reflection at cast and an instant reflected bolt.
 #[test]
-#[ignore = "pv3 RED: Fortune's End Lotus Orb reflects on cast instead of projectile impact"]
 fn fortunes_end_lotus_reflects_on_impact_channels_and_pops_casters_linkens() {
     let (mut s, [oracle, foe]) = duel(
         oracle_base(10)

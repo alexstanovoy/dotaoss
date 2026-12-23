@@ -77,7 +77,6 @@ fn lycan_summon_wolves_all_ranks_mana_cd_hp_ms_mr_and_replacement() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss adds KV wolf_damage minus the unit's minimum damage as bonus damage, so R1-R4 wolves average 23/33/43/53 (+L10L 67) instead of live unit 22/28/34/40 (+L10L 54)"]
 fn lycan_summon_wolves_exact_base_damage_all_ranks_and_l10l() {
     // Live Dota 7029 wolves keep their npc_dota_lycan_wolf1..4 unit damage
     // (21-23 / 27-29 / 33-35 / 39-41): R1..R4 average 22 / 28 / 34 / 40, R4 + L10L (+14) = 54.
@@ -152,7 +151,6 @@ fn lycan_summon_wolves_r3_invisibility_fade_delay_after_attack() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R3/R4 Summon Wolves spawn immediately invisible in dotaoss instead of fading after 2.0s"]
 fn lycan_summon_wolves_r4_spawn_visible_and_fade_after_2s() {
     // Live Dota 7029: R4 wolves spawn VISIBLE (invisible=false at t=0.1s) and fade invisible at 2.0s.
     // dotaoss (configure_lycan_wolf) applies LYCAN_WOLF_INVIS immediately on spawn (invisible=true at t=0.1s).
@@ -306,7 +304,6 @@ fn lycan_summon_wolves_l25l_reduces_wolf_bat_without_changing_lycan_cadence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss sync_wolf_hightail retroactively grants Shard Hightail to already-living wolves"]
 fn lycan_summon_wolves_shard_hightail_does_not_apply_retroactively_to_living_wolves() {
     // Live Dota 7029: acquiring Shard while wolves are already alive does NOT unlock Hightail on
     // those living wolves (only newly summoned wolves get Hightail).
@@ -406,7 +403,6 @@ fn lycan_summon_wolves_r4_maledict_and_cripple_proc_slow_and_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R4 Wolf Cripple stacks independently per proc on live Dota 7029 (<=210 MS vs dotaoss 255 MS)"]
 fn lycan_summon_wolves_r4_cripple_stacks_independently_across_procs() {
     // Live Dota 7029 ground truth: every Cripple proc adds an independent 4.0s -15% MS debuff
     // instance! With 3 Shard wolves + L25L + AC attacking for 3.6s (< 4.0s duration, ~21 hits -> ~4 procs),
@@ -455,7 +451,6 @@ fn lycan_summon_wolves_r4_cripple_stacks_independently_across_procs() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R4 Wolf Cripple DoT deals 8 Magical per second on live Dota 7029 (24 per proc vs a 35-armor Lion; 48/72 for 2/3 procs), while dotaoss deals 8 Physical (~2.6 per tick, at most ~36 in total)"]
 fn lycan_summon_wolves_r4_cripple_dot_is_magical_not_physical() {
     // Live Dota 7029 ground truth: every Cripple proc is an independent 4-tick 8 Magical DoT.
     //   vs L1 Lion + 2x Platemail + Shiva (35 armor, phys mult 0.323, MR 27.375% -> mag mult 0.72625):
@@ -528,7 +523,6 @@ fn lycan_summon_wolves_have_0_5_base_hp_regen_not_15_per_second() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss despawns Summon Wolves immediately when Lycan dies instead of letting them live 50s"]
 fn lycan_summon_wolves_persist_after_lycan_death_and_expire_at_50s() {
     // Live Dota 7029: Wolves persist when Lycan dies and expire naturally at 50s wolf_duration.
     // dotaoss (clear_lycan_state) despawns all wolves immediately on Lycan death.

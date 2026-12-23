@@ -276,11 +276,10 @@ fn bex_eldritch_grasp_targets_undispellable_bkb_and_reject_enemy() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eldritch Grasp cast with 0 enemies in tentacle_range ends modifier_bex_eldritch_grasp immediately in live Dota 7029 (act=false), while dotaoss keeps it active for 3.0s (true)"]
 fn bex_eldritch_grasp_zero_enemies_in_range_ends_buff_immediately() {
-    // Positive control: with enemy Axe inside 575u (`east(350)`), `modifier_bex_eldritch_grasp == true`.
-    // Probe: with enemy Axe outside 575u (`east(1000)`), check whether live Dota 7029 ends
-    // `modifier_bex_eldritch_grasp` immediately (`false`) while dotaoss keeps it active (`true`)!
+    // Positive control: with enemy Axe inside 575u (`east(350)`), `modifier_bex_eldritch_grasp ==
+    // true`. Probe: with enemy Axe outside 575u (`east(1000)`), check whether live Dota 7029 ends
+    // `modifier_bex_eldritch_grasp` immediately (`false`)!
     let (mut s, [bex, axe]) = bex_passive_vs_axe(7, &[(Ab::BEX_ELDRITCH_GRASP, 4)], 350);
     s.hero(bex)
         .cast_on(Ab::BEX_ELDRITCH_GRASP, bex)

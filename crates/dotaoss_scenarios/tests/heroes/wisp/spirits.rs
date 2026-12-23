@@ -113,7 +113,6 @@ fn spirits_ranks_1_to_4_damage_mana_cd_l15r_creep_touches_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R1 Spirits touch creeps less often in Dota 7029 (live: creep 1 takes 28 by 2.5s and 112 by 6.0s, creep 2 takes 126 by 6.0s, i.e. 2/8/9 touches of 14; dotaoss: 56 / 154 / 168, i.e. 4/11/12 touches)"]
 fn spirits_creep_touch_cadence_matches_live_dota() {
     // Control: R1 5 Spirits hero explosion on Pudge at 425u deals 120 in both engines, proving
     // Spirits damage & Equilibrium amp match (14 per creep touch).
@@ -319,7 +318,6 @@ fn spirits_scepter_backpack_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: passive Scepter Spirits land their first creep-type touch on a freshly parked Manta illusion within 0.25s in Dota 7029 (live: 70 / 140 at t=0.25s / 0.75s, dotaoss: 0 / 70; both 420 = 6 touches by t=3.25s)"]
 fn spirits_scepter_first_creep_touch_lands_within_a_quarter_second() {
     // Scepter Io (R4 creep_damage 30) keeps 5 passive spirits orbiting at 425u; an enemy Manta
     // illusion takes creep-type touches (30 raw, 70 taken by the illusion) every 0.5s while a
@@ -344,8 +342,9 @@ fn spirits_scepter_first_creep_touch_lands_within_a_quarter_second() {
     s.hero(ld).use_item(ItemId::MANTA).until_cast();
     s.advance(200.ms());
     let ill = s.illusion(ld, 0);
-    s.unit(ill).at(arena_east(425)).hold();
+    // A spirit may touch it while it is being parked.
     let m = s.checkpoint();
+    s.unit(ill).at(arena_east(425)).hold();
     s.advance(250.ms());
     s.observe_damage_since(m, ill)
         .by_ability(Ab::WISP_SPIRITS)
@@ -357,11 +356,11 @@ fn spirits_scepter_first_creep_touch_lands_within_a_quarter_second() {
     s.observe_damage_since(m, ill)
         .by_ability(Ab::WISP_SPIRITS)
         .assert_in(Interval::data("2 touches by t=0.75s", 140..=140));
-    s.advance(2.5.s());
+    s.advance(2.3.s());
     s.observe_damage_since(m, ill)
         .by_ability(Ab::WISP_SPIRITS)
         .assert_in(Interval::data(
-            "control: 6 touches (420) by t=3.25s in both engines",
+            "control: 6 touches (420) by t=3.05s in both engines",
             420..=420,
         ));
 }

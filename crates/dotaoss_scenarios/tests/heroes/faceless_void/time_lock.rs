@@ -42,7 +42,6 @@ fn time_lock_rank_sweep_scepter_deterministic_damage_l15r_kaya_and_true_strike_f
 }
 
 #[test]
-#[ignore = "pv3 RED: Time Lock delayed follow-up instant attack has fake True Strike and hits through Windrun evasion (live Dota 7029: 49 Magical only / attack misses, dotaoss: ~140)"]
 fn time_lock_delayed_followup_attack_misses_through_windrun_evasion() {
     // Live Dota 7.42a build 7029: Time Lock's 0.4s delayed follow-up instant attack does NOT have True Strike
     // and misses through 100% Windrun evasion (total damage on Windranger = Magical Time Lock bonus only: ~49).
@@ -177,7 +176,6 @@ fn time_lock_auto_attack_proc_bkb_pierce_break_basher_exclusion_and_creep_bash()
 }
 
 #[test]
-#[ignore = "pv3 RED: trigger_time_lock deals bonus Magical damage immediately on bash instead of at the 0.4s delayed hit (live Dota 7029: 0 at 0.35s then ~100 at 0.95s, dotaoss: 30 at 0.35s)"]
 fn time_lock_deals_bonus_damage_at_delayed_hit_not_immediately_on_bash() {
     // Live Dota 7.42a build 7029: Scepter Time Walk landing applies Time Lock's 0.5s stun immediately,
     // while the bonus Magical damage + delayed 2nd attack land together 0.4s later (0 dmg at 0.35s after cast,

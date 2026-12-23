@@ -233,7 +233,6 @@ fn tidal_wave_kaya_backpack_mid_flight_spell_amp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Tidal Wave width uses radius/2 (375+hull) instead of live 7029 half-width ~472 (dotaoss aside=0, live 7029=131; control near=131)"]
 fn tidal_wave_strikes_hero_460_to_the_side() {
     let (mut s, [kunkka, near, aside]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).level(7).shard(),
@@ -257,7 +256,7 @@ fn tidal_wave_strikes_hero_460_to_the_side() {
     s.observe_damage_since(m, aside)
         .by_ability(Ab::TIDAL_WAVE)
         .assert_in(Interval::data(
-            "Tidal Wave hits hero at y=460 (live 131, dotaoss 0)",
+            "Tidal Wave hits hero at y=460 (live 131)",
             127..=135,
         ));
 }
@@ -329,11 +328,9 @@ fn ghostship_all_three_ranks_crash_stun_rum_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Ghostship fleet hits crash target with 8 cannonballs in dotaoss (total=2080) instead of 4 forward cannonballs (live 7029=1440; bare R3 crash control=400)"]
 fn ghostship_scepter_fleet_total_damage_on_crash_target() {
     // Control: bare R3 Ghostship crash deals 400 (550 * 0.72625) in both engines.
-    // With Scepter: 2 fleet ships (2 * 400 = 800) + 4 forward cannonballs (4 * 160 = 640) = 1440 on live Dota 7029,
-    // whereas dotaoss hits the crash target with 4 extra cannonballs (8 * 160 + 800 = 2080)!
+    // With Scepter: 2 fleet ships (2 * 400 = 800) + 4 forward cannonballs (4 * 160 = 640) = 1440 on live Dota 7029.
     let (mut s, [kunkka, foe]) = kk_passive_vs(HeroId::LION, 600, 18, &[(Ab::GHOSTSHIP, 3)]);
     s.hero(foe)
         .item(ItemId::HEART)
@@ -361,7 +358,7 @@ fn ghostship_scepter_fleet_total_damage_on_crash_target() {
     s.observe_damage_since(m1, foe)
         .by_ability(Ab::GHOSTSHIP)
         .assert_in(Interval::data(
-            "Scepter R3 Ghostship 2 ships (800) + 4 forward cannonballs (640) = 1440 (dotaoss=2080)",
+            "Scepter R3 Ghostship 2 ships (800) + 4 forward cannonballs (640) = 1440",
             1400..=1480,
         ));
 }

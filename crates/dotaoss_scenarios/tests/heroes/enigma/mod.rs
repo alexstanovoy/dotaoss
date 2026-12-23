@@ -166,7 +166,6 @@ fn event_horizon_facing_away_level_scaling_l15l_radius_gleipnir_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Event Horizon slows at 86 deg off away (outside 85 deg toward-cone, vision_cone=0.08715) in live Dota 7029 (ms=224), dotaoss checks <85 deg off away and does not slow (ms=280)"]
 fn event_horizon_slows_at_86_degrees_off_away_cone_boundary() {
     // Live Dota 7029 slows anywhere outside the 85 deg facing-toward safe cone (<=95 deg off away):
     // 0 deg (control) = 224, 86 deg (+70, +1000) = 224 in live vs 280 in dotaoss, 96 deg (-105, +1000) = 280!
@@ -196,7 +195,6 @@ fn event_horizon_slows_at_86_degrees_off_away_cone_boundary() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions of Enigma project Event Horizon aura in live Dota 7029 (ms=224 with real Enigma 1600u away), dotaoss excludes illusions (ms=280)"]
 fn event_horizon_manta_illusion_projects_aura() {
     let (mut s, [enigma, pudge]) = TestServer::arena([
         Seat::rad(HeroId::ENIGMA)

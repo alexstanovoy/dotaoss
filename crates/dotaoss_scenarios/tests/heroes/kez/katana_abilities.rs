@@ -327,12 +327,10 @@ fn kazurai_katana_dispel_active_mana_cd_shard_backstab_stun_and_disarm_block() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Kazurai Katana bleed divides pool by 7s (14 dmg over 2s vs live 214 dmg)"]
 fn kazurai_katana_bleed_deals_pct_per_second_not_divided_by_7() {
     // Live Dota 7029: katana_bleed_attack_damage_pct (12% R4 + 3.5% L20R = 15.5%) deals ~15.5% of
     // attack damage PER SECOND (214 damage over 2.2s after 3 Rapier attacks on L20 Lion; control:
     // Basic Dispel via Lotus Orb stops bleed to 0 damage over 1.5s).
-    // dotaoss: kez_ticks.rs:170 divides the accumulated pool by (seconds_left + 1), dealing only 14 dmg!
     let (mut s, [kez, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)
             .level(20)
@@ -361,7 +359,7 @@ fn kazurai_katana_bleed_deals_pct_per_second_not_divided_by_7() {
         s.hero(kez).hold();
     }
 
-    // RED: 2 bleed ticks over 2.2s deal ~214 dmg on live Dota 7029 (vs 14 in dotaoss)!
+    // 2 bleed ticks over 2.2s deal ~214 dmg on live Dota 7029!
     let m_bleed = s.checkpoint();
     s.advance(2.2.s());
     s.observe_damage_since(m_bleed, foe)
@@ -381,13 +379,11 @@ fn kazurai_katana_bleed_deals_pct_per_second_not_divided_by_7() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Kazurai Katana active impale roots target and bursts/heals immediately instead of after 0.5s impale"]
 fn kazurai_katana_active_impale_delays_burst_heal_to_end_and_does_not_root() {
     // Live Dota 7029:
     //   1. Non-Shard impale holds the target (MS=1) WITHOUT setting IsRooted() (rooted == false).
     //   2. Shard impale delays bleed burst & 100% lifesteal until the END of the 0.5s impale
     //      (at t=100ms hp_delta == ~9 [no heal yet!]; at t=750ms hp_delta >= 150 [burst healed!]).
-    // dotaoss: sets rooted == true and bursts/heals immediately at t=0 (hp_delta >= 100 by t=100ms)!
     let (mut s, [kez, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)
             .level(20)
@@ -404,7 +400,7 @@ fn kazurai_katana_active_impale_delays_burst_heal_to_end_and_does_not_root() {
     ])
     .build();
 
-    // RED 1: Non-Shard impale sets rooted == false on live Dota (dotaoss sets rooted == true)!
+    // 1: Non-Shard impale sets rooted == false on live Dota!
     for _ in 0..2 {
         s.hero(kez).attack(foe).until_hit_on(foe);
         s.hero(kez).hold();
@@ -415,7 +411,7 @@ fn kazurai_katana_active_impale_delays_burst_heal_to_end_and_does_not_root() {
     s.observe(foe).stunned.assert_false();
     s.advance(600.ms());
 
-    // RED 2 + Control: Shard impale does NOT heal at t=100ms, DOES heal after 0.5s impale ends!
+    // 2 + Control: Shard impale does NOT heal at t=100ms, DOES heal after 0.5s impale ends!
     s.hero(kez).shard().refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     for _ in 0..3 {
@@ -426,13 +422,13 @@ fn kazurai_katana_active_impale_delays_burst_heal_to_end_and_does_not_root() {
     let hp0 = s.observe(kez).hp;
     s.hero(kez).cast_on(Ab::KAZURAI_KATANA, foe).until_cast();
     s.advance(100.ms());
-    // At t=100ms (mid 0.5s impale): NO burst heal yet on live Dota (~9 regen only, vs immediate heal in dotaoss)!
+    // At t=100ms (mid 0.5s impale): NO burst heal yet on live Dota (~9 regen only)!
     (s.observe(kez).hp - hp0.clone()).assert_in(Interval::data(
         "Shard impale has not burst-healed yet at 100ms",
         0..=25,
     ));
     s.advance(650.ms()); // past 0.5s impale end -> control: Shard burst heal HAS landed!
-    // Live Dota 7029 heals ~1000 by then (burst + 100% lifesteal); dotaoss heals 147.
+    // Live Dota 7029 heals ~1000 by then (burst + 100% lifesteal).
     (s.observe(kez).hp - hp0).assert_in(Interval::data(
         "Shard impale burst + 100% lifesteal after 0.5s: ~1000, moved under 10 by the 3 Rapier attack rolls (live 997, 998, 1001 in three sessions)",
         990..=1010,
@@ -440,11 +436,9 @@ fn kazurai_katana_active_impale_delays_burst_heal_to_end_and_does_not_root() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Kazurai Katana passive bleed still applies while Kez is Broken"]
 fn kazurai_katana_passive_bleed_disabled_by_break() {
     // Live Dota 7029: Break stops Kez's attacks from applying Kazurai Katana passive bleed (0 bleed dmg
     // over 2.2s while Broken; control: unbroken attack deals bleed damage over 2.2s in both engines).
-    // dotaoss: kez_ticks.rs:334 never checks self.broken(kez), dealing 10 bleed damage while Broken!
     let (mut s, [kez, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)
             .level(18)

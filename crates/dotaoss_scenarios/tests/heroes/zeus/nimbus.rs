@@ -110,7 +110,6 @@ fn nimbus_inherits_l20_ministun_static_field_and_bolt_level_up_mid_cloud() {
 /// `dotaoss` calls `strike_lightning_bolt` directly (`systems/zeus.rs:390`) and deals `380` AoE to
 /// the nearby creep.
 #[test]
-#[ignore = "pv3 RED: Nimbus inherits L25R 325 AoE Lightning Bolt instead of single-target strike"]
 fn nimbus_does_not_inherit_l25_aoe_lightning_bolt() {
     let (mut s, [z, foe]) = duel(
         me().level(25)
@@ -160,7 +159,6 @@ fn nimbus_strike_does_not_trigger_linkens_sphere() {
 /// reuses `strike_lightning_bolt`, which applies Static Field before the bolt
 /// (`systems/zeus.rs:178`): `4.05% * 1700 * 0.73 = 50.26`.
 #[test]
-#[ignore = "pv3 RED: Nimbus Static Field reads target HP before its bolt instead of after"]
 fn nimbus_static_field_reads_target_hp_after_the_bolt() {
     let (mut s, [z, foe]) = duel(
         me().level(12).learn(Ab::LIGHTNING_BOLT, 4).scepter(),
@@ -192,7 +190,6 @@ fn nimbus_static_field_reads_target_hp_after_the_bolt() {
 /// `dotaoss` returns early from `apply_static_field` when the caster is dead
 /// (`systems/zeus.rs:23`, `!self.alive(caster)`) and deals `0`.
 #[test]
-#[ignore = "pv3 RED: Static Field stops proccing on Nimbus strikes once Zeus is dead"]
 fn nimbus_static_field_still_procs_after_zeus_dies() {
     let (mut s, [z, foe]) = duel(
         me().level(12).learn(Ab::LIGHTNING_BOLT, 4).scepter(),

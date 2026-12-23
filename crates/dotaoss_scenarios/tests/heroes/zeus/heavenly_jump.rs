@@ -277,7 +277,6 @@ fn heavenly_jump_bkb_suppresses_slow_while_debuff_immune_and_reduces_damage() {
 /// airborne during Heavenly Jump's 0.5s hop, and not after landing. `dotaoss` never phases Zeus
 /// during `ZEUS_HEAVENLY_JUMP` (`zeus/definition.rs:61` lays a plain buff).
 #[test]
-#[ignore = "pv3 RED: Heavenly Jump does not phase Zeus mid-hop"]
 fn heavenly_jump_phases_zeus_mid_hop() {
     let (mut s, [z, _foe]) = duel(me().level(7).learn(Ab::HEAVENLY_JUMP, 4), target_pudge(350));
     s.hero(z).cast(Ab::HEAVENLY_JUMP).until_cast();
@@ -292,7 +291,6 @@ fn heavenly_jump_phases_zeus_mid_hop() {
 /// long before the `0.5s` landing). `dotaoss` deals it on the cast frame
 /// (`systems/zeus.rs:283`, `shock_heavenly_jump_targets` runs inside `cast_heavenly_jump`).
 #[test]
-#[ignore = "pv3 RED: Heavenly Jump shock is dealt on the cast frame instead of 0.1s into the hop"]
 fn heavenly_jump_shock_lands_a_tenth_of_a_second_into_the_hop() {
     let (mut s, [z, foe]) = duel(me().level(7).learn(Ab::HEAVENLY_JUMP, 4), target_pudge(350));
     let mark = s.checkpoint();
@@ -311,7 +309,6 @@ fn heavenly_jump_shock_lands_a_tenth_of_a_second_into_the_hop() {
 /// the cast spot, ~1070 from Zeus at the shock) unshocked. `dotaoss` searches from the cast spot
 /// (`systems/zeus.rs:283`) and deals `73`.
 #[test]
-#[ignore = "pv3 RED: Heavenly Jump shock searches from the cast spot instead of Zeus's mid-hop position"]
 fn heavenly_jump_shock_range_is_measured_from_mid_hop_position() {
     let (mut s, [z, foe]) = duel(
         me().level(7)

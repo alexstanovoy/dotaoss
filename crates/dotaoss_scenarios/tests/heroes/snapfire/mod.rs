@@ -197,13 +197,11 @@ fn snapfire_boomstick_distance_scaling_attacks_spells_manta_and_break() {
     ));
 }
 
-/// Live Dota 7029 RED: Boomstick applies to Snapfire's Manta illusions (`+35%` at close range
-/// `95u` vs `0%` at `560u` with Dragon Lance); `dotaoss` (`systems/snapfire.rs:58`) excludes
-/// illusions via `self.wears_illusion(attacker)`.
+/// Live Dota 7029: Boomstick applies to Snapfire's Manta illusions (`+35%` at close range
+/// `95u` vs `0%` at `560u` with Dragon Lance).
 /// Uses 4 Hearts (`+160` STR, `+0` AGI) so illusion attack speed stays slow (strictly 1 shot).
 /// Control: Manta illusion attack at `560u` (`> 545u` L10 Boomstick max) matches in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss excludes illusions from Boomstick via wears_illusion (40 at both 560u and 95u); live Dota 7029 amplifies Manta illusions by +35% at 95u (53 vs 40 at 560u)"]
 fn snapfire_boomstick_applies_to_manta_illusions() {
     let (mut s, [snap, foe]) = duel(
         me().level(10).items([
@@ -239,7 +237,7 @@ fn snapfire_boomstick_applies_to_manta_illusions() {
         38..=43,
     ));
 
-    // Close at 95u (<= 100u L10 Boomstick min, +35% Boomstick): 38..43 * 1.35 = 51..58 (live 53, dotaoss 40).
+    // Close at 95u (<= 100u L10 Boomstick min, +35% Boomstick): 38..43 * 1.35 = 51..58 (live 53).
     s.hero(foe).at(arena_east(95)).hold();
     let m_near = s.checkpoint();
     s.unit(ill0).attack(foe);
@@ -247,7 +245,7 @@ fn snapfire_boomstick_applies_to_manta_illusions() {
     s.unit(ill0).stop().hold();
     s.observe_damage_since(m_near, foe)
         .assert_in(Interval::data(
-            "Manta illusion at 95u (+35% Boomstick): (38..43) * 1.35 = 51..58 (dotaoss: 40)",
+            "Manta illusion at 95u (+35% Boomstick): (38..43) * 1.35 = 51..58",
             51..=58,
         ));
 }
@@ -382,13 +380,10 @@ fn snapfire_scatterblast_ranks_point_blank_shard_l20l_bkb_and_tp() {
         ));
 }
 
-/// Live Dota 7029 RED: L20L Scatterblast point-blank knockback scales linearly with closeness
-/// (`200 * (1 - dist/450)` -> at `250u`, knocks back `88.9u` to `east(339)` on live Dota 7029);
-/// `dotaoss` (`systems/snapfire.rs:195`) calls `push_to_boundary(450)` pushing all the way to
-/// `east(450)` (`+200u`, a `111u` error!).
+/// Live Dota 7029: L20L Scatterblast point-blank knockback scales linearly with closeness
+/// (`200 * (1 - dist/450)` -> at `250u`, knocks back `88.9u` to `east(339)` on live Dota 7029).
 /// Control: far enemy at `east(620)` is not knocked back in either engine.
 #[test]
-#[ignore = "pv3 RED: dotaoss pushes L20L point-blank Scatterblast targets to 450u boundary (east(450)); live Dota 7029 knocks back 200*(1-dist/450) = 88.9u from 250u (east(339), 111u gap)"]
 fn snapfire_scatterblast_l20l_knockback_scales_inversely_with_distance() {
     let (mut s, [snap, near, far]) = arena_passive([
         me().level(20)
@@ -403,11 +398,11 @@ fn snapfire_scatterblast_l20l_knockback_scales_inversely_with_distance() {
     s.advance(0.8.s());
     // Control: far target outside 450u is not pushed in either engine.
     s.observe(far).pos.assert_eq(arena_east(620));
-    // RED: near target at 250u lands at 250 + 200*(1 - 250/450) = east(338.9) live vs east(450) dotaoss!
+    // Near target at 250u lands at 250 + 200*(1 - 250/450) = east(338.9) live.
     s.observe(near).pos.assert_within(
         arena_east(339),
         Interval::data(
-            "L20L Scatterblast knockback from 250u lands at east(339) (dotaoss: east(450))",
+            "L20L Scatterblast knockback from 250u lands at east(339)",
             fx(0)..=fx(20),
         ),
     );
@@ -442,13 +437,12 @@ fn snapfire_scatterblast_cone_width_chasm_stone_and_dispel() {
         .assert_false();
 }
 
-/// Live Dota 7029 RED: Scatterblast `blast_width_initial = 250` / `blast_width_end = 400` in
+/// Live Dota 7029: Scatterblast `blast_width_initial = 250` / `blast_width_end = 400` in
 /// Dota 7.42a are full cone widths (`125..200` half-width): enemy at `(600, 300)` (`dist = 671u
-/// < 800u`, perp `300u` > half-width `181+24=205u`, inside `dotaoss`'s doubled radius `362+24=386u`)
-/// takes `0` damage on live Dota 7029 while taking `73` in `dotaoss` (`systems/snapfire.rs:119`)!
+/// < 800u`, perp `300u` > half-width `181+24=205u`)
+/// takes `0` damage on live Dota 7029.
 /// Control: enemy at `(600, 150)` is hit in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss treats Scatterblast blast_width_initial/end (250/400) as half-width radii (2x too wide, hits (600,300) for 73); live Dota 7029 misses (600,300) with 0 dmg"]
 fn snapfire_scatterblast_cone_width_uses_half_width_not_full_radius() {
     let (mut s, [snap, inside, outside]) = arena_passive([
         me().learn(Ab::SCATTERBLAST, 1),
@@ -468,16 +462,14 @@ fn snapfire_scatterblast_cone_width_uses_half_width_not_full_radius() {
     s.observe(inside)
         .has_effect(Ef::SNAPFIRE_SCATTERBLAST_SLOW)
         .assert_true();
-    // Probe: (600, 300) is outside live Dota's cone (0 dmg) but inside dotaoss's 2x wide cone!
+    // Probe: (600, 300) is outside live Dota's cone (0 dmg).
     s.observe_damage_since(m, outside).assert_eq(0);
 }
 
-/// Live Dota 7029 RED (`unwired.txt`: `SNAPFIRE_SCATTERBLAST_V.blast_speed = 3000`):
+/// Live Dota 7029:
 /// Scatterblast travels as a `3000 u/s` wave (`750 / 3000 = 0.25s`), so an enemy at `east(750)`
 /// has `0` damage at `+0.08s` after cast completion and takes full `204` damage by `+0.40s`.
-/// `dotaoss` (`systems/snapfire.rs:124`) applies Scatterblast damage instantaneously on cast (`205` at `+0.08s`).
 #[test]
-#[ignore = "pv3 RED: dotaoss applies Scatterblast instantaneously on cast (205 dmg at +0.08s, unwired blast_speed=3000); live Dota 7029 travels at 3000 u/s (0 dmg at +0.08s, 204 at +0.40s)"]
 fn snapfire_scatterblast_projectile_travel_speed_3000() {
     let (mut s, [snap, foe]) = duel(
         me().level(10).learn(Ab::SCATTERBLAST, 4),
@@ -657,12 +649,10 @@ fn snapfire_firesnap_cookie_ranks_ally_projectile_bkb_shard_and_tp() {
     s.observe(foe).stunned.assert_false();
 }
 
-/// Live Dota 7029 RED: Firesnap Cookie sets BOTH `stunned == true` AND `phased == true` on the
-/// hopping unit in live Dota 7029; `dotaoss` (`systems/snapfire.rs:344`) only sets `Mk::Stunned`
-/// (`phased == false`).
+/// Live Dota 7029: Firesnap Cookie sets BOTH `stunned == true` AND `phased == true` on the
+/// hopping unit in live Dota 7029.
 /// Control: `stunned == true` mid-hop and `phased == false` after landing pass in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss only sets stunned during Firesnap Cookie hop (phased == false); live Dota 7029 sets both stunned == true and phased == true"]
 fn snapfire_firesnap_cookie_jumper_is_phased_during_hop() {
     let (mut s, [snap, _foe]) = duel(me().learn(Ab::FIRESNAP_COOKIE, 1), lina_at(900));
     s.hero(snap).face_toward(arena_east(500));
@@ -671,7 +661,7 @@ fn snapfire_firesnap_cookie_jumper_is_phased_during_hop() {
     s.advance(0.15.s());
     // Control: jumper is stunned mid-hop in both engines.
     s.observe(snap).stunned.assert_true();
-    // RED: live Dota 7029 also sets phased == true during the Cookie hop!
+    // Live Dota 7029 also sets phased == true during the Cookie hop!
     s.observe(snap).phased.assert_true();
 
     // Control: after landing, both flags clear.
@@ -715,14 +705,11 @@ fn snapfire_firesnap_cookie_hop_lands_at_kv_425u_distance() {
         );
 }
 
-/// Live Dota 7029 RED: Shard Firesnap Cookie launches a Mortimer Kisses glob with lob travel
+/// Live Dota 7029: Shard Firesnap Cookie launches a Mortimer Kisses glob with lob travel
 /// time: right after the ally lands (`+1.1s` after cast), live Dota 7029 has only dealt Cookie
-/// damage (`198` on L1 Sven), and the Shard glob + burn ticks reach `272` by `+2.3s`; `dotaoss`
-/// (`systems/snapfire.rs:1057`) uses `ticks_left: 1` so the Shard glob hits immediately (`292`
-/// at `+1.1s`, `322` by `+2.3s`).
+/// damage (`198` on L1 Sven), and the Shard glob + burn ticks reach `272` by `+2.3s`.
 /// Control: the Cookie landing stuns the enemy in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss explodes Shard Firesnap Cookie glob on tick+1 (292 dmg at +1.1s); live Dota 7029 lobs the glob after landing (198 dmg at +1.1s, 272 by +2.3s)"]
 fn snapfire_firesnap_cookie_shard_glob_has_lob_travel_time() {
     let (mut s, [snap, ally, foe]) = arena_passive([
         me().level(18)
@@ -738,17 +725,16 @@ fn snapfire_firesnap_cookie_shard_glob_has_lob_travel_time() {
     let m = s.checkpoint();
     s.hero(snap).cast_on(Ab::FIRESNAP_COOKIE, ally).until_cast();
     // At +1.1s (0.22s after 0.4s projectile + 0.484s hop): only Cookie (270*0.73 = 197..198) has hit!
-    // dotaoss explodes Shard glob on tick +1 (270+128 = 398 * 0.73 = 292)!
     s.advance(1.1.s());
     s.observe(foe).stunned.assert_true();
     s.observe_damage_since(m, foe).assert_in(Interval::data(
-        "Shard Cookie right after landing: only Cookie damage 270 * 0.735 = 198 (dotaoss instant glob: 292)",
+        "Shard Cookie right after landing: only Cookie damage 270 * 0.735 = 198",
         197..=199,
     ));
-    // RED: by +2.3 s live has dealt 272 (dotaoss 322: glob and its burn started 1 tick after landing).
+    // By +2.3 s live has dealt 272.
     s.advance(1.2.s());
     s.observe_damage_since(m, foe).assert_in(Interval::data(
-        "Shard Cookie + lobbed Shard glob by +2.3 s (live 272; dotaoss 322)",
+        "Shard Cookie + lobbed Shard glob by +2.3 s (live 272)",
         265..=280,
     ));
 }
@@ -912,15 +898,11 @@ fn snapfire_lil_shredder_ranks_armor_shred_bkb_dispel_and_talents() {
     );
 }
 
-/// Live Dota 7029 RED: L20R (`+2` Lil' Shredder targets) fires ALL `7` shots (with L15R) at both
+/// Live Dota 7029: L20R (`+2` Lil' Shredder targets) fires ALL `7` shots (with L15R) at both
 /// extra targets at `667u` (inside R4 `800u` Lil' Shredder range, outside base `400u` range),
-/// dropping all 3 Linas' armor from `3.5 -> 0.0`. `dotaoss` (`systems/snapfire.rs:479`) strips
-/// `LIL_SHREDDER_BUFF` on shot #7 BEFORE `fire_lil_shredder_extra_targets` checks
-/// `stats.attack_range`, shrinking range back to `400` and skipping shot #7 on extra targets
-/// (`f2`/`f3` stop at `0.5` armor & 6 shots = `1441` dmg vs `1720` live!).
+/// dropping all 3 Linas' armor from `3.5 -> 0.0`.
 /// Control: primary target `f1` gets all 7 stacks (`0.0` armor) in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss removes LIL_SHREDDER_BUFF on final shot before extra targets check attack_range, skipping shot #7 on L20R targets beyond 400u (0.5 armor / 1441 dmg vs live 0.0 / ~1720)"]
 fn snapfire_lil_shredder_l20r_extra_targets_fire_final_shot() {
     let (mut s, [snap, f1, f2, f3]) = arena_passive([
         me().level(25)
@@ -949,34 +931,32 @@ fn snapfire_lil_shredder_l20r_extra_targets_fire_final_shot() {
 
     // Control: primary target f1 takes all 7 shots (3.5 - 3.5 = 0.0 armor). 7 shots of
     // 65 + 95% * (215..221) = 269.3..275.0 raw: 1687..1723 if each shot's shred lands after its
-    // damage (dotaoss), 1734..1772 if before (live; pinned by
+    // damage, 1734..1772 if before (live; pinned by
     // snapfire_lil_shredder_armor_shred_lands_before_shot_damage). 6 shots stay below 1520.
     s.observe(f1).armor.assert_eq(fx(0));
     s.observe_damage_since(m, f1).assert_in(Interval::data(
         "Primary target f1 takes all 7 L15R+L25R shots (either armor order)",
         1687..=1772,
     ));
-    // RED: extra targets f2 & f3 ALSO take all 7 shots (0.0 armor, ~1720 dmg — NOT 6 shots / 0.5 armor / ~1450)!
+    // Extra targets f2 & f3 ALSO take all 7 shots (0.0 armor, ~1720 dmg — NOT 6 shots / 0.5 armor / ~1450)!
     s.observe(f2).armor.assert_eq(fx(0));
     s.observe(f3).armor.assert_eq(fx(0));
     s.observe_damage_since(m, f2).assert_in(Interval::data(
-        "Extra target f2 takes all 7 L20R shots (either armor order; dotaoss 6 shots = 1441)",
+        "Extra target f2 takes all 7 L20R shots (either armor order)",
         1687..=1772,
     ));
     s.observe_damage_since(m, f3).assert_in(Interval::data(
-        "Extra target f3 takes all 7 L20R shots (either armor order; dotaoss 6 shots = 1441)",
+        "Extra target f3 takes all 7 L20R shots (either armor order)",
         1687..=1772,
     ));
 }
 
-/// Live Dota 7029 RED: each Lil' Shredder shot shreds `0.5` armor BEFORE its own damage lands, so
+/// Live Dota 7029: each Lil' Shredder shot shreds `0.5` armor BEFORE its own damage lands, so
 /// shot `k` hits through `3.5 - 0.5k` armor: the first 4 R4 shots (`65 + 35%` of `215..221` =
 /// `140.3..142.4` raw) deal `120 + 123 + 126 + 130 = 499` on live (`494..503` through
-/// `3.0/2.5/2.0/1.5` armor). `dotaoss` applies the shred after the damage (`3.5..2.0` armor:
-/// `117 + 119 + 122 + 126 = 484`, `481..490`).
+/// `3.0/2.5/2.0/1.5` armor).
 /// Control: the target's armor drops by `0.5` per shot in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss applies Lil' Shredder's armor shred after each shot's damage (first 4 shots 484 through 3.5..2.0 armor); live Dota 7029 shreds first (499 through 3.0..1.5 armor)"]
 fn snapfire_lil_shredder_armor_shred_lands_before_shot_damage() {
     let (mut s, [snap, foe]) = duel(
         me().level(25)
@@ -1094,14 +1074,11 @@ fn snapfire_scepter_gobble_up_belly_flags_expiry_and_creep_kill() {
     s.observe(creep).alive.assert_false();
 }
 
-/// Live Dota 7029 RED: Scepter Spit Creep uses Mortimer Kisses' current rank `damage_per_impact`
+/// Live Dota 7029: Scepter Spit Creep uses Mortimer Kisses' current rank `damage_per_impact`
 /// (`180/250/320`) and `move_slow_pct` (`15/20/25%`): at R1 Kisses, impact is `132` (`180*0.73`)
 /// and slow is `-15%` (`276.25` MS on 325 Sven), and at R3 Kisses impact is `234` (`320*0.73`).
-/// `dotaoss` (`systems/snapfire.rs:708,717`) hard-codes `SPIT_CREEP_V.burn_damage = 100` (`73` dmg)
-/// and `SPIT_CREEP_V.move_slow_pct = -25%` (`243.75` MS) at every Mortimer Kisses rank!
 /// Control: R1 Spit Creep applies `modifier_snapfire_magma_burn_slow` and `1.2s` stun in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss hard-codes Spit Creep impact=100 (73 dmg) and slow=-25% (243.75 MS); live Dota 7029 uses Mortimer Kisses rank impact (180/250/320 -> 132/234 dmg) and slow (15/20/25% -> 276.25 MS at R1)"]
 fn snapfire_spit_creep_uses_mortimer_kisses_impact_damage_and_slow() {
     let (mut s, [snap, ally, foe]) = arena_passive([
         me().level(18).learn(Ab::MORTIMER_KISSES, 1).scepter(),
@@ -1111,7 +1088,7 @@ fn snapfire_spit_creep_uses_mortimer_kisses_impact_damage_and_slow() {
             .items([Item::HEART; 4]),
     ]);
 
-    // R1 Mortimer Kisses: impact = 180 * 0.73 = 131.4 -> 132 (dotaoss: 73!), slow = -15% -> 276.25 (dotaoss: 243.75!).
+    // R1 Mortimer Kisses: impact = 180 * 0.73 = 131.4 -> 132, slow = -15% -> 276.25.
     let m_r1 = s.checkpoint();
     s.hero(snap)
         .cast_on(Ab::GOBBLE_UP, ally)
@@ -1123,7 +1100,7 @@ fn snapfire_spit_creep_uses_mortimer_kisses_impact_damage_and_slow() {
     // Control: stun lands on impact in both engines.
     s.observe(foe).stunned.assert_true();
     s.observe_damage_since(m_r1, foe).assert_in(Interval::data(
-        "R1 Spit Creep impact uses R1 Kisses 180 * 0.73 ~ 132 (dotaoss: 73)",
+        "R1 Spit Creep impact uses R1 Kisses 180 * 0.73 ~ 132",
         128..=135,
     ));
     s.advance(0.65.s());
@@ -1136,7 +1113,7 @@ fn snapfire_spit_creep_uses_mortimer_kisses_impact_damage_and_slow() {
         "R1 Spit Creep uses R1 Kisses -15% slow = 276.25",
     );
 
-    // Upgrade to R3 Mortimer Kisses: impact = 320 * 0.73 = 233.6 -> 234 (dotaoss: 73!).
+    // Upgrade to R3 Mortimer Kisses: impact = 320 * 0.73 = 233.6 -> 234.
     s.advance(4.2.s());
     s.hero(snap)
         .learn(Ab::MORTIMER_KISSES, 2)
@@ -1151,7 +1128,7 @@ fn snapfire_spit_creep_uses_mortimer_kisses_impact_damage_and_slow() {
         .until_cast();
     s.wait_for_damage_on(snap, foe, 1.5.s());
     s.observe_damage_since(m_r3, foe).assert_in(Interval::data(
-        "R3 Spit Creep impact uses R3 Kisses 320 * 0.73 ~ 234 (dotaoss: 73)",
+        "R3 Spit Creep impact uses R3 Kisses 320 * 0.73 ~ 234",
         230..=238,
     ));
 }
@@ -1210,13 +1187,12 @@ fn snapfire_spit_creep_kaya_backpack_mid_flight() {
     ));
 }
 
-/// Live Dota 7029 RED: the Spit Creep magma burn (`burn_ground_duration = 3.0s`,
+/// Live Dota 7029: the Spit Creep magma burn (`burn_ground_duration = 3.0s`,
 /// `burn_linger = 1.0s`, `burn_interval = 0.5s`, `37` per tick on L1 Sven) keeps ticking through
 /// the linger on live Dota 7029: `259` (7 ticks) at `+3.75s` after impact, `259..296` at
-/// `+5.25s` (the 8th tick races the `4.0s` expiry). `dotaoss` stops after 5 ticks (`185`).
+/// `+5.25s` (the 8th tick races the `4.0s` expiry).
 /// Control: the first 4 ticks (`148` at `+2.15s`) match in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss Spit Creep burn stops after 5 ticks (185); live Dota 7029 keeps ticking through the 1s linger (259 by +3.75s, 7-8 ticks total)"]
 fn snapfire_spit_creep_burn_ticks_continue_through_linger() {
     let (mut s, [snap, ally, foe]) = arena_passive([
         me().level(18).learn(Ab::MORTIMER_KISSES, 3).scepter(),
@@ -1240,14 +1216,14 @@ fn snapfire_spit_creep_burn_ticks_continue_through_linger() {
             "Spit Creep first 4 burn ticks: 4 * 37 = 148",
             148..=148,
         ));
-    // RED: 7 ticks (+0.5..+3.5 s) by +3.75 s, through the linger (dotaoss stops at 5 = 185).
+    // 7 ticks (+0.5..+3.5 s) by +3.75 s, through the linger.
     s.advance(1.6.s());
     s.observe_damage_since(m_burn, foe)
         .assert_in(Interval::data(
             "Spit Creep 7 burn ticks by +3.75 s: 7 * 37 = 259",
             259..=259,
         ));
-    // RED: the burn ends with the linger: 7 or 8 ticks (the 8th races the 4.0 s expiry).
+    // The burn ends with the linger: 7 or 8 ticks (the 8th races the 4.0 s expiry).
     s.advance(1.5.s());
     s.observe_damage_since(m_burn, foe)
         .assert_in(Interval::data(
@@ -1379,14 +1355,11 @@ fn snapfire_mortimer_kisses_ranks_burn_timeline_bkb_and_talents() {
     s.observe(foe).move_speed.assert_eq(fx(325));
 }
 
-/// Live Dota 7029 RED: overlapping Mortimer Kisses pools burn a unit standing in both once per
+/// Live Dota 7029: overlapping Mortimer Kisses pools burn a unit standing in both once per
 /// `0.5s` (`37` per tick on L1 Sven; one burn debuff kept alive by any pool plus its `1s`
 /// linger): two globs, then stop -> `616` at `+2.95s` and `801` at `+5.5s` after the cast.
-/// `dotaoss` (`systems/snapfire.rs`, one pulsing `GroundZone` per glob) burns once per pool
-/// (`74` per `0.5s`): `727` at `+2.95s` and `912` at `+5.5s` (both pools gone by `+4.1s`).
 /// Control: both glob impacts plus the first burn tick (`505` at `+1.65s`) match in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss stacks overlapping Mortimer Kisses pools (2 burn ticks per 0.5s: 727 at +2.95s, 912 at +5.5s); live Dota 7029 burns once per 0.5s while in any pool (616, 801)"]
 fn snapfire_mortimer_kisses_overlapping_pools_burn_once_per_interval() {
     let (mut s, [snap, foe]) = duel(
         me().level(18).learn(Ab::MORTIMER_KISSES, 3),
@@ -1405,16 +1378,14 @@ fn snapfire_mortimer_kisses_overlapping_pools_burn_once_per_interval() {
         "2 glob impacts + 1 burn tick by +1.65 s: 2 * 234 + 37 = 505",
         505..=505,
     ));
-    // RED: one burn tick per 0.5 s (live ticks at +1.85/+2.25/+2.75 s), not one per pool.
+    // One burn tick per 0.5 s (live ticks at +1.85/+2.25/+2.75 s), not one per pool.
     s.advance(1.3.s());
-    s.observe_damage_since(m, foe).assert_in(Interval::data(
-        "+2.95 s: 505 + 3 * 37 = 616 (dotaoss, 2 pools: 727)",
-        616..=616,
-    ));
-    // RED: the single burn outlasts both pools (live ticks through +5.25 s).
+    s.observe_damage_since(m, foe)
+        .assert_in(Interval::data("+2.95 s: 505 + 3 * 37 = 616", 616..=616));
+    // The single burn outlasts both pools (live ticks through +5.25 s).
     s.advance(2.55.s());
     s.observe_damage_since(m, foe).assert_in(Interval::data(
-        "+5.5 s: 505 + 8 * 37 = 801 (dotaoss: 912, both pools gone by +4.1 s)",
+        "+5.5 s: 505 + 8 * 37 = 801 (both pools gone by +4.1 s)",
         801..=801,
     ));
 }

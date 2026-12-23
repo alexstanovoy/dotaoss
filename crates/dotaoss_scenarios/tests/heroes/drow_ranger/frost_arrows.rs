@@ -270,7 +270,6 @@ fn frost_arrows_scepter_hypothermia_stacks_anti_heal_death_burst_and_lapse_no_bu
 }
 
 #[test]
-#[ignore = "pv3 RED: Hypothermia death burst ignores the killing arrow's stack (live Dota 7029: 4 stacks = 205 on Sven, dotaoss: 3 stacks = 154)"]
 fn frost_arrows_hypothermia_death_burst_counts_the_killing_arrows_stack() {
     // Live Dota 7029: the Frost Arrow that kills a 3-stack victim adds its 4th stack before the
     // death burst -> 4 * 70 Magical on Sven (L1 MR 26.6%) = 205.5 -> 205.

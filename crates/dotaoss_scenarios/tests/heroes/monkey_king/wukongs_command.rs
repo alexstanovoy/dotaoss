@@ -99,12 +99,10 @@ fn monkey_king_wukongs_command_ranks_armor_soldier_delay_duration_leave_ring_and
 }
 
 #[test]
-#[ignore = "pv3 RED: Wukong's Command soldiers land 3 hits per 1.1s on a hero 240u from the ring centre in dotaoss (291 dmg by 1.0s, 1164 by 4.5s), while live Dota 7029 lands 2 (0 by 1.0s, 200 by 2.0s, 597 by 4.5s)"]
 fn monkey_king_wukongs_command_soldier_hit_cadence_matches_live() {
     // R1 Wukong's Command from L18 MK (116 avg damage -> ~99 per soldier hit on 3.0-armor Lion),
     // Lion standing 240u east of the ring centre. Live Dota 7029 damage since cast:
     //   0 by 1.0s, 200 by 1.5-2.0s, 400 by 3.0-3.5s, 597 by 4.0-4.5s, 794 by 5.0-5.5s.
-    // dotaoss reaches 291 by 1.0s and adds 291 every 1.0-1.5s (1164 by 4.5s).
     let (mut s, [mk, lion]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)
             .level(18)
@@ -123,7 +121,7 @@ fn monkey_king_wukongs_command_soldier_hit_cadence_matches_live() {
     s.hero(mk)
         .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
         .until_cast();
-    // Control: soldiers are still travelling to the ring 0.5s after the cast in both engines.
+    // Control: soldiers are still travelling to the ring 0.5s after the cast.
     s.advance(500.ms());
     s.observe_damage_since(m, lion).assert_eq(0);
     s.advance(1.5.s());
@@ -356,7 +354,6 @@ fn monkey_king_transfiguration_disjoints_invuln_timeline_and_root_disables() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ids.txt maps WUKONGS_COMMAND_SOLDIER to fur_army_soldier instead of transfiguration_hidden"]
 fn monkey_king_transfiguration_modifier_is_not_fur_army_soldier() {
     // Live Dota 7029: Transfiguration applies modifier_monkey_king_transfiguration_hidden (1.5s,
     // invulnerable), NOT modifier_monkey_king_fur_army_soldier (which belongs to soldier units).

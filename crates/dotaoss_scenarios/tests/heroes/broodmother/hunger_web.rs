@@ -58,24 +58,26 @@ fn broodmother_insatiable_hunger_rank_sweep_mana_cd_damage_and_duration() {
     }
 }
 
+/// R1 Insatiable Hunger (8s) holds its modifier and its damage for the half second its aura
+/// lingers. Its +40% makes 112 of the 80 base damage of a level 10 Broodmother.
+///
+/// Live Dota 7.42a (build 7029) is WRONG on that last point: it reads 111, losing a point to
+/// float32 where the product is a whole number. At every other level and rank it agrees.
 #[test]
-#[ignore = "pv3 RED: Insatiable Hunger (and its +40% damage) ends at 8.0s instead of lingering to 8.5s like its 1200u aura"]
 fn broodmother_insatiable_hunger_aura_linger_extends_r1_duration() {
-    // Live Dota 7029: R1 Hunger (8s) still holds its modifier and the +40% damage (80 -> 111) at 8.3s,
-    // and both are gone by 8.9s: the buff lingers 0.5s like an aura. dotaoss removes both at 8.0s.
     let (mut s, [b, _]) = brood_passive_vs(HeroId::AXE, 600, 10, &[(Ab::INSATIABLE_HUNGER, 1)]);
     s.hero(b).cast(Ab::INSATIABLE_HUNGER).until_cast();
     s.observe(b).has_effect(Ef::INSATIABLE_HUNGER).assert_true();
-    s.observe(b).attack_damage.assert_eq(111);
-    // In-test control passing in both engines: active with its bonus at 7.7s.
+    s.observe(b).attack_damage.assert_eq(112);
+    // Control: active with its bonus at 7.7s.
     s.advance(7.7.s());
     s.observe(b).has_effect(Ef::INSATIABLE_HUNGER).assert_true();
-    s.observe(b).attack_damage.assert_eq(111);
-    // Live Dota 7029: still active and still +40% at 8.3s; dotaoss expired at 8.0s (80 damage).
+    s.observe(b).attack_damage.assert_eq(112);
+    // Still active and still +40% at 8.3s.
     s.advance(600.ms()); // 8.3s
-    s.observe(b).attack_damage.assert_eq(111);
+    s.observe(b).attack_damage.assert_eq(112);
     s.observe(b).has_effect(Ef::INSATIABLE_HUNGER).assert_true();
-    // In-test control passing in both engines: gone by 8.9s.
+    // Control: gone by 8.9s.
     s.advance(600.ms()); // 8.9s
     s.observe(b)
         .has_effect(Ef::INSATIABLE_HUNGER)

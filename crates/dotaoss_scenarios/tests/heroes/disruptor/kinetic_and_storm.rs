@@ -329,7 +329,6 @@ fn disruptor_static_storm_ranks_mana_cd_silence_and_radius_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Static Storm ramps slower on live Dota 7029 (act on L1 Axe at 1.05s/3.15s: R1 12/105, R2 17/145, R3 21/180, stable in 2 runs; full R1/R2/R3/R3+L15L 355..392/489..540/615..679/718..793 over 6 runs) than in dotaoss (SOFT 24/150, 30/199, 39/254; full 469/632/807/944)"]
 fn disruptor_static_storm_ramping_damage_all_ranks_and_l15l() {
     // Live Dota 7029 ramping totals on L1 Axe (27.25% MR), 20 pulses over 6.0s (0.3s grid):
     // full totals: R1 (200) 355..392 (dotaoss 469); R2 (275) 489..540 (632); R3 (350) 615..679 (807);

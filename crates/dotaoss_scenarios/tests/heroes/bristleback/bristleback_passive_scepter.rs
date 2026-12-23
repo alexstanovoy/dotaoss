@@ -476,13 +476,10 @@ fn bristleback_scepter_barrage_timeline_cone_disarm_and_cost() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Bristleback grants 1 Warpath stack on cast and 0 on its 5 sprays in dotaoss (126 dmg / 185.85 MS -> 126 dmg), whereas live Dota 7029 grants 0 on cast (106 dmg / 177 MS) and +1 on each of the 5 sprays (+100 -> 206 dmg)"]
 fn bristleback_scepter_barrage_grants_warpath_per_spray_not_on_cast() {
-    // Control passing in both engines: L18 Bristleback starts at 106 attack damage and 295 MS.
-    // On Scepter cast (before spray 1): live Dota 7029 stays at 106 dmg / 177 MS (0 Warpath);
-    // dotaoss immediately grants 1 Warpath stack (126 dmg / 185.85 MS).
-    // After all 5 sprays: live Dota 7029 has 5 Warpath stacks (106 + 5*20 = 206 dmg);
-    // dotaoss stays at 1 Warpath stack (126 dmg).
+    // Control: L18 Bristleback starts at 106 attack damage and 295 MS.
+    // On Scepter cast (before spray 1) it stays at 106 dmg / 177 MS (0 Warpath);
+    // after all 5 sprays it has 5 Warpath stacks (106 + 5*20 = 206 dmg).
     let (mut s, [b, foe]) = TestServer::arena([
         Seat::rad(HeroId::BRISTLEBACK)
             .level(18)

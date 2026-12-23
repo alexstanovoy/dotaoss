@@ -96,11 +96,9 @@ fn primal_beast_trample_ranks_live_atk_l10l_mr_l15r_cd_l20r_bkb_and_blink() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Force Staff forced movement triggers Trample stomps in dotaoss (live Dota 7029 ignores Force Staff)"]
 fn primal_beast_trample_ignores_force_staff_movement() {
     // Live Dota 7029: Force Staff pushes Primal Beast 600u straight over an enemy at east(260)
-    // without triggering any Trample stomps (0 damage). DotaOSS accumulates any per-tick movement
-    // <= 400u, dealing ~200+ Trample damage during the Force Staff slide.
+    // without triggering any Trample stomps (0 damage).
     let (mut s, [pb, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(15)
@@ -132,18 +130,16 @@ fn primal_beast_trample_ignores_force_staff_movement() {
             super::fx(0)..=super::fx(25),
         ),
     );
-    // Live Dota 7029: Force Staff deals 0 Trample damage; DotaOSS triggers multiple stomps!
+    // Force Staff deals 0 Trample damage.
     s.observe_damage_since(m_fs, foe)
         .by_ability(Ab::TRAMPLE)
         .assert_eq(0);
 }
 
 #[test]
-#[ignore = "pv3 RED: Break suppresses Trample walking stomps in dotaoss despite Trample being unbreakable on live Dota 7029"]
 fn primal_beast_trample_is_unbreakable_on_live_dota() {
     // Live Dota 7029: despite KV `IsBreakable = 1`, Trample walking stomps are NOT suppressed by
-    // Break (Viper Strike / Silver Edge). DotaOSS (`systems/primal_beast.rs:861`) skips Trample
-    // accumulation whenever `self.broken(caster)` is true (0 dmg).
+    // Break (Viper Strike / Silver Edge).
     let (mut s, [pb, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(15)
@@ -175,7 +171,7 @@ fn primal_beast_trample_is_unbreakable_on_live_dota() {
             super::fx(0)..=super::fx(140),
         ),
     );
-    // Live Dota 7029 deals >= 1 Trample stomp (~77 dmg each) even while Broken; DotaOSS deals 0!
+    // At least 1 Trample stomp (~77 dmg each) even while Broken.
     s.observe_damage_since(m_brk, foe)
         .by_ability(Ab::TRAMPLE)
         .assert_in(Interval::data(
@@ -185,11 +181,9 @@ fn primal_beast_trample_is_unbreakable_on_live_dota() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Trample omits immediate t=0 stomp on cast while standing still (live Dota 7029 deals 1 stomp immediately)"]
 fn primal_beast_trample_stomps_immediately_on_cast_without_moving() {
     // Live Dota 7029: casting Trample fires an immediate stomp at t=0 before PB moves 1 unit!
     // L15 PB avg dmg = 131 -> R4 Trample raw = 60 + 131*0.35 = 105.85 * 0.728 = ~77 dmg vs L1 Lion.
-    // DotaOSS initializes `distance_accum = 0` and deals 0 damage until PB walks 140u.
     let (mut s, [pb, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(15)
@@ -305,11 +299,9 @@ fn primal_beast_rock_throw_shard_min_range_clamp_exact_str_damage_bkb_ally_and_f
 }
 
 #[test]
-#[ignore = "pv3 RED: Rock Throw grants 2 Uproar stacks per hero hit instead of 1 (live Dota 7029 grants 1 stack/hero)"]
 fn primal_beast_rock_throw_grants_one_uproar_stack_per_hero_hit() {
     // Live Dota 7029: hitting 1 enemy hero with Rock Throw grants 1 Uproar stack (activating R4
-    // Uproar then adds +40 dmg and +5 armor). DotaOSS (`systems/primal_beast.rs:1061`) multiplies
-    // `hero_hits * 2`, granting 2 stacks (+80 dmg and +10 armor)!
+    // Uproar then adds +40 dmg and +5 armor).
     let (mut s, [pb, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(15)
@@ -335,7 +327,7 @@ fn primal_beast_rock_throw_grants_one_uproar_stack_per_hero_hit() {
 
     // Cast Uproar consuming the stacks granted by hitting 1 hero:
     // L15 PB base avg dmg = 128, base armor = 6.83333 -> 1 stack R4 Uproar = +40 dmg (168) / +5 armor (11.83333).
-    // (DotaOSS's 2 stacks give +80 dmg = 208 and +10 armor = 16.83333!)
+    // (2 stacks would give +80 dmg = 208 and +10 armor = 16.83333.)
     s.hero(pb).cast(Ab::UPROAR).until_cast();
     s.observe(pb).has_effect(Ef::UPROAR_ROAR).assert_true();
     s.observe(pb).attack_damage.assert_in(Interval::data(
@@ -349,14 +341,12 @@ fn primal_beast_rock_throw_grants_one_uproar_stack_per_hero_hit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rock Throw side fragments land at +/-90 deg instead of forward +/-30 deg cone"]
 fn primal_beast_rock_throw_fragments_land_in_forward_30_deg_cone_not_90_deg() {
-    // Live Dota 7029: Rock Throw splits into 3 forward-cone fragments at 0, +30, and -30 deg
+    // Live Dota 7029: Rock Throw splits into 3 forward-cone fragments at 0, +25, and -25 deg
     // (525u from primary impact):
-    //   - Positive control: 0 deg (impact + 525, 0) is HIT in both engines.
-    //   - +40 deg (impact + 402, +337) is HIT on live Dota 7029 (within fragment radius of +30 deg),
-    //     MISSED in DotaOSS (0 dmg).
-    //   - +90 deg (impact + 0, +525) is MISSED on live Dota 7029 (0 dmg), HIT in DotaOSS!
+    //   - Control: 0 deg (impact + 525, 0) is HIT.
+    //   - +40 deg (impact + 402, +337) is HIT (within fragment radius of the +25 deg one).
+    //   - +90 deg (impact + 0, +525) is MISSED (0 dmg).
     let (mut s, [pb, l_0, l_40, l_90]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
             .level(15)
@@ -389,11 +379,11 @@ fn primal_beast_rock_throw_fragments_land_in_forward_30_deg_cone_not_90_deg() {
         .cast_on(Ab::ROCK_THROW, arena_east(650))
         .until_cast();
     s.advance(1.8.s());
-    // Positive control: 0 deg forward fragment hits in both engines.
+    // Positive control: 0 deg forward fragment hits.
     s.observe_damage_since(m, l_0)
         .by_ability(Ab::ROCK_THROW)
         .assert_in(Interval::data("0 deg forward fragment hits", 280..=345));
-    // Live Dota 7029: +40 deg HIT, +90 deg MISSED (exact opposite of DotaOSS +/-90 deg!).
+    // +40 deg HIT, +90 deg MISSED.
     s.observe_damage_since(m, l_40)
         .by_ability(Ab::ROCK_THROW)
         .assert_in(Interval::data(

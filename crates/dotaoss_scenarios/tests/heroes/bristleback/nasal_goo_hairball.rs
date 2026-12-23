@@ -329,12 +329,10 @@ fn hairball_shard_grants_ability_ignores_linkens_lotus_and_applies_two_goo() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hairball in dotaoss applies Nasal Goo (-12 armor) BEFORE Quill Spray (dealing 70 on 15.833-armor Lion), whereas live Dota 7029 applies Quill Spray BEFORE Goo's armor reduction (dealing 44)"]
 fn hairball_applies_quill_spray_before_nasal_goo_armor_reduction() {
     // Control: Lion starts at 15.833 armor (L1 3.0 + Linken's 2.833 + Lotus 10.0) and ends at 23/6 (3.833)
-    // after Hairball's 2 R4 Nasal Goo stacks (both engines agree on start & end armor).
-    // Live Dota 7029 deals 44 Quill Spray damage (85 / (1 + 0.06*15.833) = 43.6 -> 44, BEFORE Goo -12 armor);
-    // dotaoss applies Goo first and deals 70 (85 / (1 + 0.06*3.833) = 69.1 -> 70).
+    // after Hairball's 2 R4 Nasal Goo stacks.
+    // Quill Spray comes BEFORE the -12 armor of the Goo: 85 / (1 + 0.06*15.833) = 43.6 -> 44, not 70.
     let (mut s, [b, foe]) = TestServer::arena([
         Seat::rad(HeroId::BRISTLEBACK)
             .level(15)
@@ -398,10 +396,7 @@ fn hairball_gleipnir_aoe_expansion_check() {
         .assert_true();
     s.observe_damage_since(m0, far_foe)
         .by(Ab::QUILL_SPRAY)
-        .assert_in(Interval::data(
-            "Gleipnir-expanded Hairball Quill Spray hits at 760u (live 73 pre-Goo; dotaoss 115 post-Goo until RED hairball_applies_quill_spray_before_nasal_goo_armor_reduction)",
-            73..=115,
-        ));
+        .assert_eq(73);
 }
 
 #[test]
@@ -447,8 +442,5 @@ fn hairball_with_unlearned_parent_abilities_and_caster_death_mid_flight() {
         .assert_true();
     s.observe_damage_since(m1, foe)
         .by(Ab::QUILL_SPRAY)
-        .assert_in(Interval::data(
-            "Hairball lands after Bristleback dies (live 73 pre-Goo; dotaoss 115 post-Goo until RED hairball_applies_quill_spray_before_nasal_goo_armor_reduction)",
-            73..=115,
-        ));
+        .assert_eq(73);
 }

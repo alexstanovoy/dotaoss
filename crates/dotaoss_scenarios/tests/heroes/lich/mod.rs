@@ -581,7 +581,6 @@ fn lich_frost_shield_dispel_bkb_and_kaya_backpack() {
 /// `dotaoss` applies Frost Shield onto a Cycloned ally (`true`); live Dota 7029 rejects (`false`).
 /// Control: non-Cycloned ally receives Frost Shield normally in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss allows Frost Shield on Eul's Cycloned invulnerable ally (true); live Dota 7029 rejects casting Frost Shield on Cycloned ally (false)"]
 fn lich_frost_shield_cannot_target_cycloned_ally() {
     let (mut s, [lich, ally, _foe]) = TestServer::arena([
         me().level(12).learn(Ab::FROST_SHIELD, 4).passive(),
@@ -717,7 +716,6 @@ fn lich_sinister_gaze_pull_speed_flags_timeline_and_l15r() {
 /// `867` right after the cast, `535` at the end.
 /// Controls: `max_mana = 867` before the cast and the pull ends at `200u` in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss drains Sinister Gaze mana per 1/30s tick from the tick after the cast (867 right after the cast, 535 at the end); live Dota 7029 drains 2.5% per 0.1s step from the cast tick (845.3, 528.3)"]
 fn lich_sinister_gaze_mana_drain_includes_initial_tick() {
     let (mut s, [lich, foe]) = duel(
         me().level(15).learn(Ab::SINISTER_GAZE, 4),
@@ -754,7 +752,6 @@ fn lich_sinister_gaze_mana_drain_includes_initial_tick() {
 /// `dotaoss` fails to apply reflected Sinister Gaze onto Lich (`false`).
 /// Control: unreflected Gaze applies `modifier_lich_sinister_gaze` to foe in both engines.
 #[test]
-#[ignore = "pv3 RED: dotaoss fails to apply Lotus-reflected Sinister Gaze onto Lich (false, MS 290); live Dota 7029 reflects Gaze onto Lich (true, silenced, MS 100)"]
 fn lich_sinister_gaze_lotus_reflection_hypnotizes_lich() {
     let (mut s, [lich, foe]) = duel(
         me().level(15).learn(Ab::SINISTER_GAZE, 4),
@@ -1204,7 +1201,6 @@ fn lich_chain_frost_linger_newcomer_and_expiry() {
 /// spot and bounces onto the newcomer (`~382` dmg).
 /// Control: when the victim survives, a newcomer entering at `+0.7s` IS hit (`~380` dmg).
 #[test]
-#[ignore = "pv3 RED: dotaoss anchors Chain Frost Frostbound linger at death spot after target dies (~382 dmg to newcomer); live Dota 7029 ends Frostbound on target death (0 dmg)"]
 fn lich_chain_frost_frostbound_ends_when_victim_dies() {
     let (mut s, [lich, foe, newcomer]) = TestServer::arena([
         me().level(18).learn(Ab::CHAIN_FROST, 3).passive(),

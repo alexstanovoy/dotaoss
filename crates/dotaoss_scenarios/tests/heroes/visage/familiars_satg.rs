@@ -146,7 +146,6 @@ fn silent_as_the_grave_cd_scaling_bonus_damage_undispellable_and_scepter() {
 /// dotaoss: `stats::silent_as_the_grave` only grants `move_speed_pct` (0% damage while active;
 /// damage is only applied on `SILENT_AS_THE_GRAVE_BONUS` after breaking).
 #[test]
-#[ignore = "pv3 RED: Silent as the Grave omits +10%/+20% bonus attack damage while buff is active"]
 fn silent_as_the_grave_grants_bonus_damage_while_active() {
     let (mut s, [vis, _sven]) = TestServer::arena([vis_hero().level(1), sven_foe(600)]).build();
 

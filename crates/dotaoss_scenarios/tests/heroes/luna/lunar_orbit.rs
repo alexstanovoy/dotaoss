@@ -200,7 +200,6 @@ fn lunar_orbit_gleipnir_ignored_and_talents_boost_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lunar Orbit glaives expand outward on live 7029 (t=0.07s act=0 at 225u; unwired rotating_glaives_movement_radius_expand_speed_scale) vs dotaoss pulsing full 425u AoE at t=0 (got=47)"]
 fn lunar_orbit_t0_no_instant_damage_until_glaives_expand() {
     let (mut s, [luna, foe]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)
@@ -280,7 +279,6 @@ fn lunar_orbit_immediate_during_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: R4 Lunar Orbit deals under half of dotaoss's damage on live 7029 (L15 Pudge at 225u over the full 8s: act=286 and 321 in two runs, ~23-35 per glaive hit every ~0.8s) vs dotaoss hitting for 47 every 0.4s (got=705)"]
 fn lunar_orbit_full_duration_damage_vs_pudge_at_225() {
     let (mut s, [luna, foe]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)
@@ -294,6 +292,9 @@ fn lunar_orbit_full_duration_damage_vs_pudge_at_225() {
             .passive(),
     ])
     .build();
+    // The glaives deal a share of Luna's whole attack damage, and the oracle's Luna has none of
+    // her own Lunar Blessing's. Break takes it off her in both engines, and leaves the orbit.
+    s.break_passives(luna, 10.s());
     let m = s.checkpoint();
     s.hero(luna)
         .cast(Ab::LUNAR_ORBIT)

@@ -321,7 +321,6 @@ fn elder_titan_earth_splitter_owner_death_refresher_and_aegis() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Earth Splitter pull does not interrupt enemy TP Scroll channel in dotaoss, while live Dota 7029 interrupts TP and holds enemy at centerline"]
 fn elder_titan_earth_splitter_pull_interrupts_enemy_tp_scroll() {
     // Control: Earth Splitter pulls foe to centerline (y = ARENA_WEST.y) and slows foe.
     // On live Dota 7029: the forced pull cancels foe's in-progress TP Scroll channel, so foe stays at +500!

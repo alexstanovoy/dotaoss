@@ -60,7 +60,6 @@ fn walrus_kick_scepter_damage_knockback_air_stun_cost_and_spell_amp() {
 /// by 3.3s). `dotaoss` lays it at cast for `slow_duration` only (`systems/tusk.rs:326, 343`),
 /// expiring at 2.0s.
 #[test]
-#[ignore = "pv3 RED: Walrus Kick 2s slow starts at cast instead of landing (expires at 2s instead of 3s)"]
 fn walrus_kick_slow_lasts_2s_after_landing_and_basic_dispel_removes_slow() {
     // Live Dota 7.42a (build 7029): Walrus Kick's 40% slow lasts 2.0s AFTER landing (~3.0s from kick),
     // so at 2.3s after kick the slow is still active (ms == 168), and expires by 3.3s.

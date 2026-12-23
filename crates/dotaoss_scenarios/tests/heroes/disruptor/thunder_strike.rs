@@ -301,7 +301,6 @@ fn disruptor_thunder_strike_kaya_drop_mid_duration_is_dynamic() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thunder Strike keeps striking at primary target's death position on live (Strike 2 bystander = 88) vs stops on primary death in dotaoss (0)"]
 fn disruptor_thunder_strike_continues_striking_corpse_on_target_death() {
     // Positive control: Strike 1 hits bystander at 100u from primary (88 in both engines).
     // Kill primary before Strike 2: live keeps striking at corpse position (88) vs dotaoss skips dead unit (0).

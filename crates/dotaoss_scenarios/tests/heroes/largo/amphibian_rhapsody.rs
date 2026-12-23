@@ -193,7 +193,6 @@ fn amphibian_rhapsody_ignore_silence_and_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Amphibian Rhapsody disarms Largo after strumming on live Dota 7029 (disarmed=true) vs false in dotaoss (pre-strum and post-exit controls=false in both)"]
 fn amphibian_rhapsody_disarms_largo_during_active_rhapsody() {
     let (mut s, [largo, _foe]) = TestServer::arena([
         Seat::rad(HeroId::LARGO)
@@ -225,7 +224,6 @@ fn amphibian_rhapsody_disarms_largo_during_active_rhapsody() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter double_song chord rejected by 0.2s shared CD in dotaoss (hp_delta=0, dmg=48) vs live Dota 7029 firing both songs (hp_delta=104, dmg=69; single-song Island Elixir control hp_delta=104 in both)"]
 fn amphibian_rhapsody_scepter_double_song_and_l25_song_amp() {
     // Scepter: double_song=1 allows 2 distinct songs chorded on the same beat + damage_per_stack!
     // L25R (Slot 7): +15 Fight Song burst (50 -> 65), +4 damage_per_stack (14 -> 18), +30% Island Elixir heal (80 -> 104)!

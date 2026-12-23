@@ -555,12 +555,10 @@ fn shadow_shaman_scepter_shackles_range_ally_cast_and_ether_shock() {
     s.hero(ss).stop();
 }
 
-/// Shackles self-heal (`heal_percentage = 100`, `pv3 RED`):
+/// Shackles self-heal (`heal_percentage = 100`):
 /// - Live Dota 7029: Shackles heals Shadow Shaman for 100% of PRE-MITIGATION `total_damage`
 ///   (`280` at R4, even against a high-MR target taking only ~88 post-MR damage!).
-/// - `dotaoss`: heals `blow.health_lost` (post-mitigation damage dealt, ~88 HP instead of ~280 HP).
 #[test]
-#[ignore = "pv3 RED: Shackles heals post-mitigation health_lost instead of pre-mitigation damage"]
 fn shadow_shaman_shackles_heals_pre_mitigation_damage() {
     let (mut s, [ss, foe]) = duel(
         me().level(18).skills(&[(Ab::SHACKLES, 4)]),
@@ -589,7 +587,7 @@ fn shadow_shaman_shackles_heals_pre_mitigation_damage() {
             80..=140,
         ));
 
-    // RED: Shadow Shaman heals full 280 pre-mitigation + ~31 regen (~580 + 280 + 31 = ~891 HP),
+    // Shadow Shaman heals full 280 pre-mitigation + ~31 regen (~580 + 280 + 31 = ~891 HP),
     // NOT post-mitigation (~580 + 110 + 31 = ~721 HP)!
     s.observe(ss).hp.assert_in(Interval::data(
         "Shackles heals 100% pre-mitigation 280 + ~31 regen (~891 HP)",
@@ -597,12 +595,10 @@ fn shadow_shaman_shackles_heals_pre_mitigation_damage() {
     ));
 }
 
-/// Scepter Shackles ally break range (`unwired.txt`: `SHADOW_SHAMAN_SHACKLES_V.ally_break_range = 2000`):
+/// Scepter Shackles ally break range (`SHADOW_SHAMAN_SHACKLES_V.ally_break_range = 2000`):
 /// - Live Dota 7029: moving a shackled ally more than `2000u` away from Shadow Shaman immediately
 ///   breaks Shackles (`has_effect(SHADOW_SHAMAN_SHACKLES) == false`).
-/// - `dotaoss`: `ally_break_range` is unwired so Shackles persists indefinitely even at `2400u`.
 #[test]
-#[ignore = "pv3 RED: Scepter Shackles ignores ally_break_range (2000u) when shackled ally moves far away"]
 fn shadow_shaman_scepter_shackles_breaks_past_ally_break_range() {
     let (mut s, [ss, ally, _foe]) = arena_passive([
         me().level(18)
@@ -629,7 +625,7 @@ fn shadow_shaman_scepter_shackles_breaks_past_ally_break_range() {
         .has_effect(Ef::SHADOW_SHAMAN_SHACKLES)
         .assert_true();
 
-    // RED: 2100u (just past the 2000u ally_break_range) breaks Shackles.
+    // 2100u (just past the 2000u ally_break_range) breaks Shackles.
     s.hero(ally).at(arena_east(2100));
     s.advance(300.ms());
     s.observe(ally)
@@ -639,10 +635,8 @@ fn shadow_shaman_scepter_shackles_breaks_past_ally_break_range() {
 
 /// Scepter Shackles tooltip: "Shackles can now also be cast on allies and Mass Serpent Wards".
 /// Live Dota 7029 accepts a Scepter Shackles cast on Shadow Shaman's own Serpent Ward: the ward
-/// wears `modifier_shadow_shaman_shackles`. `dotaoss` rejects the order
-/// (`WrongTargetKind`). Control: the same Scepter cast on an allied hero works in both engines.
+/// wears `modifier_shadow_shaman_shackles`. Control: the same Scepter cast on an allied hero works in both engines.
 #[test]
-#[ignore = "pv3 RED: Scepter Shackles cannot target own Mass Serpent Wards in dotaoss (WrongTargetKind); allowed in Dota 7029"]
 fn shadow_shaman_scepter_shackles_binds_own_serpent_ward() {
     let (mut s, [ss, ally, _foe]) = arena_passive([
         me().level(18)
@@ -680,7 +674,7 @@ fn shadow_shaman_scepter_shackles_binds_own_serpent_ward() {
     s.hero(ss).refresh_hero(true, true);
     s.advance(100.ms());
 
-    // RED: the cast on the own ward is accepted and binds it in live Dota 7029.
+    // The cast on the own ward is accepted and binds it in live Dota 7029.
     s.hero(ss).try_cast_on(Ab::SHACKLES, ward).allow_rejected();
     s.advance(600.ms());
     s.observe(ward)
@@ -688,12 +682,10 @@ fn shadow_shaman_scepter_shackles_binds_own_serpent_ward() {
         .assert_true();
 }
 
-/// Scepter Shackles initial Ether Shock timing (`pv3 RED`):
+/// Scepter Shackles initial Ether Shock timing:
 /// - Live Dota 7029: Scepter Shackles fires its 1st Ether Shock at channel start (0.0s), then every
 ///   0.9s: a nearby Lina has taken 1 / 2 / 3 shocks (229 / 458 / 687) by 0.4s / 1.4s / 2.3s.
-/// - `dotaoss`: starts `next_shock_in = 0.9s`, one shock behind at every read (0 / 229 / 458).
 #[test]
-#[ignore = "pv3 RED: Scepter Shackles delays first Ether Shock by 0.9s instead of firing on channel start"]
 fn shadow_shaman_scepter_shackles_fires_first_ether_shock_on_start() {
     let (mut s, [ss, foe1, foe2]) = arena_passive([
         me().level(18)
@@ -709,8 +701,8 @@ fn shadow_shaman_scepter_shackles_fires_first_ether_shock_on_start() {
     s.hero(ss)
         .cast_on(Ab::SHACKLES, foe1)
         .until_effect(foe1, Ef::SHADOW_SHAMAN_SHACKLES);
-    // RED timeline: shocks at 0.0s, 0.9s and 1.8s of the channel (`320 * 0.715 = 229` each on foe2)
-    // -> 1 shock by 0.4s, 2 by 1.4s, 3 by 2.3s in live Dota 7029 (dotaoss: 0, 1, 2).
+    // Shocks at 0.0s, 0.9s and 1.8s of the channel (`320 * 0.715 = 229` each on foe2)
+    // -> 1 shock by 0.4s, 2 by 1.4s, 3 by 2.3s in live Dota 7029.
     s.advance(0.4.s());
     s.observe_damage_since(mark, foe2).assert_eq(229);
     s.advance(1.0.s());
@@ -969,11 +961,10 @@ fn shadow_shaman_mass_serpent_ward_ranks_bkb_and_l15r_l25l_talents() {
 
 /// Shackles damage starts on the channel's first frame: live Dota 7029 deals the first R1 tick
 /// (`100 / 24 * 0.715 = 3`) on the frame the target is bound and the next 0.1s (3 frames) later, so
-/// Lina has taken 3 one frame in and 6 four frames in. `dotaoss` starts ticking 0.1s late (0, 3).
+/// Lina has taken 3 one frame in and 6 four frames in.
 /// The channel's last tick is not asserted: Dota's total jitters between 24 and 25 ticks (72 / 75)
 /// with its float clock. Control: the 2.4s channel binds Lina until it ends in both engines.
 #[test]
-#[ignore = "pv3 RED: Shackles damage ticks start 0.1s after the bind in dotaoss (first tick at channel start in Dota 7029)"]
 fn shadow_shaman_shackles_first_damage_tick_lands_on_bind() {
     let (mut s, [ss, foe]) = duel(
         me().level(20).skills(&[(Ab::SHACKLES, 1)]),

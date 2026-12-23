@@ -78,7 +78,6 @@ fn static_field_active_at_l1_and_scales_with_hero_level_on_spells() {
 /// `on_attack_landed_lightning_hands` after attack damage is dealt (`systems/strike.rs:1856`),
 /// yielding `61` (`4.5% * ~1840 * 0.73`).
 #[test]
-#[ignore = "pv3 RED: right-click Static Field reads current HP after attack damage instead of before"]
 fn static_field_triggers_before_right_click_attack_damage() {
     let (mut s, [z, foe]) = duel(
         me(),

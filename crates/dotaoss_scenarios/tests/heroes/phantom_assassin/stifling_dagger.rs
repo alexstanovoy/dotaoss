@@ -208,11 +208,9 @@ fn phantom_assassin_stifling_dagger_ethereal_disjoint_linkens_lotus_and_l25l_tri
 }
 
 #[test]
-#[ignore = "pv3 RED: Stifling Dagger misses 100% evasion (Windrun) instead of having True Strike"]
 fn phantom_assassin_stifling_dagger_has_true_strike_against_100pct_evasion() {
     // Live Dota 7029: Stifling Dagger cannot miss against 100% evasion (Windrun), dealing full
     // physical damage (~125 on L15 Windranger with Heart) while PA's normal melee attack misses (0).
-    // DotaOSS omits `true_strike: true` on `InstantAttackSpec` in `stifling_dagger_impact` (0 dmg).
     let (mut s, [pa, wr]) = TestServer::arena([
         Seat::rad(HeroId::PHANTOM_ASSASSIN)
             .level(25)

@@ -432,7 +432,6 @@ fn winters_curse_linkens_lotus_tp_cancel_l25r_and_primary_death_ends_taunt() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Winter's Curse ignores Status Resistance in dotaoss (with_fixed_duration -> still stunned at t=1.8s), whereas live Dota 7029 shortens it (2.0*(1-0.201)=1.60s -> unstunned at t=1.8s)"]
 fn winters_curse_duration_is_shortened_by_status_resistance() {
     // L30 Tiny + 2x Reaver = 201 STR -> 20.1% status resistance.
     // Solo R1 Winter's Curse (base 2.0s):

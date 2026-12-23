@@ -234,11 +234,9 @@ fn bex_shriek_radial_mode_360_radius_gleipnir_and_travel_timeline() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Orchid Silence ends Radial Shriek during Howling Mass on live Dota 7029 (act: modifier_bex_shriek_radial=false, silenced=true) while dotaoss keeps it active (SOFT: true, silenced=true)"]
 fn bex_shriek_radial_interrupted_by_silence() {
-    // Positive controls: Radial Shriek stays active when uninterrupted, and Orchid's Silence lands in BOTH engines.
-    // Failing contract: Orchid Silence immediately ends `modifier_bex_shriek_radial` on live Dota 7029
-    // (`act=false`), whereas dotaoss ignores Silence during radial Shriek (`true`); Stun is pinned separately.
+    // Positive controls: Radial Shriek stays active when uninterrupted, and Orchid's Silence lands
+    // first. Orchid Silence immediately ends `modifier_bex_shriek_radial` on live Dota 7029.
     let (mut s, [bex, vs]) = TestServer::arena([
         Seat::rad(HeroId::BEX)
             .level(18)
@@ -272,11 +270,9 @@ fn bex_shriek_radial_interrupted_by_silence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Magic Missile Stun ends Radial Shriek during Howling Mass on live Dota 7029 (act: modifier_bex_shriek_radial=false, stunned=true) while dotaoss keeps it active (SOFT: true, stunned=true)"]
 fn bex_shriek_radial_interrupted_by_stun() {
-    // Positive control: Radial Shriek stays active when uninterrupted (`modifier_bex_shriek_radial == true`).
-    // Failing contract: Magic Missile Stun ends `modifier_bex_shriek_radial` on live Dota 7029 (`act=false`),
-    // whereas dotaoss keeps it active (`true`).
+    // Positive control: Radial Shriek stays active when uninterrupted (`modifier_bex_shriek_radial
+    // == true`). Magic Missile Stun ends `modifier_bex_shriek_radial` on live Dota 7029.
     let (mut s, [bex, vs]) = TestServer::arena([
         Seat::rad(HeroId::BEX)
             .level(18)

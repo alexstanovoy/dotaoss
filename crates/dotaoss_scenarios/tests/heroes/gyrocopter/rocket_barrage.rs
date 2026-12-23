@@ -93,7 +93,6 @@ fn rocket_barrage_ranks_1_to_4_mana_cd_mid_timeline_and_l20l() {
 }
 
 #[test]
-#[ignore = "pv3 RED: live 7029 Rocket Barrage fires its first rocket on the cast tick (creep at 80u act=8 by 0.1s) vs dotaoss firing the first rocket 0.1s after the cast (got=0)"]
 fn rocket_barrage_first_rocket_fires_at_t0() {
     let (mut s, [g, _]) = gyro_passive_vs(HeroId::PUDGE, 1000, 7, &[(Ab::ROCKET_BARRAGE, 1)]);
     // At 80u even a 1000 u/s rocket fired on the cast tick lands within 0.1s.
@@ -113,7 +112,6 @@ fn rocket_barrage_first_rocket_fires_at_t0() {
 }
 
 #[test]
-#[ignore = "pv3 RED: live 7029 Rocket Barrage rockets deal damage as they fire (creep at 380u act=32-40 = 4-5 rockets by 0.5s, 72-80 by 1.0s) vs dotaoss flying 1000 u/s projectiles (got=8 and 48)"]
 fn rocket_barrage_rockets_land_without_travel_time() {
     let (mut s, [g, _]) = gyro_passive_vs(HeroId::PUDGE, 1600, 7, &[(Ab::ROCKET_BARRAGE, 1)]);
     let creep = s.spawn_demo_melee_creep(g, Team::Dire, arena_east(380));
@@ -142,7 +140,6 @@ fn rocket_barrage_rockets_land_without_travel_time() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rocket Barrage radius has no affected_by_aoe_increase in KV; live 7029 with Gleipnir deals 0 at 451u vs dotaoss widening via widened_units_of (got=182)"]
 fn rocket_barrage_radius_not_widened_by_gleipnir() {
     let (mut s, [g, _]) = gyro_passive_vs(HeroId::PUDGE, 1000, 10, &[(Ab::ROCKET_BARRAGE, 4)]);
     let c_in = s.spawn_demo_melee_creep(g, Team::Dire, arena_offset(350, 100));
@@ -158,7 +155,7 @@ fn rocket_barrage_radius_not_widened_by_gleipnir() {
     s.observe_damage_since(m, c_in)
         .by_ability(Ab::ROCKET_BARRAGE)
         .assert_in(Interval::data(
-            "Control: c_in at 364u hit by Rocket Barrage (live 390 = 15 rockets; dotaoss 78)",
+            "Control: c_in at 364u hit by Rocket Barrage (live 390 = 15 rockets)",
             78..=390,
         ));
     s.observe_damage_since(m, c_out)

@@ -136,12 +136,11 @@ fn impalement_bleed_kaya_drop_updates_dynamically_probe() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Spotlight cast centered on enemy illuminates center on live Dota 7029 (act=true) while dotaoss orbits beams at 450u leaving a 175u center hole (got false)"]
 fn spotlight_shard_illuminates_target_at_cast_center() {
     let (mut s, [rm, center_foe, orbit_foe]) = TestServer::arena([
         Seat::rad(HeroId::RINGMASTER).level(10).shard(),
         Seat::dire(HeroId::SVEN).east(400),
-        Seat::dire(HeroId::LION).east(850), // 450u from cast center (right on dotaoss orbit ring!)
+        Seat::dire(HeroId::LION).east(850), // 450u from cast center (right on the orbit ring)
     ])
     .passive()
     .build();
@@ -155,11 +154,11 @@ fn spotlight_shard_illuminates_target_at_cast_center() {
         .cooldown
         .assert_in(Interval::data("Spotlight CD = 30s", 29.s()..=30.s()));
     s.advance(600.ms());
-    // Control: enemy at 450u orbit ring is illuminated in both engines.
+    // Control: enemy at 450u orbit ring is illuminated.
     s.observe(orbit_foe)
         .has_effect(Ef::RINGMASTER_SPOTLIGHT_DEBUFF)
         .assert_true();
-    // Enemy directly at cast center (east(400)) is illuminated on live Dota 7029, missed in dotaoss!
+    // The enemy directly at cast center (east(400)) is illuminated too.
     s.observe(center_foe)
         .has_effect(Ef::RINGMASTER_SPOTLIGHT_DEBUFF)
         .assert_true();

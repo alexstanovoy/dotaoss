@@ -139,7 +139,6 @@ fn bladeform_12_stack_cap_linger_break_preserves_and_halts_and_l10l_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bladeform pauses stack clock during 2.0s linger instead of counting from damage"]
 fn bladeform_stack_clock_runs_during_linger_from_damage_time() {
     // Live Dota 7029: Bladeform's stack timer runs in parallel with the 2.0s linger starting at the
     // moment damage is taken:
@@ -147,8 +146,6 @@ fn bladeform_stack_clock_runs_during_linger_from_damage_time() {
     //     already active (+1% MS = 308.05, 82 dmg)!
     //   - L10L (1.0s/stack): at 2.2s after taking damage, linger ends AND 2 stacks are already active
     //     (+2% MS = 311.10)!
-    // dotaoss: tick_bladeform resets the clock while BLADEFORM_LINGER is active, so at 2.2s after damage
-    // Juggernaut has 0 stacks (305 MS, 80 dmg) in both cases!
     let (mut s, [j, foe]) = TestServer::arena([
         Seat::rad(HeroId::JUGGERNAUT)
             .level(10)
@@ -170,7 +167,7 @@ fn bladeform_stack_clock_runs_during_linger_from_damage_time() {
         .move_speed
         .assert_ratio(305 * 112, 100, "Bladeform 12 stacks = +12% MS control");
 
-    // RED 1: hit resets 12 stacks -> 2.2s later (linger over), stack #1 is ALREADY active (308.05 MS, 82 dmg)!
+    // 1: hit resets 12 stacks -> 2.2s later (linger over), stack #1 is ALREADY active (308.05 MS, 82 dmg)!
     s.hero(foe).hit(j, 20, DamageKind::Pure);
     s.advance(2.2.s());
     s.observe(j).move_speed.assert_ratio(
@@ -180,7 +177,7 @@ fn bladeform_stack_clock_runs_during_linger_from_damage_time() {
     );
     s.observe(j).attack_damage.assert_eq(82);
 
-    // RED 2: with L10L (1.0s/stack), hit resets -> 2.2s later, 2 stacks are ALREADY active (311.10 MS)!
+    // 2: with L10L (1.0s/stack), hit resets -> 2.2s later, 2 stacks are ALREADY active (311.10 MS)!
     s.hero(j).talent("special_bonus_unique_juggernaut_3");
     s.hero(foe).hit(j, 20, DamageKind::Pure);
     s.advance(2.2.s());

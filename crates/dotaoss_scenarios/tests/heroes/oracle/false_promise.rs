@@ -243,19 +243,16 @@ fn false_promise_manta_and_astral_banish_delay_settlement() {
     s2.observe(od).hp.assert_eq(902);
     s2.wait_for_effect_end(od, Ef::ASTRAL_IMPRISONMENT_PRISON, 5.s());
     s2.advance(200.ms());
-    // 900 - 500 (+ ~130 banked double-regen) settles after Astral ends -> <= 580.
-    // Loose: live Dota settles at 514, dotaoss at 533, the pv3 RED below.
+    // 900 - 500 (+ ~130 banked double-regen) settles after Astral ends -> <= 580
+    // (live Dota 7029 settles at 514).
     s2.observe(od).hp.assert_le(580);
 }
 
 /// Live Dota 7.42a (build 7029): when False Promise's timer runs out inside a banish (here OD's own
 /// Astral Imprisonment), the settlement waits for the banish to end and OD's HP stays frozen until
 /// then: 901 at the timer's end and still 901 two seconds later, then 514 once settled. Without
-/// False Promise, OD regenerates inside Astral in both engines (501 -> 520 over 3s at 500 HP).
-/// `dotaoss` lifts the freeze with the timer, so OD regenerates inside Astral (902 -> 915) and
-/// settles at 533.
+/// False Promise, OD regenerates inside Astral (501 -> 520 over 3s at 500 HP).
 #[test]
-#[ignore = "pv3 RED: False Promise stops freezing HP at timer end while a banish delays settlement"]
 fn false_promise_keeps_hp_frozen_while_banish_delays_settlement() {
     let (mut s, [oracle, od, foe]) = trio(
         oracle_base(13).learn(Ab::FALSE_PROMISE, 2),

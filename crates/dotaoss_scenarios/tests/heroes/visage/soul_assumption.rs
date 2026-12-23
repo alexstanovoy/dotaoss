@@ -242,7 +242,6 @@ fn soul_assumption_l15l_multi_target_bkb_no_self_recharge_and_expiry() {
 /// post-MR on L1 Pudge grants 5 charges -> 20 + 5*70 = 370 raw on 0%-MR creep).
 /// dotaoss: `record_soul_assumption_damage` stores `blow.health_lost` (post-MR ~369 -> 3 charges -> 230).
 #[test]
-#[ignore = "pv3 RED: Soul Assumption counts post-reduction health_lost instead of pre-reduction damage"]
 fn soul_assumption_counts_pre_reduction_damage() {
     let (mut s, [vis, pudge]) = TestServer::arena([
         vis_hero()
@@ -438,7 +437,6 @@ fn soul_assumption_sources_disjoint_linkens_and_lotus() {
 /// accumulated Soul charges (3 charges from 300 Pure Brain Sap -> 230 raw -> ~153 on L18 Visage).
 /// dotaoss: `cast_soul_assumption` reads `soul_assumption_charges(reflector)` which is 0 -> ~13 dmg.
 #[test]
-#[ignore = "pv3 RED: Lotus Orb reflected Soul Assumption fires with 0 charges instead of Visage's charges (153 vs 13)"]
 fn soul_assumption_lotus_reflection_inherits_charges() {
     let (mut s, [vis, sven, bane]) = TestServer::arena([
         vis_hero()

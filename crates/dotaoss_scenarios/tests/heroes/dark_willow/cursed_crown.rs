@@ -207,11 +207,9 @@ fn cursed_crown_shard_cd_expiry_and_dispel_brambles() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Cursed Crown Shard spawns R1 brambles when Bramble Maze is level 0"]
 fn cursed_crown_shard_skips_brambles_when_bramble_maze_unlearned() {
     // Live Dota 7029: when Dark Willow owns Shard + Cursed Crown R4 but Bramble Maze is LEVEL 0,
     // dispelling Cursed Crown spawns NO brambles (bystander.rooted == false).
-    // dotaoss uses `carried_level(BRAMBLE_MAZE).saturating_sub(1)`, spawning R1 brambles (true).
     let (mut s, [d, foe, bystander]) = TestServer::arena([
         Seat::rad(HeroId::DARK_WILLOW)
             .level(10)
@@ -232,7 +230,7 @@ fn cursed_crown_shard_skips_brambles_when_bramble_maze_unlearned() {
     ])
     .build();
 
-    // RED: Bramble Maze level 0 -> NO brambles spawn!
+    // Bramble Maze level 0 -> no brambles spawn.
     s.observe(d).ability(Ab::BRAMBLE_MAZE).level.assert_eq(0);
     s.hero(d).cast_on(Ab::CURSED_CROWN, foe).until_cast();
     s.advance(300.ms());

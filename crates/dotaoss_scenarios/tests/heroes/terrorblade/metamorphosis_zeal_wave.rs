@@ -224,7 +224,6 @@ fn demon_zeal_grants_plus_60_move_speed_to_owned_illusions() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Demon Zeal aura re-reads Gleipnir AoE dynamically per tick instead of snapshotting at cast (dotaoss true at 1240u after mid-buff Gleipnir vs live Dota 7029 false)"]
 fn demon_zeal_aura_radius_snapshots_gleipnir_at_cast_time() {
     // Live Dota 7029 snapshots Demon Zeal's 1200u (+75 Gleipnir) aura radius when Demon Zeal is cast:
     //   - Control 1: cast Demon Zeal bare -> illusion at 1100u gets `DEMON_ZEAL`, at 1240u loses it (BOTH).
@@ -339,7 +338,6 @@ fn terror_wave_scepter_delay_ring_damage_fear_bkb_and_basic_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Terror Wave skips Fear on non-hero creeps in dotaoss (modifier_terrorblade_fear=false vs live Dota 7029 true)"]
 fn terror_wave_fears_enemy_creeps_in_addition_to_heroes() {
     // Control: Terror Wave deals 250 damage to enemy melee creep AND fears enemy hero Pudge in BOTH.
     // Live Dota 7029 ALSO applies `modifier_terrorblade_fear` to enemy creeps (matching KV

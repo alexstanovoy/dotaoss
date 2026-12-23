@@ -174,7 +174,6 @@ fn enchantress_enchant_r1_xp_and_dominate_duration_45s() {
 }
 
 #[test]
-#[ignore = "pv3 RED: DotaOSS allows re-casting Enchant on own allied Enchanted creep (cd=29.8s); live Dota 7029 rejects enemy-only Enchant"]
 fn enchantress_enchant_cannot_recast_on_own_allied_creep() {
     // Control: R1 Enchant dominates enemy/neutral Kobold & grants 7 XP.
     // Live Dota 7029: re-casting Enchant on own allied Enchanted creep is rejected (cd stays 0).

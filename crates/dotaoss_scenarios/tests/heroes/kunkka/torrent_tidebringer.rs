@@ -98,12 +98,10 @@ fn torrent_all_four_ranks_timeline_delay_stun_slow_dispel_and_cast_cancel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Torrent erupts in 7 ticks of 1.4s / 0.2s in dotaoss vs 8 ticks rounded up per tick on live 7029 (0% MR creep: R2 182 vs 184, R3 252 vs 256; R1 control = 112 in both)"]
 fn torrent_erupts_in_eight_rounded_up_ticks() {
     // Live Dota 7029 splits torrent_damage into 8 ticks and rounds each tick up on a 0% MR melee creep:
     //   R1 110 / 8 = 13.75 -> 14 * 8 = 112, R2 180 / 8 = 22.5 -> 23 * 8 = 184, R3 250 / 8 = 31.25 -> 32 * 8 = 256
-    //   (R3 probe: 8 hits of 32, creep HP lost 255 = 256 - 1 regen); dotaoss deals 7 ticks of 1.4s / 0.2s
-    //   rounded up (R1 7 * 16 = 112, R2 7 * 26 = 182, R3 7 * 36 = 252), so only R1 agrees.
+    //   (R3 probe: 8 hits of 32, creep HP lost 255 = 256 - 1 regen).
     let (mut s, [kunkka, _]) = kk_passive_vs(HeroId::LION, 1400, 18, &[(Ab::TORRENT, 1)]);
     for (rank, live_dmg, label) in [
         (
@@ -165,11 +163,9 @@ fn torrent_bkb_takes_magical_damage_without_stun_or_active_slow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Torrent skips modifier_kunkka_torrent_slow on BKB enemy in dotaoss (false), whereas live 7029 applies it dormant during BKB (true; ms stays 290; un-BKB control = true)"]
 fn torrent_applies_dormant_slow_debuff_during_bkb() {
     // Control: without BKB, Torrent applies modifier_kunkka_torrent_slow (true in both).
-    // With BKB active: live Dota 7029 still places modifier_kunkka_torrent_slow (dormant, ms=290),
-    // whereas dotaoss skips applying Ef::TORRENT_SLOW (false).
+    // With BKB active: live Dota 7029 still places modifier_kunkka_torrent_slow (dormant, ms=290).
     let (mut s, [kunkka, foe_ctrl, foe_bkb]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).level(7).learn(Ab::TORRENT, 4),
         Seat::dire(HeroId::LION).east(350).item(ItemId::HEART),

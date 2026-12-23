@@ -117,12 +117,10 @@ fn beastmaster_aegis_reincarnation_preserves_summons() {
 }
 
 #[test]
-#[ignore = "pv3 RED: backpacking Aghanim's Scepter keeps the existing Thunderhide in play in Dota 7029 (live: alive=true, hp 2100, 0u from its parked spot; dotaoss: despawns it, alive=false, hp 0)"]
 fn thunderhide_survives_backpacking_scepter() {
-    // Control: Boar survives backpacking Scepter in both engines, and max_mana drops 766 -> 471
-    // (proving Scepter is in the backpack).
-    // Live Dota 7029 keeps Thunderhide in play (alive, full 2100 HP, on its parked spot, not hidden
-    // off-map); dotaoss despawns it immediately.
+    // Control: Boar survives backpacking Scepter, and max_mana drops 766 -> 471 (proving Scepter is
+    // in the backpack). Live Dota 7029 keeps Thunderhide in play (alive, full 2100 HP, on its
+    // parked spot, not hidden off-map).
     let (mut s, [bm, _axe]) = bm_passive_vs_axe(10, &[(Ab::SUMMON_RAZORBACK, 4)], 1200);
     s.hero(bm).item("item_ultimate_scepter");
     s.advance(100.ms());

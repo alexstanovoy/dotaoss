@@ -146,11 +146,10 @@ fn summon_razorback_poison_duration_timeline_and_status_resist() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Summon Razorback has no 2-boar cap in Dota 7029 (live: parked Boar #0 stays in play after a 3rd cast with alive=true, hp 750, 0u from its spot; dotaoss: MAX_RAZORBACKS_PER_OWNER = 2 despawns it, alive=false, hp 0)"]
 fn summon_razorback_has_no_two_boar_cap_on_third_cast() {
-    // Control: after 2 casts, parked Boar #0 is alive at full R4 750 HP in both engines.
-    // A 3rd (refreshed) cast keeps Boar #0 in play in live Dota 7029: still alive, full HP, and
-    // standing on its parked spot (not hidden off-map); dotaoss evicts it (MAX_RAZORBACKS_PER_OWNER).
+    // Control: after 2 casts, parked Boar #0 is alive at full R4 750 HP. A 3rd (refreshed) cast
+    // keeps Boar #0 in play in live Dota 7029: still alive, full HP, and standing on its parked
+    // spot (not hidden off-map).
     let (mut s, [bm, _axe]) = bm_passive_vs_axe(7, &[(Ab::SUMMON_RAZORBACK, 4)], 1500);
     s.advance(100.ms());
     let parked = offset(ARENA_WEST, 0, 260);
@@ -167,12 +166,12 @@ fn summon_razorback_has_no_two_boar_cap_on_third_cast() {
     let b1 = s.summoned(bm, Ab::SUMMON_RAZORBACK, "npc_dota_beastmaster_boar", 1);
     s.unit(b1).hold();
     s.advance(100.ms());
-    // Control: 2 boars in play in both engines.
+    // Control: 2 boars in play.
     s.observe_unit(b0).alive.assert_true();
     s.observe_unit(b0).hp.assert_eq(750);
     s.observe_unit(b1).alive.assert_true();
 
-    // 3rd cast: Boar #0 stays in play in live Dota 7029 (dotaoss despawns it).
+    // 3rd cast: Boar #0 stays in play in live Dota 7029.
     s.hero(bm)
         .refresh_hero(true, true)
         .cast(Ab::SUMMON_RAZORBACK)
@@ -191,12 +190,10 @@ fn summon_razorback_has_no_two_boar_cap_on_third_cast() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Summon Raptor has no 4-raptor cap in Dota 7029 (live: Raptor #0 stays in play after a 3rd cast with alive=true, hp 625, orbiting 280u from Beastmaster; dotaoss: MAX_RAPTORS_PER_OWNER = 4 despawns it, alive=false, hp 0)"]
 fn summon_raptor_has_no_four_raptor_cap_on_third_cast() {
-    // Control: after 2 casts (4 raptors), Raptor #0 is alive at full R4 625 HP in both engines.
-    // A 3rd (refreshed) cast spawns raptors #5 and #6: live Dota 7029 keeps Raptor #0 in play,
-    // still orbiting Beastmaster at its ~280u roaming radius; dotaoss evicts it
-    // (`MAX_RAPTORS_PER_OWNER = 4`).
+    // Control: after 2 casts (4 raptors), Raptor #0 is alive at full R4 625 HP. A 3rd (refreshed)
+    // cast spawns raptors #5 and #6: live Dota 7029 keeps Raptor #0 in play, still orbiting
+    // Beastmaster at its ~280u roaming radius.
     let (mut s, [bm, _axe]) = bm_passive_vs_axe(10, &[(Ab::SUMMON_RAPTOR, 4)], 1500);
     s.advance(100.ms());
 
@@ -208,7 +205,7 @@ fn summon_raptor_has_no_four_raptor_cap_on_third_cast() {
         .cast(Ab::SUMMON_RAPTOR)
         .until_cast();
     s.advance(1.0.s());
-    // Control: 4 raptors in play in both engines.
+    // Control: 4 raptors in play.
     s.observe_unit(r0).alive.assert_true();
     s.observe_unit(r0).hp.assert_eq(625);
 
@@ -222,7 +219,7 @@ fn summon_raptor_has_no_four_raptor_cap_on_third_cast() {
     s.observe_unit(r0).pos.assert_within(
         ARENA_WEST,
         Interval::data(
-            "Raptor #0 still orbits Beastmaster (roaming radius: live 280u, dotaoss 274u pre-eviction)",
+            "Raptor #0 still orbits Beastmaster (roaming radius 280u)",
             fx(0)..=fx(300),
         ),
     );
@@ -337,11 +334,9 @@ fn summon_raptor_r1_hp_damage_and_basic_dispel_of_root() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Raptor dive damage is attributed to beastmaster_hawk_dive in Dota 7029 (live: 102, dotaoss: 0 under hawk_dive / 102 under summon_raptor)"]
 fn summon_raptor_dive_damage_inflictor_is_hawk_dive() {
-    // Control: total damage on Axe equals 102 (2 R1 dives * 70 * 0.7275) in both engines.
-    // Live Dota 7029 attributes the damage to `beastmaster_hawk_dive` (AbilityId(914));
-    // dotaoss attributes it to `beastmaster_summon_raptor` (0 under `beastmaster_hawk_dive`).
+    // Control: total damage on Axe equals 102 (2 R1 dives * 70 * 0.7275). Live Dota 7029 attributes
+    // the damage to `beastmaster_hawk_dive` (AbilityId(914)).
     let (mut s, [bm, axe]) = bm_passive_vs_axe(7, &[(Ab::SUMMON_RAPTOR, 1)], 1500);
     s.hero(axe).item(ItemId::HEART);
     s.advance(100.ms());
@@ -353,7 +348,7 @@ fn summon_raptor_dive_damage_inflictor_is_hawk_dive() {
     s.wait_status(axe, dotaoss_proto::StatusFlags::ROOTED);
     s.advance(1.2.s());
 
-    // Control: total damage matches in both engines.
+    // Control: total damage matches.
     s.observe_damage_since(m, axe).assert_in(Interval::data(
         "control: 2 R1 Raptor dives total damage",
         100..=104,
@@ -368,10 +363,9 @@ fn summon_raptor_dive_damage_inflictor_is_hawk_dive() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Raptors turn invisible together with a Shadow-Bladed Beastmaster in Dota 7029 (live: 0.5s after Shadow Blade the Raptor reads invisible=true; dotaoss: SummonMirror::Concealment waits another beastmaster_hawk_invisibility fade_time 1.0s after Beastmaster hides, invisible=false until ~1.3s)"]
 fn summon_raptor_turns_invisible_with_shadow_bladed_beastmaster_within_half_a_second() {
-    // Live Raptors are never invisible on their own (stationary 5s: invisible=false in both
-    // engines); they only mirror Beastmaster's invisibility, with no extra fade of their own.
+    // Live Raptors are never invisible on their own (stationary 5s: invisible=false); they only
+    // mirror Beastmaster's invisibility, with no extra fade of their own.
     let (mut s, [bm, _axe]) = TestServer::arena([
         Seat::rad(HeroId::BEASTMASTER)
             .level(7)
@@ -391,7 +385,7 @@ fn summon_raptor_turns_invisible_with_shadow_bladed_beastmaster_within_half_a_se
 
     s.hero(bm).use_item(ItemId::SHADOW_BLADE).until_cast();
     s.advance(500.ms());
-    // Control: Shadow Blade's 0.3s fade has hidden Beastmaster in both engines.
+    // Control: Shadow Blade's 0.3s fade has hidden Beastmaster.
     s.observe(bm).invisible.assert_true();
     s.observe_unit(raptor).invisible.assert_true();
 }
@@ -590,12 +584,10 @@ fn thunderhide_drum_radius_1200_exclusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dropping Aghanim's Scepter keeps the existing Thunderhide in play in Dota 7029 (live: alive=true, hp 2100, 0u from its parked spot; dotaoss: retire_ungranted_beasts despawns it, alive=false, hp 0)"]
 fn thunderhide_survives_dropping_scepter() {
     // Control: Boar stays alive when Scepter is dropped, and BM max_mana drops 766 -> 471 (proving
-    // Scepter left the inventory) in both engines.
-    // Live Dota 7029 keeps Thunderhide in play: alive, full 2100 HP, and still standing on its parked
-    // spot (not hidden off-map). dotaoss `retire_ungranted_beasts()` immediately despawns it.
+    // Scepter left the inventory). Live Dota 7029 keeps Thunderhide in play: alive, full 2100 HP,
+    // and still standing on its parked spot (not hidden off-map).
     let (mut s, [bm, _lion]) = TestServer::arena([
         Seat::rad(HeroId::BEASTMASTER)
             .level(10)
@@ -604,7 +596,7 @@ fn thunderhide_survives_dropping_scepter() {
             .held()
             .no_auto_attack(),
         Seat::dire(HeroId::LION)
-            .east(300)
+            .east(1200)
             .item(ItemId::HEART)
             .held()
             .no_auto_attack(),
@@ -634,7 +626,7 @@ fn thunderhide_survives_dropping_scepter() {
     s.hero(bm).drop_item("item_ultimate_scepter", ARENA_WEST);
     s.advance(300.ms());
     s.observe(bm).max_mana.assert_eq(471);
-    // Control: Boar survives in both engines.
+    // Control: Boar survives.
     s.observe_unit(boar).alive.assert_true();
 
     // Thunderhide stays in play on live Dota 7029.

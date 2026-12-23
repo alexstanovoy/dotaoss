@@ -378,7 +378,6 @@ fn spear_of_mars_kaya_spell_amp_is_dynamic_not_snapshotted() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Spear of Mars widens in-flight with post-cast Gleipnir (238 dmg) instead of snapshotting width on cast (live 0)"]
 fn spear_of_mars_snapshots_width_on_cast_not_retroactively_widened_by_gleipnir() {
     // Live Dota 7.42a (`build 7029`): Spear snapshots spear_width (125u) on cast. Equipping
     // Gleipnir (+60 AoE) mid-flight does NOT hit foe_wide at (950, 165) (0 dmg).
@@ -522,7 +521,6 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_bkb_dispel_and_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: God's Rebuke adds bonus_damage_vs_heroes (R4 +20) after the crit in live Dota 7029 ((roll * 2.8 + 20) * armor: 342..361 on a 3-armor Sven); dotaoss adds it to the base damage before the crit ((roll + 20) * 2.8 * armor: 372..392)"]
 fn gods_rebuke_hero_bonus_damage_is_added_after_the_crit() {
     // Mars L25 rolls 137..145 attack damage. The creep (2 armor, x0.8929) takes no hero bonus, so
     // both engines deal roll * 2.8 * 0.8929 = 342.5..362.5 to it.
@@ -875,7 +873,6 @@ fn arena_of_blood_kaya_spell_amp_is_dynamic_not_snapshotted() {
 }
 
 #[test]
-#[ignore = "pv3 RED: re-casting Bulwark on a point keeps the shield raised in live Dota 7029; dotaoss (mars.rs toggle_bulwark) lowers it"]
 fn bulwark_recast_keeps_the_shield_raised() {
     let (mut s, [mars, _foe]) = TestServer::arena([
         Seat::rad(HeroId::MARS)

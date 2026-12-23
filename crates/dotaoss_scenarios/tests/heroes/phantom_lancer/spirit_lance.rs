@@ -251,13 +251,11 @@ fn pl_spirit_lance_kaya_drop_mid_flight_is_dynamic() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L20R Spirit Lance illusion lances ignore Illusory Armaments outgoing_floor in dotaoss (221; live Dota 7029: 248 as both Doppel illusions use 27% floor)"]
 fn pl_spirit_lance_l20r_illusion_lances_use_illusory_armaments_floor() {
     // L20R TalentSlot::of::<5>(): illusions within 675u throw Spirit Lances dealing 40% * effective outgoing_pct!
-    // Control without L20R: R4 Spirit Lance deals ~204 in both engines.
+    // Control without L20R: R4 Spirit Lance deals ~204.
     // With L20R + 2 fresh Doppelganger illusions (both inside 3.0s Illusory Armaments L20 outgoing_floor = 27%):
-    //   live Dota 7029: 204 + 2 * (280 * 0.40 * 0.27 * 0.7275) = 204 + 44 = 248!
-    //   dotaoss: uses raw dealt_bp (0% + 20%) ignoring Illusory Armaments floor -> 204 + 16 = 221!
+    //   204 + 2 * (280 * 0.40 * 0.27 * 0.7275) = 204 + 44 = 248 (221 without the floor).
     let (mut s, [pl, foe]) =
         pl_passive_vs_axe(20, &[(Ab::SPIRIT_LANCE, 4), (Ab::DOPPELGANGER, 4)], 500);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
@@ -297,7 +295,7 @@ fn pl_spirit_lance_l20r_illusion_lances_use_illusory_armaments_floor() {
     s.observe_damage_since(m_l20, foe)
         .by_ability(Ab::SPIRIT_LANCE)
         .assert_in(Interval::data(
-            "L20R Spirit Lance + 2 Doppel illusions with 27% Illusory Armaments floor (live 248 vs dotaoss 221)",
+            "L20R Spirit Lance + 2 Doppel illusions with 27% Illusory Armaments floor (live 248)",
             244..=252,
         ));
 }

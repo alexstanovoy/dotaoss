@@ -64,7 +64,6 @@ fn eclipse_ranks_1_to_3_mana_cd_5_hit_cap_and_l20r() {
 }
 
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 attributes Eclipse beam damage to luna_lucent_beam (act=1050, luna_eclipse=0) vs dotaoss attributing to luna_eclipse (got luna_lucent_beam=0, luna_eclipse=1050)"]
 fn eclipse_damage_attributed_to_lucent_beam_inflictor() {
     let (mut s, [luna, foe]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)
@@ -162,7 +161,6 @@ fn eclipse_scepter_ally_ground_18_hit_cap_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 stops Scepter ground Eclipse when Luna dies/Aegis-reincarnates (act=414 = 2 beams before death at 0.4s) vs dotaoss persisting all 18 beams (got=3726)"]
 fn eclipse_scepter_ground_stops_when_luna_dies() {
     let (mut s, [luna, foe]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)
@@ -237,7 +235,6 @@ fn eclipse_kaya_drop_evaluates_spell_amp_dynamically() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Refresher double R1 Eclipse stacks both instances on live 7029 (act=2100 = 10 beams) vs dotaoss clear_previous_eclipse cancelling #1 (got=1470 = 7 beams)"]
 fn eclipse_refresher_double_cast_stacks_both_eclipses() {
     let (mut s, [luna, foe]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)

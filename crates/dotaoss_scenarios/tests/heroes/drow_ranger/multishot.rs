@@ -122,7 +122,6 @@ fn multishot_movespeed_talents_and_bypass_block() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Multishot drops the Frost Arrows bonus on BKB targets (live Dota 7029: BKB Lina 441 = unprotected Lina 441, dotaoss: 324 vs 399)"]
 fn multishot_frost_arrows_bonus_damage_pierces_bkb() {
     // Live Dota 7029: each R4 arrow deals 140% of (rolled base damage + 30 Frost Arrows bonus) to BKB
     // and unprotected L1 Lina alike (both took 441: shared roll per wave), only the slow is blocked.
@@ -166,7 +165,6 @@ fn multishot_frost_arrows_bonus_damage_pierces_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Multishot 2nd inner fan arrow stops on already-hit front target instead of passing through (live Dota 7029: 291 behind, dotaoss: 0)"]
 fn multishot_fan_arrow_bypasses_already_hit_front_target() {
     // Live Dota 7029: with front Sven at east(300) and Pudge behind at east(550), every wave's 2nd
     // inner fan arrow passes the already-hit Sven (wave dedup set) and hits Pudge (291);

@@ -585,13 +585,10 @@ fn corrosive_weaponry_break_dispel_bkb_and_concoction_stacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Unstable Concoction Throw applies Corrosive Weaponry even when Alchemist is Broken in live Dota 7029, but dotaoss suppresses it"]
 fn corrosive_weaponry_concoction_applies_stacks_when_broken_before_throw() {
     // Live Dota 7029: while Alchemist is Broken, melee attacks do NOT apply Corrosive Weaponry
-    // (in-test control passing in both engines), but Unstable Concoction Throw STILL applies
-    // Corrosive Weaponry (`modifier_alchemist_corrosive_weaponry_debuff = true`).
-    // dotaoss (`alchemist.rs:406`) checks `self.broken(caster)` inside `concoction_corrosion`,
-    // suppressing the debuff (`false`).
+    // (the control), but Unstable Concoction Throw STILL applies Corrosive Weaponry
+    // (`modifier_alchemist_corrosive_weaponry_debuff = true`).
     let (mut s, [alch, foe]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
             .level(12)
@@ -611,7 +608,7 @@ fn corrosive_weaponry_concoction_applies_stacks_when_broken_before_throw() {
     s.advance(2.0.s());
     s.hero(foe).control(alch, ControlKind::Break, 4.s());
     s.advance(100.ms());
-    // In-test control passing in both engines: melee attack while Broken applies no Corrosive Weaponry.
+    // Control: melee attack while Broken applies no Corrosive Weaponry.
     s.observe(alch).broken.assert_true();
     s.hero(alch).attack(foe).until_hit_on(foe);
     s.hero(alch).stop();
@@ -619,7 +616,7 @@ fn corrosive_weaponry_concoction_applies_stacks_when_broken_before_throw() {
         .has_effect(Ef::CORROSIVE_WEAPONRY)
         .assert_false();
 
-    // Throw while Broken: live Dota 7029 applies Corrosive Weaponry; dotaoss does not.
+    // Throw while Broken: live Dota 7029 applies Corrosive Weaponry.
     s.hero(alch)
         .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, foe)
         .until_hit_on(foe);
@@ -660,11 +657,10 @@ fn corrosive_weaponry_manta_illusions_do_not_apply_stacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Unstable Concoction Throw stuns for alchemist_unstable_concoction_throw's max_stun (R4 3.25s) in live Dota 7029, dotaoss uses alchemist_unstable_concoction's 3.2s (stun ends 96 ticks after impact instead of 98)"]
 fn unstable_concoction_throw_full_brew_stun_uses_throw_kv_3_25s() {
-    // R4 full brew: the throw's own KV says max_stun 3.25s (97.5 ticks); the brewing ability's
-    // KV says 3.2s (96 ticks). Live Dota 7029 keeps the target stunned 97 ticks after impact and
-    // frees it at 98; dotaoss frees it at 96.
+    // R4 full brew: the throw's own KV says max_stun 3.25s (97.5 ticks); the brewing ability's KV
+    // says 3.2s (96 ticks). Live Dota 7029 keeps the target stunned 97 ticks after impact and frees
+    // it at 98.
     let (mut s, [alch, foe]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
             .level(10)
@@ -684,7 +680,7 @@ fn unstable_concoction_throw_full_brew_stun_uses_throw_kv_3_25s() {
     s.hero(alch)
         .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, foe)
         .until_hit_on(foe);
-    // In-test control passing in both engines: still stunned 95 ticks after impact.
+    // Control: still stunned 95 ticks after impact.
     s.advance(3.1.s());
     s.advance(33.ms());
     s.advance(33.ms());
@@ -692,17 +688,15 @@ fn unstable_concoction_throw_full_brew_stun_uses_throw_kv_3_25s() {
     // 96 ticks: past 3.2s, inside 3.25s.
     s.advance(33.ms());
     s.observe(foe).stunned.assert_true();
-    // Control: free in both engines 99 ticks after impact.
+    // Control: free 99 ticks after impact.
     s.advance(100.ms());
     s.observe(foe).stunned.assert_false();
 }
 
 #[test]
-#[ignore = "pv3 RED: L10L Unstable Concoction Throw radius follows alchemist_unstable_concoction_throw's +125 (375) in live Dota 7029 (bystander 410u from the target missed), dotaoss applies alchemist_unstable_concoction's +150 (400, hits it)"]
 fn unstable_concoction_throw_l10l_radius_uses_throw_kv() {
-    // R4 + L10L full-brew throw at `primary` (east 500): a bystander 395u away is stunned in both
-    // engines; one 410u away is missed in live Dota 7029 (375 radius + 24 hull = 399 reach) but
-    // stunned in dotaoss (400 + 24 = 424).
+    // R4 + L10L full-brew throw at `primary` (east 500): a bystander 395u away is stunned; one 410u
+    // away is missed in live Dota 7029 (375 radius + 24 hull = 399 reach).
     let (mut s, [alch, primary, near, far]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
             .level(20)
@@ -733,7 +727,7 @@ fn unstable_concoction_throw_l10l_radius_uses_throw_kv() {
         .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, primary)
         .until_hit_on(primary);
     s.advance(100.ms());
-    // In-test controls passing in both engines: the target and the 395u bystander are stunned.
+    // Controls: the target and the 395u bystander are stunned.
     s.observe(primary).stunned.assert_true();
     s.observe(near).stunned.assert_true();
     // The 410u bystander is outside the throw's 375 radius in live Dota 7029.

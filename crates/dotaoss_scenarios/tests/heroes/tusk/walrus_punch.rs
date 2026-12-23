@@ -255,7 +255,6 @@ fn walrus_punch_l25_passive_proc_triggers_free_with_zero_cd() {
 /// `dotaoss` checks `&& !self.broken(attacker)` (`systems/tusk.rs:455`) and suppresses all procs
 /// while Broken.
 #[test]
-#[ignore = "pv3 RED: L25L Walrus Punch 12% passive proc is wrongly disabled by Break"]
 fn walrus_punch_l25_passive_proc_still_triggers_while_broken() {
     let (mut s, [t, foe]) = duel(
         me().level(25)

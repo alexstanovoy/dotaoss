@@ -165,7 +165,6 @@ fn wraith_king_fractional_str_growth_l6_l11_l21_attack_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Vampiric Spirit innate lifesteal is NOT breakable by Silver Edge in live Dota 7029 (heals 1500 -> 1646 while Broken vs dotaoss 1506)"]
 fn vampiric_spirit_lifesteal_is_not_breakable() {
     let (mut s, [wk, foe]) = TestServer::arena([
         me().level(25)
@@ -213,7 +212,6 @@ fn vampiric_spirit_lifesteal_is_not_breakable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 never casts Axe's Culling Blade on a Wraith-Delayed hero (WK alive, Axe keeps 747 mana); dotaoss casts it (597 mana) and executes WK"]
 fn wraith_delay_cannot_be_killed_by_axe_culling_blade() {
     let (mut s, [wk, axe, ally_ctrl]) = TestServer::arena([
         me().level(20).no_auto_attack(),
@@ -444,7 +442,6 @@ fn wraithfire_blast_ranks_talents_dispel_disjoint_linkens_lotus_bkb_and_tp() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Wraithfire Blast DoT fires its first tick immediately when stun ends in live Dota 7029 (+2.0s: 54 vs dotaoss 0; +3.0s: 108 vs dotaoss 54)"]
 fn wraithfire_blast_dot_ticks_immediately_when_stun_ends() {
     let (mut s, [wk, foe]) = TestServer::arena([
         me().level(25)
@@ -610,7 +607,6 @@ fn bone_guard_zero_charge_cast_mana_cd_charges_break_l20l_and_invis_acquisition(
 }
 
 #[test]
-#[ignore = "pv3 RED: live Dota 7029 Bone Guard spawns the second skeleton 0.2s after the first (cooldown 44.8s); dotaoss (systems/wraith_king.rs:198) spawns every skeleton on the cast tick (45s)"]
 fn bone_guard_skeletons_stagger_by_spawn_interval_not_instant() {
     // The cooldown left when each skeleton first exists dates its spawn: the summon binding waits
     // tick by tick for the N-th skeleton in both engines.

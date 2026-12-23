@@ -256,12 +256,10 @@ fn jinada_bkb_pierce_break_silence_autocast_off_and_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Jinada cooldown is preserved on a missed attack under Tinker Laser blind in live Dota 7029 (0s), whereas dotaoss consumes Jinada at attack launch (actions.rs attack_effect) and wastes its cooldown (2.43s)"]
 fn jinada_preserves_cooldown_on_missed_attack_under_tinker_laser_blind() {
-    // In-test control passing in both engines: a landed hit from idle consumes R4 Jinada, whose
+    // Control: a landed hit from idle consumes R4 Jinada, whose
     // 3s cooldown reads exactly 3s on the hit tick. Then, under Tinker Laser (100% blind), the
-    // melee attack misses (0 dmg): live Dota 7029 keeps Jinada ready (0s); dotaoss wasted it on
-    // launch (~2.43s).
+    // melee attack misses (0 dmg) and keeps Jinada ready (0s).
     let (mut s, [bh, tinker]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER)
             .level(10)

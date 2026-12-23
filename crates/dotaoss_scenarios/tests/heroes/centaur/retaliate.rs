@@ -14,7 +14,7 @@ fn retaliate_ranks_1_to_4_l20l_bkb_pierce_break_and_manta_illusion() {
     //   return_damage:     15 / 25 / 35 / 45 (+45 L20L `special_bonus_unique_centaur_3` -> 90)
     //   return_damage_str: 14 / 21 / 28 / 35 % of STR
     //   Physical damage (`by_ability(RETALIATE)`), pierces BKB, Breakable, NOT on Manta illusions.
-    // L20 Centaur + Manta (+10 STR -> STR 119.7 -> 119 whole) vs ranged L1 Lion (3.0 armor -> 100/118).
+    // L20 Centaur + Manta (+10 STR -> STR 119.7) vs ranged L1 Lion (3.0 armor -> 100/118).
     let (mut s, [c, lion]) = cw_vs_lion(20, &[(Ab::RETALIATE, 1)], 350);
     s.hero(c).item(ItemId::MANTA);
     s.hero(lion)
@@ -23,7 +23,7 @@ fn retaliate_ranks_1_to_4_l20l_bkb_pierce_break_and_manta_illusion() {
         .item("item_black_king_bar");
     s.advance(100.ms());
 
-    // R1: 15 + 119 * 0.14 = 31.66 -> on 3-armor Lion: 26..27.
+    // R1: 15 + 119.7 * 0.14 = 16.76, in whole points 31 -> on 3-armor Lion: 27.
     let m1 = s.checkpoint();
     s.hero(lion).attack(c).until_hit_on(c);
     s.hero(lion).stop();
@@ -34,19 +34,16 @@ fn retaliate_ranks_1_to_4_l20l_bkb_pierce_break_and_manta_illusion() {
             lion_l1_phys(31)..=lion_l1_phys(32),
         ));
 
-    // R2: 25 + 119 * 0.21 = 49.99 -> on 3-armor Lion: live 43 / dotaoss 42 (truncated to 49).
+    // R2: 25 + 119.7 * 0.21 = 25.14, in whole points 50 -> on 3-armor Lion: 43.
     s.hero(c).learn(Ab::RETALIATE, 1);
     let m2 = s.checkpoint();
     s.hero(lion).attack(c).until_hit_on(c);
     s.hero(lion).stop();
     s.observe_damage_since(m2, lion)
         .by_ability(Ab::RETALIATE)
-        .assert_in(Interval::data(
-            "R2 Retaliate on 3-armor Lion (dotaoss 42 / live 43; retaliate_keeps_fractional_strength_return_damage RED)",
-            lion_l1_phys(49)..=lion_l1_phys(50),
-        ));
+        .assert_eq(43);
 
-    // R3: 35 + 119 * 0.28 = 68.32 -> on 3-armor Lion: 58..59.
+    // R3: 35 + 119.7 * 0.28 = 33.52, in whole points 68 -> on 3-armor Lion: 58..59.
     s.hero(c).learn(Ab::RETALIATE, 1);
     let m3 = s.checkpoint();
     s.hero(lion).attack(c).until_hit_on(c);
@@ -113,14 +110,12 @@ fn retaliate_ranks_1_to_4_l20l_bkb_pierce_break_and_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Retaliate keeps the fractional `return_damage_str% x STR` part before armor in Dota 7029 (live: R2 on L20 Centaur + Manta (STR 119) returns 25 + 24.99 = 49.99 -> 43 to a 3-armor Lion; dotaoss integer-divides 24.99 -> 24 -> 49 -> 42)"]
 fn retaliate_keeps_fractional_strength_return_damage() {
-    // Return damage = return_damage + return_damage_str% x STR, using whole STR 119
+    // Return damage = return_damage + the whole points of return_damage_str% x STR, of all of STR
     // (L20 Centaur 109.7 + Manta 10 = 119.7), Physical on ranged L1 Lion (3.0 armor -> x100/118, ceiled).
-    //   Control R1: 15 + 14% x 119 = 31.66 -> 26.83 -> 27 in both engines (dotaoss 31 -> 26.27 -> 27).
-    //   R2: 25 + 21% x 119 = 49.99 -> 42.36 -> 43 live; dotaoss (`centaur.rs` `retaliation`)
-    //       integer-divides 119 x 21 / 100 = 24 -> 49 -> 41.53 -> 42.
-    //   Control R3: 35 + 28% x 119 = 68.32 -> 57.90 -> 58 in both engines (dotaoss 68 -> 57.63 -> 58).
+    //   Control R1: 15 + 16 (16.76) = 31 -> 26.27 -> 27.
+    //   R2: 25 + 25 (25.14) = 50 -> 42.37 -> 43 (of a whole STR 119 it would be 24.99, 24 and 42).
+    //   Control R3: 35 + 33 (33.52) = 68 -> 57.63 -> 58.
     let (mut s, [c, lion]) = cw_vs_lion(20, &[(Ab::RETALIATE, 1)], 350);
     s.hero(c).item(ItemId::MANTA);
     s.hero(lion).item(ItemId::HEART).item(ItemId::HEART);
@@ -163,7 +158,7 @@ fn retaliate_keeps_fractional_strength_return_damage() {
 fn retaliate_l25l_aura_radius_break_and_allied_heroes() {
     // L25L (`special_bonus_unique_centaur_1`): grants Retaliate Aura to allied heroes within 1200u,
     // disabled outside 1200u and when Centaur is Broken!
-    // (Defending-ally STR formula & Gleipnir non-widening are pinned in dedicated REDs below.)
+    // (Defending-ally STR formula & Gleipnir non-widening are pinned in tests of their own below.)
     let (mut s, [c, ally, lion]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)
             .level(25)
@@ -186,16 +181,13 @@ fn retaliate_l25l_aura_radius_break_and_allied_heroes() {
     .build();
     s.advance(250.ms());
 
-    // Inside 1200u (1150u): Lion attacking Sven triggers Retaliate Aura (live 57 / dotaoss 77; pinned in RED below).
+    // Inside 1200u (1150u): Lion attacking Sven triggers Retaliate Aura with his own strength.
     let m1 = s.checkpoint();
     s.hero(lion).attack(ally).until_hit_on(ally);
     s.hero(lion).stop();
     s.observe_damage_since(m1, lion)
         .by_ability(Ab::RETALIATE)
-        .assert_in(Interval::data(
-            "L25L Retaliate Aura active at 1150u (live 57 ally STR / dotaoss 77 Centaur STR; pinned in RED)",
-            56..=78,
-        ));
+        .assert_eq(57);
 
     // Move Sven to 1240u (outside 1200u, wait past 0.5s aura linger) -> 0 Retaliate.
     s.hero(ally).at(arena_east(1240)).hold();
@@ -220,11 +212,10 @@ fn retaliate_l25l_aura_radius_break_and_allied_heroes() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Retaliate Aura computes return damage from the defending ally's own STR in Dota 7029 (live: 57 for STR-62 Sven, dotaoss: 77 using Centaur's STR-131)"]
 fn retaliate_l25l_aura_uses_defending_allys_own_strength() {
-    // Control: Lion attacking L25 Centaur (STR 131) directly takes 77 Retaliate damage in both engines.
-    // Lion attacking allied L1 Sven + Heart (STR 62) inside Centaur's L25L aura takes
-    // (45 + 62 * 0.35) * 100/118 = 56.5 -> 57 in live Dota 7029, whereas dotaoss uses Centaur's STR -> 77!
+    // Control: Lion attacking L25 Centaur (STR 131) directly takes 77 Retaliate damage.
+    // Lion attacking allied L1 Sven + Heart (STR 64) inside Centaur's L25L aura takes
+    // (45 + 22 of the 22.4) * 100/118 = 56.8 -> 57: Sven's own STR counts, not Centaur's.
     let (mut s, [c, ally, lion]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)
             .level(25)
@@ -247,7 +238,7 @@ fn retaliate_l25l_aura_uses_defending_allys_own_strength() {
     .build();
     s.advance(250.ms());
 
-    // Control: attacking Centaur directly deals 77 in both engines.
+    // Control: attacking Centaur directly deals 77.
     let m_ctrl = s.checkpoint();
     s.hero(lion).attack(c).until_hit_on(c);
     s.hero(lion).stop();
@@ -258,24 +249,19 @@ fn retaliate_l25l_aura_uses_defending_allys_own_strength() {
             76..=78,
         ));
 
-    // Attacking allied Sven (STR 62): live Dota 7029 uses Sven's STR -> 57 (dotaoss: 77)!
+    // Attacking allied Sven (STR 64) uses Sven's STR -> 57.
     let m_ally = s.checkpoint();
     s.hero(lion).attack(ally).until_hit_on(ally);
     s.hero(lion).stop();
     s.observe_damage_since(m_ally, lion)
         .by_ability(Ab::RETALIATE)
-        .assert_in(Interval::data(
-            "L25L Retaliate Aura on STR-62 Sven = 57 (dotaoss 77)",
-            56..=58,
-        ));
+        .assert_eq(57);
 }
 
 #[test]
-#[ignore = "pv3 RED: L25L Retaliate Aura 1200u radius is not widened by Gleipnir in Dota 7029 (live: 0 dmg at 1240u with Gleipnir, dotaoss: 77 dmg via 1275u)"]
 fn retaliate_l25l_aura_radius_is_not_widened_by_gleipnir() {
-    // Control: allied Sven at 1150u triggers Retaliate Aura in both engines; at 1240u without Gleipnir triggers 0.
-    // Equipping Gleipnir (`item_gungir`) does NOT widen Retaliate Aura in live Dota 7029 (1240u stays 0),
-    // whereas dotaoss widens aura_radius to 1275u and deals 77 damage!
+    // Control: allied Sven at 1150u triggers Retaliate Aura; at 1240u without Gleipnir triggers 0.
+    // Equipping Gleipnir (`item_gungir`) does NOT widen Retaliate Aura (1240u stays 0).
     let (mut s, [c, ally, lion]) = TestServer::arena([
         Seat::rad(HeroId::CENTAUR)
             .level(25)
@@ -298,18 +284,15 @@ fn retaliate_l25l_aura_radius_is_not_widened_by_gleipnir() {
     .build();
     s.advance(250.ms());
 
-    // Control 1: inside 1200u (1150u) triggers Retaliate in both engines.
+    // Control 1: inside 1200u (1150u) triggers Retaliate.
     let m1 = s.checkpoint();
     s.hero(lion).attack(ally).until_hit_on(ally);
     s.hero(lion).stop();
     s.observe_damage_since(m1, lion)
         .by_ability(Ab::RETALIATE)
-        .assert_in(Interval::data(
-            "control: ally at 1150u triggers Retaliate (57 live / 77 dotaoss)",
-            56..=78,
-        ));
+        .assert_eq(57);
 
-    // Control 2: 1240u without Gleipnir = 0 in both engines.
+    // Control 2: 1240u without Gleipnir = 0.
     s.hero(ally).at(arena_east(1240)).hold();
     s.advance(1.2.s());
     let m2 = s.checkpoint();
@@ -319,7 +302,7 @@ fn retaliate_l25l_aura_radius_is_not_widened_by_gleipnir() {
         .by_ability(Ab::RETALIATE)
         .assert_eq(0);
 
-    // With Gleipnir: live Dota 7029 stays 0 at 1240u (dotaoss widens to 1275u -> 77).
+    // With Gleipnir it stays 0 at 1240u.
     s.hero(c).item("item_gungir");
     s.advance(300.ms());
     let m3 = s.checkpoint();

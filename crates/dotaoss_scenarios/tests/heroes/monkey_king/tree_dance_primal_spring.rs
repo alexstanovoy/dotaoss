@@ -484,7 +484,6 @@ fn monkey_king_primal_spring_aoe_gleipnir_kaya_bkb_and_basic_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: cast_tree_dance sets cooldown to 0 mid-leap instead of starting cooldown on cast"]
 fn monkey_king_tree_dance_cooldown_starts_on_cast_not_on_landing() {
     // Live Dota 7029: casting R1 Tree Dance (0.9s base CD) onto a tree 480u away (~0.8s leap)
     // immediately puts Tree Dance on cooldown during the leap (leap_time + 0.9s counting down).

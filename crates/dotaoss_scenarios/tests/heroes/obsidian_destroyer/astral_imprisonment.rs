@@ -222,11 +222,10 @@ fn od_astral_imprisonment_linkens_lotus_and_kaya_drop_dynamic() {
 }
 
 #[test]
-#[ignore = "pv3 RED: casting Astral Imprisonment on a BKB enemy is rejected in dotaoss (cd=0s; live Dota 7029 commits the cast with ~11.7s CD without banishing)"]
 fn od_astral_imprisonment_cast_on_bkb_enemy_commits_without_banishing() {
     // Positive control: R4 Astral on non-BKB Axe commits (12s CD) and banishes (invulnerable=true).
-    // Under BKB (Debuff Immunity), live Dota 7029 still allows targeting & casting Astral on enemies
-    // (spending mana & putting Astral on 12s CD ~11.7s while not banishing), whereas dotaoss rejects it (0s CD)!
+    // Under BKB (Debuff Immunity), live Dota 7029 still allows targeting & casting Astral on
+    // enemies (spending mana & putting Astral on 12s CD ~11.7s while not banishing)!
     let (mut s, [od, foe]) = od_vs_axe(10, &[(Ab::ASTRAL_IMPRISONMENT, 4)], 450);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());
@@ -259,17 +258,16 @@ fn od_astral_imprisonment_cast_on_bkb_enemy_commits_without_banishing() {
         .ability(Ab::ASTRAL_IMPRISONMENT)
         .cooldown
         .assert_in(Interval::data(
-            "Astral cast on BKB enemy commits the R4 12s CD, read 0.6s after the order (live act 11.7s vs dotaoss 0s)",
+            "Astral cast on BKB enemy commits the R4 12s CD, read 0.6s after the order (live act 11.7s)",
             11.5.s()..=11.9.s(),
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: Astral Imprisonment's max-mana steal rounds the stolen amount to the nearest whole point on live Dota 7029 (act: R1 16% of 591 = 94.56 -> OD 830 / Axe 496) while dotaoss floors it (SOFT 829 / 497; same for R4 25% of 291 = 72.75: live 218 vs SOFT 219)"]
 fn od_astral_mana_steal_rounds_to_nearest_whole_max_mana() {
-    // Positive controls (both engines): pre-cast max_mana OD 735 (L7, 55 INT) / Axe 591 (43 INT with Mystic Staff).
-    // Failing contract: R1 steals 16% of 591 = 94.56 -> live 95 (OD 830, Axe 496) vs dotaoss 94 (829, 497).
-    // (R4's 25% of 291 = 72.75 shows the same rounding: live 218 vs dotaoss 219, see the BKB RED's control.)
+    // Positive controls: pre-cast max_mana OD 735 (L7, 55 INT) / Axe 591 (43 INT with Mystic
+    // Staff). R1 steals 16% of 591 = 94.56 -> 95 (OD 830, Axe 496). (R4's 25% of 291 = 72.75 shows
+    // the same rounding: 218 left.)
     let (mut s, [od, foe]) = od_passive_vs_axe(7, &[(Ab::ASTRAL_IMPRISONMENT, 1)], 400);
     s.hero(foe).item("item_mystic_staff");
     s.advance(100.ms());
@@ -290,11 +288,10 @@ fn od_astral_mana_steal_rounds_to_nearest_whole_max_mana() {
 }
 
 #[test]
-#[ignore = "pv3 RED: BKB does not suppress the Astral Imprisonment max-mana drain debuff in dotaoss (SOFT: Axe max_mana stays 219) while live Dota 7029 restores it while Debuff Immune (act 291)"]
 fn od_astral_mana_steal_debuff_suppressed_by_bkb() {
-    // Positive control: R4 Astral Imprisonment steals 25% of L1 Axe's 291 max_mana (291 -> 218) in both engines.
-    // Activating BKB on Axe suppresses the mana-capacity drain debuff on live Dota 7029 (restoring 291 max_mana),
-    // whereas dotaoss keeps Axe drained at 218 max_mana under BKB!
+    // Positive control: R4 Astral Imprisonment steals 25% of L1 Axe's 291 max_mana (291 -> 218).
+    // Activating BKB on Axe suppresses the mana-capacity drain debuff on live Dota 7029 (restoring
+    // 291 max_mana)!
     let (mut s, [od, foe]) = od_vs_axe(10, &[(Ab::ASTRAL_IMPRISONMENT, 4)], 450);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());
@@ -305,8 +302,8 @@ fn od_astral_mana_steal_debuff_suppressed_by_bkb() {
         .until_cast();
     s.advance(4.2.s());
     s.observe(foe).max_mana.assert_in(Interval::data(
-        "Control spans [live 218, dotaoss 219]: steal rounding pinned by RED od_astral_mana_steal_rounds_to_nearest_whole_max_mana",
-        218..=219,
+        "Control: Axe 291 - round(0.25 x 291 = 72.75) = 218",
+        218..=218,
     ));
 
     use_bkb(&mut s, foe);
@@ -315,16 +312,15 @@ fn od_astral_mana_steal_debuff_suppressed_by_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Astral Imprisonment max-mana steal persists across death/respawn in dotaoss (SOFT: steal buff/debuff true/true, max_mana 829/497) while live Dota 7029 clears it on death (act: false/false, max_mana 735/591)"]
 fn od_astral_mana_steal_clears_on_death_and_respawn() {
-    // Control: R1 Astral Imprisonment steals 16% of L1 Axe's 591 max_mana (735 -> ~829..830, 591 -> ~496..497).
-    // On live Dota 7029, death clears the Astral mana-capacity steal buffs/debuffs (max_mana returns to 735 / 591),
-    // whereas dotaoss keeps the steal active across death and respawn (829 / 497)!
+    // Control: R1 Astral Imprisonment steals 16% of L1 Axe's 591 max_mana (735 -> 830, 591 ->
+    // 496). On live Dota 7029, death clears the Astral mana-capacity steal buffs/debuffs
+    // (max_mana returns to 735 / 591)!
     let (mut s, [od, foe]) = od_passive_vs_axe(7, &[(Ab::ASTRAL_IMPRISONMENT, 1)], 400);
     s.hero(foe).item("item_mystic_staff");
     s.advance(100.ms());
     // L7 OD INT = 30 + 6*4.2 = 55.2 (55) -> max_mana 735.
-    // L1 Axe (18 + 25 Mystic Staff = 43 INT -> max_mana 591). R1 16% steal = ~94.56 (591 -> 496/497, 735 -> 829/830)!
+    // L1 Axe (18 + 25 Mystic Staff = 43 INT -> max_mana 591). R1 16% steal = ~94.56 (591 -> 496, 735 -> 830)!
     s.observe(od).max_mana.assert_eq(735);
     s.observe(foe).max_mana.assert_eq(591);
 
@@ -333,12 +329,12 @@ fn od_astral_mana_steal_clears_on_death_and_respawn() {
         .until_cast();
     s.advance(2.2.s());
     s.observe(od).max_mana.assert_in(Interval::data(
-        "Control spans [dotaoss 829, live 830]: steal rounding pinned by RED od_astral_mana_steal_rounds_to_nearest_whole_max_mana",
-        829..=830,
+        "Control: OD 735 + round(0.16 x 591 = 94.56) = 830",
+        830..=830,
     ));
     s.observe(foe).max_mana.assert_in(Interval::data(
-        "Control spans [live 496, dotaoss 497]: steal rounding pinned by RED od_astral_mana_steal_rounds_to_nearest_whole_max_mana",
-        496..=497,
+        "Control: Axe 591 - round(0.16 x 591 = 94.56) = 496",
+        496..=496,
     ));
 
     // Kill foe FIRST (while OD is alive), then self-hit OD, and immediately respawn BOTH heroes!

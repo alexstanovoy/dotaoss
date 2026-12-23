@@ -69,19 +69,17 @@ fn kez_base_stats_level_1_l2_l30_and_sai_discipline_stats() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Kez spawns without the +12% Katana swap damage bonus active (55 vs live 63 at L1)"]
 fn kez_spawns_with_katana_swap_bonus_active() {
     // Live Dota 7029: Kez spawns in Katana stance WITH the +12% Katana swap bonus already active:
     //   - L1 spawn Katana attack_damage = 63 (60..66 = base 52 + 12% AGI +3 + 12% Katana swap bonus)!
     //   - After switching to Sai (control): attack_damage = 52 (49..55) in BOTH engines!
-    // dotaoss: spawns Kez without the initial Katana swap bonus, giving 55 instead of 63!
     let (mut s, [kez, _]) = TestServer::arena([
         Seat::rad(HeroId::KEZ).level(1).held().no_auto_attack(),
         Seat::dire(HeroId::LION).east(900).held().no_auto_attack(),
     ])
     .build();
 
-    // RED: initial Katana spawn damage includes the +12% Katana swap bonus (63 vs dotaoss 55)!
+    // Initial Katana spawn damage includes the +12% Katana swap bonus (63)!
     s.observe(kez).attack_damage.assert_eq(63);
 
     // Control: switching to Sai gives exact base 52 attack_damage and 347.2 swap MS in both engines!

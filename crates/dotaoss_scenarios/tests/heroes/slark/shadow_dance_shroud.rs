@@ -163,12 +163,9 @@ fn shadow_dance_talents_l15l_regen_l20l_as_l25r_duration_and_shard_depth_shroud(
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Depth Shroud omits Shadow Dance passive MS/regen aura on allied heroes (live Dota 7029: allied Sven 325 -> 455 MS, dotaoss: 325)"]
 fn depth_shroud_grants_allied_hero_shadow_dance_ms() {
     // Live Dota 7.42a build 7029: Depth Shroud grants allied heroes inside the cloud Slark's Shadow Dance
     // passive MS (+40% at R3 -> allied L1 Sven jumps 325 -> 455 MS immediately).
-    // dotaoss's `apply_shroud_aura` applies only `ModifierKind::ShadowDance { bonus_as }` without the
-    // passive MS/regen bonus, leaving allied Sven at 325 MS.
     let (mut s, [slark, ally, _sven]) = TestServer::arena([
         Seat::rad(HeroId::SLARK)
             .level(18)

@@ -364,7 +364,6 @@ fn dark_seer_backpack_octarine_and_vacuum_interrupts_enemy_tp_scroll() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a creep crossed by Shard Surge takes 17 trail beats on live 7029 (first beat on contact, last ~8.0s after the cast; act=340 in two runs) vs dotaoss 14 beats (first 0.5s after contact, trail gone by 7.5s; got=280)"]
 fn surge_shard_trail_total_beats_on_crossed_creep() {
     let (mut s, [d, _]) = ds_vs(HeroId::AXE, 1500, 10, &[(Ab::SURGE, 4)]);
     s.hero(d).shard();
@@ -376,7 +375,7 @@ fn surge_shard_trail_total_beats_on_crossed_creep() {
         .until_effect(d, Ef::DARK_SEER_SURGE)
         .move_to(arena_east(500));
     s.advance(500.ms());
-    // Control: the creep stands in the trail in both engines.
+    // Control: the creep stands in the trail.
     s.observe(creep)
         .has_effect(Ef::DARK_SEER_SURGE_TRAIL)
         .assert_true();

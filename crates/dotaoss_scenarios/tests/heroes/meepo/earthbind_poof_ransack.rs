@@ -476,7 +476,6 @@ fn meepo_ransack_rank_sweep_l20l_all_bodies_heal_creeps_bkb_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ransack deals 0 Pure damage to BKB targets instead of piercing BKB as in Dota 7029"]
 fn meepo_ransack_pierces_bkb() {
     // Live Dota 7029 PASS: Ransack (`SPELL_IMMUNITY_ENEMIES_YES`) deals full 22 Pure damage through BKB
     // (in-test control without BKB: 22 Pure).

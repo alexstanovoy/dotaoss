@@ -102,10 +102,8 @@ fn hammer_of_purity_rank_sweep_cd_pure_white_only_l10l_l15r_l25l_heal_and_break(
 }
 
 #[test]
-#[ignore = "pv3 RED: Hammer of Purity Pure damage rolls across the full white damage range (KV 31..41 + STR) instead of pinning the minimum (live Dota 7029: 3-cast L25+L10L+L25L sum act=1060 and 1046 in 2 runs; dotaoss: always 3 * 344 = 1032)"]
 fn hammer_of_purity_uses_full_white_damage_range_not_minimum() {
-    // 3 casts of L25+L10L+L25L R4 Hammer (white 157..167 -> 344..361):
-    // In dotaoss all 3 always equal exact min 344 (sum = 1032); in live Dota 7029 the sum averages ~1057.
+    // 3 casts of L25+L10L+L25L R4 Hammer (white 157..167 -> 344..361).
     let (mut s, [omni, pudge]) = omni_passive_vs_pudge(25, &[(Ab::HAMMER_OF_PURITY, 4)], 150);
     s.hero(omni)
         .talent(TalentSlot::of::<0>())
@@ -113,7 +111,7 @@ fn hammer_of_purity_uses_full_white_damage_range_not_minimum() {
     s.hero(pudge).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());
 
-    // In-test control: L25+L10L Omniknight average white attack_damage is 162 in both engines.
+    // In-test control: L25+L10L Omniknight average white attack_damage is 162.
     s.observe(omni).attack_damage.assert_eq(162);
 
     let m = s.checkpoint();
@@ -124,9 +122,9 @@ fn hammer_of_purity_uses_full_white_damage_range_not_minimum() {
             .until_cast();
         s.advance(600.ms());
     }
-    // Live Dota 7029 sums 3 independent white rolls (11 values each, per-cast 344..=361; live 1060 and 1046
-    // in 2 runs); dotaoss always gives 3 * 344 = 1032. The window starts just above 1032, so live fails
-    // only when all n = 3 rolls hit the minimum: p = (1/11)^3 = 0.075% (beyond 3 sigma).
+    // Live Dota 7029 sums 3 independent white rolls (11 values each, per-cast 344..=361; live 1060
+    // and 1046 in 2 runs). The window starts just above 1032, so live fails only when all n = 3
+    // rolls hit the minimum: p = (1/11)^3 = 0.075% (beyond 3 sigma).
     s.observe_damage_since(m, pudge)
         .by_ability(Ab::HAMMER_OF_PURITY)
         .assert_in(Interval::data(
@@ -174,7 +172,6 @@ fn hammer_of_purity_misses_on_windrun_evasion_and_slows_75pct_on_hit() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Hammer of Purity missed on Windrun evasion does not start cooldown on live Dota 7029 (act=0s vs dotaoss=3.43s)"]
 fn hammer_of_purity_missed_on_windrun_does_not_start_cooldown() {
     let (mut s, [omni, wr]) = TestServer::arena([
         Seat::rad(HeroId::OMNIKNIGHT)
@@ -190,14 +187,14 @@ fn hammer_of_purity_missed_on_windrun_does_not_start_cooldown() {
     .build();
     s.advance(100.ms());
 
-    // Control: landing Hammer without Windrun starts the 4s cooldown in both engines.
+    // Control: landing Hammer without Windrun starts the 4s cooldown.
     s.hero(omni).cast_on(Ab::HAMMER_OF_PURITY, wr).until_cast();
     s.hero(omni).hold();
     s.observe(omni)
         .ability(Ab::HAMMER_OF_PURITY)
         .cooldown
         .assert_in(Interval::data(
-            "Control: hit Hammer starts 4s CD (live 4.0 in 2 runs, dotaoss 3.97)",
+            "Control: hit Hammer starts 4s CD (live 4.0 in 2 runs)",
             3.9.s()..=4.s(),
         ));
     s.advance(1.8.s()); // ensure full 1.7s attack cooldown & backswing finish cleanly

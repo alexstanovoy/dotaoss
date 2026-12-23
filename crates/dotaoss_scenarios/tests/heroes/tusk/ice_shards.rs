@@ -170,7 +170,6 @@ fn ice_shards_wall_blocks_movement_and_expires_after_rank1_4s_duration() {
 /// six ticks by +6.9s; Dota reports `0 / 81 / 486`). `dotaoss` pulses 55 every 0.5s from the
 /// wall's spawn (`systems/tusk.rs`, `spawn_ice_shards_wall`: `interval = 15`): `82 / 164 / 574`.
 #[test]
-#[ignore = "pv3 RED: L25R Ice Shards pocket damage pulses 55/0.5s at once instead of 110/1s after ~1.2s"]
 fn ice_shards_l25_pocket_damage_ticks_once_a_second() {
     let (mut s, [t, foe]) = duel(
         me().level(25)

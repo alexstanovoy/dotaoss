@@ -151,7 +151,6 @@ fn enrage_ranks_cd_80pct_pure_dr_l15l_status_resist_strong_dispel_undispellable_
 }
 
 #[test]
-#[ignore = "pv3 RED: recasting Enrage refreshes duration to 5s instead of stacking duration additively"]
 fn enrage_refresher_recast_stacks_duration_additively() {
     // Live Dota 7029: single R3 Enrage lasts 5.0s (control: expired at 5.5s), while casting
     // R3 Enrage twice via Refresher Orb stacks duration additively to 10.0s (still active at 7.5s,

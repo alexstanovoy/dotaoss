@@ -124,7 +124,6 @@ fn enchantress_rabblerouser_scales_with_level_on_enchanted_neutral_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rabble-Rouser stops amplifying controlled units when Enchantress is dead (Dota 7029 keeps +100% amp)"]
 fn enchantress_rabblerouser_persists_while_enchantress_is_dead() {
     // Control: while L25 Enchantress is alive, R3-Enchanted Satyr Hellcaller deals 133..=143 to L10 Lion.
     // After Enchantress dies: live Dota 7029 still deals 133..=143 (+100% Rabble-Rouser);

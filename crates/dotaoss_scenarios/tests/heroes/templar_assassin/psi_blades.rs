@@ -93,7 +93,6 @@ fn psi_blades_rank_sweep_range_pure_bkb_spill_meld_spill_illusions_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: TA Manta illusions spill Psi Blades Pure damage (live Dota 7029: one illusion hit spills its own 25%-damage post-armor hit, window 33..=35; the old 1.5s auto-attack window logged 173/171 = 5 hits; dotaoss: 0)"]
 fn psi_blades_manta_illusions_spill_pure_damage() {
     let (mut s, [ta, front, behind]) = TestServer::arena([
         Seat::rad(HeroId::TEMPLAR_ASSASSIN)
@@ -149,7 +148,6 @@ fn psi_blades_manta_illusions_spill_pure_damage() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L25R Meld 0.8s bash spills onto Psi Blades behind targets on live Dota 7029 (act stunned=true vs dotaoss=false)"]
 fn psi_blades_meld_spill_applies_l25r_bash_to_spill_targets() {
     let (mut s, [ta, front, near, far]) = TestServer::arena([
         Seat::rad(HeroId::TEMPLAR_ASSASSIN)
@@ -178,7 +176,6 @@ fn psi_blades_meld_spill_applies_l25r_bash_to_spill_targets() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Psi Blades spills post-armor damage dealt to primary on live Dota 7029 (act=32 vs 23-armor Lion) while dotaoss spills pre-armor damage (71)"]
 fn psi_blades_spill_uses_post_armor_primary_damage() {
     // L7 TA (KV 28..=33 + 43 AGI = 71..=76 white) with R4 Psi Blades (100% spill) attacking 23-armor Lion
     // (3 base + 2x Platemail = 23 armor -> mult 1 / 2.38 = 0.420 -> primary hit = 29.8..=31.9!).

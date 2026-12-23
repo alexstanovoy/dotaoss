@@ -158,7 +158,6 @@ fn overwhelming_odds_shard_barrier_and_l10r_l15l_talents() {
 }
 
 #[test]
-#[ignore = "pv3 RED: empty Overwhelming Odds (0 enemies in 600u) skips modifier_legion_commander_overwhelming_odds in dotaoss (false) vs live Dota 7029 (true; enemy control=true in both)"]
 fn overwhelming_odds_zero_enemies_still_grants_attack_speed_buff() {
     // On live Dota 7029, casting Overwhelming Odds with zero enemies in 600u STILL grants the base
     // attack speed buff (`modifier_legion_commander_overwhelming_odds == true`)!

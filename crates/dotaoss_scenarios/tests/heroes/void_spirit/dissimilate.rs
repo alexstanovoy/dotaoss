@@ -111,7 +111,6 @@ fn void_spirit_dissimilate_flags_ranks_root_lock_disjoint_l25l_root_and_tp_cance
 }
 
 #[test]
-#[ignore = "pv3 RED: Dissimilate L25L Root uses invented modifier_void_spirit_dissimilate_root instead of live modifier_rooted"]
 fn void_spirit_dissimilate_l25l_root_uses_generic_modifier_rooted() {
     // Live Dota 7029: Dissimilate L25L 2.0s Root applies generic `modifier_rooted` (Ef::ROOTED)
     // and does NOT create `modifier_void_spirit_dissimilate_root`!

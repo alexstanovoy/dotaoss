@@ -139,13 +139,10 @@ fn sonic_wave_ranks_mana_cd_pure_bkb_l20l_l25l_knockback_phased_gleipnir_refresh
     s.observe(foe).phased.assert_true();
     s.observe(foe).stunned.assert_false();
     s.advance(1.5.s()); // knockback & 1.4s Pure DoT finished!
-    // 325 Pure over 14 beats (live Dota 7029 reads each 23.21 beat as 24 -> 336; dotaoss 13 x 25 = 325).
+    // 325 Pure over 14 beats (each 23.21 beat reads as 24 -> 336).
     s.observe_damage_since(m1, foe)
         .by(Ab::SONIC_WAVE)
-        .assert_in(Interval::data(
-            "Sonic Wave R1 325 Pure through BKB: live 336, dotaoss 325 until RED sonic_wave_deals_its_damage_in_14_beats",
-            325..=336,
-        ));
+        .assert_eq(336);
     s.observe(foe).pos.assert_within(
         arena_east(650),
         Interval::data("Sonic Wave 350u knockback (300->650)", fx(0)..=fx(25)),
@@ -174,10 +171,7 @@ fn sonic_wave_ranks_mana_cd_pure_bkb_l20l_l25l_knockback_phased_gleipnir_refresh
     s.advance(2.5.s());
     s.observe_damage_since(m_dbl, foe)
         .by(Ab::SONIC_WAVE)
-        .assert_in(Interval::data(
-            "Refresher double Sonic Wave R3+L25L 2 x 800 Pure: live 2 x 14 x 58 = 1624, dotaoss 2 x 13 x 62 = 1612 until RED sonic_wave_deals_its_damage_in_14_beats",
-            1612..=1624,
-        ));
+        .assert_eq(1624);
 
     // 3. Probe: Gleipnir (+75 AoE) widens Sonic Wave knockback_distance 350 -> 425 (300 -> 725)!
     s.hero(foe).at(arena_east(300)).hold().set_pools(100, 100);
@@ -209,7 +203,6 @@ fn sonic_wave_ranks_mana_cd_pure_bkb_l20l_l25l_knockback_phased_gleipnir_refresh
 }
 
 #[test]
-#[ignore = "pv3 RED: Sonic Wave deals its Pure damage in 13 beats instead of live Dota 7029's 14, so R1 reads 13 x 25 = 325 instead of 14 x ceil(325 / 14) = 336"]
 fn sonic_wave_deals_its_damage_in_14_beats() {
     let (mut s, [qop, foe]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)
@@ -231,7 +224,7 @@ fn sonic_wave_deals_its_damage_in_14_beats() {
         .cast_on(Ab::SONIC_WAVE, arena_east(300))
         .until_cast();
     s.advance(700.ms());
-    // Control: the 1.4s knockback carries the target, phased and not stunned, in both engines.
+    // Control: the 1.4s knockback carries the target, phased and not stunned.
     s.observe(foe).phased.assert_true();
     s.observe(foe).stunned.assert_false();
     s.advance(1.5.s());

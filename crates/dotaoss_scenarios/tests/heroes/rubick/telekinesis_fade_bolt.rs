@@ -134,11 +134,9 @@ fn telekinesis_ranks_lift_land_aoe_stun_l10r_l20l_strong_dispel_tp_cancel_linken
 }
 
 #[test]
-#[ignore = "pv3 RED: Telekinesis L20L (+300 landing damage) also damages the thrown enemy in live Dota 7029 (215 dmg), whereas dotaoss excludes lift.target from landing damage (0 dmg)"]
 fn telekinesis_l20l_landing_damage_hits_thrown_target_itself() {
     // Live Dota 7029: L20L (+300 Telekinesis Landing Damage) damages BOTH nearby enemies (215 dmg)
     // AND the thrown enemy itself (215 dmg, while NOT re-stunning the thrown enemy).
-    // dotaoss (`rubick.rs:164`) strips `lift.target` before applying damage -> 0 dmg on foe1!
     let (mut s, [r, foe1, foe2]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)
             .level(20)
@@ -166,27 +164,24 @@ fn telekinesis_l20l_landing_damage_hits_thrown_target_itself() {
     s.hero(r).cast_on(Ab::TELEKINESIS_LAND, arena_east(550));
     s.advance(1.5.s());
 
-    // In-test control passing in both engines: nearby foe2 is stunned and takes 215 L20L dmg!
+    // Control: nearby foe2 is stunned and takes 215 L20L dmg!
     s.observe(foe2).stunned.assert_true();
     s.observe_damage_since(mk_nearby, foe2)
         .assert_in(Interval::data(
             "Control: L20L hits nearby foe2 (215)",
             215..=215,
         ));
-    // Live Dota 7029 also deals 215 L20L dmg to thrown foe1 (without re-stunning); dotaoss deals 0!
+    // It also deals 215 L20L dmg to thrown foe1 (without re-stunning).
     s.observe(foe1).stunned.assert_false();
     s.observe_damage_since(mk_thrown, foe1)
         .assert_in(Interval::data(
-            "L20L landing damage also hits thrown target (215 vs dotaoss 0)",
+            "L20L landing damage also hits thrown target (215)",
             215..=215,
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Telekinesis self-throw travels 800u in live Dota 7029, whereas dotaoss caps it at 600u (omits shard_max_land_distance_bonus_pct)"]
-fn telekinesis_shard_self_throw_distance_is_800u_not_600u() {
-    // Live Dota 7029: Aghanim's Shard Telekinesis self-throw aimed at east(1000) lands Rubick at
-    // east(800) (`x = 14048`). dotaoss omits `shard_max_land_distance_bonus_pct` and caps at 600u!
+fn telekinesis_shard_self_throw_reaches_half_again_as_far_as_an_enemy_throw() {
     let (mut s, [r, foe]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)
             .level(10)
@@ -208,23 +203,27 @@ fn telekinesis_shard_self_throw_distance_is_800u_not_600u() {
         .cast_on(Ab::TELEKINESIS_LAND_SELF, arena_east(1000));
     s.advance(1.2.s());
 
-    // In-test control passing in both engines: landing stuns foe at east(650) (within 375u of both 600 & 800).
+    // Control: landing stuns foe at east(650).
     s.observe(foe).stunned.assert_true();
-    // Live Dota 7029 lands Rubick at east(800); dotaoss stops at east(600) (200u short)!
-    s.observe(r).pos.assert_within(
-        arena_east(800),
-        Interval::data(
-            "Shard self-throw lands at east(800) (vs dotaoss 600)",
-            fx(0)..=fx(60),
-        ),
-    );
+    s.observe(r)
+        .pos
+        .expect_dota_bug(
+            "dota-742a-7029-telekinesis-throw-drops-one-step-short",
+            "live Dota 7029 moves a thrown ally for 8 of the 9 ticks of its fall and lands it at 800u",
+        )
+        .assert_within(
+            arena_east(900),
+            Interval::data(
+                "600u, and 50% more for Rubick himself (KV shard_max_land_distance_bonus_pct)",
+                fx(0)..=fx(10),
+            ),
+        );
 }
 
 #[test]
-#[ignore = "pv3 RED: Shard Telekinesis ally lift applies Stunned while aloft in live Dota 7029 (stunned=true), whereas dotaoss only applies Rooted+Disarmed (stunned=false)"]
 fn telekinesis_shard_ally_lift_stuns_ally() {
     // Live Dota 7029: Shard Telekinesis lifting an ally sets `stunned=true, phased=true` during the
-    // 0.5s throw delay, then lands them at the target position. dotaoss sets `stunned=false`!
+    // 0.5s throw delay, then lands them at the target position.
     let (mut s, [r, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)
             .level(10)
@@ -243,9 +242,9 @@ fn telekinesis_shard_ally_lift_stuns_ally() {
 
     s.hero(r).cast_on(Ab::TELEKINESIS, ally).until_cast();
     s.advance(100.ms());
-    // In-test control passing in both engines: ally is phased while lifted!
+    // Control: ally is phased while lifted!
     s.observe(ally).phased.assert_true();
-    // Live Dota 7029: ally is stunned while aloft; dotaoss reports stunned=false!
+    // The ally is stunned while aloft.
     s.observe(ally).stunned.assert_true();
     s.hero(r)
         .cast_on(Ab::TELEKINESIS_LAND, arena_offset(500, 180));

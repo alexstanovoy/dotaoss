@@ -139,12 +139,11 @@ fn necrophos_ghost_shroud_rank_sweep_ethereal_mr_cut_heal_amp_slow_dispel_bkb_an
 }
 
 #[test]
-#[ignore = "pv3 RED: Ghost Shroud slow aura lacks 0.5s linger after expiry"]
 fn necrophos_ghost_shroud_slow_aura_lingers_half_second_after_expiry() {
-    // Confirmed pv3 RED against live Dota 7029 (5/5 PASS in /tmp/necro_v2_report.json):
+    // Measured on live Dota 7029, 5 runs of 5:
     //   - Control 1: during Ghost Shroud (+0.2s), L1 Sven (325 MS) is slowed -16% -> 273 MS.
     //   - Target property (+3.3s, 0.3s after R1 3.0s expiry): Ghost Shroud is gone, yet live Dota 7029
-    //     retains the slow during its 0.5s aura linger (273 MS), whereas dotaoss (`Some(2)` ticks) returns 325 MS!
+    //     retains the slow during its 0.5s aura linger (273 MS)!
     //   - Control 2 (+3.9s, after 0.5s linger): Sven returns to 325 MS.
     let (mut s, [necro, foe]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS)
@@ -342,12 +341,11 @@ fn necrophos_heartstopper_l20l_reduces_enemy_hp_regen_by_20pct() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Heartstopper L20L cuts burst heals instead of regen only"]
 fn necrophos_heartstopper_l20l_does_not_reduce_burst_healing() {
-    // Confirmed pv3 RED against live Dota 7029 (2/2 PASS in /tmp/necro_v2_report.json):
+    // Measured on live Dota 7029, 2 runs of 2:
     //   - Control: outside Heartstopper (900u), R4 Purification heals Omniknight by +300 (400 -> 700).
     //   - Target property: inside R4 Heartstopper + L20L (300u), live Dota 7029 STILL heals the full +300
-    //     (400 -> 695 minus Heartstopper decay), whereas dotaoss cuts burst heal by 20% (+240 -> 636)!
+    //     (400 -> 695 minus Heartstopper decay)!
     let (mut s, [necro, omni]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS)
             .level(20)
@@ -365,7 +363,7 @@ fn necrophos_heartstopper_l20l_does_not_reduce_burst_healing() {
     s.set_hp(omni, 400);
     s.hero(omni).cast_on(Ab::PURIFICATION, omni).until_cast();
     s.observe(omni).hp.assert_in(Interval::data(
-        "Control: R4 Purification +300 outside the aura (set_hp costs dotaoss one extra regen tick)",
+        "Control: R4 Purification +300 outside the aura",
         700..=701,
     ));
 
@@ -380,7 +378,7 @@ fn necrophos_heartstopper_l20l_does_not_reduce_burst_healing() {
     s.set_hp(omni, 400);
     s.hero(omni).cast_on(Ab::PURIFICATION, omni).until_cast();
     s.observe(omni).hp.assert_in(Interval::data(
-        "Full +300 burst heal minus Heartstopper decay: 696 on live Dota 7029 (dotaoss: 636)",
+        "Full +300 burst heal minus Heartstopper decay: 696 on live Dota 7029",
         696..=697,
     ));
 }

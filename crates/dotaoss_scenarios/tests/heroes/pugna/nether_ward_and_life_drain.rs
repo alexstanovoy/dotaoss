@@ -428,12 +428,11 @@ fn pugna_life_drain_r1_ticks_every_quarter_second_for_40_ticks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: ally Life Drain ends once Pugna reaches 1 HP (pugna.rs transfer_life_drain returns false below above_last_point); live Dota 7029 keeps healing the ally while the self-damage cannot kill Pugna"]
 fn pugna_ally_life_drain_keeps_healing_while_pugna_sits_at_one_hp() {
     // R1 Life Drain on a damaged ally heals 37.5 a tick and costs Pugna the same as Magical self-damage that
     // cannot kill him. From 60 HP Pugna reaches 1 HP within the first second.
     // Live Dota 7029: Pugna stays at 1 HP and the ally keeps healing (+307 by +2.1s: 8 ticks + regen).
-    // dotaoss ends the drain at 1 HP: the ally gets +124 and then only regen (+127), Pugna regenerates to 5.
+    // Ending the drain at 1 HP would give the ally +124 and then only regen (+127).
     let (mut s, [pugna, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA)
             .level(6)
@@ -453,7 +452,7 @@ fn pugna_ally_life_drain_keeps_healing_while_pugna_sits_at_one_hp() {
     let a0 = s.observe(ally).hp;
     s.hero(pugna).cast_on(Ab::LIFE_DRAIN, ally).until_cast();
     s.advance(1100.ms());
-    // Control (both engines): the self-damage leaves Pugna alive at 1 HP.
+    // Control: the self-damage leaves Pugna alive at 1 HP.
     s.observe(pugna).alive.assert_true();
     s.observe(pugna).hp.assert_eq(1);
 

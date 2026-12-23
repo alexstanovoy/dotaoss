@@ -72,7 +72,6 @@ fn thundergods_wrath_hits_all_enemy_heroes_globally() {
 /// `UnitFilter::INCLUDE_CREEP_HEROES` (`systems/zeus.rs:487`) and the `is_non_illusion_hero`
 /// retain (`systems/zeus.rs:491`), so Spirit Bear takes `0`.
 #[test]
-#[ignore = "pv3 RED: Thundergod's Wrath skips Lone Druid Spirit Bear (CreepHero)"]
 fn thundergods_wrath_hits_lone_druid_spirit_bear() {
     let (mut s, [z, ld]) = arena_passive([
         me().level(18).learn(Ab::THUNDERGODS_WRATH, 3),

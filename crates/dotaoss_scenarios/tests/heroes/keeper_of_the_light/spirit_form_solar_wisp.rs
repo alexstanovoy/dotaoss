@@ -312,12 +312,9 @@ fn kotl_will_o_wisp_scepter_pulse_timeline_pull_creeps_bkb_and_owner_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Will-O-Wisp damages BKB targets (25/pulse) instead of 0 as in Dota 7029"]
 fn kotl_will_o_wisp_does_not_damage_bkb_targets() {
-    // Live Dota 7029 PASS: Will-O-Wisp is SPELL_IMMUNITY_ENEMIES_NO; a BKB'd enemy inside the
+    // Live Dota 7029: Will-O-Wisp is SPELL_IMMUNITY_ENEMIES_NO; a BKB'd enemy inside the
     // 725u radius takes 0 Will-O-Wisp damage on pulse 1 (while non-BKB control takes 62 dmg).
-    // dotaoss FAIL: `pull_wisp_targets` queries with `Pierce::Bkb` and deals 25 dmg (85 * 0.292)
-    // to the BKB'd enemy on pulse 1.
     let (mut s, [kotl, foe_ctrl, foe_bkb]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT)
             .level(18)
@@ -346,7 +343,7 @@ fn kotl_will_o_wisp_does_not_damage_bkb_targets() {
     s.observe_damage_since(m0, foe_ctrl)
         .by_ability(Ab::WILL_O_WISP)
         .assert_in(Interval::data("Control: non-BKB pulse 1 = 62.05", 61..=63));
-    // Under test: BKB foe takes 0 damage in Dota 7029 (dotaoss deals 25).
+    // Under test: BKB foe takes 0 damage in Dota 7029.
     s.observe_damage_since(m0, foe_bkb)
         .by_ability(Ab::WILL_O_WISP)
         .assert_eq(0);

@@ -49,7 +49,6 @@ fn thirst_rank_sweep_linear_scaling_and_multi_hero_stacking() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thirst truncates fractional MS% to integer (at 50% HP: live Dota 7029: 359.6, dotaoss: 356.7)"]
 fn thirst_50_pct_hp_continuous_linear_scaling() {
     let (mut s, [bs, sven]) = TestServer::arena([
         Seat::rad(HeroId::BLOODSEEKER).level(7).learn(Ab::THIRST, 4),
@@ -61,7 +60,7 @@ fn thirst_50_pct_hp_continuous_linear_scaling() {
     .passive()
     .build();
     s.advance(100.ms());
-    // In-test control: 1000 max HP, full bonus at <= 25% HP = 394.4 in both engines.
+    // In-test control: 1000 max HP, full bonus at <= 25% HP = 394.4.
     s.observe(sven).max_hp.assert_eq(1000);
     s.hero(sven).set_vitals(Some(200), None);
     s.advance(100.ms());
@@ -69,8 +68,8 @@ fn thirst_50_pct_hp_continuous_linear_scaling() {
         .move_speed
         .assert_ratio(290 * 136, 100, "Control: <=25% HP -> +36% MS");
 
-    // At 500/1000 = 50% HP: (100 - 50)/(100 - 25) * 36% = exact +24% MS -> 290 * 1.24 = 359.6.
-    // Live Dota 7029 gives 359.6; dotaoss truncates 23.98% to integer 23% -> 356.7 after 100ms regen.
+    // At 500/1000 = 50% HP: (100 - 50)/(100 - 25) * 36% = exact +24% MS -> 290 * 1.24 = 359.6. Live
+    // Dota 7029 gives 359.6.
     s.hero(sven).set_vitals(Some(500), None);
     s.advance(100.ms());
     s.observe(bs)
@@ -147,10 +146,9 @@ fn thirst_break_and_non_hero_exclusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Thirst lingers +36% MS for 4s after enemy hero death (live Dota 7029: 290, dotaoss: 394.4)"]
 fn thirst_does_not_linger_after_enemy_hero_death() {
-    // Control: low-HP Axe grants +36% Thirst MS (394.4) before death in both engines.
-    // After Bloodseeker kills Axe, live Dota 7029 immediately drops MS to 290; dotaoss lingers 394.4 for 4s.
+    // Control: low-HP Axe grants +36% Thirst MS (394.4) before death. After Bloodseeker kills Axe,
+    // live Dota 7029 immediately drops MS to 290.
     let (mut s, [bs, axe]) = super::bs_vs_axe(7, &[(Ab::THIRST, 4)], 120);
     s.hero(axe).set_vitals(Some(10), None);
     s.advance(200.ms());

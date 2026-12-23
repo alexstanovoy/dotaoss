@@ -265,7 +265,6 @@ fn abaddon_withering_mist_triggers_break_dispel_and_bkb() {
 
 /// Live Dota 7029: Abaddon's Manta illusions DO apply Withering Mist on attack.
 #[test]
-#[ignore = "pv3 RED: systems/abaddon.rs skips wears_illusion for Withering Mist (live 7029 Manta illusion applies modifier_abaddon_withering_mist_debuff=true vs dotaoss false)"]
 fn abaddon_withering_mist_manta_illusion_applies_debuff() {
     let (mut s, [a, foe]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)
@@ -281,7 +280,7 @@ fn abaddon_withering_mist_manta_illusion_applies_debuff() {
     ])
     .build();
 
-    // In-test control passing in both engines: real Abaddon's attack applies Withering Mist.
+    // Control: real Abaddon's attack applies Withering Mist.
     s.hero(a)
         .attack(foe)
         .until_effect(foe, Ef::WITHERING_MIST)

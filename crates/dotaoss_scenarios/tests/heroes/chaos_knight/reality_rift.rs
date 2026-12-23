@@ -45,7 +45,7 @@ fn reality_rift_rank_sweep_mana_cd_pull_distance_armor_reduction_and_duration() 
         s.observe(sven).armor.assert_eq(fx(3 - armor_red));
 
         // Each rank's landing spots (pull_distance) are pinned by
-        // `reality_rift_caster_lands_on_rift_point_and_target_62_units_beyond` (pv3 RED).
+        // `reality_rift_caster_lands_on_rift_point_and_target_62_units_beyond`.
 
         // Duration 6.0s: active at 5.4s, expired by 6.4s!
         s.advance(5.4.s());
@@ -114,13 +114,12 @@ fn reality_rift_l10l_pull_distance_illusion_radius_and_l20l_bkb_pierce() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reality Rift without L20L fails to teleport CK and apply dormant debuff onto BKB target (live Dota 7029: CK teleports + dormant debuff true, dotaoss: no-op)"]
 fn reality_rift_without_l20l_teleports_ck_and_applies_dormant_debuff_on_bkb() {
     let (mut s, [ck, pudge]) = ck_passive_vs_pudge(20, &[(Ab::REALITY_RIFT, 4)], 550);
     s.hero(pudge).item("item_black_king_bar");
     s.hero(pudge).use_item("item_black_king_bar").until_cast();
     s.advance(100.ms());
-    // In-test control: Pudge has BKB active and base armor 13/6 in both engines.
+    // In-test control: Pudge has BKB active and base armor 13/6.
     s.observe(pudge).debuff_immune.assert_true();
     s.observe(pudge)
         .armor
@@ -128,13 +127,13 @@ fn reality_rift_without_l20l_teleports_ck_and_applies_dormant_debuff_on_bkb() {
 
     s.hero(ck).cast_on(Ab::REALITY_RIFT, pudge).until_cast();
     s.advance(100.ms());
-    // Armor stays unchanged while BKB suppresses the non-piercing debuff in both engines!
+    // Armor stays unchanged while BKB suppresses the non-piercing debuff!
     s.observe(pudge)
         .armor
         .assert_ratio(13, 6, "Debuff suppressed by BKB without L20L");
     // Live Dota 7029 still teleports CK onto the BKB'd target: CK lands 58.0u from Pudge's start
     // (x = east(503.08), y = +-34.09 on a random side), Pudge is shoved 62u east exactly as in the
-    // unblocked rift geometry, and the dormant debuff is applied. dotaoss leaves CK at ARENA_WEST.
+    // unblocked rift geometry, and the dormant debuff is applied.
     s.observe(ck).pos.assert_within(
         arena_east(550),
         Interval::data(
@@ -231,11 +230,9 @@ fn reality_rift_dispel_status_resist_root_linkens_and_lotus() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Reality Rift puts the target on the rift point and the caster 64u short (live Dota 7029: caster on the rift point, target 62u beyond)"]
 fn reality_rift_caster_lands_on_rift_point_and_target_62_units_beyond() {
     // Rift point = target start - pull_distance toward the caster. Live Dota 7029 (Pudge 550u east):
     // R1 (pull 300): CK east(250), Pudge east(312); R4 (pull 450): CK east(100), Pudge east(162).
-    // dotaoss: Pudge on the rift point (east(250) / east(100)), CK 64u short (east(186) / east(36)).
     // R2 / R3 (pull 350 / 400) follow the same geometry.
     let (mut s, [ck, pudge]) = ck_passive_vs_pudge(7, &[(Ab::REALITY_RIFT, 1)], 550);
     s.hero(pudge).item(ItemId::HEART);
@@ -243,7 +240,7 @@ fn reality_rift_caster_lands_on_rift_point_and_target_62_units_beyond() {
 
     s.hero(ck).cast_on(Ab::REALITY_RIFT, pudge).until_cast();
     s.advance(200.ms());
-    // Control: R1 debuff lands with -4 armor on Pudge (13/6 - 4) in both engines.
+    // Control: R1 debuff lands with -4 armor on Pudge (13/6 - 4).
     s.observe(pudge)
         .has_effect(Ef::REALITY_RIFT_DEBUFF)
         .assert_true();

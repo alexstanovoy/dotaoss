@@ -218,7 +218,6 @@ fn glacial_guard_barrier_scaling_soak_independent_durations_dispel_l20r_and_brea
 }
 
 #[test]
-#[ignore = "pv3 RED: Glacial Guard still grants its physical barrier while Broken in live Dota 7029 despite KV IsBreakable=1 (live Dota 7029: effect=true, Crush HP loss=140; dotaoss: effect=false, HP loss=227)"]
 fn glacial_guard_still_grants_barrier_while_broken() {
     let (mut s, [cm, slardar]) = TestServer::arena([
         Seat::rad(HeroId::CRYSTAL_MAIDEN)
@@ -233,7 +232,7 @@ fn glacial_guard_still_grants_barrier_while_broken() {
     .build();
     s.hero(cm).break_passives(5.s());
     s.advance(100.ms());
-    // In-test control: Break is active and no barrier exists before cast in both engines.
+    // In-test control: Break is active and no barrier exists before cast.
     s.observe(cm).broken.assert_true();
     s.observe(cm)
         .has_effect(Ef::CRYSTAL_NOVA_BARRIER)

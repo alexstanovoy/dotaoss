@@ -97,11 +97,10 @@ fn dazzle_poison_touch_all_ranks_mana_cd_slow_and_periodic_ticks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Poison Touch projectile impact deals an immediate t=0 tick on live Dota 7029 (act at +0.07s: R1..R4 14/24/34/45 in 5 runs; mid-beat +2.5s 46/78/110/145) while dotaoss deals none until t=1s (SOFT: 0/0/0/0; 32/54/76/100)"]
 fn dazzle_poison_touch_impact_deals_immediate_t0_tick_all_ranks() {
-    // Positive controls (equal in both engines): R1..R4 base slow (-13/-16/-19/-22%) and full expiry.
-    // Failing contract: at t = 0.07s after impact, live Dota 7029 deals 14/24/34/45 Physical damage (at pre-Weave 3.0 armor),
-    // so the mid-beat t=2.5s read holds 3 live ticks (t=0/1/2) vs 2 dotaoss ticks (t=1/2).
+    // Positive controls: R1..R4 base slow (-13/-16/-19/-22%) and full expiry.
+    // At t = 0.07s after impact it deals 14/24/34/45 Physical damage (at pre-Weave 3.0 armor),
+    // so the mid-beat t=2.5s read holds 3 ticks (t=0/1/2).
     // (Full-duration totals are NOT asserted: R2's final tick lands exactly on its 5.0s expiry and live
     // drops it in 1 of 3 runs, 159/159/132.)
     let (mut s, [dazzle, foe]) = dazzle_passive_vs_axe(10, &[], 350);
@@ -329,10 +328,9 @@ fn dazzle_poison_touch_attack_refresh_integer_slow_and_negative_controls() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Poison Touch R1 bonus_slow (-2.5%) truncates to -2% in dotaoss (move_speed=267.75) vs exact -15.5% on live Dota 7029 (move_speed=266.175)"]
 fn dazzle_poison_touch_fractional_bonus_slow_r1() {
-    // Positive control (equal in both engines): R1 base -13% slow on 315 MS Axe = 274.05.
-    // Failing contract: after 1 attack, live Dota 7029 applies -15.5% (266.175), dotaoss truncates to -15% (267.75).
+    // Positive control: R1 base -13% slow on 315 MS Axe = 274.05.
+    // After 1 attack the slow is -15.5% (266.175), not a whole -15% (267.75).
     let (mut s, [dazzle, foe]) = dazzle_vs_axe(7, &[(Ab::POISON_TOUCH, 1)], 300);
     s.hero(dazzle).item("item_moon_shard");
     s.hero(foe).item(ItemId::HEART);
@@ -556,10 +554,9 @@ fn dazzle_poison_touch_blink_disjoint_and_lotus_reflect() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere on Poison Touch primary blocks entire cone in dotaoss (secondary creep modifier_dazzle_poison_touch=false) vs live Dota 7029 (primary blocked=false, secondary cone creep hit=true)"]
 fn dazzle_poison_touch_linkens_blocks_primary_but_secondary_cone_still_hits() {
-    // Positive control (equal in both engines): primary foe with Linken's Sphere blocks Poison Touch (false).
-    // Failing contract: secondary cone creep still receives Poison Touch on live Dota 7029 (true), false in dotaoss.
+    // Positive control: primary foe with Linken's Sphere blocks Poison Touch (false).
+    // The secondary cone creep still receives Poison Touch.
     let (mut s, [dazzle, foe]) = dazzle_passive_vs_axe(7, &[(Ab::POISON_TOUCH, 4)], 350);
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
     let c_cone = s.spawn_demo_melee_creep(dazzle, Team::Dire, offset(ARENA_WEST, 450, 80));

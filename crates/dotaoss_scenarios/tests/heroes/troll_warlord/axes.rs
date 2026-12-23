@@ -422,7 +422,6 @@ fn whirling_axes_melee_rank_sweep_scepter_refresher_gleipnir_bkb_and_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Whirling Axes (Melee) misses close enemies at 250u in dotaoss (0 dmg / no blind vs live 140 dmg + blind)"]
 fn whirling_axes_melee_hits_close_enemy_at_250u() {
     let (mut s, [troll, foe_close, foe_ring]) = TestServer::arena([
         me().level(25)
@@ -464,7 +463,6 @@ fn whirling_axes_melee_hits_close_enemy_at_250u() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Whirling Axes (Melee) over-reaches outer radius by hit_radius (100u) in dotaoss, hitting 530u bare and 618u with Gleipnir (live 0 dmg)"]
 fn whirling_axes_melee_does_not_overreach_outer_radius_bare_or_with_gleipnir() {
     let (mut s, [troll, foe_in, foe_out]) = TestServer::arena([
         me().level(25)

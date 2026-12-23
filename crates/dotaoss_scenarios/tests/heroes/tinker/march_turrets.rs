@@ -164,7 +164,6 @@ fn deploy_turrets_rank_sweep_mana_cd_drop_dmg_knockback_self_push_talents_and_in
 }
 
 #[test]
-#[ignore = "pv3 RED: Deploy Turrets fire their first missile on landing instead of after Dota's spawn slice (live Dota 7029 R4: 117 at 0.9s, dotaoss: 176)"]
 fn deploy_turrets_first_missile_waits_after_the_drop() {
     // Live Dota 7029: the 0.5s drop deals 160 (117 on L1 Sven) and the turrets' first missile only
     // lands 1.5..2.0s after the cast, i.e. 1.0..1.5s after the drop (timeline at 0.5s steps: 117, 117,
@@ -195,7 +194,6 @@ fn deploy_turrets_first_missile_waits_after_the_drop() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Deploy Turrets shoot a newly revealed target at once instead of on their missile_spawn_interval cadence (live Dota 7029: 267 at 1.5s after Dust, dotaoss: 534)"]
 fn deploy_turrets_first_volley_on_a_revealed_target_keeps_the_spawn_interval() {
     // Live Dota 7029 (L20R Scepter turrets, 125 raw -> 89 per missile on L6 Nyx): the turrets' timer
     // keeps running while Vendetta hides Nyx, so after Dust the first 3-missile volley lands ~1.0s

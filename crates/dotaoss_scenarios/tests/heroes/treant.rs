@@ -90,7 +90,6 @@ fn treant_natures_guise_tree_speed_invis_damage_persistence_and_attack_cd() {
 /// Nature's Guise's +10% tree movement speed bonus (stays 308 MS beside a planted tree).
 /// `dotaoss` checks `!self.broken(unit)` in `update_natures_guise_for` and drops MS to 280.
 #[test]
-#[ignore = "pv3 RED: Break disables Nature's Guise MS bonus in dotaoss (not breakable in Dota 7029)"]
 fn treant_natures_guise_is_not_disabled_by_break() {
     let (mut s, [hero, _foe]) = duel(me(), lina_at(600));
 
@@ -513,7 +512,6 @@ fn treant_leech_seed_dispel_break_and_bkb() {
 /// Sphere does NOT block it — the attack roots, disarms, and deals full Leech Seed magical damage.
 /// `dotaoss` routes Leech Seed through `resolve_unit_spell_target`, letting Linken's block it.
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere blocks Leech Seed in dotaoss (attack modifiers bypass Linken's in Dota 7029)"]
 fn treant_leech_seed_bypasses_linkens_sphere() {
     let (mut s, [hero, foe]) = arena_facing([
         me().level(18)
@@ -548,7 +546,6 @@ fn treant_leech_seed_bypasses_linkens_sphere() {
 /// does NOT reflect it back onto Treant.
 /// `dotaoss` explicitly reflects Leech Seed via `item_wave_c.reflecting`, rooting and disarming Treant.
 #[test]
-#[ignore = "pv3 RED: Lotus Orb reflects Leech Seed onto Treant in dotaoss (attack modifiers are not reflected in Dota 7029)"]
 fn treant_leech_seed_not_reflected_by_lotus_orb() {
     let (mut s, [hero, foe]) = arena_facing([
         me().level(18)
@@ -580,7 +577,6 @@ fn treant_leech_seed_not_reflected_by_lotus_orb() {
 /// 0.3s after hit (~1.1s flight time) and receives pulse 1 by ~1.3s, then pulse 2 (~2.8s).
 /// `dotaoss` ignores `projectile_speed` and heals allies instantaneously on the hit tick (`t = 0`).
 #[test]
-#[ignore = "pv3 RED: Leech Seed heals allies instantaneously in dotaoss (ignores projectile_speed=450 flight time in Dota 7029)"]
 fn treant_leech_seed_heal_travels_as_450_speed_projectile() {
     let (mut s, [hero, ally, foe]) = arena_facing([
         me().level(18)
@@ -624,7 +620,6 @@ fn treant_leech_seed_heal_travels_as_450_speed_projectile() {
 /// `dotaoss` computes `flat_heal + leech_heal% * attack_health_lost` (`45 + 25% * 124 = ~76` per pulse,
 /// `~152` across 2 pulses), omitting Leech Seed's own magical damage from the leech percentage.
 #[test]
-#[ignore = "pv3 RED: Leech Seed heal excludes its own magical damage in dotaoss (~152 vs ~180 total heal in Dota 7029)"]
 fn treant_leech_seed_heal_includes_magical_seed_damage() {
     let (mut s, [hero, ally, foe]) = arena_facing([
         me().level(18)
@@ -1108,7 +1103,6 @@ fn treant_shard_eyes_in_the_forest_charges_host_tree_overgrowth_and_two_hits() {
 /// between two ticks); `dotaoss` ticks every 0.5s for 29 (29 / 29 / 58). Control: the vines' R4 40%
 /// slow holds Lina at 174 MS in both engines.
 #[test]
-#[ignore = "pv3 RED: Nature's Grasp ticks every 0.5s in dotaoss (every 0.25s in Dota 7029)"]
 fn treant_natures_grasp_ticks_every_quarter_second() {
     let (mut s, [hero, foe]) = duel(
         me().level(7).learn(Ab::NATURES_GRASP, 4),

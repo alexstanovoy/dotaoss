@@ -317,7 +317,6 @@ fn warlock_shadow_word_rank_sweep_timeline_aoe_gleipnir_l10l_l15l_kaya_dispel_li
 }
 
 #[test]
-#[ignore = "pv3 RED: Fatal Bonds chains outward from secondary bonded targets in Dota 7.42a, while dotaoss only searches a static 700u circle around primary"]
 fn warlock_fatal_bonds_chains_from_secondary_targets() {
     // Live Dota 7.42a (`7029`): Fatal Bonds chains outward from already-bonded enemies (`search_aoe = 700`),
     // reaching `chained_foe` at east(1200) (800u > 700u from `foe1` at east(400), 550u < 700u from `foe2` at east(650)),
@@ -349,7 +348,6 @@ fn warlock_fatal_bonds_chains_from_secondary_targets() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Shadow Word L10L MS buff/slow applies only to primary target in Dota 7.42a, while dotaoss applies it to all units in the 250u AoE"]
 fn warlock_shadow_word_l10l_aoe_secondary_units_do_not_get_ms_modifier() {
     // Live Dota 7.42a (`7029`): Shadow Word's L10L (`+8%` ally MS / `-8%` enemy MS) applies ONLY to the primary
     // target carrying `modifier_warlock_shadow_word`; secondary allies/enemies inside the 250u AoE receive periodic

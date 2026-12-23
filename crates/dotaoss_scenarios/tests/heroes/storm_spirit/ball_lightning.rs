@@ -92,7 +92,6 @@ fn ball_lightning_invuln_mid_zip_cast_l25l_remnant_bkb_and_root() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Ball Lightning zip damage uses post-step distance_traveled (dotaoss 38 at 600u, 60 at 800u vs live 30 at 600u, 53 at 800u)"]
 fn ball_lightning_zip_distance_damage_uses_pre_step_distance() {
     let (mut s, [storm, foe]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)

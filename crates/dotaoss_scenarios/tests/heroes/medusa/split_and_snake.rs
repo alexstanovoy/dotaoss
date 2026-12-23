@@ -321,7 +321,6 @@ fn mystic_snake_ranks_bounces_mana_return_lotus_linkens_bkb_l15l_l20r_and_cold_b
 }
 
 #[test]
-#[ignore = "pv3 RED: Cold Blooded Shard counter-snake petrifies without Stone Gaze learned in dotaoss (modifier_medusa_stone_gaze_stone=true) vs live Dota 7029 (false; counter-snake damage control passes)"]
 fn cold_blooded_without_stone_gaze_does_not_petrify_target() {
     // Probe whether Cold Blooded Shard counter-snake requires Stone Gaze learned to petrify:
     // - Control: counter-snake fires (12s CD) and deals R4 Mystic Snake damage (~170) to Lion.

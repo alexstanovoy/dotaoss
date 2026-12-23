@@ -153,11 +153,9 @@ fn rot_ranks_timeline_slow_linger_non_lethal_scepter_backpack_bkb_and_ignore_cha
 }
 
 #[test]
-#[ignore = "pv3 RED: Rot 0.5s debuff linger continues dealing burn damage after leaving radius in live Dota 7029 (36 dmg = 2 ticks), whereas dotaoss stops Rot burn immediately outside radius (0 dmg)"]
 fn rot_linger_continues_dealing_burn_damage_outside_radius() {
     // Live Dota 7029: `modifier_pudge_rot` runs the 0.2s burn interval on the victim itself, so
     // after leaving the 250u aura the 0.5s linger deals 2 more ticks (~34-36 dmg at R4 on Lina).
-    // dotaoss ticks Rot damage only on units inside the radius -> 0 dmg after stepping out!
     let (mut s, [p, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).level(10).learn(Ab::ROT, 4),
         Seat::dire(HeroId::LINA)
@@ -170,7 +168,7 @@ fn rot_linger_continues_dealing_burn_damage_outside_radius() {
     s.advance(100.ms());
 
     // R4 Rot burns every 0.2s for 24 (120 DPS * 0.2) on Lina (MR 25%): 18 per tick.
-    // In-test control passing in both engines: inside the 250u radius, 3 ticks in 0.5s = 54.
+    // Control: inside the 250u radius, 3 ticks in 0.5s = 54.
     let mk_in = s.checkpoint();
     s.hero(p).cast(Ab::ROT);
     s.advance(0.5.s());
@@ -178,8 +176,8 @@ fn rot_linger_continues_dealing_burn_damage_outside_radius() {
     s.observe_damage_since(mk_in, foe).assert_eq(54);
 
     // Move foe far outside 250u radius (east(650)): the 0.5s linger ticks twice (36) in live Dota 7029!
-    s.hero(foe).at(arena_east(650)).hold();
     let mk_out = s.checkpoint();
+    s.hero(foe).at(arena_east(650)).hold();
     s.advance(0.75.s());
     s.observe(foe).has_effect(Ef::ROT).assert_false();
     s.observe_damage_since(mk_out, foe).assert_eq(36);
@@ -378,13 +376,11 @@ fn dismember_bkb_pre_mitigation_heal_and_linkens_block() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lotus Orb reflecting Dismember mutually cancels both channels on the first bite in live Dota 7029 (Pudge unstunned at t=0.4s), whereas dotaoss keeps Pudge stunned for 2.75s"]
 fn dismember_lotus_orb_reflect_mutually_cancels_both_channels() {
     // Live Dota 7029: casting Dismember onto Lotus Orb triggers the reflected Dismember (1 bite +
     // stun on Pudge) AND Pudge's Dismember still lands on the target (1 bite + stun on target),
     // which immediately interrupts the target's reflected channel so BOTH heroes are unstunned by
     // t=0.4s (Pudge takes ~44-76 dmg from 1 bite, foe takes ~62 dmg from 1 bite).
-    // dotaoss cancels Pudge's cast before it lands on foe and leaves Pudge stunned for 2.75s!
     let (mut s, [p, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE)
             .level(25)
@@ -406,13 +402,11 @@ fn dismember_lotus_orb_reflect_mutually_cancels_both_channels() {
     s.hero(p).cast_on(Ab::DISMEMBER, foe).until_cast();
     s.advance(0.4.s());
 
-    // In-test controls passing in both engines (the same values are logged in live Dota 7029 and
-    // dotaoss): the reflected Dismember lands exactly 1 bite on Pudge (42) and Pudge's own
+    // Controls: the reflected Dismember lands exactly 1 bite on Pudge (42) and Pudge's own
     // Dismember 1 bite on Lina (62).
     s.observe_damage_since(mk_p, p).assert_eq(42);
     s.observe_damage_since(mk_foe, foe).assert_eq(62);
-    // Live Dota 7029: the two bites cancel both channels, leaving BOTH heroes unstunned at t=0.4s;
-    // dotaoss keeps Pudge stunned (`true`)!
+    // The two bites cancel both channels, leaving BOTH heroes unstunned at t=0.4s.
     s.observe(p).stunned.assert_false();
     s.observe(foe).stunned.assert_false();
 }

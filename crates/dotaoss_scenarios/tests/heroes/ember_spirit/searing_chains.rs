@@ -148,7 +148,6 @@ fn searing_chains_talents_l15l_duration_l20l_dps_kaya_dispel_sr_invis_and_gleipn
 }
 
 #[test]
-#[ignore = "pv3 RED: cast_searing_chains filters out Debuff Immune (BKB) targets instead of selecting them for 60%-reduced Magical damage without rooting (live Dota 7029: ~80..115 reduced R4 dmg, dotaoss: 0)"]
 fn searing_chains_hits_bkb_target_for_reduced_damage_without_rooting() {
     // Live Dota 7.42a build 7029: Searing Chains selects Debuff Immune (BKB) enemies inside 400u,
     // applying the debuff (dealing 60%-reduced Magical DoT) while NOT rooting them.

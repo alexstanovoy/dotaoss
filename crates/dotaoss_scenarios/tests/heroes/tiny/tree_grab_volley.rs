@@ -279,7 +279,6 @@ fn scepter_tree_volley_stun_interrupt_and_first_tree_timeline() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Tree Volley full 2.5s channel throws 6 trees (1746 dmg) in dotaoss vs 5 trees (1466 dmg) in live Dota 7029"]
 fn scepter_tree_volley_full_channel_throws_five_trees_not_six() {
     // Full 2.5s Tree Volley channel (interval 0.5s) throws 5 trees in live Dota 7029 (~1466 dmg),
     // NOT 6 trees (~1746 dmg in dotaoss, which throws at both t=0 and t=2.5s).
@@ -334,7 +333,6 @@ fn scepter_tree_volley_full_channel_throws_five_trees_not_six() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Tree Volley omits Shard +50 bonus damage in dotaoss (291 vs 335 live Dota 7029; tiny.rs:690 reads Tree Grab bonus)"]
 fn scepter_tree_volley_with_shard_adds_shard_50_bonus_damage() {
     // In-test control passing in both engines: Shard Tree Volley applies -35% MS slow (188.5 MS).
     // Test: With Shard + R3 Grow + R4 Tree Grab, 1 Volley tree deals ~335 dmg live (+50 Shard bonus)

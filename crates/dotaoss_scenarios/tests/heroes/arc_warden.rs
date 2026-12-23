@@ -222,7 +222,6 @@ fn arc_warden_flux_rank_sweep_company_mute_scepter_talents_and_interactions() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Flux ticks immediately on application (13 ticks / 286 R4 dmg in Dota 7029), delayed to +0.5s (12 ticks / 264 dmg) in dotaoss"]
 fn arc_warden_flux_ticks_immediately_on_application() {
     let (mut s, [aw, foe]) = arena_passive([
         me().level(10).skills(&[(Ab::FLUX, 4)]),
@@ -234,13 +233,12 @@ fn arc_warden_flux_ticks_immediately_on_application() {
     s.hero(aw)
         .cast_on(Ab::FLUX, foe)
         .until_effect(foe, Ef::FLUX_DEBUFF);
-    // Control (PASS in both): slow applies immediately on application (290 * 0.65 = 188.5).
+    // Control: slow applies immediately on application (290 * 0.65 = 188.5).
     s.observe(foe).move_speed.assert_in(Interval::data(
         "Control: R4 Flux slows immediately to 188.5",
         Fixed::from_ratio(187, 1)..=Fixed::from_ratio(190, 1),
     ));
-    // RED: Live Dota 7029 deals the 1st Flux tick immediately at t=0 (total 13 ticks = 286 on L1 Lina),
-    // while dotaoss (systems/arc_warden.rs:52) starts at t=0.5s (total 12 ticks = 264, 0 dmg at t=0.15s).
+    // Live Dota 7029 deals the 1st Flux tick immediately at t=0 (total 13 ticks = 286 on L1 Lina).
     s.advance(150.ms());
     s.observe_damage_since(m, foe).assert_in(Interval::data(
         "1st Flux tick fires immediately on application (~22)",
@@ -255,7 +253,6 @@ fn arc_warden_flux_ticks_immediately_on_application() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Flux slow persists with nearby enemy ally (<225u) in Dota 7029 (188.5 MS), cleared to 290 MS in dotaoss"]
 fn arc_warden_flux_slow_persists_with_nearby_ally_while_dps_and_silence_mute() {
     let (mut s, [aw, foe, _foe_ally]) = arena_passive([
         me().level(10)
@@ -270,12 +267,11 @@ fn arc_warden_flux_slow_persists_with_nearby_ally_while_dps_and_silence_mute() {
         .cast_on(Ab::FLUX, foe)
         .until_effect(foe, Ef::FLUX_DEBUFF);
     s.advance(1200.ms());
-    // Control (PASS in both): nearby enemy ally (<225u) mutes both DPS (0) and Scepter Silence (false).
+    // Control: nearby enemy ally (<225u) mutes both DPS (0) and Scepter Silence (false).
     s.observe_damage_since(m_mute, foe).assert_eq(0);
     s.observe(foe).silenced.assert_false();
 
-    // RED: In Dota 7029, Flux's 35% MS slow (188.5) STILL applies with nearby company;
-    // dotaoss (systems/arc_warden.rs:98) clears slow to 0% (290 MS).
+    // In Dota 7029, Flux's 35% MS slow (188.5) STILL applies with nearby company.
     s.observe(foe).move_speed.assert_in(Interval::data(
         "Flux slow persists at 188.5 even with company <225u in Dota 7029",
         Fixed::from_ratio(187, 1)..=Fixed::from_ratio(190, 1),

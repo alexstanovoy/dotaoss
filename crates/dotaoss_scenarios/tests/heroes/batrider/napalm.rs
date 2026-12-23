@@ -301,11 +301,10 @@ fn sticky_napalm_l15l_slow_talent_and_l20r_attack_stacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: L20R attack Napalm skips application_damage trigger on existing stacks"]
 fn sticky_napalm_l20r_second_attack_triggers_application_and_attack_napalm() {
-    // Live Dota 7029: L20R attack applies Sticky Napalm WITH application_damage BEFORE attack damage,
-    // so 2nd attack (with 1 existing stack) triggers 1 stack on application_damage (18) + 2 stacks on attack (35) = 53!
-    // dotaoss: skips application_damage on L20R attack -> only triggers 2 stacks (35).
+    // Live Dota 7029: L20R attack applies Sticky Napalm WITH application_damage BEFORE attack
+    // damage, so 2nd attack (with 1 existing stack) triggers 1 stack on application_damage (18) + 2
+    // stacks on attack (35) = 53!
     let (mut s, [bat, axe]) = bat_vs_axe(20, &[(Ab::STICKY_NAPALM, 4)], 250);
     s.hero(bat)
         .talent(TalentSlot::of::<5>())
@@ -314,7 +313,7 @@ fn sticky_napalm_l20r_second_attack_triggers_application_and_attack_napalm() {
     s.hero(bat).break_passives(5.s());
     s.advance(100.ms());
 
-    // Control: 1st attack applies 1 stack and triggers 18 Napalm damage in both engines.
+    // Control: 1st attack applies 1 stack and triggers 18 Napalm damage.
     let m1 = s.checkpoint();
     land_one_hit(&mut s, bat, axe);
     s.observe_damage_since(m1, axe)
@@ -418,11 +417,9 @@ fn sticky_napalm_excludes_radiance_and_triggers_on_dagon() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sticky Napalm is per-source in dotaoss instead of sharing first caster's debuff"]
 fn sticky_napalm_two_batriders_share_first_casters_debuff() {
-    // Live Dota 7029: modifier_batrider_sticky_napalm is NOT per-source;
-    // b2 casting Napalm adds a stack to b1's debuff (giving b1 2x R4 bonus = 35 and b2 0).
-    // dotaoss: keeps separate per-source stacks (b1 = 18, b2 = 5).
+    // Live Dota 7029: modifier_batrider_sticky_napalm is NOT per-source; b2 casting Napalm adds a
+    // stack to b1's debuff (giving b1 2x R4 bonus = 35 and b2 0).
     let (mut s, [b1, axe, b2]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER)
             .level(18)
@@ -495,10 +492,9 @@ fn sticky_napalm_basic_dispel_and_bkb_dormant() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Sticky Napalm dynamically updates existing stack damage on level-up instead of snapshotting"]
 fn sticky_napalm_snapshots_rank_on_existing_stacks_when_leveled_up() {
-    // Live Dota 7029: 1 stack applied at R1 (6 raw -> 5) keeps R1 damage after Batrider levels Q to R4!
-    // dotaoss: sticky_napalm_bonus reads current carried_level -> deals R4 damage (24 raw -> 18).
+    // Live Dota 7029: 1 stack applied at R1 (6 raw -> 5) keeps R1 damage after Batrider levels Q to
+    // R4!
     let (mut s, [bat, axe]) = bat_passive_vs_axe(7, &[(Ab::STICKY_NAPALM, 1)], 250);
     s.hero(bat).item(ItemId::DAGON);
     s.hero(axe).item(ItemId::HEART).item(ItemId::HEART);
@@ -507,7 +503,7 @@ fn sticky_napalm_snapshots_rank_on_existing_stacks_when_leveled_up() {
         .until_cast();
     s.advance(100.ms());
 
-    // Control: R1 stack before level-up triggers 6 raw (5) in both engines.
+    // Control: R1 stack before level-up triggers 6 raw (5).
     let m_before = s.checkpoint();
     s.hero(bat).use_item_on(ItemId::DAGON, axe).until_cast();
     s.advance(100.ms());

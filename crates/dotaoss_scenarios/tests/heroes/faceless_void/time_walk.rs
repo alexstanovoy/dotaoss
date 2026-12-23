@@ -225,7 +225,6 @@ fn time_walk_talents_l15l_range_l20l_cd_ice_blast_root_and_scepter_reverse() {
 }
 
 #[test]
-#[ignore = "pv3 RED: start_time_walk_dash calls disjoint(fv) even though Time Walk does NOT disjoint tracking projectiles in Dota 7.42a (live Dota 7029: Wraithfire Blast lands after dash, dotaoss: 0)"]
 fn time_walk_does_not_disjoint_tracking_projectile() {
     // Live Dota 7.42a build 7029: Time Walk grants invulnerability during the dash, NOT projectile disjoint.
     // Use Wraith King's disjointable Wraithfire Blast (speed 1000 u/s, range 525):

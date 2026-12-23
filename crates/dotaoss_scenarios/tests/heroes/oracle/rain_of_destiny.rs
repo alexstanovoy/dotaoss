@@ -11,10 +11,8 @@ use super::{duel, lina_foe, oracle_base, sven_ally, trio};
 
 /// Live Dota 7.42a (build 7029): Rain of Destiny (duration 10s, tick_rate 1.0s, 30 dmg/s)
 /// ticks immediately on cast completion (`t = 0.2s`) and every 1.0s through `t = 10.2s`
-/// -> 11 ticks total (`235..=244` total dmg on L1 Lina). `dotaoss` (`systems/oracle.rs:753`)
-/// starts ticking at `elapsed_ticks == 30` (`t = 1.2s`), dealing 0 at `t = 0.45s` and only 10 ticks.
+/// -> 11 ticks total (`235..=244` total dmg on L1 Lina).
 #[test]
-#[ignore = "pv3 RED: Rain of Destiny misses immediate cast-time tick (10 ticks instead of 11)"]
 fn rain_of_destiny_ticks_immediately_on_cast_and_deals_eleven_ticks() {
     let (mut s, [oracle, foe]) = duel(
         oracle_base(10).shard(),

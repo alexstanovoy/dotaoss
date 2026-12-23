@@ -793,29 +793,26 @@ fn rattletrap_shard_jetpack_speed_disarm_overclock_and_dispel() {
     s.observe(cw).disarmed.assert_true();
 }
 
-/// Shard Jetpack Toggle (`rattletrap_jetpack_toggle`, `pv3 RED`):
+/// Shard Jetpack Toggle (`rattletrap_jetpack_toggle`):
 /// - Live Dota 7029: casting Jetpack starts `rattletrap_jetpack_toggle` on a 1.0s cooldown; once
 ///   toggled off after 1.1s, `modifier_rattletrap_jetpack` is removed (`has_effect(JETPACK) == false`,
 ///   `disarmed == false`, MS `310`) while `modifier_rattletrap_jetpack_tracker` remains so toggling
 ///   back on restores `modifier_rattletrap_jetpack` (`true`), `disarmed == true`, and MS `372`.
-/// - `dotaoss`: `rattletrap_jetpack_toggle` starts at 0.0s cooldown on Jetpack cast AND toggling off
-///   leaves `Ef::JETPACK` active (`has_effect(JETPACK) == true`) on Clockwerk.
 #[test]
-#[ignore = "pv3 RED: Jetpack Toggle lacks 1.0s initial CD and leaves JETPACK effect active when toggled off"]
 fn rattletrap_shard_jetpack_toggle_cooldown_and_modifier_removal() {
     let (mut s, [cw, _foe]) = arena_facing([
         me().level(18).shard().held().no_auto_attack(),
         lina_at(1400).passive(),
     ]);
 
-    // Control (PASS in both engines): Jetpack grants JETPACK effect, disarm, and 372 MS.
+    // Control: Jetpack grants JETPACK effect, disarm, and 372 MS.
     s.hero(cw).cast(Ab::JETPACK).until_effect(cw, Ef::JETPACK);
     s.advance(200.ms());
     s.observe(cw).has_effect(Ef::JETPACK).assert_true();
     s.observe(cw).disarmed.assert_true();
     s.observe(cw).move_speed.assert_eq(fixed!(372));
 
-    // RED #1: Jetpack Toggle starts on 1.0s cooldown when Jetpack is activated (still ~0.8s left).
+    // Jetpack Toggle starts on 1.0s cooldown when Jetpack is activated (still ~0.8s left).
     s.observe(cw)
         .ability(Ab::JETPACK_TOGGLE)
         .cooldown
@@ -824,7 +821,7 @@ fn rattletrap_shard_jetpack_toggle_cooldown_and_modifier_removal() {
             0.5.s()..=1.0.s(),
         ));
 
-    // RED #2: After 1.1s toggle CD, toggling off removes `modifier_rattletrap_jetpack`!
+    // After 1.1s toggle CD, toggling off removes `modifier_rattletrap_jetpack`.
     s.advance(1.0.s());
     s.hero(cw).try_cast(Ab::JETPACK_TOGGLE).expect_accepted();
     s.advance(150.ms());

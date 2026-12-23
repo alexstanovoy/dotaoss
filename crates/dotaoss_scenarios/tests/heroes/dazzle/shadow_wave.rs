@@ -133,8 +133,8 @@ fn dazzle_shadow_wave_max_targets_and_overlapping_damage() {
     s.observe_damage_since(m1, foe)
         .by_ability(Ab::SHADOW_WAVE)
         .assert_in(Interval::data(
-            "4 overlapping R1 Shadow Wave hits, spans [live 362, dotaoss 404]: overlap gap pinned by RED dazzle_shadow_wave_four_overlapping_r1_hits_on_one_enemy",
-            360..=404,
+            "4 overlapping R1 Shadow Wave hits (live act 362)",
+            360..=364,
         ));
 
     s.advance(8.5.s());
@@ -151,8 +151,8 @@ fn dazzle_shadow_wave_max_targets_and_overlapping_damage() {
     s.observe_damage_since(m2, foe)
         .by_ability(Ab::SHADOW_WAVE)
         .assert_in(Interval::data(
-            "5 overlapping R2 Shadow Wave hits, spans [live 580, dotaoss 660]: overlap gap pinned by RED dazzle_shadow_wave_four_overlapping_r1_hits_on_one_enemy",
-            578..=660,
+            "5 overlapping R2 Shadow Wave hits (live act 580)",
+            578..=582,
         ));
 }
 
@@ -299,8 +299,8 @@ fn dazzle_shadow_wave_scepter_enemy_cast_bounces_instant_attack_and_drop() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::SHADOW_WAVE)
         .assert_in(Interval::data(
-            "Shadow Wave hit on Axe, spans [dotaoss 154, live 250/252 + attack roll]: instant-attack attribution gap pinned by RED dazzle_shadow_wave_scepter_instant_attack_damage_counts_as_shadow_wave",
-            154..=256,
+            "Shadow Wave hit on Axe incl. the instant attack: 154 + 95..=102, or 79..=85 where live lands it before Weave",
+            233..=256,
         ));
     s.observe_damage_since(m, foe2)
         .by_ability(Ab::SHADOW_WAVE)
@@ -324,11 +324,10 @@ fn dazzle_shadow_wave_scepter_enemy_cast_bounces_instant_attack_and_drop() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Shadow Wave overlapping ally heals from chain + enemy bounces stack on live Dota 7029 (Sven healed 437 = 3x145) vs deduplicated to single heal in dotaoss (147)"]
 fn dazzle_shadow_wave_scepter_overlapping_ally_heals_stack() {
-    // Positive control (equal in both engines): Dazzle (outside Axe/Pudge 185u AoE) is healed once (145..150).
-    // Failing contract: Sven at east(350) is bounced by chain AND within 185u of both Axe (260) and Pudge (450) ->
-    // live Dota 7029 heals Sven 3x145 = 435 (+regen = 437), while dotaoss deduplicates healed_allies to 1x145 (147).
+    // Positive control: Dazzle (outside Axe/Pudge 185u AoE) is healed once (145..150).
+    // Sven at east(350) is bounced by chain AND within 185u of both Axe (260) and Pudge (450) ->
+    // healed 3x145 = 435 (+regen = 437).
     let (mut s, [dazzle, ally, foe, foe2]) = TestServer::arena([
         Seat::rad(HeroId::DAZZLE)
             .level(10)
@@ -420,14 +419,13 @@ fn dazzle_shadow_wave_scepter_disarmed_no_instant_attack() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::SHADOW_WAVE)
         .assert_in(Interval::data(
-            "Shadow Wave hits while disarmed, spans [live 309, dotaoss 330]: gap pinned by RED dazzle_shadow_wave_scepter_enemy_cast_damage_while_disarmed",
-            308..=330,
+            "Shadow Wave hits while disarmed (live act 309)",
+            308..=310,
         ));
     s.observe_damage_since(m, foe).by_attack().assert_eq(0);
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Shadow Wave cast on enemy ignores Linken's Sphere in dotaoss (damage=118, Linken's cd=0s) vs live Dota 7029 (damage=0, Linken's procced cd=13.7s)"]
 fn dazzle_shadow_wave_scepter_blocked_by_linkens_sphere() {
     let (mut s, [dazzle, foe]) = dazzle_vs_axe(10, &[(Ab::SHADOW_WAVE, 4)], 280);
     s.hero(dazzle).item("item_ultimate_scepter");
@@ -452,7 +450,6 @@ fn dazzle_shadow_wave_scepter_blocked_by_linkens_sphere() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Lotus Orb on Axe reflects Scepter Shadow Wave back onto Dazzle on live Dota 7029 (act: Dazzle takes 161/160 Shadow Wave dmg in 2 runs) while dotaoss never reflects it (SOFT: 0)"]
 fn dazzle_shadow_wave_scepter_reflected_by_lotus_orb() {
     // Failing contract: Lotus reflects Scepter Shadow Wave cast on Axe, hitting Dazzle on live Dota 7029.
     // Positive control (same Lotus trigger, Dazzle unit-target spell, checked last): Lotus reflects Poison Touch onto Dazzle.
@@ -474,7 +471,7 @@ fn dazzle_shadow_wave_scepter_reflected_by_lotus_orb() {
         ));
 
     // Control (after the measurement, so no Weave armor shred confounds it): the same still-active
-    // Lotus Orb reflects Dazzle's unit-target Poison Touch onto Dazzle in BOTH engines.
+    // Lotus Orb reflects Dazzle's unit-target Poison Touch onto Dazzle.
     s.hero(dazzle)
         .cast_on(Ab::POISON_TOUCH, foe)
         .until_effect(foe, Ef::POISON_TOUCH);
@@ -483,10 +480,9 @@ fn dazzle_shadow_wave_scepter_reflected_by_lotus_orb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: 4 overlapping R1 Shadow Wave hits (Dazzle + 3 bounced creeps within 185u) deal 362 to Axe on live Dota 7029 (act) vs 404 in dotaoss (SOFT), while a single R1 hit matches (79 in both)"]
 fn dazzle_shadow_wave_four_overlapping_r1_hits_on_one_enemy() {
-    // Positive control (same ability): a lone self-cast R1 Shadow Wave hits Axe (110u) once, equal in BOTH engines.
-    // Failing contract: Dazzle + 3 bounced creeps all within 185u of Axe -> 4 overlapping hits on Axe.
+    // Positive control (same ability): a lone self-cast R1 Shadow Wave hits Axe (110u) once.
+    // Dazzle + 3 bounced creeps all within 185u of Axe -> 4 overlapping hits on Axe.
     let (mut s, [dazzle, foe]) = dazzle_passive_vs_axe(7, &[(Ab::SHADOW_WAVE, 1)], 110);
     s.hero(foe).item(ItemId::HEART);
     s.advance(100.ms());
@@ -517,16 +513,15 @@ fn dazzle_shadow_wave_four_overlapping_r1_hits_on_one_enemy() {
     s.observe_damage_since(m1, foe)
         .by_ability(Ab::SHADOW_WAVE)
         .assert_in(Interval::data(
-            "4 overlapping R1 hits on Axe (live act 362; dotaoss 404)",
+            "4 overlapping R1 hits on Axe (live act 362)",
             360..=364,
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Shadow Wave cast directly on Axe (150u, Dazzle disarmed: no instant attack) deals 309 on live Dota 7029 (act, 2 runs) vs 330 in dotaoss (SOFT), while a self-cast R4 hit matches (144 in both)"]
 fn dazzle_shadow_wave_scepter_enemy_cast_damage_while_disarmed() {
-    // Positive control (same ability, no Scepter enemy cast): self-cast R4 Shadow Wave hits Axe (150u) once, equal in BOTH engines.
-    // Failing contract: Scepter cast directly on Axe while Dazzle is Disarmed (no instant attack in either engine).
+    // Positive control (same ability, no Scepter enemy cast): self-cast R4 Shadow Wave hits Axe (150u) once.
+    // Scepter cast directly on Axe while Dazzle is Disarmed (no instant attack).
     let (mut s, [dazzle, foe]) = dazzle_vs_axe(18, &[(Ab::SHADOW_WAVE, 4)], 150);
     s.hero(foe).item(ItemId::HEART).item(ItemId::HEART);
     s.advance(100.ms());
@@ -556,19 +551,18 @@ fn dazzle_shadow_wave_scepter_enemy_cast_damage_while_disarmed() {
     s.observe_damage_since(m, foe)
         .by_ability(Ab::SHADOW_WAVE)
         .assert_in(Interval::data(
-            "Scepter enemy-cast Shadow Wave on Axe while disarmed (live act 309 in 2 runs; dotaoss 330)",
+            "Scepter enemy-cast Shadow Wave on Axe while disarmed (live act 309 in 2 runs)",
             308..=310,
         ));
 }
 
 #[test]
-#[ignore = "pv3 RED: the Scepter Shadow Wave instant attack's damage is credited to Shadow Wave on live Dota 7029 (act on Axe: Shadow Wave 254 incl. the attack, plain attack 0) while dotaoss books it as a plain attack (SOFT: Shadow Wave 154, attack 100); the wave + attack total is equal in both (254)"]
 fn dazzle_shadow_wave_scepter_instant_attack_damage_counts_as_shadow_wave() {
     // Scepter Shadow Wave cast on Axe at 260u (outside Dazzle's own 185u wave radius: one wave hit) fires an instant attack.
-    // Positive controls (same cast, BOTH engines): the instant attack lands - it refreshes R2 Poison Touch and adds the
+    // Controls (same cast): the instant attack lands - it refreshes R2 Poison Touch and adds the
     // per-attack slow (-16% -> -19% = 255.15 MS) - and wave + attack deal the same total to Axe at -1 armor after Weave:
     // wave 154 + L10 Dazzle 90..=96 attack x 1.0566 = 95..=102 -> 249..=256.
-    // Failing contract: live Dota 7029 credits the instant attack's damage to Shadow Wave, not to a plain attack.
+    // The instant attack's damage is credited to Shadow Wave, not to a plain attack.
     let (mut s, [dazzle, foe]) =
         dazzle_vs_axe(10, &[(Ab::POISON_TOUCH, 2), (Ab::SHADOW_WAVE, 4)], 260);
     s.hero(dazzle).item("item_ultimate_scepter");
@@ -588,14 +582,14 @@ fn dazzle_shadow_wave_scepter_instant_attack_damage_counts_as_shadow_wave() {
         .move_speed
         .assert_eq(Fixed::from_ratio(315 * 81, 100));
     s.observe_damage_since(m, foe).assert_in(Interval::data(
-        "Control: wave 154 + instant attack 95..=102 at -1 armor, equal in both engines (live act 254, dotaoss 254)",
+        "Control: wave 154 + instant attack 95..=102 at -1 armor (live act 254)",
         249..=256,
     ));
     s.observe_damage_since(m, foe).by_attack().assert_eq(0);
     s.observe_damage_since(m, foe)
         .by_ability(Ab::SHADOW_WAVE)
         .assert_in(Interval::data(
-            "Shadow Wave damage incl. the instant attack: 154 + 95..=102 (live act 254; dotaoss 154 wave only)",
+            "Shadow Wave damage incl. the instant attack: 154 + 95..=102 (live act 254)",
             249..=256,
         ));
 }

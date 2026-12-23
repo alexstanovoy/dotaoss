@@ -213,7 +213,6 @@ fn bone_chill_str_loss_scepter_l15r_slow_neutrals_and_independent_stacks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Bone Chill is unbreakable in live Dota 7029 (dotaoss gates it on !broken)"]
 fn bone_chill_is_not_breakable() {
     let (mut s, [aa, foe]) = TestServer::arena([
         Seat::rad(HeroId::ANCIENT_APPARITION)
@@ -227,13 +226,13 @@ fn bone_chill_is_not_breakable() {
 
     s.hero(aa).break_passives(3.s());
     s.advance(100.ms());
-    // In-test control passing in both engines: AA is Broken and Cold Feet still applies!
+    // Control: AA is Broken and Cold Feet still applies!
     s.observe(aa).broken.assert_true();
     s.hero(aa).cast_on(Ab::COLD_FEET, foe).until_cast();
     s.advance(200.ms());
     s.observe(foe).has_effect(Ef::COLD_FEET).assert_true();
 
-    // Live Dota 7029: Bone Chill has no IsBreakable flag and still applies (`true`); dotaoss gives `false`.
+    // Live Dota 7029: Bone Chill has no IsBreakable flag and still applies (`true`).
     s.observe(foe)
         .has_effect(Ef::BONE_CHILL_DEBUFF)
         .assert_true();

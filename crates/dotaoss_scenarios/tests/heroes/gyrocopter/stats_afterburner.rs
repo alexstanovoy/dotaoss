@@ -154,7 +154,6 @@ fn gyrocopter_afterburner_rocket_barrage_without_and_with_l25l() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusion gains Afterburner MS on attack on live 7029 (act=336.02 = 317*1.06 with L25L) vs dotaoss skipping illusions (got=333.9 = 315*1.06)"]
 fn gyrocopter_afterburner_manta_illusion_gains_ms() {
     let (mut s, [g, foe]) = TestServer::arena([
         Seat::rad(HeroId::GYROCOPTER)
@@ -186,7 +185,7 @@ fn gyrocopter_afterburner_manta_illusion_gains_ms() {
         "Control real Gyro +2 Afterburner MS * 1.06 = 336.02",
     );
 
-    // Manta illusion also gains +2 Afterburner MS on hero attack on live 7029 (336.02 vs dotaoss 333.9).
+    // Manta illusion also gains +2 Afterburner MS on hero attack on live 7029 (336.02).
     s.hero(g).at(arena_east(-150)).hold();
     s.hero(g).use_item(ItemId::MANTA).until_cast();
     s.advance(150.ms());

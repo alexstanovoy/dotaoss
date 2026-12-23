@@ -57,11 +57,10 @@ fn warpath_rank_sweep_damage_ms_max_stacks_and_l25_talent() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Warpath refreshes all stack durations on recast in dotaoss (add_modifier_stacks -> 108 dmg at t=17s), whereas live Dota 7029 expires each stack independently after 16s (96 dmg at t=17s)"]
 fn warpath_independent_stack_duration_timeline() {
-    // Controls passing in both engines: base 84 dmg, 1 stack 96 dmg, 2 stacks 108 dmg.
+    // Control: base 84 dmg, 1 stack 96 dmg, 2 stacks 108 dmg.
     // Cast 1 at t=0, Cast 2 at t=6s (R1 stack_duration = 16s).
-    // At t=17s: live Dota 7029 expires Stack 1 leaving 1 stack (96 dmg); dotaoss keeps 2 stacks (108 dmg).
+    // At t=17s Stack 1 has expired and 1 stack is left (96 dmg).
     let (mut s, [b, _]) = bb_vs(
         HeroId::LION,
         1200,

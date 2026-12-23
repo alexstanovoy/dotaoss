@@ -74,11 +74,9 @@ fn rubick_base_stats_l1_to_l30_l10l_hp_curiosity_scaling_and_l25r() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Rubick Curiosity base attack damage persists through Break in live Dota 7029 (165 at L25), whereas dotaoss zeroes Curiosity stacks under Break (140)"]
 fn curiosity_base_damage_persists_through_break() {
     // Live Dota 7029: under Break (Silver Edge), Arcane Supremacy IS suppressed (R4 Fade Bolt drops
     // from 281 to 232), yet Rubick's Curiosity innate attack damage (165 at L25 = 140 + 25) persists!
-    // dotaoss (`rubick_curiosity.rs:124`) returns 0 Curiosity stacks when broken -> attack_damage = 140!
     let (mut s, [r, foe]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)
             .level(25)
@@ -92,7 +90,7 @@ fn curiosity_base_damage_persists_through_break() {
     .build();
     s.advance(100.ms());
 
-    // In-test controls passing in both engines: L25 baseline attack_damage = 165, and Break DOES
+    // Control: L25 baseline attack_damage = 165, and Break DOES
     // suppress Arcane Supremacy (+21% spell amp -> Fade Bolt drops from 281 to 232).
     s.observe(r).attack_damage.assert_eq(165);
     s.hero(foe).control(r, ControlKind::Break, 3.s());
@@ -104,7 +102,7 @@ fn curiosity_base_damage_persists_through_break() {
             "Control: Break strips Arcane Supremacy (233)",
             233..=233,
         ));
-    // Live Dota 7029 keeps Curiosity attack_damage at 165 under Break; dotaoss drops it to 140!
+    // Curiosity attack_damage stays at 165 under Break.
     s.observe(r).attack_damage.assert_eq(165);
 }
 
@@ -150,7 +148,6 @@ fn curiosity_seen_cast_stacks_are_not_copied_to_manta_illusion() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Manta illusions of Rubick carry a single Curiosity stack in live Dota 7029 (L25 illusion 151 = 150 + 1 while the hero has 175), dotaoss copies all 25 level stacks onto the illusion (175)"]
 fn curiosity_level_stacks_are_not_inherited_by_manta_illusion() {
     // L25 Rubick + Manta (+10 INT): avg dmg 165 + 10 = 175 with 25 Curiosity stacks (1/level).
     // Live Dota 7029 gives each Manta illusion one Curiosity stack for its whole life: 151 at L25
@@ -162,7 +159,7 @@ fn curiosity_level_stacks_are_not_inherited_by_manta_illusion() {
     .passive()
     .build();
     s.advance(100.ms());
-    // In-test control passing in both engines: the hero has all 25 Curiosity stacks.
+    // Control: the hero has all 25 Curiosity stacks.
     s.observe(r).attack_damage.assert_in(Interval::data(
         "L25 Rubick + Manta: 140 + 10 INT + 25 Curiosity",
         175..=175,
@@ -180,7 +177,7 @@ fn curiosity_level_stacks_are_not_inherited_by_manta_illusion() {
         "the illusion's single stack never grows",
         151..=151,
     ));
-    // In-test control passing in both engines: the hero itself keeps its 25 stacks.
+    // Control: the hero itself keeps its 25 stacks.
     s.observe(r).attack_damage.assert_in(Interval::data(
         "L25 Rubick keeps 25 Curiosity stacks",
         175..=175,

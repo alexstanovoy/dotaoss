@@ -1,6 +1,6 @@
 //! Supernova (R) tests for Phoenix:
 //! - Ranks 1..=3 mana (150/200/250), 120s CD, immediate full mana restore on Egg entry,
-//!   status flags inside Egg, Supernova + Dying Light burn timeline (total + inflictor redaction RED),
+//!   status flags inside Egg, Supernova + Dying Light burn timeline (total + inflictor redaction),
 //!   BKB burn & BKB-piercing stun (1.8/2.1/2.4s + L20L +0.6s), rebirth 100% HP/mana & basic CD refresh,
 //!   Gleipnir aura_radius check, exact hero hit counts (6/8/10, L25R +2, Scepter 7/10/13 + L25R),
 //!   quarter-pip creep damage (23/24), egg destruction death + Aegis check, Scepter ally pull (unit target,
@@ -392,7 +392,6 @@ fn supernova_scepter_egg_destruction_kills_both_phoenix_and_ally() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Scepter Supernova rebirth refills ally charge-based Resonant Pulse to 2 in dotaoss vs live 7029 keeping 1 charge"]
 fn supernova_scepter_rebirth_does_not_refill_ally_scepter_charges() {
     let (mut s, [phoenix, ally]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)
@@ -409,7 +408,7 @@ fn supernova_scepter_rebirth_does_not_refill_ally_scepter_charges() {
     ])
     .build();
 
-    // Control: spending 1 Scepter Resonant Pulse charge leaves 1 charge in both engines.
+    // Control: spending 1 Scepter Resonant Pulse charge leaves 1 charge.
     s.hero(ally).cast(Ab::RESONANT_PULSE).until_cast();
     s.observe(ally)
         .ability(Ab::RESONANT_PULSE)
@@ -417,7 +416,6 @@ fn supernova_scepter_rebirth_does_not_refill_ally_scepter_charges() {
         .assert_eq(1);
 
     // Live 7029 Scepter Supernova rebirth leaves Void Spirit's Scepter Resonant Pulse at 1 charge
-    // (dotaoss refills it to 2).
     s.hero(phoenix).cast_on(Ab::SUPERNOVA, ally).until_cast();
     s.advance(6.3.s());
     s.observe(ally).invulnerable.assert_false();

@@ -548,11 +548,10 @@ fn void_linkens_lotus_bkb_and_shard_aoe_unit_only_targeting() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aghanim's Shard unit-targeted Void triggers Lotus Orb reflection in live Dota 7029 (229 dmg + Void debuff on NS), whereas dotaoss skips Lotus reflection (0 dmg, false)"]
 fn void_shard_unit_target_triggers_lotus_orb_reflection() {
     // Live Dota 7029: Aghanim's Shard Void remains unit-targeted with a 400 AoE around the target,
     // so casting it onto a Lotus-Orbed enemy DOES reflect Void back onto Night Stalker (229 dmg +
-    // modifier_night_stalker_void). dotaoss skips Lotus reflection when Shard is owned (0 dmg)!
+    // modifier_night_stalker_void).
     let (mut s, [ns, foe1, foe2]) = TestServer::arena([
         Seat::rad(HeroId::NIGHT_STALKER)
             .level(10)
@@ -581,15 +580,15 @@ fn void_shard_unit_target_triggers_lotus_orb_reflection() {
     s.hero(ns).cast_on(Ab::VOID, foe1).until_cast();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: Shard AoE still splashes secondary foe2 (200u away).
+    // Control: Shard AoE still splashes secondary foe2 (200u away).
     s.observe_damage_since(mk_aoe2, foe2)
         .assert_in(Interval::data(
             "Control: Shard AoE Void hits secondary enemy at 200u (234)",
             234..=234,
         ));
-    // Live Dota 7029 reflects Shard Void onto NS (229 dmg + debuff); dotaoss deals 0 & false!
+    // Live Dota 7029 reflects Shard Void onto NS (229 dmg + debuff)!
     s.observe_damage_since(mk_ns, ns).assert_in(Interval::data(
-        "Shard unit-targeted Void triggers Lotus Orb reflection (229 vs dotaoss 0)",
+        "Shard unit-targeted Void triggers Lotus Orb reflection (229)",
         229..=229,
     ));
     s.observe(ns)
@@ -598,7 +597,6 @@ fn void_shard_unit_target_triggers_lotus_orb_reflection() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Linken's Sphere blocks the unit-targeted Aghanim's Shard Void on its primary in live Dota 7029 (0 dmg, no debuff, Sphere on cooldown) while the 400 AoE still hits neighbours, whereas dotaoss's AoE path skips the spell block (227 dmg + debuff on the primary, Sphere ready)"]
 fn void_shard_linkens_sphere_blocks_primary_but_aoe_still_hits_neighbours() {
     // R4 Void at Night on L1 Sven (MR 27%): 320 * 0.73 = 233.6 -> 234 per enemy.
     let (mut s, [ns, foe1, foe2]) = TestServer::arena([
@@ -624,7 +622,7 @@ fn void_shard_linkens_sphere_blocks_primary_but_aoe_still_hits_neighbours() {
     let m2 = s.checkpoint();
     s.hero(ns).cast_on(Ab::VOID, foe1).until_cast();
     s.advance(100.ms());
-    // In-test control passing in both engines: the AoE neighbour 200u away is hit.
+    // Control: the AoE neighbour 200u away is hit.
     s.observe_damage_since(m2, foe2).assert_eq(234);
     s.observe(foe2)
         .has_effect(Ef::NIGHT_STALKER_VOID)
@@ -837,11 +835,10 @@ fn crippling_fear_bkb_dormant_linger_stun_persistence_and_death_cleanup() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Crippling Fear 0.5s debuff linger continues dealing DPS after leaving aura in live Dota 7029 (12 dmg = 4 ticks of 3), whereas dotaoss stops DPS outside radius (0 dmg)"]
 fn crippling_fear_linger_continues_dealing_dps_outside_aura() {
-    // Live Dota 7029: Crippling Fear's debuff modifier itself ticks Magical DPS (40 DPS at R4),
-    // so after stepping outside the 350u aura the 0.5s linger keeps ticking (live logs 12 = 4 ticks of 3).
-    // dotaoss (`night_stalker.rs:268`) ticks DPS only on units currently inside radius -> 0 dmg!
+    // Live Dota 7029: Crippling Fear's debuff modifier itself ticks Magical DPS (40 DPS at R4), so
+    // after stepping outside the 350u aura the 0.5s linger keeps ticking (live logs 12 = 4 ticks of
+    // 3).
     let (mut s, [ns, foe]) = TestServer::arena([
         Seat::rad(HeroId::NIGHT_STALKER)
             .level(10)
@@ -856,7 +853,7 @@ fn crippling_fear_linger_continues_dealing_dps_outside_aura() {
     .build();
     s.advance(100.ms());
 
-    // In-test control passing in both engines: foe inside aura takes DPS and is silenced.
+    // Control: foe inside aura takes DPS and is silenced.
     let mk_in = s.checkpoint();
     s.hero(ns).cast(Ab::CRIPPLING_FEAR).until_cast();
     s.advance(0.45.s());
@@ -874,7 +871,7 @@ fn crippling_fear_linger_continues_dealing_dps_outside_aura() {
     s.observe(foe).silenced.assert_false();
     s.observe_damage_since(mk_out, foe)
         .assert_in(Interval::data(
-            "0.5s linger outside the aura = 4..=5 ticks of 3 (vs dotaoss 0)",
+            "0.5s linger outside the aura = 4..=5 ticks of 3",
             12..=15,
         ));
 }

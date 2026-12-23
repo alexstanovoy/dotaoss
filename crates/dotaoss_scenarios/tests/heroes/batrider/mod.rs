@@ -398,13 +398,12 @@ fn smoldering_resin_is_undispellable_by_basic_dispel() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Batrider illusions do not apply Smoldering Resin (live Dota 7029: one Manta illusion hit applies the debuff, dotaoss: none)"]
 fn smoldering_resin_applied_by_batrider_illusions() {
     // Live Dota 7029: one Manta illusion hit applies the Smoldering Resin debuff (its 2 ticks deal
-    // 10..12, varying with the hit's base-damage roll). dotaoss: on_attack_landed_batrider returns
-    // early on wears_illusion(by), so no debuff. Held illusions still auto-attack anything inside
-    // their range on Dota, so the second illusion and the hero are parked out of range, Axe steps
-    // into range of the first illusion only for its single hit, then leaves (illusion held).
+    // 10..12, varying with the hit's base-damage roll).
+    // Held illusions still auto-attack anything inside their range on Dota, so the second illusion
+    // and the hero are parked out of range, Axe steps into range of the first illusion only for its
+    // single hit, then leaves (illusion held).
     let (mut s, [bat, axe]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER)
             .held()
@@ -428,7 +427,7 @@ fn smoldering_resin_applied_by_batrider_illusions() {
     s.hero(bat).at(arena_east(700));
     s.unit(illu0).at(ARENA_WEST);
     s.advance(100.ms());
-    // Control: nothing has applied Resin to Axe before the illusion's hit (both engines).
+    // Control: nothing has applied Resin to Axe before the illusion's hit.
     s.observe(axe)
         .has_effect(Ef::SMOLDERING_RESIN)
         .assert_false();

@@ -256,11 +256,9 @@ fn eye_of_the_storm_scepter_two_targets_refresher_stacking_and_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eye of the Storm re-reads Gleipnir AoE dynamically per strike instead of snapshotting at cast (dotaoss 85 vs live Dota 7029 0)"]
 fn eye_of_the_storm_radius_snapshots_gleipnir_at_cast_time() {
-    // Control: casting Eye while ALREADY holding Gleipnir widens radius 500 -> 575 (hits 565u in BOTH).
-    // Casting Eye bare, then equipping Gleipnir mid-cloud: live Dota 7029 snapshots cast-time radius
-    // (0 dmg at 565u), whereas dotaoss re-reads `widened_of` every strike (85 dmg at 565u)!
+    // Control: casting Eye while ALREADY holding Gleipnir widens radius 500 -> 575 (hits 565u).
+    // Casting Eye bare, then equipping Gleipnir mid-cloud, keeps the cast-time radius (0 dmg at 565u).
     let (mut s, [r, pudge]) = TestServer::arena([
         Seat::rad(HeroId::RAZOR)
             .level(18)
@@ -274,7 +272,7 @@ fn eye_of_the_storm_radius_snapshots_gleipnir_at_cast_time() {
     .build();
     s.advance(100.ms());
 
-    // Cast Eye bare, then equip Gleipnir mid-cloud -> live Dota STILL misses 565u (0), dotaoss hits (85)!
+    // Cast Eye bare, then equip Gleipnir mid-cloud -> STILL misses 565u (0).
     s.hero(r).cast(Ab::EYE_OF_THE_STORM).until_cast();
     s.hero(r).item("item_gungir");
     let m_mid = s.checkpoint();
@@ -375,14 +373,12 @@ fn eye_of_the_storm_refresher_two_clouds_both_end_on_razor_death() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Eye of the Storm snapshots Scepter at cast instead of re-checking per strike (dotaoss 2nd target 185 after backpack vs live Dota 7029 0)"]
 fn eye_of_the_storm_scepter_backpack_mid_cloud_drops_to_one_target() {
     // Live Dota 7029 evaluates Scepter dynamically per strike:
     //   - Control 1: with Scepter active, BOTH Axe (lower HP) and Pudge (higher HP) are struck (85 dmg).
     //   - After backpacking `item_ultimate_scepter`:
     //     - Control 2: lower-HP Axe is STILL struck (175 dmg over 2 strikes in 0.70s).
-    //     - Higher-HP 2nd target Pudge takes 0 damage on live Dota, whereas dotaoss snapshots
-    //       `scepter` at Eye cast time (`razor.rs:106`) and keeps striking Pudge (185 dmg)!
+    //     - Higher-HP 2nd target Pudge takes 0 damage.
     let (mut s, [r, axe, pudge]) = TestServer::arena([
         Seat::rad(HeroId::RAZOR)
             .level(18)

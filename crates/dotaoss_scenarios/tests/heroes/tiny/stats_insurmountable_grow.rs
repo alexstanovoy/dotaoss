@@ -214,7 +214,6 @@ fn grow_rank_sweep_stats_and_break_persistence() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Break strips Grow +350 Toss bonus damage in dotaoss (65 vs 315 live Dota 7029; Grow is not breakable)"]
 fn grow_toss_bonus_damage_persists_under_break() {
     // R1 Toss (90) + R3 Grow (+350) = 440 Magical -> on L1 Lina (0.715 MR) = 314.6 dmg.
     // Control (not Broken): Toss deals ~315 dmg in both engines.

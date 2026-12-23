@@ -177,7 +177,6 @@ fn phantom_assassin_phantom_strike_bkb_linkens_lotus_and_root_disables() {
 /// In Dota 7.42a (build 6997), from both 300 and 600 away, Phantom Strike
 /// leaves 56 to Sven and Axe, 47 to Hoodwink. Both collision radii plus 2.
 #[test]
-#[ignore = "pv3 RED: Phantom Strike ignores collision radii on ally blink"]
 fn phantom_strike_lands_outside_the_allied_targets_collision_hull() {
     for (ally_hero, expected_dist) in [(HeroId::SVEN, 56), (HeroId::HOODWINK, 47)] {
         let (mut s, [pa, ally]) = TestServer::arena([
