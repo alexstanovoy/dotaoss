@@ -37,6 +37,7 @@ struct RollValues {
     turn_rate: &'static Lv,
     forward_move_speed: &'static Lv,
     bounce_duration: &'static Lv,
+    damage_kind: Dk,
 }
 
 const GYROSHELL_ROLL: RollValues = RollValues {
@@ -49,6 +50,7 @@ const GYROSHELL_ROLL: RollValues = RollValues {
     turn_rate: &PANGOLIER_GYROSHELL_V.turn_rate,
     forward_move_speed: &PANGOLIER_GYROSHELL_V.forward_move_speed,
     bounce_duration: &PANGOLIER_GYROSHELL_V.bounce_duration,
+    damage_kind: Dk::Physical,
 };
 
 const ROLLUP_ROLL: RollValues = RollValues {
@@ -61,6 +63,7 @@ const ROLLUP_ROLL: RollValues = RollValues {
     turn_rate: &PANGOLIER_ROLLUP_V.turn_rate,
     forward_move_speed: &PANGOLIER_ROLLUP_V.forward_move_speed,
     bounce_duration: &PANGOLIER_ROLLUP_V.bounce_duration,
+    damage_kind: Dk::Magical,
 };
 
 const MAX_PANGOLIER_SWASH: usize = 16;
@@ -197,7 +200,8 @@ impl World {
         self.pangolier.rollups.iter().any(|r| r.caster == u)
     }
 
-    /// Q — Swashbuckle: dashes to target point and fires 4 rapid line slashes applying instant attacks.
+    /// Q — Swashbuckle: dashes to target point, slashing whoever stands on the way, and fires 4
+    /// rapid line slashes applying instant attacks.
     pub(crate) fn cast_swashbuckle(
         &mut self,
         u: Entity,
@@ -268,14 +272,7 @@ impl World {
         let d = &PANGOLIER_SWASHBUCKLE_V;
         let range = self.lv_int(caster, &d.range, lvl);
         let radius = self.widened_of(caster, self.lv_int(caster, &d.start_radius, lvl));
-        let base_dmg = self.lv_int(caster, &d.damage, lvl);
-        let atk_pct = self.lv_int(caster, &d.attack_damage, lvl);
-        let hero_atk = self.stats.get(caster).map_or(0, |s| s.damage);
-        let slash_dmg = (base_dmg + (hero_atk * atk_pct) / 100).max(1);
-        let slow_dur = self.lv_ticks(caster, &d.slow_duration, lvl);
-        let slow = self.laid_stat(Ef::SWASHBUCKLE_SLOW, caster, lvl).delta;
         let end = point_ahead(origin, dir, Fixed::from_int(range));
-        let potency = self.lv_int(caster, &d.potency, lvl).clamp(0, 100) as u8;
         let targets = self.enemy_area_targets(
             caster,
             origin,
@@ -288,20 +285,49 @@ impl World {
             }) {
                 continue;
             }
-            let mut spec = InstantAttackSpec::with_procs(caster, enemy);
-            spec.damage_override = Some(slash_dmg);
-            spec.damage_scale_bp = scale_bp;
-            spec.item_potency = Some(ItemPotency::from_percent(potency));
-            self.perform_instant_attack(spec);
-            if slow_dur > 0 && slow.move_speed_bp < 0 {
-                let slow_mod = Mk::stat_mod(Ef::SWASHBUCKLE_SLOW, slow, ModFlags::NONE);
-                self.apply_ability_mod(
-                    enemy,
-                    slow_mod,
-                    Some(caster),
-                    Ab::SWASHBUCKLE,
-                    Some(slow_dur),
-                );
+            self.slash(caster, enemy, lvl, scale_bp);
+        }
+    }
+
+    fn slash(&mut self, caster: Entity, enemy: Entity, lvl: usize, scale_bp: u16) {
+        let d = &PANGOLIER_SWASHBUCKLE_V;
+        let base_dmg = self.lv_int(caster, &d.damage, lvl);
+        let atk_pct = self.lv_int(caster, &d.attack_damage, lvl);
+        let hero_atk = self.stats.get(caster).map_or(0, |s| s.damage);
+        let slash_dmg = (base_dmg + (hero_atk * atk_pct) / 100).max(1);
+        let potency = self.lv_int(caster, &d.potency, lvl).clamp(0, 100) as u8;
+        let mut spec = InstantAttackSpec::with_procs(caster, enemy);
+        spec.damage_override = Some(slash_dmg);
+        spec.damage_scale_bp = scale_bp;
+        spec.item_potency = Some(ItemPotency::from_percent(potency));
+        self.perform_instant_attack(spec);
+        let slow_dur = self.lv_ticks(caster, &d.slow_duration, lvl);
+        let slow = self.laid_stat(Ef::SWASHBUCKLE_SLOW, caster, lvl).delta;
+        if slow_dur > 0 && slow.move_speed_bp < 0 {
+            let slow_mod = Mk::stat_mod(Ef::SWASHBUCKLE_SLOW, slow, ModFlags::NONE);
+            self.apply_ability_mod(
+                enemy,
+                slow_mod,
+                Some(caster),
+                Ab::SWASHBUCKLE,
+                Some(slow_dur),
+            );
+        }
+    }
+
+    /// Dota 7.42a (build 7029): a dash slashes once every enemy whose body its line runs into.
+    fn slash_through(&mut self, caster: Entity, lvl: usize, from: Vec2, to: Vec2) {
+        let stride = dotaoss_core::isqrt64(from.distance_squared(to)) >> Fixed::FRAC_BITS;
+        let around = crate::game::Radius::fixed(stride as i32 + 1);
+        for enemy in self.enemy_area_targets(caster, from, around, true) {
+            let body = self.hull.get(enemy).map_or(Fixed::ZERO, |hull| hull.bound);
+            // One it already stands in was slashed as it ran in.
+            let runs_into = self.pos(enemy).is_some_and(|at| {
+                !at.within(from, body)
+                    && dotaoss_core::segment_distance_squared(at, from, to) <= body.squared_raw()
+            });
+            if runs_into {
+                self.slash(caster, enemy, lvl, r::NOMINAL_BP as u16);
             }
         }
     }
@@ -448,7 +474,7 @@ impl World {
     }
 
     fn try_lucky_shot(&mut self, by: Entity, on: Entity) {
-        if self.broken(by) || self.wears_illusion(by) {
+        if !self.passive_active(by, Ab::LUCKY_SHOT) || self.wears_illusion(by) {
             return;
         }
         let lvl = self.carried_level(by, Ab::LUCKY_SHOT);
@@ -460,7 +486,6 @@ impl World {
         };
         if dotaoss_core::kind_def(kind).structure
             || matches!(kind, UnitKind::Ward | UnitKind::Courier)
-            || self.is_debuff_immune(on)
         {
             return;
         }
@@ -774,6 +799,7 @@ impl World {
                 let step = Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32);
                 let cur = self.pos(s.caster).unwrap_or(s.dash_target);
                 let next = move_towards(cur, s.dash_target, step);
+                self.slash_through(s.caster, s.lvl, cur, next);
                 if let Some(tr) = self.transform.get_mut(s.caster) {
                     tr.step_to(next);
                     tr.facing = s.slash_dir;
@@ -934,7 +960,7 @@ impl World {
                 continue;
             }
             if damage > 0 {
-                self.push_spell_hit(Some(caster), ability, victim, damage, Dk::Physical);
+                self.push_spell_hit(Some(caster), ability, victim, damage, values.damage_kind);
             }
             let stun = Mk::Marker {
                 effect: Ef::GYROSHELL_STUNNED,

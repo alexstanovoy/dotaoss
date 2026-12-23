@@ -3,7 +3,7 @@ unit!(500);
 abilities!(
     imported,
     FORTUNES_END
-        .with_block(BlockTiming::Cast)
+        .with_block(BlockTiming::Impact)
         .with_duration(
             data::ORACLE_FORTUNES_END
                 .value("channel_time")
@@ -31,7 +31,12 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, PROGNOSTICATE, None);
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, ORACLE_FORTUNES_END)
         .with_states(crate::StateRow::always(crate::State::ROOTED)),
-    effect!(dispellable_debuff, ORACLE_FATES_EDICT)
+    // A debuff on an enemy, a buff on an ally.
+    EffectDef {
+        dynamic_allegiance: true,
+        ..effect!(dispellable_debuff, ORACLE_FATES_EDICT)
+    }
+    .with_immunity(crate::ImmunityPolicy::HeldOff)
         .with_stat(stats::fates_edict)
         .with_states(crate::StateRow::always(crate::State::DISARMED)),
     EffectDef {

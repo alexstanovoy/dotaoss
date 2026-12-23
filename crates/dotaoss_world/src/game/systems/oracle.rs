@@ -65,6 +65,8 @@ pub struct RainOfDestinyZone {
 pub struct PromiseSettlement {
     pub target: Entity,
     pub caster: Option<Entity>,
+    /// The health it was promised at, where its target stays until the Promise is settled.
+    health: Fixed,
     ledger: PromiseLedger,
 }
 
@@ -218,6 +220,20 @@ impl World {
             proj.target,
             impact_pos,
         );
+        // A bolt that a spell block stops spares those around its target too.
+        if self.alive(proj.target)
+            && !self.is_out_of_world(proj.target)
+            && self.resolve_projectile_spell_shield(
+                missile,
+                proj.owner,
+                proj.target,
+                ability,
+                impact.source_team,
+                impact.reflected,
+            )
+        {
+            return;
+        }
         let reach = self.widened_of(proj.owner, impact.radius);
         let candidates = self.candidates();
         let mut targets: Vec<_> = self
@@ -303,23 +319,16 @@ impl World {
         else {
             return false;
         };
-        let on = uc.target;
-        let ally = !self.foes(caster, on);
         let idx = level.min(3);
-        let data = &ORACLE_FATES_EDICT_V;
-        let dur = self.lv_ticks(caster, &data.duration, idx);
-        let effect = if ally {
-            EffectId::ORACLE_FATES_EDICT_RESISTANCE
-        } else {
-            EffectId::ORACLE_FATES_EDICT
-        };
+        let dur = self.lv_ticks(caster, &ORACLE_FATES_EDICT_V.duration, idx);
+        let effect = EffectId::ORACLE_FATES_EDICT;
         let mod_kind = ModifierKind::stat_mod(
             effect,
             self.laid_stat(effect, caster, idx).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(
-            on,
+            uc.target,
             mod_kind,
             Some(caster),
             AbilityId::FATES_EDICT,
@@ -408,7 +417,7 @@ impl World {
             .delta
             .heal_amp_pct;
         let team = self.team.get(caster).copied().unwrap_or(Team::Radiant);
-        self.register_owned_record(RainOfDestinyZone {
+        let zone = RainOfDestinyZone {
             caster,
             team,
             center: aim,
@@ -418,8 +427,10 @@ impl World {
             elapsed_ticks: 0,
             dmg_per_sec,
             heal_amp,
-        });
+        };
+        self.register_owned_record(zone);
         self.pulse_rain_of_destiny_auras(caster, aim, radius, heal_amp);
+        self.beat_rain_of_destiny(zone);
         true
     }
 
@@ -530,9 +541,11 @@ impl World {
         if let Some(ModifierRuntime::FalsePromise(ledger)) = self.modifiers.runtime(removed)
             && (ledger.healing > 0 || ledger.lethal_damage > 0 || ledger.nonlethal_damage > 0)
         {
+            let health = self.health.get(target).map_or(Fixed::ZERO, |pool| pool.hp);
             self.oracle.false_promises.push(PromiseSettlement {
                 target,
                 caster: removed.source,
+                health,
                 ledger,
             });
         }
@@ -545,6 +558,9 @@ impl World {
                 return false;
             }
             if self.is_out_of_world(promise.target) {
+                if let Some(pool) = self.health.get_mut(promise.target) {
+                    pool.hp = pool.hp.min(promise.health);
+                }
                 return true;
             }
             self.settle_false_promise(promise);
@@ -558,6 +574,7 @@ impl World {
             target,
             caster,
             ledger,
+            ..
         } = promise;
         let healing = ledger
             .healing
@@ -754,40 +771,45 @@ impl World {
         });
         for (z, do_dmg) in pulses {
             self.pulse_rain_of_destiny_auras(z.caster, z.center, z.radius, z.heal_amp);
-            if do_dmg && z.dmg_per_sec > 0 {
-                for enemy in self.enemy_area_targets(
-                    z.caster,
-                    z.center,
-                    crate::game::Radius::aoe(z.radius),
-                    true,
-                ) {
-                    self.push_spell_hit(
-                        Some(z.caster),
-                        AbilityId::RAIN_OF_DESTINY,
-                        enemy,
-                        z.dmg_per_sec,
-                        DamageKind::Magical,
-                    );
-                }
-                for ally in self.allies_in_radius(z.caster, z.center, z.radius, true) {
-                    let healed = super::restoration::heal_from(
-                        Some(z.caster),
-                        ally,
-                        Fixed::from_int(z.dmg_per_sec),
-                        None,
-                        &self.stats,
-                        &mut self.health,
-                        &mut self.modifiers,
-                    );
-                    if healed > Fixed::ZERO {
-                        self.tell_healed(
-                            (z.caster, Inflictor::Ability(AbilityId::RAIN_OF_DESTINY)),
-                            ally,
-                            healed.to_int(),
-                            0,
-                        );
-                    }
-                }
+            if do_dmg {
+                self.beat_rain_of_destiny(z);
+            }
+        }
+    }
+
+    /// One beat of a rain: it wounds the enemies in it and heals the allies.
+    fn beat_rain_of_destiny(&mut self, z: RainOfDestinyZone) {
+        if z.dmg_per_sec <= 0 {
+            return;
+        }
+        for enemy in
+            self.enemy_area_targets(z.caster, z.center, crate::game::Radius::aoe(z.radius), true)
+        {
+            self.push_spell_hit(
+                Some(z.caster),
+                AbilityId::RAIN_OF_DESTINY,
+                enemy,
+                z.dmg_per_sec,
+                DamageKind::Magical,
+            );
+        }
+        for ally in self.allies_in_radius(z.caster, z.center, z.radius, true) {
+            let healed = super::restoration::heal_from(
+                Some(z.caster),
+                ally,
+                Fixed::from_int(z.dmg_per_sec),
+                None,
+                &self.stats,
+                &mut self.health,
+                &mut self.modifiers,
+            );
+            if healed > Fixed::ZERO {
+                self.tell_healed(
+                    (z.caster, Inflictor::Ability(AbilityId::RAIN_OF_DESTINY)),
+                    ally,
+                    healed.to_int(),
+                    0,
+                );
             }
         }
     }
