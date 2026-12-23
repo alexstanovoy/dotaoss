@@ -4515,8 +4515,12 @@ mod ability_roster_tests {
     #[track_caller]
     fn press(fixture: &mut HeroTestFixture, id: AbilityId) {
         let slot = button_of(fixture, id);
-        let target = match dotaoss_core::ability_def(id).map(|def| def.aim) {
-            Some(Aim::Point) => Target::Pos(fixture.mid + Vec2::from_ints(0, 600)),
+        // Bulwark is raised at a point, and keeps up when called at another: no point lowers it.
+        let lowers = |def: &dotaoss_core::AbilityDef| def.toggle() && reads_on(fixture, id);
+        let target = match dotaoss_core::ability_def(id) {
+            Some(def) if def.aim == Aim::Point && !lowers(def) => {
+                Target::Pos(fixture.mid + Vec2::from_ints(0, 600))
+            }
             _ => Target::None,
         };
         order_for(&mut fixture.world, 0, Order::Cast { slot, target });

@@ -77,7 +77,7 @@ impl World {
         };
         let damage = self.lv_int(caster, &MARS_SPEAR_V.damage, level);
         let speed = self.lv_int(caster, &MARS_SPEAR_V.spear_speed, level).max(1);
-        let width = self.lv_int(caster, &MARS_SPEAR_V.spear_width, level);
+        let width = self.lv_aoe(caster, &MARS_SPEAR_V.spear_width, level);
         let vision_radius = self.lv_int(caster, &MARS_SPEAR_V.spear_vision, level);
         let max_impale = self
             .lv_int(caster, &MARS_SPEAR_V.max_impale_targets, level)
@@ -217,7 +217,7 @@ impl World {
                 true_strike: true,
                 can_miss: false,
                 roll_damage: true,
-                bonus_flat_damage: hero_bonus,
+                after_crit_bonus_damage: hero_bonus,
                 min_crit_pct: crit_mult as u16,
                 reveal_attacker: true,
                 ..InstantAttackSpec::with_procs(caster, victim)
@@ -237,14 +237,16 @@ impl World {
         }
     }
 
-    /// E — Bulwark active toggle: point-targeted (faces target point on activation), locks facing
-    /// direction, grants phased movement, disarms, slows by 18%, and redirects 70% of enemy ranged
-    /// attack projectiles targeting nearby allies onto Mars.
+    /// E — Bulwark active toggle: locks facing direction, grants phased movement, disarms, slows by
+    /// 18%, and redirects 70% of enemy ranged attack projectiles targeting nearby allies onto Mars.
+    /// Aimed at a point it faces there, the shield raised already or not; without one it lowers a
+    /// raised shield.
     pub(crate) fn toggle_bulwark(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         if !self.alive(caster) {
             return false;
         }
-        if self.is_bulwark_active(caster) {
+        let raised = self.is_bulwark_active(caster);
+        if raised && !matches!(target, Target::Pos(_)) {
             self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::MARS_BULWARK_ACTIVE
             });
@@ -256,6 +258,9 @@ impl World {
             && let Some(t) = self.transform.get_mut(caster)
         {
             t.facing = facing_towards(from, to);
+        }
+        if raised {
+            return true;
         }
         self.apply_ability_stat_mod(
             caster,
@@ -527,7 +532,7 @@ impl World {
                 }
             }
 
-            let reach = self.widened_of(sp.owner, sp.width);
+            let reach = rules::units(sp.width);
             let candidates = self.take_entity_snapshot();
             for other in candidates.iter().copied() {
                 if sp.hit.contains(&other) || !self.valid_area_enemy(sp.team, other, true) {
