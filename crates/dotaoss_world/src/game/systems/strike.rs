@@ -2337,8 +2337,8 @@ impl World {
             let pct = blow.dealt_damage.percent(carried.attack_return_pct);
             let amount = dotaoss_core::Damage::whole(flat).saturating_add(pct);
             if amount > dotaoss_core::Damage::ZERO {
-                self.hits.push_back(Hit::reflection(
-                    Some(victim),
+                self.hits.push_back(Hit::returned(
+                    victim,
                     attacker,
                     amount,
                     blow.kind,
@@ -2418,12 +2418,8 @@ impl World {
                     _ => None,
                 })
             });
-            self.hits.push_back(Hit::reflection(
-                Some(victim),
-                attacker,
-                amount,
-                blow.kind,
-                inflictor,
+            self.hits.push_back(Hit::returned(
+                victim, attacker, amount, blow.kind, inflictor,
             ));
         }
     }

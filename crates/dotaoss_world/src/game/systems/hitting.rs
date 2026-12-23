@@ -3881,8 +3881,9 @@ fn riding_magic(attack: &Hit, damage: i32, inflictor: Inflictor) -> Hit {
 /// The damage a target's damage block takes off an attack's physical blow, before its armor
 /// (Vanguard: "a 60% chance to block 50 damage from incoming attacks"; Dota 7.41, Tidehunter: a
 /// damage block applies "to an incoming physical attack"), rolled on independent per-source PRD
-/// sequences. It answers to an attack's own blow and a cleave of one (Damage Block applies to
-/// cleave), excludes Ward-type attackers, and rolls nothing where the target has no block.
+/// sequences. It answers to an attack's own blow and to those of
+/// [`Category::meets_damage_block`], excludes Ward-type attackers, and rolls nothing where the
+/// target has no block.
 #[allow(clippy::too_many_arguments)]
 fn blocked_attack(
     blow: Hit,
@@ -3895,7 +3896,7 @@ fn blocked_attack(
     rng: &MatchRng,
     prd: &mut Table<PrdBank>,
 ) -> i32 {
-    let answers = blow.attack || blow.category == crate::game::Category::Cleave;
+    let answers = blow.attack || blow.category.meets_damage_block();
     let from_ward = blow
         .source
         .and_then(|s| kinds.get(s))

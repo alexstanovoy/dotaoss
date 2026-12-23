@@ -189,6 +189,21 @@ impl Hit {
         self.with_flags(DamageFlags::IGNORE_INCOMING_AMP)
     }
 
+    /// What an item sends back of a blow at its wearer (Blade Mail, Chipped Vest): a reflection a
+    /// damage block answers to.
+    pub(crate) fn returned(
+        source: Entity,
+        target: Entity,
+        amount: impl Into<Damage>,
+        kind: DamageKind,
+        inflictor: Option<Inflictor>,
+    ) -> Self {
+        Self {
+            category: Category::Returned,
+            ..Self::reflection(Some(source), target, amount, kind, inflictor)
+        }
+    }
+
     /// Damage sent back at whoever dealt it: neither an attack's nor a spell's, and unamplified.
     pub(crate) fn reflection(
         source: Option<Entity>,
@@ -467,8 +482,8 @@ impl StateHash for Laid {
 }
 
 /// What a blow is, where a rule answers to it: a damage block takes its share off an attack's own
-/// blow and off a cleave of one (Damage Block applies to cleave), off no other blow; the match
-/// tells which of its blows struck critically.
+/// blow, off a cleave of one and off what an item sends back, off no other blow; the match tells
+/// which of its blows struck critically.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
 #[specimen(low = Plain, high = Cleave)]
 pub enum Category {
@@ -481,6 +496,17 @@ pub enum Category {
     Critical,
     /// Bonus damage emitted by an on-damage amplifier.
     DamageBonus,
+    /// What an item sends back of a blow at its wearer.
+    Returned,
+}
+
+impl Category {
+    /// Whether a damage block answers to such a blow of no attack's own. Dota 7.42a (build 7029):
+    /// Kraken Shell stops what Blade Mail and Chipped Vest send back, and nothing of Retaliate,
+    /// Slithereen Crush, Quill Spray, Wild Axes or Shadow Wave.
+    pub(crate) const fn meets_damage_block(self) -> bool {
+        matches!(self, Category::Cleave | Category::Returned)
+    }
 }
 
 /// A plain blow hashes as one before the field was.
@@ -491,6 +517,7 @@ impl StateHash for Category {
             Category::Cleave => fnv.u8(1),
             Category::Critical => fnv.u8(2),
             Category::DamageBonus => fnv.u8(3),
+            Category::Returned => fnv.u8(4),
         }
     }
 }
