@@ -41,7 +41,7 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     EffectDef {
         per_source: true,
-        ..effect!(debuff, THREADS_OF_FATE_ESTABLISHED)
+        ..effect!(dispellable_debuff, THREADS_OF_FATE_ESTABLISHED)
     },
     EffectDef {
         per_source: true,

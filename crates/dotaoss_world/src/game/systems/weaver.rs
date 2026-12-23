@@ -6,8 +6,8 @@ use std::collections::VecDeque;
 use dotaoss_core::heroes::weaver::SWARM_BEETLE_UNIT;
 use dotaoss_core::heroes::weaver::data::{WEAVER_THE_SWARM, WEAVER_TIME_LAPSE_ALLY};
 use dotaoss_core::{
-    Dispel as CoreDispel, ItemPotency, Laying, Lv, ModFlags, ModifierKind as Mk, clamp_to_map,
-    move_towards, per_tick, point_along, rules,
+    Dispel as CoreDispel, ItemPotency, Laying, Lv, ModFlags, ModifierKind as Mk, StatDelta,
+    clamp_to_map, move_towards, per_tick, point_along, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target,
@@ -16,7 +16,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, HitEffect, InstantAttackSpec, Landed, RemovalReason, World,
+    CooldownAdjust, Dispel, DispelPower, HitEffect, InstantAttackSpec, Landed, Modifier,
+    RemovalReason, World,
 };
 use dotaoss_core::heroes::weaver::data::{
     WEAVER_GEMINATE_ATTACK_V, WEAVER_SHUKUCHI_V, WEAVER_THE_SWARM_V, WEAVER_THREADS_OF_FATE_V,
@@ -63,7 +64,6 @@ impl StateHash for HeroTimeHistory {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct SwarmBeetle {
     pub caster: Entity,
-    pub level: u8,
     pub pos: Vec2,
     pub dest: Vec2,
     pub speed_per_tick: Fixed,
@@ -105,7 +105,7 @@ pub struct FateThread {
     pub target: Entity,
     /// Remaining setup ticks (`> 0` while establishing, `0` once established).
     pub setup_left: u16,
-    /// Ticks to the next slow, or to the end of a death linger.
+    /// Ticks to the end of a death linger.
     pub ticks_left: u16,
     /// Percent of base attack damage it gives its caster, as it was when it established.
     pub damage_pct: i32,
@@ -173,7 +173,7 @@ impl World {
             };
             if self.weaver.beetles.len() >= MAX_SWARM_BEETLES {
                 let evicted = self.weaver.beetles.remove(0);
-                self.cleanup_swarm_beetle(evicted, false);
+                self.cleanup_swarm_beetle(evicted);
             }
             self.weaver.beetles.push(SwarmBeetle {
                 pos: clamp_to_map(from + offset),
@@ -189,7 +189,6 @@ impl World {
         let speed = self.lv_int(caster, &WEAVER_THE_SWARM_V.speed, idx).max(1);
         SwarmBeetle {
             caster,
-            level: idx as u8,
             pos: Vec2::ZERO,
             dest: Vec2::ZERO,
             speed_per_tick: per_tick(rules::units(speed)),
@@ -221,7 +220,9 @@ impl World {
             let old = self.weaver.shukuchi.remove(0);
             self.exit_shukuchi(&old, false);
         }
-        self.apply_shukuchi(caster, idx, duration, fade == 0);
+        let gain = self.laid_stat(Ef::WEAVER_SHUKUCHI, caster, idx).delta;
+        let least = self.lv_int(caster, &WEAVER_SHUKUCHI_V.min_movespeed_override, idx);
+        self.apply_shukuchi(caster, (gain, least), duration, fade == 0);
         self.weaver.shukuchi.push(ShukuchiCast {
             caster,
             level: idx as u8,
@@ -231,21 +232,27 @@ impl World {
         true
     }
 
-    fn apply_shukuchi(&mut self, caster: Entity, idx: usize, duration: u32, invisible: bool) {
+    /// Lays the speed `caster` gains and the least speed it has, both as they were at the cast.
+    fn apply_shukuchi(
+        &mut self,
+        caster: Entity,
+        (gain, least): (StatDelta, i32),
+        duration: u32,
+        invisible: bool,
+    ) {
         let mut flags = ModFlags::PHASED.and(ModFlags::UNSLOWABLE);
         if invisible {
             flags = flags.and(ModFlags::INVISIBLE);
         }
-        self.apply_ability_stat_mod(
+        self.put_stat_modifier(
             caster,
-            Mk::stat_mod(
-                Ef::WEAVER_SHUKUCHI,
-                self.laid_stat(Ef::WEAVER_SHUKUCHI, caster, idx).delta,
-                flags,
-            ),
-            Some(caster),
-            Ab::SHUKUCHI,
-            Some(duration),
+            Modifier::from_delta(
+                Mk::stat_mod(Ef::WEAVER_SHUKUCHI, gain, flags),
+                Some(caster),
+                Some(Inflictor::Ability(Ab::SHUKUCHI)),
+                Some(duration),
+            )
+            .with_cached_radius(Some(least)),
         );
     }
 
@@ -446,30 +453,9 @@ impl World {
         for number in 1..=extra {
             self.queue_geminate_strike(caster, target, delay * number, level);
         }
-        self.strike_swarm_hosts(caster, target, delay, level);
+        // The script's `shard_beetle_search_range` finds no hosts of beetles to strike as well
+        // (Dota 7.42a, build 7029).
         true
-    }
-
-    fn strike_swarm_hosts(&mut self, caster: Entity, target: Entity, delay: u32, level: u8) {
-        let radius = self.lv_int(
-            caster,
-            &WEAVER_GEMINATE_ATTACK_V.shard_beetle_search_range,
-            usize::from(level - 1),
-        );
-        let Some(at) = self.pos(target).filter(|_| radius > 0) else {
-            return;
-        };
-        for other in self.enemy_area_targets(caster, at, crate::game::Radius::aoe(radius), true) {
-            if other != target
-                && self.weaver.beetles.iter().any(|beetle| {
-                    beetle.caster == caster
-                        && beetle.host == Some(other)
-                        && beetle.summon.is_some_and(|summon| self.alive(summon))
-                })
-            {
-                self.queue_geminate_strike(caster, other, delay, level);
-            }
-        }
     }
 
     fn queue_geminate_strike(&mut self, caster: Entity, target: Entity, delay: u32, level: u8) {
@@ -561,7 +547,7 @@ impl World {
             if keep {
                 kept.push(beetle);
             } else {
-                self.cleanup_swarm_beetle(beetle, true);
+                self.cleanup_swarm_beetle(beetle);
             }
         }
         self.weaver.beetles = kept;
@@ -651,7 +637,9 @@ impl World {
         self.tick_latched_beetle(beetle, host)
     }
 
-    fn cleanup_swarm_beetle(&mut self, b: SwarmBeetle, trigger_shard_cdr: bool) {
+    /// Takes a beetle off the field. The script's `shard_cooldown_reduction` gives nothing back for
+    /// it (Dota 7.42a, build 7029).
+    fn cleanup_swarm_beetle(&mut self, b: SwarmBeetle) {
         if let Some(summon) = b.summon
             && self.entities.contains(summon)
         {
@@ -661,31 +649,20 @@ impl World {
             self.remove_modifiers_where(host, RemovalReason::Expired, |m| {
                 m.kind.effect_id() == Ef::WEAVER_SWARM_DEBUFF && m.source == Some(b.caster)
             });
-            if trigger_shard_cdr && self.alive(b.caster) {
-                let cdr_ticks = self.lv_ticks(
-                    b.caster,
-                    &WEAVER_THE_SWARM_V.shard_cooldown_reduction,
-                    usize::from(b.level),
-                );
-                if cdr_ticks > 0
-                    && let Some(book) = self.abilities.get_mut(b.caster)
-                    && let Some(slot) = book.slots.iter_mut().find(|s| s.id == Ab::THE_SWARM)
-                {
-                    slot.cooldown = slot.cooldown.saturating_sub(cdr_ticks);
-                }
-            }
         }
     }
 
     fn tick_shukuchi(&mut self) {
         let mut active = std::mem::take(&mut self.weaver.shukuchi);
         active.retain_mut(|cast| {
-            let duration = self.modifiers.get(cast.caster).and_then(|mods| {
-                mods.active()
-                    .find(|held| held.kind.effect_id() == Ef::WEAVER_SHUKUCHI)
-                    .and_then(|held| held.ticks_left.get())
+            let worn = self.modifiers.get(cast.caster).and_then(|mods| {
+                let held = mods
+                    .active()
+                    .find(|held| held.kind.effect_id() == Ef::WEAVER_SHUKUCHI)?;
+                let least = self.modifiers.cached_radius(held)?;
+                Some(((self.modifiers.delta(held), least), held.ticks_left.get()?))
             });
-            let Some(duration) = duration.filter(|_| self.alive(cast.caster)) else {
+            let Some((speed, duration)) = worn.filter(|_| self.alive(cast.caster)) else {
                 let expired = self.alive(cast.caster);
                 self.exit_shukuchi(cast, expired);
                 return false;
@@ -693,7 +670,8 @@ impl World {
             if cast.fade_left > 0 {
                 cast.fade_left -= 1;
                 if cast.fade_left == 0 {
-                    self.apply_shukuchi(cast.caster, usize::from(cast.level), duration, true);
+                    // It keeps the speed it was cast with.
+                    self.apply_shukuchi(cast.caster, speed, duration, true);
                 }
             }
             self.hit_shukuchi_targets(cast);
@@ -794,15 +772,25 @@ impl World {
             || self.wears_illusion(caster)
             || self.broken(caster)
             || !self.has_ability_or_innate(caster, Ab::THREADS_OF_FATE)
-            || self.weaver.threads.iter().any(|thread| {
-                thread.caster == caster && thread.target == target && !thread.lingering
-            })
-            || !self.within_fate_thread_range(
-                caster,
-                target,
-                &WEAVER_THREADS_OF_FATE_V.thread_setup_distance,
-            )
         {
+            return;
+        }
+        let tied =
+            self.weaver.threads.iter().copied().find(|thread| {
+                thread.caster == caster && thread.target == target && !thread.lingering
+            });
+        if let Some(thread) = tied {
+            // A hit on whom an established thread holds makes it last anew.
+            if thread.setup_left == 0 {
+                self.mark_fate_thread(thread);
+            }
+            return;
+        }
+        if !self.within_fate_thread_range(
+            caster,
+            target,
+            &WEAVER_THREADS_OF_FATE_V.thread_setup_distance,
+        ) {
             return;
         }
         if self.weaver.threads.len() >= MAX_WEAVER_THREADS {
@@ -877,17 +865,21 @@ impl World {
             }
             self.establish_fate_thread(thread);
             self.mark_fate_thread(*thread);
-        } else {
-            thread.ticks_left -= 1;
-        }
-        if thread.ticks_left == 0 {
             self.slow_fate_thread(*thread);
-            thread.ticks_left = self.fate_thread_ticks(
-                thread.caster,
-                &WEAVER_THREADS_OF_FATE_V.established_thread_duration,
-            );
+            return true;
         }
-        true
+        self.is_held_by_fate_thread(*thread)
+    }
+
+    /// Whether an established thread's mark is still on its target: the thread lasts as long, and
+    /// goes with it when it is dispelled.
+    fn is_held_by_fate_thread(&self, thread: FateThread) -> bool {
+        self.modifiers.get(thread.target).is_some_and(|mods| {
+            mods.active().any(|held| {
+                held.effect_id() == Ef::THREADS_OF_FATE_ESTABLISHED
+                    && held.source == Some(thread.caster)
+            })
+        })
     }
 
     fn establish_fate_thread(&self, thread: &mut FateThread) {
@@ -900,12 +892,14 @@ impl World {
     }
 
     fn mark_fate_thread(&mut self, thread: FateThread) {
+        let data = &WEAVER_THREADS_OF_FATE_V;
+        let duration = self.lv_ticks(thread.caster, &data.established_thread_duration, 0);
         self.apply_ability_mod(
             thread.target,
             Mk::state(Ef::THREADS_OF_FATE_ESTABLISHED, ModFlags::NONE),
             Some(thread.caster),
             Ab::THREADS_OF_FATE,
-            None,
+            Some(duration),
         );
     }
 
@@ -968,7 +962,7 @@ impl World {
                 || beetle.host == Some(entity)
                 || (full && beetle.caster == entity)
             {
-                self.cleanup_swarm_beetle(beetle, beetle.summon == Some(entity));
+                self.cleanup_swarm_beetle(beetle);
                 return false;
             }
             true
