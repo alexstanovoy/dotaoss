@@ -275,6 +275,14 @@ class Remembered(unittest.TestCase):
                 self.assertFalse(checked & set(self.left(standard, steps("full"))))
                 self.assertFalse(checked & set(self.left(extended, standard)))
 
+    def test_the_proofs_name_each_pass_that_stands_for_them_once_and_not_their_own(self):
+        for tier in ("standard", "extended"):
+            for paths in ((CORE,), ("Cargo.toml",)):
+                with self.subTest(tier=tier, paths=paths):
+                    step = next(step for name, step in steps(tier, *paths).items() if name.startswith("kani"))
+                    self.assertEqual(len(step.also_checked_by), len(set(step.also_checked_by)))
+                    self.assertFalse(set(step.also_checked_by) & set(step.parts().values()))
+
     def test_a_change_that_selects_everything_does_not_stand_for_the_repeated_tests_and_proofs_of_a_release(self):
         """Both look at the changed files alone, also when one of those selects every crate and group."""
         for tier in ("standard", "extended"):

@@ -512,7 +512,7 @@ class GateFlow(unittest.TestCase):
 
     def test_the_old_scripts_name_the_command_that_replaced_them(self):
         for script, environment, command in (
-            ("precheck.sh", {}, "tools/gate standard"), ("gate.sh", {}, "tools/gate standard"), ("gate.sh", {"GATE_FULL": "1"}, "tools/gate standard --all"),
+            ("precheck.sh", {}, "tools/gate standard"), ("gate.sh", {}, "tools/gate extended"), ("gate.sh", {"GATE_FULL": "1"}, "tools/gate extended --all"),
             ("extended_gate.sh", {}, "tools/gate extended"), ("extended_gate.sh", {"RECORD": "1"}, "tools/pins.py record workshop"),
             ("extended_gate.sh", {"RECORD_COVERAGE": "1"}, "tools/pins.py record coverage"),
         ):

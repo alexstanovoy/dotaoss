@@ -229,9 +229,10 @@ def proof_step(plan: Plan, tier: str, again: bool) -> Step:
         selection = tuple(argument for crate in proved for argument in ("--crate", crate))
     else:
         selection = ("--affected", *plan.selection)
+    stand_for_it = {f"kani-{lane}:full", "kani-ext:full", f"kani-ext:{plan.files}", "kani-all"} - {f"kani-{lane}:{plan.files}"}
     return Step(f"kani-{lane}", "proofs", fixed("tools/kani.sh", "--lane", lane, *selection, *(["--again"] if again else [])), bool(proved) or runner,
                 "dotaoss_proto, dotaoss_wire, dotaoss_core and the Kani runner are unchanged", units=(plan.files,),
-                also_checked_by=(f"kani-{lane}:full", "kani-ext:full", f"kani-ext:{plan.files}", "kani-all"))
+                also_checked_by=tuple(sorted(stand_for_it)))
 
 
 def extended_steps(plan: Plan) -> list[Step]:
