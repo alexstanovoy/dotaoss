@@ -716,10 +716,9 @@ pub enum HitEffect {
         level: u8,
         shard: bool,
     },
-    /// Bounty Hunter's Jinada and/or Shadow Walk invisibility-break stun riding on a swing.
-    BountyHunterStrike {
-        jinada_level: Option<u8>,
-        wind_walk_stun_ticks: u16,
+    /// Bounty Hunter's Jinada riding on a swing.
+    Jinada {
+        level: u8,
     },
     /// Drow Ranger's Frost Arrows orb riding on an attack projectile (optionally combined with Marksmanship).
     FrostArrows {
@@ -931,13 +930,9 @@ impl StateHash for HitEffect {
                 level.state_hash(fnv);
                 shard.state_hash(fnv);
             }
-            HitEffect::BountyHunterStrike {
-                jinada_level,
-                wind_walk_stun_ticks,
-            } => {
+            HitEffect::Jinada { level } => {
                 fnv.u8(8);
-                jinada_level.state_hash(fnv);
-                wind_walk_stun_ticks.state_hash(fnv);
+                level.state_hash(fnv);
             }
             HitEffect::FrostArrows {
                 level,

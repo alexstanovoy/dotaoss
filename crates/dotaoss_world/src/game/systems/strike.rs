@@ -1749,6 +1749,7 @@ impl World {
             if self.handle_special_bonus_strike(by, on, blow) {
                 continue;
             }
+            self.end_wind_walk_on_hit(by, on);
             let allow_cleave = !blow.riders.no_cleave;
             let totem_cleave = self.modifiers.get(by).and_then(|mods| {
                 mods.active().find_map(|held| match held.kind {

@@ -6,7 +6,7 @@ use dotaoss_core::{
     Control, ModFlags, ModifierKind as Mk, StatDelta, kind_def, percent_to_bp, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
 };
 
 use crate::engine::Entity;
@@ -104,14 +104,7 @@ impl World {
             && self.within_reach(caster, on, reach);
         if ok {
             self.set_orb_attack_cooldown(caster);
-            self.launch_orb_attack(
-                caster,
-                on,
-                HitEffect::BountyHunterStrike {
-                    jinada_level: Some(level as u8),
-                    wind_walk_stun_ticks: 0,
-                },
-            );
+            self.launch_orb_attack(caster, on, HitEffect::Jinada { level: level as u8 });
         }
         ok
     }
@@ -156,10 +149,7 @@ impl World {
         {
             slot.cooldown = cd;
         }
-        HitEffect::BountyHunterStrike {
-            jinada_level: Some(lvl - 1),
-            wind_walk_stun_ticks: 0,
-        }
+        HitEffect::Jinada { level: lvl - 1 }
     }
 
     /// Applies Jinada bonus physical damage and unreliable gold steal (used both on attack hit
@@ -210,34 +200,10 @@ impl World {
         self.lv(tracker, &TRACK_V.gold_steal, track_lvl).0
     }
 
-    /// Hooks into `land_strikes`: applies Jinada and/or Shadow Walk invis-break stun on landed hit
-    /// (so missed/evaded attacks do not stun).
+    /// Hooks into `land_strikes`: applies Jinada on a landed hit.
     pub(crate) fn on_attack_landed_bounty_hunter(&mut self, by: Entity, on: Entity, fx: HitEffect) {
-        if let HitEffect::BountyHunterStrike {
-            jinada_level,
-            wind_walk_stun_ticks,
-        } = fx
-        {
-            if let Some(level) = jinada_level {
-                self.apply_jinada_hit(by, on, usize::from(level));
-            }
-            if wind_walk_stun_ticks > 0
-                && self.alive(on)
-                && !self.structure(on)
-                && self.kind.get(on) != Some(&UnitKind::Ward)
-                && !self.is_spell_blocked(on, false)
-            {
-                self.apply_ability_stat_mod(
-                    on,
-                    Mk::Control {
-                        control: Control::Stun,
-                        effect: Ef::STUNNED,
-                    },
-                    Some(by),
-                    Ab::SHADOW_WALK,
-                    Some(u32::from(wind_walk_stun_ticks)),
-                );
-            }
+        if let HitEffect::Jinada { level } = fx {
+            self.apply_jinada_hit(by, on, usize::from(level));
         }
     }
 
@@ -328,48 +294,47 @@ impl World {
         self.ensure_stats(target);
     }
 
-    /// Consumes Shadow Walk when `attacker` launches an attack; returns stun ticks to apply on
-    /// attack land if `attacker` had already faded (so evaded/missed attacks do not stun).
-    pub(crate) fn consume_wind_walk_on_attack(&mut self, attacker: Entity) -> u16 {
-        let Some(pos) = self
-            .bounty_hunter
-            .wind_walks
-            .iter()
-            .position(|w| w.unit == attacker)
-        else {
-            return 0;
+    /// Ends the Shadow Walk of `by` as its attack hits `on`, and stuns an enemy with it. Dota 7.42a
+    /// (build 7029): the walker stays unseen while its missile flies and after one that is dodged
+    /// or evaded, and a hit in the fade neither ends the walk nor stuns.
+    pub(super) fn end_wind_walk_on_hit(&mut self, by: Entity, on: Entity) {
+        let Some(stun_ticks) = self.reveal_wind_walk(by) else {
+            return;
         };
-        let state = self.bounty_hunter.wind_walks.remove(pos);
-        if self.remove_modifiers_where(attacker, RemovalReason::Consumed, |h| {
-            h.kind.effect_id() == Ef::BOUNTY_HUNTER_WIND_WALK
-        }) > 0
+        if stun_ticks > 0
+            && self.foes(by, on)
+            && self.alive(on)
+            && !self.is_spell_blocked(on, false)
         {
-            self.ensure_stats(attacker);
-        }
-        if state.faded {
-            state.stun_ticks.min(u32::from(u16::MAX)) as u16
-        } else {
-            0
+            self.apply_ability_stat_mod(
+                on,
+                Mk::Control {
+                    control: Control::Stun,
+                    effect: Ef::STUNNED,
+                },
+                Some(by),
+                Ab::SHADOW_WALK,
+                Some(stun_ticks),
+            );
         }
     }
 
-    /// Breaks faded Shadow Walk when `unit` casts another ability or item.
-    pub(crate) fn reveal_wind_walk(&mut self, unit: Entity) {
-        let Some(pos) = self
+    /// Ends the Shadow Walk of a unit that has faded: as it casts an ability or uses an item, or as
+    /// its attack hits. Answers how long the attack that ends it stuns.
+    pub(crate) fn reveal_wind_walk(&mut self, unit: Entity) -> Option<u32> {
+        let pos = self
             .bounty_hunter
             .wind_walks
             .iter()
-            .position(|w| w.unit == unit && w.faded)
-        else {
-            return;
-        };
-        self.bounty_hunter.wind_walks.remove(pos);
+            .position(|w| w.unit == unit && w.faded)?;
+        let walk = self.bounty_hunter.wind_walks.remove(pos);
         if self.remove_modifiers_where(unit, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::BOUNTY_HUNTER_WIND_WALK
         }) > 0
         {
             self.ensure_stats(unit);
         }
+        Some(walk.stun_ticks)
     }
 
     /// R — Track: pierces debuff immunity, grants vision + True Sight, amplifies incoming damage

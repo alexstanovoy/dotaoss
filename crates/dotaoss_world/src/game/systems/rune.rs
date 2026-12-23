@@ -820,7 +820,8 @@ impl World {
     pub(crate) fn reveal_from_attack(&mut self, unit: Entity, target: Entity) {
         self.end_mischief(unit);
         self.break_silent_as_the_grave(unit);
-        self.reveal(unit, false);
+        self.reveal_all_but_wind_walk(unit, false);
+        self.break_meld(unit);
         self.end_disguise(unit);
         self.break_cloak_and_dagger(unit);
         if self.is_hero_or_creep_hero(target) || self.structure(target) {
@@ -841,6 +842,13 @@ impl World {
     }
 
     pub(super) fn reveal_cast_invisibility(&mut self, unit: Entity, preserves_walk: bool) {
+        self.reveal_wind_walk(unit);
+        self.reveal_all_but_wind_walk(unit, preserves_walk);
+    }
+
+    /// What an attack ends as it is let go. Shadow Walk is no part of it: only the hit ends that
+    /// ([`World::end_wind_walk_on_hit`]).
+    fn reveal_all_but_wind_walk(&mut self, unit: Entity, preserves_walk: bool) {
         if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
             held.kind.effect_id() == dotaoss_proto::EffectId::JUXTAPOSE_INVIS
         }) > 0

@@ -116,7 +116,6 @@ impl World {
 
     pub(crate) fn reveal_item_invis(&mut self, unit: Entity) {
         self.break_item_invis(unit, false);
-        self.reveal_wind_walk(unit);
     }
 
     pub(in crate::game::systems) fn apply_item_backstab(

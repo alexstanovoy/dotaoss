@@ -87,7 +87,6 @@ struct SwingSetup {
     forced_effect: Option<HitEffect>,
     meld_effect: Option<HitEffect>,
     forced_tidebringer: Option<crate::game::TidebringerStrike>,
-    wind_walk_stun_ticks: u16,
     vendetta: Option<VendettaStrike>,
     shadow_realm: Option<i32>,
     potency: ItemPotency,
@@ -102,24 +101,6 @@ struct MainSwing {
     shredder_extra: u8,
     split: Option<super::strike::SplitShot>,
     accurate: bool,
-}
-
-fn wind_walk_effect(effect: HitEffect, wind_walk_stun_ticks: u16) -> HitEffect {
-    if wind_walk_stun_ticks > 0 {
-        match effect {
-            HitEffect::BountyHunterStrike { jinada_level, .. } => HitEffect::BountyHunterStrike {
-                jinada_level,
-                wind_walk_stun_ticks,
-            },
-            HitEffect::None => HitEffect::BountyHunterStrike {
-                jinada_level: None,
-                wind_walk_stun_ticks,
-            },
-            other => other,
-        }
-    } else {
-        effect
-    }
 }
 
 /// How long an ability or an item holds the body: `point` and `backswing` in
@@ -2591,7 +2572,6 @@ impl World {
         self.expose(attacker, on);
         let meld_effect = self.consume_meld_on_attack(attacker);
         let invis_strike = self.consume_invis_on_attack(attacker);
-        let wind_walk_stun_ticks = self.consume_wind_walk_on_attack(attacker);
         let vendetta_strike = self.consume_vendetta_on_attack(attacker);
         let shadow_realm = self.take_shadow_realm_damage(attacker);
         self.break_guise_on_attack(attacker);
@@ -2612,7 +2592,6 @@ impl World {
             forced_effect,
             meld_effect,
             forced_tidebringer,
-            wind_walk_stun_ticks,
             vendetta: vendetta_strike,
             shadow_realm,
             potency,
@@ -2754,9 +2733,8 @@ impl World {
             + boost.marksmanship_bonus
             + post_crit_cleavable
             + setup.backstab_bonus;
-        let hit_effect = wind_walk_effect(effect, setup.wind_walk_stun_ticks);
         let (classed_damage, damage_effect) =
-            self.class_attack_damage(on, raw_damage, class_pct, hit_effect, &mut laid);
+            self.class_attack_damage(on, raw_damage, class_pct, effect, &mut laid);
         let proc_pct = if self.structure(on) { 100 } else { class_pct };
         let swing = Swing {
             proc: boost.proc.map(|proc| crate::game::AttackProc {
