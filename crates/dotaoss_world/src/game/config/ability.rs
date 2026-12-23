@@ -1132,7 +1132,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::LAGUNA_BLADE, cast_laguna_blade),
     cast_targeted!(AbilityId::PURIFICATION, cast_purification),
     cast_targeted!(AbilityId::REPEL, cast_repel),
-    cast_targeted!(AbilityId::HAMMER_OF_PURITY, cast_hammer_of_purity),
+    cast_adjust!(AbilityId::HAMMER_OF_PURITY, cast_hammer_of_purity),
     cast_self!(AbilityId::GUARDIAN_ANGEL, cast_guardian_angel),
     cast_targeted!(AbilityId::MAGIC_MISSILE, cast_magic_missile),
     cast_targeted!(AbilityId::WAVE_OF_TERROR, cast_wave_of_terror),

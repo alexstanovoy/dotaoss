@@ -10,8 +10,8 @@ use dotaoss_proto::{
 use super::cadence::period_of;
 use crate::engine::Entity;
 use crate::game::{
-    CastOrigin, Hit, HitEffect, Landed, MAX_PENDING_PURIFICATIONS, Modifier, PendingPurification,
-    World,
+    CastOrigin, CooldownAdjust, Hit, HitEffect, Landed, MAX_PENDING_PURIFICATIONS, Modifier,
+    PendingPurification, World,
 };
 use dotaoss_core::heroes::omniknight::data::{
     OMNIKNIGHT_DEGEN_AURA_V as DEGEN_AURA_V, OMNIKNIGHT_GUARDIAN_ANGEL_V as GUARDIAN_ANGEL_V,
@@ -142,13 +142,11 @@ impl World {
         caster: Entity,
         level: usize,
         target: Target,
-    ) -> bool {
+    ) -> Option<CooldownAdjust> {
         if !self.alive(caster) || self.broken(caster) || self.disarmed(caster) {
-            return false;
+            return None;
         }
-        let Some(st) = self.stats.get(caster).copied() else {
-            return false;
-        };
+        let st = self.stats.get(caster).copied()?;
         let range = self.ability_cast_range(
             caster,
             AbilityId::HAMMER_OF_PURITY,
@@ -162,23 +160,24 @@ impl World {
             Some(range),
             false,
         ) else {
-            return false;
+            return None;
         };
         if self.structure(on)
             || self.kind.get(on) == Some(&UnitKind::Ward)
             || !self.foes(caster, on)
             || !self.open_to_attack_from(caster, on)
         {
-            return false;
+            return None;
         }
         if !self.consume_orb_attack_cooldown(caster, &st) {
-            return false;
+            return None;
         }
         self.launch_orb_attack(caster, on, HitEffect::HammerOfPurity { level: level as u8 });
-        true
+        // Only a hammer that lands goes on cooldown.
+        Some(CooldownAdjust::Set(0))
     }
 
-    /// Consumes autocast Hammer of Purity cooldown on a normal swing if enabled, ready, and legal.
+    /// The Hammer of Purity a normal swing carries, if autocast, ready, and legal.
     pub(crate) fn maybe_consume_hammer_of_purity(&mut self, by: Entity, on: Entity) -> HitEffect {
         if self.wears_illusion(by)
             || !self.alive(by)
@@ -193,26 +192,26 @@ impl World {
         if !self.ability_auto_cast(by, ab) {
             return HitEffect::None;
         }
-        let Some((idx, lvl)) = self.abilities.get(by).and_then(|b| {
-            b.slots.iter().enumerate().find_map(|(i, s)| {
-                (s.id == ab && s.level > 0 && s.cooldown == 0).then_some((i, s.level))
+        self.abilities
+            .get(by)
+            .and_then(|book| book.slots.iter().find(|held| held.id == ab))
+            .filter(|held| held.level > 0 && held.cooldown == 0)
+            .map_or(HitEffect::None, |held| HitEffect::HammerOfPurity {
+                level: held.level - 1,
             })
-        }) else {
-            return HitEffect::None;
-        };
-        let cd = self.ability_cooldown(by, ab, lvl);
-        if let Some(b) = self.abilities.get_mut(by)
-            && let Some(s) = b.slots.get_mut(idx)
-        {
-            s.cooldown = cd;
-        }
-        HitEffect::HammerOfPurity { level: lvl - 1 }
     }
 
     /// Attack-landed hook for Hammer of Purity: only triggers when a Hammer of Purity orb strike
     /// actually lands (never on miss/evasion).
     pub(crate) fn on_attack_landed_omniknight(&mut self, blow: &Landed, heal_factor: Option<i32>) {
         if let (Some(by), HitEffect::HammerOfPurity { level }) = (blow.source, blow.effect) {
+            let ability = AbilityId::HAMMER_OF_PURITY;
+            let cooldown = self.ability_cooldown(by, ability, level + 1);
+            if let Some(book) = self.abilities.get_mut(by)
+                && let Some(held) = book.slots.iter_mut().find(|held| held.id == ability)
+            {
+                held.cooldown = held.cooldown.max(cooldown);
+            }
             self.apply_hammer_of_purity(
                 by,
                 blow.target,
@@ -223,7 +222,7 @@ impl World {
         }
     }
 
-    /// Computes `unit`'s base (white) attack damage (unit base + primary attribute + base damage
+    /// The least base (white) attack damage of `unit` (unit base + primary attribute + base damage
     /// talents), excluding green flat item/buff bonus damage.
     fn white_base_damage(&self, unit: Entity) -> i32 {
         let Some(def) = self.def.get(unit).map(|d| d.0) else {
@@ -259,7 +258,11 @@ impl World {
     ) {
         let base_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.base_damage, level);
         let flat_bonus = self.lv_int(caster, &HAMMER_OF_PURITY_V.bonus_damage, level);
-        let white_dmg = self.white_base_damage(caster);
+        let (spread, rolls) = self
+            .stats
+            .get(caster)
+            .map_or((0, 1), |stats| (stats.base_attack_spread, stats.roll_count));
+        let white_dmg = self.white_base_damage(caster) + self.roll_damage(spread, rolls);
         let pure_dmg = flat_bonus + (white_dmg * base_pct) / 100;
         self.hits.push_back(
             Hit::spell_damage(
