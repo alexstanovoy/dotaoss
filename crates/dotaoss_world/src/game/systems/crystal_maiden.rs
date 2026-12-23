@@ -436,10 +436,6 @@ impl World {
         true
     }
 
-    pub(super) fn crystal_clone_motion(&self, push: crate::game::Push) -> bool {
-        push.inflictor == Inflictor::Ability(Ab::CRYSTAL_CLONE)
-    }
-
     /// Shatters a Crystal Clone statue (on death or expiry), Frostbiting enemies in radius.
     pub(crate) fn shatter_crystal_clone(&mut self, clone: Entity) {
         let Some((cm, radius, fb)) = self.modifiers.get(clone).and_then(|m| {

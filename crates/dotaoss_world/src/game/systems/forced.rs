@@ -2,7 +2,8 @@
 use super::spell::Cast;
 use crate::game::{
     ActionState, AreaQuery, CastOrigin, Entity, FollowControl, Hit, HitEffect, Landing, Leaping,
-    Obstacles, Pierce, Push, PushKind, PushPhase, RelocateOutcome, RelocateSpec, World, wire_id,
+    MotionEnd, Obstacles, Pierce, Push, PushKind, PushPhase, RelocateOutcome, RelocateSpec, World,
+    wire_id,
 };
 use dotaoss_core::{Act, Grab, NeutralAbility, Spell, State, point_ahead, rules, ticks_of_ms};
 use dotaoss_proto::{DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
@@ -81,6 +82,9 @@ impl World {
             self.disjoint(unit);
         }
         let moved = self.pos(unit) != Some(at);
+        if moved {
+            self.end_finished_move(unit);
+        }
         self.move_pushed_unit(unit, at);
         if spec.order == dotaoss_core::OrderAfter::Stop {
             self.clear_displaced_orders(unit);
@@ -93,6 +97,17 @@ impl World {
                 self.release_from_arenas(unit, at);
                 self.release_from_kinetic_fields(unit, at);
             }
+        }
+    }
+
+    /// A move order is over once its spot is reached: what carries the unit off that spot
+    /// afterwards does not send it back there.
+    fn end_finished_move(&mut self, unit: Entity) {
+        if let Some(crate::game::UnitOrder::Move { pos }) = self.orders.get(unit).map(|o| o.current)
+            && self.walked_to(unit, pos)
+            && let Some(orders) = self.orders.get_mut(unit)
+        {
+            orders.current = crate::game::UnitOrder::Stand;
         }
     }
 
@@ -361,8 +376,7 @@ impl World {
         {
             return false;
         }
-        let self_cast_carry = push.source == on && push.kind == PushKind::Carry;
-        if !self_cast_carry && self.forced_move_immune(on) {
+        if !push.policy(on).moves_the_immovable && self.forced_move_immune(on) {
             return false;
         }
         let Some(existing) = self.push.get(on).copied() else {
@@ -507,6 +521,7 @@ impl World {
         if !self.can_start_forced_motion(on, &push) {
             return false;
         }
+        self.end_finished_move(on);
         self.scale_push_knockback(on, &mut push);
         if let Some(existing) = self.push.get(on).copied()
             && existing.is_orthogonal_to(push)
@@ -687,6 +702,7 @@ impl World {
             || self.kez.grapples.iter().any(|grapple| grapple.owner == on)
             || self.viper.dives.iter().any(|dive| dive.owner == on)
             || self.mirana.leaps.iter().any(|leap| leap.unit == on);
+        self.end_finished_move(on);
         let preserved = self.cancel_displaced_motion_inner(on, false);
         if had_motion && self.alive(on) {
             self.record_pending_landing(on, self.pathing_capabilities(on), 0, preserved);
@@ -951,26 +967,10 @@ impl World {
             return;
         };
         let mk_leap = self.mk_leap_motion(on, push);
-        if mk_leap
-            && (self.controlled(on, dotaoss_core::Control::Stun)
-                || self.hexed(on)
-                || self.is_out_of_world(on))
-        {
+        if self.motion_cut_short(on, push.policy(on).ended_by) {
             self.push.remove(on);
-            self.finish_mk_leap(on, self.pos(on).unwrap_or(from), true);
-            self.forget_walk(on);
-            return;
-        }
-        if self.crystal_clone_motion(push)
-            && (self.held(on)
-                || self.held_by_hook(on)
-                || self.is_out_of_world(on)
-                || self.is_cycloned(on))
-        {
-            if self.held_by_hook(on) || self.is_out_of_world(on) || self.is_cycloned(on) {
-                self.push.remove(on);
-            } else {
-                self.set_down_pushed_unit(on, self.pos(on).unwrap_or(from));
+            if mk_leap {
+                self.finish_mk_leap(on, self.pos(on).unwrap_or(from), true);
             }
             self.forget_walk(on);
             return;
@@ -987,6 +987,12 @@ impl World {
             self.move_pushed_unit(on, next);
             self.push.insert(on, push);
         }
+    }
+
+    fn motion_cut_short(&self, on: Entity, end: MotionEnd) -> bool {
+        let captured = || self.held_by_hook(on) || self.is_out_of_world(on) || self.is_cycloned(on);
+        let disabled = || self.controlled(on, dotaoss_core::Control::Stun) || self.hexed(on);
+        (end >= MotionEnd::Capture && captured()) || (end >= MotionEnd::Disable && disabled())
     }
 
     /// Advances an orthogonal horizontal motion controller running alongside a vertical arc.

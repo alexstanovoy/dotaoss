@@ -34,6 +34,25 @@ pub enum PushKind {
     Displace,
 }
 
+/// What a forced motion answers to: what cuts it short on its way, and whether it moves a body
+/// that forced movement cannot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PushPolicy {
+    pub ended_by: MotionEnd,
+    pub moves_the_immovable: bool,
+}
+
+/// What cuts a forced motion short, each kind with all of the one before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MotionEnd {
+    /// Nothing that befalls its unit: whatever takes the unit over takes the motion off it.
+    Handoff,
+    /// A hook, a cyclone or a banish: something else holds the body.
+    Capture,
+    /// A stun or a hex as well: its unit makes this motion itself.
+    Disable,
+}
+
 /// Controls that govern a body pulled toward another unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub enum FollowControl {
@@ -199,6 +218,21 @@ impl Push {
                     PushKind::Carry => MotionPriority::Low,
                 },
             },
+        }
+    }
+
+    /// What this push answers to while it moves `on`.
+    pub(in crate::game) fn policy(self, on: Entity) -> PushPolicy {
+        let own = self.source == on;
+        PushPolicy {
+            ended_by: match self.inflictor {
+                Inflictor::Ability(AbilityId::TREE_DANCE | AbilityId::PRIMAL_SPRING) if own => {
+                    MotionEnd::Disable
+                }
+                Inflictor::Ability(AbilityId::CRYSTAL_CLONE) => MotionEnd::Capture,
+                _ => MotionEnd::Handoff,
+            },
+            moves_the_immovable: own && self.kind == PushKind::Carry,
         }
     }
 

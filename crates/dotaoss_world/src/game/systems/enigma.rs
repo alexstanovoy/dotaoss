@@ -572,16 +572,16 @@ impl World {
             }
         }
 
-        // The Scepter ring pulls without stunning and respects debuff immunity.
+        // The Scepter ring pulls without stunning, debuff-immune units included.
         if bh.scepter_radius > bh.radius && bh.scepter_drag_per_tick > Fixed::ZERO {
             let outer = self.enemy_area_targets(
                 bh.caster,
                 bh.center,
                 crate::game::Radius::aoe(bh.scepter_radius),
-                false,
+                true,
             );
             for victim in outer {
-                if !inner.contains(&victim) && !self.blocks_instant_effect(victim, false) {
+                if !inner.contains(&victim) {
                     self.black_hole_pull(bh, victim, bh.scepter_drag_per_tick, &previously_pulled);
                 }
             }
@@ -600,11 +600,7 @@ impl World {
         speed: Fixed,
         previously_pulled: &[(Entity, Vec2)],
     ) {
-        if self
-            .stats
-            .get(victim)
-            .is_some_and(|stats| stats.forced_move_immune)
-        {
+        if self.forced_move_immune(victim) {
             return;
         }
         let Some(transform) = self.transform.get_mut(victim) else {
