@@ -424,10 +424,8 @@ impl World {
             if !self.alive(e) {
                 continue;
             }
-            if !self.broken(e)
-                && !self.wears_illusion(e)
-                && self.carried_level(e, AbilityId::DEGEN_AURA) > 0
-            {
+            // An illusion carries it as its hero does.
+            if !self.broken(e) && self.carried_level(e, AbilityId::DEGEN_AURA) > 0 {
                 degen_carriers.push(e);
             }
             if self.has_effect(e, EffectId::GUARDIAN_ANGEL_SELF) {

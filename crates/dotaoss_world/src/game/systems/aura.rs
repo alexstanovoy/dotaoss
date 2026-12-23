@@ -151,11 +151,11 @@ impl World {
         }
     }
 
-    /// Whether a carrier wears a working Helm of the Hivemind (illusions and Tempest Double excluded).
+    /// Whether a carrier wears a working Helm of the Hivemind. A Tempest Double does, as a body of
+    /// its own; an illusion does not.
     fn wears_hivemind(&self, hero: Entity) -> bool {
         self.alive(hero)
             && !self.wears_illusion(hero)
-            && !self.is_tempest_double(hero)
             && !self.is_out_of_world(hero)
             && self
                 .inventory
@@ -167,14 +167,15 @@ impl World {
                 })
     }
 
-    /// Each Hivemind wearer contributes a stack of Assimilated to every wearer.
+    /// Each Hivemind wearer contributes a stack of Assimilated to every wearer. A Tempest Double
+    /// takes the stacks of the others and adds none: it is the hero it doubles.
     fn assimilate_hivemind(&mut self) {
         let helm = dotaoss_core::HELM_OF_THE_HIVEMIND;
         let mut assimilated = 0i32;
         let mut has_buff = false;
         for (unit, _) in self.inventory.iter() {
             if self.wears_hivemind(unit) {
-                assimilated += 1;
+                assimilated += i32::from(!self.is_tempest_double(unit));
             } else if !has_buff
                 && self.modifiers.get(unit).is_some_and(|mods| {
                     mods.active().any(|held| {
@@ -188,6 +189,8 @@ impl World {
         if assimilated == 0 && !has_buff {
             return;
         }
+        // A double left without its main hero still wears the Helm it holds.
+        let assimilated = assimilated.max(1);
         let mut updates: Vec<(Entity, Option<i32>)> = Vec::new();
         for (hero, _) in self.inventory.iter() {
             let wanted = self.wears_hivemind(hero).then_some(assimilated);
