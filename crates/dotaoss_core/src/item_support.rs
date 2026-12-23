@@ -181,10 +181,6 @@ pub struct ItemModifier {
     pub stacking: bool,
     /// Only the strongest live member contributes stats; weaker instances keep their timers.
     pub buff_family: Option<EffectId>,
-    /// An active buff of any of these effects takes precedence over this one.
-    pub superseded_by: &'static [EffectId],
-    /// While active, this buff takes precedence over any buff of these effects.
-    pub supersedes: &'static [EffectId],
     /// Optional compact stat delta (supports fractional armor tenths and move speed basis points).
     pub delta: Option<crate::StatDelta>,
     /// Declarative modifier flags (e.g. `PHASED`, `REVEALED`, `UNSLOWABLE`).
@@ -232,8 +228,6 @@ impl ItemModifier {
             movement_steal: None,
             stacking: false,
             buff_family: None,
-            superseded_by: &[],
-            supersedes: &[],
             delta: None,
             flags: crate::ModFlags::NONE,
             reveals_invis: false,

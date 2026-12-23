@@ -976,23 +976,14 @@ pub(super) fn item_buff_outranked(
         };
         Some((family, (template.priority, modifier.source, item.0, index)))
     };
-    let Some(template) = crate::game::checked_item_modifier(held.kind) else {
+    let (Some(on_it), Some((our_family, ours))) = (on_it, rank(held)) else {
         return false;
     };
-    let ours = rank(held);
-    on_it.is_some_and(|on_it| {
-        on_it.active().any(|other| {
-            !disabled_in(modifiers, other)
-                && super::super::support::item_works(other.kind, spell_immune)
-                && (template.superseded_by.contains(&other.effect_id())
-                    || crate::game::checked_item_modifier(other.kind)
-                        .is_some_and(|ot| ot.supersedes.contains(&held.effect_id()))
-                    || ours.zip(rank(other)).is_some_and(
-                        |((our_family, ours), (their_family, theirs))| {
-                            our_family == their_family && theirs > ours
-                        },
-                    ))
-        })
+    on_it.active().any(|other| {
+        !disabled_in(modifiers, other)
+            && super::super::support::item_works(other.kind, spell_immune)
+            && rank(other)
+                .is_some_and(|(their_family, theirs)| our_family == their_family && theirs > ours)
     })
 }
 
