@@ -4,6 +4,9 @@ const BALL_LIGHTNING_GLOBAL_RANGE: i32 = 25_000;
 
 unit!(600);
 
+/// How much farther than its caster attacks an Overload attack bounces.
+pub const OVERLOAD_BOUNCE_RANGE_BONUS: i32 = 200;
+
 abilities!(
     imported,
     STATIC_REMNANT.with_aim(Aim::Point).with_behavior_flags(crate::Behavior::NO_TARGET),

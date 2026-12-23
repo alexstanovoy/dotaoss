@@ -1,14 +1,21 @@
 //! Storm Spirit (`npc_dota_hero_storm_spirit`) abilities: Static Remnant, Electric Vortex,
 //! Overload (plus Aghanim's Shard Electric Rave), Ball Lightning, and Galvanized (innate).
 
-use dotaoss_core::heroes::storm_spirit::data::STORM_SPIRIT_STATIC_REMNANT;
-use dotaoss_core::{
-    Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64,
-    move_towards, rules,
+use dotaoss_core::heroes::storm_spirit::OVERLOAD_BOUNCE_RANGE_BONUS;
+use dotaoss_core::heroes::storm_spirit::data::{
+    NPC_DOTA_HERO_STORM_SPIRIT, STORM_SPIRIT_STATIC_REMNANT,
 };
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_core::{
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
+    isqrt64, move_towards, per_tick, rules,
+};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, FlightEnd, Inflictor, Target, UnitKind, Vec2,
+};
 
+use super::hitting::DamageBasis;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::game::carriers::Carrier;
 use crate::game::{Landed, Modifier, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::storm_spirit::data::{
     STORM_SPIRIT_BALL_LIGHTNING_V, STORM_SPIRIT_ELECTRIC_VORTEX_V, STORM_SPIRIT_GALVANIZED_V,
@@ -58,6 +65,23 @@ pub struct ElectricVortexPull {
     pub tether_range: i32,
 }
 
+/// An Overload attack on its way from one victim to the next.
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct OverloadBounce {
+    pub attacker: Entity,
+    pub body: Entity,
+    pub target: Entity,
+    pub at: Vec2,
+    pub speed_per_tick: Fixed,
+    /// The attack damage it deals where it lands, before armor.
+    pub damage: Fixed,
+    pub level: u8,
+    /// The bounces that follow this one.
+    pub bounces_left: u8,
+    /// Whom the attack has struck, the last of them last.
+    pub struck: Vec<Entity>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct GalvanizedRecord {
     pub unit: Entity,
@@ -72,6 +96,7 @@ pub struct StormSpiritState {
     pub zips: Vec<BallLightningZip>,
     pub pulls: Vec<ElectricVortexPull>,
     pub galvanized: Vec<GalvanizedRecord>,
+    pub overload_bounces: Vec<OverloadBounce>,
 }
 
 impl StormSpiritState {
@@ -81,8 +106,13 @@ impl StormSpiritState {
             zips,
             pulls,
             galvanized,
+            overload_bounces,
         } = self;
-        remnants.is_empty() && zips.is_empty() && pulls.is_empty() && galvanized.is_empty()
+        remnants.is_empty()
+            && zips.is_empty()
+            && pulls.is_empty()
+            && galvanized.is_empty()
+            && overload_bounces.is_empty()
     }
 }
 
@@ -103,6 +133,10 @@ impl StateHash for StormSpiritState {
         if !self.galvanized.is_empty() {
             fnv.u8(0x99);
             self.galvanized.state_hash(fnv);
+        }
+        if !self.overload_bounces.is_empty() {
+            fnv.u8(0x9a);
+            self.overload_bounces.state_hash(fnv);
         }
     }
 }
@@ -359,7 +393,7 @@ impl World {
         let Some(attacker) = blow.source else {
             return;
         };
-        let (target, dealt) = (blow.target, blow.dealt_damage);
+        let target = blow.target;
         if self.wears_illusion(attacker)
             || self.structure(target)
             || self.kind.get(target) == Some(&UnitKind::Ward)
@@ -376,51 +410,130 @@ impl World {
         let lvl = usize::from(self.carried_level(owner, AbilityId::OVERLOAD).clamp(1, 4) - 1);
         self.trigger_overload_splash(attacker, owner, hit_pos, lvl);
 
-        // L25R talent (`overload_bounces = 2`, `overload_damage_pct = 50`): bounce Overload attack.
-        let bounces = self.lv_int(owner, &STORM_SPIRIT_OVERLOAD_V.overload_bounces, lvl);
-        let bounce_pct = self.lv_int(owner, &STORM_SPIRIT_OVERLOAD_V.overload_damage_pct, lvl);
-        if bounces > 0 && bounce_pct > 0 && owner == attacker {
-            let bounce_range = self
+        // L25R talent (`overload_bounces = 2`, `overload_damage_pct = 50`): the attack bounces on.
+        let data = &STORM_SPIRIT_OVERLOAD_V;
+        let bounces = self.lv_int(owner, &data.overload_bounces, lvl).clamp(0, 32) as u8;
+        if owner == attacker && bounces > 0 {
+            // Every bounce deals the same share of what the first target took.
+            let share = self.lv_int(owner, &data.overload_damage_pct, lvl);
+            let taken = blow.amount(DamageBasis::AfterMitigation);
+            let speed = self
                 .stats
                 .get(attacker)
-                .map_or(480, |s| s.attack_range.to_int())
-                + 200;
-            let mut candidates: Vec<(i64, Entity)> = self
-                .enemy_area_targets(
-                    attacker,
-                    hit_pos,
-                    crate::game::Radius::aoe(bounce_range),
-                    true,
-                )
-                .into_iter()
-                .filter(|&e| {
-                    e != target
-                        && !self.structure(e)
-                        && self.kind.get(e) != Some(&UnitKind::Ward)
-                        && self.can_see_of(attacker, e)
-                })
-                .filter_map(|e| Some((self.pos(e)?.distance_squared(hit_pos), e)))
-                .collect();
-            candidates.sort_by_key(|&(d2, e)| (d2, e.index().0));
-            let bounce_phys = dealt.percent(bounce_pct).health();
-            for (_, secondary) in candidates.into_iter().take(bounces as usize) {
-                if bounce_phys > Fixed::ZERO {
-                    self.hits.push_back(
-                        crate::game::Hit::spell_damage(
-                            Some(attacker),
-                            Some(dotaoss_proto::Inflictor::Ability(AbilityId::OVERLOAD)),
-                            secondary,
-                            bounce_phys,
-                            DamageKind::Physical,
-                        )
-                        .unamplified(),
-                    );
-                }
-                if let Some(sec_pos) = self.pos(secondary) {
-                    self.trigger_overload_splash(attacker, owner, sec_pos, lvl);
-                }
-            }
+                .and_then(|stats| stats.projectile_speed)
+                .unwrap_or(rules::units(NPC_DOTA_HERO_STORM_SPIRIT.projectile_speed));
+            self.bounce_overload(OverloadBounce {
+                attacker,
+                body: attacker,
+                target,
+                at: hit_pos,
+                speed_per_tick: per_tick(speed),
+                damage: taken.percent(share).health(),
+                level: lvl as u8,
+                bounces_left: bounces,
+                struck: vec![target],
+            });
         }
+    }
+
+    /// Sends an Overload that has just struck on to the nearest enemy, to one it has not struck yet
+    /// if there is any and never to the one it leaves.
+    fn bounce_overload(&mut self, mut bounce: OverloadBounce) {
+        let attacker = bounce.attacker;
+        let (Some(&last), Some(&team), Some(stats)) = (
+            bounce.struck.last(),
+            self.team.get(attacker),
+            self.stats.get(attacker),
+        ) else {
+            return;
+        };
+        if bounce.bounces_left == 0 || bounce.damage <= Fixed::ZERO {
+            return;
+        }
+        let range = stats.attack_range.to_int() + OVERLOAD_BOUNCE_RANGE_BONUS;
+        let from = self.pos(last).unwrap_or(bounce.at);
+        let next = self
+            .enemy_area_targets(attacker, from, crate::game::Radius::aoe(range), true)
+            .into_iter()
+            .filter(|&unit| {
+                unit != last
+                    && !self.structure(unit)
+                    && self.kind.get(unit) != Some(&UnitKind::Ward)
+                    && self.can_see_of(attacker, unit)
+            })
+            .filter_map(|unit| Some((self.pos(unit)?, unit)))
+            .min_by_key(|&(pos, unit)| {
+                let again = bounce.struck.contains(&unit);
+                (again, pos.distance_squared(from), unit.index().0)
+            });
+        let Some((aim, target)) = next else {
+            return;
+        };
+        bounce.body = self.launch_linear_flight(
+            attacker,
+            AbilityId::OVERLOAD,
+            from,
+            facing_towards(from, aim),
+            team,
+            bounce.speed_per_tick * Fixed::from_int(rules::TICKS_PER_SECOND as i32),
+        );
+        bounce.at = from;
+        bounce.target = target;
+        bounce.bounces_left -= 1;
+        self.storm_spirit.overload_bounces.push(bounce);
+    }
+
+    fn tick_overload_bounces(&mut self) {
+        let flying = std::mem::take(&mut self.storm_spirit.overload_bounces);
+        for mut bounce in flying {
+            let Some(aim) = self
+                .pos(bounce.target)
+                .filter(|_| self.alive(bounce.target))
+            else {
+                self.finish_linear_flight(bounce.body, bounce.at, None, FlightEnd::Expired);
+                continue;
+            };
+            bounce.at = move_towards(bounce.at, aim, bounce.speed_per_tick);
+            if !bounce.at.within(aim, self.area_bound(bounce.target)) {
+                self.move_linear_flight(bounce.body, bounce.at);
+                self.storm_spirit.overload_bounces.push(bounce);
+                continue;
+            }
+            let hit = Some(bounce.target);
+            self.finish_linear_flight(bounce.body, bounce.at, hit, FlightEnd::Impact);
+            self.land_overload_bounce(bounce);
+        }
+    }
+
+    fn land_overload_bounce(&mut self, mut bounce: OverloadBounce) {
+        let (attacker, target) = (bounce.attacker, bounce.target);
+        self.hits.push_back(
+            crate::game::Hit::spell_damage(
+                Some(attacker),
+                Some(Inflictor::Ability(AbilityId::OVERLOAD)),
+                target,
+                bounce.damage,
+                DamageKind::Physical,
+            )
+            .unamplified(),
+        );
+        if let Some(at) = self.pos(target) {
+            self.trigger_overload_splash(attacker, attacker, at, usize::from(bounce.level));
+        }
+        bounce.struck.push(target);
+        self.bounce_overload(bounce);
+    }
+
+    fn end_overload_bounces_of(&mut self, attacker: Entity) {
+        let mut flying = std::mem::take(&mut self.storm_spirit.overload_bounces);
+        flying.retain(|bounce| {
+            let ends = bounce.attacker == attacker;
+            if ends {
+                self.finish_linear_flight(bounce.body, bounce.at, None, FlightEnd::Expired);
+            }
+            !ends
+        });
+        self.storm_spirit.overload_bounces = flying;
     }
 
     fn spend_overload_charge(&mut self, attacker: Entity) -> Option<Entity> {
@@ -666,6 +779,25 @@ impl World {
         }
     }
 
+    /// Galvanized is worn from the start, before it has earned a charge.
+    fn lay_galvanized(&mut self) {
+        let holders = self.snapshot_carrier(Carrier::Ability(AbilityId::GALVANIZED), false);
+        for &unit in &holders {
+            if !self.is_non_illusion_hero(unit)
+                || self.storm_spirit.galvanized.iter().any(|g| g.unit == unit)
+            {
+                continue;
+            }
+            self.storm_spirit.galvanized.push(GalvanizedRecord {
+                unit,
+                permanent: 0,
+                temp: 0,
+            });
+            self.sync_galvanized_modifier(unit);
+        }
+        self.recycle_entity_snapshot(holders);
+    }
+
     fn gain_galvanized_charge(&mut self, unit: Entity, permanent: bool) {
         let perm = u16::from(permanent);
         if let Some(rec) = self
@@ -716,7 +848,9 @@ impl World {
     /// Per-tick update for Storm Spirit's Static Remnants, Electric Vortex pulls, and Ball Lightning zips.
     #[inline(never)]
     pub(crate) fn tick_storm_spirit(&mut self) {
+        self.lay_galvanized();
         self.tick_static_remnants();
+        self.tick_overload_bounces();
         self.tick_electric_vortex();
         self.tick_ball_lightning();
     }
@@ -843,7 +977,7 @@ impl World {
                     }
                 }
 
-                self.damage_ball_lightning_contacts(&mut zip, next);
+                self.damage_ball_lightning_contacts(&mut zip, next, step);
                 if out_of_mana || next == zip.target {
                     finished.push(zip.caster);
                 } else {
@@ -879,9 +1013,16 @@ impl World {
         out_of_mana
     }
 
-    fn damage_ball_lightning_contacts(&mut self, zip: &mut BallLightningZip, next: Vec2) {
-        // Damage newly contacted enemies once per zip, scaled by total distance travelled.
-        let dmg = (i64::from(zip.damage_per_100) * i64::from(zip.distance_traveled) / 100) as i32;
+    /// Damages newly contacted enemies once per zip, scaled by the distance it had travelled before
+    /// the `step` that reached them.
+    fn damage_ball_lightning_contacts(
+        &mut self,
+        zip: &mut BallLightningZip,
+        next: Vec2,
+        step: i32,
+    ) {
+        let travelled = i64::from(zip.distance_traveled - step);
+        let dmg = (i64::from(zip.damage_per_100) * travelled / 100) as i32;
         if dmg > 0 {
             let enemies =
                 self.enemy_area_targets(zip.caster, next, crate::game::Radius::aoe(zip.aoe), true);
@@ -971,6 +1112,7 @@ impl World {
         if full {
             self.storm_spirit.remnants.retain(|r| r.owner != entity);
             self.storm_spirit.galvanized.retain(|g| g.unit != entity);
+            self.end_overload_bounces_of(entity);
         }
     }
 }
