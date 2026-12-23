@@ -861,11 +861,16 @@ impl World {
         polarity: crate::game::Dispel,
         power: crate::game::DispelPower,
     ) -> usize {
-        self.remove_modifiers_where(on, RemovalReason::Dispelled, |m| {
+        let lifts = |m: &Modifier| {
             m.ticks_left != Some(0)
                 && m.is_hostile() == matches!(polarity, crate::game::Dispel::Debuffs)
                 && m.taken_by(power)
-        })
+        };
+        // A Plague takes along the debuffs still on its host, so it leaves before they do.
+        let plagues = self.remove_modifiers_where(on, RemovalReason::Dispelled, |m| {
+            super::venomancer::spreads_a_plague(m) && lifts(m)
+        });
+        plagues + self.remove_modifiers_where(on, RemovalReason::Dispelled, lifts)
     }
 
     pub(crate) fn is_debuff_immune(&self, entity: Entity) -> bool {
