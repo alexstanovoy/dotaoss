@@ -1,10 +1,12 @@
 //! Execution systems for generic [`GroundZone`] spell primitives.
 
-use dotaoss_core::{DeltaModifier, ModifierKind, kind_def};
+use dotaoss_core::{ModifierKind, kind_def};
 use dotaoss_proto::{AbilityId, Fixed, Inflictor, Team, UnitKind, Vec2};
 
 use super::modifiers::ApplyCtx;
-use crate::game::{Entity, GroundImpact, GroundImpactPayload, GroundZone, Hit, Modifier, World};
+use crate::game::{
+    Entity, GroundImpact, GroundImpactPayload, GroundZone, Hit, Modifier, ModifierWithExtra, World,
+};
 
 impl World {
     /// Spawns a bounded [`GroundZone`], evicting the oldest active zone (FIFO) when at
@@ -171,20 +173,22 @@ impl World {
         };
         let reach = self.ground_zone_reach(zone);
         self.each_in_ground_zone(zone, reach, |world, unit| {
-            world.keep_worn(unit, zone, modifier);
+            let worn = Modifier::from_delta(
+                modifier,
+                Some(zone.owner),
+                Some(Inflictor::Ability(zone.ability)),
+                Some(zone.modifier_ticks),
+            );
+            world.keep_worn(unit, worn);
         });
     }
 
-    fn keep_worn(&mut self, unit: Entity, zone: &GroundZone, mut laid: DeltaModifier) {
-        if let ModifierKind::Periodic { ref mut since, .. } = laid.kind {
+    /// Keeps on `unit` what a zone or an aura lays on whoever stands in it, for as long as `fresh`
+    /// lasts: one instance however many overlap, beating by the clock it has.
+    pub(super) fn keep_worn(&mut self, unit: Entity, mut fresh: ModifierWithExtra) {
+        if let ModifierKind::Periodic { ref mut since, .. } = fresh.modifier.kind {
             *since = self.tick;
         }
-        let mut fresh = Modifier::from_delta(
-            laid,
-            Some(zone.owner),
-            Some(Inflictor::Ability(zone.ability)),
-            Some(zone.modifier_ticks),
-        );
         if let Some(on_it) = self.modifiers.get(unit) {
             if on_it.kept_by_another(&fresh.modifier) {
                 return;
