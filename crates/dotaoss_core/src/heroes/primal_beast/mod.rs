@@ -12,4 +12,8 @@ use crate::{
     unit_from_hero_data,
 };
 
+/// Headings of a Rock Throw's three fragments, in brads from the way the rock flew: straight on,
+/// and 25 degrees to either side.
+pub const ROCK_FRAGMENT_HEADINGS: [u16; 3] = [0, 4_551, 60_985];
+
 include!(concat!(env!("OUT_DIR"), "/hero_primal_beast.rs"));

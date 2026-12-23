@@ -30,10 +30,8 @@ pub const ONSLAUGHT_RELEASE: AbilityDef =
         ]))
         .with_range(0);
 
-pub const PULVERIZE: AbilityDef = AbilityDef {
-    resisted_channel: true,
-    ..ability_from_data(AbilityId::PULVERIZE, PULVERIZE_DATA).with_block(BlockTiming::Cast)
-};
+pub const PULVERIZE: AbilityDef =
+    ability_from_data(AbilityId::PULVERIZE, PULVERIZE_DATA).with_block(BlockTiming::Cast);
 
 pub const COLOSSAL: AbilityDef = ability_from_data(AbilityId::COLOSSAL, COLOSSAL_DATA);
 

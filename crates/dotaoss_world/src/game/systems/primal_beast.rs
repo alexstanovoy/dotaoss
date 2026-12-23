@@ -2,13 +2,13 @@
 //! Onslaught & Release, Trample, Uproar (with Scepter breaking waves), Rock Throw (Shard),
 //! and Pulverize.
 
-use dotaoss_core::heroes::primal_beast::ROCK_THROW_DATA;
+use dotaoss_core::heroes::primal_beast::{ROCK_FRAGMENT_HEADINGS, ROCK_THROW_DATA};
 use dotaoss_core::{
     Buff, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Stat, StatDelta,
     clamp_to_map, facing_towards, isqrt64, per_tick, point_ahead, point_along, rules,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2,
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
 };
 
 use super::cadence::period_of;
@@ -16,7 +16,7 @@ use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     Allegiance, CooldownAdjust, MAX_ONSLAUGHTS, MAX_PULVERIZES, MAX_ROCK_THROWS, MAX_TRAMPLES,
-    MAX_UPROAR_WAVES, OnslaughtPhase, OnslaughtState, Pierce, PulverizeChannel, Radius,
+    MAX_UPROAR_WAVES, Modifier, OnslaughtPhase, OnslaughtState, Pierce, PulverizeChannel, Radius,
     RemovalReason, RockThrowFlight, TrampleState, UproarScepterWave, WaveSpell, World, level_of,
     plain,
 };
@@ -268,6 +268,8 @@ impl World {
             distance_accum: Fixed::ZERO,
             remaining_ticks: dur,
         });
+        // The first stomp comes with the cast, before a step is taken.
+        self.trample_stomp(caster, level, pos);
         true
     }
 
@@ -589,13 +591,17 @@ impl World {
         plain(true)
     }
 
+    /// Holds `victim` for the whole of the channel: status resistance shortens neither.
     fn grab_for_pulverize(&mut self, caster: Entity, victim: Entity, ticks: u32) {
-        self.apply_ability_mod(
-            victim,
-            Mk::state(Ef::PULVERIZE_TARGET, ModFlags::NONE),
-            Some(caster),
-            Ab::PULVERIZE,
-            Some(ticks),
+        let grab = Mk::state(Ef::PULVERIZE_TARGET, ModFlags::NONE);
+        self.apply_modifier(
+            super::modifiers::ApplyCtx::fixed(victim),
+            Modifier::from_delta(
+                grab,
+                Some(caster),
+                Some(Inflictor::Ability(Ab::PULVERIZE)),
+                Some(ticks),
+            ),
         );
         if let Some(pos) = self.pos(caster) {
             self.move_pushed_unit(victim, pos);
@@ -852,10 +858,11 @@ impl World {
                 raw: isqrt64(d2) as i32,
             };
             tr.last_pos = pos;
-            // Trample is breakable (VPK 6989 `IsBreakable = 1`) and ignores single-tick teleport
-            // jumps (> 400 units) so Blink/TP does not unleash an instant burst of stomps.
+            // Only ground Primal Beast covers itself counts: not where something pushes it, nor a
+            // teleport (a step of over 400 units), which would unleash a burst of stomps.
             let max_step = rules::units(400);
-            if !self.broken(tr.caster) && moved <= max_step {
+            let stomping = !self.is_passive_broken(tr.caster, Ab::TRAMPLE);
+            if stomping && moved <= max_step && !self.has_forced_motion(tr.caster) {
                 tr.distance_accum += moved;
 
                 let lvl = usize::from(tr.level);
@@ -898,7 +905,7 @@ impl World {
             if w.next_wave_in <= 1 {
                 if let Some(origin) = self.pos(w.owner) {
                     let count = usize::from(w.stacks) * usize::from(w.projectiles_per_stack);
-                    let break_mod = Mk::state(Ef::UPROAR_BREAK, ModFlags::NONE);
+                    let break_mod = Mk::Broken.into();
                     let uproar_lvl =
                         usize::from(self.carried_level(w.owner, Ab::UPROAR).max(1) - 1);
                     let splinter_deg = self.lv_int(w.owner, &UPROAR_V.splinter_angle, uproar_lvl);
@@ -1005,13 +1012,11 @@ impl World {
                     );
                 }
             }
-            if hero_hits > 0 {
-                self.grant_uproar_stacks(r.owner, hero_hits.saturating_mul(2));
-            }
+            self.grant_uproar_stacks(r.owner, hero_hits);
             if r.is_primary && r.fragment_dist > 0 {
                 let aim = facing_towards(r.origin, r.target);
                 let dist = rules::units(r.fragment_dist);
-                for offset in [0u16, 16_384, 49_152] {
+                for offset in ROCK_FRAGMENT_HEADINGS {
                     let angle = Angle {
                         brads: aim.brads.wrapping_add(offset),
                     };
