@@ -1473,15 +1473,19 @@ impl std::ops::DerefMut for Modifiers {
     }
 }
 
-/// Whether a barrier stays on its bearer once it is spent, to fill again: Block of Cheese's does
-/// (Dota 7.42a, build 7029).
+/// Whether a barrier stays on its bearer once it is spent, to fill again: Block of Cheese's does,
+/// and Reactive Armor's (Dota 7.42a, build 7029).
 pub(crate) const fn barrier_refills(effect: dotaoss_proto::EffectId) -> bool {
-    matches!(effect, dotaoss_proto::EffectId::ROYALE_WITH_CHEESE_SHIELD)
+    matches!(
+        effect,
+        dotaoss_proto::EffectId::ROYALE_WITH_CHEESE_SHIELD
+            | dotaoss_proto::EffectId::REACTIVE_ARMOR_BOMB
+    )
 }
 
 pub(crate) fn depleted_kit_barrier(held: &Modifier) -> bool {
     matches!(held.kind, ModifierKind::Barrier {
-        effect: dotaoss_proto::EffectId::REACTIVE_ARMOR_BOMB | dotaoss_proto::EffectId::APHOTIC_SHIELD,
+        effect: dotaoss_proto::EffectId::APHOTIC_SHIELD,
         remaining, ..
     } if remaining <= 0)
 }
