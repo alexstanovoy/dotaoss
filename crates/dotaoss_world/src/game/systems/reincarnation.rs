@@ -1,9 +1,41 @@
 //! Passive reincarnation and item-expiry recovery, selected by catalogue rules.
+use super::fight::FallenBody;
 use crate::game::{Entity, Modifier, World};
 use dotaoss_core::{ModifierKind, item_def, rules};
 use dotaoss_proto::{ItemId, Vec2};
 
+/// A unit brought down, told while it still stands with its place, modifiers and bag.
+#[derive(Clone, Copy)]
+pub(crate) struct UnitDied<'a> {
+    pub victim: &'a FallenBody,
+    /// The hero its fall is credited to, or else whoever struck it down.
+    pub killer: Option<Entity>,
+    /// Whether an Aegis or Reincarnation raises it where it fell. That is a kill to whoever feeds
+    /// on kills and no death to the victim's side: it pays no bounty and waits for no respawn.
+    pub reincarnating: bool,
+}
+
 impl World {
+    /// Tells the kits of a fall: all of those that answer to any, and unless the fallen rises
+    /// again those that answer to a death for good.
+    pub(super) fn unit_died(&mut self, died: UnitDied<'_>) {
+        let UnitDied {
+            victim,
+            killer,
+            reincarnating,
+        } = died;
+        self.end_effects_anchored_on(victim.body);
+        self.on_unit_death_windrunner(victim.body);
+        self.on_hero_death_phantom_assassin(victim, killer);
+        self.mark_retribution_on_fall(victim, killer);
+        if reincarnating {
+            return;
+        }
+        self.on_unit_death_legion_commander(victim);
+        self.on_unit_death_drow_ranger(victim.body);
+        self.on_hero_death_muerta(victim, killer);
+    }
+
     /// The reincarnating item (Aegis) that would bring `unit` back now: its seat, place, slot
     /// and the wait before it stands.
     pub(crate) fn reincarnation_item(&self, unit: Entity) -> Option<(usize, Vec2, usize, u32)> {
@@ -25,7 +57,20 @@ impl World {
         Some((seat, at, slot, delay))
     }
 
-    pub(crate) fn begin_reincarnation(&mut self, unit: Entity) -> bool {
+    pub(crate) fn begin_reincarnation(
+        &mut self,
+        fallen: &FallenBody,
+        killer: Option<Entity>,
+    ) -> bool {
+        let unit = fallen.root;
+        if !self.reincarnation_ready(unit) {
+            return false;
+        }
+        self.unit_died(UnitDied {
+            victim: fallen,
+            killer,
+            reincarnating: true,
+        });
         if self.try_wk_reincarnation(unit) {
             return true;
         }

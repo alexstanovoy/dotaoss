@@ -9,11 +9,19 @@ use dotaoss_proto::{
 use super::support::{HeroTestFixture, give_item, grant_shard};
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
-    AbilityChargeSlot, GyrocopterState, MAX_CALL_DOWNS, MAX_DEPTH_SHROUDS, MAX_DUST_ZONES,
-    MAX_FOW_VIEWERS, MAX_GROUND_ZONES, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
+    AbilityChargeSlot, DeathCause, GyrocopterState, MAX_CALL_DOWNS, MAX_DEPTH_SHROUDS,
+    MAX_DUST_ZONES, MAX_FOW_VIEWERS, MAX_GROUND_ZONES, MAX_HOMING_MISSILES, MAX_NETHERTOXIN_POOLS,
     MAX_NETHERTOXIN_SHOTS, MAX_PLASMA_RINGS, MAX_SILENCE_ORBS, MAX_SMOKE_CLOUDS, Modifier,
     SideGunnerClock, StormSurgeCooldown, wire_id,
 };
+
+/// Whether the hero, brought down by nobody, rises again.
+fn reincarnates(fx: &mut HeroTestFixture) -> bool {
+    let fallen = fx
+        .world
+        .fallen_body(fx.hero, fx.hero, None, DeathCause::Killed);
+    fx.world.begin_reincarnation(&fallen, None)
+}
 
 fn issue_cheat(fx: &mut HeroTestFixture, slot: u8, cheat: Cheat) {
     fx.world.cheats = true;
@@ -186,10 +194,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
     );
 
     // Trigger Aegis reincarnation while Death Ward is actively channeling and Armlet is ON.
-    assert!(
-        fx.world.begin_reincarnation(fx.hero),
-        "Aegis must trigger reincarnation"
-    );
+    assert!(reincarnates(&mut fx), "Aegis must trigger reincarnation");
     assert!(
         fx.world.death_ward_attack.is_empty(),
         "Aegis reincarnation must terminate Death Ward immediately"
@@ -248,7 +253,7 @@ fn aegis_reincarnation_terminates_death_ward_resets_armlet_and_cancels_manta_spl
         "Manta split must be pending before reincarnation"
     );
     assert!(
-        fx2.world.begin_reincarnation(fx2.hero),
+        reincarnates(&mut fx2),
         "Aegis must trigger reincarnation during Manta split"
     );
     assert!(

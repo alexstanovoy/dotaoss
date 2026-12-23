@@ -340,26 +340,35 @@ impl World {
         }
     }
 
-    /// Handles Vengeful Spirit's Retribution innate and Aghanim's Scepter Strong Illusion on death.
-    /// Invoked AFTER `bury_seat` so `seats[idx].respawn_left` holds the real full respawn duration.
-    #[inline(never)]
-    pub(crate) fn on_hero_death_vengefulspirit(
+    /// Marks the enemy hero that brought a hero with Retribution down.
+    pub(crate) fn mark_retribution_on_fall(
         &mut self,
         fall: &crate::game::FallenBody,
         killer: Option<Entity>,
-        death_transform: Option<crate::game::Transform>,
     ) {
-        if !self.is_primary_hero(fall.root) {
-            return;
-        }
         let fallen = fall.root;
-        if self.carried_level(fallen, Ab::RETRIBUTION) > 0
+        if self.is_primary_hero(fallen)
+            && self.carried_level(fallen, Ab::RETRIBUTION) > 0
             && let Some(killer) = killer.filter(|&unit| {
                 self.alive(unit) && self.is_non_illusion_hero(unit) && self.foes(fallen, unit)
             })
         {
             self.mark_retribution_killer(fallen, killer);
         }
+    }
+
+    /// Handles Vengeful Spirit's Aghanim's Scepter Strong Illusion on death.
+    /// Invoked AFTER `bury_seat` so `seats[idx].respawn_left` holds the real full respawn duration.
+    #[inline(never)]
+    pub(crate) fn on_hero_death_vengefulspirit(
+        &mut self,
+        fall: &crate::game::FallenBody,
+        death_transform: Option<crate::game::Transform>,
+    ) {
+        if !self.is_primary_hero(fall.root) {
+            return;
+        }
+        let fallen = fall.root;
         let aura_level = self.carried_level(fallen, Ab::VENGEANCE_AURA);
         if aura_level > 0
             && self.has_scepter(fallen)

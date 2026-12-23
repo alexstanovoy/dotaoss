@@ -651,6 +651,69 @@ fn linear_curved_and_homing_movers_step_in_fixed_point_and_expire() {
     assert!(world.owned_effects.is_idle());
 }
 
+/// Two movers of the hero's that chase the foe: the second ends with whom it chases.
+fn chase(fixture: &mut HeroTestFixture) -> [Entity; 2] {
+    [POLICY, POLICY.or_anchor_death()].map(|policy| {
+        let entity = fixture.world.spawn();
+        let target = fixture.foe;
+        let at = fixture.mid - Vec2::from_ints(5_000, 0);
+        let chasing = mover(entity, at, OwnedMoverKind::Homing { target });
+        let owner = fixture.hero;
+        register(
+            &mut fixture.world,
+            owner,
+            policy,
+            OwnedEffect::Mover(chasing),
+        );
+        entity
+    })
+}
+
+fn bring_down(fixture: &mut HeroTestFixture, unit: Entity) {
+    let hero = Some(fixture.hero);
+    fixture
+        .world
+        .push_hit(hero, unit, 100_000, DamageKind::Pure, None);
+    fixture.step(1);
+    assert!(!fixture.world.alive(unit));
+}
+
+#[test]
+fn an_effect_ends_with_whom_it_hangs_on_where_its_policy_says_so() {
+    let mut fixture = HeroTestFixture::new(HeroId::LION, 20);
+    let [follows, ends] = chase(&mut fixture);
+    let foe = fixture.foe;
+    bring_down(&mut fixture, foe);
+    assert!(fixture.world.entities.contains(follows));
+    assert!(!fixture.world.entities.contains(ends));
+}
+
+#[test]
+fn an_effect_ends_with_whom_it_hangs_on_though_an_aegis_raises_it() {
+    let mut fixture = HeroTestFixture::new(HeroId::LION, 20);
+    let foe = fixture.foe;
+    hand_item(&mut fixture.world, foe, ItemId::AEGIS, 1);
+    let [follows, ends] = chase(&mut fixture);
+    bring_down(&mut fixture, foe);
+    let rising = |seat: &crate::game::Seat| seat.reincarnating_at.is_some();
+    assert!(fixture.world.seats.iter().any(rising));
+    assert!(fixture.world.entities.contains(follows));
+    assert!(!fixture.world.entities.contains(ends));
+}
+
+#[test]
+fn an_effect_outlives_its_owner_where_only_the_death_of_its_anchor_ends_it() {
+    let mut fixture = HeroTestFixture::new(HeroId::LION, 20);
+    let movers = chase(&mut fixture);
+    let hero = fixture.hero;
+    bring_down(&mut fixture, hero);
+    assert!(
+        movers
+            .iter()
+            .all(|&mover| fixture.world.entities.contains(mover))
+    );
+}
+
 #[test]
 fn movers_pulse_once_per_contact_before_zones_and_timers_in_fifo_order() {
     let mut fixture = HeroTestFixture::new(HeroId::LION, 20);

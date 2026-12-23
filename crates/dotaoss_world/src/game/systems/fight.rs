@@ -13,6 +13,7 @@ use crate::game::{
 
 use super::econ::Payout;
 use super::neutral_crafting::CampKillCredit;
+use super::reincarnation::UnitDied;
 
 /// How a body left the fight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -340,7 +341,7 @@ impl World {
                 continue;
             }
             if self.try_store_lone_druid(entity)
-                || self.begin_reincarnation(entity)
+                || self.begin_reincarnation(&fallen, self.credit_of_fall(&fallen, killer).slayer())
                 || self.try_skeleton_respawn_or_wraith_delay(entity, killer_entity)
             {
                 continue;
@@ -623,13 +624,14 @@ impl World {
         let was_broken = self.broken(body);
         let (credited_hero, killer) = (credit.credited_hero, credit.killer);
         self.award_terrors(fallen, credited_hero.or(killer));
-        self.on_unit_death_legion_commander(fallen);
-        self.on_unit_death_drow_ranger(body);
-        self.on_hero_death_muerta(fallen, credited_hero.or(killer));
+        self.unit_died(UnitDied {
+            victim: fallen,
+            killer: credit.slayer(),
+            reincarnating: false,
+        });
         if let Some(k) = credited_hero.or(killer) {
             self.on_kill_goblins_greed(k, body);
         }
-        self.on_unit_death_windrunner(body);
         self.on_unit_death_life_stealer(fallen, killer);
         self.on_death_sand_king(body);
         self.on_hero_death_silencer(fallen, credited_hero.or(killer));
@@ -751,7 +753,6 @@ impl World {
         self.on_death_soul_stealer(fallen, credited_hero, killer, assists);
         self.on_hero_death_tidehunter(fallen, credited_hero, killer);
         self.on_hero_death_slark(fallen, credited_hero.or(killer));
-        self.on_hero_death_phantom_assassin(fallen, credited_hero.or(killer));
         for unit in fallen.bodies() {
             self.wave5a.clear_for(unit);
         }
@@ -805,11 +806,7 @@ impl World {
         if let Some(index) = self.seat_of(entity) {
             self.seats[index].death_recap = recap;
         }
-        self.on_hero_death_vengefulspirit(
-            fallen,
-            credit.credited_hero.or(credit.killer),
-            death_transform,
-        );
+        self.on_hero_death_vengefulspirit(fallen, death_transform);
         if let Some(index) = credit.credited_hero.and_then(|k| self.seat_of(k))
             && counts_kill
         {
@@ -1125,6 +1122,13 @@ pub(super) struct FallCredit {
     credited_hero: Option<Entity>,
     killer_team: Option<Team>,
     pub(super) killer: Option<Entity>,
+}
+
+impl FallCredit {
+    /// The credited hero, or else whoever dealt the blow.
+    fn slayer(&self) -> Option<Entity> {
+        self.credited_hero.or(self.killer)
+    }
 }
 
 /// Who learns of one fall.

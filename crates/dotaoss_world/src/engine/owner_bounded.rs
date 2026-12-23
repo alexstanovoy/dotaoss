@@ -12,6 +12,10 @@ pub struct TeardownPolicy {
     pub on_death: bool,
     pub on_reincarnation: bool,
     pub on_spell_lost: Option<AbilityId>,
+    /// Ends as the unit it hangs on falls, for good or to rise again: who it chases, or whoever
+    /// wears it. That unit need not be its owner.
+    #[state_hash(ext = 0x01)]
+    pub on_anchor_death: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +34,7 @@ impl TeardownPolicy {
         on_death: false,
         on_reincarnation: false,
         on_spell_lost: None,
+        on_anchor_death: false,
     };
 
     /// Ends on ordinary death and survives reincarnation.
@@ -47,6 +52,15 @@ impl TeardownPolicy {
         Self {
             on_spell_lost: Some(ability),
             ..Self::UNTIL_DESPAWN
+        }
+    }
+
+    /// The same policy for an effect that also ends with the unit it hangs on.
+    #[must_use]
+    pub const fn or_anchor_death(self) -> Self {
+        Self {
+            on_anchor_death: true,
+            ..self
         }
     }
 
@@ -183,6 +197,19 @@ impl<T, const PER_OWNER: usize, const GLOBAL: usize> OwnerBoundedVec<T, PER_OWNE
     ) {
         self.extract_if(
             |entry, _| entry.owner == owner && entry.policy.applies(reason),
+            on_evict,
+        );
+    }
+
+    /// Ends what hangs on `anchor`, as `anchor_of` tells of each payload, where its policy says so.
+    pub fn teardown_anchor(
+        &mut self,
+        anchor: Entity,
+        anchor_of: impl Fn(&T) -> Option<Entity>,
+        on_evict: impl FnMut(OwnedEntry<T>),
+    ) {
+        self.extract_if(
+            |entry, data| entry.policy.on_anchor_death && anchor_of(data) == Some(anchor),
             on_evict,
         );
     }

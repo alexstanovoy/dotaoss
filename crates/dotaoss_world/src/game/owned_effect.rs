@@ -105,6 +105,16 @@ impl StateHash for OwnedEffectRuntime {
     }
 }
 
+impl OwnedMover {
+    /// The unit it hangs on: whom it chases.
+    fn anchor(&self) -> Option<Entity> {
+        match self.kind {
+            OwnedMoverKind::Homing { target } => Some(target),
+            OwnedMoverKind::Linear | OwnedMoverKind::Curved { .. } => None,
+        }
+    }
+}
+
 impl OwnedEffectRuntime {
     pub fn is_idle(&self) -> bool {
         self.entities_are_idle() && self.records.is_idle()
@@ -247,6 +257,24 @@ impl World {
         let mut children = Vec::new();
         self.owned_effects
             .take_children(entity, reason, &mut children);
+        self.despawn_with_descendants(children);
+    }
+
+    /// Ends what hangs on a unit that fell, where its policy says so.
+    pub(super) fn end_effects_anchored_on(&mut self, fallen: Entity) {
+        if self.owned_effects.movers.is_idle() {
+            return;
+        }
+        let mut ended = Vec::new();
+        self.owned_effects
+            .movers
+            .teardown_anchor(fallen, OwnedMover::anchor, |entry| {
+                ended.push(entry.data.entity);
+            });
+        self.despawn_with_descendants(ended);
+    }
+
+    fn despawn_with_descendants(&mut self, mut children: Vec<Entity>) {
         // Unlink descendants before despawning so a chain never nests World::despawn calls.
         let mut index = 0;
         while let Some(&child) = children.get(index) {
