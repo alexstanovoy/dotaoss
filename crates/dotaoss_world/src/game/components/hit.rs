@@ -219,6 +219,8 @@ impl Hit {
         hit
     }
 
+    /// The magical damage `item`'s pierce adds to an attack. It is the attack's own damage: nobody
+    /// is told of an inflictor (Dota 7.42a, build 7029: Javelin's and Monkey King Bar's alike).
     pub(crate) fn pierce(
         source: Option<Entity>,
         target: Entity,
@@ -228,14 +230,7 @@ impl Hit {
     ) -> Self {
         Self {
             proc_item: Some(item),
-            ..Self::attack_bonus(
-                source,
-                Some(Inflictor::Item(item)),
-                target,
-                amount,
-                DamageKind::Magical,
-                share_bp,
-            )
+            ..Self::attack_bonus(source, None, target, amount, DamageKind::Magical, share_bp)
         }
         .unamplified()
     }

@@ -69,7 +69,10 @@ pub struct AttackOutcome {
     pub hit: bool,
     pub damage: i32,
     pub critical: bool,
+    /// What was dealt with the swing under the name of an ability or an item.
     pub procs: Vec<(Inflictor, i32)>,
+    /// The magical damage each pierce added: the attack's own, told without an inflictor.
+    pub pierces: Vec<i32>,
 }
 
 /// Asserts that `outcomes` satisfies Dota 7.42a's PRD streak cap and empirical rate window.
@@ -714,19 +717,19 @@ fn collect_attack_outcome(
     attacker_id: EntityId,
     mark: Checkpoint,
 ) -> AttackOutcome {
-    let (mut hit, mut damage, mut critical, mut procs) = (false, 0, false, Vec::new());
+    let (mut hit, mut procs, mut own) = (false, Vec::new(), Vec::new());
     for ev in server.events_for(viewer).since(mark).all() {
         match ev.kind {
             EventKind::Damaged {
                 source: Some(src),
                 inflictor: None,
                 amount,
-                critical: crit,
+                kind,
+                critical,
                 ..
             } if src == attacker_id => {
                 hit = true;
-                damage = amount;
-                critical = crit;
+                own.push((kind, amount, critical));
             }
             EventKind::Damaged {
                 source: Some(src),
@@ -740,11 +743,23 @@ fn collect_attack_outcome(
             _ => {}
         }
     }
+    // The blows of one tick come in no order: the swing is the one that is not magical, if any.
+    let swing = own
+        .iter()
+        .position(|&(kind, _, _)| kind != DamageKind::Magical)
+        .unwrap_or(0);
+    let (_, damage, critical) = if own.is_empty() {
+        (DamageKind::Physical, 0, false)
+    } else {
+        own.remove(swing)
+    };
+    let pierces = own.into_iter().map(|(_, amount, _)| amount).collect();
     AttackOutcome {
         hit,
         damage,
         critical,
         procs,
+        pierces,
     }
 }
 

@@ -12,11 +12,11 @@ use std::collections::BTreeSet;
 
 use dotaoss_core::{NeutralKind, cell_is_walkable, cell_tier, rules::GRID_CELL_SIZE};
 use dotaoss_proto::{
-    AbilityId, CreepTier, Fixed, HeroId, Inflictor, ItemId, ModifierSpec, Team, UnitKind, Vec2,
+    AbilityId, CreepTier, DamageKind, Fixed, HeroId, ItemId, ModifierSpec, Team, UnitKind, Vec2,
 };
 use dotaoss_testkit::{
     ARENA_WEST, DurationExt, Interval, IntoTarget, Seat, SeatHandle, TestServer, arena_east,
-    arena_offset, assert_dota_prd_runs, dist, item, offset,
+    arena_offset, assert_dota_prd_runs, dist, offset,
 };
 
 fn boost_attack_speed(s: &mut TestServer, caster: SeatHandle, target: impl IntoTarget) {
@@ -353,38 +353,33 @@ fn mkb_pierce_prd_unamplified_by_kaya_evasion_bypass_javelin_and_towers() {
 
     let dummy = s.spawn_demo_dummy_at(striker, arena_offset(120, 120));
     boost_attack_speed(&mut s, striker, striker);
-    let mkb_inf = Inflictor::Item(ItemId::MONKEY_KING_BAR);
 
-    // Dota 7.42a build 6997: Kaya does NOT amplify MKB's 70 magic pierce.
-    let mkb_no_kaya = s
+    // Dota 7.42a build 6997: Kaya does NOT amplify MKB's 70 magic pierce. A pierce is the attack's
+    // own damage and names no item (build 7029).
+    let mkb_no_kaya = *s
         .sample_hero_swings(striker, defender, 20)
         .iter()
-        .flat_map(|o| o.procs.iter())
-        .find(|&&(inf, _)| inf == mkb_inf)
-        .expect("MKB must proc within 20 swings")
-        .1;
+        .flat_map(|o| o.pierces.iter())
+        .next()
+        .expect("MKB must proc within 20 swings");
 
     s.hero(striker).item(ItemId::KAYA);
     let outcomes = s.sample_hero_swings(striker, defender, 50);
-    let pierced: Vec<bool> = outcomes
-        .iter()
-        .map(|o| o.procs.iter().any(|&(inf, _)| inf == mkb_inf))
-        .collect();
+    let pierced: Vec<bool> = outcomes.iter().map(|o| !o.pierces.is_empty()).collect();
     assert_dota_prd_runs(&pierced, 80, "MKB 80% pierce");
-    for &(inf, dmg) in outcomes.iter().flat_map(|o| o.procs.iter()) {
-        if inf == mkb_inf {
-            assert_eq!(
-                dmg, mkb_no_kaya,
-                "Dota 7.42a: MKB pierce damage ({dmg}) must stay unamplified ({mkb_no_kaya}) with Kaya"
-            );
-        }
+    for &dmg in outcomes.iter().flat_map(|o| o.pierces.iter()) {
+        assert_eq!(
+            dmg, mkb_no_kaya,
+            "Dota 7.42a: MKB pierce damage ({dmg}) must stay unamplified ({mkb_no_kaya}) with Kaya"
+        );
     }
+    assert!(outcomes.iter().all(|o| o.procs.is_empty()));
 
     // Pierced swing is never evaded (vs 6 Butterflies), 2x MKB pierces as one, Javelin rolls independently.
     s.hero(defender).items(&[ItemId::BUTTERFLY; 6]);
     s.hero(striker).item(ItemId::MONKEY_KING_BAR);
     for o in s.sample_hero_swings(striker, defender, 30) {
-        let mkb_procs = o.procs.iter().filter(|&&(inf, _)| inf == mkb_inf).count();
+        let mkb_procs = o.pierces.len();
         assert!(
             mkb_procs <= 1,
             "two MKBs must pierce as one (got {mkb_procs})"
@@ -394,13 +389,12 @@ fn mkb_pierce_prd_unamplified_by_kaya_evasion_bypass_javelin_and_towers() {
         }
     }
 
-    let javelin = item("item_javelin");
-    s.hero(striker).item(javelin);
-    let jav_inf = Inflictor::Item(javelin);
+    // Of the two pierces of a swing one is MKB's 70 and the other a Javelin's 60.
+    s.hero(striker).item("item_javelin");
     assert!(
-        s.sample_swings_on(striker, dummy, 40).iter().any(|o| {
-            o.procs.iter().any(|&(i, _)| i == mkb_inf) && o.procs.iter().any(|&(i, _)| i == jav_inf)
-        }),
+        s.sample_swings_on(striker, dummy, 40)
+            .iter()
+            .any(|o| matches!(o.pierces[..], [one, other] if one != other)),
         "Javelin and MKB roll independently and can proc on the same swing"
     );
 
@@ -411,7 +405,7 @@ fn mkb_pierce_prd_unamplified_by_kaya_evasion_bypass_javelin_and_towers() {
     assert!(
         s.sample_swings_on(striker, dire_t1, 10)
             .iter()
-            .all(|o| o.procs.is_empty()),
+            .all(|o| o.procs.is_empty() && o.pierces.is_empty()),
         "structures must never be pierced by MKB/Javelin"
     );
 }
@@ -444,7 +438,8 @@ fn mkb_rune_illusion_pierces_at_forty_percent_potency() {
             .events_for(striker)
             .since(m)
             .damaged(dummy)
-            .by_item(ItemId::MONKEY_KING_BAR)
+            .by_attack()
+            .kind(DamageKind::Magical)
             .total();
         if proc_dmg > 0 {
             // `bonus_chance_damage_illu` 30 Magical through the dummy's 25%: 22.5, whole 22 or 23.

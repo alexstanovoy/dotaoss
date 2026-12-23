@@ -618,14 +618,16 @@ fn illusion_monkey_king_bar_pierce_uses_illusion_magic_value() {
         s.events_for(c)
             .since(m)
             .damaged(f)
-            .by_item("item_monkey_king_bar")
+            .by_attack()
+            .kind(DamageKind::Magical)
             .any()
     });
     let dmg = s
         .events_for(c)
         .since(m)
         .damaged(f)
-        .by_item("item_monkey_king_bar")
+        .by_attack()
+        .kind(DamageKind::Magical)
         .amounts()[0];
     // `bonus_chance_damage_illu` 30 Magical through the target's resistance, rounded.
     let pierce = Fixed::from_int(30) - s.view(f).magic_resist.mul_ratio(30, 1);

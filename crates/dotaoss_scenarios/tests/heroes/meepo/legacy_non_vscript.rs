@@ -276,6 +276,7 @@ fn meepo_legacy_clone_inventory_bottle_loot_disperser_and_mkb_apportionment() {
                     .damaged(axe)
                     .by_source(main_id)
                     .by_attack()
+                    .kind(DamageKind::Physical)
                     .count()
                     >= 40
             });
@@ -283,9 +284,14 @@ fn meepo_legacy_clone_inventory_bottle_loot_disperser_and_mkb_apportionment() {
         (
             log.damaged(axe)
                 .by_source(main_id)
-                .by_item("item_monkey_king_bar")
+                .by_attack()
+                .kind(DamageKind::Magical)
                 .count(),
-            log.damaged(axe).by_source(main_id).by_attack().count(),
+            log.damaged(axe)
+                .by_source(main_id)
+                .by_attack()
+                .kind(DamageKind::Physical)
+                .count(),
         )
     };
     let ((p1, h1), (p2, h2), (p4, h4)) = (

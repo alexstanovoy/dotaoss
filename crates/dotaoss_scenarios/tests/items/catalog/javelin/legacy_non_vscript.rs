@@ -1,6 +1,6 @@
 //! Non-VScript obsolete-shop rejection and sellback coverage for Javelin (`item_javelin`).
 
-use dotaoss_proto::{HeroId, Order, RejectReason, Team};
+use dotaoss_proto::{DamageKind, HeroId, Order, RejectReason, Team};
 use dotaoss_testkit::{DurationExt, Seat, TestServer, item};
 
 #[test]
@@ -57,7 +57,8 @@ fn javelin_exact_magical_proc_damage_and_illusion_non_proc_attribution() {
         srv.events_for(att)
             .since(m0)
             .damaged(tgt)
-            .by_item("item_javelin")
+            .by_attack()
+            .kind(DamageKind::Magical)
             .any()
     });
     s.hero(att).stop();
@@ -65,7 +66,8 @@ fn javelin_exact_magical_proc_damage_and_illusion_non_proc_attribution() {
         .events_for(att)
         .since(m0)
         .damaged(tgt)
-        .by_item("item_javelin")
+        .by_attack()
+        .kind(DamageKind::Magical)
         .amounts()[0];
     // 60 raw magical vs Pudge L1 27% MR = 43.8 -> 43..=44.
     assert!((43..=44).contains(&dmg), "expected 43..=44, got {dmg}");
@@ -82,7 +84,8 @@ fn javelin_exact_magical_proc_damage_and_illusion_non_proc_attribution() {
         s.events_for(att)
             .since(m_ill)
             .damaged(tgt)
-            .by_item("item_javelin")
+            .by_attack()
+            .kind(DamageKind::Magical)
             .total(),
         0
     );
