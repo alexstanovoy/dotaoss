@@ -3826,13 +3826,14 @@ fn obj_neutral_camp_contested_madstone_bundle(ctx: &mut ObjectivesCtx<'_>) {
     );
     ctx.d
         .submit_cheat(ctx.d1, None, Cheat::Invulnerable { on: true });
-    // Ranged Sniper (r2) clears from 350u so auto-pickup radius (100u) leaves physical bundle on ground!
-    ctx.d.teleport_near(
-        ctx.r2,
-        Vec2::from_ints(camp_b.x.to_int() - 350, camp_b.y.to_int()),
-    );
+    // Ranged Sniper (r2) clears from 350u and steps back from the last one, which dies beside him,
+    // so auto-pickup radius (100u) leaves physical bundle on ground!
+    let stand_off = Vec2::from_ints(camp_b.x.to_int() - 350, camp_b.y.to_int());
+    ctx.d.teleport_near(ctx.r2, stand_off);
     ctx.d.step_one();
     assert!(ctx.kill_target(&[ctx.r2], UnitKind::CreepNeutral, None, camp_b, 700, 350));
+    ctx.d
+        .teleport_near(ctx.r2, stand_off - Vec2::from_ints(200, 0));
     ctx.d.step_n(2);
     assert!(
         ctx.d

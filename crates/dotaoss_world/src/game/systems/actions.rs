@@ -3425,9 +3425,11 @@ impl World {
     }
 
     /// Whether a swing may begin: the target is standing, seen, in reach, and
-    /// looked at by an attacker that turns.
+    /// looked at by an attacker that turns and has done walking in on it.
     pub(super) fn may_swing(&self, attacker: Entity, on: Entity, stats: &Stats) -> bool {
-        if !self.worth_swinging_at(attacker, on, self.swing_range(attacker, on, stats)) {
+        if !self.worth_swinging_at(attacker, on, self.swing_range(attacker, on, stats))
+            || self.still_closing_in(attacker, on)
+        {
             return false;
         }
         // Fixed-facing classes have an effective turn rate of zero, even when their KV

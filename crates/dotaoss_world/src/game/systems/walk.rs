@@ -2,8 +2,8 @@
 //! there, and the step it takes this tick.
 
 use dotaoss_core::{
-    clamp_to_map, facing_gap, facing_towards, isqrt64, move_towards, per_tick, point_ahead,
-    point_along, rules, turn_step_curve,
+    clamp_to_map, engine_constants, facing_gap, facing_towards, isqrt64, move_towards, per_tick,
+    point_ahead, point_along, rules, turn_step_curve,
 };
 use dotaoss_proto::{Angle, Fixed, Target, Team, Vec2};
 
@@ -525,7 +525,7 @@ impl World {
         {
             return match self.pos(taunter) {
                 Some(pos) if self.rooted(entity) => Goal::Face(pos),
-                Some(pos) => Goal::Walk(pos, self.attack_reach(entity, taunter)),
+                Some(pos) => Goal::Walk(pos, self.attack_reach(entity, taunter, pos)),
                 None => Goal::Stand,
             };
         }
@@ -625,7 +625,7 @@ impl World {
     fn little_friend_goal(&self, creep: Entity, forced: crate::game::LittleFriendOrder) -> Goal {
         if self.may_attack_on_order(creep, forced.target) {
             self.pos(forced.target).map_or(Goal::Stand, |at| {
-                Goal::Walk(at, self.attack_reach(creep, forced.target))
+                Goal::Walk(at, self.attack_reach(creep, forced.target, at))
             })
         } else {
             forced
@@ -756,45 +756,86 @@ impl World {
             .target_of(entity)
             .filter(|on| self.alive(*on) || self.rune.contains(*on));
         let ordered = ordered_at.filter(|(on, _, _)| self.alive(*on) || self.rune.contains(*on));
-        let (on, reach) = match (chosen, ordered) {
-            (Some(on), _) => (on, self.attack_reach(entity, on)),
-            (None, Some((on, _, true))) => (
-                on,
-                self.touching_distance(entity, on)
-                    .max(rules::units(FOLLOW_RANGE) + self.collision(entity) + self.collision(on)),
-            ),
-            // An attack order given after this tick's targeting (one a forced motion's landing
-            // gives) closes to attack reach, as targeting will set it on that unit.
-            (None, Some((on, _, false)))
-                if self.can_attack(entity) && self.may_attack_on_order(entity, on) =>
-            {
-                (on, self.attack_reach(entity, on))
-            }
-            (None, Some((on, _, false))) => (on, self.touching_distance(entity, on)),
-            (None, None) => return None,
-        };
-        let Some(side) = self.team.get(entity).copied() else {
-            return Some((self.pos(on)?, reach));
-        };
+        let (on, reach) =
+            match (chosen, ordered) {
+                (Some(on), _) => (on, None),
+                (None, Some((on, _, true))) => (
+                    on,
+                    Some(self.touching_distance(entity, on).max(
+                        rules::units(FOLLOW_RANGE) + self.collision(entity) + self.collision(on),
+                    )),
+                ),
+                // An attack order given after this tick's targeting (one a forced motion's landing
+                // gives) closes to attack reach, as targeting will set it on that unit.
+                (None, Some((on, _, false)))
+                    if self.can_attack(entity) && self.may_attack_on_order(entity, on) =>
+                {
+                    (on, None)
+                }
+                (None, Some((on, _, false))) => (on, Some(self.touching_distance(entity, on))),
+                (None, None) => return None,
+            };
         // Its mark is closed on where it stands only while its side sees it: a creep keeps the
         // prey it has lost sight of, and then it makes for the spot it last saw it at.
-        if self.seen_as_the_walk_began(side, on) {
-            return Some((self.pos(on)?, reach));
-        }
-        let tended = ordered.filter(|&(target, _, _)| target == on);
-        let last_seen = tended
-            .map(|(_, at, _)| at)
-            .or_else(|| self.seen_at_last_pass(side, on))?;
-        Some((last_seen, reach))
+        let at = match self.team.get(entity).copied() {
+            Some(side) if !self.seen_as_the_walk_began(side, on) => ordered
+                .filter(|&(target, _, _)| target == on)
+                .map(|(_, at, _)| at)
+                .or_else(|| self.seen_at_last_pass(side, on))?,
+            _ => self.pos(on)?,
+        };
+        Some((
+            at,
+            reach.unwrap_or_else(|| self.attack_reach(entity, on, at)),
+        ))
     }
 
-    /// How near an attacker's centre has to come to a target's to strike
-    /// it: its attack range (including melee ward bonus) and both bound radii.
-    fn attack_reach(&self, attacker: Entity, target: Entity) -> Fixed {
+    /// How near an attacker's centre has to come to that of a target at `at` to strike it: its
+    /// attack range (including melee ward bonus) and both bound radii from where it stands, and
+    /// [`engine_constants::ATTACK_APPROACH_INSET`] nearer once it has to walk in.
+    fn attack_reach(&self, attacker: Entity, target: Entity, at: Vec2) -> Fixed {
         if self.has_pike_unlimited_range(attacker, target) {
             return rules::units(25_000);
         }
-        self.attack_range_against(attacker, target) + self.hulls(attacker, target)
+        let range = self.attack_range_against(attacker, target);
+        let hulls = self.hulls(attacker, target);
+        let strikes_from_here = self.pos(attacker).is_some_and(|from| {
+            from.within(at, range + hulls) && !self.walking_in_on(attacker, from, target, at)
+        });
+        if strikes_from_here {
+            range + hulls
+        } else {
+            range + (hulls - rules::units(engine_constants::ATTACK_APPROACH_INSET)).max(Fixed::ZERO)
+        }
+    }
+
+    /// Whether an attacker is on its way to a target at `at`: its last step went there, and the
+    /// target is not walking off from it.
+    fn walking_in_on(&self, attacker: Entity, from: Vec2, target: Entity, at: Vec2) -> bool {
+        let stepping = self
+            .motion
+            .get(attacker)
+            .is_some_and(|motion| motion.still <= 1 && motion.stalled == 0);
+        let bound_for_it = || {
+            self.route
+                .get(attacker)
+                .and_then(|route| route.goal)
+                .is_some_and(|goal| goal.within(at, rules::units(rules::REPATH_DRIFT)))
+        };
+        let walks_off = || {
+            self.motion.get(target).is_some_and(|motion| {
+                let along = |step: Fixed, way: Fixed| i64::from(step.raw) * i64::from(way.raw);
+                along(motion.delta.x, at.x - from.x) + along(motion.delta.y, at.y - from.y) > 0
+            })
+        };
+        stepping && bound_for_it() && !walks_off()
+    }
+
+    /// Whether an attacker near enough to strike `on` is still walking in on it.
+    pub(super) fn still_closing_in(&self, attacker: Entity, on: Entity) -> bool {
+        self.pos(attacker)
+            .zip(self.pos(on))
+            .is_some_and(|(from, at)| !from.within(at, self.attack_reach(attacker, on, at)))
     }
 
     /// How near two bodies' centres are when the bodies touch: a hair

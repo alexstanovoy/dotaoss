@@ -122,3 +122,9 @@ pub const WARLOCK_IMP_CHASE_RADIUS: i32 = 1200;
 /// with no finite cap observed; idle lane-pushing without a visible target is unmodelled).
 // MODELLED: build 7029 vscript_oracle `WKAI`/`WKRNG`/`WKCAP` (2500u = farthest visible distance tested)
 pub const BONE_GUARD_SKELETON_SEEK_RADIUS: i32 = 2500;
+
+/// World units of both hulls an attacker walking in on its target walks through before it strikes:
+/// heroes and creeps stop their attack range apart centre to centre, and a tower is struck from
+/// this far inside the reach to its edge.
+// ORACLE-VERIFIED: heroes, lane creeps and towers walked in on, build 7029
+pub const ATTACK_APPROACH_INSET: i32 = 60;
