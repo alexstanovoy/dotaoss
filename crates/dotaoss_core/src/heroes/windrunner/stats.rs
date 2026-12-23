@@ -29,9 +29,9 @@ pub fn windrun(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The speed one stack of Tailwind gives, and the speed its stacks give together at the age of
-/// the effect, the number a stack took as it was laid being the first the effect kept: whole
-/// until half the effect's lifetime is gone, then falling to nothing.
+/// The speed one stack of Tailwind gives, and what is left of it at the age of the effect, the
+/// number it took as it was laid being the first the effect kept: whole until half the effect's
+/// lifetime is gone, then falling to nothing.
 pub fn tailwind(laying: &Laying<'_>) -> EffectStat {
     let per_stack = laying.kept_or(0, &TAILWIND.movespeed_bonus);
     let together = Fixed::from_int(per_stack.saturating_mul(i32::from(laying.stacks)));

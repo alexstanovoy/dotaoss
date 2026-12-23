@@ -24,7 +24,9 @@ const MAX_SHACKLE_ORIGINS: usize = 64;
 pub(crate) const MAX_POWERSHOT_ARROWS: usize = 32;
 pub(crate) const MAX_GALE_ZONES: usize = 16;
 const MAX_FOCUS_FIRES: usize = 16;
-const MAX_TAILWIND_STACKS: u16 = 10;
+const MAX_TAILWIND_STACKS: usize = 10;
+/// The parts of a tick [`FocusFireState::next_attack_at`] counts in.
+const TICK_PARTS: u64 = Fixed::ONE.raw as u64;
 /// `cos(23°) * 1000` for Shackleshot's 23-degree half-angle latch cone.
 const SHACKLE_COS_MILLI: i64 = 920;
 
@@ -86,7 +88,9 @@ pub struct FocusFireState {
     pub caster: Entity,
     pub target: Entity,
     pub level: u8,
-    pub next_attack_tick: u32,
+    /// When she shoots next, in [`TICK_PARTS`]: her attacks fall between ticks, and what one is
+    /// late by the next is not.
+    pub next_attack_at: u64,
 }
 
 /// Match-scoped Windranger runtime state; contributes zero bytes to `StateHash` when empty.
@@ -532,24 +536,9 @@ impl World {
             caster,
             target: uc.target,
             level: lvl as u8,
-            next_attack_tick: self.tick,
+            next_attack_at: u64::from(self.tick) * TICK_PARTS,
         });
         self.ensure_stats(caster);
-        true
-    }
-
-    /// F — Cancel Focus Fire: immediately stops active Focus Fire auto-attacking.
-    pub(crate) fn cast_focusfire_cancel(&mut self, caster: Entity) -> bool {
-        let had = self
-            .windrunner
-            .focus_fires
-            .iter()
-            .any(|f| f.caster == caster);
-        if !had {
-            return false;
-        }
-        self.windrunner.focus_fires.retain(|f| f.caster != caster);
-        self.remove_focus_fire_effect(caster, RemovalReason::Consumed);
         true
     }
 
@@ -558,7 +547,7 @@ impl World {
     }
 
     /// Innate — Tailwind: grants a stack of bonus movement speed on ability cast (and on attack
-    /// with Aghanim's Scepter).
+    /// with Aghanim's Scepter). Each stack runs out by itself.
     pub(crate) fn grant_tailwind_stack(&mut self, caster: Entity) {
         if self.carried_level(caster, Ab::TAILWIND) == 0
             || self.broken(caster)
@@ -574,28 +563,25 @@ impl World {
         } else {
             CoreDispel::Basic
         };
-        let cur_stacks = self
-            .modifiers
-            .get(caster)
-            .and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    Mk::Stacks {
-                        effect: Ef::TAILWIND,
-                        stacks,
-                        ..
-                    } => Some(stacks),
-                    _ => None,
-                })
-            })
-            .unwrap_or(0);
-        let next_stacks = cur_stacks.saturating_add(1).min(MAX_TAILWIND_STACKS);
+        let evicted = self.modifiers.get(caster).and_then(|mods| {
+            let mut stacks = mods
+                .iter()
+                .enumerate()
+                .filter(|(_, held)| held.effect_id() == Ef::TAILWIND)
+                .map(|(at, _)| at);
+            let oldest = stacks.next()?;
+            (stacks.count() + 1 >= MAX_TAILWIND_STACKS).then_some(oldest)
+        });
+        if let Some(at) = evicted {
+            self.modifiers.remove_at(caster, at);
+        }
         self.apply_ability_stat_mod(
             caster,
             Mk::stacks_mod(
                 Ef::TAILWIND,
                 dispel,
-                next_stacks,
-                MAX_TAILWIND_STACKS,
+                1,
+                1,
                 self.laid_stat(Ef::TAILWIND, caster, 0).delta,
             ),
             Some(caster),
@@ -909,7 +895,8 @@ impl World {
                 self.remove_focus_fire_effect(ff.caster, RemovalReason::Teardown);
                 continue;
             }
-            if self.tick >= ff.next_attack_tick
+            let now = u64::from(self.tick) * TICK_PARTS;
+            if now >= ff.next_attack_at
                 && self.can_focus_fire_at(ff.caster, ff.target)
                 && let Some(st) = self.stats.get(ff.caster).copied()
             {
@@ -940,11 +927,12 @@ impl World {
 
                 let eff_as = (st.attack_speed.to_int() + bonus_as).clamp(20, 700);
                 let bat_ms = self.def.get(ff.caster).map_or(1500, |d| d.0.attack_time);
-                let interval_ticks =
-                    ((i64::from(bat_ms) * i64::from(rules::TICKS_PER_SECOND) * 100)
-                        / (1000 * i64::from(eff_as)))
-                    .max(1) as u32;
-                ff.next_attack_tick = self.tick.saturating_add(interval_ticks);
+                let attack_ticks =
+                    u64::from(bat_ms) * u64::from(rules::TICKS_PER_SECOND) * 100 * TICK_PARTS;
+                let interval = attack_ticks / (1000 * u64::from(eff_as.unsigned_abs()));
+                let on_time = now - ff.next_attack_at < TICK_PARTS;
+                let since = if on_time { ff.next_attack_at } else { now };
+                ff.next_attack_at = since + interval.max(TICK_PARTS);
             }
             kept.push(ff);
         }

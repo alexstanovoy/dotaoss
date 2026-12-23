@@ -24,3 +24,18 @@ fn windranger_scepter_tailwind_grants_stacks_attacking_enemy_towers() {
     });
     s.expect_effect(wr, Ef::TAILWIND);
 }
+
+#[test]
+fn focusfire_cancel_stays_off_the_bar_while_focus_fire_lasts() {
+    let (mut s, [wr, foe]) = arena_of([
+        me().level(18).learn(Ab::FOCUSFIRE, 3).passive(),
+        axe_at(450).passive(),
+    ]);
+    s.hero(wr)
+        .cast_on(Ab::FOCUSFIRE, foe)
+        .until_effect(wr, Ef::FOCUSFIRE);
+    s.advance(200.ms());
+    let bar = s.view(wr).ability_bar();
+    assert!(bar.contains(&Ab::FOCUSFIRE), "{bar:?}");
+    assert!(!bar.contains(&Ab::FOCUSFIRE_CANCEL), "{bar:?}");
+}
