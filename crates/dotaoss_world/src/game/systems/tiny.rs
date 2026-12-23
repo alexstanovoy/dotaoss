@@ -2,10 +2,10 @@
 //! Tree Volley (Aghanim's Scepter), Grow, and Insurmountable (innate).
 
 use dotaoss_core::heroes::tiny::TOSS_TARGETS;
-use dotaoss_core::heroes::tiny::data::TINY_TREE_GRAB;
+use dotaoss_core::heroes::tiny::data::{TINY_TREE_CHANNEL, TINY_TREE_GRAB};
 use dotaoss_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def, move_towards,
-    per_tick, rules,
+    DeltaModifier, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, ReflectPolicy, StatDelta,
+    isqrt64, kind_def, move_towards, per_tick, rules,
 };
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team, Vec2,
@@ -74,6 +74,8 @@ pub struct TreeChannelEntry {
     pub caster: Entity,
     pub target_pos: Vec2,
     pub next_throw_tick: u32,
+    /// The tick its channel runs out.
+    pub ends_at: u32,
 }
 
 /// Match-scoped Tiny runtime state. Emits zero bytes to `StateHash` when empty.
@@ -234,15 +236,12 @@ impl World {
         let grabbed = self.tiny_toss_grab(caster, from, idx)?;
         // Charge handling for L25L `+2 Toss Charges`.
         let adjust = self.consume_ability_charge(caster, Ab::TINY_TOSS)?;
-        // Linken's / Lotus only when targeting an enemy unit.
+        // An enemy's spell block stops it; no Echo Shell sends it back.
         if let Some(on) = target_unit
             && self.team.get(on) != Some(&side)
-            && !self.resolve_unit_spell_target(
-                caster,
-                on,
-                Ab::TINY_TOSS,
-                self.item_wave_c.reflecting,
-            )
+            && self
+                .resolve_spell_shield(caster, on, side, ReflectPolicy::Ignore, false)
+                .blocked
         {
             return Some(adjust);
         }
@@ -291,7 +290,7 @@ impl World {
                         .kind
                         .get(u)
                         .is_some_and(|&k| TOSS_TARGETS.takes(k, !self.foes(caster, u)))
-                    && (!self.foes(caster, u) || !self.blocks_instant_effect(u, false))
+                    && !self.blocks_instant_effect(u, false)
                     && self.stats.get(u).is_some_and(|s| {
                         !s.out_of_world && !s.invulnerable && !s.forced_move_immune
                     })
@@ -406,7 +405,7 @@ impl World {
         let radius = self.lv_int(caster, &TINY_TOSS_V.radius, idx);
         let mut base_dmg = self.lv_int(caster, &TINY_TOSS_V.toss_damage, idx);
         let grow_lvl = self.carried_level(caster, Ab::TINY_GROW);
-        if grow_lvl > 0 && !self.broken(caster) {
+        if grow_lvl > 0 {
             base_dmg = base_dmg.saturating_add(self.lv_int(
                 caster,
                 &TINY_GROW_V.toss_bonus_damage,
@@ -419,12 +418,7 @@ impl World {
         } else {
             base_dmg
         };
-        let slow_ticks = self.lv_ticks(caster, &TINY_GROW_V.land_debuff_duration, 0);
-        let slow_mod = Mk::stat_mod(
-            Ef::TINY_GROW_LAND_SLOW,
-            self.laid_stat(Ef::TINY_GROW_LAND_SLOW, caster, 0).delta,
-            ModFlags::NONE,
-        );
+        let slow = self.grow_land_slow(caster);
 
         for enemy in
             self.enemy_area_targets(caster, landing, crate::game::Radius::aoe(radius), true)
@@ -437,7 +431,7 @@ impl World {
                 enemy_dmg,
                 Dk::Magical,
             ));
-            if slow_ticks > 0 {
+            if let Some((slow_mod, slow_ticks)) = slow {
                 self.apply_ability_mod(
                     enemy,
                     slow_mod,
@@ -448,6 +442,18 @@ impl World {
             }
         }
         self.toss_damage_buildings(caster, landing, radius, land_dmg);
+    }
+
+    /// The slow that Shard Grow, once learned, lays where something thrown lands, and its ticks.
+    fn grow_land_slow(&self, caster: Entity) -> Option<(DeltaModifier, u32)> {
+        let rank = usize::from(self.carried_level(caster, Ab::TINY_GROW).checked_sub(1)?);
+        let ticks = self.lv_ticks(caster, &TINY_GROW_V.land_debuff_duration, rank);
+        let slow = Mk::stat_mod(
+            Ef::TINY_GROW_LAND_SLOW,
+            self.laid_stat(Ef::TINY_GROW_LAND_SLOW, caster, rank).delta,
+            ModFlags::NONE,
+        );
+        (ticks > 0).then_some((slow, ticks))
     }
 
     fn toss_damage_buildings(&mut self, caster: Entity, landing: Vec2, radius: i32, dmg: i32) {
@@ -618,7 +624,7 @@ impl World {
     }
 
     /// Scepter — Tree Volley (`tiny_tree_channel`): channels up to 2.5s throwing nearby trees
-    /// every 0.5s toward the target area.
+    /// every 0.5s toward the target area, the first at once and none as the channel runs out.
     pub(crate) fn tiny_tree_channel_begins(
         &mut self,
         caster: Entity,
@@ -631,6 +637,7 @@ impl World {
         let interval = self
             .lv_ticks(caster, &TINY_TREE_CHANNEL_V.interval, 0)
             .max(1);
+        let channel = TINY_TREE_CHANNEL.channel[0].ticks();
         self.tiny.channels.retain(|c| c.caster != caster);
         if self.tiny.channels.len() >= MAX_TREE_CHANNELS {
             self.tiny.channels.remove(0);
@@ -639,6 +646,7 @@ impl World {
             caster,
             target_pos: to,
             next_throw_tick: self.tick.saturating_add(interval),
+            ends_at: self.tick.saturating_add(channel),
         });
         Some(CooldownAdjust::None)
     }
@@ -648,7 +656,7 @@ impl World {
             return false;
         };
         let entry = self.tiny.channels[pos];
-        if self.tick < entry.next_throw_tick {
+        if self.tick < entry.next_throw_tick || self.tick >= entry.ends_at {
             return true;
         }
         if !self.throw_one_volley_tree(caster, entry.target_pos) {
@@ -688,6 +696,7 @@ impl World {
         } else {
             0
         };
+        let bonus = bonus + self.lv_int(caster, &TINY_GROW_V.land_tree_damage_tooltip, 0);
         self.spawn_tree_throw(
             caster,
             None,
@@ -738,13 +747,10 @@ impl World {
             proj.bonus_damage
         };
         let total_dmg = base_atk.saturating_add(bonus_damage).max(1);
-        let slow_ticks = self.lv_ticks(proj.caster, &TINY_GROW_V.land_debuff_duration, 0);
-        let slow_mod = Mk::stat_mod(
-            Ef::TINY_GROW_LAND_SLOW,
-            self.laid_stat(Ef::TINY_GROW_LAND_SLOW, proj.caster, 0)
-                .delta,
-            ModFlags::NONE,
-        );
+        let slow = proj
+            .apply_shard_slow
+            .then(|| self.grow_land_slow(proj.caster))
+            .flatten();
 
         let inflictor = Some(Inflictor::Ability(proj.ability));
         for enemy in self.enemy_area_targets(
@@ -772,7 +778,7 @@ impl World {
                         .unamplified(),
                 );
             }
-            if proj.apply_shard_slow && slow_ticks > 0 {
+            if let Some((slow_mod, slow_ticks)) = slow {
                 self.apply_ability_mod(
                     enemy,
                     slow_mod,

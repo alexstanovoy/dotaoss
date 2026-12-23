@@ -32,6 +32,7 @@ abilities!(
     TINY_TOSS
         .with_aim(Aim::Unit)
         .with_at_an_enemy(false)
+        .with_reflect(crate::ReflectPolicy::Ignore)
         .with_targets(TOSS_TARGETS)
         .with_cast_range(CastRange::Levels(data::TINY_TOSS.cast_range)),
     TINY_TREE_GRAB
