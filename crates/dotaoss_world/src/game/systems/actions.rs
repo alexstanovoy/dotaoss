@@ -314,11 +314,9 @@ impl World {
     ) -> Option<i32> {
         use dotaoss_core::heroes::{
             beastmaster::data::BEASTMASTER_PRIMAL_ROAR_V, pangolier::data::PANGOLIER_SWASHBUCKLE_V,
-            phoenix::data::PHOENIX_ICARUS_DIVE_V,
         };
         use dotaoss_proto::AbilityId as Ab;
         let value = match ability {
-            Ab::ICARUS_DIVE => &PHOENIX_ICARUS_DIVE_V.dash_length,
             Ab::FIRE_REMNANT if self.has_scepter(caster) => {
                 &EMBER_SPIRIT_FIRE_REMNANT_V.scepter_range
             }
