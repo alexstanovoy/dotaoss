@@ -63,7 +63,8 @@ pub const fn native_filter(def: &AbilityDef) -> NativeFilter {
         | AbilityId::HOODWINK_HUNTERS_BOOMERANG
         | AbilityId::MARCI_BODYGUARD
         | AbilityId::MARCI_DISPOSE
-        | AbilityId::MARCI_REBOUND => Native::Refuse,
+        | AbilityId::MARCI_REBOUND
+        | AbilityId::MIST_COIL => Native::Refuse,
         _ => Native::Default,
     };
     // A map objective's interaction is cast at the objective, which no attack or spell harms.
