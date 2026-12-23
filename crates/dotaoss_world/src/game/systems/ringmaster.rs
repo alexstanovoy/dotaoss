@@ -17,6 +17,7 @@ use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Dispel as DispelTarget, DispelPower, GroundZone, Purpose, World, wire_id,
 };
+use dotaoss_core::heroes::ringmaster::SPOTLIGHT_HEADINGS;
 use dotaoss_core::heroes::ringmaster::data::{
     RINGMASTER_DARK_CARNIVAL_SOUVENIRS_V, RINGMASTER_FUNHOUSE_MIRROR_V, RINGMASTER_IMPALEMENT_V,
     RINGMASTER_SPOTLIGHT_V, RINGMASTER_STRONGMAN_TONIC_V, RINGMASTER_SUMMON_UNICYCLE_V,
@@ -598,27 +599,32 @@ impl World {
         true
     }
 
+    /// The beams run to the zone's centre together, then sweep it in the shape of a rose: each
+    /// crosses the centre and is as far out as the cosine of three times its heading.
     fn spotlight_beams(&self, zone: &SpotlightZone) -> [Vec2; 3] {
         let caster = zone.caster;
-        let distance = rules::units(self.lv_int(caster, &RINGMASTER_SPOTLIGHT_V.initial_speed, 0));
-        let advance = Fixed {
-            raw: (i64::from(distance.raw) * i64::from(zone.age)
-                / i64::from(rules::TICKS_PER_SECOND))
-            .clamp(0, i64::from(i32::MAX)) as i32,
+        let speed = self.lv_int(caster, &RINGMASTER_SPOTLIGHT_V.initial_speed, 0);
+        let advance = Fixed::from_ratio(speed, rules::TICKS_PER_SECOND as i32).max(Fixed::EPSILON);
+        let way = isqrt64(zone.origin.distance_squared(zone.center)).unsigned_abs();
+        let arrival = way.div_ceil(u64::from(advance.raw.unsigned_abs()));
+        let arrival = u16::try_from(arrival).unwrap_or(u16::MAX);
+        let Some(swept) = zone.age.checked_sub(arrival) else {
+            let run = Fixed {
+                raw: advance.raw.saturating_mul(i32::from(zone.age)),
+            };
+            return [dotaoss_core::move_towards(zone.origin, zone.center, run); 3];
         };
         let radius = rules::units(self.lv_int(caster, &RINGMASTER_SPOTLIGHT_V.sweep_radius, 0));
         let radians = i64::from(self.lv(caster, &RINGMASTER_SPOTLIGHT_V.sweep_speed, 0).0);
-        let angle =
-            radians * i64::from(zone.age) * 65_536 / (6_283 * i64::from(rules::TICKS_PER_SECOND));
-        [0, 21_845, 43_691].map(|offset| {
-            let on_orbit = point_ahead(
-                zone.center,
-                Angle {
-                    brads: (angle + offset) as u16,
-                },
-                radius,
-            );
-            dotaoss_core::move_towards(zone.origin, on_orbit, advance)
+        let turned =
+            radians * i64::from(swept) * 65_536 / (6_283 * i64::from(rules::TICKS_PER_SECOND));
+        SPOTLIGHT_HEADINGS.map(|start| {
+            let heading = start.wrapping_add(turned as u16);
+            let petal = Angle {
+                brads: heading.wrapping_mul(SPOTLIGHT_HEADINGS.len() as u16),
+            };
+            let out = point_ahead(Vec2::ZERO, petal, radius).x;
+            point_ahead(zone.center, Angle { brads: heading }, out)
         })
     }
 
@@ -1691,7 +1697,8 @@ impl World {
         } else {
             return;
         };
-        if ticks >= face_req {
+        // The first of these ticks only begins the look.
+        if ticks > face_req {
             w.face_progress.retain(|(unit, _)| *unit != enemy);
             w.mesmerized.push(enemy);
             let rem = *w.detonate_ticks_left.get_or_insert(wheel_stun);
