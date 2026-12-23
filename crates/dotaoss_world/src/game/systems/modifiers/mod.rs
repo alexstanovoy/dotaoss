@@ -406,14 +406,6 @@ impl World {
                     crate::game::DispelPower::Basic,
                 );
             }
-            ModifierKind::Stacks {
-                effect: dotaoss_proto::EffectId::BLADEFORM_LINGER,
-                ..
-            } if reason == RemovalReason::Expired => {
-                self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
-                    h.effect_id() == dotaoss_proto::EffectId::BLADEFORM
-                });
-            }
             ModifierKind::StatMod {
                 effect: dotaoss_proto::EffectId::SHALLOW_GRAVE,
                 ..

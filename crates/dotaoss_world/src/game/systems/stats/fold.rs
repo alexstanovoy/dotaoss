@@ -778,9 +778,19 @@ fn fold_modifier(
             now.phased = true;
             now.unobstructed_movement = true;
         }
-        ModifierKind::BladeFury { move_speed, .. } => {
+        ModifierKind::BladeFury {
+            move_speed,
+            scepter_attack_pct,
+            ..
+        } => {
             if move_speed != 0 {
                 now.move_speed += Fixed::from_int(i32::from(move_speed));
+            }
+            // What he attacks with while he spins: so much of his damage and of his items' potency.
+            if scepter_attack_pct > 0 {
+                let kept = i32::from(scepter_attack_pct) - 100;
+                sums.outgoing_attack_pct += kept;
+                now.bonus_potency_pct += kept;
             }
             if !wearer.illusion {
                 add_magic_resist_pct(now, 80, true);

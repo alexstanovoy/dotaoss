@@ -910,14 +910,6 @@ impl World {
         self.disjoint_newly_hidden();
     }
 
-    pub(crate) fn reset_attack_cooldown(&mut self, entity: Entity) {
-        if let Some(stats) = self.stats.get(entity).copied()
-            && let Some(action) = self.action.get_mut(entity)
-        {
-            action.attack_cooldown = beats(stats.attack_time);
-        }
-    }
-
     /// Runs one entity's action one tick on: the phase the tick began in is
     /// broken off or carried on, and what comes due after it is done.
     fn run_action(&mut self, entity: Entity) {
@@ -3377,7 +3369,6 @@ impl World {
         self.is_sleight_of_fisting(entity)
             || self.is_life_breaking(entity)
             || self.is_fire_remnant_dashing(entity)
-            || self.has_blade_fury(entity)
     }
 
     /// Whether a swing may begin: the target is standing, seen, in reach, and
