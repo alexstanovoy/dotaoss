@@ -9,6 +9,7 @@ use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
 };
 
+use super::hitting::DamageBasis;
 use crate::engine::Entity;
 use crate::game::{
     Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER, MAX_SHACKLES, MAX_URNACONDAS,
@@ -172,8 +173,8 @@ impl World {
     }
 
     /// E — Shackles: channels a strong-dispellable disable that deals periodic Magical damage,
-    /// heals Shadow Shaman for 100% of damage dealt, and with Scepter zaps nearby enemies with
-    /// Ether Shock every 0.9s.
+    /// heals Shadow Shaman for as much, and with Scepter zaps nearby enemies with Ether Shock
+    /// every 0.9s. Both begin with the channel.
     pub(crate) fn shackles_begins(
         &mut self,
         caster: Entity,
@@ -234,12 +235,12 @@ impl World {
             victim: uc.target,
             level: level as u8,
             tick_interval: interval,
-            next_tick_in: interval,
+            next_tick_in: 1,
             beats_dealt: 0,
             tick_damage,
             heal_pct,
             scepter_shock_interval,
-            next_shock_in: scepter_shock_interval,
+            next_shock_in: 1,
             scepter_shock_radius,
             scepter_shock_pct,
             origin,
@@ -266,6 +267,9 @@ impl World {
             });
         if !still_held {
             self.shadow_shaman.shackles.remove(idx);
+            return false;
+        }
+        if self.shackled_ally_slipped(caster, &link) {
             return false;
         }
         if link.next_tick_in <= 1 {
@@ -325,6 +329,29 @@ impl World {
         true
     }
 
+    /// Whether an ally or a ward in Shackles has gone further than they reach.
+    fn shackled_ally_slipped(&self, caster: Entity, link: &ShacklesLink) -> bool {
+        let reach = self.lv_int(
+            caster,
+            &SHACKLES_V.ally_break_range,
+            usize::from(link.level),
+        );
+        !self.foes(caster, link.victim)
+            && !self
+                .pos(caster)
+                .zip(self.pos(link.victim))
+                .is_some_and(|(from, to)| from.within(to, rules::units(reach)))
+    }
+
+    /// Whether `ability` is a Shackles that binds `on`, a Serpent Ward of its caster's side: the
+    /// Scepter's does.
+    pub(crate) fn can_shackle_ward(&self, caster: Entity, ability: Ab, on: Entity) -> bool {
+        ability == Ab::SHACKLES
+            && self.has_effect(on, Ef::SERPENT_WARD)
+            && !self.foes(caster, on)
+            && self.lv_int(caster, &SHACKLES_V.alt_cast_on_allies, 0) > 0
+    }
+
     /// The damage of the Shackles beat now due: its even share of the total, by how many
     /// beats this channel instance has dealt.
     fn shackles_beat_damage(&self, caster: Entity, link: &ShacklesLink) -> dotaoss_core::Damage {
@@ -366,7 +393,7 @@ impl World {
         }
     }
 
-    /// Shackles 100% self-heal on actual Shackles damage dealt.
+    /// Shackles heals Shadow Shaman by its damage as he deals it, whatever its victim resists.
     #[inline(never)]
     pub(crate) fn on_damage_shadow_shaman(&mut self, felt: &[Landed]) {
         for blow in felt {
@@ -382,7 +409,10 @@ impl World {
                 .iter()
                 .find(|l| l.caster == caster)
                 .map_or(100, |l| l.heal_pct);
-            let heal_amt = blow.health_lost.scale_pct(i32::from(heal_pct));
+            let heal_amt = blow
+                .amount(DamageBasis::Raw)
+                .percent(i32::from(heal_pct))
+                .health();
             if heal_amt > Fixed::ZERO {
                 let healed = super::restoration::heal_from(
                     Some(caster),
