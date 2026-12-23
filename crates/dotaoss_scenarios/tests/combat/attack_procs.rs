@@ -213,7 +213,8 @@ fn battle_fury_cleave_ranged_exclusion_tree_chop_and_fatal_bonds() {
     .facing_each_other()
     .build();
 
-    // 1. Melee Battle Fury cleaves onto both hero (60%) and creep (40%) behind primary target.
+    // 1. Melee Battle Fury cleaves onto both hero and creep behind the primary target: 40% of an
+    //    attack on a creep and 60% of one on a hero, whoever stands behind.
     let front = s.spawn_demo_melee_creep(melee, Team::Dire, arena_east(120));
     let back_creep = s.spawn_demo_melee_creep(melee, Team::Dire, arena_offset(260, 50));
     let log = s.measure(melee, |s| {
@@ -225,10 +226,17 @@ fn battle_fury_cleave_ranged_exclusion_tree_chop_and_fatal_bonds() {
         hero_cleave > 0 && creep_cleave > 0,
         "BF cleaves hero & creep"
     );
+    s.unit(front).at(arena_offset(-300, 0));
+    s.hero(melee).at(arena_east(140));
+    let log = s.measure(melee, |s| {
+        s.hero(melee).attack(foe_hero).until_hit().stop();
+    });
+    let behind_hero = log.damaged(back_creep).by_item(bf).total();
     assert!(
-        hero_cleave > creep_cleave,
-        "hero cleave (60%) exceeds creep cleave (40%)"
+        behind_hero * 10 > creep_cleave * 13,
+        "a creep behind a hero takes 60% ({behind_hero}), behind a creep 40% ({creep_cleave})"
     );
+    s.hero(melee).at(ARENA_WEST);
 
     // 2. Ranged hero with Battle Fury cleaves nothing.
     let r_front = s.spawn_demo_melee_creep(ranged, Team::Dire, arena_offset(200, 400));

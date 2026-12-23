@@ -1,7 +1,7 @@
 //! How far a unit's effects reach: the radii its AoE bonuses widen, the moment each of them takes
 //! the bonus ([`AoeRead`]), and the hull of whoever is reached.
 
-use dotaoss_core::{AoeBonus, AoeRead, AoeValue, ItemDef, item_def, rules};
+use dotaoss_core::{AoeBonus, AoeRead, AoeValue, ItemDef, Strike, item_def, rules};
 use dotaoss_proto::{AbilityId, Fixed, ItemId, SlotId, Vec2};
 
 use crate::game::{Entity, Inventory, ItemStack, KeptAoe, World};
@@ -24,10 +24,15 @@ fn works(stack: &ItemStack, holder: Option<SlotId>) -> bool {
     stack.mute == 0 && !super::gear::item_muted_for_foreign_owner(holder, stack)
 }
 
-/// Whether a stack keeps the bonus it came on with: one with a radius read then, and one that
-/// widens the others', so that what comes on after it is told from what was there before.
+/// Whether a stack keeps the bonus it came on with: one with a radius read then (an aura's, a
+/// charge's, a cleave's), and one that widens the others', so that what comes on after it is told
+/// from what was there before.
 fn keeps_aoe(def: &ItemDef) -> bool {
-    !def.auras.is_empty() || def.charge_radius().is_some() || def.carried.aoe_bonus > 0
+    let cleaves = || {
+        let mut strikes = def.carried.strikes.iter();
+        strikes.any(|strike| matches!(strike, Strike::Cleave { .. }))
+    };
+    !def.auras.is_empty() || def.charge_radius().is_some() || def.carried.aoe_bonus > 0 || cleaves()
 }
 
 fn stack_keeps_aoe(stack: &ItemStack) -> bool {

@@ -1986,18 +1986,16 @@ impl World {
                             end_radius,
                             distance,
                         },
-                        Origin::Item { item, .. },
+                        Origin::Item { slot, item, .. },
                     ) if allow_cleave => {
-                        let cleaved = self.cleave_cone(
+                        let reach = |units| self.carried_reach(by, slot, units);
+                        let widths = (reach(start_radius), reach(end_radius));
+                        let cleaved = self.cleave_within(
                             by,
                             Inflictor::Item(item),
                             blow,
                             (hero_pct, creep_pct),
-                            (
-                                Radius::aoe(start_radius),
-                                Radius::aoe(end_radius),
-                                Radius::fixed(distance),
-                            ),
+                            (widths.0, widths.1, rules::units(distance)),
                         );
                         if !cleaved.is_empty() {
                             self.tell_item_proc(item, by, Some(on));
@@ -2100,18 +2098,50 @@ impl World {
         }
     }
 
-    /// Cleaves a swing of `by` that landed: every enemy unit but the struck, no building, ward or
-    /// courier, in the trapezoid of `strike` takes its share of the blow as dealt as physical
-    /// damage, laid to `item`, a cleave a damage block answers to. The trapezoid opens at the
-    /// attacker towards where the blow landed, `start_radius` to either side there and
-    /// `end_radius` at `distance`, both widened by its AoE bonus.
+    /// Cleaves a swing of `by` that landed ([`World::cleave_within`]) with widths its AoE bonus
+    /// widens as it lands.
     pub(crate) fn cleave_cone(
         &mut self,
         by: Entity,
         inflictor: Inflictor,
         blow: &Landed,
-        (hero_pct, creep_pct): (i32, i32),
+        shares: (i32, i32),
         (start, end, distance): (Radius, Radius, Radius),
+    ) -> AreaTargets {
+        let cone = (
+            self.resolve_radius(by, start),
+            self.resolve_radius(by, end),
+            self.resolve_radius(by, distance),
+        );
+        self.cleave_within(by, inflictor, blow, shares, cone)
+    }
+
+    /// How far the item `by` carries in `slot` reaches by being carried, `units` as its script has
+    /// them.
+    fn carried_reach(&self, by: Entity, slot: usize, units: i32) -> Fixed {
+        let stack = self
+            .inventory
+            .get(by)
+            .and_then(|bag| bag.carried_stack(slot));
+        stack.map_or(rules::units(units), |stack| {
+            self.item_passive_reach(by, stack, units)
+        })
+    }
+
+    /// Cleaves a swing of `by` that landed: every enemy unit but the struck, no building, ward or
+    /// courier, in a trapezoid takes a share of the blow as dealt as physical damage, laid to
+    /// `inflictor`, a cleave a damage block answers to. The share goes by what was struck and not
+    /// by who stands behind it: `hero_pct` off a hero and `creep_pct` off anything else (Dota
+    /// 7.42a, build 7029: a creep behind a hero takes Battle Fury's 60%, a hero behind a creep its
+    /// 40%). The trapezoid opens at the attacker towards where the blow landed, `start_radius` to
+    /// either side there and `end_radius` at `distance`.
+    fn cleave_within(
+        &mut self,
+        by: Entity,
+        inflictor: Inflictor,
+        blow: &Landed,
+        (hero_pct, creep_pct): (i32, i32),
+        (start_radius, end_radius, distance): (Fixed, Fixed, Fixed),
     ) -> AreaTargets {
         let mut hit = self.area_scratch.take();
         if self
@@ -2130,9 +2160,14 @@ impl World {
         let cone = Cone {
             from,
             towards: blow.at,
-            start_radius: self.resolve_radius(by, start),
-            end_radius: self.resolve_radius(by, end),
-            distance: self.resolve_radius(by, distance),
+            start_radius,
+            end_radius,
+            distance,
+        };
+        let pct = if self.kind.get(blow.target) == Some(&UnitKind::Hero) {
+            hero_pct
+        } else {
+            creep_pct
         };
         for other in self.positioned_within(from, cone.distance + cone.end_radius) {
             if other == blow.target
@@ -2142,11 +2177,6 @@ impl World {
             {
                 continue;
             }
-            let pct = if self.kind.get(other) == Some(&UnitKind::Hero) {
-                hero_pct
-            } else {
-                creep_pct
-            };
             hit.push(other);
             self.push_splash_fixed(
                 Some(by),
