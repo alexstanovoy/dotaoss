@@ -235,9 +235,7 @@ pub fn effective_targeting(
             .with_aim(Aim::Point)
             .with_behavior_flags(Behavior::AOE)
             .with_block(crate::BlockTiming::Never),
-        Ab::VOID if upgrades.shard => def
-            .with_behavior_flags(Behavior::AOE)
-            .with_block(crate::BlockTiming::Never),
+        Ab::VOID if upgrades.shard => def.with_behavior_flags(Behavior::AOE),
         // Dota 7.42a: the area Lightning Bolt is cast on the ground and names no unit.
         Ab::LIGHTNING_BOLT if has_talent("special_bonus_unique_zeus_5") => {
             def.with_aim(Aim::Point).with_behavior_flags(Behavior::AOE)

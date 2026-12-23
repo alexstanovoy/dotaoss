@@ -1,9 +1,10 @@
 //! Night Stalker (`npc_dota_hero_night_stalker`) abilities: Void, Crippling Fear,
 //! Midnight Feast, Hunter in the Night (innate), and Dark Ascension.
 
-use dotaoss_core::{ModFlags, ModifierKind, ability_def, rules};
+use dotaoss_core::{Damage, ModFlags, ModifierKind, Ms, PeriodicStats, ability_def, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind};
 
+use super::cadence::period_of_ms;
 use crate::engine::Entity;
 use crate::game::{Landed, Modifier, World};
 use dotaoss_core::heroes::night_stalker::data::{
@@ -91,23 +92,36 @@ impl World {
     }
 
     /// Q — Void: Magical nuke + MS/AS slow (longer duration and 0.1s ministun at Night).
-    /// With Aghanim's Shard (`cast_radius > 0`), becomes a ground/unit-targeted AoE spell.
+    /// With Aghanim's Shard (`cast_radius > 0`), strikes all the enemies around its target too.
     pub(crate) fn cast_void(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        let cast_radius = self.lv_int(caster, &NIGHT_STALKER_VOID_V.cast_radius, level);
         let night = self.time_of_day().night;
         let Some(uc) = self.validate_unit_cast(caster, AbilityId::VOID, target, None, false) else {
             return false;
         };
-        if cast_radius > 0 {
-            for enemy in
-                self.enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(cast_radius), true)
-            {
+        self.apply_void_to(caster, uc.target, level, night);
+        self.apply_void_around(caster, uc.target, level, night);
+        true
+    }
+
+    /// A spell block saves the target of a Void and none of the enemies around it.
+    pub(crate) fn void_past_block(&mut self, caster: Entity, level: usize, target: Target) {
+        if let Some(on) = self.unit_aimed_at(target) {
+            let night = self.time_of_day().night;
+            self.apply_void_around(caster, on, level, night);
+        }
+    }
+
+    fn apply_void_around(&mut self, caster: Entity, on: Entity, level: usize, night: bool) {
+        let radius = self.lv_int(caster, &NIGHT_STALKER_VOID_V.cast_radius, level);
+        let Some(center) = self.pos(on).filter(|_| radius > 0) else {
+            return;
+        };
+        let radius = crate::game::Radius::aoe(radius);
+        for enemy in self.enemy_area_targets(caster, center, radius, true) {
+            if enemy != on {
                 self.apply_void_to(caster, enemy, level, night);
             }
-            return true;
         }
-        self.apply_void_to(caster, uc.target, level, night);
-        true
     }
 
     /// W — Crippling Fear: undispellable aura around caster silencing and dealing Magical DPS
@@ -133,16 +147,33 @@ impl World {
             )
             .with_cached_radius(Some(level as i32)),
         );
-        self.pulse_crippling_fear_silence(caster, level);
+        self.keep_crippling_fear(caster, level);
         true
     }
 
-    fn pulse_crippling_fear_silence(&mut self, caster: Entity, level: usize) {
+    /// Lays on the enemies around `caster` the fear that silences and burns them, on their own
+    /// clock and for a while after they leave.
+    fn keep_crippling_fear(&mut self, caster: Entity, level: usize) {
         let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return;
         };
-        let radius = self.lv_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR_V.radius, level);
-        let silence = ModifierKind::state(EffectId::CRIPPLING_FEAR, ModFlags::SILENCED);
+        let data = &NIGHT_STALKER_CRIPPLING_FEAR_V;
+        let radius = self.lv_int(caster, &data.radius, level);
+        let dps = self.lv_int(caster, &data.dps, level);
+        let beat = Ms(self.lv(caster, &data.tick_rate, level).0 as u32);
+        let (damage, fraction) =
+            Modifier::split_damage_amount(Damage::whole(dps).ratio(i64::from(beat.0), 1000));
+        let fear = ModifierKind::periodic(
+            EffectId::CRIPPLING_FEAR,
+            period_of_ms(beat),
+            damage,
+            DamageKind::Magical,
+            false,
+            true,
+            self.tick,
+            PeriodicStats::ZERO,
+            ModFlags::SILENCED,
+        );
         // Build 6997: the aura keeps refreshing its silence on debuff-immune
         // enemies, dormant until immunity ends, so its linger can still land
         // (only spell-immune couriers are left out).
@@ -150,13 +181,13 @@ impl World {
             if self.is_spell_blocked(enemy, false) {
                 continue;
             }
-            self.apply_ability_stat_mod(
-                enemy,
-                silence,
+            let worn = Modifier::from_delta(
+                fear,
                 Some(caster),
-                AbilityId::CRIPPLING_FEAR,
+                Some(Inflictor::Ability(AbilityId::CRIPPLING_FEAR)),
                 Some(rules::AURA_LINGER_TICKS),
             );
+            self.keep_worn(enemy, worn.with_damage_fraction(fraction));
         }
     }
 
@@ -250,10 +281,10 @@ impl World {
         true
     }
 
-    /// Per-tick pass for Night Stalker: ticks active Crippling Fear auras (silence + Magical DPS).
+    /// Per-tick pass for Night Stalker: renews what the active Crippling Fear auras lay.
     #[inline(never)]
     pub(crate) fn tick_night_stalker(&mut self) {
-        let mut active: Vec<(Entity, usize, u32)> = Vec::new();
+        let mut active: Vec<(Entity, usize)> = Vec::new();
         for e in self.entities.iter() {
             if !self.alive(e) || self.is_swallowed(e) {
                 continue;
@@ -262,41 +293,14 @@ impl World {
                 continue;
             };
             for held in mods.active() {
-                if held.kind.effect_id() == EffectId::CRIPPLING_FEAR_AURA
-                    && let (Some(left), Some(total)) =
-                        (held.ticks_left.get(), held.ticks_total.get())
-                {
+                if held.kind.effect_id() == EffectId::CRIPPLING_FEAR_AURA {
                     let lvl = self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize;
-                    active.push((e, lvl, total.saturating_sub(left)));
+                    active.push((e, lvl));
                 }
             }
         }
-        for (caster, lvl, elapsed) in active {
-            self.pulse_crippling_fear_silence(caster, lvl);
-            let tick_rate = self
-                .lv_ticks(caster, &NIGHT_STALKER_CRIPPLING_FEAR_V.tick_rate, lvl)
-                .max(1);
-            if elapsed == 0 || !elapsed.is_multiple_of(tick_rate) {
-                continue;
-            }
-            let Some(pos) = self.pos(caster) else {
-                continue;
-            };
-            let radius = self.lv_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR_V.radius, lvl);
-            let dps = self.lv_int(caster, &NIGHT_STALKER_CRIPPLING_FEAR_V.dps, lvl);
-            let beat_dmg = dotaoss_core::Damage::whole(dps)
-                .ratio(i64::from(tick_rate), i64::from(rules::TICKS_PER_SECOND));
-            for enemy in
-                self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true)
-            {
-                self.push_spell_damage(
-                    Some(caster),
-                    AbilityId::CRIPPLING_FEAR,
-                    enemy,
-                    beat_dmg,
-                    DamageKind::Magical,
-                );
-            }
+        for (caster, lvl) in active {
+            self.keep_crippling_fear(caster, lvl);
         }
     }
 }

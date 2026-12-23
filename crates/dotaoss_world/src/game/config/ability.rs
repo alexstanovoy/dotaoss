@@ -1080,7 +1080,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::TOMBSTONE, cast_tombstone),
     cast_targeted!(AbilityId::UNDYING_BITE, cast_undying_bite),
     cast_self!(AbilityId::FLESH_GOLEM, cast_flesh_golem),
-    cast_targeted!(AbilityId::VOID, cast_void),
+    cast_targeted!(AbilityId::VOID, cast_void, blocked: void_past_block),
     cast_self!(AbilityId::CRIPPLING_FEAR, cast_crippling_fear),
     cast_targeted!(AbilityId::MIDNIGHT_FEAST, cast_midnight_feast),
     (AbilityId::HUNTER_IN_THE_NIGHT, INERT),
