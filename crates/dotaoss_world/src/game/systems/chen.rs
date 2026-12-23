@@ -1,15 +1,14 @@
 //! Chen (`npc_dota_hero_chen`): Penitence, Holy Persuasion and the Anoint of its converts,
 //! Divine Favor, the innate Zealot, and Hand of God.
 
-use dotaoss_core::heroes::chen::CHEN_ZEALOT_UNIT;
 use dotaoss_core::heroes::chen::data::{
     CHEN_DIVINE_FAVOR_V, CHEN_HAND_OF_GOD_V, CHEN_HOLY_PERSUASION, CHEN_HOLY_PERSUASION_V,
     CHEN_MARTYRDOM_V, CHEN_PENITENCE_V, CHEN_ZEALOT_V,
 };
-use dotaoss_core::heroes::chen::stats::ZealotForm;
+use dotaoss_core::heroes::chen::{CHEN_ZEALOT_UNIT, RENEWED_BUFF_TICKS};
 use dotaoss_core::{
-    Damage, GoldRange, Laying, ModFlags, ModifierKind, StatDelta, UnitDef, clamp_to_map, rules,
-    ticks_of_ms,
+    Damage, DeltaModifier, GoldRange, ModFlags, ModifierKind, StatDelta, UnitDef, clamp_to_map,
+    rules, ticks_of_ms,
 };
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{
@@ -90,9 +89,12 @@ impl World {
                 continue;
             };
             let level = level_of(self, caster, AbilityId::PENITENCE);
-            let bonus = self
-                .laid_stat(EffectId::PENITENCE_ATTACK_SPEED, caster, level)
-                .delta;
+            let bonus = ModifierKind::stat_mod(
+                EffectId::PENITENCE_ATTACK_SPEED,
+                self.laid_stat(EffectId::PENITENCE_ATTACK_SPEED, caster, level)
+                    .delta,
+                ModFlags::NONE,
+            );
             let attackers: Vec<Entity> = self
                 .entities
                 .iter()
@@ -107,40 +109,27 @@ impl World {
                     attacker,
                     caster,
                     AbilityId::PENITENCE,
-                    EffectId::PENITENCE_ATTACK_SPEED,
                     bonus,
+                    RENEWED_BUFF_TICKS,
                 );
             }
         }
     }
 
-    /// Refreshes a two-tick buff Chen keeps on `unit` while its condition holds.
+    /// Refreshes a buff Chen keeps on `unit` while its condition holds, and for `linger` after.
     fn hold_chen_buff(
         &mut self,
         unit: Entity,
         caster: Entity,
         ability: AbilityId,
-        effect: EffectId,
-        delta: StatDelta,
+        buff: DeltaModifier,
+        linger: u32,
     ) {
-        self.hold_chen_flags(unit, caster, ability, effect, delta, ModFlags::NONE);
-    }
-
-    fn hold_chen_flags(
-        &mut self,
-        unit: Entity,
-        caster: Entity,
-        ability: AbilityId,
-        effect: EffectId,
-        delta: StatDelta,
-        flags: ModFlags,
-    ) {
-        let kind = ModifierKind::stat_mod(effect, delta, flags);
         let held = Modifier::from_delta(
-            kind,
+            buff,
             Some(caster),
             Some(Inflictor::Ability(ability)),
-            Some(2),
+            Some(linger),
         );
         self.apply_modifier(super::modifiers::ApplyCtx::fixed(unit), held);
         self.ensure_stats(unit);
@@ -284,14 +273,12 @@ impl World {
     }
 
     /// Zealot on a creep Chen dominates (Helm of the Dominator, Overlord): its speed and
-    /// amplification and the Anoint button, as a persuaded creep's (7.42 patch notes: creeps
-    /// "persuaded and dominated by Chen").
+    /// amplification, as a persuaded creep's (7.42 patch notes: creeps "persuaded and dominated
+    /// by Chen"), without the Anoint button.
     pub(crate) fn on_creep_dominated_chen(&mut self, controller: Entity, creep: Entity) {
-        if self.carried_level(controller, AbilityId::ZEALOT) == 0 {
-            return;
+        if self.carried_level(controller, AbilityId::ZEALOT) > 0 {
+            self.bless_convert(controller, creep);
         }
-        self.set_zealot_button(creep, false);
-        self.bless_convert(controller, creep);
     }
 
     /// The health every convert of Chen's is brought to, rising with his level.
@@ -390,15 +377,48 @@ impl World {
     }
 
     /// The Zealot bonuses a convert carries while Chen holds it: speed, and a base and spell
-    /// damage amplification; his Anointed Zealot adds flat base damage.
-    fn zealot_delta(&self, caster: Entity, anointed: bool) -> StatDelta {
-        let values = self.caster_values(caster);
-        let laying = Laying::new(0, &values).with_form(if anointed {
-            ZealotForm::Anointed
-        } else {
-            ZealotForm::Convert
-        });
-        Self::effect_stat(EffectId::HOLY_PERSUASION, &laying).delta
+    /// damage amplification.
+    fn zealot_delta(&self, caster: Entity) -> StatDelta {
+        self.laid_stat(EffectId::HOLY_PERSUASION, caster, 0).delta
+    }
+
+    /// Keeps the flat damage of each Anointed Zealot in its base damage, for its amplification to
+    /// count: it grows with Chen's level, and goes with the anointing or with Chen's hold.
+    fn settle_anointed_damage(&mut self) {
+        for at in 0..self.chen.zealots.len() {
+            let AnointedZealot {
+                chen,
+                unit: Some(unit),
+                base_damage,
+                ..
+            } = self.chen.zealots[at]
+            else {
+                continue;
+            };
+            let blessed = self.modifiers.get(unit).is_some_and(|held| {
+                held.active().any(|held| {
+                    held.kind.effect_id() == EffectId::HOLY_PERSUASION && held.source == Some(chen)
+                })
+            });
+            let wanted = if blessed {
+                self.lv_int(chen, &CHEN_ZEALOT_V.damage, 0)
+            } else {
+                0
+            };
+            if wanted != base_damage {
+                self.chen.zealots[at].base_damage = wanted;
+                self.add_base_damage(unit, wanted - base_damage);
+            }
+        }
+    }
+
+    fn add_base_damage(&mut self, unit: Entity, change: i32) {
+        if change != 0 && self.entities.contains(unit) {
+            self.stat_bonus
+                .get_or_insert_with(unit, Default::default)
+                .damage += change;
+            self.ensure_stats(unit);
+        }
     }
 
     /// Whether `unit` is its persuader's living Anointed Zealot.
@@ -412,7 +432,7 @@ impl World {
     fn bless_convert(&mut self, caster: Entity, creep: Entity) {
         let kind = ModifierKind::stat_mod(
             EffectId::HOLY_PERSUASION,
-            self.zealot_delta(caster, self.is_anointed_zealot(creep)),
+            self.zealot_delta(caster),
             ModFlags::NONE,
         );
         let inflictor = Some(Inflictor::Ability(AbilityId::ZEALOT));
@@ -443,7 +463,7 @@ impl World {
             };
             let delta = self.modifiers.delta(blessing);
             let anointed = self.is_anointed_zealot(unit);
-            let wanted = self.zealot_delta(caster, anointed);
+            let wanted = self.zealot_delta(caster);
             let hp = self.zealot_health_for(caster, unit, anointed);
             if self.persuaded_hp_changed(unit, hp) || delta != wanted {
                 stale.push((unit, caster));
@@ -463,6 +483,7 @@ impl World {
         for (unit, caster) in shard_due {
             self.apply_chen_shard_upgrade(caster, unit);
         }
+        self.settle_anointed_damage();
     }
 
     fn queue_chen_recall(&mut self, caster: Entity, level: usize) {
@@ -561,7 +582,15 @@ impl World {
             return false;
         }
         let old = match self.chen.zealots.iter().position(|z| z.chen == caster) {
-            Some(at) => self.chen.zealots.remove(at).unit,
+            Some(at) => {
+                let AnointedZealot {
+                    unit, base_damage, ..
+                } = self.chen.zealots.remove(at);
+                if let Some(unit) = unit {
+                    self.add_base_damage(unit, -base_damage);
+                }
+                unit
+            }
             None if self.chen.zealots.len() < MAX_CHEN_PENDING => None,
             None => return false,
         };
@@ -572,6 +601,7 @@ impl World {
             chen: caster,
             unit: Some(unit),
             template,
+            base_damage: 0,
         });
         if let Some(old_unit) = old.filter(|&u| self.alive(u)) {
             self.summoned_by.remove(old_unit);
@@ -615,7 +645,7 @@ impl World {
         )
     }
 
-    /// Moves the Anoint marker and the Zealot's flat damage to the newly anointed convert.
+    /// Moves the Anoint marker to the newly anointed convert, and settles what comes with it.
     fn mark_anointed(&mut self, caster: Entity, old: Option<Entity>, unit: Entity) {
         if let Some(old) = old {
             self.remove_modifiers_where(old, RemovalReason::Replaced, |held| {
@@ -669,6 +699,7 @@ impl World {
                 chen: hero,
                 unit: None,
                 template: ZealotTemplate::Starter,
+                base_damage: 0,
             });
             let at = self.chen.zealots.len() - 1;
             if !self.spawn_zealot_body(hero, at) {
@@ -703,6 +734,7 @@ impl World {
                     chen: caster,
                     unit: None,
                     template: ZealotTemplate::Starter,
+                    base_damage: 0,
                 });
                 self.chen.zealots.len() - 1
             }
@@ -747,8 +779,9 @@ impl World {
         self.set_zealot_button(zealot, true);
         self.apply_chen_shard_upgrade(caster, zealot);
         self.chen.zealots[at].unit = Some(zealot);
-        self.mark_anointed(caster, None, zealot);
+        self.chen.zealots[at].base_damage = 0;
         self.bless_convert(caster, zealot);
+        self.mark_anointed(caster, None, zealot);
         true
     }
 
@@ -923,15 +956,18 @@ impl World {
         true
     }
 
-    /// Divine Favor's aura: health regeneration for allies around each unbroken carrier.
+    /// Divine Favor's aura: health regeneration for allies around each unbroken carrier, an
+    /// illusion of Chen's among them.
     fn tick_divine_favor_auras(&mut self) {
         let carriers: Vec<(Entity, usize, Vec2)> = self
             .entities
             .iter()
             .filter_map(|unit| {
                 let level = self.carried_level(unit, AbilityId::DIVINE_FAVOR);
-                let quiet = self.broken(unit) || self.wears_illusion(unit);
-                if level == 0 || quiet || !self.can_emit_aura(unit) {
+                if level == 0
+                    || !self.passive_active(unit, AbilityId::DIVINE_FAVOR)
+                    || !self.can_emit_aura(unit)
+                {
                     return None;
                 }
                 Some((unit, usize::from(level - 1), self.pos(unit)?))
@@ -939,16 +975,20 @@ impl World {
             .collect();
         for (carrier, level, from) in carriers {
             let radius = self.lv_int(carrier, &CHEN_DIVINE_FAVOR_V.aura_radius, level);
-            let delta = self
-                .laid_stat(EffectId::DIVINE_FAVOR_AURA, carrier, level)
-                .delta;
+            let regen = ModifierKind::stat_mod(
+                EffectId::DIVINE_FAVOR_AURA,
+                self.laid_stat(EffectId::DIVINE_FAVOR_AURA, carrier, level)
+                    .delta,
+                ModFlags::NONE,
+            );
             for ally in self.allies_in_radius(carrier, from, radius, true) {
                 self.hold_chen_buff(
                     ally,
                     carrier,
                     AbilityId::DIVINE_FAVOR,
-                    EffectId::DIVINE_FAVOR_AURA,
-                    delta,
+                    regen,
+                    // This tick in the aura, then half a second past it.
+                    1 + rules::AURA_LINGER_TICKS,
                 );
             }
         }
@@ -1054,9 +1094,12 @@ impl World {
         };
         let level = level_of(self, caster, AbilityId::HAND_OF_GOD);
         let radius = self.lv_int(caster, &CHEN_HAND_OF_GOD_V.debuff_immune_radius, level);
-        let delta = self
-            .laid_stat(EffectId::HAND_OF_GOD_SCEPTER, caster, level)
-            .delta;
+        let shelter = ModifierKind::stat_mod(
+            EffectId::HAND_OF_GOD_SCEPTER,
+            self.laid_stat(EffectId::HAND_OF_GOD_SCEPTER, caster, level)
+                .delta,
+            ModFlags::DEBUFF_IMMUNE,
+        );
         let pulse = (self.tick - channel.started_at).is_multiple_of(rules::TICKS_PER_SECOND);
         let boost = self.lv_int(caster, &CHEN_HAND_OF_GOD_V.nearby_hot_boost, level);
         let extra = self
@@ -1064,13 +1107,12 @@ impl World {
             .saturating_mul(boost)
             / 100;
         for ally in self.allies_in_radius(caster, from, radius, false) {
-            self.hold_chen_flags(
+            self.hold_chen_buff(
                 ally,
                 caster,
                 AbilityId::HAND_OF_GOD,
-                EffectId::HAND_OF_GOD_SCEPTER,
-                delta,
-                ModFlags::DEBUFF_IMMUNE,
+                shelter,
+                RENEWED_BUFF_TICKS,
             );
             if pulse && extra > 0 && self.has_effect(ally, EffectId::HAND_OF_GOD) {
                 self.heal_from_ability(
@@ -1106,6 +1148,7 @@ impl World {
         for zealot in &mut self.chen.zealots {
             if zealot.unit == Some(entity) {
                 zealot.unit = None;
+                zealot.base_damage = 0;
             }
         }
         self.chen.recalls.retain(|recall| recall.caster != entity);

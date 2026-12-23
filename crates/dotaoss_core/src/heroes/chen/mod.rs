@@ -12,4 +12,7 @@ use crate::{
     unit_from_hero_data,
 };
 
+/// How long a buff Chen renews on every tick lasts: enough not to lapse between two of them.
+pub const RENEWED_BUFF_TICKS: u32 = 2;
+
 include!(concat!(env!("OUT_DIR"), "/hero_chen.rs"));

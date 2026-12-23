@@ -38,6 +38,8 @@ pub struct AnointedZealot {
     pub chen: Entity,
     pub unit: Option<Entity>,
     pub template: ZealotTemplate,
+    /// The flat damage the anointing holds in the convert's base damage.
+    pub base_damage: i32,
 }
 
 /// A Scepter Hand of God being channeled.
