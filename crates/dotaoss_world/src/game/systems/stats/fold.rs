@@ -489,13 +489,10 @@ fn fold_modifier(
             sums.add_restoration_mod(i32::from(heal_bonus_pct) * 100);
             sums.mana_regen_amp_pct += i32::from(heal_bonus_pct);
         }
+        // It cuts what its wearer regenerates, not what heals it.
         ModifierKind::HeartstopperAura {
             heal_reduction_pct, ..
-        } if heal_reduction_pct > 0 => {
-            sums.add_restoration_mod(
-                -(i32::from(heal_reduction_pct).clamp(0, 100) * rules::NOMINAL_BP / 100),
-            );
-        }
+        } => sums.hp_regen_amp_pct -= i32::from(heal_reduction_pct),
         ModifierKind::Guarded { armor, .. } => {
             now.armor += kept(wearer.illusion, Fixed::from_int(armor));
         }
