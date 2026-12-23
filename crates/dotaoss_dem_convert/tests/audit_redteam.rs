@@ -2750,7 +2750,7 @@ fn red_bug21_radigull_eggstremism_projects_to_silenced_effect() {
 /// BUG-22 [P1]: Round 3 corpus & `dotaoss_server` parity audit uncovered remaining gaps in
 /// `populate_effective_controls`:
 /// - `CHRONOSPHERE_FREEZE` missed `LEASHED` (piercing debuff immunity),
-/// - `AETHER_REMNANT_PULL` missed `SILENCED | DISARMED | MUTED`,
+/// - `AETHER_REMNANT_PULL` missed `SILENCED`,
 /// - `modifier_roshan_revengeroar` missed `FEARED | SILENCED | DISARMED | MUTED` and
 ///   `modifier_roshan_revengeroar_disarm` missed `DISARMED`,
 /// - Hex (`SHADOW_SHAMAN_VOODOO`, etc.) missed `BROKEN` when the hex breaks passives
@@ -2853,10 +2853,9 @@ fn red_bug22_round3_control_effects_chronosphere_roar_remnant_hex_break_prowler(
         "Roshan Roar disarm must report DISARMED"
     );
     assert_eq!(
-        ctrl_of(abaddon, "modifier_void_spirit_aether_remnant_pull")
-            & (StatusFlags::SILENCED | StatusFlags::DISARMED | StatusFlags::MUTED),
-        StatusFlags::SILENCED | StatusFlags::DISARMED | StatusFlags::MUTED,
-        "Aether Remnant pull must report SILENCED | DISARMED | MUTED"
+        ctrl_of(abaddon, "modifier_void_spirit_aether_remnant_pull"),
+        StatusFlags::SILENCED,
+        "Aether Remnant pull must report SILENCED alone, as the simulation has it"
     );
     assert_eq!(
         ctrl_of(abaddon, "modifier_shadow_shaman_voodoo"),

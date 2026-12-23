@@ -1637,9 +1637,9 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         | EffectId::POWER_COG_PUSH
         | EffectId::WINTERS_CURSE_AURA
         | EffectId::MIRROR_IMAGE_INVULN
-        | EffectId::PHANTASM_INVULN => F::STUNNED,
+        | EffectId::PHANTASM_INVULN
+        | EffectId::NOTHL_PROJECTION_BODY => F::STUNNED,
         EffectId::CHRONOSPHERE_FREEZE => F::STUNNED | F::LEASHED,
-        EffectId::AETHER_REMNANT_PULL => F::STUNNED | F::SILENCED | F::DISARMED | F::MUTED,
         EffectId::ENIGMA_BLACK_HOLE => F::STUNNED | F::SILENCED | F::LEASHED,
         EffectId::LICH_SINISTER_GAZE => F::STUNNED | FEAR_BITS,
         EffectId::HOOK_FOLLOWTHROUGH => F::STUNNED | F::ROOTED | F::DISARMED | F::MUTED,
@@ -1649,14 +1649,14 @@ fn effect_intrinsic_controls(id: EffectId, debuff_immune: bool) -> u32 {
         EffectId::TELEKINESIS => F::STUNNED | F::ROOTED | F::DISARMED,
         EffectId::VISAGE_STONE_FORM | EffectId::FAMILIAR_STONE_FORM => F::STUNNED | F::DISARMED,
         EffectId::ASTRAL_IMPRISONMENT_PRISON => F::STUNNED | F::MUTED,
-        EffectId::CYCLONE
-        | EffectId::WIND_WAKER
-        | EffectId::STORM_CYCLONE
-        | EffectId::NOTHL_PROJECTION_BODY => F::STUNNED | F::SILENCED | F::DISARMED | F::MUTED,
+        EffectId::CYCLONE | EffectId::WIND_WAKER | EffectId::STORM_CYCLONE => {
+            F::STUNNED | F::SILENCED | F::DISARMED | F::MUTED
+        }
         EffectId::DOOM => F::SILENCED | F::MUTED | F::BROKEN,
         EffectId::DUEL => F::TAUNTED | F::SILENCED | F::MUTED | F::LEASHED,
         EffectId::RINGMASTER_WHEEL_MESMERIZE => F::TAUNTED | F::SILENCED | F::DISARMED | F::MUTED,
         EffectId::SILENCED
+        | EffectId::AETHER_REMNANT_PULL
         | EffectId::ANCIENT_SEAL
         | EffectId::BLOODTHORN_DEBUFF
         | EffectId::ORCHID_MALEVOLENCE_DEBUFF
