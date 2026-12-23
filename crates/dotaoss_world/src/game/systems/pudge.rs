@@ -191,12 +191,28 @@ impl World {
             Modifier::new(held, Some(caster), with, Some(channel.ticks())),
         );
         self.dismember_bites(caster, on, (level, bites as u32, channel));
+        // A Lotus Orb sends the hold back as it is laid: each bites the other once, and neither
+        // can keep its own hold from within the other's.
+        if self.in_dismember_of(caster, on) {
+            self.cancel_instance_channels_except(on, self.current_cast_instance());
+            self.dismember_lets_go(caster, target);
+            return Some(crate::game::CooldownAdjust::None);
+        }
         if self.current_cast_instance() == 0
             && let Some(at) = self.pos(on)
         {
             self.spawn_mark(AbilityId::DISMEMBER, caster, at, 0);
         }
         Some(crate::game::CooldownAdjust::None)
+    }
+
+    /// Whether `holder` has `unit` in a dismember.
+    fn in_dismember_of(&self, unit: Entity, holder: Entity) -> bool {
+        self.modifiers.get(unit).is_some_and(|mods| {
+            mods.active().any(|held| {
+                matches!(held.kind, ModifierKind::Dismembered { .. }) && held.source == Some(holder)
+            })
+        })
     }
 
     /// Whether a unit is currently swallowed by Pudge and has passed its order lockout.
@@ -351,11 +367,7 @@ impl World {
         let Some(on) = self.dismember_mark(target) else {
             return false;
         };
-        let held = self.modifiers.get(on).is_some_and(|mods| {
-            mods.active().any(|m| {
-                matches!(m.kind, ModifierKind::Dismembered { .. }) && m.source == Some(caster)
-            })
-        });
+        let held = self.in_dismember_of(on, caster);
         // What turns invulnerable (a Glyph makes a creep so) breaks the hold.
         let untouchable = self
             .stats
