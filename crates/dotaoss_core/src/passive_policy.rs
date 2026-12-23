@@ -57,6 +57,11 @@ pub const PASSIVE_OVERRIDES: &[PassiveOverride] = &[
         "primal_beast_trample_is_unbreakable_on_live_dota",
     ),
     under_break(
+        AbilityId::CURIOSITY,
+        false,
+        "curiosity_base_damage_persists_through_break",
+    ),
+    under_break(
         AbilityId::WRATH_OF_GOD,
         false,
         "sven_wrath_of_god_not_breakable_by_silver_edge",

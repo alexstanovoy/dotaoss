@@ -91,11 +91,13 @@ pub const fn native_filter(def: &AbilityDef) -> NativeFilter {
 }
 
 /// The active effect on the caster that blocks recasting `ability` while it runs (for example,
-/// Hoodwink's Scurry in Dota 7.42a build 6997 cannot spend another charge while its buff is live).
+/// Hoodwink's Scurry in Dota 7.42a build 6997 cannot spend another charge while its buff is live,
+/// and Dark Willow's wisp cannot Terrorize while it circles her).
 #[must_use]
 pub const fn recast_blocking_effect(ability: AbilityId) -> Option<dotaoss_proto::EffectId> {
     match ability {
         AbilityId::HOODWINK_SCURRY => Some(dotaoss_proto::EffectId::HOODWINK_SCURRY_ACTIVE),
+        AbilityId::TERRORIZE => Some(dotaoss_proto::EffectId::DARK_WILLOW_BEDLAM),
         _ => None,
     }
 }

@@ -71,7 +71,6 @@ pub const fn charged_cast_interval_at(ability: A, rate: TickRate) -> Option<u32>
         A::FIRE_REMNANT | A::PROXIMITY_MINES | A::IMPALEMENT_ARTS => return None,
         A::DISRUPTION | A::EARTHSHOCK => return None,
         A::CRYPT_SWARM => rate.ticks(crate::rules::seconds(1)).count(),
-        A::ESCAPE_ACT => rate.ticks(GameSpan::from_millis(500)).count(),
         A::ROCKET_FLARE => rate.ticks(GameSpan::from_millis(250)).count(),
         A::RUPTURE | A::RESONANT_PULSE => rate.ticks(GameSpan::from_millis(250)).count(),
         A::DEMONIC_PURGE => 0,

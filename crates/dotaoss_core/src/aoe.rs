@@ -46,6 +46,7 @@ const ABILITY_READS: &[(AbilityId, AoeRead)] = &[
     (AbilityId::HEARTSTOPPER_AURA, AoeRead::Live),
     (AbilityId::PRESENCE, AoeRead::Live),
     (AbilityId::PRECISION_AURA, AoeRead::OnAttach),
+    (AbilityId::RETALIATE, AoeRead::OnAttach),
     (AbilityId::WAVE_OF_TERROR, AoeRead::OnUpgrade),
     (AbilityId::NYX_IMPALE, AoeRead::OnUpgrade),
 ];
