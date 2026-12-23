@@ -934,6 +934,13 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 {
                     own_share = Some(share);
                 }
+                // The share of it another unit gets is told to the last bit beside the delta.
+                ModifierKind::StatMod { effect, .. }
+                    if dotaoss_core::own_agility_share(effect).is_some() =>
+                {
+                    let raw = self.cx.modifiers.cached_radius(m).unwrap_or(0);
+                    self.now.attributes.agility += Fixed { raw };
+                }
                 ModifierKind::StatMod { effect, .. } => {
                     let delta = self.cx.modifiers.delta(m);
                     add_attributes(&mut self.now.attributes, delta);
