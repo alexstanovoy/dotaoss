@@ -1532,6 +1532,10 @@ impl World {
             self.bind_pending_liquid_ice(entity, target, slot);
             return true;
         }
+        // The orb's own handler lets the attack go, and is to find that it had a windup.
+        if let Some(begun) = windup(self) {
+            self.attack_windup.insert(entity, begun);
+        }
         // The windup already started the attack clock. Let the cast's release
         // handler see a ready attack and keep the clock advanced by this swing.
         self.action.insert(

@@ -466,6 +466,42 @@ fn imp_claw_is_unspent_where_walrus_punch_is_the_stronger() {
 }
 
 #[test]
+fn imp_claw_ready_mid_windup_leaves_a_manual_orb_plain() {
+    let (mut s, [drow, foe]) = TestServer::arena([
+        Seat::rad(HeroId::DROW_RANGER)
+            .level(1)
+            .learn(Ab::FROST_ARROWS, 1)
+            .neutral(2, "item_imp_claw", None),
+        Seat::dire(HeroId::LINA).east(300).item("item_heart"),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    // The claw's 7.0 s run from the start of this swing.
+    s.hero(drow).attack(foe);
+    s.advance(700.ms());
+    s.hero(drow).stop();
+    s.advance(6.15.s());
+    s.observe(drow)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_in(Interval::data("less than a windup", 0.067.s()..=0.5.s()));
+    let m = s.checkpoint();
+    s.hero(drow)
+        .cast_on(Ab::FROST_ARROWS, foe)
+        .until_damage_on(foe);
+    s.hero(drow).stop();
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data("no critical strike", 40..=60));
+    s.observe(drow)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
 fn ghost_form_returns_meet_a_damage_block() {
     let (mut s, [lion, tide]) = TestServer::arena([
         Seat::rad(HeroId::LION)
@@ -579,4 +615,34 @@ fn silver_edge_breaks_an_ally_it_denies() {
             "as an enemy's: (53..57 + 70 + 300, 16 less on a block) * 0.82",
             325..=355,
         ));
+}
+
+#[test]
+fn a_volley_has_no_windup_and_takes_imp_claw_as_it_goes_off() {
+    let (mut s, [enchantress, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(10)
+            .learn(Ab::IMPETUS, 1)
+            .scepter()
+            .shard()
+            .neutral(2, "item_imp_claw", None),
+        Seat::dire(HeroId::LINA).east(300).item("item_heart"),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(enchantress).cast(Ab::BUNNY_HOP).until_cast();
+    s.advance(1.s());
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "level 10 Enchantress' attack * 1.3 * 0.82645",
+            88..=96,
+        ));
+    s.observe(enchantress)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_gt(5.5.s());
 }
