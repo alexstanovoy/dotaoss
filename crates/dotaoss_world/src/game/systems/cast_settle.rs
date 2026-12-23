@@ -4,7 +4,7 @@
 
 use dotaoss_core::cast_plan::{At, CastClass, cast_plan};
 use dotaoss_core::{ability_def, item_def, rules};
-use dotaoss_proto::{AbilityId, Fixed, UnitKind};
+use dotaoss_proto::{AbilityId, Fixed};
 
 use crate::game::{AbilityState, CooldownAdjust, Entity, World};
 
@@ -98,7 +98,7 @@ impl World {
         self.on_ability_cast_weaver(entity, ability);
         // A toggle charges no Magic Stick (Liquipedia, *Magic Stick*).
         if def.is_some_and(|def| def.procs_magic_stick) && self.counts_as_cast(entity, ability) {
-            self.charge_nearby_items(entity);
+            self.charge_nearby_items(commit);
             self.on_targeted_by_spell_storm_surge(commit);
             self.on_ability_cast_legion_commander(entity, ability);
             self.on_targeted_by_spell_cold_blooded(commit);
@@ -189,23 +189,33 @@ impl World {
             .map_or(ability.cooldown, |wait| wait.min(ability.cooldown))
     }
 
-    /// Gives every visible enemy cast's nearby real heroes one charge on the first active
-    /// stick or wand of their inventory that has room for it.
-    fn charge_nearby_items(&mut self, caster: Entity) {
-        if self.kind.get(caster).copied() != Some(UnitKind::Hero) {
-            return;
-        }
-        let (Some(at), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
+    /// Gives every real enemy hero near a cast it sees one charge, on the first active stick or
+    /// wand of its inventory that has room for it. The cast of any unit a player has charges
+    /// them, not a hero's alone.
+    fn charge_nearby_items(&mut self, commit: CastCommit) {
+        let caster = commit.caster;
+        let remains = self.alive(caster);
+        // One that dies of its cast is judged as it stood when the cast went off.
+        let at = if remains {
+            self.pos(caster)
+        } else {
+            commit.from
+        };
+        let (Some(at), Some(side), true) = (at, commit.side, commit.by_a_player) else {
             return;
         };
         for other in self.entities.iter() {
             let Some(other_side) = self.team.get(other).copied() else {
                 continue;
             };
-            if other_side == side
-                || !self.is_non_illusion_hero(other)
-                || !self.shows(other_side, caster)
-            {
+            let sees = || {
+                if remains {
+                    self.shows(other_side, caster)
+                } else {
+                    commit.was_seen_by(other_side)
+                }
+            };
+            if other_side == side || !self.is_non_illusion_hero(other) || !sees() {
                 continue;
             }
             let Some(from) = self.pos(other) else {
@@ -223,12 +233,14 @@ impl World {
                 .find_map(|(slot, held)| {
                     let stack = held.as_ref()?;
                     let def = item_def(stack.id)?;
-                    // The stick's radius is its carrier's, widened by the carrier's AoE bonus.
+                    let radius = def.charge_radius()?;
                     let gains = stack.mute == 0
                         && stack.charges < def.cast_charges
                         && !super::gear::item_muted_for_foreign_owner(holder, stack)
-                        && from
-                            .within(at, self.widened_of(other, def.charge_radius().unwrap_or(0)));
+                        && from.within(
+                            at,
+                            self.item_passive_reach(other, stack, radius) + commit.bound,
+                        );
                     gains.then_some((slot, def.cast_charges))
                 });
             if let Some((slot, cap)) = charged

@@ -23,10 +23,23 @@ pub(super) struct CastCommit {
     pub vector_end: Option<Vec2>,
     pub distance_squared: Option<i64>,
     pub target: Target,
+    /// Where the caster stood and how far its body reached, for a cast that leaves none behind
+    /// (Martyrdom).
+    pub from: Option<Vec2>,
+    pub bound: dotaoss_proto::Fixed,
+    /// Whether the caster is a hero or a player's unit, and nothing the map runs by itself.
+    pub by_a_player: bool,
     facing: Option<dotaoss_proto::Angle>,
     facing_told_to: crate::game::EventVisibility,
-    side: Option<dotaoss_proto::Team>,
+    pub side: Option<dotaoss_proto::Team>,
 }
+impl CastCommit {
+    /// Whether a side saw the caster as the cast went off.
+    pub(super) fn was_seen_by(&self, team: dotaoss_proto::Team) -> bool {
+        self.facing_told_to.tells(team)
+    }
+}
+
 impl CastOutcome {
     pub fn went(self) -> bool {
         self != Self::Refused
@@ -94,6 +107,9 @@ impl World {
             vector_end,
             distance_squared,
             target,
+            from: self.pos(caster),
+            bound: self.area_bound(caster),
+            by_a_player: self.is_hero(caster) || self.is_player_owned_unit(caster),
             facing: self.transform.get(caster).map(|body| body.facing),
             facing_told_to: self.scene_actor_audience(caster),
             side: self.team.get(caster).copied(),
