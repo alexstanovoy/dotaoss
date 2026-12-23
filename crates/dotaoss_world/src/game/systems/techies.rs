@@ -252,7 +252,24 @@ impl World {
             level: level as u8,
         });
         self.ensure_stats(uc.target);
+        self.start_reactive_tazer_stop_cooldown(caster);
         true
+    }
+
+    /// The button that sets the Tazer off comes up with its own cooldown running.
+    fn start_reactive_tazer_stop_cooldown(&mut self, caster: Entity) {
+        if self.wtf {
+            return;
+        }
+        let cooldown = self.ability_cooldown(caster, Ab::REACTIVE_TAZER_STOP, 1);
+        let slot = self.abilities.get_mut(caster).and_then(|book| {
+            book.slots
+                .iter_mut()
+                .find(|slot| slot.id == Ab::REACTIVE_TAZER_STOP)
+        });
+        if let Some(slot) = slot {
+            slot.cooldown = cooldown;
+        }
     }
 
     /// W sub-ability — Detonate Reactive Tazer immediately.
