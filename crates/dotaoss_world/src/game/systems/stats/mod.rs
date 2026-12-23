@@ -508,10 +508,15 @@ impl<'a, 'data> Derivation<'a, 'data> {
             .then(|| usize::from(slot.level - 1))
     }
 
-    /// The consumed upgrades this body carries: its seat's, or its main hero's seat's.
-    fn seat_upgrades(&self) -> dotaoss_proto::HeroUpgrades {
+    /// The seat whose consumed upgrades this body carries: its own, or its main hero's.
+    fn upgrade_seat(&self) -> Option<&'a crate::game::Seat> {
         let role = self.cx.hero_body_role.get(self.entity);
         crate::game::body_upgrade_seat(self.cx.seats, role, self.entity)
+    }
+
+    /// The consumed upgrades this body carries: its seat's, or its main hero's seat's.
+    fn seat_upgrades(&self) -> dotaoss_proto::HeroUpgrades {
+        self.upgrade_seat()
             .map_or_else(dotaoss_proto::HeroUpgrades::default, |seat| seat.upgrades)
     }
 
@@ -787,12 +792,28 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.kind.kind == dotaoss_proto::UnitKind::Hero,
             );
         }
+        self.apply_gifted_scepter();
         if !self.illusion && moon_shard {
             self.now.attack_speed += Fixed::from_int(dotaoss_core::MOON_SHARD_CONSUMED_AS);
             if self.cx.night {
                 self.now.vision += Fixed::from_int(dotaoss_core::MOON_SHARD_CONSUMED_NIGHT_VISION);
             }
         }
+    }
+
+    /// Dota 7.42a (build 7029): a Scepter that Alchemist gave keeps its bonuses once it is
+    /// consumed. An Aghanim's Blessing from the shop has none.
+    fn apply_gifted_scepter(&mut self) {
+        let gifted = self
+            .upgrade_seat()
+            .is_some_and(|seat| seat.scepter_gifted && seat.upgrades.scepter_blessing);
+        let Some(scepter) = dotaoss_core::item_def(dotaoss_core::SCEPTER_ITEM).filter(|_| gifted)
+        else {
+            return;
+        };
+        self.now.attributes += scepter.carried.attributes;
+        self.now.max_hp += Fixed::from_int(scepter.carried.hp);
+        self.now.max_mana += Fixed::from_int(scepter.carried.mana);
     }
 
     fn apply_talents(&mut self) {
