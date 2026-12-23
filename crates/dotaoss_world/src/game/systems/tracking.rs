@@ -812,6 +812,9 @@ impl World {
                 if ability == dotaoss_proto::AbilityId::DEAD_SHOT {
                     let _ = self.take_dead_shot_aim(missile, proj.owner);
                 }
+                if ability == dotaoss_proto::AbilityId::MAGIC_MISSILE {
+                    self.bounce_magic_missile(proj);
+                }
                 return;
             }
         }

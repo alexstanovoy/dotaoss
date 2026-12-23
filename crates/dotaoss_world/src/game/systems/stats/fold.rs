@@ -233,6 +233,9 @@ fn fold_modifier(
                 sums.add_restoration_mod(-cut.restoration_cut_bp);
                 delta.heal_amp_pct = 0;
             }
+            if let Some(armor) = super::super::vengefulspirit::stolen_armor(held, modifiers) {
+                now.armor += kept(wearer.illusion, armor);
+            }
             if dotaoss_core::amplifies_heals_alone(effect) {
                 sums.add_heal_amp(i32::from(std::mem::take(&mut delta.heal_amp_pct)));
             }

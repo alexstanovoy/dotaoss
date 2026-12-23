@@ -483,6 +483,9 @@ impl World {
             }
             self.hits.push_back(hit);
         }
+        if spell.ability == AbilityId::WAVE_OF_TERROR {
+            self.on_wave_of_terror_hit_hero(wave.owner, unit);
+        }
         if let Some((mut modifier, duration)) = spell.modifier {
             if let ModifierKind::Periodic { ref mut since, .. } = modifier.kind {
                 *since = self.tick;
@@ -500,7 +503,6 @@ impl World {
             AbilityId::SHADOW_POISON => {
                 self.apply_shadow_poison_stack(wave.owner, unit, usize::from(spell.level))
             }
-            AbilityId::WAVE_OF_TERROR => self.on_wave_of_terror_hit_hero(wave.owner, unit),
             AbilityId::MULTISHOT if spell.level > 0 => self.apply_frost_arrows_debuffs(
                 wave.owner,
                 unit,
