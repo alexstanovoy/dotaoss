@@ -317,6 +317,9 @@ impl World {
         if let Some(reason) = self.juggernaut_refusal(entity, ability) {
             return Some(reason);
         }
+        if let Some(reason) = self.dark_willow_refusal(entity, ability) {
+            return Some(reason);
+        }
         if ability == AbilityId::DISPERSION && !self.has_shard(entity) {
             return Some(RejectReason::NotLearned);
         }
