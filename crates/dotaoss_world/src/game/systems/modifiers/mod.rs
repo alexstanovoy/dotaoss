@@ -471,7 +471,7 @@ impl World {
             ModifierKind::StatMod {
                 effect: dotaoss_proto::EffectId::JETPACK,
                 ..
-            } => self.land_jetpack(unit, removed),
+            } => self.land_jetpack(unit),
             ModifierKind::StatMod {
                 effect: dotaoss_proto::EffectId::POWER_COG_PUSH,
                 ..

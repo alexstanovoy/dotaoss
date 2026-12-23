@@ -3461,7 +3461,7 @@ impl World {
         }
         if original.id == AbilityId::JETPACK
             && self.drafted_kits.enabled
-            && self.wears_effect(entity, dotaoss_proto::EffectId::JETPACK)
+            && self.has_jetpack_left(entity)
             && let Some(toggle) = book
                 .slots
                 .iter()

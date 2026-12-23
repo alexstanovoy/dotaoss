@@ -19,9 +19,7 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{
-    CooldownAdjust, Def, Modifier, Purpose, RemovalReason, UnitOrder, WaveArrival, World,
-};
+use crate::game::{CooldownAdjust, Def, Purpose, RemovalReason, UnitOrder, WaveArrival, World};
 use dotaoss_core::heroes::rattletrap::data::{
     RATTLETRAP_BATTERY_ASSAULT_V, RATTLETRAP_HOOKSHOT_V, RATTLETRAP_JETPACK_V,
     RATTLETRAP_OVERCLOCKING_V, RATTLETRAP_POWER_COGS_V, RATTLETRAP_ROCKET_FLARE_V,
@@ -90,7 +88,15 @@ pub struct RattletrapState {
     pub battery: Vec<BatteryAssaultState>,
     pub cog_rings: Vec<CogRing>,
     pub hooks: Vec<HookshotState>,
-    pub jetpacks: Vec<Entity>,
+    pub jetpacks: Vec<Jetpack>,
+}
+
+/// A Jetpack in use, in the air or switched off, until it runs out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
+pub struct Jetpack {
+    pub unit: Entity,
+    pub until: u32,
+    pub flying: bool,
 }
 
 impl RattletrapState {
@@ -116,13 +122,12 @@ impl World {
     }
 
     pub(crate) fn jetpack_flying(&self, unit: Entity) -> bool {
-        self.modifiers.get(unit).is_some_and(|mods| {
-            mods.active().any(|held| {
-                matches!(held.kind, Mk::StatMod {
-                effect: Ef::JETPACK, flags, ..
-            } if flags.has(ModFlags::FLIES))
-            })
-        })
+        self.wears_effect(unit, Ef::JETPACK)
+    }
+
+    /// Whether `unit` has a Jetpack to switch on or off.
+    pub(crate) fn has_jetpack_left(&self, unit: Entity) -> bool {
+        self.rattletrap.jetpacks.iter().any(|it| it.unit == unit)
     }
 
     /// Whether `unit` may eat a Chainmail it holds: Armor Power, and a real Chainmail to eat, its
@@ -385,71 +390,70 @@ impl World {
             return false;
         }
         let duration = self.lv_ticks(caster, &RATTLETRAP_JETPACK_V.duration, 0);
-        let flight = self.jetpack_modifier(caster, true);
-        self.apply_ability_stat_mod(caster, flight, Some(caster), Ab::JETPACK, Some(duration));
-        if !self.rattletrap.jetpacks.contains(&caster) {
-            self.rattletrap.jetpacks.push(caster);
+        self.rattletrap.jetpacks.retain(|it| it.unit != caster);
+        self.rattletrap.jetpacks.push(Jetpack {
+            unit: caster,
+            until: self.tick + duration,
+            flying: true,
+        });
+        self.take_off(caster, duration);
+        let wait = self.ability_cooldown(caster, Ab::JETPACK_TOGGLE, 1);
+        if let Some(book) = self.abilities.get_mut(caster)
+            && let Some(toggle) = book
+                .slots
+                .iter_mut()
+                .find(|slot| slot.id == Ab::JETPACK_TOGGLE)
+        {
+            toggle.cooldown = wait;
         }
         true
     }
 
-    fn jetpack_modifier(&self, unit: Entity, flying: bool) -> dotaoss_core::DeltaModifier {
-        let delta = if flying {
-            let values = self.caster_values(unit);
-            let laying = Laying::new(0, &values).with_form(if self.has_overclocking(unit) {
-                JetpackForm::Overclocked
-            } else {
-                JetpackForm::Plain
-            });
-            Self::effect_stat(Ef::JETPACK, &laying).delta
+    fn take_off(&mut self, unit: Entity, ticks: u32) {
+        let flight = self.jetpack_flight(unit);
+        self.apply_ability_stat_mod(unit, flight, Some(unit), Ab::JETPACK, Some(ticks));
+    }
+
+    fn jetpack_flight(&self, unit: Entity) -> dotaoss_core::DeltaModifier {
+        let values = self.caster_values(unit);
+        let laying = Laying::new(0, &values).with_form(if self.has_overclocking(unit) {
+            JetpackForm::Overclocked
         } else {
-            StatDelta::ZERO
-        };
+            JetpackForm::Plain
+        });
         Mk::stat_mod(
             Ef::JETPACK,
-            delta,
-            if flying {
-                ModFlags::FLIES
-                    .and(ModFlags::FLYING_VISION)
-                    .and(ModFlags::FREE_PATHING)
-                    .and(ModFlags::DISARMED)
-            } else {
-                ModFlags::NONE
-            },
+            Self::effect_stat(Ef::JETPACK, &laying).delta,
+            ModFlags::FLIES
+                .and(ModFlags::FLYING_VISION)
+                .and(ModFlags::FREE_PATHING)
+                .and(ModFlags::DISARMED),
         )
     }
 
+    /// Lands Clockwerk, or takes him off again for what is left of the Jetpack's time, which runs
+    /// on while it is switched off.
     pub(crate) fn cast_jetpack_toggle(&mut self, unit: Entity) -> bool {
-        let Some(held) = self.modifiers.get(unit).and_then(|mods| {
-            mods.active()
-                .find(|held| held.kind.effect_id() == Ef::JETPACK)
-                .copied()
-        }) else {
+        let now = self.tick;
+        let mut jetpacks = self.rattletrap.jetpacks.iter_mut();
+        let Some(jetpack) = jetpacks.find(|it| it.unit == unit && it.until > now) else {
             return false;
         };
-        let flying = matches!(held.kind, Mk::StatMod { flags, .. } if flags.has(ModFlags::FLIES));
-        let kind = self.jetpack_modifier(unit, !flying);
-        let mut updated = false;
-        self.modifiers.edit_matching_with_delta(
-            unit,
-            |active| *active == held,
-            |active, _extra, delta| {
-                if !updated {
-                    active.set_kind(kind.kind);
-                    *delta = kind.delta;
-                    updated = true;
-                }
-            },
-        );
-        self.land_jetpack(unit, &held);
+        jetpack.flying = !jetpack.flying;
+        let Jetpack { until, flying, .. } = *jetpack;
+        if flying {
+            self.take_off(unit, until - now);
+        } else {
+            self.remove_modifiers_where(unit, RemovalReason::Removed, |held| {
+                held.kind.effect_id() == Ef::JETPACK
+            });
+        }
         true
     }
 
-    pub(super) fn land_jetpack(&mut self, unit: Entity, held: &Modifier) {
+    pub(super) fn land_jetpack(&mut self, unit: Entity) {
         self.ensure_stats(unit);
-        if matches!(held.kind, Mk::StatMod { flags, .. } if flags.has(ModFlags::FLIES)) {
-            self.land_clockwerk_movement(unit);
-        }
+        self.land_clockwerk_movement(unit);
     }
 
     fn land_clockwerk_movement(&mut self, unit: Entity) {
@@ -578,11 +582,14 @@ impl World {
         // Dota 7.42a build 6997: Jetpack moves the flying hero forward along its facing even
         // without an active move order.
         let mut jetpacks = std::mem::take(&mut self.rattletrap.jetpacks);
-        jetpacks.retain(|&unit| {
-            if !self.alive(unit) || !self.wears_effect(unit, Ef::JETPACK) {
+        jetpacks.retain(|jetpack| {
+            // A flight a dispel cut short takes the rest of the Jetpack with it.
+            let unit = jetpack.unit;
+            let cut_short = jetpack.flying && !self.jetpack_flying(unit);
+            if !self.alive(unit) || cut_short || jetpack.until <= self.tick {
                 return false;
             }
-            if !self.jetpack_flying(unit)
+            if !jetpack.flying
                 || self.is_out_of_world(unit)
                 || self.push.contains(unit)
                 || self.controlled(unit, dotaoss_core::Control::Stun)
@@ -1046,7 +1053,7 @@ impl World {
     #[inline(never)]
     pub(crate) fn teardown_rattletrap(&mut self, entity: Entity, full: bool) {
         self.rattletrap.battery.retain(|b| b.unit != entity);
-        self.rattletrap.jetpacks.retain(|&u| u != entity);
+        self.rattletrap.jetpacks.retain(|it| it.unit != entity);
         self.stop_hookshots(entity, true);
         if full {
             self.remove_cog_rings(entity);

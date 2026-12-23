@@ -514,6 +514,7 @@ impl World {
             Ab::NOTHL_PROJECTION_END => self.is_in_nothl_projection(unit),
             Ab::NIGHTMARE_END => self.has_live_nightmare(unit),
             Ab::ONSLAUGHT_RELEASE => self.is_onslaught_active(unit),
+            Ab::JETPACK_TOGGLE => self.has_jetpack_left(unit),
             Ab::CONSUME => self.is_infesting(unit),
             Ab::UNBURROW => self.is_burrowed(unit),
             Ab::RETURN_CHAKRAM => self.can_recall_chakram(unit),

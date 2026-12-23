@@ -20,7 +20,7 @@ abilities!(
     HOOKSHOT.with_cast_range(CastRange::Levels(data::RATTLETRAP_HOOKSHOT.cast_range)),
     JETPACK_TOGGLE
         .with_hidden(false)
-        .with_bar(crate::BarRule::WhileEffect(dotaoss_proto::EffectId::JETPACK)),
+        .with_bar(crate::BarRule::WhileCompanionReady),
 );
 
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, ARMOR_POWER, None);
