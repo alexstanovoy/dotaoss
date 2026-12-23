@@ -13,3 +13,13 @@ use crate::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_snapfire.rs"));
+
+/// How far Scatterblast's talent knocks back a target it leaves no distance to, in world units: one
+/// at the edge of `point_blank_range` not at all (measured on build 7029).
+pub const SCATTERBLAST_KNOCKBACK: i32 = 200;
+/// How long the glob a Firesnap Cookie leaves behind with Aghanim's Shard is in the air, in
+/// milliseconds (measured on build 7029).
+pub const COOKIE_GLOB_TRAVEL_MS: i32 = 250;
+/// How many armor reductions of Lil' Shredder a unit wears at most: a bound, which none of its shots
+/// come near.
+pub const MAX_SHRED_STACKS: u16 = 20;

@@ -1,11 +1,15 @@
 //! Snapfire (`npc_dota_hero_snapfire`) abilities: Scatterblast, Firesnap Cookie, Lil' Shredder,
 //! Gobble Up / Spit Out (Scepter), Mortimer Kisses, and Boomstick (innate).
 
-use dotaoss_core::heroes::snapfire::stats::{MagmaBurnForm, ScatterblastForm};
-use dotaoss_core::heroes::snapfire::{MORTIMER_KISSES_DATA, SCATTERBLAST_DATA};
+use dotaoss_core::heroes::snapfire::stats::ScatterblastForm;
+use dotaoss_core::heroes::snapfire::{
+    COOKIE_GLOB_TRAVEL_MS, MAX_SHRED_STACKS, MORTIMER_KISSES_DATA, SCATTERBLAST_DATA,
+    SCATTERBLAST_KNOCKBACK,
+};
 use dotaoss_core::{
-    Dispel as CoreDispel, Laying, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
-    facing_towards, isqrt64, move_towards, percent_to_bp, point_ahead, rules,
+    Dispel as CoreDispel, Laying, Lv, ModFlags, ModifierKind as Mk, PeriodicStats, StatDelta,
+    clamp_to_map, facing_towards, isqrt64, move_towards, percent_to_bp, point_ahead, rules,
+    ticks_of_ms,
 };
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -13,11 +17,14 @@ use dotaoss_proto::{
 };
 
 use super::cadence::period_of;
+use super::hitting::{HitCx, apply_hit_armor_cut};
+use super::modifiers::resisted_with_amp;
 use crate::engine::Entity;
 use crate::game::{
-    CastOrigin, CookieHop, CooldownAdjust, GobbleBelly, GroundZone, HitEffect, LilShredderState,
-    MAX_COOKIE_HOPS, MAX_GOBBLES, MAX_KISSES_CHANNELS, MAX_MAGMA_GLOBS, MAX_SHREDDERS, MagmaGlob,
-    MortimerChannel, RemovalReason, World,
+    CastOrigin, CookieHop, CooldownAdjust, GobbleBelly, GroundZone, Hit, HitEffect,
+    LilShredderState, MAX_COOKIE_HOPS, MAX_GOBBLES, MAX_KISSES_CHANNELS, MAX_MAGMA_GLOBS,
+    MAX_SCATTERBLASTS, MAX_SHREDDERS, MagmaGlob, Modifier, MortimerChannel, RemovalReason,
+    ScatterblastFront, Stats, World,
 };
 use dotaoss_core::heroes::snapfire::data::{
     SNAPFIRE_BOOMSTICK_V as BOOMSTICK_V, SNAPFIRE_FIRESNAP_COOKIE_V as FIRESNAP_COOKIE_V,
@@ -45,10 +52,73 @@ const MORTIMER_KISSES_TRAVEL: LobTravel = LobTravel {
     max_time: &MORTIMER_KISSES_V.max_lob_travel_time,
 };
 
+impl HitCx<'_> {
+    /// Lays the armor reduction of a Lil' Shredder shot, which counts against the shot's own damage
+    /// (measured on build 7029).
+    pub(super) fn shred_with_lil_shredder(
+        &mut self,
+        blow: Hit,
+        stat: &mut Stats,
+        attacker_amp: i32,
+    ) {
+        let HitEffect::LilShredder {
+            armor_tenths,
+            armor_ticks,
+        } = blow.effect
+        else {
+            return;
+        };
+        let struck = self
+            .kind
+            .get(blow.target)
+            .is_some_and(|&kind| kind != UnitKind::Ward && !dotaoss_core::kind_def(kind).structure);
+        let foes = blow.source.and_then(|by| self.team.get(by)) != self.team.get(blow.target);
+        let Some(held) = (self.modifiers.get(blow.target)).filter(|_| struck && foes) else {
+            return;
+        };
+        let stacks = held
+            .active()
+            .find_map(|held| match held.kind {
+                Mk::Stacks { effect, stacks, .. } if effect == Ef::SNAPFIRE_LIL_SHREDDER_DEBUFF => {
+                    Some(stacks)
+                }
+                _ => None,
+            })
+            .unwrap_or(0);
+        // One immune to debuffs wears it, dormant.
+        let cuts = stacks < MAX_SHRED_STACKS && !crate::game::has_debuff_immunity(held);
+        let shred = Mk::stacks_mod(
+            Ef::SNAPFIRE_LIL_SHREDDER_DEBUFF,
+            CoreDispel::Basic,
+            stacks.saturating_add(1).min(MAX_SHRED_STACKS),
+            MAX_SHRED_STACKS,
+            StatDelta {
+                armor_tenths,
+                ..StatDelta::ZERO
+            },
+        );
+        let ticks = resisted_with_amp(Some(stat), shred.kind, armor_ticks, attacker_amp);
+        self.modifiers.put_raw(
+            blow.target,
+            Modifier::from_delta(
+                shred,
+                blow.source,
+                Some(Inflictor::Ability(Ab::LIL_SHREDDER)),
+                Some(ticks),
+            ),
+        );
+        if cuts {
+            let cut = Fixed::from_ratio(-i32::from(armor_tenths), 10);
+            apply_hit_armor_cut(stat, self.stats, blow.target, cut);
+        }
+    }
+}
+
 impl World {
     /// Innate — Boomstick: returns bonus outgoing damage (0..35% of `base_damage`) scaled
     /// inversely by distance between `attacker` and `target` (`distance_threshold_min`..`max`).
-    /// Applies to attacks and abilities, respects Break, and excludes illusions and buildings.
+    /// Applies to attacks, those of illusions too, and abilities; respects Break and excludes
+    /// buildings.
     pub(crate) fn boomstick_bonus_damage(
         &self,
         attacker: Entity,
@@ -57,9 +127,9 @@ impl World {
     ) -> i32 {
         if base_damage <= 0
             || self.broken(attacker)
-            || self.wears_illusion(attacker)
             || self.structure(target)
-            || !self.has_ability_or_innate(attacker, Ab::BOOMSTICK)
+            || (!self.has_ability_or_innate(attacker, Ab::BOOMSTICK)
+                && self.hero_innate(attacker) != Some(Ab::BOOMSTICK))
         {
             return 0;
         }
@@ -86,7 +156,7 @@ impl World {
         (i64::from(base_damage) * amp_bp / 10_000).max(0) as i32
     }
 
-    /// Q — Scatterblast: cone blast dealing Magical damage (hits BKB in 7.42) + 100% MS/AS slow.
+    /// Q — Scatterblast: a blast that spreads as it flies, dealing Magical damage (hits BKB in 7.42) + 100% MS/AS slow.
     /// Enemies within `point_blank_range` (450) take bonus damage (+25%, +85% with Shard) and
     /// +50% slow duration; Shard adds point-blank knockback + 1.4s stun; L20 talent adds knockback.
     pub(crate) fn cast_scatterblast(
@@ -95,7 +165,7 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((from, raw_to, _)) =
+        let Some((from, raw_to, side)) =
             self.validate_point_cast(caster, Ab::SCATTERBLAST, target, Some(0))
         else {
             return false;
@@ -106,75 +176,76 @@ impl World {
             .map_or(Angle::default(), |t| t.facing);
         let dir = super::cast_helpers::unit_dir_or_facing(from, raw_to, fallback);
         let cast_range = self.reach_of(caster, SCATTERBLAST_DATA.cast_range[0]);
-        let start_r = self.lv_int(caster, &SCATTERBLAST_V.blast_width_initial, level);
-        let end_r = self
-            .widened_of(
-                caster,
-                self.lv_int(caster, &SCATTERBLAST_V.blast_width_end, level),
-            )
-            .to_int();
-
-        let victims = self.scatterblast_cone_targets(caster, from, dir, cast_range, start_r, end_r);
-        self.scatterblast_targets(caster, level, from, victims);
+        let start_width = self.lv_int(caster, &SCATTERBLAST_V.blast_width_initial, level);
+        let end_width = self.lv_int(caster, &SCATTERBLAST_V.blast_width_end, level);
+        let speed = self.lv_int(caster, &SCATTERBLAST_V.blast_speed, level);
+        let (dir_x_milli, dir_y_milli, _) =
+            super::ground_wave::unit_dir_milli(from, from + dir, fallback);
+        if self.snapfire.blasts.len() >= MAX_SCATTERBLASTS {
+            self.snapfire.blasts.remove(0);
+        }
+        let end_radius = self.widened_of(caster, end_width).to_int() / 2;
+        self.snapfire.blasts.push(ScatterblastFront {
+            caster,
+            team: side,
+            origin: from,
+            dir_x_milli: dir_x_milli as i16,
+            dir_y_milli: dir_y_milli as i16,
+            step: (speed / rules::TICKS_PER_SECOND as i32).max(1),
+            traveled: 0,
+            length: cast_range.max(1),
+            // The widths are the whole cone's (measured on build 7029). The first is fixed, while
+            // AoE bonuses widen the last.
+            start_radius: start_width / 2,
+            end_radius,
+            level: level as u8,
+            hit: Vec::new(),
+        });
         true
     }
 
-    /// Scatterblast cone: `blast_width_initial` is fixed (no `affected_by_aoe_increase`),
-    /// while `blast_width_end` is widened by AoE bonuses.
-    fn scatterblast_cone_targets(
-        &self,
-        caster: Entity,
-        origin: Vec2,
-        dir: Vec2,
-        length: i32,
-        start_r: i32,
-        end_r: i32,
-    ) -> Vec<Entity> {
-        let Some(side) = self.team.get(caster).copied() else {
-            return Vec::new();
-        };
-        let fallback = self
-            .transform
-            .get(caster)
-            .map_or(Angle::default(), |t| t.facing);
-        let (dx_milli, dy_milli, _) =
-            super::ground_wave::unit_dir_milli(origin, origin + dir, fallback);
-        let len = i64::from(length.max(1));
+    fn tick_scatterblasts(&mut self) {
+        let mut blasts = std::mem::take(&mut self.snapfire.blasts);
+        blasts.retain_mut(|blast| {
+            let next = blast.traveled.saturating_add(blast.step).min(blast.length);
+            let victims: Vec<Entity> = self
+                .entities
+                .iter()
+                .filter(|&unit| {
+                    !blast.hit.contains(&unit)
+                        && self.valid_spell_hit_enemy(blast.team, unit, true)
+                        && self.scatterblast_reaches(blast, next, unit)
+                })
+                .collect();
+            blast.hit.extend_from_slice(&victims);
+            let level = usize::from(blast.level);
+            self.scatterblast_targets(blast.caster, level, blast.origin, victims);
+            blast.traveled = next;
+            next < blast.length
+        });
+        blasts.append(&mut self.snapfire.blasts);
+        self.snapfire.blasts = blasts;
+    }
 
-        self.entities
-            .iter()
-            .filter(|&other| {
-                if !self.valid_spell_hit_enemy(side, other, true) {
-                    return false;
-                }
-                let Some(vpos) = self.pos(other) else {
-                    return false;
-                };
-                let hull = i64::from(self.hull.get(other).map_or(0, |h| h.bound.to_int()));
-                let rx = i64::from(vpos.x.to_int()) - i64::from(origin.x.to_int());
-                let ry = i64::from(vpos.y.to_int()) - i64::from(origin.y.to_int());
-                let dx = i64::from(dx_milli);
-                let dy = i64::from(dy_milli);
-                let fwd = (rx.saturating_mul(dx) + ry.saturating_mul(dy)) / 1000;
-                let perp = (rx.saturating_mul(-dy) + ry.saturating_mul(dx)).abs() / 1000;
-                if fwd < -hull || fwd > len + hull {
-                    return false;
-                }
-                let t = fwd.clamp(0, len);
-                let allowed_r = i64::from(start_r) + i64::from(end_r - start_r) * t / len + hull;
-                if perp > allowed_r {
-                    return false;
-                }
-                if fwd < 0 {
-                    isqrt64(rx * rx + ry * ry) <= i64::from(start_r) + hull
-                } else if fwd > len {
-                    let ex = fwd - len;
-                    isqrt64(ex * ex + perp * perp) <= i64::from(end_r) + hull
-                } else {
-                    true
-                }
-            })
-            .collect()
+    /// Whether the front of a Scatterblast touches `unit` on its way from where it is to `next`.
+    fn scatterblast_reaches(&self, blast: &ScatterblastFront, next: i32, unit: Entity) -> bool {
+        let Some(at) = self.pos(unit) else {
+            return false;
+        };
+        let away = at - blast.origin;
+        let (x, y) = (i64::from(away.x.to_int()), i64::from(away.y.to_int()));
+        let (dx, dy) = (i64::from(blast.dir_x_milli), i64::from(blast.dir_y_milli));
+        let ahead = (x * dx + y * dy) / 1000;
+        let aside = (y * dx - x * dy) / 1000;
+        if ahead < 0 {
+            return false;
+        }
+        let front = ahead.clamp(i64::from(blast.traveled), i64::from(next));
+        let spread = i64::from(blast.end_radius - blast.start_radius);
+        let radius = i64::from(blast.start_radius)
+            + spread * front / i64::from(blast.length)
+            + i64::from(self.area_bound(unit).to_int());
+        (ahead - front).pow(2) + aside.pow(2) <= radius.pow(2)
     }
 
     fn scatterblast_targets(
@@ -189,7 +260,10 @@ impl World {
         let pb_dmg_pct = self.lv_int(caster, &SCATTERBLAST_V.point_blank_dmg_bonus_pct, level);
         let talent_kb_ticks = self.lv_ticks(caster, &SCATTERBLAST_V.knockback_duration, level);
         for v in victims {
-            let point_blank = self.pos(v).is_some_and(|p| p.within(from, pb_range));
+            let Some(at) = self.pos(v) else {
+                continue;
+            };
+            let point_blank = at.within(from, pb_range);
             let dmg = if point_blank {
                 base_dmg * (100 + pb_dmg_pct) / 100
             } else {
@@ -203,13 +277,20 @@ impl World {
                 self.ensure_stats(v);
 
                 if point_blank && talent_kb_ticks > 0 {
-                    self.push_to_boundary(
+                    // The closer the harder, and the longer: the speed is the same.
+                    let gap = isqrt64(at.distance_squared(from));
+                    let (left, whole) = (i64::from(pb_range.raw) - gap, i64::from(pb_range.raw));
+                    let distance = i64::from(rules::units(SCATTERBLAST_KNOCKBACK).raw) * left;
+                    let ticks = (i64::from(talent_kb_ticks) * left).unsigned_abs();
+                    self.push_linear_away(
                         caster,
                         v,
                         Ab::SCATTERBLAST,
                         from,
-                        pb_range,
-                        talent_kb_ticks,
+                        Fixed {
+                            raw: (distance / whole) as i32,
+                        },
+                        ticks.div_ceil(whole.unsigned_abs()) as u32,
                     );
                 }
             }
@@ -469,16 +550,13 @@ impl World {
             .iter()
             .position(|s| s.owner == attacker)?;
         let st = self.snapfire.shredders[idx];
+        if st.attacks_left == 0 {
+            return None;
+        }
         let dmg =
             st.base_damage + (i64::from(raw_attack_damage) * i64::from(st.damage_pct) / 100) as i32;
-        if st.attacks_left <= 1 {
-            self.snapfire.shredders.remove(idx);
-            self.remove_stat_modifiers_where(attacker, RemovalReason::Consumed, |h| {
-                h.kind.effect_id() == Ef::SNAPFIRE_LIL_SHREDDER_BUFF
-            });
-        } else {
-            self.snapfire.shredders[idx].attacks_left -= 1;
-        }
+        // The last shot still has the range of the buff: `end_spent_lil_shredder` takes it off.
+        self.snapfire.shredders[idx].attacks_left -= 1;
         Some((
             dmg.max(1),
             st.armor_tenths,
@@ -487,8 +565,7 @@ impl World {
         ))
     }
 
-    /// Fires L20 Lil' Shredder extra-target projectiles at nearby visible enemies in attack range
-    /// (supports melee Ability Draft carriers via Snapfire's default projectile speed).
+    /// Fires L20 Lil' Shredder extra-target projectiles, and ends the buff with its last shot.
     pub(super) fn fire_lil_shredder_extra_targets(
         &mut self,
         attacker: Entity,
@@ -497,9 +574,36 @@ impl World {
         swing: super::actions::Swing,
         speed: Option<Fixed>,
     ) {
-        if extra == 0 {
+        if extra > 0 {
+            self.throw_lil_shredder_extras(attacker, primary, extra, swing, speed);
+        }
+        if !self.snapfire.shredders.is_empty() {
+            self.end_spent_lil_shredder(attacker);
+        }
+    }
+
+    fn end_spent_lil_shredder(&mut self, owner: Entity) {
+        let spent =
+            |shredder: &LilShredderState| shredder.owner == owner && shredder.attacks_left == 0;
+        if !self.snapfire.shredders.iter().any(spent) {
             return;
         }
+        self.snapfire.shredders.retain(|shredder| !spent(shredder));
+        self.remove_stat_modifiers_where(owner, RemovalReason::Consumed, |held| {
+            held.kind.effect_id() == Ef::SNAPFIRE_LIL_SHREDDER_BUFF
+        });
+    }
+
+    /// Throws at the nearest visible enemies in attack range (supports melee Ability Draft carriers
+    /// via Snapfire's default projectile speed).
+    fn throw_lil_shredder_extras(
+        &mut self,
+        attacker: Entity,
+        primary: Entity,
+        extra: u8,
+        swing: super::actions::Swing,
+        speed: Option<Fixed>,
+    ) {
         let speed = speed.unwrap_or_else(|| {
             Fixed::from_int(
                 dotaoss_core::heroes::snapfire::data::NPC_DOTA_HERO_SNAPFIRE.projectile_speed,
@@ -536,53 +640,6 @@ impl World {
             let redirected = self.try_bulwark_redirect(attacker, target);
             self.throw_raw_projectile(attacker, redirected, swing.clone(), speed);
         }
-    }
-
-    /// On-attack-landed hook for Snapfire: applies stacking Lil' Shredder armor reduction debuff.
-    pub(crate) fn on_attack_landed_snapfire(&mut self, by: Entity, on: Entity, fx: HitEffect) {
-        let HitEffect::LilShredder {
-            armor_tenths,
-            armor_ticks,
-        } = fx
-        else {
-            return;
-        };
-        if !self.alive(on)
-            || self.structure(on)
-            || self.kind.get(on) == Some(&UnitKind::Ward)
-            || self.is_spell_blocked(on, false)
-        {
-            return;
-        }
-        let prev = self.modifiers.get(on).map_or(0, |m| {
-            m.active()
-                .find_map(|h| match h.kind {
-                    Mk::Stacks { effect, stacks, .. }
-                        if effect == Ef::SNAPFIRE_LIL_SHREDDER_DEBUFF =>
-                    {
-                        Some(stacks)
-                    }
-                    _ => None,
-                })
-                .unwrap_or(0)
-        });
-        let next_stacks = prev.saturating_add(1).min(20);
-        self.apply_ability_stat_mod(
-            on,
-            Mk::stacks_mod(
-                Ef::SNAPFIRE_LIL_SHREDDER_DEBUFF,
-                CoreDispel::Basic,
-                next_stacks,
-                20,
-                StatDelta {
-                    armor_tenths,
-                    ..StatDelta::ZERO
-                },
-            ),
-            Some(by),
-            Ab::LIL_SHREDDER,
-            Some(armor_ticks),
-        );
     }
 
     /// D — Gobble Up (Scepter-granted): swallows a friendly hero (non-self) or any creep within
@@ -677,7 +734,6 @@ impl World {
         let glob = MagmaGlob {
             ticks_left: travel_ticks,
             impact_radius: self.lv_int(caster, &SPIT_CREEP_V.impact_radius, 0),
-            impact_damage: self.lv_int(caster, &SPIT_CREEP_V.burn_damage, 0),
             stun_ticks: self.lv_ticks(caster, &SPIT_CREEP_V.stun_duration, 0).max(1),
             burn_interval: self.lv_ticks(caster, &SPIT_CREEP_V.burn_interval, 0).max(1) as u16,
             burn_ground_ticks: self
@@ -686,10 +742,9 @@ impl World {
             burn_linger_ticks: self
                 .lv_ticks(caster, &SPIT_CREEP_V.burn_linger_duration, 0)
                 .max(1),
-            move_slow_pct: self.magma_burn_slow(caster, 0, MagmaBurnForm::Spit),
             passenger: Some(belly.passenger),
             from_spit: true,
-            ..self.magma_glob(caster, (side, to), self.kisses_rank(caster), 100)
+            ..self.magma_glob(caster, (side, to), self.kisses_rank(caster))
         };
         self.push_magma_glob(glob);
         true
@@ -838,7 +893,7 @@ impl World {
         );
         let glob = MagmaGlob {
             ticks_left: travel_ticks,
-            ..self.magma_glob(chan.caster, (chan.team, chan.target_pos), level, 100)
+            ..self.magma_glob(chan.caster, (chan.team, chan.target_pos), level)
         };
         self.push_magma_glob(glob);
     }
@@ -847,11 +902,10 @@ impl World {
         usize::from(self.carried_level(caster, Ab::MORTIMER_KISSES).clamp(1, 3) - 1)
     }
 
-    /// The slow the ground of a lob of `form` burns with, as `owner` has it at `level`.
-    fn magma_burn_slow(&self, owner: Entity, level: usize, form: MagmaBurnForm) -> i16 {
-        let values = self.caster_values(owner);
-        let laying = Laying::new(level, &values).with_form(form);
-        -Self::effect_stat(Ef::SNAPFIRE_MAGMA_BURN_SLOW, &laying)
+    /// The slow the ground of a lob burns with, as `owner` has it at `level`.
+    fn magma_burn_slow(&self, owner: Entity, level: usize) -> i16 {
+        -self
+            .laid_stat(Ef::SNAPFIRE_MAGMA_BURN_SLOW, owner, level)
             .delta
             .move_speed_pct()
     }
@@ -861,7 +915,6 @@ impl World {
         owner: Entity,
         (team, target_pos): (Team, Vec2),
         level: usize,
-        multiplier_pct: i32,
     ) -> MagmaGlob {
         let data = &MORTIMER_KISSES_V;
         MagmaGlob {
@@ -870,11 +923,10 @@ impl World {
             target_pos,
             ticks_left: 1,
             impact_radius: self.lv_int(owner, &data.impact_radius, level),
-            impact_damage: self.lv_int(owner, &data.damage_per_impact, level) * multiplier_pct
-                / 100,
+            impact_damage: self.lv_int(owner, &data.damage_per_impact, level),
             origin: CastOrigin::Primary,
             stun_ticks: 0,
-            burn_dps: self.magma_burn_dps(owner, level, multiplier_pct),
+            burn_dps: self.magma_burn_dps(owner, level),
             burn_interval: self.lv_ticks(owner, &data.burn_interval, level).max(1) as u16,
             burn_ground_ticks: self
                 .lv_ticks(owner, &data.burn_ground_duration, level)
@@ -882,14 +934,15 @@ impl World {
             burn_linger_ticks: self
                 .lv_ticks(owner, &data.burn_linger_duration, level)
                 .max(1),
-            move_slow_pct: self.magma_burn_slow(owner, level, MagmaBurnForm::Kisses),
+            move_slow_pct: self.magma_burn_slow(owner, level),
             passenger: None,
             from_spit: false,
         }
     }
 
-    fn magma_burn_dps(&self, caster: Entity, level: usize, multiplier_pct: i32) -> i32 {
-        (self.lv_int(caster, &MORTIMER_KISSES_V.burn_damage, level) * multiplier_pct / 100).max(1)
+    fn magma_burn_dps(&self, caster: Entity, level: usize) -> i32 {
+        self.lv_int(caster, &MORTIMER_KISSES_V.burn_damage, level)
+            .max(1)
     }
 
     fn push_magma_glob(&mut self, glob: MagmaGlob) {
@@ -907,6 +960,9 @@ impl World {
     #[inline(never)]
     pub(crate) fn tick_snapfire(&mut self) {
         self.retarget_mortimer_channels();
+        if !self.snapfire.blasts.is_empty() {
+            self.tick_scatterblasts();
+        }
         self.tick_snapfire_hops();
         self.tick_snapfire_gobbles();
         self.tick_snapfire_globs();
@@ -968,6 +1024,10 @@ impl World {
         let mut hops = std::mem::take(&mut self.snapfire.hops);
         hops.retain_mut(|hop| self.advance_cookie_hop(hop));
         self.snapfire.hops = hops;
+    }
+
+    pub(super) fn is_cookie_hopping(&self, unit: Entity) -> bool {
+        self.snapfire.hops.iter().any(|hop| hop.jumper == unit)
     }
 
     fn clear_cookie_hop_stun(&mut self, caster: Entity, jumper: Entity) {
@@ -1045,21 +1105,15 @@ impl World {
     }
 
     fn trigger_cookie_shard_glob(&mut self, hop: &CookieHop, land_pos: Vec2) {
-        let mult_pct = self
-            .lv_int(
-                hop.caster,
-                &FIRESNAP_COOKIE_V.shard_damage_multiplier_tooltip,
-                0,
-            )
-            .clamp(0, 200);
+        // It hurts nobody as it lands, and burns like one of the last rank, whatever rank Snapfire
+        // has (measured on build 7029).
+        let rank = dotaoss_core::ability_def(Ab::MORTIMER_KISSES)
+            .map_or(0, |def| usize::from(def.max_level.saturating_sub(1)));
         let glob = MagmaGlob {
             origin: hop.origin,
-            ..self.magma_glob(
-                hop.caster,
-                (hop.team, land_pos),
-                self.kisses_rank(hop.caster),
-                mult_pct,
-            )
+            impact_damage: 0,
+            ticks_left: ticks_of_ms(COOKIE_GLOB_TRAVEL_MS) as u16,
+            ..self.magma_glob(hop.caster, (hop.team, land_pos), rank)
         };
         self.push_magma_glob(glob);
     }
@@ -1133,7 +1187,7 @@ impl World {
         if g.from_spit {
             // Spit Out takes its burn damage from the Kisses rank at impact.
             let level = self.kisses_rank(g.owner);
-            g.burn_dps = self.magma_burn_dps(g.owner, level, 100);
+            g.burn_dps = self.magma_burn_dps(g.owner, level);
         }
         if let Some(p) = g.passenger {
             self.release_gobble_unit(p, g.target_pos);
@@ -1176,11 +1230,19 @@ impl World {
         let pulse_dmg = (i64::from(g.burn_dps) * i64::from(g.burn_interval)
             / i64::from(rules::TICKS_PER_SECOND))
         .max(1) as i32;
-        let burn_slow = Mk::stat_mod(
+        // The ground sets whoever stands on it alight, and it is that fire that hurts, once an
+        // interval however many grounds feed it, until it burns out (measured on build 7029).
+        let fire = Mk::periodic(
             Ef::SNAPFIRE_MAGMA_BURN_SLOW,
-            StatDelta {
+            period_of(g.burn_interval),
+            pulse_dmg,
+            Dk::Magical,
+            false,
+            true,
+            self.tick,
+            PeriodicStats {
                 move_speed_bp: percent_to_bp(-g.move_slow_pct),
-                ..StatDelta::ZERO
+                ..PeriodicStats::ZERO
             },
             ModFlags::NONE,
         );
@@ -1189,17 +1251,17 @@ impl World {
             next_tick_in: dotaoss_core::TickPhase::Delayed
                 .delay(g.burn_interval)
                 .saturating_add(1),
-            damage: pulse_dmg,
             affect_enemies: true,
-            modifier: Some(burn_slow),
+            modifier: Some(fire),
             modifier_ticks: g.burn_linger_ticks,
             ..GroundZone::new(
                 g.owner,
                 g.team,
-                ability,
+                Ab::MORTIMER_KISSES,
                 g.target_pos,
                 g.impact_radius,
-                g.burn_ground_ticks,
+                // It lights them on its last tick as well.
+                g.burn_ground_ticks.saturating_add(1),
             )
         });
     }
@@ -1219,6 +1281,9 @@ impl World {
             self.clear_cookie_hop_stun(caster, jumper);
         }
         self.snapfire.shredders.retain(|s| s.owner != entity);
+        if full {
+            self.snapfire.blasts.retain(|blast| blast.caster != entity);
+        }
         let mut released = Vec::new();
         self.snapfire.gobbles.retain(|g| {
             if g.owner == entity || g.passenger == entity {

@@ -75,7 +75,9 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, SNAPFIRE_GOBBLE_UP_BELLY),
     effect!(buff, SNAPFIRE_MORTIMER_KISSES)
         .with_states(crate::StateRow::always(crate::State::PHASED)),
-    effect!(dispellable_debuff, SNAPFIRE_MAGMA_BURN_SLOW).with_stat(stats::magma_burn_slow),
+    effect!(dispellable_debuff, SNAPFIRE_MAGMA_BURN_SLOW)
+        .with_stat(stats::magma_burn_slow)
+        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
 ];
 
 hero_entry!(

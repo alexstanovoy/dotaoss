@@ -22,6 +22,27 @@ pub const MAX_MAGMA_GLOBS: usize = 64;
 /// Bounded cap on concurrent Mortimer Kisses channels.
 pub const MAX_KISSES_CHANNELS: usize = 10;
 
+/// Bounded cap on concurrent Scatterblasts in flight.
+pub const MAX_SCATTERBLASTS: usize = 16;
+
+/// The front of a Scatterblast, which spreads from `start_radius` to `end_radius` over `length` and
+/// strikes each enemy it meets once.
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct ScatterblastFront {
+    pub caster: Entity,
+    pub team: Team,
+    pub origin: Vec2,
+    pub dir_x_milli: i16,
+    pub dir_y_milli: i16,
+    pub step: i32,
+    pub traveled: i32,
+    pub length: i32,
+    pub start_radius: i32,
+    pub end_radius: i32,
+    pub level: u8,
+    pub hit: Vec<Entity>,
+}
+
 /// Active Firesnap Cookie hop for an allied hero or creep.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct CookieHop {
@@ -102,6 +123,7 @@ pub struct SnapfireState {
     pub gobbles: Vec<GobbleBelly>,
     pub globs: Vec<MagmaGlob>,
     pub channels: Vec<MortimerChannel>,
+    pub blasts: Vec<ScatterblastFront>,
 }
 
 impl SnapfireState {
@@ -112,11 +134,13 @@ impl SnapfireState {
             gobbles,
             globs,
             channels,
+            blasts,
         } = self;
         hops.is_empty()
             && shredders.is_empty()
             && gobbles.is_empty()
             && globs.is_empty()
             && channels.is_empty()
+            && blasts.is_empty()
     }
 }

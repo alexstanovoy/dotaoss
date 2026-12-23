@@ -2,7 +2,7 @@
 
 use super::data::{
     SNAPFIRE_LIL_SHREDDER_V as LIL_SHREDDER, SNAPFIRE_MORTIMER_KISSES_V as MORTIMER_KISSES,
-    SNAPFIRE_SCATTERBLAST_V as SCATTERBLAST, SNAPFIRE_SPIT_CREEP_V as SPIT_CREEP,
+    SNAPFIRE_SCATTERBLAST_V as SCATTERBLAST,
 };
 use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, Lv, StatDelta, percent_to_bp};
@@ -12,15 +12,6 @@ effect_forms! {
     ScatterblastForm {
         Far,
         PointBlank,
-    }
-}
-
-effect_forms! {
-    /// The burning ground of the magma Mortimer Kisses lobs, or of the spit of a creep Snapfire
-    /// swallowed.
-    MagmaBurnForm {
-        Kisses,
-        Spit,
     }
 }
 
@@ -62,14 +53,11 @@ pub fn lil_shredder_debuff(laying: &Laying<'_>) -> EffectStat {
     )
 }
 
-/// The slow of the ground that burns.
+/// The slow of the ground that burns, be it of Mortimer Kisses or of a creep spat out.
 pub fn magma_burn_slow(laying: &Laying<'_>) -> EffectStat {
-    let slow = match laying.form::<MagmaBurnForm>() {
-        MagmaBurnForm::Kisses => &MORTIMER_KISSES.move_slow_pct,
-        MagmaBurnForm::Spit => &SPIT_CREEP.move_slow_pct,
-    };
+    let slow = laying.int(&MORTIMER_KISSES.move_slow_pct);
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(-(laying.int(slow).clamp(0, 100) as i16)),
+        move_speed_bp: percent_to_bp(-(slow.clamp(0, 100) as i16)),
         ..StatDelta::ZERO
     })
 }
