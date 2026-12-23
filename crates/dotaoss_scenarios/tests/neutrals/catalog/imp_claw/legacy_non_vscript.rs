@@ -60,3 +60,48 @@ fn imp_claw_dormant_curio_scales_crit_multiplier() {
             96..=108,
         ));
 }
+
+/// The strongest critical strike of a swing wins, and Imp Claw waits only after its own. Live Dota
+/// 7029 over 66 swings of a Pudge with a Daedalus: each of the 19 at 225% left Imp Claw ready, each of
+/// the 47 at 130% started its cooldown.
+#[test]
+fn imp_claw_stays_ready_when_daedalus_strikes_critically() {
+    let (mut s, [pudge, foe]) = arena_facing([
+        Seat::rad(HeroId::PUDGE)
+            .item("item_greater_crit")
+            .neutral(2, "item_imp_claw", None)
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LINA)
+            .east(120)
+            .items(["item_heart", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ]);
+    let (mut daedalus, mut claw) = (0, 0);
+    for _ in 0..24 {
+        s.hero(pudge).refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        let m = s.checkpoint();
+        s.hero(pudge).attack(foe).until_hit_on(foe);
+        s.hero(pudge).stop();
+        let damage = s
+            .events_for(pudge)
+            .since(m)
+            .damaged(foe)
+            .by_attack()
+            .total();
+        let waits = s.view(pudge).item_cooldown("item_imp_claw") > 0.s();
+        // (70..76 + 88) * 0.82645 is 131..136 plain, 170..177 at 130% and 294..305 at 225%.
+        if damage > 250 {
+            daedalus += 1;
+            assert!(!waits, "Daedalus struck for {damage}: Imp Claw is unspent");
+        } else {
+            claw += 1;
+            assert!(damage > 150, "no swing here is plain, got {damage}");
+            assert!(waits, "Imp Claw struck for {damage}: it waits");
+        }
+        s.advance(1.5.s());
+    }
+    assert!(daedalus > 0 && claw > 0, "{daedalus} and {claw}");
+}

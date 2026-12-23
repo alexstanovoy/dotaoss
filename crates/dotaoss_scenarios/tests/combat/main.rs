@@ -3,6 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "integration test helpers")]
 #![allow(clippy::float_arithmetic)]
 
+mod attack_flight;
 mod attack_procs;
 mod attacks;
 mod casting;

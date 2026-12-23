@@ -1,0 +1,362 @@
+//! What an attack takes from its attacker as it begins, as it is let go and as it lands: an item's
+//! cooldown and critical strike, an invisibility, a debuff, a pierce. Verified against live Dota
+//! 7.42a (`build 7029`).
+
+use std::time::Duration;
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Vec2};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
+
+/// Where the foe blinks to: ahead of them, so that no turn holds the Blink up.
+const DODGE: Vec2 = arena_offset(1550, 0);
+
+/// A Lion who throws from 590 units, 0.66 s of flight at 900 units a second, and a foe with a Blink
+/// Dagger to dodge with.
+fn thrower_with(item: &str) -> (TestServer, [SeatHandle; 2]) {
+    let (mut s, seats) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(1).at(ARENA_WEST).item(item),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(590)
+            .item("item_blink"),
+    ])
+    .passive()
+    .build();
+    s.hero(seats[1]).refresh_hero(true, true).face_toward(DODGE);
+    s.advance(500.ms());
+    (s, seats)
+}
+
+/// Orders the throw and stops with the missile in the air.
+fn throw(s: &mut TestServer, thrower: SeatHandle, foe: SeatHandle) {
+    throw_and_stop_after(s, thrower, foe, 800.ms());
+}
+
+fn throw_and_stop_after(
+    s: &mut TestServer,
+    thrower: SeatHandle,
+    foe: SeatHandle,
+    windup: Duration,
+) {
+    let m = s.checkpoint();
+    s.hero(thrower).attack(foe);
+    s.advance(windup);
+    s.hero(thrower).hold();
+    s.observe_damage_since(m, foe).assert_eq(0);
+}
+
+#[test]
+fn desolator_put_away_in_flight_takes_no_armor() {
+    let (mut s, [lion, foe]) = thrower_with("item_desolator");
+    s.observe(foe).armor.assert_eq(Fixed::from_int(3));
+
+    // Control: held to the hit, Corruption takes 6 armor.
+    s.hero(lion).attack(foe).until_hit_on(foe);
+    s.hero(lion).hold();
+    s.advance(100.ms());
+    s.observe(foe).armor.assert_eq(Fixed::from_int(-3));
+    s.advance(7.5.s());
+    s.observe(foe).armor.assert_eq(Fixed::from_int(3));
+
+    s.hero(foe).refresh_hero(true, true);
+    let m = s.checkpoint();
+    throw(&mut s, lion, foe);
+    s.hero(lion).backpack("item_desolator", 0);
+    s.advance(700.ms());
+    // The attack keeps the 55 damage it was thrown with.
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "(48..54 + 55) * 0.8475 = 87.3..92.4",
+            87..=93,
+        ));
+    s.observe(foe).armor.assert_eq(Fixed::from_int(3));
+}
+
+#[test]
+fn dodged_attack_costs_witch_blade_its_cooldown_and_parasma_nothing() {
+    for (item, costs) in [("item_witch_blade", true), ("item_devastator", false)] {
+        let (mut s, [lion, foe]) = thrower_with(item);
+        let m = s.checkpoint();
+        // Both items hasten the swing and the missile, which is home 0.8 s after the order.
+        throw_and_stop_after(&mut s, lion, foe, 700.ms());
+        s.hero(foe).use_item_on("item_blink", DODGE).until_cast();
+        s.advance(700.ms());
+        s.observe_damage_since(m, foe).assert_eq(0);
+        let cooldown = s.observe(lion).item(item).cooldown;
+        if costs {
+            cooldown.assert_in(Interval::data(
+                "9.0 s from the launch, 0.3..0.6 s after the order and 1.4 s before the read",
+                7.8.s()..=8.3.s(),
+            ));
+        } else {
+            cooldown.assert_eq(0.s());
+        }
+    }
+}
+
+#[test]
+fn friendly_shadow_hides_a_thrower_until_its_missile_hits() {
+    let (mut s, [bh, lion, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER)
+            .level(10)
+            .offset(-100, 100)
+            .learn(Ab::SHADOW_WALK, 4)
+            .shard()
+            .held(),
+        Seat::rad(HeroId::LION).level(1).at(ARENA_WEST),
+        Seat::dire(HeroId::LION)
+            .level(1)
+            .east(590)
+            .item("item_blink")
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.hero(foe).face_toward(DODGE);
+    s.advance(100.ms());
+    s.hero(bh).cast_on(Ab::FRIENDLY_SHADOW, lion).until_cast();
+    s.advance(1.5.s());
+    s.observe(lion).invisible.assert_true();
+
+    // Dodged: nothing hit, and nothing ends.
+    throw(&mut s, lion, foe);
+    s.observe(lion).invisible.assert_true();
+    s.hero(foe).use_item_on("item_blink", DODGE).until_cast();
+    s.advance(700.ms());
+    s.observe(lion).invisible.assert_true();
+    s.observe(foe).stunned.assert_false();
+
+    s.hero(foe).at(arena_east(590)).stop();
+    s.advance(100.ms());
+    throw(&mut s, lion, foe);
+    s.observe(lion).invisible.assert_true();
+    s.advance(700.ms());
+    s.observe(lion).invisible.assert_false();
+    s.observe(foe).stunned.assert_true();
+}
+
+#[test]
+fn shadow_walk_outlives_an_attack_that_hits_in_its_fade() {
+    // Rank 1 fades for 1.0 s, and Bounty Hunter's swing falls in half of that.
+    let (mut s, [bh, foe]) = TestServer::arena([
+        Seat::rad(HeroId::BOUNTY_HUNTER)
+            .level(1)
+            .learn(Ab::SHADOW_WALK, 1),
+        Seat::dire(HeroId::AXE)
+            .level(6)
+            .east(130)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(bh).cast(Ab::SHADOW_WALK).until_cast();
+    s.hero(bh).attack(foe).until_hit_on(foe);
+    s.hero(bh).stop();
+    s.observe(foe).stunned.assert_false();
+    s.observe(bh)
+        .has_effect(Ef::BOUNTY_HUNTER_WIND_WALK)
+        .assert_true();
+    s.advance(1.s());
+    s.observe(bh).invisible.assert_true();
+
+    s.hero(bh).attack(foe).until_hit_on(foe);
+    s.hero(bh).stop();
+    s.observe(foe).stunned.assert_true();
+    s.observe(bh).invisible.assert_false();
+}
+
+#[test]
+fn silver_edge_break_is_on_before_the_damage_of_its_attack() {
+    // Rank 4 Kraken Shell stops far more of a plain swing than it lets through; Break takes it off
+    // before the backstab is felt.
+    let (mut s, [am, tide]) = TestServer::arena([
+        Seat::rad(HeroId::ANTIMAGE)
+            .level(1)
+            .at(ARENA_WEST)
+            .item("item_silver_edge"),
+        Seat::dire(HeroId::TIDEHUNTER)
+            .east(120)
+            .level(7)
+            .learn(Ab::KRAKEN_SHELL, 4)
+            .item("item_heart"),
+    ])
+    .passive()
+    .build();
+    let mut backstab = |broken: bool| {
+        s.hero(am).refresh_hero(true, true);
+        s.hero(tide).refresh_hero(true, true);
+        s.hero(am).use_item("item_silver_edge").until_cast();
+        s.advance(450.ms());
+        if broken {
+            s.hero(tide).break_passives(3.s());
+            s.advance(100.ms());
+        }
+        let m = s.checkpoint();
+        s.hero(am).attack(tide).until_hit_on(tide);
+        s.hero(am).stop();
+        s.observe_damage_since(m, tide)
+            .by_attack()
+            .assert_in(Interval::data(
+                "(53..57 + 70 + 300, 16 less on a block) * 0.82 of Tidehunter's armor",
+                325..=355,
+            ));
+        s.advance(6.s());
+    };
+    backstab(true);
+    backstab(false);
+}
+
+#[test]
+fn blade_mail_returns_meet_a_damage_block() {
+    let (mut s, [lion, tide]) = TestServer::arena([
+        Seat::rad(HeroId::LION).level(10).item("item_blade_mail"),
+        Seat::dire(HeroId::TIDEHUNTER)
+            .east(120)
+            .level(7)
+            .learn(Ab::KRAKEN_SHELL, 4),
+    ])
+    .passive()
+    .build();
+    let mut returned = |shell: bool, active: bool| {
+        s.hero(lion).refresh_hero(true, true);
+        s.hero(tide).refresh_hero(true, true);
+        if !shell {
+            s.hero(tide).break_passives(2.s());
+        }
+        if active {
+            s.hero(lion).use_item("item_blade_mail").until_cast();
+        }
+        s.advance(100.ms());
+        let m = s.checkpoint();
+        s.hero(tide).attack(lion).until_hit().stop();
+        s.advance(200.ms());
+        let damage = s.observe_damage_since(m, tide).by_item("item_blade_mail");
+        match (shell, active) {
+            (true, false) => damage.assert_eq(0),
+            (true, true) => damage.assert_in(Interval::data("what the shell leaves", 0..=30)),
+            (false, _) => damage.assert_in(Interval::data("no shell", 1..=90)),
+        }
+        s.advance(6.s());
+    };
+    returned(false, false);
+    returned(true, false);
+    returned(false, true);
+    returned(true, true);
+}
+
+#[test]
+fn imp_claw_is_spent_by_a_swing_broken_off() {
+    let (mut s, [pudge, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE).neutral(2, "item_imp_claw", None),
+        Seat::dire(HeroId::LINA).east(120).item("item_heart"),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+    s.advance(100.ms());
+    // Pudge's attack point is 0.4425 s: broken off once live, too, has begun the swing.
+    let m = s.checkpoint();
+    s.hero(pudge).attack(foe);
+    s.advance(400.ms());
+    s.hero(pudge).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(m, foe).assert_eq(0);
+    s.observe(pudge)
+        .item("item_imp_claw")
+        .cooldown
+        .assert_in(Interval::data(
+            "7.0 s from the start of the swing",
+            6.4.s()..=6.9.s(),
+        ));
+
+    s.hero(pudge).attack(foe).until_hit_on(foe);
+    s.hero(pudge).stop();
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "no critical strike: 70..76 * 0.82645 = 57.9..62.8",
+            56..=65,
+        ));
+}
+
+#[test]
+fn reflected_hex_procs_its_reflectors_phylactery() {
+    // Hex hits at once: the copy an Echo Shell sends back is felt with no missile to land.
+    let (mut s, [caster, wearer]) = TestServer::arena([
+        Seat::rad(HeroId::LION)
+            .level(1)
+            .at(ARENA_WEST)
+            .learn(Ab::HEX, 1)
+            .item("item_heart"),
+        Seat::dire(HeroId::LION).level(1).east(350).items([
+            "item_lotus_orb",
+            "item_phylactery",
+            "item_heart",
+        ]),
+    ])
+    .passive()
+    .build();
+    s.hero(wearer)
+        .use_item_on("item_lotus_orb", wearer)
+        .until_cast();
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(caster).cast_on(Ab::HEX, wearer).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m, caster)
+        .by_item("item_phylactery")
+        .assert_in(Interval::data("130 * 0.72625 = 94.4", 94..=95));
+    s.observe(wearer)
+        .item("item_phylactery")
+        .cooldown
+        .assert_in(Interval::data("8.0 s from the proc", 7.6.s()..=8.0.s()));
+}
+
+#[test]
+fn hurricane_pike_follow_up_waits_out_a_disarm_and_a_stop_calls_it_off() {
+    let (mut s, [sniper, foe]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER).item("item_hurricane_pike"),
+        Seat::dire(HeroId::LINA)
+            .east(300)
+            .items(["item_heart", "item_heavens_halberd"]),
+    ])
+    .passive()
+    .build();
+    s.hero(foe)
+        .control(sniper, dotaoss_proto::ControlKind::Disarm, 1.5.s());
+    s.advance(100.ms());
+    let m = s.checkpoint();
+    s.hero(sniper)
+        .use_item_on("item_hurricane_pike", foe)
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m, foe).assert_eq(0);
+    s.advance(1.6.s());
+    s.observe_damage_since(m, foe)
+        .by_attack()
+        .assert_in(Interval::data(
+            "one or two hits after the disarm, each (60..66 + 0..17.25) * 0.82645",
+            49..=138,
+        ));
+
+    s.hero(sniper)
+        .at(ARENA_WEST)
+        .stop()
+        .refresh_hero(true, true);
+    s.hero(foe).at(arena_east(300)).stop();
+    s.advance(500.ms());
+    let m = s.checkpoint();
+    s.hero(sniper)
+        .use_item_on("item_hurricane_pike", foe)
+        .until_cast();
+    s.hero(sniper).stop();
+    s.advance(2.s());
+    s.observe_damage_since(m, foe).assert_eq(0);
+    s.observe(sniper)
+        .has_effect(Ef::HURRICANE_PIKE_RANGE)
+        .assert_true();
+}

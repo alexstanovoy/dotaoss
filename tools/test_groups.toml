@@ -562,6 +562,7 @@ paths = [
     "crates/dotaoss_world/src/game/systems/tests/landing.rs",
     "crates/dotaoss_world/src/game/systems/stats/tests.rs",
     "crates/dotaoss_scenarios/tests/combat/attacks.rs",
+    "crates/dotaoss_scenarios/tests/combat/attack_flight.rs",
     "crates/dotaoss_scenarios/tests/combat/attack_procs.rs",
     "crates/dotaoss_scenarios/tests/combat/illusions_and_aggro.rs",
 ]
@@ -576,6 +577,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::systems::stats::tests::",
 ] }, { crate = "dotaoss_scenarios", target = "test:combat", filters = [
     "attacks::",
+    "attack_flight::",
     "attack_procs::",
     "illusions_and_aggro::",
 ] }]
