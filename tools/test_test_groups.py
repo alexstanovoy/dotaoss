@@ -1455,7 +1455,11 @@ class BatchingAndDagTest(unittest.TestCase):
                 for b in batch
             }
 
-        with patch.object(test_groups, "list_batch", side_effect=fake_list_batch):
+        # The tree itself may hold no pending contract at all: the scenarios are said to hold one here.
+        with (
+            patch.object(test_groups, "crate_has_pending_marker", side_effect=lambda crate: crate.name == "dotaoss_scenarios"),
+            patch.object(test_groups, "list_batch", side_effect=fake_list_batch),
+        ):
             runs = test_groups.invocations(CRATES, chosen, {"target_dir": "/fake"}, only_pending=True)
         self.assertEqual(len(seen_batches), 1, "only the test-release batch holding dotaoss_scenarios should build")
         batch_crates, inspected = seen_batches[0]
