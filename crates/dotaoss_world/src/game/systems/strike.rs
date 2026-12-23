@@ -783,16 +783,15 @@ impl World {
         base_pct
     }
 
-    /// The class a unit's attack answers the table with: its kind's, but for a Thunderhide's,
-    /// a hero's; a neutral's of the jungle, wild or dominated, [`AttackClass::Basic`]; and a
-    /// summon's of the families build 6997 sets apart from their kind. A Treant or a Bone Guard
-    /// skeleton of a player's strikes as [`AttackClass::Summoned`], one of no player and a
-    /// Warlock Golem as the jungle.
+    /// The class a unit's attack answers the table with: its kind's, but a neutral's of the jungle,
+    /// wild or dominated, and a Thunderhide's [`AttackClass::Basic`] (build 7029: 63 of a
+    /// Thunderhide's 90 on a siege creep), and a summon's of the families build 6997 sets apart
+    /// from their kind. A Treant or a Bone Guard skeleton of a player's strikes as
+    /// [`AttackClass::Summoned`], one of no player and a Warlock Golem as the jungle.
     fn unit_attack_class(&self, unit: Entity, kind: UnitKind) -> AttackClass {
-        if kind == UnitKind::CreepNeutral && self.is_thunderhide(unit) {
-            return AttackClass::Hero;
-        }
-        if kind == UnitKind::CreepNeutral && self.neutral.get(unit).is_some() {
+        if kind == UnitKind::CreepNeutral
+            && (self.neutral.get(unit).is_some() || self.is_thunderhide(unit))
+        {
             return AttackClass::Basic;
         }
         if let Some(def) = self.def.get(unit)
