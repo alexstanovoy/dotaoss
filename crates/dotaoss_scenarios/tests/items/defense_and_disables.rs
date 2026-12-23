@@ -991,7 +991,7 @@ fn skypiercer_riposte_activates_from_enemy_hero_in_fog_of_war() {
 }
 
 #[test]
-fn soul_ring_replacement_deducts_previous_temporary_mana() {
+fn soul_ring_used_again_adds_temporary_mana_and_all_of_it_is_taken_back() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
             .at(arena_offset(0, 0))
@@ -1008,7 +1008,7 @@ fn soul_ring_replacement_deducts_previous_temporary_mana() {
         .refresh_hero(true, false)
         .use_item("item_soul_ring")
         .until_cast();
-    assert!(s.view(axe).mana <= base + 180);
+    assert!((base + 335..=base + 350).contains(&s.view(axe).mana));
     s.advance(11.s());
     assert!(s.view(axe).mana <= base + 50);
 }

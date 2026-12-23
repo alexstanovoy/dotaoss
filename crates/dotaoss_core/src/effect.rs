@@ -15,10 +15,37 @@ pub enum StackPolicy {
     PerSource,
     /// Every instance coexists independently with its own duration.
     Multiple,
+    /// Each source lays its own, and so does each of its abilities and items. Of one of these the
+    /// instance that lasts longest holds: a new one replaces what it outlasts, and stays beside
+    /// what outlasts it.
+    PerInflictor,
     /// Replaces any active instance belonging to the same lockout family id.
     LockoutFamily(u8),
     /// Existing kit call sites still choose the policy for these effects.
     Legacy,
+}
+
+/// Which dispels take an effect off its wearer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DispelClass {
+    /// None does.
+    Never,
+    /// Every dispel does.
+    Basic,
+    /// Only a strong dispel does.
+    Strong,
+}
+
+/// Whether debuff immunity holds off a harmful effect: one that is held off does nothing until the
+/// immunity ends, and its time runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImmunityPolicy {
+    /// It is held off unless the ability or item that laid it pierces debuff immunity.
+    AsInflictor,
+    /// It works through debuff immunity, whatever laid it.
+    Pierces,
+    /// It is held off, though the ability or item that laid it pierces debuff immunity.
+    HeldOff,
 }
 
 /// What happens to an existing effect when its wearer is broken.
@@ -98,6 +125,7 @@ pub struct EffectDef {
     pub per_source: bool,
     /// Declarative stacking policy on re-application.
     pub stack: StackPolicy,
+    pub immunity: ImmunityPolicy,
     pub tick_schedule: TickSchedule,
     pub break_policy: BreakPolicy,
     /// How status resistance, debuff amplification and buff duration amplification treat its duration.
@@ -129,6 +157,11 @@ pub struct EffectDef {
 impl EffectDef {
     pub(crate) const fn with_stack_policy(mut self, policy: StackPolicy) -> Self {
         self.stack = policy;
+        self
+    }
+
+    pub(crate) const fn with_immunity(mut self, policy: ImmunityPolicy) -> Self {
+        self.immunity = policy;
         self
     }
 
@@ -169,6 +202,17 @@ impl EffectDef {
         self
     }
 
+    /// Which dispels take it off.
+    pub const fn dispel_class(&self) -> DispelClass {
+        if self.dispellable {
+            DispelClass::Basic
+        } else if self.strong_dispellable {
+            DispelClass::Strong
+        } else {
+            DispelClass::Never
+        }
+    }
+
     /// Effective stacking policy, folding legacy `per_source: true` into [`StackPolicy::PerSource`].
     pub const fn stack_policy(&self) -> StackPolicy {
         match self.stack {
@@ -179,20 +223,29 @@ impl EffectDef {
     }
 }
 
-pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
+/// An effect of which nothing is said but what every row must say. The constructors below name the
+/// usual answers; a row that departs from its constructor says so.
+const fn effect(
+    id: u16,
+    key: &'static str,
+    harmful: bool,
+    dispel: DispelClass,
+    immunity: ImmunityPolicy,
+    stack: StackPolicy,
+) -> EffectDef {
     EffectDef {
         id: EffectId(id),
         key,
-
-        harmful: false,
+        harmful,
         retired: false,
-        dispellable: false,
-        strong_dispellable: false,
+        dispellable: matches!(dispel, DispelClass::Basic),
+        strong_dispellable: matches!(dispel, DispelClass::Strong),
         kept_through_death: false,
         inherited_by_illusions: false,
         hidden: false,
         per_source: false,
-        stack: StackPolicy::Legacy,
+        stack,
+        immunity,
         tick_schedule: TickSchedule::AfterInterval,
         break_policy: BreakPolicy::GateTrigger,
         resist: Resist::Scaled,
@@ -208,11 +261,77 @@ pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
     }
 }
 
+/// A buff no dispel takes off.
+pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
+    effect(
+        id,
+        key,
+        false,
+        DispelClass::Never,
+        ImmunityPolicy::AsInflictor,
+        StackPolicy::Legacy,
+    )
+}
+
+/// A buff a basic dispel takes off.
+pub(crate) const fn fleeting(id: u16, key: &'static str) -> EffectDef {
+    effect(
+        id,
+        key,
+        false,
+        DispelClass::Basic,
+        ImmunityPolicy::AsInflictor,
+        StackPolicy::Legacy,
+    )
+}
+
+/// A debuff no dispel takes off.
 pub(crate) const fn debuff(id: u16, key: &'static str) -> EffectDef {
-    EffectDef {
-        harmful: true,
-        ..buff(id, key)
-    }
+    effect(
+        id,
+        key,
+        true,
+        DispelClass::Never,
+        ImmunityPolicy::AsInflictor,
+        StackPolicy::Legacy,
+    )
+}
+
+/// A debuff a basic dispel takes off.
+pub(crate) const fn dispellable_debuff(id: u16, key: &'static str) -> EffectDef {
+    effect(
+        id,
+        key,
+        true,
+        DispelClass::Basic,
+        ImmunityPolicy::AsInflictor,
+        StackPolicy::Legacy,
+    )
+}
+
+/// A debuff only a strong dispel takes off.
+pub(crate) const fn strong_debuff(id: u16, key: &'static str) -> EffectDef {
+    effect(
+        id,
+        key,
+        true,
+        DispelClass::Strong,
+        ImmunityPolicy::AsInflictor,
+        StackPolicy::Legacy,
+    )
+}
+
+/// A control that many abilities and items lay alike, as Dota's `modifier_stunned`: a short one
+/// never ends a longer one early.
+const fn shared_control(id: u16, key: &'static str, dispel: DispelClass) -> EffectDef {
+    effect(
+        id,
+        key,
+        true,
+        dispel,
+        ImmunityPolicy::AsInflictor,
+        StackPolicy::PerInflictor,
+    )
 }
 
 /// A count of what a hero has gathered, kept through its deaths.
@@ -231,30 +350,6 @@ pub(crate) const fn hidden(id: u16, key: &'static str) -> EffectDef {
     }
 }
 
-/// A debuff a basic dispel takes off.
-pub(crate) const fn dispellable_debuff(id: u16, key: &'static str) -> EffectDef {
-    EffectDef {
-        dispellable: true,
-        ..debuff(id, key)
-    }
-}
-
-/// A debuff only a strong dispel takes off.
-pub(crate) const fn strong_debuff(id: u16, key: &'static str) -> EffectDef {
-    EffectDef {
-        strong_dispellable: true,
-        ..debuff(id, key)
-    }
-}
-
-/// A buff a basic dispel takes off.
-pub(crate) const fn fleeting(id: u16, key: &'static str) -> EffectDef {
-    EffectDef {
-        dispellable: true,
-        ..buff(id, key)
-    }
-}
-
 /// Non-hero effects (items, runes, creeps, neutrals, buildings, shared controls).
 /// Hero effects live in each hero's `HeroEntry::effects`.
 const COMMON_EFFECT_ROWS: &[EffectDef] = &[
@@ -265,7 +360,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(1, "modifier_flask_healing"),
     fleeting(2, "modifier_clarity_potion"),
     buff(3, "modifier_fountain_aura_buff"),
-    strong_debuff(4, "modifier_stunned").with_states(StateRow::always(State::STUNNED)),
+    shared_control(4, "modifier_stunned", DispelClass::Strong)
+        .with_states(StateRow::always(State::STUNNED)),
     // Retired: no Dota modifier is a slow in general; each slow is its source's own.
     EffectDef {
         retired: true,
@@ -283,9 +379,12 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(14, "modifier_flagbearer_creep_aura_effect"),
     dispellable_debuff(21, "modifier_item_blood_grenade_debuff")
         .with_tick_schedule(TickSchedule::ImmediateAndFinal),
-    dispellable_debuff(22, "modifier_rooted").with_states(StateRow::always(State::ROOTED)),
-    dispellable_debuff(23, "modifier_disarmed").with_states(StateRow::always(State::DISARMED)),
-    dispellable_debuff(24, "modifier_break").with_states(StateRow::always(State::BROKEN)),
+    shared_control(22, "modifier_rooted", DispelClass::Basic)
+        .with_states(StateRow::always(State::ROOTED)),
+    shared_control(23, "modifier_disarmed", DispelClass::Basic)
+        .with_states(StateRow::always(State::DISARMED)),
+    shared_control(24, "modifier_break", DispelClass::Basic)
+        .with_states(StateRow::always(State::BROKEN)),
     debuff(25, "modifier_kobold_disarm"),
     buff(26, "modifier_kobold_taskmaster_speed_aura_bonus"),
     dispellable_debuff(27, "modifier_gnoll_assassin_envenomed_weapon_poison"),
@@ -345,6 +444,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     EffectDef {
         resist: Resist::Fixed,
         ..debuff(66, "modifier_fountain_fury_swipes_damage_increase")
+            .with_immunity(ImmunityPolicy::Pierces)
     },
     EffectDef {
         sighted_only: true,
@@ -379,12 +479,13 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     hidden(84, "modifier_roshan_devotion_aura"),
     hidden(85, "modifier_roshan_spell_block"),
     dispellable_debuff(86, "modifier_roshan_slam"),
-    strong_debuff(87, "modifier_bashed"),
+    shared_control(87, "modifier_bashed", DispelClass::Strong),
     hidden(88, "modifier_roshan_revengeroar_windup"),
     hidden(89, "modifier_roshan_revengeroar_aura"),
     debuff(90, "modifier_roshan_revengeroar_disarm"),
     debuff(91, "modifier_roshan_revengeroar"),
-    dispellable_debuff(92, "modifier_silence").with_states(StateRow::always(State::SILENCED)),
+    shared_control(92, "modifier_silence", DispelClass::Basic)
+        .with_states(StateRow::always(State::SILENCED)),
     debuff(93, "modifier_roshan_grab"),
     debuff(94, "modifier_roshan_grab_thrown"),
     buff(95, "modifier_roshan_moving"),
@@ -498,7 +599,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(189, "modifier_bloodthorn_debuff"),
     dispellable_debuff(190, "modifier_item_ethereal_blade_slow"),
     debuff(191, "modifier_item_nullifier_mute"),
-    buff(192, "modifier_item_soul_ring_buff"),
+    buff(192, "modifier_item_soul_ring_buff").with_stack_policy(StackPolicy::Multiple),
     debuff(193, "modifier_item_skadi_slow"),
     dispellable_debuff(194, "modifier_desolator_buff"),
     gathered(195, "modifier_item_desolator_soul_stealer"),
@@ -633,7 +734,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(1079, "modifier_creep_haste").with_stat(crate::creep_stats::creep_haste),
     buff(1080, "modifier_phased").with_states(StateRow::always(State::PHASED)),
     debuff(1081, "modifier_ice_shaman_incendiary_bomb"),
-    dispellable_debuff(1082, "modifier_muted").with_states(StateRow::always(State::MUTED)),
+    shared_control(1082, "modifier_muted", DispelClass::Basic)
+        .with_states(StateRow::always(State::MUTED)),
     // The Shrine itself wears it while it holds experience (Dota keeps the modifier on the
     // Shrine's thinker for good, with one stack while the Shrine holds experience).
     EffectDef {

@@ -4,8 +4,8 @@
 use std::num::NonZeroU32;
 
 use dotaoss_core::{
-    BarrierKind, Buff, DeltaModifier, ItemModifier, ModifierKind, NeutralAbility, Rhythm,
-    StackPolicy, StatDelta, TickSchedule, item_def, rules, spell_effect,
+    BarrierKind, Buff, DeltaModifier, DispelClass, ImmunityPolicy, ItemModifier, ModifierKind,
+    NeutralAbility, Rhythm, StackPolicy, StatDelta, TickSchedule, item_def, rules, spell_effect,
 };
 use dotaoss_proto::{AbilityId, Fixed, Inflictor, Team};
 
@@ -833,6 +833,45 @@ impl Modifier {
         }
     }
 
+    /// Whether a new instance of its effect stays beside it, whoever lays it.
+    pub(crate) fn stands_beside_others(&self) -> bool {
+        stack_policy(self.kind, self.effect_id()) == StackPolicy::Multiple
+    }
+
+    /// Whether its effect's row has debuff immunity hold it off, though what laid it may pierce.
+    pub(crate) fn is_held_off_by_its_row(&self) -> bool {
+        self.is_hostile()
+            && !self.pierces_immunity()
+            && dotaoss_core::effect_def(self.effect_id())
+                .is_some_and(|row| row.immunity == ImmunityPolicy::HeldOff)
+    }
+
+    /// Whether it holds on for longer than `other`.
+    fn outlasts(&self, other: &Self) -> bool {
+        match (self.ticks_left.get(), other.ticks_left.get()) {
+            (Some(mine), Some(theirs)) => mine > theirs,
+            (None, Some(_)) => true,
+            (_, None) => false,
+        }
+    }
+
+    /// Whether a dispel of `power` takes it off: as its effect's row says, or the item template
+    /// that laid it, unless this one instance is made to withstand every dispel.
+    pub(crate) fn taken_by(&self, power: DispelPower) -> bool {
+        if self.kind.undispellable() {
+            return false;
+        }
+        let class = dotaoss_core::effect_def(self.effect_id())
+            .map_or(DispelClass::Never, dotaoss_core::EffectDef::dispel_class);
+        match class {
+            DispelClass::Basic => true,
+            DispelClass::Strong if power == DispelPower::Strong => true,
+            DispelClass::Strong | DispelClass::Never => {
+                checked_item_modifier(self.kind).is_some_and(|template| template.basic_dispel)
+            }
+        }
+    }
+
     /// Duration changes that affect stats before the modifier expires.
     pub(crate) fn clock_affects_stats(&self) -> bool {
         crate::game::StatCurve::of(self).changes_this_tick(self)
@@ -1102,62 +1141,30 @@ fn inflictor_pierces_immunity(inflictor: Option<dotaoss_proto::Inflictor>) -> bo
     }
 }
 
+/// Whether an instance works through debuff immunity unless whoever lays it says otherwise: as the
+/// effect's row says, and where the row leaves it to the inflictor, as the ability or item does.
 fn default_pierces_immunity(
     kind: ModifierKind,
     effect: dotaoss_proto::EffectId,
     inflictor: Option<dotaoss_proto::Inflictor>,
     item_mod: Option<ItemModifier>,
 ) -> bool {
-    use dotaoss_proto::EffectId as Ef;
-    if matches!(
-        effect,
-        Ef::PRIMAL_ROAR_SLOW | Ef::WISP_TETHER_SLOW | Ef::STIFLING_DAGGER_SLOW | Ef::ACID_SPRAY
-    ) {
-        return false;
+    match dotaoss_core::effect_def(effect).map(|row| row.immunity) {
+        Some(ImmunityPolicy::Pierces) => return true,
+        Some(ImmunityPolicy::HeldOff) => return false,
+        Some(ImmunityPolicy::AsInflictor) | None => {}
     }
     match kind {
-        ModifierKind::Dismembered { .. }
-        | ModifierKind::SonicWaveDamage { .. }
-        | ModifierKind::SonicWaveKnockback { .. }
-        | ModifierKind::CounterHelixDamageReduction { .. }
-        | ModifierKind::IceBlast { .. }
-        | ModifierKind::ViperStrike { .. }
-        | ModifierKind::EssenceShiftDebuff
-        | ModifierKind::HeartstopperAura { .. }
-        | ModifierKind::StatBuff {
-            effect: Ef::STATIC_LINK_DEBUFF,
-            ..
-        }
-        | ModifierKind::Stacks {
-            effect: Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
-            ..
-        }
-        | ModifierKind::StatMod {
-            effect: Ef::MACROPYRE_ICE_SLOW,
-            ..
-        }
-        | ModifierKind::FountainDamage { .. } => true,
         ModifierKind::ItemBuff { .. } => item_mod.is_some_and(|t| t.pierces_immunity),
         ModifierKind::Laid { item, .. } => dotaoss_core::item_def(item)
             .and_then(|d| d.on_attack)
             .is_some_and(|l| l.pierces_immunity),
+        // The Shard's Ensnare, which also breaks, is the one that holds the debuff immune.
         ModifierKind::StatMod {
-            effect: Ef::ENSNARE,
+            effect: dotaoss_proto::EffectId::ENSNARE,
             flags,
             ..
         } if flags.has(dotaoss_core::ModFlags::BROKEN) => true,
-        ModifierKind::StatMod {
-            effect: Ef::WINTERS_CURSE_TAUNT,
-            ..
-        }
-        | ModifierKind::Periodic {
-            effect: Ef::INFEST_DOT | Ef::ARCANE_CURSE,
-            ..
-        }
-        | ModifierKind::LastWord { .. } => false,
-        ModifierKind::Taunted { effect } => {
-            matches!(effect, Ef::BERSERKERS_CALL | Ef::HUSKAR_LIFE_BREAK_TAUNT)
-        }
         ModifierKind::Spell { ability, .. } => dotaoss_core::ability_def(ability.id())
             .is_some_and(|d| d.pierces != dotaoss_core::Pierces::No),
         ModifierKind::Marker { .. }
@@ -1168,6 +1175,7 @@ fn default_pierces_immunity(
         | ModifierKind::Stacks { .. }
         | ModifierKind::Counter { .. }
         | ModifierKind::Track { .. } => inflictor_pierces_immunity(inflictor),
+        // Whoever lays one of the other kinds says that it pierces.
         _ => false,
     }
 }
@@ -1329,6 +1337,7 @@ fn replaces_instance(
     match stack_policy(fresh.kind, effect) {
         StackPolicy::Multiple => false,
         StackPolicy::PerSource => held.source == fresh.source,
+        StackPolicy::PerInflictor => held.identity() == fresh.identity() && !held.outlasts(fresh),
         StackPolicy::Replace | StackPolicy::LockoutFamily(_) => true,
         StackPolicy::Legacy => unreachable!("stacking policy is resolved"),
     }

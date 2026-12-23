@@ -48,7 +48,7 @@ const EFFECTS: &[EffectDef] = &[
                 .union(crate::State::PHASED),
         )),
     effect!(dispellable_debuff, HUSKAR_LIFE_BREAK_SLOW).with_stat(stats::life_break_slow),
-    effect!(debuff, HUSKAR_LIFE_BREAK_TAUNT)
+    effect!(debuff, HUSKAR_LIFE_BREAK_TAUNT).with_immunity(crate::ImmunityPolicy::Pierces)
         .with_states(crate::StateRow::always(crate::State::TAUNTED)),
 ];
 

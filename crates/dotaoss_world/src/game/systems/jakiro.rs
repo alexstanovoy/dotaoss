@@ -856,22 +856,28 @@ impl World {
                 _ => None,
             })
         });
-        self.apply_ability_mod(
+        let burn = Mk::periodic(
+            Ef::MACROPYRE_BURN,
+            period_of(zone.burn_interval),
+            zone.tick_damage,
+            zone.damage_kind,
+            false,
+            true,
+            since.unwrap_or(self.tick),
+            dotaoss_core::PeriodicStats::ZERO,
+            ModFlags::NONE,
+        );
+        // Aghanim's Scepter turns it pure and has it burn the debuff immune, too.
+        let scepter = zone.damage_kind == Dk::Pure;
+        self.put_modifier(
             enemy,
-            Mk::periodic(
-                Ef::MACROPYRE_BURN,
-                period_of(zone.burn_interval),
-                zone.tick_damage,
-                zone.damage_kind,
-                false,
-                true,
-                since.unwrap_or(self.tick),
-                dotaoss_core::PeriodicStats::ZERO,
-                ModFlags::NONE,
-            ),
-            Some(zone.owner),
-            Ab::MACROPYRE,
-            Some(zone.linger_ticks),
+            Modifier::from_delta(
+                burn,
+                Some(zone.owner),
+                Some(Inflictor::Ability(Ab::MACROPYRE)),
+                Some(zone.linger_ticks),
+            )
+            .with_pierces_immunity(scepter),
         );
     }
 

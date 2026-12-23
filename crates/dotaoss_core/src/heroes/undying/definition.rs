@@ -38,7 +38,7 @@ pub const HERO_DEF: HeroDef = hero_def!(registry, imported, CEASELESS_DIRGE, Non
 const EFFECTS: &[EffectDef] = &[
     effect!(debuff, DECAY_DEBUFF).with_stat(stats::decay_debuff),
     effect!(buff, DECAY_BUFF).with_stat(stats::decay_buff),
-    effect!(dispellable_debuff, TOMBSTONE_ZOMBIE_DEATHLUST).with_stat(stats::tombstone_zombie_deathlust),
+    effect!(dispellable_debuff, TOMBSTONE_ZOMBIE_DEATHLUST).with_immunity(crate::ImmunityPolicy::Pierces).with_stat(stats::tombstone_zombie_deathlust),
     effect!(strong_debuff, UNDYING_BITE)
         .with_stat(stats::undying_bite)
         .with_states(crate::StateRow::always(crate::State::SILENCED)),

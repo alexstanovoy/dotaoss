@@ -19,7 +19,7 @@ hero_entry!(
         debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect"),
         EffectDef {
             resist: crate::Resist::Fixed,
-            ..debuff(244, "modifier_necrolyte_heartstopper_aura_effect")
+            ..debuff(244, "modifier_necrolyte_heartstopper_aura_effect").with_immunity(crate::ImmunityPolicy::Pierces)
         },
         EffectDef {
             resist: crate::Resist::Fixed,

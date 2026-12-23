@@ -81,7 +81,7 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, TINKER_LASER_BLIND).with_stat(stats::laser_blind),
-    effect!(debuff, TINKER_SHRINK_RAY),
+    effect!(dispellable_debuff, TINKER_SHRINK_RAY),
     effect!(fleeting, TINKER_REPAIR_BOTS),
     effect!(dispellable_debuff, TINKER_WARP_GRENADE).with_stat(stats::warp_grenade),
     effect!(buff, TINKER_REARM),

@@ -39,7 +39,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(debuff, WINTERS_CURSE_AURA)
         .with_caster_sight(data::WINTER_WYVERN_WINTERS_CURSE_V.radius.first().int() as u16, true)
         .with_fixed_duration(),
-    effect!(debuff, WINTERS_CURSE_TAUNT).with_stat(stats::winters_curse_taunt),
+    effect!(debuff, WINTERS_CURSE_TAUNT).with_immunity(crate::ImmunityPolicy::HeldOff).with_stat(stats::winters_curse_taunt),
     effect!(gathered, ELDWURMS_EDDA).with_stat(stats::eldwurms_edda),
 ];
 

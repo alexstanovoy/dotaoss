@@ -16,7 +16,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, ARCANE_CURSE).with_stat(stats::arcane_curse),
+    effect!(dispellable_debuff, ARCANE_CURSE).with_immunity(crate::ImmunityPolicy::HeldOff).with_stat(stats::arcane_curse),
     effect!(buff, GLAIVES_INT_BUFF),
     effect!(debuff, GLAIVES_INT_DEBUFF),
     effect!(dispellable_debuff, LAST_WORD).with_fixed_duration(),

@@ -23,7 +23,7 @@ const CEILINGS: [(&str, usize, usize); 20] = [
     ("systems/hitting.rs", 19, 26),
     ("systems/modifiers/duration.rs", 0, 0),
     ("systems/modifiers/flags.rs", 0, 1),
-    ("systems/modifiers/mod.rs", 8, 51),
+    ("systems/modifiers/mod.rs", 8, 49),
     ("systems/modifiers/targeting.rs", 0, 0),
     ("systems/spell_zone.rs", 5, 0),
     ("systems/stats/flags.rs", 0, 0),

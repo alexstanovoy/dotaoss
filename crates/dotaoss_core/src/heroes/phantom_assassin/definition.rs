@@ -48,7 +48,7 @@ pub const HERO_DEF: HeroDef = HeroDef {
 };
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, STIFLING_DAGGER_SLOW),
+    effect!(dispellable_debuff, STIFLING_DAGGER_SLOW).with_immunity(crate::ImmunityPolicy::HeldOff),
     effect!(fleeting, PHANTOM_STRIKE),
     effect!(buff, BLUR_ACTIVE),
     effect!(buff, BLURRED),

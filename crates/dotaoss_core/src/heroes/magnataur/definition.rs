@@ -33,7 +33,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ..effect!(debuff, MAGNATAUR_RP_STUN)
             .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
-    effect!(buff, MAGNATAUR_RP_STATS)
+    effect!(fleeting, MAGNATAUR_RP_STATS)
         .with_stack_policy(crate::StackPolicy::Multiple)
         .with_stat(stats::reverse_polarity_stats),
 ];

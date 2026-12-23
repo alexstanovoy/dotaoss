@@ -11,7 +11,7 @@ hero_entry!(
     ],
     &[
         gathered(11, "modifier_nevermore_necromastery"),
-        debuff(12, "modifier_nevermore_presence"),
+        debuff(12, "modifier_nevermore_presence").with_immunity(crate::ImmunityPolicy::Pierces),
         dispellable_debuff(15, "modifier_nevermore_shadowraze_debuff"),
         EffectDef {
             dispellable: true,

@@ -33,7 +33,7 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     effect!(debuff, ICE_VORTEX).with_stat(stats::ice_vortex),
     effect!(dispellable_debuff, CHILLING_TOUCH_SLOW).with_stat(stats::chilling_touch_slow),
-    effect!(debuff, ICE_BLAST),
+    effect!(debuff, ICE_BLAST).with_immunity(crate::ImmunityPolicy::Pierces),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(

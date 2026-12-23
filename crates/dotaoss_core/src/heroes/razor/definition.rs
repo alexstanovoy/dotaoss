@@ -10,7 +10,7 @@ hero_entry!(
     &[
         dispellable_debuff(293, "modifier_razor_plasma_field_slow"),
         buff(294, "modifier_razor_static_link_buff"),
-        debuff(295, "modifier_razor_static_link_debuff"),
+        debuff(295, "modifier_razor_static_link_debuff").with_immunity(crate::ImmunityPolicy::Pierces),
         dispellable_debuff(296, "modifier_razor_storm_surge_slow"),
         EffectDef {
             stack: crate::StackPolicy::Multiple,

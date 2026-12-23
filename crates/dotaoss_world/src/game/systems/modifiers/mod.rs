@@ -73,6 +73,11 @@ fn rot_beat(level: u8, scepter: bool) -> i32 {
     dps * rules::ROT_TICK_TICKS as i32 / rules::TICKS_PER_SECOND as i32
 }
 
+/// Whether it is a grant of temporary mana (Soul Ring), however much of it is left.
+fn grants_temp_mana(held: &Modifier) -> bool {
+    checked_item_modifier(held.kind).is_some_and(|template| template.temp_mana > 0)
+}
+
 impl World {
     pub(in crate::game) fn consume_depleted_kit_barriers(&mut self, target: Entity) {
         self.remove_modifiers_where(
@@ -132,8 +137,15 @@ impl World {
         &mut self,
         unit: Entity,
         reason: RemovalReason,
-        pred: impl FnMut(&Modifier, &crate::game::ModifierExtra) -> bool,
+        mut pred: impl FnMut(&Modifier, &crate::game::ModifierExtra) -> bool,
     ) -> usize {
+        // A new grant of temporary mana takes the place of none: each lapses in its own time.
+        let pred = |held: &Modifier, extra: &crate::game::ModifierExtra| {
+            pred(held, extra)
+                && !(reason == RemovalReason::Replaced
+                    && grants_temp_mana(held)
+                    && held.stands_beside_others())
+        };
         let mut changes = super::restoration::Changes::of(self.modifiers.get(unit));
         let mut removed = std::mem::take(&mut self.removed_modifiers_scratch);
         removed.clear();
@@ -207,7 +219,7 @@ impl World {
     /// enemy dispel, replacement, or capacity eviction) so replacing or dispelling Soul Ring
     /// never leaks temporary mana.
     fn deduct_temp_mana(&mut self, unit: Entity, removed: &Modifier) {
-        if !checked_item_modifier(removed.kind).is_some_and(|template| template.temp_mana > 0) {
+        if !grants_temp_mana(removed) {
             return;
         }
         if let ModifierKind::ItemBuff { amount, .. } = removed.kind
@@ -215,6 +227,9 @@ impl World {
             && let Some(pool) = self.mana.get_mut(unit)
         {
             pool.mana = (pool.mana - Fixed::from_int(amount)).max(Fixed::ZERO);
+        }
+        if self.consume_temp_mana(unit, 0) {
+            return;
         }
         let fractions = &mut self.item_wave_c.temp_mana_fractions;
         if let Ok(index) = fractions.binary_search_by_key(&unit, |&(held, _)| held) {
@@ -278,7 +293,10 @@ impl World {
             self.lycan_modifier_expired(unit, removed);
         }
         self.deduct_temp_mana(unit, removed);
-        if reason != RemovalReason::Replaced && is_hard_disable_kind(removed.kind) {
+        if reason != RemovalReason::Replaced
+            && is_hard_disable_kind(removed.kind)
+            && !self.has_effect(unit, removed.effect_id())
+        {
             self.on_hard_disable_ended_starforge(unit, removed.source);
         }
         if reason == RemovalReason::Expired
@@ -703,15 +721,11 @@ impl World {
             }
             held.flags.set(flag, true);
         }
+        // What the row lets through is up to the blow, which immunity may still weaken or block.
+        if modifier.is_held_off_by_its_row() && self.is_debuff_immune(entity) {
+            return;
+        }
         match modifier.effect_id() {
-            dotaoss_proto::EffectId::INFEST_DOT
-                if crate::game::modifier_suppressed_by_immunity(
-                    modifier,
-                    self.is_debuff_immune(entity),
-                ) =>
-            {
-                return;
-            }
             EffectId::SHADOW_WORD => {
                 self.pulse_shadow_word(entity, modifier, elapsed);
                 return;
@@ -770,8 +784,7 @@ impl World {
             } else {
                 modifier.inflictor
             };
-            let pierces = (modifier.effect_id() == dotaoss_proto::EffectId::MACROPYRE_BURN
-                && kind == DamageKind::Pure)
+            let pierces = modifier.pierces_immunity()
                 || match inflictor {
                     Some(Inflictor::Ability(ab)) => dotaoss_core::ability_def(ab)
                         .is_some_and(|d| d.pierces != dotaoss_core::Pierces::No),
@@ -859,28 +872,8 @@ impl World {
     ) -> usize {
         self.remove_modifiers_where(on, RemovalReason::Dispelled, |m| {
             m.ticks_left != Some(0)
-                && !m.kind.undispellable()
-                && dotaoss_core::effect_def(m.effect_id()).is_some_and(|d| {
-                    m.is_hostile() == matches!(polarity, crate::game::Dispel::Debuffs)
-                        && match m.kind.dispel() {
-                            Some(dotaoss_core::Dispel::No) => false,
-                            Some(dotaoss_core::Dispel::Basic) => true,
-                            Some(dotaoss_core::Dispel::Strong) => {
-                                power == crate::game::DispelPower::Strong
-                            }
-                            Some(dotaoss_core::Dispel::Unstated) | None => {
-                                d.dispellable
-                                    || matches!(
-                                        m.inflictor,
-                                        Some(Inflictor::Item(ItemId::PHASE_BOOTS))
-                                    )
-                                    || checked_item_modifier(m.kind)
-                                        .is_some_and(|template| template.basic_dispel)
-                                    || (power == crate::game::DispelPower::Strong
-                                        && d.strong_dispellable)
-                            }
-                        }
-                })
+                && m.is_hostile() == matches!(polarity, crate::game::Dispel::Debuffs)
+                && m.taken_by(power)
         })
     }
 
@@ -1622,14 +1615,14 @@ impl World {
         }
     }
 
-    /// Reduces any active temporary bonus mana (Soul Ring) by `spent` whole units of mana
-    /// consumed; answers whether any of a grant is left. A unit with no grant is left
-    /// untouched, its modifiers not marked changed.
-    pub(crate) fn consume_temp_mana(&mut self, entity: Entity, mut spent: i32) -> bool {
+    /// Counts `spent` whole units of mana against every active grant of temporary mana (Soul
+    /// Ring): each keeps its own account of what was spent while it held. Answers whether any of
+    /// a grant is left. A unit with no grant is left untouched, its modifiers not marked changed.
+    pub(crate) fn consume_temp_mana(&mut self, entity: Entity, spent: i32) -> bool {
         let granting = |held: &Modifier| {
             held.ticks_left != Some(0)
                 && matches!(held.kind, ModifierKind::ItemBuff { amount, .. } if amount > 0)
-                && checked_item_modifier(held.kind).is_some_and(|template| template.temp_mana > 0)
+                && grants_temp_mana(held)
         };
         let granted = self
             .modifiers
@@ -1644,9 +1637,7 @@ impl World {
         let mut left = false;
         for held in on_it.iter_mut().filter(|held| granting(held)) {
             if let ModifierKind::ItemBuff { ref mut amount, .. } = held.kind {
-                let used = spent.clamp(0, *amount);
-                *amount -= used;
-                spent -= used;
+                *amount -= spent.clamp(0, *amount);
                 left |= *amount > 0;
             }
         }

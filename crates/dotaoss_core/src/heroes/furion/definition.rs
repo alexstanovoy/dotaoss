@@ -71,7 +71,7 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, TELEPORTATION_SHIELD),
+    effect!(fleeting, TELEPORTATION_SHIELD),
     EffectDef {
         per_source: true,
         ..effect!(dispellable_debuff, CURSE_OF_THE_FOREST).with_stat(stats::curse_of_the_forest)

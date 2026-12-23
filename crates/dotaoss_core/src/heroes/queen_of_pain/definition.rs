@@ -12,11 +12,11 @@ hero_entry!(
         EffectDef {
             dispellable: false,
             stack: crate::StackPolicy::Multiple,
-            ..debuff(154, "modifier_queenofpain_sonic_wave_damage")
+            ..debuff(154, "modifier_queenofpain_sonic_wave_damage").with_immunity(crate::ImmunityPolicy::Pierces)
         },
         EffectDef {
             dispellable: false,
-            ..debuff(155, "modifier_queenofpain_sonic_wave_knockback")
+            ..debuff(155, "modifier_queenofpain_sonic_wave_knockback").with_immunity(crate::ImmunityPolicy::Pierces)
         }
         .with_states(crate::StateRow::always(crate::State::PHASED)),
         EffectDef {

@@ -38,7 +38,7 @@ const EFFECTS: &[EffectDef] = &[
     .with_stat(stats::atrophy_aura_debuff),
     effect!(buff, ATROPHY_AURA_DAMAGE).with_stat(stats::atrophy_aura_damage),
     effect!(fleeting, RAID_BOSS_BUFF).with_stat(stats::raid_boss_buff),
-    effect!(buff, RAID_BOSS_BARRIER),
+    effect!(fleeting, RAID_BOSS_BARRIER),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

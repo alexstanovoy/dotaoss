@@ -29,7 +29,7 @@ hero_entry!(
         EffectDef {
             kept_through_death: true,
             stack: crate::StackPolicy::Multiple,
-            ..debuff(284, "modifier_slark_essence_shift_debuff_counter")
+            ..debuff(284, "modifier_slark_essence_shift_debuff_counter").with_immunity(crate::ImmunityPolicy::Pierces)
                 .with_stat(stats::essence_shift_debuff)
         },
         gathered(285, "modifier_slark_essence_shift_permanent_buff"),
