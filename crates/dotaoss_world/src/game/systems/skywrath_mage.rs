@@ -82,6 +82,27 @@ impl World {
         candidates
     }
 
+    /// Arcane Bolt's damage as `caster` learned it, with the intelligence of whoever's bolt it is,
+    /// in whole points and the fraction left over.
+    pub(super) fn arcane_bolt_damage(
+        &self,
+        caster: Entity,
+        level: usize,
+        thrower: Entity,
+    ) -> (i32, u16) {
+        let base = self.lv_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_damage, level);
+        let multiplier = self
+            .lv(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.int_multiplier, level)
+            .0;
+        let intelligence = self
+            .stats
+            .get(thrower)
+            .map_or(Fixed::ZERO, |s| s.attributes.intelligence);
+        Damage::whole(base)
+            .saturating_add(Damage::fixed(intelligence).ratio(i64::from(multiplier), 1_000))
+            .parts()
+    }
+
     /// Casts Arcane Bolt: launches an INT-scaling homing projectile at the target (plus Shard
     /// and Scepter extra bolts at nearby enemies, prioritizing heroes).
     pub(crate) fn cast_arcane_bolt(
@@ -95,17 +116,7 @@ impl World {
             return false;
         };
         let speed = self.lv_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_speed, level);
-        let base_dmg = self.lv_int(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.bolt_damage, level);
-        let int_mult = self
-            .lv(caster, &SKYWRATH_MAGE_ARCANE_BOLT_V.int_multiplier, level)
-            .0;
-        let caster_int = self
-            .stats
-            .get(caster)
-            .map_or(Fixed::ZERO, |s| s.attributes.intelligence);
-        let (damage, fraction) = Damage::whole(base_dmg)
-            .saturating_add(Damage::fixed(caster_int).ratio(i64::from(int_mult), 1_000))
-            .parts();
+        let (damage, fraction) = self.arcane_bolt_damage(caster, level, caster);
         let pierces_bkb = self.lv_int(
             caster,
             &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity,

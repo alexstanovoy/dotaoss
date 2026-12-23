@@ -679,6 +679,36 @@ impl World {
         }
     }
 
+    /// Sends a spell's missile back at its owner with the damage it carried, or, for a spell that
+    /// scales with its caster, with what the one who sends it back makes of it.
+    fn reflect_spell_hit(
+        &mut self,
+        missile: Entity,
+        mut proj: TrackingProjectile,
+        reflection: Option<super::spell_block::SpellReflection>,
+    ) -> Option<Entity> {
+        let reflection = reflection?;
+        let mut fraction = self
+            .tracking_damage_fraction
+            .get(missile)
+            .copied()
+            .unwrap_or(0);
+        if let TrackingPayload::SpellHit {
+            ability: ability @ AbilityId::ARCANE_BOLT,
+            ref mut damage,
+            ..
+        } = proj.payload
+            && let Some(rank) = self.learned_rank(proj.owner, ability)
+        {
+            (*damage, fraction) = self.arcane_bolt_damage(proj.owner, rank, proj.target);
+        }
+        let reflected = self.reflect_tracking_projectile(proj, Some(reflection))?;
+        if fraction != 0 {
+            self.tracking_damage_fraction.insert(reflected, fraction);
+        }
+        Some(reflected)
+    }
+
     pub(super) fn reflect_tracking_projectile(
         &mut self,
         proj: TrackingProjectile,
@@ -774,15 +804,10 @@ impl World {
                 reflected,
             );
             if let Some(reflected_missile) =
-                self.reflect_tracking_projectile(proj, shield.reflection)
+                self.reflect_spell_hit(missile, proj, shield.reflection)
+                && ability == dotaoss_proto::AbilityId::DEAD_SHOT
             {
-                if damage_fraction != 0 {
-                    self.tracking_damage_fraction
-                        .insert(reflected_missile, damage_fraction);
-                }
-                if ability == dotaoss_proto::AbilityId::DEAD_SHOT {
-                    self.copy_dead_shot_level(missile, reflected_missile);
-                }
+                self.copy_dead_shot_level(missile, reflected_missile);
             }
             if shield.blocked {
                 if ability == dotaoss_proto::AbilityId::DEAD_SHOT {
