@@ -2747,8 +2747,7 @@ impl World {
                 || riders.serrated_shiv
                 || setup.backstab_true_strike
                 || self.normal_punch_ready(attacker, on)
-                || setup.vendetta.is_some()
-                || setup.meld_effect.is_some(),
+                || setup.vendetta.is_some(),
             pierced: self.roll_pierces(attacker, on, stats, potency),
             physical_amp_bp: stats.damage_amp_bp(DamageKind::Physical),
             // Magical primary attacks (e.g. Muerta Pierce the Veil) take spell amplification;
