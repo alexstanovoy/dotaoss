@@ -2414,7 +2414,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         if self.ranks.slot(AbilityId::BLOOD_MAGIC).is_some() {
             self.now.max_mana = Fixed::ZERO;
-            self.now.temp_mana = 0;
+            self.now.temp_mana_granted = false;
             regen.mana = Fixed::ZERO;
         }
     }
@@ -2432,8 +2432,13 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .max(i64::from(floor.raw) * Stats::ARMOR_SUBUNITS),
             );
         }
+        let before = self.cx.stats.get(self.entity).copied();
+        if let (Some(before), Some(pool)) = (before, self.cx.mana.get(self.entity)) {
+            self.now.overflow_mana = overflow_mana(&before, &self.now, pool.mana);
+            self.now.max_mana += self.now.overflow_mana;
+        }
         follow_pools(
-            self.cx.stats.get(self.entity).copied(),
+            before,
             &self.now,
             self.cx.health.get_mut_untracked(self.entity),
             self.cx.mana.get_mut_untracked(self.entity),
@@ -3095,22 +3100,39 @@ fn follow_pools(
         });
     }
     if let Some(mp) = mana {
+        // The whole pool, what overflows included, keeps to the maximum that lasts.
         mp.mana = before.map_or(now.max_mana, |before| {
-            let cap = now.max_mana + Fixed::from_int(now.temp_mana);
-            let astral_delta = now.astral_mana_delta - before.astral_mana_delta;
-            let was_adj = (before.max_mana + Fixed::from_int(astral_delta)).max(Fixed::ZERO);
-            if was_adj == now.max_mana {
-                mp.mana.clamp(Fixed::ZERO, cap)
+            let (was, is) = (lasting_before(&before, now), now.lasting_max_mana());
+            let held = if was == is || was <= Fixed::ZERO {
+                mp.mana
             } else {
-                let overflow = if now.temp_mana > 0 {
-                    (mp.mana - before.max_mana).clamp(Fixed::ZERO, Fixed::from_int(now.temp_mana))
-                } else {
-                    Fixed::ZERO
-                };
-                let base_held = (mp.mana - overflow).clamp(Fixed::ZERO, was_adj);
-                (follow(base_held, was_adj, now.max_mana) + overflow).clamp(Fixed::ZERO, cap)
-            }
+                mp.mana.mul_ratio(is.raw, was.raw)
+            };
+            held.clamp(Fixed::ZERO, now.max_mana)
         });
+    }
+}
+
+/// The maximum mana that lasted before, with what Astral Imprisonment has taken or given since:
+/// that leaves the mana held as it is.
+fn lasting_before(before: &Stats, now: &Stats) -> Fixed {
+    let astral = Fixed::from_int(now.astral_mana_delta - before.astral_mana_delta);
+    (before.lasting_max_mana() + astral).max(Fixed::ZERO)
+}
+
+/// The room in the maximum for temporary mana (Soul Ring's) the pool had none left for, `now` still
+/// without it. Dota 7.42a (build 7029) makes it as the mana comes and keeps it until the grant is
+/// over, however much is spent; a maximum that changes meanwhile has it made again out of what is
+/// still held past the old one.
+fn overflow_mana(before: &Stats, now: &Stats, mana: Fixed) -> Fixed {
+    if !now.temp_mana_granted {
+        return Fixed::ZERO;
+    }
+    let past = (mana - before.lasting_max_mana()).max(Fixed::ZERO);
+    if lasting_before(before, now) == now.max_mana {
+        past.max(before.overflow_mana)
+    } else {
+        past
     }
 }
 
@@ -3864,7 +3886,8 @@ const BASE_STATS: Stats = Stats {
     true_strike_taken: false,
     attack_proc_hero_magic: 0,
     attack_proc_creep_magic: 0,
-    temp_mana: 0,
+    temp_mana_granted: false,
+    overflow_mana: Fixed::ZERO,
     shift_hp_bonus: 0,
     astral_mana_delta: 0,
     damage_taken_bp: rules::NOMINAL_BP,

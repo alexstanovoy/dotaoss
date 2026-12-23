@@ -404,17 +404,17 @@ impl World {
         if self.has_pool_dependent_stats(entity, health_changed, mana_changed) {
             return true;
         }
-        // Even a stat-neutral pool write can require a clamp.
         let Some(stats) = self.stats.get(entity) else {
             return false;
         };
+        // Even a stat-neutral pool write can require a clamp.
         self.health
             .get(entity)
             .is_some_and(|pool| !(Fixed::ZERO..=stats.max_hp).contains(&pool.hp))
-            || self.mana.get(entity).is_some_and(|pool| {
-                let cap = stats.max_mana + Fixed::from_int(stats.temp_mana);
-                !(Fixed::ZERO..=cap).contains(&pool.mana)
-            })
+            || self
+                .mana
+                .get(entity)
+                .is_some_and(|pool| !(Fixed::ZERO..=stats.max_mana).contains(&pool.mana))
     }
 
     fn has_pool_dependent_stats(&self, entity: Entity, health: bool, mana: bool) -> bool {

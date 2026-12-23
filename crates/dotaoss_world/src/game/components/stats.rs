@@ -147,8 +147,10 @@ pub struct Stats {
     pub attack_proc_hero_magic: i32,
     /// Bonus magical damage dealt by non-hero attacks landing on this unit (Bloodthorn active).
     pub attack_proc_creep_magic: i32,
-    /// Temporary bonus mana currently held above/alongside max_mana (Soul Ring).
-    pub temp_mana: i32,
+    /// Whether a grant of temporary mana (Soul Ring's) is on it, spent or not.
+    pub temp_mana_granted: bool,
+    /// The part of `max_mana` that is there only for the temporary mana that overflowed the rest.
+    pub overflow_mana: Fixed,
     /// Flat max-HP contribution from Morphling Attribute Shift (tracked for 1:1 HP follow).
     pub shift_hp_bonus: i32,
     /// Net max-mana change from Outworld Destroyer Astral Imprisonment (preserves current mana).
@@ -280,6 +282,11 @@ impl Restoration {
 }
 
 impl Stats {
+    /// The maximum mana without the room its temporary mana overflows into.
+    pub(in crate::game) fn lasting_max_mana(&self) -> Fixed {
+        self.max_mana - self.overflow_mana
+    }
+
     /// Carried through agility's division by six and percentage armor adjustments.
     pub(in crate::game) const ARMOR_SUBUNITS: i64 = 6 * dotaoss_core::rules::NOMINAL_BP as i64;
 

@@ -132,7 +132,7 @@ fn fold_modifier(
                 add_buff(now, sums, &buff, level, wearer, false);
             }
         }
-        ModifierKind::ItemBuff { item, amount, .. } => {
+        ModifierKind::ItemBuff { item, .. } => {
             let template = crate::game::checked_item_modifier(held.kind);
             if let Some((mut buff, level)) = held.kind.stat_buff_for(wearer.ranged) {
                 if item == dotaoss_core::HELM_OF_THE_HIVEMIND {
@@ -193,9 +193,7 @@ fn fold_modifier(
                     );
                 }
                 apply_presence_flags(now, sums, template.flags);
-                if template.temp_mana > 0 && amount > 0 {
-                    now.temp_mana = now.temp_mana.saturating_add(amount);
-                }
+                now.temp_mana_granted |= template.temp_mana > 0;
             }
             match super::super::restoration::effect(held, modifiers) {
                 Some(super::super::restoration::Effect::Cut(pct)) => {
