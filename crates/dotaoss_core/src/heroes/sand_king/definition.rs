@@ -40,7 +40,9 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, SAND_STORM)
         .with_states(crate::StateRow::NONE.after_fade(crate::State::INVISIBLE)),
     effect!(dispellable_debuff, SAND_STORM_SLOW).with_stat(stats::sand_storm_slow),
-    effect!(dispellable_debuff, SCORPION_STRIKE_SLOW).with_stat(stats::scorpion_strike_slow),
+    effect!(dispellable_debuff, SCORPION_STRIKE_SLOW)
+        .with_fixed_duration()
+        .with_stat(stats::scorpion_strike_slow),
     effect!(dispellable_debuff, CAUSTIC_FINALE_ORB),
     effect!(buff, EPICENTER),
     effect!(dispellable_debuff, EPICENTER_SLOW).with_stat(stats::epicenter_slow),

@@ -56,6 +56,8 @@ pub struct ActiveSandStorm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ActiveEpicenter {
     pub owner: Entity,
+    /// Where it goes on once a dead Sand King has left the map.
+    pub last_pos: Vec2,
     pub team: Team,
     pub level_idx: u8,
     pub pulses_total: u16,
@@ -400,11 +402,13 @@ impl World {
         let data = &SANDKING_SCORPION_STRIKE_V;
         let inner_bonus_pct = self.lv_int(caster, &data.inner_radius_bonus_damage_pct, idx);
         let damage_scale = (100 + inner_bonus_pct * i32::from(in_inner)) * damage_pct;
+        let stinger_damage = self.lv_int(caster, &data.attack_damage, idx);
         self.perform_instant_attack(InstantAttackSpec {
             true_strike: true,
             can_miss: false,
             roll_damage: true,
-            bonus_flat_damage: self.lv_int(caster, &data.attack_damage, idx),
+            // The inner bonus is of his attack alone, not of what Stinger adds to it.
+            post_scale_bonus_damage: stinger_damage * damage_pct / 100,
             damage_scale_bp: damage_scale as u16,
             item_potency: Some(STINGER_ITEM_POTENCY),
             reveal_attacker: true,
@@ -498,7 +502,8 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let Some(side) = self.team.get(caster).copied() else {
+        let (Some(side), Some(last_pos)) = (self.team.get(caster).copied(), self.pos(caster))
+        else {
             return false;
         };
         self.reset_sand_storm_fade(caster);
@@ -521,6 +526,7 @@ impl World {
         }
         self.sand_king.epicenters.push(ActiveEpicenter {
             owner: caster,
+            last_pos,
             team: side,
             level_idx: idx as u8,
             pulses_total: pulses,
@@ -681,27 +687,27 @@ impl World {
         let epis = std::mem::take(&mut self.sand_king.epicenters);
         let mut kept = Vec::with_capacity(epis.len());
         for mut ep in epis {
-            if !self.alive(ep.owner) {
-                continue;
-            }
             ep.elapsed_ticks = ep.elapsed_ticks.saturating_add(1);
             let target_done = ((u64::from(ep.elapsed_ticks) * u64::from(ep.pulses_total))
                 / u64::from(ep.total_ticks.max(1)))
             .min(u64::from(ep.pulses_total)) as u16;
-            if let Some(pos) = self.pos(ep.owner) {
-                while ep.pulses_done < target_done {
-                    let rad = ep.base_radius + i32::from(ep.pulses_done) * ep.radius_inc;
-                    self.emit_epicenter_pulse(
-                        ep.owner,
-                        pos,
-                        rad,
-                        ep.damage,
-                        ep.slow_ms,
-                        ep.slow_as,
-                        ep.slow_ticks,
-                    );
-                    ep.pulses_done += 1;
-                }
+            if self.alive(ep.owner)
+                && let Some(pos) = self.pos(ep.owner)
+            {
+                ep.last_pos = pos;
+            }
+            while ep.pulses_done < target_done {
+                let rad = ep.base_radius + i32::from(ep.pulses_done) * ep.radius_inc;
+                self.emit_epicenter_pulse(
+                    ep.owner,
+                    ep.last_pos,
+                    rad,
+                    ep.damage,
+                    ep.slow_ms,
+                    ep.slow_as,
+                    ep.slow_ticks,
+                );
+                ep.pulses_done += 1;
             }
             if ep.elapsed_ticks < ep.total_ticks && ep.pulses_done < ep.pulses_total {
                 kept.push(ep);
@@ -773,9 +779,10 @@ impl World {
     pub(crate) fn teardown_sand_king(&mut self, entity: Entity, full: bool) {
         if full {
             self.sand_king.trails.retain(|trail| trail.caster != entity);
+            // An Epicenter goes on around the body of a Sand King who died in it.
+            self.sand_king.epicenters.retain(|e| e.owner != entity);
         }
         self.end_sand_storm(entity);
-        self.sand_king.epicenters.retain(|e| e.owner != entity);
         self.sand_king.shard_timers.retain(|t| t.owner != entity);
     }
 }
