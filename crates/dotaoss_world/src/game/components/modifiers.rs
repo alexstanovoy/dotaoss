@@ -450,6 +450,7 @@ macro_rules! const_assert {
 }
 
 const_assert!(std::mem::size_of::<Modifier>() <= 56);
+const_assert!(std::mem::size_of::<ModifierExtra>() <= 96);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ModifierExtra {
