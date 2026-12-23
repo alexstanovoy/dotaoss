@@ -158,7 +158,6 @@ pub struct MadBarrel {
     pub owner: Entity,
     pub unit: Option<Entity>,
     pub pos: Vec2,
-    pub max_mana_snapshot: i32,
     pub shard: bool,
 }
 

@@ -513,15 +513,10 @@ impl World {
             Some(3),
             1,
         );
-        let max_mana = self
-            .stats
-            .get(caster)
-            .map_or(0, |s| s.max_mana.to_int().max(0));
         self.techies.mad_barrels.push(MadBarrel {
             owner: caster,
             unit: Some(barrel),
             pos: clamp_to_map(aim),
-            max_mana_snapshot: max_mana,
             shard: true,
         });
         true
@@ -582,15 +577,10 @@ impl World {
                     )
             },
         );
-        let max_mana = self
-            .stats
-            .get(fallen)
-            .map_or(0, |s| s.max_mana.to_int().max(0));
         self.arm_mad_barrel(MadBarrel {
             owner: fallen,
             unit: None,
             pos,
-            max_mana_snapshot: max_mana,
             shard: self.has_shard(fallen),
         });
     }
@@ -631,7 +621,11 @@ impl World {
         if barrel.shard {
             pct += 15;
         }
-        let dmg = base + (i64::from(barrel.max_mana_snapshot) * i64::from(pct) / 100) as i32;
+        let max_mana = self
+            .stats
+            .get(barrel.owner)
+            .map_or(0, |stats| stats.max_mana.to_int().max(0));
+        let dmg = base + (i64::from(max_mana) * i64::from(pct) / 100) as i32;
         let radius = self.lv_int(
             barrel.owner,
             &TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V.radius,
