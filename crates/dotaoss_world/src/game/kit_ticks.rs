@@ -331,7 +331,7 @@ impl World {
     #[inline(never)]
     fn step_bloodseeker_to_disruptor(&mut self) {
         tick!(self, tick_bloodseeker, !self.bloodseeker.is_idle(), !self.owned_effects.records.blood_rites.is_empty(); Ability(Ab::THIRST), Ability(Ab::RUPTURE), Effect(Ef::BLOODRAGE));
-        tick!(self, tick_slardar, !self.slardar.is_idle(); Ability(Ab::SEABORN_SENTINEL));
+        tick!(self, tick_slardar, !self.slardar.is_idle(); Ability(Ab::SEABORN_SENTINEL), Ability(Ab::BASH_OF_THE_DEEP));
         tick!(self, tick_leshrac, !self.leshrac.is_idle(), !self.owned_effects.records.split_earths.is_empty(); Effect(Ef::LESHRAC_NIHILISM), Effect(Ef::LESHRAC_NIHILISM_DEBUFF));
         tick!(self, tick_bristleback, !self.bristleback.is_idle(); Ability(Ab::QUILL_SPRAY));
         tick!(self, tick_muerta, !self.muerta.is_idle());
