@@ -15,9 +15,7 @@ use dotaoss_core::heroes::dragon_knight::data::{
 use dotaoss_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER_V;
 use dotaoss_core::heroes::elder_titan::data::ELDER_TITAN_MOMENTUM_V;
 use dotaoss_core::heroes::huskar::data::HUSKAR_BERSERKERS_BLOOD_V as BERSERKERS_BLOOD_V;
-use dotaoss_core::heroes::keeper_of_the_light::data::{
-    KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V, KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V,
-};
+use dotaoss_core::heroes::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V;
 use dotaoss_core::heroes::largo::data::LARGO_SONG_DOUBLE_TIME_V;
 use dotaoss_core::heroes::leshrac::data::LESHRAC_DEFILEMENT_V as DEFILEMENT_V;
 use dotaoss_core::heroes::life_stealer::data::LIFE_STEALER_GHOUL_FRENZY_V;
@@ -1951,7 +1949,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 self.sums.boots_speed = self
                     .sums
                     .boots_speed
-                    .max(self.now.attributes.strength * Fixed::from_ratio(pct, 100));
+                    .max(self.now.attributes.strength.scale_pct(pct));
             }
         }
         self.intermediate.nyx_burrowed = self.working.has(EffectId::NYX_BURROW);
@@ -2026,11 +2024,14 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     false,
                 );
                 if armor_pct_milli > 0 {
-                    self.now.armor += bonus_ms * Fixed::from_ratio(armor_pct_milli, 100_000);
+                    let share = i64::from(bonus_ms.raw) * i64::from(armor_pct_milli);
+                    self.now.set_armor_for_damage(
+                        self.now.armor_for_damage() + share * Stats::ARMOR_SUBUNITS / 100_000,
+                    );
                 }
                 let as_pct = book.lv_talented(&data.attack_speed_from_movespeed, 0).int();
                 if as_pct > 0 {
-                    self.now.attack_speed += bonus_ms * Fixed::from_ratio(as_pct, 100);
+                    self.now.attack_speed += bonus_ms.scale_pct(as_pct);
                 }
             }
         }
@@ -2162,13 +2163,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 })
                 .0;
             if ms_milli > 0 {
-                let cur_mp = self
-                    .cx
-                    .mana
-                    .get(self.entity)
-                    .map_or(self.now.max_mana.to_int(), |m| m.mana.to_int());
-                self.now.move_speed +=
-                    Fixed::from_int((i64::from(cur_mp) * i64::from(ms_milli) / 100_000) as i32);
+                let mana = self.cx.mana.get(self.entity);
+                let held = mana.map_or(self.now.max_mana, |pool| pool.mana);
+                self.now.move_speed += held.mul_ratio(ms_milli, 100_000);
             }
         }
         if self.working.has(EffectId::ARCTIC_BURN_FLIGHT) {
@@ -3205,7 +3202,10 @@ fn add_carried_shares(now: &mut Stats, carried: &Carried, illusion: bool, base_a
         now.max_mana += now.max_mana * Fixed::from_ratio(carried.mana_pct, 100);
     }
     if carried.hp_pct != 0 {
-        now.max_hp += now.max_hp * Fixed::from_ratio(carried.hp_pct, 100);
+        // Dota 7.42a (build 7029): what an item adds is this share of the maximum it comes to, so 5 %
+        // of 640 make 673, and the whole points count.
+        let rest = 100 - carried.hp_pct.min(99);
+        now.max_hp = Fixed::from_int(now.max_hp.mul_ratio(100, rest).to_int());
     }
     if carried.base_attack_speed_pct != 0 {
         let base = Fixed::from_int(base_attack_speed) + agility_attack_speed(now.attributes);
@@ -3592,11 +3592,7 @@ fn add_heap(now: &mut Stats, kept: u32, book: Option<&AbilityBook>) {
         sat_fixed_add(now.attributes.strength, sat_fixed_mul_int(per_stack, kept));
 }
 
-/// Adds what every working modifier on a unit is worth to its stats, each
-/// percent change of its pace and of its main attack damage, and its flat
-/// bonus damage, to `sums` (a slow taken off, a haste added). What holds a
-/// unit still, what burns it and what it hands out are read where they are
-/// acted on, not here.
+/// The speed Keeper of the Light's Bright Speed gives, which his Spirit Form amplifies.
 fn bright_speed_bonus(
     intelligence: Fixed,
     book: Option<&AbilityBook>,
@@ -3612,11 +3608,7 @@ fn bright_speed_bonus(
     }) else {
         return Fixed::ZERO;
     };
-    let per_speed = KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V
-        .intelligence_per_speed
-        .at(0)
-        .int();
-    let bonus = Fixed::from_ratio(intelligence.to_int().max(0) / per_speed, 1);
+    let bonus = dotaoss_core::heroes::keeper_of_the_light::stats::bright_speed_pace(intelligence);
     if spirit_form {
         let amp = book
             .lv_talented(&KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V.movement_speed, 0)

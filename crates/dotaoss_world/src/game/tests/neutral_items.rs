@@ -128,7 +128,9 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
 
                 let mut expected_hp = base.max_hp + Fixed::from_int(carried.hp + attr_hp_delta);
                 if carried.hp_pct != 0 {
-                    expected_hp += expected_hp * Fixed::from_ratio(carried.hp_pct, 100);
+                    // The share is of the maximum it comes to, and whole points count.
+                    let whole = expected_hp.mul_ratio(100, 100 - carried.hp_pct).to_int();
+                    expected_hp = Fixed::from_int(whole);
                 }
                 assert_eq!(after.max_hp, expected_hp, "{tag}: max_hp");
 

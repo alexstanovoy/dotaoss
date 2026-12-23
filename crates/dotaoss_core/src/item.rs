@@ -2267,7 +2267,7 @@ fn sum_carried(total: &mut Carried, carried: &Carried, stack_charges: i32) {
     total.attributes += carried.attributes;
     total.move_speed = total.move_speed.max(carried.move_speed);
     total.lace_speed = total.lace_speed.max(carried.lace_speed);
-    total.flat_move_speed += carried.flat_move_speed;
+    total.flat_move_speed += carried.flat_move_speed * stack_charges;
     total.base_damage_pct += carried.base_damage_pct;
     total.hp_pct += carried.hp_pct;
     total.damage += carried.damage;

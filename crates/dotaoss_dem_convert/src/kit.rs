@@ -3548,12 +3548,9 @@ pub(crate) fn compute_derived_stats(
         if ability_rank(AbilityId::BRIGHT_SPEED) > 0
             || wears("modifier_keeper_of_the_light_bright_speed")
         {
-            use dotaoss_core::heroes::keeper_of_the_light::data::{
-                KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V as BRIGHT_SPEED,
-                KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V as SPIRIT_FORM,
-            };
-            let per_speed = BRIGHT_SPEED.intelligence_per_speed.first().int();
-            let pace = Fixed::from_int(attributes.intelligence.to_int().max(0) / per_speed);
+            use dotaoss_core::heroes::keeper_of_the_light::data::KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V as SPIRIT_FORM;
+            use dotaoss_core::heroes::keeper_of_the_light::stats::bright_speed_pace;
+            let pace = bright_speed_pace(attributes.intelligence);
             active.attribute_pace += if wears("modifier_keeper_of_the_light_spirit_form") {
                 pace * Fixed::from_ratio(
                     100 + SPIRIT_FORM

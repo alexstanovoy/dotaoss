@@ -435,25 +435,22 @@ impl World {
         let idx = usize::from(level);
         let base_dmg = self.lv_int(caster, &SILENCER_LAST_WORD_V.damage, idx);
         let int_mult_milli = self.lv(caster, &SILENCER_LAST_WORD_V.int_multiplier, idx).0;
-        let caster_int = self
-            .stats
-            .get(caster)
-            .map_or(0, |s| s.attributes.intelligence.to_int());
-        let target_int = self
-            .stats
-            .get(target)
-            .map_or(0, |s| s.attributes.intelligence.to_int());
-        let diff = (caster_int - target_int).max(0);
-        let total_dmg = base_dmg.saturating_add(diff * int_mult_milli / 1000);
+        let intelligence = |unit| {
+            let stats = self.stats.get(unit);
+            stats.map_or(Fixed::ZERO, |stats| stats.attributes.intelligence)
+        };
+        // Dota 7.42a (build 7029): 80.1 intelligence over 41 count as 39.1.
+        let ahead = (intelligence(caster) - intelligence(target)).max(Fixed::ZERO);
+        let total_damage = Fixed::from_int(base_dmg) + ahead.mul_ratio(int_mult_milli, 1000);
         let silence_ticks = self.lv_ticks(caster, &SILENCER_LAST_WORD_V.duration, idx);
 
-        self.push_spell_hit(
+        self.hits.push_back(crate::game::Hit::spell_damage(
             Some(caster),
-            AbilityId::LAST_WORD,
+            Some(Inflictor::Ability(AbilityId::LAST_WORD)),
             target,
-            total_dmg,
+            total_damage,
             DamageKind::Magical,
-        );
+        ));
         self.apply_ability_stat_mod(
             target,
             ModifierKind::state(EffectId::LAST_WORD_SILENCE, ModFlags::SILENCED),
