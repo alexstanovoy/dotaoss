@@ -47,7 +47,7 @@ impl World {
 
     /// Q — Charge of Darkness: fixes sight on an enemy unit anywhere on the map and charges
     /// through all obstacles, bashing enemies along the path and stunning the target on arrival.
-    /// Cooldown starts immediately on cast (Dota 7.35+ / 7.42a).
+    /// Its cooldown, full from the cast, runs once the charge ends.
     pub(crate) fn cast_charge_of_darkness(
         &mut self,
         caster: Entity,
@@ -346,7 +346,7 @@ impl World {
     }
 
     /// Applies Greater Bash damage (% of movement speed, Magical, pierces Debuff Immunity),
-    /// knockback, stun, bonus self movement speed, and Empowering Haste (`BULL_RUSH`).
+    /// knockback, stun, and Empowering Haste (`BULL_RUSH`).
     pub(crate) fn apply_greater_bash(
         &mut self,
         caster: Entity,
@@ -359,19 +359,9 @@ impl World {
         }
         let idx = usize::from(gb_lvl.saturating_sub(1));
         let data = &SPIRIT_BREAKER_GREATER_BASH_V;
-        let ms = self
-            .stats
-            .get(caster)
-            .map_or(295, |s| s.move_speed.to_int());
-        let dmg_pct = self.lv(caster, &data.damage, idx);
-        let dmg = (ms * dmg_pct.0 / 100_000).max(0);
         let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
         let raw_kb = self.lv_int(caster, &data.knockback_distance, idx) * knockback_mult.max(1);
         let kb_ticks = self.lv_ticks(caster, &data.knockback_duration, idx).max(1);
-        let speed = self
-            .laid_stat(EffectId::GREATER_BASH_SPEED, caster, idx)
-            .delta;
-        let speed_ticks = self.lv_ticks(caster, &data.movespeed_duration, idx);
 
         let kb_mod = Modifier::from_delta(
             ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::NONE),
@@ -392,30 +382,32 @@ impl World {
             );
         }
 
-        if dmg > 0 {
+        let damage = self.greater_bash_damage(caster, idx);
+        if damage > dotaoss_core::Damage::ZERO {
             let hit = Hit::spell_damage(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
                 target,
-                dmg,
+                damage,
                 DamageKind::Magical,
             )
             .with_pierces_immunity(true);
             self.hits.push_back(hit);
         }
 
-        if speed.move_speed_bp > 0 && speed_ticks > 0 {
-            self.apply_ability_mod(
-                caster,
-                ModifierKind::stat_mod(EffectId::GREATER_BASH_SPEED, speed, ModFlags::NONE),
-                Some(caster),
-                AbilityId::GREATER_BASH,
-                Some(speed_ticks),
-            );
-        }
-
         self.ensure_stats(target);
+    }
+
+    /// What a bash deals: a share of the speed `caster` has with the Empowering Haste of the stuns
+    /// he has just laid.
+    fn greater_bash_damage(&mut self, caster: Entity, level: usize) -> dotaoss_core::Damage {
         self.ensure_stats(caster);
+        let speed = self
+            .stats
+            .get(caster)
+            .map_or(Fixed::ZERO, |stats| stats.move_speed);
+        let share = self.lv(caster, &SPIRIT_BREAKER_GREATER_BASH_V.damage, level);
+        dotaoss_core::Damage::fixed(speed).ratio(i64::from(share.0), 100_000)
     }
 
     /// Innate Empowering Haste (`spirit_breaker_bull_rush`): grants stackable unbounded bonus
@@ -748,6 +740,7 @@ impl World {
         }) else {
             return;
         };
+        self.hold_charge_cooldown(caster);
 
         let cancelled_by_order = self.orders.get(caster).is_some_and(|o| {
             !matches!(o.current, UnitOrder::Idle)
@@ -788,6 +781,19 @@ impl World {
 
         let idx = self.update_charge_speed(caster, start_tick);
         self.advance_charge_of_darkness(caster, target, idx);
+    }
+
+    /// Keeps the cooldown of a charge under way from running: it starts as the charge ends.
+    fn hold_charge_cooldown(&mut self, caster: Entity) {
+        let ability = AbilityId::CHARGE_OF_DARKNESS;
+        let level = self.carried_level(caster, ability);
+        let full = self.ability_cooldown(caster, ability, level);
+        if let Some(book) = self.abilities.get_mut(caster)
+            && let Some(slot) = book.slots.iter_mut().find(|slot| slot.id == ability)
+            && slot.cooldown > 0
+        {
+            slot.cooldown = full.min(slot.cooldown + 1);
+        }
     }
 
     /// What Charge of Darkness gives `caster` at `level` (counted from zero) `elapsed` ticks into
@@ -1058,47 +1064,6 @@ impl World {
             self.modifiers
                 .edit_extra(victim, at, |extra| extra.cached_radius = Some(0));
         }
-        let ms = self
-            .stats
-            .get(caster)
-            .map_or(295, |s| s.move_speed.to_int());
-        let dmg_pct = self.lv(caster, &data.damage, idx);
-        let base_dmg = (ms * dmg_pct.0 / 100_000).max(0);
-        let self_mult = self.lv_int(caster, &data.cascading_bashes_damage_multiplier, idx);
-        let creep_pen = self.lv_int(caster, &data.cascading_bashes_creep_penalty, idx);
-
-        let repeat_dmg = base_dmg * self_mult / 100;
-        if repeat_dmg > 0 {
-            self.hits.push_back(
-                Hit::spell_damage(
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
-                    victim,
-                    repeat_dmg,
-                    DamageKind::Magical,
-                )
-                .with_pierces_immunity(true),
-            );
-        }
-
-        let other_is_creep = self.kind.get(other).is_some_and(|&k| kind_def(k).creep);
-        let other_dmg = if other_is_creep {
-            base_dmg * creep_pen.clamp(0, 100) / 100
-        } else {
-            base_dmg
-        };
-        if other_dmg > 0 {
-            self.hits.push_back(
-                Hit::spell_damage(
-                    Some(caster),
-                    Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
-                    other,
-                    other_dmg,
-                    DamageKind::Magical,
-                )
-                .with_pierces_immunity(true),
-            );
-        }
         let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
         let raw_other_kb = self.lv_int(caster, &data.knockback_distance, idx);
         let kb_ticks = self.lv_ticks(caster, &data.knockback_duration, idx).max(1);
@@ -1118,6 +1083,39 @@ impl World {
             raw_other_kb,
             kb_ticks,
         );
+
+        let damage = self.greater_bash_damage(caster, idx);
+        let creep = self
+            .kind
+            .get(other)
+            .is_some_and(|&kind| kind_def(kind).creep);
+        let creep_share = self.lv_int(caster, &data.cascading_bashes_creep_penalty, idx);
+        let victim_share = self.lv_int(caster, &data.cascading_bashes_damage_multiplier, idx);
+        for (on, share) in [
+            (
+                other,
+                if creep {
+                    creep_share.clamp(0, 100)
+                } else {
+                    100
+                },
+            ),
+            (victim, victim_share),
+        ] {
+            let dealt = damage.percent(share);
+            if dealt > dotaoss_core::Damage::ZERO {
+                self.hits.push_back(
+                    Hit::spell_damage(
+                        Some(caster),
+                        Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
+                        on,
+                        dealt,
+                        DamageKind::Magical,
+                    )
+                    .with_pierces_immunity(true),
+                );
+            }
+        }
         self.ensure_stats(other);
     }
 }

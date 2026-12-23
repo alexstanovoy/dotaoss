@@ -43,7 +43,8 @@ pub const EFFECTS: &[EffectDef] = &[
         ..effect!(debuff, GREATER_BASH_KNOCKBACK)
     }
     .with_states(crate::StateRow::always(crate::State::STUNNED)),
-    effect!(fleeting, GREATER_BASH_SPEED).with_stat(stats::greater_bash_speed),
+    // Nothing lays it: Empowering Haste took the place of the speed a Greater Bash gave.
+    effect!(fleeting, GREATER_BASH_SPEED),
     EffectDef {
         strong_dispellable: true,
         ..effect!(buff, PLANAR_POCKET).with_stat(stats::planar_pocket)

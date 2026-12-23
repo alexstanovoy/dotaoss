@@ -3,7 +3,7 @@
 use super::data::{
     SPIRIT_BREAKER_BULL_RUSH_V as BULL_RUSH, SPIRIT_BREAKER_BULLDOZE_V as BULLDOZE,
     SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V as CHARGE_OF_DARKNESS,
-    SPIRIT_BREAKER_GREATER_BASH_V as GREATER_BASH, SPIRIT_BREAKER_PLANAR_POCKET_V as PLANAR_POCKET,
+    SPIRIT_BREAKER_PLANAR_POCKET_V as PLANAR_POCKET,
 };
 use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
@@ -40,14 +40,6 @@ pub fn bulldoze(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(laying.int(&BULLDOZE.movement_speed) as i16),
         status_resist_pct: laying.int(&BULLDOZE.status_resistance) as i16,
-        ..StatDelta::ZERO
-    })
-}
-
-/// The speed a Greater Bash gives its owner.
-pub fn greater_bash_speed(laying: &Laying<'_>) -> EffectStat {
-    EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(laying.int(&GREATER_BASH.bonus_movespeed_pct) as i16),
         ..StatDelta::ZERO
     })
 }
