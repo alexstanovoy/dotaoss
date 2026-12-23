@@ -12,9 +12,11 @@ use super::{Entity, Stats, Table, World};
 pub(crate) enum StatOverlay {
     DemoHidden,
     DemoPassive,
-    /// Kez's discipline: the Sai's range and Base Attack Time, or the Katana's base damage.
+    /// Kez's discipline: the Sai's range and Base Attack Time, or the Katana's base damage and
+    /// the share a swap to it adds to his damage.
     Stance {
         sai: bool,
+        swap_pct: i32,
     },
     /// Kez's Raven's Veil: its loss of vision.
     Blind,
@@ -54,7 +56,7 @@ pub(super) fn settle_stat_overlays(overlays: &[(Entity, StatOverlay)], stats: &m
                 now.invulnerable = true;
                 now.vision = dotaoss_proto::Fixed::ZERO;
             }
-            StatOverlay::Stance { sai } => super::discipline_stats(now, sai),
+            StatOverlay::Stance { sai, swap_pct } => super::discipline_stats(now, sai, swap_pct),
             StatOverlay::Blind => super::ravens_veil_blind_stats(now),
             StatOverlay::EbbAndFlow {
                 range,

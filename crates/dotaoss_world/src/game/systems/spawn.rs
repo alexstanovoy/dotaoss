@@ -310,6 +310,9 @@ impl World {
                 None,
             );
         }
+        if self.has_ability_or_innate(entity, dotaoss_proto::AbilityId::SWITCH_DISCIPLINE) {
+            self.apply_discipline(entity, false);
+        }
         entity
     }
 
