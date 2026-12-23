@@ -28,7 +28,6 @@ abilities!(
         .with_at_an_enemy(false)
         .with_targets(TargetFilter::ANY),
     UNDYING_BITE
-        .with_block(BlockTiming::Cast)
         .with_shard(true)
         .with_hidden(false),
 );

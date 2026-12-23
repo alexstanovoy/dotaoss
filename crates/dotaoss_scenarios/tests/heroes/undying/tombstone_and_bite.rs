@@ -239,6 +239,63 @@ fn undying_bite_ignores_linkens_sphere() {
 }
 
 #[test]
+fn undying_bite_deals_all_its_damage_through_linkens_sphere() {
+    // An attack of 81 to 89 with the Bite's 250, against the armor of 7.6 that the Sphere's Agility
+    // leaves this Drow Ranger: 227.5 to 233.
+    let (mut s, [u, drow]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING).level(12).shard(),
+        Seat::dire(HeroId::DROW_RANGER)
+            .east(250)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item(ItemId::LINKENS_SPHERE),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    let bitten = s.checkpoint();
+    s.hero(u).cast_on(Ab::UNDYING_BITE, drow).until_cast();
+    s.advance(0.4.s());
+    s.observe(drow)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(0.ms());
+    s.observe(drow).silenced.assert_true();
+    s.observe_damage_since(bitten, drow)
+        .total()
+        .assert_in(Interval::data("(250 + 81..=89) x 0.687", 227..=234));
+}
+
+#[test]
+fn undying_bite_meets_no_block_of_the_melee_form_it_forces() {
+    // The Bite makes a ranged hero melee, and a melee hero blocks 16 of every other attack. The bite
+    // itself lands first: none of six in a row is blocked.
+    let (mut s, [u, drow]) = TestServer::arena([
+        Seat::rad(HeroId::UNDYING).level(12).shard(),
+        Seat::dire(HeroId::DROW_RANGER)
+            .east(250)
+            .level(1)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    for _ in 0..6 {
+        s.hero(drow).dispel(true, false).set_pools(100, 100);
+        s.hero(u).at(ARENA_WEST).hold().refresh_hero(true, true);
+        s.advance(100.ms());
+        let bitten = s.checkpoint();
+        s.hero(u).cast_on(Ab::UNDYING_BITE, drow).until_cast();
+        s.advance(0.4.s());
+        s.observe_damage_since(bitten, drow)
+            .total()
+            .assert_in(Interval::data("(250 + 81..=89) x 0.790", 261..=268));
+    }
+}
+
+#[test]
 #[ignore = "pv3 RED: Undying Bite during R2 Flesh Golem deals 352..358 to L1 Drow on live Dota 7029 (act, 6 runs) vs 274 in dotaoss (SOFT), while the bare Bite before it matches within its attack roll (live 264/265, dotaoss in range)"]
 fn undying_bite_amplified_by_flesh_golem() {
     // Split from the GREEN `undying_bite_lunge_..._bkb` gap (live 561 vs dotaoss 446 with Desolator + R2 Flesh Golem).

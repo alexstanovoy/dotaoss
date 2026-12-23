@@ -212,9 +212,7 @@ impl World {
             .seen_by(side);
         let mut total = 0;
         let mut sources = self.area_targets(query);
-        sources.retain(|&e| {
-            e != u && e != target && self.pos(e).is_some_and(|p| center.within(p, radius))
-        });
+        sources.retain(|&e| e != target && self.pos(e).is_some_and(|p| center.within(p, radius)));
         for e in sources.into_iter().take(max_units) {
             total += dmg_per_unit;
             // Dota 7.42a (build 7029): rank 4 takes 50 off each, through magic resistance, and no
@@ -414,6 +412,10 @@ impl World {
             return;
         }
 
+        // Flesh Golem's plague amplifies the very bite that brings it.
+        if self.has_effect(u, Ef::FLESH_GOLEM) {
+            self.lay_flesh_golem_plague(u, target);
+        }
         self.perform_instant_attack(InstantAttackSpec {
             inflictor: Some(Inflictor::Ability(Ab::UNDYING_BITE)),
             roll_damage: true,
@@ -421,28 +423,38 @@ impl World {
             can_miss: false,
             ..InstantAttackSpec::with_procs(u, target)
         });
-        if self.is_hero(target) {
-            let bite = Mk::stat_mod(
-                Ef::UNDYING_BITE,
-                self.laid_stat(Ef::UNDYING_BITE, u, lvl).delta,
-                ModFlags::NONE,
-            );
-            let duration = self.lv_ticks(u, &d.zombie_duration, lvl);
-            self.apply_ability_stat_mod(target, bite, Some(u), Ab::UNDYING_BITE, Some(duration));
-        }
     }
 
+    /// Heals Undying for what his Bite took and lays its debuff. It makes a ranged hero melee, so it
+    /// waits for the bite, which would meet the innate block of melee heroes otherwise.
     #[inline(never)]
     pub(crate) fn on_damage_undying_bite(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.inflictor == Some(Inflictor::Ability(Ab::UNDYING_BITE))
-                && !blow.removal
-                && let Some(caster) = blow.source.filter(|&caster| self.alive(caster))
-            {
+            if blow.inflictor != Some(Inflictor::Ability(Ab::UNDYING_BITE)) || blow.removal {
+                continue;
+            }
+            let Some(caster) = blow.source else {
+                continue;
+            };
+            if self.alive(blow.target) && self.is_hero(blow.target) {
+                self.lay_undying_bite(caster, blow.target);
+            }
+            if self.alive(caster) {
                 let amount = blow.health_lost.min(blow.target_hp_before);
                 self.heal_from_ability(caster, caster, Ab::UNDYING_BITE, amount);
             }
         }
+    }
+
+    fn lay_undying_bite(&mut self, by: Entity, on: Entity) {
+        let lvl = usize::from(self.carried_level(by, Ab::UNDYING_BITE).max(1) - 1);
+        let bite = Mk::stat_mod(
+            Ef::UNDYING_BITE,
+            self.laid_stat(Ef::UNDYING_BITE, by, lvl).delta,
+            ModFlags::NONE,
+        );
+        let duration = self.lv_ticks(by, &UNDYING_BITE_V.zombie_duration, lvl);
+        self.apply_ability_stat_mod(on, bite, Some(by), Ab::UNDYING_BITE, Some(duration));
     }
 
     /// R — Flesh Golem: transforms Undying for 40s, granting percentage Strength, MS, and plague attacks.
@@ -590,7 +602,7 @@ impl World {
         }
     }
 
-    fn apply_flesh_golem_attack(&mut self, by: Entity, on: Entity) {
+    fn lay_flesh_golem_plague(&mut self, by: Entity, on: Entity) {
         let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
         let d = &UNDYING_FLESH_GOLEM_V;
         let dur = self.lv_ticks(by, &d.slow_duration, lvl);
@@ -600,6 +612,12 @@ impl World {
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));
+    }
+
+    fn apply_flesh_golem_attack(&mut self, by: Entity, on: Entity) {
+        self.lay_flesh_golem_plague(by, on);
+        let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
+        let d = &UNDYING_FLESH_GOLEM_V;
         if self.lv_int(by, &d.spawn_zombie_on_attack, lvl) > 0 {
             let z_dur = self.lv_ticks(by, &d.zombie_duration, lvl).max(30);
             self.spawn_zombie_for_target(by, on, z_dur, 1);
