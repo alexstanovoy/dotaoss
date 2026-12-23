@@ -119,16 +119,6 @@ impl World {
                     self.alive(target),
                     self.ensnare_excludes_target(target),
                 )
-        } else if ability == AbilityId::STORM_BOLT && self.has_scepter(caster) {
-            self.can_see_of(caster, target)
-                && !self.is_escape_boxed(target)
-                && dotaoss_core::hostile_body(
-                    self.team.get(caster).copied(),
-                    self.team.get(target).copied(),
-                    self.alive(target),
-                    self.is_untargetable(target)
-                        || self.stats.get(target).is_some_and(|s| s.out_of_world),
-                )
         } else {
             self.hostile(caster, target)
         }

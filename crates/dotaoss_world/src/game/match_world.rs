@@ -2019,14 +2019,8 @@ impl World {
                 .is_some_and(|&k| dotaoss_core::kind_def(k).structure);
         let bypass = shard_poison_attack
             || (takes_kind
-                && ((ability.id == dotaoss_proto::AbilityId::STORM_BOLT
-                    && self.has_scepter(unit))
-                    || (ability.id == dotaoss_proto::AbilityId::ARCANE_BOLT
-                        && self.lv_int(
-                            unit,
-                            &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity,
-                            0,
-                        ) > 0)));
+                && ability.id == dotaoss_proto::AbilityId::ARCANE_BOLT
+                && self.lv_int(unit, &SKYWRATH_MAGE_ARCANE_BOLT_V.pierce_spell_immunity, 0) > 0);
         if !bypass && !self.aimable(unit, def, mark) {
             return Err(RejectReason::WrongTargetKind);
         }
