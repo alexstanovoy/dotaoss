@@ -156,11 +156,12 @@ impl World {
         let Some(cooldown) = cooldown else {
             return;
         };
+        let one_song_a_beat = Self::is_largo_song(ability) && !self.strums_double_songs(entity);
         if let Some(book) = self.abilities.get_mut(entity) {
             if let Some(held) = book.slots.get_mut(at) {
                 held.cooldown = cooldown;
             }
-            if Self::is_largo_song(ability) {
+            if one_song_a_beat {
                 for held in &mut book.slots {
                     if Self::is_largo_song(held.id) {
                         held.cooldown = cooldown;
