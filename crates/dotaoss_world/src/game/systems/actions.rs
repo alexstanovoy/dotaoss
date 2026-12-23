@@ -2069,7 +2069,7 @@ impl World {
                 self.begin_ability_outcome(entity, slot, target)
             }
             PendingCast::Item { slot, target } => {
-                if self.begin_item(entity, usize::from(slot.index()), target) {
+                if self.begin_item_and_follow_up(entity, usize::from(slot.index()), target) {
                     super::cast::CastOutcome::Applied
                 } else {
                     super::cast::CastOutcome::Refused
@@ -2128,7 +2128,7 @@ impl World {
             }),
             _ => None,
         };
-        let went = self.begin_item(entity, slot, target);
+        let went = self.begin_item_and_follow_up(entity, slot, target);
         if went && duration > 0 {
             if let Some(prev) = prev_channel {
                 self.finish_channel(entity, prev, ChannelEnd::Interrupted);

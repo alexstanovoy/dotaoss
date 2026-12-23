@@ -1,8 +1,8 @@
 //! Item debuffs, attack passives, and cooldowns shared across item families.
 
 use dotaoss_core::{
-    Damage, ItemDef, ModFlags, ModifierKind, OnAttack, PurgeSpec, SpellCastProc, UseSpec, item_def,
-    rules,
+    Damage, ForceKind, ItemDef, ModFlags, ModifierKind, OnAttack, PurgeSpec, SpellCastProc,
+    UseSpec, item_def, rules,
 };
 use dotaoss_proto::{DamageKind, EffectId, Fixed, Inflictor, ItemId, Target, UnitKind};
 
@@ -448,6 +448,34 @@ pub(in crate::game::systems) fn true_strike_from_debuffs(
 }
 
 impl World {
+    /// Uses an item, and has its user go on to attack where the item asks for it: a Hurricane Pike
+    /// that parts its user from an enemy is an attack order at that enemy, in place of whatever its
+    /// user was at. A disarm holds the attack back and does not call it off, and a spell block
+    /// leaves nothing to follow (Dota 7.42a, build 7029).
+    pub(in crate::game::systems) fn begin_item_and_follow_up(
+        &mut self,
+        user: Entity,
+        slot: usize,
+        target: Target,
+    ) -> bool {
+        let follows = self.inventory.get(user).is_some_and(|bag| {
+            bag.usable_stack(slot)
+                .and_then(|stack| item_def(stack.id))
+                .is_some_and(|def| matches!(def.effect, UseSpec::ForcePush(ForceKind::Pike { .. })))
+        });
+        let went = self.begin_item(user, slot, target);
+        if went
+            && follows
+            && let Some(on) = self.item_live_target(target)
+            && self.has_pike_unlimited_range(user, on)
+            && let Some(last_seen) = self.pos(on)
+        {
+            let target = on;
+            self.set_order(user, crate::game::UnitOrder::Attack { target, last_seen });
+        }
+        went
+    }
+
     /// Starts the follow-up's haste and captures the slow on the triggering swing.
     pub(crate) fn trigger_echo_strike(
         &mut self,
