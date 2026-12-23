@@ -6,7 +6,9 @@
 //! - R — Soulbind (`grimstroke_soul_chain`)
 //! - Innate — Ink Trail (`grimstroke_ink_trail`)
 
-use dotaoss_core::heroes::grimstroke::PHANTOM_UNIT;
+use dotaoss_core::heroes::grimstroke::{
+    PHANTOM_START, PHANTOM_UNIT, SOULBIND_PACE, SOULBIND_SLACK,
+};
 use dotaoss_core::{
     ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, move_towards, percent_to_bp,
     point_ahead, point_along, rules as r,
@@ -20,8 +22,8 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use super::modifiers::ApplyCtx;
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
-    AbilityModifier, CastOrigin, Dispel, DispelPower, Entity, Landed, RemovalReason, UnitCast,
-    UnitOrder, World, wire_id,
+    AbilityModifier, CastOrigin, DamageBasis, Dispel, DispelPower, Entity, Landed, RemovalReason,
+    UnitCast, UnitOrder, World, wire_id,
 };
 use dotaoss_core::heroes::grimstroke::data::{
     GRIMSTROKE_DARK_ARTISTRY_V, GRIMSTROKE_DARK_PORTRAIT_V, GRIMSTROKE_INK_CREATURE_V,
@@ -39,6 +41,9 @@ pub struct StrokeWave {
     pub team: Team,
     pub pos: Vec2,
     pub origin: Vec2,
+    /// How far off it was aimed, and how far to the side it bends halfway there: it is back on
+    /// the line where it was aimed, and goes on straight.
+    pub aim_distance: Fixed,
     pub curve: Fixed,
     pub vision_ticks: u32,
     pub dir: Vec2,
@@ -188,10 +193,8 @@ impl StateHash for GrimstrokeState {
 impl World {
     /// Marks an enemy hero for tracking by the source's team.
     pub(crate) fn apply_ink_trail(&mut self, caster: Entity, victim: Entity) {
-        // Dota 7.42a: Grimstroke's ordinary illusions (Manta Style, Illusion Rune, etc.) do not
-        // apply Ink Trail, while Scepter Dark Portrait illusions retain Ink Trail.
         if self.broken(caster)
-            || (self.wears_illusion(caster) && !self.wears_effect(caster, Ef::DARK_PORTRAIT_BUFF))
+            || self.wears_illusion(caster)
             || self.carried_level(caster, Ab::INK_TRAIL) == 0
             || !self.is_hero(victim)
             || !self.alive(victim)
@@ -234,6 +237,9 @@ impl World {
         } else {
             to - from
         };
+        let aim_distance = Fixed {
+            raw: isqrt64(from.distance_squared(to)) as i32,
+        };
         if self.grimstroke.strokes.len() >= MAX_GRIMSTROKE_WAVES {
             self.grimstroke.strokes.remove(0);
         }
@@ -242,11 +248,11 @@ impl World {
             team: side,
             pos: from,
             origin: from,
+            aim_distance,
             curve: if self.ability_auto_cast(grim, Ab::STROKE_OF_FATE) {
                 Fixed::ZERO
             } else {
-                let strength = d.vector_strength.at(lvl).0;
-                Fixed::from_ratio(range * strength, 4000)
+                aim_distance.mul_ratio(d.vector_strength.at(lvl).0, 4000)
             },
             vision_ticks: self.lv_ticks(grim, &d.vision_duration, lvl),
             dir,
@@ -313,12 +319,11 @@ impl World {
         let d = &GRIMSTROKE_INK_CREATURE_V;
         let pips = self.lv_int(grim, &d.destroy_attacks, lvl).max(1) as u16;
         let latch_ticks = self.lv_ticks(grim, &d.latch_duration, lvl).max(1);
-        let interval = self.lv_ticks(grim, &d.tick_interval, lvl).max(1) as u16;
         let phantom = self.spawn_timed_summon(
             grim,
             Ab::PHANTOMS_EMBRACE,
             &PHANTOM_UNIT,
-            uc.from,
+            move_towards(uc.from, uc.to, r::units(PHANTOM_START)),
             latch_ticks.saturating_add(300),
             Some(pips),
             MAX_PHANTOMS_PER_OWNER,
@@ -331,7 +336,8 @@ impl World {
             level: lvl as u8,
             phase: PhantomPhase::Outbound,
             ticks_left: latch_ticks,
-            next_tick_in: interval,
+            // Its first bite comes as it latches.
+            next_tick_in: 1,
             origin,
         });
         true
@@ -525,6 +531,8 @@ impl World {
             let old = self.grimstroke.soulbinds.remove(0);
             self.clear_soulbind(old);
         }
+        // The chain is on its target from the start, and looks for another to bind him to.
+        self.chain_soulbound(&pair, pair.primary);
         self.bind_soulbind_partner(&mut pair, uc.to, latch_r);
         self.grimstroke.soulbinds.push(pair);
         true
@@ -546,30 +554,92 @@ impl World {
             return;
         };
         pair.secondary = Some(secondary);
-        let leash = Self::soulbind_leash_kind();
-        for on in [pair.primary, secondary] {
-            self.apply_modifier(
-                super::modifiers::ApplyCtx::fixed(on),
-                crate::game::Modifier::from_delta(
-                    leash,
-                    Some(pair.caster),
-                    Some(Inflictor::Ability(Ab::SOULBIND)),
-                    Some(pair.remaining_ticks.saturating_add(1)),
-                ),
-            );
-            self.ensure_stats(on);
-        }
+        self.chain_soulbound(pair, secondary);
+    }
+
+    fn chain_soulbound(&mut self, pair: &SoulbindPair, on: Entity) {
+        self.apply_modifier(
+            super::modifiers::ApplyCtx::fixed(on),
+            crate::game::Modifier::from_delta(
+                Self::soulbind_leash_kind(),
+                Some(pair.caster),
+                Some(Inflictor::Ability(Ab::SOULBIND)),
+                Some(pair.remaining_ticks.saturating_add(1)),
+            ),
+        );
+        self.ensure_stats(on);
     }
 
     fn clear_soulbind(&mut self, pair: SoulbindPair) {
-        let Some(secondary) = pair.secondary else {
-            return;
-        };
-        for on in [pair.primary, secondary] {
-            self.remove_stat_modifiers_where(on, RemovalReason::Expired, |modifier| {
-                modifier.kind.effect_id() == Ef::SOULBIND && modifier.source == Some(pair.caster)
-            });
+        self.unchain_soulbound(&pair, pair.primary);
+        if let Some(secondary) = pair.secondary {
+            self.unchain_soulbound(&pair, secondary);
         }
+    }
+
+    fn unchain_soulbound(&mut self, pair: &SoulbindPair, on: Entity) {
+        self.remove_stat_modifiers_where(on, RemovalReason::Expired, |modifier| {
+            modifier.kind.effect_id() == Ef::SOULBIND && modifier.source == Some(pair.caster)
+        });
+    }
+
+    /// The step a soulbound unit takes from `from` towards `to`: the chain slows whoever walks
+    /// away from his partner the further they are apart, down to nothing at its full length.
+    pub(super) fn soulbound_step(&self, unit: Entity, from: Vec2, to: Vec2, step: Fixed) -> Fixed {
+        let Some((pair, partner)) = self.soulbind_of(unit) else {
+            return step;
+        };
+        let Some(at) = self.pos(partner) else {
+            return step;
+        };
+        let along = |axis: fn(Vec2) -> Fixed| {
+            (i64::from((axis(to) - axis(from)).raw) * i64::from((axis(from) - axis(at)).raw)) >> 16
+        };
+        if along(|at| at.x) + along(|at| at.y) <= 0 {
+            return step;
+        }
+        let length = r::units(
+            self.lv_int(
+                pair.caster,
+                &GRIMSTROKE_SOUL_CHAIN_V.chain_latch_radius,
+                usize::from(pair.level),
+            ) - SOULBIND_SLACK,
+        );
+        let gap = Fixed {
+            raw: isqrt64(from.distance_squared(at)) as i32,
+        };
+        let left = (length - gap).max(Fixed::ZERO);
+        step.min(dotaoss_core::per_tick(left) * Fixed::from_int(SOULBIND_PACE))
+    }
+
+    /// The bound pair `unit` is of, and whom it binds him to.
+    fn soulbind_of(&self, unit: Entity) -> Option<(SoulbindPair, Entity)> {
+        self.grimstroke.soulbinds.iter().find_map(|&pair| {
+            let secondary = pair.secondary?;
+            if pair.primary == unit {
+                Some((pair, secondary))
+            } else {
+                (secondary == unit).then_some((pair, pair.primary))
+            }
+        })
+    }
+
+    /// What Grimstroke's talent makes of a blow amplified by `bp`: whatever an ability or an item
+    /// of his side deals a unit in Soulbind is raised, whether the cast was repeated or not
+    /// (measured on build 7029).
+    pub(super) fn raised_by_soulbind(&self, blow: &crate::game::Hit, bp: i32) -> i32 {
+        if blow.attack || blow.inflictor.is_none() {
+            return bp;
+        }
+        let bonus_pct = self
+            .grimstroke
+            .soulbinds
+            .iter()
+            .filter(|pair| pair.primary == blow.target || pair.secondary == Some(blow.target))
+            .map(|pair| pair.bonus_reflect_pct)
+            .max()
+            .unwrap_or(0);
+        (i64::from(bp) * i64::from(100 + bonus_pct) / 100) as i32
     }
 
     fn find_soulbind_partner(
@@ -628,8 +698,8 @@ impl World {
                     .get(partner)
                     .is_some_and(|stats| !stats.invulnerable))
             .then(|| {
-                let bonus_pct = pair.bonus_reflect_pct.clamp(0, i32::from(u8::MAX)) as u8;
-                (Target::Unit(wire_id(partner)), bonus_pct)
+                // The talent raises it on the partner as it does on the target.
+                (Target::Unit(wire_id(partner)), 0)
             })
         })
     }
@@ -751,7 +821,12 @@ impl World {
             x: -wave.dir.y,
             y: wave.dir.x,
         };
-        let bend = wave.curve * progress * (Fixed::ONE - progress) * Fixed::from_int(4);
+        let bend = if traveled < wave.aim_distance {
+            let way = Fixed::from_ratio(traveled.raw, wave.aim_distance.raw);
+            wave.curve * way * (Fixed::ONE - way) * Fixed::from_int(4)
+        } else {
+            Fixed::ZERO
+        };
         wave.pos = point_along(straight, straight + side, bend);
         let radius = wave.start_radius
             + (Fixed::from_int(wave.end_radius - wave.start_radius) * progress).to_int();
@@ -809,8 +884,13 @@ impl World {
     fn tick_latched_phantom(&mut self, ph: &mut EmbracePhantom, t_pos: Vec2) {
         let lvl = usize::from(ph.level);
         let d = &GRIMSTROKE_INK_CREATURE_V;
+        let offset = r::units(self.lv_int(ph.owner, &d.latched_unit_offset, lvl));
+        let behind = self.transform.get(ph.target).map_or(t_pos, |target| {
+            let back = Angle::from_brads(target.facing.brads().wrapping_add(1 << 15));
+            point_ahead(t_pos, back, offset)
+        });
         if let Some(tr) = self.transform.get_mut(ph.phantom) {
-            tr.step_to(t_pos);
+            tr.step_to(behind);
         }
         ph.ticks_left = ph.ticks_left.saturating_sub(1);
         ph.next_tick_in = ph.next_tick_in.saturating_sub(1);
@@ -862,8 +942,9 @@ impl World {
         }
         if !matches!(ph.phase, PhantomPhase::Returning { .. }) {
             let dead = !self.alive(ph.target);
+            // Debuff immunity keeps it off, but does not shake it off once it holds on.
             if dead
-                || self.is_debuff_immune(ph.target)
+                || (ph.phase == PhantomPhase::Outbound && self.is_debuff_immune(ph.target))
                 || self
                     .stats
                     .get(ph.target)
@@ -877,7 +958,8 @@ impl World {
                 && !self.is_out_of_world(ph.owner)
                 && let Some(to) = self.pos(ph.owner)
             {
-                if !self.fly_phantom(*ph, to, &GRIMSTROKE_INK_CREATURE_V.return_projectile_speed) {
+                let speed = &GRIMSTROKE_INK_CREATURE_V.return_projectile_speed;
+                if !self.fly_phantom(*ph, to, speed, Fixed::ZERO) {
                     return true;
                 }
                 if refresh && let Some(book) = self.abilities.get_mut(ph.owner) {
@@ -899,20 +981,25 @@ impl World {
         };
         if ph.phase == PhantomPhase::Latched {
             self.tick_latched_phantom(ph, to);
-        } else if self.fly_phantom(*ph, to, &GRIMSTROKE_INK_CREATURE_V.speed) {
+            return true;
+        }
+        let d = &GRIMSTROKE_INK_CREATURE_V;
+        let reach = self.lv_int(ph.owner, &d.latched_unit_offset, usize::from(ph.level));
+        if self.fly_phantom(*ph, to, &d.speed, r::units(reach)) {
             self.latch_phantom(ph);
         }
         true
     }
 
-    fn fly_phantom(&mut self, ph: EmbracePhantom, to: Vec2, speed: &Lv) -> bool {
+    /// Flies a phantom a tick on, and answers whether it has come within `reach` of `to`.
+    fn fly_phantom(&mut self, ph: EmbracePhantom, to: Vec2, speed: &Lv, reach: Fixed) -> bool {
         let speed = self.lv_int(ph.owner, speed, usize::from(ph.level));
         let step = Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32);
         let Some(tr) = self.transform.get_mut(ph.phantom) else {
             return true;
         };
         tr.step_to(move_towards(tr.pos, to, step));
-        tr.pos == to
+        tr.pos.within(to, reach)
     }
 
     fn latch_phantom(&mut self, ph: &mut EmbracePhantom) {
@@ -939,7 +1026,9 @@ impl World {
             caster,
             ally,
             Ab::INK_SWELL,
-            blow.health_lost.mul_ratio(heal_bp, r::NOMINAL_BP),
+            blow.amount(DamageBasis::Raw)
+                .ratio(i64::from(heal_bp), i64::from(r::NOMINAL_BP))
+                .health(),
         );
     }
 
@@ -1066,18 +1155,17 @@ impl World {
         let d = &GRIMSTROKE_SOUL_CHAIN_V;
         let lvl = usize::from(pair.level);
         let radius = self.lv_int(pair.caster, &d.chain_latch_radius, lvl);
-        let max_gap = self.lv_int(pair.caster, &d.chain_break_distance, lvl);
+        let max_gap = r::units(radius)
+            .mul_ratio(self.lv(pair.caster, &d.leash_limit_multiplier, lvl).0, 1000);
         if let Some(secondary) = pair.secondary {
-            if let Some(other) = self.pos(secondary).filter(|&other| {
-                self.alive(secondary)
-                    && !self.is_out_of_world(secondary)
-                    && !self.is_out_of_world(pair.primary)
-                    && primary.within(other, r::units(max_gap))
-            }) {
-                self.clamp_soulbind(*pair, secondary, primary, other, radius);
+            if self.alive(secondary)
+                && !self.is_out_of_world(secondary)
+                && !self.is_out_of_world(pair.primary)
+                && (self.pos(secondary)).is_some_and(|other| primary.within(other, max_gap))
+            {
                 return true;
             }
-            self.clear_soulbind(*pair);
+            self.unchain_soulbound(pair, secondary);
             pair.secondary = None;
         }
         if !self.is_out_of_world(pair.primary) {
@@ -1086,70 +1174,13 @@ impl World {
         true
     }
 
-    fn clamp_soulbind(
-        &mut self,
-        pair: SoulbindPair,
-        secondary: Entity,
-        from: Vec2,
-        to: Vec2,
-        radius: i32,
-    ) {
-        let leash = r::units(radius);
-        if from.within(to, leash) {
-            return;
-        }
-        let distance = Fixed {
-            raw: isqrt64(from.distance_squared(to)) as i32,
-        };
-        let excess = distance - leash;
-        let primary_forced = self.push.contains(pair.primary) || self.held_by_hook(pair.primary);
-        let secondary_forced = self.push.contains(secondary) || self.held_by_hook(secondary);
-        let half = excess / Fixed::from_int(2);
-        if !primary_forced {
-            self.land_soulbind_unit(
-                pair.primary,
-                point_along(from, to, if secondary_forced { excess } else { half }),
-            );
-        }
-        if !secondary_forced {
-            self.land_soulbind_unit(
-                secondary,
-                point_along(
-                    to,
-                    from,
-                    if primary_forced {
-                        excess
-                    } else {
-                        excess - half
-                    },
-                ),
-            );
-        }
-    }
-
-    fn land_soulbind_unit(&mut self, unit: Entity, aim: Vec2) {
-        let land = self.resolve_landing_for(unit, aim).at;
-        if let Some(transform) = self.transform.get_mut(unit) {
-            transform.step_to(land);
-        }
-    }
-
-    /// An effective hostile ability modifier can mark a target without dealing damage.
-    pub(crate) fn on_hostile_ability_modifier_applied(
-        &mut self,
-        caster: Entity,
-        target: Entity,
-        ability: Ab,
-    ) {
-        if ability != Ab::INK_TRAIL {
-            self.apply_ink_trail(caster, target);
-        }
-    }
-
     #[inline(never)]
     pub(crate) fn on_damage_grimstroke(&mut self, blow: &Landed) {
         self.heal_ink_swell_ally(blow);
-        if (blow.attack || blow.spell)
+        // Only what his abilities deal leaves a trail: no attack, no item, and no cast without
+        // damage does (measured on build 7029).
+        if blow.is_ability_damage()
+            && !blow.attack
             && blow.amount > 0
             && !blow.removal
             && let Some(by) = blow.source
@@ -1232,6 +1263,7 @@ impl crate::engine::Specimen for GrimstrokeState {
                 team: Team::Dire,
                 pos: Vec2::from_ints(11, 22),
                 origin: Vec2::ZERO,
+                aim_distance: Fixed::from_int(1300),
                 curve: Fixed::ONE,
                 vision_ticks: 60,
                 dir: Vec2::from_ints(1, 0),
