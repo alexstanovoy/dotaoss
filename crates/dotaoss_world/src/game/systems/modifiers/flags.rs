@@ -224,7 +224,6 @@ impl World {
             || (self.attack_immune(entity)
                 && !self.can_attack_ethereal(entity)
                 && !self.cart_only_ethereal(entity))
-            || self.beyond_attack_leash(entity)
             || self.holds_instance_channel(entity)
     }
 

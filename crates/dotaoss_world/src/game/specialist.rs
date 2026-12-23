@@ -19,7 +19,7 @@ pub enum HeroBodyRole {
     #[state_hash(tag = 1)]
     TempestDouble { main: Entity, spawned_at: u32 },
     #[state_hash(tag = 2)]
-    SpiritBear { main: Entity, attack_leash: i32 },
+    SpiritBear { main: Entity },
     #[state_hash(tag = 3)]
     MeepoClone { main: Entity, clone_index: u8 },
     #[state_hash(tag = 4)]

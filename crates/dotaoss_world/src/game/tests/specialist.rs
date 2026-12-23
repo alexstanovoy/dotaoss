@@ -674,10 +674,7 @@ fn spirit_bear_midas_pays_the_owner_unreliable_gold_and_solo_xp() {
     let bear = f
         .world
         .spawn_creep(&dotaoss_core::MELEE_CREEP, Team::Radiant, f.mid, 0, 0);
-    let role = HeroBodyRole::SpiritBear {
-        main: f.hero,
-        attack_leash: 1100,
-    };
+    let role = HeroBodyRole::SpiritBear { main: f.hero };
     assert!(f.world.set_hero_body_role(bear, role));
     f.world
         .inventory
@@ -790,13 +787,10 @@ fn bear_bag_assembles_and_its_property_counts_toward_owner_wealth() {
     let bear = f
         .world
         .spawn_creep(&dotaoss_core::MELEE_CREEP, Team::Radiant, f.mid, 0, 0);
-    assert!(f.world.set_hero_body_role(
-        bear,
-        HeroBodyRole::SpiritBear {
-            main: f.hero,
-            attack_leash: 1100
-        }
-    ));
+    assert!(
+        f.world
+            .set_hero_body_role(bear, HeroBodyRole::SpiritBear { main: f.hero })
+    );
     f.world
         .inventory
         .insert(bear, Inventory::empty(crate::game::BAG_SLOTS));
