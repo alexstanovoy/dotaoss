@@ -2442,7 +2442,6 @@ pub(super) fn apply_bex_horror_shared_resistances(
         hs.armor += Fixed {
             raw: (i64::from(owner.armor.raw) * i64::from(pct) / 100) as i32,
         };
-        hs.magic_resist_bp =
-            dotaoss_core::resist_both(hs.magic_resist_bp, owner.magic_resist_bp * pct / 100);
+        hs.magic_resist = hs.magic_resist.both(owner.magic_resist.scaled(pct));
     }
 }

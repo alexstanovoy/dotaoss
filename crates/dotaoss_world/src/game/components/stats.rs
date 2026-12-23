@@ -1,6 +1,6 @@
 //! The numbers an entity fights by, worked out afresh every tick.
 
-use dotaoss_core::Odds;
+use dotaoss_core::{MagicResist, Odds};
 use dotaoss_proto::{Attribute, Attributes, DamageKind, Fixed};
 
 /// Everything the type an entity is, its level, its items and what is on it
@@ -66,11 +66,9 @@ pub struct Stats {
     pub min_armor: Option<Fixed>,
     /// Whether this unit stands on a Glacier hilltop (grants high-ground advantage).
     pub glacier_high_ground: bool,
-    /// Magic resistance, in basis points where 10_000 keeps everything out,
-    /// within `rules::MIN_MAGIC_RESIST_BP..=10_000`. Below zero, magic
-    /// damage lands amplified.
-    pub magic_resist_bp: i32,
-    pub(crate) immunity_magic_resist_bp: i32,
+    /// Magic resistance. Below zero, magic damage lands amplified.
+    pub magic_resist: MagicResist,
+    pub(crate) immunity_magic_resist: MagicResist,
     /// Share taken off the durations of stuns, fears and slows, in basis
     /// points where 10_000 is everything and zero is nothing.
     pub status_resist_bp: i32,

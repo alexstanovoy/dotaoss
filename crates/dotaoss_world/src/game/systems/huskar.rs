@@ -334,7 +334,9 @@ impl World {
             return Fixed::ZERO;
         }
         let mitigated = self.stats.get(caster).map_or(raw_cost, |s| {
-            dotaoss_core::mitigate(raw_cost, Dk::Magical, s.armor, s.magic_resist_bp)
+            dotaoss_core::Damage::whole(raw_cost)
+                .resisted(s.magic_resist)
+                .floor()
         });
         let consumed = Fixed::from_int(dotaoss_core::bite(before, mitigated, true));
         self.pay_huskar_health_cost(caster, Ab::BERSERKERS_BLOOD, raw_cost);

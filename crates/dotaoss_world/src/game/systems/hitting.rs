@@ -915,7 +915,7 @@ impl HitCx<'_> {
         let defender = Defender {
             armor: stat.armor_for_damage(),
             armor_subunits: Stats::ARMOR_SUBUNITS,
-            magic_resist_bp: stat.magic_resist_bp,
+            magic_resist: stat.magic_resist,
         };
         let due = Packet::new(cost, blow.kind)
             .mitigate(defender, &Effects::new(), Soaked::nothing_of)
@@ -3160,7 +3160,7 @@ fn defender_of(
         armor_subunits: Stats::ARMOR_SUBUNITS,
         // Dota 7.42: Debuff Immunity's magic resistance applies to all magical damage, including
         // spells whose control or delivery pierces Debuff Immunity.
-        magic_resist_bp: stat.magic_resist_bp,
+        magic_resist: stat.magic_resist,
     }
 }
 

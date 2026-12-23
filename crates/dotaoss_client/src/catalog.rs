@@ -2,8 +2,8 @@
 //! data: the rules' numbers a front end reads off a unit.
 
 use dotaoss_core::{
-    agility_armor, agility_attack_speed, attribute_regen, attributes_at_level, hero_def,
-    intelligence_magic_resist_bp, talent_floor, white_damage_least,
+    MagicResist, agility_armor, agility_attack_speed, attribute_regen, attributes_at_level,
+    hero_def, talent_floor, white_damage_least,
 };
 use dotaoss_proto::{EffectId, Fixed, HeroId, TalentSlot, TalentView, Talents};
 
@@ -225,10 +225,11 @@ pub fn stat_split(unit: &dotaoss_proto::UnitView) -> Option<StatSplit> {
         mana_regen: Split::fixed((kind.mana_regen + paid.mana) * a_second, unit.mana_regen),
         // Worked out as the server's view is, so that none is told green.
         magic_resist: Split::fixed(
-            percent(Fixed::from_ratio(
-                kind.magic_resist_pct * 100 + intelligence_magic_resist_bp(has),
-                dotaoss_core::rules::NOMINAL_BP,
-            )),
+            percent(
+                MagicResist::basis_points(kind.magic_resist_pct * 100)
+                    .plus(MagicResist::of_intelligence(has.intelligence))
+                    .shown(),
+            ),
             percent(unit.magic_resist),
         ),
         status_resist: Split::fixed(Fixed::ZERO, percent(unit.status_resist)),

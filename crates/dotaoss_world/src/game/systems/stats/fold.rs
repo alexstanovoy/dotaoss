@@ -41,14 +41,9 @@ pub(super) fn add_modifiers<'a>(
         }
         let extra = modifiers.extra(held);
         sums.pace.change_bp(i32::from(extra.move_speed_bp));
-        if extra.magic_resist_bp > 0 {
-            now.magic_resist_bp = dotaoss_core::resist_both(
-                now.magic_resist_bp,
-                kept(wearer.illusion, i32::from(extra.magic_resist_bp)),
-            );
-        } else if extra.magic_resist_bp < 0 {
-            now.magic_resist_bp =
-                dotaoss_core::resist_both(now.magic_resist_bp, i32::from(extra.magic_resist_bp));
+        if extra.magic_resist_bp != 0 {
+            let resist_bp = kept(wearer.illusion, i32::from(extra.magic_resist_bp));
+            add_magic_resistance(now, resist_bp, false);
         }
         sums.extra_hp_regen += extra.hp_regen;
         now.attack_speed += extra.attack_speed_flat;
@@ -1078,13 +1073,13 @@ fn add_buff(
     add_buff_rates_and_range(now, of);
 }
 
-pub(super) fn add_magic_resistance(now: &mut Stats, amount: i32, immunity: bool) {
+pub(super) fn add_magic_resistance(now: &mut Stats, basis_points: i32, immunity: bool) {
     let total = if immunity {
-        &mut now.immunity_magic_resist_bp
+        &mut now.immunity_magic_resist
     } else {
-        &mut now.magic_resist_bp
+        &mut now.magic_resist
     };
-    *total = dotaoss_core::resist_both(*total, amount);
+    *total = total.both(dotaoss_core::MagicResist::basis_points(basis_points));
 }
 
 fn add_buff_rates_and_range(now: &mut Stats, of: impl Fn(Stat) -> i32) {
@@ -1232,7 +1227,9 @@ pub(super) fn fold_applied(now: &mut Stats, applied: &AppliedModifiers) -> i32 {
     let most = MAX_COMBINED_MODIFIER_SCALE;
     // Held to its bounds once intelligence is in (`from_attributes`): what
     // is applied adds to the base resistance the attribute adds to.
-    now.magic_resist_bp = now.magic_resist_bp.saturating_add(magic_resist);
+    now.magic_resist = now
+        .magic_resist
+        .plus(dotaoss_core::MagicResist::basis_points(magic_resist));
     now.status_resist_bp = add(now.status_resist_bp, status_resist, -nominal, nominal - 1);
     now.physical_amp_bp = add(now.physical_amp_bp, physical, 0, most);
     now.magic_amp_bp = add(now.magic_amp_bp, magical, 0, most);

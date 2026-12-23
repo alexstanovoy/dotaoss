@@ -2,8 +2,8 @@
 //! before the health. The expected numbers are Dota 7.42a's (build 7029).
 
 use dotaoss_core::{
-    BarrierKind, Damage, DamageFlags, Dispel, ItemPotency, ModFlags, ModifierKind, NeutralKind,
-    PeriodicStats, StatDelta, item_by_key, item_def, rules,
+    BarrierKind, Damage, DamageFlags, Dispel, ItemPotency, MagicResist, ModFlags, ModifierKind,
+    NeutralKind, PeriodicStats, StatDelta, item_by_key, item_def, rules,
 };
 use dotaoss_proto::{
     AbilityId, Angle, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Period,
@@ -361,7 +361,7 @@ fn soul_rip_drains_the_same_through_amplification_and_resistance() {
         if doubled {
             double_spells(&mut f.world, f.hero);
         }
-        assert!(f.world.stats.get(drained).expect("stats").magic_resist_bp > 0);
+        assert!(f.world.stats.get(drained).expect("stats").magic_resist > MagicResist::NONE);
         lay_veil(&mut f.world, drained);
         let aim = Target::Unit(wire_id(f.foe));
         assert!(f.world.cast_soul_rip(f.hero, 3, aim));
@@ -917,9 +917,8 @@ fn raindrops(f: &HeroTestFixture) -> Vec<(u8, u32)> {
 /// Which of so many magical blows of one tick lose 120 to a block.
 fn blocked_of(f: &mut HeroTestFixture, blows: usize) -> Vec<bool> {
     toughen(&mut f.world, f.foe);
-    let resist_bp = f.world.stats.get(f.foe).expect("stats").magic_resist_bp;
-    let resisted =
-        |amount| Damage::whole(amount).mitigate(DamageKind::Magical, Fixed::ZERO, resist_bp);
+    let resist = f.world.stats.get(f.foe).expect("stats").magic_resist;
+    let resisted = |amount| Damage::whole(amount).resisted(resist);
     let blow = spell(f.hero, f.foe, 400, DamageKind::Magical);
     let mut hits = std::iter::repeat_n(blow, blows).collect();
     f.world.landed.clear();
@@ -1043,8 +1042,8 @@ fn noxious_plague_beats_every_quarter_of_a_second_for_its_exact_share() {
         .expect("stats")
         .max_hp
         .mul_ratio(1, 100);
-    let resisted = Damage::fixed(share)
-        .basis_points(rules::NOMINAL_BP - f.world.stats.get(f.foe).expect("stats").magic_resist_bp);
+    let resisted =
+        Damage::fixed(share).resisted(f.world.stats.get(f.foe).expect("stats").magic_resist);
     assert!(
         beats[1..]
             .iter()

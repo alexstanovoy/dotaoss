@@ -662,12 +662,11 @@ pub const DAMAGE_PER_PRIMARY: i32 = 1;
 /// `UNIVERSAL_DAMAGE_NUM / UNIVERSAL_DAMAGE_DEN` (Dota 7.42: `0.45`, i.e. `9 / 20`).
 pub const UNIVERSAL_DAMAGE_NUM: i32 = 9;
 pub const UNIVERSAL_DAMAGE_DEN: i32 = 20;
-/// Magic resistance one point of intelligence adds, in basis points: 0.125%, added to the
-/// unit's base resistance before anything that multiplies it (Dota 7.42: "Magic Resistance
-/// gained per point of Intelligence increased from 0.1% to 0.125%"; its stats tooltip calls the
-/// sum Base Magic Resistance). Paid for every fraction of intelligence: the game's server code
-/// multiplies the attribute as it holds it, unfloored (see [`crate::intelligence_magic_resist_bp`]).
-pub const MAGIC_RESIST_BP_PER_INTELLIGENCE: Fixed = Fixed::from_ratio(25, 2);
+/// Points of intelligence that would keep all magic damage out: each adds 0.125 %, to the unit's
+/// base resistance before anything composes with it (Dota 7.42: "Magic Resistance gained per point
+/// of Intelligence increased from 0.1% to 0.125%"; its stats tooltip calls the sum Base Magic
+/// Resistance). See [`crate::MagicResist::of_intelligence`].
+pub const INTELLIGENCE_PER_MAGIC_RESIST: i32 = 800;
 
 // Attack speed. A unit swings at its own pace at [`BASE_ATTACK_SPEED`], and
 // twice that pace at twice the number.

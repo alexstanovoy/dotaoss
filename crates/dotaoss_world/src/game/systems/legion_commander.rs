@@ -138,11 +138,11 @@ impl World {
         for &victim in enemies {
             if count_non_hero || self.is_non_illusion_hero(victim) {
                 let post_mr = self.stats.get(victim).map_or(amp_dmg, |st| {
-                    let after_mr = (i64::from(amp_dmg)
-                        * i64::from(rules::NOMINAL_BP - st.magic_resist_bp)
-                        / i64::from(rules::NOMINAL_BP))
-                    .max(0);
-                    (after_mr * i64::from(st.damage_taken_bp) / i64::from(rules::NOMINAL_BP)) as i32
+                    let after_mr = dotaoss_core::Damage::whole(amp_dmg)
+                        .resisted(st.magic_resist)
+                        .floor();
+                    (i64::from(after_mr) * i64::from(st.damage_taken_bp)
+                        / i64::from(rules::NOMINAL_BP)) as i32
                 });
                 eligible_post_mr = eligible_post_mr.saturating_add(i64::from(post_mr.max(0)));
             }

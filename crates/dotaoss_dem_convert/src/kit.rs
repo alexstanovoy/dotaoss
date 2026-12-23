@@ -3682,8 +3682,9 @@ pub(crate) fn compute_derived_stats(
         .unwrap_or_else(|| unit_def.map_or(0, |u| u.magic_resist_pct * 100))
         .clamp(rules::MIN_MAGIC_RESIST_BP, rules::NOMINAL_BP);
     let base_mr_bp = base_mr_bp * (100 - active.base_magic_resist_cut.clamp(0, 100)) / 100;
-    let int_mr_bp =
-        dotaoss_core::intelligence_magic_resist_bp(attributes).clamp(0, rules::NOMINAL_BP);
+    let int_mr_bp = dotaoss_core::MagicResist::of_intelligence(attributes.intelligence)
+        .to_basis_points()
+        .clamp(0, rules::NOMINAL_BP);
     let mut mr_bp = dotaoss_core::resist_both(base_mr_bp, int_mr_bp);
     if carried.magic_resist_bp != 0 && (!is_illusion || carried.magic_resist_bp < 0) {
         mr_bp = dotaoss_core::resist_both(

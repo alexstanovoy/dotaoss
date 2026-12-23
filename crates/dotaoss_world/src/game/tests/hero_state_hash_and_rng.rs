@@ -9,7 +9,7 @@ mod fiend {
     };
 
     use super::super::support::cast;
-    use crate::game::{UnitOrder, wire_id};
+    use crate::game::{UnitOrder, World, wire_id};
 
     const REQUIEM_SLOT: u8 = 5;
 
@@ -26,7 +26,11 @@ mod fiend {
         );
         world.settle();
         world.step();
-        let own = world.stats.get(foe).expect("settled").magic_resist_bp;
+        let resist_bp = |world: &World| {
+            let stats = world.stats.get(foe).expect("settled");
+            stats.magic_resist.to_basis_points()
+        };
+        let own = resist_bp(&world);
         let fear = crate::game::Fear {
             first: 18,
             line: 18,
@@ -49,7 +53,7 @@ mod fiend {
         world.step();
         world.step();
         let torn = rules::NOMINAL_BP - (rules::NOMINAL_BP - own) * 105 / 100;
-        assert_eq!(world.stats.get(foe).expect("settled").magic_resist_bp, torn);
+        assert_eq!(resist_bp(&world), torn);
         assert!(world.has_effect(foe, dotaoss_proto::EffectId::REQUIEM_SLOW));
     }
 

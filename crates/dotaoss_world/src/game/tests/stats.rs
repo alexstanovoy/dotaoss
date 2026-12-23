@@ -174,7 +174,7 @@ fn assert_installed_creep_stats(
         script.key
     );
     assert_eq!(
-        stats.magic_resist_bp,
+        stats.magic_resist.to_basis_points(),
         100 * script.first("MagicalResistance").int(),
         "{} magic resistance",
         script.key

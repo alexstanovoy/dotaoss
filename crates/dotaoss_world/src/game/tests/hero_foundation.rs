@@ -255,7 +255,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
         "+3.5 plus 5 AGI / 6",
     );
     // 25% + 0.125% per INT is 28% with the 8 INT, then the buff's 20% multiplies in.
-    assert_eq!(boosted.magic_resist_bp, 4240);
+    assert_eq!(boosted.magic_resist.to_basis_points(), 4240);
     // +5.0 HP/s and 10 STR * 0.1, amplified by 20%; mana +3.0/s and 8 INT * 0.05.
     assert_fixed(
         boosted.hp_regen,

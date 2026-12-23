@@ -156,7 +156,7 @@ fn an_illusion_arrow_keeps_its_attack_classification_after_the_illusion_is_gone(
             damage = Some(
                 shot.damage
                     .basis_points(shot.damage_amp_bp)
-                    .mitigate(shot.kind, stats.armor, stats.magic_resist_bp)
+                    .mitigate(shot.kind, stats.armor, stats.magic_resist.to_basis_points())
                     .percent(20)
                     .ceil(),
             );

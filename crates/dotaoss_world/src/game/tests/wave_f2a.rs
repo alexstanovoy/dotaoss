@@ -70,14 +70,14 @@ fn bkb_magical_passthrough_and_60pct_mr_never_double_applied() {
         item_id("item_black_king_bar"),
     );
     world.settle();
-    let base_mr = stats_of(&world, victim).magic_resist_bp;
+    let base_mr = stats_of(&world, victim).magic_resist.to_basis_points();
     assert_eq!(base_mr, 2700, "25% and 0.125% of 16 intelligence");
 
     // Activate BKB.
     let mut events = Vec::new();
     assert!(world.use_item(victim, 0, Target::None, &mut events));
     world.refresh_stats();
-    let bkb_mr = stats_of(&world, victim).magic_resist_bp;
+    let bkb_mr = stats_of(&world, victim).magic_resist.to_basis_points();
     // 1 - (1 - 0.27) * (1 - 0.60) = 0.708.
     let expected_bkb_mr = 7080;
     assert_eq!(bkb_mr, expected_bkb_mr, "BKB grants multiplicative +60% MR");
@@ -86,7 +86,7 @@ fn bkb_magical_passthrough_and_60pct_mr_never_double_applied() {
     super::support::put_on(&mut world, victim, ModifierKind::SpellImmunity, 100);
     world.refresh_stats();
     assert_eq!(
-        stats_of(&world, victim).magic_resist_bp,
+        stats_of(&world, victim).magic_resist.to_basis_points(),
         expected_bkb_mr,
         "+60% MR must never be double-applied"
     );

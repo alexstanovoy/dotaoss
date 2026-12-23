@@ -150,12 +150,6 @@ pub const fn intelligence_mana(intelligence: Fixed) -> i32 {
 const CUT_SHARES: i64 = 8;
 const _: () = assert!(CUT_SHARES < Fixed::from_ratio(1, 1000).raw as i64);
 
-/// The magic resistance intelligence is worth, in basis points: every fraction of it pays (the
-/// game's server code multiplies the unfloored attribute).
-pub fn intelligence_magic_resist_bp(has: Attributes) -> i32 {
-    (has.intelligence * rules::MAGIC_RESIST_BP_PER_INTELLIGENCE).to_int()
-}
-
 /// The armor agility is worth: every fraction of it pays (the game's server code).
 pub fn agility_armor(has: Attributes) -> Fixed {
     has.agility.mul_ratio(1, rules::AGILITY_PER_ARMOR)

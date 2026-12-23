@@ -60,9 +60,9 @@ use dotaoss_core::heroes::winter_wyvern::data::WINTER_WYVERN_ARCTIC_BURN_V;
 use dotaoss_core::heroes::wisp::data::WISP_EQUILIBRIUM_V as EQUILIBRIUM_V;
 use dotaoss_core::heroes::wraith_king::data::SKELETON_KING_VAMPIRIC_SPIRIT_V as VAMPIRIC_SPIRIT_V;
 use dotaoss_core::{
-    ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff, Carried, Growth, ModifierKind, Odds, Regen,
-    Stat, StatTalent, Talent, UnitDef, agility_armor, agility_attack_speed, cut_rate, fixed,
-    intelligence_magic_resist_bp, item_def, rules, scaled_primary_damage, soul_damage, stat_talent,
+    ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff, Carried, Growth, MagicResist, ModifierKind,
+    Odds, Regen, Stat, StatTalent, Talent, UnitDef, agility_armor, agility_attack_speed, cut_rate,
+    fixed, item_def, rules, scaled_primary_damage, soul_damage, stat_talent,
 };
 use dotaoss_proto::{AbilityId, Attributes, EffectId, Fixed, ItemId, TalentSlot};
 
@@ -304,10 +304,7 @@ fn derive_one(cx: &mut StatsCx<'_>, entity: Entity, kind: &'static UnitDef) -> b
     state.settle_combat();
     state.settle_pools();
     state.now.attack_time = state.bat.resolve();
-    state.now.magic_resist_bp = dotaoss_core::resist_both(
-        state.now.magic_resist_bp,
-        state.now.immunity_magic_resist_bp,
-    );
+    state.now.magic_resist = state.now.magic_resist.both(state.now.immunity_magic_resist);
     let is_bex_horror = super::bex::post_derive_bex_stats(&mut state.now, state.modifiers);
     state.cx.stats.insert_untracked(entity, state.now);
     is_bex_horror
@@ -1064,7 +1061,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             .unwrap_or(0)
             .clamp(0, 100);
         if no_mr_pct > 0 {
-            self.now.magic_resist_bp = self.now.magic_resist_bp * (100 - no_mr_pct) / 100;
+            self.now.magic_resist = self.now.magic_resist.scaled(100 - no_mr_pct);
         }
         self.now.move_speed += bright_speed_bonus(
             self.now.attributes.intelligence,
@@ -1243,8 +1240,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 i64::from(rules::MIN_MAGIC_RESIST_BP),
                 i64::from(rules::NOMINAL_BP),
             ) as i32;
-            self.now.magic_resist_bp =
-                dotaoss_core::resist_both(self.now.magic_resist_bp, resist_bp);
+            add_magic_resistance(&mut self.now, resist_bp, false);
         }
         if self.working.has(EffectId::TINKER_WARP_GRENADE) {
             apply_warp_flare_range_cut(&mut self.now);
@@ -1422,8 +1418,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 / 10_000)
                 .clamp(0, i64::from(rules::NOMINAL_BP)) as i32;
             if mr_bp > 0 {
-                self.now.magic_resist_bp =
-                    dotaoss_core::resist_both(self.now.magic_resist_bp, mr_bp);
+                add_magic_resistance(&mut self.now, mr_bp, false);
             }
             let max_regen_pct = book.lv_talented(&bb.maximum_health_regen, idx).int();
             let per_sec_raw =
@@ -3218,8 +3213,7 @@ fn add_feast(now: &mut Stats, pace: &mut Pace, on_it: &Modifiers, book: Option<&
 /// adds to it, and of the magic the base resistance (intelligence's
 /// included) lets through.
 fn add_carried_shares(now: &mut Stats, carried: &Carried, illusion: bool, base_attack_speed: i32) {
-    now.magic_resist_bp =
-        dotaoss_core::resist_both(now.magic_resist_bp, kept(illusion, carried.magic_resist_bp));
+    add_magic_resistance(now, kept(illusion, carried.magic_resist_bp), false);
     if carried.mana_pct != 0 {
         now.max_mana += now.max_mana * Fixed::from_ratio(carried.mana_pct, 100);
     }
@@ -3738,10 +3732,10 @@ fn from_attributes(now: &mut Stats, secondary_pct: i32, damage_pct: i32) {
     );
     // Into the base resistance, which what multiplies resistance reads; the
     // base with what is applied to it is held between none and all.
-    now.magic_resist_bp = now
-        .magic_resist_bp
-        .saturating_add(intelligence_magic_resist_bp(has))
-        .clamp(0, rules::NOMINAL_BP);
+    now.magic_resist = now
+        .magic_resist
+        .plus(MagicResist::of_intelligence(has.intelligence))
+        .clamp(MagicResist::NONE, MagicResist::FULL);
     now.set_armor_for_damage(
         now.armor_for_damage() + i64::from(has.agility.raw) * (Stats::ARMOR_SUBUNITS / 6),
     );
@@ -3803,7 +3797,7 @@ fn raised(kind: &UnitDef, levels: i32, steps: i32, night: bool) -> Stats {
         armor,
         base_armor: armor,
         min_armor: kind.min_armor.map(Fixed::from_int),
-        magic_resist_bp: kind.magic_resist_pct * 100,
+        magic_resist: MagicResist::basis_points(kind.magic_resist_pct * 100),
         move_speed: sat_fixed_int(kind.move_speed.saturating_add(up.move_speed)),
         turn_rate: if dotaoss_core::unit_facing_policy(kind.kind, kind.facing_class)
             .is_some_and(|class| !class.turns_to_target)
@@ -3858,8 +3852,8 @@ const BASE_STATS: Stats = Stats {
     base_armor: Fixed::ZERO,
     min_armor: None,
     glacier_high_ground: false,
-    magic_resist_bp: 0,
-    immunity_magic_resist_bp: 0,
+    magic_resist: MagicResist::NONE,
+    immunity_magic_resist: MagicResist::NONE,
     status_resist_bp: 0,
     debuff_amp_pct: 0,
     physical_amp_bp: rules::NOMINAL_BP,

@@ -113,12 +113,113 @@ pub const fn magic_resist_bp(shown: Fixed) -> i32 {
     (if raw < 0 { -magnitude } else { magnitude }) as i32
 }
 
+/// Magic resistance as a share of the magic damage kept out, exact far below a basis point: Dota
+/// 7.42a (build 7029) lets `0.75 × (1 - INT / 600)` through, 72.625 % at 19 intelligence, and 800
+/// magic damage takes 581 health of it. Below zero, magic damage lands amplified.
+///
+/// Resistances compose by what they let through ([`both`](Self::both)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MagicResist(i64);
+
+impl MagicResist {
+    /// The binary places of the share. Rounded to the nearest of them, a share gives a whole
+    /// product back whole for any blow up to 2^14 points.
+    const PLACES: u32 = 30;
+    const WHOLE: i64 = 1 << Self::PLACES;
+    const LEAST: Self = Self::basis_points(rules::MIN_MAGIC_RESIST_BP);
+
+    /// Keeps nothing out.
+    pub const NONE: Self = Self(0);
+    /// Keeps everything out.
+    pub const FULL: Self = Self(Self::WHOLE);
+
+    pub const fn basis_points(bp: i32) -> Self {
+        Self(nearest(
+            bp as i128 * Self::WHOLE as i128,
+            rules::NOMINAL_BP as i128,
+        ))
+    }
+
+    /// What intelligence is worth: every fraction of it pays.
+    pub const fn of_intelligence(intelligence: Fixed) -> Self {
+        Self(nearest(
+            (intelligence.raw as i128) << (Self::PLACES - Fixed::FRAC_BITS),
+            rules::INTELLIGENCE_PER_MAGIC_RESIST as i128,
+        ))
+    }
+
+    /// The two added up: what adds to a base resistance before anything composes with it.
+    #[must_use]
+    pub const fn plus(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
+    /// `percent` percent of it.
+    #[must_use]
+    pub const fn scaled(self, percent: i32) -> Self {
+        Self(nearest(self.0 as i128 * percent as i128, 100))
+    }
+
+    /// The two as one: of what the first lets through, the second lets its share through.
+    #[must_use]
+    pub const fn both(self, other: Self) -> Self {
+        let through = nearest(
+            self.through() as i128 * other.through() as i128,
+            Self::WHOLE as i128,
+        );
+        let both = Self(Self::WHOLE - through);
+        if both.0 < Self::LEAST.0 {
+            Self::LEAST
+        } else {
+            both
+        }
+    }
+
+    const fn through(self) -> i64 {
+        if self.0 > Self::WHOLE {
+            0
+        } else {
+            Self::WHOLE - self.0
+        }
+    }
+
+    /// The share as a view tells it, cut to [`Fixed`]. Rounding here first keeps a share that a
+    /// [`Fixed`] holds exactly from being cut a unit short.
+    pub const fn shown(self) -> Fixed {
+        const FINER: u32 = MagicResist::PLACES - Fixed::FRAC_BITS;
+        // Less than the 1/625 a basis point can fall short of the next step of a [`Fixed`].
+        const ROUNDING: i64 = 1 << (FINER - 11);
+        let magnitude = (self.0.abs() + ROUNDING) >> FINER;
+        Fixed {
+            raw: (if self.0 < 0 { -magnitude } else { magnitude }) as i32,
+        }
+    }
+
+    /// The nearest whole basis points.
+    pub const fn to_basis_points(self) -> i32 {
+        nearest(
+            self.0 as i128 * rules::NOMINAL_BP as i128,
+            Self::WHOLE as i128,
+        ) as i32
+    }
+}
+
+/// `numerator / denominator` to the nearest whole, halves away from zero.
+const fn nearest(numerator: i128, denominator: i128) -> i64 {
+    let half = if numerator < 0 {
+        -(denominator / 2)
+    } else {
+        denominator / 2
+    };
+    ((numerator + half) / denominator) as i64
+}
+
 /// Damage after armor or magic resistance: a blow with no effect of its own on a defender, through
 /// the same stages as every blow the server settles ([`Packet::mitigate`]). A negative amount
 /// mirrors a positive one.
 #[inline]
 pub fn mitigate(amount: i32, kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> i32 {
-    let defender = Defender::new(armor, magic_resist_bp);
+    let defender = Defender::new(armor, MagicResist::basis_points(magic_resist_bp));
     let magnitude = Packet::new(Damage::whole(amount.saturating_abs()), kind)
         .mitigate(defender, &Effects::new(), Soaked::nothing_of)
         .mitigated
@@ -302,12 +403,12 @@ impl Effects {
 }
 
 /// What the defender resists a blow with: armor in `1 / armor_subunits` of a raw fixed unit, and
-/// magic resistance in basis points.
+/// magic resistance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Defender {
     pub armor: i64,
     pub armor_subunits: i64,
-    pub magic_resist_bp: i32,
+    pub magic_resist: MagicResist,
 }
 
 impl Defender {
@@ -315,23 +416,22 @@ impl Defender {
     pub const BARE: Self = Self {
         armor: 0,
         armor_subunits: 1,
-        magic_resist_bp: 0,
+        magic_resist: MagicResist::NONE,
     };
 
-    pub const fn new(armor: Fixed, magic_resist_bp: i32) -> Self {
+    pub const fn new(armor: Fixed, magic_resist: MagicResist) -> Self {
         Self {
             armor: armor.raw as i64,
             armor_subunits: 1,
-            magic_resist_bp,
+            magic_resist,
         }
     }
 
     fn resist(self, damage: Damage, kind: DamageKind) -> Damage {
         match kind {
             DamageKind::Physical => damage.mitigate_physical(self.armor, self.armor_subunits),
-            DamageKind::Magical | DamageKind::Pure => {
-                damage.mitigate(kind, Fixed::ZERO, self.magic_resist_bp)
-            }
+            DamageKind::Magical => damage.resisted(self.magic_resist),
+            DamageKind::Pure => damage,
         }
     }
 }
@@ -523,8 +623,18 @@ impl Damage {
     }
 
     pub fn mitigate(self, kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> Self {
-        let (numerator, denominator) = mitigation_ratio(kind, armor, magic_resist_bp);
-        self.ratio(numerator, denominator)
+        match kind {
+            DamageKind::Physical => self.mitigate_physical(i64::from(armor.raw), 1),
+            DamageKind::Magical => self.resisted(MagicResist::basis_points(magic_resist_bp)),
+            DamageKind::Pure => self,
+        }
+    }
+
+    /// What a magic resistance lets through, to the nearest unit: a whole product stays whole.
+    pub fn resisted(self, magic_resist: MagicResist) -> Self {
+        let through = i128::from(self.0) * i128::from(magic_resist.through());
+        let raw = nearest(through, i128::from(MagicResist::WHOLE));
+        Self(raw.min(Self::MAX_RAW))
     }
 
     /// Settles physical damage against armor that carries a remainder below the
@@ -540,17 +650,6 @@ impl Damage {
             return Self::ZERO;
         }
         self.ratio(left.0, before.0)
-    }
-}
-
-fn mitigation_ratio(kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> (i64, i64) {
-    match kind {
-        DamageKind::Physical => physical_ratio(i64::from(armor.raw), 1),
-        DamageKind::Magical => {
-            let let_through = (i64::from(rules::NOMINAL_BP) - i64::from(magic_resist_bp)).max(0);
-            (let_through, i64::from(rules::NOMINAL_BP))
-        }
-        DamageKind::Pure => (1, 1),
     }
 }
 
@@ -577,7 +676,7 @@ mod tests {
 
     #[test]
     fn each_effect_acts_at_its_stage_whatever_order_it_was_added_in() {
-        let defender = Defender::new(Fixed::ZERO, 3065);
+        let defender = Defender::new(Fixed::ZERO, MagicResist::basis_points(3065));
         let mut effects = Effects::new();
         effects.push(Stage::IncomingPct, Step::percent(50));
         effects.push(Stage::FlatBlockPre, Step::Block(Damage::whole(120)));
@@ -615,7 +714,7 @@ mod tests {
     fn a_percentage_at_the_resistance_stage_raises_what_the_barriers_meet() {
         let mut effects = Effects::new();
         effects.push(Stage::Resist, Step::percent(150));
-        let defender = Defender::new(Fixed::ZERO, 5000);
+        let defender = Defender::new(Fixed::ZERO, MagicResist::basis_points(5000));
         let outcome = magical(400).mitigate(defender, &effects, barrier_of(210));
         assert_eq!(outcome.resisted, Damage::whole(300));
         assert_eq!(outcome.mitigated, Damage::whole(90));
@@ -625,7 +724,8 @@ mod tests {
     fn damage_before_a_stage_leaves_that_stage_out() {
         let mut effects = Effects::new();
         effects.push(Stage::FlatBlockPre, Step::Block(Damage::whole(120)));
-        let before = magical(400).before(Stage::Resist, Defender::new(Fixed::ZERO, 5000), &effects);
+        let defender = Defender::new(Fixed::ZERO, MagicResist::basis_points(5000));
+        let before = magical(400).before(Stage::Resist, defender, &effects);
         assert_eq!(before, Damage::whole(280));
     }
 
@@ -633,6 +733,40 @@ mod tests {
     fn whole_mitigation_mirrors_a_negative_amount() {
         assert_eq!(mitigate(100, DamageKind::Magical, Fixed::ZERO, 2500), 75);
         assert_eq!(mitigate(-100, DamageKind::Magical, Fixed::ZERO, 2500), -75);
+    }
+
+    #[test]
+    fn resistance_finer_than_a_basis_point_gives_a_whole_product_back_whole() {
+        let of = |intelligence| {
+            MagicResist::basis_points(2500)
+                .plus(MagicResist::of_intelligence(Fixed::from_int(intelligence)))
+        };
+        // 19 intelligence let 72.625 % through and 23 let 72.125 %.
+        assert_eq!(Damage::whole(800).resisted(of(19)), Damage::whole(581));
+        assert_eq!(Damage::whole(800).resisted(of(23)), Damage::whole(577));
+        // 60 % more leave 0.72625 × 0.4 of it.
+        let immune = of(19).both(MagicResist::basis_points(6000));
+        assert_eq!(Damage::whole(2000).resisted(immune), Damage::whole(581));
+    }
+
+    #[test]
+    fn resistances_compose_by_what_they_let_through_down_to_the_least() {
+        let bp = MagicResist::basis_points;
+        assert_eq!(bp(2500).both(bp(2000)).to_basis_points(), 4000);
+        assert_eq!(bp(2500).both(bp(-4000)).to_basis_points(), -500);
+        assert_eq!(bp(2500).both(MagicResist::FULL), MagicResist::FULL);
+        assert_eq!(bp(2500).both(MagicResist::NONE), bp(2500));
+        let least = bp(rules::MIN_MAGIC_RESIST_BP);
+        assert_eq!(least.both(least), least);
+    }
+
+    #[test]
+    fn a_shown_resistance_is_its_basis_points_cut_once() {
+        for bp in -rules::NOMINAL_BP..=rules::NOMINAL_BP {
+            let held = MagicResist::basis_points(bp);
+            assert_eq!(held.to_basis_points(), bp);
+            assert_eq!(held.shown(), Fixed::from_ratio(bp, rules::NOMINAL_BP));
+        }
     }
 
     #[test]

@@ -101,7 +101,7 @@ impl World {
             body_st.hp_regen = Fixed::ZERO;
             body_st.armor = soul_st.armor;
             body_st.armor_subunits = soul_st.armor_subunits;
-            body_st.magic_resist_bp = soul_st.magic_resist_bp;
+            body_st.magic_resist = soul_st.magic_resist;
             body_st.restoration_bp = soul_st.restoration_bp;
         }
         if let (Some(soul_hp), Some(body_hp)) = (

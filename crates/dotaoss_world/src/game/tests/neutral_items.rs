@@ -223,8 +223,8 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                 assert_eq!(after.evasion, carried.evasion, "{tag}: evasion");
                 if carried.magic_resist_bp != 0 {
                     assert!(
-                        after.magic_resist_bp > base.magic_resist_bp,
-                        "{tag}: magic_resist_bp"
+                        after.magic_resist > base.magic_resist,
+                        "{tag}: magic_resist"
                     );
                 }
                 assert_eq!(

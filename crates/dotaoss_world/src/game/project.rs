@@ -1639,7 +1639,7 @@ impl World {
             ability_layout_epoch: 0,
             active_item: None,
             armor: stats.armor,
-            magic_resist: Fixed::from_ratio(stats.magic_resist_bp, rules::NOMINAL_BP),
+            magic_resist: stats.magic_resist.shown(),
             status_resist: Fixed::from_ratio(stats.status_resist_bp, rules::NOMINAL_BP),
             evasion: stats.evasion.fraction(),
             hit_health: None,
