@@ -2345,8 +2345,17 @@ fn run_cast_drill(d: &mut MatchDriver<'_>, heroes: [HeroId; 10]) {
             if round == 4 {
                 d.ensure_alive_all();
                 // Relocate any remaining uncast heroes + target away from lingering AoE zones
-                // (e.g. an ally's Chronosphere or Arena at mid river).
+                // (e.g. an ally's Chronosphere or Arena at mid river). Creeps come along: the
+                // target is invulnerable, and some heroes have nothing to cast but at an enemy.
                 d.teleport_near(target_seat, Vec2::from_ints(7840, 7600));
+                d.submit_cheat(
+                    casters[0],
+                    None,
+                    Cheat::CreateCreeps {
+                        enemy: true,
+                        at: Vec2::from_ints(7780, 7640),
+                    },
+                );
                 for (ci, &seat) in casters.iter().enumerate() {
                     if !d
                         .cov
