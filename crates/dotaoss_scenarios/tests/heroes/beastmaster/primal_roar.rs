@@ -176,11 +176,9 @@ fn primal_roar_bkb_pierce_secondary_push_timeline_and_haste() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Primal Roar secondary slow pierces BKB in Dota 7029 (live: BKB Pudge MS 112, dotaoss: 280)"]
 fn primal_roar_secondary_slow_pierces_bkb() {
-    // Control: non-BKB secondary Pudge (280 MS) is slowed -60% to 112 in both engines.
-    // Live Dota 7029 also slows BKB'd secondary Pudge to 112 (Primal Roar has SPELL_IMMUNITY_ENEMIES_YES);
-    // dotaoss explicitly suppresses Ef::PRIMAL_ROAR_SLOW under immunity (modifiers.rs:1059 -> 280 MS).
+    // Primal Roar has SPELL_IMMUNITY_ENEMIES_YES, and its slow holds the immune Pudge beside the
+    // primary target, too: -60%, 280 -> 112 MS. Control: the Pudge without BKB.
     let (mut s, [bm, primary, sec_plain, sec_bkb]) = TestServer::arena([
         Seat::rad(HeroId::BEASTMASTER)
             .offset(200, -100)
@@ -200,9 +198,7 @@ fn primal_roar_secondary_slow_pierces_bkb() {
     s.observe(sec_bkb).debuff_immune.assert_true();
 
     s.hero(bm).cast_on(Ab::PRIMAL_ROAR, primary).until_cast();
-    // Control: non-BKB secondary Pudge is slowed to 112 in both engines.
     s.observe(sec_plain).move_speed.assert_eq(fx(112));
-    // BKB secondary Pudge is also slowed to 112 in live Dota 7029 (dotaoss: 280).
     s.observe(sec_bkb).move_speed.assert_eq(fx(112));
 }
 

@@ -600,15 +600,11 @@ fn rattletrap_hookshot_rank_sweep_bkb_ally_latch_talents_and_gleipnir() {
         ));
 }
 
-/// Kit-against-itself regression (`pv3 RED`):
+/// Kit-against-itself regression:
 /// Hookshot's 1.6s stun must NOT be truncated by Battery Assault's 0.1s ministun pulsing on the
-/// same target.
-/// - Live Dota 7029: multiple `modifier_stunned` instances stack independently; Lina stays stunned
-///   at +1.1s after Hookshot even after Battery Assault pulse #1's 0.1s stun expires.
-/// - `dotaoss`: Battery Assault applies `Mk::Stunned` (`0.1s`) which replaces Hookshot's `Mk::Stunned`
-///   (`1.6s`), freeing Lina early (`stunned == false` at +1.1s).
+/// same target: every `modifier_stunned` runs its own course, so Lina stays stunned at +1.1s after
+/// Hookshot even after Battery Assault pulse #1's 0.1s stun expires.
 #[test]
-#[ignore = "pv3 RED: Battery Assault 0.1s ministun overwrites active Hookshot stun"]
 fn rattletrap_hookshot_stun_not_truncated_by_battery_assault_ministun() {
     let (mut s, [cw, foe]) = duel(
         me().level(18)
@@ -616,7 +612,7 @@ fn rattletrap_hookshot_stun_not_truncated_by_battery_assault_ministun() {
         lina_at(500).items(["item_heart", "item_heart"]),
     );
 
-    // Control (PASS in both engines): Hookshot alone stuns Lina for 1.6s (still stunned at +1.1s).
+    // Control: Hookshot alone stuns Lina for 1.6s (still stunned at +1.1s).
     s.hero(cw)
         .cast_on(Ab::HOOKSHOT, arena_east(500))
         .until_damage_on(foe);
@@ -625,7 +621,7 @@ fn rattletrap_hookshot_stun_not_truncated_by_battery_assault_ministun() {
     s.advance(0.8.s());
     s.observe(foe).stunned.assert_false();
 
-    // RED: Hookshot + immediate Battery Assault — Lina must STILL be stunned at +1.1s!
+    // Hookshot + immediate Battery Assault: Lina must STILL be stunned at +1.1s!
     s.hero(cw).at(ARENA_WEST).refresh_hero(true, true);
     s.hero(foe).at(arena_east(500)).refresh_hero(true, true);
     s.advance(100.ms());

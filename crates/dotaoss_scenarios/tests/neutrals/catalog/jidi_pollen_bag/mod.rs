@@ -41,8 +41,8 @@ fn jidi_pollen_bag_radius_ignores_aoe_dot_timeline_non_lethal_blink_regen_loss_d
     .build();
 
     // foe_in: L1 Lion (560) + 4x Vitality Booster (1000) + BKB (+10 STR = 200) = 1760 max HP!
-    // 1% max HP = 17.6 * 0.72625 (27.375% MR) = 12.78 HP lost per tick; regen = 3.3 * 0.35 = 1.15 HP/s!
-    // Net drop ~11.6 HP/s: t=0 (~1747), +3.5s (4 ticks -> ~1713), +6.5s (7 ticks -> ~1678), +9.5s (9 ticks -> ~1656)!
+    // 9% max HP over ten beats = 15.84 a beat, * 0.72625 (27.375% MR) = 11.50 HP lost; live takes whole
+    // points, 12 a beat. Regen = 3.3 * 0.35 = 1.15 HP/s.
     s.observe(foe_in).max_hp.assert_eq(1760);
 
     // 1. Activate Pollinate: hits foe_in (850u), misses foe_out (950u despite Gleipnir +60 AoE!), 25s CD!
@@ -66,36 +66,36 @@ fn jidi_pollen_bag_radius_ignores_aoe_dot_timeline_non_lethal_blink_regen_loss_d
         .item("item_blink")
         .cooldown
         .assert_eq(0.s());
-    // Beat 1 (+100ms): first tick lands at t=0 (1760 - 12.8 = ~1747)!
+    // Beat 1 (+100ms): the first beat lands at t=0.
     s.observe(foe_in).hp.assert_in(Interval::data(
-        "Jidi Pollen Bag first tick at t=0: spans dotaoss 1747 / live 1748, pinned by RED jidi_pollen_bag_hp_loss_ticks_ten_times_over_nine_seconds",
-        1747..=1748,
+        "Jidi Pollen Bag first beat at t=0: 1760 - 11.5 (live 12)",
+        1748..=1749,
     ));
-    // Beat 2 (+3.5s -> 4 ticks: 1760 - 51.1 + ~4 regen = ~1713):
+    // +3.5s: 4 beats, ~4 regenerated.
     s.advance(3.4.s());
     s.observe(foe_in)
         .has_effect(Ef::JIDI_POLLEN_BAG)
         .assert_true();
     s.observe(foe_in).hp.assert_in(Interval::data(
-        "Jidi Pollen Bag 4 ticks at +3.5s: spans dotaoss 1712 / live 1716, pinned by RED jidi_pollen_bag_hp_loss_ticks_ten_times_over_nine_seconds",
-        1712..=1716,
+        "Jidi Pollen Bag 4 beats at +3.5s: dotaoss 1760 - 46.0, live 1760 - 48",
+        1716..=1718,
     ));
-    // Beat 3 (+6.5s -> 7 ticks: 1760 - 89.5 + ~7.5 regen = ~1678):
+    // +6.5s: 7 beats, ~7.5 regenerated.
     s.advance(3.s());
     s.observe(foe_in)
         .has_effect(Ef::JIDI_POLLEN_BAG)
         .assert_true();
     s.observe(foe_in).hp.assert_in(Interval::data(
-        "Jidi Pollen Bag 7 ticks at +6.5s: spans dotaoss 1678 / live 1683, pinned by RED jidi_pollen_bag_hp_loss_ticks_ten_times_over_nine_seconds",
-        1678..=1683,
+        "Jidi Pollen Bag 7 beats at +6.5s: dotaoss 1760 - 80.5, live 1760 - 84",
+        1683..=1687,
     ));
-    // Beat 4 (+9.5s -> expired, total 9 ticks: 1760 - 115 + ~11 regen = ~1656):
+    // +9.5s: over, after 10 beats, ~11.5 regenerated.
     s.advance(3.s());
     s.observe(foe_in)
         .has_effect(Ef::JIDI_POLLEN_BAG)
         .assert_false();
     s.observe(foe_in).hp.assert_in(Interval::data(
-        "Jidi Pollen Bag full schedule at +9.5s: spans live 1652 (10 ticks) / dotaoss 1657 (9 ticks), pinned by RED jidi_pollen_bag_hp_loss_ticks_ten_times_over_nine_seconds",
+        "Jidi Pollen Bag 10 beats at +9.5s: dotaoss 1760 - 115.0, live 1760 - 120",
         1652..=1657,
     ));
 
@@ -224,19 +224,16 @@ fn jidi_pollen_bag_ordered_mid_tp_scroll_does_not_cancel_teleport() {
     );
 }
 
-/// Live Dota 7.42a (`7029`): Pollinate's HP loss ticks at `t = 0, 1, ..., 9 s` — ten ticks, the last
-/// on the expiry beat — of about `12.0` HP each on an L1 Lion with 4 Vitality Boosters, Blink and
-/// BKB (`1760` max HP, `27.375%` MR, `3.24 -> 1.13 HP/s` regen under `-65%`): `1661` HP 8 s after
-/// the cast and `1650` HP 9 s after it (two batch-1 runs: it loses HP again at `t = 9 s`), then
-/// `1652` HP at 9.5 s once the debuff is gone; a `1060` max-HP Lion and a Cloak Lion scale alike
-/// (`1003 -> 997`, `1679 -> 1670`).
-/// `dotaoss` ticks nine times (`t = 0..8 s`) at `1% x 1760 x (1 - 0.27375) = 12.78` HP: `1654` HP at
-/// 8 s, `1655` HP at 9 s and `1657` HP at 9.5 s. The 9.5 s read pins the whole schedule: ten live
-/// ticks of `12.0` (`120` HP) against nine of `12.78` (`115` HP); a tenth `12.78` tick alone would
-/// read `1644`. Control (equal in both engines): the `900u` radius boundary (`850u` foe debuffed,
-/// `950u` foe untouched).
+/// Pollinate takes 9% of the victim's maximum health in ten beats, at `t = 0, 1, ..., 9 s`: one as
+/// it lands, one after each second, the last as it ends. Each is `0.9%`, not `1%`, which twenty
+/// Lions with 810 to 1700 maximum health and 3% to 52% magic resistance showed on live Dota 7.42a
+/// (`7029`).
+///
+/// Dota is wrong about the fraction: its health is a whole number, so a beat of 11.50 takes 12, and
+/// ten take 120 where the item says 115. dotaoss keeps the fraction, hence the five points between
+/// the two at `t = 9.5 s`. The last beat is asserted by itself, as nine beats of `1%` add up to the
+/// same loss. Control: the `900u` radius boundary (`850u` foe debuffed, `950u` foe untouched).
 #[test]
-#[ignore = "pv3 RED: Jidi Pollen Bag HP loss ticks nine times at 12.78 HP in dotaoss (live ten ticks of ~12.0 HP, hp=1652 9.5 s after the cast; dotaoss hp expected 1651..=1652, got 1657)"]
 fn jidi_pollen_bag_hp_loss_ticks_ten_times_over_nine_seconds() {
     let brawny = dotaoss_core::item_by_key("item_enhancement_brawny").unwrap();
     let (mut s, [axe, foe_in, foe_out]) = TestServer::arena([
@@ -270,11 +267,20 @@ fn jidi_pollen_bag_hp_loss_ticks_ten_times_over_nine_seconds() {
         .has_effect(Ef::JIDI_POLLEN_BAG)
         .assert_false();
 
-    // 9.5 s after the cast the debuff is gone in both engines: live has dealt ten ticks, the last
-    // at t = 9 s. Reading half a second past that tick keeps the live read off the tick boundary.
-    s.advance(9.4.s());
+    // The tenth beat falls as the debuff ends, at t = 9 s. Reading half a second to either side
+    // keeps the live reads off the beats.
+    s.advance(8.4.s());
+    let before_the_last = s.observe(foe_in).hp;
+    s.advance(1.0.s());
+    s.observe(foe_in)
+        .has_effect(Ef::JIDI_POLLEN_BAG)
+        .assert_false();
+    (s.observe(foe_in).hp - before_the_last).assert_in(Interval::data(
+        "the tenth beat: -11.5 (live -12), and a second of regeneration, 1.1 to 3.3",
+        -11..=-8,
+    ));
     s.observe(foe_in).hp.assert_in(Interval::data(
-        "Ten ticks by t = 9.5 s: live 1652 (dotaoss nine ticks: 1657)",
-        1651..=1652,
+        "ten beats by t = 9.5 s: 1760 - 115.0 (live - 120) + ~11.5 regenerated",
+        1651..=1657,
     ));
 }

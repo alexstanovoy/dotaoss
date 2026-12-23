@@ -4,10 +4,9 @@
 //! Verified against live Dota 7.42a (`build 7029`): recipe standalone & auto-combine (`+6` STR,
 //! `+2` armor), `30s` CD (`24s` Octarine), `170` HP Removal cost (non-lethal floor at 1 HP, does
 //! NOT mute Blink Dagger or cancel Healing Salve), `+170` temporary mana for `10s` (undispellable
-//! by basic or strong dispel, deducts unspent temp mana on expiry, backpack `0.5x` CD, controls),
-//! PLUS 3 confirmed `pv3 RED`s: Refresher recast stacks `+170` temp mana (`act=390` vs `dotaoss`
-//! `220`), overflow temporarily raises `max_mana` (`act=887` vs `dotaoss` `717`), and `IMMEDIATE`
-//! mid-TP Scroll deferral.
+//! by basic or strong dispel, deducts unspent temp mana on expiry, stacks on a recast, backpack
+//! `0.5x` CD, controls), and `IMMEDIATE` mid-TP Scroll deferral. One `pv3 RED` is left: overflow
+//! temporarily raises `max_mana` (`act=887` vs `dotaoss` `717`).
 
 mod legacy_non_vscript;
 
@@ -185,10 +184,8 @@ fn soul_ring_octarine_backpack_half_cd_and_controls() {
 }
 
 /// Refreshing and recasting Soul Ring while `SOUL_RING_BUFF` is active adds another `+170`
-/// temporary mana in live Dota 7.42a (`50 -> 220 -> act=390`), whereas `dotaoss` deducts the
-/// prior `+170` and stays at `220`.
+/// temporary mana, and takes none of the first `+170` back (`50 -> 220 -> 390`).
 #[test]
-#[ignore = "pv3 RED: recasting Soul Ring while buffed deducts prior 170 temp mana in dotaoss (stays 220) vs stacking to act=390 in Dota 7029"]
 fn soul_ring_recast_stacks_temporary_mana() {
     let (mut s, [pudge, _foe]) = duel(
         Seat::rad(Hero::PUDGE).items(["item_soul_ring", "item_octarine_core"]),
@@ -206,6 +203,56 @@ fn soul_ring_recast_stacks_temporary_mana() {
         "2nd cast stacks +170 temp mana: 220 + 170 = 390",
         388..=393,
     ));
+}
+
+/// Two grants of temporary mana lapse apart, each `10s` after its own use, and each takes back
+/// what it gave less all the mana spent since (live Dota 7.42a, `build 7029`): with a `120` mana
+/// Meat Hook cast while both hold, both take back `50`, not `50` and `170`.
+#[test]
+fn soul_ring_grants_lapse_apart_and_each_counts_the_mana_spent() {
+    let (mut s, [pudge, _foe]) = duel(
+        Seat::rad(Hero::PUDGE)
+            .level(2)
+            .learn(Ab::MEAT_HOOK, 1)
+            .items(["item_soul_ring", "item_octarine_core"]),
+        sven_at(1400),
+    );
+    s.hero(pudge).set_vitals(Some(900), Some(50));
+    s.hero(pudge).use_item("item_soul_ring").until_cast();
+    s.advance(3.s());
+    s.hero(pudge).refresh_hero(true, false);
+    s.hero(pudge).use_item("item_soul_ring").until_cast();
+    s.observe(pudge).mana.assert_in(Interval::data(
+        "50 + 170 + 170, and 3 s of 7 regenerated",
+        409..=413,
+    ));
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(-300))
+        .until_cast();
+    s.observe(pudge)
+        .mana
+        .assert_in(Interval::data("Meat Hook costs 120", 292..=296));
+    s.advance(6.0.s());
+    s.observe(pudge)
+        .mana
+        .assert_in(Interval::data("6 s of 7 regenerated", 334..=338));
+    s.advance(0.6.s());
+    s.observe(pudge).mana.assert_in(Interval::data(
+        "the first takes back 170 - 120 = 50",
+        288..=292,
+    ));
+    s.advance(2.4.s());
+    s.observe(pudge)
+        .mana
+        .assert_in(Interval::data("2.4 s of 7 regenerated", 304..=309));
+    s.advance(0.6.s());
+    s.observe(pudge).mana.assert_in(Interval::data(
+        "the second takes back 50, not 170",
+        258..=263,
+    ));
+    s.observe(pudge)
+        .has_effect(Ef::SOUL_RING_BUFF)
+        .assert_false();
 }
 
 /// Soul Ring's `+170` temporary mana raises `max_mana` by exactly the overflow in live Dota 7.42a

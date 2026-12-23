@@ -208,7 +208,6 @@ fn phantom_assassin_blur_shard_kill_cooldown_refund_matrix_and_break() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Blur Shard kill cooldown refund skips Aegis pop (live Dota 7029 refunds 60% on Aegis kill)"]
 fn phantom_assassin_blur_shard_refund_triggers_on_aegis_kill() {
     // Live Dota 7029: killing an enemy hero carrying Aegis ALSO triggers PA's Blur Shard 60%
     // max-CD refund (Dagger 6s -> ~2.4s, Fan of Knives 14s -> ~5.6s, Blur 35s -> ~14.0s).

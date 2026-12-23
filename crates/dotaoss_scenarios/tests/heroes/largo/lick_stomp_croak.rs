@@ -101,7 +101,6 @@ fn catchy_lick_all_four_ranks_pull_dispel_and_bkb() {
 }
 
 #[test]
-#[ignore = "pv3 RED: dotaoss basic dispel removes undispellable modifier_item_phase_boots_active (largo_catchy_lick_buff=true in dotaoss vs false on live Dota 7029; Ghost Scepter control=true)"]
 fn catchy_lick_does_not_dispel_phase_boots_active() {
     // Phase Boots active (`modifier_item_phase_boots_active`) is NOT dispellable in Dota 7.42a!
     // Control: Ghost Scepter on second enemy IS dispelled by Catchy Lick and grants LARGO_CATCHY_LICK_BUFF.

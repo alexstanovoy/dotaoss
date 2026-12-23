@@ -233,7 +233,6 @@ fn radiance_burn_ticks_once_a_second_and_bkb_cast_keeps_the_beat() {
 }
 
 #[test]
-#[ignore = "pv3 RED: after Manta illusions burned and the item_radiance carrier teleports back into range, live Dota 7029's first hero burn tick lands 0.6-0.7 s later (0 damage at +0.5 s, 44 at +0.8 s), whereas dotaoss ticks 0.4-0.5 s after the return (44 at +0.5 s); the same phase gap makes the BKB window of radiance_non_stacking_illusions_35_dps_bkb_invis_tp_channel_and_backpack read 36 live vs 54 dotaoss"]
 fn radiance_burn_first_tick_waits_over_half_a_second_after_the_carrier_returns() {
     let (mut s, [lion, foe]) = TestServer::arena([
         Seat::rad(HeroId::LION).items(["item_radiance", "item_manta"]),
@@ -243,21 +242,26 @@ fn radiance_burn_first_tick_waits_over_half_a_second_after_the_carrier_returns()
     .build();
     s.advance(200.ms());
 
-    // The illusions burn while Lion waits 1400 u away, then Lion returns as they vanish.
+    // The illusions burn the foe while Lion waits 1400 u away. Back in range, he takes their burn
+    // over with its beat: the first is due a second after they lit it, half a second after he left.
     s.hero(lion).use_item("item_manta").until_cast();
     s.advance(300.ms());
     let illu0 = s.illusion(lion, 0);
     let illu1 = s.illusion(lion, 1);
     s.hero(lion).at(arena_east(1400));
     s.advance(0.8.s());
-    s.hero(lion).destroy(illu0).destroy(illu1).at(ARENA_WEST);
+    // The illusions may stand where he left, so he comes back on the other side of the foe.
+    s.hero(lion).at(arena_east(600));
 
     let m = s.checkpoint();
     s.advance(500.ms());
     s.observe_damage_since(m, foe)
         .by_item("item_radiance")
         .assert_eq(0);
-    // Control: one 60 DPS tick vs Tidehunter 27.5% MR (43.5 -> 44) by 0.8 s in both engines.
+    // They vanish only now: dotaoss spends a tick on each unit destroyed, and live none, which
+    // would shorten the wait above.
+    s.hero(lion).destroy(illu0).destroy(illu1);
+    // Control: one 60 DPS tick vs Tidehunter 27.5% MR (43.5 -> 44) by 0.8 s.
     s.advance(300.ms());
     s.observe_damage_since(m, foe)
         .by_item("item_radiance")

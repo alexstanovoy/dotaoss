@@ -60,23 +60,22 @@ fn battle_hunger_rank_sweep_mana_cd_range_dps_and_slow() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Battle Hunger misses t=0 application tick and expiry tick (live Dota 7029: 12/24/36/156/300 over 25 ticks, dotaoss: 0/12/24/144/276 over 23 ticks)"]
 fn battle_hunger_ticks_immediately_on_application_and_deals_25_ticks() {
     let (mut s, [axe, sven]) = axe_passive_vs_sven(7, &[(Ab::BATTLE_HUNGER, 4)], 400);
     s.hero(sven).item(ItemId::HEART);
     s.advance(100.ms());
-    // In-test control: R4 steady-state 1.0s window (t=0.25s..1.25s) deals 24 Pure in both engines.
+    // Control: the R4 steady-state 1.0s window (t=0.25s..1.25s) deals 24 Pure.
     let m = s.checkpoint();
     s.hero(axe).cast_on(Ab::BATTLE_HUNGER, sven).until_cast();
 
-    // t = 0.25s: live Dota 7029 has already ticked once at application (12 Pure); dotaoss is 0.
+    // t = 0.25s: it has already ticked once, at application (12 Pure).
     s.advance(0.25.s());
     let m_steady = s.checkpoint();
     s.observe_damage_since(m, sven)
         .by_ability(Ab::BATTLE_HUNGER)
         .assert_eq(12);
 
-    // t = 0.75s (2 ticks = 24) and t = 1.25s (3 ticks = 36; steady 1.0s control = 24 in both).
+    // t = 0.75s (2 ticks = 24) and t = 1.25s (3 ticks = 36; steady 1.0s control = 24).
     s.advance(0.5.s());
     s.observe_damage_since(m, sven)
         .by_ability(Ab::BATTLE_HUNGER)

@@ -146,16 +146,12 @@ fn tranquil_boots_spell_damage_does_not_break_and_duplicate_stacking() {
 }
 
 #[test]
-#[ignore = "pv3 RED: a plain enemy hero attack dealing 17..19 post-armor damage (< break_threshold 20) breaks Tranquil Boots on live Dota 7.42a (17 dealt, move_speed 330), while dotaoss gates the break on health_lost >= 20 (17 dealt, move_speed 355)"]
 fn tranquil_boots_sub_20_damage_hero_attack_still_breaks() {
     // Live Dota 7.42a (`7029`): any landed enemy attack breaks Tranquil Boots, whatever it deals;
     // the legacy KV `break_threshold = 20` gates nothing. A Lion L1 hero attack (48..54) on a
     // 33-armor tank (3 Platemails) deals 48..54 * (1 - 1.98 / 2.98) = 16.1..18.1 -> 17..19 HP
     // (live logged 19, 18 and 17 in three runs), yet the boots break (move_speed 355 -> 330).
-    // `dotaoss` (`modifiers/mod.rs` `break_attack_passives`) compares the hit against
-    // `break_threshold` and keeps the boots intact (move_speed 355).
-    // Control (same trigger, the threshold side both engines agree on): the same attacker with
-    // Sacred Relic deals >= 20 and breaks the boots in both engines; they repair after 13s.
+    // Control: the same attacker with Sacred Relic deals >= 20 and breaks them; they repair after 13s.
     let (mut s, [tank, attacker]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(1)
@@ -173,7 +169,7 @@ fn tranquil_boots_sub_20_damage_hero_attack_still_breaks() {
     ])
     .build();
 
-    // Control: a >= 20 damage hero hit breaks Tranquil Boots in both engines.
+    // Control: a >= 20 damage hero hit breaks Tranquil Boots.
     s.observe(tank).move_speed.assert_eq(fx(355));
     s.hero(attacker).attack(tank).until_hit_on(tank);
     s.hero(attacker).hold();
@@ -184,7 +180,7 @@ fn tranquil_boots_sub_20_damage_hero_attack_still_breaks() {
     s.advance(13.5.s());
     s.observe(tank).move_speed.assert_eq(fx(355));
 
-    // A plain Lion hit deals 17..19 (< 20) through 33 armor, and still breaks the boots on live.
+    // A plain Lion hit deals 17..19 (< 20) through 33 armor, and still breaks the boots.
     let m = s.checkpoint();
     s.hero(attacker).attack(tank).until_hit_on(tank);
     s.hero(attacker).hold();
@@ -196,14 +192,12 @@ fn tranquil_boots_sub_20_damage_hero_attack_still_breaks() {
 }
 
 #[test]
-#[ignore = "pv3 RED: an enemy hero attack fully absorbed by Pavise's 250 physical barrier (0 HP lost) breaks Tranquil Boots on live Dota 7.42a (move_speed 330), while dotaoss only breaks on health_lost >= 20 (move_speed 355)"]
 fn tranquil_boots_barrier_absorbed_hero_attack_still_breaks() {
     // Live Dota 7.42a (`7029`): a landed enemy hero attack breaks Tranquil Boots even when a
     // barrier soaks all of it. Pavise's 250 physical barrier eats a Lion L1 hit
     // (48..54 * (1 - 0.36/1.36) = 35.3..39.7 at 6 armor), the tank loses 0 HP, and the boots
-    // still break (move_speed 355 -> 330). `dotaoss` breaks only on `health_lost >= 20`
-    // (move_speed 355).
-    // Control: the same absorbed hit leaves the tank's HP untouched in both engines.
+    // still break (move_speed 355 -> 330).
+    // Control: the same absorbed hit leaves the tank's HP untouched.
     let (mut s, [tank, attacker]) = TestServer::arena([
         Seat::rad(HeroId::LION)
             .level(1)

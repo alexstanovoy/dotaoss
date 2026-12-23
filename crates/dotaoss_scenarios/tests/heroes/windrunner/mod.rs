@@ -1129,12 +1129,10 @@ fn windrunner_focusfire_cancel_stays_hidden_and_does_not_stop_focusfire() {
         ));
 }
 
-/// Focus Fire L25L `-16s` cooldown reduction triggers on Aegis death on live Dota 7029
-/// (`30s - 16s - 6.5s = 7.5s` remaining after 5s reincarnation); `dotaoss` skips
-/// `on_unit_death_windrunner` on Aegis reincarnation (`23.5s` remaining — `16s` gap!).
-/// Controls: target reincarnates alive (`alive == true`) and L25L reduces CD on real kill in both engines.
+/// Focus Fire L25L `-16s` cooldown reduction triggers on Aegis death, too (`30s - 16s - 6.5s = 7.5s`
+/// remaining after 5s reincarnation).
+/// Controls: target reincarnates alive (`alive == true`) and L25L reduces CD on real kill.
 #[test]
-#[ignore = "pv3 RED: Focus Fire L25L -16s CD reduction skipped on Aegis death (23.5s vs live 7.5s)"]
 fn windrunner_focusfire_l25l_triggers_on_aegis_death() {
     let (mut s, [wr, real_foe, foe]) = arena_passive([
         me().level(25)
@@ -1147,7 +1145,7 @@ fn windrunner_focusfire_l25l_triggers_on_aegis_death() {
         lina_at(1400).item("item_aegis").items([Item::HEART; 4]),
     ]);
 
-    // Control: L25L talent IS active and reduces R3 30s CD by 16s on a real kill in both engines.
+    // Control: L25L talent IS active and reduces R3 30s CD by 16s on a real kill.
     s.hero(real_foe).set_pools(2, 100);
     s.hero(wr).cast_on(Ab::FOCUSFIRE, real_foe).until_cast();
     s.wait_for_death(real_foe, 1.5.s());
@@ -1159,8 +1157,7 @@ fn windrunner_focusfire_l25l_triggers_on_aegis_death() {
             13.2.s()..=13.8.s(),
         ));
 
-    // Probe: kill Aegis holder with Focus Fire -> live Dota 7029 ALSO applies -16s CD (~7.5s left
-    // after 6.5s elapsed vs dotaoss ~23.5s left)!
+    // Kill the Aegis holder with Focus Fire: -16s CD again (~7.5s left after 6.5s elapsed).
     s.hero(wr).at(ARENA_WEST).hold().refresh_hero(true, true);
     s.hero(foe).at(arena_east(450)).hold().set_pools(5, 100);
     s.hero(wr).cast_on(Ab::FOCUSFIRE, foe).until_cast();

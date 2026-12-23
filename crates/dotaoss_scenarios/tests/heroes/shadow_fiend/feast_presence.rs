@@ -251,7 +251,6 @@ fn presence_ranks_1_to_4_armor_mr_l15r_break_gleipnir_and_creep() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Presence of the Dark Lord does not pierce BKB in dotaoss (armor=5.43) vs live 7029 piercing BKB (armor=-1.57)"]
 fn presence_of_the_dark_lord_pierces_bkb() {
     let (mut s, [_sf, foe]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_FIEND)
@@ -266,7 +265,7 @@ fn presence_of_the_dark_lord_pierces_bkb() {
     ])
     .build();
 
-    // Control without BKB: L15 Pudge armor 5.43 - 7 = -1.57 in both engines.
+    // Control without BKB: L15 Pudge armor 5.43 - 7 = -1.57.
     let exp_raw = (((5.43333_f64 - 7.0) * 65536.0).round()) as i32;
     s.advance(600.ms());
     s.observe(foe).armor.assert_in(Interval::data(
@@ -274,7 +273,7 @@ fn presence_of_the_dark_lord_pierces_bkb() {
         Fixed { raw: exp_raw - 300 }..=Fixed { raw: exp_raw + 300 },
     ));
 
-    // Under BKB: Presence still reduces armor to -1.57 on live 7029, whereas dotaoss restores 5.43!
+    // Under BKB: Presence still reduces armor to -1.57.
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     s.advance(600.ms());
     s.observe(foe).debuff_immune.assert_true();

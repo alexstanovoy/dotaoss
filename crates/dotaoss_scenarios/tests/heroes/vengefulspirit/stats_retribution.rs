@@ -184,7 +184,6 @@ fn retribution_melee_and_ranged_items_killer_bonus_and_unbreakable() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Aegis death does not apply modifier_vengefulspirit_retribution_tracker in dotaoss (false) vs live 7029 (act=true)"]
 fn retribution_marks_killer_even_on_aegis_death() {
     let (mut s, [vs, foe]) = TestServer::arena([
         Seat::rad(HeroId::VENGEFUL_SPIRIT)
@@ -199,7 +198,7 @@ fn retribution_marks_killer_even_on_aegis_death() {
     ])
     .build();
 
-    // Aegis death marks killer with modifier_vengefulspirit_retribution_tracker on live 7029 (dotaoss: false).
+    // A death the Aegis undoes marks the killer all the same.
     s.hero(vs).set_vitals(Some(10), None);
     s.hero(foe).use_item_on(ItemId::DAGON_5, vs).until_cast();
     s.advance(6.0.s());
@@ -208,7 +207,7 @@ fn retribution_marks_killer_even_on_aegis_death() {
         .has_effect(Ef::RETRIBUTION_TRACKER)
         .assert_true();
 
-    // Control: real death (without Aegis) marks killer in both engines.
+    // Control: real death (without Aegis) marks killer.
     s.hero(vs).set_vitals(Some(10), None);
     s.hero(foe)
         .refresh_hero(true, true)

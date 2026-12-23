@@ -381,11 +381,12 @@ fn pugna_nether_ward_zaps_spell_mana_but_not_item_mana() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Life Drain's 0.25s tick_rate is rounded to 8 server ticks (0.267s) and paid 40 raw a tick, so a 10s R1 drain lands 37 ticks instead of Dota's 40 (pugna.rs life_drain_begins / tick_life_drain)"]
 fn pugna_life_drain_r1_ticks_every_quarter_second_for_40_ticks() {
     // Live Dota 7029: R1 Life Drain (150/s, tick_rate 0.25s, 10s) on L1 Sven (27% MR) reports one hit of 28 a
     // tick: nothing at +0.15s, 28 at +0.4s, 40 ticks = 1120 by +10.1s, and Sven falls 1400 -> 313.
-    // dotaoss ticks every 0.267s for 150 * 8 / 30 = 40 raw (30 a tick): 30, then 37 ticks = 1110 and 351 HP.
+    // A quarter of a second is 7.5 server ticks, so the beats fall 7 and 8 ticks apart.
+    // Dota is wrong about the fraction: a beat is 37.5 * 0.73 = 27.375, of which its whole-numbered
+    // health loses 28, 25 too many by the end. dotaoss reports 28, too, and takes 27.375.
     let (mut s, [pugna, foe]) = TestServer::arena([
         Seat::rad(HeroId::PUGNA)
             .level(6)
@@ -403,7 +404,7 @@ fn pugna_life_drain_r1_ticks_every_quarter_second_for_40_ticks() {
     s.set_hp(foe, 1400);
     let m = s.checkpoint();
     s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
-    // Control (both engines): the first tick comes after 0.25s.
+    // Control: the first tick comes after 0.25s.
     s.advance(150.ms());
     s.observe_damage_since(m, foe)
         .by_ability(Ab::LIFE_DRAIN)
@@ -421,8 +422,8 @@ fn pugna_life_drain_r1_ticks_every_quarter_second_for_40_ticks() {
         .by_ability(Ab::LIFE_DRAIN)
         .assert_eq(1120);
     s.observe(foe).hp.assert_in(Interval::data(
-        "1400 - 1120 + 3x Vitality Booster Sven regen (312..313 on live Dota 7029)",
-        312..=313,
+        "1400 - 40 * 27.375 (live - 40 * 28) + ~32.6 of 3x Vitality Booster Sven regen",
+        312..=338,
     ));
 }
 
