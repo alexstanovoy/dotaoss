@@ -1,5 +1,7 @@
 //! Turn rates, initial facing, Force Staff, Hurricane Pike, leaps, fissure crossing, forced relocation, and TP landing.
 
+use std::time::Duration;
+
 use dotaoss_core::CampKind;
 use dotaoss_core::DOTA_ID;
 use dotaoss_core::ability_def;
@@ -26,6 +28,7 @@ use dotaoss_scenarios::helpers::hero_key as hero;
 use dotaoss_testkit::ARENA_EAST;
 use dotaoss_testkit::ARENA_WEST;
 use dotaoss_testkit::DurationExt;
+use dotaoss_testkit::Interval;
 use dotaoss_testkit::Seat;
 use dotaoss_testkit::TestServer;
 use dotaoss_testkit::arena_east;
@@ -529,4 +532,47 @@ fn force_staff_and_scepter_enchant_totem_leap_run_concurrently() {
     let z_during = s.view(es).forced.map_or(Fixed::ZERO, |f| f.height);
     let east_moved = (s.view(es).pos.x - ARENA_WEST.x).to_int();
     assert!(z_during > Fixed::ZERO && east_moved > 150);
+}
+
+#[test]
+fn a_stun_holds_up_the_turn_a_stop_left_and_does_not_end_it() {
+    // A Force Staff pushes 600 units the way its target faces.
+    let push_after = |stun: Option<Duration>, wait: Duration, came_round: bool| {
+        let (mut s, [pudge, ally, foe]) = TestServer::arena([
+            Seat::rad(HeroId::PUDGE).facing(arena_east(600)),
+            Seat::rad(HeroId::LINA)
+                .offset(0, 300)
+                .item(ItemId::FORCE_STAFF),
+            Seat::dire(HeroId::LINA).east(1500),
+        ])
+        .passive()
+        .build();
+        s.hero(ally).face_toward(ARENA_WEST);
+        s.advance(500.ms());
+        s.hero(pudge).move_to(arena_east(-600));
+        s.advance(34.ms());
+        s.hero(pudge).stop();
+        if let Some(stun) = stun {
+            s.hero(foe).control(pudge, ControlKind::Stun, stun);
+        }
+        s.advance(wait);
+        s.hero(ally)
+            .use_item_on(ItemId::FORCE_STAFF, pudge)
+            .until_cast();
+        s.advance(700.ms());
+        let west = arena_east(-600);
+        if came_round {
+            s.observe(pudge).pos.assert_within(
+                west,
+                Interval::data("pushed west", Fixed::ZERO..=Fixed::from_int(160)),
+            );
+        } else {
+            s.observe(pudge)
+                .pos
+                .assert_outside(west, Fixed::from_int(800));
+        }
+    };
+    push_after(None, 1.s(), true);
+    push_after(Some(3.s()), 1.s(), false);
+    push_after(Some(500.ms()), 1.5.s(), true);
 }

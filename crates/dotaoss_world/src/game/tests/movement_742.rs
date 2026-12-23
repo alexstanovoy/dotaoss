@@ -252,3 +252,21 @@ fn dead_and_banished_units_excluded_from_bodies_and_narrow_hull_bound_queried() 
         "BodyIndex::near must include bodies within pad + max(radius, bound)"
     );
 }
+
+#[test]
+fn an_unfinished_turn_is_over_once_its_body_is_set_facing_elsewhere() {
+    use crate::game::Turn;
+    use dotaoss_proto::Angle;
+
+    let mut f = super::support::HeroTestFixture::new(HeroId::AXE, 4_000);
+    let [left_at, elsewhere, heading] = [0, 8_192, 32_768].map(|brads| Angle { brads });
+    f.world.orders.get_mut(f.hero).unwrap().turning_to = Some(Turn { heading, left_at });
+    f.world.transform.get_mut(f.hero).unwrap().facing = elsewhere;
+    super::support::run(&mut f.world, 1);
+    assert_eq!(f.world.orders.get(f.hero).unwrap().turning_to, None);
+
+    // Set back to where the turn left it, the body stays.
+    f.world.transform.get_mut(f.hero).unwrap().facing = left_at;
+    super::support::run(&mut f.world, 5);
+    assert_eq!(f.world.transform.get(f.hero).unwrap().facing, left_at);
+}

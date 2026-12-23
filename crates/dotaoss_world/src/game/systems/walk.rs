@@ -315,6 +315,7 @@ impl World {
     /// One entity's tick of walking, as its [`World::walk_goal`] says.
     fn walk_one(&mut self, entity: Entity, scratch: &mut LocalScratch) {
         self.note_cast_gap(entity);
+        self.drop_overtaken_turn(entity);
         self.advance_patrol_waypoint(entity);
         let goal = if self.displaced(entity) {
             self.walk_goal(entity).in_place()
@@ -353,13 +354,21 @@ impl World {
     }
 
     /// Standing with nothing to walk to, an entity finishes coming round to the heading it was last
-    /// turning to: a stop ends the walk and not the turn (Dota 7.42a, build 7029).
+    /// turning to: a stop ends the walk and not the turn, and a stun only holds it up (Dota 7.42a,
+    /// build 7029).
     fn finish_turn_goal(&self, entity: Entity) -> Goal {
         self.orders
             .get(entity)
             .and_then(|orders| orders.turning_to)
-            .filter(|turn| self.facing_of(entity) == turn.left_at)
             .map_or(Goal::Stand, |turn| Goal::Turn(turn.heading))
+    }
+
+    /// Forgets the unfinished turn of a body that something else has set facing another way.
+    fn drop_overtaken_turn(&mut self, entity: Entity) {
+        let turn = self.orders.get(entity).and_then(|orders| orders.turning_to);
+        if turn.is_some_and(|turn| self.facing_of(entity) != turn.left_at) {
+            self.drop_turning_to(entity);
+        }
     }
 
     pub(crate) fn drop_turning_to(&mut self, entity: Entity) {
