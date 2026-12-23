@@ -11,6 +11,7 @@ mod candidate_table;
 mod cast_start;
 mod client;
 mod core_rules;
+mod courier;
 mod creep_ai;
 mod death_recap;
 mod delay;

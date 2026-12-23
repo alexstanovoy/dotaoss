@@ -19,30 +19,44 @@ pub fn ends_standing_order(
     item: Option<ItemId>,
 ) -> bool {
     match order {
-        Order::Cast { .. } => ability
-            .and_then(ability_def)
-            .is_some_and(|def| def.aim != Aim::Own || def.courier_role.is_some_and(is_errand)),
-        Order::Use { .. } => item
-            .and_then(item_def)
-            .is_some_and(|def| matches!(def.effect, UseSpec::Teleport(_))),
+        Order::Cast { .. } => cast_ends_standing_order(ability),
+        Order::Use { .. } => use_ends_standing_order(item),
         Order::Put { .. } | Order::Take { .. } => true,
         _ => false,
     }
 }
 
-/// Whether a courier's ability sends it somewhere. The others work while it flies on.
-const fn is_errand(role: CourierAbilityRole) -> bool {
-    match role {
-        CourierAbilityRole::ReturnToBase
-        | CourierAbilityRole::GoToSecretShop
-        | CourierAbilityRole::ReturnStash
-        | CourierAbilityRole::TakeStash
-        | CourierAbilityRole::Deliver
-        | CourierAbilityRole::RetrieveAndDeliver
-        | CourierAbilityRole::TransferToOther => true,
-        CourierAbilityRole::SpeedBurst
-        | CourierAbilityRole::Shield
-        | CourierAbilityRole::AutoDeliver => false,
+/// [`ends_standing_order`] for a cast of `ability`, whatever type the order naming it has.
+pub fn cast_ends_standing_order(ability: Option<AbilityId>) -> bool {
+    ability.is_some_and(|id| {
+        ability_def(id).is_some_and(|def| def.aim != Aim::Own) || is_courier_errand(id)
+    })
+}
+
+/// [`ends_standing_order`] for a use of `item`, whatever type the order naming it has.
+pub fn use_ends_standing_order(item: Option<ItemId>) -> bool {
+    item.and_then(item_def)
+        .is_some_and(|def| matches!(def.effect, UseSpec::Teleport(_)))
+}
+
+/// Whether `ability` sends a courier somewhere. A courier's other abilities work while it flies on.
+pub fn is_courier_errand(ability: AbilityId) -> bool {
+    match crate::courier_ability_role(ability) {
+        Some(
+            CourierAbilityRole::ReturnToBase
+            | CourierAbilityRole::GoToSecretShop
+            | CourierAbilityRole::ReturnStash
+            | CourierAbilityRole::TakeStash
+            | CourierAbilityRole::Deliver
+            | CourierAbilityRole::RetrieveAndDeliver
+            | CourierAbilityRole::TransferToOther,
+        ) => true,
+        None
+        | Some(
+            CourierAbilityRole::SpeedBurst
+            | CourierAbilityRole::Shield
+            | CourierAbilityRole::AutoDeliver,
+        ) => false,
     }
 }
 

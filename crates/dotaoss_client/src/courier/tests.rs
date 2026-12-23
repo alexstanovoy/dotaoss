@@ -122,13 +122,24 @@ fn courier_commands_ignore_unknown_ability_ids() {
 #[test]
 fn a_courier_called_away_can_be_sent_to_the_same_place_again() {
     let statics = MatchStatic::new(&test_match_info()).unwrap();
-    for (id, flies_on) in [
+    let abilities = [
         (AbilityId::RETURN_ITEMS, false),
         (AbilityId::TAKE_STASH, false),
         (AbilityId::DELIVER, false),
+        (AbilityId::COURIER_GO_TO_SECRET_SHOP, false),
+        (AbilityId::COURIER_RETURN_STASH, false),
+        (AbilityId::COURIER_TAKE_STASH_AND_TRANSFER, false),
+        (AbilityId::COURIER_TRANSFER_TO_OTHER, false),
         (AbilityId::BURST, true),
         (AbilityId::SHIELD, true),
-    ] {
+        (AbilityId::COURIER_AUTODELIVER, true),
+    ];
+    let roles = abilities.map(|(id, _)| dotaoss_core::courier_ability_role(id));
+    let all = (0..=u16::MAX).map(|id| dotaoss_core::courier_ability_role(AbilityId(id)));
+    for role in all.flatten() {
+        assert!(roles.contains(&Some(role)), "{role:?} is not asked about");
+    }
+    for (id, flies_on) in abilities {
         let mut courier = unit_row(2, UnitKind::Courier, 100);
         courier.abilities = vec![ability(id, 1)];
         let body = courier.id;
@@ -139,11 +150,17 @@ fn a_courier_called_away_can_be_sent_to_the_same_place_again() {
                 target: dotaoss_proto::NavTarget::Pos(dotaoss_proto::Vec2::from_ints(2000, 2000)),
             },
         );
+        let hero = session.own_hero().expect("a hero").id;
+        let aimed = dotaoss_core::ability_def(id).is_some_and(|def| def.aim == Aim::Unit);
         let cast = IssuedOrder::courier(
             body,
             Order::Cast {
                 slot: AbilitySlot::of::<0>(),
-                target: Target::None,
+                target: if aimed {
+                    Target::Unit(hero)
+                } else {
+                    Target::None
+                },
             },
         );
         for order in [flight.clone(), cast] {

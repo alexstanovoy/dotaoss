@@ -355,18 +355,15 @@ impl ResolvedOrder {
         self
     }
 
+    /// [`dotaoss_core::ends_standing_order`] for an order that names its slot in the book.
     pub fn ends_standing_order(
         &self,
         ability: Option<dotaoss_proto::AbilityId>,
         item: Option<ItemId>,
     ) -> bool {
         match self {
-            Self::Cast { .. } => ability
-                .and_then(dotaoss_core::ability_def)
-                .is_some_and(|def| def.aim != dotaoss_proto::Aim::Own),
-            Self::Use { .. } => item
-                .and_then(dotaoss_core::item_def)
-                .is_some_and(|def| matches!(def.effect, dotaoss_core::UseSpec::Teleport(_))),
+            Self::Cast { .. } => dotaoss_core::cast_ends_standing_order(ability),
+            Self::Use { .. } => dotaoss_core::use_ends_standing_order(item),
             Self::Put { .. } | Self::Take { .. } => true,
             _ => false,
         }

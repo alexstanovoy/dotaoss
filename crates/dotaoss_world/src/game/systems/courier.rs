@@ -563,6 +563,10 @@ impl World {
         }
         let home = self.courier_home(seat);
         if self.pos(courier) == Some(home) {
+            // Called back before it left, it still has the flight it was sent on.
+            if !self.courier_idle_for_autodeliver(courier) {
+                self.set_order(courier, UnitOrder::Stand);
+            }
             return true;
         }
         self.set_order(courier, UnitOrder::Move { pos: home });

@@ -887,6 +887,7 @@ paths = [
     "crates/dotaoss_world/src/game/components/grenade.rs",
     "crates/dotaoss_world/src/game/components/area_wave.rs",
     "crates/dotaoss_world/src/game/config/item.rs",
+    "crates/dotaoss_world/src/game/tests/courier.rs",
     "crates/dotaoss_world/src/game/tests/item_internals.rs",
     "crates/dotaoss_world/src/game/tests/on_attack.rs",
     "crates/dotaoss_world/src/game/tests/item_visibility.rs",
@@ -894,6 +895,7 @@ paths = [
     "crates/dotaoss_scenarios/tests/items/**",
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
+    "game::tests::courier::",
     "game::tests::item_internals::",
     "game::tests::on_attack::",
     "game::tests::item_visibility::",

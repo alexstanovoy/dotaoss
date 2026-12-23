@@ -1004,10 +1004,14 @@ impl World {
 
     /// Orders a cast. A spell draws neither creeps nor towers, whoever it
     /// is aimed at; an aimed cast takes the body over, so what it was doing
-    /// is not returned to, while a cast at oneself leaves its order be.
+    /// is not returned to, while a cast at oneself leaves its order be. A
+    /// courier's errand ends its flight by the way it takes instead: stopped
+    /// here, a courier told the same at every tick would never move.
     fn take_cast(&mut self, unit: Entity, slot: BookSlot, target: Target) {
         let order = ResolvedOrder::Cast { slot, target };
-        if order.ends_standing_order(Some(self.ability_in(unit, slot)), None) {
+        let ability = self.ability_in(unit, slot);
+        let finds_its_way = target == Target::None && dotaoss_core::is_courier_errand(ability);
+        if order.ends_standing_order(Some(ability), None) && !finds_its_way {
             self.set_order(unit, UnitOrder::Idle);
         }
         self.order_cast(unit, PendingCast::Ability { slot, target });
