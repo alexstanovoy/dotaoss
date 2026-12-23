@@ -89,6 +89,7 @@ struct SwingSetup {
     forced_tidebringer: Option<crate::game::TidebringerStrike>,
     vendetta: Option<VendettaStrike>,
     shadow_realm: Option<i32>,
+    windup: Option<super::AttackWindup>,
     potency: ItemPotency,
     backstab_bonus: i32,
     backstab_true_strike: bool,
@@ -1509,30 +1510,25 @@ impl World {
         target: Entity,
         stats: &Stats,
     ) -> bool {
-        let petrify = self
-            .attack_windup
-            .remove(entity)
-            .filter(|windup| windup.target == target)
-            .map(|windup| windup.petrify);
+        let windup = |world: &mut Self| {
+            let begun = world.take_attack_windup(entity, target);
+            Some(begun.unwrap_or(super::AttackWindup::plain(target)))
+        };
         let Some(slot) = action.orb.take() else {
             let stats = self.attack_launch_stats(entity, target, stats);
-            self.strike_with_eligibility(entity, target, &stats, None, None, petrify);
+            let windup = windup(self);
+            self.strike_from_windup(entity, target, &stats, None, None, windup);
             return true;
         };
         if self.ability_in(entity, slot) == AbilityId::IMPETUS {
             let effect = self.release_impetus_attack(entity, slot, target);
-            self.strike_with_eligibility(entity, target, stats, effect, None, petrify);
+            let windup = windup(self);
+            self.strike_from_windup(entity, target, stats, effect, None, windup);
             return true;
         }
         if self.can_delay_jakiro_liquid_ice(entity, slot, target, stats) {
-            self.strike_with_eligibility(
-                entity,
-                target,
-                stats,
-                Some(HitEffect::None),
-                None,
-                petrify,
-            );
+            let windup = windup(self);
+            self.strike_from_windup(entity, target, stats, Some(HitEffect::None), None, windup);
             self.bind_pending_liquid_ice(entity, target, slot);
             return true;
         }
@@ -2469,7 +2465,8 @@ impl World {
             t.facing = facing_towards(t.pos, at);
         }
         let stats = self.attack_launch_stats(attacker, on, &stats);
-        self.strike_with_effect(attacker, on, &stats, Some(effect), None);
+        let windup = self.take_attack_windup(attacker, on);
+        self.strike_from_windup(attacker, on, &stats, Some(effect), None, windup);
     }
 
     /// Sets `action.attack_cooldown` to the unit's full attack period after a manual orb cast.
@@ -2506,17 +2503,18 @@ impl World {
         forced_effect: Option<HitEffect>,
         forced_tidebringer: Option<crate::game::TidebringerStrike>,
     ) {
-        self.strike_with_eligibility(attacker, on, stats, forced_effect, forced_tidebringer, None);
+        self.strike_from_windup(attacker, on, stats, forced_effect, forced_tidebringer, None);
     }
 
-    fn strike_with_eligibility(
+    /// Lets an attack go with what it took from the start of its windup, if it had one.
+    fn strike_from_windup(
         &mut self,
         attacker: Entity,
         on: Entity,
         stats: &Stats,
         forced_effect: Option<HitEffect>,
         forced_tidebringer: Option<crate::game::TidebringerStrike>,
-        petrify: Option<bool>,
+        windup: Option<super::AttackWindup>,
     ) {
         self.break_lycan_wolf_invisibility(attacker);
         // A swing that began is never struck from where it may not be: [`World::worth_swinging_at`]
@@ -2594,13 +2592,14 @@ impl World {
             forced_tidebringer,
             vendetta: vendetta_strike,
             shadow_realm,
+            windup,
             potency,
             backstab_bonus,
             backstab_true_strike,
         };
         let damage = self.roll_swing_damage(attacker, on, stats);
         let mut main = self.prepare_main_swing(attacker, on, stats, damage, &setup);
-        main.swing.riders.petrify_at_windup = petrify;
+        main.swing.riders.petrify_at_windup = windup.and_then(|windup| windup.petrify);
         main.swing.riders.backstab_break = backstab_break;
         self.release_main_swing(attacker, on, stats, main);
     }
@@ -2661,7 +2660,7 @@ impl World {
             walrus_crit = wp_crit;
             walrus_effect = Some(HitEffect::WalrusPunch { air_ticks: wp_air });
         }
-        let mut boost = self.boost_of_forced(attacker, on, stats, walrus_crit);
+        let mut boost = self.boost_of_forced(attacker, on, stats, walrus_crit, setup.windup);
         if walrus_effect.is_some() {
             boost.accurate = true;
         }

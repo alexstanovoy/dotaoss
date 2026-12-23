@@ -121,11 +121,34 @@ impl InstantAttackSpec {
     }
 }
 
-/// An attack's launch conditions that must hold when its windup starts.
+/// What an attack takes from the moment its windup starts. One broken off loses it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, crate::engine::StateHash, crate::engine::Specimen)]
 pub(crate) struct AttackWindup {
     pub target: Entity,
-    pub petrify: bool,
+    /// Whether the attacker qualified to Petrify; absent for one that never does.
+    pub petrify: Option<bool>,
+    /// The critical strikes of a swing that could spend an item's, resolved as it began.
+    pub crits: Option<SwingCrits>,
+}
+
+impl AttackWindup {
+    pub const fn plain(target: Entity) -> Self {
+        Self {
+            target,
+            petrify: None,
+            crits: None,
+        }
+    }
+}
+
+/// How the critical strikes of a swing came out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, crate::engine::StateHash, crate::engine::Specimen)]
+pub(crate) struct SwingCrits {
+    pub crit_pct: i32,
+    pub critical: bool,
+    pub crit_item: Option<ItemId>,
+    pub chaos_strike: bool,
+    pub phantom: Option<(i32, ItemId)>,
 }
 
 #[derive(Clone, Copy)]
@@ -215,6 +238,38 @@ impl Boost {
         marksmanship_bonus: 0,
         ignore_base_armor: false,
     };
+
+    const fn crits(&self) -> SwingCrits {
+        SwingCrits {
+            crit_pct: self.crit_pct,
+            critical: self.critical,
+            crit_item: self.crit_item,
+            chaos_strike: self.chaos_strike,
+            phantom: self.phantom,
+        }
+    }
+
+    /// A swing with the critical strikes it was begun with, or the one `forced` on it if that is
+    /// the stronger.
+    const fn begun_with(crits: SwingCrits, forced: i32) -> Self {
+        let begun = Self {
+            crit_pct: crits.crit_pct,
+            critical: crits.critical,
+            crit_item: crits.crit_item,
+            chaos_strike: crits.chaos_strike,
+            phantom: crits.phantom,
+            ..Self::PLAIN
+        };
+        if forced > begun.crit_pct {
+            Self {
+                crit_pct: forced,
+                critical: true,
+                ..Self::PLAIN
+            }
+        } else {
+            begun
+        }
+    }
 }
 
 /// A split shot that went off on a swing: [`Strike::Split`]'s numbers.
@@ -294,6 +349,16 @@ struct Source {
     strike: Strike,
 }
 
+impl Source {
+    /// Whether it is an item's critical strike the item waits after (Imp Claw's). A swing takes it
+    /// as it begins, and it is its carrier's own: no illusion has it (Dota 7.42a, build 7029).
+    fn waits_to_crit(self) -> bool {
+        matches!(self.strike, Strike::Crit { .. })
+            && matches!(self.origin, Origin::Item { item, .. }
+                if item_def(item).is_some_and(|def| def.cooldown > 0))
+    }
+}
+
 struct SourceList {
     buf: [Option<Source>; 24],
     len: u8,
@@ -317,6 +382,13 @@ impl SourceList {
     }
     fn get(&self, idx: u8) -> Source {
         self.buf[usize::from(idx)].expect("valid source index")
+    }
+    fn without(&self, turned_down: impl Fn(Source) -> bool) -> Self {
+        let mut kept = Self::new();
+        for source in self.iter().filter(|&source| !turned_down(source)) {
+            kept.push(source);
+        }
+        kept
     }
 }
 
@@ -482,20 +554,70 @@ impl World {
     }
 
     pub(super) fn capture_attack_windup(&mut self, by: Entity, target: Entity) {
-        let below = self.abilities.get(by).is_some_and(|book| {
+        let petrifies = self.abilities.get(by).is_some_and(|book| {
             book.slots
                 .iter()
                 .any(|slot| slot.id == NeutralAbility::Petrify.id() && slot.level > 0)
         });
-        if below {
+        let petrify = petrifies.then(|| {
             let Spell::Strike(Strike::Petrify { below_pct, .. }) = *NeutralAbility::Petrify.spell()
             else {
                 unreachable!("Petrify declares its health threshold");
             };
-            let petrify = self.below_petrify_threshold(by, below_pct);
-            self.attack_windup
-                .insert(by, AttackWindup { target, petrify });
+            self.below_petrify_threshold(by, below_pct)
+        });
+        let crits = self.crits_from_the_start(by, target);
+        if petrify.is_some() || crits.is_some() {
+            self.attack_windup.insert(
+                by,
+                AttackWindup {
+                    target,
+                    petrify,
+                    crits,
+                },
+            );
         }
+    }
+
+    /// Hands over what the swing of `by` at `target` took from the start of its windup.
+    pub(super) fn take_attack_windup(
+        &mut self,
+        by: Entity,
+        target: Entity,
+    ) -> Option<AttackWindup> {
+        self.attack_windup
+            .get(by)
+            .is_some_and(|windup| windup.target == target)
+            .then(|| self.attack_windup.remove(by))?
+    }
+
+    /// Resolves the critical strikes of a swing that begins with an item's ready that waits once it
+    /// has struck, so that the wait runs from here. Dota 7.42a (build 7029): Imp Claw's cooldown
+    /// starts with the swing and is gone with one that is broken off, and stays unspent where a
+    /// stronger critical strike wins.
+    fn crits_from_the_start(&mut self, by: Entity, target: Entity) -> Option<SwingCrits> {
+        let bag = self.inventory.get(by)?;
+        let neutral = bag.neutral.iter().map(|slot| &slot.artifact);
+        if !bag.slots.iter().flatten().chain(neutral).any(|stack| {
+            item_def(stack.id).is_some_and(|def| {
+                let mut strikes = def.carried.strikes.iter();
+                def.cooldown > 0 && strikes.any(|strike| matches!(strike, Strike::Crit { .. }))
+            })
+        }) {
+            return None;
+        }
+        let sources = self.sources(by);
+        let due = sources.iter().any(|source| {
+            source.waits_to_crit()
+                && self.aimed_at(by, target, source.strike.rolls_at())
+                && self.strike_ready(by, target, source)
+        });
+        if !due {
+            return None;
+        }
+        let mut boost = Boost::PLAIN;
+        self.resolve_crits(by, target, &sources, false, 0, &mut boost);
+        Some(boost.crits())
     }
 
     /// Bonus attack damage against enemy creeps (Quelling Blade / Battle Fury); never applies on
@@ -595,6 +717,7 @@ impl World {
                 spec.is_dagger,
                 potency,
                 (!spec.no_crit).then_some(i32::from(spec.min_crit_pct)),
+                None,
             );
             let mut riders =
                 self.attack_riders(attacker, target, (base_damage, class_pct), &boost, None);
@@ -845,7 +968,8 @@ impl World {
 
     /// The strikes a unit holds, by place: its own passives (a neutral's, unless broken), then
     /// those of the items it carries ([`carried_strikes`]), a ranged attacker's as an item gives
-    /// them to one, and an illusion's only those it goes through ([`Strike::by_illusions`]).
+    /// them to one, and an illusion's only those it goes through ([`Strike::by_illusions`]) that no
+    /// item waits after.
     fn sources(&self, entity: Entity) -> SourceList {
         let mut sources = SourceList::new();
         if self.neutral.get(entity).is_some()
@@ -883,19 +1007,20 @@ impl World {
                 (slot, 0)
             };
             // The strike keeps its item's index whether or not an illusion goes through it.
-            if (illusion && !strike.by_illusions())
-                || (excludes_item_bash && matches!(strike, Strike::Bash { .. }))
-            {
-                continue;
-            }
-            sources.push(Source {
+            let source = Source {
                 origin: Origin::Item {
                     slot,
                     index: index.1,
                     item,
                 },
                 strike,
-            });
+            };
+            if (illusion && (!strike.by_illusions() || source.waits_to_crit()))
+                || (excludes_item_bash && matches!(strike, Strike::Bash { .. }))
+            {
+                continue;
+            }
+            sources.push(source);
         }
         sources
     }
@@ -1166,11 +1291,23 @@ impl World {
         on: Entity,
         stats: &Stats,
         forced_crit: i32,
+        windup: Option<AttackWindup>,
     ) -> Boost {
         let potency = self.backstab_potency(attacker, on, self.item_potency(attacker));
-        self.boost_with_potency(attacker, on, stats, false, potency, Some(forced_crit))
+        self.boost_with_potency(
+            attacker,
+            on,
+            stats,
+            false,
+            potency,
+            Some(forced_crit),
+            windup,
+        )
     }
 
+    /// `windup` is what the swing took from its start, absent for an attack that had none: that one
+    /// takes a critical strike its item waits after as it goes off.
+    #[allow(clippy::too_many_arguments)]
     fn boost_with_potency(
         &mut self,
         attacker: Entity,
@@ -1179,15 +1316,20 @@ impl World {
         is_dagger: bool,
         potency: ItemPotency,
         forced_crit: Option<i32>,
+        windup: Option<AttackWindup>,
     ) -> Boost {
-        let mut boost = Boost::PLAIN;
+        let begun = windup.and_then(|windup| windup.crits);
+        let mut boost = begun.map_or(Boost::PLAIN, |crits| {
+            Boost::begun_with(crits, forced_crit.unwrap_or(0))
+        });
         if stats.accuracy != Odds::NEVER {
             boost.accurate =
                 self.roll_attack_prd(attacker, on, AttackPrd::Accuracy, stats.accuracy);
         }
         let sources = self.sources(attacker);
-        if let Some(forced_crit) = forced_crit {
-            self.resolve_crits(attacker, on, &sources, is_dagger, forced_crit, &mut boost);
+        if let Some(forced_crit) = forced_crit.filter(|_| begun.is_none()) {
+            let rolled = sources.without(|source| windup.is_some() && source.waits_to_crit());
+            self.resolve_crits(attacker, on, &rolled, is_dagger, forced_crit, &mut boost);
         }
         self.lose_armageddon_speed(attacker);
         self.apply_marksmanship(attacker, on, &mut boost);

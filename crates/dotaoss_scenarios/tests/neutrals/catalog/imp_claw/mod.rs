@@ -90,9 +90,9 @@ fn imp_claw_crit_cooldown_miss_and_break_mute() {
         .item("item_imp_claw")
         .cooldown
         .assert_in(Interval::data(
-            "Missed attack vs Windrun consumes Imp Claw 7.0s CD: live 6.2 (attack start), dotaoss \
-             6.433 (attack point), pinned by imp_claw_cooldown_starts_when_the_critical_attack_starts",
-            6.19.s()..=6.5.s(),
+            "Missed attack vs Windrun consumes Imp Claw 7.0s CD from its start: live 6.2, 6.0 \
+             without the first-swing wait (dota-742a-7029-first-swing-waits-for-a-think)",
+            5.95.s()..=6.3.s(),
         ));
 
     // 4. Wait past 7.0s CD -> Break & Mute do not disable Imp Claw crit!
