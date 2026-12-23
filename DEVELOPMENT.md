@@ -291,9 +291,10 @@ Use the smallest loop that covers your edit, `tools/gate` when it is done, and `
 5. **`tools/gate full`**, before a release: everything, whatever changed, with the whole Workshop match (36,000 ticks), every
    proof anew (`tools/kani.sh --lane all --again`) and the wasm32 checks in the development and the release profile.
 
-`--wasm` adds the development wasm32 type check of the selected crates to `standard` or `extended`; use it when a change may
-break the browser's build. A change of what every build comes from (`Cargo.toml`, `Cargo.lock`, the gate's own scripts) or of a
-file that nothing names selects every crate and group in every tier, and the gate says which file did.
+`--wasm` adds the development wasm32 type check to `standard` or `extended`: the builds of the selected crates, and for a crate
+that has none of its own (`dotaoss_wire`) one that compiles it. Use it when a change may break the browser. A change of what
+every build comes from (`Cargo.toml`, `Cargo.lock`, the gate's own scripts) or of a file that nothing names selects every crate
+and group in every tier, and the gate says which file did.
 
 `tools/gate_steps.py` lists the steps; `tools/gate --dry-run` says which would run and why the others do not. Independent
 steps run side by side, and the first failure stops the gate. What passed is remembered for each step and each content of the

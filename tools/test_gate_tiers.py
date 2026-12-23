@@ -65,6 +65,12 @@ def linted(command):
     return tree("--edges", "normal,build,dev", "--depth", "0", *command[2:command.index("--all-targets")])
 
 
+def compiled_for_the_browser(command):
+    """The crates of this repository that a wasm step compiles."""
+    options = [word for word in command[2:] if word != "--release"]
+    return set(tree("--edges", "normal,build", *options)) & ROUTER.workspace()
+
+
 def source_of(crate):
     return f"{CRATES[crate].directory}/src/lib.rs"
 
@@ -104,6 +110,24 @@ class Standard(unittest.TestCase):
                 self.assertEqual(set(features), set(CRATES[crate].features))
                 self.assertEqual(called(steps("standard", source_of(crate))["clippy"]), [
                     "cargo", "clippy", "-p", crate, "--features", ",".join(f"{crate}/{feature}" for feature in features), "--all-targets", "--", "-D", "warnings"])
+
+    def test_the_browser_builds_of_a_changed_crate_are_checked_when_asked_for(self):
+        """Every crate that some build for the browser compiles is checked by one that does."""
+        builds = {name: compiled_for_the_browser(called(step)) for name, step in steps("full").items() if name.startswith("wasm")}
+        browser = set().union(*builds.values())
+        self.assertLessEqual({"dotaoss_proto", "dotaoss_wire", "dotaoss_core", "dotaoss_replay", "dotaoss_derive", "dotaoss_client", "dotaoss_world",
+                              "dotaoss_bot_sdk", "dotaoss_bot", "dotaoss_lua", "dotaoss_radovid"}, browser)
+        for crate in sorted(browser):
+            for options, kinds in (({"wasm": True}, {"wasm"}), ({"arch": "all"}, {"wasm", "wasm-release"})):
+                with self.subTest(crate=crate, options=options):
+                    checked = {name for name in needed(steps("standard", source_of(crate), **options)) if name.startswith("wasm")}
+                    self.assertEqual({"wasm-release" if name.startswith("wasm-release") else "wasm" for name in checked}, kinds)
+                    self.assertTrue(all(crate in builds[name] for name in checked), checked)
+
+    def test_the_socket_of_the_browser_is_compiled_when_its_crate_changes(self):
+        chosen = steps("standard", "crates/dotaoss_wire/src/web.rs", wasm=True)
+        self.assertIn("web", tree("--edges", "normal,build", *called(chosen["wasm-web"])[2:])["dotaoss_wire"])
+        self.assertIn("wasm-web", needed(chosen))
 
     def test_the_browser_is_left_to_the_other_tiers(self):
         for path in (CORE, LUA, "crates/dotaoss_client/src/lib.rs", "Cargo.toml"):
@@ -146,6 +170,8 @@ class Standard(unittest.TestCase):
     def test_a_step_that_is_left_out_does_not_claim_that_what_it_builds_on_is_unchanged(self):
         self.assertEqual(steps("standard", CORE)["clippy-lua"].reason, "dotaoss_lua itself is unchanged")
         self.assertEqual(steps("extended", LUA)["clippy-client-default"].reason, "dotaoss_client and what it builds on are unchanged")
+        self.assertEqual(steps("standard", LUA, wasm=True)["wasm-web"].reason, "dotaoss_client, dotaoss_wire themselves are unchanged")
+        self.assertEqual(steps("extended", LUA, wasm=True)["wasm-web"].reason, "dotaoss_client and what it builds on are unchanged")
 
 
 class Extended(unittest.TestCase):
@@ -232,6 +258,16 @@ class Remembered(unittest.TestCase):
     def test_a_pass_of_extended_leaves_standard_only_what_is_asked_of_the_selection(self):
         left = self.left(steps("extended", CORE), steps("standard", CORE))
         self.assertEqual(set(left), {"test-groups-built"})
+
+    def test_a_browser_build_checked_for_a_changed_crate_is_not_checked_again(self):
+        for path in (CORE, "crates/dotaoss_wire/src/web.rs"):
+            with self.subTest(path=path):
+                standard, extended = steps("standard", path, wasm=True), steps("extended", path, wasm=True)
+                checked = {name for name in needed(standard) if name.startswith("wasm")}
+                self.assertTrue(checked)
+                self.assertFalse(checked & set(self.left(standard, extended)))
+                self.assertFalse(checked & set(self.left(standard, steps("full"))))
+                self.assertFalse(checked & set(self.left(extended, standard)))
 
     def test_a_change_that_selects_everything_does_not_stand_for_the_repeated_tests_and_proofs_of_a_release(self):
         """Both look at the changed files alone, also when one of those selects every crate and group."""

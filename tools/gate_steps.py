@@ -50,9 +50,11 @@ class Plan:
     def direct(self) -> bool:
         return self.reach == ("--direct",)
 
-    def unchanged(self, crate: str) -> str:
-        """Why a step of `crate` is not needed when the plan leaves it out."""
-        return f"{crate} itself is unchanged" if self.direct else f"{crate} and what it builds on are unchanged"
+    def unchanged(self, crate: str, *below: str) -> str:
+        """Why a step of `crate`, and of the crates `below` that it builds on, is not needed when the plan leaves them out."""
+        if not self.direct:
+            return f"{crate} and what it builds on are unchanged"
+        return f"{', '.join((crate, *below))} themselves are unchanged" if below else f"{crate} itself is unchanged"
 
     def touches(self, prefix: str) -> bool:
         return any(name.startswith(prefix) for name in self.changed)
@@ -193,21 +195,23 @@ def audit_steps(plan: Plan) -> list[Step]:
 
 
 def wasm_steps(plan: Plan, release: bool) -> list[Step]:
-    """The crates the browser runs type-check for it: in the development profile, or in the release one."""
+    """The crates the browser runs type-check for it: in the development profile, or in the release one. A step is needed for
+    its crate and for each crate below that it is the one to check when only that changed: a change of `dotaoss_wire` alone
+    needs the build with the browser's socket, and not every build that compiles it."""
     kind, profile = ("wasm-release", ("--release",)) if release else ("wasm", ())
 
-    def checked(name: str, crate: str, *arguments: str) -> Step:
+    def checked(name: str, crates: tuple[str, ...], *arguments: str) -> Step:
         command = ("cargo", "check", *profile, "--target", "wasm32-unknown-unknown", *arguments)
-        return Step(f"{kind}{name}", "wasm", fixed(*command), crate in plan.crates, plan.unchanged(crate))
+        return Step(f"{kind}{name}", "wasm", fixed(*command), not set(crates).isdisjoint(plan.crates), plan.unchanged(*crates))
 
     return [
-        checked("", "dotaoss_client", "-p", "dotaoss_client", "-p", "dotaoss_proto"),
-        checked("-world", "dotaoss_world", "-p", "dotaoss_world", "--no-default-features"),
-        checked("-bot-sdk", "dotaoss_bot_sdk", "-p", "dotaoss_bot_sdk", "--no-default-features"),
-        checked("-bot", "dotaoss_bot", "-p", "dotaoss_bot", "--no-default-features"),
-        checked("-lua", "dotaoss_lua", "-p", "dotaoss_lua", "--no-default-features"),
-        checked("-radovid", "dotaoss_radovid", "-p", "dotaoss_radovid", "--features", "web"),
-        checked("-web", "dotaoss_client", "-p", "dotaoss_client", "--features", "dotaoss_client/web"),
+        checked("", ("dotaoss_client", "dotaoss_core", "dotaoss_proto"), "-p", "dotaoss_client", "-p", "dotaoss_proto"),
+        checked("-world", ("dotaoss_world", "dotaoss_derive"), "-p", "dotaoss_world", "--no-default-features"),
+        checked("-bot-sdk", ("dotaoss_bot_sdk",), "-p", "dotaoss_bot_sdk", "--no-default-features"),
+        checked("-bot", ("dotaoss_bot",), "-p", "dotaoss_bot", "--no-default-features"),
+        checked("-lua", ("dotaoss_lua", "dotaoss_replay"), "-p", "dotaoss_lua", "--no-default-features"),
+        checked("-radovid", ("dotaoss_radovid",), "-p", "dotaoss_radovid", "--features", "web"),
+        checked("-web", ("dotaoss_client", "dotaoss_wire"), "-p", "dotaoss_client", "--features", "dotaoss_client/web"),
     ]
 
 
