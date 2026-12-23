@@ -228,14 +228,14 @@ fn visible_enemy_castability_and_cooldown_sentinels_are_independent() {
     think(&mut lua, &server, bot);
     server.hero(opponent).refresh();
     server.hit(bot, opponent, 20, DamageKind::Pure);
-    assert!(server.view(opponent).item_mute(ItemId::BLINK_DAGGER) >= 2.s());
+    assert!(server.view(opponent).item_cooldown(ItemId::BLINK_DAGGER) >= 2.s());
     think(&mut lua, &server, bot);
     server.set_mana(opponent, 0);
     think(&mut lua, &server, bot);
     server.wait_until(4.s(), "Blink's damage lock ends", |server| {
         server
             .view(opponent)
-            .item_mute(ItemId::BLINK_DAGGER)
+            .item_cooldown(ItemId::BLINK_DAGGER)
             .is_zero()
     });
     server.hero(opponent).refresh();
