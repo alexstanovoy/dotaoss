@@ -1,5 +1,7 @@
 //! Zones that keep a debuff on whoever stands in them.
 
+use std::num::NonZeroU32;
+
 use dotaoss_core::{ModFlags, ModifierKind, PeriodicStats};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, HeroId, Period, Team};
 
@@ -10,11 +12,15 @@ use crate::game::{Entity, GroundZone, Modifier, ZoneDef};
 const AT_ONCE: EffectId = EffectId::BATTLE_HUNGER;
 /// A burn whose row has it beat after each interval.
 const AFTER_INTERVAL: EffectId = EffectId::FIREBALL_BURN;
-const LINGER: u32 = 20;
+const LINGER: NonZeroU32 = NonZeroU32::new(20).unwrap();
 
 /// Two heroes who stand still 200 apart.
 fn standing() -> HeroTestFixture {
-    let mut f = HeroTestFixture::new(HeroId::LION, 200);
+    standing_as(HeroId::LION)
+}
+
+fn standing_as(hero: HeroId) -> HeroTestFixture {
+    let mut f = HeroTestFixture::new(hero, 200);
     for unit in [f.hero, f.foe] {
         let still = Modifier::new(ModifierKind::Stunned, None, None, Some(1_000));
         f.world.put_modifier(unit, still);
@@ -143,4 +149,53 @@ fn a_zone_without_a_period_never_pulses() {
     f.world.spawn_ground_zone(zone);
     assert!(burned(&mut f, 61).is_empty());
     assert!(f.world.owned_effects.records.ground_zones.is_empty());
+}
+
+/// How long the effect on the foe still holds.
+fn left_of(f: &HeroTestFixture, effect: EffectId) -> Option<u32> {
+    let mut worn = f.world.modifiers.get(f.foe)?.active();
+    worn.find(|held| held.effect_id() == effect)?
+        .ticks_left
+        .get()
+}
+
+/// Ink Trail goes on whoever a debuff of Grimstroke's lands on, so its timer tells when one did.
+#[test]
+fn a_kept_burn_lands_once_on_who_steps_in_and_is_only_renewed_from_then_on() {
+    for effect in [AFTER_INTERVAL, AT_ONCE] {
+        let mut f = standing_as(HeroId::GRIMSTROKE);
+        let hero = f.hero;
+        keep_burn(&mut f, hero, Team::Radiant, effect, 90);
+        // The blow of an impact beat lays the trail as well.
+        f.step(2);
+        let burning = left_of(&f, effect);
+        let trail = left_of(&f, EffectId::INK_TRAIL_DEBUFF).expect("the burn landed");
+        for passed in 1..=10 {
+            f.step(1);
+            let left = left_of(&f, EffectId::INK_TRAIL_DEBUFF);
+            assert_eq!(left, Some(trail - passed), "{effect:?}");
+            assert_eq!(left_of(&f, effect), burning, "{effect:?}");
+        }
+    }
+}
+
+#[test]
+fn zones_of_two_casters_that_overlap_land_no_burn_on_top_of_each_others() {
+    let mut f = standing_as(HeroId::GRIMSTROKE);
+    let (hero, at) = (f.hero, (0, 400));
+    let ally = f.spawn_seated(2, Team::Radiant, HeroId::GRIMSTROKE, at);
+    keep_burn(&mut f, ally, Team::Radiant, AFTER_INTERVAL, 40);
+    keep_burn(&mut f, hero, Team::Radiant, AFTER_INTERVAL, 90);
+    f.step(1);
+    let trail = left_of(&f, EffectId::INK_TRAIL_DEBUFF).expect("the burn landed");
+    for passed in 1..=10 {
+        f.step(1);
+        let left = left_of(&f, EffectId::INK_TRAIL_DEBUFF);
+        assert_eq!(left, Some(trail - passed));
+    }
+    // The hero's takes over when the ally's is gone, and holds past its linger.
+    f.step(60);
+    let mut worn = f.world.modifiers.get(f.foe).expect("worn").active();
+    let burn = worn.find(|held| held.effect_id() == AFTER_INTERVAL);
+    assert_eq!(burn.expect("still kept").source, Some(hero));
 }

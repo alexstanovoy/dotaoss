@@ -995,6 +995,14 @@ impl World {
 
     fn resolve_admission(&self, ctx: ApplyCtx, modifier: &mut Modifier) -> bool {
         let on = ctx.target;
+        if modifier.explicit_allegiance().is_none() && modifier.dynamic_allegiance() {
+            let hostile = modifier.source.is_some_and(|source| self.foes(source, on));
+            *modifier = modifier.with_allegiance(if hostile {
+                ModifierAllegiance::Hostile
+            } else {
+                ModifierAllegiance::Friendly
+            });
+        }
         match ctx.immunity {
             BkbRule::Respect
                 if crate::game::modifier_suppressed_by_immunity(
@@ -1087,15 +1095,6 @@ impl World {
                 && checked_item_modifier(modifier.kind).is_none())
         {
             return;
-        }
-        if modifier.explicit_allegiance().is_none() && modifier.dynamic_allegiance() {
-            modifier = modifier.with_allegiance(
-                if modifier.source.is_some_and(|source| self.foes(source, on)) {
-                    ModifierAllegiance::Hostile
-                } else {
-                    ModifierAllegiance::Friendly
-                },
-            );
         }
         if !self.resolve_admission(ctx, &mut modifier) {
             return;

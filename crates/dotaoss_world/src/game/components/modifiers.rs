@@ -1650,35 +1650,44 @@ impl Modifiers {
         modifier.flags.set(paid, previous.flags.has(paid));
     }
 
-    /// Has `fresh`, which a zone lays, beat by the clock of the instance it would replace, whoever
-    /// laid that one: of the zones that overlap, each in turn renews one debuff.
-    pub(crate) fn go_on_beating(&self, fresh: &mut Modifier) {
-        let worn = self
-            .active()
+    fn replaced_by(&self, fresh: &Modifier) -> Option<&Modifier> {
+        self.active()
             .find(|held| replaces_instance(fresh, held, None, &|_| None))
-            .map(|held| Modifier {
-                source: fresh.source,
-                inflictor: fresh.inflictor,
-                ..*held
-            });
+    }
+
+    /// Whether the instance that `fresh`, which a zone lays, would replace is another's and holds
+    /// for as long: of the zones that overlap, one keeps the debuff and the others leave it.
+    pub(crate) fn kept_by_another(&self, fresh: &Modifier) -> bool {
+        self.replaced_by(fresh).is_some_and(|held| {
+            held.source != fresh.source && held.ticks_left.get() >= fresh.ticks_left.get()
+        })
+    }
+
+    /// Has `fresh`, which a zone lays, beat by the clock of the instance it would replace, whoever
+    /// laid that one: a zone that takes over from another moves no beat.
+    pub(crate) fn go_on_beating(&self, fresh: &mut Modifier) {
+        let worn = self.replaced_by(fresh).map(|held| Modifier {
+            source: fresh.source,
+            inflictor: fresh.inflictor,
+            ..*held
+        });
         Self::keep_periodic_phase(fresh, worn.as_ref());
     }
 
     /// The one held instance a [`put`](Self::put) of `fresh` would replace,
     /// when it already equals `fresh` in everything but its timer: an aura
-    /// renewing what it holds. Kinds a put admits beside, or carries state
-    /// over into, are never renewable, nor are those whose clock is a stat
-    /// input.
+    /// renewing what it holds. Kinds a put admits beside, or carries an item's
+    /// state over into, are never renewable, nor are those whose clock is a stat
+    /// input. A periodic one is renewable while it counts its beats from the tick the held one does
+    /// ([`go_on_beating`](Self::go_on_beating)).
     fn renewable_index(
         &self,
         fresh: &Modifier,
         fresh_runtime: Option<ModifierRuntime>,
         runtime: impl Fn(&Modifier) -> Option<ModifierRuntime>,
     ) -> Option<usize> {
-        if matches!(
-            fresh.kind,
-            ModifierKind::ItemBuff { .. } | ModifierKind::Periodic { .. }
-        ) || stack_policy(fresh.kind, fresh.effect_id()) == StackPolicy::Multiple
+        if matches!(fresh.kind, ModifierKind::ItemBuff { .. })
+            || stack_policy(fresh.kind, fresh.effect_id()) == StackPolicy::Multiple
             || crate::game::StatCurve::of(fresh).depends_on_elapsed()
             || fresh.clock_affects_stats()
         {

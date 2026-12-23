@@ -1,5 +1,7 @@
 //! Generic bounded ground zones and timed-summon tracking for hero spells.
 
+use std::num::NonZeroU32;
+
 use dotaoss_proto::{AbilityId, DamageKind, Fixed, Period, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
@@ -59,7 +61,7 @@ pub struct GroundZone {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ZoneDef {
     pub debuff: dotaoss_core::DeltaModifier,
-    pub linger: u32,
+    pub linger: NonZeroU32,
 }
 
 impl GroundZone {
@@ -69,7 +71,7 @@ impl GroundZone {
         Self {
             period: None,
             modifier: Some(def.debuff),
-            modifier_ticks: def.linger,
+            modifier_ticks: def.linger.get(),
             keeps_modifier: true,
             ..self
         }

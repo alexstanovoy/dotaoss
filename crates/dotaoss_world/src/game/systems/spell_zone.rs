@@ -186,6 +186,9 @@ impl World {
             Some(zone.modifier_ticks),
         );
         if let Some(on_it) = self.modifiers.get(unit) {
+            if on_it.kept_by_another(&fresh.modifier) {
+                return;
+            }
             on_it.go_on_beating(&mut fresh.modifier);
         }
         let ctx = ApplyCtx::fixed(unit);
