@@ -37,7 +37,7 @@ if called.startswith("test_groups.py plan"):
     groups, crates = os.environ.get("FLOW_GROUPS", "core"), os.environ.get("FLOW_CRATES", "")
     if "--direct" not in arguments:
         groups, crates = (" ".join([own, os.environ.get(above, "")]).strip() for own, above in ((groups, "FLOW_ABOVE_GROUPS"), (crates, "FLOW_ABOVE_CRATES")))
-    reach, scope = "everything", "full"
+    reach, scope = os.environ.get("FLOW_ALL_REACH", "everything"), "full"
     if "--all" not in arguments:
         found = subprocess.run(["git", "merge-base", "HEAD", arguments[arguments.index("--base") + 1]], capture_output=True, text=True)
         if found.returncode != 0:
@@ -457,6 +457,9 @@ class GateFlow(unittest.TestCase):
         self.refused(2, "GATE-FAIL plan", "extended", FLOW_REACH="direct")
         self.refused(2, "GATE-FAIL plan", FLOW_SCOPE="consumers-0123456789abcdef")
         self.refused(2, "GATE-FAIL plan", FLOW_SCOPE="full")
+        for tier in ("standard", "extended"):  # everything, and no file that is why
+            self.refused(2, "GATE-FAIL plan", tier, FLOW_REACH="everything", FLOW_SCOPE="full")
+        self.refused(2, "GATE-FAIL plan", "--all", FLOW_ALL_REACH="everything Cargo.toml")
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         self.refused(2, "GATE-FAIL plan")
 

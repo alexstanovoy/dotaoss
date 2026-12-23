@@ -184,7 +184,8 @@ def read_plan(reach: str | None, base: str) -> Plan:
 def plan_of(rows: list[str], reach: str | None, base: str, changed: tuple[str, ...]) -> Plan | None:
     """The plan that `rows` tell, or none when they are not what was asked for: a stamp of one reach must not stand for another."""
     whole = not rows or rows[0] != f"reach {reach}"
-    looked, scope = (r"reach everything( .+)?", "full") if whole else (f"reach {reach}", rf"{reach}-[0-9a-f]{{16}}")
+    everything = "reach everything .+" if reach else "reach everything"  # a change selects it by a file, --all by none
+    looked, scope = (everything, "full") if whole else (f"reach {reach}", rf"{reach}-[0-9a-f]{{16}}")
     shapes = (looked, r"groups( [a-zA-Z0-9_-]+)* ?", r"crates( [a-zA-Z0-9_-]+)* ?", r"fuzz [01]", f"scope {scope}")
     if len(rows) != len(shapes) or not all(re.fullmatch(shape, row) for shape, row in zip(shapes, rows)):
         return None

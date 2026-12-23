@@ -244,6 +244,23 @@ class DirectCheck(unittest.TestCase):
                 with self.subTest(paths=paths, reach=reach):
                     self.assertEqual(self.scope(*paths, **reach), set(CRATES))
 
+    def test_a_file_that_forces_everything_lists_every_build_that_a_check_of_everything_does(self):
+        """Its pass is stamped as one: also the builds that no group runs and that the change does not name."""
+        def listed(paths, **reach):
+            with patch.object(test_groups, "check_routing", return_value=[]), patch.object(test_groups, "list_builds", return_value={}) as list_builds:
+                test_groups.check(CRATES, GROUPS, ROUTER, paths, **reach)
+            return {build for call in list_builds.call_args_list for build in call.args[1]}
+
+        everything = listed(None)
+        used = {selector.build for group in GROUPS for selector in group.selectors}
+        self.assertLessEqual({("dotaoss_server", "phase-profile"), ("dotaoss_world", "unstable")},
+                             {(build.crate, feature) for build in everything - used for feature in build.features})
+        for paths in (["Cargo.toml"], ["crates/dotaoss_core/src/lib.rs", "tools/gate_steps.py"], ["somewhere/new.txt"]):
+            for reach in ({"direct": True}, {}):
+                with self.subTest(paths=paths, reach=reach):
+                    self.assertEqual(test_groups.plan_report(ROUTER, "a" * 40, paths, **reach)[-1], "scope full")
+                    self.assertEqual(listed(paths, **reach), everything)
+
     def test_only_the_builds_of_the_changed_crate_are_made(self):
         builds = test_groups.builds_to_list(CRATES, GROUPS, ROUTER, {"dotaoss_core"}, ["crates/dotaoss_core/src/lib.rs"], direct=True)
         self.assertEqual({build.crate for build in builds if build.profile != test_groups.UNITTEST}, {"dotaoss_core"})

@@ -17,7 +17,7 @@
                                                       fails for each that passes
 
 REV defaults to origin/main (main where there is no origin). `check` lists the tests of the crates the change selects
-(every crate with --all) by building their test targets in each build the groups use and with all their features; a crate
+(every crate with --all, or when a file of the change selects everything) by building their test targets in each build the groups use and with all their features; a crate
 outside the change keeps the tests and the groups it had at the merge-base, which passed, and so does a build beyond a
 crate's plain one that no running group uses, no changed file names a feature of and no changed Rust file needs (see
 check_tests, builds_to_list, beyond_plain and check_feature_files). `run` runs the test binaries
@@ -1580,7 +1580,7 @@ def check(crates: dict[str, Crate], groups: list[Group], router: Router, paths: 
     changed crates alone are listed, else those of every crate that builds on them as well."""
     problems = check_routing(crates, groups, router, files())
     if paths is None or forces_everything(router, paths) is not None:
-        scope = set(crates)
+        scope, paths = set(crates), None  # stamped as a check of everything, so it is one
     else:
         changed_crates = {crate.name for crate in map(router.crate_of, paths) if crate is not None}
         scope = changed_crates if direct else {above for crate in changed_crates for above in router.above(crate)}
