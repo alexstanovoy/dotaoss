@@ -457,6 +457,35 @@ fn winters_curse_duration_is_shortened_by_status_resistance() {
     s.observe(tiny).stunned.assert_false();
 }
 
+/// The curse takes a Bulldoze off before it is laid, so of its status resistance only the 16 % of
+/// Sange and Yasha counts: 2.0 s * 0.84, and 1.5 s for the ally in full.
+#[test]
+fn winters_curse_ignores_the_status_resistance_of_a_buff_it_dispels() {
+    let (mut s, [hero, breaker, axe]) = TestServer::arena([
+        ww().level(18).learn(Ab::WINTERS_CURSE, 3),
+        Seat::dire(HeroId::SPIRIT_BREAKER)
+            .east(350)
+            .level(18)
+            .learn(Ab::BULLDOZE, 4)
+            .item("item_sange_and_yasha"),
+        Seat::dire(HeroId::AXE).east(450).level(18),
+    ])
+    .passive()
+    .build();
+    s.advance(100.ms());
+    s.hero(breaker).cast(Ab::BULLDOZE).until_cast();
+    s.observe(breaker).has_effect(Ef::BULLDOZE).assert_true();
+
+    s.hero(hero)
+        .cast_on(Ab::WINTERS_CURSE, breaker)
+        .until_effect(breaker, Ef::WINTERS_CURSE_AURA);
+    s.observe(breaker).has_effect(Ef::BULLDOZE).assert_false();
+    s.advance(3.0.s());
+    s.observe(axe).taunted.assert_true();
+    s.advance(400.ms());
+    s.observe(axe).taunted.assert_false();
+}
+
 #[test]
 fn cold_embrace_shard_damage_buff_is_undispellable() {
     // Cold Embrace Shard +60% base damage buff on expiry (77 -> 123 dmg) persists through Basic dispel!

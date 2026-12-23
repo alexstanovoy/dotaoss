@@ -8,6 +8,7 @@ use dotaoss_core::heroes::visage::{
 use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
+use super::hitting::DamageBasis;
 use crate::engine::Entity;
 use crate::game::{
     AbilityBook, AbilityState, CloakRecovery, CooldownAdjust, FamiliarRecall, Landed,
@@ -143,8 +144,14 @@ impl World {
         {
             return true;
         }
-        let charges = self.soul_assumption_charges(caster, level);
-        self.visage.soul_damage.retain(|e| e.owner != caster);
+        // A bolt sent back is as strong as the one it answers, whose souls stay its caster's.
+        let charges = if self.running_reflected_cast() && self.planar_redirect.is_none() {
+            self.soul_assumption_charges(uc.target, level)
+        } else {
+            let charges = self.soul_assumption_charges(caster, level);
+            self.visage.soul_damage.retain(|e| e.owner != caster);
+            charges
+        };
         let base = self.lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.soul_base_damage, level);
         let per_charge = self.lv_int(caster, &VISAGE_SOUL_ASSUMPTION_V.soul_charge_damage, level);
         let dmg = base + charges * per_charge;
@@ -368,12 +375,16 @@ impl World {
     }
 
     fn grant_silent_as_the_grave_bonus(&mut self, caster: Entity, unit: Entity) {
-        let bonus = self
+        let mut bonus = self
             .laid_stat(EffectId::SILENT_AS_THE_GRAVE_BONUS, caster, 0)
             .delta;
         let bonus_dur = self.lv_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.bonus_duration, 0);
         if bonus.damage_bp <= 0 || bonus_dur == 0 {
             return;
+        }
+        // Dota 7.42a (build 7029): one still in its own flight has the bonus from that already.
+        if self.has_effect(unit, EffectId::SILENT_AS_THE_GRAVE) {
+            bonus = StatDelta::ZERO;
         }
         let bonus_mod =
             ModifierKind::stat_mod(EffectId::SILENT_AS_THE_GRAVE_BONUS, bonus, ModFlags::NONE);
@@ -619,6 +630,7 @@ impl World {
             return;
         }
         let soul_carriers = self.collect_soul_carriers();
+        let mut shed = Vec::new();
         for blow in felt {
             if blow.removal || blow.amount <= 0 {
                 continue;
@@ -626,7 +638,13 @@ impl World {
             if !soul_carriers.is_empty() && self.is_non_illusion_hero(blow.target) {
                 self.record_soul_assumption_damage(blow, &soul_carriers);
             }
-            self.try_shed_cloak_layer(blow);
+            if let Some(lvl) = self.shed_cloak_layer(blow) {
+                shed.push((blow.target, lvl));
+            }
+        }
+        // Every blow was softened by the layers there were before the first of them.
+        for (owner, lvl) in shed {
+            self.sync_gravekeepers_cloak(owner, lvl);
         }
     }
 
@@ -669,11 +687,13 @@ impl World {
         if !self.owner.contains(source) && self.kind.get(source) != Some(&UnitKind::Roshan) {
             return;
         }
+        // What was dealt, whatever the hero's armor and resistances leave of it.
+        let dealt = blow.amount(DamageBasis::AfterAmp).health();
         for &(owner, opos, rad, dmin, dmax, dur) in carriers {
             if (source == owner
                 && blow.inflictor == Some(Inflictor::Ability(AbilityId::SOUL_ASSUMPTION)))
-                || blow.health_lost < Fixed::from_int(dmin)
-                || blow.health_lost > Fixed::from_int(dmax)
+                || dealt < Fixed::from_int(dmin)
+                || dealt > Fixed::from_int(dmax)
                 || !blow.at.within(opos, rules::units(rad))
             {
                 continue;
@@ -695,26 +715,22 @@ impl World {
             }
             self.visage.soul_damage.push(SoulDamageEntry {
                 owner,
-                amount: blow.health_lost,
+                amount: dealt,
                 remaining_ticks: dur.max(1),
             });
         }
     }
 
-    fn try_shed_cloak_layer(&mut self, blow: &Landed) {
-        if !self.is_non_illusion_hero(blow.target)
-            || self.is_passive_broken(blow.target, AbilityId::GRAVEKEEPERS_CLOAK)
-            || !self.is_positive_hostile_harm(blow)
-        {
-            return;
+    /// Takes a layer off a Gravekeeper's Cloak that `blow` tears, and answers the cloak's rank.
+    fn shed_cloak_layer(&mut self, blow: &Landed) -> Option<usize> {
+        // Break leaves the cloak's layers on, and so they still come off.
+        if !self.is_non_illusion_hero(blow.target) || !self.is_positive_hostile_harm(blow) {
+            return None;
         }
-        let Some(lvl) = self
+        let lvl = self
             .carried_level(blow.target, AbilityId::GRAVEKEEPERS_CLOAK)
             .checked_sub(1)
-        else {
-            return;
-        };
-        let lvl = usize::from(lvl);
+            .map(usize::from)?;
         let min_dmg = self.lv_int(
             blow.target,
             &VISAGE_GRAVEKEEPERS_CLOAK_V.minimum_damage,
@@ -729,16 +745,39 @@ impl World {
             .iter()
             .filter(|r| r.owner == blow.target)
             .count();
-        if blow.health_lost >= Fixed::from_int(min_dmg) && lost < max_layers {
-            let rec = self
-                .lv_ticks(blow.target, &VISAGE_GRAVEKEEPERS_CLOAK_V.recovery_time, lvl)
-                .max(1);
-            self.visage.cloak_recoveries.push(CloakRecovery {
-                owner: blow.target,
-                remaining_ticks: rec,
-            });
-            self.sync_gravekeepers_cloak(blow.target, lvl);
+        if self.felt_without_cloak(blow) < Fixed::from_int(min_dmg) || lost >= max_layers {
+            return None;
         }
+        let rec = self
+            .lv_ticks(blow.target, &VISAGE_GRAVEKEEPERS_CLOAK_V.recovery_time, lvl)
+            .max(1);
+        self.visage.cloak_recoveries.push(CloakRecovery {
+            owner: blow.target,
+            remaining_ticks: rec,
+        });
+        Some(lvl)
+    }
+
+    /// What `blow` would have left for its target's health had its Gravekeeper's Cloak taken nothing
+    /// off it. Damage taken off adds up, so the cloak's share comes out of the sum.
+    fn felt_without_cloak(&self, blow: &Landed) -> Fixed {
+        let felt = blow.amount(DamageBasis::AfterMitigation);
+        let taken_bp = self
+            .stats
+            .get(blow.target)
+            .map_or(rules::NOMINAL_BP, |stats| stats.damage_taken_bp);
+        let cloak_bp = self
+            .modifiers
+            .get(blow.target)
+            .into_iter()
+            .flat_map(|mods| mods.active())
+            .find(|held| held.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK)
+            .map_or(0, |held| self.modifiers.delta(held).incoming_damage_bp);
+        if taken_bp <= 0 {
+            return felt.health();
+        }
+        felt.ratio(i64::from(taken_bp - cloak_bp), i64::from(taken_bp))
+            .health()
     }
 
     /// The L20 talent reduces the armor of surviving attack targets.
@@ -881,11 +920,8 @@ impl World {
             .iter()
             .filter(|r| r.owner == owner)
             .count() as i32;
-        let layers = if self.is_passive_broken(owner, AbilityId::GRAVEKEEPERS_CLOAK) {
-            0
-        } else {
-            (max_layers - lost).max(0)
-        };
+        // Break stops the cloak's layers from mending, and leaves those it has.
+        let layers = (max_layers - lost).max(0);
         let protection = self.cloak_layers_stat(EffectId::GRAVEKEEPERS_CLOAK, owner, lvl, layers);
         let aura = self.cloak_layers_stat(EffectId::GRAVEKEEPERS_CLOAK_AURA, owner, lvl, layers);
         self.sync_cloak_protection(owner, layers, protection);

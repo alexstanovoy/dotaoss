@@ -695,17 +695,29 @@ impl World {
         };
         if due > bursts_done {
             if !self.is_spell_blocked(entity, false) {
-                let cur_hp = self.health.get(entity).map_or(0, |h| h.hp.to_int());
-                let dmg = dotaoss_core::maledict_burst_damage(start_hp, cur_hp, burst_pct);
+                let burst = |world: &Self| {
+                    let left = world.health.get(entity).map_or(0, |h| h.hp.to_int());
+                    dotaoss_core::maledict_burst_damage(start_hp, left, burst_pct)
+                };
+                let dmg = burst(self);
                 if dmg > 0 {
-                    self.push_spell_hit(modifier.source, ab, entity, dmg, DamageKind::Magical);
+                    self.resolve_single_hit_now(Hit::spell_damage(
+                        modifier.source,
+                        Some(Inflictor::Ability(ab)),
+                        entity,
+                        dmg,
+                        DamageKind::Magical,
+                    ));
                     if let Some(caster) = modifier.source
                         && let Some(from) = self.pos(entity)
                         && let Some(side) = self.team.get(caster).copied()
                         && spread_pct > 0
                         && spread_radius > 0
                     {
-                        let damage = dmg * i32::from(spread_pct) / 100;
+                        // What spreads is a burst of the health lost by now, this one's own share
+                        // among it, and whole: the script's `spread_pct` only turns it on
+                        // (Dota 7.42a, build 7029).
+                        let damage = burst(self);
                         for target in self.area_targets(AreaQuery::enemies(
                             side,
                             from,
@@ -885,7 +897,8 @@ impl World {
                     .int(),
                 range: rules::DEATH_WARD_ATTACK_RANGE[lvl],
                 interval_third_ms,
-                accumulated_third_ms: 0,
+                // It shoots the tick after it comes, and the wait for the next shot starts there.
+                accumulated_third_ms: interval_third_ms - 2 * THIRD_MS_PER_TICK,
                 bounce_radius: if bounce > 0 {
                     self.widened_units_of(caster, bounce)
                 } else {

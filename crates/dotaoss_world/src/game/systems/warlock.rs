@@ -11,7 +11,9 @@ use dotaoss_core::heroes::warlock::{
     WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT,
 };
 use dotaoss_core::{DamageFlags, Laying, ModFlags, ModifierKind, Rhythm, clamp_to_map, rules};
-use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+use dotaoss_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
+};
 
 use super::cadence::period_of;
 use crate::engine::Entity;
@@ -52,18 +54,8 @@ impl World {
         let dur = self.lv_ticks(caster, &WARLOCK_FATAL_BONDS_V.duration, level);
         let search_aoe = self.lv_int(caster, &WARLOCK_FATAL_BONDS_V.search_aoe, level);
 
-        let query = crate::game::AreaQuery::enemies(
-            uc.side,
-            uc.to,
-            self.widened_of(caster, search_aoe),
-            crate::game::Pierce::NoBkb,
-        )
-        .seen_by(uc.side)
-        .nearest();
-        let extra = self
-            .area_targets(query)
-            .into_iter()
-            .filter(|&unit| unit != uc.target);
+        let reach = self.widened_of(caster, search_aoe);
+        let linked = self.units_to_bond(uc.side, uc.target, reach, max_count);
         let group_id = self
             .modifiers
             .iter()
@@ -77,7 +69,6 @@ impl World {
             .max()
             .unwrap_or_default()
             + 1;
-        let linked = std::iter::once(uc.target).chain(extra).take(max_count);
         for victim in linked {
             self.put_modifier(
                 victim,
@@ -93,6 +84,27 @@ impl World {
             );
         }
         true
+    }
+
+    /// `first` and up to `most` enemies in all, the bonds leaping on from each one they take to the
+    /// nearest around it.
+    fn units_to_bond(&self, side: Team, first: Entity, reach: Fixed, most: usize) -> Vec<Entity> {
+        let mut bonded = vec![first];
+        let mut from = 0;
+        while bonded.len() < most
+            && let Some(at) = bonded.get(from).and_then(|&unit| self.pos(unit))
+        {
+            let near = crate::game::AreaQuery::enemies(side, at, reach, crate::game::Pierce::NoBkb)
+                .seen_by(side)
+                .nearest();
+            for unit in self.area_targets(near) {
+                if bonded.len() < most && !bonded.contains(&unit) {
+                    bonded.push(unit);
+                }
+            }
+            from += 1;
+        }
+        bonded
     }
 
     /// Fatal Bonds damage sharing: when any bonded unit takes non-removal, non-reflected damage,
@@ -225,7 +237,6 @@ impl World {
         else {
             return;
         };
-        let delta = self.modifiers.delta(word);
         let (Some(caster), Some(center), Some(radius)) = (
             word.source,
             self.pos(carrier),
@@ -236,14 +247,6 @@ impl World {
         if self.is_out_of_world(carrier) {
             return;
         }
-        let speed = i32::from(delta.move_speed_pct().abs());
-        let kept = [speed];
-        let [enemy_slow, ally_haste] = [false, true].map(|ally| {
-            let laying = Laying::unbonused(0)
-                .with_form(ShadowWordForm::on(ally))
-                .with_kept(&kept);
-            Self::effect_stat(EffectId::SHADOW_WORD, &laying).delta
-        });
         let interval = u32::from(period.ticks_ceil());
         let before = elapsed.saturating_sub(interval);
         let paid =
@@ -257,19 +260,6 @@ impl World {
             .map(|ally| (ally, true))
             .chain(enemies.into_iter().map(|enemy| (enemy, false)))
         {
-            if target != carrier && !self.has_effect(target, EffectId::SHADOW_WORD) {
-                self.apply_ability_mod(
-                    target,
-                    ModifierKind::stat_mod(
-                        EffectId::SHADOW_WORD,
-                        if ally { ally_haste } else { enemy_slow },
-                        ModFlags::NONE,
-                    ),
-                    Some(caster),
-                    AbilityId::SHADOW_WORD,
-                    Some(interval + 1),
-                );
-            }
             if ally {
                 self.heal_from_ability(
                     caster,
@@ -622,8 +612,7 @@ impl World {
             });
         if let Some(owner) = warlock_owner
             && self.carried_level(owner, AbilityId::ELDRITCH_SUMMONING) > 0
-            && !self.broken(owner)
-            && !self.wears_illusion(owner)
+            && self.passive_active(owner, AbilityId::ELDRITCH_SUMMONING)
             && self.foes(owner, fallen)
         {
             self.spawn_warlock_imp(owner, pos);

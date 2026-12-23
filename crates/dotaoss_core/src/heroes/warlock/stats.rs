@@ -41,9 +41,7 @@ pub fn upheaval(laying: &Laying<'_>) -> EffectStat {
     let per_second = laying.int(&UPHEAVAL.slow_per_second);
     let grown = ((i64::from(laying.age.0) * i64::from(per_second))
         / i64::from(crate::rules::TICKS_PER_SECOND)) as i32;
-    let slow = grown
-        .max(per_second / 2)
-        .min(laying.int(&UPHEAVAL.max_slow));
+    let slow = grown.min(laying.int(&UPHEAVAL.max_slow));
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(-(slow as i16)),
         ..StatDelta::ZERO
@@ -56,7 +54,7 @@ pub fn upheaval_ally(laying: &Laying<'_>) -> EffectStat {
     let per_second = laying.int(&UPHEAVAL.aspd_per_second);
     let grown = ((i64::from(laying.age.0) * i64::from(per_second))
         / i64::from(crate::rules::TICKS_PER_SECOND)) as i32;
-    let attack_speed = grown.max(per_second / 2).min(per_second * 16);
+    let attack_speed = grown.min(per_second * 16);
     EffectStat::of(StatDelta {
         attack_speed: attack_speed as i16,
         ..StatDelta::ZERO

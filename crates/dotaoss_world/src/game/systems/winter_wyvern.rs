@@ -529,6 +529,8 @@ impl World {
         });
 
         self.dispel(on, Dispel::Buffs, DispelPower::Basic);
+        // The status resistance a buff gave goes with it, before the curse is laid.
+        self.ensure_stats(on);
         self.cancel_action(on);
         let curse = Modifier::from_delta(
             ModifierKind::state(EffectId::WINTERS_CURSE_AURA, ModFlags::STUNNED),
@@ -617,11 +619,6 @@ impl World {
         let limit = self.lv(caster, &data.max_duration, idx).0;
         let hero_bonus = self.lv(caster, &data.bonus_duration_per_hero, idx).0;
         let creep_bonus = self.lv(caster, &data.bonus_duration_per_creep, idx).0;
-        let debuff_amp = self
-            .stats
-            .get(caster)
-            .map_or(0, |stats| stats.debuff_amp_pct)
-            + i32::from(self.item_wave_c.reflect_debuff_amp_pct);
         let Some(duration) = self
             .winter_wyvern
             .curse_durations
@@ -655,16 +652,9 @@ impl World {
         }) else {
             return;
         };
-        let resisted = |ms| {
-            super::modifiers::resisted_with_amp(
-                self.stats.get(cursed),
-                curse.kind,
-                dotaoss_core::Dec(ms).secs().ticks(),
-                debuff_amp,
-            )
-        };
-        let extra = resisted(duration.duration_ms).saturating_sub(resisted(before));
-        curse.prolong(extra);
+        // Status resistance shortens the curse as it is laid, and nothing of what its allies add.
+        let ticks = |milliseconds| dotaoss_core::Dec(milliseconds).secs().ticks();
+        curse.prolong(ticks(duration.duration_ms).saturating_sub(ticks(before)));
     }
 
     /// If `fallen` dies while under `WINTERS_CURSE_AURA`, credits the kill to Winter Wyvern.

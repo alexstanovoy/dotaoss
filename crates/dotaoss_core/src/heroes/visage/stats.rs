@@ -27,15 +27,16 @@ pub fn grave_chill_buff(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The speed Silent as the Grave gives.
+/// The speed and damage Silent as the Grave gives.
 pub fn silent_as_the_grave(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         move_speed_bp: percent_to_bp(laying.int(&SILENT_AS_THE_GRAVE.movespeed_bonus) as i16),
+        damage_bp: percent_to_bp(laying.int(&SILENT_AS_THE_GRAVE.bonus_damage) as i16),
         ..StatDelta::ZERO
     })
 }
 
-/// The damage the first attack out of Silent as the Grave's flight adds.
+/// The damage of Silent as the Grave, which stays a while after its flight ends.
 pub fn silent_as_the_grave_bonus(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         damage_bp: percent_to_bp(laying.int(&SILENT_AS_THE_GRAVE.bonus_damage) as i16),

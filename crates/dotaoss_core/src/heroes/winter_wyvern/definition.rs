@@ -37,8 +37,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, COLD_EMBRACE),
     effect!(fleeting, COLD_EMBRACE_DAMAGE_BUFF).with_stat(stats::cold_embrace_damage_buff),
     effect!(debuff, WINTERS_CURSE_AURA)
-        .with_caster_sight(data::WINTER_WYVERN_WINTERS_CURSE_V.radius.first().int() as u16, true)
-        .with_fixed_duration(),
+        .with_caster_sight(data::WINTER_WYVERN_WINTERS_CURSE_V.radius.first().int() as u16, true),
     effect!(debuff, WINTERS_CURSE_TAUNT).with_immunity(crate::ImmunityPolicy::HeldOff).with_stat(stats::winters_curse_taunt),
     effect!(gathered, ELDWURMS_EDDA).with_stat(stats::eldwurms_edda),
 ];
