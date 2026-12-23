@@ -873,7 +873,7 @@ impl World {
             enemy,
             ModifierKind::periodic(
                 EffectId::FLAMETHROWER_DAMAGE,
-                Period::ticks(15),
+                Period::of_ticks::<15>(),
                 cone.dps / 2,
                 DamageKind::Magical,
                 false,

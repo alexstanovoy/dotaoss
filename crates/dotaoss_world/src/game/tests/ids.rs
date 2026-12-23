@@ -22,7 +22,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         },
         ModifierKind::Malefice {
             since: 1,
-            period: Period::ticks(60),
+            period: Period::of_ticks::<60>(),
             damage: 50,
             stun_ticks: 15,
             eidolon_spawns: 1,
@@ -208,7 +208,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::ShadowStrike {
             slow_pct: 25,
             tick_damage: 25,
-            period: Period::ticks(90),
+            period: Period::of_ticks::<90>(),
             since: 1,
             scepter_scream: false,
         },
@@ -458,7 +458,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Afterburner { half_ms: 2 },
         ModifierKind::EyeOfTheStorm {
             level: 0,
-            period: Period::ticks(21),
+            period: Period::of_ticks::<21>(),
             next_strike_tick: 21,
             scepter: false,
         },
@@ -556,7 +556,7 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::ThunderStrike {
             strikes_left: 3,
             strike_idx: 1,
-            period: Period::ticks(60),
+            period: Period::of_ticks::<60>(),
             next_strike_in: 60,
             damage: 30,
             bonus_per_strike: 0,

@@ -144,32 +144,20 @@ impl Period {
         None => panic!("a match has a rate"),
     };
     /// One second.
-    pub const SECOND: Self = Self::millis(1000);
+    pub const SECOND: Self = Self::of_millis::<1000>();
     /// The longest period there is, 21.845 seconds.
     pub const MAX: Self = Self(NonZeroU16::MAX);
 
-    /// `count` whole ticks. A period of none, or of over 655, stops the build of a constant.
-    #[expect(
-        clippy::panic,
-        reason = "for the literals of a rule; a value read at run time goes through try_ticks"
-    )]
-    pub const fn ticks(count: u16) -> Self {
-        match Self::try_ticks(count as u32) {
-            Some(period) => period,
-            None => panic!("a period lasts 1 to 655 ticks"),
-        }
+    /// `COUNT` whole ticks, for the literals of a rule. A period of none, or of over 655, does not
+    /// build.
+    pub const fn of_ticks<const COUNT: u32>() -> Self {
+        const { Self::try_ticks(COUNT).expect("a period lasts 1 to 655 ticks") }
     }
 
-    /// `ms` milliseconds. A period of none, or of over 21845, stops the build of a constant.
-    #[expect(
-        clippy::panic,
-        reason = "for the literals of a rule; a value read at run time goes through try_millis"
-    )]
-    pub const fn millis(ms: u16) -> Self {
-        match Self::try_millis(ms as u32) {
-            Some(period) => period,
-            None => panic!("a period lasts 1 to 21845 milliseconds"),
-        }
+    /// `MS` milliseconds, for the literals of a rule. A period of none, or of over 21845, does not
+    /// build.
+    pub const fn of_millis<const MS: u32>() -> Self {
+        const { Self::try_millis(MS).expect("a period lasts 1 to 21845 milliseconds") }
     }
 
     /// `count` whole ticks, unless that is no time or longer than [`MAX`](Self::MAX).

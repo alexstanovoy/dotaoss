@@ -425,7 +425,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     low_hp_without_regen(&mut f);
     let non_lethal = ModifierKind::periodic(
         EffectId::BATTLE_HUNGER,
-        Period::ticks(10),
+        Period::of_ticks::<10>(),
         200,
         DamageKind::Pure,
         false,
@@ -451,7 +451,7 @@ fn periodic_modifier_deals_dot_and_hot_beats_and_respects_non_lethal() {
     f.world.health.get_mut(f.hero).expect("hp").hp = Fixed::from_int(100);
     let hot = ModifierKind::periodic(
         EffectId::VOODOO_RESTORATION_HEAL,
-        Period::ticks(15),
+        Period::of_ticks::<15>(),
         80,
         DamageKind::Magical,
         true,
@@ -507,7 +507,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
     low_hp_without_regen(&mut f);
     let piercing_non_lethal = ModifierKind::periodic(
         EffectId::BATTLE_HUNGER,
-        Period::ticks(10),
+        Period::of_ticks::<10>(),
         200,
         DamageKind::Pure,
         false,
@@ -574,7 +574,7 @@ fn non_lethal_piercing_periodic_dot_pierces_bkb_to_1hp_and_respects_spell_amp_an
 
     let amp_beat = ModifierKind::periodic(
         EffectId::BATTLE_HUNGER,
-        Period::ticks(10),
+        Period::of_ticks::<10>(),
         100,
         DamageKind::Pure,
         false,

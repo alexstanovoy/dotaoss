@@ -185,28 +185,29 @@ fn draft_and_chat_delays_keep_their_clock_domains() {
 #[test]
 fn a_period_holds_ticks_and_milliseconds_exactly() {
     for count in 1..=655 {
-        let period = Period::ticks(count);
+        let period = Period::try_ticks(u32::from(count)).expect("a period of whole ticks");
         assert_eq!(u64::from(period.get()), u64::from(count) * Period::PER_TICK);
         assert_eq!(period.nearest_ticks(), count);
         assert_eq!(period.ticks_ceil(), count);
         assert_eq!(period.fractional_millis(), None);
     }
     for ms in 1..=21_845 {
-        let period = Period::millis(ms);
-        assert_eq!(u32::from(period.get()), u32::from(ms) * 3);
+        let period = Period::try_millis(ms).expect("a period of milliseconds");
+        assert_eq!(u32::from(period.get()), ms * 3);
         assert_eq!(
             period.fractional_millis(),
-            (!(u32::from(ms) * 30).is_multiple_of(1_000)).then_some(u32::from(ms))
+            (!(ms * 30).is_multiple_of(1_000)).then_some(ms)
         );
     }
-    assert_eq!(Period::ticks(30), Period::SECOND);
-    assert_eq!(Period::millis(1_000), Period::SECOND);
+    assert_eq!(Period::of_ticks::<30>(), Period::SECOND);
+    assert_eq!(Period::of_millis::<1_000>(), Period::SECOND);
 }
 
 #[test]
 fn a_period_rounds_to_ticks_as_the_match_rate_does() {
     for ms in 1..=21_845 {
-        let (period, span) = (Period::millis(ms), GameSpan::from_millis(u32::from(ms)));
+        let period = Period::try_millis(ms).expect("a period of milliseconds");
+        let span = GameSpan::from_millis(ms);
         let rate = TickRate::DOTA;
         assert_eq!(u32::from(period.nearest_ticks()), rate.ticks(span).count());
         assert_eq!(
@@ -219,23 +220,11 @@ fn a_period_rounds_to_ticks_as_the_match_rate_does() {
 #[test]
 fn a_period_of_no_time_or_past_the_longest_is_refused() {
     assert_eq!(Period::try_ticks(0), None);
-    assert_eq!(Period::try_ticks(655), Some(Period::ticks(655)));
+    assert_eq!(Period::try_ticks(655), Some(Period::of_ticks::<655>()));
     assert_eq!(Period::try_ticks(656), None);
     assert_eq!(Period::try_ticks(u32::MAX), None);
     assert_eq!(Period::try_millis(0), None);
     assert_eq!(Period::try_millis(21_845), Some(Period::MAX));
     assert_eq!(Period::try_millis(21_846), None);
     assert_eq!(Period::try_millis(u32::MAX), None);
-}
-
-#[test]
-#[should_panic(expected = "a period lasts 1 to 655 ticks")]
-fn a_period_of_zero_ticks_panics() {
-    let _ = Period::ticks(0);
-}
-
-#[test]
-#[should_panic(expected = "a period lasts 1 to 21845 milliseconds")]
-fn a_period_of_too_many_milliseconds_panics() {
-    let _ = Period::millis(21_846);
 }

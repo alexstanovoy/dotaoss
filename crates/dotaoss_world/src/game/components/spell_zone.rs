@@ -70,7 +70,7 @@ impl GroundZone {
             center,
             radius,
             remaining_ticks,
-            period: Period::ticks(1),
+            period: Period::of_ticks::<1>(),
             next_tick_in: 1,
             damage: 0,
             damage_kind: DamageKind::Magical,

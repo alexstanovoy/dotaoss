@@ -666,7 +666,7 @@ fn dormant_bkb_debuffs_do_not_emit_wire_status_flags() {
         Modifier::new(
             ModifierKind::ShadowStrike {
                 tick_damage: 30,
-                period: Period::ticks(90),
+                period: Period::of_ticks::<90>(),
                 slow_pct: 20,
                 since: world.tick,
                 scepter_scream: false,
@@ -858,7 +858,7 @@ fn dormant_shadow_strike_under_bkb_does_not_allow_deny_or_qop_as_bonus() {
         Modifier::new(
             ModifierKind::ShadowStrike {
                 tick_damage: 30,
-                period: Period::ticks(90),
+                period: Period::of_ticks::<90>(),
                 slow_pct: 20,
                 since: world.tick,
                 scepter_scream: false,

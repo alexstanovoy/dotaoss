@@ -409,7 +409,7 @@ impl World {
         );
         let kind = ModifierKind::periodic(
             EffectId::LICH_ICE_SPIRE,
-            Period::ticks(1),
+            Period::of_ticks::<1>(),
             rad,
             DamageKind::Magical,
             false,

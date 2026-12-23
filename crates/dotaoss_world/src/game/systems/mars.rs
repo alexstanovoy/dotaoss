@@ -510,7 +510,7 @@ impl World {
                         ModFlags::NONE,
                     );
                     self.spawn_ground_zone(GroundZone {
-                        period: Period::ticks(1),
+                        period: Period::of_ticks::<1>(),
                         damage: 0,
                         affect_enemies: true,
                         modifier: Some(burn),

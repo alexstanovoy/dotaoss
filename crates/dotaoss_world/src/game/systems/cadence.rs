@@ -49,10 +49,11 @@ mod tests {
     #[test]
     fn a_period_of_whole_ticks_beats_on_its_multiples() {
         for ticks in 1..=655 {
+            let period = Period::try_ticks(ticks).expect("whole ticks");
             for elapsed in 0..=2_000 {
                 assert_eq!(
-                    beats(elapsed, Period::ticks(ticks)),
-                    elapsed.is_multiple_of(u32::from(ticks)),
+                    beats(elapsed, period),
+                    elapsed.is_multiple_of(ticks),
                     "{elapsed} ticks into a period of {ticks}"
                 );
             }
@@ -62,23 +63,21 @@ mod tests {
     #[test]
     fn a_period_of_whole_ticks_beats_on_its_multiples_to_the_last_tick() {
         for ticks in [1, 7, 30, 655] {
+            let period = Period::try_ticks(ticks).expect("whole ticks");
             for elapsed in u32::MAX - 2_000..=u32::MAX {
-                assert_eq!(
-                    beats(elapsed, Period::ticks(ticks)),
-                    elapsed.is_multiple_of(u32::from(ticks))
-                );
+                assert_eq!(beats(elapsed, period), elapsed.is_multiple_of(ticks));
             }
         }
     }
 
     #[test]
     fn a_quarter_second_beats_at_ticks_8_15_23_and_30() {
-        assert_eq!(beat_ticks(Period::millis(250), 30), [8, 15, 23, 30]);
+        assert_eq!(beat_ticks(Period::of_millis::<250>(), 30), [8, 15, 23, 30]);
     }
 
     #[test]
     fn a_fractional_period_never_drifts() {
-        let beaten = beat_ticks(Period::millis(250), 30 * 3_600);
+        let beaten = beat_ticks(Period::of_millis::<250>(), 30 * 3_600);
         assert_eq!(beaten.len(), 4 * 3_600);
         for (index, tick) in beaten.into_iter().enumerate() {
             let due_ms = (index as u64 + 1) * 250;
@@ -88,16 +87,16 @@ mod tests {
 
     #[test]
     fn a_period_under_a_tick_beats_every_tick() {
-        assert_eq!(beat_ticks(Period::millis(1), 4), [1, 2, 3, 4]);
+        assert_eq!(beat_ticks(Period::of_millis::<1>(), 4), [1, 2, 3, 4]);
     }
 
     #[test]
     fn the_last_beat_is_the_latest_tick_that_beats() {
         for period in [
-            Period::ticks(1),
-            Period::ticks(6),
-            Period::millis(250),
-            Period::millis(350),
+            Period::of_ticks::<1>(),
+            Period::of_ticks::<6>(),
+            Period::of_millis::<250>(),
+            Period::of_millis::<350>(),
             Period::MAX,
         ] {
             let mut last = 0;
@@ -116,9 +115,9 @@ mod tests {
 
     #[test]
     fn a_period_given_as_no_ticks_lasts_one() {
-        assert_eq!(period_of(0_u32), Period::ticks(1));
-        assert_eq!(period_of(45_u16), Period::ticks(45));
-        assert_eq!(period_of_ms(Ms(0)), Period::millis(1));
-        assert_eq!(period_of_ms(Ms(250)), Period::millis(250));
+        assert_eq!(period_of(0_u32), Period::of_ticks::<1>());
+        assert_eq!(period_of(45_u16), Period::of_ticks::<45>());
+        assert_eq!(period_of_ms(Ms(0)), Period::of_millis::<1>());
+        assert_eq!(period_of_ms(Ms(250)), Period::of_millis::<250>());
     }
 }

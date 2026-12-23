@@ -874,7 +874,7 @@ impl World {
         let beat = per_second * ROOT_BEAT_TICKS as i32 / rules::TICKS_PER_SECOND as i32;
         let kind = ModifierKind::periodic(
             EffectId::LONE_DRUID_ENTANGLED,
-            Period::ticks(ROOT_BEAT_TICKS as u16),
+            Period::of_ticks::<ROOT_BEAT_TICKS>(),
             beat,
             DamageKind::Magical,
             false,

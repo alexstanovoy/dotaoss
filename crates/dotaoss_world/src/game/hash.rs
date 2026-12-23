@@ -161,7 +161,7 @@ pub(super) fn hash_period_fraction(period: Period, fnv: &mut Fnv) {
 #[cfg(test)]
 impl crate::engine::Specimen for Period {
     fn low() -> Self {
-        Self::ticks(1)
+        Self::of_ticks::<1>()
     }
     fn high() -> Self {
         Self::MAX
@@ -1064,7 +1064,8 @@ mod modifier_hash_layout_tests {
     #[test]
     fn a_period_of_whole_ticks_hashes_as_their_count() {
         for ticks in [1u16, 8, 30, 655] {
-            assert_eq!(hash_value(&Period::ticks(ticks)), hash_value(&ticks));
+            let period = Period::try_ticks(u32::from(ticks)).expect("whole ticks");
+            assert_eq!(hash_value(&period), hash_value(&ticks));
         }
         assert_eq!(hash_value(&Period::MAX), hash_value(&u16::MAX));
     }
@@ -1075,7 +1076,7 @@ mod modifier_hash_layout_tests {
         8u16.state_hash(&mut expected);
         expected.u8(0xD6);
         250u32.state_hash(&mut expected);
-        assert_eq!(hash_value(&Period::millis(250)), expected.done());
+        assert_eq!(hash_value(&Period::of_millis::<250>()), expected.done());
     }
 
     #[test]
@@ -1088,7 +1089,7 @@ mod modifier_hash_layout_tests {
         true.state_hash(&mut expected);
         let storm = ModifierKind::EyeOfTheStorm {
             level: 2,
-            period: Period::ticks(21),
+            period: Period::of_ticks::<21>(),
             next_strike_tick: 77,
             scepter: true,
         };
@@ -1132,7 +1133,7 @@ mod modifier_hash_layout_tests {
         flags.state_hash(&mut expected);
         let periodic = ModifierKind::Periodic {
             effect,
-            rhythm: Rhythm::Every(Period::ticks(15)),
+            rhythm: Rhythm::Every(Period::of_ticks::<15>()),
             amount: 42,
             kind: dotaoss_proto::DamageKind::Magical,
             is_heal: false,

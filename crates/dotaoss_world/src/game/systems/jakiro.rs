@@ -672,7 +672,7 @@ impl World {
         spell.modifier = Some((
             Mk::periodic(
                 Ef::DUAL_BREATH_BURN,
-                Period::ticks(15),
+                Period::of_ticks::<15>(),
                 tick_dmg,
                 Dk::Magical,
                 false,
