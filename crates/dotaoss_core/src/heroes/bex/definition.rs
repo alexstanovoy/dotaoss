@@ -39,6 +39,13 @@ pub const BEX_COSMIC_HORROR_UNIT: UnitDef =
 pub const BEX_COSMIC_HORROR_LESSER_UNIT: UnitDef =
     horror_unit(crate::unit_data::BEX_COSMIC_HORROR_LESSER_DEF, true);
 
+/// How long a strike a mad unit aims at itself is on its way.
+pub const SELF_STRIKE_TICKS: u32 = data::BEX_MADNESS
+    .value("fake_self_attack_lifetime")
+    .at(0)
+    .secs()
+    .ticks();
+
 pub const BEX_TENDRIL_UNIT: UnitDef = crate::unit_data::BEX_TENDRIL_DEF
     .with_kind(UnitKind::Ward)
     .with_max_hp(data::BEX_TENDRIL_V.tentacle_health.first().int())

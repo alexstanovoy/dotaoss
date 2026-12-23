@@ -13,10 +13,10 @@ use dotaoss_core::heroes::bex::data::{
     BEX_TENDRIL_STRIKE, BEX_TENDRIL_STRIKE_V as TENDRIL_STRIKE, BEX_TENDRIL_V as TENDRIL,
 };
 use dotaoss_core::heroes::bex::{
-    BEX_COSMIC_HORROR_LESSER_UNIT, BEX_COSMIC_HORROR_UNIT, BEX_TENDRIL_UNIT,
+    BEX_COSMIC_HORROR_LESSER_UNIT, BEX_COSMIC_HORROR_UNIT, BEX_TENDRIL_UNIT, SELF_STRIKE_TICKS,
 };
 use dotaoss_core::{
-    Control, Damage, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta,
+    Control, Damage, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Ms, StatDelta,
     clamp_to_map, facing_towards, isqrt64, move_towards, point_ahead, rules, turn_towards,
 };
 use dotaoss_proto::{
@@ -24,6 +24,7 @@ use dotaoss_proto::{
     RelocationCause, Target, Team, UnitKind, Vec2,
 };
 
+use super::cadence::{beats, period_of_ms};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     Hit, Landed, Modifier, ModifierExtra, PushKind, RemovalReason, StatBonus, Stats, UnitOrder,
@@ -136,6 +137,9 @@ pub enum BexPendingKind {
     },
     #[state_hash(tag = 2)]
     Tendril { dest: Vec2 },
+    /// A strike a mad unit aimed at itself, on its way out and back.
+    #[state_hash(tag = 3)]
+    SelfStrike { victim: Entity },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -211,9 +215,10 @@ pub struct HowlingMassState {
     pub lvl: usize,
     pub transform_ticks: u16,
     pub ticks_left: u16,
-    pub chew_acc_scaled: u32,
+    pub chewing_ticks: u16,
     pub barrier_remaining: Fixed,
     pub shard_damage_acc: Fixed,
+    pub shard_releases: u16,
     pub shard_release_cd: u16,
     pub vel_x_milli: i32,
     pub vel_y_milli: i32,
@@ -898,6 +903,11 @@ impl World {
 
         let total = self.lv_ticks(c, &GRASP.duration, lvl).max(1) as u16;
         let range = self.widened_of(c, self.lv_int(c, &GRASP.tentacle_range, lvl));
+        let mut victims = self.enemies_in(side, pos, range, false);
+        victims.truncate(MAX_GRASP_VICTIMS);
+        if victims.is_empty() {
+            return true;
+        }
         self.put_tag(
             ally,
             c,
@@ -905,8 +915,6 @@ impl World {
             Ef::BEX_ELDRITCH_GRASP,
             Some(u32::from(total)),
         );
-        let mut victims = self.enemies_in(side, pos, range, false);
-        victims.truncate(MAX_GRASP_VICTIMS);
         for &v in &victims {
             self.put_laid(
                 v,
@@ -1050,9 +1058,10 @@ impl World {
                 lvl,
                 transform_ticks: xf,
                 ticks_left: total,
-                chew_acc_scaled: 0,
+                chewing_ticks: 0,
                 barrier_remaining: Fixed::from_int(shield),
                 shard_damage_acc: Fixed::ZERO,
+                shard_releases: 0,
                 shard_release_cd: 0,
                 vel_x_milli: 0,
                 vel_y_milli: 0,
@@ -1371,7 +1380,8 @@ impl World {
             })
             .collect();
         for v in victims {
-            self.magic_hit(owner, Ab::BEX_TENDRIL, v, dmg);
+            // The tendril strikes with its own spell amplification, which it has none of.
+            self.magic_hit(tendril, Ab::BEX_TENDRIL, v, dmg);
             self.apply_bex_madness(owner, v, mad * 1000, false);
             self.put_resisted(
                 v,
@@ -1500,7 +1510,15 @@ impl World {
                 *cd = Self::mad_interval(&vs);
             }
         } else if *cd == 0 {
-            self.deal_mad_hit(c, v, v, &vs);
+            push_capped(
+                &mut self.bex.pending,
+                MAX_PENDING,
+                BexPending {
+                    caster: c,
+                    ticks_left: SELF_STRIKE_TICKS as u16,
+                    kind: BexPendingKind::SelfStrike { victim: v },
+                },
+            );
             *cd = Self::mad_interval(&vs);
         }
     }
@@ -1522,6 +1540,7 @@ impl World {
                     && self.kind.get(u) == Some(&UnitKind::Hero)
                     && !self.is_out_of_world(u)
                     && !self.stats.get(u).is_some_and(|s| s.invulnerable)
+                    && !self.attack_immune(u)
                     && self.can_see_of(v, u)
             })
             .filter_map(|u| {
@@ -1624,6 +1643,13 @@ impl World {
                     lifetime,
                 } => self.spawn_horror(item.caster, lvl, lesser, preferred, dest, lifetime),
                 BexPendingKind::Tendril { dest } => self.spawn_tendril(item.caster, dest),
+                BexPendingKind::SelfStrike { victim } => {
+                    if let Some(stats) = self.stats.get(victim).copied()
+                        && self.alive(victim)
+                    {
+                        self.deal_mad_hit(item.caster, victim, victim, &stats);
+                    }
+                }
             }
         }
     }
@@ -1887,11 +1913,10 @@ impl World {
             };
             let stop = !self.alive(s.caster)
                 || !self.has_effect(s.caster, ef)
-                || (!s.radial
-                    && (self.held(s.caster)
-                        || self.silenced(s.caster)
-                        || self.hexed(s.caster)
-                        || self.feared(s.caster)));
+                || self.held(s.caster)
+                || self.silenced(s.caster)
+                || self.hexed(s.caster)
+                || self.feared(s.caster);
             if stop {
                 self.finish_shriek(s);
                 continue;
@@ -2216,12 +2241,11 @@ impl World {
     fn tick_mass_chew(&mut self, m: &mut HowlingMassState, pos: Vec2) {
         let (c, l) = (m.caster, m.lvl);
         let rate_ms = self.lv(c, &MASS.damage_tick_rate, l).0.max(1);
-        let step = (i64::from(rate_ms) * TPS) as u32;
-        m.chew_acc_scaled = m.chew_acc_scaled.saturating_add(1000);
-        if m.chew_acc_scaled < step {
+        let elapsed = u32::from(m.chewing_ticks);
+        m.chewing_ticks = m.chewing_ticks.saturating_add(1);
+        if !beats(elapsed, period_of_ms(Ms(rate_ms as u32))) {
             return;
         }
-        m.chew_acc_scaled -= step;
         let Some(side) = self.team.get(c).copied() else {
             return;
         };
@@ -2241,35 +2265,38 @@ impl World {
         let (c, l) = (m.caster, m.lvl);
         let thr = self.lv_int(c, &MASS.horror_release_threshold, l);
         let cd = self.lv_ticks(c, &MASS.horror_release_interval, l).max(1) as u16;
-        if thr <= 0 || m.shard_release_cd > 0 {
+        if thr <= 0 {
             return;
         }
-        let thr_raw = Fixed::from_int(thr).raw;
-        while m.shard_damage_acc.raw >= thr_raw {
-            m.shard_damage_acc.raw -= thr_raw;
-            m.shard_release_cd = cd;
-            let q = usize::from(
-                self.carried_level(c, Ab::BEX_COSMIC_HORRORS)
-                    .saturating_sub(1),
-            )
-            .min(3);
-            let min_r = self.lv_int(c, &HORRORS.horror_eject_range_min, q);
-            let max_r = self
-                .lv_int(c, &HORRORS.horror_eject_range_max, q)
-                .max(min_r);
-            let mut rng = self.rng.for_spell_choice(wire_id(c), self.tick, 48);
-            let dist = min_r + rng.below((max_r - min_r + 1).max(1) as u32) as i32;
-            let dest = clamp_to_map(point_ahead(
-                pos,
-                deg_angle(rng.below(360) as i32),
-                rules::units(dist),
-            ));
-            let life = self.lv_ticks(c, &HORRORS.horror_lifetime, q).max(1) as u16;
-            self.queue_horror(c, q, false, None, dest, life, 49);
-            if cd > 1 {
-                break;
-            }
+        // What a blow leaves over the threshold is lost, not kept for the next one.
+        let earned = m.shard_damage_acc.raw / Fixed::from_int(thr).raw;
+        if earned > 0 {
+            m.shard_damage_acc = Fixed::ZERO;
+            m.shard_releases = m.shard_releases.saturating_add(earned as u16);
         }
+        if m.shard_releases == 0 || m.shard_release_cd > 0 {
+            return;
+        }
+        m.shard_releases -= 1;
+        m.shard_release_cd = cd;
+        let q = usize::from(
+            self.carried_level(c, Ab::BEX_COSMIC_HORRORS)
+                .saturating_sub(1),
+        )
+        .min(3);
+        let min_r = self.lv_int(c, &HORRORS.horror_eject_range_min, q);
+        let max_r = self
+            .lv_int(c, &HORRORS.horror_eject_range_max, q)
+            .max(min_r);
+        let mut rng = self.rng.for_spell_choice(wire_id(c), self.tick, 48);
+        let dist = min_r + rng.below((max_r - min_r + 1).max(1) as u32) as i32;
+        let dest = clamp_to_map(point_ahead(
+            pos,
+            deg_angle(rng.below(360) as i32),
+            rules::units(dist),
+        ));
+        let life = self.lv_ticks(c, &HORRORS.horror_lifetime, q).max(1) as u16;
+        self.queue_horror(c, q, false, None, dest, life, 49);
     }
 
     fn tick_bex_engorges(&mut self) {

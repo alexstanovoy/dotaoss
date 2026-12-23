@@ -1,6 +1,5 @@
-//! World-level deterministic state for Bloodseeker's Blood Rite delays, Rupture movement
-//! trackers, and Thirst kill-linger timers. Contributes zero bytes to `World`'s state hash
-//! when empty.
+//! World-level deterministic state for Bloodseeker's Blood Rite delays and Rupture movement
+//! trackers. Contributes zero bytes to `World`'s state hash when empty.
 
 use dotaoss_proto::{Team, Vec2};
 
@@ -12,9 +11,6 @@ pub const MAX_BLOOD_RITES: usize = 16;
 
 /// Maximum concurrent Rupture movement trackers across a match (bounded DoS cap).
 pub const MAX_RUPTURES: usize = 16;
-
-/// Maximum concurrent Thirst post-kill linger entries across a match (bounded DoS cap).
-pub const MAX_THIRST_LINGERS: usize = 32;
 
 /// Pending Blood Rite ground circle awaiting its 2.6s detonation delay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -40,28 +36,16 @@ pub struct RuptureTrack {
     pub beat_in: u8,
 }
 
-/// Lingering Thirst movement speed bonus after an enemy hero dies.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-pub struct ThirstLinger {
-    pub owner: Entity,
-    pub bonus_pct: u16,
-    pub remaining_ticks: u32,
-}
-
 /// Match-scoped Bloodseeker runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0xfa)]
 pub struct BloodseekerState {
     pub ruptures: Vec<RuptureTrack>,
-    pub thirst_lingers: Vec<ThirstLinger>,
 }
 
 impl BloodseekerState {
     pub fn is_idle(&self) -> bool {
-        let Self {
-            ruptures,
-            thirst_lingers,
-        } = self;
-        ruptures.is_empty() && thirst_lingers.is_empty()
+        let Self { ruptures } = self;
+        ruptures.is_empty()
     }
 }

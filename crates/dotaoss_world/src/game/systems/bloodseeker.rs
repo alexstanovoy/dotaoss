@@ -9,8 +9,7 @@ use dotaoss_proto::{
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    BloodRite, CooldownAdjust, Hit, MAX_RUPTURES, MAX_THIRST_LINGERS, RemovalReason, RuptureTrack,
-    ThirstLinger, World,
+    BloodRite, CooldownAdjust, Hit, MAX_RUPTURES, RemovalReason, RuptureTrack, World,
 };
 use dotaoss_core::heroes::bloodseeker::data::{
     BLOODSEEKER_BLOOD_BATH_V as BLOOD_RITE_V, BLOODSEEKER_BLOODRAGE_V as BLOODRAGE_V,
@@ -158,13 +157,14 @@ impl World {
         self.hits.push_back(hit);
     }
 
-    /// Unit-death hook for Sanguivore innate (kill + nearby hero death half-heal) and Thirst
-    /// post-kill movement speed linger.
+    /// Unit-death hook for Sanguivore innate: a heal for the killer, half of it for whoever has
+    /// it near an enemy hero's death.
     #[inline(never)]
     pub(crate) fn on_unit_death_bloodseeker(&mut self, fallen: Entity, killer: Option<Entity>) {
         if self.kind.get(fallen).is_some_and(|&k| {
             kind_def(k).structure || k == UnitKind::Ward || k == UnitKind::Courier
-        }) {
+        }) || self.wears_illusion(fallen)
+        {
             return;
         }
         let fallen_max_hp = self
@@ -177,8 +177,7 @@ impl World {
         if let Some(k) = killer
             && k != fallen
             && self.alive(k)
-            && !self.wears_illusion(k)
-            && !self.broken(k)
+            && self.passive_active(k, Ab::SANGUIVORE)
             && self.has_ability_or_innate(k, Ab::SANGUIVORE)
         {
             let heal_amt = self.sanguivore_heal_amount(k, fallen_max_hp, fallen_is_hero);
@@ -187,21 +186,16 @@ impl World {
             }
         }
 
-        // 2. Nearby enemy hero deaths grant half Sanguivore heal + trigger Thirst linger.
+        // 2. Nearby enemy hero deaths grant half Sanguivore heal.
         if !fallen_is_hero {
             return;
         }
         let candidates = self.take_entity_snapshot();
         for u in candidates.iter().copied() {
-            if u == fallen
-                || !self.alive(u)
-                || self.wears_illusion(u)
-                || self.broken(u)
-                || !self.foes(u, fallen)
-            {
-                continue;
-            }
             if killer != Some(u)
+                && self.alive(u)
+                && self.foes(u, fallen)
+                && self.passive_active(u, Ab::SANGUIVORE)
                 && self.has_ability_or_innate(u, Ab::SANGUIVORE)
                 && let (Some(upos), Some(fpos)) = (self.pos(u), fallen_pos)
             {
@@ -215,30 +209,8 @@ impl World {
                     }
                 }
             }
-            self.begin_thirst_linger(u);
         }
         self.recycle_entity_snapshot(candidates);
-    }
-
-    fn begin_thirst_linger(&mut self, u: Entity) {
-        let thirst_lvl = self.carried_level(u, Ab::THIRST);
-        if thirst_lvl > 0 {
-            let idx = usize::from(thirst_lvl - 1);
-            let bonus_pct = self
-                .lv_int(u, &THIRST_V.bonus_movement_speed, idx)
-                .clamp(0, i32::from(u16::MAX)) as u16;
-            let linger_ticks = self.lv_ticks(u, &THIRST_V.linger_duration, idx);
-            if bonus_pct > 0 && linger_ticks > 0 {
-                if self.bloodseeker.thirst_lingers.len() >= MAX_THIRST_LINGERS {
-                    self.bloodseeker.thirst_lingers.remove(0);
-                }
-                self.bloodseeker.thirst_lingers.push(ThirstLinger {
-                    owner: u,
-                    bonus_pct,
-                    remaining_ticks: linger_ticks,
-                });
-            }
-        }
     }
 
     /// `base_heal` plus `heal_hp_pct` of the fallen unit's maximum health, kept fractional as
@@ -391,16 +363,6 @@ impl World {
     }
 
     fn tick_thirst(&mut self) {
-        // Decay post-kill linger entries.
-        self.bloodseeker.thirst_lingers.retain_mut(|l| {
-            if l.remaining_ticks <= 1 {
-                false
-            } else {
-                l.remaining_ticks -= 1;
-                true
-            }
-        });
-
         let candidates = self.take_entity_snapshot();
         let mut thirst_owners: Vec<(Entity, usize)> = Vec::new();
         for &e in candidates.iter() {
@@ -421,50 +383,40 @@ impl World {
     }
 
     fn refresh_thirst_of(&mut self, owner: Entity, lvl: usize, candidates: &[Entity]) {
-        if self.broken(owner) {
+        if !self.passive_active(owner, Ab::THIRST) {
             self.clear_broken_thirst(owner, candidates);
             return;
         }
         let min_pct = i64::from(self.lv_int(owner, &THIRST_V.min_bonus_pct, lvl));
         let max_pct = i64::from(self.lv_int(owner, &THIRST_V.max_bonus_pct, lvl));
-        let bonus_ms = i64::from(self.lv_int(owner, &THIRST_V.bonus_movement_speed, lvl));
+        let bonus_bp = i64::from(self.lv_int(owner, &THIRST_V.bonus_movement_speed, lvl)) * 100;
         let vis_pct = i64::from(self.lv_int(owner, &THIRST_V.visibility_threshold_pct, lvl));
-        let span_milli = ((min_pct - max_pct) * 1000).max(1);
-        let min_milli = min_pct * 1000;
-        let vis_milli = vis_pct * 1000;
-
-        let mut total_pct: i64 = self
-            .bloodseeker
-            .thirst_lingers
-            .iter()
-            .filter(|l| l.owner == owner)
-            .map(|l| i64::from(l.bonus_pct))
-            .sum();
+        let span_pct = (min_pct - max_pct).max(1);
+        let mut haste_bp: i64 = 0;
 
         for &enemy in candidates {
             if !self.alive(enemy) || !self.is_non_illusion_hero(enemy) || !self.foes(owner, enemy) {
                 continue;
             }
-            let max_hp = self.stats.get(enemy).map_or(0, |s| s.max_hp.raw);
-            let cur_hp = self.health.get(enemy).map_or(0, |h| h.hp.raw.max(0));
+            let max_hp = self.stats.get(enemy).map_or(0, |s| s.max_hp.to_int());
+            let cur_hp = self.health.get(enemy).map_or(0, |h| h.hp.to_int().max(0));
             if max_hp <= 0 {
                 continue;
             }
-            let hp_pct_milli = (i64::from(cur_hp) * 100_000) / i64::from(max_hp);
-            if hp_pct_milli < min_milli {
-                let missing = (min_milli - hp_pct_milli).clamp(0, span_milli);
-                total_pct += (bonus_ms * missing) / span_milli;
-            }
-            if hp_pct_milli <= vis_milli {
+            // Whole percents of whole health, as a health bar reads.
+            let hp_pct = i64::from(cur_hp) * 100 / i64::from(max_hp);
+            let missing = (min_pct - hp_pct).clamp(0, span_pct);
+            haste_bp += bonus_bp * missing / span_pct;
+            if hp_pct <= vis_pct {
                 let vis_mod = Mk::state(Ef::BLOODSEEKER_THIRST_VISION, ModFlags::NONE);
                 self.apply_ability_stat_mod(enemy, vis_mod, Some(owner), Ab::THIRST, Some(2));
             }
         }
 
-        if total_pct > 0 {
+        if haste_bp > 0 {
             let haste = {
                 let values = self.caster_values(owner);
-                let stacks = total_pct.clamp(0, i64::from(i16::MAX)) as u16;
+                let stacks = haste_bp.min(i64::from(u16::MAX)) as u16;
                 let laying = Laying::new(lvl, &values).with_stacks(stacks);
                 Self::effect_stat(Ef::BLOODSEEKER_THIRST_SPEED, &laying)
             };
@@ -500,9 +452,6 @@ impl World {
     #[inline(never)]
     pub(crate) fn teardown_bloodseeker(&mut self, entity: Entity, full: bool) {
         self.bloodseeker.ruptures.retain(|r| r.target != entity);
-        self.bloodseeker
-            .thirst_lingers
-            .retain(|l| l.owner != entity);
         if full {
             self.bloodseeker.ruptures.retain(|r| r.caster != entity);
         }
