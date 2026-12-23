@@ -83,6 +83,8 @@ pub struct DelayedTimeLock {
     pub attacker: Entity,
     pub target: Entity,
     pub trigger_tick: u32,
+    /// The place of Time Lock's rank in its values.
+    pub level: u8,
     pub depth: u8,
 }
 
@@ -246,7 +248,6 @@ impl World {
         ability: Ab,
     ) {
         let dest = self.settle_landing_for(fv, dest).at;
-        self.disjoint(fv);
         self.cancel_action(fv);
         self.order_cast_off(fv);
         let invuln = Mk::state(Ef::TIME_WALK, ModFlags::NONE);
@@ -515,8 +516,8 @@ impl World {
             })
     }
 
-    /// E — Time Lock: deterministic PRNG bash dealing bonus Magical damage, BKB-piercing Stun,
-    /// and scheduling a delayed second instant attack.
+    /// E — Time Lock: deterministic PRNG bash with a BKB-piercing Stun, whose bonus Magical damage
+    /// lands with a second attack after a delay.
     pub(crate) fn on_attack_landed_faceless_void(&mut self, by: Entity, on: Entity, depth: u8) {
         if depth >= MAX_TIME_LOCK_CHAIN_DEPTH
             || self.wears_illusion(by)
@@ -557,14 +558,10 @@ impl World {
         }
         let d = &FACELESS_VOID_TIME_LOCK_V;
         let stun_ticks = self.lv_ticks(by, &d.duration, idx);
-        let bonus_dmg = self.lv_int(by, &d.bonus_damage, idx);
         let delay_ticks = self.lv_ticks(by, &d.delay, idx).max(1);
 
         let stun = Mk::state(Ef::TIME_LOCK_FREEZE, ModFlags::NONE);
         self.apply_ability_mod(on, stun, Some(by), Ab::TIME_LOCK, Some(stun_ticks));
-        if bonus_dmg > 0 {
-            self.push_piercing_spell_hit(Some(by), Ab::TIME_LOCK, on, bonus_dmg, Dk::Magical);
-        }
         self.ensure_stats(on);
 
         if self.faceless_void.delayed_locks.len() >= MAX_DELAYED_TIME_LOCKS {
@@ -574,6 +571,7 @@ impl World {
             attacker: by,
             target: on,
             trigger_tick: self.tick.saturating_add(delay_ticks),
+            level: idx as u8,
             depth: depth + 1,
         });
     }
@@ -747,12 +745,21 @@ impl World {
                 && !self.is_out_of_world(dl.target)
                 && self.stats.get(dl.target).is_none_or(|s| !s.invulnerable)
             {
-                let mut spec = InstantAttackSpec::with_procs(dl.attacker, dl.target);
-                spec.true_strike = true;
-                spec.can_miss = false;
+                let bonus = self.lv_int(
+                    dl.attacker,
+                    &FACELESS_VOID_TIME_LOCK_V.bonus_damage,
+                    usize::from(dl.level),
+                );
+                self.push_piercing_spell_hit(
+                    Some(dl.attacker),
+                    Ab::TIME_LOCK,
+                    dl.target,
+                    bonus,
+                    Dk::Magical,
+                );
                 self.perform_instant_attack(InstantAttackSpec {
                     hit_effect: crate::game::HitEffect::TimeLockFollowUp { depth: dl.depth },
-                    ..spec
+                    ..InstantAttackSpec::with_procs(dl.attacker, dl.target)
                 });
             }
         }
