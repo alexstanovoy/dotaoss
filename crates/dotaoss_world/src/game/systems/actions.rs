@@ -1511,12 +1511,6 @@ impl World {
             self.strike_from_windup(entity, target, stats, effect, None, windup);
             return true;
         }
-        if self.can_delay_jakiro_liquid_ice(entity, slot, target, stats) {
-            let windup = windup(self);
-            self.strike_from_windup(entity, target, stats, Some(HitEffect::None), None, windup);
-            self.bind_pending_liquid_ice(entity, target, slot);
-            return true;
-        }
         // The orb's own handler lets the attack go, and is to find that it had a windup.
         if let Some(begun) = windup(self) {
             self.attack_windup.insert(entity, begun);
@@ -2596,7 +2590,7 @@ impl World {
     fn roll_swing_damage(&mut self, attacker: Entity, on: Entity, stats: &Stats) -> i32 {
         // What is carried against creeps is worth nothing against anything else (or allied denies).
         let forest_pct = self.spirit_of_the_forest_pct(attacker, on);
-        let mut damage = stats.damage
+        let damage = stats.damage
             + stats.base_attack_damage * forest_pct / 100
             + self.roll_damage(
                 stats.damage_spread + stats.base_attack_spread * forest_pct / 100,
@@ -2607,13 +2601,9 @@ impl World {
             + self.keen_scope_bonus(attacker, on)
             + self.incapacitating_bite_damage(attacker, on)
             + self.feast_bonus_damage(attacker, on);
-        damage = if stats.projectile_speed.is_some()
-            && let Some(dt_pct) = self.trigger_double_trouble(attacker, on)
-        {
-            (i64::from(damage) * i64::from(dt_pct) / 100) as i32
-        } else {
-            damage
-        };
+        if stats.projectile_speed.is_some() {
+            self.trigger_double_trouble(attacker, on);
+        }
         damage + self.boomstick_bonus_damage(attacker, on, damage)
     }
 

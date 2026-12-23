@@ -2120,6 +2120,13 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .max(0);
             self.sums.bonus_damage += ((i64::from(cur_hp) * i64::from(pct_milli)) / 100_000) as i32;
         }
+        // Jakiro's two heads share his attack, whatever is on it.
+        if !self.illusion && self.now.projectile_speed.is_some() {
+            self.sums.outgoing_attack_pct -= super::jakiro::double_trouble_reduction_pct(
+                |ability| self.active_rank(ability),
+                self.levels + 1,
+            );
+        }
         attack_damage(&mut self.now, &self.sums, self.illusion);
     }
 
