@@ -602,6 +602,12 @@ mod pins {
             scan,
         );
         assert_exact(&mut rig, "IsLocationVisible (cached)", visible, &[pt], scan);
+        // Nor does it cost more when a sweep of the map has it lit at once.
+        for cell in 1..=usize::from(crate::cell_sight::SINGLE_CELLS) + 1 {
+            let at = dotaoss_core::CellGrid::cell_center((cell, 0));
+            let at = rig.vectors.location(rig.lua.vm(), at).expect("a vector");
+            assert_exact(&mut rig, "IsLocationVisible (sweep)", visible, &[at], scan);
+        }
     }
 
     fn declined_rig() -> Rig {

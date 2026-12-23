@@ -90,14 +90,21 @@ impl Rig {
 
     /// The seat stops seeing the body, as when it walks into the fog; scripts keep their handles.
     pub(super) fn hide(&mut self, idx: u32) {
+        self.next_view(|snapshot| {
+            snapshot
+                .units
+                .iter_mut()
+                .find(|known| known.unit.id.index() == idx)
+                .expect("told body")
+                .visible = false;
+        });
+    }
+
+    /// The seat is told the next view, which differs by `edit`.
+    fn next_view(&mut self, edit: impl FnOnce(&mut Snapshot)) {
         let mut state = self.state.borrow_mut();
         let mut snapshot = state.snapshot.take().expect("snapshot");
-        snapshot
-            .units
-            .iter_mut()
-            .find(|known| known.unit.id.index() == idx)
-            .expect("told body")
-            .visible = false;
+        edit(&mut snapshot);
         state.prepare_sight(&snapshot);
         state.snapshot = Some(snapshot);
     }
@@ -443,32 +450,58 @@ fn location_visibility_counts_the_vision_of_bodies_in_view_only() {
     );
 }
 
-/// A script's questions about single points answer what the grid of the whole map says of their cells.
+/// A script's questions about single points answer what the grid of the whole map says of their cells: when each
+/// tick asks about few enough cells to work them out alone, and when one tick asks about all of them.
 #[test]
-fn every_cell_asked_about_alone_agrees_with_the_grid_of_the_whole_map() {
+fn every_cell_asked_about_agrees_with_the_grid_of_the_whole_map() {
+    use dotaoss_core::{CellGrid, rules::GRID_CELLS};
+
     let mut rig = Rig::new(|snapshot, own| {
         add_body(snapshot, own, 70_001, LANE, Team::Radiant, 3000);
         add_body(snapshot, own, 70_002, UnitKind::Hero, Team::Dire, 900);
     });
+    let cells: Vec<usize> = (0..GRID_CELLS * GRID_CELLS).collect();
     for _ in 0..2 {
+        let mut grid = vec![0; dotaoss_client::SightGround::LIT_WORDS];
         {
             let state = rig.state.borrow();
             let snapshot = state.snapshot.as_ref().expect("snapshot");
             let ground = state.sight.as_ref().expect("sight ground");
-            let mut grid = vec![0; dotaoss_client::SightGround::LIT_WORDS];
             let visible = snapshot.units.iter().filter(|known| known.visible);
             ground.lit_units(visible.map(|known| &known.unit), state.team, &mut grid);
             assert!(grid.iter().any(|&word| word != 0));
-            for y in 0..dotaoss_core::rules::GRID_CELLS {
-                for x in 0..dotaoss_core::rules::GRID_CELLS {
-                    let at = dotaoss_core::CellGrid::cell_center((x, y));
+        }
+        for cells_a_tick in [crate::cell_sight::SINGLE_CELLS.into(), cells.len()] {
+            for asked in cells.chunks(cells_a_tick) {
+                rig.next_view(|_| {});
+                let state = rig.state.borrow();
+                let snapshot = state.snapshot.as_ref().expect("snapshot");
+                for &cell in asked {
+                    let at = CellGrid::cell_center((cell % GRID_CELLS, cell / GRID_CELLS));
                     let lit = dotaoss_client::SightGround::bit_at(&grid, at);
-                    assert_eq!(state.sees_cell(snapshot, at), Some(lit), "cell {x}, {y}");
+                    let answer = state.sees_cell(snapshot, at);
+                    assert_eq!(answer, Some(lit), "cell {cell}, {cells_a_tick} a tick");
                 }
             }
         }
         rig.hide(70_001);
     }
+}
+
+/// The view after a swept map is worked out anew.
+#[test]
+fn a_map_lit_for_one_view_says_nothing_about_the_next() {
+    let mut rig = Rig::new(|snapshot, own| {
+        snapshot.units.retain(|known| known.unit.id == own);
+    });
+    let sweep = "local seen = 0
+        for x = -7000, 7000, 200 do for y = -7000, 7000, 200 do
+            if IsLocationVisible(Vector(x, y, 0)) then seen = seen + 1 end
+        end end
+        return seen";
+    assert!(rig.number(sweep) > 0.0, "the hero sees around itself");
+    rig.next_view(|snapshot| snapshot.units[0].visible = false);
+    assert_eq!(rig.number(sweep), 0.0);
 }
 
 #[test]

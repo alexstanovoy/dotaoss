@@ -37,21 +37,11 @@ pub(crate) fn observe(state: &mut State, snapshot: &Snapshot) {
         if snapshot.runes.iter().any(|rune| rune.pos == spot.at) {
             state.rune_seen[index] = Some(snapshot.tick);
         }
-        state.rune_visible[index] = if state.sight_cells_ready.get() {
-            state.sees_cell(snapshot, spot.at)
-        } else {
-            state.sight.as_ref().map(|sight| {
-                sight.sees_units(
-                    snapshot
-                        .units
-                        .iter()
-                        .filter(|known| known.visible)
-                        .map(|known| &known.unit),
-                    team,
-                    spot.at,
-                )
-            })
-        };
+        let visible = snapshot.units.iter().filter(|known| known.visible);
+        state.rune_visible[index] = state
+            .sight
+            .as_ref()
+            .map(|sight| sight.sees_units(visible.map(|known| &known.unit), team, spot.at));
     }
 }
 

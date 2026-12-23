@@ -56,8 +56,8 @@ pub(crate) struct State {
     pub sight: Option<dotaoss_client::SightGround>,
     pub sight_prepared: bool,
     pub sight_cells: std::cell::RefCell<crate::cell_sight::CellSight>,
-    /// Whether the answers in `sight_cells` are the current snapshot's.
-    pub sight_cells_ready: std::cell::Cell<bool>,
+    /// What the team sees through on this tick, gathered at the first question about a cell.
+    sight_eyes: std::cell::OnceCell<dotaoss_core::vision::SightViewers>,
     pub orders: Vec<IssuedOrder>,
     pub actions: Vec<dotaoss_proto::MatchAction>,
     pub chat: Vec<dotaoss_proto::Line>,
@@ -118,7 +118,7 @@ impl State {
             sight: None,
             sight_prepared: false,
             sight_cells: std::cell::RefCell::default(),
-            sight_cells_ready: std::cell::Cell::new(false),
+            sight_eyes: std::cell::OnceCell::new(),
             orders: Vec::with_capacity(MAX_ORDERS),
             actions: Vec::new(),
             chat: Vec::new(),
@@ -163,7 +163,8 @@ impl State {
             &snapshot.planted_trees,
         );
         self.sight_prepared = self.sight.is_some();
-        self.sight_cells_ready.set(false);
+        self.sight_cells.get_mut().forget();
+        self.sight_eyes.take();
     }
 
     /// Whether the team sees the cell that holds this point. A tick without questions pays nothing.
@@ -172,14 +173,17 @@ impl State {
             return None;
         }
         let ground = self.sight.as_ref()?;
-        let mut cells = self.sight_cells.borrow_mut();
-        if !self.sight_cells_ready.replace(true) {
-            cells.forget();
-        }
-        Some(cells.answer(at, |middle| {
-            let visible = snapshot.units.iter().filter(|known| known.visible);
-            ground.sees_units(visible.map(|known| &known.unit), self.team, middle)
-        }))
+        let eyes = || {
+            self.sight_eyes.get_or_init(|| {
+                let visible = snapshot.units.iter().filter(|known| known.visible);
+                ground.viewers_among(visible.map(|known| &known.unit), self.team)
+            })
+        };
+        Some(self.sight_cells.borrow_mut().answer(
+            at,
+            |middle| ground.seen_by(eyes(), middle),
+            |seen| ground.lit_by(eyes(), seen),
+        ))
     }
 
     pub fn snapshot(&self, vm: &mut Vm) -> Result<&Snapshot, LuaError> {

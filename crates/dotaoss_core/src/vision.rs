@@ -1178,29 +1178,18 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
         team: Team,
         lit: &mut [u64],
     ) {
-        self.lit_units_with_all_vision(units, team, false, lit);
+        self.lit_by(&self.viewers_among(units, team), lit);
     }
 
-    fn lit_units_with_all_vision<'a>(
-        &self,
-        units: impl Iterator<Item = &'a UnitView> + 'a,
-        team: Team,
-        all_vision: bool,
-        lit: &mut [u64],
-    ) {
+    /// The same for viewers gathered before.
+    pub fn lit_by(&self, eyes: &SightViewers, lit: &mut [u64]) {
         if lit.len() != Self::LIT_WORDS {
             return;
         }
         lit.fill(0);
         let geometry = self.geometry();
         let last = rules::GRID_CELLS - 1;
-        for viewer in unit_viewers(
-            units,
-            team,
-            all_vision,
-            crate::map_of(geometry.map()),
-            geometry.rules(),
-        ) {
+        for &viewer in &eyes.viewers {
             let Some((cx, cy)) = CellGrid::cell_of(viewer.from) else {
                 continue;
             };
@@ -1301,16 +1290,30 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
     }
 
     pub(crate) fn prepare_unit_viewers(&self, view: &WorldView, team: Team) -> SightViewers {
-        let geometry = self.geometry();
         let all_vision = view.cheats.is_some_and(|c| c.all_vision);
-        let mut viewers: Vec<_> = viewers(
-            view,
-            team,
-            all_vision,
-            crate::map_of(geometry.map()),
-            geometry.rules(),
-        )
-        .collect();
+        self.gather_viewers(view.units.iter(), team, all_vision)
+    }
+
+    /// What `team` sees through these visible units and map vision grants, gathered once for many questions
+    /// about points: units that see nothing for the team are not looked at again.
+    pub fn viewers_among<'a>(
+        &self,
+        units: impl Iterator<Item = &'a UnitView> + 'a,
+        team: Team,
+    ) -> SightViewers {
+        self.gather_viewers(units, team, false)
+    }
+
+    fn gather_viewers<'a>(
+        &self,
+        units: impl Iterator<Item = &'a UnitView> + 'a,
+        team: Team,
+        all_vision: bool,
+    ) -> SightViewers {
+        let geometry = self.geometry();
+        let map = crate::map_of(geometry.map());
+        let mut viewers: Vec<_> =
+            unit_viewers(units, team, all_vision, map, geometry.rules()).collect();
         let max_radius = viewers
             .iter()
             .map(|viewer| viewer.radius.raw)
@@ -1347,6 +1350,11 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
             eyes.viewers
                 .sort_unstable_by_key(|viewer| viewer.from.x.raw);
         }
+    }
+
+    /// Whether one of `eyes` sees a point.
+    pub fn seen_by(&self, eyes: &SightViewers, at: Vec2) -> bool {
+        self.sees_with_viewers(eyes, at, 0)
     }
 
     pub(crate) fn sees_with_viewers(&self, eyes: &SightViewers, center: Vec2, radius: i32) -> bool {
@@ -1428,8 +1436,9 @@ impl<G: AsRef<MatchGeometry>> SightGround<G> {
     }
 }
 
+/// What a team sees through at one moment, from west to east.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct SightViewers {
+pub struct SightViewers {
     viewers: Vec<Viewer>,
     max_radius: i32,
 }
