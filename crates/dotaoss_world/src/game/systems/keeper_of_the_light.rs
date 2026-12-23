@@ -2,7 +2,7 @@
 //! Illuminate / Release, Blinding Light, Chakra Magic, Solar Bind,
 //! Will-O-Wisp (Scepter), Spirit Form, and Bright Speed (innate).
 
-use dotaoss_core::heroes::keeper_of_the_light::WILL_O_WISP_UNIT;
+use dotaoss_core::heroes::keeper_of_the_light::{ILLUMINATE_HEAD_START, WILL_O_WISP_UNIT};
 use dotaoss_core::{
     ModFlags, ModifierKind, ability_def, isqrt64, kind_def, rules, segment_distance_squared,
 };
@@ -196,9 +196,16 @@ impl World {
             let mut wisp = self.kotl.wisps.remove(pos);
             self.clear_wisp_hypnosis(&mut wisp);
         }
-        self.kotl
-            .charges
-            .retain(|c| c.caster != entity || c.is_ghost);
+        // The ghost of a fallen Keeper lets go of what it has gathered, this tick's share included.
+        let charges = std::mem::take(&mut self.kotl.charges);
+        for mut charge in charges {
+            if charge.caster != entity {
+                self.kotl.charges.push(charge);
+            } else if charge.is_ghost {
+                charge.elapsed_ticks = charge.elapsed_ticks.saturating_add(1);
+                self.launch_illuminate_wave(charge);
+            }
+        }
         self.kotl.knockbacks.retain(|k| k.victim != entity);
         self.kotl.solar_binds.retain(|s| s.victim != entity);
     }
@@ -356,8 +363,9 @@ impl World {
         let idx = usize::from(charge.level).min(3);
         let data = &KEEPER_OF_THE_LIGHT_ILLUMINATE_V;
         let total_damage = self.lv_int(charge.caster, &data.total_damage, idx);
-        let elapsed = i64::from(charge.elapsed_ticks.max(1));
         let max_t = i64::from(charge.max_ticks.max(1));
+        let gathered = i64::from(charge.elapsed_ticks) + i64::from(ILLUMINATE_HEAD_START.ticks());
+        let elapsed = gathered.min(max_t);
         let damage = ((i64::from(total_damage) * elapsed) / max_t) as i32;
         let heal = if charge.heal_pct > 0 {
             ((i64::from(damage) * i64::from(charge.heal_pct)) / 100) as i32
@@ -1001,10 +1009,10 @@ impl World {
 
     fn pull_wisp_targets(&mut self, wisp: &mut WillOWispBeacon) {
         let radius = self.widened_of(wisp.caster, wisp.radius);
-        let query = AreaQuery::enemies(wisp.side, wisp.pos, radius, Pierce::Bkb)
+        let query = AreaQuery::enemies(wisp.side, wisp.pos, radius, Pierce::NoBkb)
             .of_kinds(dotaoss_core::UnitTargets::HERO.and(dotaoss_core::UnitTargets::CREEP));
         for enemy in self.area_targets(query) {
-            let Some(at) = self.pos(enemy) else {
+            let Some(at) = self.pos(enemy).filter(|_| !self.is_debuff_immune(enemy)) else {
                 continue;
             };
             if !wisp.targets.contains(&enemy) && wisp.targets.len() < MAX_WAVE_STRUCK {

@@ -14,3 +14,7 @@ use crate::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_keeper_of_the_light.rs"));
+
+/// How much of its channel an Illuminate has behind it as it begins, for what it has gathered when
+/// it is let go early (measured on build 7029).
+pub const ILLUMINATE_HEAD_START: crate::Ms = crate::Ms::secs("0.3");
