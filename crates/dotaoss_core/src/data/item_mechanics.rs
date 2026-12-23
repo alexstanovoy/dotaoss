@@ -10,9 +10,9 @@ use crate::{
     ActiveBlock, Affects, AllyUse, AreaEffectSpec, AreaSupport, AreaWaveSpec, BlinkLand,
     Bloodslinger, Buff, Carried, ChargeBarrier, Control, DamageBlock, DamagePulse, DeathCharge,
     Dec, Dispel, Drink, EchoStrike, EffectDamage, ForagedStats, ForceKind, Grenade, HeroUpgrade,
-    HolyLocket, Immunity, InvisSpec, ItemAura, ItemBarrier, ItemData, ItemDef, ItemModifier,
-    ItemTargetTeam, LOTUS_TAKE_RANGE, MagicBlock, Mend, ModFlags, MovementSteal, NOTHING,
-    NeutralActive, NeutralAttack, NeutralCast, NeutralPassive, Odds, OnAttack, PLAIN,
+    HolyLocket, Immunity, InvisSpec, ItemAura, ItemBarrier, ItemData, ItemDef, ItemMissile,
+    ItemModifier, ItemTargetTeam, LOTUS_TAKE_RANGE, MagicBlock, Mend, ModFlags, MovementSteal,
+    NOTHING, NeutralActive, NeutralAttack, NeutralCast, NeutralPassive, Odds, OnAttack, PLAIN,
     PermanentItem, Pool, ProcTargets, ProximityCooldown, PurgeSpec, Reach, Recipe, RestorationAura,
     Scroll, SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, StatDelta, Stock, Strike,
     TargetEffectSpec, UpgradeOn, UseSpec, hundredths_per_second, percent_to_bp, points,
@@ -1822,8 +1822,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             )
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
-            projectile_speed: Some(int(&ITEM_CRIPPLING_CROSSBOW, "projectile_speed")),
-            disjointable: true,
+            missile: Some(ItemMissile {
+                speed: int(&ITEM_CRIPPLING_CROSSBOW, "projectile_speed"),
+                disjointable: true,
+            }),
             enemy_damage: Some(EffectDamage {
                 base: int(&ITEM_CRIPPLING_CROSSBOW, "damage"),
                 kind: DamageKind::Magical,
@@ -2568,8 +2570,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             // Dota's Cripple projectile speed (not exposed in AbilityValues).
-            projectile_speed: Some(1900),
-            disjointable: true,
+            missile: Some(ItemMissile {
+                speed: 1900,
+                disjointable: true,
+            }),
             ..TargetEffectSpec::enemy(&[0])
         }),
         ..from(&ITEM_ROD_OF_ATOS)
@@ -2595,8 +2599,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }],
         effect: UseSpec::AreaEffect(AreaEffectSpec {
             // Dota's Eternal Chains projectile speed (not exposed in AbilityValues).
-            projectile_speed: Some(1900),
-            disjointable: true,
+            missile: Some(ItemMissile {
+                speed: 1900,
+                disjointable: true,
+            }),
             ..AreaEffectSpec::enemies(int(&ITEM_GUNGIR, "radius"), &[0])
         }),
         ..from(&ITEM_GUNGIR)
@@ -2723,8 +2729,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Both,
-            projectile_speed: Some(int(&ITEM_ETHEREAL_BLADE, "projectile_speed")),
-            disjointable: true,
+            missile: Some(ItemMissile {
+                speed: int(&ITEM_ETHEREAL_BLADE, "projectile_speed"),
+                disjointable: true,
+            }),
             enemy_grants: &[0, 1],
             enemy_damage: Some(EffectDamage {
                 base: int(&ITEM_ETHEREAL_BLADE, "blast_damage_base"),
@@ -2751,7 +2759,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             pierces_immunity: true,
-            projectile_speed: Some(int(&ITEM_NULLIFIER, "projectile_speed")),
+            missile: Some(ItemMissile {
+                speed: int(&ITEM_NULLIFIER, "projectile_speed"),
+                disjointable: true,
+            }),
             ..TargetEffectSpec::enemy(&[0])
         }),
         ..from(&ITEM_NULLIFIER)
@@ -2848,7 +2859,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             spell_amp_debuff_uses_potency: ITEM_MAGE_SLAYER.potent("spell_amp_debuff"),
             affects: Affects::EnemyUnitsNoRoshan,
             pierces_immunity: false,
-            by_illusions: false,
+            by_illusions: true,
             ..OnAttack::PLAIN
         }),
         ..from(&ITEM_MAGE_SLAYER)
@@ -3278,6 +3289,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             initial_charges: byte(&ITEM_URN_OF_SHADOWS, "soul_initial_charge"),
             additional_charges: byte(&ITEM_URN_OF_SHADOWS, "soul_additional_charges"),
             self_death: crate::SelfDeathCharge::OneIfEmpty,
+            takes_urn_charge: false,
         }),
         effect: UseSpec::SoulRelease(SoulRelease {
             heal_per_second: int(&ITEM_URN_OF_SHADOWS, "soul_heal_amount"),
@@ -3305,6 +3317,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             initial_charges: byte(&ITEM_SPIRIT_VESSEL, "soul_initial_charge"),
             additional_charges: byte(&ITEM_SPIRIT_VESSEL, "soul_additional_charges"),
             self_death: crate::SelfDeathCharge::Full,
+            takes_urn_charge: true,
         }),
         effect: UseSpec::SoulRelease(SoulRelease {
             heal_per_second: int(&ITEM_SPIRIT_VESSEL, "soul_heal_amount"),
@@ -3399,6 +3412,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
             initial_charges: byte(&ITEM_ESSENCE_DISTILLER, "soul_initial_charge"),
             additional_charges: byte(&ITEM_ESSENCE_DISTILLER, "soul_additional_charges"),
             self_death: crate::SelfDeathCharge::None,
+            takes_urn_charge: false,
         }),
         effect: UseSpec::SoulRelease(SoulRelease {
             heal_per_second: int(&ITEM_ESSENCE_DISTILLER, "soul_heal_amount"),
@@ -3552,6 +3566,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         pickup: crate::PickupEligibility::RealHero,
         auto_pickup_radius: AUTO_PICKUP_RADIUS,
+        cast_on_pickup: true,
         ..from(&ITEM_MADSTONE_BUNDLE)
     },
     foraged_food(
@@ -3952,7 +3967,6 @@ const fn lotus(d: &ItemData) -> ItemDef {
     ItemDef {
         spends: Spends::One,
         ally: Some(AllyUse::Effect { percent: 100 }),
-        shared_wait: true,
         take_range: LOTUS_TAKE_RANGE,
         components: &[],
         charge_recipes: d.builds,

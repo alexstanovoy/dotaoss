@@ -363,7 +363,7 @@ impl World {
             for (index, stack) in self.active_item_stacks(entity) {
                 if stack.cooldown > 0 {
                     extras[index] =
-                        self.item_clock_extra_step(entity, item_wait_key(stack.id), entities);
+                        self.stack_clock_extra_step(entity, stack.id, self.tick, entities);
                 }
             }
         }
@@ -371,7 +371,7 @@ impl World {
             if neutral.artifact.cooldown == 0 {
                 return 0;
             }
-            self.item_clock_extra_step(entity, item_wait_key(neutral.artifact.id), entities)
+            self.stack_clock_extra_step(entity, neutral.artifact.id, self.tick, entities)
         });
         let seats = &self.seats;
         let Some(bag) = self.inventory.get_mut_untracked(entity) else {
@@ -402,7 +402,6 @@ impl World {
                     expired.consecrated_speed.push((entity, pct, ticks));
                 }
             }
-            stack.damage_mute = stack.damage_mute.saturating_sub(1);
             stack.mute = if at_shop {
                 0
             } else {
@@ -413,8 +412,6 @@ impl World {
         }
         if let Some(neutral) = bag.neutral.as_mut() {
             neutral.artifact.cooldown = neutral.artifact.cooldown.saturating_sub(1 + neutral_extra);
-            neutral.artifact.damage_mute = neutral.artifact.damage_mute.saturating_sub(1);
-            neutral.enchantment.damage_mute = neutral.enchantment.damage_mute.saturating_sub(1);
             neutral.enchantment.cooldown = neutral.enchantment.cooldown.saturating_sub(1);
         }
         let before = expired.items.len();
@@ -424,30 +421,46 @@ impl World {
         }
     }
 
+    /// The wait a kind of item is owed runs as fast as the fastest carried item of the kind: that
+    /// item shows the longer of the two. A slower one of them keeps its own cooldown.
     fn item_clock_extra_step(&self, entity: Entity, key: ItemId, entities: &[Entity]) -> u32 {
+        let artifact = self
+            .inventory
+            .get(entity)
+            .and_then(|bag| bag.neutral.as_ref())
+            .map(|neutral| neutral.artifact.id);
+        self.active_item_stacks(entity)
+            .map(|(_, stack)| stack.id)
+            .chain(artifact)
+            .filter(|&item| item_wait_key(item) == key)
+            .map(|item| self.stack_clock_extra_step(entity, item, self.tick, entities))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// What `entity`'s surroundings take off the cooldown of one item it works with at `tick`, past
+    /// the tick itself.
+    pub(crate) fn stack_clock_extra_step(
+        &self,
+        entity: Entity,
+        item: ItemId,
+        tick: u32,
+        entities: &[Entity],
+    ) -> u32 {
         use super::item_runtime::neutral::MANA_DRAUGHT;
-        let proximity = self
-            .active_item_stacks(entity)
-            .filter(|(_, stack)| item_wait_key(stack.id) == key)
-            .find_map(|(_, stack)| item_def(stack.id)?.proximity_cooldown);
-        let acceleration = if let Some(proximity) = proximity {
-            if !self.near_cooldown_acceleration_enemy(entity, proximity.radius, entities) {
-                return 0;
-            }
-            proximity.accel_pct
-        } else if key == MANA_DRAUGHT
-            && self
-                .inventory
-                .get(entity)
-                .and_then(|bag| bag.neutral.as_ref())
-                .is_some_and(|neutral| neutral.artifact.id == key)
-            && self.pos(entity).is_some_and(|pos| self.in_water(pos))
+        let Some(def) = item_def(item) else {
+            return 0;
+        };
+        let acceleration = if let Some(proximity) = def.proximity_cooldown
+            && self.near_cooldown_acceleration_enemy(entity, proximity.radius, entities)
         {
-            item_def(key).map_or(0, |def| def.value_int("water_acceleration"))
+            proximity.accel_pct
+        } else if item == MANA_DRAUGHT && self.pos(entity).is_some_and(|pos| self.in_water(pos)) {
+            def.value_int("water_acceleration")
         } else {
             return 0;
         };
-        extra_cooldown_tick(self.tick, acceleration)
+        extra_cooldown_tick(tick, acceleration)
     }
 
     fn near_cooldown_acceleration_enemy(
@@ -575,7 +588,6 @@ impl World {
                 continue;
             };
             loot.0.passive_wait = loot.0.passive_wait.saturating_sub(1);
-            loot.0.damage_mute = loot.0.damage_mute.saturating_sub(1);
             let step = cooldown_rate(CooldownContainer::Ground, 0, None, false, &loot.0).step(half);
             if step > 0 {
                 loot.0.cooldown = loot.0.cooldown.saturating_sub(step);

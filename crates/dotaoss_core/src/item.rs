@@ -824,6 +824,8 @@ pub struct DeathCharge {
     pub initial_charges: u8,
     pub additional_charges: u8,
     pub self_death: SelfDeathCharge,
+    /// Whether it takes the charge an Urn of Shadows held beside it would have gained.
+    pub takes_urn_charge: bool,
 }
 
 /// Passive recharging barrier charges on player/Roshan damage (Consecrated Wraps).
@@ -932,6 +934,8 @@ pub struct ItemDef {
     pub pickup: PickupEligibility,
     /// Automatic collection distance in world units. Zero requires a Take order.
     pub auto_pickup_radius: i32,
+    /// Dota's `ItemCastOnPickup`: see [`crate::AcquireMode::CastOnPickup`].
+    pub cast_on_pickup: bool,
     /// Whether an illusion carrying this item triggers its passive/on-attack runtime effects
     /// (e.g. Vile Phial Toxic Tincture; false for Specialist's Array).
     pub works_on_illusions: bool,
@@ -1798,6 +1802,7 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     limits: crate::ItemLimits::UNRESTRICTED,
     pickup: PickupEligibility::InventoryCarrier,
     auto_pickup_radius: 0,
+    cast_on_pickup: false,
     works_on_illusions: false,
     public_loot: false,
     public_placement: false,
@@ -1885,8 +1890,8 @@ pub fn item_def(id: ItemId) -> Option<&'static ItemDef> {
 /// Whether using this item can start a tracking projectile.
 pub fn item_casts_tracking_projectile(id: ItemId) -> bool {
     item_def(id).is_some_and(|def| match def.effect {
-        UseSpec::TargetEffect(spec) => spec.projectile_speed.is_some(),
-        UseSpec::AreaEffect(spec) => spec.projectile_speed.is_some(),
+        UseSpec::TargetEffect(spec) => spec.missile.is_some(),
+        UseSpec::AreaEffect(spec) => spec.missile.is_some(),
         UseSpec::ForcePush(ForceKind::Harpoon { .. }) => true,
         UseSpec::NeutralActive(NeutralActive::Projectile) => true,
         _ => false,
@@ -1926,16 +1931,12 @@ pub fn unholy_strength_bonus_str(item: ItemId, ramp_ticks: u8) -> Fixed {
     )
 }
 
-/// Items whose Unholy Strength grants its armor only once the strength ramp completes: Dota
-/// 7.42a shows a level 18 Axe 5 ticks into Berserker's Sabatons' toggle with 17.25 armor, its
-/// passive armor alone. Armlet of Mordiggian is not one: nothing shows its armor waiting.
-const UNHOLY_ARMOR_AFTER_RAMP: &[ItemId] = &[ItemId::BERSERKERS_SABATONS];
-
 /// The armor Unholy Strength of `item` grants after `ramp_ticks` of its ramp: its
-/// `unholy_bonus_armor`, at once or once the ramp completes ([`UNHOLY_RAMP_TICKS`]).
+/// `unholy_bonus_armor`, once the ramp completes ([`UNHOLY_RAMP_TICKS`]). Dota 7.42a (build 7029)
+/// shows a level 1 Mars at 9 armor through the 0.6 s of Armlet of Mordiggian's ramp, its passive
+/// armor alone, and at 13 as it ends.
 pub fn unholy_strength_bonus_armor(item: ItemId, ramp_ticks: u8) -> Fixed {
-    let waits = UNHOLY_ARMOR_AFTER_RAMP.contains(&item);
-    if waits && ramp_ticks < UNHOLY_RAMP_TICKS {
+    if ramp_ticks < UNHOLY_RAMP_TICKS {
         return Fixed::ZERO;
     }
     Fixed::from_int(item_def(item).map_or(0, |def| def.value_int("unholy_bonus_armor")))
@@ -2270,7 +2271,7 @@ fn sum_carried(total: &mut Carried, carried: &Carried, stack_charges: i32) {
     total.flat_move_speed += carried.flat_move_speed * stack_charges;
     total.base_damage_pct += carried.base_damage_pct;
     total.hp_pct += carried.hp_pct;
-    total.damage += carried.damage;
+    total.damage += carried.damage * stack_charges;
     total.attack_speed += carried.attack_speed;
     total.attack_speed_pct += carried.attack_speed_pct;
     total.cast_time_reduction_pct += carried.cast_time_reduction_pct;

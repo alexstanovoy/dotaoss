@@ -489,8 +489,10 @@ impl World {
                 source_told_to: EventVisibility::Everyone,
             });
         }
+        let stack = loot.0;
         self.carry_fights_on(entity);
         self.despawn(entity);
+        self.on_item_gone(stack.owner, stack.id);
         true
     }
 

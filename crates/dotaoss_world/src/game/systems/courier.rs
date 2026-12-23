@@ -645,15 +645,6 @@ impl World {
     }
 
     fn owner_can_accept_delivery(&self, owner: Entity, stack: &ItemStack) -> bool {
-        if item_def(stack.id).is_some_and(|d| d.key == "item_ultimate_scepter_roshan")
-            && self
-                .seats
-                .iter()
-                .find(|s| s.unit == Some(owner))
-                .is_some_and(|s| !s.upgrades.scepter_blessing)
-        {
-            return true;
-        }
         let Some(bag) = self.inventory.get(owner) else {
             return false;
         };
@@ -734,14 +725,8 @@ impl World {
                 if !allowed {
                     continue;
                 }
-                if self.try_auto_consume_roshan_scepter(ally, stack.id) {
-                    self.take_from_bag(courier, at);
-                } else {
-                    let received = self.as_received_by(ally, stack, Some(courier));
-                    self.transfer_cargo(courier, at, received, |world| {
-                        world.inventory.get_mut(ally)
-                    });
-                }
+                let received = self.as_received_by(ally, stack, Some(courier));
+                self.transfer_cargo(courier, at, received, |world| world.inventory.get_mut(ally));
             }
         }
         self.errand.insert(courier, Errand::GoingHome);
@@ -749,8 +734,7 @@ impl World {
     }
 
     /// Moves eligible cargo into the owner's bag, auto-combining completing components into a
-    /// full bag (`COUR-04`), auto-consuming Roshan Scepter (`L6`), and skipping combine-locked or
-    /// teammate-owned items (`COUR-06`).
+    /// full bag (`COUR-04`), and skipping combine-locked or teammate-owned items (`COUR-06`).
     fn hand_over(&mut self, seat: usize, courier: Entity, owner: Entity) -> bool {
         let owner_slot = self.seats[seat].slot;
         let slots = self.inventory.get(courier).map_or(0, |b| b.slots.len());
@@ -764,12 +748,7 @@ impl World {
                 if stack.locked || stack.owner != owner_slot {
                     continue;
                 }
-                if self.try_auto_consume_roshan_scepter(owner, stack.id) {
-                    self.take_from_bag(courier, at);
-                    transferred = true;
-                } else if self
-                    .transfer_cargo(courier, at, stack, |world| world.inventory.get_mut(owner))
-                {
+                if self.transfer_cargo(courier, at, stack, |world| world.inventory.get_mut(owner)) {
                     transferred = true;
                 } else if self.try_combine_into_hero(seat, owner, stack) {
                     self.take_from_bag(courier, at);

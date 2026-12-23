@@ -1530,6 +1530,9 @@ pub const BACKPACK_MUTE_TICKS: u32 = dota_ticks(BACKPACK_MUTE);
 /// First entry only: 7.38b extends the 7.38 grace to five seconds.
 pub const BACKPACK_GRACE: GameSpan = seconds(5);
 pub const BACKPACK_GRACE_TICKS: u32 = dota_ticks(BACKPACK_GRACE);
+/// How long after a use the other items of its cooldown group take the cooldown over.
+pub const SHARED_COOLDOWN_STEP: GameSpan = GameSpan::from_millis(100);
+pub const SHARED_COOLDOWN_STEP_TICKS: u32 = dota_ticks(SHARED_COOLDOWN_STEP);
 /// How close to the home fountain the shop, the stash and selling work.
 pub const SHOP_RANGE: i32 = 1000;
 /// Percent of what a creep-penalized lifesteal heals off a unit that is no hero (an illusion

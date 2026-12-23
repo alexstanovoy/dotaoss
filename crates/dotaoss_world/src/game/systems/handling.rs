@@ -1,7 +1,7 @@
 //! Item errands: walking an item out of a bag, into another, or off the
 //! ground.
 
-use dotaoss_core::rules;
+use dotaoss_core::{AcquireMode, rules};
 use dotaoss_proto::{EntityId, EventKind, Team, Vec2};
 
 use crate::game::{
@@ -274,10 +274,6 @@ impl World {
         let Some(mut stack) = self.held_in_bag(unit, slot) else {
             return true;
         };
-        if self.try_auto_consume_roshan_scepter(to, stack.id) {
-            self.take_from_bag(unit, slot);
-            return true;
-        }
         stack.touched = true;
         stack.backpack.leave();
         let handed = self.as_received_by(to, stack, Some(unit));
@@ -328,11 +324,41 @@ impl World {
         true
     }
 
+    /// Takes in an item that needs no slot as `unit` comes by it ([`AcquireMode`]): a Madstone
+    /// Bundle, of `camp` if it dropped from one, or an Aghanim's Shard, which only a hero that has
+    /// to choose what it grants holds until then. `false`: it takes a slot.
+    pub(crate) fn take_in_at_once(
+        &mut self,
+        unit: Entity,
+        item: dotaoss_proto::ItemId,
+        camp: Option<u8>,
+    ) -> bool {
+        match dotaoss_core::item_def(item)
+            .map_or(AcquireMode::Keep, dotaoss_core::ItemDef::acquire_mode)
+        {
+            AcquireMode::Keep => false,
+            AcquireMode::CastOnPickup => {
+                self.award_camp_madstone(unit, camp);
+                true
+            }
+            AcquireMode::Upgrade(upgrade) => {
+                if self.numbered_upgrade_options_of(unit) > 0
+                    || !self.grant_upgrade_on(unit, upgrade)
+                {
+                    return false;
+                }
+                self.sync_shard_abilities();
+                self.ensure_stats(unit);
+                true
+            }
+        }
+    }
+
     fn pick_up_stack(&mut self, unit: Entity, loot: Entity, stack: ItemStack) -> bool {
-        if stack.id == dotaoss_proto::ItemId::MADSTONE_BUNDLE {
+        // A bundle's level names the camp it dropped from.
+        if self.take_in_at_once(unit, stack.id, Some(stack.level)) {
             self.loot.remove(loot);
             self.despawn(loot);
-            self.award_camp_madstone(unit, Some(stack.level));
             return true;
         }
         let received = self.as_received_by(
@@ -343,11 +369,10 @@ impl World {
             },
             None,
         );
-        let taken = self.try_auto_consume_roshan_scepter(unit, received.id)
-            || self
-                .inventory
-                .get_mut(unit)
-                .is_some_and(|bag| bag.receive(received));
+        let taken = self
+            .inventory
+            .get_mut(unit)
+            .is_some_and(|bag| bag.receive(received));
         if !taken {
             return false;
         }

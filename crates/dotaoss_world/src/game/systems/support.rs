@@ -285,7 +285,7 @@ impl World {
         if !self.unrestricted_cast_target() && !self.within_reach(user, on, reach) {
             return false;
         }
-        if let Some(speed) = spec.projectile_speed {
+        if let Some(missile) = spec.missile {
             return self.pos(user).is_some_and(|from| {
                 self.launch_item_projectile(
                     user,
@@ -293,8 +293,8 @@ impl World {
                     on,
                     (from, side),
                     ItemProjectile {
-                        speed,
-                        disjointable: spec.disjointable,
+                        speed: missile.speed,
+                        disjointable: missile.disjointable,
                         blockable: !ally,
                         reflected: self.item_wave_c.reflecting,
                     },
@@ -349,15 +349,15 @@ impl World {
             query = query.including_invulnerable();
         }
         for enemy in self.area_targets(query) {
-            if let Some(speed) = spec.projectile_speed {
+            if let Some(missile) = spec.missile {
                 self.launch_item_projectile(
                     user,
                     item,
                     enemy,
                     (user_pos, side),
                     ItemProjectile {
-                        speed,
-                        disjointable: spec.disjointable,
+                        speed: missile.speed,
+                        disjointable: missile.disjointable,
                         blockable: true,
                         reflected: self.item_wave_c.reflecting,
                     },

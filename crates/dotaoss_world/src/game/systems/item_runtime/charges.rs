@@ -215,17 +215,26 @@ impl World {
             let Some(pos) = self.pos(holder) else {
                 continue;
             };
+            let in_radius = |spec: dotaoss_core::DeathCharge| {
+                pos.within(at, self.widened_of(holder, spec.radius))
+            };
             if let Some((slot, nonempty, spec)) = self.death_charge_candidate(holder, |id, spec| {
-                id != ItemId::URN_OF_SHADOWS && pos.within(at, self.widened_of(holder, spec.radius))
+                id != ItemId::URN_OF_SHADOWS && in_radius(spec)
             }) {
                 let key = (nonempty, pos.distance_squared(at), holder.index().0);
                 if upgraded_best.is_none_or(|best_key| key < best_key) {
                     upgraded_best = Some(key);
                     upgraded_winner = Some((holder, slot, spec));
                 }
-            } else if let Some((slot, _, spec)) = self.death_charge_candidate(holder, |id, spec| {
-                id == ItemId::URN_OF_SHADOWS && pos.within(at, self.widened_of(holder, spec.radius))
-            }) {
+            }
+            let urn_passed_over = self
+                .death_charge_candidate(holder, |_, spec| spec.takes_urn_charge && in_radius(spec))
+                .is_some();
+            if !urn_passed_over
+                && let Some((slot, _, spec)) = self.death_charge_candidate(holder, |id, spec| {
+                    id == ItemId::URN_OF_SHADOWS && in_radius(spec)
+                })
+            {
                 let holder = self.item_charge_holder(holder, slot);
                 if !urn_grants.iter().any(|&(unit, _, _)| unit == holder) {
                     urn_grants.push((holder, slot, spec));

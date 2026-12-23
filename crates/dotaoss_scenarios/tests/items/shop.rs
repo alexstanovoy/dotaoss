@@ -733,10 +733,6 @@ fn item_transfer_reach_full_bag_and_backpack_mute_across_ground() {
     s.hero(hero)
         .backpack("item_gloves", 0)
         .unbackpack("item_gloves", 0);
-    assert_eq!(s.view(hero).item_mute("item_gloves"), Duration::ZERO);
-    s.hero(hero)
-        .backpack("item_gloves", 0)
-        .unbackpack("item_gloves", 0);
     assert!(s.view(hero).item_mute("item_gloves") > 5.5.s());
     assert_eq!(
         s.view_of(foe)

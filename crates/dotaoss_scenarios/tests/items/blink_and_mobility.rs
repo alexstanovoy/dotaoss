@@ -554,13 +554,16 @@ fn dust_of_appearance_damages_and_slows_invis_not_visible_enemies() {
         .until_cast();
     s.expect_effect(vis, EffectId::DUST_OF_APPEARANCE);
     s.expect_effect(vis, EffectId::MENDING);
-    assert_eq!(s.view(vis).item_mute(ItemId::BLINK_DAGGER), Duration::ZERO);
+    assert_eq!(
+        s.view(vis).item_cooldown(ItemId::BLINK_DAGGER),
+        Duration::ZERO
+    );
     assert_eq!(s.view(vis).move_speed, v_ms0);
 
     s.expect_effect(stealth, EffectId::DUST_OF_APPEARANCE);
     s.expect_no_effect(stealth, EffectId::MENDING);
     assert!(s.view(stealth).hp < st_hp0 && s.view(stealth).move_speed < st_ms0);
-    assert!(s.view(stealth).item_mute(ItemId::BLINK_DAGGER) > 2.s());
+    assert!(s.view(stealth).item_cooldown(ItemId::BLINK_DAGGER) > 2.s());
 }
 
 #[test]
@@ -758,7 +761,7 @@ fn shadow_blade_backstab_does_not_add_damage_to_the_first_attack_on_a_tower() {
 }
 
 #[test]
-fn swift_blink_uses_a_damage_mute_without_resetting_its_cooldown() {
+fn swift_blink_waits_three_seconds_of_cooldown_after_hero_damage() {
     let (mut s, [axe, lion]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_swift_blink"),
         Seat::dire(HeroId::LION)
@@ -771,11 +774,12 @@ fn swift_blink_uses_a_damage_mute_without_resetting_its_cooldown() {
     s.hero(lion)
         .cast_on(AbilityId::FINGER_OF_DEATH, axe)
         .until_damage_on(axe);
-    assert!(s.view(axe).item_mute("item_swift_blink") > Duration::ZERO);
-    assert_eq!(
-        s.view(axe).item_cooldown("item_swift_blink"),
-        Duration::ZERO
+    let cooldown = s.view(axe).item_cooldown("item_swift_blink");
+    assert!(
+        (2.85.s()..=3.s()).contains(&cooldown),
+        "Finger of Death leaves Swift Blink a 3 s cooldown, not {cooldown:?}"
     );
+    assert_eq!(s.view(axe).item_mute("item_swift_blink"), Duration::ZERO);
 }
 
 #[test]

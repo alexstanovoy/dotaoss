@@ -178,7 +178,10 @@ impl World {
         {
             return false;
         }
-        if matches!(kind, ForceKind::Harpoon { .. }) && def.value_int("projectile_speed") > 0 {
+        if matches!(kind, ForceKind::Harpoon { .. })
+            && def.value_int("projectile_speed") > 0
+            && !self.item_wave_c.reflecting
+        {
             return self.spawn_unit_tracking(
                 user,
                 on,
@@ -187,7 +190,7 @@ impl World {
                     item,
                     source_team: self.team.get(user).copied().unwrap_or(Team::Neutral),
                     blockable: true,
-                    reflected: self.item_wave_c.reflecting,
+                    reflected: false,
                 },
             );
         }
@@ -261,6 +264,7 @@ impl World {
                     .stats
                     .get(user)
                     .is_some_and(|s| s.projectile_speed.is_some());
+                self.on_attack_landed_echo_sabre(user, on, item);
                 let each = if ranged {
                     gap * pull_distance_pct / 100
                 } else {
@@ -339,7 +343,7 @@ impl World {
         // Immunity stops only the hostile displacement. The cast still succeeds and any
         // movement of the user (Hurricane Pike) is independent of the victim's immunity.
         if self.foes(source, on) && self.blocks_instant_effect(on, false) {
-            // No motion will run the landing hook for this target (Harpoon's slow and attack).
+            // No motion will run the landing hook for this target (Harpoon's attack).
             self.end_item_motion(on, source, item);
             return true;
         }
@@ -386,8 +390,8 @@ impl World {
         self.start_linear_push_to(source, on, inflictor, aim, duration, None)
     }
 
-    /// What an item's pull does where it sets `on` down, pulled by `by`. Harpoon's Draw Forth
-    /// slows the foe with its strike's slow, and a melee puller takes the foe on.
+    /// What an item's pull does where it sets `on` down, pulled by `by`: a melee bearer of Harpoon
+    /// takes the foe on.
     pub(in crate::game::systems) fn end_item_motion(
         &mut self,
         on: Entity,
@@ -403,7 +407,6 @@ impl World {
         {
             return;
         }
-        self.on_attack_landed_echo_sabre(by, on, item);
         let melee = self
             .stats
             .get(by)
@@ -529,6 +532,8 @@ impl World {
             return true;
         }
 
+        // The lift dodges no missile in flight: one that dispels it (Nullifier) lands and ends it
+        // (Dota 7.42a, build 7029).
         // The instant effects need a susceptible victim. The timed lift can outlast immunity
         // and deals its drop damage on expiry even if it stayed dormant the whole time.
         if !enemy || !self.blocks_instant_effect(on, false) {
@@ -539,7 +544,6 @@ impl World {
             };
             self.dispel(on, dispel, DispelPower::Basic);
             self.cancel_action(on);
-            self.disjoint(on);
             self.handoff_forced_motion_to_owner(on);
         }
         let effect = if ally_castable {

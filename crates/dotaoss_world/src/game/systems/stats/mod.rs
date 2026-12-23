@@ -644,8 +644,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
             journey,
             cx.inventory.get(entity),
             holder_slot,
-            debuff_immune,
-            spell_immune,
+            WearerForm {
+                ranged: now.projectile_speed.is_some(),
+                debuff_immune,
+                spell_immune,
+            },
         );
         Self {
             cx,
@@ -2789,6 +2792,14 @@ struct WorkingModifiers<'a> {
     silences: bool,
 }
 
+/// What of a wearer decides which modifiers work on it, and how strongly.
+#[derive(Clone, Copy)]
+struct WearerForm {
+    ranged: bool,
+    debuff_immune: bool,
+    spell_immune: bool,
+}
+
 impl<'a> WorkingModifiers<'a> {
     fn new(
         table: &crate::game::ModifierTable,
@@ -2796,8 +2807,11 @@ impl<'a> WorkingModifiers<'a> {
         journey: Option<&'a Modifier>,
         bag: Option<&crate::game::Inventory>,
         holder: Option<dotaoss_proto::SlotId>,
-        debuff_immune: bool,
-        spell_immune: bool,
+        WearerForm {
+            ranged,
+            debuff_immune,
+            spell_immune,
+        }: WearerForm,
     ) -> Self {
         let mut working = Self {
             inline: [None; INLINE_MODIFIERS],
@@ -2832,7 +2846,8 @@ impl<'a> WorkingModifiers<'a> {
                 continue;
             }
             if working.len < rules::MAX_EFFECTS_PER_UNIT {
-                for (sources, value) in resistance.iter_mut().zip(resistance_values(held, table)) {
+                let values = resistance_values(held, table, ranged);
+                for (sources, value) in resistance.iter_mut().zip(values) {
                     sources.add(value);
                 }
             }
@@ -4003,7 +4018,11 @@ impl ResistanceSources {
     }
 }
 
-fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) -> [i32; 3] {
+fn resistance_values(
+    held: &Modifier,
+    modifiers: &crate::game::ModifierTable,
+    ranged: bool,
+) -> [i32; 3] {
     let mut values = match held.kind {
         ModifierKind::Spell { .. }
         | ModifierKind::ItemBuff { .. }
@@ -4013,9 +4032,11 @@ fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) ->
                 Stat::StatusResistPct,
                 Stat::IllusionAttackReductionPct,
             ];
-            modifiers.stat_buff(held).map_or([0; 3], |(buff, level)| {
-                stats.map(|stat| buff.get(stat, level) * 100)
-            })
+            modifiers
+                .stat_buff_for(held, ranged)
+                .map_or([0; 3], |(buff, level)| {
+                    stats.map(|stat| buff.get(stat, level) * 100)
+                })
         }
         ModifierKind::Journey { ability, .. } => [
             dotaoss_core::migration_of(ability).map_or(0, |policy| policy.slow_resist_pct * 100),

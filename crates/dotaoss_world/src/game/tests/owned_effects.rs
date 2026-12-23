@@ -511,7 +511,12 @@ fn migrated_effects_replay_to_pinned_gameplay_streams() {
             // Ice Vortex no longer drags enemies and pulses every 1.0s (30 ticks) in Dota 7.42a.
             0x7f5a_9a7d_69b5_68cf,
         ),
-        (HeroId::SVEN, None, 0xa90a_0476_4003_b4f3),
+        (
+            HeroId::SVEN,
+            None,
+            // BackpackView.used marks the Meteor Hammer, which its hero has held.
+            0x58b4_a7d5_fb85_4e65,
+        ),
     ];
     let actual = cases.map(|(hero, ability, _)| migrated_effect_stream(hero, ability));
     assert_eq!(

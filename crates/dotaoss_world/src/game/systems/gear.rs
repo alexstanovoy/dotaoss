@@ -86,18 +86,6 @@ fn pool_slot<'a>(pool: &'a mut [&mut Inventory], at: usize) -> &'a mut Option<It
     &mut pool[at / POOL_STRIDE].slots[at % POOL_STRIDE]
 }
 
-fn build_history<'a>(
-    landing: ItemStack,
-    parts: impl Iterator<Item = &'a ItemStack>,
-) -> (crate::game::BackpackHistory, u32) {
-    let (mut backpack, mut bought_tick) = (landing.backpack, landing.bought_tick);
-    for part in parts {
-        backpack.inherit_build(part.backpack);
-        bought_tick = bought_tick.min(part.bought_tick);
-    }
-    (backpack, bought_tick)
-}
-
 /// Charge recipes join a compatible stack, then prefer a freed slot, then
 /// use an empty slot in the first ingredient's bag.
 fn build_by_charges(
@@ -127,7 +115,6 @@ fn build_by_charges(
                 .map(|at| bag * POOL_STRIDE + at)
         });
         let Some(landing) = landing else { continue };
-        let first = pool_slot(pool, lowest).expect("a consumed part");
         let parts = || {
             held.iter()
                 .filter(|(at, _)| taken.count(*at) != 0)
@@ -135,7 +122,7 @@ fn build_by_charges(
         };
         let built = ItemStack {
             charges: 1,
-            ..recipe_stack(def, owner, 0, None, first, parts)
+            ..recipe_stack(def, owner, 0, None, parts)
         };
         for (at, count) in taken.iter() {
             let cell = pool_slot(pool, at);
@@ -281,12 +268,7 @@ fn assemble_once(
                     .filter(|(at, _)| spent.count(*at) != 0)
                     .map(|(_, stack)| stack)
             };
-            let first = held
-                .iter()
-                .find(|(at, _)| *at == spent.lowest().expect("recipe has parts"))
-                .expect("a consumed part lands the build")
-                .1;
-            let mut built = recipe_stack(def, owner, tick, fell, first, parts);
+            let mut built = recipe_stack(def, owner, tick, fell, parts);
             built.mode = mode;
             land_recipe(pool, &spent, landing, built);
             return true;
@@ -345,14 +327,19 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
     owner: SlotId,
     tick: u32,
     fell: Option<u32>,
-    first: ItemStack,
     parts: impl Fn() -> Parts,
 ) -> ItemStack {
-    let (backpack, bought_tick) = build_history(first, parts());
+    let mut backpack = crate::game::BackpackHistory::default();
+    parts().for_each(|part| backpack.inherit(part.backpack));
+    let bought_tick = parts().map(|part| part.bought_tick).min().unwrap_or(tick);
     let passive_wait = parts().map(|part| part.passive_wait).max().unwrap_or(0);
-    // A build waits out its parts' cooldowns, and an item that starts on a cooldown of its own
-    // when first assembled (Aeon Disk) that one too; a later move or transfer starts none.
+    // A build waits out the cooldown of a part it shares one with (Blink Dagger and its upgrades)
+    // and starts ready whatever wait any other part had (Shadow Amulet). An item that starts on a
+    // cooldown of its own when first assembled (Aeon Disk) waits that one; a later move or
+    // transfer starts none.
+    let waits_as = dotaoss_core::item_wait_key(def.id);
     let cooldown = parts()
+        .filter(|part| dotaoss_core::item_wait_key(part.id) == waits_as)
         .map(|part| part.cooldown)
         .max()
         .unwrap_or(0)
@@ -382,7 +369,6 @@ fn recipe_stack<'a, Parts: Iterator<Item = &'a ItemStack>>(
             cooldown
         },
         mute: parts().map(|part| part.mute).max().unwrap_or(0),
-        damage_mute: parts().map(|part| part.damage_mute).max().unwrap_or(0),
         touched: parts().any(|part| part.touched),
         disassemble_until: match def.disassemble {
             DisassembleRule::Window if fell.is_none_or(|fell| bought_tick >= fell) => {
@@ -606,9 +592,8 @@ fn curio_carried(def: &ItemDef, mut carried: Carried, potency: i32) -> Carried {
 }
 
 impl World {
-    /// Reconcile residence independently of how a stack arrived (purchase,
-    /// courier, ground pickup, assembly or a swap). A later order in the same
-    /// tick sees the first entry too.
+    /// Has every stack of a hero's bag remember that the hero holds it and where, however it
+    /// arrived. A later order in the same tick already sees it.
     pub(crate) fn track_backpack(&mut self, unit: Entity) {
         let hero = self
             .seats
@@ -621,10 +606,10 @@ impl World {
         };
         for (slot, stack) in bag.slots.iter_mut().enumerate() {
             let Some(stack) = stack else { continue };
-            if let Some(hero) = hero.filter(|_| in_backpack(slot)) {
-                stack.backpack.enter(hero, self.tick);
-            } else {
-                stack.backpack.leave();
+            match hero {
+                Some(hero) if in_backpack(slot) => stack.backpack.enter(hero, self.tick),
+                Some(hero) => stack.backpack.carry(hero),
+                None => stack.backpack.leave(),
             }
         }
     }
@@ -1288,14 +1273,36 @@ impl World {
         let holder = self.item_cooldown_holder(entity, waits_as);
         self.owe_wait(holder, waits_as, cooldown);
         let seat_only = def.is_some_and(ItemDef::seat_cooldown_only);
+        let shared = self.shared_cooldown(holder, item, cooldown);
         if !seat_only && let Some(bag) = self.inventory.get_mut(holder) {
             for stack in bag.every_stack_mut() {
-                if dotaoss_core::item_wait_key(stack.id) == waits_as {
+                if stack.id == item {
                     stack.cooldown = stack.cooldown.max(cooldown);
+                } else if dotaoss_core::item_wait_key(stack.id) == waits_as {
+                    stack.cooldown = stack.cooldown.max(shared);
                 }
             }
         }
         self.sync_item_cooldown_copies(holder, waits_as);
+    }
+
+    /// The cooldown the other items of `used`'s group take from its use. They take over what is left
+    /// of it a step after the use, at the pace `used` runs it, and run it on at their own (Dota
+    /// 7.42a, build 7029: an enemy beside Skypiercer's bearer leaves Heaven's Halberd at 14.68 s of
+    /// 15 where it would have 14.9).
+    fn shared_cooldown(&self, holder: Entity, used: ItemId, cooldown: u32) -> u32 {
+        let step = dotaoss_core::rules::SHARED_COOLDOWN_STEP_TICKS;
+        let hastened: u32 = if item_def(used).is_some_and(|def| def.proximity_cooldown.is_some()) {
+            let entities: Vec<Entity> = self.entities.iter().collect();
+            (0..step)
+                .map(|ahead| {
+                    self.stack_clock_extra_step(holder, used, self.tick + ahead, &entities)
+                })
+                .sum()
+        } else {
+            0
+        };
+        cooldown.saturating_sub(step + hastened)
     }
 
     /// Team-aware shareability check: foreign enemies cannot use ally-only shareable items.
@@ -1437,7 +1444,7 @@ impl World {
         } else {
             def.aim
         };
-        dotaoss_core::item_usability(aim, stack.mute_left(), self.wears_illusion(unit))
+        dotaoss_core::item_usability(aim, stack.mute, self.wears_illusion(unit))
     }
 
     /// Whether a usable stack is ready: its cooldown and any wait it shares
@@ -2155,7 +2162,7 @@ impl World {
         let back = self.sale_price(stack);
         self.seats[owner].adjust_gold(back);
         self.return_stack_to_stock(self.seats[owner].team, stack);
-        self.on_helm_sold(self.seats[owner].slot, stack.id);
+        self.on_item_gone(self.seats[owner].slot, stack.id);
     }
 
     /// Whether a stack is untouched and within [`rules::SELL_REFUND_TICKS`] of its purchase

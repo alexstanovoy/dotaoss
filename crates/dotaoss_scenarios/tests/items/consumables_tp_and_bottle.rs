@@ -849,7 +849,7 @@ fn tango_planted_tree_reach_drink_breaks_and_quelling_blade() {
     s.hero(foe).at(arena_east(90)).attack(hero).until_hit();
     s.expect_effect(hero, EffectId::TANGO_HEAL);
     s.expect_no_effect(hero, EffectId::MENDING);
-    assert!(s.view(hero).item_mute(ItemId::BLINK_DAGGER) >= 2.5.s());
+    assert!(s.view(hero).item_cooldown(ItemId::BLINK_DAGGER) >= 2.5.s());
 
     // Quelling Blade fells tree within 350u and adds melee damage vs creep.
     let tree2 = offset(ARENA_WEST, 0, 200);

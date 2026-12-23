@@ -60,11 +60,7 @@ fn warlock_legacy_bonds_groups_fog_blink_golems_bounty_imps_trees_and_reset() {
     .removal(false)
     .positive()
     .assert_any();
-    assert_eq!(
-        s.view(sven).item_cooldown(Item::BLINK_DAGGER),
-        Duration::ZERO
-    );
-    assert!(s.view(sven).item_mute(Item::BLINK_DAGGER) > Duration::ZERO);
+    assert!(s.view(sven).item_cooldown(Item::BLINK_DAGGER) > Duration::ZERO);
 
     // 2. Fatal Bonds skips invisible secondary target under Fog
     let (mut s, [warlock, axe, bh]) = TestServer::arena([

@@ -836,9 +836,11 @@ fn mjollnir_static_charge_ignores_invis_and_strikes_five_total() {
             .at(RIVER)
             .level(15)
             .item(ItemId::MJOLLNIR),
+        // Swift enough that a fifth of its hits is sure to be one before the Charge runs out.
         Seat::dire(HeroId::SNIPER)
             .at(offset(RIVER, 250, 0))
-            .level(15),
+            .level(15)
+            .items(["item_hyperstone"; 2]),
         Seat::dire(HeroId::BOUNTY_HUNTER)
             .at(offset(RIVER, 180, 0))
             .level(15)

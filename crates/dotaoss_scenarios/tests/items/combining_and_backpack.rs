@@ -569,16 +569,21 @@ fn backpack_first_entry_grace_exhaustion_second_visit_shops_and_privacy() {
         s.secret_shop_pos(Team::Radiant),
     );
     s.hero(hero).invulnerable(true);
+    for unit in [hero, ally] {
+        s.hero(unit)
+            .items(&[ItemId::IRON_BRANCH; dotaoss_proto::INVENTORY_SLOTS]);
+    }
 
-    // First visit returns without downtime within 5s; backpack view is own-side only.
-    s.hero(hero).item("item_boots").backpack("item_boots", 0);
+    // New to the hero and with no room in the inventory, an item leaves the backpack it lands in
+    // without downtime within 5s; backpack view is own-side only.
+    s.hero(hero).item("item_boots");
     assert!(s.player(hero).backpack_grace_left(0) > 4.5.s());
     assert!(s.view_of(foe).seat_player(hero).unwrap().backpack.is_none());
     s.advance(3.s());
     s.hero(hero).unbackpack("item_boots", 0);
     assert_eq!(s.view(hero).item_mute("item_boots"), Duration::ZERO);
 
-    // Second visit -> 6s mute; home/secret/enemy base shops clear mute.
+    // Put away by hand -> 6s mute; home/secret/enemy base shops clear mute.
     for shop_pos in [home, sec, offset(dire_f, -250, -250)] {
         s.hero(hero)
             .at(ARENA_WEST)
@@ -591,12 +596,11 @@ fn backpack_first_entry_grace_exhaustion_second_visit_shops_and_privacy() {
     }
 
     // 5s in backpack exhausts grace; drop/retrieve doesn't renew, another hero gets fresh grace.
-    s.hero(hero)
-        .at(ARENA_WEST)
-        .item("item_gloves")
-        .backpack("item_gloves", 0);
+    // Iron Branch took the backpack's first slot from the boots.
+    s.hero(hero).at(ARENA_WEST).item("item_gloves");
+    assert!(s.player(hero).backpack_grace_left(1) > 4.5.s());
     s.advance(5.2.s());
-    assert_eq!(s.player(hero).backpack_grace_left(0), Duration::ZERO);
+    assert_eq!(s.player(hero).backpack_grace_left(1), Duration::ZERO);
     s.hero(hero).unbackpack("item_gloves", 1);
     assert!(s.view(hero).item_mute("item_gloves") > 5.5.s());
 
@@ -613,10 +617,14 @@ fn backpack_first_entry_grace_exhaustion_second_visit_shops_and_privacy() {
     s.wait_for_item_unmuted(hero, "item_gloves", 6.5.s());
     s.hero(hero).put_item("item_gloves", ally);
     s.wait_for_item(ally, "item_gloves", 2.s());
+    s.hero(ally).unbackpack("item_gloves", 0);
+    assert_eq!(s.view(ally).item_mute("item_gloves"), Duration::ZERO);
+
+    // Put away by the hero that had it at hand, it has none.
     s.hero(ally)
         .backpack("item_gloves", 0)
         .unbackpack("item_gloves", 0);
-    assert_eq!(s.view(ally).item_mute("item_gloves"), Duration::ZERO);
+    assert!(s.view(ally).item_mute("item_gloves") > 5.5.s());
 }
 
 #[test]
@@ -647,21 +655,26 @@ fn backpack_grace_history_persists_across_assembly_and_disassembly() {
 }
 
 #[test]
-fn backpack_combine_keeps_earliest_active_grace_deadline() {
+fn backpack_build_has_no_grace_even_of_parts_that_have_it() {
     let (mut s, [hero, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).gold(50_000),
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
     .build();
     s.start_game();
-    s.hero(hero).item("item_boots").backpack("item_boots", 0);
-    s.advance(2.5.s());
-    s.hero(hero).item("item_gloves").backpack("item_gloves", 1);
-    let boots_rem = s.player(hero).backpack_grace_left(0);
+    s.hero(hero)
+        .items(&[ItemId::IRON_BRANCH; dotaoss_proto::INVENTORY_SLOTS])
+        .item("item_boots");
+    s.advance(500.ms());
+    s.hero(hero).item("item_gloves");
+    assert!(s.player(hero).backpack_grace_left(0) > 4.s());
+    assert!(s.player(hero).backpack_grace_left(1) > 4.5.s());
     s.hero(hero).item(ItemId::BELT);
-    let pt_slot = s.view(hero).slot_of("item_power_treads").unwrap();
-    let bp_idx = usize::from(pt_slot.index()).saturating_sub(dotaoss_proto::INVENTORY_SLOTS);
-    assert!(s.player(hero).backpack_grace_left(bp_idx) <= boots_rem + 100.ms());
+    let treads = usize::from(s.view(hero).slot_of("item_power_treads").unwrap().index());
+    let at = treads
+        .checked_sub(dotaoss_proto::INVENTORY_SLOTS)
+        .expect("Power Treads of parts in the backpack are built in the backpack");
+    assert_eq!(s.player(hero).backpack_grace_left(at), Duration::ZERO);
 }
 
 #[test]
@@ -693,8 +706,8 @@ fn backpack_ward_dispenser_grace_exhaustion_and_stack_merge() {
     .build();
     s2.start_game();
     s2.hero(h2)
-        .item(ItemId::OBSERVER_WARD)
-        .backpack(ItemId::OBSERVER_WARD, 0);
+        .items(&[ItemId::IRON_BRANCH; dotaoss_proto::INVENTORY_SLOTS])
+        .item(ItemId::OBSERVER_WARD);
     s2.advance(1.s());
     let rem0 = s2.player(h2).backpack_grace_left(0);
     s2.hero(h2).item(ItemId::OBSERVER_WARD);
@@ -710,7 +723,9 @@ fn backpack_failed_give_and_delayed_dispenser_swap_preserve_grace() {
     for _ in 0..9 {
         s.hero(ally).item(ItemId::IRON_BRANCH);
     }
-    s.hero(hero).item("item_boots").backpack("item_boots", 0);
+    s.hero(hero)
+        .items(&[ItemId::IRON_BRANCH; dotaoss_proto::INVENTORY_SLOTS])
+        .item("item_boots");
     s.advance(2.s());
     let g0 = s.player(hero).backpack_grace_left(0);
     s.hero(hero).put_item("item_boots", ally);

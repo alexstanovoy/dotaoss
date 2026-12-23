@@ -5,50 +5,53 @@ use dotaoss_proto::{Attribute, ItemId, SlotId};
 
 use crate::engine::{Specimen, StateHash};
 
-/// Per-item, per-hero first-entry grace (7.38, extended to five seconds in 7.38b).
+/// What a stack remembers of the heroes that held it, for the grace of an item new to one: the
+/// five seconds (7.38, extended in 7.38b) in which it leaves the backpack it arrived in without
+/// waiting. An item its hero had at hand before has none, however it came to the backpack: put
+/// away, laid down and picked up again, or built there of parts the hero held.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 pub struct BackpackHistory {
-    seen: [u64; 4],
+    /// One bit a hero that has had it in its bag.
+    held: [u64; 4],
+    /// The hero in whose backpack it lies.
     holder: Option<SlotId>,
     until: u32,
 }
 
 impl BackpackHistory {
-    pub fn used(&self, hero: SlotId) -> bool {
-        self.seen[usize::from(hero.index()) / 64] & (1_u64 << (hero.index() % 64)) != 0
+    pub fn held_by(&self, hero: SlotId) -> bool {
+        self.held[usize::from(hero.index()) / 64] & (1_u64 << (hero.index() % 64)) != 0
     }
 
+    fn mark_held(&mut self, hero: SlotId) {
+        self.held[usize::from(hero.index()) / 64] |= 1_u64 << (hero.index() % 64);
+    }
+
+    /// It lies in the backpack of `hero`.
     pub fn enter(&mut self, hero: SlotId, now: u32) {
         if self.holder == Some(hero) {
             return;
         }
-        self.until = if self.used(hero) {
+        self.until = if self.held_by(hero) {
             0
         } else {
             now.saturating_add(rules::BACKPACK_GRACE_TICKS)
         };
-        self.seen[usize::from(hero.index()) / 64] |= 1_u64 << (hero.index() % 64);
+        self.mark_held(hero);
         self.holder = Some(hero);
     }
 
-    /// Keep consumed grants when stacks merge or contribute to a build.
-    pub fn inherit(&mut self, source: Self) {
-        for (seen, other) in self.seen.iter_mut().zip(source.seen) {
-            *seen |= other;
-        }
+    /// It lies in the inventory of `hero`.
+    pub fn carry(&mut self, hero: SlotId) {
+        self.leave();
+        self.mark_held(hero);
     }
 
-    /// A new build cannot extend a used ingredient's current grace.
-    pub fn inherit_build(&mut self, source: Self) {
-        if let Some(hero) = self.holder.filter(|hero| source.used(*hero)) {
-            let until = if source.holder == Some(hero) {
-                source.until
-            } else {
-                0
-            };
-            self.until = self.until.min(until);
+    /// Whoever held `source` has held what it became a part of.
+    pub fn inherit(&mut self, source: Self) {
+        for (held, other) in self.held.iter_mut().zip(source.held) {
+            *held |= other;
         }
-        self.inherit(source);
     }
 
     pub fn leave(&mut self) {
@@ -74,9 +77,6 @@ pub struct ItemStack {
     /// Ticks it stays inert for having come out of the backpack: it carries
     /// nothing and cannot be used until this runs out.
     pub mute: u32,
-    /// Active-use lockout after qualifying damage, independent of the cooldown.
-    #[state_hash(ext = 0xB7)]
-    pub damage_mute: u32,
     /// Which attribute it is set to. Absent for one that is set to none.
     pub mode: Option<Attribute>,
     /// The tick it was bought, for the window in which it refunds in full.
@@ -111,7 +111,8 @@ pub struct ItemStack {
     /// The rune a Bottle holds. None for any other item.
     pub rune: Option<crate::game::HeldRune>,
     pub backpack: BackpackHistory,
-    /// Whether the physical item's toggled effects are enabled.
+    /// Whether the physical item's toggled effects are enabled, wherever the item lies: one put away
+    /// toggled on works again once it is back in hand.
     #[state_hash(ext = 0xB4, default = true)]
     pub active: bool,
     /// Physical recovery of a breakable passive; cooldown refresh does not repair it.
@@ -131,11 +132,13 @@ pub struct ItemStack {
     pub attached_aoe: Option<AoeBonus>,
 }
 
-impl ItemStack {
-    pub(crate) fn mute_left(&self) -> u32 {
-        self.mute.max(self.damage_mute)
-    }
+/// Whether an item is toggled on and off for Unholy Strength (Armlet of Mordiggian, Berserker's
+/// Sabatons). It comes toggled off.
+pub(crate) fn works_unholy_strength(item: ItemId) -> bool {
+    item_def(item).is_some_and(|def| matches!(def.effect, dotaoss_core::UseSpec::UnholyToggle))
+}
 
+impl ItemStack {
     pub(crate) fn cloned_for_illusion(self, owner: SlotId) -> Self {
         Self {
             owner,
@@ -207,7 +210,6 @@ impl ItemStack {
             charges,
             cooldown: 0,
             mute: 0,
-            damage_mute: 0,
             mode: None,
             bought_tick: tick,
             touched: true,
@@ -221,7 +223,7 @@ impl ItemStack {
             life: item_def(id).map_or(0, |def| def.lifetime.max(def.pickup_lifetime)),
             rune: None,
             backpack: BackpackHistory::default(),
-            active: true,
+            active: !works_unholy_strength(id),
             passive_wait: 0,
             recharge_left: 0,
             uid: 0,
@@ -390,7 +392,7 @@ impl ItemStack {
             self.sentry_active = source.sentry_active;
         }
         if self.id != merged.id {
-            self.backpack.inherit_build(source.backpack);
+            self.backpack.leave();
         }
         self.id = merged.id;
         self.charges = merged.charges;
@@ -407,7 +409,6 @@ impl ItemStack {
         self.cooldown = self.cooldown.max(source.cooldown);
         self.passive_wait = self.passive_wait.max(source.passive_wait);
         self.mute = self.mute.max(source.mute);
-        self.damage_mute = self.damage_mute.max(source.damage_mute);
         self.backpack.inherit(source.backpack);
         self.touched |= source.touched;
         self.locked |= source.locked;

@@ -958,6 +958,8 @@ pub(crate) fn compute_talent_eligibility(
     (may_learn, may_learn_attr)
 }
 
+/// The items each hero has held in its bag, and when one that was new to it entered its backpack,
+/// while it still lies there: only such an item has the backpack grace.
 pub(crate) type BackpackHistory = FxHashMap<(SlotId, Handle), Option<f32>>;
 
 fn observe_backpack_item(
@@ -968,19 +970,18 @@ fn observe_backpack_item(
     now_secs: f32,
 ) -> (bool, u8) {
     let key = (owner, item);
-    if !(INVENTORY_SLOTS..HERO_ITEM_SLOTS).contains(&slot) {
-        return (
-            seen.get_mut(&key).is_some_and(|entry| {
-                *entry = None;
-                true
-            }),
-            0,
-        );
+    if slot >= HERO_ITEM_SLOTS {
+        // The stash is no part of the bag: what waits there may be new to its hero yet.
+        let held = seen.get_mut(&key).map(|entered| *entered = None).is_some();
+        return (held, 0);
     }
+    let in_backpack = slot >= INVENTORY_SLOTS;
     if !seen.contains_key(&key) {
         // Bound memory by the number of Source 2 entity indices, even on a long replay.
         seen.retain(|&(seat, handle), _| seat != owner || handle.index() != item.index());
-        seen.insert(key, Some(now_secs));
+        seen.insert(key, in_backpack.then_some(now_secs));
+    } else if !in_backpack {
+        seen.insert(key, None);
     }
     let grace = seen[&key].map_or(0, |entry| {
         #[allow(clippy::float_arithmetic, reason = "Source 2 timestamps are binary32")]
@@ -4679,6 +4680,36 @@ mod tests {
     }
 
     #[test]
+    fn item_put_away_from_the_inventory_has_no_backpack_grace() {
+        let mut seen = FxHashMap::default();
+        let seat = SlotId::of::<0>();
+        let item = Handle::new(5, 3);
+        assert_eq!(
+            observe_backpack_item(&mut seen, seat, item, 0, 100.0),
+            (true, 0)
+        );
+        assert_eq!(
+            observe_backpack_item(&mut seen, seat, item, INVENTORY_SLOTS, 101.0),
+            (true, 0)
+        );
+    }
+
+    #[test]
+    fn item_waiting_in_the_stash_keeps_its_backpack_grace() {
+        let mut seen = FxHashMap::default();
+        let seat = SlotId::of::<0>();
+        let item = Handle::new(5, 3);
+        assert_eq!(
+            observe_backpack_item(&mut seen, seat, item, HERO_ITEM_SLOTS, 100.0),
+            (false, 0)
+        );
+        assert_eq!(
+            observe_backpack_item(&mut seen, seat, item, INVENTORY_SLOTS, 101.0),
+            (true, rules::BACKPACK_GRACE_TICKS as u8)
+        );
+    }
+
+    #[test]
     fn recycled_item_index_does_not_inherit_backpack_history() {
         let mut seen = FxHashMap::default();
         let seat = SlotId::of::<0>();
@@ -4686,8 +4717,8 @@ mod tests {
         let new = Handle::new(5, 4);
         observe_backpack_item(&mut seen, seat, old, INVENTORY_SLOTS, 100.0);
         assert_eq!(
-            observe_backpack_item(&mut seen, seat, new, 1, 101.0),
-            (false, 0)
+            observe_backpack_item(&mut seen, seat, new, INVENTORY_SLOTS, 101.0),
+            (true, rules::BACKPACK_GRACE_TICKS as u8)
         );
     }
 

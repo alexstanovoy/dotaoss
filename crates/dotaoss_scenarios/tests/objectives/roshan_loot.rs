@@ -737,7 +737,7 @@ fn royale_with_cheese_grants_500_damage_barrier() {
 }
 
 #[test]
-fn roshan_scepter_auto_consumes_on_full_bag_and_stays_dropped_when_blessed() {
+fn roshan_scepter_waits_for_a_free_slot_and_is_never_consumed_on_pickup() {
     use dotaoss_core::item_by_key;
     use dotaoss_proto::EntityId;
     use dotaoss_proto::HeroId;
@@ -765,19 +765,31 @@ fn roshan_scepter_auto_consumes_on_full_bag_and_stays_dropped_when_blessed() {
         s.hero(d).item(rs).drop_item(rs, drop_pos);
         s.wait_for_loot(r, rs, 1.s())
     };
+    // Dota 7.42a (build 7029) consumes none on pickup: with nine items held it stays on the ground.
     let loot1 = drop_and_find(&mut s);
-    s.hero(r).take(loot1);
-    s.wait_until(3.s(), "Roshan Scepter auto-consumed", |s| {
-        s.player(r).has_scepter_blessing()
-    });
-    assert!(s.view_of(r).loot.iter().all(|l| l.id != loot1));
-
-    let loot2 = drop_and_find(&mut s);
     s.hero(r)
         .try_order(Order::Take {
-            target: dotaoss_proto::TakeTarget(loot2),
+            target: dotaoss_proto::TakeTarget(loot1),
         })
         .allow_rejected();
     s.advance(500.ms());
-    assert!(s.view_of(r).loot.iter().any(|l| l.id == loot2));
+    assert!(s.view_of(r).loot.iter().any(|l| l.id == loot1));
+    assert!(!s.player(r).has_scepter_blessing());
+
+    // One slot free, it takes that slot and waits there to be used.
+    s.hero(r)
+        .drop_item(ItemId::IRON_BRANCH, offset(ARENA_WEST, 0, 60));
+    s.hero(r).take(loot1);
+    s.wait_for_item(r, rs, 2.s());
+    s.advance(500.ms());
+    assert!(s.view(r).has_item(rs));
+    assert!(!s.player(r).has_scepter_blessing());
+    s.hero(r).use_item(rs).until_cast();
+    assert!(s.player(r).has_scepter_blessing());
+
+    // A blessed hero picks up another all the same.
+    let loot2 = drop_and_find(&mut s);
+    s.hero(r).take(loot2);
+    s.wait_for_item(r, rs, 2.s());
+    assert!(s.view_of(r).loot.iter().all(|l| l.id != loot2));
 }

@@ -1102,10 +1102,10 @@ fn blade_mail_reflected_damage_breaks_blink_and_bottle() {
     assert!(s.view(lina).item_ready(ItemId::BLINK_DAGGER));
 
     s.hero(lina).cast_on(AbilityId::LAGUNA_BLADE, axe);
-    s.wait_until(2.s(), "Blade Mail reflection mutes Blink", |s| {
-        s.view(lina).item_mute(ItemId::BLINK_DAGGER) > Duration::ZERO
+    s.wait_until(2.s(), "Blade Mail reflection sets Blink back", |s| {
+        s.view(lina).item_cooldown(ItemId::BLINK_DAGGER) > Duration::ZERO
     });
-    assert_eq!(s.view(lina).item_mute(ItemId::BLINK_DAGGER), 3.s());
+    assert_eq!(s.view(lina).item_cooldown(ItemId::BLINK_DAGGER), 3.s());
     s.expect_no_effect(lina, EffectId::BOTTLE_REGENERATION);
 }
 

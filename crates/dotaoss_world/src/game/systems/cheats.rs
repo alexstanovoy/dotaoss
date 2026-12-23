@@ -887,10 +887,13 @@ impl World {
         }) else {
             return;
         };
-        let in_hand = self.seats[seat]
-            .unit
-            .and_then(|unit| self.inventory.get_mut(unit))
-            .is_some_and(|bag| bag.receive(stack));
+        let in_hand = self.seats[seat].unit.is_some_and(|unit| {
+            self.take_in_at_once(unit, item, None)
+                || self
+                    .inventory
+                    .get_mut(unit)
+                    .is_some_and(|bag| bag.receive(stack))
+        });
         if !in_hand && !self.seats[seat].stash.receive(stack) {
             return;
         }

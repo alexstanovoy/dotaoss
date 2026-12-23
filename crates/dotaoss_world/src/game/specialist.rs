@@ -120,7 +120,7 @@ impl InventoryRole {
         stack.disassemble_until = 0;
         stack.recharge_left = 0;
         stack.passive_wait = 0;
-        stack.damage_mute = 0;
+        stack.active &= !crate::game::works_unholy_strength(stack.id);
         Some(stack)
     }
 }
@@ -626,7 +626,7 @@ impl World {
         unit
     }
 
-    fn mirrored_inventory_owner(&self, unit: Entity) -> Option<Entity> {
+    pub(crate) fn mirrored_inventory_owner(&self, unit: Entity) -> Option<Entity> {
         if self.inventory_role.get(unit) == Some(&InventoryRole::CloneMirroredCDs) {
             self.main_hero_of(unit)
         } else {
@@ -956,7 +956,6 @@ impl World {
     }
 
     pub(crate) fn tick_substitutions(&mut self) {
-        self.reap_orphaned_dominated_creeps();
         self.reap_orphaned_tornados();
         for at in (0..self.specialist.substitutions.len()).rev() {
             let active = &self.specialist.substitutions[at];
@@ -1482,38 +1481,6 @@ impl World {
                 .unwrap_or_default();
             if lock > old {
                 self.owe_wait(controller, helm_item, lock);
-            }
-        }
-    }
-
-    /// Kills any dominated creep whose controller no longer carries the specific Helm variant that
-    /// dominated it in their carried or backpack slots (e.g. sold, dropped, or moved to stash).
-    pub fn reap_orphaned_dominated_creeps(&mut self) {
-        let mut orphaned = Vec::new();
-        for (entity, mods) in self.modifiers.iter() {
-            for held in mods.active() {
-                let dotaoss_core::ModifierKind::Dominated { overlord } = held.kind else {
-                    continue;
-                };
-                let Some(controller) = held.source else {
-                    continue;
-                };
-                let helm_item = Self::dominated_helm_item(overlord, held.inflictor);
-                let holds_bound_helm = self.inventory.get(controller).is_some_and(|bag| {
-                    bag.slots
-                        .iter()
-                        .flatten()
-                        .any(|stack| stack.id == helm_item)
-                });
-                if !holds_bound_helm {
-                    orphaned.push((controller, entity));
-                    break;
-                }
-            }
-        }
-        for (controller, entity) in orphaned {
-            if self.alive(entity) {
-                self.kill_by_hp_removal(controller, entity);
             }
         }
     }

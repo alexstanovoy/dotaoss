@@ -61,7 +61,7 @@ pub fn item_view(
             .filter(|def| def.tracks_charges())
             .map(|_| stack.active_charges()),
         cooldown_left: Ticks::new(stack.cooldown.max(owed)),
-        mute_left: Ticks::new(stack.mute_left()),
+        mute_left: Ticks::new(stack.mute),
         mode: stack.mode,
         mana_cost: def.map_or(0, |def| {
             crate::game::cost_after(def.mana_cost, mana_rate_bp)

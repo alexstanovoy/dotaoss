@@ -474,7 +474,7 @@ impl World {
             .enumerate()
         {
             let Some(stack) = stack else { continue };
-            if stack.backpack.used(seat.slot) {
+            if stack.backpack.held_by(seat.slot) {
                 view.used |= 1 << slot;
             }
             if crate::game::in_backpack(slot) {
@@ -1853,40 +1853,25 @@ impl World {
     }
 
     fn workshop_castable_items(&self, entity: Entity, view: &UnitView) -> u32 {
-        let Some(bag) = self.inventory.get(entity) else {
+        if !self.inventory.contains(entity) {
             return 0;
-        };
+        }
         let mana = self.mana.get(entity).map_or(0, |mana| mana.mana.to_int());
-        let castable = |(item, stack): (&ItemView, &ItemStack)| {
-            // Dota exposes the damage lock as a cooldown, including for Blink Dagger.
-            item.cooldown_left == Ticks::ZERO
-                && stack.damage_mute == 0
-                && mana >= self.item_mana_cost(entity, item.id)
+        let castable = |item: &ItemView| {
+            item.cooldown_left == Ticks::ZERO && mana >= self.item_mana_cost(entity, item.id)
         };
         let mut ready = 0;
-        for (at, (item, stack)) in view.items.iter().zip(&bag.slots).enumerate() {
-            if item.as_ref().zip(stack.as_ref()).is_some_and(castable) {
+        for (at, item) in view.items.iter().enumerate() {
+            if item.as_ref().is_some_and(castable) {
                 ready |= 1u32 << at;
             }
         }
-        let town_portal = bag.town_portal.as_ref().and_then(Option::as_ref);
-        if view
-            .town_portal
-            .as_ref()
-            .zip(town_portal)
-            .is_some_and(castable)
-        {
+        if view.town_portal.as_ref().is_some_and(castable) {
             ready |= 1 << dotaoss_proto::ItemSlot::TOWN_PORTAL.index();
         }
-        if view
-            .neutral
-            .zip(bag.neutral.as_ref())
-            .is_some_and(|(neutral, slot)| {
-                neutral.cooldown_left == Ticks::ZERO
-                    && slot.artifact.damage_mute == 0
-                    && mana >= neutral.mana_cost.unwrap_or(0)
-            })
-        {
+        if view.neutral.is_some_and(|neutral| {
+            neutral.cooldown_left == Ticks::ZERO && mana >= neutral.mana_cost.unwrap_or(0)
+        }) {
             ready |= 1 << dotaoss_proto::ItemSlot::NEUTRAL.index();
         }
         ready

@@ -523,7 +523,7 @@ fn infused_raindrops_threshold_shared_cooldown_physical_and_illusion() {
 }
 
 #[test]
-fn bkb_magic_resist_stacking_and_octarine_ignores_blink_mute() {
+fn bkb_magic_resist_stacking_and_octarine_leaves_blinks_damage_cooldown_whole() {
     let (mut s, [hero, caster]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).level(15).items([
             item("item_black_king_bar"),
@@ -538,8 +538,8 @@ fn bkb_magic_resist_stacking_and_octarine_ignores_blink_mute() {
     ])
     .build();
     s.hero(caster).attack(hero).until_hit();
-    let mute = s.view(hero).item_mute(ItemId::BLINK_DAGGER);
-    assert!((2.85.s()..=3.05.s()).contains(&mute));
+    let cooldown = s.view(hero).item_cooldown(ItemId::BLINK_DAGGER);
+    assert!((2.85.s()..=3.05.s()).contains(&cooldown));
 
     let mr_off = s.view(hero).magic_resist;
     s.hero(hero).use_item("item_black_king_bar").until_cast();

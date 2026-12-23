@@ -9,7 +9,7 @@ use dotaoss_proto::{DamageKind, Fixed, Inflictor, ItemId, SlotId, Target, Team, 
 use crate::game::{
     AeonProcCount, AreaQuery, ChannelingMeteor, Entity, GoldPool, ItemStack, Landed, MantaIllusion,
     MantaSplit, MeteorPayload, Modifier, PendingMeteor, Pierce, StaticChargeDraws, UnitOrder,
-    World, wire_id,
+    World, wire_id, works_unholy_strength,
 };
 
 use crate::game::systems::illusion::{IllusionLifetime, IllusionSpec};
@@ -226,19 +226,17 @@ impl World {
         if !self.alive(user) {
             return false;
         }
-        let existing = self.modifiers.get(user).and_then(|on_it| {
-            on_it.active().find_map(|held| match held.kind {
-                ModifierKind::UnholyStrength {
-                    item: held_item,
-                    ramp_ticks,
-                    ..
-                } => Some((held_item, ramp_ticks)),
-                _ => None,
-            })
-        });
-        if let Some((held_item, ramp_ticks)) = existing {
+        if let Some((held_item, ramp_ticks)) = self.unholy_strength(user) {
+            for stack in self
+                .inventory
+                .get_mut(user)
+                .into_iter()
+                .flat_map(|bag| bag.every_stack_mut())
+                .filter(|stack| stack.id == held_item)
+            {
+                stack.active = false;
+            }
             self.close_unholy_strength(user, held_item, ramp_ticks);
-            self.ensure_stats(user);
             return true;
         }
         if let Some(stack) = self
@@ -248,18 +246,7 @@ impl World {
         {
             stack.active = true;
         }
-        self.put_item_modifier(
-            user,
-            item,
-            user,
-            ModifierKind::UnholyStrength {
-                item,
-                ramp_ticks: 0,
-                since: self.tick,
-            },
-            None,
-        );
-        self.ensure_stats(user);
+        self.wear_unholy_strength(user, item);
         true
     }
 
@@ -269,14 +256,52 @@ impl World {
         });
         if let Some(bag) = self.inventory.get_mut(entity) {
             for stack in bag.every_stack_mut() {
-                if matches!(stack.id, ItemId::ARMLET | ItemId::BERSERKERS_SABATONS) {
+                if works_unholy_strength(stack.id) {
                     stack.active = false;
                 }
             }
         }
     }
 
+    /// Lets every item toggled on work again for whoever holds it once more: one taken from the
+    /// backpack when its mute runs out, one picked up at once (Dota 7.42a, build 7029).
+    fn resume_unholy_strength(&mut self) {
+        let resuming: Vec<(Entity, ItemId)> = self
+            .inventory
+            .iter()
+            .filter(|&(entity, _)| {
+                self.alive(entity)
+                    && self.has_hero_inventory(entity)
+                    && self.unholy_strength(entity).is_none()
+            })
+            .filter_map(|(entity, _)| {
+                self.active_item_stacks(entity)
+                    .find(|(_, stack)| stack.active && works_unholy_strength(stack.id))
+                    .map(|(_, stack)| (entity, stack.id))
+            })
+            .collect();
+        for (entity, item) in resuming {
+            self.wear_unholy_strength(entity, item);
+        }
+    }
+
+    fn wear_unholy_strength(&mut self, bearer: Entity, item: ItemId) {
+        self.put_item_modifier(
+            bearer,
+            item,
+            bearer,
+            ModifierKind::UnholyStrength {
+                item,
+                ramp_ticks: 0,
+                since: self.tick,
+            },
+            None,
+        );
+        self.ensure_stats(bearer);
+    }
+
     fn tick_unholy_strength(&mut self) {
+        self.resume_unholy_strength();
         let bearers: Vec<(Entity, ItemId, u8)> = self
             .entities
             .iter()
@@ -393,13 +418,11 @@ impl World {
         self.tell_item_proc(ItemId::AEON_DISK, hero, None);
     }
 
-    /// Transmute: an enemy creep that is no ancient and no other player's dominated unit
-    /// (build 6997: Midas keeps its charge against an enemy's dominated Kobold).
+    /// Transmute: any enemy creep but an ancient or a creep-hero, whoever controls it: a persuaded
+    /// or enchanted creep and a summoned wolf die to it, one a Helm of the Dominator holds does not.
     pub(crate) fn cast_transmute(&mut self, user: Entity, target: Target, reach: i32) -> bool {
-        let Some(on) = self.item_enemy_creep(user, target, reach, |_, on| {
-            // Oracle B17: Midas takes no creep a player controls, a dominated or persuaded one.
-            !self.is_ancient(on) && self.owner_seat_of(on).is_none() && !self.is_dominated(on)
-        }) else {
+        let Some(on) = self.item_enemy_creep(user, target, reach, |_, on| !self.is_ancient(on))
+        else {
             return false;
         };
         self.settle_transmute(user, on);
@@ -474,19 +497,12 @@ impl World {
         }
     }
 
-    pub(in crate::game::systems) fn on_helm_sold(&mut self, owner: SlotId, item: ItemId) {
+    /// A dominated creep dies with the helm that holds it, sold or destroyed on the ground. A helm
+    /// its owner drops, gives away or puts in a backpack holds it on.
+    pub(in crate::game::systems) fn on_item_gone(&mut self, owner: SlotId, item: ItemId) {
         if is_domination_helm(item) {
             self.remove_helm_creeps(owner, None, Some(item));
         }
-    }
-
-    /// Whether a unit is held by a dominating modifier (Helm of the Dominator, Enchant).
-    fn is_dominated(&self, unit: Entity) -> bool {
-        self.modifiers.get(unit).is_some_and(|on_it| {
-            on_it
-                .active()
-                .any(|held| matches!(held.kind, ModifierKind::Dominated { .. }))
-        })
     }
 
     fn item_enemy_creep(
@@ -796,19 +812,6 @@ impl World {
         }
     }
 
-    /// U16 L6: `item_ultimate_scepter_roshan` auto-consumes on receipt by a hero without Scepter
-    /// Blessing (even with a full 9/9 bag); returns `false` when already blessed or non-hero.
-    pub(crate) fn try_auto_consume_roshan_scepter(&mut self, unit: Entity, item: ItemId) -> bool {
-        if !dotaoss_core::item_def(item).is_some_and(|d| d.key == "item_ultimate_scepter_roshan")
-            || !self.grant_upgrade_on(unit, dotaoss_core::HeroUpgrade::Scepter)
-        {
-            return false;
-        }
-        self.sync_shard_abilities();
-        self.ensure_stats(unit);
-        true
-    }
-
     pub(crate) fn receive_rapier(&self, unit: Entity, mut stack: ItemStack) -> ItemStack {
         if stack.id != ItemId::RAPIER {
             return stack;
@@ -1054,7 +1057,7 @@ impl World {
     /// its holder), is never on. By the item's use:
     ///
     /// - Unholy toggle (Armlet of Mordiggian, Berserker's Sabatons): on while its Unholy
-    ///   Strength stands. A stack starts marked on, yet an unused one grants nothing.
+    ///   Strength stands. The stack's own mark stays on while the item is put away or muted.
     /// - Plain toggle (Radiance's burn, Stonefeather Satchel): the stack's own mark. For
     ///   the Satchel on is Feathers (`stonefeather_bonus`), off is Stones.
     /// - Divine Rapier: on is its Spell Amplification mode (stack level 2), off its attack
@@ -1104,19 +1107,13 @@ impl World {
             })
     }
 
+    /// Takes back what Unholy Strength lent, whatever the item is left toggled to.
     fn close_unholy_strength(&mut self, entity: Entity, held_item: ItemId, ramp_ticks: u8) {
         let hp_before = self.health.get(entity).map_or(Fixed::ONE, |h| h.hp);
         let hp_lost = unholy_borrowed_hp(held_item, ramp_ticks);
         self.remove_modifiers_where(entity, crate::game::RemovalReason::Replaced, |h| {
             matches!(h.kind, ModifierKind::UnholyStrength { .. })
         });
-        if let Some(bag) = self.inventory.get_mut(entity) {
-            for stack in bag.every_stack_mut() {
-                if stack.id == held_item {
-                    stack.active = false;
-                }
-            }
-        }
         self.ensure_stats(entity);
         if let Some(pool) = self.health.get_mut(entity) {
             let cap = self.stats.get(entity).map_or(hp_before, |s| s.max_hp);

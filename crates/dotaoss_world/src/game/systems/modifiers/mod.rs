@@ -2333,14 +2333,46 @@ impl World {
             if !blow.reflected {
                 self.on_consecrated_wraps_damage(blow);
             }
-            if let Some(bag) = self.inventory.get_mut(blow.target) {
-                for stack in bag.every_stack_mut() {
-                    let Some(def) = item_def(stack.id) else {
-                        continue;
-                    };
-                    stack.damage_mute = stack.damage_mute.max(def.breaks_on_damage);
-                }
+            self.set_back_on_damage(blow.target);
+        }
+    }
+
+    /// Puts what `unit` has at hand that such a blow sets back (Blink Dagger) on cooldown for as
+    /// long as the blow costs it. Each body of a Meepo is set back by its own blows alone, so a
+    /// clone, whose items show their main's cooldowns, owes the wait itself.
+    fn set_back_on_damage(&mut self, unit: Entity) {
+        if self.wtf {
+            return;
+        }
+        let mirrors = self.mirrored_inventory_owner(unit).is_some();
+        let holder = self.owner.get(unit).copied();
+        let Some(bag) = self.inventory.get_mut_untracked(unit) else {
+            return;
+        };
+        let mut owed: Option<(ItemId, u32)> = None;
+        let artifact = bag.neutral.as_mut().map(|slot| &mut slot.artifact);
+        for stack in bag
+            .slots
+            .iter_mut()
+            .take(rules::INVENTORY_SLOTS)
+            .flatten()
+            .chain(artifact)
+        {
+            let wait = item_def(stack.id).map_or(0, |def| def.breaks_on_damage);
+            if wait == 0
+                || stack.mute > 0
+                || super::gear::item_muted_for_foreign_owner(holder, stack)
+            {
+                continue;
             }
+            if mirrors {
+                owed = Some((dotaoss_core::item_wait_key(stack.id), wait));
+            } else {
+                stack.cooldown = stack.cooldown.max(wait);
+            }
+        }
+        if let Some((item, wait)) = owed {
+            self.owe_wait(unit, item, wait);
         }
     }
 }

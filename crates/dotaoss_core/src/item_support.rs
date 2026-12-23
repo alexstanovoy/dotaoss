@@ -4,6 +4,42 @@ use dotaoss_proto::{DamageKind, EffectId, ItemId};
 
 use crate::{Aura, AuraModifier, Buff, ModifierKind, Reach, Whom, rules};
 
+/// What becomes of an item as a hero comes by it, whatever the way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcquireMode {
+    /// It takes a slot.
+    Keep,
+    /// It goes off at once and takes no slot: Dota's `ItemCastOnPickup` (Madstone Bundle).
+    CastOnPickup,
+    /// It turns into this permanent upgrade at once and takes no slot (Aghanim's Shard).
+    Upgrade(crate::HeroUpgrade),
+}
+
+impl crate::ItemDef {
+    /// How a hero that gets hold of it takes it in.
+    #[must_use]
+    pub const fn acquire_mode(&self) -> AcquireMode {
+        match self.permanent {
+            Some(crate::PermanentItem {
+                upgrade,
+                on: crate::UpgradeOn::Purchase,
+            }) => AcquireMode::Upgrade(upgrade),
+            _ if self.cast_on_pickup => AcquireMode::CastOnPickup,
+            _ => AcquireMode::Keep,
+        }
+    }
+}
+
+/// The homing missile an item sends at each of its targets. It has no default, so that every row
+/// that throws one says whether it can be shaken off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemMissile {
+    /// World units a second.
+    pub speed: i32,
+    /// Whether a target that blinks away or turns invisible in time escapes it.
+    pub disjointable: bool,
+}
+
 /// A passive lost for a while once its carrier takes an attack, or lands one on a hero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttackBreak {
@@ -68,9 +104,8 @@ pub struct EffectDamage {
 pub struct TargetEffectSpec {
     pub team: ItemTargetTeam,
     pub pierces_immunity: bool,
-    /// Homing projectile speed in world units/sec; `None` applies instantly.
-    pub projectile_speed: Option<i32>,
-    pub disjointable: bool,
+    /// `None` applies instantly.
+    pub missile: Option<ItemMissile>,
     pub enemy_grants: &'static [u8],
     pub ally_grants: &'static [u8],
     /// Optional separate templates when cast on self (e.g. Solar Crest 50% self efficacy).
@@ -93,8 +128,7 @@ impl TargetEffectSpec {
         Self {
             team: ItemTargetTeam::Ally,
             pierces_immunity: false,
-            projectile_speed: None,
-            disjointable: false,
+            missile: None,
             enemy_grants: &[],
             ally_grants: grants,
             self_grants: &[],
@@ -109,9 +143,8 @@ impl TargetEffectSpec {
 pub struct AreaEffectSpec {
     pub radius: i32,
     pub pierces_immunity: bool,
-    /// Optional homing projectile speed launched to each enemy in radius (Gleipnir); `None` = instant.
-    pub projectile_speed: Option<i32>,
-    pub disjointable: bool,
+    /// Launched to each enemy in radius (Gleipnir); `None` applies instantly.
+    pub missile: Option<ItemMissile>,
     pub enemy_grants: &'static [u8],
     pub include_invulnerable: bool,
 }
@@ -121,8 +154,7 @@ impl AreaEffectSpec {
         Self {
             radius,
             pierces_immunity: false,
-            projectile_speed: None,
-            disjointable: false,
+            missile: None,
             enemy_grants: grants,
             include_invulnerable: false,
         }

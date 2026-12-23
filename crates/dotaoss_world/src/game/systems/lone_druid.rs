@@ -1716,7 +1716,6 @@ fn advance_stashed_bear_bag(bag: &mut Inventory, waited: u32) {
         stack.cooldown = stack.cooldown.saturating_sub(cd_step);
         stack.passive_wait = stack.passive_wait.saturating_sub(passive_step);
         stack.mute = stack.mute.saturating_sub(waited);
-        stack.damage_mute = stack.damage_mute.saturating_sub(waited);
         if let Some(rune) = stack.rune.as_mut() {
             if waited >= rune.ticks_left {
                 stack.rune = None;

@@ -2827,9 +2827,14 @@ impl ModifierTable {
     }
 
     pub(crate) fn stat_buff(&self, held: &Modifier) -> Option<(Buff, u8)> {
+        self.stat_buff_for(held, false)
+    }
+
+    /// What `held` changes on a melee or a `ranged` wearer.
+    pub(crate) fn stat_buff_for(&self, held: &Modifier, ranged: bool) -> Option<(Buff, u8)> {
         match held.kind {
             ModifierKind::StatBuff { .. } => Some((self.buff(held), 1)),
-            kind => kind.stat_buff(),
+            kind => kind.stat_buff_for(ranged),
         }
     }
 

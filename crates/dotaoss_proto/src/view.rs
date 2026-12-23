@@ -1005,11 +1005,12 @@ pub struct BuybackView {
     pub respawn_penalty: Ticks,
 }
 
-/// Compact own-side information for predicting first-entry backpack grace.
+/// Compact own-side information for predicting the backpack grace of an item new to its hero.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct BackpackView {
-    /// Bits of the hero's bag and stash slots whose current stacks have
-    /// already visited this hero's backpack. Empty slots have no bit set.
+    /// Bits of the hero's bag and stash slots whose current stacks this hero has
+    /// held in its bag before: they get no grace on entering its backpack. Empty
+    /// slots have no bit set.
     pub used: u16,
     /// Grace ticks left in each backpack slot, or zero when not in grace.
     pub grace_left: [u8; crate::limits::BACKPACK_SLOTS],
