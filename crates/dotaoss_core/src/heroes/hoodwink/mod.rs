@@ -14,3 +14,9 @@ use crate::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_hoodwink.rs"));
+
+/// How far from its tree a unit caught by Bushwhack comes to hang, in world units (measured on
+/// build 7029).
+pub const BUSHWHACK_STANDOFF: i32 = 124;
+/// How fast Bushwhack drags a unit there, in world units a second (measured on build 7029).
+pub const BUSHWHACK_PULL_SPEED: i32 = 800;

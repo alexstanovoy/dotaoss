@@ -3,10 +3,10 @@
 //! and Mistwoods Wayfarer (innate).
 
 use dotaoss_core::{
-    Buff, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, move_towards, per_tick, percent_to_bp, rules,
+    Buff, ItemPotency, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map,
+    degrees_to_brads, facing_towards, isqrt64, move_towards, per_tick, percent_to_bp, point_ahead,
+    point_along, rules, turn_towards,
 };
-use dotaoss_proto::RelocationCause;
 use dotaoss_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
@@ -18,12 +18,13 @@ use super::modifiers::{ApplyCtx, BkbRule, SrRule};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
     CooldownAdjust, Hit, InstantAttackSpec, Landed, Missed, Modifier, Purpose, RemovalReason,
-    World, wire_id,
+    Transform, UnitOrder, World, wire_id,
 };
 use dotaoss_core::heroes::hoodwink::data::{
     HOODWINK_ACORN_SHOT_V, HOODWINK_BUSHWHACK_V, HOODWINK_DECOY_V, HOODWINK_HUNTERS_BOOMERANG_V,
     HOODWINK_MISTWOODS_WAYFARER_V, HOODWINK_SCURRY_V, HOODWINK_SHARPSHOOTER_V,
 };
+use dotaoss_core::heroes::hoodwink::{BUSHWHACK_PULL_SPEED, BUSHWHACK_STANDOFF};
 
 const MAX_ACORNS: usize = 32;
 const MAX_NETS: usize = 32;
@@ -51,7 +52,8 @@ pub struct AcornProj {
     pub ticks_left: u16,
 }
 
-/// Active Bushwhack net projectile in flight.
+/// Active Bushwhack net projectile in flight: Hoodwink's own, or a Decoy's at its attacker, which
+/// brings a tree of its own and holds for its own time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct BushwhackNet {
     pub caster: Entity,
@@ -61,6 +63,8 @@ pub struct BushwhackNet {
     pub radius: i32,
     pub level: u8,
     pub ticks_left: u16,
+    #[state_hash(ext = 0x01)]
+    pub decoy_stun_ticks: Option<u16>,
 }
 
 /// Active Bushwhack trap binding a victim to a standing tree spot.
@@ -68,9 +72,13 @@ pub struct BushwhackNet {
 pub struct BushwhackTrap {
     pub victim: Entity,
     pub tree_pos: Vec2,
+    /// Whose Bushwhack has yet to begin dragging the victim to the tree, which it does the tick
+    /// after it is caught.
+    #[state_hash(ext = 0x01)]
+    pub dragged_by: Option<Entity>,
 }
 
-/// Active Decoy illusion waiting to counter-Bushwhack attackers.
+/// Active Decoy illusion waiting to throw a Bushwhack at its attacker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct DecoyEntry {
     pub owner: Entity,
@@ -253,7 +261,10 @@ impl World {
                 (self.tick.wrapping_mul(31).wrapping_add(roll_idx) & 0xff) as u8,
             );
             if rng.below(100) < chance {
-                self.fell_tree(tree, hit.source.unwrap_or(victim));
+                // Acorn Shot's trees stand through it (measured on build 7029).
+                if !self.is_acorn_tree(tree) {
+                    self.fell_tree(tree, hit.source.unwrap_or(victim));
+                }
                 self.missed.push_back(Missed {
                     source: hit.source,
                     target: victim,
@@ -265,11 +276,21 @@ impl World {
         }
     }
 
+    fn is_acorn_tree(&self, tree: crate::game::Tree) -> bool {
+        let crate::game::Tree::Planted(id) = tree else {
+            return false;
+        };
+        self.trees
+            .planted()
+            .iter()
+            .any(|planted| planted.id == id && planted.kind == dotaoss_proto::TreeKind::Acorn)
+    }
+
     fn nearest_mistwoods_tree(&self, at: Vec2, reach: Fixed) -> Option<crate::game::Tree> {
         let is_bushwhack_tree = |pos: Vec2| self.hoodwink.traps.iter().any(|t| t.tree_pos == pos);
         let mut best: Option<(i64, crate::game::Tree)> = None;
         for tree in self.trees.planted() {
-            if tree.kind == dotaoss_proto::TreeKind::Acorn || is_bushwhack_tree(tree.at) {
+            if is_bushwhack_tree(tree.at) {
                 continue;
             }
             let far = at.distance_squared(tree.at);
@@ -394,13 +415,7 @@ impl World {
         let impact_pos = acorn.dest;
         let mut hit_unit = None;
         if acorn.plant_tree {
-            self.trees.plant_kind(
-                impact_pos,
-                self.tick.saturating_add(ACORN_TREE_DURATION_TICKS),
-                dotaoss_proto::TreeKind::Acorn,
-            );
-            self.lay_sight_block();
-            self.lay_passability();
+            self.plant_acorn_tree(impact_pos);
         } else if let Some(victim) = acorn.target_unit
             && self.alive(victim)
             && self.foes(acorn.caster, victim)
@@ -468,8 +483,6 @@ impl World {
         spec.roll_damage = true;
         spec.post_scale_bonus_damage = bonus;
         spec.damage_scale_bp = scale_bp;
-        spec.can_miss = false;
-        spec.true_strike = true;
         self.perform_instant_attack(spec);
 
         let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
@@ -489,7 +502,7 @@ impl World {
     }
 
     /// W — Bushwhack: throws a net to target point; if a tree stands in the radius, pulls enemies
-    /// to the nearest tree, stunning and dealing Magical DoT (BKB takes damage without stun).
+    /// to the nearest tree, stunning and dealing Magical DoT.
     pub(crate) fn cast_bushwhack(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
         let idx = lvl.min(3);
         let Some((from, to, _)) =
@@ -512,6 +525,7 @@ impl World {
             radius,
             level: idx as u8,
             ticks_left: 90,
+            decoy_stun_ticks: None,
         });
         true
     }
@@ -525,12 +539,15 @@ impl World {
             let arrived = next == net.dest || net.ticks_left <= 1;
             if arrived {
                 self.hoodwink.nets.remove(idx);
+                if net.decoy_stun_ticks.is_some() {
+                    self.plant_acorn_tree(net.dest);
+                }
                 self.detonate_bushwhack(
                     net.caster,
                     net.dest,
                     net.radius,
                     usize::from(net.level),
-                    None,
+                    net.decoy_stun_ticks.map(u32::from),
                 );
             } else {
                 net.pos = next;
@@ -576,24 +593,13 @@ impl World {
             return;
         };
         for enemy in self.area_targets(query.seen_by(query.side)) {
-            if !self.blocks_instant_effect(enemy, false) {
-                if let Some(tree_pos) = self
+            if !self.blocks_instant_effect(enemy, false)
+                && let Some(tree_pos) = self
                     .pos(enemy)
                     .and_then(|pos| self.trees.nearest_in_area(pos, center, widened_r))
                     .and_then(|tree| self.trees.spot(tree))
-                {
-                    self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, base_dur);
-                }
-            } else if stun_override.is_none() {
-                // 7.42 BKB rule: Magical damage still hits BKB'd enemies (mitigated by +60% MR),
-                // without stun or pull.
-                self.hits.push_back(Hit::spell_damage(
-                    Some(caster),
-                    Some(Inflictor::Ability(Ab::HOODWINK_BUSHWHACK)),
-                    enemy,
-                    total_dmg,
-                    Dk::Magical,
-                ));
+            {
+                self.trap_bushwhack_enemy(caster, enemy, tree_pos, trap_mod, base_dur);
             }
         }
     }
@@ -606,9 +612,6 @@ impl World {
         trap_mod: dotaoss_core::DeltaModifier,
         base_dur: u32,
     ) {
-        let landed = self.resolve_landing_for(enemy, tree_pos).at;
-        self.place_unit(enemy, landed, RelocationCause::Forced);
-        self.forget_walk(enemy);
         let mut trap = Modifier::from_delta(
             trap_mod,
             Some(caster),
@@ -638,7 +641,36 @@ impl World {
         self.hoodwink.traps.push(BushwhackTrap {
             victim: enemy,
             tree_pos,
+            dragged_by: Some(caster),
         });
+    }
+
+    /// Drags a trapped unit until it hangs [`BUSHWHACK_STANDOFF`] from its tree, on the side it
+    /// was caught on: one caught closer is pushed out that far.
+    fn drag_to_bushwhack_tree(&mut self, caster: Entity, enemy: Entity, tree_pos: Vec2) {
+        let Some(from) = self.pos(enemy) else {
+            return;
+        };
+        let standoff = rules::units(BUSHWHACK_STANDOFF);
+        let aim = if from == tree_pos {
+            point_ahead(tree_pos, self.facing_of(enemy), standoff)
+        } else {
+            point_along(tree_pos, from, standoff)
+        };
+        let inflictor = Inflictor::Ability(Ab::HOODWINK_BUSHWHACK);
+        let speed = Fixed::from_int(BUSHWHACK_PULL_SPEED);
+        let drag = self.push_from(caster, inflictor, [from, clamp_to_map(aim)], speed);
+        self.start_forced_motion(enemy, drag);
+    }
+
+    fn plant_acorn_tree(&mut self, at: Vec2) {
+        self.trees.plant_kind(
+            at,
+            self.tick.saturating_add(ACORN_TREE_DURATION_TICKS),
+            dotaoss_proto::TreeKind::Acorn,
+        );
+        self.lay_sight_block();
+        self.lay_passability();
     }
 
     fn tick_traps(&mut self) {
@@ -662,6 +694,9 @@ impl World {
                 });
                 self.hoodwink.traps.remove(idx);
             } else {
+                if let Some(caster) = self.hoodwink.traps[idx].dragged_by.take() {
+                    self.drag_to_bushwhack_tree(caster, trap.victim, trap.tree_pos);
+                }
                 idx += 1;
             }
         }
@@ -757,9 +792,10 @@ impl World {
         let (Some(from), Some(&team)) = (self.pos(decoy), self.team.get(decoy)) else {
             return;
         };
-        let Some(level) = self.learned_rank(caster, Ab::HOODWINK_SHARPSHOOTER) else {
-            return;
-        };
+        // A Decoy fires even for a Hoodwink who has not learned it (measured on build 7029).
+        let level = self
+            .learned_rank(caster, Ab::HOODWINK_SHARPSHOOTER)
+            .unwrap_or(0);
         let range = self.lv_int(caster, &HOODWINK_SHARPSHOOTER_V.arrow_range, level);
         let query = crate::game::AreaQuery::enemies(
             team,
@@ -811,23 +847,36 @@ impl World {
             return;
         };
         self.despawn(decoy.illusion);
-        self.trees.plant_kind(
-            pos,
-            self.tick.saturating_add(ACORN_TREE_DURATION_TICKS),
-            dotaoss_proto::TreeKind::Acorn,
-        );
-        self.lay_sight_block();
-        self.lay_passability();
-        let bw_lvl = self
+        let Some(aim) = self.pos(caster) else {
+            return;
+        };
+        let speed = self
+            .lv_int(decoy.owner, &HOODWINK_DECOY_V.projectile_speed, 0)
+            .max(1);
+        // It flies whole steps, so it lands up to one past where its attacker stood.
+        let step = per_tick(Fixed::from_int(speed));
+        let step = step.raw.max(1).unsigned_abs();
+        let distance = isqrt64(pos.distance_squared(aim)).unsigned_abs();
+        let ticks = distance.div_ceil(u64::from(step));
+        let reach = Fixed {
+            raw: ticks.saturating_mul(u64::from(step)) as i32,
+        };
+        let level = self
             .carried_level(decoy.owner, Ab::HOODWINK_BUSHWHACK)
             .saturating_sub(1);
-        self.detonate_bushwhack(
-            decoy.owner,
+        if self.hoodwink.nets.len() >= MAX_NETS {
+            self.hoodwink.nets.remove(0);
+        }
+        self.hoodwink.nets.push(BushwhackNet {
+            caster: decoy.owner,
             pos,
-            decoy.detonate_radius,
-            usize::from(bw_lvl),
-            Some(u32::from(decoy.stun_ticks)),
-        );
+            dest: point_along(pos, aim, reach),
+            speed,
+            radius: decoy.detonate_radius,
+            level,
+            ticks_left: ticks.clamp(1, u64::from(u16::MAX)) as u16,
+            decoy_stun_ticks: Some(decoy.stun_ticks),
+        });
     }
 
     /// Shard — Hunter's Boomerang: throws a curved returning boomerang dealing Magical damage
@@ -1039,7 +1088,10 @@ impl World {
             .transform
             .get(caster)
             .map_or(Angle::default(), |t| t.facing);
-        let (dx, dy, _) = unit_dir_milli(from, to, fallback);
+        let (dx, dy, facing) = unit_dir_milli(from, to, fallback);
+        if let Some(transform) = self.transform.get_mut(caster) {
+            transform.facing = facing;
+        }
         let max_charge = self
             .lv_ticks(
                 decoy_owner.unwrap_or(caster),
@@ -1117,13 +1169,14 @@ impl World {
             .tick
             .saturating_sub(charge.started_tick)
             .min(u32::from(charge.max_charge_ticks));
+        // Its power grows by the whole of it over `max_charge_time`, from `base_power`, so it is
+        // full before then (measured on build 7029).
         let base_power_milli = self
             .lv(caster, &HOODWINK_SHARPSHOOTER_V.base_power, lvl)
             .0
             .clamp(0, 1000);
-        let power_milli = base_power_milli
-            + ((1000 - base_power_milli) * elapsed as i32
-                / i32::from(charge.max_charge_ticks.max(1)));
+        let gained_milli = 1000 * elapsed as i32 / i32::from(charge.max_charge_ticks.max(1));
+        let power_milli = (base_power_milli + gained_milli).min(1000);
         let max_dmg = self.lv_int(caster, &HOODWINK_SHARPSHOOTER_V.max_damage, lvl);
         let damage_pct = charge.decoy_owner.map_or(100, |owner| {
             self.lv_int(owner, &HOODWINK_DECOY_V.sharpshooter_damage_pct, 0)
@@ -1211,20 +1264,54 @@ impl World {
         }
     }
 
+    /// While she charges, Hoodwink turns her aim towards where she is ordered, at `turn_rate`
+    /// degrees a second.
+    fn turn_sharpshooter(&mut self, charge: &mut SharpshooterCharge) {
+        let Some(&Transform { pos, facing }) = self.transform.get(charge.caster) else {
+            return;
+        };
+        let to = match self.orders.get(charge.caster).map(|orders| orders.current) {
+            Some(UnitOrder::Move { pos } | UnitOrder::AttackMove { pos }) => pos,
+            Some(UnitOrder::Direction { by }) => pos + by,
+            Some(UnitOrder::Attack { last_seen, .. } | UnitOrder::Follow { last_seen, .. }) => {
+                last_seen
+            }
+            _ => return,
+        };
+        if to == pos {
+            return;
+        }
+        let level = usize::from(charge.level);
+        let degrees = self.lv_int(charge.caster, &HOODWINK_SHARPSHOOTER_V.turn_rate, level);
+        let rate = degrees_to_brads(degrees) / rules::TICKS_PER_SECOND as u16;
+        let (dx, dy, wanted) = unit_dir_milli(pos, to, facing);
+        let turned = turn_towards(facing, wanted, rate);
+        let (dx, dy) = if turned == wanted {
+            (dx, dy)
+        } else {
+            let (dx, dy, _) = unit_dir_milli(pos, pos, turned);
+            (dx, dy)
+        };
+        (charge.dir_x_milli, charge.dir_y_milli) = (dx as i16, dy as i16);
+        if let Some(transform) = self.transform.get_mut(charge.caster) {
+            transform.facing = turned;
+        }
+    }
+
     fn tick_sharpshooters(&mut self) {
         let mut idx = 0;
         while idx < self.hoodwink.sharpshooters.len() {
-            let charge = self.hoodwink.sharpshooters[idx];
+            let mut charge = self.hoodwink.sharpshooters[idx];
             let age = self.tick.saturating_sub(charge.started_tick);
-            let interrupted = !self.alive(charge.caster)
-                || self.channel_held(charge.caster)
-                || self.silenced(charge.caster)
-                || self.hexed(charge.caster)
-                || self.feared(charge.caster);
-            if interrupted || age >= u32::from(charge.misfire_ticks) {
+            // No disable ends the charge or looses it early (measured on build 7029).
+            if !self.alive(charge.caster) {
+                self.hoodwink.sharpshooters.remove(idx);
+            } else if age >= u32::from(charge.misfire_ticks) {
                 self.hoodwink.sharpshooters.remove(idx);
                 self.fire_sharpshooter_bolt(charge);
             } else {
+                self.turn_sharpshooter(&mut charge);
+                self.hoodwink.sharpshooters[idx] = charge;
                 idx += 1;
             }
         }
@@ -1399,8 +1486,8 @@ impl World {
             return;
         }
         self.tick_acorns();
-        self.tick_nets();
         self.tick_traps();
+        self.tick_nets();
         let decoys = std::mem::take(&mut self.hoodwink.decoys);
         self.hoodwink.decoys = decoys
             .into_iter()
