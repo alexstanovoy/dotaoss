@@ -436,6 +436,7 @@ impl World {
                 }
             }
         }
+        self.fill_cheese_barrier(hero);
         self.on_hero_respawn_lion(index);
         self.on_hero_respawn_undying(index);
         self.tell_unit_respawned(hero);

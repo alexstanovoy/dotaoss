@@ -470,7 +470,7 @@ pub(crate) fn scale_enchantment_carried(
 impl World {
     /// Clears per-entity (and optional per-slot) neutral artifact runtime state.
     /// When `keep_persistent` is true (normal hero death), preserves `broken_regalia`,
-    /// `curio_boost`, and `red_ledger_marks` while purging active combat
+    /// `curio_boost`, `cheese_barriers` and `red_ledger_marks` while purging active combat
     /// transients so immediate buyback cannot inherit stale DoTs, pendulums, or drops.
     #[inline(never)]
     pub(crate) fn clear_neutral_items_rt_for(
@@ -481,7 +481,6 @@ impl World {
     ) {
         let rt = &mut self.neutral_items_rt;
         rt.safety_bubbles.retain(|b| b.entity != entity);
-        rt.cheese_barriers.retain(|&(e, _)| e != entity);
         rt.spellslingers.retain(|s| s.entity != entity);
         rt.pendulums.retain(|p| p.entity != entity);
         rt.rattlecages.retain(|r| r.entity != entity);
@@ -494,11 +493,41 @@ impl World {
             state.standing = None;
         }
         if !keep_persistent {
+            rt.cheese_barriers.retain(|&(e, _)| e != entity);
             rt.foraging.retain(|&(owner, _)| owner != entity);
             rt.broken_regalia.retain(|&e| e != entity);
             rt.red_ledger_marks.retain(|&(_, target)| target != entity);
             if let Some(s) = slot {
                 self.clear_neutral_items_rt_slot(s);
+            }
+        }
+    }
+
+    /// Fills Block of Cheese's barrier, which outlasts a death, as its bearer rises (Dota 7.42a,
+    /// build 7029).
+    pub(crate) fn fill_cheese_barrier(&mut self, hero: Entity) {
+        let (Some(def), Some((_, restore_at))) = (
+            item_def(ItemId::ROYALE_WITH_CHEESE),
+            self.neutral_items_rt
+                .cheese_barriers
+                .iter_mut()
+                .find(|(bearer, _)| *bearer == hero),
+        ) else {
+            return;
+        };
+        *restore_at = self.tick;
+        let whole = dotaoss_core::Damage::whole(def.value_int("shield").max(0));
+        let Some(worn) = self.modifiers.get_mut(hero) else {
+            return;
+        };
+        for held in worn.iter_mut() {
+            if let ModifierKind::Barrier {
+                effect: EffectId::ROYALE_WITH_CHEESE_SHIELD,
+                ref mut remaining,
+                ..
+            } = held.kind
+            {
+                (*remaining, held.damage_fraction) = Modifier::split_damage_amount(whole);
             }
         }
     }

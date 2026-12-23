@@ -677,7 +677,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(969, "modifier_miniboss_radiance"),
     buff(1040, "modifier_tango_heal"),
     fleeting(1041, "modifier_item_balmhook_protection"),
-    buff(1042, "modifier_royale_with_cheese"),
+    EffectDef {
+        kept_through_death: true,
+        ..buff(1042, "modifier_royale_with_cheese")
+    },
     buff(1043, "modifier_item_seeds_of_serenity_active"),
     buff(1044, "modifier_temp_attack_speed_boosted").with_stat(crate::item_stats::echo_sabre_haste),
     buff(1045, "modifier_kez_katana"),

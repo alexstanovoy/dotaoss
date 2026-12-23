@@ -124,11 +124,9 @@ fn royale_with_cheese_broken_barrier_recharges_after_five_second_idle() {
 }
 
 #[test]
-#[ignore = "pv3 RED: Block of Cheese barrier is cleared on hero death in dotaoss (hp_delta=400 after respawn + 11s); live Dota 7029 persists the permanent barrier across death and respawn (act hp_delta=0)"]
 fn royale_with_cheese_barrier_persists_across_hero_death_and_respawn() {
-    // Control: Block of Cheese barrier absorbs 400 Pure before death (0 HP lost in both engines).
-    // Subject: after hero death + respawn + 11s recharge, live Dota 7029 still absorbs 400 Pure (0 HP lost);
-    // dotaoss clears ROYALE_WITH_CHEESE_SHIELD on death and takes 400 HP!
+    // Control: Block of Cheese barrier absorbs 400 Pure before death.
+    // Subject: after hero death + respawn + 11s recharge it absorbs 400 Pure again.
     let (mut s, [es, foe]) = TestServer::arena([
         Seat::rad(HeroId::EARTHSHAKER)
             .level(1)
@@ -152,6 +150,29 @@ fn royale_with_cheese_barrier_persists_across_hero_death_and_respawn() {
     let hp1 = s.observe(es).hp;
     s.hero(foe).hit(es, 400, DamageKind::Pure);
     (hp1 - s.observe(es).hp).assert_eq(0);
+}
+
+#[test]
+fn royale_with_cheese_barrier_is_whole_as_its_bearer_rises() {
+    let (mut s, [es, foe]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER)
+            .level(1)
+            .item("item_royale_with_cheese"),
+        Seat::dire(HeroId::LION).level(1).east(500),
+    ])
+    .passive()
+    .build();
+    s.hero(es).use_item("item_royale_with_cheese").until_cast();
+    let before = s.observe(es).hp;
+    s.hero(foe).hit(es, 500, DamageKind::Pure);
+    (before - s.observe(es).hp).assert_eq(0);
+
+    s.kill_credited(foe, es);
+    s.wait_death(es);
+    s.hero(es).respawn().at(arena_east(0)).hold();
+    let risen = s.observe(es).hp;
+    s.hero(foe).hit(es, 500, DamageKind::Pure);
+    (risen - s.observe(es).hp).assert_eq(0);
 }
 
 #[test]
