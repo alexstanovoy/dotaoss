@@ -1708,6 +1708,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         // Janggo's grant: a timed buff laid on every allied unit about the user, the user too.
         modifiers: &[ItemModifier {
             ticks: ticks(&ITEM_KOBOLD_CUP, "buff_duration"),
+            basic_dispel: true,
             ..stat_buff(
                 EffectId::KOBOLD_CUP,
                 Stat::MovePct,
@@ -1949,7 +1950,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }],
         ..neutral_attack(&ITEM_VILE_PHIAL, NeutralAttack::HitCounter, false)
     },
-    neutral_attack(&ITEM_SERRATED_SHIV, NeutralAttack::Bleed, true),
+    ItemDef {
+        works_on_illusions: true,
+        ..neutral_attack(&ITEM_SERRATED_SHIV, NeutralAttack::Bleed, true)
+    },
     // Tier 3 enchantment.
     carried_neutral(
         &ITEM_ENHANCEMENT_GREEDY,

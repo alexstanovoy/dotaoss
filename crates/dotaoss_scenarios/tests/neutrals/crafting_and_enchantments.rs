@@ -1366,12 +1366,18 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
         25.s(),
         "Serrated Shiv procs fixed 200 damage on Roshan",
         |s| {
-            s.events_for(rad)
-                .since(mark)
-                .damaged(rosh)
-                .by_item("item_serrated_shiv")
-                .amounts()
-                .contains(&expected)
+            // The proc is part of the attack: its damage names no item.
+            let events = s.events_for(rad).since(mark);
+            events
+                .item_procs()
+                .item("item_serrated_shiv")
+                .target(rosh)
+                .any()
+                && events
+                    .damaged(rosh)
+                    .by_attack()
+                    .amounts()
+                    .contains(&expected)
         },
     );
     let _ = neutral_craft_cost(4, 0);

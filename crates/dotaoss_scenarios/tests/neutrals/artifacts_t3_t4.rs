@@ -103,14 +103,19 @@ fn witchbane_cleanse_deals_no_damage() {
 }
 
 #[test]
-fn witchbane_cleanse_leaves_a_debuff_immune_enemys_buffs() {
+fn witchbane_cleanse_takes_a_debuff_immune_enemys_buffs() {
     let (mut s, [rad, dire]) = sf_neutral_at(4, "item_heavy_blade", 180);
     s.grant_rune(dire, RuneKind::Haste);
     s.hero(dire).item("item_black_king_bar").stop();
     s.hero(dire).use_item("item_black_king_bar").until_cast();
+    s.expect_effect(dire, EffectId::RUNE_HASTE);
     s.hero(rad).use_neutral_on(arena_east(180)).until_cast();
     s.advance(150.ms());
-    s.expect_effect(dire, EffectId::RUNE_HASTE);
+    assert!(
+        s.view(dire)
+            .has_status(dotaoss_proto::StatusFlags::DEBUFF_IMMUNE)
+    );
+    s.expect_no_effect(dire, EffectId::RUNE_HASTE);
 }
 
 #[test]
@@ -657,7 +662,9 @@ fn serrated_shiv_procs_with_true_strike_through_tinker_laser_blind() {
         misses >= 10,
         "expected >=10 misses under Laser, got {misses}"
     );
-    ev.damaged(tinker).by_item(shiv).assert_any();
+    // The proc is part of the attack: its damage names no item (Dota 7.42a, build 7029).
+    ev.item_procs().item(shiv).target(tinker).assert_any();
+    ev.damaged(tinker).by_item(shiv).assert_none();
 }
 
 #[test]

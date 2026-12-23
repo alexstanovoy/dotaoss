@@ -881,6 +881,7 @@ effect modifier_largo_amphibian_rhapsody_encore -
 effect modifier_silencer_brain_drain_permanent_debuff -
 effect modifier_ringmaster_dark_carnival_souvenirs -
 effect modifier_foragers_kit FORAGERS_KIT
+effect modifier_foragers_health_buff FORAGERS_HEALTH
 effect modifier_frogmen_arm_of_the_deep_stun -
 effect modifier_dawnbreaker_luminosity -
 effect modifier_undying_bite UNDYING_BITE

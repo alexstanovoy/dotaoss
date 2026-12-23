@@ -476,7 +476,7 @@ pub(super) fn carried_bonus_with_inventory_potency(
     });
     let bauble = equipped_artifact
         .as_ref()
-        .filter(|n| n.artifact.id == ENCHANTERS_BAUBLE && !illusion)
+        .filter(|n| n.artifact.id == ENCHANTERS_BAUBLE)
         .map(|n| n.artifact.level);
     let stonefeather = equipped_artifact
         .as_ref()
@@ -1399,7 +1399,7 @@ impl World {
             self.spend_mana(entity, Fixed::from_int(cost));
             self.on_mana_spent_largo(entity, cost);
         }
-        self.on_cast_committed_neutral(entity, cost, paid_in_blood, target);
+        self.on_item_mana_paid_neutral(entity, cost, target);
         self.pay_hp_cost(
             entity,
             Inflictor::Item(def.id),

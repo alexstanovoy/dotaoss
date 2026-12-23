@@ -13,7 +13,10 @@ fn paid_by_regeneration(kind: ModifierKind) -> bool {
     matches!(
         kind,
         ModifierKind::Mending {
-            effect: EffectId::MENDING | EffectId::TANGO_HEAL | EffectId::BALMHOOK_PROTECTION,
+            effect: EffectId::MENDING
+                | EffectId::FORAGERS_HEALTH
+                | EffectId::TANGO_HEAL
+                | EffectId::BALMHOOK_PROTECTION,
             ..
         } | ModifierKind::Clarity { .. }
             | ModifierKind::BottleRegeneration { .. }

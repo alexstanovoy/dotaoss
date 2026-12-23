@@ -2162,9 +2162,13 @@ impl HitCx<'_> {
     /// share.
     fn delay_with_pendulum(&mut self, blow: Hit, due: Damage, spared: bool) -> Damage {
         let pendulum = super::item_runtime::neutral::PROPHETS_PENDULUM;
+        let broken = self
+            .modifiers
+            .get(blow.target)
+            .is_some_and(crate::game::has_break);
         let Some(def) = self
             .worn_artifact(blow.target, pendulum)
-            .filter(|_| !self.illusion.contains(blow.target))
+            .filter(|_| !broken && !self.illusion.contains(blow.target))
         else {
             return due;
         };

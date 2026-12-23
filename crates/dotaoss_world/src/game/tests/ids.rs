@@ -1439,6 +1439,7 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::MINIBOSS_ALLEVIATION_ACTIVE,
             EffectId::MINIBOSS_RADIANCE,
             EffectId::TANGO_HEAL,
+            EffectId::FORAGERS_HEALTH,
             EffectId::BALMHOOK_PROTECTION,
             EffectId::ROYALE_WITH_CHEESE_SHIELD,
             EffectId::SEEDS_OF_SERENITY_AURA,

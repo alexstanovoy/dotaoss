@@ -688,6 +688,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     gathered(1050, "modifier_foragers_kit")
         .with_stack_policy(StackPolicy::Multiple)
         .with_stat(crate::item_stats::foragers_stats),
+    fleeting(1108, "modifier_foragers_health_buff"),
     debuff(1051, "modifier_frogmen_arm_of_the_deep_stun"),
     buff(1052, "modifier_dawnbreaker_luminosity"),
     strong_debuff(1053, "modifier_skypiercer_debuff"),

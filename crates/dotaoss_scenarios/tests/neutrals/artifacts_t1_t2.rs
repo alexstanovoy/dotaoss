@@ -1361,6 +1361,8 @@ fn defiant_shell_counterattack_misses_windrun_evasion() {
             .passive(),
     ])
     .seed(1)
+    // The Shell answers a swing as it begins: none may begin before Windrun is up.
+    .passive()
     .build();
     s.hero(wr)
         .cast(AbilityId::WINDRUN)

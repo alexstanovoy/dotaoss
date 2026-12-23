@@ -1426,6 +1426,7 @@ impl World {
         self.capture_attack_windup(entity, target);
         action.attack_cooldown = cycle.saturating_sub(carry);
         self.end_mischief(entity);
+        self.on_attack_start_neutral(entity, target);
         if orb.is_none() {
             self.begin_attack_hooks(entity, target);
         } else {

@@ -279,21 +279,18 @@ fn push_owned<T>(entries: &mut Vec<T>, limit: usize, entry: T, owner: impl Fn(&T
 }
 
 impl DamageAccum {
-    fn add(
+    /// Adds a hit's damage to what `entity` has gathered (from `target` alone, where it counts
+    /// each apart), to be forgotten at `reset_at` unless another hit comes first.
+    fn gather(
         entries: &mut Vec<Self>,
         (entity, target): (Entity, Option<Entity>),
         amount: Fixed,
-        def: &ItemDef,
-        now: u32,
-        reset_ticks: u32,
-        cooldown: u32,
-    ) -> u32 {
-        let entry = if let Some(entry) = entries
-            .iter_mut()
-            .find(|e| e.entity == entity && e.target == target)
-        {
-            entry
-        } else {
+        reset_at: u32,
+    ) -> &mut Self {
+        let held = entries
+            .iter()
+            .position(|e| e.entity == entity && e.target == target);
+        let at = held.unwrap_or_else(|| {
             const MAX_TARGETS_PER_CASTER: usize = 128;
             push_owned(
                 entries,
@@ -307,20 +304,16 @@ impl DamageAccum {
                 },
                 |entry| entry.entity,
             );
-            entries.last_mut().expect("just pushed")
-        };
+            entries.len() - 1
+        });
+        let entry = &mut entries[at];
         entry.accum += amount;
-        entry.reset_at = now + reset_ticks;
-        let threshold = Fixed::from_int(def.value_int("damage_threshold").max(1));
-        if entry.accum < threshold || (cooldown != 0 && now < entry.ready_at) {
-            return 0;
-        }
-        let procs = (entry.accum.raw / threshold.raw).min(64) as u32;
-        entry.accum.raw %= threshold.raw;
-        if cooldown != 0 {
-            entry.ready_at = now + cooldown;
-        }
-        procs
+        entry.reset_at = reset_at;
+        entry
+    }
+
+    fn threshold(def: &ItemDef) -> Fixed {
+        Fixed::from_int(def.value_int("damage_threshold").max(1))
     }
 }
 
@@ -954,7 +947,7 @@ impl World {
                     def.id,
                     on,
                     ModifierKind::Mending {
-                        effect: EffectId::MENDING,
+                        effect: EffectId::FORAGERS_HEALTH,
                         per_tick,
                         breaks: def.value_int("break_on_hero_damage") != 0,
                     },
@@ -1293,11 +1286,9 @@ impl World {
         for ally in self.allies_in_radius(user, at, radius, true) {
             self.dispel(ally, Dispel::Debuffs, DispelPower::Basic);
         }
-        // An instant dispel of an enemy's buffs is no modifier, and Debuff Immunity turns it away.
-        for enemy in self.enemy_area_targets(user, at, Radius::aoe(radius), false) {
-            if !self.blocks_instant_effect(enemy, false) {
-                self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
-            }
+        // Debuff Immunity turns a debuff away, not the loss of a buff.
+        for enemy in self.enemy_area_targets(user, at, Radius::aoe(radius), true) {
+            self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
         }
         true
     }
@@ -1670,16 +1661,25 @@ impl World {
             let (Some(at), Some(st)) = (self.pos(carrier), self.stats.get(carrier)) else {
                 continue;
             };
-            let str_val = st.attributes.strength.to_int().max(0);
+            let strength = st.attributes.strength.max(Fixed::ZERO);
             let pct_str = self
                 .neutral_value(carrier, def, "pct_str_damage_per_second")
                 .max(0);
-            let dmg = str_val * pct_str / 100 / 2; // half-second tick
-            if dmg <= 0 {
+            let trample = strength.mul_ratio(
+                pct_str * interval as i32,
+                100 * rules::TICKS_PER_SECOND as i32,
+            );
+            if trample <= Fixed::ZERO {
                 continue;
             }
             for foe in self.enemy_area_targets(carrier, at, Radius::aoe(radius), false) {
-                self.push_item_magic_hit(carrier, GIANTS_RING, foe, dmg);
+                self.hits.push_back(Hit::spell_damage(
+                    Some(carrier),
+                    Some(Inflictor::Item(GIANTS_RING)),
+                    foe,
+                    trample,
+                    DamageKind::Magical,
+                ));
             }
         }
         self.neutral_items_rt
@@ -1793,9 +1793,13 @@ impl World {
                 NeutralAttack::ManaDamage => self.proc_witchbane(attacker, victim, def),
             }
         }
-        if dealt > dotaoss_core::Damage::ZERO
-            && let Some(def) = self.equipped_neutral_artifact(victim).and_then(item_def)
+    }
+
+    /// The one attacked answers as the swing at it begins, not as the blow lands.
+    pub(crate) fn on_attack_start_neutral(&mut self, attacker: Entity, victim: Entity) {
+        if let Some(def) = self.equipped_neutral_artifact(victim).and_then(item_def)
             && def.neutral_passive == Some(NeutralPassive::Counterattack)
+            && self.foes(attacker, victim)
         {
             self.proc_defiant_shell(victim, attacker, def);
         }
@@ -1875,11 +1879,12 @@ impl World {
         ));
     }
 
+    /// The item strikes, not its bearer: only a Mute silences it, and a stunned or disarmed bearer
+    /// counterattacks (Dota 7.42a, build 7029).
     fn proc_defiant_shell(&mut self, defender: Entity, attacker: Entity, def: &ItemDef) {
         if !self.alive(defender)
             || !self.alive(attacker)
-            || self.held(defender)
-            || self.disarmed(defender)
+            || self.muted(defender)
             || self.structure(attacker)
         {
             return;
@@ -1990,17 +1995,19 @@ impl World {
         }
     }
 
+    /// The share of health is of what the victim had before the attack, and the attack itself deals
+    /// it: no item is named (Dota 7.42a, build 7029).
     pub(in crate::game::systems) fn land_serrated_shiv(
         &mut self,
         attacker: Entity,
         victim: Entity,
+        hp_before: Fixed,
     ) {
         let def = item_def(SERRATED_SHIV).expect("Serrated Shiv definition");
         let dmg = if self.kind.get(victim) == Some(&UnitKind::Roshan) {
             self.neutral_value(attacker, def, "hp_dmg_rosh")
         } else {
-            let cur_hp = self.health.get(victim).map_or(0, |h| h.hp.to_int().max(0));
-            cur_hp * self.neutral_value(attacker, def, "hp_dmg") / 100
+            hp_before.to_int().max(0) * self.neutral_value(attacker, def, "hp_dmg") / 100
         };
         if dmg > 0 {
             self.tell_item_proc(SERRATED_SHIV, attacker, Some(victim));
@@ -2008,7 +2015,7 @@ impl World {
                 Some(attacker),
                 victim,
                 dmg,
-                Some(Inflictor::Item(SERRATED_SHIV)),
+                None,
                 crate::game::Category::Plain,
             );
         }
@@ -2087,10 +2094,8 @@ impl World {
                         && held.inflictor == Some(Inflictor::Item(MANA_DRAUGHT))
                 });
             }
-            // Rattlecage: accumulate incoming damage on victim; fire projectiles every 220 dmg.
-            if self.equipped_neutral_artifact(blow.target) == Some(RATTLECAGE)
-                && blow.source != Some(blow.target)
-            {
+            // Rattlecage counts what its bearer takes from anyone, the bearer too.
+            if self.equipped_neutral_artifact(blow.target) == Some(RATTLECAGE) {
                 self.accum_rattlecage(blow.target, blow.health_lost);
             }
             // Conjurer's Catalyst: accumulate spell damage dealt by caster; blast every 150 dmg.
@@ -2104,14 +2109,17 @@ impl World {
         }
     }
 
+    /// A hit that brings the damage gathered to the threshold sets off one burst, however far past
+    /// it, and the count starts over (Dota 7.42a, build 7029).
     fn accum_rattlecage(&mut self, victim: Entity, amount: Fixed) {
         let Some(def) = item_def(RATTLECAGE) else {
             return;
         };
-        let reset = def.value_ticks("damage_reset_interval").max(1);
+        let reset_at = self.tick + def.value_ticks("damage_reset_interval").max(1);
         let entries = &mut self.neutral_items_rt.rattlecages;
-        let procs = DamageAccum::add(entries, (victim, None), amount, def, self.tick, reset, 0);
-        for _ in 0..procs {
+        let gathered = DamageAccum::gather(entries, (victim, None), amount, reset_at);
+        if gathered.accum >= DamageAccum::threshold(def) {
+            gathered.accum = Fixed::ZERO;
             self.rattlecage_burst(victim, def);
         }
     }
@@ -2120,21 +2128,17 @@ impl World {
         let Some(def) = item_def(CONJURERS_CATALYST) else {
             return;
         };
-        let reset = def.value_ticks("duration").max(1);
-        let cooldown = def.value_ticks("cooldown").max(1);
+        const MAX_BLASTS_PER_HIT: i32 = 64;
+        let reset_at = self.tick + def.value_ticks("duration").max(1);
+        let threshold = DamageAccum::threshold(def);
         let entries = &mut self.neutral_items_rt.catalysts;
-        let procs = DamageAccum::add(
-            entries,
-            (caster, Some(target)),
-            amount,
-            def,
-            self.tick,
-            reset,
-            cooldown,
-        );
-        if procs == 0 {
+        let gathered = DamageAccum::gather(entries, (caster, Some(target)), amount, reset_at);
+        if gathered.accum < threshold || self.tick < gathered.ready_at {
             return;
         }
+        let blasts = (gathered.accum.raw / threshold.raw).min(MAX_BLASTS_PER_HIT);
+        gathered.accum.raw %= threshold.raw;
+        gathered.ready_at = self.tick + def.value_ticks("cooldown").max(1);
         let Some(at) = self.pos(target) else {
             return;
         };
@@ -2152,7 +2156,7 @@ impl World {
         if foes.iter().any(|&foe| foe != target) {
             self.tell_item_proc(CONJURERS_CATALYST, caster, Some(target));
         }
-        for _ in 0..procs {
+        for _ in 0..blasts {
             for &foe in &foes {
                 if foe == target {
                     continue;
@@ -2176,14 +2180,12 @@ impl World {
     /// items (`pay_for_use`): Spellslinger recovers none when Blood Magic paid in health, while
     /// Dezun Bloodrite always charges a share of the mana cost (`A21`) and Balmhook triggers on
     /// friendly-targeted casts (`A07`).
-    pub(crate) fn on_cast_committed_neutral(
-        &mut self,
-        caster: Entity,
-        cost: i32,
-        paid_in_blood: bool,
-        target: Target,
-    ) {
-        self.on_cast_committed_neutral_to(caster, cost, paid_in_blood, self.unit_aimed_at(target));
+    /// An item use sets off the artifacts a spell does, but its mana restores nothing: Spellslinger
+    /// counts the mana of abilities alone.
+    pub(crate) fn on_item_mana_paid_neutral(&mut self, user: Entity, cost: i32, target: Target) {
+        if self.equipped_neutral_artifact(user) != Some(SPELLSLINGER) {
+            self.on_spell_cast_neutral_to(user, cost, self.unit_aimed_at(target));
+        }
     }
 
     pub(crate) fn on_cast_committed_neutral_to(
