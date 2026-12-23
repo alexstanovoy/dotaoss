@@ -142,7 +142,7 @@ impl World {
         Some(adjust)
     }
 
-    /// Credits post-mitigation Exorcism and Witchcraft damage dealt toward Death Prophet's heals.
+    /// Credits post-mitigation Exorcism damage dealt toward Death Prophet's heal.
     pub(crate) fn record_exorcism_damage(&mut self, felt: &[Landed]) {
         for blow in felt {
             let Some(own) = blow.source else {
@@ -151,13 +151,6 @@ impl World {
             if blow.amount > 0 && blow.inflictor == Some(Inflictor::Ability(Ab::EXORCISM)) {
                 self.death_prophet
                     .add_exorcism_damage(own, blow.health_lost);
-            } else if blow.health_lost > Fixed::ZERO
-                && blow.inflictor == Some(Inflictor::Ability(Ab::WITCHCRAFT))
-                && let Some(sp) = self.death_prophet.spirits.iter_mut().find(|s| {
-                    !s.exorcism && s.owner == own && s.returning && s.pending_heal == Fixed::ZERO
-                })
-            {
-                sp.pending_heal = blow.health_lost;
             }
         }
     }
@@ -212,11 +205,19 @@ impl World {
         else {
             return;
         };
-        let (team, dmg_base) = (*team, st.damage);
+        // Twice the average attack, which is a whole number. An illusion's spirit counts all that
+        // its attack damage shows and deals the share of it that the illusion does.
+        let (twice_average, share) = match self.illusion.get(atk) {
+            Some(image) => (2 * st.shown_attack_damage, image.dealt_bp),
+            None => (2 * st.damage + st.damage_spread, r::NOMINAL_BP),
+        };
+        let team = *team;
         let lvl = self.level.get(atk).map_or(1, |l| l.0.max(1));
         let cnt = self.dp_int(atk, r::WITCHCRAFT_SPIRITS_VALUE, 0).clamp(1, 4);
         let pct = i64::from(witchcraft_attack_damage_pct(lvl));
-        let dmg = (i64::from(dmg_base) * pct / 100).max(1) as i32;
+        let dmg = Damage::whole(twice_average)
+            .ratio(pct, 200)
+            .basis_points(share);
         self.death_prophet
             .push_witchcraft_spirits(atk, team, pos, target, dmg, cnt);
     }
@@ -283,13 +284,7 @@ impl World {
                 continue;
             }
             let (beats, alive) = lk.step(self.tick);
-            if beats > 0
-                && [c, v].into_iter().all(|unit| {
-                    self.stats
-                        .get(unit)
-                        .is_some_and(|stats| !stats.invulnerable)
-                })
-            {
+            if beats > 0 && self.stats.get(v).is_some_and(|stats| !stats.invulnerable) {
                 let max_hp = self.stats.get(v).map_or(Fixed::ZERO, |s| s.max_hp);
                 let damage = Damage::whole(lk.dps)
                     .saturating_add(Damage::fixed(max_hp).percent(i32::from(lk.max_hp_pct)))
@@ -379,7 +374,11 @@ impl World {
             if !sp.keep_alive(opos) {
                 continue;
             }
-            if sp.returning {
+            if let Some(past) = sp.flies_on_to {
+                if sp.step_to(past, Fixed::ZERO) {
+                    sp.flies_on_to = None;
+                }
+            } else if sp.returning {
                 if sp.step_to(opos, RETURN_DIST) {
                     if !sp.exorcism {
                         let heal = sp.pending_heal.mul_ratio(r::WITCHCRAFT_HEAL_PCT, 100);
@@ -394,6 +393,7 @@ impl World {
                         continue;
                     }
                     sp.returning = false;
+                    sp.launched_from = sp.pos;
                     sp.target = self.pick_exorcism_target(own, sp.team, opos);
                 }
             } else if let Some(t) = self.resolve_spirit_target(&sp, opos) {
@@ -402,12 +402,9 @@ impl World {
                     && sp.step_to(tpos, HIT_DIST)
                 {
                     let st = self.kind.get(t).is_some_and(|k| kind_def(*k).structure);
-                    let dmg = sp.on_hit(st, |n| self.rng.global(Purpose::DamageRoll).below(n));
-                    if !sp.exorcism {
-                        // Scale Witchcraft return heal strictly from post-mitigation damage dealt.
-                        sp.pending_heal = Fixed::ZERO;
-                    }
-                    if dmg > 0 {
+                    let roll = |n| self.rng.global(Purpose::DamageRoll).below(n);
+                    let dmg = sp.on_hit(st, tpos, roll);
+                    if dmg > Damage::ZERO {
                         let inf = Some(Inflictor::Ability(sp.ability()));
                         let hit = Hit::spell_damage(Some(own), inf, t, dmg, Dk::Physical);
                         self.hits.push_back(hit);
@@ -415,6 +412,7 @@ impl World {
                 }
             } else if sp.exorcism {
                 sp.step_to(opos, RETURN_DIST);
+                sp.launched_from = sp.pos;
             } else {
                 continue;
             }

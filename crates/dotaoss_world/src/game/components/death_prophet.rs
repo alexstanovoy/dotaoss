@@ -2,6 +2,7 @@
 //! Silence projectiles, and charge-based ability slots (Spirit Siphon + Shard Crypt Swarm).
 //! Contributes zero bytes to `World`'s state hash when empty.
 
+use dotaoss_core::Damage;
 use dotaoss_proto::{AbilityId, Fixed, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
@@ -19,6 +20,10 @@ pub struct DpSpirit {
     pub team: Team,
     pub pos: Vec2,
     pub target: Option<Entity>,
+    /// Where it set out from at its target.
+    pub launched_from: Vec2,
+    /// Where it still flies on to past the target it struck, before it turns back.
+    pub flies_on_to: Option<Vec2>,
     pub returning: bool,
     pub exorcism: bool,
     /// Exorcism 40s duration ended: spirit is flying back to heal DP and despawn.
@@ -26,6 +31,8 @@ pub struct DpSpirit {
     pub speed: i32,
     pub min_damage: i32,
     pub max_damage: i32,
+    /// What the damage has beyond whole points, in parts of 65536.
+    pub damage_fraction: u16,
     /// Pending damage (Witchcraft) or heal (finishing Exorcism) upon return to owner.
     pub pending_heal: Fixed,
     /// Remaining lifetime in ticks (used for Witchcraft spirits; 0 = unbounded for Exorcism).
@@ -148,12 +155,15 @@ impl DeathProphetState {
             team,
             pos,
             target: None,
+            launched_from: pos,
+            flies_on_to: None,
             returning: false,
             exorcism: true,
             finishing: false,
             speed: dotaoss_core::rules::EXORCISM_SPIRIT_SPEED,
             min_damage: dotaoss_core::rules::EXORCISM_MIN_DAMAGE[idx],
             max_damage: dotaoss_core::rules::EXORCISM_MAX_DAMAGE[idx],
+            damage_fraction: 0,
             pending_heal: Fixed::ZERO,
             ticks_left: 0,
         });
@@ -166,9 +176,10 @@ impl DeathProphetState {
         team: Team,
         pos: Vec2,
         target: Entity,
-        dmg: i32,
+        dmg: Damage,
         count: i32,
     ) {
+        let (whole, damage_fraction) = dmg.parts();
         let ticks_left =
             dotaoss_core::rules::WITCHCRAFT_SPIRIT_DURATION_TICKS.min(u32::from(u16::MAX)) as u16;
         for _ in 0..count {
@@ -180,12 +191,15 @@ impl DeathProphetState {
                 team,
                 pos,
                 target: Some(target),
+                launched_from: pos,
+                flies_on_to: None,
                 returning: false,
                 exorcism: false,
                 finishing: false,
-                speed: dotaoss_core::rules::WITCHCRAFT_ATTACK_SPIRIT_SPEED,
-                min_damage: dmg,
-                max_damage: dmg,
+                speed: dotaoss_core::rules::WITCHCRAFT_SPIRIT_SPEED,
+                min_damage: whole,
+                max_damage: whole,
+                damage_fraction,
                 pending_heal: Fixed::ZERO,
                 ticks_left,
             });
@@ -227,28 +241,25 @@ impl DpSpirit {
 
     /// Rolls Physical damage for a hit. Against structures: Exorcism applies both its
     /// `50%` building penalty and the `50%` Hero-vs-Structure armor-class multiplier (`25%`).
-    pub fn roll_damage(&self, structure: bool, roll: impl FnOnce(u32) -> u32) -> i32 {
-        let mut dmg = if self.max_damage > self.min_damage {
+    pub fn roll_damage(&self, structure: bool, roll: impl FnOnce(u32) -> u32) -> Damage {
+        let whole = if self.max_damage > self.min_damage {
             self.min_damage + roll((self.max_damage - self.min_damage + 1) as u32) as i32
         } else {
             self.min_damage
         };
-        if structure {
-            dmg = if self.exorcism {
-                (i64::from(dmg) * i64::from(dotaoss_core::rules::EXORCISM_BUILDING_PCT) * 50
-                    / 10_000) as i32
-            } else {
-                (i64::from(dmg) * i64::from(dotaoss_core::rules::WITCHCRAFT_BUILDING_PCT) / 100)
-                    as i32
-            };
+        let damage = Damage::from_parts(whole, self.damage_fraction);
+        if !structure {
+            damage
+        } else if self.exorcism {
+            Damage::whole(
+                damage
+                    .percent(dotaoss_core::rules::EXORCISM_BUILDING_PCT)
+                    .percent(50)
+                    .floor(),
+            )
+        } else {
+            damage.percent(dotaoss_core::rules::WITCHCRAFT_BUILDING_PCT)
         }
-        dmg
-    }
-
-    /// Witchcraft return heal amount (`50%` of pending dealt damage).
-    pub fn witchcraft_heal(&self) -> i32 {
-        (i64::from(self.pending_heal.to_int()) * dotaoss_core::rules::WITCHCRAFT_HEAL_PCT as i64
-            / 100) as i32
     }
 
     /// Advances spirit lifetime & max-distance tether; returns `false` if spirit should despawn.
@@ -268,6 +279,8 @@ impl DpSpirit {
                 return false;
             }
             self.pos = owner_pos;
+            self.launched_from = owner_pos;
+            self.flies_on_to = None;
             if !self.finishing {
                 self.returning = false;
                 self.target = None;
@@ -289,15 +302,21 @@ impl DpSpirit {
         dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
     }
 
-    /// Resolves a spirit hitting its target: rolls damage, updates Witchcraft heal, starts return.
-    pub fn on_hit(&mut self, structure: bool, roll: impl FnOnce(u32) -> u32) -> i32 {
-        let dmg = self.roll_damage(structure, roll);
-        if dmg > 0 && !self.exorcism {
-            self.pending_heal += Fixed::from_int(dmg);
+    /// Resolves a spirit hitting its target at `at`: rolls damage, which Witchcraft heals of before
+    /// anything takes from it, and starts the return. A spirit strikes in passing: it flies on past
+    /// its target as far as it had come, but no further from its owner than it may go, and turns
+    /// back there.
+    pub fn on_hit(&mut self, structure: bool, at: Vec2, roll: impl FnOnce(u32) -> u32) -> Damage {
+        let damage = self.roll_damage(structure, roll);
+        if !self.exorcism {
+            self.pending_heal = damage.health();
         }
+        let past = dotaoss_core::clamp_to_map(at + (at - self.launched_from));
+        let reach = dotaoss_core::rules::units(self.limits().0);
+        self.flies_on_to = past.within(self.launched_from, reach).then_some(past);
         self.returning = true;
         self.target = None;
-        dmg
+        damage
     }
 }
 
@@ -430,6 +449,7 @@ impl DeathProphetState {
             if sp.owner == owner && sp.exorcism && !sp.finishing {
                 sp.finishing = true;
                 sp.returning = true;
+                sp.flies_on_to = None;
                 sp.target = None;
                 sp.pending_heal = Fixed {
                     raw: base + i32::from(idx < rem),
