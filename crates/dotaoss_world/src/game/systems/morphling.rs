@@ -140,7 +140,7 @@ impl World {
             to,
             step,
             steps_left: u16::try_from(steps).unwrap_or(u16::MAX),
-            radius: self.lv_aoe(caster, &data.width, level) / 2,
+            radius: self.lv_aoe(caster, &data.width, level),
             damage: self.lv_int(caster, &data.ability_damage, level),
             attacks: self.lv_int(caster, &data.process_procs, level) > 0,
             hit: Vec::new(),

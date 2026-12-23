@@ -2,8 +2,9 @@
 //! Primal Spring (+ Early), Jingu Mastery, Mischief (+ Untransform), Wukong's Command,
 //! and Transfiguration.
 
+use dotaoss_core::heroes::monkey_king::{OUTER_RING_INSET, SOLDIER_READY_TIME};
 use dotaoss_core::{
-    Dispel, Laying, ModFlags, ModifierKind, StatDelta, facing_towards, per_tick, point_ahead,
+    Dispel, Laying, ModFlags, ModifierKind, Ms, StatDelta, facing_towards, per_tick, point_ahead,
     point_along, rules, segment_distance_squared,
 };
 use dotaoss_proto::{
@@ -50,7 +51,6 @@ pub enum MkLeapKind {
     TreeDance {
         tree_at: Vec2,
         rooted_index: Option<u32>,
-        level: u8,
     },
     PrimalSpring {
         level: u8,
@@ -64,12 +64,10 @@ impl StateHash for MkLeapKind {
             Self::TreeDance {
                 tree_at,
                 rooted_index,
-                level,
             } => {
                 fnv.u8(0x3e);
                 tree_at.state_hash(fnv);
                 rooted_index.state_hash(fnv);
-                level.state_hash(fnv);
             }
             Self::PrimalSpring { level, channel_bp } => {
                 fnv.u8(0x3f);
@@ -189,6 +187,9 @@ impl MonkeyKingState {
             && boundless_jingu_waivers.is_empty()
     }
 }
+
+/// Sends the soldiers of one ring off, one a tick after those already on their way, to places that
+/// start in the north and go round clockwise. Each swings `windup_ticks` after it takes its place.
 fn spawn_ring_soldiers(
     origin: Vec2,
     center: Vec2,
@@ -207,11 +208,14 @@ fn spawn_ring_soldiers(
         if out.len() >= MAX_WUKONG_SOLDIERS {
             break;
         }
-        let brads = ((i as u64 * 65_536) / (count as u64)) as u16;
-        let pos = dotaoss_core::clamp_to_map(point_ahead(center, Angle { brads }, dist));
+        let turned = ((i as u64 * 65_536) / (count as u64)) as u16;
+        let north: u16 = 1 << 14;
+        let bearing = Angle::from_brads(north.wrapping_sub(turned));
+        let pos = dotaoss_core::clamp_to_map(point_ahead(center, bearing, dist));
         let travel_dist = dotaoss_core::isqrt64(origin.distance_squared(pos));
         let travel_ticks = ((travel_dist + step_per_tick - 1) / step_per_tick) as u32;
-        let attack_cd = travel_ticks
+        let attack_cd = (out.len() as u32)
+            .saturating_add(travel_ticks)
             .saturating_add(windup_ticks)
             .min(u32::from(u16::MAX)) as u16;
         out.push(WukongSoldier { pos, attack_cd });
@@ -238,7 +242,7 @@ impl World {
         if viewer == side {
             return false;
         }
-        if self.has_effect(unit, EffectId::WUKONGS_COMMAND_SOLDIER) {
+        if self.has_effect(unit, EffectId::TRANSFIGURATION_HIDDEN) {
             return true;
         }
         if !self.is_mischief_active(unit) {
@@ -378,7 +382,7 @@ impl World {
                 EffectId::TREE_DANCE_PERCH
                     | EffectId::MISCHIEF_TRANSFORM
                     | EffectId::WUKONGS_COMMAND_BUFF
-                    | EffectId::WUKONGS_COMMAND_SOLDIER
+                    | EffectId::TRANSFIGURATION_HIDDEN
                     | EffectId::JINGU_MASTERY_BUFF
             ) || (h.inflictor == Some(Inflictor::Ability(AbilityId::MISCHIEF))
                 && h.kind.effect_id() == EffectId::SHIELDED)
@@ -392,7 +396,6 @@ impl World {
         end: Vec2,
         radius: i32,
     ) -> Vec<Entity> {
-        let rad_sq = i64::from(rules::units(radius).raw) * i64::from(rules::units(radius).raw);
         let side = self.team.get(caster).copied().unwrap_or(Team::Neutral);
         let mut victims: Vec<Entity> = self
             .entities
@@ -418,9 +421,11 @@ impl World {
                         .stats
                         .get(e)
                         .is_some_and(|s| s.out_of_world || s.invulnerable)
-                    && self
-                        .pos(e)
-                        .is_some_and(|p| segment_distance_squared(p, from, end) <= rad_sq)
+                    && self.pos(e).is_some_and(|p| {
+                        let hull = self.hull.get(e).map_or(Fixed::ZERO, |hull| hull.bound);
+                        segment_distance_squared(p, from, end)
+                            <= (rules::units(radius) + hull).squared_raw()
+                    })
             })
             .collect();
         victims.sort_by_key(|e| e.index().0);
@@ -511,7 +516,7 @@ impl World {
             true_strike: true,
             can_miss: false,
             roll_damage: true,
-            bonus_flat_damage: flat_dmg,
+            after_crit_bonus_damage: flat_dmg,
             min_crit_pct: crit_mult,
             inflictor: Some(Inflictor::Ability(AbilityId::BOUNDLESS_STRIKE)),
             reveal_attacker: true,
@@ -529,7 +534,7 @@ impl World {
     ) {
         let data = &MONKEY_KING_BOUNDLESS_STRIKE_V;
         let scaling = self.lv_int(caster, &data.spring_channel_pct, index) as u16 * 100;
-        let level = self.carried_level(caster, AbilityId::PRIMAL_SPRING).max(1);
+        let level = self.primal_spring_level(caster);
         let alt = self.abilities.get(caster).is_some_and(|book| {
             book.slots
                 .iter()
@@ -553,6 +558,12 @@ impl World {
             victims.dedup();
             self.impact_primal_spring(caster, victims, level, scaling);
         }
+    }
+
+    /// Primal Spring ranks with Tree Dance: zero while that is not learned.
+    fn primal_spring_level(&self, unit: Entity) -> u8 {
+        self.carried_level(unit, AbilityId::TREE_DANCE)
+            .max(self.carried_level(unit, AbilityId::PRIMAL_SPRING))
     }
 
     pub(crate) fn tree_dance_target(
@@ -587,7 +598,6 @@ impl World {
         let kind = MkLeapKind::TreeDance {
             tree_at,
             rooted_index,
-            level,
         };
         if !self.push_mk_leap(caster, tree_at, duration, AbilityId::TREE_DANCE, kind) {
             return None;
@@ -597,7 +607,9 @@ impl World {
         {
             t.facing = facing_towards(from, tree_at);
         }
-        Some(CooldownAdjust::Set(0))
+        // The leap is on the cooldown too, so a landing leaves the whole of it.
+        let cooldown = self.ability_cooldown(caster, AbilityId::TREE_DANCE, level);
+        Some(CooldownAdjust::Set(duration + cooldown))
     }
 
     /// D — Primal Spring channel begin: requires perched state.
@@ -611,10 +623,7 @@ impl World {
         }
         let (_, to, _) =
             self.validate_point_cast(caster, AbilityId::PRIMAL_SPRING, target, None)?;
-        let lvl = self
-            .carried_level(caster, AbilityId::TREE_DANCE)
-            .max(self.carried_level(caster, AbilityId::PRIMAL_SPRING))
-            .max(1);
+        let lvl = self.primal_spring_level(caster).max(1);
         let max_ticks = self
             .ability_duration(caster, AbilityId::PRIMAL_SPRING, lvl)
             .max(1);
@@ -693,10 +702,10 @@ impl World {
         level: u8,
         channel_bp: u16,
     ) {
-        if !self.alive(caster) {
+        let Some(rank) = level.checked_sub(1).filter(|_| self.alive(caster)) else {
             return;
-        }
-        let idx = usize::from(level.saturating_sub(1)).min(3);
+        };
+        let idx = usize::from(rank).min(3);
         let data = &MONKEY_KING_PRIMAL_SPRING_V;
         let full_dmg = self.lv_int(caster, &data.impact_damage, idx);
         let dmg = ((i64::from(full_dmg) * i64::from(channel_bp)) / 10_000) as i32;
@@ -860,7 +869,7 @@ impl World {
         });
         if let Some(charges) = active_charges {
             self.consume_jingu_charge(by, on, idx, dealt, charges);
-        } else if !self.broken(by)
+        } else if self.passive_active(by, AbilityId::JINGU_MASTERY)
             && self.alive(on)
             && self.is_hero(on)
             && !self.wears_illusion(on)
@@ -870,7 +879,7 @@ impl World {
         }
     }
 
-    /// Innate — Mischief: disguises caster, disjoints projectiles, grants brief damage immunity.
+    /// Innate — Mischief: disguises caster and grants brief damage immunity.
     pub(crate) fn cast_mischief(&mut self, caster: Entity) -> bool {
         if !self.alive(caster) {
             return false;
@@ -881,7 +890,6 @@ impl World {
         }
         let data = &MONKEY_KING_MISCHIEF_V;
         let invul_ticks = self.lv_ticks(caster, &data.invul_duration, 0).max(1);
-        self.disjoint(caster);
         self.apply_ability_mod(
             caster,
             ModifierKind::state(EffectId::SHIELDED, ModFlags::DAMAGE_IMMUNE),
@@ -951,7 +959,7 @@ impl World {
         self.apply_ability_stat_mod(
             caster,
             ModifierKind::Marker {
-                effect: EffectId::WUKONGS_COMMAND_SOLDIER,
+                effect: EffectId::TRANSFIGURATION_HIDDEN,
             },
             Some(caster),
             AbilityId::TRANSFIGURATION,
@@ -982,14 +990,32 @@ impl World {
         let n2 = self.lv_int(caster, &data.num_second_soldiers, idx).max(0) as usize;
         let n3 = self.lv_int(caster, &data.num_third_soldiers, idx).max(0) as usize;
         let move_speed = self.lv_int(caster, &data.move_speed, idx).max(1);
-        let windup_ticks = NPC_DOTA_HERO_MONKEY_KING.attack_point.ticks();
+        let attack_speed = self
+            .stats
+            .get(caster)
+            .map_or(rules::BASE_ATTACK_SPEED, |s| s.attack_speed.to_int())
+            .max(1) as u32;
+        let windup_ticks = SOLDIER_READY_TIME.ticks()
+            + Ms(NPC_DOTA_HERO_MONKEY_KING.attack_point.0 * 100 / attack_speed).ticks();
         let dur_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
         let outer_radius = if r3 > 0 && n3 > 0 { r3 } else { r2 };
 
         let mut soldiers = Vec::with_capacity((n1 + n2 + n3).min(MAX_WUKONG_SOLDIERS));
-        spawn_ring_soldiers(from, to, r1, n1, move_speed, windup_ticks, &mut soldiers);
-        spawn_ring_soldiers(from, to, r2, n2, move_speed, windup_ticks, &mut soldiers);
-        spawn_ring_soldiers(from, to, r3, n3, move_speed, windup_ticks, &mut soldiers);
+        for (radius, count) in [
+            (r2 - OUTER_RING_INSET, n2),
+            (r1, n1),
+            (r3 - OUTER_RING_INSET, n3),
+        ] {
+            spawn_ring_soldiers(
+                from,
+                to,
+                radius,
+                count,
+                move_speed,
+                windup_ticks,
+                &mut soldiers,
+            );
+        }
 
         let owner_count = self
             .monkey_king
@@ -1166,7 +1192,9 @@ impl World {
         }
         let data = &MONKEY_KING_JINGU_MASTERY_V;
         let index_level = usize::from(level - 1);
-        let is_jingu_target = self.is_hero(on) && !self.wears_illusion(on) && !self.broken(owner);
+        let is_jingu_target = self.is_hero(on)
+            && !self.wears_illusion(on)
+            && self.passive_active(owner, AbilityId::JINGU_MASTERY);
         let required = self.lv_int(owner, &data.required_hits, index_level) as u16;
         let until = self.tick + self.lv_ticks(owner, &data.counter_duration, index_level);
         let charges = self.lv_int(owner, &data.charges, index_level) as u16;
@@ -1230,10 +1258,8 @@ impl World {
             && let MkLeapKind::TreeDance {
                 tree_at,
                 rooted_index,
-                level,
             } = leap.kind
         {
-            self.start_tree_dance_cooldown(unit, level);
             perched = self.land_on_tree(unit, tree_at, rooted_index);
         }
         let landing = if perched {
@@ -1247,18 +1273,6 @@ impl World {
         if !interrupted && let MkLeapKind::PrimalSpring { level, channel_bp } = leap.kind {
             let victims = self.primal_spring_victims(unit, landing, level);
             self.impact_primal_spring(unit, victims, level, channel_bp);
-        }
-    }
-
-    fn start_tree_dance_cooldown(&mut self, unit: Entity, level: u8) {
-        let cooldown = self.ability_cooldown(unit, AbilityId::TREE_DANCE, level);
-        if let Some(book) = self.abilities.get_mut(unit)
-            && let Some(held) = book
-                .slots
-                .iter_mut()
-                .find(|held| held.id == AbilityId::TREE_DANCE)
-        {
-            held.cooldown = held.cooldown.max(cooldown);
         }
     }
 
@@ -1322,7 +1336,7 @@ impl World {
                         spawned_at: None,
                         jingu_bonus: 0,
                     });
-                    soldier.attack_cd = atk_cd;
+                    soldier.attack_cd = atk_cd - 1;
                 }
             }
             alive_arenas.push(arena);
@@ -1467,7 +1481,7 @@ impl World {
                     spawned_at: Some(s.spawned_at),
                     jingu_bonus: bonus,
                 });
-                s.attack_cd = atk_cd;
+                s.attack_cd = atk_cd - 1;
             }
             alive_s.push(s);
         }
