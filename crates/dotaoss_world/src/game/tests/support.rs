@@ -110,7 +110,7 @@ pub(crate) fn stats() -> Stats {
         true_strike_taken: false,
         attack_proc_hero_magic: 0,
         attack_proc_creep_magic: 0,
-        temp_mana_granted: false,
+        temp_mana_room: None,
         overflow_mana: Fixed::ZERO,
         shift_hp_bonus: 0,
         astral_mana_delta: 0,

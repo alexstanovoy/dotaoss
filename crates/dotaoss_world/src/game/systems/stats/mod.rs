@@ -2411,7 +2411,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         if self.ranks.slot(AbilityId::BLOOD_MAGIC).is_some() {
             self.now.max_mana = Fixed::ZERO;
-            self.now.temp_mana_granted = false;
+            self.now.temp_mana_room = None;
             regen.mana = Fixed::ZERO;
         }
     }
@@ -3119,15 +3119,15 @@ fn lasting_before(before: &Stats, now: &Stats) -> Fixed {
 
 /// The room in the maximum for temporary mana (Soul Ring's) the pool had none left for, `now` still
 /// without it. Dota 7.42a (build 7029) makes it as the mana comes and keeps it until the grant is
-/// over, however much is spent; a maximum that changes meanwhile has it made again out of what is
-/// still held past the old one.
+/// over, however much is spent; of two grants, the one that is over takes its own room alone. A
+/// maximum that changes meanwhile has it made again out of what is still held past the old one.
 fn overflow_mana(before: &Stats, now: &Stats, mana: Fixed) -> Fixed {
-    if !now.temp_mana_granted {
+    let Some(room) = now.temp_mana_room else {
         return Fixed::ZERO;
-    }
+    };
     let past = (mana - before.lasting_max_mana()).max(Fixed::ZERO);
     if lasting_before(before, now) == now.max_mana {
-        past.max(before.overflow_mana)
+        past.max(before.overflow_mana.min(room))
     } else {
         past
     }
@@ -3878,7 +3878,7 @@ const BASE_STATS: Stats = Stats {
     true_strike_taken: false,
     attack_proc_hero_magic: 0,
     attack_proc_creep_magic: 0,
-    temp_mana_granted: false,
+    temp_mana_room: None,
     overflow_mana: Fixed::ZERO,
     shift_hp_bonus: 0,
     astral_mana_delta: 0,

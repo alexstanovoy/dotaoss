@@ -285,6 +285,12 @@ impl World {
             ManaRestore::Temporary => pool.restore_without_tether(amount, Fixed::MAX),
         }
     }
+
+    /// How far temporary mana that came just now fills the pool past its maximum, if it does.
+    pub(super) fn mana_past_maximum(&self, target: Entity) -> Option<Fixed> {
+        let (stats, pool) = (self.stats.get(target)?, self.mana.get(target)?);
+        Some(pool.mana - stats.max_mana).filter(|past| *past > Fixed::ZERO)
+    }
 }
 
 pub(super) enum ManaRestore {

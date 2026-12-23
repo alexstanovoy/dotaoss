@@ -193,7 +193,13 @@ fn fold_modifier(
                     );
                 }
                 apply_presence_flags(now, sums, template.flags);
-                now.temp_mana_granted |= template.temp_mana > 0;
+                if template.temp_mana > 0 {
+                    let made = match modifiers.extra(held).runtime {
+                        Some(crate::game::ModifierRuntime::ManaRoom(room)) => room,
+                        _ => Fixed::ZERO,
+                    };
+                    now.temp_mana_room = Some(now.temp_mana_room.unwrap_or(Fixed::ZERO) + made);
+                }
             }
             match super::super::restoration::effect(held, modifiers) {
                 Some(super::super::restoration::Effect::Cut(pct)) => {

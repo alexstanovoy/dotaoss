@@ -147,8 +147,9 @@ pub struct Stats {
     pub attack_proc_hero_magic: i32,
     /// Bonus magical damage dealt by non-hero attacks landing on this unit (Bloodthorn active).
     pub attack_proc_creep_magic: i32,
-    /// Whether a grant of temporary mana (Soul Ring's) is on it, spent or not.
-    pub temp_mana_granted: bool,
+    /// The room that the grants of temporary mana (Soul Ring's) on it made past its maximum, spent
+    /// or not: none without a grant.
+    pub temp_mana_room: Option<Fixed>,
     /// The part of `max_mana` that is there only for the temporary mana that overflowed the rest.
     pub overflow_mana: Fixed,
     /// Flat max-HP contribution from Morphling Attribute Shift (tracked for 1:1 HP follow).

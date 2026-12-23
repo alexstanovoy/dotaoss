@@ -5,8 +5,8 @@
 //! `+2` armor), `30s` CD (`24s` Octarine), `170` HP Removal cost (non-lethal floor at 1 HP, does
 //! NOT mute Blink Dagger or cancel Healing Salve), `+170` temporary mana for `10s` (undispellable
 //! by basic or strong dispel, deducts unspent temp mana on expiry, stacks on a recast, backpack
-//! `0.5x` CD, controls), and `IMMEDIATE` mid-TP Scroll deferral. One `pv3 RED` is left: overflow
-//! temporarily raises `max_mana` (`act=887` vs `dotaoss` `717`).
+//! `0.5x` CD, controls), overflow that raises `max_mana` while it lasts, and `IMMEDIATE` mid-TP
+//! Scroll deferral.
 
 mod legacy_non_vscript;
 
@@ -330,6 +330,115 @@ fn soul_ring_overflow_stays_in_max_mana_while_mana_is_spent() {
 
     s.advance(10.s());
     s.observe(lina).max_mana.assert_eq(843);
+}
+
+/// Of two grants whose mana overflows, each makes its own room in `max_mana` and takes that room
+/// alone when it lapses (live Dota 7.42a, `build 7029`): what overflowed `717` by `103` and then by
+/// `170` more falls from `990` to `887`, and a first grant that found room enough takes none.
+#[test]
+fn soul_ring_grant_that_lapses_takes_its_own_room_in_max_mana() {
+    let (mut s, [low, mid, full, _foe]) = arena_passive([
+        Seat::rad(Hero::PUDGE).items(["item_soul_ring", "item_octarine_core"]),
+        Seat::rad(Hero::PUDGE)
+            .east(200)
+            .items(["item_soul_ring", "item_octarine_core"]),
+        Seat::rad(Hero::PUDGE)
+            .east(400)
+            .items(["item_soul_ring", "item_octarine_core"]),
+        sven_at(1400),
+    ]);
+    s.hero(low).set_vitals(Some(900), Some(400));
+    s.hero(mid).set_vitals(Some(900), Some(650));
+    s.hero(full).refresh_hero(true, true);
+    s.advance(0.1.s());
+    for pudge in [low, mid, full] {
+        s.hero(pudge).use_item("item_soul_ring").until_cast();
+    }
+    s.advance(3.s());
+    for pudge in [low, mid, full] {
+        s.hero(pudge).refresh_hero(true, false);
+        s.hero(pudge).use_item("item_soul_ring").until_cast();
+    }
+    s.advance(0.2.s());
+    let low_room = Interval::data("400 + 170 + 170 and 3 s of 6.8 regenerated", 760..=764);
+    s.observe(low).max_mana.assert_in(low_room.clone());
+    s.observe(mid)
+        .max_mana
+        .assert_in(Interval::data("650 + 170 + 170", 990..=992));
+    s.observe(full).max_mana.assert_eq(1057);
+
+    // The first grants are over, the second ones are not.
+    s.advance(7.4.s());
+    s.observe(low).max_mana.assert_in(low_room);
+    s.observe(mid).max_mana.assert_eq(887);
+    s.observe(full).max_mana.assert_eq(887);
+
+    s.advance(3.s());
+    for pudge in [low, mid, full] {
+        s.observe(pudge).max_mana.assert_eq(717);
+    }
+}
+
+/// A grant that lapses takes no more than what is left of its own mana, however much room it made:
+/// Pudge at `729` spends `120` of the first `170`, fills up with a second grant, and has all of the
+/// second one left when the first is over (live Dota 7.42a, `build 7029`).
+#[test]
+fn soul_ring_grant_that_lapses_leaves_the_mana_of_the_other() {
+    let (mut s, [pudge, _foe]) = duel(
+        Seat::rad(Hero::PUDGE)
+            .level(2)
+            .learn(Ab::MEAT_HOOK, 1)
+            .items(["item_soul_ring", "item_octarine_core"]),
+        sven_at(1400),
+    );
+    s.hero(pudge).refresh_hero(true, true);
+    s.advance(0.1.s());
+    s.hero(pudge).use_item("item_soul_ring").until_cast();
+    s.hero(pudge)
+        .cast_on(Ab::MEAT_HOOK, arena_east(-300))
+        .until_cast();
+    s.advance(1.s()); // no item while the hook is out
+    s.hero(pudge).refresh_hero(true, false);
+    s.hero(pudge).use_item("item_soul_ring").until_cast();
+    s.advance(0.1.s());
+    s.observe(pudge).mana.assert_in(Interval::data(
+        "729 + 170 - 120 + 170, and 1 s of 7 regenerated",
+        949..=958,
+    ));
+
+    s.advance(9.4.s());
+    s.observe(pudge)
+        .mana
+        .assert_in(Interval::data("less the 50 left of the first", 899..=908));
+}
+
+/// Dota's behaviour is wrong here: it caps the pool by a maximum that counts the first grant's room
+/// at what is left of its mana, so a second Soul Ring gives Lina `50` of its `170`, and its lapse
+/// takes back all `170`. In dotaoss every Soul Ring gives the mana that its lapse takes back.
+#[test]
+fn soul_ring_gives_all_its_mana_after_some_of_the_first_was_spent() {
+    let (mut s, [lina, _foe]) = arena_passive([
+        Seat::rad(Hero::LINA)
+            .level(10)
+            .learn(Ab::DRAGON_SLAVE, 4)
+            .item("item_soul_ring"),
+        sven_at(1400),
+    ]);
+    s.hero(lina).use_item("item_soul_ring").until_cast();
+    s.hero(lina)
+        .cast_on(Ab::DRAGON_SLAVE, arena_east(500))
+        .until_cast();
+    s.advance(0.2.s());
+    s.hero(lina).refresh_hero(true, false);
+    s.hero(lina).use_item("item_soul_ring").until_cast();
+    s.advance(0.1.s());
+    s.observe(lina)
+        .mana
+        .expect_dota_bug(
+            "dota-742a-7029-second-soul-ring-capped-by-stale-maximum",
+            "a second Soul Ring gives 50 of its 170 mana once 120 of the first was spent",
+        )
+        .assert_in(Interval::data("843 + 170 - 120 + 170", 1063..=1065));
 }
 
 /// Soul Ring (`IMMEDIATE`, no `IGNORE_CHANNEL`) ordered mid-TP Scroll channel: in live Dota 7.42a

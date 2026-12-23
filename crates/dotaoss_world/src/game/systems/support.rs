@@ -187,6 +187,7 @@ impl World {
         {
             self.dispel(target, Dispel::Buffs, DispelPower::Basic);
         }
+        let mut mana_room = None;
         if template.temp_mana > 0
             && let ModifierKind::ItemBuff { ref mut amount, .. } = kind
         {
@@ -197,6 +198,7 @@ impl World {
             );
             *amount = restored.to_int();
             self.tell_healed((user, with), target, 0, *amount);
+            mana_room = self.mana_past_maximum(target);
         }
         let modifier = Modifier::new(kind, Some(user), Some(with), Some(ticks));
         if template.movement_steal.is_none() && def.curio_scaled("heal_reduce") {
@@ -204,6 +206,12 @@ impl World {
                 target,
                 modifier.with_cached_radius(Some(self.neutral_potency_mult(user))),
             );
+        } else if let Some(room) = mana_room {
+            let extra = crate::game::ModifierExtra {
+                runtime: Some(crate::game::ModifierRuntime::ManaRoom(room)),
+                ..Default::default()
+            };
+            self.put_modifier(target, modifier.with_extra(extra));
         } else {
             self.put_modifier(target, modifier);
         }

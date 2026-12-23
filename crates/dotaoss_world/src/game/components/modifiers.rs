@@ -85,6 +85,8 @@ pub(crate) enum ModifierRuntime {
     ColdFeetOrigin(dotaoss_proto::Vec2),
     /// Milliseconds Insatiable Hunger takes off its wearer's base attack time.
     AttackTimeCut(u32),
+    /// How far past the maximum a grant of temporary mana filled the pool as it came.
+    ManaRoom(Fixed),
 }
 
 impl crate::engine::StateHash for ModifierRuntime {
@@ -127,6 +129,10 @@ impl crate::engine::StateHash for ModifierRuntime {
             Self::AttackTimeCut(ms) => {
                 fnv.u8(9);
                 ms.state_hash(fnv);
+            }
+            Self::ManaRoom(room) => {
+                fnv.u8(10);
+                room.state_hash(fnv);
             }
         }
     }
