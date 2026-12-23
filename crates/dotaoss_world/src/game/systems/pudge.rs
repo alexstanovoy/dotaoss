@@ -7,6 +7,7 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target};
 
 use crate::game::{ContactClock, HitEffect, MAX_CONTACT_SOURCES, Modifier, World};
 
+use super::modifiers::rot_beat;
 use crate::engine::Entity;
 
 impl World {
@@ -45,6 +46,27 @@ impl World {
             self.spawn_mark(AbilityId::ROT, caster, at, 0);
         }
         true
+    }
+
+    /// One tick of what a rot laid on `on` at `since`: it burns every [`rules::ROT_TICK_TICKS`]
+    /// after, in the cloud and out of it.
+    pub(super) fn burn_rotting(
+        &mut self,
+        on: Entity,
+        owner: Option<Entity>,
+        level: u8,
+        since: u32,
+    ) {
+        let held_for = self.tick - since;
+        let Some(owner) = owner.filter(|_| held_for > 0) else {
+            return;
+        };
+        if held_for.is_multiple_of(rules::ROT_TICK_TICKS) && self.spell_reaches(AbilityId::ROT, on)
+        {
+            let beat = rot_beat(level, self.has_scepter(owner));
+            let with = Some(Inflictor::Ability(AbilityId::ROT));
+            self.push_hit(Some(owner), on, beat, DamageKind::Magical, with);
+        }
     }
 
     fn start_rot_cadence(&mut self, caster: Entity) -> Option<(u32, bool)> {

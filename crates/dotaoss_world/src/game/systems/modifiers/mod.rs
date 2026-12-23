@@ -63,7 +63,7 @@ impl ApplyCtx {
 }
 
 /// What a rot of a level burns each [`rules::ROT_TICK_TICKS`].
-fn rot_beat(level: u8, scepter: bool) -> i32 {
+pub(super) fn rot_beat(level: u8, scepter: bool) -> i32 {
     let dps = dotaoss_core::ability_rank_value(&rules::ROT_DAMAGE_PER_SECOND, usize::from(level))
         + if scepter {
             rules::ROT_SCEPTER_DAMAGE_BONUS
@@ -2027,6 +2027,9 @@ impl World {
                         }
                     }
                     ModifierKind::Rot { level, since } => self.rot(entity, level, since),
+                    ModifierKind::Rotting { level, since, .. } => {
+                        self.burn_rotting(entity, modifier.source, level, since)
+                    }
                     ModifierKind::HeartstopperAura { .. } => {
                         self.tick_heartstopper(entity, modifier)
                     }
@@ -2161,12 +2164,11 @@ impl World {
     /// One tick of a rot switched on at `since`: it burns its owner, never to
     /// death, at `since` and every [`rules::ROT_TICK_TICKS`] after, and lays
     /// itself on every enemy hero and basic unit standing in it, burning each
-    /// from the tick it was laid on, on the same rhythm, while it stands there
-    /// (Liquipedia, *Pudge*: "starting immediately upon debuff application").
+    /// as it is laid ([`World::burn_rotting`] has the rest).
     ///
     /// What it lays is handed out afresh every tick for its linger, so what
-    /// walks out of it, or is left by its switching off, stays slowed that
-    /// long, unburned. A rot whose owner is dead goes out.
+    /// walks out of it, or is left by its switching off, stays slowed and
+    /// burning that long. A rot whose owner is dead goes out.
     pub(crate) fn rot(&mut self, owner: Entity, level: u8, since: u32) {
         if !self.alive(owner) || self.is_swallowed(owner) {
             self.rot_goes_out(owner);
@@ -2243,7 +2245,7 @@ impl World {
             };
             let lingers = Some(rules::ROT_LINGER_TICKS);
             self.put_modifier(other, Modifier::new(rotting, Some(owner), with, lingers));
-            if (self.tick - laid).is_multiple_of(rules::ROT_TICK_TICKS) {
+            if laid == self.tick {
                 self.push_hit(Some(owner), other, beat, DamageKind::Magical, with);
             }
         }

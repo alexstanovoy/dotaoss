@@ -1919,6 +1919,7 @@ impl ModifierKind {
             | ModifierKind::SonicWaveKnockback { .. }
             | ModifierKind::Burning { .. }
             | ModifierKind::Rot { .. }
+            | ModifierKind::Rotting { .. }
             | ModifierKind::HeartstopperAura { .. }
             | ModifierKind::ReapersScythe { .. }
             | ModifierKind::Spell { .. }
