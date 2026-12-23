@@ -235,7 +235,7 @@ impl World {
             x: origin.x + rules::units(120),
             y: origin.y,
         });
-        self.spawn_timed_summon(
+        let boar = self.spawn_timed_summon(
             caster,
             AbilityId::SUMMON_RAZORBACK,
             &RAZORBACK_UNITS[lvl],
@@ -244,7 +244,25 @@ impl World {
             None,
             MAX_RAZORBACKS_PER_OWNER,
         );
+        let damage = self.lv_int(
+            caster,
+            &BEASTMASTER_SUMMON_RAZORBACK_V.boar_bonus_damage,
+            lvl,
+        );
+        self.raise_beast_damage(boar, damage);
         true
+    }
+
+    /// Damage a talent gives a beast as it is summoned. Dota 7.42a (build 7029): a beast already
+    /// out when the talent is learned stays as it was.
+    fn raise_beast_damage(&mut self, beast: Entity, damage: i32) {
+        if damage > 0 {
+            let bonus = crate::game::StatBonus {
+                damage,
+                ..Default::default()
+            };
+            self.stat_bonus.insert(beast, bonus);
+        }
     }
 
     pub(crate) fn cast_summon_raptor(&mut self, caster: Entity, level: usize) -> bool {
@@ -343,6 +361,12 @@ impl World {
             MAX_THUNDERHIDES_PER_OWNER,
         );
         self.give_summon_spell(entity, dotaoss_core::NeutralAbility::Slam.id(), cooldown);
+        let damage = self.lv_int(
+            caster,
+            &BEASTMASTER_SUMMON_THUNDERHIDE_V.thunderhide_bonus_damage,
+            0,
+        );
+        self.raise_beast_damage(entity, damage);
         self.beastmaster.thunderhides.push(ThunderhideClock {
             entity,
             owner: caster,

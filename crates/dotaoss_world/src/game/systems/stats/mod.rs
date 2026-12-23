@@ -5,6 +5,7 @@ use dotaoss_core::heroes::alchemist::data::{
 };
 use dotaoss_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
 use dotaoss_core::heroes::batrider::data::BATRIDER_STICKY_NAPALM_V;
+use dotaoss_core::heroes::beastmaster::data::BEASTMASTER_INNER_BEAST_V;
 use dotaoss_core::heroes::brewmaster::data::BREWMASTER_LIQUID_COURAGE;
 use dotaoss_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V as HORSEPOWER_V;
 use dotaoss_core::heroes::dark_seer::data::DARK_SEER_AGGRANDIZE_V as AGGRANDIZE_V;
@@ -13,7 +14,6 @@ use dotaoss_core::heroes::dragon_knight::data::{
 };
 use dotaoss_core::heroes::earth_spirit::data::EARTH_SPIRIT_STONE_CALLER_V;
 use dotaoss_core::heroes::elder_titan::data::ELDER_TITAN_MOMENTUM_V;
-use dotaoss_core::heroes::enchantress::data::ENCHANTRESS_ENCHANT_V;
 use dotaoss_core::heroes::huskar::data::HUSKAR_BERSERKERS_BLOOD_V as BERSERKERS_BLOOD_V;
 use dotaoss_core::heroes::keeper_of_the_light::data::{
     KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V, KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V,
@@ -55,10 +55,10 @@ use dotaoss_core::heroes::ursa::data::URSA_MAUL_V;
 use dotaoss_core::heroes::visage::data::VISAGE_SUMMON_FAMILIARS_V;
 use dotaoss_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE_V;
 use dotaoss_core::heroes::warlock::data::WARLOCK_RAIN_OF_CHAOS_V;
-use dotaoss_core::heroes::weaver::data::WEAVER_THREADS_OF_FATE_V;
 use dotaoss_core::heroes::winter_wyvern::data::WINTER_WYVERN_ARCTIC_BURN_V;
 use dotaoss_core::heroes::wisp::data::WISP_EQUILIBRIUM_V as EQUILIBRIUM_V;
 use dotaoss_core::heroes::wraith_king::data::SKELETON_KING_VAMPIRIC_SPIRIT_V as VAMPIRIC_SPIRIT_V;
+use dotaoss_core::passive_policy::{IllusionPolicy, illusion_policy, is_breakable};
 use dotaoss_core::{
     ARCANE_COOLDOWN_CUT_BP, ARCANE_MANA_CUT_BP, Buff, Carried, Growth, MagicResist, ModifierKind,
     Odds, Regen, Stat, StatTalent, Talent, UnitDef, agility_armor, agility_attack_speed, cut_rate,
@@ -496,6 +496,20 @@ impl Default for Intermediate {
 }
 
 impl<'a, 'data> Derivation<'a, 'data> {
+    /// Whether `ability` works for this body: [`World::passive_active`](crate::game::World::passive_active)
+    /// by what the derivation has read of it already.
+    fn passive_active(&self, ability: AbilityId) -> bool {
+        (!self.broken || !is_breakable(ability))
+            && (!self.illusion || illusion_policy(ability) == IllusionPolicy::Inherits)
+    }
+
+    /// The rank `ability` works at for this body, if it is learned and works.
+    fn active_rank(&self, ability: AbilityId) -> Option<usize> {
+        let slot = self.ranks.learned(ability)?;
+        self.passive_active(ability)
+            .then(|| usize::from(slot.level - 1))
+    }
+
     /// The consumed upgrades this body carries: its seat's, or its main hero's seat's.
     fn seat_upgrades(&self) -> dotaoss_proto::HeroUpgrades {
         let role = self.cx.hero_body_role.get(self.entity);
@@ -1271,19 +1285,21 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.lifesteal_pct += (base.0 + 500 * wk_lvl) / 1000;
         }
         // Marci Bodyguard self & allied lifesteal share, Anti-Mage Counterspell, Dark Seer Aggrandize.
-        if !wearer.broken
-            && !wearer.illusion
-            && let Some(book) = self.book
-        {
-            if let Some(slot) = self.ranks.learned(AbilityId::MARCI_BODYGUARD) {
-                let idx = usize::from(slot.level - 1).min(3);
-                self.now.lifesteal_pct += book
-                    .lv_talented(&MARCI_BODYGUARD_V.lifesteal_pct, idx)
-                    .int();
+        if let Some(book) = self.book {
+            if let Some(rank) = self.active_rank(AbilityId::MARCI_BODYGUARD) {
+                let idx = rank.min(3);
+                self.now.lifesteal_pct += kept(
+                    wearer.illusion,
+                    book.lv_talented(&MARCI_BODYGUARD_V.lifesteal_pct, idx)
+                        .int(),
+                );
                 self.sums.damage_bp +=
                     book.lv_talented(&MARCI_BODYGUARD_V.bonus_damage, idx).0 / 10;
             }
-            if let Some(slot) = self.ranks.learned(AbilityId::COUNTERSPELL) {
+            if !wearer.broken
+                && !wearer.illusion
+                && let Some(slot) = self.ranks.learned(AbilityId::COUNTERSPELL)
+            {
                 let mr_pct = book
                     .lv_talented(&CS_V.magic_resistance, usize::from(slot.level - 1))
                     .int();
@@ -1623,7 +1639,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
     fn apply_combat_passives(&mut self) {
         const HERO_MASK: dotaoss_core::KitMask = dotaoss_core::KitMask::of_all(&[
             &dotaoss_core::heroes::templar_assassin::HERO,
-            &dotaoss_core::heroes::enchantress::HERO,
             &dotaoss_core::heroes::troll_warlord::HERO,
         ]);
         if !self.cx.active_heroes.may_have(HERO_MASK) {
@@ -1661,9 +1676,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
                         || self.book.is_some_and(|b| b.has_talent_key(k))
                 })
                 .int();
-        }
-        if !wearer.illusion {
-            apply_enchant_talents(&mut self.now, self.book);
         }
         if self.in_troll_melee
             && !wearer.broken
@@ -1805,9 +1817,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
             if let Some(slot) = self.ranks.learned(AbilityId::TINY_GROW) {
                 let idx = usize::from(slot.level - 1).min(2);
                 let grow = &TINY_GROW_V;
-                self.now.armor += Fixed::from_int(grow.bonus_armor.value.levels[idx].int());
-                self.sums.bonus_damage +=
-                    kept(wearer.illusion, grow.bonus_damage.value.levels[idx].int());
+                // Dota 7.42a (build 7029): an illusion has the damage, which is base damage, and
+                // not the armor, which is a bonus.
+                let armor = Fixed::from_int(grow.bonus_armor.value.levels[idx].int());
+                self.now.armor += kept(wearer.illusion, armor);
+                self.now.damage += grow.bonus_damage.value.levels[idx].int();
                 self.sums.attack_speed_pct += grow.attack_speed_reduction.value.levels[0].int();
                 self.now.move_speed += Fixed::from_int(grow.move_speed.value.levels[idx].int());
             }
@@ -2021,39 +2035,19 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
         }
         // Magnus's Empower innate passive self-bonus when not already wearing active Empower.
-        if !self.broken
-            && !self.illusion
-            && !self.working.has(EffectId::MAGNATAUR_EMPOWER)
-            && let Some(slot) = self.ranks.learned(AbilityId::EMPOWER)
+        if !self.working.has(EffectId::MAGNATAUR_EMPOWER)
+            && let Some(lvl) = self.active_rank(AbilityId::EMPOWER)
         {
-            let lvl = usize::from(slot.level - 1);
             let base_pct = MAGNATAUR_EMPOWER_V.bonus_damage_pct.at(lvl).int();
             let self_mult = MAGNATAUR_EMPOWER_V.self_multiplier.at(lvl).int();
             self.sums.damage_bp += base_pct * (100 + self_mult);
         }
-        if !self.broken
-            && !self.illusion
-            && !self.cx.weaver.threads.is_empty()
-            && self.ranks.learned(AbilityId::THREADS_OF_FATE).is_some()
-        {
-            let count = self
-                .cx
-                .weaver
-                .threads
-                .iter()
-                .filter(|t| t.caster == self.entity && t.setup_left == 0)
-                .count() as i32;
-            if count > 0 {
-                let per_thread = WEAVER_THREADS_OF_FATE_V
-                    .damage_per_thread_hero
-                    .value
-                    .talented(0, |key| {
-                        stat_talent_learned(self.cx.seats, self.entity, self.book, key)
-                    })
-                    .int();
-                self.sums.damage_bp += count.saturating_mul(per_thread) * 100;
-            }
-        }
+        // Break leaves a thread that is tied, and it keeps the damage it was tied with.
+        let threads = self.cx.weaver.threads.iter();
+        self.sums.damage_bp += threads
+            .filter(|thread| thread.caster == self.entity && thread.setup_left == 0)
+            .map(|thread| thread.damage_pct * 100)
+            .sum::<i32>();
         if let Some(stacks) = self
             .working
             .effect(EffectId::THUNDERHIDE_DRUM)
@@ -2065,10 +2059,8 @@ impl<'a, 'data> Derivation<'a, 'data> {
             self.now.max_hp = scaled(self.now.max_hp, 100 + i32::from(stacks));
         }
         // Ursa's Maul innate: bonus attack damage equal to a percentage of current HP.
-        if !self.broken
-            && !self.illusion
-            && let Some(book) = self.book
-            && self.ranks.learned(AbilityId::MAUL).is_some()
+        if let Some(book) = self.book
+            && self.active_rank(AbilityId::MAUL).is_some()
         {
             let pct_milli = URSA_MAUL_V
                 .health_as_damage_pct
@@ -2929,25 +2921,12 @@ fn beastmaster_talents(
     if book.has_talent_key("special_bonus_unique_beastmaster_6") {
         now.max_hp += Fixed::from_int(300);
     }
-    if can_attack && !wearer.broken && book.has_talent_key("special_bonus_unique_beastmaster_2") {
-        sums.bonus_damage += kept(wearer.illusion, 30);
+    // His beasts take theirs as they are summoned; Break takes no talent away.
+    if can_attack && wearer.hero && !wearer.illusion {
+        sums.bonus_damage += book
+            .lv_talented(&BEASTMASTER_INNER_BEAST_V.bonus_damage, 0)
+            .int();
     }
-}
-
-/// Enchant talents also grant their bonuses to the caster.
-fn apply_enchant_talents(now: &mut Stats, book: Option<&AbilityBook>) {
-    let Some(book) = book.filter(|b| {
-        b.slots
-            .iter()
-            .any(|s| s.id == dotaoss_proto::AbilityId::ENCHANT && s.level > 0)
-    }) else {
-        return;
-    };
-    let enchant = &ENCHANTRESS_ENCHANT_V;
-    now.armor += Fixed::from_int(book.lv_talented(&enchant.bonus_armor, 0).int());
-    now.attack_speed += Fixed::from_int(book.lv_talented(&enchant.bonus_attackspeed, 0).int());
-    now.max_hp += Fixed::from_int(book.lv_talented(&enchant.bonus_health, 0).int());
-    now.damage += book.lv_talented(&enchant.bonus_damage, 0).int();
 }
 
 /// The percent changes of a unit's pace, summed as Dota sums them. A unit
@@ -3512,7 +3491,7 @@ fn add_carried(
         sums.incoming_damage_bp += carried.incoming_damage_pct * 100;
     }
     if carried.outgoing_damage_pct != 0 {
-        let delta = kept(illusion, carried.outgoing_damage_pct) * rules::NOMINAL_BP / 100;
+        let delta = carried.outgoing_damage_pct * rules::NOMINAL_BP / 100;
         now.physical_amp_bp += delta;
         now.magic_amp_bp += delta;
         now.pure_amp_bp += delta;

@@ -368,11 +368,10 @@ fn fold_modifier(
         ModifierKind::Afterburner { half_ms } => {
             now.move_speed += Fixed::from_ratio(i32::from(half_ms), 2);
         }
-        ModifierKind::WrathOfGod if !wearer.broken => {
-            sums.bonus_damage += kept(
-                wearer.illusion,
-                dotaoss_core::wrath_of_god_damage(now.attributes.strength, wearer.hero_level),
-            );
+        // Break leaves it whole: `PASSIVE_OVERRIDES` of the core's passive policy.
+        ModifierKind::WrathOfGod => {
+            sums.bonus_damage +=
+                dotaoss_core::wrath_of_god_damage(now.attributes.strength, wearer.hero_level);
         }
         ModifierKind::Witchcraft if !wearer.broken => {
             sums.pace
@@ -561,10 +560,10 @@ fn fold_modifier(
                     dotaoss_core::culling_blade_armor_bonus(count, wearer.culling_level),
                 );
             }
-            EffectId::DUEL_DAMAGE_BOOST if !wearer.illusion => {
+            EffectId::DUEL_DAMAGE_BOOST => {
                 sums.bonus_damage += count.min(i32::MAX as u32) as i32;
             }
-            EffectId::ALCHEMIST_SCEPTER_SYNTH if !wearer.illusion && !wearer.broken => {
+            EffectId::ALCHEMIST_SCEPTER_SYNTH => {
                 let per = ALCHEMIST_GOBLINS_GREED_V.scepter_bonus_damage.first().int();
                 sums.bonus_damage += per.saturating_mul(count.min(100) as i32);
             }
@@ -674,7 +673,7 @@ fn fold_modifier(
                     } else {
                         "phase_movement_speed"
                     };
-                    sums.pace.change(def.value_int(key));
+                    sums.pace.change(kept(wearer.illusion, def.value_int(key)));
                 }
             }
         }

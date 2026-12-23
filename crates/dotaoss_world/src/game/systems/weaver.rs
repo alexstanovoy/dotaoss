@@ -107,6 +107,8 @@ pub struct FateThread {
     pub setup_left: u16,
     /// Ticks to the next slow, or to the end of a death linger.
     pub ticks_left: u16,
+    /// Percent of base attack damage it gives its caster, as it was when it established.
+    pub damage_pct: i32,
     /// True after target died while thread was established (lingers for `death_linger_duration`).
     pub lingering: bool,
 }
@@ -815,6 +817,7 @@ impl World {
             target,
             setup_left,
             ticks_left: 0,
+            damage_pct: 0,
             lingering: false,
         });
     }
@@ -844,7 +847,11 @@ impl World {
     }
 
     fn tick_fate_thread(&mut self, thread: &mut FateThread) -> bool {
-        if !self.alive(thread.caster) || self.broken(thread.caster) {
+        // Break stops a thread being tied; Dota 7.42a (build 7029) leaves an established one.
+        let establishing = thread.setup_left > 0;
+        if !self.alive(thread.caster)
+            || establishing && !self.passive_active(thread.caster, Ab::THREADS_OF_FATE)
+        {
             return false;
         }
         if thread.lingering {
@@ -855,7 +862,6 @@ impl World {
             self.linger_fate_thread(thread);
             return true;
         }
-        let establishing = thread.setup_left > 0;
         let distance = if establishing {
             &WEAVER_THREADS_OF_FATE_V.thread_setup_distance
         } else {
@@ -869,6 +875,7 @@ impl World {
             if thread.setup_left > 0 {
                 return true;
             }
+            self.establish_fate_thread(thread);
             self.mark_fate_thread(*thread);
         } else {
             thread.ticks_left -= 1;
@@ -881,6 +888,15 @@ impl World {
             );
         }
         true
+    }
+
+    fn establish_fate_thread(&self, thread: &mut FateThread) {
+        thread.setup_left = 0;
+        thread.damage_pct = self.lv_int(
+            thread.caster,
+            &WEAVER_THREADS_OF_FATE_V.damage_per_thread_hero,
+            0,
+        );
     }
 
     fn mark_fate_thread(&mut self, thread: FateThread) {
@@ -911,7 +927,9 @@ impl World {
 
     fn linger_fate_thread(&mut self, thread: &mut FateThread) {
         self.remove_fate_thread(*thread, RemovalReason::Teardown);
-        thread.setup_left = 0;
+        if thread.setup_left > 0 {
+            self.establish_fate_thread(thread);
+        }
         thread.lingering = true;
         thread.ticks_left = self.fate_thread_ticks(
             thread.caster,
