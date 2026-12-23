@@ -193,7 +193,7 @@ impl World {
         let restoration_bp = self
             .stats
             .get(unit)
-            .map_or(rules::NOMINAL_BP, |s| s.restoration_bp);
+            .map_or(rules::NOMINAL_BP, |s| s.restoration.kept_bp);
         let step = if toward_agility { points } else { -points };
         self.morphling.shifted[at].agility += step;
         self.lay_shifted_points(unit, self.morphling.shifted[at].agility);

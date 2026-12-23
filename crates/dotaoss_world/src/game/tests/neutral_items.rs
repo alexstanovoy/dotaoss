@@ -266,9 +266,9 @@ fn every_new_neutral_item_and_level_propagates_its_carried_stats_to_the_hero() {
                     "{tag}: spell_lifesteal_pct"
                 );
                 assert_eq!(
-                    after.restoration_bp - base.restoration_bp,
+                    after.restoration.kept_bp - base.restoration.kept_bp,
                     carried.restoration_amp_bp,
-                    "{tag}: restoration_bp"
+                    "{tag}: restoration"
                 );
             }
         }

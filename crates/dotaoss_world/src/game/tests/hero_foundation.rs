@@ -277,7 +277,7 @@ fn stat_mod_applies_stat_deltas_flags_and_dispel_rules() {
     );
     assert_eq!(boosted.cast_range_bonus, base.cast_range_bonus + 100);
     assert_eq!(boosted.damage_taken_bp, 8_500);
-    assert_eq!(boosted.restoration_bp, 12_000);
+    assert_eq!(boosted.restoration.kept_bp, 12_000);
     assert!(boosted.phased);
 
     // Unslowable: applying a -50% slow does not reduce move speed while UNSLOWABLE holds.

@@ -68,7 +68,7 @@ use dotaoss_proto::{AbilityId, Attributes, EffectId, Fixed, ItemId, TalentSlot};
 
 use crate::game::{
     AbilityBook, AppliedModifiers, Def, Entity, EntityAllocator, Health, Illusion, Inventory,
-    Level, Mana, Modifier, Modifiers, StatBonus, Stats, Table, Upgrades, disabled_in,
+    Level, Mana, Modifier, Modifiers, Restoration, StatBonus, Stats, Table, Upgrades, disabled_in,
     has_debuff_immunity, modifier_suppressed_by_immunity,
 };
 
@@ -1858,62 +1858,43 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
     }
 
+    /// Dota 7.42a (build 7029), over 42 combinations of sources: the amplifications of what a unit
+    /// restores come to `P = 1 - prod(1 - p)`, the cuts to `N = 1 - prod(1 - n)`, and it all scales
+    /// by `1 + R` with `R = P - N`. A heal also takes the amplification `G` of heals alone (Shallow
+    /// Grave's), as `2 - (1 - G)(1 - R)`.
     fn settle_restoration_amplification(&mut self) {
-        let mut pos_bp = self.sums.restoration_amp_bp;
-        let mut neg_bp = self.sums.restoration_neg_bp;
+        let either = dotaoss_core::diminishing_both;
+        let whole = rules::NOMINAL_BP;
+        let mut amplified = self.sums.restoration_amp_bp;
         if let Some(carried) = &self.carried {
-            if carried.restoration_amp_bp > 0 {
-                pos_bp = dotaoss_core::diminishing_both(pos_bp, carried.restoration_amp_bp);
-            }
+            amplified = either(amplified, carried.restoration_amp_bp);
             if carried.outgoing_heal_amp_bp > 0 {
                 self.now.outgoing_heal_bp =
                     scale_restoration(self.now.outgoing_heal_bp, carried.outgoing_heal_amp_bp);
             }
         }
-        if self.sums.restoration_cut_bp > 0 {
-            neg_bp = dotaoss_core::diminishing_both(neg_bp, self.sums.restoration_cut_bp);
-        }
-        let eq_bp = self.intermediate.equilibrium_heal_amp_bp;
-        if eq_bp > 0 {
-            pos_bp = dotaoss_core::diminishing_both(pos_bp, eq_bp);
-        }
-        self.now.outgoing_ally_heal_amp_bp = eq_bp;
+        let equilibrium = self.intermediate.equilibrium_heal_amp_bp;
+        self.now.outgoing_ally_heal_amp_bp = equilibrium;
+        amplified = either(amplified, equilibrium);
+        let cut = either(self.sums.restoration_neg_bp, self.sums.restoration_cut_bp);
+        let net = amplified - cut;
         // Dota 7.42: couriers outside the fountain have DISABLE_HEALING.
-        if self.kind.kind == dotaoss_proto::UnitKind::Courier
-            && !self
-                .working
-                .iter()
-                .any(|h| matches!(h.kind, ModifierKind::Fountain { .. }))
-        {
-            self.sums.restoration_blocked = true;
-        }
-        let before_redirect = if self.sums.restoration_blocked {
-            0
+        let blocked = self.sums.restoration_blocked
+            || self.kind.kind == dotaoss_proto::UnitKind::Courier
+                && !self
+                    .working
+                    .iter()
+                    .any(|h| matches!(h.kind, ModifierKind::Fountain { .. }));
+        let (restored, healed) = if blocked {
+            (0, 0)
         } else {
-            (rules::NOMINAL_BP + pos_bp - neg_bp).clamp(0, 2 * rules::NOMINAL_BP)
+            let unhealed = whole - self.sums.incoming_heal_amp_bp;
+            let short = i64::from(unhealed) * i64::from(whole - net) / i64::from(whole);
+            (whole + net, 2 * whole - short as i32)
         };
         let redirect_pct = self.sums.restoration_redirect_pct.clamp(0, 100);
-        self.now.restoration_bp = (i64::from(before_redirect) * i64::from(100 - redirect_pct) / 100)
-            .clamp(0, i64::from(2 * rules::NOMINAL_BP)) as i32;
-        self.now.restoration_redirect_bp = (before_redirect - self.now.restoration_bp).max(0);
-        if self.sums.incoming_heal_amp_bp > 0 {
-            self.now.incoming_heal_bp =
-                scale_restoration(rules::NOMINAL_BP, self.sums.incoming_heal_amp_bp);
-            let heal_before_redirect = if self.sums.restoration_blocked {
-                0
-            } else {
-                let pos_heal_bp =
-                    dotaoss_core::diminishing_both(pos_bp, self.sums.incoming_heal_amp_bp);
-                let keep_bp = (rules::NOMINAL_BP - neg_bp).max(0);
-                (i64::from(rules::NOMINAL_BP + pos_heal_bp) * i64::from(keep_bp)
-                    / i64::from(rules::NOMINAL_BP))
-                .clamp(0, i64::from(2 * rules::NOMINAL_BP)) as i32
-            };
-            self.now.heal_restoration_bp = Some(
-                (i64::from(heal_before_redirect) * i64::from(100 - redirect_pct) / 100)
-                    .clamp(0, i64::from(2 * rules::NOMINAL_BP)) as i32,
-            );
-        }
+        self.now.restoration = Restoration::split(restored, redirect_pct);
+        self.now.heal_restoration = Restoration::split(healed, redirect_pct);
     }
 
     fn settle_reveals(&mut self) {
@@ -2510,7 +2491,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             regen.hp = scaled(regen.hp, (100 + self.sums.hp_regen_amp_pct).max(0));
         }
         regen.hp = regen.hp.max(Fixed::ZERO);
-        let health = super::restoration::gain(regen.hp, &self.now);
+        let health = super::restoration::gain(regen.hp, self.now.restoration);
         self.now.hp_regen = health.amount;
         self.now.hp_regen_redirect = health.redirected;
         self.now.mana_regen = if self.working.has(EffectId::EMPOWERED_MANA_BREAK_DEBUFF) {
@@ -3322,6 +3303,14 @@ impl Sums {
         }
     }
 
+    /// Amplifies heals alone by a percentage.
+    fn add_heal_amp(&mut self, percent: i32) {
+        self.incoming_heal_amp_bp = dotaoss_core::diminishing_both(
+            self.incoming_heal_amp_bp,
+            percent.clamp(0, 100) * (rules::NOMINAL_BP / 100),
+        );
+    }
+
     fn add_restoration_mod(&mut self, mod_bp: i32) {
         if mod_bp > 0 {
             self.restoration_amp_bp =
@@ -3884,13 +3873,11 @@ const BASE_STATS: Stats = Stats {
     shift_hp_bonus: 0,
     astral_mana_delta: 0,
     damage_taken_bp: rules::NOMINAL_BP,
-    restoration_bp: rules::NOMINAL_BP,
+    restoration: Restoration::WHOLE,
+    heal_restoration: Restoration::WHOLE,
     outgoing_heal_bp: rules::NOMINAL_BP,
     outgoing_ally_heal_amp_bp: 0,
-    incoming_heal_bp: rules::NOMINAL_BP,
-    heal_restoration_bp: None,
     counts_as_melee: true,
-    restoration_redirect_bp: 0,
     illusion_attack_taken_bp: rules::NOMINAL_BP,
     slow_resist_bp: 0,
     accuracy: Odds::NEVER,

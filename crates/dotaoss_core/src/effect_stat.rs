@@ -422,6 +422,12 @@ pub enum EffectSource {
     Neutral(NeutralAbility),
 }
 
+/// Whether the healing amplification of an effect is of heals alone. Every other one is of
+/// regeneration and lifesteal as well.
+pub const fn amplifies_heals_alone(effect: EffectId) -> bool {
+    matches!(effect, EffectId::SHALLOW_GRAVE)
+}
+
 /// Whether the change `effect`'s table gives depends on the form its laying is in, which a
 /// recording cannot tell: a table that reads a form reads it of the laying that names one.
 pub fn depends_on_form(effect: EffectId, laying: &Laying<'_>) -> bool {

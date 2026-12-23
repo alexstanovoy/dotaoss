@@ -3,7 +3,7 @@
 use dotaoss_core::ModifierKind;
 use dotaoss_proto::{AbilityId, EffectId, Fixed, Inflictor, ItemId};
 
-use crate::game::{Entity, Health, Modifier, Modifiers, Stats, Table, World};
+use crate::game::{Entity, Health, Modifier, Modifiers, Restoration, Stats, Table, World};
 
 /// A requested restoration after the two restoration channels, before the recipient's HP cap.
 pub(crate) struct Gain {
@@ -85,19 +85,18 @@ pub(crate) fn effect(held: &Modifier, modifiers: &crate::game::ModifierTable) ->
     })
 }
 
-/// The same factor pair drives immediate healing and displayed/applied regeneration.
-pub(crate) fn gain(requested: Fixed, stats: &Stats) -> Gain {
+/// What comes of `requested` health along `factors`: the same pair drives immediate healing and
+/// displayed and applied regeneration. A loss of health is not a restoration, and takes no factor.
+pub(crate) fn gain(requested: Fixed, factors: Restoration) -> Gain {
+    if requested <= Fixed::ZERO {
+        return Gain {
+            amount: requested,
+            redirected: Fixed::ZERO,
+        };
+    }
     Gain {
-        amount: if requested > Fixed::ZERO {
-            super::bubble::restored(requested, stats.restoration_bp)
-        } else {
-            requested
-        },
-        redirected: if requested > Fixed::ZERO {
-            super::bubble::restored(requested, stats.restoration_redirect_bp)
-        } else {
-            Fixed::ZERO
-        },
+        amount: super::bubble::restored(requested, factors.kept_bp),
+        redirected: super::bubble::restored(requested, factors.redirected_bp),
     }
 }
 
@@ -183,9 +182,9 @@ pub(crate) fn heal(
         return Fixed::ZERO;
     };
     let scaled = match route.scaling {
-        Scaling::Heal => heal_gain(requested, stat),
-        Scaling::Restoration => gain(requested, stat),
-        Scaling::Settled if stat.restoration_bp == 0 => return Fixed::ZERO,
+        Scaling::Heal => gain(requested, stat.heal_restoration),
+        Scaling::Restoration => gain(requested, stat.restoration),
+        Scaling::Settled if stat.restoration.kept_bp == 0 => return Fixed::ZERO,
         Scaling::Settled => Gain {
             amount: requested,
             redirected: Fixed::ZERO,
@@ -216,7 +215,7 @@ pub(crate) fn heal_from(
 }
 
 /// Lifesteal (physical, spell, and flat on-attack lifesteal): governed solely by Health
-/// Restoration (`restoration_bp`), NOT by Outgoing or Incoming Heal Amplification (Holy Locket).
+/// Restoration ([`Stats::restoration`]), NOT by Outgoing or Incoming Heal Amplification (Holy Locket).
 pub(crate) fn lifesteal(
     target: Entity,
     requested: Fixed,
@@ -307,36 +306,6 @@ pub(crate) fn heal_no_tether(
         ..HealRoute::heal(None, None)
     };
     heal(target, requested, route, stats, health, modifiers)
-}
-
-/// A heal scaled by the recipient's incoming heal amplification and Health Restoration, or by
-/// the heal-specific restoration factor where one replaces both.
-fn heal_gain(requested: Fixed, stat: &Stats) -> Gain {
-    if requested <= Fixed::ZERO {
-        return Gain {
-            amount: requested,
-            redirected: Fixed::ZERO,
-        };
-    }
-    let Some(heal_bp) = stat.heal_restoration_bp else {
-        return gain(
-            super::bubble::restored(requested, stat.incoming_heal_bp),
-            stat,
-        );
-    };
-    let redirected = if stat.restoration_redirect_bp > 0 && stat.restoration_bp > 0 {
-        let total_bp = stat.restoration_bp + stat.restoration_redirect_bp;
-        let heal_redirect_bp = (i64::from(heal_bp) * i64::from(stat.restoration_redirect_bp)
-            / i64::from(stat.restoration_bp))
-        .clamp(0, i64::from(total_bp)) as i32;
-        super::bubble::restored(requested, heal_redirect_bp)
-    } else {
-        Fixed::ZERO
-    };
-    Gain {
-        amount: super::bubble::restored(requested, heal_bp),
-        redirected,
-    }
 }
 
 /// Dota emits the diverted amount after applying the HP cap, proportioned by actual gain.

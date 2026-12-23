@@ -1,5 +1,6 @@
 //! The numbers an entity fights by, worked out afresh every tick.
 
+use dotaoss_core::rules::NOMINAL_BP;
 use dotaoss_core::{MagicResist, Odds};
 use dotaoss_proto::{Attribute, Attributes, DamageKind, Fixed};
 
@@ -154,21 +155,14 @@ pub struct Stats {
     /// it takes, in basis points where 10_000 is all of it: an illusion
     /// takes more than that.
     pub damage_taken_bp: i32,
-    /// Share of what it regenerates and of every heal it takes that comes
-    /// through, in basis points where 10_000 is all of it: Dota's Health
-    /// Restoration.
-    pub restoration_bp: i32,
-    /// The before/after restoration-factor difference attributable to redirection.
-    pub restoration_redirect_bp: i32,
+    /// What comes of its regeneration and lifesteal: Dota's Health Restoration.
+    pub restoration: Restoration,
+    /// What comes of every heal it takes: the same with the amplification of heals alone.
+    pub heal_restoration: Restoration,
     /// Amplification of healing this unit produces.
     pub outgoing_heal_bp: i32,
     /// Extra healing amplification when healing another unit, in basis points.
     pub outgoing_ally_heal_amp_bp: i32,
-    /// Incoming heal amplification applied to immediate heals (not HP regeneration), in basis points.
-    pub incoming_heal_bp: i32,
-    /// Effective heal restoration factor (basis points) when incoming heal amp is active,
-    /// combining positive incoming heal amp diminishingly with positive Health Restoration.
-    pub heal_restoration_bp: Option<i32>,
     /// Whether this unit receives melee item bonuses (melee units, or Vengeful Spirit with unbroken
     /// Retribution).
     pub counts_as_melee: bool,
@@ -255,6 +249,32 @@ pub struct Stats {
     /// [`ModifierKind::VisionGrant`](dotaoss_core::ModifierKind::VisionGrant)
     /// on it gives.
     pub vision_grant: Option<(dotaoss_proto::Team, Fixed)>,
+}
+
+/// Where a restoration goes, in basis points of what was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Restoration {
+    /// The share its owner gains.
+    pub kept_bp: i32,
+    /// The share a redirection takes to whoever laid it.
+    pub redirected_bp: i32,
+}
+
+impl Restoration {
+    /// All of it, to its owner.
+    pub const WHOLE: Self = Self {
+        kept_bp: NOMINAL_BP,
+        redirected_bp: 0,
+    };
+
+    /// `total_bp` of what was asked for, of which a redirection takes `redirect_pct` percent.
+    pub(in crate::game) fn split(total_bp: i32, redirect_pct: i32) -> Self {
+        let kept_bp = total_bp * (100 - redirect_pct) / 100;
+        Self {
+            kept_bp,
+            redirected_bp: total_bp - kept_bp,
+        }
+    }
 }
 
 impl Stats {

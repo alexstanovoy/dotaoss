@@ -102,7 +102,8 @@ impl World {
             body_st.armor = soul_st.armor;
             body_st.armor_subunits = soul_st.armor_subunits;
             body_st.magic_resist = soul_st.magic_resist;
-            body_st.restoration_bp = soul_st.restoration_bp;
+            body_st.restoration = soul_st.restoration;
+            body_st.heal_restoration = soul_st.heal_restoration;
         }
         if let (Some(soul_hp), Some(body_hp)) = (
             self.health.get(soul).map(|h| h.hp),

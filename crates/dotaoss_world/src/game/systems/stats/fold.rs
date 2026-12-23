@@ -230,6 +230,9 @@ fn fold_modifier(
                 sums.add_restoration_mod(-cut.restoration_cut_bp);
                 delta.heal_amp_pct = 0;
             }
+            if dotaoss_core::amplifies_heals_alone(effect) {
+                sums.add_heal_amp(i32::from(std::mem::take(&mut delta.heal_amp_pct)));
+            }
             fold_stat_mod(now, bat, sums, held, effect, delta, flags, wearer);
         }
         ModifierKind::Periodic { effect, flags, .. } => {
@@ -634,14 +637,7 @@ fn fold_modifier(
                 .unwrap_or(i32::from(restoration_cut_pct) * 100);
             sums.add_restoration_mod(-cut_bp.clamp(0, rules::NOMINAL_BP));
         }
-        ModifierKind::HealAmpBuff { amp_pct, .. } => {
-            if amp_pct > 0 {
-                sums.incoming_heal_amp_bp = dotaoss_core::diminishing_both(
-                    sums.incoming_heal_amp_bp,
-                    (amp_pct * 100).clamp(0, rules::NOMINAL_BP),
-                );
-            }
-        }
+        ModifierKind::HealAmpBuff { amp_pct, .. } => sums.add_heal_amp(amp_pct),
         ModifierKind::BloodslingerDebuff {
             slow_min_pct,
             slow_max_pct,
