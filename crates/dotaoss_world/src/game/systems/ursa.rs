@@ -250,7 +250,13 @@ impl World {
             return false;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Strong);
-        let dur = self.lv_ticks(caster, &URSA_ENRAGE_V.duration, lvl);
+        // Cast again, it lasts for what was left of it as well.
+        let left = self.modifiers.get(caster).and_then(|on_it| {
+            let mut held = on_it.active();
+            let enrage = held.find(|held| held.kind.effect_id() == Ef::URSA_ENRAGE)?;
+            enrage.ticks_left.get()
+        });
+        let dur = self.lv_ticks(caster, &URSA_ENRAGE_V.duration, lvl) + left.unwrap_or(0);
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
