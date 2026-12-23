@@ -1,5 +1,8 @@
 unit!(400);
 
+/// How often Nature's Grasp damages whoever stands in the vines (Dota 7.42a, build 7029).
+pub const NATURES_GRASP_INTERVAL: crate::Ms = crate::Ms(250);
+
 abilities!(
     NATURES_GRASP,
     LEECH_SEED.with_attack_windup(),

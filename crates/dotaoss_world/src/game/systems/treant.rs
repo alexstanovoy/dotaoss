@@ -6,27 +6,28 @@
 //! - Innate — Nature's Guise (`treant_natures_guise`)
 //! - R — Overgrowth (`treant_overgrowth`)
 
+use dotaoss_core::heroes::treant::NATURES_GRASP_INTERVAL;
 use dotaoss_core::heroes::treant::data::{
     TREANT_EYES_IN_THE_FOREST_V, TREANT_LEECH_SEED_V, TREANT_LIVING_ARMOR_V,
     TREANT_NATURES_GRASP_V, TREANT_NATURES_GUISE_V, TREANT_OVERGROWTH_V,
 };
 use dotaoss_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, kind_def, move_towards, percent_to_bp,
-    rules as r,
+    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards, kind_def, move_towards,
+    per_tick, percent_to_bp, rules as r,
 };
 use dotaoss_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Period, Target, Team,
-    UnitKind, Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, FlightEnd, Inflictor, Period, Target,
+    Team, UnitKind, Vec2,
 };
 
-use super::cadence::period_of;
+use super::cadence::{beats, period_of, period_of_ms};
+use super::hitting::DamageBasis;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
     AreaQuery, Category, CooldownAdjust, Landed, Pierce, RemovalReason, Tree, World,
 };
 
 const MAX_VINE_CASTS: usize = 512;
-const VINE_PULSE_TICKS: u32 = r::TICKS_PER_SECOND / 2;
 const MAX_VINE_PER_CAST: usize = 10;
 const MAX_ENCHANTED_TREES: usize = 16;
 const MAX_LIVING_ARMORS: usize = 32;
@@ -62,7 +63,7 @@ pub struct VineCast {
     next_hits: Vec<(Entity, u32)>,
     radius: Fixed,
     vision: i32,
-    damage: i32,
+    damage: Fixed,
     slow_pct: i16,
     started: u32,
     creation: u32,
@@ -126,10 +127,23 @@ pub struct LeechPulse {
     pub pos: Vec2,
     pub radius: i32,
     pub heal_per_pulse: Fixed,
+    /// The percent of the damage dealt that each pulse heals on top.
+    pub leech_pct: i32,
     pub max_units: u8,
     pub pulses_left: u8,
     pub period: Period,
     pub next_pulse_in: u16,
+}
+
+/// A Leech Seed heal on its way to an ally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct LeechHeal {
+    pub owner: Entity,
+    pub body: Entity,
+    pub ally: Entity,
+    pub at: Vec2,
+    pub speed_per_tick: Fixed,
+    pub amount: Fixed,
 }
 
 /// Grace-time tracker for Nature's Guise after leaving tree proximity.
@@ -148,6 +162,7 @@ pub struct TreantState {
     pub eyes: Vec<EnchantedTree>,
     pub living_armor_blocks: Vec<LivingArmorBlock>,
     pub leech_pulses: Vec<LeechPulse>,
+    pub leech_heals: Vec<LeechHeal>,
     pub guise_grace: Vec<GuiseGrace>,
 }
 
@@ -158,12 +173,14 @@ impl TreantState {
             eyes,
             living_armor_blocks,
             leech_pulses,
+            leech_heals,
             guise_grace,
         } = self;
         vine_casts.is_empty()
             && eyes.is_empty()
             && living_armor_blocks.is_empty()
             && leech_pulses.is_empty()
+            && leech_heals.is_empty()
             && guise_grace.is_empty()
     }
 }
@@ -185,6 +202,10 @@ impl StateHash for TreantState {
         if !self.leech_pulses.is_empty() {
             h.u8(0x27);
             self.leech_pulses.state_hash(h);
+        }
+        if !self.leech_heals.is_empty() {
+            h.u8(0x29);
+            self.leech_heals.state_hash(h);
         }
         if !self.guise_grace.is_empty() {
             h.u8(0x28);
@@ -262,8 +283,10 @@ impl World {
             next_hits: Vec::new(),
             radius: self.widened_of(caster, self.lv_int(caster, &data.latch_range, lvl)),
             vision: self.lv_aoe(caster, &data.latch_vision, lvl),
-            damage: self.lv_int(caster, &data.damage_per_second, lvl) * VINE_PULSE_TICKS as i32
-                / r::TICKS_PER_SECOND as i32,
+            damage: Fixed::from_ratio(
+                self.lv_int(caster, &data.damage_per_second, lvl) * NATURES_GRASP_INTERVAL.0 as i32,
+                1_000,
+            ),
             slow_pct: -self
                 .laid_stat(Ef::NATURES_GRASP, caster, lvl)
                 .delta
@@ -288,18 +311,17 @@ impl World {
         })
     }
 
-    fn heal_leech_allies(
-        &mut self,
-        caster: Entity,
-        center: Vec2,
-        radius: i32,
-        amount: Fixed,
-        max_units: u8,
-    ) {
-        if amount <= Fixed::ZERO || max_units == 0 {
+    /// Sends one pulse's heals from the seeded unit to the allies around it.
+    fn launch_leech_heals(&mut self, pulse: &LeechPulse) {
+        let caster = pulse.owner;
+        let Some(&team) = self.team.get(caster) else {
+            return;
+        };
+        if pulse.heal_per_pulse <= Fixed::ZERO {
             return;
         }
-        let mut allies = self.leech_allies_near(caster, center, radius);
+        let speed = r::units(self.lv_int(caster, &TREANT_LEECH_SEED_V.projectile_speed, 0));
+        let mut allies = self.leech_allies_near(caster, pulse.pos, pulse.radius);
         allies.sort_by_key(|&a| {
             let missing = self
                 .stats
@@ -309,9 +331,42 @@ impl World {
             let is_hero = self.kind.get(a) == Some(&UnitKind::Hero);
             (!is_hero, -missing)
         });
-        for ally in allies.into_iter().take(usize::from(max_units)) {
-            self.heal_from_ability(caster, ally, Ab::LEECH_SEED, amount);
+        for ally in allies.into_iter().take(usize::from(pulse.max_units)) {
+            if self.treant.leech_heals.len() >= MAX_LEECH_PULSES {
+                return;
+            }
+            let aim = self.pos(ally).unwrap_or(pulse.pos);
+            let facing = facing_towards(pulse.pos, aim);
+            let body =
+                self.launch_linear_flight(caster, Ab::LEECH_SEED, pulse.pos, facing, team, speed);
+            self.treant.leech_heals.push(LeechHeal {
+                owner: caster,
+                body,
+                ally,
+                at: pulse.pos,
+                speed_per_tick: per_tick(speed),
+                amount: pulse.heal_per_pulse,
+            });
         }
+    }
+
+    fn tick_leech_heals(&mut self) {
+        let mut heals = std::mem::take(&mut self.treant.leech_heals);
+        heals.retain_mut(|heal| {
+            let Some(aim) = self.pos(heal.ally).filter(|_| self.alive(heal.ally)) else {
+                self.finish_linear_flight(heal.body, heal.at, None, FlightEnd::Expired);
+                return false;
+            };
+            heal.at = move_towards(heal.at, aim, heal.speed_per_tick);
+            if !heal.at.within(aim, self.area_bound(heal.ally)) {
+                self.move_linear_flight(heal.body, heal.at);
+                return true;
+            }
+            self.finish_linear_flight(heal.body, heal.at, Some(heal.ally), FlightEnd::Impact);
+            self.heal_from_ability(heal.owner, heal.ally, Ab::LEECH_SEED, heal.amount);
+            false
+        });
+        self.treant.leech_heals = heals;
     }
 
     fn leech_allies_near(&self, caster: Entity, center: Vec2, radius: i32) -> Vec<Entity> {
@@ -371,21 +426,13 @@ impl World {
             pos: center,
             radius: self.lv_int(caster, &data.radius, lvl),
             heal_per_pulse: Fixed::from_int(flat) + attack.scale_pct(pct),
+            leech_pct: pct,
             max_units: self.lv_int(caster, &data.max_heal_units, lvl).clamp(1, 20) as u8,
-            pulses_left: pulses - 1,
+            pulses_left: pulses,
             period: period_of(interval),
-            next_pulse_in: interval,
+            // The first waits for the seed's own damage, which it leeches as well.
+            next_pulse_in: 1,
         };
-        self.heal_leech_allies(
-            caster,
-            center,
-            pulse.radius,
-            pulse.heal_per_pulse,
-            pulse.max_units,
-        );
-        if pulse.pulses_left == 0 {
-            return;
-        }
         if self.treant.leech_pulses.len() >= MAX_LEECH_PULSES {
             self.treant.leech_pulses.remove(0);
         }
@@ -397,13 +444,6 @@ impl World {
         else {
             return false;
         };
-        if self.item_wave_c.reflecting {
-            if self.resolve_unit_spell_target(caster, cast.target, Ab::LEECH_SEED, true) {
-                let attack = self.stats.get(caster).map_or(0, |stats| stats.damage);
-                self.apply_leech_seed(caster, cast.target, lvl, Fixed::from_int(attack));
-            }
-            return true;
-        }
         if self.disarmed(caster)
             || !self.leech_seed_target(cast.target)
             || !self.open_to_attack_from(caster, cast.target)
@@ -731,9 +771,7 @@ impl World {
         if self.wears_illusion(by) || !self.alive(on) || !self.leech_seed_target(on) {
             return;
         }
-        if let crate::game::HitEffect::LeechSeed { level } = blow.effect
-            && self.resolve_unit_spell_target(by, on, Ab::LEECH_SEED, false)
-        {
+        if let crate::game::HitEffect::LeechSeed { level } = blow.effect {
             self.apply_leech_seed(by, on, usize::from(level), blow.health_lost);
         }
         self.try_super_bloom_splash(by, on, blow);
@@ -814,6 +852,9 @@ impl World {
     pub(crate) fn on_damage_treant(&mut self, felt: &[Landed]) {
         for blow in felt {
             let unit = blow.target;
+            if blow.inflictor == Some(Inflictor::Ability(Ab::LEECH_SEED)) {
+                self.leech_seed_damage(blow);
+            }
             if blow.removal
                 || blow.amount <= 0
                 || !self.alive(unit)
@@ -837,6 +878,17 @@ impl World {
         }
     }
 
+    /// Adds what the seed's own damage came to to the heals of the seed that dealt it.
+    fn leech_seed_damage(&mut self, blow: &Landed) {
+        let mut newest = self.treant.leech_pulses.iter_mut().rev();
+        if let Some(pulse) =
+            newest.find(|pulse| Some(pulse.owner) == blow.source && pulse.target == blow.target)
+        {
+            let dealt = blow.amount(DamageBasis::AfterMitigation);
+            pulse.heal_per_pulse += dealt.percent(pulse.leech_pct).health();
+        }
+    }
+
     fn tick_vine_casts(&mut self) {
         let mut casts = std::mem::take(&mut self.treant.vine_casts);
         casts.retain_mut(|cast| {
@@ -853,13 +905,11 @@ impl World {
     }
 
     fn pulse_vine_cast(&mut self, cast: &mut VineCast, age: u32) {
+        let interval = period_of_ms(NATURES_GRASP_INTERVAL);
         let mut victims = Vec::new();
         for (index, &center) in cast.centers.iter().enumerate() {
             let latch_at = cast.latch + index as u32 * cast.creation;
-            if cast.alive_at(age, index)
-                && age >= latch_at
-                && (age - latch_at).is_multiple_of(VINE_PULSE_TICKS)
-            {
+            if cast.alive_at(age, index) && age >= latch_at && beats(age - latch_at, interval) {
                 victims.extend(self.walking_area_targets(AreaQuery::enemies(
                     cast.team,
                     center,
@@ -875,11 +925,10 @@ impl World {
         victims.dedup();
         cast.next_hits.retain(|&(_, next)| next > age);
         victims.retain(|victim| !cast.next_hits.iter().any(|&(unit, _)| unit == *victim));
-        cast.next_hits.extend(
-            victims
-                .iter()
-                .map(|&victim| (victim, age + VINE_PULSE_TICKS)),
-        );
+        // Vines that beat out of step with each other hurt no more often than one.
+        let next = age + u32::from(interval.ticks_ceil()) - 1;
+        cast.next_hits
+            .extend(victims.iter().map(|&victim| (victim, next)));
         let slow = Mk::stat_mod(
             Ef::NATURES_GRASP,
             StatDelta {
@@ -894,15 +943,15 @@ impl World {
                 slow,
                 Some(cast.owner),
                 Ab::NATURES_GRASP,
-                Some(VINE_PULSE_TICKS + 1),
+                Some(u32::from(interval.ticks_ceil()) + 1),
             );
-            self.push_spell_hit(
+            self.hits.push_back(crate::game::Hit::spell_damage(
                 Some(cast.owner),
-                Ab::NATURES_GRASP,
+                Some(Inflictor::Ability(Ab::NATURES_GRASP)),
                 victim,
                 cast.damage,
                 Dk::Magical,
-            );
+            ));
             self.ensure_stats(victim);
         }
     }
@@ -925,7 +974,7 @@ impl World {
             }
             p.next_pulse_in = p.next_pulse_in.saturating_sub(1);
             if p.next_pulse_in == 0 {
-                self.heal_leech_allies(p.owner, p.pos, p.radius, p.heal_per_pulse, p.max_units);
+                self.launch_leech_heals(&p);
                 p.pulses_left = p.pulses_left.saturating_sub(1);
                 p.next_pulse_in = p.period.nearest_ticks();
             }
@@ -943,7 +992,7 @@ impl World {
     }
 
     fn update_natures_guise_for(&mut self, unit: Entity) {
-        let near = !self.broken(unit) && self.near_guise_tree(unit);
+        let near = self.near_guise_tree(unit);
         let index = self
             .treant
             .guise_grace
@@ -965,7 +1014,7 @@ impl World {
         } else {
             state.ticks_left = state.ticks_left.saturating_sub(1);
         }
-        if state.ticks_left == 0 || self.broken(unit) {
+        if state.ticks_left == 0 {
             if state.invisible {
                 self.start_guise_cooldown(unit);
             }
@@ -1080,6 +1129,7 @@ impl World {
     pub(crate) fn tick_treant(&mut self) {
         self.tick_vine_casts();
         self.tick_eyes();
+        self.tick_leech_heals();
         self.tick_leech_pulses();
         if !self.treant.living_armor_blocks.is_empty() {
             let modifiers = &self.modifiers;
@@ -1118,6 +1168,15 @@ impl World {
             self.treant.vine_casts.retain(|p| p.owner != entity);
             self.remove_eyes_where(|_, eye| eye.owner == entity);
             self.treant.leech_pulses.retain(|p| p.owner != entity);
+            let mut heals = std::mem::take(&mut self.treant.leech_heals);
+            heals.retain(|heal| {
+                let ends = heal.owner == entity;
+                if ends {
+                    self.finish_linear_flight(heal.body, heal.at, None, FlightEnd::Expired);
+                }
+                !ends
+            });
+            self.treant.leech_heals = heals;
         }
     }
 }
