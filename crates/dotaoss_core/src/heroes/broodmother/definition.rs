@@ -79,6 +79,7 @@ const EFFECTS: &[EffectDef] = &[
         .with_states(crate::StateRow::always(crate::State::PHASED)),
     effect!(dispellable_debuff, INCAPACITATING_BITE).with_stat(stats::incapacitating_bite),
     effect!(dispellable_debuff, STICKY_SNARE_ROOT)
+        .with_tick_schedule(TickSchedule::ImmediateNoFinal)
         .with_states(crate::StateRow::always(crate::State::ROOTED)),
     effect!(buff, SPIDERS_MILK_HEAL),
     EffectDef {

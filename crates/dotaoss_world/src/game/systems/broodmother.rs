@@ -22,9 +22,6 @@ use dotaoss_core::heroes::broodmother::data::{
     BROODMOTHER_SPIN_WEB_V, BROODMOTHER_STICKY_SNARE_V,
 };
 
-/// Hard per-owner cap on combined Spiderlings + Spiderites.
-pub(crate) const MAX_SPIDERS_PER_OWNER: usize = 18;
-
 /// Hard per-owner cap on Spin Web zones.
 const MAX_WEBS_PER_OWNER: usize = 9;
 
@@ -84,6 +81,8 @@ pub struct HungerClock {
     pub caster: Entity,
     level: u8,
     started: u32,
+    /// The tick its aura goes out. What it put on lingers past that as any aura's does.
+    ends_at: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -116,7 +115,13 @@ impl World {
         let duration = self.lv_ticks(caster, &data.duration, level);
         self.put_modifier(
             caster,
-            hunger_modifier(caster, damage_bp, lifesteal, bat_cut_ms, duration),
+            hunger_modifier(
+                caster,
+                damage_bp,
+                lifesteal,
+                bat_cut_ms,
+                duration + rules::AURA_LINGER_TICKS,
+            ),
         );
         self.broodmother
             .active_hungers
@@ -125,6 +130,7 @@ impl World {
             caster,
             level: level as u8,
             started: self.tick,
+            ends_at: self.tick + duration,
         });
         self.ensure_stats(caster);
         true
@@ -511,7 +517,7 @@ impl World {
                 at,
                 payload.summon_ticks,
                 None,
-                MAX_SPIDERS_PER_OWNER,
+                0,
             );
             self.broodmother.spiderlings.push(Spiderling {
                 unit: spider,
@@ -564,7 +570,7 @@ impl World {
             clamp_to_map(pos),
             summon_ticks,
             None,
-            MAX_SPIDERS_PER_OWNER,
+            0,
         );
         self.broodmother.spiderlings.push(Spiderling {
             unit: spider,
@@ -757,6 +763,9 @@ impl World {
     fn advance_hunger(&mut self, clock: HungerClock) -> bool {
         let caster = clock.caster;
         let level = usize::from(clock.level);
+        if self.tick >= clock.ends_at {
+            return false;
+        }
         let Some(held) = self
             .modifiers
             .get(caster)
@@ -814,7 +823,11 @@ impl World {
             })
             .collect();
         for unit in units {
-            self.put_stat_modifier(unit, hunger_modifier(caster, 0, lifesteal, bat_cut_ms, 2));
+            let linger = rules::AURA_LINGER_TICKS;
+            self.put_stat_modifier(
+                unit,
+                hunger_modifier(caster, 0, lifesteal, bat_cut_ms, linger),
+            );
         }
     }
 
