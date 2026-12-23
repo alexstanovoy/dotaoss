@@ -153,7 +153,7 @@ impl World {
             Some(by),
             Some(Inflictor::Ability(Ab::SHADOW_DEMON_MENACE)),
             Ef::SHADOW_DEMON_MENACE,
-            CoreDispel::No,
+            CoreDispel::Unstated,
             1,
             255,
             self.laid_stat(Ef::SHADOW_DEMON_MENACE, owner, 0).delta,
@@ -692,10 +692,7 @@ impl World {
             self.dispel(entry.target, entry.dispel(), DispelPower::Basic);
             let elapsed = u32::from(entry.total_ticks - entry.ticks_left);
             if entry.apply_poison && elapsed.is_multiple_of(rules::TICKS_PER_SECOND) {
-                let level = self
-                    .carried_level(entry.caster, Ab::SHADOW_POISON)
-                    .saturating_sub(1);
-                self.apply_shadow_poison_stack(entry.caster, entry.target, usize::from(level));
+                self.poison_by_purge(entry.caster, entry.target);
             }
             entry.ticks_left -= 1;
             if entry.ticks_left == 0 {
@@ -708,6 +705,26 @@ impl World {
             true
         });
         self.shadow_demon.purges = purges;
+    }
+
+    /// The Shadow Poison a purge lays every second hurts as one that hits does.
+    fn poison_by_purge(&mut self, caster: Entity, victim: Entity) {
+        let level = usize::from(
+            self.carried_level(caster, Ab::SHADOW_POISON)
+                .saturating_sub(1),
+        );
+        let damage = self.lv_int(caster, &SHADOW_DEMON_SHADOW_POISON_V.hit_damage, level);
+        self.hits.push_back(
+            Hit::spell_damage(
+                Some(caster),
+                Some(Inflictor::Ability(Ab::SHADOW_POISON)),
+                victim,
+                damage,
+                Dk::Magical,
+            )
+            .with_flags(DamageFlags::HITS_DISRUPTED),
+        );
+        self.apply_shadow_poison_stack(caster, victim, level);
     }
 
     /// What `entry` does to its target's stats at `age` (ticks gone, ticks in all): Demonic

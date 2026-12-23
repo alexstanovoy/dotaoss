@@ -43,7 +43,7 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     effect!(buff, SHADOW_DEMON_DEMONIC_CLEANSE),
     effect!(debuff, SHADOW_DEMON_PURGE_SLOW).with_stat(stats::purge_slow),
-    effect!(debuff, SHADOW_DEMON_MENACE).with_stat(stats::menace),
+    effect!(dispellable_debuff, SHADOW_DEMON_MENACE).with_stat(stats::menace),
 ];
 
 hero_entry!(HERO_DEF, ABILITIES, EFFECTS);
