@@ -370,6 +370,7 @@ impl World {
         self.perform_instant_attack(InstantAttackSpec {
             roll_damage: true,
             inflictor: Some(Inflictor::Ability(AbilityId::ASTRAL_STEP)),
+            true_strike: true,
             no_cleave: true,
             item_potency: Some(potency),
             min_crit_pct: crit_pct,
@@ -659,6 +660,8 @@ impl World {
             Some(pull_ticks),
         );
         if self.aether_pull_time(victim, r.owner).is_some() {
+            self.cancel_action(victim);
+            self.forget_walk(victim);
             let delta = r.pos - start;
             let dest = start + delta * Fixed::from_ratio(pull_pct, 100);
             self.void_spirit.pulls.push(AetherPull {
@@ -669,6 +672,12 @@ impl World {
             });
         }
         self.ensure_stats(victim);
+    }
+
+    /// Whether an Aether Remnant drags `unit`, which no order reaches though nothing stuns it.
+    pub(crate) fn pulled_by_aether_remnant(&self, unit: Entity) -> bool {
+        self.working_modifiers(unit)
+            .any(|held| held.kind.effect_id() == EffectId::AETHER_REMNANT_PULL)
     }
 
     fn aether_pull_time(&self, victim: Entity, caster: Entity) -> Option<u32> {
@@ -861,9 +870,7 @@ impl World {
                     self.put_stat_modifier(
                         victim,
                         Modifier::new(
-                            ModifierKind::Marker {
-                                effect: EffectId::DISSIMILATE_ROOT,
-                            },
+                            ModifierKind::Rooted,
                             Some(d.caster),
                             Some(Inflictor::Ability(AbilityId::DISSIMILATE)),
                             Some(root_ticks),
@@ -888,7 +895,7 @@ impl World {
             dmg,
             DamageKind::Magical,
         ));
-        if silence_ticks > 0 {
+        if silence_ticks > 0 && !self.blocks_instant_effect(victim, false) {
             self.put_stat_modifier(
                 victim,
                 Modifier::new(

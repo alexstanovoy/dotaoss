@@ -27,7 +27,7 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, AETHER_REMNANT_PULL).with_states(StateRow::always(State::STUNNED)),
+    effect!(dispellable_debuff, AETHER_REMNANT_PULL).with_states(StateRow::always(State::SILENCED)),
     effect!(buff, DISSIMILATE_PHASE).with_states(StateRow::always(
         State::SILENCED
             .union(State::MUTED)
@@ -39,6 +39,7 @@ const EFFECTS: &[EffectDef] = &[
             .union(State::CONCEALED)
             .union(State::TRUESIGHT_IMMUNE),
     )),
+    // Nothing lays it: the root is Dota's own `modifier_rooted`.
     effect!(dispellable_debuff, DISSIMILATE_ROOT).with_states(StateRow::always(State::ROOTED)),
     EffectDef {
         dispellable: true,
