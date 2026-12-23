@@ -128,10 +128,10 @@ impl World {
         }
     }
 
-    /// Whether `unit` is currently channeling with Oblivion Savant active (unbroken).
+    /// Whether `unit` is currently channeling with Oblivion Savant at work.
     pub(crate) fn is_channelling_oblivion_drain(&self, unit: Entity) -> bool {
         self.is_channelling(unit)
-            && !self.broken(unit)
+            && !self.is_passive_broken(unit, AbilityId::OBLIVION_SAVANT)
             && !self.wears_illusion(unit)
             && self.has_ability_or_innate(unit, AbilityId::OBLIVION_SAVANT)
     }
@@ -630,9 +630,6 @@ impl World {
             .is_some_and(|pool| pool.hp >= stats.max_hp);
         if full_health {
             return true;
-        }
-        if !self.above_last_point(caster) {
-            return false;
         }
         let amp = self.stats.get(caster).map_or(rules::NOMINAL_BP, |stats| {
             rules::NOMINAL_BP
