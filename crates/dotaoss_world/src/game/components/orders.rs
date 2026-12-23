@@ -59,6 +59,15 @@ pub enum UnitOrder {
     },
 }
 
+/// A turn a body has not finished.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct Turn {
+    pub heading: Angle,
+    /// Where its last step left the body. One found facing anywhere else was set that way, and has
+    /// no turn left to make.
+    pub left_at: Angle,
+}
+
 /// The order in hand, a cast waiting on it, and how soon an enemy hero's
 /// attack order may draw it again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -84,10 +93,10 @@ pub struct Orders {
     /// How far off the aim of that cast its caster stood, in brads, before this tick turned it
     /// (the angle the cast's start is judged by); none when the body was not walked.
     pub pending_gap: Option<u16>,
-    /// The heading a cast that has gone off still has its caster coming round to: a Blink
-    /// Dagger takes its user across the map before it has finished turning to it (Dota's
-    /// facing goes on at the turn rate). Any order puts it away.
-    pub turning_to: Option<Angle>,
+    /// The heading its body is still coming round to. A stop does not end the turn, nor does a
+    /// Blink Dagger that takes its user across the map in the middle of it: Dota's facing goes on
+    /// at the turn rate until it is there or is given another heading.
+    pub turning_to: Option<Turn>,
     /// The last of the immediate casts ordered this tick, which go off beside whatever the
     /// entity is doing. They are the first of the orders in `World::waiting`; one that a stun
     /// catches stays there. A neutral's own cast stands here alone.

@@ -9,7 +9,7 @@ use dotaoss_proto::{Angle, Fixed, Target, Team, Vec2};
 
 use crate::game::{
     ActionPhase, ActionState, Blocked, Entity, LocalAsk, LocalScratch, Obstacles, PendingCast,
-    Plan, Planner, Route, Trace, UnitOrder, World, plan_local_into, plan_radius,
+    Plan, Planner, Route, Trace, Turn, UnitOrder, World, plan_local_into, plan_radius,
 };
 
 use crate::profile::Phase;
@@ -316,10 +316,11 @@ impl World {
     fn walk_one(&mut self, entity: Entity, scratch: &mut LocalScratch) {
         self.note_cast_gap(entity);
         self.advance_patrol_waypoint(entity);
-        let goal = self.walk_goal(entity);
-        if !matches!(goal, Goal::Stand | Goal::Turn(_)) {
-            self.drop_turning_to(entity);
-        }
+        let goal = if self.displaced(entity) {
+            self.walk_goal(entity).in_place()
+        } else {
+            self.walk_goal(entity)
+        };
         match goal {
             Goal::Flee(from) => self.flee(entity, from, scratch),
             Goal::Stand => {
@@ -343,16 +344,25 @@ impl World {
         }
     }
 
-    /// Standing with nothing to walk to, an entity finishes coming round to the heading a cast
-    /// that has gone off left it turning to.
+    /// Whether a push has hold of an entity's body: it turns as it was told, but takes no step of
+    /// its own until the push ends (Dota 7.42a, build 7029).
+    fn displaced(&self, entity: Entity) -> bool {
+        self.push
+            .get(entity)
+            .is_some_and(|push| push.kind == crate::game::PushKind::Displace)
+    }
+
+    /// Standing with nothing to walk to, an entity finishes coming round to the heading it was last
+    /// turning to: a stop ends the walk and not the turn (Dota 7.42a, build 7029).
     fn finish_turn_goal(&self, entity: Entity) -> Goal {
         self.orders
             .get(entity)
             .and_then(|orders| orders.turning_to)
-            .map_or(Goal::Stand, Goal::Turn)
+            .filter(|turn| self.facing_of(entity) == turn.left_at)
+            .map_or(Goal::Stand, |turn| Goal::Turn(turn.heading))
     }
 
-    fn drop_turning_to(&mut self, entity: Entity) {
+    pub(crate) fn drop_turning_to(&mut self, entity: Entity) {
         if let Some(orders) = self.orders.get_mut(entity)
             && orders.turning_to.is_some()
         {
@@ -373,10 +383,11 @@ impl World {
     /// Gives a heading to an entity whose cast has carried it off before it came round to it: it
     /// goes on turning, at its own rate, and one that cannot turn takes it at once.
     pub(crate) fn face_after_leap(&mut self, entity: Entity, heading: Angle) {
+        let left_at = self.facing_of(entity);
         if self.turns_to_face(entity)
             && let Some(orders) = self.orders.get_mut(entity)
         {
-            orders.turning_to = Some(heading);
+            orders.turning_to = Some(Turn { heading, left_at });
         } else if let Some(transform) = self.transform.get_mut(entity) {
             transform.facing = heading;
         }
@@ -384,8 +395,9 @@ impl World {
 
     fn turn_to_heading(&mut self, entity: Entity, heading: Angle) {
         let rate = self.stats.get(entity).map_or(0, |stats| stats.turn_rate);
-        if !self.turns_to_face(entity) || self.turn_entity_towards(entity, heading, rate) == heading
-        {
+        if self.turns_to_face(entity) {
+            self.turn_entity_towards(entity, heading, rate);
+        } else {
             self.drop_turning_to(entity);
         }
     }
@@ -875,6 +887,15 @@ impl World {
         }
         if let Some(motion) = self.motion.get_mut(entity) {
             motion.angular_vel = next_vel;
+        }
+        let turning_to = (facing != wanted).then_some(Turn {
+            heading: wanted,
+            left_at: facing,
+        });
+        if let Some(orders) = self.orders.get_mut(entity)
+            && orders.turning_to != turning_to
+        {
+            orders.turning_to = turning_to;
         }
         facing
     }
@@ -2150,4 +2171,15 @@ enum Goal {
     Walk(Vec2, Fixed),
     /// Walk straight at a spot, round nothing, for as long as it is ahead.
     Straight(Vec2),
+}
+
+impl Goal {
+    /// The same goal for a body that cannot step: it comes round to where it would have walked.
+    fn in_place(self) -> Self {
+        match self {
+            Self::Walk(dest, _) | Self::Straight(dest) => Self::Face(dest),
+            Self::Flee(_) => Self::Stand,
+            Self::Stand | Self::Face(_) | Self::Turn(_) => self,
+        }
+    }
 }

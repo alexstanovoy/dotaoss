@@ -362,6 +362,7 @@ impl World {
                     && place.pos != toward
                 {
                     place.facing = dotaoss_core::facing_towards(place.pos, toward);
+                    self.drop_turning_to(mark);
                 }
             }
             Cheat::Dispel {

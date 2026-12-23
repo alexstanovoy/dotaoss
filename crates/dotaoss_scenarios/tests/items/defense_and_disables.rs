@@ -929,8 +929,9 @@ fn item_nullifier_allied_forced_movement_reduction_misses_hero_abilities() {
                 .at(arena_offset(-180, 0))
                 .learn(AbilityId::FIRESNAP_COOKIE, 1),
             Seat::rad(HeroId::SVEN).at(ARENA_WEST),
+            // Off the line of the hop, which would end on Axe's own body.
             Seat::dire(HeroId::AXE)
-                .east(450)
+                .at(arena_offset(450, 300))
                 .item("item_nullifier")
                 .no_auto_attack(),
         ])

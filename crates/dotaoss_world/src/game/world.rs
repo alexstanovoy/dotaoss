@@ -1116,13 +1116,10 @@ impl World {
         );
     }
 
-    /// Tells an entity what to do, leaving what it is waiting on alone.
+    /// Tells an entity what to do, leaving what it is waiting on and the turn it is making alone.
     pub fn set_order(&mut self, entity: Entity, order: UnitOrder) {
         match self.orders.get_mut(entity) {
-            Some(orders) => {
-                orders.current = order;
-                orders.turning_to = None;
-            }
+            Some(orders) => orders.current = order,
             None => {
                 self.orders.insert(
                     entity,
@@ -1352,6 +1349,7 @@ impl World {
         is_hero_like: bool,
     ) {
         self.cancel_action(entity);
+        self.drop_turning_to(entity);
         if is_hero_like {
             self.rot_goes_out(entity);
             self.voodoo_restoration_off(entity);
