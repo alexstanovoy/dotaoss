@@ -71,7 +71,8 @@ fn hammer_of_purity_universal_hero_ability_draft() {
         ],
     );
     assert_eq!(s.view(dazzle).primary, None);
-    let white = s.view(dazzle).attack_damage_min;
+    let view = s.view(dazzle);
+    let (least, most) = (view.attack_damage_min, view.attack_damage_max);
     let dealt = s
         .hero(dazzle)
         .cast_on(Ab::HAMMER_OF_PURITY, foe)
@@ -81,6 +82,11 @@ fn hammer_of_purity_universal_hero_ability_draft() {
         .kind(DamageKind::Pure)
         .total();
     let hammer = dotaoss_core::heroes::omniknight::data::OMNIKNIGHT_HAMMER_OF_PURITY_V;
-    let expected = hammer.bonus_damage.at(0).int() + white * hammer.base_damage.at(0).int() / 100;
-    assert_eq!(dealt, expected);
+    let of_white =
+        |white: i32| hammer.bonus_damage.at(0).int() + white * hammer.base_damage.at(0).int() / 100;
+    let expected = of_white(least)..=of_white(most);
+    assert!(
+        expected.contains(&dealt),
+        "{dealt} is no roll of {expected:?}"
+    );
 }

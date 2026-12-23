@@ -11,7 +11,7 @@ use dotaoss_proto::{
     AbilityId as Ab, EffectId as Ef, EventKind, Fixed, HeroId, ItemId, Order, RejectReason,
     ServerMsg, SlotId, StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, UnitTemplateId, Vec2,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, offset};
 
 use dotaoss_scenarios::helpers::{arena_passive, passive_vs_pudge, rad};
 
@@ -302,14 +302,15 @@ fn primal_spring_early_point_order_and_transfiguration_ult_slot() {
     s.hero(mk)
         .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
         .until_cast();
-    let soldier_spot = arena_east(300);
+    // The ring starts in the north.
+    let soldier_spot = offset(ARENA_WEST, 0, 300);
     assert_eq!(s.view(mk).ability_slot(Ab::TRANSFIGURATION), ult_slot);
     s.wait_ready(mk, Ab::TRANSFIGURATION);
     s.hero(mk).order(Order::Cast {
         slot: ult_slot,
         target: Target::Pos(soldier_spot),
     });
-    s.wait_effect(mk, Ef::WUKONGS_COMMAND_SOLDIER);
+    s.wait_effect(mk, Ef::TRANSFIGURATION_HIDDEN);
     s.observe(mk).pos.assert_eq(soldier_spot);
     s.expect_status(mk, Sf::INVULNERABLE);
 }

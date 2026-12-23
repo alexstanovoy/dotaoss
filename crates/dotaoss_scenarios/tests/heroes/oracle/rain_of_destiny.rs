@@ -66,12 +66,11 @@ fn rain_of_destiny_heals_allies_damages_enemies_and_shifts_heal_amp() {
     s.wait_effect(ally, Ef::ORACLE_RAIN_OF_DESTINY);
     s.wait_effect(foe, Ef::ORACLE_RAIN_OF_DESTINY);
     s.advance(1500.ms());
-    // Loose: Dota 7029 ticks once more (ally 273, foe 44; dotaoss 245, 22), the pv3 RED
-    // `rain_of_destiny_ticks_immediately_on_cast_and_deals_eleven_ticks`.
-    s.observe(ally).hp.assert_ge(230);
+    // 2 ticks, at the cast and a second later (live Dota 7029: ally 273, foe 44).
+    s.observe(ally).hp.assert_ge(265);
     s.observe_damage_since(foe_mark, foe)
         .by_ability(Ab::RAIN_OF_DESTINY)
-        .assert_ge(20);
+        .assert_ge(42);
 
     // Measure exact +/-15% Mekansm heal shift.
     s.hero(ally).set_vitals(Some(100), None);
@@ -146,9 +145,8 @@ fn rain_of_destiny_bkb_ally_receives_aura_and_heal() {
     s.observe(ally)
         .has_effect(Ef::ORACLE_RAIN_OF_DESTINY)
         .assert_true();
-    // 200 + at least 1 heal tick (~34.5) + regen -> >= 235 (without Rain heal, only ~204 regen).
-    // Loose: Dota 7029 shows 271 (one more tick) vs dotaoss 237, the cast-time-tick pv3 RED.
-    s.observe(ally).hp.assert_ge(235);
+    // 200 + 2 heal ticks (~34.5 each) + regen (live Dota 7029: 271; without Rain, ~204).
+    s.observe(ally).hp.assert_ge(265);
 }
 
 #[test]

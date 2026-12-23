@@ -407,11 +407,13 @@ fn meepo_legacy_cross_hero_clone_deaths_and_urn_vessel() {
     s.set_hp(clone, 180);
     s.hero(axe).cast_on(Ab::CULLING_BLADE, clone).until_cast();
     s.wait_death(meepo);
-    assert!(
-        s.try_unit_view(clone).is_none()
-            && s.view(axe).ability_cooldown_remaining(Ab::CULLING_BLADE) > 10.s()
+    assert!(s.try_unit_view(clone).is_none());
+    // Live Dota 7.42a (build 7029): a hero that will rise again was culled all the same.
+    assert_eq!(
+        s.view(axe).ability_cooldown_remaining(Ab::CULLING_BLADE),
+        0.s()
     );
-    s.expect_no_effect(axe, Ef::CULLING_BLADE_PERMANENT);
+    s.expect_effect(axe, Ef::CULLING_BLADE_PERMANENT);
 
     for item in [ItemId::URN_OF_SHADOWS, ItemId::SPIRIT_VESSEL] {
         let (mut s, [meepo, foe]) = meepo_passive(2500, 4, &[], 1);

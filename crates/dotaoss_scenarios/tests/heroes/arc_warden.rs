@@ -738,10 +738,13 @@ fn arc_warden_tempest_double_cloning_dual_flux_penalty_bounty_and_handoff() {
     s.advance(400.ms());
     s.observe(foe).move_speed.assert_eq(fixed!(100));
     s.advance(1700.ms());
-    s.observe_damage_since(m_df, foe).assert_in(Interval::data(
-        "Dual Flux (Main+Double) 2.4s stacked dmg",
-        180..=290,
-    ));
+    // Flux alone: the shot Double had already begun at 450u still lands after both are moved.
+    s.observe_damage_since(m_df, foe)
+        .by_ability(Ab::FLUX)
+        .assert_in(Interval::data(
+            "Dual Flux (Main+Double) 2.4s stacked dmg",
+            180..=290,
+        ));
     s.wait_effect_end(foe, Ef::FLUX_DEBUFF);
 
     // Tempest Penalty: age-based linear MS slow (up to 35% over 21s lifetime):
