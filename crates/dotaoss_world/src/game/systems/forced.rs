@@ -191,9 +191,13 @@ impl World {
     }
 
     pub(super) fn can_carry_ally(&self, caster: Entity, ally: Entity) -> bool {
+        !self.in_duel(ally) && self.can_carry_dueling_ally(caster, ally)
+    }
+
+    /// As [`can_carry_ally`](Self::can_carry_ally), for what takes an ally out of a Duel too.
+    pub(super) fn can_carry_dueling_ally(&self, caster: Entity, ally: Entity) -> bool {
         self.alive(ally)
             && self.team.get(ally) == self.team.get(caster)
-            && !self.in_duel(ally)
             && !self.is_out_of_world(ally)
             && !self.is_swallowed(ally)
             && !self.is_infesting(ally)
