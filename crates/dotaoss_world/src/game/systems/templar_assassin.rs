@@ -18,6 +18,7 @@ use dotaoss_proto::{
 };
 
 use super::cadence::period_of;
+use super::hitting::DamageBasis;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -554,6 +555,15 @@ impl World {
         };
         let landing = self.resolve_landing_for(caster, trap.pos);
         self.place_unit(caster, landing.at, RelocationCause::Teleport);
+        let arrived = self.pos(caster);
+        let mut anchors = self.templar_assassin.meld_anchors.iter_mut();
+        if let (Some(anchor), Some(at)) = (anchors.find(|anchor| anchor.unit == caster), arrived) {
+            // The Projection takes a melded caster along.
+            *anchor = MeldAnchor {
+                unit: caster,
+                pos: at,
+            };
+        }
         self.disjoint(caster);
         self.spring_psionic_trap(trap, true);
     }
@@ -564,10 +574,7 @@ impl World {
         on: Entity,
         blow: &Landed,
     ) {
-        if self.wears_illusion(by) {
-            return;
-        }
-        if self.foes(by, on) {
+        if !self.wears_illusion(by) && self.foes(by, on) {
             self.consume_refraction_damage(by);
         }
         self.spill_psi_blades(by, on, blow);
@@ -600,7 +607,7 @@ impl World {
 
     fn spill_psi_blades(&mut self, by: Entity, on: Entity, blow: &Landed) {
         let level = self.carried_level(by, Ab::PSI_BLADES);
-        if level == 0 || self.broken(by) || !self.accepts_psi_blades(on) {
+        if level == 0 || !self.passive_active(by, Ab::PSI_BLADES) || !self.accepts_psi_blades(on) {
             return;
         }
         let (Some(from), Some(at)) = (self.pos(by), self.pos(on)) else {
@@ -616,12 +623,17 @@ impl World {
         } else {
             HitEffect::None
         };
-        let mut basis = blow.dealt_damage;
+        let mut dealt = blow.amount(DamageBasis::AfterMitigation);
         if let HitEffect::Meld { bonus_damage, .. } = meld {
-            basis = basis.saturating_add(dotaoss_core::Damage::whole(bonus_damage));
+            // The bonus lands beside the blow, against the same armor.
+            let blow_raw = blow.dealt_damage.floor().max(1);
+            dealt = dealt.ratio(
+                i64::from(blow_raw) + i64::from(bonus_damage),
+                blow_raw.into(),
+            );
         }
-        // Build 6997: every victim on the spill line takes the same share.
-        let damage = basis.percent(pct).health();
+        // Every victim on the spill line takes the same share of what the target took.
+        let damage = dealt.percent(pct).health();
         if damage <= dotaoss_proto::Fixed::ZERO {
             return;
         }
@@ -629,6 +641,7 @@ impl World {
             if let HitEffect::Meld {
                 armor_reduction,
                 debuff_ticks,
+                bash_ticks,
                 ..
             } = meld
             {
@@ -639,6 +652,15 @@ impl World {
                     Ab::MELD,
                     Some(u32::from(debuff_ticks)),
                 );
+                if bash_ticks > 0 {
+                    self.apply_ability_stat_mod(
+                        victim,
+                        Mk::Stunned,
+                        Some(by),
+                        Ab::MELD,
+                        Some(u32::from(bash_ticks)),
+                    );
+                }
             }
             self.hits.push_back(
                 crate::game::Hit::spell_damage(
