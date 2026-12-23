@@ -4,6 +4,8 @@ use super::data::{
     SLARDAR_AMPLIFY_DAMAGE_V as CORROSIVE_HAZE, SLARDAR_SEABORN_SENTINEL_V as SEABORN_SENTINEL,
     SLARDAR_SLITHEREEN_CRUSH_V as SLITHEREEN_CRUSH, SLARDAR_SPRINT_V as GUARDIAN_SPRINT,
 };
+use dotaoss_proto::Fixed;
+
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp, rules};
 
 /// The speed Guardian Sprint gives, and the slow resistance it holds, which falls to nothing
@@ -24,7 +26,9 @@ pub fn guardian_sprint(laying: &Laying<'_>) -> EffectStat {
             ),
             ..StatDelta::ZERO
         },
-        slow_resist_bp: laying.fade_out(rules::NOMINAL_BP, fading),
+        slow_resist_bp: laying
+            .fade_out(Fixed::from_int(rules::NOMINAL_BP), fading)
+            .to_int(),
         ..EffectStat::ZERO
     }
 }

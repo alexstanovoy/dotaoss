@@ -4,16 +4,27 @@ use super::data::{
     VENOMANCER_NOXIOUS_PLAGUE_V as NOXIOUS_PLAGUE, VENOMANCER_PLAGUE_WARD_V as PLAGUE_WARD,
     VENOMANCER_POISON_STING_V as POISON_STING, VENOMANCER_VENOMOUS_GALE_V as VENOMOUS_GALE,
 };
+use dotaoss_proto::Fixed;
+
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp};
 
 /// The slow of a Venomous Gale: the number its wave kept as it was cast, else the script's, which
-/// the script gives negative; it fades to nothing over the effect's lifetime.
+/// the script gives negative. At an age it is the pace it has faded to, on its way to nothing over
+/// the effect's lifetime.
 pub fn venomous_gale(laying: &Laying<'_>) -> EffectStat {
-    let slow = laying.kept_or(0, &VENOMOUS_GALE.movement_slow);
-    EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(laying.fade_out(slow.clamp(-100, 0), laying.age.1) as i16),
-        ..StatDelta::ZERO
-    })
+    let slow = laying
+        .kept_or(0, &VENOMOUS_GALE.movement_slow)
+        .clamp(-100, 0);
+    if laying.age.1 == 0 {
+        return EffectStat::of(StatDelta {
+            move_speed_bp: percent_to_bp(slow as i16),
+            ..StatDelta::ZERO
+        });
+    }
+    EffectStat {
+        pace: laying.fade_out(Fixed::from_int(slow), laying.age.1),
+        ..EffectStat::ZERO
+    }
 }
 
 /// The slow and the magic resistance the plague on the one it first infects takes.

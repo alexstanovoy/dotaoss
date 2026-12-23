@@ -112,7 +112,6 @@ impl StatCurve {
             }
         }
         match held.effect_id() {
-            EffectId::ONE_MAN_ARMY => Self::fade(u32::from(rules::ONE_MAN_ARMY_LINGER_TICKS)),
             EffectId::SLARDAR_SPRINT => {
                 let burst = dotaoss_core::heroes::slardar::data::SLARDAR_SPRINT_V
                     .speed_burst_max_duration
@@ -1770,18 +1769,16 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 .working
                 .iter()
                 .filter_map(|held| {
-                    let ModifierKind::OneManArmy { linger_ticks } = held.kind else {
+                    let ModifierKind::OneManArmy { linger_ticks: 1.. } = held.kind else {
                         return None;
                     };
-                    let lingers = u32::from(rules::ONE_MAN_ARMY_LINGER_TICKS);
-                    let laying = dotaoss_core::Laying::unbonused(0)
-                        .with_wearer_armor(self.now.armor)
-                        .with_age(lingers.saturating_sub(u32::from(linger_ticks)), lingers);
+                    let laying =
+                        dotaoss_core::Laying::unbonused(0).with_wearer_armor(self.now.armor);
                     Some(crate::game::World::effect_stat(held.effect_id(), &laying).strength)
                 })
                 .max()
                 .unwrap_or_default();
-            if bonus_str > Fixed::ZERO {
+            if bonus_str != Fixed::ZERO {
                 let old_attr = self.now.attributes;
                 self.now.attributes.strength += bonus_str;
                 self.now.max_hp += Fixed::from_int(
@@ -3007,6 +3004,15 @@ impl Pace {
             } else {
                 basis_points
             };
+        }
+    }
+
+    /// A change in percent finer than a basis point: a slow part way through its fade.
+    fn change_fraction(&mut self, pct: Fixed) {
+        if pct >= Fixed::ZERO {
+            self.fractional_pct += pct;
+        } else if !self.hasted {
+            self.fractional_pct += scaled_bp(pct, self.slow_keep_bp);
         }
     }
 

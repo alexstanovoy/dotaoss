@@ -159,18 +159,17 @@ fn fold_modifier(
                     }
                 }
                 if let StatCurve::LinearFade { fade_ticks } = StatCurve::of(held) {
+                    sums.pace.change_fraction(dotaoss_core::faded(
+                        Fixed::from_int(buff.get(Stat::MovePct, level)),
+                        held.ticks_left.unwrap_or_default(),
+                        u32::from(fade_ticks),
+                    ));
                     for (_, ranks) in buff
                         .stats
                         .iter_mut()
                         .filter(|(stat, _)| *stat == Stat::MovePct)
                     {
-                        *ranks = ranks.map(|slow| {
-                            dotaoss_core::faded(
-                                slow,
-                                held.ticks_left.unwrap_or_default(),
-                                u32::from(fade_ticks),
-                            )
-                        });
+                        *ranks = [0; 4];
                     }
                 }
                 add_buff(
@@ -245,12 +244,9 @@ fn fold_modifier(
                 let laying = dotaoss_core::Laying::unbonused(0)
                     .with_kept(&kept)
                     .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default());
-                delta.move_speed_bp = crate::game::World::effect_stat(effect, &laying)
-                    .delta
-                    .move_speed_bp;
-            }
-            if effect == EffectId::BANE_ENFEEBLE {
-                sums.outgoing_attack_pct += i32::from(std::mem::take(&mut delta.damage_pct));
+                delta.move_speed_bp = 0;
+                sums.pace
+                    .change_fraction(crate::game::World::effect_stat(effect, &laying).pace);
             }
             add_stat_delta(
                 now,
@@ -280,6 +276,14 @@ fn fold_modifier(
                     scaled.move_speed_bp = 0;
                     sums.pace.fractional_pct +=
                         crate::game::World::effect_stat(effect, &laying).pace;
+                }
+                if effect == EffectId::MELTING_STRIKE {
+                    let each = modifiers.cached_radius(held);
+                    let laying = dotaoss_core::Laying::unbonused(0)
+                        .with_stacks(stacks)
+                        .with_kept(each.as_slice());
+                    scaled.armor_tenths = 0;
+                    now.armor += crate::game::World::effect_stat(effect, &laying).armor;
                 }
                 if effect == EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO && stacks > 0 {
                     scaled.armor_tenths =
@@ -647,7 +651,9 @@ fn fold_modifier(
             let (min_s, max_s) = (i32::from(slow_min_pct), i32::from(slow_max_pct));
             let total = i32::from(total_ticks).max(1);
             let left = (held.ticks_left.unwrap_or(0) as i32).clamp(0, total);
-            sums.pace.change(-(min_s + (max_s - min_s) * left / total));
+            sums.pace.change_fraction(
+                -Fixed::from_int(min_s) - Fixed::from_ratio((max_s - min_s) * left, total),
+            );
         }
         ModifierKind::ConsecratedSpeed { move_pct } if move_pct > 0 => {
             sums.pace.change(i32::from(move_pct));

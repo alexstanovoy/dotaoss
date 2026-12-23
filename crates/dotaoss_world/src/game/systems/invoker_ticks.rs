@@ -2,6 +2,7 @@
 //! Tornado landings, Cold Snap freezes, the Ghost Walk aura and Melting Strike.
 
 use dotaoss_core::heroes::invoker::data as d;
+use dotaoss_core::heroes::invoker::stats::melting_strike_milli;
 use dotaoss_core::{Dispel, Laying, ModFlags, ModifierKind, rules, segment_distance_squared};
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Period, Vec2};
 
@@ -241,6 +242,7 @@ impl World {
         self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |m| {
             m.kind.effect_id() == Ef::MELTING_STRIKE
         });
+        let each = melting_strike_milli(&Laying::new(rank, &self.caster_values(owner)));
         let kind = ModifierKind::stacks_mod(
             Ef::MELTING_STRIKE,
             Dispel::No,
@@ -248,13 +250,13 @@ impl World {
             max_stacks,
             self.laid_stat(Ef::MELTING_STRIKE, owner, rank).delta,
         );
-        self.apply_ability_mod(
-            target,
+        let strike = Modifier::from_delta(
             kind,
             Some(spirit),
-            Ab::FORGED_SPIRIT_MELTING_STRIKE,
+            Some(Inflictor::Ability(Ab::FORGED_SPIRIT_MELTING_STRIKE)),
             Some(duration),
         );
+        self.put_modifier(target, strike.with_cached_radius(Some(each)));
         self.ensure_stats(target);
     }
 }

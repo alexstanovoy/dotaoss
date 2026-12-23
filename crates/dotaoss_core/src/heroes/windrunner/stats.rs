@@ -15,7 +15,7 @@ pub fn powershot_slow(laying: &Laying<'_>) -> EffectStat {
         .kept(0)
         .unwrap_or_else(|| laying.int(&POWERSHOT.slow) * 100);
     EffectStat::of(StatDelta {
-        move_speed_bp: percent_to_bp(-((hundredths / 100) as i16)),
+        move_speed_bp: -hundredths,
         ..StatDelta::ZERO
     })
 }

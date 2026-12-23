@@ -9,6 +9,8 @@ use super::data::{
     INVOKER_EXORT_V as EXORT, INVOKER_GHOST_WALK_V as GHOST_WALK, INVOKER_ICE_WALL_V as ICE_WALL,
     INVOKER_QUAS_V as QUAS, INVOKER_WEX_V as WEX,
 };
+use dotaoss_proto::Fixed;
+
 use crate::{EffectStat, Laying, StatDelta, percent_to_bp, tenths_to_hundredths};
 
 /// A number held in a stat change, or the most it can hold.
@@ -98,11 +100,25 @@ pub fn alacrity(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The armor one strike of a Forged Spirit takes, per stack, at least a tenth of an armor point.
+/// The armor the strikes of Forged Spirits take: the thousandths each took as the last one landed
+/// (what the effect keeps), else the script's. The delta holds one strike's in whole tenths, and
+/// the armor what all the stacks take, exact.
 pub fn melting_strike(laying: &Laying<'_>) -> EffectStat {
-    let each = laying.value(&MELTING_STRIKE.armor_removed).0.max(1);
-    EffectStat::of(StatDelta {
-        armor_tenths: i16::try_from(-each / 100).unwrap_or(i16::MIN),
-        ..StatDelta::ZERO
-    })
+    let each = melting_strike_milli(laying);
+    EffectStat {
+        delta: StatDelta {
+            armor_tenths: i16::try_from(-each / 100).unwrap_or(i16::MIN),
+            ..StatDelta::ZERO
+        },
+        armor: Fixed::from_ratio(-each * i32::from(laying.stacks), 1000),
+        ..EffectStat::ZERO
+    }
+}
+
+/// The armor one strike of a Forged Spirit takes, in thousandths.
+pub fn melting_strike_milli(laying: &Laying<'_>) -> i32 {
+    laying
+        .kept(0)
+        .unwrap_or_else(|| laying.value(&MELTING_STRIKE.armor_removed).0)
+        .max(1)
 }

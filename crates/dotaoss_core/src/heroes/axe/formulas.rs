@@ -4,11 +4,9 @@ use dotaoss_proto::Fixed;
 
 use super::numbers::{CULLING_BLADE_ARMOR_PER_STACK_MILLI, ONE_MAN_ARMY_ARMOR_PCT};
 
-/// Bonus Strength granted by One Man Army from total armor (`50%`, clamped `>= 0`).
+/// The Strength One Man Army makes of total armor (`50%`); armor below zero takes Strength away
+/// (Dota 7.42a, build 7029: -5.5 armor leaves 41.2 Strength at 38.45).
 pub const fn one_man_army_strength(total_armor: Fixed) -> Fixed {
-    if total_armor.raw <= 0 {
-        return Fixed::ZERO;
-    }
     Fixed {
         raw: (total_armor.raw as i64 * ONE_MAN_ARMY_ARMOR_PCT as i64 / 100) as i32,
     }

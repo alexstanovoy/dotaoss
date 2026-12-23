@@ -27,8 +27,11 @@ pub struct EffectStat {
     /// [`StatDelta`]: what Seaborn Sentinel's river keeps as its wearer's extra regeneration.
     pub hp_regen: Fixed,
     /// Movement speed in percent, finer than the points and hundredths of [`StatDelta`] hold:
-    /// what Tailwind's stacks give as they fade.
+    /// what Tailwind's stacks and Venomous Gale's slow come to as they fade.
     pub pace: Fixed,
+    /// Flat armor finer than the tenths of [`StatDelta::armor_tenths`], in place of them: the 2.25
+    /// a Melting Strike may take.
+    pub armor: Fixed,
     /// Flat strength finer than the whole points of [`StatDelta::str_tenths`]: One Man Army's
     /// share of its wearer's armor, as it lingers.
     pub strength: Fixed,
@@ -50,6 +53,7 @@ impl EffectStat {
         agility: Fixed::ZERO,
         hp_regen: Fixed::ZERO,
         pace: Fixed::ZERO,
+        armor: Fixed::ZERO,
         strength: Fixed::ZERO,
         slow_resist_bp: 0,
         restoration_cut_bp: 0,
@@ -314,7 +318,7 @@ impl<'a> Laying<'a> {
     /// `value` as it stands at the effect's age when it falls to nothing over the last `over`
     /// ticks: whole until then ([`faded`]). The effect's change unshaped where its age is not
     /// given.
-    pub fn fade_out(&self, value: i32, over: u32) -> i32 {
+    pub fn fade_out(&self, value: Fixed, over: u32) -> Fixed {
         self.left().map_or(value, |left| faded(value, left, over))
     }
 
@@ -403,9 +407,9 @@ pub(crate) use effect_forms;
 
 /// `value` when `left` ticks remain of a span that falls to nothing over its last `over` ticks:
 /// whole while more than `over` remain, then in proportion.
-pub fn faded(value: i32, left: u32, over: u32) -> i32 {
+pub fn faded(value: Fixed, left: u32, over: u32) -> Fixed {
     let over = over.clamp(1, u32::from(u16::MAX));
-    (i64::from(value) * i64::from(left.min(over)) / i64::from(over)) as i32
+    value.mul_ratio(left.min(over) as i32, over as i32)
 }
 
 fn script_value(value: &Lv, rank: usize) -> Dec {
@@ -481,23 +485,36 @@ mod tests {
 
     #[test]
     fn a_fade_holds_whole_until_its_last_ticks_and_then_falls_in_proportion() {
-        assert_eq!(faded(-30, 90, 30), -30);
-        assert_eq!(faded(-30, 30, 30), -30);
-        assert_eq!(faded(-30, 15, 30), -15);
-        assert_eq!(faded(-30, 1, 30), -1);
-        assert_eq!(faded(-30, 0, 30), 0);
+        let slow = Fixed::from_int(-30);
+        assert_eq!(faded(slow, 90, 30), slow);
+        assert_eq!(faded(slow, 30, 30), slow);
+        assert_eq!(faded(slow, 15, 30), Fixed::from_int(-15));
+        assert_eq!(faded(slow, 1, 30), Fixed::from_int(-1));
+        assert_eq!(faded(slow, 0, 30), Fixed::ZERO);
+    }
+
+    #[test]
+    fn a_fade_keeps_the_fraction_of_a_percent() {
+        assert_eq!(
+            faded(Fixed::from_int(-65), 55, 120),
+            Fixed::from_ratio(-65 * 55, 120)
+        );
     }
 
     #[test]
     fn a_fade_over_no_ticks_is_over_one_tick() {
-        assert_eq!(faded(100, 1, 0), 100);
-        assert_eq!(faded(100, 0, 0), 0);
+        let whole = Fixed::from_int(100);
+        assert_eq!(faded(whole, 1, 0), whole);
+        assert_eq!(faded(whole, 0, 0), Fixed::ZERO);
     }
 
     #[test]
     fn a_laying_without_a_lifetime_asks_for_the_change_unshaped() {
         let laying = Laying::unbonused(0);
-        assert_eq!(laying.fade_out(-30, 30), -30);
+        assert_eq!(
+            laying.fade_out(Fixed::from_int(-30), 30),
+            Fixed::from_int(-30)
+        );
         assert_eq!(
             laying.fade_after_half(Fixed::from_int(12)),
             Fixed::from_int(12)
@@ -506,8 +523,9 @@ mod tests {
 
     #[test]
     fn a_fade_out_counts_the_ticks_left_from_the_age() {
-        assert_eq!(laid_at(60, 90).fade_out(-30, 30), -30);
-        assert_eq!(laid_at(75, 90).fade_out(-30, 30), -15);
+        let slow = Fixed::from_int(-30);
+        assert_eq!(laid_at(60, 90).fade_out(slow, 30), slow);
+        assert_eq!(laid_at(75, 90).fade_out(slow, 30), Fixed::from_int(-15));
     }
 
     #[test]
