@@ -120,12 +120,20 @@ impl World {
     }
 
     pub(crate) fn curiosity_stacks(&self, unit: Entity) -> u16 {
-        if !self.alive(unit) || self.broken(unit) || self.carried_level(unit, Ab::CURIOSITY) == 0 {
+        if !self.alive(unit)
+            || self.is_passive_broken(unit, Ab::CURIOSITY)
+            || self.carried_level(unit, Ab::CURIOSITY) == 0
+        {
             return 0;
         }
         let data = &RUBICK_CURIOSITY_V;
         let per_level = self.lv_int(unit, &data.curiosity_per_level, 0).max(0);
-        let level = self.level.get(unit).map_or(1, |level| i32::from(level.0));
+        // An illusion has what a first level gives and none of what its hero gathered.
+        let level = if self.wears_illusion(unit) {
+            1
+        } else {
+            self.level.get(unit).map_or(1, |level| i32::from(level.0))
+        };
         let state = &self.rubick;
         let seen: i32 = state
             .curiosity

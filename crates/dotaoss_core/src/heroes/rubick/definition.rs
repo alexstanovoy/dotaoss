@@ -19,10 +19,11 @@ abilities!(
         .with_procs_magic_stick(false),
 );
 
-/// Shown in Telekinesis's place while Rubick holds himself aloft (Aghanim's Shard).
+/// Shown in Telekinesis's place while Rubick holds himself aloft (Aghanim's Shard), stunned.
 abilities!(
     TELEKINESIS_LAND_SELF
         .with_hidden(false)
+        .with_cast_while_stunned(true)
         .with_bar(crate::BarRule::InParentButton)
         .with_procs_magic_stick(false),
     FADE_BOLT.with_block(BlockTiming::Cast),

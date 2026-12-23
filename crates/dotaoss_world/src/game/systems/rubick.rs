@@ -2,6 +2,7 @@
 //! Arcane Supremacy. Spell Steal lives in `rubick_steal.rs`, the innate Curiosity in
 //! `rubick_curiosity.rs`.
 
+use dotaoss_core::heroes::rubick::TELEKINESIS_FRIENDLY_THROW_PCT;
 use dotaoss_core::heroes::rubick::data::{RUBICK_FADE_BOLT_V, RUBICK_TELEKINESIS_V};
 use dotaoss_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, move_towards, rules};
 use dotaoss_proto::{
@@ -18,21 +19,6 @@ use crate::game::{
 
 const fn telekinesis_stun(effect: Ef) -> dotaoss_core::DeltaModifier {
     ModifierKind::state(effect, ModFlags::STUNNED.and(ModFlags::PHASED))
-}
-
-/// An enemy aloft is stunned; a thrown ally or caster only stays put and cannot attack, so it
-/// may still pick its landing.
-const fn held_aloft(friendly: bool) -> dotaoss_core::DeltaModifier {
-    if friendly {
-        ModifierKind::state(
-            Ef::TELEKINESIS,
-            ModFlags::ROOTED
-                .and(ModFlags::DISARMED)
-                .and(ModFlags::PHASED),
-        )
-    } else {
-        telekinesis_stun(Ef::TELEKINESIS)
-    }
 }
 
 impl World {
@@ -57,6 +43,13 @@ impl World {
             &data.lift_duration
         };
         let lift_ticks = self.lv_ticks(caster, lift, level).max(1);
+        let farther_pct = if friendly {
+            self.talented(caster, TELEKINESIS_FRIENDLY_THROW_PCT, level)
+                .int()
+        } else {
+            0
+        };
+        let max_land = self.lv_int(caster, &data.max_land_distance, level);
         self.remove_modifiers_where(on, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == Ef::TELEKINESIS
         });
@@ -69,7 +62,7 @@ impl World {
             side,
             origin,
             land: origin,
-            max_land: self.lv_int(caster, &data.max_land_distance, level),
+            max_land: max_land * (100 + farther_pct) / 100,
             radius: self.lv_aoe(caster, &data.radius, level),
             stun_ticks: self.lv_ticks(caster, &data.stun_duration, level),
             landing_damage: self.lv_int(caster, &data.landing_damage, level),
@@ -79,7 +72,7 @@ impl World {
         self.rubick.lifts.push(lift);
         self.apply_ability_stat_mod(
             on,
-            held_aloft(friendly),
+            telekinesis_stun(Ef::TELEKINESIS),
             Some(caster),
             Ab::TELEKINESIS,
             Some(lift_ticks),
@@ -172,14 +165,13 @@ impl World {
         let query = AreaQuery::enemies(lift.side, at, rules::units(lift.radius), Pierce::NoBkb);
         let mut struck = self.area_scratch.take();
         self.for_each_in_area(query, |unit| struck.push(unit));
-        // The thrown unit is not caught in its own impact (7.42a tooltip note).
-        struck.retain(|&unit| unit != lift.target);
         for unit in struck {
-            self.stun_telekinesis_impact(lift, unit);
+            self.strike_telekinesis_impact(lift, unit);
         }
     }
 
-    fn stun_telekinesis_impact(&mut self, lift: TelekinesisLift, unit: Entity) {
+    /// The landing hurts and stuns an enemy near it. A thrown enemy is hurt by it alone.
+    fn strike_telekinesis_impact(&mut self, lift: TelekinesisLift, unit: Entity) {
         if !self.valid_spell_hit_enemy(lift.side, unit, false) {
             return;
         }
@@ -194,6 +186,9 @@ impl World {
                 )
                 .with_origin(lift.cast_origin),
             );
+        }
+        if unit == lift.target {
+            return;
         }
         let stun = telekinesis_stun(Ef::TELEKINESIS_STUN);
         let ticks = Some(lift.stun_ticks);
