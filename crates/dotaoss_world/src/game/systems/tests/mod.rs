@@ -1,6 +1,7 @@
 mod actions;
 mod applied;
 mod cheats;
+mod forced;
 mod landing;
 mod plague;
 mod policies;

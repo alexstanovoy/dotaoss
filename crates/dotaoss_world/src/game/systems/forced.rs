@@ -1165,6 +1165,13 @@ impl World {
             ..Default::default()
         };
         let source = push.map_or(on, |push| push.source);
+        // Short of a wall, and so of the trees behind it.
+        let aim = match self.pos(on) {
+            Some(from) if displace => {
+                self.clamp_forced_step_for(on, from, dotaoss_core::clamp_to_map(aim), skip_fissure)
+            }
+            _ => aim,
+        };
         // A push ends among trees by felling those its unit's hull touches; only then is the unit
         // set clear of whatever else is there (Dota 7.42a build 7029: knockbacks and Force Staff).
         if !(displace && self.forced_move_immune(on)) && !self.pathing_flight(on) {
