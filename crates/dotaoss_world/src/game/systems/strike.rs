@@ -1956,7 +1956,7 @@ impl World {
                 self.on_attack_landed_snapfire(by, on, blow.effect);
                 self.on_attack_landed_huskar(by, on, blow.effect);
                 self.on_attack_landed_ancient_apparition(by, on, blow.effect);
-                self.on_attack_landed_overload(by, on, blow.dealt_damage);
+                self.on_attack_landed_overload(blow);
                 self.on_attack_landed_doom(by, on, blow.effect);
                 self.on_attack_landed_silencer(by, on, blow.effect);
                 self.on_attack_landed_obsidian_destroyer(by, on, blow.effect);

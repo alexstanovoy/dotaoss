@@ -9,7 +9,7 @@ use dotaoss_core::{
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{Landed, Modifier, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::storm_spirit::data::{
     STORM_SPIRIT_BALL_LIGHTNING_V, STORM_SPIRIT_ELECTRIC_VORTEX_V, STORM_SPIRIT_GALVANIZED_V,
     STORM_SPIRIT_OVERLOAD_V, STORM_SPIRIT_STATIC_REMNANT_V,
@@ -355,12 +355,11 @@ impl World {
     }
 
     /// Attack-landed hook for Overload and Shard Electric Rave charges.
-    pub(crate) fn on_attack_landed_overload(
-        &mut self,
-        attacker: Entity,
-        target: Entity,
-        dealt: dotaoss_core::Damage,
-    ) {
+    pub(crate) fn on_attack_landed_overload(&mut self, blow: &Landed) {
+        let Some(attacker) = blow.source else {
+            return;
+        };
+        let (target, dealt) = (blow.target, blow.dealt_damage);
         if self.wears_illusion(attacker)
             || self.structure(target)
             || self.kind.get(target) == Some(&UnitKind::Ward)
