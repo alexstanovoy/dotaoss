@@ -78,11 +78,9 @@ impl World {
         let radius = self.lv_int(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS_V.radius, lvl);
         let enemies =
             self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true);
-        if !enemies.is_empty() {
-            let total_dmg = self.overwhelming_odds_damage(caster, lvl, &enemies);
-            let eligible_post_mr = self.hit_overwhelming_odds(caster, lvl, total_dmg, &enemies);
-            self.grant_overwhelming_odds_bonuses(caster, lvl, eligible_post_mr);
-        }
+        let total_dmg = self.overwhelming_odds_damage(caster, lvl, &enemies);
+        let eligible_post_mr = self.hit_overwhelming_odds(caster, lvl, total_dmg, &enemies);
+        self.grant_overwhelming_odds_bonuses(caster, lvl, eligible_post_mr);
         true
     }
 
@@ -490,9 +488,14 @@ impl World {
             Ab::MOMENT_OF_COURAGE,
             Some(buff_dur),
         );
+        // She strikes whoever she is fighting, not whoever struck her.
+        let quarry = self
+            .duel_opponent(defender)
+            .or_else(|| self.target_of(defender))
+            .unwrap_or(attacker);
         if !self.disarmed(defender)
-            && self.in_reach(defender, attacker)
-            && self.open_to_attack_from(defender, attacker)
+            && self.in_reach(defender, quarry)
+            && self.open_to_attack_from(defender, quarry)
         {
             let sec_pct = self
                 .lv_int(
@@ -504,7 +507,7 @@ impl World {
             self.perform_instant_attack(InstantAttackSpec {
                 roll_damage: true,
                 damage_scale_bp: (sec_pct * 100).clamp(1, i32::from(u16::MAX)) as u16,
-                ..InstantAttackSpec::with_procs(defender, attacker)
+                ..InstantAttackSpec::with_procs(defender, quarry)
             });
         }
     }
