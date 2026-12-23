@@ -64,3 +64,29 @@ fn attack_damage_shows_and_deals_what_dota_does_under_every_kind_of_change() {
         );
     }
 }
+
+/// Chaos Knight's 50 to 80 with 135 % of it taken off: the more he rolls, the more he loses, so
+/// his least hit is the one of his greatest roll.
+#[test]
+fn attack_damage_under_more_than_all_of_the_base_runs_from_the_least_hit_to_the_greatest() {
+    for (bonus, hits) in [(350, (322, 333)), (0, (-28, -17))] {
+        let mut now = BASE_STATS;
+        (now.damage, now.damage_spread) = (50, 30);
+        let mut sums = Sums::of(None);
+        sums.damage_bp = -13_500;
+        sums.bonus_damage = bonus;
+        attack_damage(&mut now, &sums, false);
+        assert_eq!((now.damage, now.damage + now.damage_spread), hits);
+    }
+}
+
+#[test]
+fn attack_damage_of_millions_scales_without_overflow() {
+    let mut now = BASE_STATS;
+    now.damage = 20_000_000;
+    let mut sums = Sums::of(None);
+    sums.outgoing_attack_pct = 100;
+    attack_damage(&mut now, &sums, false);
+    assert_eq!(now.damage, 40_000_000);
+    assert_eq!(now.base_attack_damage, 40_000_000);
+}

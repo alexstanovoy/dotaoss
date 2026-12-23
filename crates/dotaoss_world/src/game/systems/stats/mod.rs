@@ -3413,6 +3413,9 @@ pub(super) fn effective_blight_armor_cut<'a>(mods: impl Iterator<Item = &'a Modi
 /// scales the roll with every bonus. An illusion deals its base damage and only the latter changes
 /// it.
 ///
+/// More than all of the base damage can be taken off, and what is then below nothing comes off the
+/// bonuses; of such a base the greatest roll makes the least hit.
+///
 /// The number shown is none of these: it is the average base damage with the whole points either
 /// percentage makes of it and every bonus as it is, an illusion's like its hero's. With a Rapier on
 /// 83 to 283, Breathe Fire shows 502 for 560 and takes 32 % off every hit.
@@ -3435,12 +3438,13 @@ fn attack_damage(now: &mut Stats, sums: &Sums, illusion: bool) {
         (sums.damage_bp, sums.bonus_damage, most)
     };
     let keep = (100 + sums.outgoing_attack_pct).max(0);
-    let outgoing = |damage: i32| damage * keep / 100;
+    let outgoing = |damage: i32| (i64::from(damage) * i64::from(keep) / 100) as i32;
     let hit = |roll: i32, bonus: i32| outgoing(roll + share(roll, base_bp) + bonus);
     now.base_attack_damage = outgoing(least);
     now.base_attack_spread = outgoing(now.damage_spread);
-    now.damage = hit(least, bonus_least);
-    now.damage_spread = hit(most, bonus_most) - now.damage;
+    let ends = [hit(least, bonus_least), hit(most, bonus_most)];
+    now.damage = ends[0].min(ends[1]);
+    now.damage_spread = ends[0].max(ends[1]) - now.damage;
 }
 
 /// Who wears what is on a unit, as its modifiers read it: `base_armor`, what

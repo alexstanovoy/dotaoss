@@ -321,3 +321,53 @@ fn armageddon_charge_decel_time_continues_moving_after_max_charge_time() {
     s.advance(3.5.s());
     s.observe(ck).pos.assert_outside(ARENA_WEST, fx(1200));
 }
+
+/// The base damage of Chaos Knight with more than all of it taken off, by Atrophy Aura, Anchor Smash
+/// and Howl: what goes below nothing comes off his bonus damage, as live Dota 7.42a (`build 7029`)
+/// has it, and his least hit stays below his greatest.
+fn ck_under_atrophy_smash_and_howl(items: &[&'static str], shown: i32) {
+    let (mut s, [ck, tide, _underlord, lycan]) = TestServer::arena([
+        Seat::dire(HeroId::CHAOS_KNIGHT).items(items.iter().copied()),
+        Seat::rad(HeroId::TIDEHUNTER)
+            .offset(0, 150)
+            .level(20)
+            .learn(Ab::ANCHOR_SMASH, 4),
+        Seat::rad(HeroId::ABYSSAL_UNDERLORD)
+            .east(300)
+            .level(20)
+            .learn(Ab::ATROPHY_AURA, 4),
+        Seat::rad(HeroId::LYCAN)
+            .offset(-300, 0)
+            .level(20)
+            .learn(Ab::HOWL, 4),
+    ])
+    .passive()
+    .build();
+    s.advance(500.ms());
+    s.hero(lycan).cast(Ab::HOWL).until_cast();
+    s.hero(tide)
+        .cast(Ab::ANCHOR_SMASH)
+        .until_effect(ck, Ef::TIDEHUNTER_ANCHOR_SMASH);
+    s.advance(100.ms());
+    s.hero(ck).refresh_hero(true, true);
+    s.observe(ck).attack_damage.assert_eq(shown);
+    let (least, greatest) = {
+        let ck = s.view(ck);
+        (ck.attack_damage_min, ck.attack_damage_max)
+    };
+    assert!(least < greatest, "{least} to {greatest}");
+    assert!(
+        (least..=greatest).contains(&shown),
+        "{shown} of {least} to {greatest}"
+    );
+}
+
+#[test]
+fn chaos_knight_with_all_base_damage_taken_off_loses_the_rest_from_his_bonus() {
+    ck_under_atrophy_smash_and_howl(&["item_rapier"], 343);
+}
+
+#[test]
+fn chaos_knight_with_all_base_damage_taken_off_and_no_bonus_shows_less_than_nothing() {
+    ck_under_atrophy_smash_and_howl(&[], -7);
+}
