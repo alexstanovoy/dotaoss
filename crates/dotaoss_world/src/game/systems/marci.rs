@@ -33,6 +33,8 @@ pub struct UnleashState {
     pub charges_left: u8,
     pub last_hit_tick: u32,
     pub cd_until: u32,
+    /// The seats, a bit each, whose heroes this Unleash has struck.
+    pub struck: u32,
 }
 
 /// A single barrier shared by the caster and the guarded ally.
@@ -310,6 +312,14 @@ impl World {
             Ab::MARCI_BODYGUARD,
             Some(dur),
         );
+        // Marci wears it as well, for nothing more than her passive gives her already.
+        self.apply_ability_mod(
+            marci,
+            Mk::state(Ef::MARCI_BODYGUARDED, Default::default()),
+            Some(marci),
+            Ab::MARCI_BODYGUARD,
+            Some(dur),
+        );
         true
     }
 
@@ -345,14 +355,12 @@ impl World {
 
     fn remove_bodyguard_barrier(&mut self, index: usize) {
         let pool = self.marci.barriers.remove(index);
-        self.remove_modifiers_where(pool.ally, RemovalReason::Expired, |modifier| {
-            modifier.kind.effect_id() == Ef::MARCI_BODYGUARDED
-                && modifier.source == Some(pool.caster)
-        });
         for on in [pool.caster, pool.ally] {
             self.remove_modifiers_where(on, RemovalReason::Expired, |modifier| {
-                modifier.kind.effect_id() == Ef::MARCI_BODYGUARD_BARRIER
-                    && modifier.source == Some(pool.caster)
+                matches!(
+                    modifier.kind.effect_id(),
+                    Ef::MARCI_BODYGUARDED | Ef::MARCI_BODYGUARD_BARRIER
+                ) && modifier.source == Some(pool.caster)
             });
         }
         self.ensure_stats(pool.ally);
@@ -425,6 +433,7 @@ impl World {
             charges_left: charges,
             last_hit_tick: 0,
             cd_until: 0,
+            struck: 0,
         });
         self.ensure_stats(marci);
         true
@@ -443,31 +452,33 @@ impl World {
         let d = &MARCI_UNLEASH_V;
         let radius = self.lv_int(marci, &d.pulse_radius, lvl);
         let dmg = self.lv_int(marci, &d.pulse_damage, lvl);
-        let debuff_dur = self.lv_ticks(marci, &d.pulse_debuff_duration, lvl);
         let silence_dur = self.lv_ticks(marci, &d.pulse_silence_duration, lvl);
-        let slow_mod = Mk::stat_mod(
-            Ef::MARCI_UNLEASH_PULSE_DEBUFF,
-            self.laid_stat(Ef::MARCI_UNLEASH_PULSE_DEBUFF, marci, lvl)
-                .delta,
-            Default::default(),
-        );
         let silence_mod = (silence_dur > 0).then_some(Mk::Marker {
             effect: Ef::MARCI_UNLEASH_PULSE_SILENCE,
         });
         for v in self.enemy_area_targets(marci, center, crate::game::Radius::aoe(radius), true) {
-            self.apply_ability_mod(
-                v,
-                slow_mod,
-                Some(marci),
-                Ab::MARCI_UNLEASH,
-                Some(debuff_dur),
-            );
+            self.note_unleash_strike(marci, v);
             if let Some(sil) = silence_mod {
                 self.apply_ability_mod(v, sil, Some(marci), Ab::MARCI_UNLEASH, Some(silence_dur));
             }
             self.push_spell_hit(Some(marci), Ab::MARCI_UNLEASH, v, dmg, Dk::Magical);
             self.ensure_stats(v);
         }
+    }
+
+    /// Remembers that the Unleash of `marci` struck the hero `victim`.
+    fn note_unleash_strike(&mut self, marci: Entity, victim: Entity) {
+        let seat = self.hero_seat_bit(victim);
+        if let Some(state) = self.marci.unleashes.iter_mut().find(|u| u.unit == marci) {
+            state.struck |= seat;
+        }
+    }
+
+    fn hero_seat_bit(&self, hero: Entity) -> u32 {
+        self.owner_seat_of(hero)
+            .filter(|_| self.is_non_illusion_hero(hero))
+            .and_then(|slot| 1_u32.checked_shl(slot.index() as u32))
+            .unwrap_or(0)
     }
 
     fn start_unleash_flurry_cd(&mut self, unit: Entity, lvl: usize) -> u32 {
@@ -676,6 +687,7 @@ impl World {
                 Some(debuff_dur),
             );
         }
+        self.note_unleash_strike(by, on);
         let next_charges = st.charges_left - 1;
         self.marci.unleashes[pos].charges_left = next_charges;
         self.marci.unleashes[pos].last_hit_tick = self.tick;
@@ -705,17 +717,16 @@ impl World {
         }
     }
 
-    /// L25R Talent: extends active Unleash duration by `extend_duration` (6s) on hero kill.
+    /// L25R Talent: extends active Unleash duration by `extend_duration` (6s) on the kill of a hero
+    /// it has struck.
     #[inline(never)]
     pub(crate) fn on_kill_marci(&mut self, killer: Entity, victim: Entity) {
-        if !self.is_non_illusion_hero(victim) {
-            return;
-        }
+        let seat = self.hero_seat_bit(victim);
         let Some(lvl) = self
             .marci
             .unleashes
             .iter()
-            .find(|u| u.unit == killer)
+            .find(|u| u.unit == killer && u.struck & seat != 0)
             .map(|u| usize::from(u.level))
         else {
             return;
