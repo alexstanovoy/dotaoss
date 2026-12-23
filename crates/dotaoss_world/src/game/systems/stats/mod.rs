@@ -450,6 +450,8 @@ struct Derivation<'a, 'data> {
 struct Intermediate {
     slow_keep: i32,
     attribute_shift_str: Fixed,
+    /// How far below zero its drains brought Strength.
+    strength_owed: Fixed,
     attribute_secondary_pct: i32,
     attribute_damage_pct: i32,
     extra_mana_regen_amp_pct: i32,
@@ -473,6 +475,7 @@ impl Default for Intermediate {
         Self {
             slow_keep: 0,
             attribute_shift_str: Fixed::ZERO,
+            strength_owed: Fixed::ZERO,
             attribute_secondary_pct: 0,
             attribute_damage_pct: 0,
             extra_mana_regen_amp_pct: 0,
@@ -1076,6 +1079,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         }
         let (attribute_secondary_pct, attribute_damage_pct) =
             attribute_scales(self.book, self.broken, self.illusion);
+        self.intermediate.strength_owed = floor_attributes(&mut self.now.attributes);
         from_attributes(&mut self.now, attribute_secondary_pct, attribute_damage_pct);
         if self.intermediate.attribute_shift_str != Fixed::ZERO {
             self.now.shift_hp_bonus = dotaoss_core::strength_health(self.now.attributes.strength)
@@ -1370,6 +1374,16 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 u8::try_from(ev_pct.clamp(0, 100)).unwrap_or(0),
             ));
         }
+        // Break silences the damage of Wyrm's Wrath, not what it adds to every radius.
+        if !wearer.illusion
+            && let Some(book) = self.book
+            && let Some(slot) = self.ranks.learned(AbilityId::WYRMS_WRATH)
+        {
+            let idx = usize::from(slot.level - 1).min(3);
+            self.now.aoe_bonus += book
+                .talented(DRAGON_KNIGHT_WYRMS_WRATH_V.bonus_aoe.value, idx)
+                .int();
+        }
         if !wearer.broken && !wearer.illusion {
             if self.ranks.learned(AbilityId::DEFILEMENT).is_some() {
                 let bonus = self
@@ -1381,16 +1395,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 let whole = bonus.to_int();
                 self.now.aoe_bonus = self.now.aoe_bonus.saturating_add(whole);
                 self.now.aoe_bonus_fraction = bonus - Fixed::from_int(whole);
-        // Break silences the damage of Wyrm's Wrath, not what it adds to every radius.
-        if !wearer.illusion
-            && let Some(book) = self.book
-            && let Some(slot) = self.ranks.learned(AbilityId::WYRMS_WRATH)
-        {
-            let idx = usize::from(slot.level - 1).min(3);
-            self.now.aoe_bonus += book
-                .talented(DRAGON_KNIGHT_WYRMS_WRATH_V.bonus_aoe.value, idx)
-                .int();
-        }
             }
             if let Some(book) = self.book
                 && self.ranks.learned(AbilityId::DRAGON_BLOOD).is_some()
@@ -1816,6 +1820,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 })
                 .max()
                 .unwrap_or_default();
+            // What was drained beyond all other Strength comes off this one.
+            let owed = self.intermediate.strength_owed;
+            let bonus_str = bonus_str - owed.min(bonus_str.max(Fixed::ZERO));
             if bonus_str != Fixed::ZERO {
                 let old_attr = self.now.attributes;
                 self.now.attributes.strength += bonus_str;
@@ -2742,18 +2749,26 @@ fn apply_attack_forms(
     super::undying::apply_bite_attack_form(now, modifiers);
 }
 
+/// Leaves no attribute below zero. Returns how far below it Strength stood.
+fn floor_attributes(attributes: &mut Attributes) -> Fixed {
+    let owed = (Fixed::ZERO - attributes.strength).max(Fixed::ZERO);
+    for attribute in [
+        &mut attributes.strength,
+        &mut attributes.agility,
+        &mut attributes.intelligence,
+    ] {
+        *attribute = (*attribute).max(Fixed::ZERO);
+    }
+    owed
+}
+
 fn add_attributes(attributes: &mut Attributes, delta: dotaoss_core::StatDelta) {
     for (attribute, value) in [
         (&mut attributes.strength, delta.str_tenths),
         (&mut attributes.agility, delta.agi_tenths),
         (&mut attributes.intelligence, delta.int_tenths),
     ] {
-        let changed = *attribute + Fixed::from_ratio(i32::from(value), 10);
-        *attribute = if value < 0 && *attribute >= Fixed::ONE {
-            changed.max(Fixed::ONE)
-        } else {
-            changed
-        };
+        *attribute += Fixed::from_ratio(i32::from(value), 10);
     }
 }
 
