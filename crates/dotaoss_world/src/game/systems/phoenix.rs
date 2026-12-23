@@ -268,7 +268,8 @@ impl World {
         if self.is_phoenix_diving(u) || self.is_phoenix_in_supernova(u) {
             return false;
         }
-        let Some((from, to, _side)) = self.validate_point_cast(u, Ab::ICARUS_DIVE, target, None)
+        // The point only gives the direction, however far it is.
+        let Some((from, to, _side)) = self.validate_point_cast(u, Ab::ICARUS_DIVE, target, Some(0))
         else {
             return false;
         };
@@ -805,6 +806,9 @@ impl World {
         let missing = Fixed {
             raw: (i64::from(snapshot.missing_hp.raw) - regen).clamp(0, i64::from(i32::MAX)) as i32,
         };
+        if missing == Fixed::ZERO {
+            return;
+        }
         let data = &PHOENIX_DYING_LIGHT_V;
         let radius = self.lv_int(caster, &data.radius, 0);
         let percent = self.lv(caster, &data.damage_pct, 0).0;
@@ -935,7 +939,7 @@ impl World {
                 ),
                 ModFlags::NONE,
             );
-            self.apply_ability_mod(v, burn, Some(p.caster), Ab::FIRE_SPIRITS, Some(dur));
+            self.apply_ability_mod(v, burn, Some(p.caster), Ab::LAUNCH_FIRE_SPIRIT, Some(dur));
         }
     }
 
@@ -1297,11 +1301,16 @@ impl World {
         {
             mana.mana = stats.max_mana;
         }
-        self.refresh_allowed_cooldowns(passenger, false, |id| {
-            id != Ab::CEASELESS_DIRGE
-                && dotaoss_core::ability_def(dotaoss_core::learn_group(id))
-                    .is_some_and(|def| !def.ultimate)
-        });
+        // The rebirth ends cooldowns and gives no charge back.
+        if let Some(book) = self.abilities.get_mut(passenger) {
+            for slot in &mut book.slots {
+                let ultimate = dotaoss_core::ability_def(dotaoss_core::learn_group(slot.id))
+                    .is_none_or(|def| def.ultimate);
+                if slot.id != Ab::CEASELESS_DIRGE && !ultimate {
+                    slot.cooldown = 0;
+                }
+            }
+        }
         for spirit in self
             .phoenix
             .spirits
