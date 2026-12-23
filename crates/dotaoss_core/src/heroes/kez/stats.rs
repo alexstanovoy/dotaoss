@@ -28,11 +28,11 @@ pub fn sai_swap(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The damage and spell amplification of switching to the Katana.
+/// The spell amplification of switching to the Katana. What it adds to his attacks, the
+/// discipline does.
 pub fn katana_swap(laying: &Laying<'_>) -> EffectStat {
     let bonus = narrow(laying.int(&SWITCH_WEAPONS.katana_swap_bonus_damage));
     EffectStat::of(StatDelta {
-        outgoing_damage_pct: bonus,
         spell_amp_pct: bonus,
         ..StatDelta::ZERO
     })

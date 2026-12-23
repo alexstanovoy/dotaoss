@@ -13,6 +13,9 @@ pub const MAX_ECHOES: usize = 16;
 /// Grappling Claw pulls at once across a match.
 pub const MAX_GRAPPLES: usize = 16;
 
+/// Units impaled at once across a match.
+pub const MAX_IMPALES: usize = 64;
+
 /// Bleeding units across a match: one bleed for each Kez and target.
 pub const MAX_BLEEDS: usize = 64;
 
@@ -60,9 +63,20 @@ pub struct Bleed {
     pub target: Entity,
     /// Damage the bleed holds; it pays a share of it every second.
     pub pool: Fixed,
-    pub seconds: u32,
     pub ticks_left: u32,
     pub next_in: u32,
+}
+
+/// A Kazurai Katana stuck in a unit, which neither walks nor turns meanwhile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct Impale {
+    pub owner: Entity,
+    pub target: Entity,
+    /// The ability's level as it went in, counted from zero.
+    pub level: u8,
+    pub ticks_left: u32,
+    /// Whether it has come out: its rupture and its attack are dealt and wait to be felt.
+    pub out: bool,
 }
 
 /// A Raptor Dance attacking around Kez.
@@ -117,6 +131,7 @@ pub struct KezState {
     pub echoes: Vec<EchoSlash>,
     pub grapples: Vec<Grapple>,
     pub bleeds: Vec<Bleed>,
+    pub impales: Vec<Impale>,
     pub dances: Vec<RaptorDance>,
     pub veil_marks: Vec<VeilMark>,
     pub ripostes: Vec<Riposte>,
@@ -131,6 +146,7 @@ impl KezState {
             echoes,
             grapples: _,
             bleeds,
+            impales,
             dances,
             veil_marks,
             ripostes: _,
@@ -139,6 +155,7 @@ impl KezState {
         } = self;
         echoes.is_empty()
             && bleeds.is_empty()
+            && impales.is_empty()
             && dances.is_empty()
             && veil_marks.is_empty()
             && rushes.is_empty()

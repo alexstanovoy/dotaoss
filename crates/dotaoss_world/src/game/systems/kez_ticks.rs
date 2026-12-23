@@ -5,11 +5,12 @@ use dotaoss_core::heroes::kez::data as d;
 use dotaoss_core::{Lv, ModFlags, ModifierKind, StatDelta};
 use dotaoss_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed};
 
+use super::hitting::DamageBasis;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
-    Bleed, Landed, MAX_BLEEDS, MAX_RIPOSTES, MAX_RUSHES, Purpose, Radius, Riposte, Rush, World,
-    wire_id,
+    Bleed, Impale, Landed, MAX_BLEEDS, MAX_RIPOSTES, MAX_RUSHES, Purpose, Radius, Riposte, Rush,
+    World, wire_id,
 };
 
 /// A debuff of Kez's that a basic dispel removes.
@@ -23,6 +24,7 @@ impl World {
         self.tick_shodo_sai_parries();
         self.tick_echo_slashes();
         self.tick_bleeds();
+        self.tick_impales();
         self.tick_raptor_dances();
         self.tick_veil_marks();
         self.tick_falcon_rushes();
@@ -52,9 +54,18 @@ impl World {
         }
     }
 
-    /// A lunging Kez moves only by his lunge: his attack order does not walk him on top of it.
-    pub(crate) fn falcon_rush_owns_movement(&self, kez: Entity) -> bool {
-        self.kez.rushes.iter().any(|rush| rush.owner == kez) && !self.held(kez) && !self.rooted(kez)
+    /// Whether `unit` does not walk for a Kez's sake: he lunges, and his attack order does not
+    /// walk him on top of it, or his katana is stuck in it.
+    pub(crate) fn kez_owns_movement(&self, unit: Entity) -> bool {
+        let lunges = self.kez.rushes.iter().any(|rush| rush.owner == unit)
+            && !self.held(unit)
+            && !self.rooted(unit);
+        lunges
+            || self
+                .kez
+                .impales
+                .iter()
+                .any(|impale| impale.target == unit && !impale.out)
     }
 
     fn lunge_at(&mut self, kez: Entity, target: Entity) {
@@ -129,7 +140,7 @@ impl World {
         self.recycle_entity_snapshot(carriers);
     }
 
-    fn has_kez_effect(&self, unit: Entity, effect: Ef) -> bool {
+    pub(super) fn has_kez_effect(&self, unit: Entity, effect: Ef) -> bool {
         self.modifiers
             .get(unit)
             .is_some_and(|on_it| on_it.active().any(|m| m.kind.effect_id() == effect))
@@ -165,12 +176,11 @@ impl World {
             bleed.next_in = bleed.next_in.saturating_sub(1);
             if bleed.next_in == 0 {
                 bleed.next_in = dotaoss_core::rules::TICKS_PER_SECOND;
-                let seconds_left = bleed
-                    .ticks_left
-                    .div_ceil(dotaoss_core::rules::TICKS_PER_SECOND)
-                    + 1;
-                let seconds = i32::try_from(seconds_left).unwrap_or(i32::MAX).max(1);
-                let paid = bleed.pool.mul_ratio(1, seconds);
+                let payments =
+                    (bleed.ticks_left + 1).div_ceil(dotaoss_core::rules::TICKS_PER_SECOND);
+                let paid = bleed
+                    .pool
+                    .mul_ratio(1, i32::try_from(payments).unwrap_or(i32::MAX));
                 bleed.pool -= paid;
                 self.bleed_hit(bleed.owner, bleed.target, paid);
             }
@@ -178,6 +188,63 @@ impl World {
         });
         bleeds.append(&mut self.kez.bleeds);
         self.kez.bleeds = bleeds;
+    }
+
+    fn tick_impales(&mut self) {
+        let mut impales = std::mem::take(&mut self.kez.impales);
+        impales.retain_mut(|impale| {
+            if impale.out || !self.alive(impale.owner) || !self.alive(impale.target) {
+                return false;
+            }
+            impale.ticks_left = impale.ticks_left.saturating_sub(1);
+            if impale.ticks_left == 0 {
+                impale.out = true;
+                self.pull_katana_out(*impale);
+            }
+            true
+        });
+        impales.append(&mut self.kez.impales);
+        self.kez.impales = impales;
+    }
+
+    /// The katana comes out of its victim: a share of its bleed ruptures, no more than
+    /// `max_stacks` of it, and the attack lands.
+    fn pull_katana_out(&mut self, impale: Impale) {
+        let Impale { owner, target, .. } = impale;
+        let data = &d::KEZ_KAZURAI_KATANA_V;
+        let level = usize::from(impale.level);
+        let share = self.lv_int(owner, &data.bleed_as_rupture_pct, level);
+        let most = Fixed::from_int(self.lv_int(owner, &data.max_stacks, level));
+        if let Some(bleed) = self
+            .kez
+            .bleeds
+            .iter_mut()
+            .find(|bleed| bleed.owner == owner && bleed.target == target)
+        {
+            let ruptured = bleed.pool.scale_pct(share).min(most);
+            bleed.pool -= ruptured;
+            self.bleed_hit(owner, target, ruptured);
+        }
+        self.perform_instant_attack(crate::game::InstantAttackSpec {
+            inflictor: Some(dotaoss_proto::Inflictor::Ability(Ab::KAZURAI_KATANA)),
+            ..crate::game::InstantAttackSpec::with_procs(owner, target)
+        });
+    }
+
+    /// The share of what a katana deals as it comes out that heals Kez.
+    fn impale_lifesteal_pct(&self, blow: &Landed) -> i32 {
+        let Some(impale) = self.kez.impales.iter().find(|impale| {
+            impale.out && blow.source == Some(impale.owner) && blow.target == impale.target
+        }) else {
+            return 0;
+        };
+        let data = &d::KEZ_KAZURAI_KATANA_V;
+        let level = usize::from(impale.level);
+        let pct = self.lv_int(impale.owner, &data.lifesteal_pct, level);
+        if self.is_hero(impale.target) {
+            return pct;
+        }
+        pct * (100 - self.lv_int(impale.owner, &data.creep_lifesteal_reduction_pct, level)) / 100
     }
 
     pub(super) fn run_raptor_dance_slash(
@@ -303,6 +370,7 @@ impl World {
             return;
         }
         let slash = Some(dotaoss_proto::Inflictor::Ability(Ab::RAPTOR_DANCE));
+        let katana = Some(dotaoss_proto::Inflictor::Ability(Ab::KAZURAI_KATANA));
         let switch_inflictor = Some(dotaoss_proto::Inflictor::Ability(Ab::SWITCH_DISCIPLINE));
         for blow in felt.iter().filter(|blow| !blow.removal) {
             let Some(source) = blow.source else {
@@ -324,6 +392,10 @@ impl World {
                         h.kind.effect_id() == Ef::KEZ_KATANA_SWAP && h.inflictor == switch_inflictor
                     },
                 );
+            }
+            if blow.inflictor == katana && blow.amount > 0 {
+                let pct = self.impale_lifesteal_pct(blow);
+                self.kez_heal(source, blow.health_lost.scale_pct(pct));
             }
             if !blow.attack {
                 continue;
@@ -366,23 +438,25 @@ impl World {
             });
         }
         // In build 6997 the illusion's own attack also applies Katana's bleed.
-        if self.discipline_holds(kez, Ab::KAZURAI_KATANA) {
-            self.add_bleed(kez, target, amount);
+        if self.discipline_holds(kez, Ab::KAZURAI_KATANA)
+            && !self.is_passive_broken(kez, Ab::KAZURAI_KATANA)
+        {
+            self.add_bleed(kez, target, blow.amount(DamageBasis::AfterAmp).health());
         }
         if !illusion && self.discipline_holds(kez, Ab::SHODO_SAI) {
             self.shodo_sai_strike(kez, target, amount);
         }
     }
 
-    /// Kazurai Katana: each attack adds a share of its damage to the target's bleed.
+    /// Kazurai Katana: each attack has the target bleed a share of its damage, before armor, every
+    /// second anew.
     fn add_bleed(&mut self, kez: Entity, target: Entity, amount: Fixed) {
         let data = &d::KEZ_KAZURAI_KATANA_V;
         let level = usize::from(self.carried_level(kez, Ab::KAZURAI_KATANA).max(1) - 1);
         let pct_milli = self.lv(kez, &data.katana_bleed_attack_damage_pct, level).0;
-        let added = amount.mul_ratio(pct_milli, 100_000);
-        let cap = Fixed::from_int(self.lv_int(kez, &data.max_stacks, level));
         let lasts = self.lv_ticks(kez, &data.katana_bleed_duration, level);
-        let seconds = lasts / dotaoss_core::rules::TICKS_PER_SECOND;
+        let seconds = i32::try_from(lasts / dotaoss_core::rules::TICKS_PER_SECOND).unwrap_or(0);
+        let added = amount.mul_ratio(pct_milli * seconds, 100_000);
         match self
             .kez
             .bleeds
@@ -390,24 +464,20 @@ impl World {
             .find(|b| b.owner == kez && b.target == target)
         {
             Some(bleed) => {
-                bleed.pool = (bleed.pool + added).min(cap);
+                bleed.pool += added;
                 bleed.ticks_left = lasts;
             }
             None => {
                 if self.kez.bleeds.len() >= MAX_BLEEDS {
                     self.kez.bleeds.remove(0);
                 }
-                let next_in = dotaoss_core::rules::TICKS_PER_SECOND;
-                let pool = added.min(cap);
-                let bleed = Bleed {
+                self.kez.bleeds.push(Bleed {
                     owner: kez,
                     target,
-                    pool,
-                    seconds,
+                    pool: added,
                     ticks_left: lasts,
-                    next_in,
-                };
-                self.kez.bleeds.push(bleed);
+                    next_in: dotaoss_core::rules::TICKS_PER_SECOND,
+                });
             }
         }
         let marker = kez_debuff(Ef::KAZURAI_BLEED, StatDelta::ZERO, ModFlags::NONE);

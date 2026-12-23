@@ -11,8 +11,8 @@ use dotaoss_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AbilityBook, CooldownAdjust, EchoSlash, Grapple, HudSlots, MAX_DANCES, MAX_ECHOES,
-    MAX_GRAPPLES, MAX_PARRIES, MAX_VEIL_MARKS, Modifiers, Parry, Radius, RaptorDance,
+    AbilityBook, CooldownAdjust, EchoSlash, Grapple, HudSlots, Impale, MAX_DANCES, MAX_ECHOES,
+    MAX_GRAPPLES, MAX_IMPALES, MAX_PARRIES, MAX_VEIL_MARKS, Modifiers, Parry, Radius, RaptorDance,
     SlotProvenance, StatOverlay, Stats, Table, VeilMark, World, in_batch,
 };
 
@@ -78,9 +78,18 @@ fn discipline_hud(book: &AbilityBook, discipline: u8) -> Option<HudSlots> {
     Some(hud)
 }
 
+/// `pct` percent of `value`, rounded up.
+fn share_rounded_up(value: Fixed, pct: i32) -> i32 {
+    let share = i64::from(value.raw) * i64::from(pct.max(0));
+    let whole = 100 * i64::from(Fixed::ONE.raw);
+    i32::try_from((share + whole - 1).div_euclid(whole)).unwrap_or(i32::MAX)
+}
+
 /// Kez's discipline in [`Stats`]: the Sai's shorter range and Base Attack Time (scaling what
-/// else changed it), or the Katana's bonus base damage.
-pub(crate) fn discipline_stats(now: &mut Stats, sai: bool) {
+/// else changed it), or the Katana's bonus base damage and, until he attacks after a swap to it,
+/// `swap_pct` percent more of all his damage. The Katana's shares round up (measured on build
+/// 7029).
+pub(crate) fn discipline_stats(now: &mut Stats, sai: bool, swap_pct: i32) {
     let data = &d::KEZ_SWITCH_WEAPONS_V;
     if sai {
         let shorter = data.katana_attack_range.first().int() - data.sai_attack_range.first().int();
@@ -90,11 +99,17 @@ pub(crate) fn discipline_stats(now: &mut Stats, sai: bool) {
         let scaled = u64::from(now.attack_time) * sai / katana;
         now.attack_time = u32::try_from(scaled).unwrap_or(u32::MAX).max(1);
     } else {
-        let pct = data.katana_agility_bonus_base_damage.first().int();
-        let bonus = now.attributes.agility.scale_pct(pct).to_int().max(0);
-        now.damage += bonus;
-        now.base_attack_damage += bonus;
-        now.shown_attack_damage += bonus;
+        let agility = now.attributes.agility.max(Fixed::ZERO);
+        let bonus = share_rounded_up(agility, data.katana_agility_bonus_base_damage.first().int());
+        // The part of a point of agility that his whole damage leaves out counts here.
+        let part = agility - Fixed::from_int(agility.to_int());
+        let armed = |damage: i32| {
+            let damage = damage + bonus;
+            damage + share_rounded_up(Fixed::from_int(damage) + part, swap_pct)
+        };
+        now.damage = armed(now.damage);
+        now.base_attack_damage = armed(now.base_attack_damage);
+        now.shown_attack_damage = armed(now.shown_attack_damage);
     }
 }
 
@@ -147,7 +162,12 @@ impl World {
         for &kez in holders.iter().filter(|unit| within(unit)) {
             if self.carried_level(kez, Ab::SWITCH_DISCIPLINE) > 0 {
                 let sai = self.kez_in_sai(kez);
-                overlays.push((kez, StatOverlay::Stance { sai }));
+                let swap_pct = if self.has_kez_effect(kez, Ef::KEZ_KATANA_SWAP) {
+                    self.lv_int(kez, &d::KEZ_SWITCH_WEAPONS_V.katana_swap_bonus_damage, 0)
+                } else {
+                    0
+                };
+                overlays.push((kez, StatOverlay::Stance { sai, swap_pct }));
             }
         }
         self.recycle_entity_snapshot(holders);
@@ -283,15 +303,20 @@ impl World {
         }
     }
 
-    fn apply_discipline(&mut self, caster: Entity, to_sai: bool) {
+    /// Lays what taking up a discipline gives: the Sai's speed for a while, the Katana's damage
+    /// until he next attacks (measured on build 7029).
+    pub(crate) fn apply_discipline(&mut self, caster: Entity, to_sai: bool) {
         let data = &d::KEZ_SWITCH_WEAPONS_V;
-        let swap_ticks = self.lv_ticks(caster, &data.sai_swap_duration, 0);
+        let lasts = to_sai.then(|| self.lv_ticks(caster, &data.sai_swap_duration, 0));
         let laid_out = self
             .abilities
             .get(caster)
             .and_then(shown_discipline)
             .is_some();
         let effect = if to_sai {
+            self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |m| {
+                m.kind.effect_id() == Ef::KEZ_KATANA_SWAP
+            });
             if !laid_out {
                 let stance = kez_mod(Ef::KEZ_SAI_STANCE, StatDelta::ZERO, ModFlags::NONE);
                 self.apply_ability_mod(caster, stance, Some(caster), Ab::SWITCH_DISCIPLINE, None);
@@ -308,13 +333,7 @@ impl World {
             self.laid_stat(effect, caster, 0).delta,
             ModFlags::NONE,
         );
-        self.apply_ability_mod(
-            caster,
-            bonus,
-            Some(caster),
-            Ab::SWITCH_DISCIPLINE,
-            Some(swap_ticks),
-        );
+        self.apply_ability_mod(caster, bonus, Some(caster), Ab::SWITCH_DISCIPLINE, lasts);
         self.ensure_stats(caster);
     }
 
@@ -543,9 +562,9 @@ impl World {
         });
     }
 
-    /// Kazurai Katana's active: impales the target with an attack, holding it from moving or
-    /// turning (with Aghanim's Shard, from behind, stunning it), and opens its bleed for a
-    /// share at once.
+    /// Kazurai Katana's active: impales the target, holding it from walking (with Aghanim's Shard,
+    /// from behind, stunning it); the attack and the rupture of its bleed come as the katana does
+    /// out of it.
     pub(crate) fn cast_kazurai_katana(
         &mut self,
         caster: Entity,
@@ -565,43 +584,27 @@ impl World {
         }
         let data = &d::KEZ_KAZURAI_KATANA_V;
         let impale = self.lv_ticks(caster, &data.impale_duration, level);
-        let control = if self.impales_from_behind(caster, uc.target, level) {
-            ModifierKind::Stunned
-        } else {
-            ModifierKind::Rooted
-        };
-        self.apply_ability_mod(
-            uc.target,
-            control,
-            Some(caster),
-            Ab::KAZURAI_KATANA,
-            Some(impale),
-        );
-        self.ensure_stats(uc.target);
-        self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(
-            caster, uc.target,
-        ));
-        self.set_orb_attack_cooldown(caster);
-        let share = self.lv_int(caster, &data.bleed_as_rupture_pct, level);
-        if let Some(bleed) = self
-            .kez
-            .bleeds
-            .iter_mut()
-            .find(|bleed| bleed.owner == caster && bleed.target == uc.target)
-        {
-            let opened = bleed.pool.scale_pct(share);
-            bleed.pool -= opened.min(bleed.pool);
-            self.bleed_hit(caster, uc.target, opened);
-            if opened > Fixed::ZERO {
-                let mut pct = self.lv_int(caster, &data.lifesteal_pct, level);
-                if !self.is_hero(uc.target) {
-                    pct = pct
-                        * (100 - self.lv_int(caster, &data.creep_lifesteal_reduction_pct, level))
-                        / 100;
-                }
-                self.kez_heal(caster, opened.scale_pct(pct));
-            }
+        if self.impales_from_behind(caster, uc.target, level) {
+            self.apply_ability_mod(
+                uc.target,
+                ModifierKind::Stunned,
+                Some(caster),
+                Ab::KAZURAI_KATANA,
+                Some(impale),
+            );
+            self.ensure_stats(uc.target);
         }
+        if self.kez.impales.len() >= MAX_IMPALES {
+            self.kez.impales.remove(0);
+        }
+        self.kez.impales.push(Impale {
+            owner: caster,
+            target: uc.target,
+            level: level as u8,
+            ticks_left: impale.max(1),
+            out: false,
+        });
+        self.set_orb_attack_cooldown(caster);
         true
     }
 
@@ -884,8 +887,7 @@ impl World {
         }
     }
 
-    /// Physical bleed damage from Kazurai Katana. Aghanim's Shard lifesteal applies only on the
-    /// active impale burst in [`World::cast_kazurai_katana`].
+    /// Physical bleed damage from Kazurai Katana.
     pub(crate) fn bleed_hit(&mut self, owner: Entity, target: Entity, damage: Fixed) {
         if damage <= Fixed::ZERO || !self.alive(target) {
             return;
@@ -961,6 +963,9 @@ impl World {
         state
             .bleeds
             .retain(|b| b.owner != entity && b.target != entity);
+        state
+            .impales
+            .retain(|impale| impale.owner != entity && impale.target != entity);
         state.dances.retain(|dance| dance.owner != entity);
         state
             .veil_marks
