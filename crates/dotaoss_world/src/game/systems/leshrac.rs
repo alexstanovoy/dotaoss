@@ -123,6 +123,31 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
+        self.start_lightning_storm(caster, level, target, false)
+    }
+
+    pub(crate) fn on_cast_lightning_storm(
+        &mut self,
+        caster: Entity,
+        target: Target,
+    ) -> Option<crate::game::CooldownAdjust> {
+        let level = level_of(self, caster, Ab::LIGHTNING_STORM);
+        crate::game::plain(self.cast_lightning_storm(caster, level, target))
+    }
+
+    /// A Lightning Storm its first target blocked still jumps on to the others.
+    pub(crate) fn on_blocked_lightning_storm(&mut self, caster: Entity, target: Target) {
+        let level = level_of(self, caster, Ab::LIGHTNING_STORM);
+        self.start_lightning_storm(caster, level, target, true);
+    }
+
+    fn start_lightning_storm(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+        primary_blocked: bool,
+    ) -> bool {
         let Some(uc) = self.validate_unit_cast(caster, Ab::LIGHTNING_STORM, target, None, false)
         else {
             return false;
@@ -148,6 +173,7 @@ impl World {
             team: uc.side,
             at: uc.to,
             struck: vec![uc.target],
+            primary_blocked,
             jumps_left: jump_count,
             radius,
             jump_delay: jump_delay.0,
@@ -236,7 +262,11 @@ impl World {
             self.turn_off_pulse_nova(caster);
             return Some(CooldownAdjust::None);
         }
-        let resistance = self.pulse_nova_resistance(caster, level);
+        let resistance = Mk::stat_mod(
+            Ef::LESHRAC_PULSE_NOVA,
+            self.laid_stat(Ef::LESHRAC_PULSE_NOVA, caster, level).delta,
+            ModFlags::NONE,
+        );
         self.apply_ability_stat_mod(caster, resistance, Some(caster), Ab::PULSE_NOVA, None);
         self.emit_pulse_nova_wave(caster, level);
 
@@ -258,31 +288,6 @@ impl World {
             next_lightning_tick: next_lightning,
         });
         Some(CooldownAdjust::None)
-    }
-
-    /// Pulse Nova's damage resistance at `level` with the talents `caster` holds now.
-    fn pulse_nova_resistance(&self, caster: Entity, level: usize) -> dotaoss_core::DeltaModifier {
-        Mk::stat_mod(
-            Ef::LESHRAC_PULSE_NOVA,
-            self.laid_stat(Ef::LESHRAC_PULSE_NOVA, caster, level).delta,
-            ModFlags::NONE,
-        )
-    }
-
-    /// Re-applies Pulse Nova's resistance when its rank or a talent learned while it is on has
-    /// changed it since the toggle.
-    fn refresh_pulse_nova_resistance(&mut self, caster: Entity, level: usize) {
-        let resistance = self.pulse_nova_resistance(caster, level);
-        let current = self.modifiers.get(caster).is_some_and(|on| {
-            on.active().any(|h| {
-                h.kind == resistance.kind
-                    && self.modifiers.delta(h) == resistance.delta
-                    && h.source == Some(caster)
-            })
-        });
-        if !current {
-            self.apply_ability_stat_mod(caster, resistance, Some(caster), Ab::PULSE_NOVA, None);
-        }
     }
 
     fn turn_off_pulse_nova(&mut self, caster: Entity) {
@@ -397,9 +402,10 @@ impl World {
                 edict.last_pos = pos;
             }
             edict.elapsed = edict.elapsed.saturating_add(1);
-            let due = ((u64::from(edict.elapsed) * u64::from(edict.num_explosions))
-                / u64::from(edict.total_ticks.max(1)))
-            .min(u64::from(edict.num_explosions)) as u16;
+            // The first goes off with the cast, each other an even share of the time later.
+            let explosions = u64::from(edict.num_explosions);
+            let begun = u64::from(edict.elapsed) * explosions / u64::from(edict.total_ticks.max(1));
+            let due = (begun + 1).min(explosions) as u16;
             while edict.fired < due {
                 edict.fired += 1;
                 let center = edict.last_pos;
@@ -486,14 +492,16 @@ impl World {
                 next
             };
             chain.at = self.pos(victim).unwrap_or(chain.at);
-            self.strike_lightning_storm_unit(
-                chain.origin,
-                chain.owner,
-                victim,
-                chain.damage,
-                chain.slow_pct,
-                chain.slow_ticks,
-            );
+            if !(chain.wait == first && chain.primary_blocked) {
+                self.strike_lightning_storm_unit(
+                    chain.origin,
+                    chain.owner,
+                    victim,
+                    chain.damage,
+                    chain.slow_pct,
+                    chain.slow_ticks,
+                );
+            }
             chain.jumps_left -= 1;
             chain.jumps_left > 0
         });
@@ -563,8 +571,8 @@ impl World {
                 });
                 continue;
             }
-            // The rank and talents are read live: a Pulse Nova raised or talented while on pulses
-            // at what it is now, not at what it was when toggled.
+            // Its waves are read live, at the rank and with the talents he has now. The resistance
+            // it holds him in stays what it was as it was toggled on.
             let lvl = level_of(self, nova.owner, Ab::PULSE_NOVA);
             nova.level = u8::try_from(lvl).unwrap_or(u8::MAX);
             if self.tick >= nova.next_pulse_tick {
@@ -584,7 +592,6 @@ impl World {
                     continue;
                 }
                 self.spend_mana(nova.owner, Fixed::from_int(drain));
-                self.refresh_pulse_nova_resistance(nova.owner, lvl);
                 self.emit_pulse_nova_wave(nova.owner, lvl);
                 nova.next_pulse_tick = self.tick.saturating_add(rules::TICKS_PER_SECOND);
             }

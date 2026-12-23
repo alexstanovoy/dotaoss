@@ -49,6 +49,8 @@ pub struct LightningStormChain {
     pub team: Team,
     pub at: Vec2,
     pub struck: Vec<Entity>,
+    /// Whether a spell block kept the first strike off: the storm goes on from there without it.
+    pub primary_blocked: bool,
     pub jumps_left: u8,
     pub radius: i32,
     pub jump_delay: u32,
