@@ -136,7 +136,7 @@ impl World {
             .secs()
             .ticks();
 
-        self.spawn_tracking_projectile(
+        let missile = self.spawn_tracking_projectile(
             from,
             side,
             TrackingProjectile {
@@ -157,6 +157,11 @@ impl World {
             },
         );
         if carrying_sven {
+            if let Some(at) = self.pos(missile)
+                && let Some(body) = self.transform.get_mut(caster)
+            {
+                body.step_to(at);
+            }
             self.put_modifier(
                 caster,
                 Modifier::new(

@@ -299,6 +299,47 @@ fn allies_cone_and_line_queries_keep_their_targeting_rules() {
     assert_eq!(line_piercing, vec![f.foe, c1, c2]);
 }
 
+/// Throws a missile of 1000 speed at a foe 300 off and tells the ticks it takes to strike.
+fn ticks_to_strike(f: &mut HeroTestFixture) -> u32 {
+    f.world.spawn_spell_projectile(
+        f.hero,
+        f.foe,
+        AbilityId::STORM_BOLT,
+        1000,
+        true,
+        200,
+        DamageKind::Pure,
+        0,
+        None,
+        0,
+        0,
+        false,
+        true,
+    );
+    (1..=20)
+        .find(|_| !damage_over(f.foe, f, 1).is_empty())
+        .expect("the missile strikes")
+}
+
+#[test]
+fn missile_flies_from_the_tick_it_is_launched_in_and_strikes_the_edge_of_its_target() {
+    let mut f = HeroTestFixture::new(HeroId::SVEN, 300);
+    for unit in [f.hero, f.foe] {
+        f.world.put_modifier(
+            unit,
+            Modifier::new(ModifierKind::Stunned, None, None, Some(1000)),
+        );
+    }
+    f.world.refresh_stats();
+
+    // 276 to the hull at 33.3 a tick: the ninth step strikes, and the first is the launch's own.
+    assert_eq!(ticks_to_strike(&mut f), 8);
+
+    // Launched ahead of its tick's walk, it has that tick's flight before it instead.
+    *f.world.bodies = crate::game::BodyIndex::empty();
+    assert_eq!(ticks_to_strike(&mut f), 9);
+}
+
 #[test]
 fn tracking_payload_spell_hit_single_target_aoe_stun_modifiers_linkens_lotus_and_bkb() {
     let mut f = HeroTestFixture::new(HeroId::SVEN, 400);

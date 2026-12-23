@@ -193,7 +193,30 @@ impl World {
         }
         self.tracking.insert(missile, proj);
         self.carry_running_cast(missile);
+        self.fly_launch_step(missile, proj);
         missile
+    }
+
+    /// A missile flies from the tick it is launched in. One launched before the walk still has
+    /// this tick's flight ahead of it; one launched since makes its first step here.
+    fn fly_launch_step(&mut self, missile: Entity, proj: TrackingProjectile) {
+        if self.bodies.walked_at == self.tick
+            && let Some(transform) = self.transform.get_mut(missile)
+        {
+            let step = per_tick(rules::units(proj.speed));
+            transform.step_to(move_towards(transform.pos, proj.last_pos, step));
+        }
+    }
+
+    /// Whether a missile at `at` strikes: on the edge of a standing unit it flies at, and on the
+    /// very spot of anything else.
+    fn missile_arrives(&self, proj: &TrackingProjectile, at: Vec2) -> bool {
+        let edge = if proj.payload.targets_unit() && self.alive(proj.target) {
+            self.area_bound(proj.target)
+        } else {
+            Fixed::ZERO
+        };
+        at.within(proj.last_pos, edge)
     }
 
     fn reserve_tracking_slot(&mut self, cause: Inflictor, cap: usize) {
@@ -388,7 +411,7 @@ impl World {
                 self.add_fow_viewer(side, next, rules::CONCUSSIVE_GRENADE_FOW_RADIUS, 1);
             }
 
-            if next == proj.last_pos {
+            if self.missile_arrives(&proj, next) {
                 let target = proj
                     .payload
                     .targets_unit()

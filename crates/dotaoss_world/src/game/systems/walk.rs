@@ -295,6 +295,7 @@ impl World {
         let _profile = self.scope(Phase::Walk);
         self.judge_before_the_walk();
         self.lay_bodies();
+        self.bodies.walked_at = self.tick;
         let mut scratch = std::mem::take(&mut self.local_scratch);
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {

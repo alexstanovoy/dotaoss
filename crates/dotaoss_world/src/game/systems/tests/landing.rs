@@ -1081,10 +1081,11 @@ fn a_copied_noxious_plague_spreads_at_the_strength_of_its_copy() {
     );
 }
 
-/// Its `projectile_speed` of 1200 takes it over 40 units a tick.
+/// Its `projectile_speed` of 1200 takes it over 40 units a tick, from the tick it sets off in to the
+/// hull (24) of the one it flies to.
 #[test]
 fn a_dispelled_noxious_plague_flies_to_its_next_victim() {
-    for (distance, flight) in [(260, 7), (450, 12), (700, 18)] {
+    for (distance, flight) in [(260, 5), (450, 10), (700, 16)] {
         let mut f = HeroTestFixture::new(HeroId::VENOMANCER, 200);
         f.set_level_and_skills(f.hero, 18, [0, 0, 0, 3]);
         let next = f.spawn_seated(3, Team::Dire, HeroId::PUDGE, (200, distance));
