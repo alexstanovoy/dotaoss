@@ -15,10 +15,41 @@ pub(super) const RETIRED_VALUES: &[&str] = &[
     "ENIGMA_BLACK_HOLE_V.tick_rate",
     // Live Dota 7.42a Ghoul Frenzy grants attack speed only (0% passive move speed).
     "LIFE_STEALER_GHOUL_FRENZY_V.movement_speed_bonus",
+    // Live Dota 7.42a sends a death Requiem line for every soul left, not for half of them.
+    "NEVERMORE_REQUIEM_V.soul_death_release",
+    // Live Dota 7.42a Shrapnel stops slowing as its zone is left.
+    "SNIPER_SHRAPNEL_V.slow_duration",
+    // Live Dota 7.42a Greater Bash gives no speed: Empowering Haste does.
+    "SPIRIT_BREAKER_GREATER_BASH_V.bonus_movespeed_pct",
+    "SPIRIT_BREAKER_GREATER_BASH_V.movespeed_duration",
+    // Live Dota 7.42a breaks a Soulbind at `chain_latch_radius` times `leash_limit_multiplier`.
+    "GRIMSTROKE_SOUL_CHAIN_V.chain_break_distance",
+    // Live Dota 7.42a: the glob a Firesnap Cookie leaves only burns, as one of the last rank does.
+    "SNAPFIRE_FIRESNAP_COOKIE_V.shard_damage_multiplier_tooltip",
+    // Live Dota 7.42a Spit Out hits and slows as Mortimer Kisses of its rank does.
+    "SNAPFIRE_SPIT_CREEP_V.burn_damage",
+    "SNAPFIRE_SPIT_CREEP_V.move_slow_pct",
     // Dota 7.42a Death Seeker no longer turns targets ethereal.
     "NECROLYTE_DEATH_SEEKER_V.ethereal_duration",
     // Dota 7.42a Death Seeker no longer reduces magic resistance.
     "NECROLYTE_DEATH_SEEKER_V.magic_resistance_reduction",
+    // Live Dota 7.42a (build 7029) ends the haste a wounded hero gives with its death.
+    "BLOODSEEKER_THIRST_V.linger_duration",
+    // Live Dota 7.42a (build 7029) heeds none of these: Solar Guardian flies no longer with a
+    // Scepter, nobody denies a Doomed ally, the bear strikes however far from its druid it is,
+    // Horn Toss slows nobody, and a Scepter places Proximity Mines no farther.
+    "DAWNBREAKER_SOLAR_GUARDIAN_V.airtime_scepter_bonus",
+    "DAWNBREAKER_SOLAR_GUARDIAN_V.airtime_scepter_movement_speed",
+    "DOOM_BRINGER_DOOM_V.deniable_pct",
+    "LONE_DRUID_SPIRIT_BEAR_V.bear_attack_leash_range",
+    "MAGNATAUR_HORN_TOSS_V.slow_duration",
+    "TECHIES_LAND_MINES_V.cast_range_scepter_bonus",
+    // Live Dota 7.42a (build 7029): the Shard neither has Geminate Attack strike the hosts of
+    // beetles nor returns the Swarm's cooldown.
+    "WEAVER_GEMINATE_ATTACK_V.shard_beetle_search_range",
+    "WEAVER_THE_SWARM_V.shard_cooldown_reduction",
+    // Live Dota 7.42a (build 7029) turns the Spirits in 1.85 s and more, not in these 5 s.
+    "WISP_SPIRITS_V.revolution_time",
     // Identically-zero dead Valve KV leftovers (no live talent, Scepter, or Shard bonus).
     "ABYSSAL_UNDERLORD_ATROPHY_AURA_V.bonus_shared_by_allies_pct",
     "ABYSSAL_UNDERLORD_ATROPHY_AURA_V.cleave_angle",
@@ -30,7 +61,6 @@ pub(super) const RETIRED_VALUES: &[&str] = &[
     "ALCHEMIST_BERSERK_POTION_V.chemical_rage_cooldown_reduction_pct",
     "ALCHEMIST_CHEMICAL_RAGE_V.bonus_health",
     "ALCHEMIST_CHEMICAL_RAGE_V.bonus_mana_regen",
-    "ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.min_damage",
     "ALCHEMIST_UNSTABLE_CONCOCTION_V.chemical_rage_cooldown_reduction_pct",
     "ANCIENT_APPARITION_ICE_VORTEX_V.ability_duration",
     "ANTIMAGE_COUNTERSPELL_V.heal_pct",
@@ -528,8 +558,6 @@ pub(super) const RETIRED_VALUES: &[&str] = &[
     "ABYSSAL_UNDERLORD_DARK_PORTAL_V.xp_bounty",
     "ABYSSAL_UNDERLORD_FIRESTORM_V.wave_duration",
     "ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.brew_explosion",
-    "ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.max_stun",
-    "ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V.midair_explosion_radius",
     "ANCIENT_APPARITION_CHILLING_TOUCH_V.duration",
     "AXE_CULLING_BLADE_V.charge_speed",
     "BANE_ICHOR_OF_NYCTASHA_V.damage_tick_rate",
@@ -769,7 +797,6 @@ pub(super) const PRESENTATION_VALUES: &[&str] = &[
     "TINKER_WARP_GRENADE_V.warp_distance_pct_tooltip",
     "TINY_GROW_V.land_radius_tooltip",
     "TINY_GROW_V.land_toss_damage_tooltip",
-    "TINY_GROW_V.land_tree_damage_tooltip",
     "UNDYING_TOMBSTONE_V.health_threshold_pct_tooltip",
     "UNDYING_TOMBSTONE_V.hits_to_destroy_tooltip",
     "UNDYING_TOMBSTONE_V.zombie_damage_tooltip",

@@ -14,25 +14,25 @@ use syn::parse::{Parse, ParseStream, Parser};
 /// Keep separate ceilings so a reduction in one ID type cannot mask a new use of the other.
 const CEILINGS: [(&str, usize, usize); 20] = [
     ("config/ability.rs", 775, 0),
-    ("project.rs", 124, 6),
-    ("systems/actions.rs", 55, 6),
+    ("project.rs", 124, 5),
+    ("systems/actions.rs", 53, 6),
     ("systems/cast.rs", 6, 0),
     ("systems/cast_admission.rs", 19, 0),
     ("systems/cast_resolve.rs", 4, 0),
     ("systems/cast_settle.rs", 4, 0),
-    ("systems/hitting.rs", 19, 26),
+    ("systems/hitting.rs", 18, 23),
     ("systems/modifiers/duration.rs", 0, 0),
     ("systems/modifiers/flags.rs", 0, 1),
-    ("systems/modifiers/mod.rs", 8, 49),
+    ("systems/modifiers/mod.rs", 8, 45),
     ("systems/modifiers/targeting.rs", 0, 0),
     ("systems/spell_zone.rs", 5, 0),
     ("systems/stats/flags.rs", 0, 0),
     ("systems/stats/fold.rs", 0, 39),
-    ("systems/stats/mod.rs", 49, 53),
+    ("systems/stats/mod.rs", 48, 53),
     ("systems/stats/speed.rs", 3, 5),
     ("systems/visibility/sources.rs", 0, 0),
     ("systems/walk.rs", 0, 0),
-    ("world.rs", 2, 16),
+    ("world.rs", 1, 15),
 ];
 
 fn game_root() -> PathBuf {

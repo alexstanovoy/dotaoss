@@ -1,7 +1,7 @@
 # Values of imported abilities no rule reads yet, one line a row: the baseline the
 # coverage gate holds them to. It may only shrink; rewrite it with
 # `UNWIRED_BASELINE=write cargo test --release --manifest-path tools/import_items/Cargo.toml unwired`.
-ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V: brew_time max_damage min_stun
+ALCHEMIST_UNSTABLE_CONCOCTION_THROW_V: brew_time
 ANTIMAGE_COUNTERSPELL_V: does_reflect
 AXE_BATTLE_HUNGER_V: should_stack
 AXE_BERSERKERS_CALL_V: applies_battle_hunger
@@ -11,17 +11,14 @@ BEASTMASTER_SUMMON_RAPTOR_V: roaming_seconds_per_rotation
 BLOODSEEKER_THIRST_V: invis_threshold_pct
 BOUNTY_HUNTER_SHURIKEN_TOSS_V: cast_range
 BRISTLEBACK_BRISTLEBACK_V: activation_disable_turning activation_ignore_cast_angle activation_turn_rate activation_turn_rate_pct
-BRISTLEBACK_QUILL_SPRAY_V: projectile_speed
 BRISTLEBACK_VISCOUS_NASAL_GOO_V: base_armor
 CENTAUR_MOUNT_V: air_duration
 CENTAUR_WORK_HORSE_V: melee_attack_range
-CHAOS_KNIGHT_ARMAGEDDON_V: attack_while_charging charge_decel_time formation_width jump_distance think_interval turn_rate windup_turn_rate
+CHAOS_KNIGHT_ARMAGEDDON_V: attack_while_charging formation_width jump_distance think_interval turn_rate windup_turn_rate
 CHAOS_KNIGHT_CHAOS_BOLT_V: ability_cast_range
 CLINKZ_SEARING_ARROWS_V: ability_cast_range
-CLINKZ_WIND_WALK_V: skeleton_offset_min
 CRYSTAL_MAIDEN_FREEZING_FIELD_V: ability_duration can_move
 DARK_WILLOW_BEDLAM_V: travel_speed
-DARK_WILLOW_BRAMBLE_MAZE_V: latch_creation_delay latch_creation_interval
 DAWNBREAKER_BREAK_OF_DAWN_V: day_threshold
 DAWNBREAKER_CELESTIAL_HAMMER_V: hammer_aoe_radius travel_speed_pct
 DAWNBREAKER_FIRE_WREATH_V: shard_cast_point total_attacks turn_rate
@@ -45,12 +42,10 @@ ENIGMA_BLACK_HOLE_V: duration pull_rotate_speed scepter_pull_rotate_speed
 ENIGMA_EVENT_HORIZON_V: vision_cone
 FACELESS_VOID_TIME_LOCK_V: duration_creep
 FURION_FORCE_OF_NATURE_V: treewalking
-GRIMSTROKE_INK_CREATURE_V: latched_unit_offset latched_unit_offset_short
+GRIMSTROKE_INK_CREATURE_V: latched_unit_offset_short
 GRIMSTROKE_INK_TRAIL_V: damage_reduction
-GRIMSTROKE_SOUL_CHAIN_V: leash_limit_multiplier leash_radius_buffer
+GRIMSTROKE_SOUL_CHAIN_V: leash_radius_buffer
 GYROCOPTER_ROCKET_BARRAGE_V: rockets_per_second
-HOODWINK_DECOY_V: projectile_speed
-HOODWINK_SHARPSHOOTER_V: turn_rate
 JUGGERNAUT_BLADE_FURY_V: immunity_resist
 JUGGERNAUT_HEALING_WARD_V: healing_ward_bonus_health
 LARGO_SONG_DOUBLE_TIME_V: double_song radius
@@ -64,7 +59,6 @@ LIFE_STEALER_OPEN_WOUNDS_V: slow_step_pct_of_max
 LIFE_STEALER_RAGE_V: debuff_immunity
 LINA_SLOW_BURN_V: impact_damage_pct
 LUNA_ECLIPSE_V: ability_duration
-LUNA_LUNAR_ORBIT_V: rotating_glaives_movement_radius_expand_speed_scale
 LYCAN_SHAPESHIFT_V: is_wolfpack
 LYCAN_SUMMON_WOLVES_V: bonus_damage bonus_health give_wolves_hightail wolf_index
 MAGNATAUR_EMPOWER_V: always_on
@@ -74,7 +68,6 @@ MARS_ARENA_OF_BLOOD_V: allied_reduction_pct width
 MIRANA_STARFALL_V: secondary_targets
 MONKEY_KING_TREE_DANCE_V: give_up_distance range
 MUERTA_DEAD_SHOT_V: radius
-MUERTA_SPECTRAL_SLUG_V: knockback_duration
 MUERTA_THE_CALLING_V: rotation_direction
 NAGA_SIREN_REEL_IN_V: can_target_magic_immune
 NECROLYTE_REAPERS_SCYTHE_V: mana_per_kill
@@ -99,7 +92,6 @@ PUCK_ILLUSORY_ORB_V: curve_orb curve_orb_max_acceleration curve_orb_pullback_bon
 RATTLETRAP_ARMOR_POWER_V: can_consume_chainmail damage_per_armor
 RATTLETRAP_OVERCLOCKING_V: battery_assault_radius jetpack_turn_rate rocket_flare_rockets
 RATTLETRAP_POWER_COGS_V: extra_pull_buffer inside_cogs_distance_reduction
-RAZOR_PLASMA_FIELD_V: total_ability_time
 RIKI_TRICKS_OF_THE_TRADE_V: pocket_riki_enabled
 RINGMASTER_DARK_CARNIVAL_SOUVENIRS_V: use_souvenir_set_1
 RINGMASTER_FUNHOUSE_MIRROR_V: illusion_effectiveness images_count images_do_damage_percent_melee images_take_damage_percent vision_radius
@@ -113,19 +105,17 @@ SANDKING_BURROWSTRIKE_V: burrow_speed
 SANDKING_SCORPION_STRIKE_V: potency
 SHADOW_DEMON_DISRUPTION_V: illusion_bounty_growth
 SHADOW_SHAMAN_MASS_SERPENT_WARD_V: mega_ward_multiplier_health
-SHADOW_SHAMAN_SHACKLES_V: ally_break_range alt_cast_on_allies
-SKELETON_KING_BONE_GUARD_V: skeleton_building_damage_reduction skeleton_charges_per_hero_multiplier spawn_interval
+SKELETON_KING_BONE_GUARD_V: skeleton_building_damage_reduction skeleton_charges_per_hero_multiplier
 SKYWRATH_MAGE_ARCANE_BOLT_V: secondary_bolt_interval
 SLARK_DARK_PACT_V: pulse_duration
 SNAPFIRE_FIRESNAP_COOKIE_V: self_cast_delay
 SNAPFIRE_MORTIMER_KISSES_V: delay_after_last_projectile dist_change_speed has_bonus_projectile projectile_vision turn_rate
-SNAPFIRE_SCATTERBLAST_V: blast_speed
 SNAPFIRE_SPIT_CREEP_V: projectile_vision
 SNIPER_CONCUSSIVE_GRENADE_V: self_push
 SNIPER_TAKE_AIM_V: headshot_chance
 SPECTRE_HAUNT_V: destroy_if_target_is_dead illusion_damage_incoming illusion_damage_outgoing
 SPECTRE_REALITY_V: may_target_shadow_step min_speed
-SPECTRE_SHADOW_STEP_V: illusion_damage_incoming move_speed
+SPECTRE_SHADOW_STEP_V: illusion_damage_incoming
 SPIRIT_BREAKER_GREATER_BASH_V: cascading_bashes_nether_strike_additional_cooldown
 STORM_SPIRIT_STATIC_REMNANT_V: is_point_targeted
 SVEN_WARCRY_V: undispellable
@@ -135,7 +125,6 @@ TINKER_DEPLOY_TURRETS_V: drop_count
 TINY_AVALANCHE_V: total_duration
 TINY_TOSS_TREE_V: range
 TINY_TREE_CHANNEL_V: range
-TREANT_LEECH_SEED_V: projectile_speed
 TROLL_WARLORD_BERSERKERS_RAGE_V: base_attack_time bonus_range
 TROLL_WARLORD_WHIRLING_AXES_RANGED_V: axe_count
 TUSK_DRINKING_BUDDIES_V: max_distance
