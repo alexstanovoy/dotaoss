@@ -34,9 +34,6 @@ pub(crate) const MAX_PHANTASM_ILLUSIONS: usize = 12;
 /// Search radius for owned illusions pulled by Reality Rift.
 const REALITY_RIFT_ILLUSION_RADIUS: i32 = 1375;
 
-/// 7.42 Armageddon prepares for up to one second after its normal cast point.
-const ARMAGEDDON_WINDUP_TICKS: u32 = rules::TICKS_PER_SECOND;
-
 impl World {
     fn enforce_phantasm_illusion_cap(&mut self, owner: Entity, incoming: usize) {
         let ph_inf = Some(Inflictor::Ability(Ab::PHANTASM));
@@ -434,7 +431,6 @@ impl World {
             return false;
         }
         self.wave5a.armageddon_ready.retain(|&unit| unit != caster);
-        let dur = self.lv_ticks(caster, &ARMA_V.max_charge_time, lvl).max(1);
         let ill_r = units(self.lv_int(caster, &ARMA_V.illusion_radius, lvl));
         let illusions: Vec<Entity> = self
             .entities
@@ -464,7 +460,8 @@ impl World {
         self.wave5a.armageddon_charges.push(ArmageddonCharge {
             caster,
             dir,
-            ticks_left: dur.min(u32::from(u16::MAX)) as u16,
+            ticks_left: 0,
+            run_ticks: 0,
             illusions,
             hit_targets: Vec::new(),
             windup_started: Some(self.tick),
@@ -518,10 +515,8 @@ impl World {
             return;
         };
         let caster = charge.caster;
-        let elapsed = self
-            .tick
-            .saturating_sub(started)
-            .min(ARMAGEDDON_WINDUP_TICKS);
+        let windup = self.armageddon_windup(caster);
+        let elapsed = self.tick.saturating_sub(started).min(windup);
         let speed = self
             .stats
             .get(caster)
@@ -538,7 +533,9 @@ impl World {
             .mul_ratio(self.lv_int(caster, &ARMA_V.charge_speed_multiplier, 0), 1);
         charge.speed_bonus = (max - speed)
             .max(Fixed::ZERO)
-            .mul_ratio(elapsed as i32, ARMAGEDDON_WINDUP_TICKS as i32);
+            .mul_ratio(elapsed as i32, windup as i32);
+        charge.ticks_left = self.armageddon_run(charge, speed + charge.speed_bonus);
+        charge.run_ticks = charge.ticks_left;
         self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |held| {
             held.kind.effect_id() == Ef::ARMAGEDDON_WINDUP
         });
@@ -576,6 +573,23 @@ impl World {
                 );
             }
         }
+    }
+
+    /// How long Armageddon prepares for at most: what its script calls the charge time is the
+    /// wind-up's (Dota 7.42a, build 7029).
+    fn armageddon_windup(&self, caster: Entity) -> u32 {
+        self.lv_ticks(caster, &ARMA_V.max_charge_time, 0).max(1)
+    }
+
+    /// The ticks a charge takes over the ground it was aimed across at `speed`, gathering it
+    /// evenly from a standstill and giving it up evenly at the end (Dota 7.42a, build 7029).
+    fn armageddon_run(&self, charge: &ArmageddonCharge, speed: Fixed) -> u16 {
+        let ramps = self.lv_ticks(charge.caster, &ARMA_V.charge_accel_time, 0)
+            + self.lv_ticks(charge.caster, &ARMA_V.charge_decel_time, 0);
+        let distance = dotaoss_core::isqrt64(charge.dir.length_squared());
+        let step = i64::from(dotaoss_core::per_tick(speed).raw.max(1));
+        let at_speed = (distance as u64).div_ceil(step as u64);
+        u16::try_from(at_speed + u64::from(ramps.div_ceil(2))).unwrap_or(u16::MAX)
     }
 
     /// R — Phantasm: Basic Dispel, disjoint, brief invulnerability (`invuln_duration`), then
@@ -885,7 +899,7 @@ impl World {
             return false;
         }
         if let Some(started) = charge.windup_started {
-            if self.tick.saturating_sub(started) < ARMAGEDDON_WINDUP_TICKS {
+            if self.tick.saturating_sub(started) < self.armageddon_windup(caster) {
                 return true;
             }
             self.launch_armageddon(charge);
@@ -893,15 +907,7 @@ impl World {
         let Some(from) = self.pos(caster) else {
             return false;
         };
-        let speed = self
-            .stats
-            .get(caster)
-            .map_or(Fixed::ZERO, |stats| stats.move_speed);
-        let total = self.lv_ticks(caster, &ARMA_V.max_charge_time, 0);
-        let accel = self.lv_ticks(caster, &ARMA_V.charge_accel_time, 0).max(1);
-        let age = (total.saturating_sub(u32::from(charge.ticks_left)) + 1).min(accel);
-        let step =
-            dotaoss_core::per_tick(speed + charge.speed_bonus.mul_ratio(age as i32, accel as i32));
+        let step = self.armageddon_step(charge);
         let next = clamp_to_map(move_towards(from, from + charge.dir, step));
         self.move_pushed_unit(caster, next);
         if next != from
@@ -945,6 +951,27 @@ impl World {
             charge.ticks_left -= 1;
             true
         }
+    }
+
+    /// How far a charge goes this tick: slower the nearer it is to either end of its run.
+    fn armageddon_step(&self, charge: &ArmageddonCharge) -> Fixed {
+        let caster = charge.caster;
+        let speed = charge.speed_bonus
+            + self
+                .stats
+                .get(caster)
+                .map_or(Fixed::ZERO, |stats| stats.move_speed);
+        let paced = |ticks: u16, ramp: u32| {
+            let ramp = ramp.max(1);
+            speed.mul_ratio(u32::from(ticks).min(ramp) as i32, ramp as i32)
+        };
+        let run = charge.run_ticks.saturating_sub(charge.ticks_left) + 1;
+        let gathering = paced(run, self.lv_ticks(caster, &ARMA_V.charge_accel_time, 0));
+        let fading = paced(
+            charge.ticks_left.saturating_sub(1),
+            self.lv_ticks(caster, &ARMA_V.charge_decel_time, 0),
+        );
+        dotaoss_core::per_tick(gathering.min(fading))
     }
 
     fn finish_armageddon_charge(&mut self, charge: &crate::game::ArmageddonCharge) {

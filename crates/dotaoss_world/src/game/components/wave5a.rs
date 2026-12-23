@@ -38,6 +38,9 @@ pub struct ArmageddonCharge {
     pub windup_started: Option<u32>,
     #[state_hash(ext = 2)]
     pub speed_bonus: dotaoss_proto::Fixed,
+    /// The ticks its whole run takes, once it runs.
+    #[state_hash(ext = 3)]
+    pub run_ticks: u16,
 }
 
 /// What a delayed Ogre Magi Multicast wave repeats.
