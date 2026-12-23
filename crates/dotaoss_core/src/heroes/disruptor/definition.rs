@@ -9,6 +9,14 @@ abilities!(
     KINETIC_FENCE.with_shard(true).with_hidden(false),
 );
 
+/// How many of Static Storm's pulses make up the second its `damage_max` is dealt over. The pulses
+/// come 0.3 s apart, yet each deals a quarter of it, not three tenths (Dota 7.42a, build 7029).
+pub const STATIC_STORM_PULSES_PER_SECOND: i64 = 4;
+
+/// Room for the Thunder Strikes that go on where their targets fell. One lasts some twelve seconds,
+/// about as long as the spell's cooldown, so ten casters with every Refresher do not fill it.
+pub const MAX_THUNDER_STRIKES_ON_CORPSES: usize = 64;
+
 pub const ABILITIES: &[AbilityDef] = &[
     THUNDER_STRIKE,
     GLIMPSE,

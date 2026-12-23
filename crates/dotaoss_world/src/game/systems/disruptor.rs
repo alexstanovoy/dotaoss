@@ -2,8 +2,11 @@
 //! Thunder Strike, Glimpse, Kinetic Field, Kinetic Fence (Shard),
 //! Electromagnetic Repulsion (innate), and Static Storm.
 
+use dotaoss_core::heroes::disruptor::{
+    MAX_THUNDER_STRIKES_ON_CORPSES, STATIC_STORM_PULSES_PER_SECOND,
+};
 use dotaoss_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, isqrt64, percent_to_bp, point_along, rules,
+    Damage, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, percent_to_bp, point_along, rules,
     segment_distance_squared,
 };
 use dotaoss_proto::{
@@ -144,6 +147,16 @@ pub struct RepulsionAccum {
     pub last_tick: u32,
 }
 
+/// A Thunder Strike whose target died: it goes on striking where the target fell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct CorpseStrike {
+    pub caster: Entity,
+    pub at: Vec2,
+    /// The [`Mk::ThunderStrike`] the target wore, with the strikes it has left.
+    pub strikes: Mk,
+    pub origin: CastOrigin,
+}
+
 /// Match-scoped Disruptor runtime state; emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x8d)]
@@ -154,6 +167,7 @@ pub struct DisruptorState {
     pub fences: Vec<KineticFence>,
     pub storms: Vec<StaticStormZone>,
     pub repulsion: Vec<RepulsionAccum>,
+    pub corpse_strikes: Vec<CorpseStrike>,
 }
 
 impl DisruptorState {
@@ -165,6 +179,7 @@ impl DisruptorState {
             fences,
             storms,
             repulsion,
+            corpse_strikes,
         } = self;
         pos_history.is_empty()
             && glimpses.is_empty()
@@ -172,6 +187,7 @@ impl DisruptorState {
             && fences.is_empty()
             && storms.is_empty()
             && repulsion.is_empty()
+            && corpse_strikes.is_empty()
     }
 }
 #[derive(Clone, Copy)]
@@ -182,6 +198,48 @@ struct ThunderStrikePulse {
     damage: i32,
     slow_pct: u8,
     slow_ticks: u16,
+}
+
+/// Counts a tick down on `strikes`, a [`Mk::ThunderStrike`], and answers the strike that falls on it,
+/// if one does, about `center`.
+fn next_thunder_strike(
+    strikes: &mut Mk,
+    caster: Entity,
+    center: Vec2,
+) -> Option<ThunderStrikePulse> {
+    let Mk::ThunderStrike {
+        strikes_left,
+        strike_idx,
+        period,
+        next_strike_in,
+        damage,
+        bonus_per_strike,
+        radius,
+        slow_pct,
+        slow_ticks,
+    } = strikes
+    else {
+        return None;
+    };
+    if *strikes_left == 0 {
+        return None;
+    }
+    if *next_strike_in > 1 {
+        *next_strike_in -= 1;
+        return None;
+    }
+    let strike = ThunderStrikePulse {
+        caster,
+        center,
+        radius: *radius,
+        damage: i32::from(*damage) + i32::from(*strike_idx) * i32::from(*bonus_per_strike),
+        slow_pct: *slow_pct,
+        slow_ticks: *slow_ticks,
+    };
+    *strikes_left -= 1;
+    *strike_idx = strike_idx.saturating_add(1);
+    *next_strike_in = period.nearest_ticks();
+    Some(strike)
 }
 
 impl World {
@@ -475,7 +533,7 @@ impl World {
             total_pulses: pulses,
             pulses_done: 0,
             period: period_of(interval),
-            next_pulse_in: 1,
+            next_pulse_in: interval,
             damage_max,
             remaining_ticks: duration,
             scepter,
@@ -823,14 +881,13 @@ impl World {
                 false
             };
             let pulse_dmg = if do_pulse {
-                // Linearly ramps from 1/N to N/N of `damage_max` DPS.
-                let num = i64::from(storm.damage_max)
-                    * i64::from(storm.pulses_done)
-                    * i64::from(storm.period.nearest_ticks());
-                let den = i64::from(storm.total_pulses) * i64::from(rules::TICKS_PER_SECOND);
-                (num / den.max(1)).max(1) as i32
+                // Linearly ramps from 1/N to N/N of what a pulse deals of `damage_max`.
+                Damage::whole(storm.damage_max).ratio(
+                    i64::from(storm.pulses_done),
+                    i64::from(storm.total_pulses) * STATIC_STORM_PULSES_PER_SECOND,
+                )
             } else {
-                0
+                Damage::ZERO
             };
             let flags = if storm.scepter {
                 ModFlags::SILENCED.and(ModFlags::MUTED)
@@ -844,8 +901,8 @@ impl World {
                 true,
             );
             for victim in victims {
-                if do_pulse && pulse_dmg > 0 {
-                    self.push_spell_hit(
+                if pulse_dmg > Damage::ZERO {
+                    self.push_spell_damage(
                         Some(storm.owner),
                         Ab::STATIC_STORM,
                         victim,
@@ -887,40 +944,10 @@ impl World {
                     continue;
                 }
                 let held = *h;
-                if let Mk::ThunderStrike {
-                    strikes_left,
-                    strike_idx,
-                    period,
-                    next_strike_in,
-                    damage,
-                    bonus_per_strike,
-                    radius,
-                    slow_pct,
-                    slow_ticks,
-                } = &mut h.kind
+                if let Some(caster) = h.source
+                    && let Some(strike) = next_thunder_strike(&mut h.kind, caster, pos)
                 {
-                    if *strikes_left == 0 {
-                        continue;
-                    }
-                    if *next_strike_in <= 1 {
-                        if let Some(caster) = h.source {
-                            let strike = ThunderStrikePulse {
-                                caster,
-                                center: pos,
-                                radius: *radius,
-                                damage: i32::from(*damage)
-                                    + i32::from(*strike_idx) * i32::from(*bonus_per_strike),
-                                slow_pct: *slow_pct,
-                                slow_ticks: *slow_ticks,
-                            };
-                            due.push((held, strike));
-                        }
-                        *strikes_left -= 1;
-                        *strike_idx = strike_idx.saturating_add(1);
-                        *next_strike_in = period.nearest_ticks();
-                    } else {
-                        *next_strike_in -= 1;
-                    }
+                    due.push((held, strike));
                 }
             }
         }
@@ -933,6 +960,41 @@ impl World {
             let queued = self.hits.len();
             self.fire_thunder_strike_pulse(strike);
             self.bind_origin(queued, Some(strike.caster), origin);
+        }
+        self.tick_corpse_strikes();
+    }
+
+    fn tick_corpse_strikes(&mut self) {
+        let mut corpses = std::mem::take(&mut self.disruptor.corpse_strikes);
+        corpses.retain_mut(|corpse| {
+            if let Some(strike) = next_thunder_strike(&mut corpse.strikes, corpse.caster, corpse.at)
+            {
+                let queued = self.hits.len();
+                self.fire_thunder_strike_pulse(strike);
+                self.bind_origin(queued, Some(corpse.caster), corpse.origin);
+            }
+            matches!(corpse.strikes, Mk::ThunderStrike { strikes_left, .. } if strikes_left > 0)
+        });
+        self.disruptor.corpse_strikes = corpses;
+    }
+
+    /// Has the Thunder Strikes on `fallen` go on where it fell.
+    fn leave_thunder_strikes(&mut self, fallen: Entity) {
+        let Some((at, worn)) = self.pos(fallen).zip(self.modifiers.get(fallen)) else {
+            return;
+        };
+        for held in worn.active() {
+            if let (Mk::ThunderStrike { strikes_left, .. }, Some(caster)) = (held.kind, held.source)
+                && strikes_left > 0
+                && self.disruptor.corpse_strikes.len() < MAX_THUNDER_STRIKES_ON_CORPSES
+            {
+                self.disruptor.corpse_strikes.push(CorpseStrike {
+                    caster,
+                    at,
+                    strikes: held.kind,
+                    origin: self.modifiers.extra(held).origin,
+                });
+            }
         }
     }
 
@@ -1118,14 +1180,17 @@ impl World {
             .glimpses
             .retain(|g| g.target != entity && (!full || g.caster != entity));
         self.disruptor.repulsion.retain(|r| r.unit != entity);
-        self.disruptor.pos_history.retain(|h| h.unit != entity);
         for f in &mut self.disruptor.fields {
             f.trapped.retain(|&u| u != entity);
         }
         if full {
+            self.disruptor.pos_history.retain(|h| h.unit != entity);
+            self.disruptor.corpse_strikes.retain(|c| c.caster != entity);
             self.disruptor.fields.retain(|f| f.owner != entity);
             self.disruptor.fences.retain(|f| f.owner != entity);
             self.disruptor.storms.retain(|s| s.owner != entity);
+        } else {
+            self.leave_thunder_strikes(entity);
         }
     }
 }
