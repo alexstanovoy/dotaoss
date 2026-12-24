@@ -3633,9 +3633,8 @@ impl ActiveStats {
                         as i16;
             }
             "modifier_lina_fiery_soul" | "dotaoss_lina_fiery_soul" if !context.broken => {
-                let stacks = modifier
-                    .stacks
-                    .min(FIERY_SOUL.fiery_soul_max_stacks.first().int() as u32);
+                // Dota holds them to the cap of the moment, which Supercharged raises.
+                let stacks = modifier.stacks.min(100);
                 delta.move_speed_bp = value(
                     &FIERY_SOUL.fiery_soul_move_speed_bonus,
                     AbilityId::FIERY_SOUL,
@@ -7701,6 +7700,24 @@ mod tests {
         let derived = compute_derived_stats(inputs, &[fiery_soul]);
         assert_eq!(derived.move_speed, Fixed::from_ratio(32_045, 100));
         assert_eq!(derived.attack_speed, 198);
+    }
+
+    #[test]
+    fn a_supercharged_lina_gains_from_every_stack_of_fiery_soul() {
+        let gained = |stacks| {
+            let fiery_soul = StatModifier {
+                name: "modifier_lina_fiery_soul",
+                level: 4,
+                stacks,
+                ..StatModifier::default()
+            };
+            let bare = compute_derived_stats(stat_inputs(HeroId::LINA.into()), &[]);
+            let fiery = compute_derived_stats(stat_inputs(HeroId::LINA.into()), &[fiery_soul]);
+            fiery.attack_speed - bare.attack_speed
+        };
+        // Supercharged lets her hold 12, five more than she may without.
+        assert_eq!(gained(12) * 7, gained(7) * 12);
+        assert!(gained(7) > 0);
     }
 
     #[test]
