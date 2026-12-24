@@ -2162,8 +2162,7 @@ struct Converter {
     last_seen: FxHashMap<HeroId, Vec2>,
     // Diff trackers for world events (RuneSpawned, LotusGrown/Plucked, Captured, MegaCreeps).
     prev_rune_ids: BTreeSet<EntityId>,
-    prev_lotus_growth_cycles: u32,
-    pool_lotus_count: FxHashMap<EntityId, u8>,
+    lotus_stock: LotusStock,
     prev_lotuses_taken: FxHashMap<SlotId, u32>,
     prev_capturable_team: FxHashMap<EntityId, Team>,
     mega_creeps_emitted: [bool; 2],
@@ -2303,8 +2302,7 @@ impl Converter {
             said: Vec::new(),
             last_seen: FxHashMap::default(),
             prev_rune_ids: BTreeSet::new(),
-            prev_lotus_growth_cycles: 0,
-            pool_lotus_count: FxHashMap::default(),
+            lotus_stock: LotusStock::default(),
             prev_lotuses_taken: FxHashMap::default(),
             prev_capturable_team: FxHashMap::default(),
             mega_creeps_emitted: [false; 2],
@@ -3395,22 +3393,16 @@ impl Converter {
         #[cfg(feature = "viewer")]
         self.collect_viewer_state(dt_secs, dt_ticks, entities, tables, &mut view, &mut events);
         for ev in &events {
-            match *ev {
-                EventKind::ShrineActivated { unit, .. } => {
-                    self.shrine_readiness.mark_consumed(unit);
-                    self.gathering.reset(unit);
-                    if let Some(u) = view.units.iter_mut().find(|u| u.id == unit) {
-                        u.objective_ready = Some(dotaoss_proto::ObjectiveReadiness {
-                            radiant: false,
-                            dire: false,
-                        });
-                        u.gathering = None;
-                    }
+            if let EventKind::ShrineActivated { unit, .. } = *ev {
+                self.shrine_readiness.mark_consumed(unit);
+                self.gathering.reset(unit);
+                if let Some(u) = view.units.iter_mut().find(|u| u.id == unit) {
+                    u.objective_ready = Some(dotaoss_proto::ObjectiveReadiness {
+                        radiant: false,
+                        dire: false,
+                    });
+                    u.gathering = None;
                 }
-                EventKind::LotusPlucked { pool, .. } => {
-                    self.gathering.reset(pool);
-                }
-                _ => {}
             }
         }
         let pickups = self.rune_pickups.drain(..).filter_map(|pickup| {
@@ -4257,8 +4249,7 @@ impl Converter {
         self.said.clear();
         self.last_seen.clear();
         self.prev_rune_ids.clear();
-        self.prev_lotus_growth_cycles = 0;
-        self.pool_lotus_count.clear();
+        self.lotus_stock = LotusStock::default();
         self.prev_lotuses_taken.clear();
         self.prev_capturable_team.clear();
         self.mega_creeps_emitted = [false; 2];
@@ -4883,8 +4874,7 @@ impl Converter {
         advance_lotus_pools(
             dotaoss_tick,
             schedule,
-            &mut self.prev_lotus_growth_cycles,
-            &mut self.pool_lotus_count,
+            &mut self.lotus_stock,
             pools,
             units,
             &plucks,
@@ -5705,18 +5695,43 @@ fn find_bottled_rune(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What the Lotus Pools hold, counted from what they grow and what is plucked: a pool's entity
+/// does not say.
+struct LotusStock {
+    growth_cycles: u32,
+    tier: dotaoss_proto::LotusTier,
+    held: FxHashMap<EntityId, u8>,
+}
+
+impl Default for LotusStock {
+    fn default() -> Self {
+        Self {
+            growth_cycles: 0,
+            tier: dotaoss_proto::LotusTier::Healing,
+            held: FxHashMap::default(),
+        }
+    }
+}
+
 fn advance_lotus_pools(
     dotaoss_tick: u32,
     schedule: rules::Schedule,
-    prev_growth_cycles: &mut u32,
-    pool_counts: &mut FxHashMap<EntityId, u8>,
+    stock: &mut LotusStock,
     pools: &mut [PoolView],
     units: &[UnitView],
     plucks: &[(SlotId, Option<EntityId>, Option<Vec2>, u32)],
     events: &mut Vec<EventKind>,
 ) {
+    let LotusStock {
+        growth_cycles: prev_growth_cycles,
+        tier: held_tier,
+        held: pool_counts,
+    } = stock;
     let tier = dotaoss_core::grown_at(dotaoss_tick, schedule);
+    for held in pool_counts.values_mut() {
+        *held = dotaoss_core::disclosure::advance_lotuses(*held, *held_tier, tier, 0);
+    }
+    *held_tier = tier;
     let first = schedule.horn + dotaoss_core::POOL_GROWTH.first;
     let growths = if dotaoss_tick < first {
         0
@@ -7344,8 +7359,7 @@ mod tests {
                 next_in: None,
             },
         ];
-        let mut prev_cycles = 0u32;
-        let mut counts = FxHashMap::default();
+        let mut stock = LotusStock::default();
         let mut events = Vec::new();
 
         // At 3:00 post-horn, both pools grow 1 Healing Lotus.
@@ -7353,8 +7367,7 @@ mod tests {
         advance_lotus_pools(
             t_3m,
             schedule,
-            &mut prev_cycles,
-            &mut counts,
+            &mut stock,
             &mut pools,
             &units,
             &[],
@@ -7375,8 +7388,7 @@ mod tests {
         advance_lotus_pools(
             t_3m + 30,
             schedule,
-            &mut prev_cycles,
-            &mut counts,
+            &mut stock,
             &mut pools,
             &units,
             &[(
@@ -7397,6 +7409,41 @@ mod tests {
                 ..
             }] if *pool == pool_a && *u == hero_id
         ));
+    }
+
+    #[test]
+    fn lotuses_left_in_a_pool_are_rounded_up_when_their_tier_changes() {
+        let schedule = rules::Schedule::of(90 * rules::TICKS_PER_SECOND);
+        let pool = EntityId::new(1017, 1);
+        let changes = schedule.horn + dotaoss_core::GREATER_AFTER_HORN;
+        for (held, left) in [(0, 0), (1, 1), (3, 1), (4, 1), (6, 1)] {
+            let mut stock = LotusStock {
+                growth_cycles: 16,
+                held: FxHashMap::from_iter([(pool, held)]),
+                ..LotusStock::default()
+            };
+            let mut pools = [PoolView {
+                id: pool,
+                tier: dotaoss_proto::LotusTier::Healing,
+                lotuses: 0,
+                next_in: None,
+            }];
+            let mut told = Vec::new();
+            for tick in [changes - 1, changes, changes + 1] {
+                pools[0].lotuses = 0;
+                advance_lotus_pools(
+                    tick,
+                    schedule,
+                    &mut stock,
+                    &mut pools,
+                    &[],
+                    &[],
+                    &mut Vec::new(),
+                );
+                told.push(pools[0].lotuses);
+            }
+            assert_eq!(told, [held, left, left]);
+        }
     }
 
     #[test]
@@ -7840,10 +7887,11 @@ mod tests {
                 next_in: None,
             },
         ];
-        let mut counts = FxHashMap::default();
-        counts.insert(pool_a, 0);
-        counts.insert(pool_b, 1);
-        let mut prev_cycles = 1;
+        let mut stock = LotusStock {
+            growth_cycles: 1,
+            held: FxHashMap::from_iter([(pool_a, 0), (pool_b, 1)]),
+            ..LotusStock::default()
+        };
         let t_after_3m = schedule.horn + dotaoss_core::POOL_GROWTH.first + 30;
         let mut events = Vec::new();
         // Hero stands 500u from empty pool_a and >15,000u from non-empty pool_b.
@@ -7852,8 +7900,7 @@ mod tests {
         advance_lotus_pools(
             t_after_3m,
             schedule,
-            &mut prev_cycles,
-            &mut counts,
+            &mut stock,
             &mut pools,
             &units,
             &[(

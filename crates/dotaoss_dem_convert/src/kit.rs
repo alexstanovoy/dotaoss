@@ -5400,7 +5400,7 @@ pub(crate) fn compute_hero_derived_stats(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn talent_named(hero: HeroId, key: &str) -> Talents {
@@ -7984,7 +7984,7 @@ mod tests {
         assert_eq!(stats.attack_range, Fixed::from_int(370));
     }
 
-    fn equipped_stat_item(id: ItemId) -> ItemView {
+    pub(crate) fn equipped_stat_item(id: ItemId) -> ItemView {
         ItemView {
             id,
             charges: None,

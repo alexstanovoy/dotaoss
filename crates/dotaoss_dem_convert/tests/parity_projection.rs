@@ -711,6 +711,34 @@ fn shrine_and_lotus_pool_populate_gathering_progress() {
 }
 
 #[test]
+fn a_lotus_pool_tells_its_countdown_though_its_entity_carries_no_lotuses() {
+    let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    // 7:10 game time: the pool has grown twice.
+    m.base_server_tick = 520 * 30;
+    m.game_start_time = 90.0;
+    m.dire_hero.pos = (-500.0, -500.0);
+    m.npcs = vec![NpcSpec::new(
+        31,
+        CLS_LOTUS_POOL,
+        TEAM_NEUTRAL,
+        (-500.0, -500.0),
+    )];
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 520 * 30 + 2,
+        ops: Vec::new(),
+        msgs: Vec::new(),
+    });
+
+    let replay = convert_and_validate(m.build());
+    let last = replay.snapshots.last().expect("snapshot");
+    assert_eq!(last.pools[0].lotuses, 2);
+    let pool = last.unit(last.pools[0].id).expect("Pool");
+    let gathering = pool.gathering.expect("Lotus Pool gathering progress");
+    assert_eq!(gathering.side, Team::Dire);
+    assert_eq!(gathering.ticks.count(), dotaoss_core::FIRST_PLUCK_TICKS);
+}
+
+#[test]
 fn ability_cast_event_populates_spatial_details_and_pause_tracks_pauser() {
     let mut m = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
     m.base_server_tick = 100 * 30;

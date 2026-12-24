@@ -2536,8 +2536,6 @@ impl Converter {
                 live_twin_gates,
             );
         }
-        self.gathering
-            .step_and_project(&mut built.units, &built.pools, env.dt_ticks);
         populate_control_hosts(&mut built.units);
         self.combat_units.retire(dotaoss_tick);
         self.died_structures_this_tick = self
@@ -2851,6 +2849,8 @@ impl Converter {
             env.dire_ent,
             &mut events,
         );
+        self.gathering
+            .step_and_project(&mut built.units, &built.pools, &events, env.dt_ticks);
 
         // Synthesize `Order::LearnTalent` & `Order::LearnAttributeBonus` on entity transitions.
         self.synthesize_talent_orders(&collected.seats.hero_talents);

@@ -176,7 +176,28 @@ pub(super) fn compute_objective_ready(
 struct ZoneState {
     side: Option<Team>,
     progress: u32,
-    ticks: u32,
+    /// Lotuses plucked in a row by heroes that have not left the pool since.
+    streak: usize,
+}
+
+/// Who stands in an objective's radius and can work it, by side: `[Radiant, Dire]`.
+fn standing_in(
+    units: &[UnitView],
+    at: Vec2,
+    radius: i32,
+    counts: impl Fn(&UnitView) -> bool,
+) -> [bool; 2] {
+    [Team::Radiant, Team::Dire].map(|side| {
+        units.iter().any(|unit| {
+            unit.team == side
+                && unit.kind == UnitKind::Hero
+                && !unit.is_illusion
+                && unit.hp > 0
+                && unit.statuses.bits & StatusFlags::OUT_OF_GAME == 0
+                && unit.pos.within(at, Fixed::from_int(radius))
+                && counts(unit)
+        })
+    })
 }
 
 /// Tracks standing-zone countdowns for Shrines of Wisdom and Lotus Pools matching `dotaoss_server`.
@@ -191,91 +212,89 @@ impl GatheringTracker {
     }
 
     /// Advances standing-zone progress by `dt_ticks` and writes `UnitView::gathering` on
-    /// active Shrines and non-empty Lotus Pools.
+    /// active Shrines and non-empty Lotus Pools. `pools` and `events` tell what this tick has
+    /// already grown and plucked.
     pub(super) fn step_and_project(
         &mut self,
         units: &mut [UnitView],
         pools: &[dotaoss_proto::PoolView],
+        events: &[EventKind],
         dt_ticks: u32,
     ) {
-        let step = dt_ticks.clamp(1, 30);
-        let heroes: Vec<(Team, Vec2)> = units
-            .iter()
-            .filter(|u| {
-                u.kind == UnitKind::Hero
-                    && !u.is_illusion
-                    && u.hp > 0
-                    && (u.statuses.bits & StatusFlags::OUT_OF_GAME == 0)
-                    && matches!(u.team, Team::Radiant | Team::Dire)
-            })
-            .map(|u| (u.team, u.pos))
-            .collect();
-
-        for unit in units.iter_mut() {
-            let zone_spec = match unit.kind {
-                UnitKind::Shrine => unit
-                    .objective_ready
-                    .is_some_and(|r| r.radiant || r.dire)
-                    .then_some((
-                        dotaoss_core::SHRINE_RADIUS,
-                        dotaoss_core::SHRINE_COUNTDOWN_TICKS,
-                    )),
-                UnitKind::LotusPool => pools
-                    .iter()
-                    .find(|p| p.id == unit.id && p.lotuses > 0)
-                    .map(|_| (dotaoss_core::POOL_RADIUS, dotaoss_core::FIRST_PLUCK_TICKS)),
-                _ => None,
-            };
-            let Some((radius, total_ticks)) = zone_spec else {
-                self.zones.remove(&unit.id);
-                unit.gathering = None;
-                continue;
-            };
-
-            let mut present = [false; 2];
-            for &(team, pos) in &heroes {
-                if pos.within(unit.pos, Fixed::from_int(radius)) {
-                    present[usize::from(team == Team::Dire)] = true;
-                }
-            }
-            let alone = match present {
-                [true, false] => Some(Team::Radiant),
-                [false, true] => Some(Team::Dire),
-                _ => None,
-            };
-            let contested = present == [true, true];
-            let state = self.zones.entry(unit.id).or_insert(ZoneState {
-                side: None,
-                progress: 0,
-                ticks: total_ticks,
-            });
-            state.ticks = total_ticks;
-            match alone {
-                Some(side) if state.side.is_none() || state.side == Some(side) => {
-                    state.side = Some(side);
-                    state.progress = state.progress.saturating_add(step).min(total_ticks);
-                }
-                _ => {
-                    let rate = if contested { 2 } else { 1 };
-                    state.progress = state.progress.saturating_sub(step.saturating_mul(rate));
-                    if state.progress == 0 {
-                        state.side = alone;
-                        if let Some(side) = alone {
-                            state.progress = step.min(total_ticks);
-                            state.side = Some(side);
-                        }
-                    }
-                }
-            }
-            unit.gathering = state
-                .side
-                .filter(|_| state.progress > 0)
-                .map(|side| GatheringView {
-                    side,
-                    progress: Ticks::new(state.progress),
-                    ticks: Ticks::new(state.ticks),
-                });
+        for index in 0..units.len() {
+            let gathering = self.step(units, &units[index], pools, events, dt_ticks.clamp(1, 30));
+            units[index].gathering = gathering;
         }
+    }
+
+    fn step(
+        &mut self,
+        units: &[UnitView],
+        objective: &UnitView,
+        pools: &[dotaoss_proto::PoolView],
+        events: &[EventKind],
+        step: u32,
+    ) -> Option<GatheringView> {
+        let (id, at) = (objective.id, objective.pos);
+        let present = match objective.kind {
+            UnitKind::Shrine => objective
+                .objective_ready
+                .is_some_and(|ready| ready.radiant || ready.dire)
+                .then(|| standing_in(units, at, dotaoss_core::SHRINE_RADIUS, |_| true)),
+            UnitKind::LotusPool => pools
+                .iter()
+                .find(|pool| pool.id == id && pool.lotuses > 0)
+                .map(|pool| {
+                    let lotus = dotaoss_core::lotus_item(pool.tier);
+                    standing_in(units, at, dotaoss_core::POOL_RADIUS, |hero| {
+                        let takes = |slot: &Option<dotaoss_proto::ItemView>| {
+                            slot.as_ref().is_none_or(|item| item.id == lotus)
+                        };
+                        hero.items.iter().any(takes)
+                    })
+                }),
+            _ => None,
+        };
+        let Some(present) = present else {
+            self.zones.remove(&id);
+            return None;
+        };
+        let zone = self.zones.entry(id).or_default();
+        let plucked = events
+            .iter()
+            .filter(|event| matches!(event, EventKind::LotusPlucked { pool, .. } if *pool == id))
+            .count();
+        zone.streak = if present == [false; 2] {
+            0
+        } else {
+            (zone.streak + plucked).min(dotaoss_core::PLUCK_TICKS.len() - 1)
+        };
+        if plucked > 0 {
+            zone.side = None;
+            zone.progress = 0;
+            return None;
+        }
+        let ticks = if objective.kind == UnitKind::Shrine {
+            dotaoss_core::SHRINE_COUNTDOWN_TICKS
+        } else {
+            dotaoss_core::PLUCK_TICKS[zone.streak]
+        };
+        match present {
+            [true, true] => zone.progress = zone.progress.saturating_sub(2 * step),
+            [false, false] => zone.progress = zone.progress.saturating_sub(step),
+            [radiant, _] => {
+                zone.side = Some(if radiant { Team::Radiant } else { Team::Dire });
+                zone.progress = (zone.progress + step).min(ticks);
+            }
+        }
+        if zone.progress == 0 {
+            zone.side = None;
+        }
+        zone.side.map(|side| GatheringView {
+            side,
+            progress: Ticks::new(zone.progress),
+            ticks: Ticks::new(ticks),
+        })
     }
 }
 
@@ -863,6 +882,102 @@ mod tests {
             inflictor: None,
             effective_controls: 0,
         }
+    }
+
+    const POOL: EntityId = EntityId::new(1017, 1);
+
+    fn at_pool(kind: UnitKind, team: Team, index: u32) -> UnitView {
+        let mut unit = crate::convert::combat_state::tests::minimal_unit(EntityId::new(index, 1));
+        unit.kind = kind;
+        unit.team = team;
+        unit.hp = 100;
+        unit.pos = Vec2::from_ints(1500, 12000);
+        unit.items = vec![None; 9];
+        unit
+    }
+
+    fn a_pool_with(heroes: &[Team]) -> Vec<UnitView> {
+        let mut pool = at_pool(UnitKind::LotusPool, Team::Neutral, 1017);
+        pool.items.clear();
+        let heroes = (1..).zip(heroes);
+        std::iter::once(pool)
+            .chain(heroes.map(|(index, team)| at_pool(UnitKind::Hero, *team, index)))
+            .collect()
+    }
+
+    fn holding(lotuses: u8) -> [dotaoss_proto::PoolView; 1] {
+        [dotaoss_proto::PoolView {
+            id: POOL,
+            tier: dotaoss_proto::LotusTier::Healing,
+            lotuses,
+            next_in: None,
+        }]
+    }
+
+    fn countdown(units: &[UnitView]) -> Option<(Team, u32, u32)> {
+        units[0]
+            .gathering
+            .map(|g| (g.side, g.progress.count(), g.ticks.count()))
+    }
+
+    #[test]
+    fn each_lotus_of_a_row_is_plucked_faster_until_nobody_stands_in_the_pool() {
+        let mut tracker = GatheringTracker::default();
+        let mut units = a_pool_with(&[Team::Dire]);
+        let plucked = EventKind::LotusPlucked {
+            pool: POOL,
+            unit: None,
+            tier: dotaoss_proto::LotusTier::Healing,
+        };
+        for ticks in [45, 32, 22, 15, 11, 9, 9] {
+            tracker.step_and_project(&mut units, &holding(6), &[], 2);
+            assert_eq!(countdown(&units), Some((Team::Dire, 2, ticks)));
+            tracker.step_and_project(&mut units, &holding(6), std::slice::from_ref(&plucked), 2);
+            assert_eq!(countdown(&units), None);
+        }
+        units[1].pos = Vec2::ZERO;
+        tracker.step_and_project(&mut units, &holding(6), &[], 2);
+        units[1].pos = units[0].pos;
+        tracker.step_and_project(&mut units, &holding(6), &[], 2);
+        assert_eq!(countdown(&units), Some((Team::Dire, 2, 45)));
+    }
+
+    #[test]
+    fn a_pluck_runs_back_while_the_pool_is_left_and_twice_as_fast_while_it_is_contested() {
+        let mut tracker = GatheringTracker::default();
+        let mut units = a_pool_with(&[Team::Radiant, Team::Dire]);
+        let away = Vec2::ZERO;
+        let mut told = Vec::new();
+        for (radiant, dire) in [(true, false), (false, false), (true, true), (false, true)] {
+            units[1].pos = if radiant { units[0].pos } else { away };
+            units[2].pos = if dire { units[0].pos } else { away };
+            tracker.step_and_project(&mut units, &holding(1), &[], 10);
+            tracker.step_and_project(&mut units, &holding(1), &[], 2);
+            told.push(countdown(&units));
+        }
+        assert_eq!(
+            told,
+            [
+                Some((Team::Radiant, 12, 45)),
+                None,
+                None,
+                Some((Team::Dire, 12, 45)),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_a_hero_with_room_for_the_lotus_plucks_it() {
+        let item = |id| Some(crate::kit::tests::equipped_stat_item(id));
+        let mut units = a_pool_with(&[Team::Radiant]);
+        units[1].items = vec![item(ItemId::IRON_BRANCH); 9];
+        let mut tracker = GatheringTracker::default();
+        tracker.step_and_project(&mut units, &holding(1), &[], 2);
+        assert_eq!(countdown(&units), None);
+
+        units[1].items[8] = item(ItemId::HEALING_LOTUS);
+        tracker.step_and_project(&mut units, &holding(1), &[], 2);
+        assert_eq!(countdown(&units), Some((Team::Radiant, 2, 45)));
     }
 
     #[test]
