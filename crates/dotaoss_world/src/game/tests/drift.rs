@@ -81,19 +81,34 @@ fn a_released_server_counts_every_drift_and_a_drift_moves_no_fingerprint() {
 fn an_order_that_outlived_its_tick_is_refused_and_those_after_it_take_effect() {
     let cfg = config();
     let (mut world, hero) = released();
+    world.level.insert(hero, crate::game::Level(30));
     let mut line = DelayLine::new(&cfg, &[]).expect("no delays");
-    assert_eq!(line.give(&world, unit_order(1, walk()), None), Ok(()));
+    for seq in [1, 2] {
+        let learn = unit_order(seq, Order::LearnAttributeBonus);
+        assert_eq!(line.give(&world, learn, None), Ok(()));
+    }
     world.tick += 5;
-    assert_eq!(line.give(&world, unit_order(2, walk()), None), Ok(()));
+    assert_eq!(line.give(&world, unit_order(3, walk()), None), Ok(()));
 
     let mut refused = Vec::new();
     let (taken, _) = line.advance(&mut world, &mut refused);
 
     let refused: Vec<_> = refused.iter().map(|r| (r.seq, r.reason)).collect();
-    assert_eq!(refused, [(1, RejectReason::NotReady)]);
+    assert_eq!(refused, [1, 2].map(|seq| (seq, RejectReason::NotReady)));
     assert_eq!(taken.len(), 1);
-    assert_eq!(world.drifts.count(), 1);
-    assert!(!world.order_done(hero), "the second walk is under way");
+    assert_eq!(world.drifts.count(), 2, "every one of them drifted");
+    assert!(!world.order_done(hero), "the third walk is under way");
+}
+
+#[test]
+#[should_panic(expected = "seat Some(0), order Some(41): an order outlived its tick")]
+fn an_order_that_outlived_its_tick_is_told_by_its_seat_and_number() {
+    let (mut world, _) = match_hero();
+    let mut line = DelayLine::new(&config(), &[]).expect("no delays");
+    assert_eq!(line.give(&world, unit_order(41, walk()), None), Ok(()));
+    world.tick += 5;
+    let (taken, _) = line.advance(&mut world, &mut Vec::new());
+    assert!(taken.is_empty());
 }
 
 #[test]

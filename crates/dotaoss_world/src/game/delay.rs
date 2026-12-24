@@ -300,8 +300,11 @@ impl DelayLine {
         commands.clear();
         events.clear();
         if !world.map2_finished() {
-            let on_time = self.release_into(world, refused, released);
-            world.heed(on_time);
+            for (giver, seq) in self.release_into(world, refused, released) {
+                world.with_order_in_hand(giver, seq, |world| {
+                    world.note_drift(Drift::new("an order outlived its tick"));
+                });
+            }
         }
         world.advance_admitted_into(released, commands, events);
         refused.append(&mut world.refused);
@@ -312,20 +315,22 @@ impl DelayLine {
     /// checked as at admission. Final validation of every request happens
     /// in [`World::advance_checked`], in application order. Refusals found
     /// here are appended to `refused`, an order whose tick has passed among
-    /// them: it drifted, and the rest are released all the same.
+    /// them: it drifted and is answered, by who gave it and its number, and
+    /// the rest are released all the same.
+    #[must_use]
     fn release_into(
         &mut self,
         world: &World,
         refused: &mut Vec<RefusedOrder>,
         commands: &mut Vec<ReleasedOrder>,
-    ) -> Result<(), Drift> {
+    ) -> Vec<(SlotId, u32)> {
         let next = world.tick + 1;
-        let mut on_time = Ok(());
+        let mut expired = Vec::new();
         for line in &mut self.seats {
             while let Some(held) = line.held.pop_front_if(|held| held.due <= next) {
                 let cmd = held.cmd;
                 if held.due < next {
-                    on_time = Err(Drift::new("an order outlived its tick"));
+                    expired.push((line.slot, cmd.seq));
                     refused.push(RefusedOrder {
                         slot: line.slot,
                         seq: cmd.seq,
@@ -374,7 +379,7 @@ impl DelayLine {
                 }
             }
         }
-        on_time
+        expired
     }
 
     /// The measured delays a view through `viewer` carries: every seat of
