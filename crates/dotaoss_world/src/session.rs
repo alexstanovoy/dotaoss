@@ -31,7 +31,7 @@ use crate::game::perspective::{
     write_side_view_into,
 };
 use crate::game::{
-    Command, DelayLine, EconomyEvent, Event, Handles, HeroVisionAudit, MatchConfig,
+    Command, DelayLine, Drift, Drifts, EconomyEvent, Event, Handles, HeroVisionAudit, MatchConfig,
     MatchConfigError, MatchSecrets, OrderDelay, OrderDelayError, ProjectScratch, RefusedOrder,
     SpawnModifier, World, check_order_delays, prepare_recycled_view,
 };
@@ -371,6 +371,8 @@ pub struct Match {
     disconnect_grace_ticks: Option<u32>,
     leaves: Vec<MatchLeave>,
     cancelled: bool,
+    /// Drifts of the draft; those of the world are its own.
+    drifts: Drifts,
     forfeit_winner: Option<(Team, SlotId)>,
     info: MatchInfo,
     projection_key: ProjectionKey,
@@ -421,6 +423,7 @@ impl Clone for Match {
         cloned.pause = self.pause.clone();
         cloned.leaves = self.leaves.clone();
         cloned.cancelled = self.cancelled;
+        cloned.drifts = self.drifts.clone();
         cloned.forfeit_winner = self.forfeit_winner;
         cloned.chat_rates = self.chat_rates.clone();
         cloned.released = self.released.clone();
@@ -465,6 +468,7 @@ impl Match {
             disconnect_grace_ticks: parts.disconnect_grace_ticks,
             leaves: Vec::new(),
             cancelled: false,
+            drifts: Drifts::default(),
             forfeit_winner: None,
             info: parts.info,
             projection_key: parts.projection_key,
@@ -680,10 +684,27 @@ impl Match {
         }))
     }
 
-    fn spawn_from_draft(&mut self, done: DraftComplete) {
+    /// Stands the match up as a finished draft has it. One no match can be made of drifted: the match is cancelled.
+    fn spawn_from_draft(&mut self, done: DraftComplete) -> bool {
         let Some(pending) = self.pending_setup.take() else {
-            return;
+            return false;
         };
+        let spawned = self.set_up_from_draft(*pending, done);
+        if let Err(drift) = spawned {
+            self.cancelled = true;
+            self.drifts.note(drift, self.host_tick);
+        }
+        spawned.is_ok()
+    }
+
+    fn set_up_from_draft(
+        &mut self,
+        pending: PendingWorld,
+        done: DraftComplete,
+    ) -> Result<(), Drift> {
+        if done.picks.len() != self.seats.len() {
+            return Err(Drift::new("a finished draft left a seat without its picks"));
+        }
         let mut cfg = pending.base_cfg;
         cfg.picks = done.picks;
         for (slot, lost) in done.gold_lost {
@@ -693,19 +714,23 @@ impl Match {
                 cfg.starting_gold_lost.push((slot, lost));
             }
         }
-        let mut world = match done.kits {
-            Some(kits) => World::new_ability_draft(&cfg, &kits)
-                .expect("validated ability draft must produce a valid world"),
-            None => World::try_for_match(&cfg, cfg.rng())
-                .expect("validated draft must produce a valid world"),
+        let world = match done.kits {
+            Some(kits) => World::new_ability_draft(&cfg, &kits),
+            None => World::try_for_match(&cfg, cfg.rng()),
         };
+        let mut world = world.map_err(|error| {
+            tracing::error!(%error, "a finished draft makes no match");
+            Drift::new("the picks of a finished draft make no match")
+        })?;
         for seat in &self.seats {
             if seat.abandoned {
                 world.abandon_seat(seat.slot);
             }
         }
-        let line = DelayLine::new(&cfg, &pending.delays)
-            .expect("validated delays must produce a valid delay line");
+        let line = DelayLine::new(&cfg, &pending.delays).map_err(|error| {
+            tracing::error!(%error, "a finished draft makes no match");
+            Drift::new("the order delays of a finished draft fit no seats")
+        })?;
         let mut handles = Handles::new(&cfg, &world);
         handles.learn_disguises(&world);
         self.horn_tick = world.schedule().horn;
@@ -717,6 +742,7 @@ impl Match {
         self.spectator_tick = None;
         self.side_ticks = [None, None];
         self.castability_ticks = [None, None];
+        Ok(())
     }
 
     /// Static match description published to participants in `MatchStart`.
@@ -838,18 +864,14 @@ impl Match {
         true
     }
 
-    /// Spawns tick 0 immediately if the draft/strategy has reached `PendingStart`.
+    /// Spawns tick 0 immediately if the draft/strategy has reached `PendingStart`. `false` when it has not, and when no
+    /// match can be made of the draft, which cancels it ([`Self::is_cancelled`]).
     pub fn spawn_if_pending(&mut self) -> bool {
         let done = self
             .draft
             .as_deref_mut()
             .and_then(ActiveDraft::take_pending_start);
-        if let Some(done) = done {
-            self.spawn_from_draft(done);
-            true
-        } else {
-            false
-        }
+        done.is_some_and(|done| self.spawn_from_draft(done))
     }
 
     /// How often this match found an order, once checked, to be other than its check had said, and gave up what it was
@@ -858,9 +880,10 @@ impl Match {
         self.world
             .as_deref()
             .map_or(0, |world| world.drifts.count())
+            + self.drifts.count()
     }
 
-    /// Whether the match was cancelled (e.g. a seat left during draft/strategy).
+    /// Whether the match was cancelled (e.g. a seat left during draft/strategy, or its draft made no match).
     #[inline]
     pub fn is_cancelled(&self) -> bool {
         self.cancelled
@@ -2096,6 +2119,80 @@ mod tests {
             ),
             "expected UnsupportedMap, got {err:?}"
         );
+    }
+
+    fn all_pick_duel() -> Match {
+        let seats = vec![
+            crate::DraftSeat::player(SlotId::of::<0>(), Team::Radiant),
+            crate::DraftSeat::player(SlotId::of::<1>(), Team::Dire),
+        ];
+        let setup = MatchSetup {
+            map: DOTA_ID,
+            rules: rules_for(DOTA_ID, RulePreset::SoloMid),
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            draft: DraftSetup::AllPick(AllPickTimings {
+                seats,
+                allowed_heroes: None,
+                same_heroes: true,
+                forced_hero: None,
+                default_hero: None,
+                select_ticks: 30,
+                penalty_ticks: 0,
+                strategy_ticks: 0,
+            }),
+            delays: Vec::new(),
+            starting_gold_lost: Vec::new(),
+            neutral_items: false,
+            catalogue: Catalogue::FULL,
+            sandbox: None,
+            chat: SeatChat::Pings,
+            disconnect_grace_ticks: None,
+        };
+        let mut game = Match::new(&setup, &MatchSecrets::from_seed(7)).expect("a duel to draft");
+        game.drifts.as_released();
+        game
+    }
+
+    fn drafted(picks: Vec<Pick>, kits: Option<Vec<DraftedKit>>) -> DraftComplete {
+        DraftComplete {
+            picks,
+            kits,
+            gold_lost: Vec::new(),
+            cm_draft: None,
+        }
+    }
+
+    #[test]
+    fn a_draft_no_match_can_be_made_of_cancels_the_match() {
+        let duel: Vec<Pick> = [(0, Team::Radiant), (1, Team::Dire)]
+            .map(|(slot, team)| Pick {
+                slot: SlotId::new(slot).expect("a seat"),
+                team,
+                hero: HeroId::SVEN,
+            })
+            .to_vec();
+        for (what, done) in [
+            ("a seat without a hero", drafted(duel[..1].to_vec(), None)),
+            ("no seat with a hero", drafted(Vec::new(), None)),
+            ("no kits", drafted(duel.clone(), Some(Vec::new()))),
+        ] {
+            let mut game = all_pick_duel();
+            assert!(!game.spawn_from_draft(done), "{what}");
+            assert!(game.is_cancelled(), "{what}");
+            assert_eq!(game.drifts(), 1, "{what}");
+            assert!(game.outcome().is_some_and(|end| end.winner.is_none()));
+            assert!(game.step().outcome.is_some());
+            let order = MatchCommand::Seat(dotaoss_proto::SeatOrder::Glyph);
+            assert_eq!(
+                game.submit(SlotId::of::<0>(), 1, None, order),
+                Err(SubmitError::MatchOver)
+            );
+        }
+        let mut game = all_pick_duel();
+        assert!(game.spawn_from_draft(drafted(duel, None)));
+        assert!(!game.is_cancelled());
+        assert_eq!(game.drifts(), 0);
     }
 
     #[test]

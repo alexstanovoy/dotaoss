@@ -727,16 +727,7 @@ impl ActiveDraft {
                     while !ad.session.is_complete() {
                         let _ = ad.session.tick(&mut ad.rng);
                     }
-                    let (picks, kits) = ad
-                        .session
-                        .finish()
-                        .expect("force-completed ability draft must finish cleanly");
-                    DraftComplete {
-                        picks,
-                        kits: Some(kits),
-                        gold_lost: Vec::new(),
-                        cm_draft: None,
-                    }
+                    ad.finish()
                 }
             },
         }
@@ -936,20 +927,7 @@ impl ActiveDraft {
                             ad.session
                                 .submit_pick(slot, choice)
                                 .map_err(DraftSubmitError::AbilityDraft)?;
-                            if ad.session.is_complete() {
-                                let (picks, kits) = ad
-                                    .session
-                                    .finish()
-                                    .map_err(DraftSubmitError::AbilityDraft)?;
-                                Some(DraftComplete {
-                                    picks,
-                                    kits: Some(kits),
-                                    gold_lost: Vec::new(),
-                                    cm_draft: None,
-                                })
-                            } else {
-                                None
-                            }
+                            ad.session.is_complete().then(|| ad.finish())
                         }
                         _ => return Err(DraftSubmitError::WrongMode),
                     },
@@ -993,18 +971,7 @@ impl ActiveDraft {
                     ModeState::CaptainsMode(cm) => cm.step(),
                     ModeState::AbilityDraft(ad) => {
                         let _ = ad.session.tick(&mut ad.rng);
-                        ad.session.is_complete().then(|| {
-                            let (picks, kits) = ad
-                                .session
-                                .finish()
-                                .expect("completed ability draft must finish cleanly");
-                            DraftComplete {
-                                picks,
-                                kits: Some(kits),
-                                gold_lost: Vec::new(),
-                                cm_draft: None,
-                            }
-                        })
+                        ad.session.is_complete().then(|| ad.finish())
                     }
                 };
                 match finished {
@@ -1362,7 +1329,10 @@ impl AllPickState {
                             self.same_heroes || !self.seats.iter().any(|s| s.hero == Some(hero))
                         })
                         .collect();
-                    free[draw % free.len()]
+                    match draw.checked_rem(free.len()).and_then(|at| free.get(at)) {
+                        Some(&hero) => hero,
+                        None => continue,
+                    }
                 }
             };
             let seat = &mut self.seats[idx];
@@ -1377,11 +1347,11 @@ impl AllPickState {
         let mut picks = Vec::with_capacity(self.seats.len());
         let mut gold_lost = Vec::new();
         for seat in &self.seats {
-            picks.push(Pick {
+            picks.extend(seat.hero.map(|hero| Pick {
                 slot: seat.seat.slot,
                 team: seat.seat.team,
-                hero: seat.hero.expect("completed all-pick seat has a hero"),
-            });
+                hero,
+            }));
             let lost = late_pick_gold_lost(seat.late_secs);
             if lost > 0 {
                 gold_lost.push((seat.seat.slot, lost));
@@ -1395,6 +1365,20 @@ impl AllPickState {
             gold_lost,
             cm_draft: None,
         }
+    }
+}
+
+impl AdState {
+    fn finish(&self) -> DraftComplete {
+        self.session.finish().map_or_else(
+            |_| DraftComplete::empty(),
+            |(picks, kits)| DraftComplete {
+                picks,
+                kits: Some(kits),
+                gold_lost: Vec::new(),
+                cm_draft: None,
+            },
+        )
     }
 }
 
@@ -1430,11 +1414,7 @@ impl CmState {
         let mut picks: Vec<Pick> = self
             .draft
             .assignments()
-            .map(|(slot, team, hero)| Pick {
-                slot,
-                team,
-                hero: hero.expect("completed CM seat has a hero"),
-            })
+            .filter_map(|(slot, team, hero)| hero.map(|hero| Pick { slot, team, hero }))
             .collect();
         picks.sort_by_key(|pick| pick.slot.index());
         DraftComplete {

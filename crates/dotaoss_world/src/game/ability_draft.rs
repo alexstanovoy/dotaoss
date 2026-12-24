@@ -67,6 +67,8 @@ pub enum AbilityDraftError {
     InvalidTeam { slot: SlotId, team: Team },
     /// `pick_timeout_ticks` was zero.
     ZeroTimeout,
+    /// The pool drawn holds no body and abilities within the slot budget for every seat.
+    NoLegalCompletion,
 }
 
 impl fmt::Display for AbilityDraftError {
@@ -94,6 +96,9 @@ impl fmt::Display for AbilityDraftError {
                 )
             }
             Self::ZeroTimeout => f.write_str("ability draft pick_timeout_ticks must be > 0"),
+            Self::NoLegalCompletion => {
+                f.write_str("the ability draft pool leaves a seat without a legal kit")
+            }
         }
     }
 }
@@ -334,7 +339,8 @@ impl AbilityDraftSession {
             })
             .collect();
 
-        let completion = initial_completion(&seat_states, &heroes, &abilities);
+        let completion = initial_completion(&seat_states, &heroes, &abilities)
+            .ok_or(AbilityDraftError::NoLegalCompletion)?;
         Ok(Self {
             cfg: AbilityDraftConfig {
                 seat_count: seats.len() as u8,
@@ -518,13 +524,17 @@ impl AbilityDraftSession {
             choice,
             auto_picked,
         };
+        self.pass_turn();
+        Ok(event)
+    }
+
+    fn pass_turn(&mut self) {
         self.turn_cursor += 1;
         self.ticks_remaining = if self.is_complete() {
             0
         } else {
             self.cfg.pick_timeout_ticks
         };
-        Ok(event)
     }
 
     fn reserve_slot_budget(
@@ -610,16 +620,21 @@ impl AbilityDraftSession {
 
     /// Deterministically picks a random valid remaining option for the active seat on turn timeout,
     /// respecting the seat's unfilled quotas (`1` hero body, `3` basics, `1` ultimate).
-    pub fn auto_pick_current(&mut self, rng: &mut MatchRng) -> DraftPickEvent {
-        let slot = self
-            .active_slot()
-            .expect("auto_pick_current called on an incomplete draft session");
-        let seat_index = self
-            .seats
-            .iter()
-            .position(|s| s.slot == slot)
-            .expect("active seat must exist");
-        let seat = &self.seats[seat_index];
+    ///
+    /// Nothing once the draft is complete. The completion every pick reserves leaves the active
+    /// seat an option; were there none, its turn would pass with nothing picked, so that the draft
+    /// still ends and [`Self::finish`] tells what it lacks.
+    pub fn auto_pick_current(&mut self, rng: &mut MatchRng) -> Option<DraftPickEvent> {
+        let slot = self.active_slot()?;
+        let picked = self.auto_pick_for(slot, rng);
+        if picked.is_none() {
+            self.pass_turn();
+        }
+        picked
+    }
+
+    fn auto_pick_for(&mut self, slot: SlotId, rng: &mut MatchRng) -> Option<DraftPickEvent> {
+        let seat = self.seats.iter().find(|seat| seat.slot == slot)?;
 
         let need_hero = seat.hero.is_none();
         let need_ult = seat.ultimate.is_none();
@@ -649,10 +664,10 @@ impl AbilityDraftSession {
             let index = stream.below(candidates.len() as u32) as usize;
             let choice = candidates.remove(index);
             if let Ok(event) = self.apply_pick(slot, choice, true) {
-                return event;
+                return Some(event);
             }
         }
-        unreachable!("the reserved completion always supplies a legal pick")
+        None
     }
 
     /// Advances the turn timer by 1 tick; triggers [`Self::auto_pick_current`] when the clock
@@ -665,7 +680,7 @@ impl AbilityDraftSession {
             self.ticks_remaining -= 1;
             None
         } else {
-            Some(self.auto_pick_current(rng))
+            self.auto_pick_current(rng)
         }
     }
 
@@ -673,7 +688,7 @@ impl AbilityDraftSession {
     pub fn auto_complete(&mut self, rng: &mut MatchRng) -> Vec<DraftPickEvent> {
         let mut events = Vec::with_capacity(self.total_turns().saturating_sub(self.turn_cursor));
         while !self.is_complete() {
-            events.push(self.auto_pick_current(rng));
+            events.extend(self.auto_pick_current(rng));
         }
         events
     }
@@ -821,12 +836,14 @@ fn draft_ability(hero: HeroId, ability: AbilityId, is_ultimate: bool) -> DraftAb
     }
 }
 
-fn initial_completion_with_reduced(
+/// A body, three basics and an ultimate for every seat, within the slot budget, out of the pool drawn; nothing when it does
+/// not go round.
+pub(super) fn initial_completion_with_reduced(
     seats: &[SeatDraftState],
     heroes: &[DraftHeroSlot],
     abilities: &[DraftAbilitySlot],
     reduced_of: impl Fn(HeroId) -> Option<&'static [AbilityId]>,
-) -> Vec<SeatDraftState> {
+) -> Option<Vec<SeatDraftState>> {
     let mut completion: Vec<_> = seats
         .iter()
         .zip(heroes)
@@ -871,23 +888,19 @@ fn initial_completion_with_reduced(
         let (mut basics, mut ultimates) = (available(false), available(true));
         for index in reduced_indices {
             let seat = &mut completion[index];
-            fill_draft_ability(seat, &mut basics, false).expect("spare draft basic");
-            fill_draft_ability(seat, &mut ultimates, true).expect("spare draft ultimate");
+            fill_draft_ability(seat, &mut basics, false)?;
+            fill_draft_ability(seat, &mut ultimates, true)?;
         }
     }
-    assert!(
-        completion
-            .iter()
-            .all(|seat| draft_slot_count(seat) <= MAX_ABILITY_SLOTS)
-    );
-    completion
+    let fits = |seat: &SeatDraftState| draft_slot_count(seat) <= MAX_ABILITY_SLOTS;
+    (completion.len() == seats.len() && completion.iter().all(fits)).then_some(completion)
 }
 
 fn initial_completion(
     seats: &[SeatDraftState],
     heroes: &[DraftHeroSlot],
     abilities: &[DraftAbilitySlot],
-) -> Vec<SeatDraftState> {
+) -> Option<Vec<SeatDraftState>> {
     initial_completion_with_reduced(seats, heroes, abilities, reduced_draft_pool)
 }
 
@@ -1487,4 +1500,5 @@ pub(crate) fn test_initial_completion_with_reduced(
     reduced_of: impl Fn(HeroId) -> Option<&'static [AbilityId]>,
 ) -> Vec<SeatDraftState> {
     initial_completion_with_reduced(seats, heroes, abilities, reduced_of)
+        .expect("a legal kit for every seat")
 }

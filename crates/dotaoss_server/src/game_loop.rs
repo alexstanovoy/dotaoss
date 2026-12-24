@@ -2643,7 +2643,7 @@ impl Server {
         let end = match self.spawn_match_guarded(&mut game) {
             Ok(()) => self.play_match(&mut game, &mut replay),
             Err(msg) => {
-                tracing::error!("match setup panicked: {msg}");
+                tracing::error!("match setup failed: {msg}");
                 self.abort_panicked_match(&mut replay, false)
             }
         };
@@ -2675,7 +2675,9 @@ impl Server {
 
     fn spawn_match_guarded(&self, game: &mut WorldMatch) -> Result<(), String> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.spawn_match(game)))
-            .map_err(|payload| panic_payload_message(&*payload).to_owned())
+            .map_err(|payload| panic_payload_message(&*payload).to_owned())?
+            .then_some(())
+            .ok_or_else(|| "the lobby closed on a draft that makes no match".to_owned())
     }
 
     fn sync_match_seats(&self, game: &mut WorldMatch) {
@@ -2684,18 +2686,17 @@ impl Server {
         }
     }
 
-    fn spawn_match(&self, game: &mut WorldMatch) {
+    /// `false` when no match can be made of the draft the lobby closed on.
+    fn spawn_match(&self, game: &mut WorldMatch) -> bool {
         #[cfg(test)]
         if self.panic_on_setup {
             panic!("simulated match setup panic");
         }
-        if game.sim_tick().is_none() {
-            assert!(
-                game.spawn_if_pending(),
-                "closing lobby must hand off a draft ready to spawn"
-            );
+        if game.sim_tick().is_none() && !game.spawn_if_pending() {
+            return false;
         }
         self.sync_match_seats(game);
+        true
     }
 
     fn play_match(&mut self, game: &mut WorldMatch, replay: &mut ReplayWriter) -> MatchEnd {
