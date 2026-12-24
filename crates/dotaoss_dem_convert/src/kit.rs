@@ -1566,6 +1566,36 @@ pub(crate) fn read_hero_kit(
     }
 }
 
+/// The courier ability that hands its cargo to another player's hero.
+pub(crate) const TRANSFER_TO_OTHER_PLAYER: &str = "courier_transfer_items_to_other_player";
+
+/// The button of `dotaoss_core::COURIER_ABILITIES` that does what one of Source's courier abilities does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CourierButton {
+    /// The button of the same name.
+    Own,
+    /// A button of another name.
+    Through(AbilityId),
+    /// None: a DotaOSS courier cannot be told that.
+    Missing,
+}
+
+fn courier_button(key: &str) -> CourierButton {
+    match key {
+        // Taking the stash already goes on to bring it, which is what the combined button is for.
+        "courier_take_stash_and_transfer_items" => CourierButton::Through(AbilityId::TAKE_STASH),
+        // The server reads a delivery aimed at another hero as this one.
+        TRANSFER_TO_OTHER_PLAYER => CourierButton::Through(AbilityId::DELIVER),
+        "courier_go_to_enemy_secretshop"
+        | "courier_go_to_sideshop"
+        | "courier_go_to_sideshop2"
+        | "courier_morph"
+        | "courier_queue_pickup_from_stash"
+        | "courier_dequeue_pickup_from_stash" => CourierButton::Missing,
+        _ => CourierButton::Own,
+    }
+}
+
 /// Reads a courier's abilities (aligned to `dotaoss_core::COURIER_ABILITIES`) and 6 item slots,
 /// returning entity-to-slot mappings so courier orders resolve accurately.
 #[allow(clippy::too_many_arguments)]
@@ -1602,40 +1632,26 @@ pub(crate) fn read_courier_kit(
         let Some(key) = resolve_ability_key_in(ab_ent, ab_paths, entity_names) else {
             continue;
         };
-        if matches!(
-            key,
-            "courier_go_to_enemy_secretshop"
-                | "courier_go_to_sideshop"
-                | "courier_go_to_sideshop2"
-                | "courier_morph"
-                | "courier_queue_pickup_from_stash"
-                | "courier_dequeue_pickup_from_stash"
-                | "courier_transfer_items_to_other_player"
-        ) || is_internal_or_cosmetic_ability(key)
-        {
+        if is_internal_or_cosmetic_ability(key) {
             continue;
         }
-        let Some(mut ab_id) = cat.ability_by_key(key) else {
+        let Some(ab_id) = (match courier_button(key) {
+            CourierButton::Own => cat.ability_by_key(key),
+            CourierButton::Through(button) => Some(button),
+            CourierButton::Missing => continue,
+        }) else {
             abilities_unmapped += 1;
             continue;
         };
         abilities_mapped += 1;
-        // Source 2's combined "take stash & deliver" hotkey is not one of the 8 HUD slots
-        // in `dotaoss_core::COURIER_ABILITIES`; bind its entity to the canonical `DELIVER` slot
-        // so `CAST_NO_TARGET` orders project cleanly onto `DELIVER`.
-        if ab_id == AbilityId::COURIER_TAKE_STASH_AND_TRANSFER {
-            ab_id = AbilityId::DELIVER;
-        }
         if !dotaoss_core::COURIER_ABILITIES.contains(&ab_id) {
             continue;
         }
 
-        // Alias entities (e.g. `courier_take_stash_and_transfer_items` -> `DELIVER`)
-        // bind to the canonical courier slot.
         let is_canonical_key = dotaoss_core::ability_def(ab_id).is_some_and(|d| d.key == key);
         if !is_canonical_key {
             extra_aliases.push((ab_ent.index(), ab_id));
-            if by_canonical.contains_key(&ab_id) {
+            if by_canonical.contains_key(&ab_id) || key == TRANSFER_TO_OTHER_PLAYER {
                 continue;
             }
         }
@@ -5275,18 +5291,6 @@ mod tests {
     }
 
     #[test]
-    fn courier_at_level_five_moves_at_330() {
-        let mut inputs = stat_inputs(DerivedUnit::Other {
-            kind: UnitKind::Courier,
-            def: Some(&dotaoss_core::COURIER),
-        });
-        inputs.base_ms_s2 = 290;
-        inputs.level = 5;
-        let derived = compute_derived_stats(inputs, &[]);
-        assert_eq!(derived.move_speed, Fixed::from_int(330));
-    }
-
-    #[test]
     fn drafted_gold_talents_take_the_slots_of_the_talents_they_replace() {
         // Dota lists Snapfire's tree from its level 10 talents up, the right one of each tier first.
         let tree = dotaoss_core::hero_talent_keys(HeroId::SNAPFIRE);
@@ -5306,6 +5310,51 @@ mod tests {
         }
         assert_eq!(talent_slot("ad_special_bonus_gold_lvl30_l", tree), None);
         assert_eq!(talent_slot("special_bonus_unique_axe", tree), None);
+    }
+
+    #[test]
+    fn every_courier_button_does_what_the_source_ability_did() {
+        use dotaoss_proto::CourierAbilityRole as Role;
+        for (key, role) in [
+            ("courier_return_to_base", Role::ReturnToBase),
+            ("courier_go_to_secretshop", Role::GoToSecretShop),
+            ("courier_return_stash_items", Role::ReturnStash),
+            ("courier_take_stash_items", Role::TakeStash),
+            ("courier_take_stash_and_transfer_items", Role::TakeStash),
+            ("courier_transfer_items", Role::Deliver),
+            (TRANSFER_TO_OTHER_PLAYER, Role::Deliver),
+            ("courier_burst", Role::SpeedBurst),
+            ("courier_shield", Role::Shield),
+            ("courier_autodeliver", Role::AutoDeliver),
+        ] {
+            let button = match courier_button(key) {
+                CourierButton::Own => catalogue().ability_by_key(key),
+                CourierButton::Through(button) => Some(button),
+                CourierButton::Missing => None,
+            }
+            .unwrap_or_else(|| panic!("{key} has a button"));
+            assert!(
+                dotaoss_core::COURIER_ABILITIES.contains(&button),
+                "{key} is on the courier's bar"
+            );
+            assert_eq!(
+                dotaoss_core::courier_ability_role(button),
+                Some(role),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn courier_at_level_five_moves_at_330() {
+        let mut inputs = stat_inputs(DerivedUnit::Other {
+            kind: UnitKind::Courier,
+            def: Some(&dotaoss_core::COURIER),
+        });
+        inputs.base_ms_s2 = 290;
+        inputs.level = 5;
+        let derived = compute_derived_stats(inputs, &[]);
+        assert_eq!(derived.move_speed, Fixed::from_int(330));
     }
 
     #[test]

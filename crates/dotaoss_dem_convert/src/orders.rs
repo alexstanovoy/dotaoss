@@ -13,6 +13,7 @@ use rustc_hash::FxHashMap;
 
 use crate::catalogue::catalogue;
 use crate::fields::source2_to_vec2;
+use crate::kit::TRANSFER_TO_OTHER_PLAYER;
 use crate::map_data::DotaMapData;
 use crate::stats::OrderCoverage;
 
@@ -538,10 +539,17 @@ impl OrderDecoder {
                         .ability_id
                         .and_then(|a| u32::try_from(a).ok())
                         .and_then(ctx.ability_key_of_entity)
-                        == Some("courier_transfer_items_to_other_player")
+                        == Some(TRANSFER_TO_OTHER_PLAYER)
                     {
-                        ignored_helper_ability = true;
-                        None
+                        let button = msg
+                            .ability_id
+                            .and_then(|a| u32::try_from(a).ok())
+                            .and_then(|idx| (ctx.ability_slot_of_entity)(slot, actor_src, idx));
+                        ignored_helper_ability = button.is_none();
+                        button.map(|(slot, _)| Order::Cast {
+                            slot,
+                            target: target_entity.map_or(Target::None, Target::Unit),
+                        })
                     } else {
                         let target_unit_pos = target_entity_pos.or(pos);
                         let target = match (target_entity, shared_pending_end, pos) {
@@ -591,6 +599,19 @@ impl OrderDecoder {
                         && let Some(key) = (ctx.ability_key_of_entity)(idx)
                     {
                         match key {
+                            "courier_go_to_secretshop" | "courier_autodeliver"
+                                if (ctx.ability_slot_of_entity)(slot, actor_src, idx).is_some() =>
+                            {
+                                resolve_cast_or_use(
+                                    msg.ability_id,
+                                    slot,
+                                    actor_src,
+                                    Target::None,
+                                    None,
+                                    false,
+                                    ctx,
+                                )
+                            }
                             "courier_go_to_secretshop" => Some(Order::Move {
                                 target: NavTarget::Pos((ctx.secret_shop_pos)(slot, false)),
                             }),
@@ -678,7 +699,7 @@ impl OrderDecoder {
                                 "courier_autodeliver"
                                     | "courier_go_to_secretshop"
                                     | "courier_go_to_enemy_secretshop"
-                                    | "courier_transfer_items_to_other_player"
+                                    | TRANSFER_TO_OTHER_PLAYER
                                     | "plus_high_five"
                                     | "plus_guild_banner"
                             ) || crate::kit::is_internal_or_cosmetic_ability(k)
@@ -2659,6 +2680,76 @@ mod tests {
         assert!(dec.drain_tick().is_empty());
         assert_eq!(cov.ignored_total, 3);
         assert_eq!(cov.unmapped_total, 1);
+    }
+
+    #[test]
+    fn courier_buttons_on_its_bar_are_pressed_rather_than_played_out() {
+        let mut dec = OrderDecoder::new();
+        let mut cov = OrderCoverage::default();
+        let ctx = OrderContext {
+            slot_of_controller: &|_| Some(SlotId::of::<0>()),
+            is_non_roster_controller: &|_| false,
+            is_opposing_actor: &|_, _| false,
+            is_dead_non_primary_actor: &|_, _| false,
+            is_non_networked_cosmetic_ability: &|_, _| false,
+            hero_of_slot: &|_| Some((42, HeroId::AXE)),
+            entity_id_of_index: &|idx| Some(EntityId::new(idx, 1)),
+            entity_pos_of_index: &|_| None,
+            ability_slot_of_entity: &|_, _, idx| match idx {
+                300 => Some((AbilitySlot::of::<5>(), true)),
+                301 => Some((AbilitySlot::of::<6>(), true)),
+                302 => Some((AbilitySlot::of::<3>(), true)),
+                _ => None,
+            },
+            ability_key_of_entity: &|idx| match idx {
+                300 => Some("courier_go_to_secretshop"),
+                301 => Some("courier_autodeliver"),
+                302 => Some(TRANSFER_TO_OTHER_PLAYER),
+                _ => None,
+            },
+            item_slot_of_entity: &|_, _, _| None,
+            sale_mark: &|_, _, _| None,
+            secret_shop_pos: &|_, _| Vec2::ZERO,
+            planted_tree_pos: &|_| None,
+            map: DotaMapData::latest(),
+        };
+        for (order, ability, target) in [
+            (unit_orders::CAST_NO_TARGET, 300, None),
+            (unit_orders::CAST_NO_TARGET, 301, None),
+            (unit_orders::CAST_TARGET, 302, Some(55)),
+        ] {
+            let mut press = SpectatorUnitOrders::decode(&[0x18, 99]).expect("order");
+            press.entindex = Some(2);
+            press.order_type = Some(order);
+            press.ability_id = Some(ability);
+            press.target_index = target;
+            dec.on_message(&press, &ctx, &mut cov);
+        }
+        let casts: Vec<_> = dec
+            .drain_tick()
+            .into_iter()
+            .map(|order| match order.order {
+                RecordedOrder::Unit { order, .. } => order,
+                other => panic!("a unit order, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            casts,
+            [
+                Order::Cast {
+                    slot: AbilitySlot::of::<5>(),
+                    target: Target::None
+                },
+                Order::Cast {
+                    slot: AbilitySlot::of::<6>(),
+                    target: Target::None
+                },
+                Order::Cast {
+                    slot: AbilitySlot::of::<3>(),
+                    target: Target::Unit(EntityId::new(55, 1))
+                },
+            ]
+        );
     }
 
     #[test]
