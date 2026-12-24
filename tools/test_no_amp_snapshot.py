@@ -145,6 +145,36 @@ impl PugnaState {
             )
             self.assertEqual(len(probs), 4)
 
+    def test_an_allowed_line_leaves_the_count_and_only_that_line(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            self._make_tree(root, world_src="struct S {\n    kept_amp_bp: i32,\n    spell_amp_bp: i32,\n}\n")
+            hero = "crates/dotaoss_world/src/game/systems/hero.rs"
+            allowed = (ratchet.Allowed("stored_amp_bp", hero, "kept_amp_bp: i32,", "a reason"),)
+            self.assertEqual(ratchet.measure_tree(root, ())[0]["stored_amp_bp"], 2)
+            self.assertEqual(ratchet.measure_tree(root, allowed)[0]["stored_amp_bp"], 1)
+            other_metric = (allowed[0]._replace(metric="raw_broken"),)
+            self.assertEqual(ratchet.measure_tree(root, other_metric)[0]["stored_amp_bp"], 2)
+            self.assertEqual(ratchet.stale_allowances(root, allowed), [])
+
+    def test_an_allowance_whose_line_is_gone_or_doubled_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            twice = "struct A { \n    amp_bp: i32,\n}\nstruct B {\n    amp_bp: i32,\n}\n// gone_amp_bp: i32,\n"
+            self._make_tree(root, world_src=twice)
+            hero = "crates/dotaoss_world/src/game/systems/hero.rs"
+            for line, times in (("gone_amp_bp: i32,", 0), ("amp_bp: i32,", 2)):
+                entry = ratchet.Allowed("stored_amp_bp", hero, line, "a reason")
+                problems = ratchet.stale_allowances(root, (entry,))
+                self.assertEqual(len(problems), 1, line)
+                self.assertIn(f"allowed line found {times} times, not once: {hero}: {line}", problems[0])
+
+    def test_every_allowance_of_the_repo_names_one_line_and_says_why(self) -> None:
+        self.assertEqual(ratchet.stale_allowances(), [])
+        for entry in ratchet.ALLOWED:
+            self.assertIn(entry.metric, ratchet.CEILINGS)
+            self.assertTrue(entry.reason, entry.line)
+
     def test_live_repo_passes_committed_ceilings(self) -> None:
         counts, _ = ratchet.measure_tree(ratchet.ROOT)
         self.assertEqual(ratchet.check_ceilings(counts, ratchet.CEILINGS), [])

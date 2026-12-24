@@ -9,6 +9,10 @@ and comments) and fails if any metric rises above its committed ceiling:
 3. `hand_beat_is_multiple_of` — hand-written `.is_multiple_of(` cadence beat checks (`ARCH-06`).
 4. `raw_widened_of`           — raw `widened_of(` / `widened_units_of(` calls (`ARCH-11`).
 
+A line that matches a pattern and is not what the ratchet retires is listed in `ALLOWED` with the
+reason; it is left out of the counts. An entry whose line is gone fails the check, so the list only
+shrinks with the code.
+
 Pass `--shrink` to rewrite `CEILINGS` in place to the current (lower) counts in the tree.
 """
 from __future__ import annotations
@@ -18,15 +22,16 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 
 # BEGIN CEILINGS (managed by `tools/no_amp_snapshot.py --shrink`)
 CEILINGS: dict[str, int] = {
-    "stored_amp_bp": 19,
-    "raw_broken": 147,
-    "hand_beat_is_multiple_of": 62,
-    "raw_widened_of": 236,
+    "stored_amp_bp": 0,
+    "raw_broken": 0,
+    "hand_beat_is_multiple_of": 0,
+    "raw_widened_of": 0,
 }
 # END CEILINGS
 
@@ -36,6 +41,78 @@ _PATTERNS: dict[str, re.Pattern[str]] = {
     "hand_beat_is_multiple_of": re.compile(r"(?:\.|::)is_multiple_of\s*\("),
     "raw_widened_of": re.compile(r"(?<!fn )\bwidened_(?:units_)?of\s*\("),
 }
+
+
+class Allowed(NamedTuple):
+    """One line of production code that a pattern matches and the ratchet leaves alone."""
+
+    metric: str
+    path: str
+    line: str
+    reason: str
+
+
+_WORLD = "crates/dotaoss_world/src/game"
+_STATS = f"{_WORLD}/components/stats.rs"
+_FOLD = f"{_WORLD}/systems/stats/mod.rs"
+_LIVE_STAT = "a unit's own stat, folded anew from what it holds: what AmpRule::Live reads"
+_HEAL = "healing, not spell damage, and summed anew at every fold of the stats"
+_ITEM = "what an item's script gives its carrier: a constant of the item table"
+_SETTLED = "worked out for one blow as it settles, and gone with the tick"
+
+ALLOWED: tuple[Allowed, ...] = (
+    Allowed(
+        "stored_amp_bp",
+        f"{_WORLD}/systems/sand_king.rs",
+        "pub damage_amp_bp: i32,",
+        "Sand Storm keeps the amplification of its cast (SNAPSHOT_AMP), shown by "
+        "sand_storm_kaya_drop_snapshots_spell_amp",
+    ),
+    Allowed("stored_amp_bp", _STATS, "pub physical_amp_bp: i32,", _LIVE_STAT),
+    Allowed("stored_amp_bp", _STATS, "pub magic_amp_bp: i32,", _LIVE_STAT),
+    Allowed("stored_amp_bp", _STATS, "pub pure_amp_bp: i32,", _LIVE_STAT),
+    Allowed("stored_amp_bp", _STATS, "pub outgoing_ally_heal_amp_bp: i32,", _HEAL),
+    Allowed("stored_amp_bp", _FOLD, "equilibrium_heal_amp_bp: i32,", _HEAL),
+    Allowed("stored_amp_bp", _FOLD, "restoration_amp_bp: i32,", _HEAL),
+    Allowed("stored_amp_bp", _FOLD, "incoming_heal_amp_bp: i32,", _HEAL),
+    Allowed("stored_amp_bp", "crates/dotaoss_core/src/item.rs", "pub restoration_amp_bp: i32,", _ITEM),
+    Allowed("stored_amp_bp", "crates/dotaoss_core/src/item.rs", "pub outgoing_heal_amp_bp: i32,", _ITEM),
+    Allowed("stored_amp_bp", f"{_WORLD}/systems/hitting.rs", "amp_bp: i32,", _SETTLED),
+    Allowed("stored_amp_bp", f"{_WORLD}/systems/enchantress.rs", "amp_bp: i32,", _SETTLED),
+    Allowed(
+        "raw_broken",
+        f"{_WORLD}/systems/beastmaster.rs",
+        "if !self.broken(by) {",
+        "the boar's poison has neither a script nor a row of its own here; Break stops it, shown by "
+        "summon_razorback_ranks_1_to_4_stats_poison_slow_mana_cd_and_dispel",
+    ),
+    Allowed(
+        "raw_broken",
+        f"{_WORLD}/systems/bounty_hunter.rs",
+        "if self.carried_level(hero, Ab::BIG_GAME_HUNTER) == 0 || self.broken(hero) {",
+        "its script says nothing of Break, and Dota 7.42a (build 7029) pays Big Game Hunter's gold to "
+        "no scripted kill, broken or not, so that no row of PASSIVE_OVERRIDES can be shown",
+    ),
+    Allowed(
+        "raw_broken",
+        f"{_WORLD}/systems/strike.rs",
+        "if !is_warrior || self.broken(by) || !self.alive(on) || self.is_debuff_immune(on) {",
+        "the Demonic Warrior's mana burn has neither an id nor a script here; Break stops it, shown "
+        "by demonicon_warriors_mana_break_stops_under_break",
+    ),
+    Allowed(
+        "raw_broken",
+        f"{_WORLD}/world.rs",
+        "if self.broken(entity) {",
+        "whether a body leaving the world is broken at all: every aura a Break silenced goes with it",
+    ),
+    Allowed(
+        "raw_broken",
+        f"{_WORLD}/systems/fight.rs",
+        "let was_broken = self.broken(body);",
+        "read before the death takes the Break off, for the last acts of every passive the body had",
+    ),
+)
 
 _CFG_TEST_RE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 _CEILING_BLOCK = re.compile(
@@ -201,8 +278,35 @@ def strip_comments(text: str) -> str:
     return strip_comments_and_strings(text)
 
 
-def measure_tree(root: Path = ROOT) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
-    """Returns `(totals, per_file_counts)` for all four ratchet metrics under `root`."""
+def stale_allowances(root: Path = ROOT, allowed: tuple[Allowed, ...] = ALLOWED) -> list[str]:
+    """The entries of `allowed` that name no line, or more than one, of the tree under `root`.
+
+    A file missing from a tree other than the repository's says nothing of its entry."""
+    problems = []
+    for entry in allowed:
+        path = root / entry.path
+        if not path.is_file():
+            found = 0 if root == ROOT else 1
+        else:
+            code = strip_cfg_test(path.read_text(encoding="utf-8"))
+            found = sum(line.strip() == entry.line for line in code.splitlines())
+        if found != 1:
+            problems.append(f"{entry.metric}: allowed line found {found} times, not once: {entry.path}: {entry.line}")
+    return problems
+
+
+def _counted(metric: str, path: str, code: str, allowed: tuple[Allowed, ...]) -> int:
+    left_alone = {entry.line for entry in allowed if (entry.metric, entry.path) == (metric, path)}
+    return sum(
+        len(_PATTERNS[metric].findall(line)) for line in code.splitlines() if line.strip() not in left_alone
+    )
+
+
+def measure_tree(
+    root: Path = ROOT, allowed: tuple[Allowed, ...] = ALLOWED
+) -> tuple[dict[str, int], dict[str, dict[str, int]]]:
+    """Returns `(totals, per_file_counts)` for all four ratchet metrics under `root`, without the
+    lines of `allowed`."""
     totals: dict[str, int] = {k: 0 for k in CEILINGS}
     per_file: dict[str, dict[str, int]] = {k: {} for k in CEILINGS}
 
@@ -221,24 +325,24 @@ def measure_tree(root: Path = ROOT) -> tuple[dict[str, int], dict[str, dict[str,
             rel_full = path.relative_to(root).as_posix()
             code = strip_cfg_test(path.read_text(encoding="utf-8"))
 
-            amp_n = len(_PATTERNS["stored_amp_bp"].findall(code))
+            amp_n = _counted("stored_amp_bp", rel_full, code, allowed)
             if amp_n:
                 totals["stored_amp_bp"] += amp_n
                 per_file["stored_amp_bp"][rel_full] = amp_n
 
             if is_world:
                 if rel_in_crate != "game/systems/modifiers/flags.rs":
-                    brk_n = len(_PATTERNS["raw_broken"].findall(code))
+                    brk_n = _counted("raw_broken", rel_full, code, allowed)
                     if brk_n:
                         totals["raw_broken"] += brk_n
                         per_file["raw_broken"][rel_full] = brk_n
 
-                beat_n = len(_PATTERNS["hand_beat_is_multiple_of"].findall(code))
+                beat_n = _counted("hand_beat_is_multiple_of", rel_full, code, allowed)
                 if beat_n:
                     totals["hand_beat_is_multiple_of"] += beat_n
                     per_file["hand_beat_is_multiple_of"][rel_full] = beat_n
 
-                wide_n = len(_PATTERNS["raw_widened_of"].findall(code))
+                wide_n = _counted("raw_widened_of", rel_full, code, allowed)
                 if wide_n:
                     totals["raw_widened_of"] += wide_n
                     per_file["raw_widened_of"][rel_full] = wide_n
@@ -294,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
 
     root = Path(args.root).resolve()
     counts, per_file = measure_tree(root)
-    problems = check_ceilings(counts, CEILINGS)
+    problems = check_ceilings(counts, CEILINGS) + stale_allowances(root)
 
     if args.json:
         print(json.dumps({"counts": counts, "ceilings": CEILINGS, "problems": problems}, indent=2))
@@ -317,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
     slack = {k: CEILINGS[k] - counts[k] for k in CEILINGS if counts[k] < CEILINGS[k]}
     summary = " ".join(f"{k}={counts[k]}/{CEILINGS[k]}" for k in CEILINGS)
     note = f" (run --shrink to lower: {slack})" if slack else ""
-    print(f"no_amp_snapshot: OK {summary}{note}")
+    print(f"no_amp_snapshot: OK {summary} allowed={len(ALLOWED)}{note}")
     return 0
 
 
