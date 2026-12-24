@@ -4,7 +4,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 /// Maximum concurrent Shackles channels across a match (bounded DoS cap).
 pub const MAX_SHACKLES: usize = 16;
@@ -49,19 +49,9 @@ pub struct UrnacondaFlight {
 }
 
 /// Match-scoped Shadow Shaman runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xc4)]
 pub struct ShadowShamanState {
     pub shackles: Vec<ShacklesLink>,
     pub urnacondas: Vec<UrnacondaFlight>,
-}
-
-impl ShadowShamanState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            shackles,
-            urnacondas,
-        } = self;
-        shackles.is_empty() && urnacondas.is_empty()
-    }
 }

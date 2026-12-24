@@ -5,7 +5,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Homing Missiles across a match (bounded DoS cap).
 pub const MAX_HOMING_MISSILES: usize = 64;
@@ -100,7 +100,7 @@ pub struct SideGunnerClock {
 
 /// Match-scoped Gyrocopter runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Gyrocopter preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 pub struct GyrocopterState {
     #[state_hash(ext = 0xde)]
     pub missiles: Vec<HomingMissile>,
@@ -111,15 +111,6 @@ pub struct GyrocopterState {
 }
 
 impl GyrocopterState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            missiles,
-            afterburner,
-            side_gunners,
-        } = self;
-        missiles.is_empty() && afterburner.is_empty() && side_gunners.is_empty()
-    }
-
     pub fn push_afterburner(
         &mut self,
         owner: Entity,

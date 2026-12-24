@@ -13,10 +13,10 @@ use dotaoss_proto::{
 };
 
 use super::ground_wave::unit_dir_milli;
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    Allegiance, Pierce, Radius, RemovalReason, StatBonus, TrackingPayload, TrackingProjectile,
-    World, wire_id,
+    Allegiance, IdleState, Pierce, Radius, RemovalReason, StatBonus, TrackingPayload,
+    TrackingProjectile, World, wire_id,
 };
 use dotaoss_core::heroes::tinker::data::{
     TINKER_DEPLOY_TURRETS_V, TINKER_EUREKA_V, TINKER_KEEN_TELEPORT_V, TINKER_LASER_V,
@@ -124,55 +124,18 @@ pub struct KeenTeleportChannel {
     pub offset: Option<Vec2>,
 }
 /// Match-scoped deterministic runtime state for Tinker; emits 0 bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
 pub struct TinkerState {
+    #[state_hash(ext = 0x51)]
     pub march_zones: Vec<MarchZone>,
+    #[state_hash(ext = 0x52)]
     pub march_bots: Vec<MarchBot>,
+    #[state_hash(ext = 0x54)]
     pub turrets: Vec<DeployedTurret>,
+    #[state_hash(ext = 0x55)]
     pub turret_missiles: Vec<TurretMissile>,
+    #[state_hash(ext = 0x56)]
     pub keen_teleports: Vec<KeenTeleportChannel>,
-}
-
-impl TinkerState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            march_zones,
-            march_bots,
-            turrets,
-            turret_missiles,
-            keen_teleports,
-        } = self;
-        march_zones.is_empty()
-            && march_bots.is_empty()
-            && turrets.is_empty()
-            && turret_missiles.is_empty()
-            && keen_teleports.is_empty()
-    }
-}
-
-impl StateHash for TinkerState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.march_zones.is_empty() {
-            fnv.u8(0x51);
-            self.march_zones.state_hash(fnv);
-        }
-        if !self.march_bots.is_empty() {
-            fnv.u8(0x52);
-            self.march_bots.state_hash(fnv);
-        }
-        if !self.turrets.is_empty() {
-            fnv.u8(0x54);
-            self.turrets.state_hash(fnv);
-        }
-        if !self.turret_missiles.is_empty() {
-            fnv.u8(0x55);
-            self.turret_missiles.state_hash(fnv);
-        }
-        if !self.keen_teleports.is_empty() {
-            fnv.u8(0x56);
-            self.keen_teleports.state_hash(fnv);
-        }
-    }
 }
 
 // Warp Flare's tracking speed is not declared in its ability values (Dota 7.42a: 1900 u/s).

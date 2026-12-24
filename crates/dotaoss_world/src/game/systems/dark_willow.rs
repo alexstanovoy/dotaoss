@@ -12,7 +12,7 @@ use dotaoss_proto::{
 
 use super::cadence::{beats, period_of, period_of_ms};
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, RemovalReason, World};
+use crate::game::{Entity, IdleState, RemovalReason, World};
 use dotaoss_core::heroes::dark_willow::data::{
     DARK_WILLOW_BEDLAM_V, DARK_WILLOW_BRAMBLE_MAZE_V, DARK_WILLOW_CURSED_CROWN_V,
     DARK_WILLOW_SHADOW_REALM_V, DARK_WILLOW_TERRORIZE_V,
@@ -93,7 +93,7 @@ pub struct TerrorizeFlight {
 }
 
 /// Match-scoped Dark Willow runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x95)]
 pub struct DarkWillowState {
     pub brambles: Vec<BrambleBush>,
@@ -102,20 +102,6 @@ pub struct DarkWillowState {
     pub bedlams: Vec<BedlamActive>,
 }
 
-impl DarkWillowState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            brambles,
-            shadow_realms,
-            cursed_crowns,
-            bedlams,
-        } = self;
-        brambles.is_empty()
-            && shadow_realms.is_empty()
-            && cursed_crowns.is_empty()
-            && bedlams.is_empty()
-    }
-}
 impl World {
     /// Fountain destination when `entity` is feared by Dark Willow's Terrorize.
     pub(crate) fn terrorize_flee_pos(&self, entity: Entity) -> Option<Vec2> {

@@ -2,7 +2,7 @@
 //! Contributes zero bytes to `World`'s state hash when empty.
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 /// Maximum concurrent pending Shard Purification recasts (bounded DoS cap).
 pub const MAX_PENDING_PURIFICATIONS: usize = 16;
@@ -20,17 +20,8 @@ pub struct PendingPurification {
 }
 
 /// World-level deterministic runtime state for Omniknight.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xc7)]
 pub struct OmniknightState {
     pub pending_purifications: Vec<PendingPurification>,
-}
-
-impl OmniknightState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            pending_purifications,
-        } = self;
-        pending_purifications.is_empty()
-    }
 }

@@ -5,7 +5,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Depth Shroud clouds across a match (bounded DoS cap).
 pub const MAX_DEPTH_SHROUDS: usize = 64;
@@ -40,7 +40,7 @@ pub struct PounceCharges {
 
 /// Match-scoped Slark runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Slark preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 pub struct SlarkState {
     #[state_hash(ext = 0xdc)]
     pub barracudas: Vec<BarracudaTracker>,
@@ -49,14 +49,6 @@ pub struct SlarkState {
 }
 
 impl SlarkState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            barracudas,
-            pounce_charges,
-        } = self;
-        barracudas.is_empty() && pounce_charges.is_empty()
-    }
-
     pub fn barracuda_mut(&mut self, unit: Entity) -> &mut BarracudaTracker {
         let pos = self
             .barracudas

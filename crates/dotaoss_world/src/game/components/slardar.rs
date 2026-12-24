@@ -3,7 +3,7 @@
 use dotaoss_proto::{Fixed, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Water Puddles across a match (bounded DoS cap).
 pub const MAX_SLARDAR_PUDDLES: usize = 32;
@@ -22,14 +22,8 @@ pub struct HazeTrail {
 }
 
 /// Match-scoped Slardar runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xfb)]
 pub struct SlardarState {
     pub haze_trails: Vec<HazeTrail>,
-}
-
-impl SlardarState {
-    pub fn is_idle(&self) -> bool {
-        self.haze_trails.is_empty()
-    }
 }

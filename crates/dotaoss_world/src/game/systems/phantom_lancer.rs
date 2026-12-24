@@ -14,7 +14,9 @@ use dotaoss_proto::{
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{Dispel, DispelPower, Modifier, RemovalReason, Stream, UnitOrder, World};
+use crate::game::{
+    Dispel, DispelPower, IdleState, Modifier, RemovalReason, Stream, UnitOrder, World,
+};
 use dotaoss_core::heroes::phantom_lancer::data::{
     PHANTOM_LANCER_DOPPELWALK_V, PHANTOM_LANCER_ILLUSORY_ARMAMENTS_V, PHANTOM_LANCER_JUXTAPOSE_V,
     PHANTOM_LANCER_PHANTOM_EDGE_V, PHANTOM_LANCER_SPIRIT_LANCE_V,
@@ -73,7 +75,7 @@ impl StateHash for PhantomRushTracker {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x43)]
 pub struct PhantomLancerState {
     pub(crate) doppel_banishes: Vec<DoppelBanish>,
@@ -81,16 +83,6 @@ pub struct PhantomLancerState {
     pub(crate) rush_disabled: Vec<Entity>,
 }
 
-impl PhantomLancerState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            doppel_banishes,
-            rush_trackers,
-            rush_disabled,
-        } = self;
-        doppel_banishes.is_empty() && rush_trackers.is_empty() && rush_disabled.is_empty()
-    }
-}
 impl World {
     fn pl_owner(&self, unit: Entity) -> Entity {
         self.illusion.get(unit).map_or(unit, |ill| ill.owner())

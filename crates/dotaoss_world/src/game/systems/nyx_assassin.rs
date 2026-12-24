@@ -8,7 +8,7 @@ use dotaoss_proto::{
 
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{Hit, Landed, Modifier, RemovalReason, VendettaStrike, World};
+use crate::game::{Hit, IdleState, Landed, Modifier, RemovalReason, VendettaStrike, World};
 use dotaoss_core::heroes::nyx_assassin::data::{
     NYX_ASSASSIN_BURROW_V, NYX_ASSASSIN_IMPALE_V, NYX_ASSASSIN_JOLT_V,
     NYX_ASSASSIN_SCARAB_METABOLISM_V, NYX_ASSASSIN_SPIKED_CARAPACE_V, NYX_ASSASSIN_VENDETTA_V,
@@ -56,7 +56,7 @@ pub struct CarapaceTrigger {
 /// Runtime state for Nyx Assassin's Impale waves, Spiked Carapace reflection memory,
 /// and Scarab Metabolism out-of-combat damage timestamps.
 /// Emits zero bytes to `StateHash` when empty so existing determinism pins stay unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x8b)]
 pub struct NyxAssassinState {
     pub impales: Vec<NyxImpale>,
@@ -65,19 +65,6 @@ pub struct NyxAssassinState {
 }
 
 impl NyxAssassinState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            impales,
-            carapace,
-            scarab_hurt,
-        } = self;
-        impales.is_empty() && carapace.is_empty() && scarab_hurt.is_empty()
-    }
-
     pub(crate) fn can_reflect(&self, wearer: Entity, attacker: Entity) -> bool {
         self.carapace
             .iter()

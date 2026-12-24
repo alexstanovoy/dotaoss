@@ -6,7 +6,7 @@ use dotaoss_proto::{AbilityId, Fixed, ItemId, SlotId, Talents, Target, Vec2};
 
 use super::vision::{DustZone, SmokeSpread};
 use crate::engine::{Fnv, StateHash};
-use crate::game::{Entity, FowViewer};
+use crate::game::{Entity, FowViewer, IdleState};
 
 /// Per-entity pathing capability and deferred landing state (covered by world fingerprint).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +100,7 @@ impl StateHash for CastInstance {
 
 /// Match state for item cooldowns and persistent item effects.
 /// Empty by default, contributing zero bytes to the world fingerprint when unused.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, IdleState)]
 pub struct ItemWaveCState {
     pub dust_zones: Vec<DustZone>,
     pub(in crate::game::systems) gem_scans: Vec<(FowViewer, SlotId)>,
@@ -133,27 +133,6 @@ pub struct ItemWaveCState {
     pub echo_cast: bool,
     /// The debuff duration bonus (%) of the shield that sent the running copy back.
     pub reflect_debuff_amp_pct: i16,
-}
-
-impl ItemWaveCState {
-    pub fn is_idle(&self) -> bool {
-        self.dust_zones.is_empty()
-            && self.gem_scans.is_empty()
-            && self.attack_proc_waits.is_empty()
-            && self.smoke_spreads.is_empty()
-            && self.echo_cooldowns.is_empty()
-            && self.spell_proc_cooldowns.is_empty()
-            && self.hidden_entities.is_empty()
-            && self.pathing_caps.is_empty()
-            && self.grapple_pulls.is_empty()
-            && self.cast_last_seen.is_empty()
-            && self.temp_mana_fractions.is_empty()
-            && self.cast_instances.is_empty()
-            && self.executing.is_empty()
-            && !self.reflecting
-            && !self.echo_cast
-            && self.reflect_debuff_amp_pct == 0
-    }
 }
 
 impl StateHash for ItemWaveCState {

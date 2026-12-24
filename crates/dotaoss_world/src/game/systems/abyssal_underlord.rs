@@ -15,7 +15,7 @@ use dotaoss_proto::{
 
 use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, RemovalReason, World};
+use crate::game::{Entity, IdleState, RemovalReason, World};
 use dotaoss_core::heroes::abyssal_underlord::data::{
     ABYSSAL_UNDERLORD_ATROPHY_AURA_V, ABYSSAL_UNDERLORD_DARK_PORTAL_V,
     ABYSSAL_UNDERLORD_FIRESTORM_V, ABYSSAL_UNDERLORD_PIT_OF_MALICE_V,
@@ -100,7 +100,7 @@ pub struct DarkPortalPair {
 }
 
 /// Match-scoped Underlord runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x2b)]
 pub struct UnderlordState {
     pub firestorms: Vec<ActiveFirestorm>,
@@ -108,27 +108,6 @@ pub struct UnderlordState {
     pub atrophy_stacks: Vec<AtrophyStack>,
     pub portals: Vec<DarkPortalPair>,
     pub pit_roots: Vec<PitRoot>,
-}
-
-impl UnderlordState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            firestorms,
-            pits,
-            atrophy_stacks,
-            portals,
-            pit_roots,
-        } = self;
-        firestorms.is_empty()
-            && pits.is_empty()
-            && atrophy_stacks.is_empty()
-            && portals.is_empty()
-            && pit_roots.is_empty()
-    }
 }
 
 #[inline]

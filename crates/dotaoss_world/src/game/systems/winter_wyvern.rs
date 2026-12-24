@@ -13,8 +13,8 @@ use dotaoss_proto::{
 use super::cadence::{period_of, period_of_ms};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, ItemStack, Modifier, RemovalReason, TrackingPayload,
-    TrackingProjectile, World,
+    CooldownAdjust, Dispel, DispelPower, IdleState, ItemStack, Modifier, RemovalReason,
+    TrackingPayload, TrackingProjectile, World,
 };
 use dotaoss_core::heroes::winter_wyvern::data::{
     WINTER_WYVERN_ARCTIC_BURN_V, WINTER_WYVERN_COLD_EMBRACE_V, WINTER_WYVERN_ELDWURMS_EDDA_V,
@@ -33,7 +33,7 @@ struct CurseDuration {
 }
 
 /// Match-scoped Winter Wyvern runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x67)]
 pub struct WinterWyvernState {
     /// `(caster, victim)` pairs already burned during the current non-Scepter Arctic Burn flight.
@@ -43,16 +43,6 @@ pub struct WinterWyvernState {
     curse_durations: Vec<CurseDuration>,
 }
 
-impl WinterWyvernState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            arctic_burn_hits,
-            edda_granted,
-            curse_durations,
-        } = self;
-        arctic_burn_hits.is_empty() && edda_granted.is_empty() && curse_durations.is_empty()
-    }
-}
 impl World {
     pub(crate) fn is_arctic_burn_active(&self, unit: Entity) -> bool {
         self.has_effect(unit, EffectId::ARCTIC_BURN_FLIGHT)

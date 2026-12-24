@@ -4,13 +4,13 @@ use dotaoss_core::{HolyLocket, ModifierKind, SoulRelease, clamp_to_map, item_def
 use dotaoss_proto::{EffectId, Inflictor, ItemId, Target, Team, Vec2};
 
 use super::push_bounded;
-use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::{Entity, Landed, World};
+use crate::engine::{Specimen, StateHash};
+use crate::game::{Entity, IdleState, Landed, World};
 
 const MAX_GROUND_DISTILLERS: usize = 32;
 
 /// Dormant or vision-lingering ground soul bottle dropped by Essence Distiller.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
 pub struct GroundDistiller {
     pub owner: Entity,
     pub team: Team,
@@ -26,34 +26,10 @@ pub struct GroundDistiller {
     pub damage_effect: EffectId,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0xa0)]
 pub struct ItemWaveDState {
     pub ground_distillers: Vec<GroundDistiller>,
-}
-
-impl ItemWaveDState {
-    #[must_use]
-    pub fn is_idle(&self) -> bool {
-        self.ground_distillers.is_empty()
-    }
-}
-
-impl StateHash for GroundDistiller {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        self.owner.state_hash(fnv);
-        self.team.state_hash(fnv);
-        self.item.state_hash(fnv);
-        self.at.state_hash(fnv);
-        self.ticks_left.state_hash(fnv);
-        self.latched.state_hash(fnv);
-        self.latch_range.state_hash(fnv);
-        self.latch_vision.state_hash(fnv);
-        self.linger_ticks.state_hash(fnv);
-        self.damage_per_second.state_hash(fnv);
-        self.duration_ticks.state_hash(fnv);
-        self.damage_effect.0.state_hash(fnv);
-    }
 }
 
 impl World {

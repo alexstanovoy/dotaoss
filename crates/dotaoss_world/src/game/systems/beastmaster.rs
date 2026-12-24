@@ -17,7 +17,7 @@ use dotaoss_core::{
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, Hit, HitEffect, Landed, Modifier, Prefer, UnitCast, World};
+use crate::game::{Entity, Hit, HitEffect, IdleState, Landed, Modifier, Prefer, UnitCast, World};
 
 /// Hard per-owner cap on active Scepter Thunderhides.
 pub(crate) const MAX_THUNDERHIDES_PER_OWNER: usize = 1;
@@ -94,7 +94,7 @@ pub struct ThunderhideClock {
 }
 
 /// Match-scoped Beastmaster runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x7e)]
 pub struct BeastmasterState {
     pub axes: Vec<WildAxeFlight>,
@@ -103,17 +103,6 @@ pub struct BeastmasterState {
     pub thunderhides: Vec<ThunderhideClock>,
 }
 
-impl BeastmasterState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            axes,
-            eggs,
-            raptors,
-            thunderhides,
-        } = self;
-        axes.is_empty() && eggs.is_empty() && raptors.is_empty() && thunderhides.is_empty()
-    }
-}
 /// Evaluates a quadratic Bezier curve `B(t)` at `t = num / den` in fixed-point world coords.
 fn bezier_point(p0: Vec2, p1: Vec2, p2: Vec2, num: i64, den: i64) -> Vec2 {
     let u = den - num;

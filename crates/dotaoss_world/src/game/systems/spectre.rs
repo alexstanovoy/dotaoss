@@ -14,7 +14,7 @@ use dotaoss_proto::{
 
 use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash, Table};
-use crate::game::{AbilityBook, CastOrigin, Hit, Landed, Modifiers, UnitOrder, World};
+use crate::game::{AbilityBook, CastOrigin, Hit, IdleState, Landed, Modifiers, UnitOrder, World};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use dotaoss_core::heroes::spectre::data::{
@@ -106,7 +106,7 @@ pub(crate) struct RealityFlight {
 /// Active Spectre runtime state (Spectral Dagger flights, tracked trail targets,
 /// dark path nodes, Shadow Step / Haunt illusions, and Reality flights).
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x76)]
 pub struct SpectreState {
     pub(crate) daggers: Vec<SpectralDaggerFlight>,
@@ -114,16 +114,6 @@ pub struct SpectreState {
     pub(crate) paths: Vec<SpectralPathNode>,
     pub(crate) illusions: Vec<SpectreIllusionEntry>,
     pub(crate) reality_flights: Vec<RealityFlight>,
-}
-
-impl SpectreState {
-    pub fn is_idle(&self) -> bool {
-        self.daggers.is_empty()
-            && self.tracked.is_empty()
-            && self.paths.is_empty()
-            && self.illusions.is_empty()
-            && self.reality_flights.is_empty()
-    }
 }
 
 /// Computes Spectre's active Dispersion reflection/reduction percentage (`0` when unlearned,

@@ -13,7 +13,7 @@ use dotaoss_proto::{
 
 use super::cast_helpers::{step_in_direction, unit_direction};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{Landed, Radius, RemovalReason, World};
+use crate::game::{IdleState, Landed, Radius, RemovalReason, World};
 use dotaoss_core::heroes::magnataur::data::{
     MAGNATAUR_EMPOWER_V, MAGNATAUR_HORN_TOSS_V, MAGNATAUR_REVERSE_POLARITY_V,
     MAGNATAUR_SHOCKWAVE_V, MAGNATAUR_SKEWER_V,
@@ -94,29 +94,13 @@ pub struct HornToss {
 
 /// Runtime state for Magnus's projectiles, pulls, Skewers, and Horn Tosses.
 /// Emits zero bytes to `StateHash` when empty so existing determinism pins stay unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x8a)]
 pub struct MagnataurState {
     pub waves: Vec<Shockwave>,
     pub pulls: Vec<ShockwavePull>,
     pub skewers: Vec<Skewer>,
     pub horn_tosses: Vec<HornToss>,
-}
-
-impl MagnataurState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            waves,
-            pulls,
-            skewers,
-            horn_tosses,
-        } = self;
-        waves.is_empty() && pulls.is_empty() && skewers.is_empty() && horn_tosses.is_empty()
-    }
 }
 
 impl World {

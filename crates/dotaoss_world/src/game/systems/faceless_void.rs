@@ -15,8 +15,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    Entity, GroundZone, InstantAttackSpec, Landed, Modifier, ModifierExtra, ModifierRuntime,
-    PseudoRandom, Purpose, RemovalReason, World, wire_id,
+    Entity, GroundZone, IdleState, InstantAttackSpec, Landed, Modifier, ModifierExtra,
+    ModifierRuntime, PseudoRandom, Purpose, RemovalReason, World, wire_id,
 };
 use dotaoss_core::heroes::faceless_void::data::{
     FACELESS_VOID_CHRONOSPHERE_V, FACELESS_VOID_DISTORTION_FIELD_V, FACELESS_VOID_TIME_DILATION_V,
@@ -89,7 +89,7 @@ pub struct DelayedTimeLock {
 }
 
 /// Match-scoped Faceless Void runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x71)]
 pub struct FacelessVoidState {
     pub damage_history: Vec<TimeWalkDamage>,
@@ -97,27 +97,6 @@ pub struct FacelessVoidState {
     pub reverse_anchors: Vec<ReverseTimeWalkAnchor>,
     pub dilations: Vec<TimeDilationClock>,
     pub delayed_locks: Vec<DelayedTimeLock>,
-}
-
-impl FacelessVoidState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            damage_history,
-            dashes,
-            reverse_anchors,
-            dilations,
-            delayed_locks,
-        } = self;
-        damage_history.is_empty()
-            && dashes.is_empty()
-            && reverse_anchors.is_empty()
-            && dilations.is_empty()
-            && delayed_locks.is_empty()
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]

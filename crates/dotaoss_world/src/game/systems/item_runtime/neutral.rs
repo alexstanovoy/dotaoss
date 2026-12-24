@@ -14,8 +14,8 @@ use super::ItemProjectile;
 use crate::engine::{Fnv, Specimen, StateHash, state_hash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, ItemStack, Landed, Modifier, Pierce,
-    Purpose, Radius, RemovalReason, Tree, World, wire_id,
+    AreaQuery, Dispel, DispelPower, Entity, GoldPool, Hit, IdleState, ItemStack, Landed, Modifier,
+    Pierce, Purpose, Radius, RemovalReason, Tree, World, wire_id,
 };
 
 use crate::game::systems::hitting::DamageSourceClass;
@@ -202,7 +202,7 @@ impl PulseClock {
 
 /// Match state for neutral artifacts.
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState)]
 pub struct NeutralItemsState {
     pub safety_bubbles: Vec<SafetyBubbleState>,
     /// Block of Cheese Savory Shield idle-recharge timers (`(entity, restore_at)`).
@@ -227,22 +227,6 @@ pub struct NeutralItemsState {
 }
 
 impl NeutralItemsState {
-    pub fn is_idle(&self) -> bool {
-        self.safety_bubbles.is_empty()
-            && self.cheese_barriers.is_empty()
-            && self.spellslingers.is_empty()
-            && self.pendulums.is_empty()
-            && self.rattlecages.is_empty()
-            && self.catalysts.is_empty()
-            && self.foraging.is_empty()
-            && self.fallen_skies.is_empty()
-            && self.broken_regalia.is_empty()
-            && self.curio_boost.is_empty()
-            && self.red_ledger_marks.is_empty()
-            && self.trample_next.is_empty()
-            && self.flicker_struck.is_empty()
-    }
-
     pub(in crate::game::systems) fn curio_bonus(&self, slot: SlotId) -> i32 {
         self.curio_boost
             .iter()

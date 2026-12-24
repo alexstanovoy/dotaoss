@@ -4,8 +4,8 @@
 use dotaoss_core::{Buff, ModifierKind, Stat};
 use dotaoss_proto::EffectId;
 
-use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::Entity;
+use crate::engine::{Specimen, StateHash};
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Crystal Clone hops across a match (bounded DoS cap).
 pub const MAX_CLONE_HOPS: usize = 64;
@@ -99,31 +99,10 @@ impl CrystalCloneHop {
 
 /// Match-scoped Crystal Maiden runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Crystal Maiden preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
 pub struct CrystalMaidenState {
+    #[state_hash(ext = 0xe8)]
     pub freezing_field_dwell: Vec<FreezingFieldDwell>,
+    #[state_hash(ext = 0xe9)]
     pub clone_hops: Vec<CrystalCloneHop>,
-}
-
-impl CrystalMaidenState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            freezing_field_dwell,
-            clone_hops,
-        } = self;
-        freezing_field_dwell.is_empty() && clone_hops.is_empty()
-    }
-}
-
-impl StateHash for CrystalMaidenState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.freezing_field_dwell.is_empty() {
-            fnv.u8(0xe8);
-            self.freezing_field_dwell.state_hash(fnv);
-        }
-        if !self.clone_hops.is_empty() {
-            fnv.u8(0xe9);
-            self.clone_hops.state_hash(fnv);
-        }
-    }
 }

@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 /// Hard per-owner cap on active Stone Remnants.
 pub const MAX_STONE_REMNANTS_PER_OWNER: usize = 10;
@@ -114,7 +114,7 @@ pub struct MagnetizeClock {
 }
 
 /// Match-scoped Earth Spirit runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x6F)]
 pub struct EarthSpiritState {
     pub stones: Vec<StoneRemnant>,
@@ -123,23 +123,4 @@ pub struct EarthSpiritState {
     pub pulls: Vec<GeomagneticPull>,
     pub petrifies: Vec<PetrifyState>,
     pub magnetize: Vec<MagnetizeClock>,
-}
-
-impl EarthSpiritState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            stones,
-            kicks,
-            rolls,
-            pulls,
-            petrifies,
-            magnetize,
-        } = self;
-        stones.is_empty()
-            && kicks.is_empty()
-            && rolls.is_empty()
-            && pulls.is_empty()
-            && petrifies.is_empty()
-            && magnetize.is_empty()
-    }
 }

@@ -11,7 +11,7 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Period, T
 
 use super::cadence::period_of;
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, Modifier, RemovalReason, Tree, World};
+use crate::game::{Entity, IdleState, Modifier, RemovalReason, Tree, World};
 use dotaoss_core::heroes::shredder::data::{
     SHREDDER_CHAKRAM_V, SHREDDER_EXPOSURE_THERAPY_V, SHREDDER_FLAMETHROWER_V,
     SHREDDER_REACTIVE_ARMOR_V, SHREDDER_TIMBER_CHAIN_V, SHREDDER_WHIRLING_DEATH_V,
@@ -95,7 +95,7 @@ pub struct ChakramSaw {
 }
 
 /// Match-scoped Timbersaw runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x63)]
 pub struct ShredderState {
     pub chains: Vec<TimberChainFlight>,
@@ -104,17 +104,6 @@ pub struct ShredderState {
     pub chakrams: Vec<ChakramSaw>,
 }
 
-impl ShredderState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            chains,
-            bombs,
-            flamethrowers,
-            chakrams,
-        } = self;
-        chains.is_empty() && bombs.is_empty() && flamethrowers.is_empty() && chakrams.is_empty()
-    }
-}
 #[inline]
 fn dist_units(a: Vec2, b: Vec2) -> i32 {
     (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32

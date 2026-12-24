@@ -11,7 +11,7 @@ use dotaoss_proto::{
 
 use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{AbilityBook, Hit, HitEffect, Landed, Modifier, RemovalReason, World};
+use crate::game::{AbilityBook, Hit, HitEffect, IdleState, Landed, Modifier, RemovalReason, World};
 
 use super::cast_helpers::unit_dir_or_facing;
 use dotaoss_core::heroes::ancient_apparition::data::{
@@ -99,19 +99,13 @@ pub struct IceVortexZone {
 }
 
 /// Match-scoped Ancient Apparition runtime state; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x8c)]
 pub struct AncientApparitionState {
     pub tracers: Vec<IceBlastTracer>,
     pub hails: Vec<IceBlastHail>,
 }
 
-impl AncientApparitionState {
-    pub fn is_idle(&self) -> bool {
-        let Self { tracers, hails } = self;
-        tracers.is_empty() && hails.is_empty()
-    }
-}
 pub(super) fn chilling_touch_bonus_range(book: Option<&AbilityBook>, level: u8) -> i32 {
     let value = ANCIENT_APPARITION_CHILLING_TOUCH_V.attack_range_bonus.value;
     let index = usize::from(level.saturating_sub(1));

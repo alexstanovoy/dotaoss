@@ -12,7 +12,9 @@ use dotaoss_proto::{
 
 use super::cadence::{self, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{Dispel, DispelPower, InstantAttackSpec, Landed, RemovalReason, World};
+use crate::game::{
+    Dispel, DispelPower, IdleState, InstantAttackSpec, Landed, RemovalReason, World,
+};
 use dotaoss_core::heroes::juggernaut::data::{
     JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V, JUGGERNAUT_BLADE_FURY_V as BLADE_FURY_V,
     JUGGERNAUT_BLADEFORM_V as BLADEFORM_V, JUGGERNAUT_HEALING_WARD_V as HEALING_WARD_V,
@@ -34,16 +36,10 @@ pub struct BladeformClock {
 }
 
 /// Match-scoped Juggernaut runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x5A)]
 pub struct JuggernautState {
     pub bladeform: Vec<BladeformClock>,
-}
-
-impl JuggernautState {
-    pub fn is_idle(&self) -> bool {
-        self.bladeform.is_empty()
-    }
 }
 
 /// Whether `effect` carries Bladeform's percent-of-base-agility bonus (live or lingering).

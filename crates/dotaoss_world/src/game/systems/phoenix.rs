@@ -19,7 +19,7 @@ use dotaoss_proto::{
 
 use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
-use crate::game::{Dispel, DispelPower, RemovalReason, UnitOrder, World};
+use crate::game::{Dispel, DispelPower, IdleState, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::phoenix::data::{
     PHOENIX_DYING_LIGHT_V, PHOENIX_FIRE_SPIRITS_V, PHOENIX_ICARUS_DIVE_V,
     PHOENIX_LAUNCH_FIRE_SPIRIT_V, PHOENIX_SUN_RAY_V, PHOENIX_SUPERNOVA_V,
@@ -172,7 +172,7 @@ impl StateHash for SupernovaState {
 }
 
 /// Match-scoped Phoenix runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x31)]
 pub struct PhoenixState {
     pub dives: Vec<IcarusDiveState>,
@@ -181,29 +181,6 @@ pub struct PhoenixState {
     pub rays: Vec<SunRayState>,
     pub novas: Vec<SupernovaState>,
     pub supernova_day_until: u32,
-}
-
-impl PhoenixState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            dives,
-            spirits,
-            projectiles,
-            rays,
-            novas,
-            supernova_day_until,
-        } = self;
-        dives.is_empty()
-            && spirits.is_empty()
-            && projectiles.is_empty()
-            && rays.is_empty()
-            && novas.is_empty()
-            && *supernova_day_until == 0
-    }
 }
 
 /// Computes percentages in thousandths of one percent without rounding HP to whole units.

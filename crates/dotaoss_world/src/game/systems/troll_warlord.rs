@@ -13,8 +13,8 @@ use dotaoss_proto::{
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    Candidates, Hit, HitEffect, InstantAttackSpec, Modifier, Purpose, RemovalReason, UnitOrder,
-    World,
+    Candidates, Hit, HitEffect, IdleState, InstantAttackSpec, Modifier, Purpose, RemovalReason,
+    UnitOrder, World,
 };
 use dotaoss_core::heroes::troll_warlord::data::{
     TROLL_WARLORD_BATTLE_TRANCE_V, TROLL_WARLORD_BERSERKERS_RAGE_V, TROLL_WARLORD_FERVOR_V,
@@ -99,7 +99,7 @@ pub struct BattleTranceLock {
 }
 
 /// Match-scoped Troll Warlord runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x3d)]
 pub struct TrollWarlordState {
     pub fervor_targets: Vec<FervorTarget>,
@@ -109,20 +109,6 @@ pub struct TrollWarlordState {
     pub fallen_in_melee: Vec<Entity>,
 }
 
-impl TrollWarlordState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            fervor_targets,
-            axes,
-            trance_units,
-            fallen_in_melee,
-        } = self;
-        fervor_targets.is_empty()
-            && axes.is_empty()
-            && trance_units.is_empty()
-            && fallen_in_melee.is_empty()
-    }
-}
 impl World {
     pub(crate) fn is_troll_melee(&self, unit: Entity) -> bool {
         self.has_effect(unit, EffectId::TROLL_MELEE_STANCE)

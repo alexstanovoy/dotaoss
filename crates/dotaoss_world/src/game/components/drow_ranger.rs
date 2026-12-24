@@ -4,7 +4,7 @@
 use dotaoss_proto::{Angle, Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Gust linear waves (bounded DoS cap).
 pub const MAX_DROW_GUSTS: usize = 16;
@@ -63,15 +63,9 @@ pub struct DrowGlacier {
 }
 
 /// World-level Drow Ranger runtime state. Hashes zero bytes when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0xD0)]
 pub struct DrowRangerState {
     pub multishots: Vec<MultishotChannel>,
     pub glaciers: Vec<DrowGlacier>,
-}
-
-impl DrowRangerState {
-    pub fn is_idle(&self) -> bool {
-        self.multishots.is_empty() && self.glaciers.is_empty()
-    }
 }

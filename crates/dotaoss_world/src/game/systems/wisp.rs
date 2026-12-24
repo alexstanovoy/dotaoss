@@ -10,7 +10,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    Candidates, Entity, InstantAttackSpec, Landed, Modifier, ModifierRuntime, RemovalReason, World,
+    Candidates, Entity, IdleState, InstantAttackSpec, Landed, Modifier, ModifierRuntime,
+    RemovalReason, World,
 };
 use dotaoss_core::heroes::wisp::data::{
     WISP_OVERCHARGE_V, WISP_RELOCATE_V, WISP_SPIRITS_V, WISP_TETHER_V,
@@ -151,7 +152,7 @@ pub struct RelocateState {
 }
 
 /// Match-scoped Io runtime state. Contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x9e)]
 pub struct WispState {
     pub tethers: Vec<TetherLink>,
@@ -161,22 +162,6 @@ pub struct WispState {
     pub tether_attacking: bool,
 }
 
-impl WispState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            tethers,
-            spirits,
-            spirit_radii,
-            relocates,
-            tether_attacking,
-        } = self;
-        tethers.is_empty()
-            && spirits.is_empty()
-            && spirit_radii.is_empty()
-            && relocates.is_empty()
-            && !*tether_attacking
-    }
-}
 fn tether_share(amount: Fixed, percent: i32) -> Fixed {
     Fixed {
         raw: (i64::from(amount.raw) * i64::from(percent) / 100).clamp(0, i64::from(i32::MAX))

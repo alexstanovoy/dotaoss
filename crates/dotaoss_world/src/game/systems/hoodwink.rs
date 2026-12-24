@@ -17,8 +17,8 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use super::modifiers::{ApplyCtx, BkbRule, SrRule};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Hit, InstantAttackSpec, Landed, Missed, Modifier, Purpose, RemovalReason,
-    Transform, UnitOrder, World, wire_id,
+    CooldownAdjust, Hit, IdleState, InstantAttackSpec, Landed, Missed, Modifier, Purpose,
+    RemovalReason, Transform, UnitOrder, World, wire_id,
 };
 use dotaoss_core::heroes::hoodwink::data::{
     HOODWINK_ACORN_SHOT_V, HOODWINK_BUSHWHACK_V, HOODWINK_DECOY_V, HOODWINK_HUNTERS_BOOMERANG_V,
@@ -150,7 +150,7 @@ pub struct SharpshooterRecoil {
 }
 
 /// Match-scoped Hoodwink runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x8f)]
 pub struct HoodwinkState {
     pub acorns: Vec<AcornProj>,
@@ -163,28 +163,6 @@ pub struct HoodwinkState {
     pub recoils: Vec<SharpshooterRecoil>,
 }
 
-impl HoodwinkState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            acorns,
-            nets,
-            traps,
-            decoys,
-            boomerangs,
-            sharpshooters,
-            bolts,
-            recoils,
-        } = self;
-        acorns.is_empty()
-            && nets.is_empty()
-            && traps.is_empty()
-            && decoys.is_empty()
-            && boomerangs.is_empty()
-            && sharpshooters.is_empty()
-            && bolts.is_empty()
-            && recoils.is_empty()
-    }
-}
 #[inline]
 /// Whether a periodic modifier carries its whole damage in its `amount`, for its beats to pay
 /// exactly: Bushwhack's trap.

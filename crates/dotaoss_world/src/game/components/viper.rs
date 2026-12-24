@@ -5,7 +5,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum in-flight Nethertoxin projectiles across a match (bounded DoS cap).
 pub const MAX_NETHERTOXIN_SHOTS: usize = 64;
@@ -55,7 +55,7 @@ pub struct CorrosiveBoost {
 
 /// Match-scoped Viper runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Viper preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 pub struct ViperState {
     #[state_hash(ext = 0xa9)]
     pub dives: Vec<NoseDiveFlight>,
@@ -87,14 +87,6 @@ impl NethertoxinPool {
 }
 
 impl ViperState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            dives,
-            corrosive_boosts,
-        } = self;
-        dives.is_empty() && corrosive_boosts.is_empty()
-    }
-
     /// Current Scepter Corrosive Skin ramp ticks (`0..=120`) for `viper`.
     pub fn boost_ticks(&self, viper: Entity) -> u16 {
         self.corrosive_boosts

@@ -4,7 +4,7 @@
 use dotaoss_proto::Team;
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent tracked Aphotic Shields (bounded DoS cap).
 pub const MAX_APHOTIC_SHIELDS: usize = 32;
@@ -23,15 +23,8 @@ pub struct AphoticShieldTrack {
 }
 
 /// World-level Abaddon runtime state. Hashes zero bytes when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xAB)]
 pub struct AbaddonState {
     pub shields: Vec<AphoticShieldTrack>,
-}
-
-impl AbaddonState {
-    pub fn is_idle(&self) -> bool {
-        let Self { shields } = self;
-        shields.is_empty()
-    }
 }

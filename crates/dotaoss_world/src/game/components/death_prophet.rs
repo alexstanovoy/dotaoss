@@ -5,8 +5,8 @@
 use dotaoss_core::Damage;
 use dotaoss_proto::{AbilityId, Fixed, Team, Vec2};
 
-use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::Entity;
+use crate::engine::{Specimen, StateHash};
+use crate::game::{Entity, IdleState};
 
 /// Maximum active spirits across a match (bounded safety cap).
 pub const MAX_DP_SPIRITS: usize = 256;
@@ -76,25 +76,20 @@ pub struct ExorcismState {
 
 /// Match-scoped Death Prophet runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Death Prophet preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 pub struct DeathProphetState {
+    #[state_hash(ext = 0xec)]
     pub spirits: Vec<DpSpirit>,
+    #[state_hash(ext = 0xd6)]
+    #[idle_state(skip = "the ability clocks run charges down")]
     pub charges: Vec<AbilityChargeSlot>,
+    #[state_hash(ext = 0xd7)]
     pub siphons: Vec<SiphonLink>,
+    #[state_hash(ext = 0xd8)]
     pub exorcisms: Vec<ExorcismState>,
 }
 
 impl DeathProphetState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            spirits,
-            siphons,
-            exorcisms,
-            ..
-        } = self;
-        spirits.is_empty() && siphons.is_empty() && exorcisms.is_empty()
-    }
-
     /// Cleans up Exorcism, spirits, and Spirit Siphon links involving `fallen` on death.
     /// Returns `(siphoned_victims_of_fallen, casters_who_siphoned_fallen)`.
     pub fn clear_on_death(&mut self, fallen: Entity) -> (Vec<Entity>, Vec<Entity>) {
@@ -503,25 +498,4 @@ pub const fn exorcism_step_spawn(mut left: u8, mut accum: u8) -> (u8, u8, u8) {
         spawned += 1;
     }
     (spawned, left, accum)
-}
-
-impl StateHash for DeathProphetState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.spirits.is_empty() {
-            fnv.u8(0xec);
-            self.spirits.state_hash(fnv);
-        }
-        if !self.charges.is_empty() {
-            fnv.u8(0xd6);
-            self.charges.state_hash(fnv);
-        }
-        if !self.siphons.is_empty() {
-            fnv.u8(0xd7);
-            self.siphons.state_hash(fnv);
-        }
-        if !self.exorcisms.is_empty() {
-            fnv.u8(0xd8);
-            self.exorcisms.state_hash(fnv);
-        }
-    }
 }

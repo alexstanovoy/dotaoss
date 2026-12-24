@@ -14,8 +14,8 @@ use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Ta
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    AreaQuery, Category, GroundZone, Hit, InstantAttackSpec, Landed, Modifier, Pierce, Purpose,
-    Radius, World, wire_id,
+    AreaQuery, Category, GroundZone, Hit, IdleState, InstantAttackSpec, Landed, Modifier, Pierce,
+    Purpose, Radius, World, wire_id,
 };
 use dotaoss_core::heroes::luna::data::{
     LUNA_ECLIPSE_V, LUNA_LUCENT_BEAM_V, LUNA_LUNAR_BLESSING_V, LUNA_LUNAR_ORBIT_V,
@@ -40,17 +40,10 @@ struct MoonGlaiveChain {
     keep_potency_pct: i32,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x9a)]
 pub struct MoonGlaiveState {
     chains: Vec<MoonGlaiveChain>,
-}
-
-impl MoonGlaiveState {
-    #[must_use]
-    pub fn is_idle(&self) -> bool {
-        self.chains.is_empty()
-    }
 }
 
 /// A glaive of a Lunar Orbit that has a foe in its reach.
@@ -95,7 +88,7 @@ struct Eclipse {
 }
 
 /// The casts of Luna's that go on. Emits zero bytes to `StateHash` when there are none.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xd1)]
 pub struct LunaState {
     orbits: Vec<LunarOrbit>,
@@ -103,12 +96,6 @@ pub struct LunaState {
 }
 
 impl LunaState {
-    #[must_use]
-    pub fn is_idle(&self) -> bool {
-        let Self { orbits, eclipses } = self;
-        orbits.is_empty() && eclipses.is_empty()
-    }
-
     pub(in crate::game) fn forget(&mut self, entity: Entity) {
         self.orbits.retain(|orbit| orbit.luna != entity);
         self.eclipses

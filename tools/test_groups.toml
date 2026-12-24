@@ -252,6 +252,7 @@ paths = [
     "crates/dotaoss_world/src/game/world.rs",
     "crates/dotaoss_world/src/game/dirty_stats.rs",
     "crates/dotaoss_world/src/game/stat_overlays.rs",
+    "crates/dotaoss_world/src/game/state.rs",
     "crates/dotaoss_world/src/game/world_tables.rs",
     "crates/dotaoss_world/src/game/match_world.rs",
     "crates/dotaoss_world/src/game/hash.rs",

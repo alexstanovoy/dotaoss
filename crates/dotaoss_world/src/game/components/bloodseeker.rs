@@ -4,7 +4,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 /// Maximum concurrent pending Blood Rite circles across a match (bounded DoS cap).
 pub const MAX_BLOOD_RITES: usize = 16;
@@ -37,15 +37,8 @@ pub struct RuptureTrack {
 }
 
 /// Match-scoped Bloodseeker runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xfa)]
 pub struct BloodseekerState {
     pub ruptures: Vec<RuptureTrack>,
-}
-
-impl BloodseekerState {
-    pub fn is_idle(&self) -> bool {
-        let Self { ruptures } = self;
-        ruptures.is_empty()
-    }
 }

@@ -24,7 +24,7 @@ use super::cadence::{beats, period_of, period_of_ms};
 use super::hitting::DamageBasis;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
-    AreaQuery, Category, CooldownAdjust, Landed, Pierce, RemovalReason, Tree, World,
+    AreaQuery, Category, CooldownAdjust, IdleState, Landed, Pierce, RemovalReason, Tree, World,
 };
 
 const MAX_VINE_CASTS: usize = 512;
@@ -156,62 +156,20 @@ pub struct GuiseGrace {
 }
 
 /// Match-scoped runtime state for Treant Protector; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
 pub struct TreantState {
+    #[state_hash(ext = 0x23)]
     pub vine_casts: Vec<VineCast>,
+    #[state_hash(ext = 0x24)]
     pub eyes: Vec<EnchantedTree>,
+    #[state_hash(ext = 0x26)]
     pub living_armor_blocks: Vec<LivingArmorBlock>,
+    #[state_hash(ext = 0x27)]
     pub leech_pulses: Vec<LeechPulse>,
+    #[state_hash(ext = 0x29)]
     pub leech_heals: Vec<LeechHeal>,
+    #[state_hash(ext = 0x28)]
     pub guise_grace: Vec<GuiseGrace>,
-}
-
-impl TreantState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            vine_casts,
-            eyes,
-            living_armor_blocks,
-            leech_pulses,
-            leech_heals,
-            guise_grace,
-        } = self;
-        vine_casts.is_empty()
-            && eyes.is_empty()
-            && living_armor_blocks.is_empty()
-            && leech_pulses.is_empty()
-            && leech_heals.is_empty()
-            && guise_grace.is_empty()
-    }
-}
-
-impl StateHash for TreantState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.vine_casts.is_empty() {
-            h.u8(0x23);
-            self.vine_casts.state_hash(h);
-        }
-        if !self.eyes.is_empty() {
-            h.u8(0x24);
-            self.eyes.state_hash(h);
-        }
-        if !self.living_armor_blocks.is_empty() {
-            h.u8(0x26);
-            self.living_armor_blocks.state_hash(h);
-        }
-        if !self.leech_pulses.is_empty() {
-            h.u8(0x27);
-            self.leech_pulses.state_hash(h);
-        }
-        if !self.leech_heals.is_empty() {
-            h.u8(0x29);
-            self.leech_heals.state_hash(h);
-        }
-        if !self.guise_grace.is_empty() {
-            h.u8(0x28);
-            self.guise_grace.state_hash(h);
-        }
-    }
 }
 
 impl World {

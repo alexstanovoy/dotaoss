@@ -12,7 +12,9 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
-use crate::game::{CooldownAdjust, Entity, InstantAttackSpec, Modifier, RemovalReason, World};
+use crate::game::{
+    CooldownAdjust, Entity, IdleState, InstantAttackSpec, Modifier, RemovalReason, World,
+};
 use dotaoss_core::heroes::ember_spirit::data::{
     EMBER_SPIRIT_ACTIVATE_FIRE_REMNANT_V, EMBER_SPIRIT_FIRE_REMNANT_V, EMBER_SPIRIT_FLAME_GUARD_V,
     EMBER_SPIRIT_IMMOLATION_V, EMBER_SPIRIT_SEARING_CHAINS_V, EMBER_SPIRIT_SLEIGHT_OF_FIST_V,
@@ -73,7 +75,7 @@ struct FlameBurn {
 }
 
 /// Match-scoped Ember Spirit runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x2e)]
 pub struct EmberSpiritState {
     pub remnants: Vec<FireRemnant>,
@@ -84,24 +86,6 @@ pub struct EmberSpiritState {
     burns: Vec<FlameBurn>,
 }
 
-impl EmberSpiritState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            remnants,
-            sleights,
-            dashes,
-            dash_landed_at,
-            guards,
-            burns,
-        } = self;
-        remnants.is_empty()
-            && sleights.is_empty()
-            && dashes.is_empty()
-            && dash_landed_at.is_empty()
-            && guards.is_empty()
-            && burns.is_empty()
-    }
-}
 impl World {
     /// Q — Searing Chains: roots up to `unit_count` random nearby enemies and deals Magical DoT.
     pub(crate) fn cast_searing_chains(&mut self, caster: Entity, level: usize) -> bool {

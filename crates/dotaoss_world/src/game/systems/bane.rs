@@ -11,7 +11,7 @@ use dotaoss_proto::{
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CastOrigin, CooldownAdjust, Hit, Landed, Modifier, RemovalReason, UnitOrder, World,
+    CastOrigin, CooldownAdjust, Hit, IdleState, Landed, Modifier, RemovalReason, UnitOrder, World,
 };
 
 use super::cadence::period_of;
@@ -42,21 +42,11 @@ pub(crate) struct FiendsGripEntry {
 /// Active Bane runtime state (Fiend's Grip channels + Scepter illusions,
 /// and transient Brain Sap primary-target tracking).
 /// Empty by default, contributing zero bytes to `StateHash` when unused.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x75)]
 pub struct BaneState {
     pub(crate) grips: Vec<FiendsGripEntry>,
     pub(crate) brain_sap_primaries: Vec<(Entity, Entity)>,
-}
-
-impl BaneState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            grips,
-            brain_sap_primaries,
-        } = self;
-        grips.is_empty() && brain_sap_primaries.is_empty()
-    }
 }
 
 impl World {

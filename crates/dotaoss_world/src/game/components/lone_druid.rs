@@ -5,7 +5,7 @@
 use dotaoss_proto::{Talents, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, Inventory};
+use crate::game::{Entity, IdleState, Inventory};
 
 /// One bear identity per seat's druid.
 pub const MAX_BEAR_SLOTS: usize = dotaoss_proto::limits::MAX_SEATS;
@@ -89,7 +89,7 @@ pub struct BearFetch {
     pub bear_prev: Vec2,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0xd9)]
 pub struct LoneDruidState {
     pub bears: Vec<BearSlot>,
@@ -97,16 +97,4 @@ pub struct LoneDruidState {
 
     pub forms: Vec<TrueFormRun>,
     pub fetches: Vec<BearFetch>,
-}
-
-impl LoneDruidState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            bears,
-            counters,
-            forms,
-            fetches,
-        } = self;
-        bears.is_empty() && counters.is_empty() && forms.is_empty() && fetches.is_empty()
-    }
 }

@@ -11,7 +11,9 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, RemovalReason, World};
+use crate::game::{
+    CooldownAdjust, Entity, Hit, IdleState, InstantAttackSpec, Modifier, RemovalReason, World,
+};
 use dotaoss_core::heroes::void_spirit::data::{
     VOID_SPIRIT_AETHER_REMNANT_V, VOID_SPIRIT_ASTRAL_STEP_V, VOID_SPIRIT_DISSIMILATE_V,
     VOID_SPIRIT_RESONANT_PULSE_V,
@@ -83,7 +85,7 @@ pub struct AstralMarkTarget {
 }
 
 /// Match-scoped Void Spirit runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x2f)]
 pub struct VoidSpiritState {
     pub remnants: Vec<AetherRemnant>,
@@ -93,22 +95,6 @@ pub struct VoidSpiritState {
     pub astral_marks: Vec<AstralMarkTarget>,
 }
 
-impl VoidSpiritState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            remnants,
-            pulls,
-            dissimilates,
-            pulses,
-            astral_marks,
-        } = self;
-        remnants.is_empty()
-            && pulls.is_empty()
-            && dissimilates.is_empty()
-            && pulses.is_empty()
-            && astral_marks.is_empty()
-    }
-}
 fn dissimilate_portals(origin: Vec2, facing: Angle, radius: i32, outer: bool) -> Vec<Vec2> {
     let data = &VOID_SPIRIT_DISSIMILATE_V;
     let spokes = data.portals_per_ring.first().int().clamp(0, 6);

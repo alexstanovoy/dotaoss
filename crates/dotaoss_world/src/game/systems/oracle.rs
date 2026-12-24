@@ -8,10 +8,10 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, T
 use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    Dispel, DispelPower, Entity, FortunesEndImpact, Hit, Landed, Modifier, Purpose, RemovalReason,
-    Stream, TrackingPayload, TrackingProjectile, World, wire_id,
+    Dispel, DispelPower, Entity, FortunesEndImpact, Hit, IdleState, Landed, Modifier,
+    ModifierRuntime, PromiseLedger, Purpose, RemovalReason, Stream, TrackingPayload,
+    TrackingProjectile, World, wire_id,
 };
-use crate::game::{ModifierRuntime, PromiseLedger};
 use dotaoss_core::heroes::oracle::data::{
     ORACLE_DIVINERS_DECK_V, ORACLE_FALSE_PROMISE_V, ORACLE_FATES_EDICT_V, ORACLE_FORTUNES_END_V,
     ORACLE_PURIFYING_FLAMES_V, ORACLE_RAIN_OF_DESTINY_V,
@@ -81,7 +81,7 @@ pub struct DivinersDeckState {
 }
 
 /// Match-scoped Oracle runtime state. Contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x7f)]
 pub struct OracleState {
     pub channels: Vec<FortunesEndChannel>,
@@ -90,20 +90,6 @@ pub struct OracleState {
     pub constant_purge_targets: Vec<Entity>,
 }
 
-impl OracleState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            channels,
-            false_promises,
-            decks,
-            constant_purge_targets,
-        } = self;
-        channels.is_empty()
-            && false_promises.is_empty()
-            && decks.is_empty()
-            && constant_purge_targets.is_empty()
-    }
-}
 fn is_diviners_deck_effect(effect: EffectId) -> bool {
     matches!(
         effect,

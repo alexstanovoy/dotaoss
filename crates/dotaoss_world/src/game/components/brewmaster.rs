@@ -5,7 +5,7 @@
 use dotaoss_proto::Vec2;
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Hard match-wide cap on each kind of Brewmaster entry.
 pub const MAX_BREWMASTER_ENTRIES: usize = 64;
@@ -53,23 +53,11 @@ pub struct PendingSplit {
 }
 
 /// Match-scoped Brewmaster runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x97)]
 pub struct BrewmasterState {
     pub stances: Vec<BrawlerStance>,
     pub courage: Vec<CourageWindow>,
     pub barrels: Vec<CinderBarrel>,
     pub splits: Vec<PendingSplit>,
-}
-
-impl BrewmasterState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            stances,
-            courage,
-            barrels,
-            splits,
-        } = self;
-        stances.is_empty() && courage.is_empty() && barrels.is_empty() && splits.is_empty()
-    }
 }

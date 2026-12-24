@@ -13,8 +13,8 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of};
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Entity, Hit, Modifier, ModifierRuntime, StatBonus, Stats, TrackingPayload,
-    TrackingProjectile, World,
+    CooldownAdjust, Entity, Hit, IdleState, Modifier, ModifierRuntime, StatBonus, Stats,
+    TrackingPayload, TrackingProjectile, World,
 };
 use dotaoss_core::heroes::broodmother::data::{
     BROODMOTHER_INCAPACITATING_BITE_V, BROODMOTHER_INSATIABLE_HUNGER_V, BROODMOTHER_POISON_STING_V,
@@ -91,9 +91,10 @@ pub struct Spiderling {
     owner: Entity,
     level: u8,
 }
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x47)]
 pub struct BroodmotherState {
+    #[idle_state(skip = "only tests name it")]
     #[cfg(test)]
     pub charges: Vec<u8>,
     pub webs: Vec<SpinWebZone>,
@@ -1083,22 +1084,6 @@ pub(super) fn apply_broodmother_stats<'a>(
 }
 
 impl BroodmotherState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            webs,
-            snares,
-            active_hungers,
-            spiderling_marks,
-            spiderlings,
-            ..
-        } = self;
-        webs.is_empty()
-            && snares.is_empty()
-            && active_hungers.is_empty()
-            && spiderling_marks.is_empty()
-            && spiderlings.is_empty()
-    }
-
     pub(super) fn mark_spiderling_victim(
         &self,
         blow: Hit,

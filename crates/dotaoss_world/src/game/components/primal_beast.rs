@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Period, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Onslaught charges across a match (bounded DoS cap).
 pub const MAX_ONSLAUGHTS: usize = 16;
@@ -116,7 +116,7 @@ pub struct PulverizeChannel {
 }
 
 /// World-level deterministic state for Primal Beast.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xf5)]
 pub struct PrimalBeastState {
     pub onslaughts: Vec<OnslaughtState>,
@@ -124,26 +124,4 @@ pub struct PrimalBeastState {
     pub uproar_waves: Vec<UproarScepterWave>,
     pub rocks: Vec<RockThrowFlight>,
     pub pulverizes: Vec<PulverizeChannel>,
-}
-
-impl PrimalBeastState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    #[must_use]
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            onslaughts,
-            tramples,
-            uproar_waves,
-            rocks,
-            pulverizes,
-        } = self;
-        onslaughts.is_empty()
-            && tramples.is_empty()
-            && uproar_waves.is_empty()
-            && rocks.is_empty()
-            && pulverizes.is_empty()
-    }
 }

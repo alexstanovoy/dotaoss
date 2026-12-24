@@ -17,8 +17,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    ActionPhase, ActionState, Dispel, DispelPower, Entity, HitEffect, RemovalReason, TimedSummon,
-    UnitOrder, World,
+    ActionPhase, ActionState, Dispel, DispelPower, Entity, HitEffect, IdleState, RemovalReason,
+    TimedSummon, UnitOrder, World,
 };
 use dotaoss_core::heroes::enchantress::data::{
     ENCHANTRESS_BUNNY_HOP_V, ENCHANTRESS_ENCHANT_V, ENCHANTRESS_IMPETUS_V,
@@ -69,32 +69,13 @@ pub struct LittleFriendOrder {
 }
 
 /// Match-scoped Enchantress runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x2a)]
 pub struct EnchantressState {
     pub enchanted: Vec<EnchantedCreep>,
     pub attendants: Vec<AttendantsCloud>,
     pub little_friends: Vec<LittleFriendOrder>,
     pub untouchable_windups: Vec<UntouchableWindup>,
-}
-
-impl EnchantressState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            enchanted,
-            attendants,
-            little_friends,
-            untouchable_windups,
-        } = self;
-        enchanted.is_empty()
-            && attendants.is_empty()
-            && little_friends.is_empty()
-            && untouchable_windups.is_empty()
-    }
 }
 
 #[inline]

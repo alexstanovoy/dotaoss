@@ -11,7 +11,9 @@ use dotaoss_proto::{
 
 use super::cadence::{beats, period_of_ms};
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, CooldownAdjust, Entity, Event, Hit, Landed, RemovalReason, World};
+use crate::game::{
+    CastOrigin, CooldownAdjust, Entity, Event, Hit, IdleState, Landed, RemovalReason, World,
+};
 use dotaoss_core::heroes::pugna::data::{
     PUGNA_DECREPIFY_V, PUGNA_LIFE_DRAIN_V, PUGNA_NETHER_BLAST_V, PUGNA_NETHER_WARD_V,
     PUGNA_OBLIVION_SAVANT_V,
@@ -71,32 +73,20 @@ pub struct OblivionRecast {
 }
 
 /// Match-scoped Pugna runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x94)]
 pub struct PugnaState {
     pub blasts: Vec<NetherBlastPending>,
     pub wards: Vec<NetherWardEntry>,
     pub drains: Vec<LifeDrainLink>,
+    #[idle_state(skip = "a lifetime stat bonus")]
     pub destroyed_towers: u16,
     oblivion_recasts: Vec<OblivionRecast>,
+    #[idle_state(skip = "only tests name it")]
     #[cfg(test)]
     pub oblivion_charges: [u8; 0],
 }
 
-impl PugnaState {
-    pub fn is_idle(&self) -> bool {
-        // The tower count is a lifetime stat bonus.
-        let Self {
-            blasts,
-            wards,
-            drains,
-            destroyed_towers: _,
-            oblivion_recasts,
-            ..
-        } = self;
-        blasts.is_empty() && wards.is_empty() && drains.is_empty() && oblivion_recasts.is_empty()
-    }
-}
 impl World {
     /// Whether `unit` is a living Nether Ward belonging to `caster`'s team.
     pub(crate) fn is_allied_nether_ward(&self, caster: Entity, unit: Entity) -> bool {

@@ -13,7 +13,8 @@ use dotaoss_proto::{
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    Hit, HitEffect, InstantAttackSpec, RemovalReason, TrackingPayload, TrackingProjectile, World,
+    Hit, HitEffect, IdleState, InstantAttackSpec, RemovalReason, TrackingPayload,
+    TrackingProjectile, World,
 };
 use dotaoss_core::heroes::windrunner::data::{
     WINDRUNNER_FOCUSFIRE_V, WINDRUNNER_GALE_FORCE_V, WINDRUNNER_POWERSHOT_V,
@@ -94,7 +95,7 @@ pub struct FocusFireState {
 }
 
 /// Match-scoped Windranger runtime state; contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 pub struct WindrunnerState {
     #[state_hash(ext = 0x82)]
     pub shackles: Vec<ShackleOrigin>,
@@ -102,17 +103,6 @@ pub struct WindrunnerState {
     pub powershot_channels: Vec<PowershotChannel>,
     #[state_hash(ext = 0x86)]
     pub focus_fires: Vec<FocusFireState>,
-}
-
-impl WindrunnerState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            shackles,
-            powershot_channels,
-            focus_fires,
-        } = self;
-        shackles.is_empty() && powershot_channels.is_empty() && focus_fires.is_empty()
-    }
 }
 
 impl World {

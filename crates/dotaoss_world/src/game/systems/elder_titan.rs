@@ -15,7 +15,7 @@ use super::cadence::{beats, period_of_ms};
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
-use crate::game::{EchoStompSleep, Landed, Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{EchoStompSleep, IdleState, Landed, Modifier, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::elder_titan::data::{
     ELDER_TITAN_ANCESTRAL_SPIRIT_V, ELDER_TITAN_EARTH_SPLITTER_V, ELDER_TITAN_ECHO_STOMP_V,
     ELDER_TITAN_NATURAL_ORDER_V,
@@ -62,19 +62,13 @@ pub struct EarthSplitterCrack {
 }
 
 /// Match-scoped Elder Titan runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x59)]
 pub struct ElderTitanState {
     pub spirits: Vec<AstralSpirit>,
     pub splitters: Vec<EarthSplitterCrack>,
 }
 
-impl ElderTitanState {
-    pub fn is_idle(&self) -> bool {
-        let Self { spirits, splitters } = self;
-        spirits.is_empty() && splitters.is_empty()
-    }
-}
 /// Projects onto a finite segment in fixed-point coordinates.
 fn closest_point_on_segment(p: Vec2, start: Vec2, end: Vec2) -> Vec2 {
     let dx = i128::from(end.x.raw) - i128::from(start.x.raw);

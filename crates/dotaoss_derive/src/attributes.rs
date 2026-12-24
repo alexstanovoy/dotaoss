@@ -1,4 +1,4 @@
-//! What the `#[state_hash(..)]` and `#[specimen(..)]` attributes say, read once into plain values.
+//! What the `#[state_hash(..)]`, `#[specimen(..)]` and `#[idle_state(..)]` attributes say, read once into plain values.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, quote};
@@ -6,11 +6,16 @@ use syn::meta::ParseNestedMeta;
 use syn::{Attribute, Expr, Fields, Ident, LitStr, Member, Type};
 
 pub fn world_support(attributes: &[Attribute]) -> syn::Result<syn::Path> {
+    support(attributes, syn::parse_quote!(crate::engine))
+}
+
+/// The module `#[world_support(path)]` names, or `usual` where it is not said.
+pub fn support(attributes: &[Attribute], usual: syn::Path) -> syn::Result<syn::Path> {
     let mut paths = attributes
         .iter()
         .filter(|a| a.path().is_ident("world_support"));
     let Some(path) = paths.next() else {
-        return Ok(syn::parse_quote!(crate::engine));
+        return Ok(usual);
     };
     if let Some(extra) = paths.next() {
         return Err(syn::Error::new_spanned(
@@ -94,11 +99,7 @@ fn role(attributes: &[Attribute], whole: Option<&Expr>) -> syn::Result<Role> {
                     "default",
                 )?;
             } else if meta.path.is_ident("skip") {
-                let reason: LitStr = meta.value()?.parse()?;
-                if reason.value().trim().is_empty() {
-                    return Err(meta.error("`skip` needs the reason the field is left out"));
-                }
-                once(&mut skip, reason, &meta, "skip")?;
+                once(&mut skip, reason(&meta)?, &meta, "skip")?;
             } else {
                 return Err(
                     meta.error("expected `ext = TAG`, `default = VALUE` or `skip = \"reason\"`")
@@ -131,6 +132,32 @@ fn role(attributes: &[Attribute], whole: Option<&Expr>) -> syn::Result<Role> {
             "a skipped field takes no `ext` or `default`",
         )),
     }
+}
+
+/// Whether `#[idle_state(skip = "reason")]` leaves a field out of the idle check.
+pub fn idle_skip(attributes: &[Attribute]) -> syn::Result<bool> {
+    let mut skip = None;
+    for attribute in attributes
+        .iter()
+        .filter(|attribute| attribute.path().is_ident("idle_state"))
+    {
+        attribute.parse_nested_meta(|meta| {
+            if !meta.path.is_ident("skip") {
+                return Err(meta.error("expected `skip = \"reason\"`"));
+            }
+            once(&mut skip, reason(&meta)?, &meta, "skip")
+        })?;
+    }
+    Ok(skip.is_some())
+}
+
+/// The reason a `skip` gives, which it may not leave blank.
+fn reason(meta: &ParseNestedMeta) -> syn::Result<LitStr> {
+    let reason: LitStr = meta.value()?.parse()?;
+    if reason.value().trim().is_empty() {
+        return Err(meta.error("`skip` needs the reason the field is left out"));
+    }
+    Ok(reason)
 }
 
 /// The tag of an enum variant: `#[state_hash(tag = N)]`.

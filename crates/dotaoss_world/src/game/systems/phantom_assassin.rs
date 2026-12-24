@@ -12,7 +12,9 @@ use dotaoss_proto::{
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::specialist::AttackPrd;
-use crate::game::{CooldownAdjust, Hit, RemovalReason as Rm, TrackingProjectile, UnitOrder, World};
+use crate::game::{
+    CooldownAdjust, Hit, IdleState, RemovalReason as Rm, TrackingProjectile, UnitOrder, World,
+};
 
 use super::strike::InstantAttackSpec;
 use dotaoss_core::heroes::phantom_assassin::PHANTOM_STRIKE_GAP;
@@ -41,16 +43,10 @@ pub struct FanOfKnivesRing {
 }
 
 /// Match-scoped Phantom Assassin runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x5D)]
 pub struct PhantomAssassinState {
     pub rings: Vec<FanOfKnivesRing>,
-}
-
-impl PhantomAssassinState {
-    pub fn is_idle(&self) -> bool {
-        self.rings.is_empty()
-    }
 }
 
 impl World {

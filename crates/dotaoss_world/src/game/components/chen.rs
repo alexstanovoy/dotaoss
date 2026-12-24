@@ -3,7 +3,7 @@
 //! when empty.
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Hard match-wide cap on recalls, Anointed Zealots and channels held at once.
 pub const MAX_CHEN_PENDING: usize = 64;
@@ -50,21 +50,10 @@ pub struct HandOfGodChannel {
 }
 
 /// Match-scoped Chen runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x96)]
 pub struct ChenState {
     pub recalls: Vec<ChenRecall>,
     pub zealots: Vec<AnointedZealot>,
     pub channels: Vec<HandOfGodChannel>,
-}
-
-impl ChenState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            recalls,
-            zealots,
-            channels,
-        } = self;
-        recalls.is_empty() && zealots.is_empty() && channels.is_empty()
-    }
 }

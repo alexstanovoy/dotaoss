@@ -5,7 +5,7 @@
 use dotaoss_proto::AbilityId;
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Hard per-owner cap on active Visage Familiars.
 pub const MAX_FAMILIARS_PER_OWNER: usize = 3;
@@ -57,26 +57,11 @@ pub struct FamiliarRecall {
 }
 
 /// Match-scoped Visage runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x9f)]
 pub struct VisageState {
     pub soul_damage: Vec<SoulDamageEntry>,
     pub cloak_recoveries: Vec<CloakRecovery>,
     pub pending_stone_forms: Vec<PendingStoneForm>,
     pub recalls: Vec<FamiliarRecall>,
-}
-
-impl VisageState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            soul_damage,
-            cloak_recoveries,
-            pending_stone_forms,
-            recalls,
-        } = self;
-        soul_damage.is_empty()
-            && cloak_recoveries.is_empty()
-            && pending_stone_forms.is_empty()
-            && recalls.is_empty()
-    }
 }

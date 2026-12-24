@@ -15,8 +15,8 @@ use dotaoss_proto::{
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    Candidates, CooldownAdjust, DamageSourceClass, HitEffect, InstantAttackSpec, Landed, Modifier,
-    Push, RemovalReason, World,
+    Candidates, CooldownAdjust, DamageSourceClass, HitEffect, IdleState, InstantAttackSpec, Landed,
+    Modifier, Push, RemovalReason, World,
 };
 use dotaoss_core::heroes::monkey_king::data::{
     MONKEY_KING_BOUNDLESS_STRIKE_V, MONKEY_KING_JINGU_MASTERY_V, MONKEY_KING_MISCHIEF_V,
@@ -155,7 +155,7 @@ pub struct BoundlessJinguWaiver {
 }
 
 /// Match-scoped Monkey King runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x3c)]
 pub struct MonkeyKingState {
     pub perches: Vec<TreePerch>,
@@ -165,27 +165,6 @@ pub struct MonkeyKingState {
     pub scepter_soldiers: Vec<ScepterSoldier>,
     pub scepter_timers: Vec<ScepterTimer>,
     pub boundless_jingu_waivers: Vec<BoundlessJinguWaiver>,
-}
-
-impl MonkeyKingState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            perches,
-            leaps,
-            channels,
-            arenas,
-            scepter_soldiers,
-            scepter_timers,
-            boundless_jingu_waivers,
-        } = self;
-        perches.is_empty()
-            && leaps.is_empty()
-            && channels.is_empty()
-            && arenas.is_empty()
-            && scepter_soldiers.is_empty()
-            && scepter_timers.is_empty()
-            && boundless_jingu_waivers.is_empty()
-    }
 }
 
 /// Sends the soldiers of one ring off, one a tick after those already on their way, to places that

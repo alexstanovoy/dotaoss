@@ -19,10 +19,10 @@ use dotaoss_proto::{
 };
 
 use super::cadence::{beats, period_of};
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    AreaQuery, CastOrigin, HitEffect, Landed, Modifier, Pierce, RemovalReason, World,
+    AreaQuery, CastOrigin, HitEffect, IdleState, Landed, Modifier, Pierce, RemovalReason, World,
 };
 
 const MAX_FIREFLY_CASTS: usize = 512;
@@ -94,33 +94,12 @@ impl FlamingLasso {
 }
 
 /// Match-scoped runtime state for Batrider's abilities; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
 pub struct BatriderState {
+    #[state_hash(ext = 0x21)]
     pub firefly_trails: Vec<FireflyTrail>,
+    #[state_hash(ext = 0x22)]
     pub lassos: Vec<FlamingLasso>,
-}
-
-impl BatriderState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            firefly_trails,
-            lassos,
-        } = self;
-        firefly_trails.is_empty() && lassos.is_empty()
-    }
-}
-
-impl StateHash for BatriderState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.firefly_trails.is_empty() {
-            h.u8(0x21);
-            self.firefly_trails.state_hash(h);
-        }
-        if !self.lassos.is_empty() {
-            h.u8(0x22);
-            self.lassos.state_hash(h);
-        }
-    }
 }
 
 impl World {

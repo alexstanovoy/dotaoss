@@ -5,7 +5,7 @@
 use dotaoss_proto::{Angle, Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 pub const MAX_BB_COUNTERS: usize = 32;
 pub const MAX_BB_BARRAGES: usize = 16;
@@ -66,7 +66,7 @@ pub struct WarpathStack {
 }
 
 /// Per-world Bristleback runtime state. Empty by default, contributing zero bytes to `StateHash`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xfd)]
 pub struct BristlebackState {
     pub counters: Vec<BristlebackCounter>,
@@ -74,25 +74,4 @@ pub struct BristlebackState {
     pub hairballs: Vec<BristlebackHairball>,
     pub waves: Vec<QuillWave>,
     pub warpath: Vec<WarpathStack>,
-}
-
-impl BristlebackState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            counters,
-            barrages,
-            hairballs,
-            waves,
-            warpath,
-        } = self;
-        counters.is_empty()
-            && barrages.is_empty()
-            && hairballs.is_empty()
-            && waves.is_empty()
-            && warpath.is_empty()
-    }
 }

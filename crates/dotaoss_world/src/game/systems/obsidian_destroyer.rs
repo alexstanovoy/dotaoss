@@ -7,7 +7,7 @@ use dotaoss_core::{BarrierKind, Dispel, Laying, ModFlags, ModifierKind, kind_def
 use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{Hit, HitEffect, Modifier, Purpose, RemovalReason, World, wire_id};
+use crate::game::{Hit, HitEffect, IdleState, Modifier, Purpose, RemovalReason, World, wire_id};
 use dotaoss_core::heroes::obsidian_destroyer::data::{
     OBSIDIAN_DESTROYER_ARCANE_ORB_V, OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V,
     OBSIDIAN_DESTROYER_EQUILIBRIUM_V, OBSIDIAN_DESTROYER_OBJURGATION_V,
@@ -39,7 +39,7 @@ pub struct AstralPrison {
 }
 
 /// Match-scoped Outworld Destroyer runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x66)]
 pub struct ObsidianDestroyerState {
     /// `(unit, ready_tick)` for Objurgation Scepter automatic barrier cooldown.
@@ -50,16 +50,6 @@ pub struct ObsidianDestroyerState {
     pub prisons: Vec<AstralPrison>,
 }
 
-impl ObsidianDestroyerState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            scepter_cd,
-            mana_steals,
-            prisons,
-        } = self;
-        scepter_cd.is_empty() && mana_steals.is_empty() && prisons.is_empty()
-    }
-}
 impl World {
     fn valid_arcane_orb_target(&self, on: Entity) -> bool {
         self.kind

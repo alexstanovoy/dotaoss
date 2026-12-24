@@ -12,9 +12,9 @@ use dotaoss_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use super::strike::InstantAttackSpec;
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Purpose, Push, PushKind, RemovalReason,
+    CooldownAdjust, Dispel, DispelPower, IdleState, Purpose, Push, PushKind, RemovalReason,
     TrackingProjectile, World, wire_id,
 };
 use dotaoss_core::heroes::muerta::data::{
@@ -99,49 +99,14 @@ pub struct VeilLifesteal {
 }
 
 /// Match-scoped Muerta runtime state; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
+#[state_hash(ext = 0x80)]
 pub struct MuertaState {
     pub ricochets: Vec<DeadShotRicochet>,
     pub calling_zones: Vec<CallingZone>,
     pub dead_shot_levels: Vec<DeadShotCastLevel>,
     pub in_gunslinger: bool,
     pub veil_casters: Vec<VeilLifesteal>,
-}
-
-impl MuertaState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            ricochets,
-            calling_zones,
-            dead_shot_levels,
-            in_gunslinger,
-            veil_casters,
-        } = self;
-        ricochets.is_empty()
-            && calling_zones.is_empty()
-            && dead_shot_levels.is_empty()
-            && !*in_gunslinger
-            && veil_casters.is_empty()
-    }
-}
-
-impl StateHash for MuertaState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if self.ricochets.is_empty()
-            && self.calling_zones.is_empty()
-            && self.dead_shot_levels.is_empty()
-            && !self.in_gunslinger
-            && self.veil_casters.is_empty()
-        {
-            return;
-        }
-        h.u8(0x80);
-        self.ricochets.state_hash(h);
-        self.calling_zones.state_hash(h);
-        self.dead_shot_levels.state_hash(h);
-        self.in_gunslinger.state_hash(h);
-        self.veil_casters.state_hash(h);
-    }
 }
 
 /// What Pierce the Veil makes of its bearer once she has changed form.

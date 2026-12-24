@@ -5,7 +5,7 @@
 use dotaoss_proto::{AbilityId, Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 /// Lifted units at once across a match.
 pub const MAX_TELEKINESIS_LIFTS: usize = 16;
@@ -139,7 +139,7 @@ pub struct CuriosityKills {
 }
 
 /// Match-scoped Rubick runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0xd7)]
 pub struct RubickState {
     pub lifts: Vec<TelekinesisLift>,
@@ -151,30 +151,11 @@ pub struct RubickState {
     pub kills: Vec<CuriosityKills>,
     /// The id of the last stolen grant: every grant takes the next, so two steals landing on
     /// one tick (the Scepter's) never share one.
+    #[idle_state(skip = "a serial number")]
     pub last_grant_id: u32,
 }
 
 impl RubickState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            lifts,
-            fade_bolts,
-            flights,
-            sources,
-            curiosity,
-            history,
-            kills,
-            last_grant_id: _,
-        } = self;
-        lifts.is_empty()
-            && fade_bolts.is_empty()
-            && flights.is_empty()
-            && sources.is_empty()
-            && curiosity.is_empty()
-            && history.is_empty()
-            && kills.is_empty()
-    }
-
     /// A grant id no grant of this match held before: never 0, which no grant holds.
     pub fn next_grant_id(&mut self) -> u32 {
         self.last_grant_id = self.last_grant_id.checked_add(1).unwrap_or(1);

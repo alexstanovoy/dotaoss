@@ -19,7 +19,9 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Def, Purpose, RemovalReason, UnitOrder, WaveArrival, World};
+use crate::game::{
+    CooldownAdjust, Def, IdleState, Purpose, RemovalReason, UnitOrder, WaveArrival, World,
+};
 use dotaoss_core::heroes::rattletrap::data::{
     RATTLETRAP_BATTERY_ASSAULT_V, RATTLETRAP_HOOKSHOT_V, RATTLETRAP_JETPACK_V,
     RATTLETRAP_OVERCLOCKING_V, RATTLETRAP_POWER_COGS_V, RATTLETRAP_ROCKET_FLARE_V,
@@ -82,7 +84,7 @@ pub struct HookshotState {
     pub pull_until: u32,
 }
 /// Runtime state for Clockwerk; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x7d)]
 pub struct RattletrapState {
     pub battery: Vec<BatteryAssaultState>,
@@ -99,17 +101,6 @@ pub struct Jetpack {
     pub flying: bool,
 }
 
-impl RattletrapState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            battery,
-            cog_rings,
-            hooks,
-            jetpacks,
-        } = self;
-        battery.is_empty() && cog_rings.is_empty() && hooks.is_empty() && jetpacks.is_empty()
-    }
-}
 impl World {
     pub(crate) fn is_power_cog(&self, entity: Entity) -> bool {
         self.def

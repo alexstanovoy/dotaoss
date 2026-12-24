@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Echo Slash lines echoing at once across a match.
 pub const MAX_ECHOES: usize = 16;
@@ -125,39 +125,19 @@ pub struct Parry {
 }
 
 /// Match-scoped Kez runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x83)]
 pub struct KezState {
     pub echoes: Vec<EchoSlash>,
+    #[idle_state(skip = "a Kez tick leaves them as they are")]
     pub grapples: Vec<Grapple>,
     pub bleeds: Vec<Bleed>,
     pub impales: Vec<Impale>,
     pub dances: Vec<RaptorDance>,
     pub veil_marks: Vec<VeilMark>,
+    #[idle_state(skip = "a Kez tick leaves them as they are")]
     pub ripostes: Vec<Riposte>,
+    #[idle_state(skip = "a Kez tick leaves them as they are")]
     pub parries: Vec<Parry>,
     pub rushes: Vec<Rush>,
-}
-
-impl KezState {
-    /// Whether a Kez tick would leave this state as it is.
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            echoes,
-            grapples: _,
-            bleeds,
-            impales,
-            dances,
-            veil_marks,
-            ripostes: _,
-            parries: _,
-            rushes,
-        } = self;
-        echoes.is_empty()
-            && bleeds.is_empty()
-            && impales.is_empty()
-            && dances.is_empty()
-            && veil_marks.is_empty()
-            && rushes.is_empty()
-    }
 }

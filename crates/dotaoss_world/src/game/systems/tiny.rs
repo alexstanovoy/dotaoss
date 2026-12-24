@@ -14,8 +14,10 @@ use dotaoss_proto::{
 use super::cadence::period_of;
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Hit, Modifier, ModifierAllegiance, RemovalReason, World};
-use crate::game::{InstantAttackSpec, Landed};
+use crate::game::{
+    CooldownAdjust, Hit, IdleState, InstantAttackSpec, Landed, Modifier, ModifierAllegiance,
+    RemovalReason, World,
+};
 use dotaoss_core::heroes::tiny::data::{
     TINY_AVALANCHE_V, TINY_GROW_V, TINY_TOSS_TREE_V, TINY_TOSS_V, TINY_TREE_CHANNEL_V,
     TINY_TREE_GRAB_V,
@@ -79,7 +81,7 @@ pub struct TreeChannelEntry {
 }
 
 /// Match-scoped Tiny runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x8e)]
 pub struct TinyState {
     pub avalanches: Vec<AvalancheWave>,
@@ -89,22 +91,6 @@ pub struct TinyState {
     pub tree_grab_held: Vec<Entity>,
 }
 
-impl TinyState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            avalanches,
-            tosses,
-            tree_throws,
-            channels,
-            tree_grab_held,
-        } = self;
-        avalanches.is_empty()
-            && tosses.is_empty()
-            && tree_throws.is_empty()
-            && channels.is_empty()
-            && tree_grab_held.is_empty()
-    }
-}
 #[inline]
 fn dist_units(a: Vec2, b: Vec2) -> i32 {
     (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32

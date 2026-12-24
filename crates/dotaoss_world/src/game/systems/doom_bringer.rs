@@ -15,7 +15,7 @@ use super::cadence::{self, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AbilityState, CooldownAdjust, HitEffect, Landed, Modifier, RemovalReason, World,
+    AbilityState, CooldownAdjust, HitEffect, IdleState, Landed, Modifier, RemovalReason, World,
 };
 use dotaoss_core::heroes::doom_bringer::data::{
     DOOM_BRINGER_DEVOUR_V, DOOM_BRINGER_DOOM_V, DOOM_BRINGER_INFERNAL_BLADE_V,
@@ -51,26 +51,15 @@ pub struct LvlPainCurse {
 }
 
 /// Active Doom runtime state. Empty by default (contributes zero bytes to `StateHash`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState)]
 pub struct DoomBringerState {
+    #[idle_state(skip = "only tests name it")]
     #[cfg(test)]
     pub devour_charges: [u8; 0],
     pub devour_payouts: Vec<DevourPayout>,
     pub doom_auras: Vec<DoomScepterAura>,
     /// Who switched a permanent Scorched Earth off: it stays off until cast again.
     pub scorched_earth_off: Vec<Entity>,
-}
-
-impl DoomBringerState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            devour_payouts,
-            doom_auras,
-            scorched_earth_off,
-            ..
-        } = self;
-        devour_payouts.is_empty() && doom_auras.is_empty() && scorched_earth_off.is_empty()
-    }
 }
 
 impl StateHash for DoomBringerState {

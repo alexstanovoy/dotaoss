@@ -10,7 +10,8 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, T
 
 use crate::engine::{Specimen, StateHash, TeardownPolicy};
 use crate::game::{
-    Entity, Hit, InstantAttackSpec, OwnedEffect, OwnedLifetime, RelocateSpec, RemovalReason, World,
+    Entity, Hit, IdleState, InstantAttackSpec, OwnedEffect, OwnedLifetime, RelocateSpec,
+    RemovalReason, World,
 };
 use dotaoss_core::heroes::sand_king::data::{
     SANDKING_BURROWSTRIKE_V, SANDKING_CAUSTIC_FINALE_V, SANDKING_EPICENTER_V,
@@ -79,7 +80,7 @@ pub struct EpicenterShardTimer {
 }
 
 /// Match-scoped Sand King runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x93)]
 pub struct SandKingState {
     pub storms: Vec<ActiveSandStorm>,
@@ -88,17 +89,6 @@ pub struct SandKingState {
     trails: Vec<BurrowstrikeTrail>,
 }
 
-impl SandKingState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            storms,
-            epicenters,
-            shard_timers,
-            trails,
-        } = self;
-        storms.is_empty() && epicenters.is_empty() && shard_timers.is_empty() && trails.is_empty()
-    }
-}
 impl World {
     /// Q — Burrowstrike: burrows to target point/unit along a line, dealing Magical damage
     /// (hits BKB), stunning non-BKB enemies, and applying Caustic Finale.

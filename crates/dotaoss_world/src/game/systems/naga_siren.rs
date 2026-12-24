@@ -6,7 +6,7 @@ use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, U
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{CooldownAdjust, IdleState, Modifier, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::naga_siren::data::{
     NAGA_SIREN_EELSKIN_V, NAGA_SIREN_ENSNARE_V, NAGA_SIREN_MIRROR_IMAGE_V, NAGA_SIREN_REEL_IN_V,
     NAGA_SIREN_RIP_TIDE_V, NAGA_SIREN_SONG_OF_THE_SIREN_V,
@@ -44,7 +44,7 @@ pub struct MirrorImageIllusion {
 }
 
 /// Match-scoped runtime state for Naga Siren; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x46)]
 pub struct NagaSirenState {
     pub splits: Vec<MirrorImageSplit>,
@@ -53,17 +53,6 @@ pub struct NagaSirenState {
     pub nets: Vec<(Entity, Entity)>,
 }
 
-impl NagaSirenState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            splits,
-            illusions,
-            rip_tide_hits,
-            nets,
-        } = self;
-        splits.is_empty() && illusions.is_empty() && rip_tide_hits.is_empty() && nets.is_empty()
-    }
-}
 impl World {
     #[inline(never)]
     pub(crate) fn clear_naga_siren_state(&mut self, entity: Entity, full: bool) {

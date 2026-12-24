@@ -105,7 +105,7 @@ const PURPOSE_COUNT: usize = Purpose::NeutralCast as usize + 1;
 
 /// The root of all hidden randomness in one match, reproducible from the
 /// pair of a server key and a stream number.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, StateHash)]
 pub struct MatchRng {
     seed: [u8; 32],
     global: Box<[Stream; PURPOSE_COUNT]>,
@@ -320,15 +320,17 @@ impl Stream {
 ///
 /// A chance that changes keeps the run of misses so far: the next attempt
 /// rolls with the new chance's step.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, StateHash)]
 pub struct PseudoRandom {
     stream: Stream,
     /// Attempts missed since the last hit.
     misses: u32,
     /// The chance last rolled, and its step.
+    #[state_hash(skip = "worked out from the odds")]
     step: (Odds, u64),
     /// The tick before which the source rolls nothing, for a source that keeps a wait of its own
     /// (Maelstrom's Chain Lightning: no item cooldown, no cooldown cut, no refresh); zero for none.
+    #[state_hash(ext = 0xA7)]
     ready_at: u32,
 }
 
@@ -376,14 +378,6 @@ impl PseudoRandom {
 }
 
 /// The key is where every stream comes from, and a stream's place is its draw count.
-impl StateHash for MatchRng {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        let MatchRng { seed, global } = self;
-        seed.state_hash(fnv);
-        global.state_hash(fnv);
-    }
-}
-
 /// The generator of a stream is fixed by the seed, the stream's number, its word position and the
 /// draws made from it.
 impl StateHash for Stream {
@@ -398,24 +392,6 @@ impl StateHash for Stream {
 }
 
 /// The step is the chance last rolled worked out, and follows from it.
-impl StateHash for PseudoRandom {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        let PseudoRandom {
-            stream,
-            misses,
-            step: _,
-            ready_at,
-        } = self;
-        stream.state_hash(fnv);
-        misses.state_hash(fnv);
-        // A source that keeps no wait hashes as one before the field was.
-        if *ready_at != 0 {
-            fnv.u8(0xA7);
-            ready_at.state_hash(fnv);
-        }
-    }
-}
-
 /// Identifies one pseudo-random distribution ([`PseudoRandom`]) sequence inside an entity's
 /// [`PrdBank`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

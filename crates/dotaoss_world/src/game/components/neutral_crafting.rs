@@ -4,7 +4,7 @@
 use dotaoss_core::NeutralOffer;
 
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::ItemStack;
+use crate::game::{IdleState, ItemStack};
 
 /// Tag under which enabled neutral crafting state enters the world fingerprint.
 const NEUTRAL_CRAFTING_HASH_TAG: u8 = 0xEB;
@@ -68,18 +68,11 @@ impl StateHash for NeutralCraftingSeat {
 ///
 /// When disabled (`enabled == false` and `seats` empty), contributes zero bytes to
 /// [`World::state_hash`](crate::game::World::hash) so knob-OFF match fingerprints are unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, IdleState)]
 #[state_hash(ext = NEUTRAL_CRAFTING_HASH_TAG)]
 pub struct NeutralCraftingWorld {
     pub enabled: bool,
     pub seats: Vec<NeutralCraftingSeat>,
-}
-
-impl NeutralCraftingWorld {
-    #[must_use]
-    pub fn is_idle(&self) -> bool {
-        !self.enabled && self.seats.is_empty()
-    }
 }
 
 #[cfg(test)]

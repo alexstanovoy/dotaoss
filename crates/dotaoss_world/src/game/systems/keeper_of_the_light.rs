@@ -13,7 +13,7 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of};
 use super::ground_wave::{offset_by_milli, unit_dir_milli};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{AreaQuery, MAX_WAVE_STRUCK, Pierce, World};
+use crate::game::{AreaQuery, IdleState, MAX_WAVE_STRUCK, Pierce, World};
 use dotaoss_core::heroes::keeper_of_the_light::data::{
     KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V, KEEPER_OF_THE_LIGHT_BRIGHT_SPEED_V,
     KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC_V, KEEPER_OF_THE_LIGHT_ILLUMINATE_V,
@@ -102,7 +102,7 @@ pub struct BrightSpeedTrack {
 }
 
 /// Match-scoped Keeper of the Light runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x58)]
 pub struct KotlState {
     pub charges: Vec<IlluminateCharge>,
@@ -113,24 +113,6 @@ pub struct KotlState {
     pub bright_tracks: Vec<BrightSpeedTrack>,
 }
 
-impl KotlState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            charges,
-            waves,
-            knockbacks,
-            solar_binds,
-            wisps,
-            bright_tracks,
-        } = self;
-        charges.is_empty()
-            && waves.is_empty()
-            && knockbacks.is_empty()
-            && solar_binds.is_empty()
-            && wisps.is_empty()
-            && bright_tracks.is_empty()
-    }
-}
 #[inline]
 fn distance(a: Vec2, b: Vec2) -> Fixed {
     Fixed {

@@ -22,7 +22,8 @@ use super::hitting::DamageBasis;
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AbilityBook, AbilityState, Dispel, DispelPower, HitEffect, Landed, RemovalReason, World,
+    AbilityBook, AbilityState, Dispel, DispelPower, HitEffect, IdleState, Landed, RemovalReason,
+    World,
 };
 use dotaoss_core::heroes::templar_assassin::data::{
     TEMPLAR_ASSASSIN_INNER_PEACE_V, TEMPLAR_ASSASSIN_MELD_V, TEMPLAR_ASSASSIN_PSI_BLADES_V,
@@ -67,27 +68,12 @@ pub struct ProjectionChannel {
 }
 
 /// Runtime state for Templar Assassin abilities. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState)]
 pub struct TemplarAssassinState {
     pub traps: Vec<PsionicTrapEntry>,
     pub meld_anchors: Vec<MeldAnchor>,
     pub meditations: Vec<MeditationState>,
     pub projections: Vec<ProjectionChannel>,
-}
-
-impl TemplarAssassinState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            traps,
-            meld_anchors,
-            meditations,
-            projections,
-        } = self;
-        traps.is_empty()
-            && meld_anchors.is_empty()
-            && meditations.is_empty()
-            && projections.is_empty()
-    }
 }
 
 impl StateHash for TemplarAssassinState {

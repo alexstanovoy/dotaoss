@@ -5,7 +5,7 @@
 use dotaoss_proto::Fixed;
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent independent Burning Spear DoT instances across a match.
 pub const MAX_BURNING_SPEARS: usize = 128;
@@ -51,21 +51,10 @@ pub struct LifeBreakLeap {
 }
 
 /// Match-scoped Huskar runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xf7)]
 pub struct HuskarState {
     pub burning_spears: Vec<BurningSpearStack>,
     pub shard_cleanses: Vec<BerserkersShardPending>,
     pub leaps: Vec<LifeBreakLeap>,
-}
-
-impl HuskarState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            burning_spears,
-            shard_cleanses,
-            leaps,
-        } = self;
-        burning_spears.is_empty() && shard_cleanses.is_empty() && leaps.is_empty()
-    }
 }

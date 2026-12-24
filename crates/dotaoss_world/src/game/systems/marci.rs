@@ -15,8 +15,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Entity, Errand, Landed, Landing, Push, PushPhase,
-    RemovalReason, World,
+    CooldownAdjust, Dispel, DispelPower, Entity, Errand, IdleState, Landed, Landing, Push,
+    PushPhase, RemovalReason, World,
 };
 use dotaoss_core::heroes::marci::data::{
     MARCI_BODYGUARD_V, MARCI_COMPANION_RUN_V, MARCI_GRAPPLE_V, MARCI_SPECIAL_DELIVERY_V,
@@ -96,22 +96,13 @@ impl BodyguardBarrier {
 }
 
 /// Match-scoped Marci runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x35)]
 pub struct MarciState {
     pub unleashes: Vec<UnleashState>,
     pub barriers: Vec<BodyguardBarrier>,
 }
 
-impl MarciState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            unleashes,
-            barriers,
-        } = self;
-        unleashes.is_empty() && barriers.is_empty()
-    }
-}
 impl World {
     fn dispose_landing_pos(&self, marci: Entity, from: Vec2, to: Vec2, dist: i32) -> Vec2 {
         if from == to {

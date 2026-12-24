@@ -5,7 +5,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 pub const MAX_SPLIT_EARTHS: usize = 32;
 pub const MAX_EDICTS: usize = 16;
@@ -71,25 +71,10 @@ pub struct PulseNovaState {
 }
 
 /// Per-world Leshrac runtime state. Empty by default, contributing zero bytes to `StateHash`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xfc)]
 pub struct LeshracState {
     pub edicts: Vec<DiabolicEdict>,
     pub chains: Vec<LightningStormChain>,
     pub pulse_novas: Vec<PulseNovaState>,
-}
-
-impl LeshracState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            edicts,
-            chains,
-            pulse_novas,
-        } = self;
-        edicts.is_empty() && chains.is_empty() && pulse_novas.is_empty()
-    }
 }

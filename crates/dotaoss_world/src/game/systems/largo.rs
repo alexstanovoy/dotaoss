@@ -9,7 +9,9 @@ use dotaoss_proto::{
 
 use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Dispel as DispelTarget, DispelPower, Modifier, World};
+use crate::game::{
+    CooldownAdjust, Dispel as DispelTarget, DispelPower, IdleState, Modifier, World,
+};
 use dotaoss_core::heroes::largo::data::{
     LARGO_AMPHIBIAN_RHAPSODY_V, LARGO_CATCHY_LICK_V, LARGO_CROAK_OF_GENIUS_V, LARGO_ENCORE_V,
     LARGO_FROGSTOMP_V, LARGO_SONG_DOUBLE_TIME_V, LARGO_SONG_FIGHT_SONG_V,
@@ -56,32 +58,13 @@ pub struct LickRunePull {
 }
 
 /// Runtime state for Largo abilities. Contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x5C)]
 pub struct LargoState {
     pub frogstomps: Vec<FrogstompZone>,
     pub rhapsodies: Vec<RhapsodyStance>,
     pub rune_pulls: Vec<LickRunePull>,
     pub groovin_casters: Vec<Entity>,
-}
-
-impl LargoState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            frogstomps,
-            rhapsodies,
-            rune_pulls,
-            groovin_casters,
-        } = self;
-        frogstomps.is_empty()
-            && rhapsodies.is_empty()
-            && rune_pulls.is_empty()
-            && groovin_casters.is_empty()
-    }
 }
 
 impl World {

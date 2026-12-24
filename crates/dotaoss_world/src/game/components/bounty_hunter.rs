@@ -4,7 +4,7 @@
 use dotaoss_proto::Team;
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Shuriken Toss projectiles in flight.
 pub const MAX_SHURIKENS: usize = 32;
@@ -41,14 +41,8 @@ pub struct WindWalkState {
 }
 
 /// Match-scoped Bounty Hunter runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xa3)]
 pub struct BountyHunterState {
     pub wind_walks: Vec<WindWalkState>,
-}
-
-impl BountyHunterState {
-    pub fn is_idle(&self) -> bool {
-        self.wind_walks.is_empty()
-    }
 }

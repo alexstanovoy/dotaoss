@@ -17,8 +17,8 @@ use dotaoss_proto::{
 
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, GroundWave, InstantAttackSpec, OrbFlight, RemovalReason, WavePayload,
-    WaveShape, World,
+    CooldownAdjust, GroundWave, IdleState, InstantAttackSpec, OrbFlight, RemovalReason,
+    WavePayload, WaveShape, World,
 };
 use dotaoss_core::heroes::puck::data::{
     PUCK_DREAM_COIL_V, PUCK_ILLUSORY_ORB_V, PUCK_PHASE_SHIFT_V, PUCK_PUCKISH_V, PUCK_WANING_RIFT_V,
@@ -42,16 +42,10 @@ pub struct DreamCoilTether {
 }
 
 /// Runtime state for Puck abilities. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0x79)]
 pub struct PuckState {
     pub coils: Vec<DreamCoilTether>,
-}
-
-impl PuckState {
-    pub fn is_idle(&self) -> bool {
-        self.coils.is_empty()
-    }
 }
 
 impl World {

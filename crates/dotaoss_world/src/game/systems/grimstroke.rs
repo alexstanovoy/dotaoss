@@ -22,8 +22,8 @@ use super::illusion::{IllusionLifetime, IllusionSpec};
 use super::modifiers::ApplyCtx;
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
-    AbilityModifier, CastOrigin, DamageBasis, Dispel, DispelPower, Entity, Landed, RemovalReason,
-    UnitCast, UnitOrder, World, wire_id,
+    AbilityModifier, CastOrigin, DamageBasis, Dispel, DispelPower, Entity, IdleState, Landed,
+    RemovalReason, UnitCast, UnitOrder, World, wire_id,
 };
 use dotaoss_core::heroes::grimstroke::data::{
     GRIMSTROKE_DARK_ARTISTRY_V, GRIMSTROKE_DARK_PORTRAIT_V, GRIMSTROKE_INK_CREATURE_V,
@@ -126,7 +126,7 @@ pub struct DarkPortraitRecord {
 }
 
 /// Match-scoped Grimstroke runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, IdleState)]
 pub struct GrimstrokeState {
     pub strokes: Vec<StrokeWave>,
     pub phantoms: Vec<EmbracePhantom>,
@@ -140,25 +140,6 @@ pub struct GrimstrokeState {
 }
 
 impl GrimstrokeState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            strokes,
-            phantoms,
-            swells,
-            soulbinds,
-            portraits,
-            soulbound_copy,
-            reflected_dark_portrait,
-        } = self;
-        strokes.is_empty()
-            && phantoms.is_empty()
-            && swells.is_empty()
-            && soulbinds.is_empty()
-            && portraits.is_empty()
-            && soulbound_copy.is_none()
-            && !*reflected_dark_portrait
-    }
-
     /// What the copy being cast binds into what `source` leaves.
     pub fn soulbound_origin(&self, source: Option<Entity>) -> CastOrigin {
         self.soulbound_copy

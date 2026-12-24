@@ -16,7 +16,7 @@ use dotaoss_proto::{
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{IdleState, Modifier, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::terrorblade::data::{
     TERRORBLADE_CONJURE_IMAGE_V, TERRORBLADE_DARK_UNITY_V, TERRORBLADE_DEMON_ZEAL_V,
     TERRORBLADE_METAMORPHOSIS_V, TERRORBLADE_REFLECTION_V, TERRORBLADE_SUNDER_V,
@@ -58,7 +58,7 @@ pub(crate) struct MetamorphosisTransition {
     pub duration: u32,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x44)]
 pub struct TerrorbladeState {
     pub(crate) terror_waves: Vec<TerrorWaveRing>,
@@ -66,16 +66,6 @@ pub struct TerrorbladeState {
     pub(crate) transformations: Vec<MetamorphosisTransition>,
 }
 
-impl TerrorbladeState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            terror_waves,
-            reflections,
-            transformations,
-        } = self;
-        terror_waves.is_empty() && reflections.is_empty() && transformations.is_empty()
-    }
-}
 impl World {
     fn apply_metamorphosis_buff(
         &mut self,

@@ -14,9 +14,9 @@ use dotaoss_proto::{
 };
 
 use super::hitting::DamageBasis;
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
-use crate::game::{Landed, Modifier, RemovalReason, UnitOrder, World};
+use crate::game::{IdleState, Landed, Modifier, RemovalReason, UnitOrder, World};
 use dotaoss_core::heroes::storm_spirit::data::{
     STORM_SPIRIT_BALL_LIGHTNING_V, STORM_SPIRIT_ELECTRIC_VORTEX_V, STORM_SPIRIT_GALVANIZED_V,
     STORM_SPIRIT_OVERLOAD_V, STORM_SPIRIT_STATIC_REMNANT_V,
@@ -90,55 +90,18 @@ pub struct GalvanizedRecord {
 }
 
 /// Active Storm Spirit runtime state. Empty by default (contributes zero bytes to `StateHash`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
 pub struct StormSpiritState {
+    #[state_hash(ext = 0x96)]
     pub remnants: Vec<StaticRemnant>,
+    #[state_hash(ext = 0x97)]
     pub zips: Vec<BallLightningZip>,
+    #[state_hash(ext = 0x98)]
     pub pulls: Vec<ElectricVortexPull>,
+    #[state_hash(ext = 0x99)]
     pub galvanized: Vec<GalvanizedRecord>,
+    #[state_hash(ext = 0x9a)]
     pub overload_bounces: Vec<OverloadBounce>,
-}
-
-impl StormSpiritState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            remnants,
-            zips,
-            pulls,
-            galvanized,
-            overload_bounces,
-        } = self;
-        remnants.is_empty()
-            && zips.is_empty()
-            && pulls.is_empty()
-            && galvanized.is_empty()
-            && overload_bounces.is_empty()
-    }
-}
-
-impl StateHash for StormSpiritState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.remnants.is_empty() {
-            fnv.u8(0x96);
-            self.remnants.state_hash(fnv);
-        }
-        if !self.zips.is_empty() {
-            fnv.u8(0x97);
-            self.zips.state_hash(fnv);
-        }
-        if !self.pulls.is_empty() {
-            fnv.u8(0x98);
-            self.pulls.state_hash(fnv);
-        }
-        if !self.galvanized.is_empty() {
-            fnv.u8(0x99);
-            self.galvanized.state_hash(fnv);
-        }
-        if !self.overload_bounces.is_empty() {
-            fnv.u8(0x9a);
-            self.overload_bounces.state_hash(fnv);
-        }
-    }
 }
 
 #[inline]

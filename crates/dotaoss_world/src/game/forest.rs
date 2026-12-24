@@ -40,11 +40,13 @@ pub struct Planted {
 }
 
 /// Every tree of a match and what has become of it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash)]
 pub struct Forest {
     /// Where each of the map's trees stands, by index.
+    #[state_hash(skip = "fixed by the map")]
     spots: Arc<[Vec2]>,
     /// Immutable x-sorted indexes for bounded queries around forced movement.
+    #[state_hash(skip = "fixed by the map")]
     root_order: Arc<[u32]>,
     /// The tick each of the map's trees comes back. Zero for one standing.
     back: Vec<u32>,
@@ -52,6 +54,7 @@ pub struct Forest {
     down: Vec<u32>,
     /// What has been put up and not yet gone.
     planted: Vec<Planted>,
+    #[state_hash(skip = "a serial number")]
     next_planted_id: u32,
     /// The forest as each side last saw it: Radiant's, then Dire's.
     known: [KnownForest; 2],
@@ -567,24 +570,6 @@ impl crate::engine::Specimen for Planted {
 }
 
 /// The map's own trees stand where the map has them, whatever happens, so their places are left out.
-impl StateHash for Forest {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        let Forest {
-            spots: _,
-            root_order: _,
-            back,
-            down,
-            planted,
-            next_planted_id: _,
-            known,
-        } = self;
-        back.state_hash(fnv);
-        down.state_hash(fnv);
-        planted.state_hash(fnv);
-        known.state_hash(fnv);
-    }
-}
-
 #[cfg(test)]
 impl crate::engine::Specimen for Forest {
     fn low() -> Self {

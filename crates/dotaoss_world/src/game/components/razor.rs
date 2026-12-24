@@ -5,7 +5,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Plasma Field rings (active or delayed) across a match (bounded DoS cap).
 pub const MAX_PLASMA_RINGS: usize = 64;
@@ -61,7 +61,7 @@ pub struct StormSurgeCooldown {
 
 /// Match-scoped Razor runtime state. Emits zero bytes to `StateHash` when empty so matches
 /// without Razor preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 pub struct RazorState {
     #[state_hash(ext = 0xe6)]
     pub links: Vec<StaticLink>,
@@ -182,14 +182,6 @@ impl PlasmaFieldRing {
 }
 
 impl RazorState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            links,
-            storm_surge_cds,
-        } = self;
-        links.is_empty() && storm_surge_cds.is_empty()
-    }
-
     pub fn active_link_target(&self, owner: Entity) -> Option<Entity> {
         self.links
             .iter()

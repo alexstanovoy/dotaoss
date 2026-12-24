@@ -5,7 +5,7 @@
 use dotaoss_proto::Vec2;
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Hard match-wide cap on Earthbind nets in flight, and on Shard carries.
 pub const MAX_EARTHBIND_NETS: usize = 64;
@@ -37,7 +37,7 @@ pub struct GeomancyStacks {
 }
 
 /// Match-scoped Meepo runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x98)]
 pub struct MeepoState {
     pub nets: Vec<EarthbindNet>,
@@ -46,15 +46,6 @@ pub struct MeepoState {
 }
 
 impl MeepoState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            nets,
-            holds,
-            geomancy,
-        } = self;
-        nets.is_empty() && holds.is_empty() && geomancy.is_empty()
-    }
-
     pub fn geomancy_of(&self, unit: Entity) -> Option<GeomancyStacks> {
         self.geomancy
             .iter()

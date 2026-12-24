@@ -4,7 +4,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 /// Maximum concurrent pending Light Strike Array strikes (bounded DoS cap).
 pub const MAX_PENDING_LSA: usize = 16;
@@ -37,19 +37,9 @@ pub struct PendingLaguna {
 }
 
 /// World-level deterministic runtime state for Lina.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xc6)]
 pub struct LinaState {
     pub pending_lsa: Vec<PendingLsa>,
     pub pending_laguna: Vec<PendingLaguna>,
-}
-
-impl LinaState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            pending_lsa,
-            pending_laguna,
-        } = self;
-        pending_lsa.is_empty() && pending_laguna.is_empty()
-    }
 }

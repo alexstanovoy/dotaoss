@@ -5,7 +5,7 @@
 use dotaoss_proto::{DamageKind, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent pending Dual Breath fire waves (bounded DoS cap).
 pub const MAX_DUAL_BREATH_FIRES: usize = 16;
@@ -82,19 +82,9 @@ pub struct PendingDoubleTrouble {
 }
 
 /// Match-scoped Jakiro runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xf1)]
 pub struct JakiroState {
     pub ice_paths: Vec<IcePathZone>,
     pub double_troubles: Vec<PendingDoubleTrouble>,
-}
-
-impl JakiroState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            ice_paths,
-            double_troubles,
-        } = self;
-        ice_paths.is_empty() && double_troubles.is_empty()
-    }
 }

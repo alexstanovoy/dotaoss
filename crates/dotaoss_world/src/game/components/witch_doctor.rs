@@ -4,7 +4,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, TrackingPayload};
+use crate::game::{Entity, IdleState, TrackingPayload};
 
 /// Maximum pending Paralyzing Cask bounces across a match.
 pub const MAX_CASK_BOUNCES: usize = 64;
@@ -30,14 +30,8 @@ pub struct CaskBounce {
     pub payload: TrackingPayload,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0xbd)]
 pub struct WitchDoctorState {
     pub cask_bounces: Vec<CaskBounce>,
-}
-
-impl WitchDoctorState {
-    pub fn is_idle(&self) -> bool {
-        self.cask_bounces.is_empty()
-    }
 }

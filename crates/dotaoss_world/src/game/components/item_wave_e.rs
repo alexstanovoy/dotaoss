@@ -5,7 +5,7 @@
 use dotaoss_proto::{ItemId, SlotId, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum pending Meteor Hammer / Starforge drops across a match (bounded DoS cap).
 pub const MAX_PENDING_METEORS: usize = 64;
@@ -77,7 +77,7 @@ pub struct StaticChargeDraws {
 
 /// Match-scoped Item Wave E runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Wave E items preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 pub struct ItemWaveEState {
     #[state_hash(ext = 0xbe)]
     pub manta_splits: Vec<MantaSplit>,
@@ -90,14 +90,4 @@ pub struct ItemWaveEState {
     /// Holders rolled in the latest tick with a Static Charge roll; older ticks are dropped.
     #[state_hash(ext = 0xc4)]
     pub static_charge_draws: Vec<StaticChargeDraws>,
-}
-
-impl ItemWaveEState {
-    pub fn is_idle(&self) -> bool {
-        self.manta_splits.is_empty()
-            && self.manta_illusions.is_empty()
-            && self.channeling_meteors.is_empty()
-            && self.aeon_procs.is_empty()
-            && self.static_charge_draws.is_empty()
-    }
 }

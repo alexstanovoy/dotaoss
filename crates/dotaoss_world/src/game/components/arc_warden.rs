@@ -5,7 +5,7 @@
 use dotaoss_proto::{Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Global cap on Flux burns running at once.
 pub const MAX_FLUXES: usize = 32;
@@ -88,7 +88,7 @@ pub struct Infusion {
 }
 
 /// Match-scoped Arc Warden runtime state. Emits zero bytes to `StateHash` when idle.
-#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen, IdleState)]
 #[state_hash(ext = 0xd8)]
 pub struct ArcWardenState {
     pub fluxes: Vec<FluxBurn>,
@@ -96,21 +96,4 @@ pub struct ArcWardenState {
     pub wraiths: Vec<SparkWraith>,
     pub doubles: Vec<TempestDouble>,
     pub infusions: Vec<Infusion>,
-}
-
-impl ArcWardenState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            fluxes,
-            fields,
-            wraiths,
-            doubles,
-            infusions,
-        } = self;
-        fluxes.is_empty()
-            && fields.is_empty()
-            && wraiths.is_empty()
-            && doubles.is_empty()
-            && infusions.is_empty()
-    }
 }

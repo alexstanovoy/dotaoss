@@ -24,10 +24,10 @@ use dotaoss_proto::{
 
 use super::spawn::SummonSpec;
 use super::strike::InstantAttackSpec;
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::specialist::SummonMirror;
 use crate::game::{
-    AbilityBook, CooldownAdjust, Def, Hit, HitEffect, ModifierTable, Modifiers, Purpose,
+    AbilityBook, CooldownAdjust, Def, Hit, HitEffect, IdleState, ModifierTable, Modifiers, Purpose,
     RemovalReason, StatBonus, Table, TimedSummons, World,
 };
 use dotaoss_core::heroes::clinkz::data::{
@@ -78,48 +78,14 @@ pub struct BurningArmySpawn {
     pub hits: u16,
 }
 /// Runtime state for Clinkz; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
+#[state_hash(ext = 0x7c)]
 pub struct ClinkzState {
-    pub death_pact_hp: Vec<DeathPactHp>,
     pub walk_fades: Vec<(Entity, u32)>,
-    pub barrages: Vec<BarrageChannel>,
     pub waves: Vec<BarrageWave>,
+    pub death_pact_hp: Vec<DeathPactHp>,
+    pub barrages: Vec<BarrageChannel>,
     pub armies: Vec<BurningArmySpawn>,
-}
-
-impl ClinkzState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            death_pact_hp,
-            walk_fades,
-            barrages,
-            waves,
-            armies,
-        } = self;
-        death_pact_hp.is_empty()
-            && walk_fades.is_empty()
-            && barrages.is_empty()
-            && waves.is_empty()
-            && armies.is_empty()
-    }
-}
-
-impl StateHash for ClinkzState {
-    fn state_hash(&self, h: &mut Fnv) {
-        if !self.death_pact_hp.is_empty()
-            || !self.walk_fades.is_empty()
-            || !self.waves.is_empty()
-            || !self.barrages.is_empty()
-            || !self.armies.is_empty()
-        {
-            h.u8(0x7c);
-            self.walk_fades.state_hash(h);
-            self.waves.state_hash(h);
-            self.death_pact_hp.state_hash(h);
-            self.barrages.state_hash(h);
-            self.armies.state_hash(h);
-        }
-    }
 }
 
 /// The Infernal Shred an attack pierces armor by: what its target holds of the same Clinkz, and

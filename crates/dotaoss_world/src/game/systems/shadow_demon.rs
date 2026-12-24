@@ -13,7 +13,8 @@ use super::cadence::{beats, period_of};
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Hit, Landed, Modifier, RemovalReason, WaveSpell, World,
+    CooldownAdjust, Dispel, DispelPower, Hit, IdleState, Landed, Modifier, RemovalReason,
+    WaveSpell, World,
 };
 use dotaoss_core::heroes::shadow_demon::data::{
     SHADOW_DEMON_DEMONIC_CLEANSE_V, SHADOW_DEMON_DEMONIC_PURGE_V, SHADOW_DEMON_DISRUPTION_V,
@@ -108,7 +109,7 @@ impl DemonicPurgeEntry {
 }
 
 /// Match-scoped Shadow Demon runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x6c)]
 pub struct ShadowDemonState {
     pub disruptions: Vec<DisruptionEntry>,
@@ -117,20 +118,6 @@ pub struct ShadowDemonState {
     pub purges: Vec<DemonicPurgeEntry>,
 }
 
-impl ShadowDemonState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            disruptions,
-            disseminates,
-            poison_tracks,
-            purges,
-        } = self;
-        disruptions.is_empty()
-            && disseminates.is_empty()
-            && poison_tracks.is_empty()
-            && purges.is_empty()
-    }
-}
 impl World {
     /// Innate Menace (`shadow_demon_menace`): attacks apply a stacking incoming-damage
     /// amplification debuff (`1.9% + 0.1% * hero_level` per stack, 8s duration, respects Break).

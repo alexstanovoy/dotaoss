@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Period, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 /// Bounded cap on concurrent Firesnap Cookie hops.
 pub const MAX_COOKIE_HOPS: usize = 16;
@@ -115,7 +115,7 @@ pub struct MortimerChannel {
 }
 
 /// Match-scoped Snapfire runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xf3)]
 pub struct SnapfireState {
     pub hops: Vec<CookieHop>,
@@ -124,23 +124,4 @@ pub struct SnapfireState {
     pub globs: Vec<MagmaGlob>,
     pub channels: Vec<MortimerChannel>,
     pub blasts: Vec<ScatterblastFront>,
-}
-
-impl SnapfireState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            hops,
-            shredders,
-            gobbles,
-            globs,
-            channels,
-            blasts,
-        } = self;
-        hops.is_empty()
-            && shredders.is_empty()
-            && gobbles.is_empty()
-            && globs.is_empty()
-            && channels.is_empty()
-            && blasts.is_empty()
-    }
 }

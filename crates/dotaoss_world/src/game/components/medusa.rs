@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 /// Maximum concurrent Mystic Snake projectiles in flight (bounded DoS cap).
 pub const MAX_MYSTIC_SNAKES: usize = 16;
@@ -85,21 +85,10 @@ pub struct StoneGazeActive {
 }
 
 /// Match-scoped Medusa runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xf8)]
 pub struct MedusaState {
     pub snakes: Vec<MysticSnakeFlight>,
     pub grasps: Vec<GorgonGraspVolley>,
     pub stone_gazes: Vec<StoneGazeActive>,
-}
-
-impl MedusaState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            snakes,
-            grasps,
-            stone_gazes,
-        } = self;
-        snakes.is_empty() && grasps.is_empty() && stone_gazes.is_empty()
-    }
 }

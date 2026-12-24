@@ -1,6 +1,7 @@
 //! Match-scoped runtime state for Hero Wave 5A (Chaos Knight & Ogre Magi).
 //! Emits zero bytes to `StateHash` when empty so matches without these heroes preserve digests.
 
+use crate::game::IdleState;
 use dotaoss_proto::{AbilityId, ItemId, Vec2};
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
@@ -79,61 +80,26 @@ pub struct PendingMulticast {
 }
 
 /// Combined match-scoped runtime state for Chaos Knight and Ogre Magi.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
 pub struct Wave5aState {
+    #[state_hash(ext = 0xac)]
     pub phantasm_splits: Vec<PhantasmSplit>,
+    #[state_hash(ext = 0xED)]
     pub armageddon_speeds: Vec<ArmageddonSpeed>,
+    #[state_hash(ext = 0xF0)]
     pub armageddon_ready: Vec<Entity>,
+    #[state_hash(ext = 0xEE)]
     pub armageddon_charges: Vec<ArmageddonCharge>,
+    #[state_hash(ext = 0xEF)]
     pub multicasts: Vec<PendingMulticast>,
 }
 
 impl Wave5aState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            phantasm_splits,
-            armageddon_speeds,
-            armageddon_ready,
-            armageddon_charges,
-            multicasts,
-        } = self;
-        phantasm_splits.is_empty()
-            && armageddon_speeds.is_empty()
-            && armageddon_ready.is_empty()
-            && armageddon_charges.is_empty()
-            && multicasts.is_empty()
-    }
-
     pub fn clear_for(&mut self, unit: Entity) {
         self.phantasm_splits.retain(|s| s.caster != unit);
         self.armageddon_speeds.retain(|s| s.unit != unit);
         self.armageddon_ready.retain(|&caster| caster != unit);
         self.armageddon_charges.retain(|c| c.caster != unit);
         self.multicasts.retain(|m| m.caster != unit);
-    }
-}
-
-impl StateHash for Wave5aState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.phantasm_splits.is_empty() {
-            fnv.u8(0xac);
-            self.phantasm_splits.state_hash(fnv);
-        }
-        if !self.armageddon_speeds.is_empty() {
-            fnv.u8(0xED);
-            self.armageddon_speeds.state_hash(fnv);
-        }
-        if !self.armageddon_ready.is_empty() {
-            fnv.u8(0xF0);
-            self.armageddon_ready.state_hash(fnv);
-        }
-        if !self.armageddon_charges.is_empty() {
-            fnv.u8(0xEE);
-            self.armageddon_charges.state_hash(fnv);
-        }
-        if !self.multicasts.is_empty() {
-            fnv.u8(0xEF);
-            self.multicasts.state_hash(fnv);
-        }
     }
 }

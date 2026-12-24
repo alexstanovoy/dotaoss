@@ -18,7 +18,7 @@ use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 
 use crate::engine::{Entity, Fnv, StateHash};
 use crate::game::{
-    AbilityBook, AbilityState, MatchConfig, MatchConfigError, MatchRng, Seat, World,
+    AbilityBook, AbilityState, IdleState, MatchConfig, MatchConfigError, MatchRng, Seat, World,
 };
 
 /// Default ticks per turn in Ability Draft (`7s` at `30 Hz`).
@@ -959,7 +959,7 @@ fn fill_draft_ability(
 ///
 /// Contributes zero bytes to the world fingerprint when disabled (`enabled == false` and
 /// `kits.is_empty()`), so All Pick matches keep bit-for-bit identical [`StateHash`] values.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, IdleState)]
 pub struct DraftedKits {
     pub enabled: bool,
     pub kits: Vec<DraftedKit>,
@@ -970,11 +970,6 @@ pub struct DraftedKits {
 }
 
 impl DraftedKits {
-    #[must_use]
-    pub fn is_idle(&self) -> bool {
-        !self.enabled && self.kits.is_empty() && self.talent_gold_paid.is_empty()
-    }
-
     #[must_use]
     pub fn kit_for(&self, slot: SlotId) -> Option<&DraftedKit> {
         self.kits.iter().find(|k| k.slot == slot)

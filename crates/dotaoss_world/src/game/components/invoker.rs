@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Active orbs a carrier keeps: a fourth replaces the oldest.
 pub const MAX_ORBS: usize = 3;
@@ -208,9 +208,10 @@ pub struct TornadoLanding {
 }
 
 /// Match-scoped Invoker runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x82)]
 pub struct InvokerState {
+    #[idle_state(skip = "orb rings change only when an orb is cast")]
     pub rings: Vec<OrbRing>,
     pub blasts: Vec<DelayedBlast>,
     pub fronts: Vec<Front>,
@@ -219,33 +220,11 @@ pub struct InvokerState {
     pub knockbacks: Vec<BlastKnockback>,
     pub cold_snaps: Vec<ColdSnap>,
     pub landings: Vec<TornadoLanding>,
+    #[idle_state(skip = "upgrade choices change only when one is made")]
     pub choices: Vec<UpgradeChoice>,
 }
 
 impl InvokerState {
-    /// Whether an Invoker tick would change nothing. Orb rings change only when an orb is cast,
-    /// and upgrade choices only when one is made.
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            rings: _,
-            blasts,
-            fronts,
-            walls,
-            chills,
-            knockbacks,
-            cold_snaps,
-            landings,
-            choices: _,
-        } = self;
-        blasts.is_empty()
-            && fronts.is_empty()
-            && walls.is_empty()
-            && chills.is_empty()
-            && knockbacks.is_empty()
-            && cold_snaps.is_empty()
-            && landings.is_empty()
-    }
-
     pub fn ring(&self, owner: Entity) -> Option<&OrbRing> {
         self.rings.iter().find(|ring| ring.owner == owner)
     }

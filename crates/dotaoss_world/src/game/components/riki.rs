@@ -4,7 +4,7 @@
 use dotaoss_proto::{Fixed, Period, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Smoke Screen clouds across a match (bounded DoS cap).
 pub const MAX_SMOKE_CLOUDS: usize = 64;
@@ -26,15 +26,8 @@ pub struct TricksChannel {
 
 /// Match-scoped Riki runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Riki preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 pub struct RikiState {
     #[state_hash(ext = 0xda)]
     pub tricks: Vec<TricksChannel>,
-}
-
-impl RikiState {
-    pub fn is_idle(&self) -> bool {
-        let Self { tricks } = self;
-        tricks.is_empty()
-    }
 }

@@ -12,7 +12,8 @@ use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    Dispel, DispelPower, GoldPool, GroundZone, Modifier, RemovalReason, TrackingProjectile, World,
+    Dispel, DispelPower, GoldPool, GroundZone, IdleState, Modifier, RemovalReason,
+    TrackingProjectile, World,
 };
 use dotaoss_core::heroes::alchemist::data::{
     ALCHEMIST_ACID_SPRAY_V, ALCHEMIST_BERSERK_POTION_V, ALCHEMIST_CHEMICAL_RAGE_V,
@@ -55,7 +56,7 @@ pub struct ChemicalRageTransform {
 }
 
 /// Match-scoped Alchemist runtime state; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x81)]
 pub struct AlchemistState {
     pub brews: Vec<ConcoctionBrew>,
@@ -63,16 +64,6 @@ pub struct AlchemistState {
     pub transforms: Vec<ChemicalRageTransform>,
 }
 
-impl AlchemistState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            brews,
-            acid_sprays,
-            transforms,
-        } = self;
-        brews.is_empty() && acid_sprays.is_empty() && transforms.is_empty()
-    }
-}
 impl World {
     /// Whether `unit` is currently brewing an Unstable Concoction.
     pub(crate) fn is_brewing_concoction(&self, unit: Entity) -> bool {

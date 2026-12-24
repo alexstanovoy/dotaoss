@@ -4,7 +4,7 @@
 use dotaoss_proto::{AbilityId, Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum active Plague Wards per owner (bounded DoS cap).
 pub const MAX_PLAGUE_WARDS_PER_OWNER: usize = 24;
@@ -76,7 +76,7 @@ pub struct PlagueFlight {
 }
 
 /// Match-scoped Venomancer runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xa2)]
 pub struct VenomancerState {
     pub gales: Vec<VenomousGaleWave>,
@@ -85,10 +85,6 @@ pub struct VenomancerState {
 }
 
 impl VenomancerState {
-    pub fn is_idle(&self) -> bool {
-        self.gales.is_empty() && self.plagues.is_empty() && self.flights.is_empty()
-    }
-
     /// Drops what goes with a body that leaves the map: the waves and the Plagues it has in
     /// flight, the one it hosts or awaits, and the one it is the missile of.
     pub fn forget(&mut self, gone: Entity) {

@@ -16,8 +16,8 @@ use super::cadence::period_of;
 use super::modifiers::ApplyCtx;
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    Dispel, DispelPower, Landed, Level, Modifier, ModifierAllegiance, ModifierExtra, Prefer,
-    Radius, RemovalReason, StatBonus, UnitOrder, World, wire_id,
+    Dispel, DispelPower, IdleState, Landed, Level, Modifier, ModifierAllegiance, ModifierExtra,
+    Prefer, Radius, RemovalReason, StatBonus, UnitOrder, World, wire_id,
 };
 use dotaoss_core::heroes::wraith_king::data::{
     SKELETON_KING_BONE_GUARD_V as BONE_GUARD_V, SKELETON_KING_HELLFIRE_BLAST_V as HELLFIRE_BLAST_V,
@@ -39,17 +39,10 @@ pub struct RisingGuard {
 }
 
 /// Match-scoped Wraith King runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xcb)]
 pub struct WraithKingState {
     pub rising: Vec<RisingGuard>,
-}
-
-impl WraithKingState {
-    pub fn is_idle(&self) -> bool {
-        let Self { rising } = self;
-        rising.is_empty()
-    }
 }
 
 impl World {

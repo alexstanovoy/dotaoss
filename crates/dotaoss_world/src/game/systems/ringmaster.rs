@@ -15,7 +15,8 @@ use super::ground_wave::unit_dir_milli;
 use super::illusion::{IllusionLifetime, IllusionSpec};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel as DispelTarget, DispelPower, GroundZone, Purpose, World, wire_id,
+    CooldownAdjust, Dispel as DispelTarget, DispelPower, GroundZone, IdleState, Purpose, World,
+    wire_id,
 };
 use dotaoss_core::heroes::ringmaster::SPOTLIGHT_HEADINGS;
 use dotaoss_core::heroes::ringmaster::data::{
@@ -148,7 +149,7 @@ pub struct UnicycleRide {
     pub mounted_tick: u32,
 }
 /// Runtime state for Ringmaster abilities. Contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x5B)]
 pub struct RingmasterState {
     pub channels: Vec<WhipChannel>,
@@ -160,35 +161,6 @@ pub struct RingmasterState {
     pub unicycles: Vec<UnicycleRide>,
     pub mirror_splits: Vec<MirrorSplit>,
     pub tonics: Vec<StrongmanDose>,
-}
-
-impl RingmasterState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            channels,
-            boxes,
-            daggers,
-            spotlights,
-            wheels,
-            souvenirs,
-            unicycles,
-            mirror_splits,
-            tonics,
-        } = self;
-        channels.is_empty()
-            && boxes.is_empty()
-            && daggers.is_empty()
-            && spotlights.is_empty()
-            && wheels.is_empty()
-            && souvenirs.is_empty()
-            && unicycles.is_empty()
-            && mirror_splits.is_empty()
-            && tonics.is_empty()
-    }
 }
 
 impl World {

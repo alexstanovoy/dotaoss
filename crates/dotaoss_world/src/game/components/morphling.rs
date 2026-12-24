@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, HudSlots};
+use crate::game::{Entity, HudSlots, IdleState};
 
 /// Waveforms at once across a match.
 pub const MAX_WAVEFORMS: usize = 16;
@@ -130,11 +130,14 @@ pub struct MorphEcho {
 }
 
 /// Match-scoped Morphling runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x84)]
 pub struct MorphlingState {
     pub waveforms: Vec<Waveform>,
     pub strikes: Vec<AdaptiveStrike>,
+    #[idle_state(
+        skip = "shifted points move only while a shift toggle is on, which its own carrier gates"
+    )]
     pub shifted: Vec<ShiftedPoints>,
     pub forms: Vec<MorphForm>,
     pub charge_history: Vec<MorphedChargeHistory>,
@@ -142,24 +145,6 @@ pub struct MorphlingState {
 }
 
 impl MorphlingState {
-    /// Whether a Morphling tick would change nothing. Shifted points move only while a shift
-    /// toggle is on, which its own carrier gates.
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            waveforms,
-            strikes,
-            shifted: _,
-            forms,
-            charge_history,
-            echoes,
-        } = self;
-        waveforms.is_empty()
-            && strikes.is_empty()
-            && forms.is_empty()
-            && charge_history.is_empty()
-            && echoes.is_empty()
-    }
-
     pub fn remember_charges(&mut self, held: MorphedChargeHistory) {
         let history = &mut self.charge_history;
         history.retain(|old| (old.owner, old.ability) != (held.owner, held.ability));

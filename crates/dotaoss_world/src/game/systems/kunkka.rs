@@ -11,8 +11,8 @@ use dotaoss_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Ta
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Entity, Hit, Landed, Modifier, Push, Radius, RemovalReason, TidebringerStrike,
-    World,
+    CooldownAdjust, Entity, Hit, IdleState, Landed, Modifier, Push, Radius, RemovalReason,
+    TidebringerStrike, World,
 };
 use dotaoss_core::heroes::kunkka::data::{
     KUNKKA_ADMIRALS_RUM_V, KUNKKA_GHOSTSHIP_V, KUNKKA_TIDAL_WAVE_V, KUNKKA_TIDEBRINGER_V,
@@ -132,7 +132,7 @@ pub struct RumPool {
 }
 
 /// Match-scoped Kunkka runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x92)]
 pub struct KunkkaState {
     pub torrents: Vec<PendingTorrent>,
@@ -143,24 +143,6 @@ pub struct KunkkaState {
     pub rum_pools: Vec<RumPool>,
 }
 
-impl KunkkaState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            torrents,
-            x_marks,
-            tidal_waves,
-            ghostships,
-            cannonballs,
-            rum_pools,
-        } = self;
-        torrents.is_empty()
-            && x_marks.is_empty()
-            && tidal_waves.is_empty()
-            && ghostships.is_empty()
-            && cannonballs.is_empty()
-            && rum_pools.is_empty()
-    }
-}
 fn unit_dir(from: Vec2, to: Vec2, fallback: Angle) -> Vec2 {
     if to == from {
         point_ahead(Vec2::ZERO, fallback, Fixed::ONE)

@@ -15,7 +15,9 @@ use dotaoss_proto::{
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::carriers::Carrier;
-use crate::game::{CooldownAdjust, Entity, Hit, InstantAttackSpec, Modifier, RemovalReason, World};
+use crate::game::{
+    CooldownAdjust, Entity, Hit, IdleState, InstantAttackSpec, Modifier, RemovalReason, World,
+};
 use dotaoss_core::heroes::dazzle::data::{
     DAZZLE_INNATE_WEAVE_V, DAZZLE_NOTHL_PROJECTION_V, DAZZLE_POISON_TOUCH_V, DAZZLE_SHADOW_WAVE_V,
     DAZZLE_SHALLOW_GRAVE_V,
@@ -42,17 +44,10 @@ pub struct NothlProjectionLink {
 }
 
 /// Match-scoped Dazzle runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xa4)]
 pub struct DazzleState {
     pub projections: Vec<NothlProjectionLink>,
-}
-
-impl DazzleState {
-    pub fn is_idle(&self) -> bool {
-        let Self { projections } = self;
-        projections.is_empty()
-    }
 }
 
 #[inline]

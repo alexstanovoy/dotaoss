@@ -14,7 +14,7 @@ use dotaoss_proto::{
 
 use super::cadence::period_of;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, GroundZone, Hit, RemovalReason, StatBonus, World};
+use crate::game::{CooldownAdjust, GroundZone, Hit, IdleState, RemovalReason, StatBonus, World};
 use dotaoss_core::heroes::enigma::data::{
     ENIGMA_BLACK_HOLE_V, ENIGMA_DEMONIC_CONVERSION_V, ENIGMA_EVENT_HORIZON_V, ENIGMA_MALEFICE_V,
     ENIGMA_MIDNIGHT_PULSE_V,
@@ -56,22 +56,13 @@ pub struct BlackHoleChannel {
 }
 
 /// Match-scoped Enigma runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x61)]
 pub struct EnigmaState {
     pub eidolons: Vec<EidolonTrack>,
     pub black_holes: Vec<BlackHoleChannel>,
 }
 
-impl EnigmaState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            eidolons,
-            black_holes,
-        } = self;
-        eidolons.is_empty() && black_holes.is_empty()
-    }
-}
 impl World {
     pub(in crate::game) fn pulse_midnight_pulse(&mut self, zone: &GroundZone, reach: Fixed) {
         let with = Inflictor::Ability(zone.ability);

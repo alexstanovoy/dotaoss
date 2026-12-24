@@ -4,7 +4,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Spear of Mars projectiles in flight (bounded DoS cap).
 pub const MAX_MARS_SPEARS: usize = 16;
@@ -74,16 +74,9 @@ pub struct ArenaOfBlood {
 }
 
 /// Match-scoped Mars runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xc5)]
 pub struct MarsState {
     pub spears: Vec<MarsSpear>,
     pub arenas: Vec<ArenaOfBlood>,
-}
-
-impl MarsState {
-    pub fn is_idle(&self) -> bool {
-        let Self { spears, arenas } = self;
-        spears.is_empty() && arenas.is_empty()
-    }
 }

@@ -2,8 +2,8 @@
 //! Leviathan's Catch fish, and even-level innate tracking. Contributes zero bytes
 //! to `World`'s state hash when empty.
 
-use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::Entity;
+use crate::engine::{Specimen, StateHash};
+use crate::game::{Entity, IdleState};
 
 /// Shared Gush impact parameters carried by both unit-target projectile and Scepter ground wave.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -39,23 +39,17 @@ pub struct EvenLevelMark {
 
 /// Match-scoped Tidehunter runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Tidehunter preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
 pub struct TidehunterState {
+    #[state_hash(ext = 0xcc)]
     pub anchors: Vec<DeadInTheWaterLink>,
+    #[state_hash(ext = 0xcd)]
     pub fish: Vec<LeviathanFish>,
+    #[state_hash(ext = 0xce)]
     pub even_levels: Vec<EvenLevelMark>,
 }
 
 impl TidehunterState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            anchors,
-            fish,
-            even_levels,
-        } = self;
-        anchors.is_empty() && fish.is_empty() && even_levels.is_empty()
-    }
-
     /// Removes any existing anchor link for `victim`, returning the stale anchor entities.
     pub fn take_victim_anchors(&mut self, victim: Entity) -> Vec<Entity> {
         let mut stale = Vec::new();
@@ -146,21 +140,4 @@ pub fn is_tide_debuff_inflictor(inf: Option<dotaoss_proto::Inflictor>) -> bool {
                 | dotaoss_proto::AbilityId::DEAD_IN_THE_WATER
         ))
     )
-}
-
-impl StateHash for TidehunterState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.anchors.is_empty() {
-            fnv.u8(0xcc);
-            self.anchors.state_hash(fnv);
-        }
-        if !self.fish.is_empty() {
-            fnv.u8(0xcd);
-            self.fish.state_hash(fnv);
-        }
-        if !self.even_levels.is_empty() {
-            fnv.u8(0xce);
-            self.even_levels.state_hash(fnv);
-        }
-    }
 }

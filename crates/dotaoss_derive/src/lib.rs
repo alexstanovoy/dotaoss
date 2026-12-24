@@ -1,8 +1,9 @@
-//! Derives for `dotaoss_server`'s world fingerprint: `StateHash` says what of a value goes in, and `Specimen` gives the
-//! two values of it the fingerprint test sets every part of the world to.
+//! Derives for the parts of `dotaoss_world`'s state: `StateHash` says what of a value goes into the world fingerprint,
+//! `Specimen` gives the two values of it the fingerprint test sets every part of the world to, and `IdleState` says
+//! whether a hero's runtime state holds nothing for a tick to act on.
 //!
-//! `#[world_support(path)]` names the module exporting `StateHash`, `Specimen` and `Fnv`.
-//! It defaults to the current server's `crate::engine`.
+//! `#[world_support(path)]` names the module exporting `StateHash`, `Specimen` and `Fnv`, `crate::engine` where it is not
+//! said, or the one exporting `IdleState`, else `crate::game`.
 //!
 //! # `#[derive(StateHash)]`
 //!
@@ -30,6 +31,12 @@
 //! default in both. An enum's specimens are its first and its last variant, or the ones `#[specimen(low = A, high =
 //! B)]` names; both being one unit variant is refused, as they would be one value. The impl is compiled in test builds
 //! only, as the trait is.
+//!
+//! # `#[derive(IdleState)]`
+//!
+//! A struct is idle when every field is: an empty list, a `None`, a `false`, a zero. `#[idle_state(skip = "reason")]`
+//! leaves a field out, and the reason is required: a tick that is skipped because of it must have had nothing to do.
+//! The type gets an `is_idle` of its own too, so that a caller needs no trait in scope.
 //!
 //! ```compile_fail,E0080
 //! # mod engine {
@@ -103,6 +110,7 @@
 #![forbid(unsafe_code)]
 
 mod attributes;
+mod idle_state;
 mod specimen;
 mod state_hash;
 
@@ -124,6 +132,14 @@ pub fn derive_specimen(input: TokenStream) -> TokenStream {
         .into()
 }
 
+#[proc_macro_derive(IdleState, attributes(idle_state, world_support))]
+pub fn derive_idle_state(input: TokenStream) -> TokenStream {
+    let input = syn::parse_macro_input!(input as syn::DeriveInput);
+    idle_state::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 #[cfg(test)]
 mod tests {
     use syn::parse_quote;
@@ -140,6 +156,53 @@ mod tests {
             Ok(_) => panic!("the derive was expected to refuse its input"),
             Err(error) => error.to_string(),
         }
+    }
+
+    fn idle_refusal(input: syn::DeriveInput) -> String {
+        match super::idle_state::expand(&input) {
+            Ok(_) => panic!("the derive was expected to refuse its input"),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn an_idle_skip_without_a_reason_is_refused() {
+        let message = idle_refusal(parse_quote! {
+            struct State { waves: Vec<u8>, #[idle_state(skip = " ")] towers: u16 }
+        });
+        assert_eq!(message, "`skip` needs the reason the field is left out");
+    }
+
+    #[test]
+    fn an_idle_skip_said_twice_is_refused() {
+        let message = idle_refusal(parse_quote! {
+            struct State { #[idle_state(skip = "a", skip = "b")] towers: u16 }
+        });
+        assert_eq!(message, "`skip` is said twice");
+    }
+
+    #[test]
+    fn an_unknown_idle_option_is_refused() {
+        let message = idle_refusal(parse_quote! {
+            struct State { #[idle_state(ignore = "a")] towers: u16 }
+        });
+        assert_eq!(message, "expected `skip = \"reason\"`");
+    }
+
+    #[test]
+    fn a_state_with_no_field_to_ask_is_refused() {
+        let message = idle_refusal(parse_quote! {
+            struct State { #[idle_state(skip = "a count")] towers: u16 }
+        });
+        assert_eq!(message, "no field says whether it is idle");
+    }
+
+    #[test]
+    fn an_idle_enum_is_refused() {
+        let message = idle_refusal(parse_quote! {
+            enum Phase { Idle, Swing }
+        });
+        assert_eq!(message, "IdleState is derived for a struct");
     }
 
     #[test]

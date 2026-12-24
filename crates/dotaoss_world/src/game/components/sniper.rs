@@ -4,7 +4,7 @@
 use dotaoss_proto::{AbilityId, Fixed, Inflictor, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, Push, PushPhase};
+use crate::game::{Entity, IdleState, Push, PushPhase};
 
 /// Constructs a Sniper forced-movement `Push` (ground slide or airborne arc).
 #[allow(clippy::too_many_arguments)]
@@ -102,7 +102,7 @@ pub struct ShrapnelCharges {
 
 /// Match-scoped Sniper runtime state. Emits zero bytes to `StateHash` when empty so
 /// matches without Sniper preserve identical digests.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 pub struct SniperState {
     #[state_hash(ext = 0xc9)]
     pub shrapnel_charges: Vec<ShrapnelCharges>,
@@ -112,14 +112,6 @@ pub struct SniperState {
 }
 
 impl SniperState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            shrapnel_charges,
-            shrapnel_last_hit,
-        } = self;
-        shrapnel_charges.is_empty() && shrapnel_last_hit.is_empty()
-    }
-
     /// Records a Shrapnel DoT hit if `victim` has not been hit within `interval` ticks.
     pub fn claim_shrapnel_hit(&mut self, victim: Entity, now: u32, interval: u32) -> bool {
         if self

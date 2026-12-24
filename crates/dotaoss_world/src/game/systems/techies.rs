@@ -8,10 +8,10 @@ use dotaoss_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, Hit, MadBarrel, Modifier, RemovalReason, World,
+    CooldownAdjust, Dispel, DispelPower, Hit, IdleState, MadBarrel, Modifier, RemovalReason, World,
 };
 use dotaoss_core::heroes::techies::data::{
     TECHIES_LAND_MINES_V, TECHIES_MINEFIELD_SIGN_V, TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V,
@@ -79,62 +79,20 @@ pub struct TazerTracker {
     pub level: u8,
 }
 /// Match-scoped deterministic runtime state for Techies; emits 0 bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, IdleState, StateHash)]
 pub struct TechiesState {
+    #[state_hash(ext = 0x4a)]
     pub sticky_bombs: Vec<StickyBombFlight>,
+    #[state_hash(ext = 0x4b)]
     pub blast_offs: Vec<BlastOffLeap>,
+    #[state_hash(ext = 0x4c)]
     pub proximity_mines: Vec<ProximityMine>,
+    #[state_hash(ext = 0x4e)]
     pub minefield_signs: Vec<MinefieldSign>,
+    #[state_hash(ext = 0x4f)]
     pub mad_barrels: Vec<MadBarrel>,
+    #[state_hash(ext = 0x50)]
     pub tazer_trackers: Vec<TazerTracker>,
-}
-
-impl TechiesState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            sticky_bombs,
-            blast_offs,
-            proximity_mines,
-            minefield_signs,
-            mad_barrels,
-            tazer_trackers,
-        } = self;
-        sticky_bombs.is_empty()
-            && blast_offs.is_empty()
-            && proximity_mines.is_empty()
-            && minefield_signs.is_empty()
-            && mad_barrels.is_empty()
-            && tazer_trackers.is_empty()
-    }
-}
-
-impl StateHash for TechiesState {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        if !self.sticky_bombs.is_empty() {
-            fnv.u8(0x4a);
-            self.sticky_bombs.state_hash(fnv);
-        }
-        if !self.blast_offs.is_empty() {
-            fnv.u8(0x4b);
-            self.blast_offs.state_hash(fnv);
-        }
-        if !self.proximity_mines.is_empty() {
-            fnv.u8(0x4c);
-            self.proximity_mines.state_hash(fnv);
-        }
-        if !self.minefield_signs.is_empty() {
-            fnv.u8(0x4e);
-            self.minefield_signs.state_hash(fnv);
-        }
-        if !self.mad_barrels.is_empty() {
-            fnv.u8(0x4f);
-            self.mad_barrels.state_hash(fnv);
-        }
-        if !self.tazer_trackers.is_empty() {
-            fnv.u8(0x50);
-            self.tazer_trackers.state_hash(fnv);
-        }
-    }
 }
 
 impl World {

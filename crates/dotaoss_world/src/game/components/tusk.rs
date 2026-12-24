@@ -4,7 +4,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{CastOrigin, Entity};
+use crate::game::{CastOrigin, Entity, IdleState};
 
 /// Bounded cap on concurrent Ice Shards projectiles in flight.
 pub const MAX_ICE_SHARDS: usize = 16;
@@ -78,21 +78,10 @@ pub struct TagTeamAura {
 }
 
 /// Match-scoped Tusk runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xf2)]
 pub struct TuskState {
     pub ice_shards: Vec<IceShardsFlight>,
     pub snowballs: Vec<SnowballFlight>,
     pub tag_teams: Vec<TagTeamAura>,
-}
-
-impl TuskState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            ice_shards,
-            snowballs,
-            tag_teams,
-        } = self;
-        ice_shards.is_empty() && snowballs.is_empty() && tag_teams.is_empty()
-    }
 }

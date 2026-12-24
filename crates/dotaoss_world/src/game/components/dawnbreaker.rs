@@ -5,7 +5,7 @@
 use dotaoss_proto::{Angle, Fixed, Team, Vec2};
 
 use crate::engine::{Fnv, Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Starbreaker combos across a match (bounded DoS cap).
 pub const MAX_STARBREAKERS: usize = 16;
@@ -109,7 +109,7 @@ pub struct SolarDay {
 }
 
 /// World-level deterministic state for Dawnbreaker.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xf4)]
 pub struct DawnbreakerState {
     pub starbreakers: Vec<StarbreakerCombo>,
@@ -121,24 +121,6 @@ pub struct DawnbreakerState {
 }
 
 impl DawnbreakerState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    #[must_use]
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            starbreakers,
-            hammers,
-            guardians,
-            solar_days,
-        } = self;
-        starbreakers.is_empty()
-            && hammers.is_empty()
-            && guardians.is_empty()
-            && solar_days.is_empty()
-    }
-
     /// Whether a Solar Guardian forces daytime at `tick`.
     #[must_use]
     pub fn forces_day(&self, tick: u32) -> bool {

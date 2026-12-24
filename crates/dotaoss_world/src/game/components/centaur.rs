@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Hoof Stomp wind-ups (bounded DoS cap).
 pub const MAX_HOOF_STOMPS: usize = 16;
@@ -54,21 +54,10 @@ pub struct CentaurCart {
 }
 
 /// Match-scoped Centaur Warrunner runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xf9)]
 pub struct CentaurState {
     pub stomps: Vec<HoofStompWindup>,
     pub stampedes: Vec<StampedeActive>,
     pub carts: Vec<CentaurCart>,
-}
-
-impl CentaurState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            stomps,
-            stampedes,
-            carts,
-        } = self;
-        stomps.is_empty() && stampedes.is_empty() && carts.is_empty()
-    }
 }

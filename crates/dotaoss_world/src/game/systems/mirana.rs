@@ -17,7 +17,7 @@ use dotaoss_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, HitEffect, Prefer, RemovalReason, World};
+use crate::game::{CooldownAdjust, HitEffect, IdleState, Prefer, RemovalReason, World};
 
 const MAX_SACRED_ARROWS: usize = 24;
 const MAX_SCEPTER_HITS_PER_ARROW: usize = 64;
@@ -108,7 +108,7 @@ pub struct MoonlightBuff {
 }
 
 /// Match-scoped Mirana runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x60)]
 pub struct MiranaState {
     pub arrows: Vec<SacredArrow>,
@@ -117,17 +117,6 @@ pub struct MiranaState {
     pub moonlight: Vec<MoonlightBuff>,
 }
 
-impl MiranaState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            arrows,
-            leaps,
-            quiver_charges,
-            moonlight,
-        } = self;
-        arrows.is_empty() && leaps.is_empty() && quiver_charges.is_empty() && moonlight.is_empty()
-    }
-}
 impl World {
     /// Q — Starstorm: calls down Magical meteors on all visible enemies in `starfall_radius`
     /// (hitting BKB'd enemies per 7.42), plus a secondary meteor for `secondary_starfall_damage_percent`%

@@ -15,7 +15,7 @@ use dotaoss_proto::{
 };
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, Event, GroundZone, StatBonus, Tree, World, wire_id};
+use crate::game::{Entity, Event, GroundZone, IdleState, StatBonus, Tree, World, wire_id};
 use dotaoss_core::heroes::furion::data::{
     FURION_CURSE_OF_THE_FOREST_V, FURION_FORCE_OF_NATURE_V, FURION_SPIRIT_OF_THE_FOREST_V,
     FURION_SPROUT_V, FURION_TELEPORTATION_V, FURION_WRATH_OF_NATURE_V,
@@ -56,18 +56,12 @@ pub struct WrathOfNatureChain {
 }
 
 /// Match-scoped Nature's Prophet runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x72)]
 pub struct FurionState {
     pub wrath_chains: Vec<WrathOfNatureChain>,
 }
 
-impl FurionState {
-    pub fn is_idle(&self) -> bool {
-        let Self { wrath_chains } = self;
-        wrath_chains.is_empty()
-    }
-}
 struct TreantSpawnSpec {
     dur: u32,
     hp_delta: i32,

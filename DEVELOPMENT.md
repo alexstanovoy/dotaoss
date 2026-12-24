@@ -32,7 +32,7 @@ also use the client library.
   regeneration, prices, camps, waves). Hidden quantities enter only as parameters. No world, no randomness, no clock,
   no I/O.
 - `dotaoss_derive`: proc-macro crate providing `#[derive(StateHash)]` and `#[derive(Specimen)]` for `dotaoss_world`'s
-  world fingerprint and coverage tests (`publish = false`).
+  world fingerprint and coverage tests, and `#[derive(IdleState)]` for the states a tick may skip (`publish = false`).
 - `dotaoss_world`: the `World` and its systems, the random streams, draft/pause/lobby state, and `LocalMatch`.
 - `dotaoss_server`: the network server loop, transport listeners, replay recording, spectators, and CLI binary
   `dotaoss_server` (re-exporting `dotaoss_world::local` and lobby/config types).

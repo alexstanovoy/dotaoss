@@ -11,8 +11,8 @@ use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::carriers::Carrier;
 use crate::game::{
-    AbilityState, ActionState, Dispel, DispelPower, Errand, HudSlots, InstantAttackSpec, Landed,
-    LaneAi, March, Modifier, NeutralAi, RemovalReason, SlotProvenance, UnitOrder, World,
+    AbilityState, ActionState, Dispel, DispelPower, Errand, HudSlots, IdleState, InstantAttackSpec,
+    Landed, LaneAi, March, Modifier, NeutralAi, RemovalReason, SlotProvenance, UnitOrder, World,
 };
 use dotaoss_core::heroes::life_stealer::INFEST_DRAIN_PERIOD;
 use dotaoss_core::heroes::life_stealer::data::{
@@ -60,18 +60,12 @@ pub struct InfestLink {
 }
 
 /// Match-scoped Lifestealer runtime state; contributes zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x87)]
 pub struct LifeStealerState {
     pub infests: Vec<InfestLink>,
 }
 
-impl LifeStealerState {
-    pub fn is_idle(&self) -> bool {
-        let Self { infests } = self;
-        infests.is_empty()
-    }
-}
 impl World {
     /// Whether `unit` is currently hidden inside an Infest host.
     pub(crate) fn is_infesting(&self, unit: Entity) -> bool {

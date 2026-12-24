@@ -18,7 +18,8 @@ use super::cadence::{beats, period_of};
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::specialist::AttackPrd;
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, InstantAttackSpec, Landed, RemovalReason, UnitOrder, World,
+    CooldownAdjust, Dispel, DispelPower, IdleState, InstantAttackSpec, Landed, RemovalReason,
+    UnitOrder, World,
 };
 use dotaoss_core::heroes::pangolier::data::{
     PANGOLIER_FORTUNE_FAVORS_THE_BOLD_V, PANGOLIER_GYROSHELL_V, PANGOLIER_LUCKY_SHOT_V,
@@ -167,29 +168,13 @@ impl RollMotion {
 }
 
 /// Match-scoped Pangolier runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x32)]
 pub struct PangolierState {
     pub swashbuckles: Vec<SwashbuckleState>,
     pub hops: Vec<ShieldCrashHop>,
     pub rolls: Vec<GyroshellState>,
     pub rollups: Vec<RollUpState>,
-}
-
-impl PangolierState {
-    pub fn is_empty(&self) -> bool {
-        self.is_idle()
-    }
-
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            swashbuckles,
-            hops,
-            rolls,
-            rollups,
-        } = self;
-        swashbuckles.is_empty() && hops.is_empty() && rolls.is_empty() && rollups.is_empty()
-    }
 }
 
 impl World {

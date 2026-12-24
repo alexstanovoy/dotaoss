@@ -27,8 +27,8 @@ use dotaoss_proto::{
 use super::cadence::{beats, period_of_ms};
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    Hit, Landed, Modifier, ModifierExtra, PushKind, RemovalReason, StatBonus, Stats, UnitOrder,
-    World, wire_id,
+    Hit, IdleState, Landed, Modifier, ModifierExtra, PushKind, RemovalReason, StatBonus, Stats,
+    UnitOrder, World, wire_id,
 };
 
 const MAX_MADNESS: usize = 64;
@@ -269,7 +269,7 @@ pub struct TendrilUnit {
 }
 
 /// Match-scoped Bex & Bogg runtime state. Emits zero bytes to `StateHash` when idle.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x5E)]
 pub struct BexState {
     pub madness: Vec<MadnessRecord>,
@@ -282,21 +282,6 @@ pub struct BexState {
     pub howling_masses: Vec<HowlingMassState>,
     pub engorges: Vec<EngorgeState>,
     pub tendrils: Vec<TendrilUnit>,
-}
-
-impl BexState {
-    pub fn is_idle(&self) -> bool {
-        self.madness.is_empty()
-            && self.pending.is_empty()
-            && self.horrors.is_empty()
-            && self.grasps.is_empty()
-            && self.grasp_pulls.is_empty()
-            && self.shrieks.is_empty()
-            && self.shriek_waves.is_empty()
-            && self.howling_masses.is_empty()
-            && self.engorges.is_empty()
-            && self.tendrils.is_empty()
-    }
 }
 
 impl World {

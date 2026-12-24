@@ -5,7 +5,7 @@
 use dotaoss_proto::{Fixed, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
-use crate::game::Entity;
+use crate::game::{Entity, IdleState};
 
 /// Maximum concurrent Vacuum pulls across a match.
 pub const MAX_VACUUM_PULLS: usize = 64;
@@ -101,7 +101,7 @@ pub struct ReplicaWall {
 }
 
 /// Match-scoped Dark Seer runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0xf6)]
 pub struct DarkSeerState {
     pub pulls: Vec<VacuumPull>,
@@ -110,23 +110,4 @@ pub struct DarkSeerState {
     pub pending_illusions: Vec<PendingPunchIllusion>,
     pub walls: Vec<ReplicaWall>,
     pub owned_illusions: Vec<(Entity, Entity)>,
-}
-
-impl DarkSeerState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            pulls,
-            surge_trails,
-            punch_trails,
-            pending_illusions,
-            walls,
-            owned_illusions,
-        } = self;
-        pulls.is_empty()
-            && surge_trails.is_empty()
-            && punch_trails.is_empty()
-            && pending_illusions.is_empty()
-            && walls.is_empty()
-            && owned_illusions.is_empty()
-    }
 }

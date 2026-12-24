@@ -16,7 +16,7 @@ use dotaoss_proto::{
 
 use crate::engine::{Entity, Fnv, Specimen, StateHash};
 use crate::game::{
-    CooldownAdjust, Dispel, DispelPower, HitEffect, InstantAttackSpec, Landed, Modifier,
+    CooldownAdjust, Dispel, DispelPower, HitEffect, IdleState, InstantAttackSpec, Landed, Modifier,
     RemovalReason, World,
 };
 use dotaoss_core::heroes::weaver::data::{
@@ -114,7 +114,7 @@ pub struct FateThread {
 }
 
 /// Match-scoped Weaver runtime state. Emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x6b)]
 pub struct WeaverState {
     pub history: Vec<HeroTimeHistory>,
@@ -124,22 +124,6 @@ pub struct WeaverState {
     pub threads: Vec<FateThread>,
 }
 
-impl WeaverState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            history,
-            beetles,
-            shukuchi,
-            geminate_queue,
-            threads,
-        } = self;
-        history.is_empty()
-            && beetles.is_empty()
-            && shukuchi.is_empty()
-            && geminate_queue.is_empty()
-            && threads.is_empty()
-    }
-}
 impl World {
     /// Launches twelve beetles in a spread across the cast direction.
     pub(crate) fn cast_the_swarm(&mut self, caster: Entity, level: usize, target: Target) -> bool {

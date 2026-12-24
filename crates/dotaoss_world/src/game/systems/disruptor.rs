@@ -15,9 +15,10 @@ use dotaoss_proto::{
 
 use super::cadence::{beats, period_of};
 use super::cast_helpers::WallRun;
-use crate::engine::{Entity, Fnv, Specimen, StateHash};
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{
-    CastOrigin, CooldownAdjust, Landed, Modifier, World, segment_segment_distance_squared,
+    CastOrigin, CooldownAdjust, IdleState, Landed, Modifier, World,
+    segment_segment_distance_squared,
 };
 
 use dotaoss_core::heroes::disruptor::data::{
@@ -64,23 +65,12 @@ fn tick_barrier(formation_left: &mut u16, remaining_ticks: &mut u32) -> bool {
 }
 
 /// Fixed-size 4-second hero position ring buffer for Glimpse (sampled every 5 ticks).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
 pub struct HeroPosHistory {
     pub unit: Entity,
-    pub samples: [Vec2; GLIMPSE_HISTORY_LEN],
     pub cursor: u8,
     pub count: u8,
-}
-
-impl StateHash for HeroPosHistory {
-    fn state_hash(&self, fnv: &mut Fnv) {
-        self.unit.state_hash(fnv);
-        self.cursor.state_hash(fnv);
-        self.count.state_hash(fnv);
-        for s in &self.samples {
-            s.state_hash(fnv);
-        }
-    }
+    pub samples: [Vec2; GLIMPSE_HISTORY_LEN],
 }
 
 /// In-flight Glimpse teleport + distance-scaled Magical damage.
@@ -158,7 +148,7 @@ pub struct CorpseStrike {
 }
 
 /// Match-scoped Disruptor runtime state; emits zero bytes to `StateHash` when empty.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash, IdleState)]
 #[state_hash(ext = 0x8d)]
 pub struct DisruptorState {
     pub pos_history: Vec<HeroPosHistory>,
@@ -170,26 +160,6 @@ pub struct DisruptorState {
     pub corpse_strikes: Vec<CorpseStrike>,
 }
 
-impl DisruptorState {
-    pub fn is_idle(&self) -> bool {
-        let Self {
-            pos_history,
-            glimpses,
-            fields,
-            fences,
-            storms,
-            repulsion,
-            corpse_strikes,
-        } = self;
-        pos_history.is_empty()
-            && glimpses.is_empty()
-            && fields.is_empty()
-            && fences.is_empty()
-            && storms.is_empty()
-            && repulsion.is_empty()
-            && corpse_strikes.is_empty()
-    }
-}
 #[derive(Clone, Copy)]
 struct ThunderStrikePulse {
     caster: Entity,
