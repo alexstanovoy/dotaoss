@@ -7,5 +7,6 @@ mod death_prevention_and_restoration;
 mod debuff_immunity_and_dispels;
 mod forced_motion;
 mod hero_vs_hero;
+mod orders_through_control;
 mod spell_block_and_reflection;
 mod status_resistance;
