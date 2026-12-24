@@ -207,11 +207,16 @@ impl SightMap {
         })
     }
 
-    fn from_embedded(map: MapId, preset: RulePreset) -> Option<Self> {
+    /// Build a [`SightMap`] of `map` over other ground and trees than the embedded ones, such as those an earlier build
+    /// of the game had.
+    pub fn from_terrain(
+        map: MapId,
+        preset: RulePreset,
+        ground: &crate::map::Terrain,
+    ) -> Option<Self> {
         let map_def = crate::validate_map_id(map).ok()?;
-        let baked = crate::Terrain::of(map)?;
-        let walls = baked.fow_walls();
-        let terrain = SightBlock::of_terrain(&|at| baked.tier(at), &walls);
+        let walls = ground.fow_walls();
+        let terrain = SightBlock::of_terrain(&|at| ground.tier(at), &walls);
         let match_rules = crate::rules_for(map, preset);
         let schedule =
             rules::MatchSchedule::new(&match_rules, dotaoss_proto::TickRate::DOTA).ok()?;
@@ -219,12 +224,16 @@ impl SightMap {
             map,
             pits: map_def.boss_zones,
             terrain,
-            cells: Arc::from(baked.cells.as_ref()),
+            cells: Arc::from(ground.cells.as_ref()),
             terrain_cells: rules::GRID_CELLS as u32,
-            trees: Arc::from(baked.tree_positions()),
+            trees: Arc::from(ground.tree_positions()),
             rules: match_rules,
             schedule,
         })
+    }
+
+    fn from_embedded(map: MapId, preset: RulePreset) -> Option<Self> {
+        Self::from_terrain(map, preset, crate::Terrain::of(map)?)
     }
 
     #[inline]
